@@ -25,7 +25,7 @@ use dear_imgui_rs::{
     TreeNodeToken, Ui, WindowFlags,
 };
 
-#[cfg(feature = "native")]
+#[cfg(any(feature = "native", not(test)))]
 use crate::play::LinkTone;
 
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
@@ -1081,7 +1081,7 @@ pub fn density(ui: &Ui, d: Density) -> DensityGuard {
 /// The room kept clear at a tab strip's ends (the level's tab rows).
 pub const STRIP_EDGE: f32 = EDGE;
 
-#[cfg(feature = "native")]
+#[cfg(any(feature = "native", not(test)))]
 pub fn link_colour(tone: LinkTone) -> [f32; 4] {
     match tone {
         LinkTone::Idle => DIM,
@@ -1115,8 +1115,8 @@ pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
 /// The band across the script's cursor line.
 pub const SCRIPT_LINE: [f32; 4] = rgba(255, 255, 255, 0.035);
 
-#[cfg(feature = "native")]
 /// A semantic token's colour in the script editor.
+#[cfg(feature = "native")]
 pub fn token_colour(kind: rules::ide::TokenKind) -> [f32; 4] {
     use rules::ide::TokenKind as K;
     match kind {
@@ -1147,8 +1147,8 @@ pub fn severity_colour(severity: &str) -> [f32; 4] {
     }
 }
 
-#[cfg(feature = "native")]
 /// The script reload row's colour (`app::rules_edit::Tone`).
+#[cfg(feature = "native")]
 pub fn reload_colour(tone: crate::app::rules_edit::Tone) -> [f32; 4] {
     use crate::app::rules_edit::Tone;
     match tone {
@@ -1261,7 +1261,7 @@ pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: boo
     clicked
 }
 
-#[cfg(feature = "native")]
+#[cfg(any(feature = "native", not(test)))]
 pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
     let ink = match tone {
         LinkTone::Idle | LinkTone::View => DIM,

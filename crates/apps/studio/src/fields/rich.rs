@@ -10,15 +10,23 @@
 //! Nothing here writes: a view reads and writes through `TagDoc` (or the
 //! Scenario session) like the panel does.
 
+#[cfg(feature = "native")]
 use dear_imgui_rs::Ui;
-use map::{FourCC, TagId};
+use map::FourCC;
+#[cfg(feature = "native")]
+use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, FieldView};
 
+#[cfg(feature = "native")]
 use super::PanelState;
+#[cfg(feature = "native")]
 use crate::App;
+#[cfg(feature = "native")]
 use crate::app::Action;
+#[cfg(feature = "native")]
 use crate::ui::map_list::MapListUi;
+#[cfg(feature = "native")]
 use crate::viewport::Gpu;
 
 /// The id of the plain field panel's tab, and of the tab `tag.view` shows
@@ -29,6 +37,7 @@ pub const DATA_TAB: &str = "data";
 /// cache for its images, the field panel's state (its colour and pick
 /// dialogs, so a view's rows open the panel's own), and each view's own
 /// state.
+#[cfg(feature = "native")]
 pub struct ViewCx<'a, 'g> {
     pub gpu: &'a mut Gpu<'g>,
     pub pictures: &'a mut MapListUi,
@@ -40,6 +49,7 @@ pub struct ViewCx<'a, 'g> {
 /// How a tag view draws itself below the tab bar: the tag it shows and
 /// the actions it pushes. A view that cannot model the tag says why and
 /// leaves **Show fields** to the bar; it never draws part of a picture.
+#[cfg(feature = "native")]
 pub type DrawFn = fn(&Ui, &App, TagId, &mut ViewCx<'_, '_>, &mut Vec<Action>);
 
 /// A tag view: a tab for every tag of its groups.
@@ -50,10 +60,12 @@ pub struct TagView {
     pub label: &'static str,
     /// The groups it applies to.
     pub groups: &'static [FourCC],
+    #[cfg(feature = "native")]
     pub draw: DrawFn,
 }
 
 /// The tag views, in tab order. Each rich-editor slice adds its own.
+#[cfg(feature = "native")]
 pub const TAG_VIEWS: &[TagView] = &[
     TagView {
         id: "shader",
@@ -116,6 +128,10 @@ pub const TAG_VIEWS: &[TagView] = &[
         draw: super::model_view::placeholder,
     },
 ];
+
+/// The browser draws none of the views: a tag shows its fields there.
+#[cfg(not(feature = "native"))]
+pub const TAG_VIEWS: &[TagView] = &[];
 
 /// One tab of a tag's panel.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

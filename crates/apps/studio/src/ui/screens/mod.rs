@@ -23,7 +23,6 @@ mod pick;
 #[cfg(feature = "native")]
 mod rig;
 mod shortcuts;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod tag;
 /// Not the browser's yet: it draws `browser_world` until this names nothing
 /// the browser lacks.

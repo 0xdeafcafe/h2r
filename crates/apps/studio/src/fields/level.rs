@@ -91,7 +91,7 @@ impl PanelState {
             .collect();
         self.level.name = app
             .map_of(app.shown_of())
-            .map(|map| app.halo2_card(&map).map_or_else(|| map.clone(), |card| card.name.clone()));
+            .map(|map| app.level_name(&map));
         self.level.read = Some(read);
     }
 }

@@ -104,6 +104,7 @@ impl App {
 
     /// Open Export map... for what Save left that no package can hold
     /// (the receipt's **Export map…**).
+    #[cfg(feature = "native")]
     pub fn ask_export(&mut self) {
         self.offer_export();
     }

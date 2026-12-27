@@ -21,6 +21,10 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use serde_json::{Value, json};
 
+mod words;
+pub(crate) use words::{group_code, grouped};
+pub(super) use words::{editor_lens, open_editor, open_fields};
+
 use super::kit::button::{Button, Tone};
 use super::kit::icon::Icon;
 use super::kit::menu::{self, MenuRow};
@@ -1038,24 +1042,6 @@ fn edit_mark(app: &App, id: Option<map::TagId>, package: Option<&'static str>) -
     (!writable && mark.is_none(), mark)
 }
 
-/// Catalogues encode groups containing spaces (including sky) as eight hex digits.
-pub(crate) fn group_code(group: &str) -> map::FourCC {
-    tags::defs::parse_fourcc(&kinds::normalise_group(group)).unwrap_or(map::FourCC(*b"????"))
-}
-
-/// `n` with a comma between thousands (`25,009`).
-pub(crate) fn grouped(n: usize) -> String {
-    let digits = n.to_string();
-    let mut out = String::with_capacity(digits.len() + digits.len() / 3);
-    for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
-            out.push(',');
-        }
-        out.push(c);
-    }
-    out
-}
-
 /// The row just drawn is under the pointer: it is what Space peeks (a sound
 /// auditions instead) and it offers the hover card, with how it is changed.
 fn row_peek(ui: &Ui, app: &mut App, raw: &str, mark: Option<&'static str>, shipped: Option<&str>) {
@@ -1079,38 +1065,6 @@ fn keyboard_peek(ui: &Ui, raw: &str) {
     if let Ok(Address::Tag { key, .. }) = Address::parse(raw) {
         preview::offer_keyboard(ui, &key, "");
     }
-}
-
-pub(super) fn open_fields(app: &mut App, address: &str, map: Option<&str>) {
-    open_lens(app, address, map, "data");
-}
-
-/// The tag in its own editor (the bench's primary lens), which is the field
-/// form where its group has no other. What a click in a tag list does.
-pub(super) fn open_editor(app: &mut App, address: &str, map: Option<&str>) {
-    let Ok(parsed) = Address::parse(address) else { return };
-    open_lens(app, address, map, editor_lens(&parsed));
-}
-
-/// A scenario's primary lens is the level itself, which a tag list sits
-/// beside already, so picking its tag shows its fields.
-pub(super) fn editor_lens(address: &Address) -> &'static str {
-    match address {
-        Address::Tag { key, .. } if key.group.0 == *b"scnr" => "data",
-        _ => "primary",
-    }
-}
-
-fn open_lens(app: &mut App, address: &str, map: Option<&str>, lens: &str) {
-    let Ok(address) = Address::parse(address) else { return };
-    use crate::app::frame::Scope;
-    let scope = map.map_or(Scope::Everywhere, |map| Scope::Level(map.to_owned()));
-    app.frame.chain.open(crate::app::frame::Link {
-        address,
-        lens: lens.into(),
-        selection: None,
-        scope,
-    });
 }
 
 #[cfg(test)]

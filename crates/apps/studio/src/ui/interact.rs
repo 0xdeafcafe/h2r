@@ -632,8 +632,19 @@ pub(crate) fn system_text(ui: &Ui) -> Option<String> {
 }
 
 /// Put `text` on the system clipboard.
+#[cfg(feature = "native")]
 pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     crate::ui::console::copy_text(ui, text);
+}
+
+/// Put `text` on the clipboard: Dear ImGui's own, which other pages
+/// cannot read (`web::gated`, "Clipboard").
+#[cfg(not(feature = "native"))]
+pub(crate) fn set_system_text(ui: &Ui, text: &str) {
+    if let Ok(text) = std::ffi::CString::new(text.replace('\0', " ")) {
+        // SAFETY: the owned C string outlives the synchronous clipboard call.
+        ui.with_bound_context(|| unsafe { sys::igSetClipboardText(text.as_ptr()) });
+    }
 }
 
 // --- The Cmd+/ sheet ---

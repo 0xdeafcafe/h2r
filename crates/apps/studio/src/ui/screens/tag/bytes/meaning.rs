@@ -150,7 +150,11 @@ fn there(app: &App, b: &Bytes, id: TagId, from: u32, len: u32) -> Option<Vec<u8>
     match &b.side.against {
         Against::Disc => doc.read_disc(id, address, len),
         Against::Saved => doc.read_source(id, address, len).map(<[u8]>::to_vec),
+        #[cfg(feature = "native")]
         Against::Kept(name) => app.checkpoint_bytes(id, name, address, len),
+        // No point of a tag is kept in the browser.
+        #[cfg(not(feature = "native"))]
+        Against::Kept(_) => None,
         Against::Tag(other) => {
             let t = doc.tag(*other).filter(|t| from.checked_add(len).is_some_and(|end| end <= t.size))?;
             doc.read(*other, t.address + from, len)
@@ -357,6 +361,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     }
     // The copies of the tag itself, then the other tags of its class.
     let mut copies = vec![("The disc", Against::Disc), ("The saved tag", Against::Saved)];
+    #[cfg(feature = "native")]
     copies.extend(app.checkpoints().iter().filter(|c| c.tag == id).map(|c| (c.name.as_str(), Against::Kept(c.name.clone()))));
     let list = b.side.others.as_ref().map_or(&[][..], |(.., list)| list.as_slice());
     let on = match &b.side.against {

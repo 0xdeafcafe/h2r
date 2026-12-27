@@ -41,7 +41,9 @@ impl Studio {
 
     /// Every page the browser opens has a screen: go back to one.
     pub(super) fn old_page(&mut self, _ui: &Ui, app: &mut App, _gpu: &mut Gpu<'_>, _page: Page, _r: Rect, _actions: &mut Vec<Action>) {
-        app.show_page(Page::World);
+        if let Err(why) = app.open_world() {
+            app.error(why);
+        }
     }
 }
 

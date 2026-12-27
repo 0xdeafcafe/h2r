@@ -22,12 +22,15 @@ use scenario_edit::{BlockKind, Command, FieldType, PaletteSlot, Role};
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
 
+#[cfg(feature = "native")]
 use super::assets::DropKind;
 use super::field_clip::{self, FieldsClip};
 use super::tag_doc::{BlockOp, TagAction, TagDoc, TagEntry, TagWrite};
 use super::tag_structure::{self as structure, PasteFrom};
 use super::world_tool::WorldTool;
-use super::{Action, App, ToolKind, string_ids, tag_api, tag_tree};
+#[cfg(feature = "native")]
+use super::ToolKind;
+use super::{Action, App, string_ids, tag_api, tag_tree};
 
 /// The key that marks a clip's JSON on the system clipboard.
 pub const ENVELOPE: &str = "h2studio";
@@ -421,6 +424,7 @@ pub enum Target {
 
 /// What a dropped file is, by its extension.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg(feature = "native")]
 pub enum FileDrop {
     /// A source file that becomes a package item.
     Item(DropKind),
@@ -433,6 +437,7 @@ pub enum FileDrop {
     Refused(String),
 }
 
+#[cfg(feature = "native")]
 impl FileDrop {
     pub fn of(file: &Path) -> FileDrop {
         if let Some(kind) = DropKind::of(file) {
@@ -791,6 +796,7 @@ impl App {
     /// browsed map's): there is somewhere for the edit to go.
     fn tag_gate(&mut self) -> Result<(), String> {
         self.sync_tags();
+        #[cfg(feature = "native")]
         if let Some(why) = self.edit_refusal() {
             self.edits.open_picker();
             return Err(why.to_owned());
@@ -808,19 +814,21 @@ impl App {
         let mark = self.shown_tags().undo_len();
         self.shown_tags_mut().seal();
         self.shown_tags_mut().sorted.clear();
+        #[cfg(feature = "native")]
         let was = (mark, self.shown_tags().rev());
         let done = edit(self).and_then(|()| string_ids::keep_order(self.shown_tags_mut(), mark));
         if let Err(e) = done {
             self.shown_tags_mut().rollback(mark);
             return Err(e);
         }
+        #[cfg(feature = "native")]
         self.note_reach(self.shown_of(), was);
         self.follow_order(self.shown_of());
         if self.shown_tags().undo_len() > mark + 1 {
             self.shown_tags_mut().squash(mark, label);
         }
         self.shown_tags_mut().seal();
-        if self.tag_browse.is_none() {
+        if self.browsing().is_none() {
             self.push_tag_patches();
         }
         Ok(())
@@ -961,6 +969,7 @@ impl App {
                 field_clip::copy(self.shown_tags(), *tag, element, names).map(Clip::Fields)
             }
             Source::Tag(asset) => {
+                #[cfg(feature = "native")]
                 super::assets::AssetId::parse(asset)?;
                 if !asset.starts_with("tag:") {
                     return Err(format!("{asset} is not a tag: only a tag's path is copied"));
@@ -1583,6 +1592,7 @@ impl App {
     /// key and the maps that hold it. A drop on the viewport places it
     /// (`app::place_bring`); one on a field copies it into the open map
     /// (`bring_preview_take`), as **Bring into** does.
+    #[cfg(feature = "native")]
     pub fn foreign_tag(&self, asset: &str) -> Option<(tags::repo::TagKey, Vec<String>)> {
         if !self.session.is_open() || asset_tag(&self.tags, asset).is_ok() {
             return None;
@@ -1610,6 +1620,7 @@ impl App {
 
     /// Copy a tag another map holds into the open map: one take patch in
     /// the write target, as **Bring into** writes it.
+    #[cfg(feature = "native")]
     fn bring_dropped(&mut self, key: &tags::repo::TagKey) -> Result<String, String> {
         let map = self.loaded_map().ok_or("no level is open")?.to_owned();
         let pkg = self.patch_package(None);
@@ -1628,6 +1639,9 @@ impl App {
     /// `drop.check`) synced it.
     pub fn drop_check(&self, payload: &Payload, target: &Target) -> Result<String, String> {
         match (payload, target) {
+            #[cfg(not(feature = "native"))]
+            (Payload::Files(_), _) => Err("the browser opens files with File > Open".into()),
+            #[cfg(feature = "native")]
             (Payload::Files(files), _) => {
                 if files.is_empty() {
                     return Err("no file was dropped".into());
@@ -1647,6 +1661,7 @@ impl App {
             }
             // An object of another map is placed at once, and comes in with
             // the level's package.
+            #[cfg(feature = "native")]
             (Payload::Tag(asset), Target::Viewport { at }) if self.brings_placed(asset) => {
                 if !at.iter().all(|x| x.is_finite()) {
                     return Err("the drop point is not a finite position".into());
@@ -1664,6 +1679,7 @@ impl App {
                 ))
             }
             // A tag the open map does not hold is copied into it first.
+            #[cfg(feature = "native")]
             (Payload::Tag(asset), Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
                 if self.foreign_tag(asset).is_some() =>
             {
@@ -1690,6 +1706,11 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
+                #[cfg(not(feature = "native"))]
+                if &t.group.0 == b"char" {
+                    return Err("squads are placed in h2studio".into());
+                }
+                #[cfg(feature = "native")]
                 if &t.group.0 == b"char" {
                     if let Some(why) = self.squad_growth_off() {
                         return Err(why);
@@ -1711,6 +1732,7 @@ impl App {
                 );
                 Ok(self.with_sharing(does, asset))
             }
+            #[cfg(feature = "native")]
             (Payload::Tag(asset), Target::Surface { origin, dir, narrow }) => {
                 self.surface_plan(asset, *origin, *dir, *narrow).map(|p| p.says)
             }
@@ -1755,11 +1777,13 @@ impl App {
             self.sync_tags();
         }
         self.drop_check(payload, target)?;
+        #[cfg(feature = "native")]
         if let (Payload::Tag(asset), Target::Viewport { at }) = (payload, target)
             && self.brings_placed(asset)
         {
             return self.drop_brought(asset, *at);
         }
+        #[cfg(feature = "native")]
         if let Payload::Tag(asset) = payload
             && matches!(target, Target::Field { .. } | Target::List { .. } | Target::Viewport { .. })
             && let Some((key, _)) = self.foreign_tag(asset)
@@ -1767,6 +1791,7 @@ impl App {
             return self.bring_dropped(&key);
         }
         match (payload, target) {
+            #[cfg(feature = "native")]
             (Payload::Files(files), target) => {
                 let package = match target {
                     Target::Window { package } => package.clone(),
@@ -1795,6 +1820,7 @@ impl App {
                 let t = asset_tag(&self.tags, asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
+                #[cfg(feature = "native")]
                 if &group.0 == b"char" {
                     let character = Some(t.name.clone());
                     // It faces the camera.
@@ -1832,12 +1858,14 @@ impl App {
                     .apply(Command { label: format!("place {name}"), ops, merge: None })
                     .map_err(|e| e.to_string())?;
                 self.session.select(Some((kind, index)));
+                #[cfg(feature = "native")]
                 self.palette_placed(&[asset.strip_prefix("tag:").unwrap_or(asset).to_owned()]);
                 Ok(format!(
                     "placed {name} as {kind:?} {index} at {:.2}, {:.2}, {:.2}",
                     at[0], at[1], at[2]
                 ))
             }
+            #[cfg(feature = "native")]
             (Payload::Tag(asset), Target::Surface { origin, dir, narrow }) => {
                 self.surface_apply(asset, *origin, *dir, *narrow)
             }
@@ -1900,6 +1928,7 @@ impl App {
 
     /// The tool whose unsaved edits a drop would lose: a dropped map
     /// replaces the open one, a dropped variant the open variant.
+    #[cfg(feature = "native")]
     pub(super) fn drop_discards(&self, payload: &Payload) -> Option<ToolKind> {
         let Payload::Files(files) = payload else {
             return None;
@@ -1917,6 +1946,7 @@ impl App {
     /// [`Action::StepOut`]: leave the innermost thing. Edit mode first,
     /// then the selection (placements, a volume), then the picked BSP
     /// area, then the tool in hand: Select is under them all.
+    #[cfg(feature = "native")]
     pub(super) fn step_out(&mut self) {
         if self.path_tool.on {
             return self.desk_mut().path_step_out();
@@ -1987,6 +2017,7 @@ impl App {
         let _ = self.take_world_tool(WorldTool::Select);
     }
 
+    #[cfg(feature = "native")]
     fn step_out_of_geometry(&mut self) {
         use super::bsp_edit::BspAction;
         use super::bsp_whole::{WholeAction, WholeSelect};

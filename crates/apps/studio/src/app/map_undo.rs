@@ -20,6 +20,7 @@ enum Stack {
     /// The tag document's.
     Tags,
     /// The level's events, in the open script.
+    #[cfg(feature = "native")]
     Events,
 }
 
@@ -29,6 +30,7 @@ impl App {
         [
             (Stack::Placements, self.session.step_serial()),
             (Stack::Tags, self.tags.newest_step()),
+            #[cfg(feature = "native")]
             (Stack::Events, self.events_newest()),
         ]
         .into_iter()
@@ -43,6 +45,7 @@ impl App {
         [
             (Stack::Placements, placements),
             (Stack::Tags, self.tags.oldest_undone(floor)),
+            #[cfg(feature = "native")]
             (Stack::Events, self.events_undone(floor)),
         ]
         .into_iter()
@@ -76,6 +79,7 @@ impl App {
                 }
                 done
             }
+            #[cfg(feature = "native")]
             Stack::Events => {
                 let label = self.events_step(undo);
                 if let Some(label) = label {

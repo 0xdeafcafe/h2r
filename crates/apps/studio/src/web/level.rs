@@ -9,7 +9,7 @@ use h2_web::scenario::Session;
 use scenario_edit::{SaveJob, Saved};
 
 use super::shell::Tone;
-use crate::app::shell::{LinkPage, Page};
+use crate::app::shell::LinkPage;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::Studio;
@@ -28,7 +28,9 @@ pub struct Level {
 
 impl Level {
     pub fn on(session: Session) -> Self {
-        Self { app: App::on(session), told: 0, saving: None }
+        let mut app = App::new();
+        app.open_level(session);
+        Self { app, told: 0, saving: None }
     }
 
     pub fn session(&self) -> &Session {
@@ -76,12 +78,13 @@ impl Level {
 
     /// Bring the level's own page to the front.
     pub fn show(&mut self) {
-        self.app.show_page(Page::World);
+        // It is refused only while no level is open.
+        let _ = self.app.open_world();
     }
 
     /// Bring the list of keys to the front.
     pub fn show_keys(&mut self) {
-        self.app.show_page(Page::Link(LinkPage::Shortcuts));
+        self.app.open_tool_page(LinkPage::Shortcuts);
     }
 
     /// What was logged since it was last asked, for the window's log.

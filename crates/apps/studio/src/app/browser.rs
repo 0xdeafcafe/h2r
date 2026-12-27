@@ -1,6 +1,7 @@
-//! The browser build's `app`: the parts of the native one that the level
-//! and the new shell are made of, and an [`App`] that holds the open level
-//! and nothing else (docs/apps/studio-web/viewport-desk.md, "The shell").
+//! The browser build's `app`: the parts of the native one that the level,
+//! the tags and the new shell are made of, and an [`App`] that holds the open
+//! map's level and its tags (docs/apps/studio-web/viewport-desk.md, "The
+//! shell").
 //!
 //! A module here is the native build's own file. What this file writes
 //! itself is what the native `App` does through documents the browser does
@@ -24,51 +25,68 @@ use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
+pub mod byte_map;
+pub mod crumbs;
 mod editing;
+pub mod edit_lines;
+pub mod field_addr;
+pub mod field_clip;
+pub mod field_range;
+pub mod field_units;
+pub mod frame;
+pub mod graph;
+pub mod index_links;
+pub mod interact;
+pub mod kinds;
+pub mod level_tab;
+pub mod level_values {
+    mod words;
+    pub use words::{FieldValues, ListLevel, Reach, Stamp, from_word, label, word};
+}
+pub mod live;
 pub mod log;
+pub mod map_tags;
+mod map_undo;
 pub mod mesh_tool;
+pub mod navigation;
+pub mod package_journal;
 pub mod panes;
+pub mod shared_refs;
 pub mod shortcuts;
+pub mod string_ids;
+pub mod tag_api;
+pub mod tag_changes;
+pub mod tag_doc;
+pub mod tag_record;
+pub mod tag_run;
+pub mod tag_shared;
+pub mod tag_structure;
+pub mod tag_tree;
+pub mod tag_view;
 pub mod world_tool;
+
+/// Which of the open map's documents an edit is of.
+pub mod edit_target {
+    pub use super::tag_run::TagsOf;
+}
 
 /// The window's pages, by the native build's names.
 pub mod shell {
     pub(crate) mod page;
-    pub use page::{Doc, LinkPage, Page};
+    pub use super::pages::{Tab, Tabs};
+    pub use page::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 }
 
-/// What the window's frame keeps, as far as the browser has it: the native
-/// build's names (`app::frame::Frame`), for `ui::shell`.
-pub mod frame {
-    use super::panes::Panes;
-
-    #[derive(Default)]
-    pub struct Frame {
-        pub panes: Panes,
-        pub widths: Widths,
-        pub panel: Panel,
-        pub library: Library,
-    }
-
-    #[derive(Default)]
-    pub struct Widths {
-        /// How tall the panes at the foot were dragged.
-        pub drawer: Option<f32>,
-    }
-
-    /// Nothing locks the layout here.
-    #[derive(Default)]
-    pub struct Panel {
-        pub locked: bool,
-    }
-
-    /// There is no tag library beside a level here.
-    #[derive(Default)]
-    pub struct Library {
-        pub focus: bool,
-        pub inside: bool,
-    }
-}
+#[path = "browser/disc.rs"]
+pub mod disc;
+#[path = "browser/documents.rs"]
+mod documents;
+#[path = "browser/links.rs"]
+pub mod links;
+#[path = "browser/pages.rs"]
+mod pages;
+#[path = "browser/patch_lines.rs"]
+mod patch_lines;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
@@ -82,7 +100,10 @@ pub mod map_pack {
 }
 
 use log::{Log, LogLine};
-use shell::{Doc, LinkPage, Page};
+pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
+pub(crate) use navigation::SelectionRevision;
+pub use shell::Doc;
+pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
 
 /// One command. Each does what the native build's of its name does.
 #[derive(Clone, Debug, PartialEq)]
@@ -110,6 +131,26 @@ pub enum Action {
     Duplicate,
     SetFlySpeed(f32),
     SetLayers(Layers),
+    Tag(TagAction),
+    Structure(tag_structure::Command),
+    Disc(disc::DiscAction),
+    Clipboard(interact::ClipAction),
+    Drop { payload: interact::Payload, target: interact::Target },
+    Navigate(NavAction),
+    Go(shell::Dest),
+    /// Bring a tag's tab to the front, opening it.
+    OpenDoc(Doc),
+    /// Open a tag in a tab behind the one in front.
+    OpenTagBeside(map::TagId),
+    FocusDoc(Doc),
+    CloseDoc(Doc),
+    /// Keep a preview tab (`true`), or make a kept one a preview.
+    PinDoc(Doc, bool),
+    CloseBatch(Option<Doc>, shell::CloseBatch),
+    ReopenClosed,
+    /// A step of one document's own edits.
+    UndoDoc(Doc),
+    RedoDoc(Doc),
 }
 
 /// Why [`App::perform`] did not do what was asked.
@@ -130,7 +171,12 @@ impl std::fmt::Display for Refused {
 /// The number the next level opened gets.
 static LEVELS: AtomicU64 = AtomicU64::new(1);
 
-/// The open level and the state of the window that shows it.
+fn next_level() -> u64 {
+    LEVELS.fetch_add(1, Ordering::Relaxed)
+}
+
+/// The open map's level and tags, and the state of the window that shows
+/// them. One is made with the page and outlives every map opened in it.
 pub struct App {
     /// Which level this is: no two opened share one.
     pub level: u64,
@@ -145,15 +191,32 @@ pub struct App {
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
     log: Log,
     fly_speed: f32,
-    page: Page,
+    /// The open map's tags and their edits.
+    pub tags: TagDoc,
+    /// Each tag tab's view: its search, its open lists, its scroll.
+    pub tag_views: tag_view::TagViews,
+    /// The tag form's settings.
+    pub tag_fields: crate::fields::Settings,
+    /// What the edits of the tags left to say.
+    pub(crate) edits: documents::Edits,
+    pub(crate) interact: interact::Interact,
+    pub(crate) tag_run: Option<tag_record::Run>,
+    tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
+    pub nav: NavHistory,
+    doc_trail: navigation::DocTrail,
+    tabs: shell::Tabs,
+    /// The open map's name.
+    map: Option<String>,
+    /// The tags opened of late, the latest first.
+    recent: Vec<map::TagId>,
 }
 
 impl App {
-    /// The window on the level `session` has open.
-    pub fn on(session: Session) -> Self {
+    /// The window with no map open.
+    pub fn new() -> Self {
         Self {
-            level: LEVELS.fetch_add(1, Ordering::Relaxed),
-            session,
+            level: next_level(),
+            session: Session::new(),
             layers: Layers::default(),
             tool_options: ToolOptions::default(),
             world: Default::default(),
@@ -161,22 +224,18 @@ impl App {
             highlighted: BTreeSet::new(),
             log: Log::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
-            page: Page::World,
-        }
-    }
-
-    pub fn front_page(&self) -> Page {
-        self.page
-    }
-
-    pub fn show_page(&mut self, page: Page) {
-        self.page = page;
-    }
-
-    /// Leave tool `page` for the level.
-    pub fn close_tool_page(&mut self, page: LinkPage) {
-        if self.page == Page::Link(page) {
-            self.page = Page::World;
+            tags: TagDoc::new(tags::registry::Registry::builtin()),
+            tag_views: Default::default(),
+            tag_fields: Default::default(),
+            edits: Default::default(),
+            interact: Default::default(),
+            tag_run: None,
+            tag_homes: Default::default(),
+            nav: Default::default(),
+            doc_trail: Default::default(),
+            tabs: Default::default(),
+            map: None,
+            recent: Vec::new(),
         }
     }
 
@@ -191,7 +250,7 @@ impl App {
 
     /// What the status bar says of the last command, while it is news.
     pub fn said(&self) -> Option<&str> {
-        self.log.status_for(Some(Doc::Map)).map(|s| s.text())
+        self.log.status_for(Some(self.log_doc())).map(|s| s.text())
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
@@ -202,21 +261,19 @@ impl App {
         self.log_mut().error(msg);
     }
 
+    /// The document a line is logged for: the tag in front, else the level.
+    fn log_doc(&self) -> Doc {
+        self.front_tag_doc().map_or(Doc::Map, Doc::Tag)
+    }
+
     fn log_mut(&mut self) -> &mut Log {
-        self.log.front = Some(Doc::Map);
+        self.log.front = Some(self.log_doc());
         &mut self.log
     }
 
     /// Logs an error; the caller logs success its own way.
     fn ok_or_log<T>(&mut self, r: scenario_edit::Result<T>) -> Option<T> {
         r.map_err(|e| self.error(e.to_string())).ok()
-    }
-
-    /// Changes what is selected with `pick`, or logs why it did nothing.
-    /// There is no Back to keep a step for, and no sky to let go of.
-    fn picking<T>(&mut self, _taken: bool, pick: impl FnOnce(&mut Session) -> scenario_edit::Result<T>) -> Option<T> {
-        let made = pick(&mut self.session);
-        self.ok_or_log(made)
     }
 
     fn set_highlighted_uses(&mut self, placements: Vec<(BlockKind, usize)>) {
@@ -237,13 +294,13 @@ impl App {
     pub fn dispatch(&mut self, action: Action) {
         match action {
             Action::Undo => {
-                if !self.session.undo() {
-                    self.info("Nothing to undo");
+                if !self.map_step(true) {
+                    self.edit_nothing(true);
                 }
             }
             Action::Redo => {
-                if !self.session.redo() {
-                    self.info("Nothing to redo");
+                if !self.map_step(false) {
+                    self.edit_nothing(false);
                 }
             }
             Action::Select(entry) => self.pick_entry(entry),
@@ -269,6 +326,52 @@ impl App {
             Action::Duplicate => self.duplicate_picked(),
             Action::SetFlySpeed(speed) => self.set_fly_speed(speed),
             Action::SetLayers(layers) => self.layers = layers,
+            Action::Tag(action) => self.run_map_tag(action),
+            Action::Structure(command) => self.run_structure(command),
+            Action::Clipboard(action) => self.run_clip(action),
+            Action::Drop { payload, target } => self.run_drop(payload, target),
+            Action::Navigate(action) => {
+                if let Err(why) = self.go_to_tag(action) {
+                    self.error(why);
+                }
+            }
+            Action::Go(dest) => {
+                if let Err(why) = self.go(dest) {
+                    self.error(why);
+                }
+            }
+            Action::Disc(action) => {
+                if let Err(why) = self.run_disc(action) {
+                    self.error(why);
+                }
+            }
+            Action::UndoDoc(doc) => self.step_doc(doc, true),
+            Action::RedoDoc(doc) => self.step_doc(doc, false),
+            tab => self.dispatch_tab(tab),
+        }
+        // An edited tag's tab is kept: the next tag previewed does not take it.
+        if let Some(doc) = self.front_doc().filter(|&d| self.doc_dirty(d)) {
+            self.pin_doc(doc);
+        }
+    }
+
+    /// [`Self::dispatch`], by the name the native build's own commands call
+    /// it.
+    fn run(&mut self, action: Action) {
+        self.dispatch(action);
+    }
+
+    /// One step of `doc`'s own edits: a tag's, else the map's.
+    fn step_doc(&mut self, doc: Doc, undo: bool) {
+        let Doc::Tag(id) = doc else {
+            return self.dispatch(if undo { Action::Undo } else { Action::Redo });
+        };
+        let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
+        self.push_tag_patches();
+        match step {
+            Ok(Some(what)) => self.info(format!("{} {what} in {}", if undo { "undid" } else { "redid" }, self.doc_title(doc))),
+            Ok(None) => self.edit_nothing(undo),
+            Err(why) => self.error(why),
         }
     }
 

@@ -51,6 +51,8 @@ decline = ["native", "dep:term-core", "dep:term-keys"]
 web = [
     # The kit's node graph lays out with the first, and marks are lettered with the second.
     "dep:shader-edit", "dep:ab_glyph",
+    # The changes of a tag: their records and the sums of their payloads.
+    "dep:serde", "dep:content-hash",
     "dear-imgui-rs/wasm",
     "dear-imgui-rs/wasm-font-atlas-experimental",
     "dear-imgui-wgpu/webgpu",

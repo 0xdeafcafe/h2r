@@ -6,7 +6,7 @@
 
 use dear_imgui_rs::{PopupQueryFlags, Ui};
 
-use crate::app::shell::{LinkPage, Page};
+use crate::app::shell::Page;
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App};
@@ -15,47 +15,23 @@ use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
+pub(crate) mod interact;
+pub(crate) mod library {
+    pub(crate) mod words;
+    pub(crate) use words::*;
+}
 pub mod map_list;
 pub(crate) mod screens;
 pub(crate) mod shell;
+pub mod tags;
 
 /// What the kit and the viewport use of the native controls.
-pub mod controls {
-    pub mod overlay;
-    pub mod popup_anchor;
-
-    pub(crate) use overlay::card_keep_out;
-    pub use overlay::{OverlayText, check_overlay, fit_text, overlay_texts, record_overlay, record_overlay_block};
-    pub use popup_anchor::{
-        begin_popup_below, context_menu, enter_pressed, next_popup_at, next_popup_size, next_popup_under_right, open_popup_below, open_popup_from,
-    };
-}
+pub mod controls;
 
 /// A part of the window.
 pub(crate) mod frame {
     pub(crate) mod rect;
     pub(crate) use rect::{PANE, Rect, pinned};
-}
-
-pub(crate) mod interact {
-    use dear_imgui_rs::Ui;
-
-    mod keys;
-    pub(crate) use keys::{key_of, pressed};
-
-    /// The pinch since it was last taken: a page gets none of its own.
-    pub(crate) fn pinch_take() -> f32 {
-        0.0
-    }
-
-    /// Put `text` on the clipboard: Dear ImGui's own, which other pages
-    /// cannot read (`web::gated`, "Clipboard").
-    pub(crate) fn set_system_text(ui: &Ui, text: &str) {
-        if let Ok(text) = std::ffi::CString::new(text.replace('\0', " ")) {
-            // SAFETY: the owned C string outlives the synchronous clipboard call.
-            ui.with_bound_context(|| unsafe { dear_imgui_rs::sys::igSetClipboardText(text.as_ptr()) });
-        }
-    }
 }
 
 /// The window's state that outlives a level.
@@ -67,6 +43,12 @@ pub(crate) struct Studio {
     shell: shell::Shell,
     /// What the shell leaves for its status bar.
     chrome: shell::chrome::Chrome,
+    /// The tags' form and its panes.
+    pub(crate) tags: tags::TagsUi,
+    /// The card of the tag under the pointer.
+    card: tags::preview::Card,
+    /// A menu or a dialog was open in the frame before.
+    popup: bool,
 }
 
 impl Studio {
@@ -77,6 +59,9 @@ impl Studio {
             map_list: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
+            tags: Default::default(),
+            card: Default::default(),
+            popup: false,
         }
     }
 
@@ -85,10 +70,19 @@ impl Studio {
     pub(crate) fn frame(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: frame::Rect) {
         kit::icon::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
+        app.sync_chain();
+        let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
+        if let Some(text) = app.take_clipboard_text() {
+            interact::set_system_text(ui, &text);
+        }
+        interact::begin_frame(popup);
+        // A popup can have closed on Escape before the frame starts.
+        self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::new();
         self.keys(ui, app, &mut actions);
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
+        self.card.draw(ui, app);
         kit::end_frame(ui);
         for action in actions {
             app.dispatch(action);
@@ -141,8 +135,7 @@ impl Studio {
             }
             let Some(command) = shortcuts::resolve(Context::Viewport, chord) else { continue };
             match command {
-                Command::CheatSheet if world => app.show_page(Page::Link(LinkPage::Shortcuts)),
-                Command::CheatSheet => app.close_tool_page(LinkPage::Shortcuts),
+                Command::CheatSheet => interact::toggle_sheet(app),
                 _ if !world => {}
                 Command::Take(tool) => app.press_world_tool(tool, ui.time()),
                 Command::Along(axis) => {
