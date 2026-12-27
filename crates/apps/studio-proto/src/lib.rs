@@ -708,6 +708,9 @@ pub mod method {
     pub const MAP_NEW: &str = "map.new";
     pub const MAP_COMPOSE: &str = "map.compose";
     pub const MAP_FORK: &str = "map.fork";
+    /// The copy of a map others build from its recipe
+    /// (docs/apps/studio/shared-recipes.md).
+    pub const MAP_SHARE: &str = "map.share";
     pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists

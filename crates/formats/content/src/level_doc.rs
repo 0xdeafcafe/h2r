@@ -247,6 +247,103 @@ pub struct Level {
     pub blocks: Vec<Rows>,
 }
 
+impl Level {
+    /// The level of a second build of a map, with its rows named by those
+    /// of `source`, another build of it: so that [`LevelDoc::of`] says what
+    /// takes the one to the other. A row that is the same is `source`'s, one
+    /// of the same thing in the same place of the list is that one changed,
+    /// and any other is added. The palettes lead with `source`'s entries and
+    /// have no more after them than the rows use.
+    pub fn over(self, source: &Level) -> Result<Level, String> {
+        if self.blocks.len() != source.blocks.len() {
+            return Err("the two levels do not have the same lists".into());
+        }
+        let mut blocks = Vec::with_capacity(self.blocks.len());
+        for (shape, (rows, was)) in shapes().iter().zip(self.blocks.into_iter().zip(&source.blocks)) {
+            blocks.push(rows.over(shape, was)?);
+        }
+        Ok(Level { names: self.names, blocks })
+    }
+}
+
+impl Rows {
+    fn over(mut self, shape: &Shape, source: &Rows) -> Result<Rows, String> {
+        let what = shape.fields.iter().find(|f| f.role == Role::PaletteIndex);
+        let what = what.filter(|_| shape.palette.is_some()).map(|f| f.offset as usize..(f.offset + f.ty.size()) as usize);
+        let mut palette = source.palette.clone();
+        if let Some(at) = &what {
+            for (i, e) in self.elements.iter_mut().enumerate() {
+                let n = index_at(&e.bytes[at.clone()]);
+                let Some(tag) = usize::try_from(n).ok().and_then(|n| self.palette.get(n)) else { continue };
+                let place = palette.iter().position(|p| p == tag).unwrap_or(palette.len());
+                if place == palette.len() {
+                    if tag.is_none() {
+                        return Err(format!("{} {i} is of a thing that has no name", shape.name));
+                    }
+                    palette.push(tag.clone());
+                }
+                let to = i32::try_from(place).ok().and_then(|n| index_bytes(n, at.len()));
+                let to = to.ok_or_else(|| format!("the {} palette is full", shape.name))?;
+                e.bytes[at.clone()].copy_from_slice(&to);
+            }
+        }
+        // The same row, its inner list (named by a row of its own map) aside.
+        let same = |a: &Element, b: &Element| a.bytes == b.bytes && a.refs == b.refs && a.texts == b.texts;
+        let mut used = vec![false; source.elements.len()];
+        let mut ids: Vec<Option<u32>> = vec![None; self.elements.len()];
+        let kind = |e: &Element| what.clone().map(|at| e.bytes[at].to_vec());
+        for pass in 0..3 {
+            for (i, e) in self.elements.iter().enumerate() {
+                if ids[i].is_some() {
+                    continue;
+                }
+                let free = |j: usize, fits: bool| (fits && !used[j]).then_some(j);
+                let found = match (pass, source.elements.get(i)) {
+                    (0, Some(own)) => free(i, same(own, e)),
+                    (1, _) => (0..used.len()).find(|&j| !used[j] && same(&source.elements[j], e)),
+                    (2, Some(own)) => free(i, kind(own) == kind(e)),
+                    _ => None,
+                };
+                if let Some(j) = found {
+                    used[j] = true;
+                    ids[i] = Some(j as u32);
+                }
+            }
+        }
+        // An inner list is that of the row it was, wherever that is.
+        let own: Vec<Option<u32>> = ids.clone();
+        for (i, e) in self.elements.iter_mut().enumerate() {
+            for from in e.lists.values_mut() {
+                let row = own.get(*from as usize).copied().flatten();
+                *from = row.ok_or_else(|| {
+                    format!("{} {i} has pathfinding references no row of the other build has", shape.name)
+                })?;
+            }
+        }
+        let ids = ids.iter().enumerate().map(|(i, id)| id.map_or(RowId::Added(i as u32), RowId::Source));
+        Ok(Rows { ids: ids.collect(), elements: self.elements, palette })
+    }
+}
+
+/// A palette index as a row has it, and as bytes.
+fn index_at(bytes: &[u8]) -> i64 {
+    match *bytes {
+        [a] => i64::from(a),
+        [a, b] => i64::from(i16::from_le_bytes([a, b])),
+        [a, b, c, d] => i64::from(i32::from_le_bytes([a, b, c, d])),
+        _ => -1,
+    }
+}
+
+fn index_bytes(n: i32, size: usize) -> Option<Vec<u8>> {
+    match size {
+        1 => u8::try_from(n).ok().map(|n| vec![n]),
+        2 => i16::try_from(n).ok().map(|n| n.to_le_bytes().to_vec()),
+        4 => Some(n.to_le_bytes().to_vec()),
+        _ => None,
+    }
+}
+
 const NAME_TEXT: usize = 0x20;
 
 fn name_text(entry: &[u8]) -> Option<&str> {

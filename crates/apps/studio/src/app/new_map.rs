@@ -141,6 +141,7 @@ impl App {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
         }
+        self.held_by_sharing()?;
         let mut req = Request::new(title, kind).map_err(|e| e.to_string())?;
         if let Some(why) = self.new_map_refusal_for(&template, kind) {
             self.new_map_error = Some(why.clone());
@@ -269,6 +270,7 @@ impl App {
         if self.new_map.is_some() {
             return Err("a new map is already building".into());
         }
+        self.held_by_sharing()?;
         let source = self.source.as_ref().ok_or_else(|| {
             "Open your Halo 2 disc first: a rebuilt map reads the shared caches from it.".to_owned()
         })?;

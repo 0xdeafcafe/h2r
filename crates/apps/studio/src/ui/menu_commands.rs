@@ -19,6 +19,7 @@ impl Studio {
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            ShareMap => app.share_map_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
             CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
@@ -95,6 +96,7 @@ impl Studio {
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
+            ShareMap => app.run_share_map(),
             // The scenario closes here, not from the strip: World is pinned
             // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
             // asked about first.

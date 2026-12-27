@@ -303,7 +303,7 @@ fn publish_pack(
         Err(e) => return Err(e),
     }
     for package in packages {
-        let answer = publish_member(client, &me, &package.dir, None, None, Some(&id))?;
+        let answer = publish_member(client, &me, &package.dir, None, None, Some(&id), false)?;
         if !answer.missing.is_empty() {
             bail!(
                 "{} still has missing layers: {:?}",

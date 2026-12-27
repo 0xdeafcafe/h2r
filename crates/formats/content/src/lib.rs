@@ -23,6 +23,7 @@
 //!   take as their base.
 //! - [`disc_mark`]: the mark on what is built from the player's own disc,
 //!   and the ways off the machine it is refused.
+//! - [`map_recipe`]: what of such a map is shared instead.
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,
 //!   read from the Map Pack and built for new maps.
 //!
@@ -39,6 +40,7 @@ pub mod level_doc;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;
+pub mod map_recipe;
 /// The names a new map's package and a campaign's folder use on disk,
 /// shared by the game and the commands that write them.
 pub mod names;
