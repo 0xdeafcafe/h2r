@@ -37,6 +37,7 @@ use crate::app::model_damage::edit::Edit;
 use crate::app::model_damage::hit::{Blow, Hurt};
 use crate::app::model_damage::plan::{Plan, State};
 use crate::app::model_damage::damage_of;
+use crate::app::model_view::bench::Bench;
 use crate::app::model_view::{Preset, Setup, SetupEdit, Shading};
 use crate::app::shell::Page;
 use crate::app::{Action, App, Doc};
@@ -60,16 +61,6 @@ const WITH_W: f32 = 150.0;
 const LEFT_W: f32 = 64.0;
 const SHOW_W: f32 = 72.0;
 
-/// What the screen is set up for.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-enum Bench {
-    #[default]
-    Looks,
-    Damage,
-    Shape,
-    Bumps,
-}
-
 const BENCHES: [(&str, &str); 4] = [
     ("Looks", "Which version of each part it wears, and what it carries. 1"),
     ("Damage", "How much each part holds, and what happens as it wears down. 2"),
@@ -79,15 +70,10 @@ const BENCHES: [(&str, &str); 4] = [
 
 /// A render model by itself has no looks or damage, and bumps into nothing.
 const PLAIN: [(&str, &str); 2] = [("Model", "The model as it is. 1"), BENCHES[2]];
-const PLAIN_BENCHES: [Bench; 2] = [Bench::Looks, Bench::Shape];
 
-impl Bench {
-    const ALL: [Self; 4] = [Self::Looks, Self::Damage, Self::Shape, Self::Bumps];
-
-    /// The pane it works in.
-    fn pane(self) -> &'static str {
-        ["looks", "damage", "wrap", "bumps"][self as usize]
-    }
+/// The pane a bench works in.
+fn pane_of(bench: Bench) -> &'static str {
+    ["looks", "damage", "wrap", "bumps"][bench as usize]
 }
 
 /// The model as it is this frame.
@@ -285,18 +271,11 @@ fn blank_tag(app: &App) -> Option<TagId> {
 
 impl Model {
     fn bench(&self, app: &App) -> Bench {
-        let state = &app.model_view.state;
-        match (state.shape, state.bumps, state.show_damage) {
-            (true, ..) => Bench::Shape,
-            (_, true, _) => Bench::Bumps,
-            (.., true) => Bench::Damage,
-            _ => Bench::Looks,
-        }
+        app.model_view.state.bench()
     }
 
     fn go_to(&mut self, app: &mut App, bench: Bench) {
-        let state = &mut app.model_view.state;
-        (state.shape, state.bumps, state.show_damage) = (bench == Bench::Shape, bench == Bench::Bumps, bench == Bench::Damage);
+        app.model_view.state.set_bench(bench);
     }
 
     /// What is in front, read once a frame before any part draws.
@@ -344,7 +323,12 @@ impl Model {
         if self.was != bench {
             self.was = bench;
             self.desk.go = true;
-            cx.show_pane(bench.pane());
+            cx.show_pane(pane_of(bench));
+        }
+        // An agent's call changes it too.
+        self.lay.ways.look = cx.app.model_view.wearing.look;
+        if cx.app.model_view.wrap_asked() {
+            cx.show_pane("wrap");
         }
         Some(facts)
     }
@@ -379,7 +363,7 @@ impl Model {
             return;
         }
         for (key, bench) in [Key::Key1, Key::Key2, Key::Key3, Key::Key4].into_iter().zip(Bench::ALL) {
-            if ui.is_key_pressed(key) && (f.setup.target.hlmt.is_some() || PLAIN_BENCHES.contains(&bench)) {
+            if ui.is_key_pressed(key) && Bench::of(f.setup.target.hlmt.is_none()).contains(&bench) {
                 self.go_to(cx.app, bench);
             }
         }
@@ -632,6 +616,7 @@ impl Screen for Model {
                 } else {
                     self.lay.draw(cx, f, &self.desk, piece);
                 }
+                cx.app.model_view.wearing.look = self.lay.ways.look;
             }
             "clips" => self.clips.draw(cx, f),
             "port" => self.port.draw(cx, f),
@@ -681,9 +666,9 @@ impl Screen for Model {
                 let bench = self.bench(cx.app);
                 let alone = f.setup.target.hlmt.is_none();
                 if alone {
-                    let on = PLAIN_BENCHES.iter().position(|b| *b == bench).unwrap_or(0);
+                    let on = Bench::PLAIN.iter().position(|b| *b == bench).unwrap_or(0);
                     if let Some(n) = tabs::switch(ui, "model-bench", &PLAIN, on) {
-                        self.go_to(cx.app, PLAIN_BENCHES[n]);
+                        self.go_to(cx.app, Bench::PLAIN[n]);
                     }
                 } else if let Some(n) = tabs::switch(ui, "model-bench", &BENCHES, bench as usize) {
                     self.go_to(cx.app, Bench::ALL[n]);
@@ -771,11 +756,11 @@ mod tests {
 
     #[test]
     fn each_bench_has_its_words_and_its_pane() {
-        assert_eq!(Bench::ALL.map(Bench::pane), ["looks", "damage", "wrap", "bumps"]);
+        assert_eq!(Bench::ALL.map(pane_of), ["looks", "damage", "wrap", "bumps"]);
         for (n, bench) in Bench::ALL.into_iter().enumerate() {
             assert_eq!(bench as usize, n);
         }
-        for (n, bench) in PLAIN_BENCHES.into_iter().enumerate() {
+        for (n, bench) in Bench::PLAIN.into_iter().enumerate() {
             assert!(bench == Bench::Looks || PLAIN[n] == BENCHES[bench as usize]);
         }
     }

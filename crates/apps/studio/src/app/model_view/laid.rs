@@ -6,6 +6,7 @@
 //! each, so every picture of a material lies the same way but for how often
 //! it repeats.
 
+use std::cell::OnceCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -16,6 +17,7 @@ use scenario_edit::native_view::preview::{Matrix, Piece};
 use scenario_edit::scene::{BitmapRole, bitmap_role, shader_bitmaps};
 use shader_edit::instance::{Lane, ShaderTag, Slot, SlotKind, SlotValue};
 
+use super::depth::{Depth, Place};
 use super::{BACKGROUND, Posed, pick, project, raster};
 use crate::app::map_pack::Picture;
 use crate::app::{App, tag_api};
@@ -230,6 +232,13 @@ impl Laid {
         }
     }
 
+    /// Where `faces` lie on the picture, in pixels.
+    pub fn lie(&self, faces: &[u32]) -> Vec<[[f32; 2]; 3]> {
+        let size = self.size.map(|v| v as f32);
+        let on = faces.iter().filter_map(|n| self.unwrap.on_picture(self.index(*n)?));
+        on.map(|uv| uv.map(|p| [p[0] * size[0], p[1] * size[1]])).collect()
+    }
+
     /// The lines round `face`, or round its piece, on the picture in pixels.
     pub fn round(&self, face: u32, whole: bool) -> Vec<Line> {
         let Some(n) = self.index(face) else { return Vec::new() };
@@ -242,7 +251,8 @@ impl Laid {
 }
 
 /// The faces of a posed model where they are, to find one under the pointer
-/// and to draw round it.
+/// and to draw round it. One is looked at from one place: a model that is
+/// turned gets another.
 pub struct Skinned {
     points: Vec<[f32; 3]>,
     rest: Vec<[f32; 3]>,
@@ -250,6 +260,8 @@ pub struct Skinned {
     /// The number and the material of each of them.
     of: Vec<(u32, u16)>,
     by: HashMap<u32, usize>,
+    /// Where its points are in the picture, and what is in front there.
+    view: OnceCell<(Vec<Option<Place>>, Depth)>,
 }
 
 impl Skinned {
@@ -263,7 +275,25 @@ impl Skinned {
         let held = points.len().min(rest.len()) as u32;
         let (of, faces): (Vec<_>, Vec<_>) = triangles.into_iter().filter(|(_, t, _)| t.iter().all(|i| *i < held)).map(|(n, t, m)| ((n, m), t)).unzip();
         let by = of.iter().enumerate().map(|(i, (n, _))| (*n, i)).collect();
-        Self { points, rest, faces, of, by }
+        Self { points, rest, faces, of, by, view: OnceCell::new() }
+    }
+
+    fn view(&self, camera: &Camera, aspect: f32) -> &(Vec<Option<Place>>, Depth) {
+        self.view.get_or_init(|| {
+            let at: Vec<_> = self.points.iter().map(|&p| project(camera, aspect, p)).collect();
+            let faces = self.faces.iter().filter_map(|f| Some([at[f[0] as usize]?, at[f[1] as usize]?, at[f[2] as usize]?]));
+            let depth = Depth::new(aspect, faces);
+            (at, depth)
+        })
+    }
+
+    /// `faces` as `camera` sees them, 0 to 1 from the top left. One that is
+    /// behind the model is left out.
+    pub fn front(&self, faces: &[u32], camera: &Camera, aspect: f32) -> Vec<[[f32; 2]; 3]> {
+        let (at, depth) = self.view(camera, aspect);
+        let held = faces.iter().filter_map(|n| self.faces.get(*self.by.get(n)?));
+        let there = held.filter_map(|f| Some([at[f[0] as usize]?, at[f[1] as usize]?, at[f[2] as usize]?]));
+        there.filter(|c| depth.sees_middle(c)).map(|c| c.map(|(p, _)| p)).collect()
     }
 
     /// The face nearest the eye under `at` (0 to 1 from the top left), its
@@ -296,10 +326,12 @@ impl Skinned {
         alone.into_iter().map(|at| sides[at]).collect()
     }
 
-    /// `rim` as `camera` sees it, 0 to 1 from the top left.
+    /// `rim` as `camera` sees it, 0 to 1 from the top left. A side that is
+    /// behind the model is left out.
     pub fn seen(&self, rim: &[[u32; 2]], camera: &Camera, aspect: f32) -> Vec<[[f32; 2]; 2]> {
-        let at = |i: u32| project(camera, aspect, self.points[i as usize]).map(|(uv, _)| uv);
-        rim.iter().filter_map(|[a, b]| Some([at(*a)?, at(*b)?])).collect()
+        let (at, depth) = self.view(camera, aspect);
+        let there = rim.iter().filter_map(|[a, b]| Some([at[*a as usize]?, at[*b as usize]?]));
+        there.filter(|c| depth.sees_middle(c)).map(|c| c.map(|(p, _)| p)).collect()
     }
 
     /// The box round `faces`, with some room round it.

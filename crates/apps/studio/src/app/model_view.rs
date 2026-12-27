@@ -51,8 +51,11 @@ use super::tag_doc::{BlockOp, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 
+pub mod bench;
 pub(crate) mod blank;
+pub mod bright;
 pub(crate) mod bumps;
+pub mod depth;
 pub mod fitted;
 pub(crate) mod laid;
 pub mod looks;
@@ -557,6 +560,8 @@ pub struct ModelView {
     /// The blows played on that plan.
     hurt: Option<(Arc<Plan>, Vec<Blow>, Arc<Hurt>)>,
     shaping: shape::Shaping,
+    /// How the way a picture lies is looked at.
+    pub wearing: bench::Wearing,
     bumps: bumps::Kept,
     /// The mesh file that is looked at, and the thing it is for
     /// (`app::mesh_model`).

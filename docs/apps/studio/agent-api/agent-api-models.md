@@ -522,6 +522,7 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, at?}}` |
+| `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
@@ -532,6 +533,15 @@ Code: `api/anim/player.rs`.
 | `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes}` |
 | `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes}` |
 
+- `model.view`: what the Model page is set up for. `bench` is its tab
+  (`looks`, `damage`, `shape`, `bumps`; `benches` lists the model's, and a
+  render model by itself has `looks` and `shape`). `wrap` is what shows of a
+  material's picture on the model and in the Wrap pane: `picture`, `squares`
+  or `stretch`; saying it brings the pane to the front. `brighter`, 1 to 4,
+  is how much brighter the flat picture is shown, and `null` goes by the
+  picture. It is never saved. `tag` comes to the front. `mesh.open` brings
+  the page to Shape on that mesh, open before or not.
+  Code: `api/model_bench.rs`, `app/model_view/bench.rs`.
 - `model.setup.read`: `variants` is `[{index, name, regions: [{region,
   permutations: [{name, probability, hidden}]}]}]`, read from the Tags tool's
   document, so unsaved edits show. `regions` is the render model's,

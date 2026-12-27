@@ -99,6 +99,15 @@ impl App {
         (s.on, s.drawn, s.keys) = (Some(t), true, keys);
     }
 
+    /// Mesh `t` is opened: the screen comes to it when it was not the screen
+    /// that opened it, though it was open before.
+    pub(crate) fn shape_opened(&mut self, t: MeshTarget) {
+        let s = &mut self.model_view.shaping;
+        if s.on != Some(t) {
+            s.seen = None;
+        }
+    }
+
     /// The plain keys are the Model screen's.
     pub(crate) fn shape_has_keys(&self) -> bool {
         self.model_view.shaping.keys
@@ -132,9 +141,10 @@ impl App {
         s.seen = active;
         let t = active.filter(|t| s.on != Some(*t))?;
         s.asked = Some(t);
-        // The model or the thing that is open already, when it is drawn by
+        // The thing in front, or the one last looked at, when it is drawn by
         // this one.
-        let here = self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag).map(|m| m.target.tag);
+        let front = self.front_tag_doc().filter(|&tag| self.model_setup(tag).is_ok_and(|m| m.target.mode == t.tag));
+        let here = front.or_else(|| self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag).map(|m| m.target.tag));
         let tag = here.unwrap_or(t.tag);
         self.model_view.state_for(tag).shape = true;
         Some(Action::Navigate(NavAction::Go { tag, path: None, element: None }))
