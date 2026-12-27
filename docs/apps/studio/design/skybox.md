@@ -340,7 +340,7 @@ have no call: `skybox.render` gives the picture from anywhere.
 | A list of the steps of Undo | The World's Sky tool and this screen share one history, and it has no names to show |
 | Pictures that turn in the Library | Each is drawn once, when its sky is read |
 | A picture of a sky of the maker's own in the window that opens one | Its pieces are listed by name |
-| A place in the browser | The browser build has no sky document |
+| A place in the browser | The page has no package to keep the sky document in, no build to put it in a map, and none of the models the pieces are cut from ([what each waits for](../../studio-web/viewport-desk.md#the-shell)) |
 
 ## Not verified
 

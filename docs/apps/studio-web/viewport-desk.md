@@ -122,6 +122,7 @@ What each waits for:
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
 | World: Light, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
+| the Skybox screen, and the World's Sky tool | a place for the level's sky document, which is a file of a package (`environment::level_docs::folder`); a build, which writes the sky tag; and the models and textures the pieces are cut from. `sky-edit`, `skybox` and `starter-map` are `native` dependencies |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
 | the squads tool | `App::frame_selection` (`app/editing.rs`) frames the squad in hand in the native build alone: `encounter_in_hand` and `run_encounter` are the native `App`'s. They edit the scenario, which the browser has, so they belong in both |
 | Material: the disc's look, thumbnails, an object to stand on | the textures and the models ("What the page is sent"). `app/browser/art.rs` answers each read of one, and `app/browser/object_picture.rs` stands for the game's object stage |
