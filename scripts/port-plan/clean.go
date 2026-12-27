@@ -44,6 +44,9 @@ func cleanIntake(dir, tables, signatures, targets, out string) error {
 		}
 		allowed[entry] = true
 	}
+	if err := placeCopies(filepath.Dir(targets), allowed, places); err != nil {
+		return err
+	}
 	return stageClean(dir, out, allowed, places)
 }
 
@@ -132,6 +135,8 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 		p := places[entry]
 		it := item{source: source, row: r}
 		switch {
+		case p.Container != "":
+			it.reason = "secondary-entry"
 		case p.Existing != "":
 			it.reason = "review-existing"
 		case r[6] == "1":
@@ -173,7 +178,7 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 	}
 	defer os.RemoveAll(stage)
 	var ledger strings.Builder
-	fmt.Fprintln(&ledger, cleanHeader+"\tcrate\tdestination\texisting\tdecision")
+	fmt.Fprintln(&ledger, cleanHeader+"\tcrate\tdestination\texisting\tcontainer\tdecision")
 	counts := map[string]int{}
 	for _, it := range items {
 		p := places[it.row[0]]
@@ -192,7 +197,7 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 			}
 		}
 		counts[it.reason]++
-		fmt.Fprintf(&ledger, "%s\t%s\t%s\t%s\t%s\n", strings.Join(it.row, "\t"), p.Crate, it.location, p.Existing, it.reason)
+		fmt.Fprintf(&ledger, "%s\t%s\t%s\t%s\t%s\t%s\n", strings.Join(it.row, "\t"), p.Crate, it.location, p.Existing, p.Container, it.reason)
 	}
 	if err := os.WriteFile(filepath.Join(stage, "intake.tsv"), []byte(ledger.String()), 0600); err != nil {
 		return err

@@ -629,6 +629,14 @@ file SHA-256 and LF for each row in order. Both files end in LF. This binds
 addresses to source bytes. Replay metadata and signatures still require a
 trusted producer.
 
+Place `entry-copies.tsv` beside the target list. Its columns are
+`entry`, `name`, `inside`, `inside_name`, and `sites`. Use a header-only file
+when the analysis finds no secondary entries. Both addresses must be
+targets. Intake rejects cycles and records the outermost `container` for
+each `secondary-entry` in `intake.tsv`. These entries stay in the target
+graph and share their container's module. Intake never stages a separate
+source file for them.
+
 The command joins raw signatures to `modules.tsv` and checks `native.tsv`.
 It records every decision in `intake.tsv`. A pointer or reference in the
 demangled declaration before the argument list requires review even when

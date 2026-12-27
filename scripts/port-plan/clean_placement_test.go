@@ -94,3 +94,26 @@ func TestScalarResultFromSymbols(t *testing.T) {
 		}
 	}
 }
+
+func TestPlaceCopies(t *testing.T) {
+	dir := t.TempDir()
+	allowed := map[string]bool{"00012000": true, "00012001": true, "00012002": true}
+	places := map[string]cleanPlace{"00012000": {Crate: "sim-ai", Folder: "actor"}, "00012002": {Crate: "other", Existing: "other::method"}}
+	if placeCopies(dir, allowed, places) == nil {
+		t.Fatal("missing analysis accepted")
+	}
+	for _, parent := range []string{"00012002", "00012003", "00012000"} {
+		data := copiesHeader + "\n00012002\tinner\t00012001\tmiddle\t1\n00012001\tmiddle\t" + parent + "\touter\t2\n"
+		if err := os.WriteFile(filepath.Join(dir, "entry-copies.tsv"), []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		err := placeCopies(dir, allowed, places)
+		if (err == nil) != (parent == "00012000") {
+			t.Fatalf("parent %s: %v", parent, err)
+		}
+	}
+	p := places["00012002"]
+	if p.Container != "00012000" || p.Crate != "sim-ai" || p.Folder != "actor" || p.Existing != "other::method" || len(allowed) != 3 {
+		t.Fatal(p)
+	}
+}

@@ -11,6 +11,7 @@ import (
 )
 
 type cleanPlace struct {
+	Container               string
 	Crate, Folder, Existing string
 	PointerResult           bool
 	ScalarResult            string
@@ -119,4 +120,32 @@ func cleanModulePlaces(path string) (map[string]cleanPlace, error) {
 		places[row[0]] = cleanPlace{Crate: row[1], Folder: row[4]}
 	}
 	return places, nil
+}
+
+const copiesHeader = "entry\tname\tinside\tinside_name\tsites"
+
+// Keep the entry in the target graph. Only its outermost body owns source.
+func placeCopies(dir string, allowed map[string]bool, places map[string]cleanPlace) error {
+	rows, err := oxTable(dir, "entry-copies.tsv", copiesHeader)
+	if err != nil {
+		return err
+	}
+	for _, entry := range slices.Sorted(maps.Keys(rows)) {
+		root := entry
+		seen := map[string]bool{}
+		for rows[root] != nil {
+			if seen[root] || !allowed[root] {
+				return fmt.Errorf("entry-copies.tsv: cyclic or unknown entry %s", root)
+			}
+			seen[root] = true
+			root = rows[root][2]
+		}
+		if !allowed[root] {
+			return fmt.Errorf("entry-copies.tsv: unknown container %q for %s", root, entry)
+		}
+		p := places[entry]
+		p.Container, p.Crate, p.Folder = root, places[root].Crate, places[root].Folder
+		places[entry] = p
+	}
+	return nil
 }
