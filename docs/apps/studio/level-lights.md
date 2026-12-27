@@ -214,6 +214,18 @@ memory, as a save would write them (`App::model_shape_changes`,
 `bsp_edit::geometry_map`). A model no object of the map has is drawn by
 itself, lit as a piece of scenery is.
 
+**What is painted on them.** Paint shows on the object while the brush is
+down, on every picture a material samples flat: its colour, its glow, its
+bumps, its shine. Nothing is read again for it
+(`object_picture::painted`): the painted pixels are put as a save would store
+them, decoded for each stage that samples them and written over the
+textures of the read. While a stroke is long the writes take half of the time
+at most. Undo and Discard write the stored pixels back. A picture that is
+painted at a size or in a format the level does not have it in, a cube and a
+volume show once they are saved, and the foot of the picture says so of the
+first two. A part whose shader came from Halo 1 or Halo 3 shows its paint once
+it is saved.
+
 The plain picture (base maps, one light from the eye, no shadow, no glow) stands in
 while the object is read and its pipelines compile, and says so at its foot.
 It stays where the game's renderer refuses the object, or a save would refuse

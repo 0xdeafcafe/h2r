@@ -32,6 +32,7 @@ use scenario_edit::render::lock;
 use tags::model::RenderModelGeometry;
 use tags::object::Context;
 
+use super::painted::Painted;
 use super::{Floor, Shot, Stood, Worn};
 use crate::app::App;
 use crate::app::art_reads::MapKey;
@@ -248,6 +249,7 @@ impl Shared {
             return Err(Missed::Stage(why.clone()));
         }
         left_out.extend(whole.left_out.iter().cloned());
+        left_out.extend(whole.painted.left_out());
         let scene = Scene { view, bounds: None, key: [0.0, 0.0, 1.0], soles: [None, None], floor: on_floor };
         Ok(Taken { frame, size: [w, h], background, scene, warming: whole.warming, left_out })
     }
@@ -369,7 +371,9 @@ impl<D> Looks<D> {
 pub(super) struct Whole {
     /// Another for each read.
     pub number: u32,
-    objects: HostObjects,
+    pub(super) objects: HostObjects,
+    /// What its textures hold of the level's paint.
+    pub(super) painted: Painted,
     /// The definition each object asked for is drawn as, or why it is not.
     drawn_as: HashMap<TagId, Result<TagId, String>>,
     /// The box round each definition at rest in its own look.
@@ -576,6 +580,7 @@ fn load(
         Ok(Whole {
             number: DRESSED.fetch_add(1, Ordering::Relaxed),
             objects: read,
+            painted: Painted::default(),
             drawn_as,
             bounds,
             looks: HashMap::new(),

@@ -47,8 +47,14 @@ impl App {
     /// pictures over them. One that is new, of another size or can't be
     /// written is as it is stored: its save says why.
     pub(crate) fn painted_raw_files(&mut self) -> Result<ResourceFiles, String> {
+        self.painted_raw_files_of(|_| true)
+    }
+
+    /// The same with the paint of the bitmaps `wanted` alone.
+    pub(crate) fn painted_raw_files_of(&mut self, wanted: impl Fn(TagId) -> bool) -> Result<ResourceFiles, String> {
         let mut files = self.shown_raw_files()?;
-        let painted = self.painted_now();
+        let mut painted = self.painted_now();
+        painted.retain(|(tag, _)| wanted(*tag));
         let table = self.bump_table();
         let mut over: Vec<(ResourceFile, Vec<(u64, Vec<u8>)>)> = Vec::new();
         for open in painted.iter().filter_map(|(tag, _)| self.textures.open.get(tag)) {

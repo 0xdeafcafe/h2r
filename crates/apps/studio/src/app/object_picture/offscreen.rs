@@ -89,6 +89,7 @@ impl App {
         if self.session.scene_palette.is_none() {
             return Err(NO_TABLES.to_owned());
         }
+        let shown = own.is_none();
         let (of, map) = match own {
             Some((number, source)) => (Of::Own(number), ShownMap::of(source)),
             None => {
@@ -118,6 +119,10 @@ impl App {
         offscreen.kept.push(Arc::clone(&read));
         let whole = read.got().ok_or("its read did not finish")??;
         lock(&whole).draws(first)?;
+        if shown {
+            self.paint_objects(&whole, &ctx.queue, true);
+        }
+        let offscreen = &mut self.object_pictures.offscreen;
         let mut take = || offscreen.shared.take(&ctx, &whole, stood, shot, &light.floor).map_err(Missed::why);
         let mut taken = take()?;
         let mut frames = 1;
