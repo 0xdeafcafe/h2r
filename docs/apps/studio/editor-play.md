@@ -106,6 +106,11 @@ when the game answers the placement request or the spawn wait ends
 (`play/camera.rs`, `drive_camera`). F5 releases the same held game after
 any pending edits finish.
 
+F6, the Game window's **Pause**, **Resume** or **Play**, and Pause and Resume
+in the menus make one request (`ui::play::pause_ask`): the switch above for
+Studio's own game, `session.pause` and `session.resume` for a connected one. At
+rest the Game window's button is **Play**.
+
 Tab is not used: the model, mesh and block-out editors take it for their own
 Edit mode. The bar has no Stop: **Shift+F5** and the session menu's **End**
 stop the game, `game.stop` ends it.
