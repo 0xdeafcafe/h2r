@@ -72,6 +72,14 @@ capped = true
 | `close` | Openings to cover: `at`, a place in one, and `with`, a place on the flat side of the level to cover it with |
 | `note` | Anything a person should know |
 
+What nobody could stand in, walk on or take cover behind has no row, however
+well it is cut:
+
+| Not kept | How to tell |
+|---|---|
+| A tower of the backdrop | No door, a few plain sides, and only ever seen from afar |
+| A bare slab: a hull plate, a plank, a stretch of pier | One flat piece with nothing on it |
+
 Lengths are world units (3.048 m), +z up. A part of a volume is one of:
 
 | Part | Fields |
