@@ -35,7 +35,7 @@ What a package changes of Halo 2 is another question. That is on
 |  09:05 to 09:40              | |                           |                              | |
 | [pic] Battle rifle hits harder +---------------------------+------------------------------+ |
 |=Yesterday==================9=| 3 values changed                                             |
-| ...                          | Barrel length   0.42 -> 0.55 m   [====|==  ]     Undo it     |
+| ...                          | Barrel length   0.42 -> 0.55 m   [====|==  ]     Restore value     |
 |                              | [Save point...]  | .|.<>||  .|| | .|||.  <>|.||     v  Now   |
 |                              | [Try something]  | 12 Dec    | Yesterday | Today            |
 +------------------------------+--------------------------------------------------------------+
@@ -49,7 +49,7 @@ What a package changes of Halo 2 is another question. That is on
 | The line under them | Who, when, how many edits, which package, and what took it back |
 | The cards | One for each thing the entry changed, when there are more than one |
 | The picture | The thing before and after |
-| The values | What changed as names and units a form uses, each with its own **Undo it** |
+| The values | What changed as names and units a form uses, each with its own **Restore value** |
 | The strip of time | Every entry from left to right, evenly apart, with its days and save points. Drag it to look at an earlier time |
 
 The picture gets the room. The cards go first when there is little, and the
@@ -229,7 +229,7 @@ less than 180 points.
 | Button | Does |
 |---|---|
 | **Undo it** | Takes this entry back and keeps what came after it |
-| **Undo it** at a value | Takes that value back alone |
+| **Restore value** | Takes that value back alone |
 | **Do it again** | Puts back what was undone |
 | **Look at it then** | Shows everything as it was after it, read only |
 | **Bring this back...** | Makes everything as it was then |

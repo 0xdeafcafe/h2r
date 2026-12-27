@@ -325,7 +325,7 @@ and shows while Option is held. An empty state's button takes one through
 | Before and after (`compare::Compare`): a picture with a line across it, side by side, or one after the other. `Sight` keeps the line and the zoom, `Ghost` is the box of a thing that moved | Changes the one that is up, with reduced motion | The line; near, the picture | Left and Right the line; `+`, `-` and `0` the zoom |
 | Two waves on one scale (`compare::waves::waves`), each with **Play** | Plays from there | | Return |
 | A text before and after (`compare::text::lines`), in two columns or one | A fold opens its lines | | Return |
-| A value before and after (`delta::Delta`): its name, both, a small bar for a number with a scale, and its own **Undo it**. 28 high | The button does it | | Tab |
+| A value before and after (`delta::Delta`): its name, both, a small bar for a number with a scale, and its own **Restore value**. 28 high | The button does it | | Tab |
 | One of two ways (`either::Either`): how it is and how it was, each with a picture | Picks one | | Return |
 | The strip of time (`when::When`): a mark for each thing done, days, save points, and where one looks at. 52 high | Goes there | Follows | Left and Right, Home, End |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
