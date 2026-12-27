@@ -102,6 +102,13 @@ impl App {
         self.shown_raw_files()
     }
 
+    /// No picture goes with a step of the meshes here.
+    pub(super) fn carried_refusal(&self, _serial: u64, _undo: bool) -> Option<String> {
+        None
+    }
+
+    pub(super) fn carried_follow(&mut self, _serial: u64, _undo: bool) {}
+
     /// The files its raw pointers select.
     pub fn shown_raw_files(&self) -> Result<assets::ResourceFiles, String> {
         self.shown_map()?.files()
