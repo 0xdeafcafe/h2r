@@ -398,6 +398,7 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
 #[test]
 fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
     world_of([1440.0, 2600.0], "world-fog", |h, app| {
+        app.edits_to_target();
         // The Sky pane shows the way to it.
         press(h, app, "strip-world>##sky");
         press(h, app, "pane-world-sky>###sky-fog-open");

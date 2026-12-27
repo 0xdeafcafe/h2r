@@ -1,166 +1,168 @@
 # Fog and mist
 
-Status: Partly built. The documents, the calls, the tool, Studio's picture and the build are in. What the game leaves out is in [In a game](#in-a-game).
-Code: `crates/tools/sky-edit/src/air.rs` (`Fog`, `Air`), `mist.rs` (`Mist`, `Veil`), `fogs.rs` (the presets), `game.rs` (`Sky::plane`); the picture `crates/tools/level-picture/src/dress.rs` and `mist.wgsl`; the build `crates/tools/starter-map/src/sky.rs` and `crates/tools/content-kit/src/stage/mist.rs`; Studio `crates/apps/studio/src/app/fog.rs` (`Tool`), `app/fog/own.rs` (a disc level's own fog), `viewport/fog_tool.rs`, `ui/screens/world/fog.rs`, `api/fog.rs`.
+Status: Partly built. The tool, its calls, the document, Studio's picture and the package build are in. Mist in one place, glow, drift and shafts wait for [Evolve's volumes](#in-a-game). None of it has been seen in a running game.
+Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `viewport/fog_tool.rs`, `ui/screens/world/fog.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
 Switch: none.
 
-**Fog** in the World's strip (E) makes the air of a level and the mist that
-lies in it. Both are part of the level's one sky document
-([water and sky](../water-and-sky.md)), so Undo, the hour and the package are
-the sky's. On a level of the disc the same tool changes the fog its own tags
-have.
+**Fog** in the World's strip (E) sets how thick the air of a level is, and lays
+mist on its ground. It shows no control that the chosen lighting ignores.
 
 ```text
- [Air] [Box] [Round] [Draw] [Hollow] | [Thicken] [Thin] size how much | hour bar | [As the game draws it]
- +------------------------------------------------+  +------------------------------+
- |                                                |  | presets, as pictures         |
- |        (o)---- 62 units ----|                  |  | The air: the curve           |
- |     how far one can see                        |  |   under it near ... far      |
- |          ______________                        |  |   colour by height           |
- |      ___/ ceiling  ^   \___   a mist with its  |  | Mist: a row each, its eye    |
- |     (   floor  v    -> drift )  handles        |  | the picked one's numbers     |
- |                                                |  | In a game: what is left out  |
- +------------------------------------------------+  +------------------------------+
+ [To start from v] | One sees [  62 units ] | [Mist]
+ +----------------------------------------------+  +--------------------------+
+ |                                              |  | To start from            |
+ |            ___---- the ring ----___          |  |  [pic] [pic] [pic]       |
+ |        .--'    One sees 62 units   '--.      |  | The air                  |
+ |       (              |\                )     |  |  One sees  62            |
+ |        '--.          | the arrow    .--'     |  |  how thick |   __o--     |
+ |            '--  [ ] mist up to 3.20          |  |            |_o/   |      |
+ |                                              |  |  colours   |##o####o#    |
+ +----------------------------------------------+  | Mist on the ground       |
+                                                   +--------------------------+
 ```
+
+## Where it is kept
+
+| Level | Its air | Its mist |
+|---|---|---|
+| of the disc | the [fog document](../../../tools/scenario-edit/fog-document.md) of a package | the same |
+| made here | its sky document's fog, with keys over the day | not kept: the tool says so |
+
+A level that was never changed has its own tags' air, and the tool shows that:
+the first change makes a document from it. **As it came** takes the air out of
+the document again. With a file or a map package of its own a level has no fog
+document, and the tool is off with the reason.
+
+The Sky pane has no fog of its own. Its **Fog** band says how far one sees,
+lists a sky's fogs with an eye each, and opens this tool.
 
 ## The air
 
-`Fog` is the air over the level, or inside one volume of it for an eye there.
+One or two fogs by distance. Each hides nothing up to where it starts, and as
+much as it ever does from where it is full. The second lies over the first:
+with `a` and `b` how much each hides, both hide `1 - (1 - a)(1 - b)`, as the
+game puts a sky tag's `fog_a` and `fog_b` together
+(**Test** `two_ramps_lie_over_each_other_as_the_game_has_them`).
 
-| Field | Is |
+| Part | Does |
 |---|---|
-| `starts`, `full`, `thickest`, `colour` | the first ramp: from where to where, and how much it hides there |
-| `beyond` | a second ramp further off, with a colour of its own. It lies over the first |
-| `low` | up to what height it is whole, and how fast it thins above |
-| `heights` | a gradient by height. Its fourth number is how much of the colour it takes over |
+| The curve | how much is hidden, by distance, over the colour it is hidden in. A handle at the foot is where a fog starts. One on the curve is where it is full: along for the distance, up and down for how much it hides |
+| Its colours | a stop for each fog, where it is full. A second stop is a second fog, and one taken out is a fog less. A third is not taken |
+| **One sees** | the distance at which nine tenths is hidden, or where the fog is full when it never hides so much. Setting it scales every distance |
+| The numbers | the same as fields. On a map made here each has a key for the hour, as the Sky tool's do |
 
-With `a` and `b` how much each ramp hides at a distance, the two hide
-`1 - (1 - a)(1 - b)` in the colour `A a (1 - b) + B b`. This is how the game
-puts a sky tag's `fog_a` and `fog_b` together
-(`crates/engine/engine/src/planar_fog.rs`, `other_combiner`), so the two ramps
-are exact there (**Test** `two_ramps_lie_over_each_other_as_the_game_has_them`).
-
-**The curve** shows how much is hidden against distance. Its handles are the
-four corners: where each ramp starts, and where it is full and how thick. A
-drag along it moves the distance, up and down the thickness. Under it lies the
-colour from near to far, a stop for each ramp. **Another beyond it** adds the second.
-
-**How far one can see** is the distance at which nine tenths is hidden
-(`Air::sight`). In the picture it is a ring on the ground round the point
-under the middle of the view, with its distance. A drag of the ring scales all
-four distances together. Air that never hides so much has the ring where it is
-full, and says how much still shows.
+Colours are shown as a screen has them, and end at white: the game has no fog
+brighter than that. There is no colour by height, since the game has none.
 
 ## Mist
 
-`Mist` is fog that stands somewhere. An eye sees it from outside, and in it.
+Everything lower than one height is in it, over the whole level.
 
-| Field | Is | Handle in the picture |
-|---|---|---|
-| `shape` | a rectangle, a round, or an outline of up to 512 corners | corners, sides, a turn knob; a double click on an edge adds a corner, Delete takes one away |
-| `floor`, `ceiling` | heights | an arrow each over its middle |
-| `edge` | world units over which it comes in at its sides | the second line inside its shape |
-| `top` | the share of its height over which it thins out upwards | |
-| `sight` | how far one sees in it: there 19 parts in 20 are hidden | |
-| `amount` | 0 is none of it, 1 all | |
-| `colour` | the sky's, or its own | |
-| `patches` | how torn it is, 0 to 1, how large the patches are, a seed | |
-| `drift` | a share of the wind, or a way and a speed of its own | an arrow out of its middle: which way, and longer is faster |
-| `brushed` | 64 by 64 amounts over its bounds, 0 to 2 | the brushes |
-
-`floor`, `ceiling`, `sight`, `amount`, `colour` and a drift of its own can
-each have keys over the day. A map holds 32.
-
-| Way | Gesture | Makes |
-|---|---|---|
-| **Box**, **Round** | drag on the ground | that shape, its floor under the lowest ground in it and its ceiling 2 units over the ground at the press |
-| **Draw** | drag a line round, or press for each corner; Return or a double click closes it | an outline |
-| **Hollow** | press in a hollow | an outline round the ground that lies lower than the hollow's brim, up to the brim (`water_edit::lake`). It is an outline from then on |
-| **Thicken**, **Thin** | drag over a mist | `brushed`; Shift swaps the two, `[` and `]` size the brush |
-
-At a point the mist is `3 / sight`, times its amount, how far inside its edge
-the point is, the fall towards its top, the brush and the patches. What it
-hides between two points is `1 - exp(-sum)`. `Veil::between` sums it in 24
-steps, and `mist.wgsl` does the same sum for each pixel, with the same table of
-noise and the same mask (**Test**
-`the_shader_and_the_document_agree_on_what_a_mist_hides`). Mists are drawn far to near by their middles.
+| Number | Is |
+|---|---|
+| Lies up to | its height. The arrow in the picture |
+| Colour | what one sees in it |
+| One sees | how far, for one who stands in it |
+| Thins over | how far under its height it is whole. More is a softer top |
+| Hides | the most it hides. Retail's own |
+| Sheets | torn sheets that drift by, with the look of a drifting fog the level came with. Off with none |
 
 ## By the hour
 
-The bar in the options is the Sky tool's day. The key beside a number puts
-one at this hour. A press on the bar shows the level at that hour, and
-Space runs the day.
+A map made here has keys on every number of its air. On a level of the disc
+the air and the mist are the same all day: its tags hold one of each.
 
 | Preset | Is |
 |---|---|
-| dawn mist | low mist that lies from 5, thickest at 6.5, rises and is gone by 11, and comes back late |
-| marsh | green air, thin patches that stay by day and close in at night |
-| blizzard | white air one sees 25 units into, driven by the wind |
-| dust | warm air, thicker by noon, long torn sheets |
-| Flood spores | dim yellow green air, slow patches at knee height |
-| deep blue | cold blue air with a far second ramp, still mist on the lowest ground |
+| dawn mist | pale mist in the low places, thickest at 6.5 and gone by 11 where the day can change it |
+| marsh | dull green, knee high, with murk behind |
+| graveyard | green mist on the ground, thinning upwards, under a brown haze over what is far |
+| blizzard | white all round |
+| dust | warm air and torn sheets |
+| Flood spores | dim yellow, in patches at the floor |
+| deep blue | blue air with a second fog far off |
 
-A preset's picture is drawn from the document itself, over the same small
-valley (`fogs::picture`). A press gives the level that air and that mist over
-its whole ground, as one step of Undo. The sky, the light and the weather stay
-as they are.
+A preset is a picture of itself over a small invented valley
+(`sky_edit::fogs::picture`). A press gives the level its air and its mist, on
+the ground players start on, as one step of Undo. A level's mist is the
+preset's at the hour there is most of it. A map made here takes the air alone.
 
-## A level of the disc
+## Handles in the picture
 
-It has fog of its own in its tags. The list shows each by what it is, and a
-press on one gives the same curve, colours and numbers, written to the tag's
-fields as any tag edit is (`fog.own`, `fog.own.set`).
+| Handle | Drag |
+|---|---|
+| The ring round the eye, held straight ahead | nearer or further: how far one sees. It lies on the ground the camera looks at |
+| The arrow before the eye, on a square at the mist's height | up or down |
 
-| In the list | Is the tag | Changes |
-|---|---|---|
-| The air of a sky | `sky ` `fog_a`, `fog_b`, `sky_fog` | colours, distances, thickness, the tint |
-| Drifting sheets | `patchy_fog` of a `sky ` or a `fog ` | colour, density, distances |
-| The air of rooms | an element of the scenario's `atmospheric_fog_palette` | as a sky's |
-| A level mist | `fog ` | colour, thickness, how far one sees in it, how deep it is |
+A drag is one step of Undo (**Test** `the_handles_move_the_sight_and_the_mist`).
+Escape lets go of a handle, then puts the tool away.
 
-A second ramp can only be added to a sky that has the block. New mist needs a
-sky of the level's own, which no build puts on a level of the disc. The tool
-says so where the ways to make one are off.
+## In the picture
+
+`App::level_veils` is what Studio's picture draws: a level's two fogs by the
+view's depth, and mist by its sum along the way to each pixel
+(`Plane::veil`). The World's own view and Studio's pictures of a level both
+have it (`level.air`, [level-view.md](../level-view.md)). A level that has its
+own air draws that itself, and only the mist is added.
+
+Mist is close to what the game draws of a plane, and not the same: the game
+multiplies a ramp by distance with one by depth.
 
 ## In a game
 
-Retail and Evolve draw the same fog
-([one fog](../../../engine/native-render/lighting/clouds-sun-fog.md)). What the
-tags hold, and what a map made here gets of the document at the hour it is
-built:
+| Control | Retail | Evolve | Kept in |
+|---|---|---|---|
+| The air's two fogs: distances, colours, how much they hide | `sky ` `fog_a`, `fog_b` | the same | tags |
+| Mist: height, colour, how far one sees, how it thins | a `fog ` tag on a plane of each BSP | the volume, or that plane while there is none | tags and document |
+| Mist: the most it hides | the `fog ` tag | not read by the volume | tags |
+| Mist: sheets | `patchy_fog` with one of the level's `fpch` | not read by the volume | tags |
+| Mist: glow, shafts, patches, drift | none | the volume | document |
+| Air: shafts | none | the volume | document |
+| Mist in one place: box, round, outline, painted, on the ground | none | the volume | document |
 
-| In the tags | Drawn | From the document |
-|---|---|---|
-| `sky ` `fog_a`, `fog_b` | by the view's depth, both renderers | the air at a player's start, both ramps |
-| `sky ` `sky_fog` | a tint over it | |
-| `fog ` on a plane of the structure (`fog_planes`, a cluster's `planar_fog_designator`) | everything lower than the plane, thicker the deeper, both renderers | the first mist that is not hidden: its ceiling, colour, amount and sight |
-| `patchy_fog` with a `fpch` | four sheets that drift before the eye | that mist's patches, when the base map has a `fpch` |
-| `atmospheric_fog_palette`, by cluster | in place of the sky's | |
+A colour over white, which glow needs, is in no fog tag. A `fog ` plane has no
+sides and covers all lower ground. Drifting sheets need a `fpch` tag, which
+only some levels have.
 
-The plane has no sides: it covers all ground lower than the mist's ceiling.
-**As the game draws it** shows the level so. The rest is the document's alone:
+`fog_doc::DRAWS_VOLUMES` says whether Evolve draws `Volumes`. It is false, so
+the pane, the bar and the calls offer the Retail rows alone and say why the
+others are off (`level_fog::no_volumes`, **Test**
+`what_only_volumes_show_is_offered_where_they_are_drawn`). The document reads,
+keeps and builds the rest already, and presets fill in the mist's glow and drift.
 
-| Part | What the renderer must be given |
+What the renderer must do:
+
+| Part | Needs |
 |---|---|
-| Mist with sides, several at once, a soft top, patches, the brush | a pass after the sky and the water that reads the scene's depth: `Sky::veils(hour, seconds)`, with `mist.wgsl` |
-| Colour by height, `low` | the place's height in the fog's pass: `Air::between` |
-| Keys over the day, drift by the wind | the view's fog block and the veils set each frame from the hour and the second |
-| The air inside a volume | the view's fog block set from `Air::ramps` at the eye |
+| The document in a running game | a map's `fog` item read where the renderer loads the map, and `fog_doc::Volumes::of` on it |
+| Drawing | `Volumes::at(hour)`: each volume's place, height, soft top, thickness, colour, glow, shafts, patches and drift |
+| No mist twice | the plane whose tag's path ends in `fog_doc::MIST_TAG` left out while the volume is drawn |
+| Turning it on | `DRAWS_VOLUMES` set once it has been seen running |
 
-`crates/engine/frame-scene/src/view_fog.rs` (`ViewFog::of_sky`) is where the
-view's block is made, and takes the two ramps as they are.
+A soft particle effect placed for the author would be another way to have
+mist in one place under Retail. Nothing here makes one, and it is not verified
+that a level takes one.
 
-## The calls
+## Calls
 
 | Call | Does |
 |---|---|
-| `fog.state` | the air, the mists with the resolved numbers at an hour, the level's own fog, what a game leaves out |
-| `fog.air` | sets fields of the air, making it when there is none |
-| `fog.mist` | adds a mist or changes fields of one; `hollow` finds its outline from a place |
-| `fog.brush` | strokes over a mist |
-| `fog.remove`, `fog.order` | takes one away; moves it in the list |
-| `fog.preset` | gives the level one, `fog.presets` lists them |
-| `fog.sight` | scales the air so that one sees so far |
-| `fog.own`, `fog.own.set` | the fog of the level's own tags |
+| `fog.state` | the air, whose it is, how far one sees; the mist; what sheets can look like; why any of them cannot be changed |
+| `fog.preset {name}` | a preset's air and mist |
+| `fog.air {near?, beyond?, sight?, as_it_came?}` | changes the fogs, scales them to a distance, or gives the level its own again |
+| `fog.mist {height?, colour?, sight?, deep?, thickest?, sheets?, body?, off?}` | lays mist, changes it, or takes it away |
 
-`level_sky.edit` takes the same document's edits, `put_mist` among them.
+Each is one step of Undo (`doc.undo`; `level_sky.undo` for the air of a map
+made here).
+
+## Not built
+
+- The ways to put mist in one place, their handles and the brushes. The
+  document has them (`fog_doc::Place`), and nothing draws one.
+- Mist on a map made here: `starter-map` builds no fog document into its map.
+- `starter_map::sky::dress` builds one hour of the air. The game reads no keys.
+
+## Not verified
+
+- Any of it in a running game, or the World's view on a level of the disc.
+- Sheets on a level that has a `fpch`.

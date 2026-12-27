@@ -519,7 +519,6 @@ fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>) -> 
     let light = sky.map(|s| s.on_level);
     let dressing = Dressing {
         sky: sky.and_then(|s| s.dome.clone()),
-
         water: water.map(|w| w.pools(light)).unwrap_or_default(),
     };
     Worn((!dressing.is_empty()).then(|| Arc::new(dressing)))

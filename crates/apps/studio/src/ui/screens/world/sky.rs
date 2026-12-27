@@ -397,7 +397,6 @@ impl Sky {
             let asked = layers::draw(cx, dials, &mut layer);
             self.layer = layer;
             self.edit(cx, &asked);
-
         }
         self.fog(cx, Some(sky));
         if self.band(ui, Part::Weather, "sky-weather", "Weather", "") {

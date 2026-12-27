@@ -237,14 +237,15 @@ impl Fog {
             .note("The upright line is how far one sees");
         let first = air.near.or(air.beyond).map_or([0.0; 3], |r| r.colour);
         let given: Vec<Slope> = all.iter().map(|(_, s)| *s).collect();
+        let (hides, colour) = (|far: f32| air.hides(far), |far: f32| air.colour(far).unwrap_or(first).map(swatch::coded));
         let line = HazeLine {
             id: "fog-curve",
             tip,
             width,
             far: self.far,
             slopes: &given,
-            hides: &|far| air.hides(far),
-            colour: &|far| air.colour(far).unwrap_or(first).map(swatch::coded),
+            hides: &hides,
+            colour: &colour,
             mark: cx.app.level_sight().map(|s| s.far),
             off,
         };

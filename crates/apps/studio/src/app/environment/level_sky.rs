@@ -91,7 +91,6 @@ pub(super) fn draw(
         Some(eye) => {
             let built::Dressed { dome, worn, notes, .. } =
                 built::dress(sky, loaded, eye, rows).map_err(|e| e.to_string())?;
-
             let picture = Arc::unwrap_or_clone(dome.picture);
             let picture = Picture { width: picture.width, height: picture.height, rgba: picture.pixels };
             (picture, Some(now.as_built(eye)), fine.then_some(worn.key), notes)

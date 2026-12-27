@@ -18,7 +18,7 @@ behind it at low priority and is needed for Play. The rule that must hold:
  Studio ──┤                                                           │
    │      └─> level-view   native-render + level-frame                │  no simulation
    │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
-   │            level.dress, level.ground, level.plants               │
+   │            level.dress, level.air, level.ground, level.plants    │
    │                                                                  │
    └────────> h2           lifted game + native-render  <─────────────┘  needed for Play
 ```
@@ -442,6 +442,7 @@ and answers one JSON-RPC line per request.
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
 | `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, `fog`, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
+| `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |
 | `level.plants` | plants laid on the level that its structures do not have, for the open its `serial` names: `sets`, each a decorator set's `tag`, a `file` of 36 bytes a plant (`wire::PLANT_BYTES`) and `held` for the stroke in hand. A set not named stays as it was; one with no file has none. Answers how many `plants` are laid |
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |

@@ -1,4 +1,4 @@
-//! What an eye sees of fog and mist (docs/apps/studio/design/fog.md, "The
+//! What an eye sees of fog and mist (docs/apps/studio/design/fog.md, "In the
 //! picture").
 //!
 //! ```text

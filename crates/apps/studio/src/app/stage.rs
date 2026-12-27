@@ -16,6 +16,7 @@ use super::sky_pick::{self, Lights};
 use super::tag_browse::AnyMap;
 use super::{App, Refused, clouds};
 use super::world_pick::{Picked, Source, taken};
+use super::world_tool::WorldTool;
 use crate::play::presence::CameraMode;
 use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
