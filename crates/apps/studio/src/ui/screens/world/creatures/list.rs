@@ -67,7 +67,7 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String) {
         } else {
             ("Nothing matches", "Try the name of a flock or of a creature")
         };
-        feedback::empty(ui, "flocks-none", Icon::Bone, words, hint, None, room);
+        feedback::empty(ui, "flocks-none", Icon::Creature, words, hint, None, room);
     } else {
         scroll(ui, "##flocks", room, || {
             for f in found {
@@ -79,7 +79,7 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String) {
                     Some((first, rest)) => format!("{first}. And {} more", count(rest.len(), "thing")),
                     None => "A flock of the level".to_owned(),
                 };
-                let icon = if faults.is_empty() { Icon::Bone } else { Icon::Warning };
+                let icon = if faults.is_empty() { Icon::Creature } else { Icon::Warning };
                 let on = picked.is_some_and(|p| p.flock() == f);
                 let row = Row::new(&id, &words).list().icon(icon).note(&note).does(&does).selected(on, cx.focused);
                 let hit = row.trail_on_hover(Icon::Delete, "Delete", "Takes it out").show(ui);

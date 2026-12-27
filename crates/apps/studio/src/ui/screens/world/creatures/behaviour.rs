@@ -278,7 +278,7 @@ impl Sheet {
         out.push(Node {
             id: ITSELF,
             at: at(ITSELF),
-            icon: Icon::Bone,
+            icon: Icon::Creature,
             name: itself.name,
             does: "Each of the flock",
             picture: Some(itself.picture),

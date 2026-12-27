@@ -116,7 +116,7 @@ impl Form {
         let tip = Tip::new("Creature", "What they are. One of another level is brought into this").note(on);
         let mut picked = None;
         land::property(ui, "flock-creature", tip, None, |w| {
-            let field = Combo::new("flock-creature", tip, &name, w).icon(Icon::Bone);
+            let field = Combo::new("flock-creature", tip, &name, w).icon(Icon::Creature);
             picked = self.picker.pick(cx, "flock-creature", &field, on);
         });
         if !on.is_empty() {
@@ -124,7 +124,7 @@ impl Form {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + size::LABEL_W + space::TAB, y + space::ICON]);
             let tip = Tip::new(&name, "Opens the creature: its model, its parts and what they are made of. A change there is for every one of it");
-            let card = Card { id: "flock-look", tip, note: "Open its model", picture, icon: Icon::Bone, selected: false, off: None };
+            let card = Card { id: "flock-look", tip, note: "Open its model", picture, icon: Icon::Creature, selected: false, off: None };
             if card.small(ui, SMALL[0], "").clicked {
                 look(cx, on);
             }

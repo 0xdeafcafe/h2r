@@ -141,7 +141,7 @@ fn cards(cx: &mut Cx<'_, '_>, of: &[&Offer], on: &str) -> Option<String> {
         let picture = if ui.is_rect_visible(SMALL) { pieces::picture(cx, &format!("tag:{}", offer.id)) } else { None };
         let does = if offer.here { "Makes the flock of this" } else { "Brings it into this level, and makes the flock of it" };
         let tip = Tip::new(&offer.name, does).note(&offer.id);
-        let card = Card { id: &offer.id, tip, note: &offer.from, picture, icon: Icon::Bone, selected: offer.id == on, off: None };
+        let card = Card { id: &offer.id, tip, note: &offer.from, picture, icon: Icon::Creature, selected: offer.id == on, off: None };
         if card.small(ui, SMALL[0], "").clicked {
             picked = Some(offer.id.clone());
         }

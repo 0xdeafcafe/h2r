@@ -31,7 +31,7 @@ use form::Form;
 
 /// What a press on the level puts there, as the bar has them.
 const PUTS: [(Put, &str, Icon, &str, &str); 4] = [
-    (Put::Flock, "creature-put-flock", Icon::Bone, "New flock", "A drag over the ground draws where a new flock stays. A press puts one in a small place"),
+    (Put::Flock, "creature-put-flock", Icon::Creature, "New flock", "A drag over the ground draws where a new flock stays. A press puts one in a small place"),
     (Put::Source, "creature-put-source", Icon::Drop, "Comes from", "Each press on the ground adds a place the picked flock comes in"),
     (Put::Sink, "creature-put-sink", Icon::Target, "Goes to", "Each press on the ground adds a place the picked flock goes to, and is gone"),
     (Put::Area, "creature-put-area", Icon::Volume, "Where they stay", "A drag over the ground draws the picked flock's area again"),
@@ -77,7 +77,7 @@ impl Hand for Creatures {
     }
 
     fn icon(&self) -> Icon {
-        Icon::Bone
+        Icon::Creature
     }
 
     fn name(&self) -> &'static str {
@@ -133,7 +133,7 @@ impl Hand for Creatures {
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
         vec![
-            Pane::new("flock", "Flock", Icon::Bone, Place::Right).size(size::RIGHT.0),
+            Pane::new("flock", "Flock", Icon::Creature, Place::Right).size(size::RIGHT.0),
             Pane::new(GRAPH, "What they do", Icon::Graph, Place::Foot).size(340.0),
             Pane::new("flocks", "Flocks", Icon::List, Place::Foot).size(340.0),
         ]

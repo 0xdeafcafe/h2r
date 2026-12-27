@@ -56,7 +56,7 @@ fn icon(palette: Palette) -> Icon {
     match palette {
         Palette::Rocks => Icon::Rock,
         Palette::Plants | Palette::Cover => Icon::Scenery,
-        Palette::Animals => Icon::Bone,
+        Palette::Animals => Icon::Creature,
         Palette::Vehicles => Icon::Vehicle,
         Palette::Weapons => Icon::Weapon,
         Palette::Lights => Icon::Light,
