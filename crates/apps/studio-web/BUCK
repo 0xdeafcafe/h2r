@@ -18,6 +18,7 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
+        "//:content",
     ],
 )
 
@@ -25,15 +26,33 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
+        "//:content",
     ],
+)
+
+workspace_buildscript(
+    name = "build-script",
+    features = [
+        "default",
+        "screens",
+    ],
+    manifest = "crates/apps/studio-web",
+    package = "studio-web",
+    tree = ":lib-tree",
+    version = "0.1.0",
+    deps = [],
 )
 
 workspace_library(
     name = "studio-web",
+    buildscript = ":build-script",
     crate = "studio_web",
     crate_root = "crates/apps/studio-web/src/lib.rs",
     description = "Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md)",
-    features = [],
+    features = [
+        "default",
+        "screens",
+    ],
     manifest = "crates/apps/studio-web",
     package = "studio-web",
     tree = ":lib-tree",
@@ -45,10 +64,14 @@ workspace_library(
 
 workspace_test(
     name = "unit-tests",
+    buildscript = ":build-script",
     crate = "studio_web",
     crate_root = "crates/apps/studio-web/src/lib.rs",
     description = "Studio in the browser: the wasm32-unknown-unknown module of the editor at /editor/ (docs/apps/studio-web/web-editor.md)",
-    features = [],
+    features = [
+        "default",
+        "screens",
+    ],
     manifest = "crates/apps/studio-web",
     package = "studio-web",
     tree = ":test-tree",

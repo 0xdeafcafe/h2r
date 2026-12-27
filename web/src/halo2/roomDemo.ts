@@ -25,6 +25,7 @@ export function demoDisc(): Opened {
     file: () => undefined,
     intro: null,
     executable: null,
+    font: () => ({ handle: 0 }),
   };
 }
 

@@ -1,6 +1,6 @@
 # UI screens
 
-Status: Built in the native Studio. The browser has no UI screens page.
+Status: Built. In the browser a screen's pieces are not moved ([In the browser](#in-the-browser)).
 Code: `crates/apps/studio/src/ui/screens/ui_screens/mod.rs` (`UiScreens`), `crates/apps/studio/src/ui/screens/ui_screens/grid.rs` (the pictures), `crates/apps/studio/src/ui/screens/ui_screens/list.rs` (the list), `crates/apps/studio/src/ui/screens/ui_screens/about.rs` (Properties), `crates/apps/studio/src/ui/screens/ui_screens/play.rs` (how one moves), `crates/apps/studio/src/app/ui_screens.rs` (the state), `crates/apps/studio/src/app/ui_screens/gallery.rs` (the pictures' drawing).
 Switch: none.
 
@@ -78,6 +78,19 @@ drawn a few at a time, those in view first.
 
 At the foot, **1 screen changed** picks the first one that is not saved, and
 **Can't be saved** says why Save is off.
+
+## In the browser
+
+**Tools > UI Screens** opens it ([web-editor.md](../../studio-web/web-editor.md#ui-screens)). It is this page, with these differences:
+
+| Part | There |
+|---|---|
+| Open | One of the game's opens as its tag, while its map is the one that is open. One of ours is off, with the reason |
+| New screen tag | Off: a new screen is built into the main menu's map |
+| 3D scene | Says why it is not drawn |
+| Export | Downloads the picture, the pieces as JSON, and the file of a screen of ours that is changed |
+| Add one like it | Not there |
+| The game's screens | Need a map of the disc open. They say while they are read |
 
 ## With nothing to show
 

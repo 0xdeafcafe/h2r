@@ -28,11 +28,12 @@
 
 use std::sync::Arc;
 
-use boot::ui_kit::preview::{
+use crate::app::screen_kit::ui_kit;
+use crate::app::screen_kit::ui_kit::preview::{
     RetailBlocks, RetailField, parked, retail_block, retail_copy_id, retail_field,
     retail_string_field,
 };
-use boot::ui_kit::view::Widget;
+use crate::app::screen_kit::ui_kit::view::Widget;
 use map::TagId;
 use tags::registry::{Kind, Layout};
 
@@ -216,6 +217,20 @@ impl App {
         }
     }
 
+    /// The page picks a screen before the disc's bytes of it are here: its
+    /// map's edits are read once they are.
+    #[cfg(not(feature = "native"))]
+    pub(crate) fn ui_late_edits(&mut self) {
+        let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone() else { return };
+        if self.ui_screens.edit.retail_base.contains_key(&tag) || self.ui_screens.reading() {
+            return;
+        }
+        let map = self.ui_screens.map_of(&tag);
+        if self.loaded_map().is_some_and(|m| m.eq_ignore_ascii_case(&map)) && self.ui_retail_base(&tag).is_ok() {
+            self.ui_retail_refresh(&tag);
+        }
+    }
+
     /// Parks retail text or bitmap `w` of `tag` off screen, as one step
     /// of the map's tag document.
     pub(super) fn ui_retail_hide(&mut self, tag: &str, w: &Widget) -> Result<String, String> {
@@ -396,10 +411,10 @@ impl App {
     /// one step of the map's tag document. The skin sets where the list's
     /// scroll arrows sit (the package's `skin` item adds skins).
     pub(super) fn ui_retail_set_skin(&mut self, tag: &str, skin: i16) -> Result<String, String> {
-        if !(0..=boot::ui_kit::retail_edits::MAX_SKIN).contains(&skin) {
+        if !(0..=ui_kit::retail_edits::MAX_SKIN).contains(&skin) {
             return Err(format!(
                 "skin: {skin} is not 0 to {}",
-                boot::ui_kit::retail_edits::MAX_SKIN
+                ui_kit::retail_edits::MAX_SKIN
             ));
         }
         let id = self.ui_retail_tag(tag)?;

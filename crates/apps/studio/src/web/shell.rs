@@ -106,9 +106,8 @@ pub struct Cut {
 pub enum Incoming {
     /// Something is being read: its name.
     Reading(String),
-    /// A disc image or game folder is open: its name, its maps and the size
-    /// of its `default.xbe`, 0 with none.
-    Disc { name: String, maps: Vec<DiscMap>, executable: u64 },
+    /// A disc image or game folder is open ([`super::start::Disc`]).
+    Disc { name: String, maps: Vec<DiscMap>, executable: u64, fonts: Vec<(String, u64)> },
     /// A map's document, as the byte ranges the disc worker's load read
     /// (`h2_web::ranges::Ranges::encode`): its file name and the buffer.
     /// `laid` when its saved geometry ([`Lay`]) is in it.
@@ -328,7 +327,7 @@ impl WebStudio {
     pub fn incoming(&mut self, event: Incoming) {
         match event {
             Incoming::Reading(name) => self.editor.start_mut().reading = Some(name),
-            Incoming::Disc { name, maps, executable } => self.open_disc(Disc { name, maps, executable }),
+            Incoming::Disc { name, maps, executable, fonts } => self.open_disc(Disc { name, maps, executable, fonts }),
             Incoming::Opened { file, ranges, laid } => self.open_ranges(file, ranges, laid),
             Incoming::Unlaid { file, why } => {
                 let why = format!("The geometry you saved for {file} is not shown: {why}. The level opens as the disc has it, and the saved geometry is still kept");
@@ -456,6 +455,8 @@ impl WebStudio {
         if executable > 0 {
             files.push((EXECUTABLE.to_owned(), executable, None));
         }
+        let fonts = self.editor.start().disc.iter().flat_map(|disc| &disc.fonts);
+        files.extend(fonts.map(|(name, bytes)| (name.clone(), *bytes, None)));
         DiscBytes::new(files, max_kept_bytes(memory()))
     }
 
@@ -705,7 +706,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -787,7 +788,12 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {
                 self.editor.save_picture();
             }
-            let map_key = (!material && !script && !sound && !picture).then_some("Ctrl+S");
+            let screen = self.editor.screen_in_front();
+            let no_screen = (!screen).then_some("Change a UI screen of ours first");
+            if theme::menu_item(ui, "Keep the UI screens", screen.then_some("Ctrl+S"), false, no_screen) {
+                self.editor.save_screen();
+            }
+            let map_key = (!material && !script && !sound && !picture && !screen).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -841,6 +847,9 @@ impl WebStudio {
             }
             if theme::menu_item(ui, "Cinematics", None, false, no_level) {
                 self.editor.show_cinematics();
+            }
+            if theme::menu_item(ui, "UI Screens", None, false, self.editor.screens_off()) {
+                self.editor.show_screens();
             }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);

@@ -2,15 +2,13 @@
 //! what the checks found on it. They are drawn a few a frame, those in view
 //! first.
 
-use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
+use std::collections::HashSet;
 use std::time::Duration;
 
 use dear_imgui_rs::{Key, MouseButton};
 
 use super::{open, same};
-use crate::app::map_pack::Picture;
-use crate::app::ui_screens::gallery::{Section, Tile};
+use crate::app::ui_screens::gallery::{KEEP, Section, Tile};
 use crate::app::{Action, Pick};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
@@ -23,9 +21,8 @@ use crate::ui::shell::Cx;
 
 /// What a frame may spend drawing pictures.
 const BUDGET: Duration = Duration::from_millis(12);
-/// What the GPU has them as, and how many before those out of view go.
+/// What the GPU has them as.
 const KEY: &str = "ui-screens/";
-const KEEP: usize = 256;
 const GAP: f32 = space::WORD;
 
 pub(super) const SIZES: [(&str, &str); 2] = [("Small", "Many small pictures"), ("Large", "A few large ones")];
@@ -40,8 +37,8 @@ pub(super) fn size_of(zoom: f32) -> usize {
 
 #[derive(Default)]
 pub(super) struct Grid {
-    /// The pictures sent to the GPU, by the number of their drawing.
-    sent: HashMap<u64, Arc<Picture>>,
+    /// The pictures on the GPU, by the number of their drawing.
+    sent: HashSet<u64>,
     /// The folders folded away.
     shut: HashSet<String>,
 }
@@ -113,8 +110,8 @@ impl Grid {
             Some(thumb) => {
                 match &thumb.canvas {
                     Some(c) if in_view => {
-                        let sent = self.sent.entry(thumb.id).or_insert_with(|| Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba.clone() }));
-                        picture = cx.studio.map_list.picture(cx.gpu, &format!("{KEY}{}", thumb.id), sent);
+                        self.sent.insert(thumb.id);
+                        picture = cx.studio.map_list.picture(cx.gpu, &format!("{KEY}{}", thumb.id), c);
                     }
                     Some(_) => {}
                     None => nothing = "It could not be drawn",

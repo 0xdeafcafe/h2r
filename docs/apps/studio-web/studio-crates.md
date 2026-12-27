@@ -8,8 +8,8 @@ Studio's native build links 219 crates of this workspace. This page says which o
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 155 | in the graph of a CI step that must pass |
-| advisory | 27 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
+| required | 160 | in the graph of a CI step that must pass |
+| advisory | 22 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
 | none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
@@ -124,11 +124,11 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `extensions/agent` | required | files 24, clock 1, threads 8, process 1, sockets 10 |
 | `extensions/forge` | required | files 12 |
 | `extensions/game-core` | required | files 189, clock 9, threads 21, process 2, process id 1, sockets 7 |
-| `extensions/game-forge` | advisory | files 4, sockets 3 |
+| `extensions/game-forge` | required | files 4, sockets 3 |
 | `extensions/game-render` | advisory | files 15, clock 1, threads 5, process 2 |
-| `extensions/game-rules` | advisory | threads 1 |
+| `extensions/game-rules` | required | threads 1 |
 | `extensions/game-superbounce` | advisory | files 2, threads 2 |
-| `extensions/game-theater` | advisory | files 38, threads 5, process 2 |
+| `extensions/game-theater` | required | files 38, threads 5, process 2 |
 | `extensions/game-vr` | advisory | files 17, clock 1, threads 11, process 3, sockets 8 |
 | `extensions/game` | advisory | files 5 |
 | `formats/content` | required | files 30 |
@@ -180,10 +180,10 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | apps | `h2-web` |
 | engine | `engine`, `frame-scene`, `game-registry`, `hud-kit-core`, `level-geo`, `scene-extract`, `sim-ai`, `sim-anim`, `sim-collision-bridge`, `sim-core`, `sim-effects`, `sim-game`, `sim-havok`, `sim-net`, `sim-objects`, `sim-players`, `sim-script`, `sim-section`, `sim-sound`, `sim-state`, `sim-tags`, `sim-world`, `ui-prim` |
 | extensions | `debug-menu`, `hot-tags`, `level-mist`, `lockstep` |
-| formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `hs`, `key-curves`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shader-program`, `shaders`, `surface-materials`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
+| formats | `asf`, `campaign-cards`, `content-hash`, `dev-texture`, `firefight`, `font`, `forge-doc`, `forge-shapes`, `game-markers`, `host-log`, `hs`, `key-curves`, `level-packs`, `level-store`, `map`, `mopp`, `pathfind`, `pogo`, `rules`, `shader-program`, `shaders`, `surface-materials`, `tag-defs-data`, `tag-writers`, `tags-material`, `variants`, `vr-grip`, `xbe`, `xiso`, `zstd-any` |
 | games | `h1-campaign`, `h1-contract`, `h1-convert`, `h1-map`, `h1-objects`, `h1-store`, `h1-tags`, `h3-tags` |
 | hooking | `hooks` |
-| live | `actor-net`, `live-net`, `superbounce` |
+| live | `actor-net`, `live-net`, `superbounce`, `theater-state` |
 | platform | `assets`, `canvas-fit`, `frame-types`, `input-hands`, `material-look`, `sky-clouds`, `vr-tuning`, `wma`, `xapi` |
 | recompiler | `analyze`, `hostfault`, `ir`, `lift`, `lowering`, `opt`, `simd`, `x87` |
 | runtime | `background`, `guest-callback`, `kernel` |
@@ -192,9 +192,8 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | Group | Advisory |
 |---|---|
 | extensions | `agent-proto-vr` |
-| formats | `host-log`, `mappack-layout`, `xenos-ucode`, `xma` |
+| formats | `mappack-layout`, `xenos-ucode`, `xma` |
 | games | `campaign-evolved-game`, `h1-game`, `h1-render`, `h1-runtime`, `h2-game`, `h3-assets`, `h3-game`, `h3-import` |
-| live | `theater-state` |
 | platform | `xr-projection` |
 
 ## Opening a map in a document

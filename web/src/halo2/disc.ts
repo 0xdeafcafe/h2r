@@ -75,6 +75,8 @@ export interface Opened {
   where(map: MapReport): Where;
   /** Where its default.xbe is, and its size; null when it has none. */
   executable: (Where & { bytes: number }) | null;
+  /** Where the font at `path` of the report's `fonts` is. */
+  font(path: string): Where;
   menuAudioSource(part: "intro" | "loop", permutation?: number): Promise<Blob>;
   /** The File the worker holds under `handle` (a `where` handle), for the
    * workers that read the same files themselves. */
@@ -117,10 +119,11 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     }
     progress({ step: "maps", done: l.maps.length, total: l.maps.length, current: "" });
     return {
-      report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, problems },
+      report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, fonts: l.fonts, problems },
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
       where: (m) => ({ handle, inside: m.path }),
       executable: l.xbe && { handle, inside: l.xbe.path, bytes: l.xbe.bytes },
+      font: (path) => ({ handle, inside: path }),
       menuAudioSource: (part, permutation = 0) => ask({ op: "menuAudioSource", handle, iso: true, part, permutation }),
       file: (h) => (h === handle ? p.image : undefined),
       intro: { handle, inside: INTRO_PATH },
@@ -153,6 +156,8 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       problems.push({ path: pathOf(f), error: (e as Error).message });
     }
   }
+  const fonts = new Map<string, number>();
+  for (const f of p.fonts) fonts.set(pathOf(f), await ask<number>({ op: "hold", file: f }));
   progress({ step: "maps", done: p.maps.length, total: p.maps.length, current: "" });
   return {
     report: {
@@ -167,6 +172,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),
     where: (m) => ({ handle: handles.get(m.path)! }),
     executable,
+    font: (path) => ({ handle: fonts.get(path)! }),
     menuAudioSource: async (part, permutation = 0) => {
       const menu = maps.find(m => m.kind === "main menu");
       if (!menu) throw new Error("The menu music needs mainmenu.map.");

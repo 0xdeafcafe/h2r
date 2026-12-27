@@ -20,7 +20,7 @@ mod extract;
 /// The browser build has no files of fonts.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod fonts;
-/// The HUD tool and the screens of ours are not in the browser's build.
+/// The browser's build has no HUD of its own open.
 #[cfg(feature = "native")]
 mod hud;
 #[cfg(feature = "native")]
@@ -68,9 +68,9 @@ mod strings;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
-/// The screens of ours are drawn by the game's own code, which the
-/// browser's build leaves out.
-#[cfg(feature = "native")]
+/// The menus are drawn by the game's own code, which the browser's build has
+/// with this feature.
+#[cfg(any(feature = "native", feature = "web-screens"))]
 mod ui_screens;
 /// The browser build has no folder to keep in Git.
 #[cfg(feature = "native")]
@@ -153,6 +153,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
+        #[cfg(feature = "web-screens")]
+        Box::new(ui_screens::UiScreens::default()),
     ]
 }
 

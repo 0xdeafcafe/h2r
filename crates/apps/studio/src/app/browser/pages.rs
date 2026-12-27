@@ -4,8 +4,8 @@
 //!
 //! The native window's tabs also hold the documents of tools the browser has
 //! not got (playlists, a HUD), and each keeps a dock layout. Here a tab is the
-//! level, a tag, a material of our own, a sound, a picture of a package or the
-//! script, and what is in front is read from the chain first, as there: [`App::front_page`].
+//! level, a tag, a material of our own, a sound, a picture of a package, the
+//! script or the UI screens, and what is in front is read from the chain first, as there: [`App::front_page`].
 
 use map::TagId;
 use tags::repo::TagKey;
@@ -187,6 +187,7 @@ impl App {
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Rules => self.rules.display_name(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
+            Doc::Ui => "UI screens".to_owned(),
             Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             // No other document opens here.
@@ -221,6 +222,7 @@ impl App {
             },
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
             Page::Doc(Doc::Rules) => "rules".to_owned(),
+            Page::Doc(Doc::Ui) => "ui".to_owned(),
             Page::Doc(Doc::Sound(id)) => format!("mix:{id}"),
             Page::Doc(doc @ Doc::SourceAsset(_)) => self.source_asset(doc).map(|s| s.id.clone()).unwrap_or_default(),
             Page::Doc(Doc::Package) => format!("package:{}", self.package_document.id().unwrap_or_default()),
@@ -236,6 +238,7 @@ impl App {
             Doc::Map => self.map_edited(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Rules => self.rules.dirty(),
+            Doc::Ui => self.screens_dirty(),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             _ => false,
         }
@@ -288,7 +291,7 @@ impl App {
     /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Sound(_) | Doc::Package | Doc::SourceAsset(_)));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -326,6 +329,10 @@ impl App {
                 self.rules.opened = true;
                 self.add_tag(doc, false);
             }
+            Doc::Ui => match self.screens_off() {
+                None => self.add_tag(doc, false),
+                Some(why) => return self.error(why),
+            },
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
             Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.add_tag(doc, false),
             // One tab, for the package read last.
@@ -462,7 +469,7 @@ impl App {
             Doc::Material(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the material first")
             }
-            Doc::Rules if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
+            Doc::Rules | Doc::Ui if self.doc_dirty(doc) => Some("has changes that are not saved. Close it again to drop them, or save it first"),
             Doc::Sound(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the sound first")
             }
@@ -507,6 +514,7 @@ impl App {
                 self.rules.replacing = None;
                 self.rules.opened = false;
             }
+            Doc::Ui => self.close_screens(),
             _ => {}
         }
         self.tabs.asked = None;
@@ -663,6 +671,13 @@ impl App {
         }
         if key == "rules" {
             self.open_doc(Doc::Rules);
+            return Ok(());
+        }
+        if key == "ui" {
+            if let Some(why) = self.screens_off() {
+                return Err(why.to_owned());
+            }
+            self.open_doc(Doc::Ui);
             return Ok(());
         }
         if let Some(id) = key.strip_prefix("mix:").and_then(|id| id.parse().ok()) {

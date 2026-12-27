@@ -132,6 +132,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Loading](apps/studio/loading.md) | levels, another map's tags, bitmaps, meshes and the open map's saves on a worker | opening a source, the preview of a hovered tag, a check run and a save of several documents at once still block the UI | M | |
 | [Skybox](apps/studio/design/skybox.md) | the document, the pieces, the list, the build into a sky tag, a sky of the game's taken whole or in part | the rows of [the table below](#skybox-what-a-game-cannot-show-yet); no built sky has been seen in a running game | M | game |
 | [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
+| [Menus in the browser's Studio](apps/studio-web/web-editor.md#ui-screens) | our menus and the game's as pictures, by `ui_kit` in `game-core` | `ui_kit` in a crate of its own, so the page builds without the rest of `game-core`: it stays where it is until the engine's rewrite is done, since both change the same files | M | |
 | [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |
 
 #### Skybox: what a game cannot show yet

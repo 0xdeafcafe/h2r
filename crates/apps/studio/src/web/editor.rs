@@ -230,6 +230,7 @@ impl Editor {
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
         self.app.cinematics_came();
+        self.app.screens_came();
         self.came_back = true;
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
@@ -326,6 +327,32 @@ impl Editor {
         if let Err(why) = self.app.open_page("cinematics") {
             self.app.error(why);
         }
+    }
+
+    /// The game's menus and ours, in front.
+    pub fn show_screens(&mut self) {
+        if let Err(why) = self.app.open_page("ui") {
+            self.app.error(why);
+        }
+    }
+
+    /// Why they cannot be shown, if they cannot.
+    pub fn screens_off(&self) -> Option<&'static str> {
+        self.app.screens_off()
+    }
+
+    /// Whether Save is a changed screen of ours.
+    pub fn screen_in_front(&self) -> bool {
+        self.app.screens_save()
+    }
+
+    /// Keep the changed screens. Whether one is in front.
+    pub fn save_screen(&mut self) -> bool {
+        let front = self.screen_in_front();
+        if front {
+            self.app.dispatch(Action::Save);
+        }
+        front
     }
 
     /// Whether the file `name` is a camera for the cinematic in front.
@@ -472,6 +499,7 @@ impl Editor {
         self.app.poll_mixes();
         self.app.poll_reads();
         self.app.poll_building();
+        self.app.keep_screens();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.
             self.studio.picture.close(gpu);

@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 3] = ["Playlists", "UI Screens", "Modeling"];
+pub const TOOLS: [&str; 2] = ["Playlists", "Modeling"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Playlists, UI Screens and Modeling tools";
+pub const TOOLS_ROW: &str = "Playlists and Modeling tools";
 
 /// The HUD editor and every other part the web build leaves out. The order
 /// is the pane's.
@@ -65,8 +65,13 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "HUD editor",
-        why: "its page is not built for the browser yet",
-        instead: "the HUD's tags open from the Library",
+        why: "its page, which moves the pieces of a menu too, is not built for the browser yet",
+        instead: "the HUD's tags open from the Library, and one of the game's screens opens as its tag",
+    },
+    Gated {
+        name: "The scene behind a menu, new screen tags and the sheet of every screen",
+        why: "the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map",
+        instead: "UI Screens shows each screen as it moves, and Export downloads the one that is picked",
     },
     Gated {
         name: TOOLS_ROW,

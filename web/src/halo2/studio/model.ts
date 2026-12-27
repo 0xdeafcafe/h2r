@@ -8,7 +8,7 @@ import type { DiscReport } from "../report";
 /** One event for Studio (crates/apps/studio/src/web/page.rs, `incoming`). */
 export type HostEvent =
   | { kind: "reading"; name: string }
-  | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number }
+  | { kind: "disc"; name: string; maps: { path: string; name: string; kind: string; scenario: string; bytes: number }[]; executable: number; fonts: { name: string; bytes: number }[] }
   | { kind: "opened"; file: string; ranges: Uint8Array; laid: boolean }
   | { kind: "unlaid"; file: string; why: string }
   | { kind: "scenario"; file: string; files: Uint8Array }
@@ -38,6 +38,8 @@ export function hostEvents(name: string, report: DiscReport): HostEvent[] {
       maps: report.maps.map(({ path, name, kind, scenario, bytes }) => ({ path, name, kind, scenario, bytes })),
       // Its size: the tables materials are drawn with are in it.
       executable: report.xbe?.bytes ?? 0,
+      // The text of the game's screens is drawn with them.
+      fonts: (report.fonts ?? []).map(({ path, bytes }) => ({ name: fontName(path), bytes })),
     },
   ];
   if (report.maps.length === 0) out.push({ kind: "failed", why: `${name} has no maps Studio can open.` });
@@ -88,6 +90,10 @@ export interface BytesAsk {
   id: number;
   files: { name: string; runs: [number, number][] }[];
 }
+
+/** The name of the font at `path` beside a level's files, as Studio's
+ * screens look for it (crates/apps/studio/src/app/screen_kit.rs, `DiscFiles`). */
+export const fontName = (path: string) => `fonts/${fileName(path).toLowerCase()}`;
 
 /** The executable's name beside a level's files (crates/apps/studio/src/web/shell.rs, `EXECUTABLE`). */
 export const EXECUTABLE = "default.xbe";

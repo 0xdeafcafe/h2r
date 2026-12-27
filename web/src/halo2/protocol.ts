@@ -13,6 +13,8 @@ export type Request = Base &
     | { op: "isoMap"; handle: number; path: string }
     | { op: "xbe"; file: File; path: string }
     | { op: "map"; file: File; path: string }
+    /** Hold a loose file that has no report, a font, for `files.read`; answers its handle. */
+    | { op: "hold"; file: File }
     /** Tags of a loose map (`inside` unset) or of the map at `inside` in a disc image. */
     | { op: "tags"; handle: number; inside?: string }
     | { op: "menuAudioSource"; handle: number; iso: boolean; part: "intro" | "loop"; permutation: number }

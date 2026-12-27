@@ -305,7 +305,7 @@ pub fn image_fonts<R: Read + Seek + Clone>(image: R) -> Result<Vec<Part<R>>, Str
     let entries = disc.entries().map_err(text)?;
     Ok(entries
         .into_iter()
-        .filter(|e| !e.is_dir && e.path.to_ascii_lowercase().starts_with("/maps/fonts/"))
+        .filter(|e| !e.is_dir && crate::report::is_font(&e.path))
         .map(|e| Part {
             name: e.path.rsplit('/').next().unwrap_or(&e.path).to_owned(),
             reader: image.clone(),

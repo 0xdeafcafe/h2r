@@ -7,13 +7,16 @@ use std::sync::Arc;
 use map::FourCC;
 
 use super::play::Play;
-use super::{name, open};
+use super::{name, open, open_off};
+#[cfg(feature = "native")]
 use crate::app::image_gen::ImageAction;
 use crate::app::map_pack::Picture;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::edit::ours::SCREENS_DIR;
+use crate::app::ui_screens::menu::Extras;
 use crate::app::ui_screens::scene::{Step, clock};
 use crate::app::{Action, Pick};
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::Card;
@@ -32,6 +35,7 @@ use crate::ui::shell::Cx;
 
 /// What the GPU has the picture as.
 const KEY: &str = "ui-screen-shown";
+#[cfg(feature = "native")]
 const NO_DIALOG: &str = "There is no file dialog here: ui.render takes the path";
 
 /// The bands under the picture, and whether each is open.
@@ -113,14 +117,20 @@ impl About {
         } else {
             self.shown = None;
         }
+        // The one before stays until the disc's bytes of this one are here.
+        let waits = cx.app.ui_screens.waiting();
         let wide = ui.content_region_avail()[0];
+        if self.shown.is_none() && waits {
+            return words_in(ui, "Reading it from the disc");
+        }
         if self.shown.is_none() {
             let said = cx.app.ui_screens.last.clone().unwrap_or_default();
             let why = said.strip_prefix("draw failed: ").unwrap_or("Nothing came back");
             return feedback::explain(ui, Level::Error, &format!("It could not be drawn: {why}"), wide);
         }
         let picture = self.shown.as_ref().and_then(|(_, p)| cx.studio.map_list.picture(cx.gpu, KEY, p));
-        let tip = Tip::new(name(pick), "Opens it, to move and change its pieces");
+        let does = open_off(cx.app, pick).unwrap_or("Opens it, to move and change its pieces");
+        let tip = Tip::new(name(pick), does);
         let card = Card { id: "ui-screen-picture", tip, note: "", picture, icon: Icon::Picture, selected: false, off: None };
         if card.plain(ui, [wide, (wide * 0.75).round()]).clicked {
             open(cx, pick);
@@ -142,7 +152,9 @@ impl About {
                     fact(ui, "ui-rows", "Rows", "How many rows its list has in this state", &spec.rows.len().to_string());
                 }
                 let edit = &cx.app.ui_screens.edit;
-                let dir = edit.ours.checkout_path().map_or_else(|| SCREENS_DIR.to_owned(), |c| c.join(SCREENS_DIR).display().to_string());
+                // A page has no checkout to name.
+                let checkout = edit.ours.checkout_path().filter(|_| cfg!(feature = "native"));
+                let dir = checkout.map_or_else(|| SCREENS_DIR.to_owned(), |c| c.join(SCREENS_DIR).display().to_string());
                 fact(ui, "ui-file", "File", &dir, &format!("{screen}.yaml"));
                 if edit.ours.changed_on_disk().contains(screen) {
                     words_in(ui, "Its file was changed outside ick. Save writes over it, and Undo takes your changes back.");
@@ -200,11 +212,12 @@ impl About {
         if found.is_empty() {
             words_in(ui, "Every check passes");
         }
+        let off = open_off(cx.app, pick);
         for (n, f) in found.iter().enumerate() {
             let place = f.ids.join(", ");
             let id = format!("ui-found-{n}");
-            let row = Finding::new(&id, Level::Error, &f.text, &place).does("Opens the screen with the piece picked");
-            if row.show(ui).0.is_some() {
+            let row = Finding::new(&id, Level::Error, &f.text, &place).does(off.unwrap_or("Opens the screen with the piece picked"));
+            if row.show(ui).0.is_some() && off.is_none() {
                 open(cx, pick);
                 cx.actions.push(Action::UiEdit(EditAction::Select(f.ids.first().cloned())));
             }
@@ -222,6 +235,19 @@ impl About {
         if !opens(ui, "ui-scene", "3D scene", "", &mut self.bands.scene) {
             return;
         }
+        self.scene_rows(cx, step, &extras);
+    }
+
+    /// The browser build does not draw it.
+    #[cfg(not(feature = "native"))]
+    fn scene_rows(&mut self, cx: &mut Cx<'_, '_>, _step: Step, _extras: &Extras) {
+        words_in(cx.ui, crate::app::ui_screens::SCENE_OFF);
+    }
+
+    /// Its switch, and once it is on its camera and its characters.
+    #[cfg(feature = "native")]
+    fn scene_rows(&mut self, cx: &mut Cx<'_, '_>, step: Step, extras: &Extras) {
+        let ui = cx.ui;
         let mut on = cx.app.ui_screens.scene.on;
         if tick(cx, "ui-scene-on", Tip::new("Show it", "Draws the main menu's level behind the screen, and its characters"), &mut on) {
             cx.app.ui_screens.set_scene_on(on);
@@ -273,7 +299,12 @@ impl About {
         let ui = cx.ui;
         let Some(rev) = cx.app.ui_screens.shot().map(|s| s.rev) else { return };
         if self.draws.as_ref().is_none_or(|(at, _)| *at != rev) {
-            let mut all: Vec<(String, i16)> = cx.app.ui_screens.menu_elements().into_iter().filter_map(|e| e.bitmap).collect();
+            let elements = cx.app.ui_screens.menu_elements();
+            // None while the disc's bytes for them are on their way.
+            if elements.is_empty() {
+                return;
+            }
+            let mut all: Vec<(String, i16)> = elements.into_iter().filter_map(|e| e.bitmap).collect();
             all.sort();
             all.dedup();
             self.draws = Some((rev, all));
@@ -285,16 +316,17 @@ impl About {
         for (path, image) in all {
             let id = format!("ui-draws-{path}-{image}");
             let does = format!("{path}, image {image}");
-            let hit = Row::new(&id, leaf(path))
-                .list()
-                .icon(Icon::Picture)
-                .note(&image.to_string())
-                .does(&does)
-                .trail_on_hover(Icon::New, "Add one like it", "Adds an image of its size and format to the bitmap, and goes to make it")
-                .show(ui);
+            let note = image.to_string();
+            let row = Row::new(&id, leaf(path)).list().icon(Icon::Picture).note(&note).does(&does);
+            // A bitmap gains an image as the game is built.
+            #[cfg(feature = "native")]
+            let row = row.trail_on_hover(Icon::New, "Add one like it", "Adds an image of its size and format to the bitmap, and goes to make it");
+            let hit = row.show(ui);
+            #[cfg(feature = "native")]
             if hit.trail {
                 cx.actions.push(Action::Image(ImageAction::NewSlot { bitmap: path.clone(), like: usize::try_from(*image).unwrap_or(0) }));
-            } else if hit.opened {
+            }
+            if hit.opened {
                 open_tag(cx.app, FourCC(*b"bitm"), path, cx.actions);
             }
         }
@@ -313,16 +345,30 @@ fn head(cx: &mut Cx<'_, '_>, pick: &Pick) {
     at += size::ROW + space::ICON;
     ui.set_cursor_screen_pos([x + space::EDGE, at]);
     let half = ((w - space::WORD) * 0.5).floor();
-    if Button::new("ui-about-open", "Open", "Shows its pieces, to move and change them").key(Bound::Own("Return")).tone(Tone::Primary).width(half).show(ui) {
+    let off = open_off(cx.app, pick);
+    if Button::new("ui-about-open", "Open", "Shows its pieces, to move and change them").key(Bound::Own("Return")).tone(Tone::Primary).width(half).off(off).show(ui) {
         open(cx, pick);
     }
     ui.same_line_with_spacing(0.0, space::WORD);
+    export(cx, half);
+    end_at(ui, [x, at + size::BUTTON + space::EDGE]);
+}
+
+#[cfg(feature = "native")]
+fn export(cx: &mut Cx<'_, '_>, wide: f32) {
     let off = (!cx.studio.dialogs).then_some(NO_DIALOG);
     let does = "Writes its picture, its pieces as JSON and a sheet of every screen into a folder outside any Git checkout";
-    if Button::new("ui-about-export", "Export\u{2026}", does).width(half).off(off).show(ui)
+    if Button::new("ui-about-export", "Export\u{2026}", does).width(wide).off(off).show(cx.ui)
         && let Some(dir) = FileDialog::new().set_title("Export the screen into a folder").pick_folder()
     {
         cx.actions.push(Action::UiExport(dir));
     }
-    end_at(ui, [x, at + size::BUTTON + space::EDGE]);
+}
+
+#[cfg(not(feature = "native"))]
+fn export(cx: &mut Cx<'_, '_>, wide: f32) {
+    let does = "Downloads its picture and its pieces as JSON, and its file once it is changed";
+    if Button::new("ui-about-export", "Export", does).width(wide).show(cx.ui) {
+        cx.actions.push(Action::UiExport);
+    }
 }

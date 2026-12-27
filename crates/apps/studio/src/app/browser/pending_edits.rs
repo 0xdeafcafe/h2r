@@ -1,7 +1,7 @@
 //! What is edited in the browser and not saved, under the native build's
 //! names (`app/pending_edits.rs`): the open map's level and its tags, each
 //! script of it with text the level does not have, its cinematics, what
-//! Firefight and Siege have of it, and each material, game type script, sound and picture of the visitor's own. Nothing waits on
+//! Firefight and Siege have of it, our menus' screens, and each material, game type script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
 
@@ -56,6 +56,7 @@ impl PendingEdit {
             Self::MapMode(_) => "Saves it, as a variant of the map, into the package saves go to",
             Self::Doc(Doc::Map) => "Saves it into the package saves go to",
             Self::Doc(Doc::SourceAsset(_)) => "Saves it into its package",
+            Self::Doc(Doc::Ui) => "Keeps them in this browser",
             Self::Doc(Doc::Rules) => "Saves it into the package saves go to",
             Self::Doc(_) => "Gives you its file",
         }
@@ -81,7 +82,7 @@ impl App {
         let shots = (!self.cinematic_drafts().is_empty()).then_some(PendingEdit::Shots);
         let modes = self.modes_unsaved().into_iter().map(PendingEdit::MapMode);
         let map = self.map_edited().then_some(Doc::Map);
-        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::SourceAsset(_)));
+        let own = self.tabs().iter().map(|t| t.doc).filter(|&d| matches!(d, Doc::Material(_) | Doc::Rules | Doc::Ui | Doc::Sound(_) | Doc::SourceAsset(_)));
         let docs = map.into_iter().chain(own.filter(|&d| self.doc_dirty(d))).map(PendingEdit::Doc);
         tags.into_iter().chain(scripts).chain(films).chain(shots).chain(modes).chain(docs).collect()
     }
@@ -156,6 +157,12 @@ impl App {
                     if copy {
                         self.start.ask(Ask::Copy);
                     } else if let Err(Refused::Failed(why)) = saved {
+                        left.push((edit, why));
+                    }
+                    continue;
+                }
+                PendingEdit::Doc(Doc::Ui) => {
+                    if let Err(why) = self.save_screens() {
                         left.push((edit, why));
                     }
                     continue;

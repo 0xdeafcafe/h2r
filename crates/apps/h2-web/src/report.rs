@@ -146,6 +146,10 @@ fn is_map(path: &str) -> bool {
     path.to_ascii_lowercase().ends_with(".map")
 }
 
+pub(crate) fn is_font(path: &str) -> bool {
+    path.to_ascii_lowercase().starts_with("/maps/fonts/")
+}
+
 /// A disc image. `open` hands out a fresh reader over the same image: the
 /// directory walk and each map get their own.
 pub fn iso<R: Read + Seek>(open: impl Fn() -> R) -> Result<DiscReport, String> {
@@ -190,6 +194,9 @@ pub struct IsoListing {
     pub files: usize,
     pub xbe: Option<XbeReport>,
     pub maps: Vec<Pending>,
+    /// The files of `maps/fonts`, which the text of the game's screens is
+    /// drawn with.
+    pub fonts: Vec<Pending>,
     pub problems: Vec<Problem>,
 }
 
@@ -213,15 +220,16 @@ pub fn iso_list<R: Read + Seek>(reader: R) -> Result<IsoListing, String> {
         },
         None => None,
     };
+    let list = |of: &dyn Fn(&str) -> bool| {
+        let files = entries.iter().filter(|e| !e.is_dir && of(&e.path));
+        files.map(|e| Pending { path: e.path.clone(), bytes: u64::from(e.size) }).collect()
+    };
     Ok(IsoListing {
         partition_offset: disc.partition_offset(),
         files: entries.iter().filter(|e| !e.is_dir).count(),
         xbe,
-        maps: entries
-            .iter()
-            .filter(|e| !e.is_dir && is_map(&e.path))
-            .map(|e| Pending { path: e.path.clone(), bytes: u64::from(e.size) })
-            .collect(),
+        maps: list(&is_map),
+        fonts: list(&is_font),
         problems,
     })
 }
@@ -344,6 +352,8 @@ mod tests {
         assert_eq!(l.maps.len(), 1);
         assert_eq!(l.maps[0].path, "/junk.map");
         assert_eq!(l.maps[0].bytes, 16);
+        assert!(l.fonts.is_empty());
+        assert!(is_font("/maps/Fonts/conduit-9") && !is_font("/maps/zanzibar.map"));
         assert!(iso_map(|| Cursor::new(img.clone()), "/junk.map").is_err());
     }
 

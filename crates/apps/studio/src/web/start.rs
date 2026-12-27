@@ -14,6 +14,9 @@ pub struct Disc {
     pub maps: Vec<DiscMap>,
     /// The size of its `default.xbe`, 0 with none.
     pub executable: u64,
+    /// Its fonts as they are called beside the maps (`fonts/<name>`), and
+    /// their sizes.
+    pub fonts: Vec<(String, u64)>,
 }
 
 /// What a page asked for, Home's the most of them.

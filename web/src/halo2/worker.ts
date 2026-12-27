@@ -199,6 +199,9 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { handle: h, report: call(m, (p, n) => m.h2w_inspect_map(h, p, n), q.path) } });
         break;
       }
+      case "hold":
+        reply({ ok: hold(q.file) });
+        break;
       case "menuAudioSource": {
         if (!Number.isInteger(q.permutation) || q.permutation < 0 || q.permutation > 3) {
           throw new Error("Invalid menu music permutation.");

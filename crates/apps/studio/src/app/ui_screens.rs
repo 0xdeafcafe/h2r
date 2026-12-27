@@ -1,24 +1,31 @@
 //! The UI Screens tool's state, no UI toolkit: the screen picked (one of
 //! ours by name and state, or a retail screen by tag), its page driven
-//! live by pad presses ([`boot::ui_kit::page::Live`]), the picture drawn
+//! live by pad presses ([`ui_kit::page::Live`]), the picture drawn
 //! from the editor's disc (or the synthetic source without one), the
 //! widgets' rectangles and the layout checks' findings, and the export.
 //! docs/extensions/game/ui-builder.md, docs/apps/studio/editor.md.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
+#[cfg(feature = "native")]
+use std::path::PathBuf;
+#[cfg(feature = "native")]
 use std::time::SystemTime;
 
-use anyhow::{Context as _, Result, bail};
-use boot::ui_kit::animation::{AnimatedView, Phase};
-use boot::ui_kit::input::Input;
-use boot::ui_kit::layout::Rules;
-use boot::ui_kit::page::Live;
-use boot::ui_kit::preview::{self, Canvas, Disc};
-use boot::ui_kit::screens;
-use boot::ui_kit::spec::ScreenSpec;
-use boot::ui_kit::view::{Backing, Kind, View, Widget};
+use anyhow::{Context as _, Result, anyhow, bail};
+use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase};
+use crate::app::screen_kit::ui_kit::input::Input;
+use crate::app::screen_kit::ui_kit::layout::Rules;
+use crate::app::screen_kit::ui_kit::page::Live;
+use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc};
+use crate::app::screen_kit::ui_kit::screens;
+use crate::app::screen_kit::ui_kit::spec::ScreenSpec;
+use crate::app::screen_kit::ui_kit::view::{Backing, Kind, View, Widget};
+use crate::app::screen_kit::{DiscFiles, ui_kit};
+
+use super::art_reads::{Place, is_reading};
 
 pub mod browse;
+#[cfg(feature = "native")]
 pub mod check;
 pub mod gallery;
 
@@ -28,8 +35,16 @@ pub mod edit;
 pub mod ingame;
 pub mod menu;
 pub mod scene;
+#[cfg(feature = "native")]
 mod level;
+#[cfg(feature = "native")]
 mod scene_stage;
+/// The browser build has no device of its own for it.
+#[cfg(not(feature = "native"))]
+#[path = "browser/scene_stage.rs"]
+mod scene_stage;
+#[cfg(not(feature = "native"))]
+pub(crate) use scene_stage::OFF as SCENE_OFF;
 
 /// What the tool shows.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -39,7 +54,7 @@ pub enum Pick {
     /// A retail screen of `mainmenu.map` or of the in-game map
     /// ([`ingame`]), by tag name, as the disc has it, in its plain sample
     /// state or the sample variant `sample` names
-    /// (`boot::ui_kit::preview::retail_sample::for_screen_variant`).
+    /// (`ui_kit::preview::retail_sample::for_screen_variant`).
     Retail { tag: String, sample: Option<String> },
 }
 
@@ -65,7 +80,7 @@ pub struct Shot {
     pub canvas: Canvas,
     /// The view (none for a retail screen: only its picture is drawn).
     pub view: Option<View>,
-    /// The checks' findings (`boot::ui_kit::findings::of_state`).
+    /// The checks' findings (`ui_kit::findings::of_state`).
     pub findings: Vec<Finding>,
     /// A retail screen's widgets (with the map's moves), for the editing;
     /// none for ours (`view` has them) or without the disc.
@@ -82,12 +97,18 @@ pub struct Shot {
 
 /// Inputs to the package's appended slots, in the same order as the build.
 /// Recheck them once per source sync, never once per screen or widget.
+#[cfg(feature = "native")]
 #[derive(PartialEq, Eq)]
 struct PackageArt {
     dir: PathBuf,
     files: Vec<Option<(SystemTime, u64)>>,
 }
 
+/// The page's module has them, and they stay as they are.
+#[cfg(not(feature = "native"))]
+type PackageArt = ();
+
+#[cfg(feature = "native")]
 impl PackageArt {
     fn read(dir: PathBuf) -> Self {
         let files = boot::ui_art::ALL
@@ -111,13 +132,17 @@ pub struct UiScreens {
     /// consumed by it.
     pub offer: Option<(String, Vec<String>)>,
     live: Option<Box<dyn Live>>,
-    /// The disc opened for `disc_path`, shared by all preview consumers.
+    /// The disc opened of `files`, shared by all preview consumers.
     disc: Option<Disc>,
     package_art: Option<PackageArt>,
     /// Why the disc did not open, once per path.
     disc_error: Option<String>,
-    disc_path: Option<PathBuf>,
+    files: Option<DiscFiles>,
     shot: Option<Shot>,
+    /// The picture before the last change, shown while the disc's bytes for
+    /// the next one are on their way.
+    stale: Option<Shot>,
+    waiting: bool,
     /// The pick with no edit, once it was asked for.
     before: Option<(edit::ours::Docs, Shot)>,
     rev: u64,
@@ -153,8 +178,10 @@ impl Default for UiScreens {
             disc: None,
             package_art: None,
             disc_error: None,
-            disc_path: None,
+            files: None,
             shot: None,
+            stale: None,
+            waiting: false,
             before: None,
             rev: 0,
             animation: Phase::Rest,
@@ -200,13 +227,18 @@ impl UiScreens {
 
     /// The disc image the pictures come from (`None`: the synthetic
     /// source). Set from the editor's open source; a change redraws.
+    #[cfg(feature = "native")]
     pub fn set_disc(&mut self, path: Option<&Path>) {
-        let path = path.map(Path::to_path_buf);
-        if path == self.disc_path {
+        self.set_files(path.map(DiscFiles::at));
+    }
+
+    /// The disc's files, as [`Self::set_disc`] has them of an image.
+    pub(super) fn set_files(&mut self, files: Option<DiscFiles>) {
+        if files == self.files {
             self.sync_package_art();
             return;
         }
-        self.disc_path = path;
+        self.files = files;
         self.disc = None;
         self.disc_error = None;
         self.package_art = None;
@@ -216,6 +248,12 @@ impl UiScreens {
         self.gallery.new_disc();
         self.before = None;
         self.redraw();
+        self.stale = None;
+    }
+
+    /// Whether a disc's files are given, read or not.
+    pub(super) fn has_files(&self) -> bool {
+        self.files.is_some()
     }
 
     /// The retail screens of the disc's `mainmenu.map` and the ones only
@@ -224,6 +262,10 @@ impl UiScreens {
         let mut all = self.disc().map(Disc::retail_screens).unwrap_or_default();
         if !all.is_empty() {
             all.extend(self.ingame_screens());
+            // The list is whole or not there yet.
+            if self.ingame_reading() {
+                return Vec::new();
+            }
             all.sort();
         }
         all
@@ -234,6 +276,17 @@ impl UiScreens {
         self.disc().is_some()
     }
 
+    /// Whether the bytes the disc opens from are on their way.
+    pub fn reading(&self) -> bool {
+        self.files.is_some() && self.disc_error.is_none() && (self.disc.is_none() || self.ingame_reading())
+    }
+
+    /// Whether the picture shown is of before, while the next one's bytes
+    /// are on their way.
+    pub fn waiting(&self) -> bool {
+        self.waiting
+    }
+
     /// Why the disc did not open, when it didn't.
     pub fn disc_error(&self) -> Option<&str> {
         self.disc_error.as_deref()
@@ -241,6 +294,7 @@ impl UiScreens {
 
     /// The gallery, preview and content checks all use this disc. Overlay
     /// the checkout's PNGs at their built indices before any of them draw.
+    #[cfg(feature = "native")]
     fn sync_package_art(&mut self) {
         let Some(disc) = &self.disc else { return };
         let current = self.edit.ours.art_dir().map(PackageArt::read);
@@ -253,17 +307,41 @@ impl UiScreens {
         }
     }
 
+    /// The page's own PNGs, once a disc.
+    #[cfg(not(feature = "native"))]
+    fn sync_package_art(&mut self) {
+        let Some(disc) = self.disc.as_ref().filter(|_| self.package_art.is_none()) else { return };
+        disc.replace_package_art(Some(Path::new(super::screen_kit::ART)));
+        self.package_art = Some(());
+    }
+
     fn disc(&mut self) -> Option<&Disc> {
         if self.disc.is_none() && self.disc_error.is_none() {
-            match Disc::open(self.disc_path.as_deref()?) {
+            let files = self.files.clone()?;
+            match files.read(("the menu's map", 0), || files.open(preview::MENU_MAP)) {
+                // Its bytes are on their way: what was read is not the disc's.
+                _ if files.lacks() => {}
+                Err(why) if is_reading(&why) => {}
                 Ok(d) => {
                     self.disc = Some(d);
                     self.sync_package_art();
                 }
-                Err(e) => self.disc_error = Some(format!("{e:#}")),
+                Err(why) => self.disc_error = Some(why),
             }
         }
         self.disc.as_ref()
+    }
+
+    /// What `job` draws of the disc, or nothing while bytes of it are on
+    /// their way: what it drew then is not the disc's.
+    fn drawn<T>(&mut self, what: Place, job: impl FnOnce(&mut Self) -> Result<T>) -> Option<Result<T>> {
+        let Some(files) = self.files.clone() else { return Some(job(self)) };
+        match files.read(what, || Ok(job(self))) {
+            _ if files.lacks() => None,
+            Ok(made) => Some(made),
+            Err(why) if is_reading(&why) => None,
+            Err(why) => Some(Err(anyhow!(why))),
+        }
     }
 
     /// Shows `pick`: a native screen's page goes to its state.
@@ -288,6 +366,7 @@ impl UiScreens {
         self.last = None;
         self.before = None;
         self.redraw();
+        self.stale = None;
         Ok(())
     }
 
@@ -360,14 +439,16 @@ impl UiScreens {
     }
 
     fn redraw(&mut self) {
-        self.shot = None;
+        if let Some(shot) = self.shot.take() {
+            self.stale = Some(shot);
+        }
     }
 
     /// The bitmap and image widget `id` of the screen shown draws, read
     /// through the disc: the slot a generated picture goes into.
     pub fn widget_bitmap(&mut self, id: &str) -> Option<(String, usize)> {
         let w = self.edit_widget(id).ok()?;
-        let boot::ui_kit::view::Kind::Art { art, .. } = &w.kind else {
+        let ui_kit::view::Kind::Art { art, .. } = &w.kind else {
             return None;
         };
         let (name, image) = self.shown_disc()?.art_bitmap(art)?;
@@ -415,16 +496,18 @@ impl UiScreens {
         if self.shot.is_none() {
             let pick = self.pick.clone()?;
             self.rev += 1;
-            let shot = match pick {
-                Pick::Native { state, .. } => self.draw_native(&state),
-                Pick::Retail { tag, sample } => self.draw_retail(&tag, sample.as_deref()),
-            };
+            let shot = self.drawn(("a screen", 0), |s| match pick {
+                Pick::Native { state, .. } => s.draw_native(&state),
+                Pick::Retail { tag, sample } => s.draw_retail(&tag, sample.as_deref()),
+            });
+            self.waiting = shot.is_none();
             match shot {
-                Ok(s) => self.shot = Some(s),
-                Err(e) => {
+                Some(Ok(s)) => (self.shot, self.stale) = (Some(s), None),
+                Some(Err(e)) => {
                     self.last = Some(format!("draw failed: {e:#}"));
                     return None;
                 }
+                None => return self.stale.as_ref(),
             }
         }
         self.shot.as_ref()
@@ -440,11 +523,14 @@ impl UiScreens {
         if self.posed.as_ref().is_none_or(|(at, was, _)| (*at, *was) != (of, phase)) {
             let resting = std::mem::replace(&mut self.animation, phase);
             self.rev += 1;
-            let drawn = self.draw_native(&state);
+            let drawn = self.drawn(("a screen that moves", 0), |s| s.draw_native(&state));
             self.animation = resting;
             match drawn {
-                Ok(shot) => self.posed = Some((of, phase, shot)),
-                Err(e) => {
+                Some(Ok(shot)) => self.posed = Some((of, phase, shot)),
+                // The moment before it stays until this one is here.
+                None if self.posed.as_ref().is_some_and(|(at, ..)| *at == of) => {}
+                None => return self.shot(),
+                Some(Err(e)) => {
                     self.last = Some(format!("draw failed: {e:#}"));
                     self.posed = None;
                 }
@@ -460,11 +546,12 @@ impl UiScreens {
         if self.before.as_ref().is_none_or(|(of, _)| of != files) {
             let files = files.clone();
             self.rev += 1;
-            let shot = match self.pick.clone()? {
-                Pick::Native { state, .. } => edit::ours::with_docs(&files, || self.draw_native_with(&state)),
-                Pick::Retail { tag, sample } => self.draw_retail_with(&tag, sample.as_deref(), &preview::RetailEdits::default()),
-            };
-            self.before = shot.ok().map(|shot| (files, shot));
+            let pick = self.pick.clone()?;
+            let shot = self.drawn(("a screen unchanged", 0), |s| match pick {
+                Pick::Native { state, .. } => edit::ours::with_docs(&files, || s.draw_native_with(&state)),
+                Pick::Retail { tag, sample } => s.draw_retail_with(&tag, sample.as_deref(), &preview::RetailEdits::default()),
+            });
+            self.before = shot.and_then(Result::ok).map(|shot| (files, shot));
         }
         self.before.as_ref().map(|(_, shot)| shot)
     }
@@ -480,15 +567,18 @@ impl UiScreens {
             return None;
         }
         let view = view.clone();
-        let from = match self.disc() {
-            Some(d) => preview::From::Disc(d),
-            None => preview::From::Synthetic,
-        };
         let reaches = |w: &Widget| {
             let [x, _, wide, _] = w.pixels();
             matches!(w.kind, Kind::Art { .. }) && x <= 1 && x + wide >= 639
         };
-        Some(preview::render_view_where(&view, from.source(), &reaches, false))
+        let drawn = self.drawn(("a screen's background", 0), |s| {
+            let from = match s.disc() {
+                Some(d) => preview::From::Disc(d),
+                None => preview::From::Synthetic,
+            };
+            Ok(preview::render_view_where(&view, from.source(), &reaches, false))
+        });
+        drawn?.ok()
     }
 
     /// Our screen, drawn with the edited docs ([`edit::ours::with_docs`]):
@@ -518,8 +608,8 @@ impl UiScreens {
         let view = from.view(&spec, state)?;
         let rules = Rules::for_spec(&spec);
         // Every check's findings, as `h2 ui preview` prints them
-        // (`boot::ui_kit::findings`).
-        let report = boot::ui_kit::findings::of_state(&from, &spec, &view)?;
+        // (`ui_kit::findings`).
+        let report = ui_kit::findings::of_state(&from, &spec, &view)?;
         let findings: Vec<Finding> = report
             .findings
             .iter()
@@ -603,19 +693,9 @@ impl UiScreens {
         serde_json::to_string_pretty(&w).ok()
     }
 
-    /// Writes the pick's PNG and JSON (`<screen>-<state>`), and the sheet
-    /// of every screen in every state, into `dir`. Never into a Git
-    /// checkout: what is drawn from the disc stays out of repositories.
-    pub fn export(&mut self, dir: &Path) -> Result<Vec<PathBuf>> {
-        if let Some(repo) = git_checkout(dir) {
-            bail!(
-                "{} is inside the Git checkout {}; pick a folder outside it",
-                dir.display(),
-                repo.display()
-            );
-        }
-        std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
-        let stem = match self.pick.clone().context("nothing picked")? {
+    /// What the pick's files are called: `<screen>-<state>`, or the tag.
+    fn export_stem(&self) -> Result<String> {
+        Ok(match self.pick.clone().context("nothing picked")? {
             Pick::Native { screen, state } => {
                 let pressed = if self.last.is_some() { "-pressed" } else { "" };
                 let stem = format!("{screen}-{state}{pressed}");
@@ -626,7 +706,56 @@ impl UiScreens {
                 }
             }
             Pick::Retail { tag, .. } => tag.replace(['\\', '/'], "_"),
-        };
+        })
+    }
+
+    /// The pieces of `view`, a screen of ours at `phase`, as its JSON file.
+    fn export_json(view: &View, phase: Phase) -> Result<String> {
+        let mut data = view.json();
+        if phase != Phase::Rest {
+            data["animation"] = serde_json::to_value(phase)?;
+        }
+        Ok(serde_json::to_string_pretty(&data)?)
+    }
+
+    /// The pick's PNG and JSON, and the file of a screen of ours that is not
+    /// as ick comes with it, by their names, for the visitor to have.
+    #[cfg(not(feature = "native"))]
+    pub fn export(&mut self) -> Result<Vec<(String, Vec<u8>)>> {
+        let stem = self.export_stem()?;
+        let phase = self.animation;
+        if self.shot().is_none() || self.waiting {
+            bail!("{stem} is not drawn yet");
+        }
+        let shot = self.shot.as_ref().context("nothing drawn")?;
+        let c = &shot.canvas;
+        let png = bitmap_edit::encode_png(c.width, c.height, &c.rgba).map_err(|e| anyhow!("{e}"))?;
+        let mut files = vec![(format!("{stem}.png"), png)];
+        if let Some(view) = &shot.view {
+            files.push((format!("{stem}.json"), Self::export_json(view, phase)?.into_bytes()));
+        }
+        if let Some(Pick::Native { screen, .. }) = &self.pick
+            && let Some(text) = self.edit.ours.changed_file(screen)
+        {
+            files.push((format!("{screen}.yaml"), text.into_bytes()));
+        }
+        Ok(files)
+    }
+
+    /// Writes the pick's PNG and JSON (`<screen>-<state>`), and the sheet
+    /// of every screen in every state, into `dir`. Never into a Git
+    /// checkout: what is drawn from the disc stays out of repositories.
+    #[cfg(feature = "native")]
+    pub fn export(&mut self, dir: &Path) -> Result<Vec<PathBuf>> {
+        if let Some(repo) = git_checkout(dir) {
+            bail!(
+                "{} is inside the Git checkout {}; pick a folder outside it",
+                dir.display(),
+                repo.display()
+            );
+        }
+        std::fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
+        let stem = self.export_stem()?;
         let phase = self.animation;
         let mut written = Vec::new();
         let shot = self.shot().context("nothing drawn")?;
@@ -635,11 +764,7 @@ impl UiScreens {
         written.push(png);
         if let Some(v) = &shot.view {
             let json = dir.join(format!("{stem}.json"));
-            let mut data = v.json();
-            if phase != Phase::Rest {
-                data["animation"] = serde_json::to_value(phase)?;
-            }
-            std::fs::write(&json, serde_json::to_string_pretty(&data)?)?;
+            std::fs::write(&json, Self::export_json(v, phase)?)?;
             written.push(json);
         }
         let from = match self.disc() {
@@ -655,15 +780,24 @@ impl UiScreens {
 /// scope ([`edit::ours::with_docs`]: the edits), else the reloaded or
 /// baked one, laid over what the Rust builds ([`UiScreens::spec`]).
 pub fn presented(screen: &str, spec: ScreenSpec) -> ScreenSpec {
-    match boot::ui_kit::data::screen(screen) {
-        Some(doc) => boot::ui_kit::data::present(&spec, &doc, boot::ui_kit::data::design())
+    match ui_kit::data::screen(screen) {
+        Some(doc) => ui_kit::data::present(&spec, &doc, ui_kit::data::design())
             .map_err(|e| eprintln!("ui screens: {screen}: {e}"))
             .unwrap_or(spec),
         None => spec,
     }
 }
 
+/// Which of a kind of [`Place`] `of` is.
+fn place_of(of: &impl std::hash::Hash) -> u64 {
+    use std::hash::Hasher as _;
+    let mut hasher = std::hash::DefaultHasher::new();
+    of.hash(&mut hasher);
+    hasher.finish()
+}
+
 /// The Git checkout `dir` is in (it, or a folder above it, holds `.git`).
+#[cfg(feature = "native")]
 pub fn git_checkout(dir: &Path) -> Option<PathBuf> {
     let abs = if dir.is_absolute() {
         dir.to_path_buf()
@@ -675,7 +809,7 @@ pub fn git_checkout(dir: &Path) -> Option<PathBuf> {
         .map(Path::to_path_buf)
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
 
@@ -799,7 +933,7 @@ mod tests {
         let shot = s.shot().unwrap();
         assert_eq!(shot.findings, vec![]);
         assert!(shot.view.as_ref().unwrap().widget("cell.0.art").is_some());
-        let issue = boot::ui_kit::layout::Issue::Fit { id: "row.0".into() };
+        let issue = ui_kit::layout::Issue::Fit { id: "row.0".into() };
         assert_eq!(issue.ids(), ["row.0"]);
     }
 
@@ -846,8 +980,8 @@ mod tests {
             assert_eq!((w, h), (40, 40));
             s.select(native(screen, "focus-0")).unwrap();
             let w = s.edit_widget("art.0").unwrap();
-            let boot::ui_kit::view::Kind::Art { art, .. } = w.kind else { panic!("{screen}") };
-            assert_eq!(art, boot::ui_kit::dialog::quick_icon(index as u16).art, "{screen}");
+            let ui_kit::view::Kind::Art { art, .. } = w.kind else { panic!("{screen}") };
+            assert_eq!(art, ui_kit::dialog::quick_icon(index as u16).art, "{screen}");
         }
     }
 
@@ -879,7 +1013,7 @@ mod tests {
             }
             s.select(native(screen, "focus-0")).unwrap();
             let (bitmap, index) = s.widget_bitmap("art.0").unwrap();
-            let art = boot::ui_kit::dialog::quick_icon(index as u16).art;
+            let art = ui_kit::dialog::quick_icon(index as u16).art;
             let dir = s.edit.ours.art_dir().unwrap();
             let (_, _, expected) = boot::campaign_cards::read_png(&dir.join(format!("{icon}.png"))).unwrap();
             assert_eq!(s.disc().unwrap().art(&art).unwrap().rgba, expected);
