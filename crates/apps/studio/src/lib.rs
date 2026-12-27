@@ -102,6 +102,8 @@ pub mod asset_maker;
 #[cfg(feature = "native")]
 pub mod codex_link;
 #[cfg(feature = "native")]
+pub mod dock_start;
+#[cfg(feature = "native")]
 pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]

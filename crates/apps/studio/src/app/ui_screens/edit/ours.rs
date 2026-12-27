@@ -68,13 +68,15 @@ pub fn file_of(checkout: &Path, screen: &str) -> PathBuf {
 }
 
 /// The checkout the editor was started from: the first folder at or
-/// above the working directory, then above the executable, that has
-/// [`UI_MANIFEST`].
+/// above the working directory, then above the executable, then above the
+/// `h2` that started it, that has [`UI_MANIFEST`].
 #[cfg(feature = "native")]
 pub fn find_checkout() -> Option<PathBuf> {
     let starts = [
         std::env::current_dir().ok(),
         std::env::current_exe().ok(),
+        // ick.app's program is a copy, away from where it was built.
+        std::env::var_os("H2_BIN").map(PathBuf::from),
     ];
     starts.into_iter().flatten().find_map(|start| {
         start

@@ -24,3 +24,4 @@ Nothing here is saved with `Cmd+S`. A switch acts at once, and is kept for the n
 - A notification never has the name of a level, a file or a person. Other people may see your screen.
 - A browser tab that is hidden stands still. Keep its window in view, and you are told there.
 - Some computers show no notifications for ick. The settings say why, and the line at the foot of the window is there all the same.
+- On a Mac, only an ick started from the Dock or the Applications folder can show them. One started in a terminal makes its Dock icon jump.

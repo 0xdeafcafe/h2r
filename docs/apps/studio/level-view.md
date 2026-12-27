@@ -499,7 +499,7 @@ and answers one JSON-RPC line per request.
   The test `the_process_links_no_game_crate` reads `Cargo.lock` for it.
 - `level-view` is found beside Studio's binary, then beside the `h2` in use.
   `h2 update`, `just install-studio` and the Windows zip put it there;
-  `ick.app` runs the installed Studio and finds that one. No Linux package
+  `ick.app` finds the one beside the installed `h2`. No Linux package
   has Studio.
 - It ends with the Studio that started it: on Unix once its parent is
   another process, on Windows once Studio's process has ended.

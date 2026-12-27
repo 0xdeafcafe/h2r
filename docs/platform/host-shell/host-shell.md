@@ -37,9 +37,12 @@ control the platform lacks is off with those words, or is not there.
 | Never a silent failure | `standing()` is `Allowed`, `Unasked`, `Refused` or `Lacking(why)`, and `show()` errs with the reason |
 | A press goes somewhere | `pressed()` answers the keys, and `on_press` wakes a loop that sleeps |
 
-macOS gives notifications to an app with a bundle identifier. A program run
-from a terminal or a build folder has none, so `standing()` is `Lacking` there;
-the Dock icon still jumps.
+macOS gives notifications to a program inside an app's bundle, whatever started
+it. `ick.app` holds its own `h2studio` for that
+([building.md](../../apps/cli/building.md#ick-in-the-dock)). One run from an
+install or build folder has no bundle, and asking macOS for its notification
+centre would raise, so `standing()` is `Lacking` there; the Dock icon still
+jumps.
 
 ## Words (`words.rs`)
 
@@ -71,6 +74,4 @@ machine belongs to the caller.
 ## Not verified
 
 - No platform's notices, progress or keep-awake have been seen on a screen.
-- Whether an installed ick has the bundle identifier macOS asks for: its
-  launcher starts the `h2studio` that is installed elsewhere.
 - Windows, Linux and the browser have been read, not run.

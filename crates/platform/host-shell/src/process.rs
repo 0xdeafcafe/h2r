@@ -69,6 +69,9 @@ impl Tree {
     }
 }
 
+#[cfg(windows)]
+pub use crate::sys::job::{Job, ended};
+
 /// A command that runs `program`, and what it starts, after everything else on
 /// the machine. Its arguments are still to be given.
 pub fn idle(program: &Path) -> Command {

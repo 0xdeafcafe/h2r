@@ -17,8 +17,10 @@ mem-watch.workspace = true
 memmap2 = "0.9"
 
 [target.'cfg(windows)'.dependencies]
+# Jobs and processes by id (src/process.rs).
+host-shell = { path = "../../platform/host-shell" }
 socket2 = "0.6"
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_JobObjects", "Win32_System_SystemServices", "Win32_System_Threading"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_Storage_FileSystem", "Win32_System_SystemServices"] }
 
 [lints]
 workspace = true

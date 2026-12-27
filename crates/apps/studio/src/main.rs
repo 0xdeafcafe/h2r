@@ -312,6 +312,9 @@ fn ini_path() -> PathBuf {
 }
 
 fn main() -> Result<()> {
+    // A start from ick.app's Dock tile goes through the app's script, and
+    // comes back here.
+    studio::dock_start::hand_over();
     // The games, before any subcommand runs: a sandbox file names its games
     // by their keys, and the level store's games are theirs.
     boot::register_games();
@@ -848,7 +851,7 @@ impl Win {
         let window = Arc::new(event_loop.create_window(look)?);
         display_rate(&window);
         // Unbundled, the editor gives its Dock tile ick's mark, the icon
-        // ick.app carries. Run from ick.app (its launcher sets
+        // ick.app carries. Run from ick.app (its start script sets
         // H2_STUDIO_APP), the bundle's icon stays
         // (crates/apps/cli/src/studio_app.rs).
         if std::env::var_os("H2_STUDIO_APP").is_none()

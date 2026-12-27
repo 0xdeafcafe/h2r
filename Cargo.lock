@@ -139,6 +139,7 @@ name = "agent-proto"
 version = "0.1.0"
 dependencies = [
  "host-dirs",
+ "host-shell",
  "mem-watch",
  "memmap2",
  "serde",
