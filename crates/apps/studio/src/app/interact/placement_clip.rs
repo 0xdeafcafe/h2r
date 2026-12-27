@@ -220,11 +220,10 @@ pub(super) fn entries_for_paste(
     }
 
     let mut entries = placed_at(objects, at);
-    let mut ids = (!same_level
-        && objects
-            .iter()
-            .any(|o| layout::block(o.block).object_type.is_some()))
-    .then(|| s.object_ids());
+    // A copy may be pasted repeatedly. Even inside its original level,
+    // the ID available when it was copied may already have been taken.
+    let mut ids = objects.iter().any(|o| layout::block(o.block).object_type.is_some())
+        .then(|| s.object_ids());
     for (object, entry) in objects.iter().zip(&mut entries) {
         let kind = object.block;
         let def = layout::block(kind);
@@ -244,9 +243,9 @@ pub(super) fn entries_for_paste(
         }
         if !same_level {
             prepare_foreign(kind, entry)?;
-            if let Some(ids) = ids.as_mut().filter(|_| def.object_type.is_some()) {
-                ids.give(entry).map_err(|e| e.to_string())?;
-            }
+        }
+        if let Some(ids) = ids.as_mut().filter(|_| def.object_type.is_some()) {
+            ids.give(entry).map_err(|e| e.to_string())?;
         }
     }
     Ok(entries)
@@ -400,6 +399,14 @@ mod tests {
         let mut invalid_position = clip;
         invalid_position.entry[8..12].copy_from_slice(&f32::NAN.to_le_bytes());
         assert!(entries_for_paste(&s, &[invalid_position], HERE, false).is_err());
+    }
+
+    #[test]
+    fn a_local_paste_allocates_ids_for_the_whole_selection() {
+        let s = scenario();
+        let clip = copied_weapon(&s);
+        let rows = entries_for_paste(&s, &[clip.clone(), clip], HERE, true).unwrap();
+        assert_ne!(word(&rows[0], 0x28), word(&rows[1], 0x28));
     }
 
     #[test]
