@@ -914,6 +914,49 @@ fn the_brush_paints_the_colour_or_the_glow_of_one_thing() {
     assert_eq!(painted(&app, &made), None, "nothing else of it is painted");
 }
 
+/// On bumps the brush says what stands out: in white and black, on a layer
+/// that leans what is under it, which the level has as the game keeps it.
+#[test]
+fn the_brush_presses_into_the_bumps_of_a_thing() {
+    const BUMPS: &str = r"levels\test\bitmaps\floor_lightmap";
+    const LEANS: [u8; 4] = [218, 128, 218, 255];
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("paint-bumps");
+    let (mut app, mut h) = opened_on(&dir, fixture::fixture_with_bumps(), FLOOR);
+    let mut words = [0xff80_80ff_u32; 256];
+    words[usize::from(fixture::BUMP_NUMBER)] = 0xffda_80da;
+    app.session.scene_palette = Some(words.into());
+    let on = |n: usize| format!("tools-picture>###picture-paint-on-{n}");
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&on(1)).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    click(&mut h, &mut app, &on(1));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag, Some(format!("bitm:{BUMPS}")));
+    assert_eq!(app.picture_material_now().unwrap().on, Some(PaintOn::Bumps));
+    assert_eq!((shown(&app, [0, 0]), names(&app).len()), (LEANS, 1), "what its numbers stand for");
+
+    // The brush covers the four by four of it: level all over.
+    let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
+    drag(&mut h, &mut app, &from, &to);
+    let paint = app.pixels.doc.as_ref().unwrap().layers()[1].clone();
+    assert!(paint.relief && paint.canvas().unwrap().pixel(1, 1) == [255; 4], "white to start");
+    assert_eq!(shown(&app, [1, 1]), LEANS);
+    app.picture_edit(None, |d| d.write_pixels(paint.id, bitmap_edit::Rect::new(2, 0, 2, 4), &[0; 32])).unwrap();
+    assert!(shown(&app, [1, 1])[0] > LEANS[0] && shown(&app, [0, 1]) == LEANS, "it goes down to the right");
+    assert_eq!(in_map(&app, [1, 1]), shown(&app, [1, 1]));
+
+    click(&mut h, &mut app, &on(0));
+    frames(&mut h, &mut app, 3);
+    let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
+    drag(&mut h, &mut app, &from, &to);
+    assert_eq!(shown(&app, [0, 0]), PAINT, "its colour is painted in the colour in hand");
+}
+
 /// How it glows is under the layers of the glow, and what is dragged there
 /// stands the clock of every picture; what else the material is made of is
 /// opened from there.

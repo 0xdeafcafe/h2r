@@ -173,6 +173,9 @@ fn aim(app: &mut App, hold: Hold, how: &How<'_>) -> Result<(NodeId, Target), Str
                     if fourth {
                         d.set(id, bitmap_edit::Change::Fourth(true))?;
                     }
+                    if hold.copies() {
+                        d.set(id, bitmap_edit::Change::Relief(false))?;
+                    }
                     Ok(id)
                 })
             })?;

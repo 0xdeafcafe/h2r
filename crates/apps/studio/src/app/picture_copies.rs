@@ -281,6 +281,7 @@ impl App {
         }
         let doc = self.pixels.doc.as_ref().ok_or("no picture is open")?;
         let (apart, edited) = (doc.picture().is_apart(), doc.is_edited());
+        let reliefs = doc.picture().has_reliefs();
         let whole = Whole {
             size: (doc.width(), doc.height()),
             live: self.pixels.live.map(|(id, _)| id),
@@ -316,6 +317,7 @@ impl App {
             return Err("the copy is gone".into());
         };
         draft.doc.picture_mut().open_apart(apart);
+        draft.doc.picture_mut().set_reliefs(reliefs);
         px.map = OnMap::new(&draft.doc, None);
         px.tag = Some(tag);
         px.doc = Some(draft.doc);

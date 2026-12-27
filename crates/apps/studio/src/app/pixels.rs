@@ -27,6 +27,7 @@ use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, Target, encod
 use content::package::Maps;
 use map::TagId;
 
+use super::bitmap_preview::{NormalAxes, Role, role_of};
 use super::picture_copies::{Own, Whole};
 use super::sound_import::package_dir;
 use super::side_reads::Want;
@@ -599,10 +600,33 @@ impl App {
         px.map = map;
         px.live = live;
         px.status.clear();
+        self.picture_reliefs();
         self.pixels.own = own.map(|own| Own::new(self.own_said(&own)));
         self.pixels_follow();
         self.picture_sized();
         Ok(())
+    }
+
+    /// Has paint on the picture in front stand out and sink in when its
+    /// pixels are directions: one of the game's bumps, by what its tag says
+    /// it is for, how it is kept, or its name.
+    fn picture_reliefs(&mut self) {
+        let Some(tag) = self.pixels.tag.as_deref() else { return };
+        let open = self.pixels.live.and_then(|(id, _)| self.textures.open.get(&id));
+        let source = open.and_then(|o| o.images.get(self.pixels.at.image as usize)?.source.as_ref());
+        let numbers = source.is_some_and(|s| s.format == ::tags::PixelFormat::P8Bump);
+        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+        let bumps = numbers || role_of(open.and_then(|o| o.usage), path) == Role::Bump(NormalAxes::Rg);
+        if bumps {
+            self.picture_has_reliefs();
+        }
+    }
+
+    /// As [`App::picture_reliefs`], for who knows it is one of bumps.
+    pub(super) fn picture_has_reliefs(&mut self) {
+        if let Some(d) = self.pixels.doc.as_mut() {
+            d.picture_mut().set_reliefs(true);
+        }
     }
 
     /// Makes the picture in front `size` large, as one step: each layer is
@@ -831,6 +855,7 @@ impl App {
                 let doc = Doc::from_png(png)?;
                 self.pixels.map = OnMap::new(&doc, None);
                 self.pixels.doc = Some(doc);
+                self.picture_reliefs();
                 0
             }
             (Some(d), Some(name)) => d.import_layer(name, png)?,

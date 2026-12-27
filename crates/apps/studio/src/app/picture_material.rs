@@ -212,6 +212,9 @@ impl App {
         let to = made.picture(on).and_then(|u| u.bitmap);
         let to = to.ok_or_else(|| format!("{} has no picture for its {}", made.path, on.label().to_lowercase()))?;
         self.picture_instead(to, &made.path)?;
+        if on == PaintOn::Bumps {
+            self.picture_has_reliefs();
+        }
         Ok(to)
     }
 

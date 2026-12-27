@@ -571,7 +571,7 @@ fn the_material_says_which_of_its_pictures_is_painted_and_how_it_glows() {
 
 /// A table of directions: flat, but for the one the invented bumps are and
 /// one that leans down.
-pub(super) fn directions() -> [[u8; 4]; 256] {
+fn directions() -> [[u8; 4]; 256] {
     let mut all = [[128, 128, 255, 255]; 256];
     all[usize::from(fixture::BUMP_NUMBER)] = [218, 128, 218, 255];
     all[9] = [128, 218, 218, 255];
@@ -579,7 +579,7 @@ pub(super) fn directions() -> [[u8; 4]; 256] {
 }
 
 /// Has `app` know [`directions`] as the game's.
-pub(crate) fn with_directions(app: &mut App) {
+fn with_directions(app: &mut App) {
     let words = directions().map(|[r, g, b, a]| u32::from_le_bytes([b, g, r, a]));
     app.session.scene_palette = Some(words.into());
 }
@@ -616,6 +616,15 @@ fn bumps_kept_as_numbers_are_painted_as_directions() {
     let at = LayerId::default();
     let spans = app.bitmap_tile_spans(tag, 0, &[(at, Rect::new(1, 1, 1, 1))]).unwrap();
     assert_eq!(spans[0].bytes, [9], "the number of the nearest");
+    // The Picture page's own layers are pressed in, by how light they are.
+    let tag_words = format!("bitm:{BUMPS}");
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"tag": r"bitm:levels\test\bitmaps\floor", "paint": "bumps"}));
+    assert_eq!(v["tag"], json!(tag_words), "{v}");
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "dent"}));
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({}));
+    assert_eq!([&v["bumps"], &v["layers"][0]["relief"], &v["layers"][1]["relief"]], [true, false, true].map(Value::from).each_ref(), "{v}");
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({"op": "set", "relief": false}));
+    assert_eq!(v["layers"][1]["relief"], false);
     // At another size it is whole directions.
     call(&mut api, &mut app, m::BITMAP_RESHAPE, json!({"bitmap": BUMPS, "width": 8, "height": 8}));
     assert_eq!(app.textures.wanted(tag, 0).unwrap().format, ::tags::PixelFormat::Argb8888);

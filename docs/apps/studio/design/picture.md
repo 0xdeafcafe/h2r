@@ -159,6 +159,8 @@ was opened from, or the first of what is shown.
 |---|---|
 | Paint on | **Colour**, **Glow** or **Bumps**: those the material has, when it has more than one. ⇧C, ⇧G and ⇧B. The other picture comes in the same tab, on the same thing, seen from the same place; what is painted on each stays, and Undo is each picture's own |
 | Over the colour | A glow picture is only grey: white glows, black does not. **See** starts on it in the glow's own colour at its brightest, over the colour picture, dimmed. The colour that is picked up and painted is the grey one |
+| Into the bumps | Paint on a picture of bumps is how far a place stands out: white stands out, black sinks in, and grey and even paint leave the bumps as they are. Its layers say **Pressed in**, and a layer's menu turns that off for one that holds directions of its own. What the copy brush and Smooth put down is always that. It is the same with the bumps opened alone |
+| The colours in hand | White and black for a glow and for bumps, and the two that were chosen for what has colour |
 | In the status bar | "1 layer of yours on Glow, 3 on Colour" |
 
 Two bands under the layers have the rest of it (`glows.rs`).

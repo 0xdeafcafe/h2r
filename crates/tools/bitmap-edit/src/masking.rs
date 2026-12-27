@@ -302,7 +302,10 @@ impl Document {
             Some(m) => kept(c, m)?,
             None => c.clone(),
         };
-        self.add(name, Content::Pixels(copy), Place::Above(id))
+        let relief = self.node(id).is_some_and(|n| n.relief);
+        self.add_with(name, Content::Pixels(copy), Place::Above(id), |n| {
+            n.relief = relief;
+        })
     }
 }
 

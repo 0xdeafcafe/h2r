@@ -67,6 +67,8 @@ const BITM: FourCC = FourCC(*b"bitm");
 /// The Preview's height to start.
 const PREVIEW_H: f32 = 252.0;
 const GLOWS: &str = "White glows, black does not. The colour comes from How it glows.";
+/// The status while a brush is in hand on bumps.
+const PRESSES: &str = "White stands out, black sinks in. X swaps the two.";
 /// The least either side has of the page, across.
 const SIDE_W: f32 = 160.0;
 
@@ -356,6 +358,9 @@ impl Picture {
                 None => crate::perf::keep_drawing("picture-material"),
             }
         }
+        let on = self.made.as_deref().and_then(|m| m.on);
+        let bumps = app.pixels.doc.as_ref().is_some_and(|d| d.picture().has_reliefs());
+        self.hand.paints_greys(bumps || on == Some(PaintOn::Glow));
         let was = self.over.take();
         if let Some(made) = self.made.as_deref().filter(|m| m.on == Some(PaintOn::Glow)) {
             self.over = Over::of(app, made, was);
@@ -900,12 +905,15 @@ impl Screen for Picture {
             cells.insert(0, Cell { id: "painted", words, does: "How much of yours is on each picture of the material it is in", acts: false });
         }
         let glows = made.is_some_and(|m| m.on == Some(PaintOn::Glow)) && self.hand.hold.strokes();
+        let bumps = app.pixels.doc.as_ref().is_some_and(|d| d.picture().has_reliefs());
+        let presses = bumps && self.hand.hold.strokes() && !self.hand.hold.copies();
         let hint = match &self.off {
             Some(why) => format!("{why}."),
             None if self.sheet.laying() => "Drag its corners to bend it, with Shift to keep its shape. Return puts it down, Escape takes it off.".to_owned(),
             None if self.view == View::Wrap || (self.view == View::Paint && self.sides(app) == Sides::Model) => self.wrap.hint().to_owned(),
             None if self.view == View::Make => make::HINT.to_owned(),
             None if glows => GLOWS.to_owned(),
+            None if presses => PRESSES.to_owned(),
             None => self.hand.hold.face().hint.to_owned(),
         };
         Status { hint, cells }

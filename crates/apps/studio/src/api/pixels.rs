@@ -52,9 +52,9 @@ const STROKE: MethodDef = def(
 );
 const LAYER: MethodDef = def(
     m::PIXELS_LAYER,
-    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear) and `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`, and `copy` a smaller copy, whose layer 0 is made from the full size. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
-    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","copy?":"integer","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
-    r#"{"tag":"string","image":"integer","copy":"integer","copies":"integer","layer":"integer","apart":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
+    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear), `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours) and `relief` (on a picture of bumps, where a new layer has it: white stands out and black sinks in; off, its pixels are directions), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`, and `copy` a smaller copy, whose layer 0 is made from the full size. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
+    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","copy?":"integer","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","relief?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
+    r#"{"tag":"string","image":"integer","copy":"integer","copies":"integer","layer":"integer","apart":"boolean","bumps":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,relief,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","op":"set","layer":0,"name":"Picture"}"#,
 );
 const MIPS: MethodDef = def(
@@ -403,8 +403,11 @@ fn layer(app: &mut App, p: &P) -> Reply {
             if let Some(on) = opt_bool(p, "alpha")? {
                 changes.push(Change::Fourth(on));
             }
+            if let Some(on) = opt_bool(p, "relief")? {
+                changes.push(Change::Relief(on));
+            }
             if changes.is_empty() {
-                return Err(bad("set: name, opacity, mix, lock or alpha"));
+                return Err(bad("set: name, opacity, mix, lock, alpha or relief"));
             }
             for change in changes {
                 app.picture_edit(None, |d| d.set(id, change)).map_err(bad)?;
@@ -457,12 +460,14 @@ fn layer(app: &mut App, p: &P) -> Reply {
                 "mix": mix_name(l.blend),
                 "lock": l.lock_alpha,
                 "alpha": l.fourth,
+                "relief": l.relief,
                 "mask": l.mask.is_some(),
             })
         })
         .collect();
     out["image"] = json!(image);
     out["apart"] = json!(d.picture().is_apart());
+    out["bumps"] = json!(d.picture().has_reliefs());
     out["layers"] = json!(layers);
     out["mixes"] = json!(BlendMode::ALL.map(mix_name).to_vec());
     Ok(out)
