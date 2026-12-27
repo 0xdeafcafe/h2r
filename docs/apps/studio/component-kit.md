@@ -113,7 +113,7 @@ separate hover, press, focus or disabled face.
 |---|---|---|---|---|
 | `*` `body` `.app` | Bounds and ground | Border box, 1440 × 900, window, text, clipped | Viewport work area, same colours, adapts to size | `../shell/chrome.rs:60` |
 | `.a` `.r` `.c` `.sp` `.g4` `.g8` | Flow | Absolute, centred row, column, spare space, 4 and 8 gaps | Screen coordinates, same line, cursor advance, available width, 4 and 8 | `tokens.rs:236` |
-| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Selawik Semibold, 11 on 14, fit to measured width | `touch.rs:277` |
+| `.d` `b` `.cap` `.el` | Words | Dim, weight 600, 11/14, ellipsis | Dim, Selawik Semibold, 11 on 14, fit to measured width | `touch.rs:279` |
 | `body` | Baseline in a centred row | 12 on 16, line top 2, 3, 4 in 20, 22, 24 | Text top 4, 5, 6 for a 12 point ImGui line. Baseline adds the active font ascent. Round the origin, not individual glyph advances | `../../theme.rs:2690` |
 | `.big` `.st1` `.code` | Face and line | Semibold 16/20, Light 28/36, Mono 12/18 | Selawik Semibold 16, Semilight 28, JetBrains Mono 12, lines 20, 36, 18 on the sheet | `page/sheet.rs:71` |
 | `.title` `.lights` | Height, padding, window controls | 28, left 12 right 4, gap 8, 12 circles 8 apart, dim, 37373b to 323236 | 28, host reserves its control area, 8 before the mark elsewhere, 4 at right, dim, same ramp | `../shell/chrome.rs:84` |
@@ -126,7 +126,8 @@ separate hover, press, focus or disabled face.
 ### Artwork and buttons
 
 Art bounds below are geometric extents before antialiasing. A shape
-with no stroke uses its filled path. Scale each path coordinate and its
+with no stroke uses its filled path. One point rules snap to framebuffer pixels (`../../theme.rs:6702`).
+Scale each path coordinate and its
 stroke by the box side divided by 16. The transparent part of the view
 box belongs to the drawing. A larger target does not stretch the art.
 
@@ -175,7 +176,7 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.fs` `.f` `.f>.l` `.f.L` `.f>span.r` | Inspector | Vertical inset 4, 22 row, 100 right label or left with L, 8 gap, stretching value, 4 right | Container supplies inset. Right label in 100, field at 108 with 1 above and below, left names in forms. Tall controls extend the row | `form.rs:107`, `form.rs:154` |
 | `.f>.mk` `.mk.y` `.mk.g` | Change | 8 square, 77777c edge, text or gold fill, 4 from value | 8 visible, 12 hit area, 16 reserved beside field including margins, text or gold | `form.rs:178` |
 | `.form` `.fm` `.fm>.l` `.fm>.w` `.fm>.k` | Tag layout | Outer 4,8,8,0. Minimum 22, vertical 1, line 20, label 208 less depth, value 440, dim note after 8 | Form starts at caller cursor. Field y + 1, 208 less 8 per rail, up to 440, note gap 8. A narrow sheet can stack | `form.rs:209`, `../controls/sheet.rs:58` |
-| `.fm.ed` `.fm.gd` | Change bar | 2 wide at −5, top and bottom 2, info or gold | 2 in the label lead, info or gold | `form.rs:55` |
+| `.fm.ed` `.fm.gd` | Change bar | 2 wide at −5, top and bottom 2, info or gold | 2 in the label lead, 2 clear above and below, info or gold | `form.rs:55` |
 | `.lv` `.lv.a1` `.lv.a2` `.lv.a3` `.lv.a4` | Nesting | 4 outer margin, 3 rail and 5 inset. 3f7fb5, 5c9a50, b98a3a, 8a6fc0 | 8 per level, rail 3, four colours. Inner rail differs from its parent | `form.rs:307`, `tokens.rs:45` |
 | `.crumb` | Navigation | Gap 2, words padded 4 | Clickable words with 12 separator space. Middle folds into a 32 menu at narrow widths | `form.rs:453`, `form.rs:508` |
 | `.list` | Nested list | 2b2b2f, 1 field line | 1 frame, 5 × 12 grip, 20 number column, 28 footer | `list.rs:275`, `list.rs:493` |
@@ -183,7 +184,7 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.rw.h` `.rw.i` `.rw.o` `.rw.x` | States | 2f2f33 hover, idle 3f3f46, selected 2a76c9, white and e6f1fd, off text with 45% art | Same, press uses selected ink. Disabled rows suppress hover and focus. Read-only data can remain selectable | `row.rs:13`, `row.rs:46` |
 | `.rw.hd` `.hdr` | Small heading | 20 dim, 8 sides. Window and 1 line for hd | Group label 20, x + 8. Sortable column headings use the taller table head | `row.rs:322` |
 | `.tb` `.tb th` | Table and heading | Collapsed, full width, 24, sides 8, regular label, window, 1 line right and below except outer right | Full width, 24, 8, same ink and rules. Sort indicator 12. Hover and press use row colours | `row.rs:384` |
-| `.tb td` `.tb .R` | Data | 20, 8 sides, 1 right 2e2e31, last cell ellipsis and no rule. R aligns right | 20, 8, shared 1 internal rule. Values fit then align right. Secondary facts use dim ink, ordinary numeric cells retain row ink | `row.rs:425`, `row.rs:473` |
+| `.tb td` `.tb .R` | Data | 20, 8 sides, 1 right 2e2e31, last cell ellipsis and no rule. R aligns right | 20, 8, shared 1 internal rule. Values fit then align right. Right-aligned values are dim at rest and white when selected | `row.rs:425`, `row.rs:474` |
 | `.tb tr.o` `.tb tr.i` | Selection | Blue with white, idle grey | Whole row 2a76c9 and white, idle 3f3f46. Editable grids retain a separate active cell | `row.rs:22`, `grid.rs:809` |
 | `.scr` `.scr i` | Scrollbar | 12 field, thumb inset 2, 686868 | 12 square track, ImGui thumb, hover 9e9e9e, active efebef. Sheet fixes the sample thumb at 8 × 20 | `../../theme.rs:1375`, `../../theme.rs:1411`, `page/sheet_states.rs:418` |
 
@@ -193,7 +194,7 @@ box belongs to the drawing. A larger target does not stretch the art.
 |---|---|---|---|---|
 | `.view` `.ov` `.ov .o` | Viewport | Clipped cover, 141416, full overlay, constant selection strokes | Stage clips to allocated picture, 141416 ground. Tools project marks into screen space | `stage.rs:115`, `../../theme.rs:507` |
 | `.glass` | Surface | 3c3c42c8 to 28282cc0, blur 12, 1 white at 15%, inset 8%, shadow 0,2 blur 8 at 40% | Translucent ramp, border, highlight and sampled shadow. No backdrop blur | `bar.rs:296`, `tokens.rs:168` |
-| `.chip` | Picture facts | 24, sides 8, gap 12 | 24 glass, 8 sides and 12 between facts in the sample | `page/sheet.rs:301` |
+| `.chip` | Picture facts | 24, sides 8, gap 12 | 24 glass, 8 sides and 12 between facts in the sample | `page/sheet.rs:302` |
 | `.tip` | Tooltip | Padding 8, 424248f2 to 2c2c30f2, 1 edge 5a5a60, shadow 0,4 blur 12 at 53% | Same stops, padding and edge, sampled shadow, optional 104 × 66 image | `tips.rs:456`, `../../theme.rs:5218` |
 | `.kc` `.kh` | Shortcut plate and hint | 11/14, 4 sides. Plate popup with 555558 edge. Hint semibold document ink on text, shadow 0,1 blur 3 | Plate inset 5 including 1 edge. Hint 14 high, padding 4, after 300 ms, soft shadow | `tips.rs:518`, `keys.rs:307` |
 | `.th` `.card.o` | Picture and caption | 1a1a1c cover, line, selected 1f3b57 with link border and outer 1 | Cover preserves aspect. 1 frame, double selection edge, caption 34 including 16 and 14 lines | `card.rs:43`, `card.rs:101`, `card.rs:150` |
@@ -1009,7 +1010,16 @@ sample ground behind the glass. The timeline and graph use live controls.
 `studio_kit_layout_matches_drawing_at_both_scales` reads ImGui item rectangles
 and the image quads in the window draw list at 1× and 2×. It checks button
 padding, tool spacing, the width and pitch of consecutive rows, the menu
-icon gutter and the trailing search icon.
+icon gutter, the trailing search icon, table headings, data rows and
+both form columns.
+
+The other 2× fixtures use the same directory and keep the 1× files.
+
+| Test | Capture |
+|---|---|
+| `studio_menus_2x` | `menus-<menu>-1440x900-2x.png` for each heading |
+| `studio_tag_page_2x` | `tag-page-1440x900-2x.png` and `tag-page-900x640-2x.png` |
+| `studio_list_states_2x` | `card-states-2x.png` and `thumb-row-states-2x.png` |
 
 - A test counts raw drawing calls outside the kit in each file. The count is
   checked in and may only fall.
