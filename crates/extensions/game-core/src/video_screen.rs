@@ -241,7 +241,7 @@ pub static GRAPHICS_HELP: [(&str, &str); 12] = [
     ),
     (
         "graphics.clouds",
-        "Off is the game as it shipped. On draws soft 3D clouds over open skies, 2 to 3 ms. An experiment.",
+        "Off is the game as it shipped. On draws 3D clouds over open skies, 2 to 3 ms. Fast is a third less.",
     ),
     (
         "graphics.sun_glare",

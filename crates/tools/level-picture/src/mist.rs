@@ -45,8 +45,9 @@ pub struct MistLayer {
 
 struct Gpu {
     mists: Mists,
-    /// The volume that tears the mists into patches.
-    tears: wgpu::TextureView,
+    /// Whose shape volume tears the mists into patches. It draws no clouds
+    /// here, so none shade them.
+    clouds: Clouds,
     uploads: UploadPool,
 }
 
@@ -54,8 +55,7 @@ impl Gpu {
     fn new(device: &wgpu::Device, encoder: &mut wgpu::CommandEncoder) -> Self {
         let mut clouds = Clouds::new(device);
         clouds.make_noise(encoder, device);
-        let tears = clouds.noise()[0].create_view(&Default::default());
-        Self { mists: Mists::new(device), tears, uploads: UploadPool::default() }
+        Self { mists: Mists::new(device), clouds, uploads: UploadPool::default() }
     }
 }
 
@@ -80,7 +80,7 @@ impl MistLayer {
         let arena = gpu.uploads.begin();
         let mut uploads = EncoderUploads { arena: &arena, device: &on.device, queue: &on.queue, encoder: &mut *encoder };
         let rect = [0.0, 0.0, on.size.0 as f32, on.size.1 as f32];
-        let passes = gpu.mists.apply(&mut uploads, &on.color, on.size, on.depth.texture(), 0, rect, camera, &level, light, &gpu.tears, seconds);
+        let passes = gpu.mists.apply(&mut uploads, &on.color, on.size, on.depth.texture(), 0, rect, camera, &level, light, &gpu.clouds, seconds);
         arena.flush(&on.queue);
         passes
     }

@@ -1,11 +1,13 @@
 // Mist (docs/engine/native-render/post/mist.md): a level's height fog and
 // its placed and painted mists (`content::fog_doc::FogVolume`) as one
-// volume in front of the camera. Appended to `clouds_noise.wgsl` and the
-// sun's shadow chunk (`xps_sun`, `xps_sun_map`, `xps_sun_cmp`).
+// volume in front of the camera. Appended to `clouds_noise.wgsl`, the sun's
+// shadow chunk (`xps_sun`, `xps_sun_map`, `xps_sun_cmp`) and the clouds'
+// shadow (`clouds_over.wgsl`).
 //
-//   cs_shade    a cell's share of the sun: the cascades, jittered along the
-//               ray and blended with last frame's, reprojected. Only this
-//               has a history, so a moving lamp or mist leaves no trail.
+//   cs_shade    a cell's share of the sun: the cascades and what the clouds
+//               let through, jittered along the ray and blended with last
+//               frame's, reprojected. Only this has a history, so a moving
+//               lamp or mist leaves no trail.
 //   cs_light    a cell's light: every mist there, lit by the sun or moon
 //               through that share, by the level's lamps, the sky, and its
 //               own glow. rgb the light a world unit gives, a what it takes.
@@ -58,6 +60,8 @@ struct MistParams {
     sky: vec4f,     // the sky's mean light from above; how many lamps
     ground: vec4f,  // the light from below; 1 when the sun has cascades
     prev: mat4x4f,  // last frame's world-to-clip
+    shade: vec4f,   // the clouds' shadow (`clouds_over.wgsl`)
+    shade_way: vec4f,
     mists: array<Mist, MISTS>,
     lamps: array<Lamp, LAMPS>,
 }
@@ -75,6 +79,8 @@ struct MistParams {
 // lit cells or the gathered ones.
 @group(0) @binding(6) var held: texture_3d<f32>;
 @group(0) @binding(7) var into: texture_storage_3d<rgba16float, write>;
+// What the clouds let through (`clouds::Clouds::shade`).
+@group(0) @binding(8) var clouds_let: texture_2d<f32>;
 
 // ---------------------------------------------------------------- the cells
 
@@ -157,6 +163,14 @@ fn sun_share(w: vec3f) -> f32 {
     return min(cascade_lit(0, i32(xps_sun.split.z), at, 1.0), cascade_lit(1, 2, at, XPS_SUN_MOVING_SCALE));
 }
 
+fn clouds_share(w: vec3f) -> f32 {
+    if mp.shade.w <= 0.0 {
+        return 1.0;
+    }
+    let at = clouds_over_at(mp.shade, mp.shade_way, w);
+    return 1.0 - clouds_over_lost(mp.shade, mp.shade_way, w, at, textureSampleLevel(clouds_let, mist_edge, at, 0.0).r);
+}
+
 @compute @workgroup_size(4, 4, 4)
 fn cs_shade(@builtin(global_invocation_id) id: vec3u) {
     let n = textureDimensions(into);
@@ -166,7 +180,8 @@ fn cs_shade(@builtin(global_invocation_id) id: vec3u) {
     let uv = (vec2f(id.xy) + 0.5) / vec2f(n.xy);
     let ray = mist_ray(uv);
     let turn = fract(unit(hash3(vec3u(id.xy, 0u), 17u)) + mp.ray_x.w * 0.61803398875);
-    let now = sun_share(mp.eye.xyz + ray * cell_depth((f32(id.z) + turn) / f32(n.z)));
+    let there = mp.eye.xyz + ray * cell_depth((f32(id.z) + turn) / f32(n.z));
+    let now = sun_share(there) * clouds_share(there);
     var share = now;
     if mp.ray_y.w > 0.5 {
         let w = mp.eye.xyz + ray * cell_depth((f32(id.z) + 0.5) / f32(n.z));

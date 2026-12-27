@@ -58,7 +58,7 @@ struct Params {
     sun: vec4f,       // to-sun unit vector (the Dynamic lighting's, the noted or the item's); sine of the horizon fade's elevation
     sun_light: vec4f, // the sun's light on the clouds (tint times strength); the layer's cloud type
     ambient: vec4f,   // the sky's light with no sky cube; its share at a cloud's base
-    march: vec4f,     // scene texels a march texel spans a side (1 or 2), transmittance floor, shortest fine step, deck
+    march: vec4f,     // scene texels a march texel spans a side (1, 2 or 3), transmittance floor, shortest fine step, deck
     extra: vec4f,     // the shafts' strength; the sky's tint on the tones by side; 1 when `sun` is the Dynamic lighting's (not read); the sun's strength (not read)
     shape2: vec4f,    // edge erosion, the detail's streak along the wind, thinning, the edge noise's size over the detail's
     light2: vec4f,    // powder, multiple scattering, bounce, the forward lobe's weight
@@ -72,6 +72,8 @@ struct Params {
     paint_form: vec4f, // a typical painted cloud's cover, the cover's spread, the paint cube's texel angle at level 0 (radians), the slant (how much the density follows the elevation's sine)
     paint_look: vec4f, // the painted cloud's clear share, its full share, the painting's grain at the composite; unused
     prev: mat4x4f,    // last frame's world-to-clip for this eye
+    shade: vec4f,     // the shadow map (`clouds_over.wgsl`): its middle x, y on the base, its side, the share that falls
+    shade_way: vec4f, // the way to the sun x, y for each unit up; the base, the top
 };
 
 // The sky cube's numbers (`clouds_sky.wgsl`, `clouds::light::sky_stats`):

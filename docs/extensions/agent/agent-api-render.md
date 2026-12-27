@@ -374,7 +374,8 @@ graph's own pass observer.
   of its own on `SceneColour` with no depth, after the view's last
   stage before its sorted transparents: `slots` holds that stage's
   slot, `stages` is `["clouds"]`, and it has one draw for each of the
-  layer's passes, named in `vs` (`Clouds march`, `Clouds resolve`,
+  layer's passes, named in `vs` (`Clouds shade map`, `Clouds shade`,
+  `Clouds march`, `Clouds resolve`,
   `Clouds shaft source`, `Clouds shafts`, `Clouds composite`) with the
   texture each draws in `target`; the layer's first frame on a target
   set lists the five `Clouds noise` compute passes first. Each draw

@@ -728,6 +728,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         let (Sun::Fixed(d) | Sun::Fallback(d)) = to_sun;
         crate::clouds::note_sun(source, d, noted);
         let clock = crate::clouds::clock(crate::immersive::walk_eyes().map(|w| w.draw));
+        let fast = crate::clouds::fast(&self.options);
         let scope = self.open(gfx::timing::StageKey::frame(CLOUDS_STAGE));
         // The clouds' block is copied in record order, ahead of its passes.
         let mut uploads = gfx::ring::EncoderUploads {
@@ -736,7 +737,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             queue: self.gpu.queue,
             encoder: &mut self.encoder,
         };
-        let passes = self.targets.clouds(self.gpu.device).apply(
+        let passes = self.targets.clouds(self.gpu.device).fast(fast).apply(
             &mut uploads,
             &scene.view,
             scene.size,
@@ -755,7 +756,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             self.report.stages += 1;
             self.report.draws += passes;
             self.report.render_passes += passes;
-            self.note_clouds(view, slot, scene.size, crate::clouds::march_scale(look), passes);
+            self.note_clouds(view, slot, scene.size, crate::clouds::march_scale(look, fast), passes);
         }
     }
 
@@ -835,7 +836,7 @@ impl<'a, 'g> Walk<'a, 'g> {
         let (mist, clouds) = self.targets.mist(self.gpu.device);
         // The first time only, where no cloud layer has made it.
         let noise = clouds.make_noise(&mut *uploads.encoder, self.gpu.device);
-        let drawn = mist.apply(
+        let drawn = mist.fast(crate::clouds::fast(&self.options)).apply(
             &mut uploads,
             &scene.view,
             scene.size,
@@ -845,7 +846,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             camera,
             level,
             &light,
-            clouds.shape_view(),
+            clouds,
             seconds,
         );
         if let Some(scope) = scope {

@@ -16,11 +16,12 @@ and none of this, whatever is in force (`mist::drawn_with`).
 
 | Part | What |
 |---|---|
-| Cells | a grid over the view, 160 by 90 by 64 as sized for 2560 by 1440. Depths follow `MIST_CURVE`: with a reach of 300 units the first cell is 0.25 deep and the last about 20 |
+| Cells | a grid over the view, 160 by 90 by 64 as sized for 2560 by 1440, or 107 by 60 by 48 with the Graphics row Clouds at Fast (`Mists::fast`). Depths follow `MIST_CURVE`: with a reach of 300 units the first cell is 0.25 deep and the last about 20 |
 | A mist | `mist::Volume`: thickness `thick * plan * min(1, (ceiling - z) / soft)` between its floor and ceiling, over its ground where it carries one |
 | Keeps others out | a mist with `keeps_out` thins the others where it lies and gives no light: clear air inside a room |
 | Towards the light | `towards` is how much brighter a mist is looking to the sun, 0 the same all round, 0.9 at most |
 | Patches | the clouds' shape volume thins a mist and never thickens it. The patches blow; the plan stands still |
+| The clouds over it | a cell takes the clouds' shadow at its own place (`clouds_share`, [clouds.md](clouds.md#the-shadow)), so the gaps between them are rays in the mist |
 | Shafts | a cell's share of the sun, jittered along the ray and blended with last frame's. Only this has a history, so a moving lamp leaves no trail |
 | Colour | the clouds' exposure (`EXPOSURE`), over the scene's display values, so cloud, haze and mist store one light alike |
 | Place in the frame | after the clouds and before the view's transparents, one set of cells for each game view |

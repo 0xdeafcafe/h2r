@@ -85,8 +85,12 @@ pub const FINE_STEPS_ACROSS: f32 = 28.0;
 /// cloud reads as a flat card rather than a volume.
 pub const STEP_OD: f32 = 0.5;
 
-/// Passes a frame records: march, resolve, shaft source, shafts, composite.
-pub const PASSES: u64 = 5;
+/// The shadow on the level.
+pub mod shade;
+
+/// Passes a frame records: the shadow's two ([`shade::LABELS`]), march,
+/// resolve, shaft source, shafts, composite.
+pub const PASSES: u64 = 7;
 
 /// The passes [`Clouds::apply`] records each frame after the noise, in
 /// order, as `render.frame` lists them under the `clouds` stage
@@ -94,11 +98,14 @@ pub const PASSES: u64 = 5;
 /// label and the size and format of the colour it draws, for a scene of
 /// `scene` texels marched at `scale` ([`march_scale`]). The march, the
 /// shaft source and the shafts draw at a quarter of the history, the
-/// resolve the history; the composite (`None`) draws the scene's colour.
+/// resolve the history; the shade and the composite (`None`) draw the
+/// scene's colour.
 pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u32, u32), wgpu::TextureFormat)>); PASSES as usize] {
     let history = march_size(scene, scale);
     let quarter = sparse_size(history);
     [
+        (shade::LABELS[0], Some(((shade::SIDE, shade::SIDE), SHAFT_FORMAT))),
+        (shade::LABELS[1], None),
         ("Clouds march", Some((quarter, CLOUD_FORMAT))),
         ("Clouds resolve", Some((history, CLOUD_FORMAT))),
         ("Clouds shaft source", Some((quarter, CLOUD_FORMAT))),
@@ -108,11 +115,17 @@ pub fn frame_passes(scene: (u32, u32), scale: u32) -> [(&'static str, Option<((u
 }
 
 /// Whether a frame drawn with `options` has the volumetric layer: the Clouds
-/// row On, and never under Retail, whose sky is the map's painted one alone.
+/// row On or Fast, and never under Retail, whose sky is the map's painted one alone.
 /// All that goes with the layer (the painted clouds' fade, the sky and paint
 /// cubes) follows this one answer.
 pub fn drawn_with(options: &crate::RenderOptions) -> bool {
-    options.clouds == crate::options::Clouds::On && options.lighting != crate::lighting::Lighting::Retail
+    options.clouds != crate::options::Clouds::Off && options.lighting != crate::lighting::Lighting::Retail
+}
+
+/// Whether a frame drawn with `options` draws the clouds and the mist the
+/// cheaper way ([`Clouds::fast`], [`crate::mist::Mists::fast`]).
+pub fn fast(options: &crate::RenderOptions) -> bool {
+    options.clouds == crate::options::Clouds::Fast
 }
 
 /// The label of the noise's passes ([`Clouds::make_noise`]), recorded
@@ -142,7 +155,8 @@ const SHAFT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::R16Float;
 
 const IDENTITY: Mat4 = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]];
 
-/// The render module: the shared noise, then the passes.
+/// The render module: the shared noise, the passes, then the shadow's with
+/// what they look the level's sun up by.
 pub fn render_source() -> String {
     render_module(None)
 }
@@ -154,7 +168,9 @@ pub const MAKE_FILE: &str = "clouds_make.wgsl";
 
 /// [`render_source`] with `text` for `clouds.wgsl`, the build's with none.
 fn render_module(text: Option<&str>) -> String {
-    format!("{}\n{}", include_str!("clouds_noise.wgsl"), text.unwrap_or(include_str!("clouds.wgsl")))
+    let passes = text.unwrap_or(include_str!("clouds.wgsl"));
+    let shade = [shaders::psh::SUN_WGSL, include_str!("clouds_over.wgsl"), include_str!("clouds_shade.wgsl")].join("\n");
+    format!("{}\n{passes}\n{shade}", include_str!("clouds_noise.wgsl"))
 }
 
 /// [`make_source`] with `text` for `clouds_make.wgsl`, the build's with none.
@@ -1409,14 +1425,19 @@ pub fn clock(draw: Option<u64>) -> Clock {
 }
 
 /// The march target's size for a scene of `size` when a march texel spans
-/// `scale` scene texels a side (2: half each way; 1: full size).
+/// `scale` scene texels a side (2: half each way; 3: a third; 1: full size).
 pub fn march_size(size: (u32, u32), scale: u32) -> (u32, u32) {
     (size.0.max(1).div_ceil(scale), size.1.max(1).div_ceil(scale))
 }
 
-/// The scene texels a march texel spans a side: 1 for `full_res`, else 2.
-pub fn march_scale(look: &SkyClouds) -> u32 {
-    if look.full_res { 1 } else { 2 }
+/// The scene texels a march texel spans a side: 3 where the clouds are drawn
+/// `fast`, else 1 for a `full_res` layer and 2 for any other.
+pub fn march_scale(look: &SkyClouds, fast: bool) -> u32 {
+    match (fast, look.full_res) {
+        (true, _) => 3,
+        (false, true) => 1,
+        (false, false) => 2,
+    }
 }
 
 /// The march's shortest fine step, world units: `FINE_STEPS_ACROSS` across
@@ -1489,6 +1510,7 @@ pub struct Params {
     pub paint_form: [f32; 4],
     pub paint_look: [f32; 4],
     pub prev: [[f32; 4]; 4],
+    pub shade: shade::Shade,
 }
 
 fn v4(v: [f32; 3], w: f32) -> [f32; 4] {
@@ -1501,7 +1523,8 @@ impl Params {
     /// (`Sun::Fixed`: the Dynamic lighting's; `Sun::Fallback`: the
     /// item's); `history` is this eye's last world-to-clip when its history
     /// holds; `crossfade`: the cover fades in over the item's blend band, as
-    /// the sky's painted cloud layers fade out (`sky_clouds::fading`).
+    /// the sky's painted cloud layers fade out (`sky_clouds::fading`). It has
+    /// no shadow: [`Clouds::apply`] puts that in.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         look: &SkyClouds,
@@ -1544,7 +1567,7 @@ impl Params {
             sun_light: v4(tint, look.cloud_type),
             ambient: v4(look.ambient, look.ambient_bottom),
             march: [
-                march_scale(look) as f32,
+                march_scale(look, false) as f32,
                 transmittance_floor(look.style),
                 fine_step(look),
                 look.deck,
@@ -1562,6 +1585,7 @@ impl Params {
             paint_form: [look.paint_mean, look.paint_spread, std::f32::consts::FRAC_PI_2 / PAINT_SIZE as f32, look.paint_slant],
             paint_look: [look.paint_clear_share, look.paint_opaque_share, look.paint_grain, 0.0],
             prev: history.unwrap_or(IDENTITY),
+            shade: shade::Shade::default(),
         }
     }
 }
@@ -2074,6 +2098,12 @@ pub struct Clouds {
     /// The passes' [`Params`], written in place ahead of each view's
     /// passes ([`Self::apply`]).
     params: wgpu::Buffer,
+    /// The shadow on the level, and whether the level has a sun that casts
+    /// one ([`Self::casting`]).
+    cast: shade::Cast,
+    casting: fn() -> bool,
+    /// Drawn the cheaper way ([`Self::fast`]).
+    fast: bool,
     /// The inputs groups made, by the depth texture and sky cube view
     /// they bind with the depth view made for them; the last few kept.
     inputs_groups: Vec<((wgpu::Texture, wgpu::TextureView, wgpu::TextureView), (wgpu::TextureView, wgpu::BindGroup))>,
@@ -2087,6 +2117,7 @@ struct Pipes {
     shaft_source: wgpu::RenderPipeline,
     shafts: wgpu::RenderPipeline,
     composite: wgpu::RenderPipeline,
+    shade: shade::Pipes,
 }
 
 /// The noise's pipelines, of one module ([`make_source`]): the shape, the
@@ -2117,7 +2148,7 @@ impl Makers {
 }
 
 impl Pipes {
-    fn new(device: &wgpu::Device, inputs: &wgpu::BindGroupLayout, pair: &wgpu::BindGroupLayout, source: &str) -> Self {
+    fn new(device: &wgpu::Device, inputs: &wgpu::BindGroupLayout, pair: &wgpu::BindGroupLayout, casts: &shade::Layouts, source: &str) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("Clouds"),
             source: wgpu::ShaderSource::Wgsl(source.into()),
@@ -2168,6 +2199,7 @@ impl Pipes {
                 "fs_composite",
                 &[Some(wgpu::ColorTargetState { format: COLOUR_FORMAT, blend: Some(over), write_mask: wgpu::ColorWrites::ALL })],
             ),
+            shade: shade::Pipes::new(device, inputs, casts, &module),
         }
     }
 }
@@ -2394,6 +2426,7 @@ impl Clouds {
                 ..Default::default()
             })
         };
+        let cast = shade::Cast::new(device);
         Self {
             tile: sampler("Clouds tile", wgpu::AddressMode::Repeat),
             edge: sampler("Clouds edge", wgpu::AddressMode::ClampToEdge),
@@ -2402,7 +2435,10 @@ impl Clouds {
             levels,
             make: Makers::new(device, &make_source()),
             made: false,
-            pipes: Pipes::new(device, &inputs, &pair, &render_source()),
+            pipes: Pipes::new(device, &inputs, &pair, &cast.layouts, &render_source()),
+            cast,
+            casting: || false,
+            fast: false,
             watched: [RENDER_FILE, MAKE_FILE].map(crate::native_reload::Watched::new),
             inputs,
             pair,
@@ -2497,7 +2533,28 @@ impl Clouds {
                 + texture_bytes(FRONT_FORMAT, sparse, 1, 1)
                 + texture_bytes(SHAFT_FORMAT, sparse, 1, 1)
         });
-        sized + self.sky.as_ref().map_or(0, SkyCube::bytes) + self.paint.as_ref().map_or(0, PaintCube::bytes)
+        sized + self.cast.bytes() + self.sky.as_ref().map_or(0, SkyCube::bytes) + self.paint.as_ref().map_or(0, PaintCube::bytes)
+    }
+
+    /// Casts a shadow on the level while `on` says the level has a sun that
+    /// casts one. A picture of the clouds alone has none.
+    pub fn casting(mut self, on: fn() -> bool) -> Self {
+        self.casting = on;
+        self
+    }
+
+    /// Marches a third of the scene each way from the next draw while `on`,
+    /// and not a half.
+    pub fn fast(&mut self, on: bool) -> &mut Self {
+        self.fast = on;
+        self
+    }
+
+    /// The shadow the clouds cast in this frame, and its map; none in a frame
+    /// that draws no clouds.
+    pub fn shade(&self) -> (shade::Shade, &wgpu::TextureView) {
+        let now = if sky_clouds::drawn() { self.cast.now() } else { shade::Shade::default() };
+        (now, self.cast.view())
     }
 
     /// The map's painted sky ([`SkyCube`]), made at its first use.
@@ -2547,9 +2604,9 @@ impl Clouds {
     fn reload(&mut self, device: &wgpu::Device) {
         let hub = hot_render::global();
         let [render, make] = &mut self.watched;
-        let (inputs, pair) = (&self.inputs, &self.pair);
+        let (inputs, pair, casts) = (&self.inputs, &self.pair, &self.cast.layouts);
         let pipes = render.take(hub, render_module, |source| {
-            gfx::program::validated_resource(device, || Pipes::new(device, inputs, pair, source))
+            gfx::program::validated_resource(device, || Pipes::new(device, inputs, pair, casts, source))
         });
         let makers = make.take(hub, make_module, |source| {
             gfx::program::validated_resource(device, || Makers::new(device, source))
@@ -2617,7 +2674,7 @@ impl Clouds {
         let device = uploads.device;
         self.reload(device);
         let mut passes = self.make_noise(&mut *uploads.encoder, device);
-        self.sized(device, scene_size, march_scale(look));
+        self.sized(device, scene_size, march_scale(look, self.fast));
         let sized = self.sized.as_mut().expect("sized above");
         if sized.view != Some(view) {
             sized.prev = None;
@@ -2626,8 +2683,13 @@ impl Clouds {
         // Where the sky faded a painted cloud layer this frame, the cover
         // fades in over the blend band as it fades out.
         let crossfade = sky_clouds::fading();
-        let params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        let mut params = Params::new(look, camera, rect, sized.march, scene_size, sun, clock, sized.prev, crossfade);
+        params.march[0] = sized.scale as f32;
+        if (self.casting)() {
+            params.shade = shade::Shade::of(look, camera.position, sun);
+        }
         uploads.write(&self.params, 0, bytemuck::bytes_of(&params));
+        let queue = uploads.queue;
         let encoder = &mut *uploads.encoder;
         let [shape, detail, weather] = &self.noise_views;
         // The sky cube once drawn, else no sky.
@@ -2674,6 +2736,9 @@ impl Clouds {
                 group
             }
         };
+        // On the level alone: the clouds go over it.
+        let within = [x0, y0, x1 - x0, y1 - y0];
+        self.cast.draw(device, queue, encoder, &self.pipes.shade, &inputs, scene, within, params.shade);
         let pair = |a: &wgpu::TextureView, b: &wgpu::TextureView, front: &wgpu::TextureView, shafts: &wgpu::TextureView| {
             gfx::churn::create_bind_group(device, &wgpu::BindGroupDescriptor {
                 label: Some("Clouds pair"),
@@ -2851,6 +2916,7 @@ mod tests {
         assert!(!with(Lighting::Retail, Row::Off));
         assert!(with(Lighting::Dynamic, Row::On));
         assert!(!with(Lighting::Dynamic, Row::Off));
+        assert!(with(Lighting::Dynamic, Row::Fast) && !with(Lighting::Retail, Row::Fast));
     }
 
     /// The shader's lighting constants are the twin's.
@@ -2958,8 +3024,8 @@ mod tests {
     }
 
     #[test]
-    fn the_block_is_the_shaders_thirty_vectors() {
-        assert_eq!(std::mem::size_of::<Params>(), 30 * 16);
+    fn the_block_is_the_shaders_vectors() {
+        assert_eq!(std::mem::size_of::<Params>(), 32 * 16);
     }
 
     /// A fine step through a full cloud takes at most `STEP_OD` of optical
@@ -3933,6 +3999,8 @@ mod tests {
         assert_eq!(march_size((0, 0), 2), (1, 1));
         assert_eq!(march_size((3840, 2160), 1), (3840, 2160), "full size");
         let full = SkyClouds { full_res: true, ..Default::default() };
-        assert_eq!((march_scale(&SkyClouds::default()), march_scale(&full)), (2, 1));
+        assert_eq!((march_scale(&SkyClouds::default(), false), march_scale(&full, false)), (2, 1));
+        assert_eq!((march_scale(&SkyClouds::default(), true), march_scale(&full, true)), (3, 3), "the player's row is over the tag's flag");
+        assert_eq!(march_size((2560, 1440), 3), (854, 480));
     }
 }
