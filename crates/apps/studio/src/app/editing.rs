@@ -177,8 +177,15 @@ impl App {
     pub(super) fn place_label_at(&mut self, kind: LabelKind, at: [f32; 3], facing: f32, team: u8, phase: u16) {
         let r = self.session.add_label_at(kind, at, facing, team, phase);
         if let Some(n) = self.ok_or_log(r) {
+            // The level's document keeps what a flag marks. A map file has
+            // no place for it.
+            #[cfg(feature = "native")]
+            let in_package = matches!(self.save_target(), super::SaveTarget::EditTarget(_));
+            #[cfg(not(feature = "native"))]
+            let in_package = true;
+            let kept = if in_package { "" } else { ". The map's file keeps the flag and not what it marks" };
             self.info(format!(
-                "placed {} on netgame flag {n} at {:.2}, {:.2}, {:.2}",
+                "placed {} on netgame flag {n} at {:.2}, {:.2}, {:.2}{kept}",
                 kind.text(),
                 at[0],
                 at[1],

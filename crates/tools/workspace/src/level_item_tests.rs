@@ -565,7 +565,7 @@ fn a_squad_of_a_character_the_map_lacks_is_refused() {
 /// as over an invented set, however the build reads it.
 #[test]
 fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
-    use content::level_doc::AreaDoc;
+    use content::level_doc::{AreaDoc, LabelDoc};
     let mut set = base();
     set.add_group(cc(b"scnr"), None, None);
     let mut flags = Block::zeroed(2 * 0x20);
@@ -596,6 +596,14 @@ fn the_areas_of_the_flags_are_at_the_end_of_the_built_map() {
     assert!(built == again, "built twice, the same");
     let streamed = crate::build_map_streamed((&original).into(), &packages, &target(), None, None).unwrap();
     assert!(streamed.overlay.materialise(original.clone()) == built, "and read by offset");
+
+    // What a flag marks for the AI has no place in the map.
+    doc.labels = vec![LabelDoc { flag: "1".into(), label: "ff_drop".into(), phase: None }];
+    assert!(crate::build_map(&original, &[of(&doc)], &target()).unwrap().0 == built);
+    doc.labels[0].flag = "+9".into();
+    let e = crate::build_map(&original, &[of(&doc)], &target()).unwrap_err();
+    assert!(e.contains("netgame_flags:+9"), "{e}");
+    doc.labels.clear();
 
     // An area of a flag the level lacks, and one that is none.
     for (flag, text, why) in [("5", "sphere 2", "no netgame_flags:5"), ("0", "cone 2", "not an area")] {

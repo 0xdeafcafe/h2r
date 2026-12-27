@@ -322,3 +322,36 @@ fn the_areas_of_the_flags_come_back() {
     back.load_level(&doc).unwrap();
     assert_eq!(back.area(0), None);
 }
+
+#[test]
+fn what_a_flag_marks_comes_back_with_it() {
+    use super::ground::{FlagLabel, LabelKind};
+    let flags = BlockKind::NetgameFlags;
+    let bytes = fixture_at_end();
+    let mut s = read(&bytes);
+    let mut h = History::default();
+    let entry = s.new_entry(flags, None, Some([5.0, 6.0, 0.0])).unwrap();
+    let new = s.block(flags).len();
+    let line = FlagLabel { kind: LabelKind::Line, phase: 2 };
+    let base = FlagLabel { kind: LabelKind::Base, phase: 0 };
+    run(
+        &mut h,
+        &mut s,
+        vec![
+            Op::Add { block: flags, entry },
+            Op::Label { index: new, label: Some(line) },
+            Op::Label { index: 0, label: Some(base) },
+        ],
+    );
+    let (doc, mut back) = reopened(&bytes, &mut s);
+    let said: Vec<_> = doc.labels.iter().map(|l| (l.label.as_str(), l.phase)).collect();
+    assert_eq!(said, [("ff_base", None), ("siege_line", Some(2))]);
+    assert_eq!(back.flag_labels(), [(0, base), (new, line)]);
+    assert_eq!(back.edits_beyond_lines(), ["placements", "AI marks"]);
+    assert_eq!(back.level_doc("example").unwrap().unwrap(), doc);
+
+    let mut other = doc.clone();
+    other.labels[0].label = "ff_hat".into();
+    let why = read(&bytes).load_level(&other).unwrap_err().to_string();
+    assert!(why.contains("ff_hat"), "{why}");
+}

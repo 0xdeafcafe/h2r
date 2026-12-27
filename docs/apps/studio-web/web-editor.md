@@ -163,7 +163,7 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 | Edited | Goes in as |
 |---|---|
 | a tag | patches (`App::save_tags`): for every map, or for the open one alone, as the tag's reach says ([editor-tags.md](../studio/editor-tags.md)) |
-| what is placed on the level, moved or taken off it, its volumes, the areas of its flags, and its squads with their starts, zones and orders | the level's document, `levels/<map>.level.toml` ([level-document.md](../../tools/scenario-edit/level-document.md)), with the recipes of its paths beside it |
+| what is placed on the level, moved or taken off it, its volumes, the areas and the AI marks of its flags, and its squads with their starts, zones and orders | the level's document, `levels/<map>.level.toml` ([level-document.md](../../tools/scenario-edit/level-document.md)), with the recipes of its paths beside it |
 | its flocks | `levels/<map>.creatures.toml` ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) |
 | the level's geometry | its map patch, which the disc's worker makes. Geometry's **Save the geometry** saves it alone |
 | scripts and what else no package holds (`App::edits_beyond_lines`) | nothing: they are named as not saved, and File > **Save patched copy** downloads the whole map with them |

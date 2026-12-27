@@ -327,3 +327,26 @@ fn the_area_of_a_flag_is_kept_with_it() {
     assert!(again.package_rows("mine").items.is_empty(), "the level is the map's own again");
     assert_eq!(area(&t.open()), None);
 }
+
+#[test]
+fn what_is_marked_for_the_ai_is_kept() {
+    let t = Temp::new("marks");
+    let mut app = t.open();
+    let marks = |app: &App| app.session.scenario().unwrap().flag_labels();
+    app.dispatch(Action::PlaceLabelAt {
+        kind: scenario_edit::LabelKind::Line,
+        at: [3.0, 4.0, 1.0],
+        facing: 0.25,
+        team: 1,
+        phase: 2,
+    });
+    let placed = marks(&app);
+    assert_eq!(placed.len(), 1);
+    assert!(!said(&app).contains("not what it marks"), "{}", said(&app));
+    assert!(app.edits_beyond_lines().is_empty());
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("placements and AI marks in mine"), "{}", said(&app));
+    let again = t.open();
+    assert_eq!(marks(&again), placed);
+    assert!(!again.is_dirty());
+}

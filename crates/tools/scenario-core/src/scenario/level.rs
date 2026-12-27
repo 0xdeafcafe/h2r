@@ -8,8 +8,9 @@
 //! lists by the row of the map whose list it is.
 use std::collections::HashMap;
 
-use content::level_doc::{self, AreaDoc, Element, Level, LevelDoc, RowId, Rows, Shape};
+use content::level_doc::{self, AreaDoc, Element, LabelDoc, Level, LevelDoc, RowId, Rows, Shape};
 
+use super::ground::{FlagLabel, LabelKind};
 use super::*;
 
 fn declined(why: impl Into<String>) -> Error {
@@ -236,7 +237,7 @@ impl Scenario {
     }
 
     /// The level document of the scenario's placements, names, volumes,
-    /// areas and encounters for map `map`: none when they are the map's own. An added
+    /// areas, labels and encounters for map `map`: none when they are the map's own. An added
     /// row keeps the number the first document gave it.
     pub fn level_doc(&mut self, map: &str) -> Result<Option<LevelDoc>> {
         for b in &self.blocks {
@@ -253,26 +254,49 @@ impl Scenario {
         let (source, now) = (self.level_source()?, self.level_now()?);
         let placed = LevelDoc::of(map, &tag, &source, &now, self.level_next).map_err(declined)?;
         let mut doc = placed.unwrap_or_else(|| LevelDoc::blank(map, &tag, self.level_next));
-        doc.areas = self.areas_doc(&now);
+        let flags = Self::flags_of(&now);
+        doc.areas = self.areas_doc(flags);
+        doc.labels = self.labels_doc(flags);
         doc.encounters = self.encounters_doc()?;
         Ok((!doc.is_empty()).then_some(doc))
     }
 
-    /// The areas of the flags of `now`, the level as it is: none when they
-    /// are the ones the map was opened with.
-    fn areas_doc(&self, now: &Level) -> Option<Vec<AreaDoc>> {
-        if !self.areas_modified() {
-            return None;
-        }
-        let at = level_doc::shapes()
-            .iter()
-            .position(|s| s.kind == Some(BlockKind::NetgameFlags))?;
-        let ids = &now.blocks[at].ids;
-        let areas = self.flag_areas().into_iter().map(|(i, area)| AreaDoc {
-            flag: ids[i].to_string(),
+    /// The row ids of the flags of `level`.
+    fn flags_of(level: &Level) -> &[RowId] {
+        let mut lists = level_doc::shapes().iter().zip(&level.blocks);
+        lists
+            .find(|(s, _)| s.kind == Some(BlockKind::NetgameFlags))
+            .map_or(&[][..], |(_, rows)| rows.ids.as_slice())
+    }
+
+    /// The areas of the flags, whose row ids are `flags`: none when they are
+    /// the ones the map was opened with.
+    fn areas_doc(&self, flags: &[RowId]) -> Option<Vec<AreaDoc>> {
+        let area = |(i, area): (usize, &game_markers::Area)| AreaDoc {
+            flag: flags[i].to_string(),
             area: area.to_string(),
-        });
-        Some(areas.collect())
+        };
+        self.areas_modified()
+            .then(|| self.flag_areas().into_iter().map(area).collect())
+    }
+
+    /// What the flags mark for the AI ground.
+    fn labels_doc(&self, flags: &[RowId]) -> Vec<LabelDoc> {
+        let label = |(i, l): (usize, FlagLabel)| LabelDoc {
+            flag: flags[i].to_string(),
+            label: l.kind.text().to_owned(),
+            phase: l.kind.has_phase().then_some(l.phase),
+        };
+        self.flag_labels().into_iter().map(label).collect()
+    }
+
+    /// Give each flag of `labels` its label, and no other one.
+    fn take_labels(&mut self, labels: Vec<(usize, FlagLabel)>) -> Result<()> {
+        self.labels.clear();
+        for (index, label) in labels {
+            self.set_label(index, Some(label))?;
+        }
+        Ok(())
     }
 
     /// Whether a flag's area is not the one the map was opened with.
@@ -307,7 +331,8 @@ impl Scenario {
     /// For a scenario as its map has it: one with edits is refused, and a
     /// document that does not fit the map changes nothing.
     pub fn load_level(&mut self, doc: &LevelDoc) -> Result<()> {
-        if self.level_modified() || self.areas_modified() || self.encounters.is_modified() {
+        let marked = self.areas_modified() || !self.flag_labels().is_empty();
+        if self.level_modified() || marked || self.encounters.is_modified() {
             return Err(declined("the level has edits already"));
         }
         let tag = self.level_tag()?;
@@ -321,6 +346,14 @@ impl Scenario {
         doc.check_source(&source).map_err(declined)?;
         let level = doc.apply(&source).map_err(declined)?;
         let areas = doc.flag_areas(&level).map_err(declined)?;
+        let mut labels = Vec::new();
+        for l in &doc.labels {
+            let at = LevelDoc::flag_at(&level, &l.flag).map_err(declined)?;
+            let kind = LabelKind::of(&l.label)
+                .ok_or_else(|| declined(format!("{:?} is not a label of a flag", l.label)))?;
+            let phase = l.phase.unwrap_or(0);
+            labels.push((at, FlagLabel { kind, phase }));
+        }
         let mut next = self.clone();
         let by_text = next.tags_by_text();
         let find = |text: &str| {
@@ -334,6 +367,7 @@ impl Scenario {
         if let Some(areas) = areas {
             next.take_areas(areas)?;
         }
+        next.take_labels(labels)?;
         if let Some(encounters) = &doc.encounters {
             next.take_encounters(encounters, &find)?;
         }

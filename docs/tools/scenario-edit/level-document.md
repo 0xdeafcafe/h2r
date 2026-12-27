@@ -81,6 +81,23 @@ area = "radius 3 below 0.5 above 1.5"
 is every area the level has. It is left out when they are the map's own,
 and empty when the last of those was taken off.
 
+### Marks for the AI ground
+
+A flag that marks ground for the AI
+([game-types-without-carriers.md](../../formats/rules/game-types-without-carriers.md#in-studio))
+is a row like another, with what it marks beside it:
+
+```toml
+[[label]]
+flag = "+5"
+label = "siege_line"
+phase = 1
+```
+
+`label` is one of `LabelKind`'s texts, and only a `siege_line` has a
+`phase`. The build checks that the flag is there and writes nothing for it:
+the game builds the ground from the file **Save AI ground** writes.
+
 ### Squads and where they fight
 
 `[encounters]` says what changed of the squads, in the same words:

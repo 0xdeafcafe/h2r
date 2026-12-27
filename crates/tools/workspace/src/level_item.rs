@@ -88,6 +88,13 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         Ok(areas) => areas,
         Err(why) => return Err(cx.refuse(why).into()),
     };
+    // A label marks a flag for the AI ground, which is built from its own
+    // file ([`crate::GroundFile`]): the map has no place for it.
+    for l in &doc.labels {
+        if let Err(why) = LevelDoc::flag_at(&now, &l.flag) {
+            return Err(cx.refuse(why).into());
+        }
+    }
     let before = decals(&block)?;
     let find = |tag: &str| parse_key(tag).ok().and_then(|k| cx.find(&k));
     let written = write(&mut block, &was, &now, &find).and_then(|()| match &doc.encounters {

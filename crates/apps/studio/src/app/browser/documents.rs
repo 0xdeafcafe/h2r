@@ -174,6 +174,9 @@ impl App {
         if self.session.creatures_doc().is_ok_and(|doc| doc.is_some()) {
             self.info("The flocks are no part of a patched copy: Save keeps them in the package saves go to");
         }
+        if self.session.scenario().is_some_and(|s| !s.flag_labels().is_empty()) {
+            self.info("A patched copy keeps the flags marked for the AI and not what they mark: Save keeps that in the package saves go to");
+        }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
 

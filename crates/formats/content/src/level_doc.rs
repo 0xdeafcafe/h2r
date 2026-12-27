@@ -431,6 +431,10 @@ pub struct LevelDoc {
     /// Every area the level's flags have, when they are not the map's own.
     #[serde(default, rename = "area", skip_serializing_if = "Option::is_none")]
     pub areas: Option<Vec<AreaDoc>>,
+    /// The labels of the flags that mark ground for the AI. A map has none
+    /// of its own.
+    #[serde(default, rename = "label", skip_serializing_if = "Vec::is_empty")]
+    pub labels: Vec<LabelDoc>,
     /// What changed of the squads and of where they fight.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encounters: Option<EncountersDoc>,
@@ -445,6 +449,20 @@ pub struct AreaDoc {
     /// The area as `game_markers::Area` writes itself: `radius 3 below 0.5
     /// above 1.5`.
     pub area: String,
+}
+
+/// What one netgame flag marks for the AI ground, which the map has no bytes
+/// for.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct LabelDoc {
+    /// The flag's row id.
+    pub flag: String,
+    /// The label as a script reads it: `ff_drop`.
+    pub label: String,
+    /// A siege line's phase; none for every other.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub phase: Option<u16>,
 }
 
 /// One object name.
@@ -883,7 +901,15 @@ impl LevelDoc {
             && self.named.is_empty()
             && self.blocks.is_empty()
             && self.areas.is_none()
+            && self.labels.is_empty()
             && self.encounters.is_none()
+    }
+
+    /// Where the flag of row id `id` is in `level`, the level the document
+    /// makes.
+    pub fn flag_at(level: &Level, id: &str) -> Result<usize, String> {
+        let flags = BlockKind::NetgameFlags.name();
+        named_row(&level.blocks, &format!("{flags}:{id}")).map(|(_, at)| at)
     }
 
     /// The areas by the flag each is of, as its place in `level`, the level
@@ -892,11 +918,9 @@ impl LevelDoc {
         let Some(areas) = &self.areas else {
             return Ok(None);
         };
-        let flags = BlockKind::NetgameFlags.name();
-        let out = areas.iter().map(|a| {
-            let (_, at) = named_row(&level.blocks, &format!("{flags}:{}", a.flag))?;
-            Ok((at, a.area.as_str()))
-        });
+        let out = areas
+            .iter()
+            .map(|a| Ok((Self::flag_at(level, &a.flag)?, a.area.as_str())));
         out.collect::<Result<_, _>>().map(Some)
     }
 
@@ -1161,10 +1185,12 @@ impl LevelDoc {
                 }
             }
         }
+        let areas = doc.areas.iter().flatten().map(|a| ("areas", &a.flag));
+        let labels = doc.labels.iter().map(|l| ("labels", &l.flag));
         let mut flags = BTreeSet::new();
-        for a in doc.areas.iter().flatten() {
-            if !flags.insert(a.flag.parse::<RowId>()?) {
-                return Err(format!("flag {} has two areas", a.flag));
+        for (what, flag) in areas.chain(labels) {
+            if !flags.insert((what, flag.parse::<RowId>()?)) {
+                return Err(format!("flag {flag} has two {what}"));
             }
         }
         if let Some(encounters) = &doc.encounters {

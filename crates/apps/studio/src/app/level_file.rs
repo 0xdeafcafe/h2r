@@ -71,6 +71,7 @@ fn kept(doc: &LevelDoc) -> String {
     let parts = [
         (placed, "placements"),
         (doc.areas.is_some(), "areas"),
+        (!doc.labels.is_empty(), "AI marks"),
         (doc.encounters.is_some(), "squads"),
     ];
     let has: Vec<&str> = parts.into_iter().filter(|(has, _)| *has).map(|(_, name)| name).collect();
@@ -96,9 +97,9 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if cfg!(not(feature = "native")) {
-            "tag edits, placements, areas, squads, creatures and level geometry only"
+            "tag edits, placements, areas, AI marks, squads, creatures and level geometry only"
         } else if self.level_goes_to_package() {
-            "tag edits, pictures, placements, areas, squads, plants, creatures, fog and level geometry only"
+            "tag edits, pictures, placements, areas, AI marks, squads, plants, creatures, fog and level geometry only"
         } else {
             "tag edits and level geometry only"
         }
