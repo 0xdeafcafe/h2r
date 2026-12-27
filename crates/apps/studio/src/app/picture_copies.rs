@@ -445,7 +445,7 @@ impl App {
         copy: u32,
         package: Option<&str>,
     ) -> Result<(), String> {
-        self.open_copy(tag, at, copy, package, false)
+        self.bring_copy(tag, at, copy, package, false)
     }
 
     /// [`App::picture_open_copy`] of what was in front a moment ago, which may
@@ -455,10 +455,10 @@ impl App {
         (tag, at, copy): (&str, LayerId, u32),
         package: Option<&str>,
     ) -> Result<(), String> {
-        self.open_copy(tag, at, copy, package, true)
+        self.bring_copy(tag, at, copy, package, true)
     }
 
-    fn open_copy(
+    fn bring_copy(
         &mut self,
         tag: &str,
         at: LayerId,
