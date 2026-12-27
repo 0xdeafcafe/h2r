@@ -294,8 +294,9 @@ fn open_pair(_: agent_proto::picture_surface::Pair) -> Result<SurfacePair, Strin
     Err("no surface can be shared on this system".into())
 }
 
-/// Whether Studio asks the game for shared surfaces first.
-fn wants_surface() -> bool {
+/// Whether Studio asks the game for shared surfaces first. A wider picture
+/// (`pane_size::Fit`) is asked for only where it costs no copy.
+pub(super) fn wants_surface() -> bool {
     cfg!(any(target_os = "macos", windows))
 }
 

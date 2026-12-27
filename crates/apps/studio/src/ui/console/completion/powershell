@@ -1,0 +1,21 @@
+if ($env:STUDIO_CONSOLE_H2 -match '[\\/]') {
+    $env:PATH = (Split-Path -Parent $env:STUDIO_CONSOLE_H2) + ';' + $env:PATH
+}
+Register-ArgumentCompleter -Native -CommandName 'h2', 'h2.exe' -ScriptBlock {
+    param($word, $ast, $cursor)
+    $before = @()
+    $last = ''
+    foreach ($part in ($ast.CommandElements | Select-Object -Skip 1)) {
+        if ($part.Extent.StartOffset -ge $cursor) { break }
+        $text = $part.Extent.Text
+        if ($part -is [System.Management.Automation.Language.StringConstantExpressionAst]) { $text = $part.Value }
+        if ($part.Extent.EndOffset -lt $cursor) { $before += $text } else { $last = $text }
+    }
+    # Before 7.3 PowerShell drops an empty argument to a program.
+    if ($last -eq '' -and $PSVersionTable.PSVersion -lt [version]'7.3') { $last = [string][char]34 * 2 }
+    & $env:STUDIO_CONSOLE_H2 complete --tag-index $env:STUDIO_CONSOLE_TAGS '--' @before $last | ForEach-Object {
+        $typed = $_
+        if ($typed -match '[^\w\\/:.=+-]') { $typed = [string][char]39 + $typed.Replace([string][char]39, [string][char]39 * 2) + [char]39 }
+        [System.Management.Automation.CompletionResult]::new($typed, $_, 'ParameterValue', $_)
+    }
+}

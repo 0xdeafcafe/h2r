@@ -63,7 +63,11 @@ PR owns device and surface setup, render passes, shaders, GPU readback and
 Metal integration. The desktop host uses Direct3D 12
 (`gfx::GpuHost::backends`; `WGPU_BACKEND` names another). The `gfx` tests
 share a Direct3D 12 texture between two processes on the runner's software
-adapter, and `agent-proto`'s watch and end other processes. Disc boot, hardware swap-chain presentation,
+adapter, and `agent-proto`'s watch and end other processes. Studio's tests are
+built once and run in three groups beside the other jobs. Those that need a
+disc, and those that draw Studio's own pages, are left out by name: the
+runner's one adapter is a software one, and `studio.yml` draws the pages on a
+Mac. Disc boot, hardware swap-chain presentation,
 controller input, WASAPI playback and Studio's window need a Windows PC.
 
 ## Studio
@@ -83,8 +87,21 @@ and `crates/extensions/agent-proto/src/process.rs`:
 | A picture copied and pasted | the pasteboard | the clipboard's `PNG` |
 | Less motion | Reduce Motion | Animation effects off |
 | Holding back a warm game | the memory pressure level | nine tenths of the memory in use |
+| Building the game again while it runs | the build's own file runs | a copy beside it runs (`h2.running-*.exe`, `play/running_copy.rs`): Windows does not let a running program's file be written |
+| The game's crash report | macOS writes it | `h2` writes it to `%LOCALAPPDATA%\h2recomp\cache\crashes` (`agent-proto`'s `crash.rs`): modules and offsets, no symbols |
+| A generator's sandbox | `sandbox-exec` | an AppContainer in a job ([asset-makers.md](../studio/asset-makers.md)) |
+| The Terminal's shell | the user's | `pwsh`, else Windows PowerShell |
 | Programs by name (`codex`, `code`, `adb`, `go`) | `NAME` | `NAME.exe`, then `NAME.cmd` |
 | The menu bar | the system's and the window's | the window's |
+
+### The console
+
+`h2studio.exe` is a console program, as it is a command too, and Windows opens
+a console window for one that is double-clicked. Studio then starts itself
+again on a console with no window and leaves (`console_window.rs`,
+`H2_STUDIO_NO_CONSOLE`), so the game, the renderer and `git`, which share its
+console, open none either. Started from a terminal it stays there and prints.
+A start that fails with no console to say so shows a message box.
 
 What Studio cannot do on Windows is in [unfinished.md](../../unfinished.md#studio-on-windows).
 

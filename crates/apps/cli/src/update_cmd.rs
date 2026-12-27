@@ -212,7 +212,10 @@ fn update(o: &Opts) -> Result<()> {
             None
         }
         RustStep::Build(why) => {
+            let running = std::env::current_exe().ok();
+            let in_use = Aside::of(outputs(receipt.as_ref(), running.as_deref()))?;
             let b = cargo_build(&repo)?;
+            drop(in_use);
             let (h2, editor) = (b.h2.clone().context("cargo built no h2")?, b.editor.clone().with_context(|| format!("cargo built no {EDITOR_BIN}"))?);
             Receipt { head: head.clone(), dirty: !dirty.is_empty(), h2: h2.clone(), editor: editor.clone() }.write(&receipt_path)?;
             step("rust", t, format!("built h2 and {EDITOR_BIN}, {} crate(s) compiled ({why})", b.compiled));
@@ -246,7 +249,7 @@ fn update(o: &Opts) -> Result<()> {
         step("install", t, "skipped (--no-install)");
     } else {
         let running = std::env::current_exe().ok();
-        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let home = std::env::home_dir();
         let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
         installed = Some(dir.join(H2_BIN));
         match &built {
@@ -288,7 +291,7 @@ fn update(o: &Opts) -> Result<()> {
 /// in `--install DIR`), then the Dock with `--dock`. No checkout needed.
 fn app_only(o: &Opts) -> Result<()> {
     let running = std::env::current_exe().ok();
-    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let home = std::env::home_dir();
     let dir = install_dir(o.install.as_deref(), running.as_deref(), home.as_deref())?;
     let h2 = dir.join(H2_BIN);
     ensure!(h2.is_file(), "no h2 in {}; install it first: h2 update", dir.display());
@@ -630,12 +633,7 @@ fn cargo_build(repo: &Path) -> Result<Built> {
 /// The shared clang object cache an update uses when `H2_OBJ_CACHE` is
 /// unset (docs/recompiler/emit/build-cache.md).
 fn obj_cache() -> Option<PathBuf> {
-    let home = PathBuf::from(std::env::var_os("HOME")?);
-    Some(if cfg!(target_os = "macos") {
-        home.join("Library/Caches/h2recomp/obj")
-    } else {
-        std::env::var_os("XDG_CACHE_HOME").map_or_else(|| home.join(".cache"), PathBuf::from).join("h2recomp/obj")
-    })
+    host_dirs::cache().map(|cache| cache.join("obj"))
 }
 
 /// Runs the image step in `h2`, the binary this update built.
@@ -783,7 +781,7 @@ fn install_dir(explicit: Option<&Path>, running: Option<&Path>, home: Option<&Pa
     {
         return Ok(dir.to_path_buf());
     }
-    Ok(home.context("HOME is not set; give the folder: --install DIR")?.join(".cargo/bin"))
+    Ok(home.context("no home folder is set; give the folder: --install DIR")?.join(".cargo/bin"))
 }
 
 /// Whether `dir` is a cargo output folder (`<target>/play`,
@@ -824,12 +822,86 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> std::io::Result<usize> {
     Ok(n)
 }
 
+/// What marks a program moved aside while it runs ([`Aside`]).
+const OLD: &str = ".old-";
+
+/// Programs moved aside so that new ones can take their names. Windows does
+/// not let a running program's file be written or replaced, but renames it,
+/// and `h2 update` replaces the very `h2.exe` that runs it. Dropped, one
+/// that nothing replaced has its name back, and the others go once they no
+/// longer run: the next update removes what this one cannot.
+#[derive(Default)]
+struct Aside(Vec<(PathBuf, PathBuf)>);
+
+impl Aside {
+    /// Moves those of `files` that Windows would not let be written. A Unix
+    /// system lets them all.
+    fn of(files: impl IntoIterator<Item = PathBuf>) -> Result<Aside> {
+        let mut aside = Aside::default();
+        for file in files {
+            if cfg!(windows) && file.is_file() {
+                sweep_old(&file);
+                // Written, not appended to: only that is refused.
+                if std::fs::OpenOptions::new().write(true).open(&file).is_err() {
+                    aside.take(&file)?;
+                }
+            }
+        }
+        Ok(aside)
+    }
+
+    fn take(&mut self, file: &Path) -> Result<()> {
+        let name = file.file_name().context("a program's name")?.to_string_lossy();
+        let old = file.with_file_name(format!("{name}{OLD}{}", std::process::id()));
+        std::fs::rename(file, &old).with_context(|| format!("moving {}, which is running, aside", file.display()))?;
+        self.0.push((file.to_path_buf(), old));
+        Ok(())
+    }
+}
+
+impl Drop for Aside {
+    fn drop(&mut self) {
+        for (file, old) in &self.0 {
+            let _ = if file.exists() { std::fs::remove_file(old) } else { std::fs::rename(old, file) };
+        }
+    }
+}
+
+/// Removes what earlier updates moved aside for `file` and has ended since.
+fn sweep_old(file: &Path) {
+    let Some(prefix) = file.file_name().map(|n| format!("{}{OLD}", n.to_string_lossy())) else { return };
+    for other in file.parent().and_then(|dir| dir.read_dir().ok()).into_iter().flatten().flatten() {
+        if other.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = std::fs::remove_file(other.path());
+        }
+    }
+}
+
+/// The files the build writes its programs to, where the last build or this
+/// `h2` says they are: each is one file under two names, cargo's in the
+/// profile's folder and the linker's, by the crate's name, in its `deps`.
+fn outputs(receipt: Option<&Receipt>, running: Option<&Path>) -> Vec<PathBuf> {
+    let last = receipt.and_then(|r| r.h2.parent());
+    let own = running.and_then(Path::parent).filter(|dir| in_cargo_target(dir));
+    let mut dirs: Vec<&Path> = last.into_iter().chain(own).collect();
+    dirs.dedup();
+    let exe = std::env::consts::EXE_SUFFIX;
+    dirs.into_iter()
+        .flat_map(|dir| {
+            ["h2", EDITOR_BIN, LEVEL_BIN].into_iter().flat_map(move |name| {
+                [dir.join(format!("{name}{exe}")), dir.join("deps").join(format!("{}{exe}", name.replace('-', "_")))]
+            })
+        })
+        .collect()
+}
+
 /// Copy beside `dst`, then rename over it, so a running `h2` keeps its
 /// file and a failed copy leaves the old one.
 fn copy_atomic(src: &Path, dst: &Path) -> Result<()> {
     let name = dst.file_name().context("install name")?.to_string_lossy();
     let tmp = dst.with_file_name(format!(".{name}.update"));
     std::fs::copy(src, &tmp).with_context(|| format!("copying {} to {}", src.display(), tmp.display()))?;
+    let _in_use = Aside::of([dst.to_path_buf()])?;
     std::fs::rename(&tmp, dst).with_context(|| format!("replacing {}", dst.display()))?;
     Ok(())
 }
@@ -1026,6 +1098,77 @@ mod tests {
         assert_eq!(at(&target.join("aarch64-apple-darwin/play/h2")), cargo_bin);
         assert_eq!(install_dir(Some(&bin), Some(&target.join("play/h2")), None).unwrap(), bin);
         assert!(install_dir(Some(&d.join("nowhere")), None, Some(&home)).is_err());
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn a_program_moved_aside_comes_back_unless_a_new_one_took_its_name() {
+        let d = std::env::temp_dir().join(format!("h2-update-aside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let (h2, editor) = (d.join("h2.exe"), d.join("h2studio.exe"));
+        for file in [&h2, &editor] {
+            std::fs::write(file, b"old").unwrap();
+        }
+        let mut aside = Aside::default();
+        aside.take(&h2).unwrap();
+        aside.take(&editor).unwrap();
+        assert!(!h2.exists() && !editor.exists());
+        std::fs::write(&h2, b"new").unwrap();
+        drop(aside);
+        assert_eq!(std::fs::read(&h2).unwrap(), b"new");
+        assert_eq!(std::fs::read(&editor).unwrap(), b"old", "its build failed");
+        assert_eq!(d.read_dir().unwrap().count(), 2, "nothing is left beside them");
+
+        // One that still ran at its update goes at the next.
+        std::fs::write(d.join("h2.exe.old-1"), b"older").unwrap();
+        sweep_old(&h2);
+        assert_eq!(d.read_dir().unwrap().count(), 2);
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    #[test]
+    fn the_builds_files_are_the_last_builds_and_this_programs() {
+        let d = std::env::temp_dir().join(format!("h2-update-outputs-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("play")).unwrap();
+        std::fs::write(d.join("CACHEDIR.TAG"), b"").unwrap();
+        let exe = std::env::consts::EXE_SUFFIX;
+        let own = outputs(None, Some(&d.join("play/h2")));
+        assert!(own.contains(&d.join(format!("play/h2{exe}"))));
+        assert!(own.contains(&d.join(format!("play/deps/level_view{exe}"))), "the linker's name: {own:?}");
+        assert_eq!(own.len(), 6);
+        assert!(outputs(None, Some(Path::new("/installed/bin/h2"))).is_empty(), "an installed h2 is no output");
+        assert_eq!(outputs(Some(&receipt()), None)[0], Path::new("/t/play").join(format!("h2{exe}")));
+        std::fs::remove_dir_all(d).unwrap();
+    }
+
+    /// What `h2 update` does to the `h2.exe` that runs it. The test's own
+    /// program stands in for it.
+    #[cfg(windows)]
+    #[test]
+    fn a_running_program_is_replaced() {
+        const STAYS: &str = "H2_TEST_UPDATE_CHILD";
+        if std::env::var_os(STAYS).is_some() {
+            let _ = std::io::stdin().read(&mut [0u8; 1]);
+            return;
+        }
+        let d = std::env::temp_dir().join(format!("h2-update-running-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let (new, h2) = (d.join("new.exe"), d.join("h2.exe"));
+        std::fs::write(&new, b"new").unwrap();
+        std::fs::copy(std::env::current_exe().unwrap(), &h2).unwrap();
+        let mut running = Command::new(&h2)
+            .args(["--exact", "update_cmd::tests::a_running_program_is_replaced"])
+            .env(STAYS, "1")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .unwrap();
+        let replaced = copy_atomic(&new, &h2);
+        drop(running.stdin.take());
+        running.wait().unwrap();
+        replaced.unwrap();
+        assert_eq!(std::fs::read(&h2).unwrap(), b"new");
         std::fs::remove_dir_all(d).unwrap();
     }
 

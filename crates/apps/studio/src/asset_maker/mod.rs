@@ -17,6 +17,8 @@ use serde_json::{Map, Value, json};
 
 use crate::app::new_asset::{Made, TargetCheck};
 
+#[cfg(windows)]
+mod app_container;
 pub mod code;
 pub mod traits;
 

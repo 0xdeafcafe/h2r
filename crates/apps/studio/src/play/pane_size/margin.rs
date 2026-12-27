@@ -1,5 +1,5 @@
 //! Size the spare field from recently displayed camera moves. Only the
-//! docked editor's IOSurface path feeds this controller.
+//! docked editor's shared-surface path feeds this controller.
 use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 

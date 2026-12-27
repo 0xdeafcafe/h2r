@@ -319,7 +319,7 @@ fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 /// The cargo profile directory `h2` is in, when cargo put it there.
-fn profile_dir(h2: &Path) -> Option<PathBuf> {
+pub(crate) fn profile_dir(h2: &Path) -> Option<PathBuf> {
     let real = std::fs::canonicalize(h2).ok();
     [Some(h2), real.as_deref()]
         .into_iter()
