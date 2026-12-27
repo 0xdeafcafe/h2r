@@ -16,13 +16,11 @@ mod levels;
 mod links;
 pub(in crate::ui) mod path;
 mod preview;
-mod rename;
 pub(in crate::ui) mod side;
 mod try_it;
 mod views;
 
 pub(super) use form::missing;
-pub(super) use rename::draw as renames;
 
 use map::TagId;
 use tags::repo::TagKey;

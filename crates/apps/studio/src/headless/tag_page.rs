@@ -488,3 +488,75 @@ fn an_inherited_section_starts_folded_and_opens_on_a_press() {
     assert!(drawn(&h, "speed"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Press and let go of `target`: the frame it was let go in is the last
+/// one drawn.
+fn press(h: &mut Headless, app: &mut App, target: &str) {
+    h.aim(target).unwrap();
+    h.frames(app, 2).unwrap();
+    for down in [true, false] {
+        h.button(dear_imgui_rs::MouseButton::Left, down);
+        h.frames(app, 1).unwrap();
+    }
+}
+
+/// A string ID says how many places use it, and its open icon lists them:
+/// a rename asked for there takes the list's place and gives it back. The
+/// list and the window are up in the frame that asks for them, and nothing
+/// here reads the level: a thread counts the uses.
+#[test]
+fn a_string_opens_what_uses_it() {
+    use crate::script::Button::Left;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else {
+        return;
+    };
+    let dir = temp("strings");
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, crate::app::tag_tests::map(), crate::app::tag_tests::names_registry());
+    let weapon = crate::app::tag_tests::weap_id();
+    for (path, name) in [("label", "gunner"), ("marker", "gunner_enter"), ("parts[1].attach_to", "gunner")] {
+        let set = crate::app::tag_api::set_field(&app.tags, weapon, path, &serde_json::json!(name)).unwrap();
+        app.dispatch(Action::Tag(set));
+    }
+    let scans = || crate::app::string_ids::SCANS.with(std::cell::Cell::get);
+    let before = scans();
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+
+    press(&mut h, &mut app, "##tag-form>##v-pick#0");
+    assert!(h.scene.find("###string-0").is_ok(), "the list is up at once");
+    h.frames(&mut app, 3).unwrap();
+    assert!(h.scene.find("###string-0").is_ok(), "and stays, typed in");
+    h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Escape, 1)).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(h.scene.find("###string-0").is_err());
+    press(&mut h, &mut app, "##tag-form>##v-open#0");
+    assert!(h.scene.find("###string-ids-ok").is_ok(), "the window is up at once");
+
+    for _ in 0..500 {
+        if !app.tags.string_uses_kept().counting {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    h.frames(&mut app, 4).unwrap();
+    h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("tag-string-ids.png")).unwrap();
+    assert!(h.scene.find("Use gunner###string-ids-ok").is_ok(), "the window of every string, on the field's own");
+    assert!(h.scene.find("###string-ids-use-1").is_ok(), "both fields that use it");
+    assert!(h.scene.find("###string-ids-use-2").is_err());
+
+    h.step(&mut app, &Step::Click("###string-ids-rename-it".into(), Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###string-ids-rename-ok").is_ok() && h.scene.find("###string-ids-ok").is_err(), "the rename is in its place");
+    h.step(&mut app, &Step::Click("###string-ids-rename-cancel".into(), Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###string-ids-ok").is_ok(), "the list is back");
+
+    // A press on a place that uses it goes there.
+    h.step(&mut app, &Step::Click("###string-ids-use-1".into(), Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###string-ids-ok").is_err());
+    h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("tag-string-used.png")).unwrap();
+    assert_eq!(scans(), before, "nothing drawn read the level");
+    let _ = std::fs::remove_dir_all(&dir);
+}

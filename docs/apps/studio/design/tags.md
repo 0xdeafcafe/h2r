@@ -44,6 +44,7 @@ With no level open there is no choice and the bar says **Every level**.
 | Drag a number | Changes it; ⇧ finer, ⌥ coarser. The game shows it as it moves |
 | Click the old value | Puts it back |
 | Drop a tag on a reference | Sets it, if the field takes that kind |
+| **used by 9** on a name | How many fields use it. The icon beside it lists them, and every other name of the level, to pick, make, rename or merge |
 | ⌘C, ⌘V on rows | Copies fields by name, so they paste into another tag |
 
 The value column never moves. A deeper level takes its rail from the label's

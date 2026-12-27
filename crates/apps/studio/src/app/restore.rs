@@ -309,6 +309,38 @@ impl App {
         self.show_home();
     }
 
+    /// After [`Self::load_session_snapshot`], with the Start Page turned off
+    /// ([`super::frame::Frame::start_hidden`]): carry on with the last
+    /// session at once. The Start Page shows all the same after a run that
+    /// did not end, and when the session does not check out. Whether it was
+    /// opened.
+    pub fn open_last_session(&mut self) -> bool {
+        self.frame.start_hidden
+            && self.frame.safe_start.is_none()
+            && self.continue_check().is_some_and(|plan| plan.ok() && plan.opens())
+            && self.continue_session().is_ok()
+    }
+
+    /// What the held session had open: each link's place in its chain, its
+    /// address and its lens.
+    pub fn held_links(&self) -> Vec<(usize, Address, String)> {
+        let Some(held) = self.frame.held_session.as_ref() else { return Vec::new() };
+        let links = chain_from(&held.snapshot["chain"]).map(|c| c.links).unwrap_or_default();
+        links.into_iter().enumerate().map(|(n, l)| (n, l.address, l.lens)).collect()
+    }
+
+    /// [`Self::continue_session`] with link `at` of [`Self::held_links`] in
+    /// front.
+    pub fn continue_at(&mut self, at: usize) -> Result<ContinuePlan, String> {
+        if self.held_links().len() <= at {
+            return Err("The last session did not have that open.".to_owned());
+        }
+        if let Some(held) = self.frame.held_session.as_mut() {
+            held.snapshot["chain"]["cursor"] = json!(at);
+        }
+        self.continue_session()
+    }
+
     /// The user has opened something of their own since the start: a
     /// level, a package, a Halo 1 map, the repository or a document. The
     /// held session is then no longer the one to keep.
@@ -912,6 +944,47 @@ mod tests {
         assert!(!plan.opens());
         assert_eq!(app.tool, ToolKind::UiScreens);
         assert!(app.continue_check().is_none());
+    }
+
+    /// The session a start with the Start Page turned off opens by itself.
+    #[test]
+    fn with_the_start_page_off_the_last_session_opens_by_itself() {
+        let data = tempfile::tempdir().unwrap();
+        let maps = tempfile::tempdir().unwrap();
+        let mut app = ordinary_start(data.path());
+        app.frame.start_hidden = true;
+        assert!(!app.open_last_session(), "nothing is held");
+
+        let gone = data.path().join("gone.iso");
+        write_session(data.path(), &json!({"source": gone, "map": "lockout"}));
+        let mut app = ordinary_start(data.path());
+        app.frame.start_hidden = true;
+        assert!(!app.open_last_session() && app.home_front(), "it does not check out");
+        assert!(app.continue_check().is_some(), "and stays held for the page to say why");
+
+        write_session(data.path(), &json!({"source": maps.path(), "repository": true}));
+        let mut app = ordinary_start(data.path());
+        assert!(!app.open_last_session(), "the page is on");
+        app.frame.start_hidden = true;
+        app.frame.safe_start = Some(SafeStart::default());
+        assert!(!app.open_last_session(), "the last run did not end");
+        app.frame.safe_start = None;
+        assert!(app.open_last_session());
+        assert!(app.continue_check().is_none());
+    }
+
+    #[test]
+    fn a_document_of_the_held_session_opens_in_front() {
+        let data = tempfile::tempdir().unwrap();
+        let link = |address: &str| json!({"address": address, "scope": {"kind": "everywhere"}});
+        let raw = |byte: &str| format!("raw:{}", byte.repeat(32));
+        write_session(data.path(), &json!({"chain": {"links": [link(&raw("ab")), link(&raw("cd"))], "cursor": 0}}));
+        let mut app = ordinary_start(data.path());
+        let held: Vec<String> = app.held_links().iter().map(|(_, a, _)| a.to_string()).collect();
+        assert_eq!(held, [raw("ab"), raw("cd")]);
+        assert!(app.continue_at(2).is_err(), "it had two");
+        app.continue_at(1).unwrap();
+        assert_eq!(app.frame.chain.current().map(|l| l.address.to_string()), Some(raw("cd")));
     }
 
     #[test]

@@ -21,9 +21,11 @@ pub(crate) mod shell;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls {
+    pub mod anchored;
     pub mod overlay;
     pub mod popup_anchor;
 
+    pub use anchored::{Anchor, Host, anchored_window};
     pub(crate) use overlay::card_keep_out;
     pub use overlay::{OverlayText, check_overlay, fit_text, overlay_texts, record_overlay, record_overlay_block};
     pub use popup_anchor::{

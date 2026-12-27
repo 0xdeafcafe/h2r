@@ -1072,7 +1072,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Link(crate::app::shell::LinkPage::Home)), Body::Page(crate::app::shell::LinkPage::Home));
     let view = app.frame_view();
     assert_eq!(view["front"], "home");
-    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": true}));
+    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Start", "pinned": true, "front": true}));
     assert_eq!(view["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
 }
 

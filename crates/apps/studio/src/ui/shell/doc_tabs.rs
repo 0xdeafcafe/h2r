@@ -250,7 +250,7 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
     }
 }
 
-fn link_icon(link: LinkPage) -> Icon {
+pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
     match link {
         LinkPage::Home => Icon::Home,
         LinkPage::Vr => Icon::Steer,

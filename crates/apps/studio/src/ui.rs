@@ -21,6 +21,7 @@ pub(crate) mod forge_palette;
 mod forge_thumbnails;
 mod game_view;
 pub mod game_window;
+pub mod splash;
 pub(crate) mod frame;
 mod campaign_evolved;
 pub(crate) mod content_rows;
@@ -32,6 +33,7 @@ mod light;
 mod light_bake;
 mod mesh_ask;
 mod playlist_table;
+mod string_ids;
 mod games_page;
 mod imports_page;
 mod tool_pages;
@@ -306,6 +308,8 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     pub(crate) workspace: workspace::WorkspaceUi,
+    /// The names of the level, and what uses each (`ui::string_ids`).
+    string_ids: string_ids::StringIds,
     /// The frame round the screens, and the screens (`ui::screens`).
     shell: shell::Shell,
     /// The rows over and under them (`shell::chrome`, `shell::foot`).
@@ -442,6 +446,7 @@ impl Studio {
             volume_shown: [None, None],
             placement_shown: [None, None],
             outline: Default::default(),
+            string_ids: Default::default(),
             outline_details: false,
             blockout_shown: [None, None],
             dialogs: true,
@@ -2092,6 +2097,7 @@ impl Studio {
     fn modals(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         mesh_ask::draw(ui, app);
         playlist_table::draw(ui, app);
+        string_ids::draw(ui, app, &mut self.string_ids, actions);
         // Unsaved changes. Its Save can ask about the playlists first.
         if app.pending().is_some()
             && app.edits.picker.is_none()

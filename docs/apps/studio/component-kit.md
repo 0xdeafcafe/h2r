@@ -248,7 +248,7 @@ short shows its whole name.
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
 | What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
 | Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
-| Source (`start::source`): how it stands, its cells, and one link | The link does it | | Tab |
+| Source (`start::source`, under `start::sources_head`): how it stands, its cells, and one link | The link does it | | Tab |
 | Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
@@ -466,7 +466,15 @@ and its tooltip says of how many.
   Pointing at it shows the picture, name, facts and what uses it.
 - A position with a direction (a camera, a marker) has **Steer in 3D**. It
   shows the thing from outside and through it; rings turn it and a drag or a
-  controller moves it. Return keeps it, Escape goes back.
+  controller moves it. Return keeps it, Escape goes back. The rig is
+  `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
+  or turned, and holds no value of its own. Tab goes to the thing and to a
+  knob on each ring, and the arrows do what a drag does; Shift is finer.
+- A controller works in the native build while Studio is the window in front.
+  The kit reads Dear ImGui's gamepad keys, which `src/pads.rs` fills while
+  something asks (`pads::want`). A game reads the controller itself, so while
+  one is being played on this machine the controller is the game's; one at
+  rest or paused leaves it to Studio.
 - A changed field has a blue bar at its left and its old value after it. A
   click on the old value puts it back.
 
@@ -488,10 +496,15 @@ A tag block shows its entries as a list, then the picked entry's fields.
 ### String IDs
 
 A name the game matches by (a seat's label, a marker, an animation) is a string
-ID field. Typing finds names in use; a new one is offered as **New**. The field
-says how many places use the name. Its editor lists every name with where it
-came from and its count, shows what uses it, and renames or merges it
-everywhere at once.
+ID field (`crates/apps/studio/src/ui/kit/string_id.rs`). Typing finds names in
+use; a new one is offered as **New string**. The field says how many places use
+the name (**used by 9**). Its open icon shows the editor, which lists every name
+with where it came from and its count, shows what uses it, and renames or merges
+it everywhere at once ([string-ids.md](string-ids.md)).
+
+The page gives the field the names that fit a text and hears what was asked:
+use this one, make this one, open it. The field keeps what is typed, one for a
+page of them (`Typing`).
 
 ### Picking a tag
 

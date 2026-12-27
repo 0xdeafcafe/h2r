@@ -4,7 +4,7 @@
 use super::world;
 use crate::app::App;
 use crate::app::frame::LibraryScope;
-use crate::app::shell::Page;
+use crate::app::shell::{LinkPage, Page};
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::icon::Icon;
@@ -44,8 +44,14 @@ impl SharedPane for Library {
         Pane::new("library", "Library", Icon::Folder, Place::Left).size(size::LEFT.0).key(Bound::Own("Cmd+L"))
     }
 
-    fn beside(&self, _app: &App, page: Page) -> bool {
-        !matches!(page, Page::Link(_))
+    /// The Start Page has it while it is asked for there: Command and L, a
+    /// tag that wants its place shown.
+    fn beside(&self, app: &App, page: Page) -> bool {
+        match page {
+            Page::Link(LinkPage::Home) => app.frame.library.overlay,
+            Page::Link(_) => false,
+            _ => true,
+        }
     }
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
