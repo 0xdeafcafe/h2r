@@ -989,6 +989,10 @@ const HANG: f32 = 0.11;
 const RAG: f32 = 0.05;
 const FRAY: f32 = 0.55;
 const HOLLOW: f32 = 0.5;
+// What a lump that hangs out of a tower's base has more of the light from
+// below than the hollows beside it, in the sun's hue: the ground it sees all
+// round is lit by the sun. So an underside is no flat grey.
+const HUNG_LIGHT: f32 = 1.8;
 // The same under a roll or a patch with sky beside it, whose base is flat:
 // its relief is the light's alone, the more the thicker it is (SHEET_THICK of
 // the optical depth over the point). A thin sheet has none.
@@ -1389,7 +1393,8 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE * rise), wc, large, SHADE, max(foot, 0.25 * rise), 0.0).x;
             let roof = 0.5 * (c.x + above) * rise * cp.layer.w;
             let lift = bounce(hl, cp.light2.z);
-            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * sky_occlusion(roof) + ground * lift;
+            let hung = HUNG_LIGHT * (1.0 - smoothstep(0.05, 0.7, c.w)) * (1.0 - wc.c.z);
+            let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * sky_occlusion(roof) + (ground + ground_luma * sun_hue * hung) * lift;
             // Towers and thick rolls are darker in the hollows of their
             // base, a closed deck under its rolls.
             let even = wc.c.z * mix(1.0, overcast, 1.0 - exp(-SHEET_THICK * roof));
@@ -1398,7 +1403,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let s = (SUNLIT * sun_light * sun + ambient) * open * uneven;
             // What comes through an overcast is the sun's, spread out.
             let shown = mix(s, luma_of(s) * sun_hue, DECK_WHITE * overcast * wc.c.z);
-            let open_light = open_sun + open_sky + ground_luma * lift;
+            let open_light = open_sun + open_sky + ground_luma * lift * (1.0 + hung);
             // Never below the floor: a wisp stays see-through.
             let tr = max(exp(-sigma * step * len), cp.march.y / trans);
             // Energy-conserving: what one step scatters, as the step's
