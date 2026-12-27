@@ -687,6 +687,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
 #[test]
 fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     use crate::script::{Button, Step};
+    use scenario_edit::BlockKind;
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
