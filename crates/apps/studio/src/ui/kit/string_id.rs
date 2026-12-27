@@ -250,7 +250,8 @@ impl StringField<'_> {
                 hit = Some(StringHit::Open);
             }
             ui.set_cursor_screen_pos([tools + size::FIELD, y]);
-            let pick = Tool::new(&format!("{}-pick", self.id), Icon::Down, "Pick", "Lists the level's strings").key(Bound::Own("Return"));
+            let id = format!("{}-pick", self.id);
+            let pick = Tool::new(&id, Icon::Down, "Pick", "Lists the level's strings").key(Bound::Own("Return"));
             picks = pick.side(size::FIELD).off(self.off).show(ui) && !mine;
             end_at(ui, [x, max[1]]);
         });
