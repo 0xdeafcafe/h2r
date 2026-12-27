@@ -34,6 +34,7 @@ pub(super) struct Side {
     draft: Draft,
     /// A clip's name while it is typed: it is given once.
     name: Option<(ClipRow, String)>,
+    naming: Option<Key>,
     /// Bring the one that is open into the list's sight.
     pub(super) go: bool,
 }
@@ -48,6 +49,12 @@ pub(super) fn bytes(thing: &Thing) -> u64 {
 }
 
 impl Side {
+    pub(super) fn rename(&mut self, key: Key) {
+        self.shut.remove("captures-clip-band");
+        self.naming = Some(key);
+        crate::perf::keep_drawing("film clip rename");
+    }
+
     /// Properties, of the film or the screenshot `open`, or in the library
     /// of what is picked.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: Option<&Thing>) -> Option<Ask> {
@@ -170,6 +177,9 @@ impl Side {
                 if hit.opened {
                     ask = Some(Ask::Open(key.clone()));
                 }
+                if hit.rename {
+                    ask = Some(Ask::Name(key.clone()));
+                }
                 if hit.at.key(ui, K::Delete) {
                     ask = Some(Ask::Remove(BTreeSet::from([key.clone()])));
                 }
@@ -237,10 +247,17 @@ impl Side {
         let mut words = self.name.as_ref().filter(|n| n.0.is(&c.root, &c.clip)).map_or_else(|| c.title(), |n| n.1.clone());
         let tip = Tip::new("Name", "What the clip is called here and in Theater");
         let mut typed = false;
+        let mut cancelled = false;
         Property { id: "captures-clip-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            if self.naming.take_if(|key| *key == Key::of_clip(c)).is_some() {
+                ui.set_keyboard_focus_here();
+            }
             typed = TextField::new("captures-clip-name-field", tip, "Name", w).show(ui, &mut words);
+            cancelled = crate::ui::kit::rename::finish(ui, true) == Some(false);
         });
-        if typed {
+        if cancelled {
+            self.name.take_if(|n| n.0.is(&c.root, &c.clip));
+        } else if typed {
             self.name = Some((c.clone(), words));
         }
         let tps = f32::from(c.tps.max(1));
