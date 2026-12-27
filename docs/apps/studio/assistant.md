@@ -351,7 +351,7 @@ against a process that finds the ordinary socket: that is the owner's API.
 ## Limits
 
 - The browser build has no assistant: a page cannot start the programs that
-  answer, and a key has no safe place in one (`web/gated.rs`).
+  answer, and a key has no safe place in one (`crates/apps/studio/src/web/gated.rs`).
 - API keys need the macOS Keychain or Windows Credential Manager.
 - Skills and servers are not in the browser build either.
 - A link to a repository takes `git`. One that asks for a sign-in is not
