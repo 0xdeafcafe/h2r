@@ -31,6 +31,7 @@ Nothing here is saved with `Cmd+S`. Where Play goes, your disc and who signs the
 ## What the game can't do
 - Play on an iPhone, iPad or Apple TV from Windows or Linux. Apple's tools need a Mac.
 - Run your changes in a game that ick did not build. Play on it once from here first.
+- Play one level by itself on an Xbox. It gets the whole game, and starts at the menu.
 - Send a picture from every device. Where it can't, that is said in the picture's place.
 
 ## What ick can't do yet

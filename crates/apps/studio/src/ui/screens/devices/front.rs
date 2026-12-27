@@ -143,7 +143,7 @@ impl Devices {
         let foot = ui.item_rect_max()[1] + space::ICON;
         let what = match &off {
             Some(why) => why.clone(),
-            None => plays(cx, &play),
+            None => plays(cx, device.kind, &play),
         };
         text(ui, &crate::theme::paint(), x + PAD, foot, size::ROW, room, t::DIM, &what);
         end_at(ui, [x, foot + size::ROW + space::EDGE]);
