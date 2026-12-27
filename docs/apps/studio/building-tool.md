@@ -59,7 +59,7 @@ calls.
 | Where | What |
 |---|---|
 | Buildings, under the picture | The style, how long and how high, **Make buildings**, how far that is, and the cards. A press on a card takes it in hand |
-| Building, at the right | Its picture, its size and triangles, its name, and what is done with it |
+| Building, at the right | Its picture, its size and triangles, its name, and what is done with it. F2 in **Name** edits the filename used on the next save. Return keeps it and Escape puts it back. A blank or taken name stays in the field with the reason beside it |
 | What fits | Pictures of what was asked for last. A press takes one |
 | Ends and wings | A row for each side, wing and open side: one less, one more, and **What fits** |
 | Storeys and roof | Each storey's height, dragged or typed, and what other roof fits |

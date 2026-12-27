@@ -64,7 +64,8 @@ marks have left.
 | The disc's own, No picture | Drops the edit of a level of the disc, or the picture of a package |
 | 4:3, Wide | The shape of the window the screens below are drawn for |
 | The list, the lobby | The game's screens with the level on them. Rest on one to see it large |
-| Name, Description | Written when the field is left. Escape leaves them as they were. 31 and 127 characters are the most the lists hold, and longer words stay in the field with the reason under it |
+| Name | F2 edits the name field, Return keeps it, and Escape puts it back. A blank name or one longer than 31 characters stays in the field with the reason beside it |
+| Description | Written when the field is left. Escape puts it back. Words longer than the list's 127 characters stay in the field with the reason under it |
 | x | Puts the pane and the frame away |
 
 Every change is one step of the [map's Undo](../click-to-edit.md#undo-save-and-live-apply).

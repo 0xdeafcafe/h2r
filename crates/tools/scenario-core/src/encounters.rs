@@ -507,10 +507,48 @@ impl Encounters {
         Ok(())
     }
 
+    /// Check a name in its own namespace before changing an encounter.
+    /// Squads and groups share the script namespace. Area names are local
+    /// to their zone, and zones and orders each have their own namespace.
+    pub fn check_rename(&self, target: Target, text: &str) -> Result<()> {
+        let field = fields::find(target, "name")?;
+        if field.read_only {
+            return Err(Error::ReadOnly(field.name));
+        }
+        let raw = self.raw(target).ok_or(Error::Value("target", "no such element"))?;
+        if name32(raw, field.offset) == text {
+            return Ok(());
+        }
+        if matches!(target, Target::Squad(_) | Target::Group(_)) {
+            return self.check_name(text, Some(target));
+        }
+        if text.trim().is_empty() {
+            return Err(Error::Value("name", "must not be empty"));
+        }
+        let mut bytes = [0; 32];
+        put_name32(&mut bytes, 0, text)?;
+        if text.as_bytes().contains(&0) {
+            return Err(Error::Value("name", "must not contain a zero byte"));
+        }
+        let taken = match target {
+            Target::Zone(index) => self.zones.iter().enumerate().any(|(i, zone)| i != index && zone.name().eq_ignore_ascii_case(text)),
+            Target::Order(index) => self.orders.iter().enumerate().any(|(i, order)| i != index && order.name().eq_ignore_ascii_case(text)),
+            Target::Area(zone, index) => {
+                let zone = self.zone(zone)?;
+                (0..zone.areas.len()).filter(|&i| i != index)
+                    .any(|i| zone.area_name(i).is_some_and(|name| name.eq_ignore_ascii_case(text)))
+            }
+            _ => false,
+        };
+        if taken {
+            return Err(Error::Declined(format!("another {} is named {text}", target.kind())));
+        }
+        Ok(())
+    }
+
     /// Set field `name` of `target`. Indices are checked against what
     /// they index (`limits`: the character and weapon palettes' sizes).
-    /// A squad's or squad group's name must be one scripts can use
-    /// ([`Self::check_name`]).
+    /// A name must be valid in its namespace ([`Self::check_rename`]).
     /// A firing position that changes area moves into that area's run; one
     /// that moves gives its area a new mean and loses its pathfinding
     /// sector, which the game's sectors no longer vouch for.
@@ -520,10 +558,8 @@ impl Encounters {
             return Err(Error::ReadOnly(field.name));
         }
         self.check_index(target, field, &value, limits)?;
-        if let (Target::Squad(_) | Target::Group(_), "name", Val::Text(text)) = (target, name, &value)
-            && self.raw(target).is_some_and(|raw| name32(raw, 0) != *text)
-        {
-            self.check_name(text, Some(target))?;
+        if let ("name", Val::Text(text)) = (name, &value) {
+            self.check_rename(target, text)?;
         }
         let was = self.raw(target).map(position_area);
         let raw = self.raw_mut(target).ok_or(Error::Value("target", "no such element"))?;

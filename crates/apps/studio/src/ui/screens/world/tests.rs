@@ -418,6 +418,29 @@ fn a_level_is_named_in_properties() {
 }
 
 #[test]
+fn a_blank_level_name_can_be_corrected_in_properties() {
+    world("world-properties-name-refusal", |h, app| {
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        frames(h, app, 3);
+        let before = app.picture_facts().unwrap().name;
+        press(h, app, "pane-world-properties>##level-name-field");
+        h.hold(Key::ModCtrl, true);
+        h.step(app, &Step::Key(Key::A, 1)).unwrap();
+        h.hold(Key::ModCtrl, false);
+        h.step(app, &Step::Key(Key::Backspace, 1)).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.picture_facts().unwrap().name, before);
+
+        h.step(app, &Step::Type("Courtyard".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.picture_facts().unwrap().name, "Courtyard");
+    });
+}
+
+#[test]
 fn a_picked_piece_says_what_it_is_its_material_and_what_is_under_it() {
     world("world-properties-piece", |h, app| {
         let light = drawn("light", serde_json::json!({"definition": "objects\\lamp", "source": "effect"}));
