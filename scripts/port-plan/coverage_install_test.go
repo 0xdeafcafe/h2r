@@ -370,7 +370,11 @@ func TestCoverageInstallExplicitESP(t *testing.T) {
 		return c
 	}
 	t.Run("last result", func(t *testing.T) {
-		discovery, export, tree, out := frame(t, "edi,esp", "(u32, u32, u32)").write(t)
+		c := frame(t, "edi,esp", "(u32, u32, u32)")
+		rows := strings.Replace(registerProofRows("00001000", "8"), "edi\tunchanged", "edi\treturned", 1)
+		rows = strings.Replace(rows, "esp\trestored\t\t8", "esp\treturned\t\t", 1)
+		c.export["results.tsv"] = resultsHeader + "\n" + rows + registerProofRows("00003000", "4")
+		discovery, export, tree, out := c.write(t)
 		if err := generate(discovery, export, tree, out); err != nil {
 			t.Fatal(err)
 		}

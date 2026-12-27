@@ -97,7 +97,7 @@ func writeCoverage(out io.Writer, entries map[string][]string, bindings []byte) 
 func coverageRetainedReason(reason string) string {
 	switch reason {
 	case "outside host-free subset", "missing or inconsistent index", "no isolated return contract", "unresolved host call",
-		"incomplete callback results", "unknown declaration", "unknown argument", "unknown result register", "unknown return type":
+		"incomplete callback results", "stack delta mismatch", "unknown declaration", "unknown argument", "unknown result register", "unknown return type":
 		return strings.ReplaceAll(reason, " ", "_")
 	default:
 		return "other"

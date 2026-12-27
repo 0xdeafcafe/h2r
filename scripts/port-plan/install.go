@@ -22,8 +22,9 @@ var dispatchTests string
 var fingerprint = regexp.MustCompile("^[0-9a-f]{16}$")
 
 type bindingCandidate struct {
-	call string
-	pop  uint64
+	call         string
+	pop          uint64
+	callbackSafe bool
 }
 
 func generate(discovery, export, tree, out string) error {
@@ -64,6 +65,10 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	if err != nil {
 		return err
 	}
+	proofs, err := readResults(export, entries)
+	if err != nil {
+		return err
+	}
 	root, err := os.OpenRoot(export)
 	if err != nil {
 		return err
@@ -95,13 +100,21 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 		}
 		// Direct caller liveness cannot prove a virtual caller ignores a
 		// result. An omitted word would silently retain its incoming value.
-		if (m.AddressTaken || len(m.Slots) != 0) && !completeWordResults(row[7]) {
+		callbackSafe := completeWordResults(row[7])
+		if proofs != nil {
+			callbackSafe = !proofs[va].directOnly
+		}
+		if (m.AddressTaken || len(m.Slots) != 0) && !callbackSafe {
 			retained[va] = "incomplete callback results"
 			continue
 		}
 		pop, err := strconv.ParseUint(contract[1], 10, 16)
 		if err != nil || !fingerprint.MatchString(contract[2]) {
 			return fmt.Errorf("bad return contract at %s", va)
+		}
+		if proof, ok := proofs[va]; ok && !proof.returnsESP && proof.delta != int64(pop)+4 {
+			retained[va] = "stack delta mismatch"
+			continue
 		}
 		lines, ok := cache[m.File]
 		if !ok {
@@ -132,7 +145,7 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 		if strings.HasSuffix(","+row[7], ",esp") {
 			call += fmt.Sprintf(" h.cpu.esp = h.cpu.esp.wrapping_sub(%d);", 4+pop)
 		}
-		candidates[va] = bindingCandidate{call: call, pop: pop}
+		candidates[va] = bindingCandidate{call: call, pop: pop, callbackSafe: callbackSafe}
 	}
 	targets, err := resolveHostTargets(discovery, export, entries, candidates)
 	if err != nil {
@@ -339,7 +352,7 @@ func resolveHostTargets(discovery, export string, entries map[string][]string, c
 		}
 		if err == nil {
 			for va, candidate := range candidates {
-				if hooked[va] == nil && completeWordResults(entries[va][7]) {
+				if hooked[va] == nil && candidate.callbackSafe {
 					generated[va] = candidate.pop
 				}
 			}

@@ -316,10 +316,19 @@ synchronous callbacks without hooks in any profile in `native-hosts.tsv`.
 The `hooked.tsv` list covers hook chains and replacements in every desktop
 profile. Direct calls must preserve those entry points.
 The generator resolves linked Rust callees and the targets in `bridges.tsv`.
-A generated target needs an unhooked entry, a matching stack cleanup and
-results for all seven word registers. Stored, held and table callbacks
-also require all seven results at registration, even in the host-free
-subset. Indirect callers can observe registers unused by direct callers.
+A generated host target needs an unhooked entry and matching stack cleanup.
+It must account for all seven word registers, as must stored, held and table
+callbacks even in the host-free subset. Indirect callers can observe
+registers unused by direct callers.
+
+Without `results.tsv` these entries must explicitly return all seven words.
+With the file, the installer accepts an omitted word only if its status is
+`unchanged` or `restored`. A `dropped_all_callers_known` result is suitable
+only for direct calls. The installer checks the eight ordered rows per
+exported function against the register signature. A constant ESP delta
+must match the return word plus the discovered cleanup. A returned ESP
+uses the explicit post-return value instead.
+
 Each callee gets its own target list.
 Cycles and unresolved host calls keep the caller lifted. The runtime checks
 each target and cleanup pair before dispatch. Held and table references
