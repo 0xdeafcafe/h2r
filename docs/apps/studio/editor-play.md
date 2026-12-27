@@ -395,7 +395,7 @@ start without it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
 ## As the original Xbox has it
 
-**Preview as** in the World's bar, and **Play it as** beside Play, pick
+**Preview as** in the World's bar, and the box beside Play, pick
 between this game and the original Xbox. The second plays the file File >
 Export writes for the console, with everything that is ours off
 ([xbox-export.md](xbox-export.md#play-it-as-the-original-has-it)).

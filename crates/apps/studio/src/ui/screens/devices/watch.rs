@@ -10,7 +10,7 @@ use dear_imgui_rs::Ui;
 use super::{Devices, copied, said};
 use crate::app::device_hub::told;
 use crate::app::map_pack::Picture;
-use crate::devices::{Ask, Device, Level, Line, Live, View};
+use crate::devices::{Ask, Device, Level, Live, View};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::chart::{Bar, Chart, Rule};
@@ -50,21 +50,6 @@ pub(super) struct State {
 pub(super) fn pause(device: &str, paused: bool) -> Ask {
     let device = device.to_owned();
     if paused { Ask::Resume { device } } else { Ask::Pause { device } }
-}
-
-/// The lines of `log` that are as serious as `level` and have every word of
-/// `find` in them, by their place.
-fn found(log: &[Line], level: Level, find: &str) -> Vec<usize> {
-    let find = find.to_lowercase();
-    let asked: Vec<&str> = find.split_whitespace().collect();
-    let has = |line: &Line| {
-        if asked.is_empty() {
-            return true;
-        }
-        let whole = format!("{} {}", line.from, line.words).to_lowercase();
-        asked.iter().all(|word| whole.contains(word))
-    };
-    log.iter().enumerate().filter(|(_, line)| line.level >= level && has(line)).map(|(n, _)| n).collect()
 }
 
 fn ink(level: Level) -> [f32; 4] {
@@ -248,7 +233,7 @@ impl Devices {
         let search_w = if one { beside } else { width - size::TOOL - 3.0 * space::ICON };
         ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
         field::search(ui, "device-log-find", Tip::new("Find in the log", "Shows the lines that have every word typed"), "Find in the log", &mut self.watch.find, search_w);
-        let lines = found(&live.log, self.watch.level, &self.watch.find);
+        let lines = told::found(&live.log, self.watch.level, &self.watch.find);
         let mut take = self.watch.pick.keys(ui, cx.focused);
         ui.set_cursor_screen_pos([x + 2.0 * space::ICON + search_w, y + space::ICON]);
         let copy = self.watch.pick.copy_words(lines.len(), "Copy the lines that show");
@@ -321,18 +306,6 @@ fn times(ui: &Ui, live: &Live, width: f32) {
 mod tests {
     use super::*;
     use crate::app::device_hub::stand_in;
-
-    #[test]
-    fn the_log_is_searched_by_words_and_by_how_serious_a_line_is() {
-        let live = stand_in::live("tv", View::Live);
-        let all = found(&live.log, Level::Debug, "");
-        assert_eq!(all.len(), live.log.len());
-        let bad = found(&live.log, Level::Warning, "");
-        assert!(!bad.is_empty() && bad.iter().all(|n| live.log[*n].level >= Level::Warning));
-        let render = found(&live.log, Level::Debug, "RENDER draws");
-        assert!(!render.is_empty() && render.iter().all(|n| live.log[*n].from == "render"), "any case, every word, and the part it is from");
-        assert!(found(&live.log, Level::Debug, "no such words").is_empty());
-    }
 
     #[test]
     fn frames_are_said_in_both_ways() {

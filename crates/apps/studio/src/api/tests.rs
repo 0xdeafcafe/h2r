@@ -109,6 +109,7 @@ mod reference_articles_tests;
 mod siege_tests;
 mod game_setup_tests;
 mod new_map_tests;
+mod devices_tests;
 mod xbox_tests;
 mod history_tests;
 mod project_levels_tests;
@@ -360,6 +361,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             .device_build
             .scan
             .set_for_test(crate::device_discovery::Found::default()),
+        // Devices that are nobody's, one of them with a paused game.
+        n if n.starts_with("device.") && !matches!(n, m::DEVICE_BUILD | m::DEVICE_SIGNING) => {
+            devices_tests::setup(app);
+        }
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
             app.jobs.set_program(std::env::current_exe().unwrap());

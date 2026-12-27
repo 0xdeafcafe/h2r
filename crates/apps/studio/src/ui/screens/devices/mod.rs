@@ -149,6 +149,7 @@ impl Devices {
         if now == self.seen {
             return;
         }
+        self.adding |= std::mem::take(&mut cx.app.devices.adds);
         let opened = now != self.seen + 1;
         self.seen = now;
         // Another page asks for a kind: its first device, or its set-up.

@@ -17,8 +17,8 @@ fn ago(s: u64) -> Option<SystemTime> {
     SystemTime::now().checked_sub(Duration::from_secs(s))
 }
 
-fn device(id: &str, name: &str, kind: Kind, model: &str, os: &str, reach: Reach, holds: Holds) -> Device {
-    Device { id: id.into(), name: name.into(), kind, model: model.into(), os: os.into(), reach, holds, never: None }
+fn device(id: &str, name: &str, kind: Kind, [model, code, os]: [&str; 3], reach: Reach, holds: Holds) -> Device {
+    Device { id: id.into(), name: name.into(), kind, model: model.into(), code: code.into(), os: os.into(), reach, holds, never: None }
 }
 
 fn game(current: bool) -> Holds {
@@ -28,12 +28,12 @@ fn game(current: bool) -> Holds {
 /// Six devices, one in each way of being here or not.
 pub(crate) fn devices() -> Vec<Device> {
     vec![
-        device("tv", "Living Room", Kind::AppleTv, "Apple TV 4K", "tvOS 27.1", Reach::Network, game(false)),
-        device("phone", "Sam's iPhone", Kind::Phone, "iPhone 18 Pro", "iOS 27.1", Reach::Usb, game(true)),
-        device("pad", "Kitchen iPad", Kind::Tablet, "iPad Air", "iPadOS 27.0", Reach::Locked, Holds::Nothing),
-        device("quest", "Quest 3", Kind::Quest, "Quest 3", "Horizon OS 91", Reach::Usb, game(true)),
-        device("quest-2", "Loft headset", Kind::Quest, "Quest 3S", "Horizon OS 91", Reach::Asleep, Holds::Unknown),
-        device("xbox", "Den Xbox", Kind::Xbox, "Xbox Series S", "", Reach::Away(ago(200_000)), game(false)),
+        device("tv", "Living Room", Kind::AppleTv, ["Apple TV 4K", "AppleTV14,1", "tvOS 27.1"], Reach::Network, game(false)),
+        device("phone", "Sam's iPhone", Kind::Phone, ["iPhone 18 Pro", "iPhone18,1", "iOS 27.1"], Reach::Usb, game(true)),
+        device("pad", "Kitchen iPad", Kind::Tablet, ["iPad Pro", "iPad16,3", "iPadOS 27.0"], Reach::Locked, Holds::Nothing),
+        device("quest", "Quest 3", Kind::Quest, ["Quest 3", "Quest 3", "Horizon OS 91"], Reach::Usb, game(true)),
+        device("quest-2", "Loft headset", Kind::Quest, ["Quest 3S", "Quest 3S", "Horizon OS 91"], Reach::Asleep, Holds::Unknown),
+        device("xbox", "Den Xbox", Kind::Xbox, ["Xbox Series S", "Xbox Series S", ""], Reach::Away(ago(200_000)), game(false)),
     ]
 }
 

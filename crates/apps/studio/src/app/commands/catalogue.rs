@@ -633,7 +633,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("films", M::Animate, "Films", i::FILM, "Captures", "Films, screenshots and Theater's clips", R::Page("films")),
     // Tools.
     def("check", M::Tools, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
-    def("device-builds", M::Tools, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
+    def("device-builds", M::Tools, "", i::MONITOR_SMARTPHONE, "Devices", "Play on your iPhone, iPad, Apple TV, Quest or Xbox, and follow the game there", R::Window(W::DeviceBuilds)),
     def("account", M::Tools, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
     def("versions", M::Tools, "", i::DIFF, "Versions", "Keep a project's folder in Git: commit, branch, look back", R::Page("history")),
     def("training", M::Tools, "Bots", i::SWORDS, "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),

@@ -132,7 +132,29 @@ name and id, so a refresh keeps the order.
 | `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes, mode}: `name` is the `custom` value, `mode` the `[package] mode` it is a variant for (`firefight`) or null, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../design/devices.md#signing)). |
 | `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on this computer. |
 
-Quest headsets are not listed.
+`yours` has the person's own devices, a Quest among them, with `looks`, `runs`,
+`live` and `not_found` beside it ([A person's devices](#a-persons-devices)).
+
+### A person's devices
+
+`device.*` plays on a device and follows the game there, as the
+[Devices page](../design/devices.md) does (`api/devices.rs`). `device` is an id
+of `yours` in `devices.list`; left out, it is where Play goes.
+
+| Method | Does |
+|---|---|
+| `device.target {device?}` | Where Play goes, in the window too: an id, or `here` |
+| `device.play {device?, what?, tag?}` | Builds, sends, starts and connects. Answers once that has begun; `runs` has how far it is |
+| `device.stop`, `device.pause {paused?}`, `device.step` | Ends the game or a run; holds it; one tick of a held one |
+| `device.debugger` | Opens the debugger on it, on the Studio computer's screen |
+| `device.log {after?, level?, find?}` | Its log, 500 lines at most, each with a number to go on from |
+| `device.picture {path}` | Its last picture as a PNG |
+| `device.crashes {id?}` | The times it ended by itself; with `id`, the call stack |
+| `device.files {op?, items?, sure?}` | What is on it: `list`, `send`, `remove`, `bring` |
+| `device.setup {op?, kind?}` | How a set-up stands; `open` shows it to the person, who does it |
+
+`device.files` refuses to remove a save that the Studio computer has no copy of
+as new, unless `sure`.
 
 ### device.signing
 
