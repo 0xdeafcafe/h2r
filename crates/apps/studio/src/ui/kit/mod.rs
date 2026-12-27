@@ -46,6 +46,7 @@ pub(crate) mod stage;
 pub(crate) mod start;
 pub(crate) mod steer;
 pub(crate) mod string_id;
+pub(crate) mod sweep;
 pub(crate) mod tabs;
 pub(crate) mod tile;
 pub(crate) mod tips;

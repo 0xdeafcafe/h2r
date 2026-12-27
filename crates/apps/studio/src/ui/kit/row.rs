@@ -311,6 +311,16 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     hit
 }
 
+/// Column `by` of a head was pressed: from the top down, then from the
+/// foot up, then the page's own order again.
+pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
+    *sorted = match *sorted {
+        Some((was, true)) if was == by => Some((by, false)),
+        Some((was, false)) if was == by => None,
+        _ => Some((by, true)),
+    };
+}
+
 pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::FIELD;
     let shown = theme::fit(ui, words, room);
