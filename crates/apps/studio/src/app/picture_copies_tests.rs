@@ -176,7 +176,7 @@ fn a_copy_s_steps_stay_when_the_full_size_changes() {
 
 #[test]
 fn a_save_writes_the_copies_that_have_paint() {
-    let (t, mut app, doc) = moss("saves", (8, 8));
+    let (t, mut app, doc) = moss("saves", (16, 16));
     app.picture_copy_show(2).unwrap();
     app.save_own_picture(doc);
     assert_eq!(t.inputs(), [""; 0], "nothing is painted on it");
@@ -214,6 +214,75 @@ fn a_save_writes_the_copies_that_have_paint() {
     app.save_own_picture(doc);
     assert_eq!(t.inputs(), [""; 0]);
     assert!(!t.has("bitmaps/moss.copy2.png") && !t.has("sources/moss.copy2.pixels.json"));
+}
+
+/// The game has no pixels of a compressed picture's copies under one block,
+/// so those are not painted on, and what was painted on one while it was kept
+/// whole is said and stays.
+#[test]
+fn a_compressed_picture_takes_no_paint_under_one_block() {
+    const LAYERS: &str = "sources/moss.copy2.pixels.json";
+    let (t, mut app, doc) = moss("blocks", (8, 8));
+    let refused = |app: &mut App| app.picture_copy_show(2).unwrap_err();
+    // 8 and 4, and it counts 2 and 1.
+    assert_eq!((app.picture_copies(), app.picture_copies_kept()), (4, 2));
+    assert_eq!(app.picture_copy_why(1), None);
+    assert_eq!(app.picture_copy_why(3), Some(UNDER_A_BLOCK));
+    assert_eq!(refused(&mut app), UNDER_A_BLOCK);
+    assert_eq!((app.pixels.copy, app.picture_unseen_paint()), (0, None));
+
+    // Kept whole, every copy is painted on.
+    let whole = Stored {
+        format: Some(PixelFormat::Argb8888),
+        copies: true,
+    };
+    app.own_picture_keep(MOSS, Some(whole)).unwrap();
+    assert_eq!((app.picture_copies(), app.picture_copies_kept()), (4, 4));
+    app.picture_copy_show(2).unwrap();
+    app.pixels_pen(Pen::Brush, &[[0.5, 1.5]]).unwrap();
+    app.save_own_picture(doc);
+    let png = "bitmaps/moss.copy2.png";
+    assert!(t.inputs().iter().any(|f| f == png) && t.has(LAYERS));
+    assert_eq!(app.picture_unseen_paint(), None);
+
+    // Compressed again, the paint is out of the game and not gone.
+    app.own_picture_keep(MOSS, None).unwrap();
+    assert_eq!(app.pixels.copy, 0, "it is in front no more");
+    assert_eq!(refused(&mut app), UNDER_A_BLOCK);
+    assert_eq!(
+        (t.inputs().len(), t.has(png), t.has(LAYERS)),
+        (0, false, true)
+    );
+    app.pixels.forget(MOSS);
+    app.own_picture_show(doc).unwrap();
+    let said = app.picture_unseen_paint().unwrap();
+    assert!(
+        said.contains("the copy of 2 by 2") && said.contains(UNDER_A_BLOCK),
+        "{said}"
+    );
+    app.own_picture_keep(MOSS, Some(whole)).unwrap();
+    app.picture_copy_show(2).unwrap();
+    assert_eq!(seen(&app, 0, 1), RED);
+    assert!(t.inputs().iter().any(|f| f == png));
+}
+
+/// A package made before has such a copy as a PNG alone: it is said, and a
+/// save has it as a layer.
+#[test]
+fn a_png_under_one_block_becomes_a_layer() {
+    let (t, mut app, doc) = moss("blocks-png", (8, 8));
+    let png = bitmap_edit::encode_png(2, 2, &RED.repeat(4)).unwrap();
+    std::fs::write(t.mine().join("bitmaps/moss.copy2.png"), png).unwrap();
+    app.packages_changed();
+    assert!(app.picture_unseen_paint().unwrap().contains("2 by 2"));
+    cover(&mut app, GREEN);
+    app.save_own_picture(doc);
+    assert_eq!(
+        (t.inputs().len(), t.has("bitmaps/moss.copy2.png")),
+        (0, false)
+    );
+    assert!(t.has("sources/moss.copy2.pixels.json"));
+    assert!(app.picture_unseen_paint().unwrap().contains("2 by 2"));
 }
 
 #[test]
@@ -364,6 +433,26 @@ fn a_copy_of_a_level_s_picture_goes_into_its_patch() {
         assert_ne!(format!("{:?}", app.copies_rev()), rev);
     }
     app.undo_redo_doc(Shown::Tag(id), false);
+
+    // To be compressed, it has no copy of 2 by 2, and this one is in front.
+    let ask = assets::write::Reshape {
+        width: 4,
+        height: 4,
+        format: PixelFormat::Dxt1,
+    };
+    app.textures.reshape.insert((id, 0), ask);
+    let refused = app.pixels_pen(Pen::Brush, &[[1.5, 1.5]]);
+    assert_eq!(refused.unwrap_err(), UNDER_A_BLOCK);
+    assert_eq!(
+        app.picture_edit(None, |_| Ok(())).unwrap_err(),
+        UNDER_A_BLOCK
+    );
+    assert!(app.picture_unseen_paint().unwrap().contains("2 by 2"));
+    app.textures.reshape.clear();
+    assert_eq!(
+        (app.picture_unseen_paint(), app.picture_copies_kept()),
+        (None, 3)
+    );
 
     let (package, patch) = app.pixels_save(Some("mine"), None).unwrap();
     let list = app.patches_read(&package).unwrap();

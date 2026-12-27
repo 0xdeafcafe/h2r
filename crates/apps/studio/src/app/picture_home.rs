@@ -9,7 +9,7 @@ use std::path::PathBuf;
 
 use ::workspace::picture_names::{Home, Names};
 use ::workspace::pixels::{Doc, sidecar_path};
-use ::workspace::stored_picture::copy_file;
+use ::workspace::stored_picture::{Stored, copy_file, settings_file};
 use bitmap_edit::{LayerId, Place};
 use content::package::Maps;
 
@@ -48,6 +48,12 @@ impl PictureHome {
             return Ok(None);
         }
         Doc::load(&self.home.name, &|file| self.read(file))
+    }
+
+    /// What its settings say of how it is kept, where they say it.
+    pub fn stored(&self) -> Option<Stored> {
+        let text = String::from_utf8(self.read(&settings_file(&self.home.png))?).ok()?;
+        Stored::parse(&text).ok()
     }
 
     /// Its PNG.

@@ -12,12 +12,16 @@
 //! A save of a picture writes the copies that have paint with it
 //! (`workspace::stored_picture`).
 
-use ::workspace::picture_names::{COPIES as MOST, layer_files};
+use std::path::PathBuf;
+
+use ::workspace::picture_names::{COPIES as MOST, Home, layer_files};
 use ::workspace::picture_output::smaller;
 use ::workspace::pixels::Doc;
 use ::workspace::stored_picture::{
     Files, Kept, Stored, copy_file, is_even, keep, kept_as, settings_file,
 };
+use assets::bitmap::stored_dxt_levels;
+use assets::write::compressed;
 use bitmap_edit::{Canvas, LayerId, mip_levels};
 use map::TagId;
 
@@ -31,6 +35,39 @@ use super::sound_import::package_dir;
 /// Why a change to the lowest layer of a copy is not made.
 pub(super) const STAYS: &str =
     "what is made from the full size stays as it is: paint on a layer over it";
+
+/// Why nobody paints on a copy that the game has no pixels of.
+pub const UNDER_A_BLOCK: &str =
+    "A compressed picture has no copies under one block of 4 by 4 pixels in the game";
+
+/// What a package has beside a picture that was read from it.
+#[derive(Clone, Debug, Default)]
+pub(super) struct Beside {
+    /// Whether it says to keep the picture compressed, where it says.
+    packed: Option<bool>,
+    /// The copies under one block that have paint there.
+    painted: Vec<u32>,
+}
+
+/// The picture, how often the packages changed, where it is and which copy
+/// is the first under one block; and what is beside it.
+pub(super) type BesideSeen = (((String, LayerId), u64, PathBuf, Home, u32), Beside);
+
+/// Whether a picture that has smaller copies is compressed, kept as `stored`:
+/// what suits it is always.
+fn is_packed(stored: Stored) -> bool {
+    stored.format.is_none_or(compressed)
+}
+
+/// How many of `all` copies of a picture the game has pixels of, itself the
+/// first. The others it only counts.
+fn copies_kept(all: u32, packed: bool, (w, h): (u32, u32)) -> u32 {
+    if packed {
+        all.min(stored_dxt_levels(w, h))
+    } else {
+        all
+    }
+}
 
 /// The picture that the copy in front is made from.
 #[derive(Clone, Copy, Debug)]
@@ -228,17 +265,123 @@ impl App {
         Some(px.whole.map_or((doc.width(), doc.height()), |w| w.size))
     }
 
-    /// How many copies the picture in front has, itself the first.
-    pub fn picture_copies(&self) -> u32 {
-        let Some((w, h)) = self.picture_whole() else {
-            return 1;
-        };
+    /// How large the picture in front is in the game, how many copies it has
+    /// and how many of them the game has pixels of, itself the first.
+    fn copies_now(&self) -> Option<((u32, u32), u32, u32)> {
+        let (w, h) = self.picture_whole()?;
         let id = self.picture_on_map();
         let at = self.pixels.at;
         let asked = id.and_then(|id| self.textures.wanted(id, at.image as usize));
         let size = asked.map_or((w, h), |r| (r.width, r.height));
         let own = self.own_stored().ok().map(|(stored, _)| stored);
-        self.copies_of(id, own, at, size).min(mip_levels(w, h))
+        let packed = own.map_or_else(|| self.level_is_packed(id, at, size), is_packed);
+        let all = self.copies_of(id, own, at, size).min(mip_levels(w, h));
+        Some((size, all, copies_kept(all, packed, size)))
+    }
+
+    /// Whether picture `at` of a level's bitmap, `id` in the open one, is
+    /// compressed: as was asked for, as its package says, or as the level has
+    /// it. One of another level that nothing is said of may not be.
+    fn level_is_packed(&self, id: Option<TagId>, at: LayerId, size: (u32, u32)) -> bool {
+        let key = id.map(|id| (id, at.image as usize));
+        let asked = key.and_then(|key| self.textures.reshape.get(&key));
+        if let Some(asked) = asked {
+            return compressed(asked.format);
+        }
+        let back = key.is_some_and(|key| self.textures.asked.contains(&key));
+        let said = if back {
+            None
+        } else {
+            self.picture_beside(size).and_then(|b| b.packed)
+        };
+        said.unwrap_or_else(|| {
+            let open = id.and_then(|id| self.textures.open.get(&id));
+            let info = open.and_then(|o| o.images.get(at.image as usize));
+            let was = info.and_then(|i| i.source.as_ref());
+            was.is_some_and(|i| compressed(i.format))
+        })
+    }
+
+    /// What the package that the picture in front was read from has beside
+    /// it. The files are looked at again when the packages change.
+    fn picture_beside(&self, (w, h): (u32, u32)) -> Option<Beside> {
+        let tag = self.pixels.tag.clone()?;
+        let key = (tag, self.pixels.at);
+        let home = self.pixels.homes.get(&key)?;
+        let from = stored_dxt_levels(w, h);
+        let rev = self.package_sets.rev();
+        let of = (key, rev, home.dir.clone(), home.home.clone(), from);
+        let mut seen = self.pixels.beside_seen.borrow_mut();
+        if let Some((was, beside)) = &*seen
+            && *was == of
+        {
+            return Some(beside.clone());
+        }
+        let painted = |copy: &u32| {
+            let layers = home.copy(*copy, None).ok().flatten();
+            let png = copy_file(&home.home.png, *copy);
+            layers.is_some_and(|doc| has_paint(&doc)) || home.dir.join(png).is_file()
+        };
+        let beside = Beside {
+            packed: home.stored().filter(|_| !home.item).map(is_packed),
+            painted: (from..=MOST).filter(painted).collect(),
+        };
+        *seen = Some((of, beside.clone()));
+        Some(beside)
+    }
+
+    /// How many copies the picture in front has, itself the first.
+    pub fn picture_copies(&self) -> u32 {
+        self.copies_now().map_or(1, |(_, all, _)| all)
+    }
+
+    /// How many of those the game has pixels of: the first ones.
+    pub fn picture_copies_kept(&self) -> u32 {
+        self.copies_now().map_or(1, |(.., kept)| kept)
+    }
+
+    /// Why nobody paints on copy `copy` of the picture in front, which has
+    /// it, where the others are painted on.
+    pub fn picture_copy_why(&self, copy: u32) -> Option<&'static str> {
+        if copy == 0 {
+            return None;
+        }
+        let (_, all, kept) = self.copies_now()?;
+        (kept..all).contains(&copy).then_some(UNDER_A_BLOCK)
+    }
+
+    /// What there is to say of paint on copies that the game has no pixels
+    /// of: it stays in the package, and nobody sees it.
+    pub fn picture_unseen_paint(&self) -> Option<String> {
+        let (tag, at, front) = self.pixels.front()?;
+        let (size, all, kept) = self.copies_now()?;
+        if kept >= all {
+            return None;
+        }
+        let beside = self.picture_beside(size).unwrap_or_default();
+        let px = &self.pixels;
+        let painted = |copy: &u32| {
+            let open = if front == *copy {
+                px.doc.as_ref()
+            } else {
+                let draft = px.drafts.get(&(tag.clone(), at, *copy));
+                draft.map(|d| &d.doc)
+            };
+            open.map_or_else(|| beside.painted.contains(copy), has_paint)
+        };
+        let sides = |copy: u32| {
+            let [w, h] = [size.0, size.1].map(|n| (n >> copy).max(1));
+            format!("{w} by {h}")
+        };
+        let found: Vec<String> = (kept..all).filter(painted).map(sides).collect();
+        let which = match found.as_slice() {
+            [] => return None,
+            [one] => format!("the copy of {one}"),
+            many => format!("the copies of {}", many.join(" and ")),
+        };
+        Some(format!(
+            "The paint on {which} is kept and never seen. {UNDER_A_BLOCK}. Keep the picture whole to have it back"
+        ))
     }
 
     /// How many copies picture `at` has at `size`, itself the first: as many
@@ -293,6 +436,27 @@ impl App {
         copy: u32,
         package: Option<&str>,
     ) -> Result<(), String> {
+        self.open_copy(tag, at, copy, package, false)
+    }
+
+    /// [`App::picture_open_copy`] of what was in front a moment ago, which may
+    /// be one that is painted on no more.
+    pub(super) fn picture_put_back(
+        &mut self,
+        (tag, at, copy): (&str, LayerId, u32),
+        package: Option<&str>,
+    ) -> Result<(), String> {
+        self.open_copy(tag, at, copy, package, true)
+    }
+
+    fn open_copy(
+        &mut self,
+        tag: &str,
+        at: LayerId,
+        copy: u32,
+        package: Option<&str>,
+        back: bool,
+    ) -> Result<(), String> {
         let here = self.pixels.copy == copy && self.copy_in_front(&tag_text(tag), at);
         if here && self.pixels.world_is(self.session.world_rev()) {
             return Ok(());
@@ -302,13 +466,17 @@ impl App {
         if copy == 0 {
             Ok(())
         } else {
-            self.picture_copy_show(copy)
+            self.copy_show(copy, back)
         }
     }
 
     /// Has copy `copy` of the picture in front in front. Its paint is the
     /// document's that was put away, or the package's.
     pub fn picture_copy_show(&mut self, copy: u32) -> Result<(), String> {
+        self.copy_show(copy, false)
+    }
+
+    fn copy_show(&mut self, copy: u32, back: bool) -> Result<(), String> {
         let (tag, at, now) = self.pixels.front().ok_or("no picture is open")?;
         if now == copy {
             return Ok(());
@@ -335,6 +503,9 @@ impl App {
                 ));
             }
             _ => {}
+        }
+        if let Some(why) = self.picture_copy_why(copy).filter(|_| !back) {
+            return Err(why.to_owned());
         }
         // What the whole takes is worked out while it is in front.
         if self.pixels.own.is_some() {
@@ -395,9 +566,10 @@ impl App {
     }
 
     /// The files of the smaller copies of `flat`, which is picture `at` of
-    /// `tag` and goes `to` a package: its copies up to `all` that have paint
-    /// are what the game is built from too. One that is not open is as the
-    /// first of `from` that has it does.
+    /// `tag` and goes `to` a package: it has `all` copies, and those of the
+    /// first `kept` that have paint are what the game is built from too. The
+    /// others keep their layers. One that is not open is as the first of
+    /// `from` that has it does.
     fn copy_files(
         &mut self,
         tag: &str,
@@ -405,7 +577,7 @@ impl App {
         from: &[PictureHome],
         to: &PictureHome,
         flat: &Canvas,
-        all: u32,
+        (all, kept): (u32, u32),
     ) -> Result<Files, String> {
         let mut out = Files::default();
         let moves = from.iter().any(|f| !f.is_at(to));
@@ -413,10 +585,9 @@ impl App {
         for copy in 1..=MOST {
             let name = format!("{}.copy{copy}", to.home.name);
             let mut doc = self.pixels.find(tag, at, copy).map(|(d, _)| d.clone());
-            let built = copy < all;
-            let made = built.then(|| smaller(flat, copy));
+            let made = (copy < all).then(|| smaller(flat, copy));
             let file = copy_file(&to.home.png, copy);
-            if doc.is_none() && (built || moves) {
+            if doc.is_none() && (made.is_some() || moves) {
                 for home in from {
                     doc = home.copy(copy, made.as_ref())?;
                     if doc.is_some() {
@@ -434,7 +605,7 @@ impl App {
             let mut painted = false;
             if let Some(made) = &made {
                 follow(&mut doc, made)?;
-                painted = doc.picture().composite_kept() != made.2;
+                painted = copy < kept && doc.picture().composite_kept() != made.2;
             }
             if !has_paint(&doc) {
                 out.gone.push(file);
@@ -491,11 +662,17 @@ impl App {
         let asked = asked.map(|r| r.format);
         // Asked for and taken back, it is as it was.
         let back = id.is_some_and(|id| self.textures.asked.contains(&(id, at.image as usize)));
-        let all = self.copies_of(id, None, at, (flat.width(), flat.height()));
-        let mut files = self.copy_files(tag, at, from, to, flat, all)?;
+        let first = from.first().filter(|f| !f.item && !back);
+        let said = first.and_then(PictureHome::stored).map(is_packed);
+        let packed = asked.map(compressed).or(said);
+        let packed = packed.unwrap_or_else(|| was.is_some_and(compressed));
+        let size = (flat.width(), flat.height());
+        let all = self.copies_of(id, None, at, size);
+        let copies = (all, copies_kept(all, packed, size));
+        let mut files = self.copy_files(tag, at, from, to, flat, copies)?;
         let settings = settings_file(&to.home.png);
         // Kept where it goes the way it was kept where it was.
-        let first = from.first().filter(|f| !f.item && !f.is_at(to) && !back);
+        let first = first.filter(|f| !f.is_at(to));
         let kept = first.and_then(|f| std::fs::read(f.dir.join(settings_file(&f.home.png))).ok());
         match asked {
             None if kept.is_some() => {
@@ -634,7 +811,8 @@ impl App {
         let all = self.copies_of(None, Some(now), at, (w, h));
         let to = self.own_picture_goes(&own)?;
         let from: Vec<PictureHome> = self.picture_home_of(&own.tag, at).into_iter().collect();
-        let mut files = self.copy_files(&own.tag, at, &from, &to, &flat, all)?;
+        let copies = (all, copies_kept(all, is_packed(now), (w, h)));
+        let mut files = self.copy_files(&own.tag, at, &from, &to, &flat, copies)?;
         if !from.iter().any(|f| f.home.ours) && !files.write.is_empty() {
             // The copies' layers are found by the picture's own.
             let doc = Doc::new(w, h, rgba)?;
@@ -657,7 +835,7 @@ impl App {
         self.packages_changed();
         self.refresh_package_document();
         let kept = self.own_kept()?;
-        if let Some(copy) = copy.filter(|c| *c < self.picture_copies()) {
+        if let Some(copy) = copy.filter(|c| *c < self.picture_copies_kept()) {
             self.picture_copy_show(copy)?;
         }
         Ok(kept)
@@ -679,7 +857,8 @@ impl App {
         let at = LayerId::default();
         let all = self.copies_of(None, Some(stored), at, (size[0], size[1]));
         let from: Vec<PictureHome> = self.picture_home_of(&own.tag, at).into_iter().collect();
-        let mut files = self.copy_files(&own.tag, at, &from, to, flat, all)?;
+        let kept = copies_kept(all, is_packed(stored), (size[0], size[1]));
+        let mut files = self.copy_files(&own.tag, at, &from, to, flat, (all, kept))?;
         if said.is_some() {
             files.inputs.insert(0, settings_file(&own.source));
         }

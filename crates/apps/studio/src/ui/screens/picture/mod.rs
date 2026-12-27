@@ -324,6 +324,9 @@ impl Picture {
             self.colour = Colour::default();
             Layers::forget(cx);
             if other {
+                if let Some(why) = cx.app.picture_unseen_paint() {
+                    cx.app.info(why);
+                }
                 self.see = tools::first_see(cx.app);
                 (self.over, self.led) = (None, false);
                 // The ways along one thing and its parts are not another's.
@@ -430,6 +433,9 @@ impl Picture {
         }
         if let Some(why) = at.tag().and_then(|tag| side::locked(app, tag)) {
             return Some(why);
+        }
+        if let Some(why) = app.picture_copy_why(app.pixels.copy) {
+            return Some(why.to_owned());
         }
         (self.only_seen(app) > 0).then(|| app.picture_copies_stay().unwrap_or_else(|| "This is a smaller copy. Paint on the full size".to_owned()))
     }

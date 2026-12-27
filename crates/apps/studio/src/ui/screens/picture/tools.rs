@@ -307,7 +307,7 @@ pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, over: bool, copy: &mut u32
                 for n in 0..all {
                     let name = if n == 0 { "The full size".to_owned() } else { format!("Copy {} of {all}", n + 1) };
                     let words = format!("{name}   {} \u{d7} {}", (w >> n).max(1), (h >> n).max(1));
-                    if MenuRow::new(&format!("copy-{n}"), &words).radio(*copy == n).show(ui) {
+                    if MenuRow::new(&format!("copy-{n}"), &words).radio(*copy == n).off(app.picture_copy_why(n)).show(ui) {
                         *copy = n;
                     }
                 }

@@ -39,16 +39,16 @@ pub struct Pixels;
 
 const IMPORT: MethodDef = def(
     m::PIXELS_IMPORT,
-    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size). `copy` 1 and up opens a smaller copy, which the game draws from farther away: `copies` says how many there are, itself the first. A copy is a document of its own: its layer 0 is made from the full size and is not painted, a stroke without a layer goes into one over it, and a `file` goes on a `layer`. The paired game shows its paint and the open map does not (`live` is false). A save of the picture saves its copies",
+    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size). `copy` 1 and up opens a smaller copy, which the game draws from farther away: `copies` says how many there are, itself the first. A copy is a document of its own: its layer 0 is made from the full size and is not painted, a stroke without a layer goes into one over it, and a `file` goes on a `layer`. The paired game shows its paint and the open map does not (`live` is false). A save of the picture saves its copies. `copies_kept` says how many of them, from the first, the game has pixels of: a compressed picture has none under one block of 4 by 4 pixels, and those are refused here and for a stroke. `note` says so where the package has paint on one: the paint stays there and is never seen, until the picture is kept whole",
     r#"{"tag":"string (bitm:<path> or the path)","copy?":"integer (0, the full size)","file?":"string (a PNG)","layer?":"string (a new paint layer's name)","package?":"string (where saved layers are read from)"}"#,
-    r#"{"tag":"string","copy":"integer","copies":"integer","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
+    r#"{"tag":"string","copy":"integer","copies":"integer","copies_kept":"integer","note":"string|null","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","file":"$OUT/pixels.png"}"#,
 );
 const STROKE: MethodDef = def(
     m::PIXELS_STROKE,
-    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. With `press` true a brush stroke sinks into the bumps of the material the picture is in too, by how much it covers, on a layer of theirs called Pressed in, and undoing the stroke takes that off again; refused where the material has no bumps of its own beside this picture, or they repeat another number of times. With `piece` true a brush or erase stroke stays inside the piece of the wrap its first point is in, on what the preview shows the picture on (`pixels.seen` picks another); refused where the point is beside every piece. `copy` picks a smaller copy as in pixels.import; `tag` without it is the full size",
+    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. With `press` true a brush stroke sinks into the bumps of the material the picture is in too, by how much it covers, on a layer of theirs called Pressed in, and undoing the stroke takes that off again; refused where the material has no bumps of its own beside this picture, or they repeat another number of times. With `piece` true a brush or erase stroke stays inside the piece of the wrap its first point is in, on what the preview shows the picture on (`pixels.seen` picks another); refused where the point is beside every piece. `copy` picks a smaller copy as in pixels.import, and one past `copies_kept` is refused; `tag` without it is the full size",
     r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","press?":"boolean","piece?":"boolean","name?":"string","read?":"[[x,y]]"}"#,
-    r#"{"tag":"string","copy":"integer","copies":"integer","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
+    r#"{"tag":"string","copy":"integer","copies":"integer","copies_kept":"integer","note":"string|null","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
     r##"{"tag":"bitm:ui\\test\\pixels","op":"brush","points":[[1.5,1.5],[4.5,1.5]],"color":"#ff0000","size":1,"hardness":1,"read":[[1,1]]}"##,
 );
 const LAYER: MethodDef = def(
@@ -218,6 +218,7 @@ fn open(app: &mut App, p: &P) -> Result<(), RpcError> {
 fn shape(app: &mut App) -> Result<Value, RpcError> {
     let live = app.pixels.live.is_some();
     let (copy, copies) = (app.pixels.copy, app.picture_copies());
+    let (kept, note) = (app.picture_copies_kept(), app.picture_unseen_paint());
     let tag = app.pixels.tag.clone().unwrap_or_default();
     let active = app.pixels.active;
     let d = app.pixels_doc().map_err(no_doc)?;
@@ -231,6 +232,8 @@ fn shape(app: &mut App) -> Result<Value, RpcError> {
         "tag": tag,
         "copy": copy,
         "copies": copies,
+        "copies_kept": kept,
+        "note": note,
         "width": d.width(),
         "height": d.height(),
         "format": d.format(),

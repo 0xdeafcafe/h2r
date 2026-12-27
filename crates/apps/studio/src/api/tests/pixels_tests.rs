@@ -207,6 +207,27 @@ fn refusals_name_what_is_wrong() {
     }
 }
 
+/// A compressed picture's copies under one block of 4 by 4 are refused with
+/// the words its list has, and those of one that is kept whole are painted.
+#[test]
+fn a_stroke_under_one_block_of_a_compressed_picture_is_refused() {
+    let t = Temp::new("pixels-blocks");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    setup(&mut api, &mut app, &t, m::PIXELS_KEEP);
+    let moss = r"bitm:textures\moss";
+    let v = call(&mut api, &mut app, m::PIXELS_IMPORT, json!({"tag": moss}));
+    assert_eq!((&v["copies"], &v["copies_kept"], &v["note"]), (&json!(3), &json!(1), &Value::Null));
+    let stroke = json!({"tag": moss, "copy": 1, "op": "brush", "points": [[0.5, 0.5]], "size": 1, "color": "#ff0000"});
+    let e = api.call(&mut app, m::PIXELS_STROKE, stroke.clone()).unwrap_err();
+    assert_eq!((e.code, e.message.as_str()), (code::INVALID_PARAMS, crate::app::picture_copies::UNDER_A_BLOCK));
+
+    call(&mut api, &mut app, m::PIXELS_KEEP, json!({"format": "argb8888", "copies": true}));
+    let v = call(&mut api, &mut app, m::PIXELS_STROKE, stroke);
+    assert_eq!((&v["copy"], &v["copies_kept"]), (&json!(1), &json!(3)));
+}
+
 #[test]
 fn mips_are_the_means_of_four_and_a_resize_reloads() {
     let (_t, mut app, mut api) = opened("pixels-mips");
