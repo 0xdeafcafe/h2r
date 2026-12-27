@@ -104,6 +104,8 @@ impl Built {
 pub(crate) struct PackageLevels {
     pub running: Option<Running>,
     pub built: Option<Built>,
+    /// How the last build ended, unless it was stopped.
+    pub went: Option<bool>,
     /// The disc they are of (`Start::discs`).
     disc: u32,
 }
@@ -139,7 +141,7 @@ impl App {
         let bumps = self.bump_table().map_or_else(Vec::new, |t| t.to_vec());
         let ask = json!({ "id": id, "packages": folders, "maps": maps, "bumps": bumps });
         self.start.ask(Ask::Pack { ask: ask.to_string(), files });
-        self.package_levels.built = None;
+        (self.package_levels.built, self.package_levels.went) = (None, None);
         self.package_levels.running = Some(Running {
             id: id.to_owned(),
             map: map.map(str::to_owned),
@@ -174,7 +176,10 @@ impl App {
         let name = self.package_name(&r.id);
         let rows = match got {
             Ok(rows) => rows,
-            Err(why) => return self.error(format!("{name} was not built: {why}")),
+            Err(why) => {
+                self.package_levels.went = Some(false);
+                return self.error(format!("{name} was not built: {why}"));
+            }
         };
         for row in &rows {
             self.log_only(format!("{} {}", package_doc::method::PACKAGE_BUILD, json!(row)));
@@ -185,6 +190,7 @@ impl App {
             said += &format!(" It took {:.0} s.", r.started.elapsed().as_secs_f32());
         }
         self.package_said(&built.id, said);
+        self.package_levels.went = Some(built.levels.iter().all(Level::is_built));
         self.package_levels.built = Some(built);
     }
 
@@ -246,6 +252,7 @@ impl App {
             self.package_levels.built = None;
         }
         if let Some(r) = self.package_levels.running.take_if(|r| r.disc != self.start.discs) {
+            self.package_levels.went = Some(false);
             self.error(format!("{} was not built: another disc was opened", self.package_name(&r.id)));
         }
     }

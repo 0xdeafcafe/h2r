@@ -102,11 +102,23 @@ pub(crate) struct MadeMaps {
     running: Option<Running>,
     seen: Option<Seen>,
     error: Option<String>,
+    /// How the last build ended, unless it was stopped.
+    went: Option<bool>,
     lands: Option<Lands>,
     list: Vec<Made>,
 }
 
 impl MadeMaps {
+    /// How far the build that runs is: the steps behind it, of how many.
+    pub(super) fn at(&self) -> Option<(usize, usize)> {
+        self.running.as_ref().map(|r| r.at)
+    }
+
+    /// Whether the last build made its map. None when it was stopped.
+    pub(super) fn went(&self) -> Option<bool> {
+        self.went
+    }
+
     /// Every map made here.
     pub(crate) fn list(&self) -> &[Made] {
         &self.list
@@ -254,7 +266,7 @@ impl App {
         }
         let own = again.map(|_| made::own(title, true)).transpose()?;
         self.start.ask(Ask::Build { ask: ask.to_string(), own });
-        self.made_maps.error = None;
+        (self.made_maps.error, self.made_maps.went) = (None, None);
         self.made_maps.running = Some(Running {
             title: title.to_owned(),
             started: Instant::now(),
@@ -298,6 +310,7 @@ impl App {
             Ok(()) => Ok(built),
             Err(e) => Err(format!("its files were not kept: {e}")),
         });
+        self.made_maps.went = Some(kept.is_ok());
         self.build_over(&r, kept.is_ok());
         let built = match kept {
             Ok(built) => built,
@@ -334,6 +347,7 @@ impl App {
     pub(crate) fn poll_new_map(&mut self) {
         if let Some(r) = self.made_maps.running.take_if(|r| r.disc != self.start.discs) {
             let why = "another disc was opened".to_owned();
+            self.made_maps.went = Some(false);
             self.build_over(&r, false);
             self.error(format!("{} was not built: {why}", r.title));
             self.made_maps.error = Some(why);

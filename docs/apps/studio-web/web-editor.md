@@ -460,6 +460,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Painting with things, and new ground in a level of the disc | the things come from a list of what every map of the disc has, and only a map made here is built again | Place. Ground is built into [a map made here](#a-map-made-here), and **Download the ground** hands over its file for any other level |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | The scene behind a menu, and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
+| Words typed over a menu or a HUD of the game | a string is written to a package on the computer | Menus and HUD shows each text's words in every language, and where else it is drawn |
 | A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
 | A new map in the place of another of its name | `h2studio` keeps the one that made way (`starter_map::replaced`), and a page has room for one of each name | **New scenario** takes another name, or the name of one that was deleted on Home |
 | Playlists read from Live and published | Live takes them from an admin who is signed in to `h2studio` | [Playlists](#playlists) makes them, saves them into the package and hands over the file, which `h2studio` opens and publishes |
@@ -467,7 +468,17 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The values of every level's tags searched | the search reads all of every map | [All levels](#every-maps-tags-at-once) opens a level that has the tag or brings it into the open one, and the search looks through the open level's values |
 | A package shared or played, and projects | Live is reached from `h2studio`, a page cannot start the game, and a project is a folder | the package's page [builds its levels](#a-package-built) for download, and its Export is a file `h2studio` opens |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
+| A level for the original Xbox, and its check in Problems | `workspace::xbox::make` lays the whole level out again, and the page holds only what it shows of a level | **Save patched copy**, which `h2studio` opens and exports ([xbox-export.md](../studio/xbox-export.md)) |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
+| What a running game is doing (Session, Rendering, Objects, Physics, Profiler) | it comes from a game that `h2studio` started | none |
+| Matches and missions run with no picture, and bots that are trained | each is a process of its own | none |
+| The game on a phone, a television, a headset or an Xbox | a page cannot build a program, install one or find the devices on the network | `h2studio`'s [Devices](../studio/design/devices.md) |
+| VR | how a weapon is held is set against a game that runs in a headset | `h2studio`'s [VR page](../studio/design/vr.md) |
+| Films and pictures of a game | a game on the computer takes them, and keeps them in a folder | none |
+| Tags written out as files | Extract fills a folder with files | a picture, a sound and a screen are downloaded from their own pages |
+| A picture or a sound made by a script | a script runs as a process of its own | the Picture and the Sound pages take a file |
+| Fonts, a character's bones, a camera's track and the list of every game type | their editors are native only (`ui/screens/mod.rs`) | `h2studio`, and **Tools > Game type script** for one game type at a time |
+| Word of a job that ends while the tab is hidden | a browser stops drawing a hidden tab | a window in view behind another is told, and [Settings](../studio/notices.md) says of which jobs |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |
 | Recording a sound | the page has no microphone | Import a WAV or a FLAC |

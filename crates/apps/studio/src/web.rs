@@ -60,7 +60,7 @@ pub fn bring_ui(files: &'static [(&'static str, &'static [u8])]) {
 
 #[cfg(test)]
 mod tests {
-    use super::gated::{GATED, find};
+    use super::gated::{GATED, find, of_page};
     use super::shell::{
         Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, Unsaved, WebStudio, cut_too_big, list_too_big, edited_name, file_too_big, left_behind, level_too_big, max_level_bytes, too_big,
     };
@@ -403,5 +403,14 @@ mod tests {
             assert!(!g.why.is_empty() && !g.instead.is_empty(), "{}", g.name);
             assert_eq!(find(g.name).map(|f| f.name), Some(g.name));
         }
+    }
+
+    #[test]
+    fn a_page_the_browser_has_not_got_has_a_row() {
+        use crate::app::shell::LinkPage::*;
+        for page in [Vr, Session, Rendering, Objects, Profiler, Devices, Pose, Extract, Films, Strings, Fonts, Make, History, GenerateLightmaps, Training] {
+            assert!(of_page(page).is_some(), "{page:?} says nothing of why it is not there");
+        }
+        assert_eq!(of_page(Settings), None);
     }
 }

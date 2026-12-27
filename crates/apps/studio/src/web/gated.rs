@@ -3,6 +3,8 @@
 //! menu item for a left-out part points at its row. A page shows these
 //! words, so they name nothing only a reader of the code knows.
 
+use crate::app::shell::LinkPage;
+
 /// One part of Studio the browser build does not have.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Gated {
@@ -112,9 +114,59 @@ pub const GATED: &[Gated] = &[
         instead: "File > Save patched copy downloads <map>.edited.map",
     },
     Gated {
+        name: "A level for the original Xbox, and its check in Problems",
+        why: "h2studio lays the whole level out again to make it, and the page holds only what it shows of a level",
+        instead: "File > Save patched copy downloads the level, which h2studio opens and exports",
+    },
+    Gated {
         name: "Play and pair",
         why: "a page cannot start the game or reach one that runs",
         instead: "none",
+    },
+    Gated {
+        name: "What a running game is doing",
+        why: "its session, its objects, its physics and its times come from a game that h2studio started",
+        instead: "none",
+    },
+    Gated {
+        name: "Matches and missions run with no picture, and bots that are trained",
+        why: "each is a game of its own, which a page cannot start",
+        instead: "none",
+    },
+    Gated {
+        name: "The game on a phone, a television, a headset or an Xbox",
+        why: "a page cannot build a program, install one or find the devices near you",
+        instead: "h2studio has it under Tools > Devices",
+    },
+    Gated {
+        name: "VR",
+        why: "how a weapon is held is set against a game that runs in a headset",
+        instead: "h2studio has it under Game > VR",
+    },
+    Gated {
+        name: "Films and pictures of a game",
+        why: "a game on the computer takes them, and keeps them in a folder there",
+        instead: "none",
+    },
+    Gated {
+        name: "Tags written out as files",
+        why: "Extract fills a folder with files, and a page may write to none",
+        instead: "a picture, a sound and a screen are downloaded from their own pages",
+    },
+    Gated {
+        name: "A picture or a sound made by a script",
+        why: "a script runs as a program of its own",
+        instead: "the Picture and the Sound pages take a file",
+    },
+    Gated {
+        name: "Fonts, a character's bones, a camera's track and the list of every game type",
+        why: "their editors are not made for the page yet",
+        instead: "h2studio has them, and Tools > Game type script opens one game type at a time",
+    },
+    Gated {
+        name: "Word of a job that ends while the tab is hidden",
+        why: "a browser stops drawing a hidden tab, so the page sees the end once you are back",
+        instead: "a window that is in view behind another is told, and Tools > Settings says of which jobs",
     },
     Gated {
         name: "Agent API socket",
@@ -162,6 +214,25 @@ pub const GATED: &[Gated] = &[
         instead: "the default panes every visit; Window > Reset the panes brings them back",
     },
 ];
+
+/// The row that says why link page `page` is not in the browser. None for one
+/// the browser has, and for the component kit, which is for whoever builds ick.
+pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
+    find(match page {
+        LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
+        LinkPage::Vr => "VR",
+        LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
+        LinkPage::Pose | LinkPage::Fonts => "Fonts, a character's bones, a camera's track and the list of every game type",
+        LinkPage::Extract => "Tags written out as files",
+        LinkPage::Films => "Films and pictures of a game",
+        LinkPage::Strings => "Words typed over a menu or a HUD of the game",
+        LinkPage::Make => "A picture or a sound made by a script",
+        LinkPage::History => "A package shared or played, and projects",
+        LinkPage::GenerateLightmaps => "New baked light in a level",
+        LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Settings | LinkPage::Kit => return None,
+    })
+}
 
 /// The row of [`GATED`] named `name`.
 pub fn find(name: &str) -> Option<&'static Gated> {

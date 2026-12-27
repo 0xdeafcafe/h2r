@@ -20,6 +20,7 @@ use crate::app::shell::page;
 use crate::app::shell::{CloseBatch, Dest, Doc, LinkPage, Page, told_apart};
 use crate::app::tag_doc::{Access, TagAction};
 use crate::app::{NavAction, kinds, tag_api};
+use crate::web::gated;
 
 /// One tab.
 #[derive(Clone, Debug)]
@@ -83,7 +84,10 @@ impl Tabs {
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
         LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts | LinkPage::Settings | LinkPage::Packages | LinkPage::NewPicture => None,
-        other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
+        other => Some(match gated::of_page(other) {
+            Some(row) => format!("{} is not in the browser: {}", other.title(), row.why),
+            None => format!("{} is not in the browser: open it in h2studio", other.title()),
+        }),
     }
 }
 
