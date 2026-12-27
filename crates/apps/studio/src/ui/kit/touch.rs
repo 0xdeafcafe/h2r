@@ -28,31 +28,124 @@ pub(crate) struct Touch {
     pub id: u32,
 }
 
-thread_local! {
-    /// The window whose parts are measured, by where it lies, and where
-    /// each part of it ends so far.
-    static ENDS: RefCell<Option<([f32; 2], Vec<f32>)>> = const { RefCell::new(None) };
+/// Which of a bar's parts are drawn.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Room {
+    /// Those that end at or before this place on the screen.
+    To(f32),
+    /// Those that are true here, in the order they are drawn: what
+    /// [`Room::To`] left out.
+    Rest(Vec<bool>),
 }
 
-/// Where each part `draw` draws in this window ends, left to right, drawn
-/// in full or not.
-pub(super) fn ends_of(ui: &Ui, draw: impl FnOnce()) -> Vec<f32> {
-    let before = ENDS.replace(Some((ui.window_pos(), Vec::new())));
+/// The parts of one bar, drawn or left out.
+#[derive(Clone, Debug)]
+pub(super) struct Parts {
+    /// The window they are in, by where it lies.
+    window: [f32; 2],
+    /// 0 for parts side by side, 1 for one under another.
+    axis: usize,
+    room: Room,
+    /// Where each ends, left out or not.
+    pub ends: Vec<f32>,
+    /// One of those left out is the tool in hand.
+    pub lit: bool,
+    /// One was run.
+    pub hit: bool,
+}
+
+impl Parts {
+    /// Takes the next part, which ends at `end`. Whether it is drawn.
+    fn take(&mut self, end: f32) -> bool {
+        self.ends.push(end);
+        match &self.room {
+            Room::To(limit) => end <= limit + 0.5,
+            Room::Rest(out) => out.get(self.ends.len() - 1).copied().unwrap_or(true),
+        }
+    }
+}
+
+thread_local! {
+    static PARTS: RefCell<Option<Parts>> = const { RefCell::new(None) };
+}
+
+/// Draws the parts of a bar that have `room`. One that has none is not an
+/// item: neither the pointer nor Tab finds it, and it keeps its place.
+pub(super) fn parts(ui: &Ui, axis: usize, room: Room, draw: impl FnOnce()) -> Parts {
+    let mine = Parts { window: ui.window_pos(), axis, room, ends: Vec::new(), lit: false, hit: false };
+    let before = PARTS.replace(Some(mine.clone()));
     draw();
-    ENDS.replace(before).map(|(_, ends)| ends).unwrap_or_default()
+    PARTS.replace(before).unwrap_or(mine)
+}
+
+/// A part of `size` at the cursor that its bar has no room for: its place,
+/// with no id.
+pub(super) fn left_out(ui: &Ui, size: [f32; 2]) -> Option<Touch> {
+    let at = ui.cursor_screen_pos();
+    let (rest, drawn) = PARTS.with_borrow_mut(|parts| {
+        let parts = parts.as_mut().filter(|p| p.window == ui.window_pos())?;
+        let drawn = parts.take(at[parts.axis] + size[parts.axis]);
+        Some((matches!(parts.room, Room::Rest(_)), drawn))
+    })?;
+    if drawn {
+        return None;
+    }
+    if rest {
+        // The bar itself has it: its place here is nowhere.
+        const AWAY: [f32; 2] = [-1.0e6; 2];
+        return Some(Touch { min: AWAY, max: AWAY, ..Touch::default() });
+    }
+    ui.dummy(size);
+    Some(Touch { min: at, max: [at[0] + size[0], at[1] + size[1]], ..Touch::default() })
+}
+
+/// The part just left out is the tool in hand.
+pub(super) fn in_hand() {
+    PARTS.with_borrow_mut(|parts| parts.iter_mut().for_each(|p| p.lit = true));
+}
+
+/// Whether the part before this one was drawn, and so the line after it is.
+pub(super) fn follows() -> bool {
+    PARTS.with_borrow(|parts| match parts {
+        Some(Parts { room: Room::Rest(out), ends, .. }) => ends.len().checked_sub(1).and_then(|n| out.get(n)).copied().unwrap_or(false),
+        _ => true,
+    })
+}
+
+/// What `draw` draws past `limit` is not content of the window: nothing
+/// scrolls to it, or counts it as out of reach.
+pub(super) fn within<T>(limit: [f32; 2], draw: impl FnOnce() -> T) -> T {
+    // SAFETY: the current window on the UI thread inside a frame, read and
+    // written between two items; null outside one.
+    let ends = || unsafe {
+        let window = sys::igGetCurrentWindow();
+        (!window.is_null()).then(|| (&raw mut (*window).DC.CursorMaxPos, &raw mut (*window).DC.IdealMaxPos))
+    };
+    // SAFETY: as above.
+    let before = ends().map(|(a, b)| unsafe { (a.read(), b.read()) });
+    let out = draw();
+    if let (Some((a, b)), Some(before)) = (ends(), before) {
+        for (at, before) in [(a, before.0), (b, before.1)] {
+            // SAFETY: as above.
+            unsafe {
+                (*at).x = (*at).x.min(before.x.max(limit[0]));
+                (*at).y = (*at).y.min(before.y.max(limit[1]));
+            }
+        }
+    }
+    out
 }
 
 /// An item of `size` at the cursor. `label` is its Dear ImGui label:
 /// `word###id`, or `##id` for one with no word. `tip` names it.
 pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touch {
+    if let Some(out) = left_out(ui, size) {
+        return out;
+    }
     let (clicked, hovered, held) = theme::press_box(ui, label, size);
-    ENDS.with_borrow_mut(|e| {
-        if let Some((window, ends)) = e
-            && *window == ui.window_pos()
-        {
-            ends.push(ui.item_rect_max()[0]);
-        }
-    });
+    if clicked {
+        PARTS.with_borrow_mut(|parts| parts.iter_mut().filter(|p| p.window == ui.window_pos()).for_each(|p| p.hit = true));
+    }
     // SAFETY: reads the last item's id on the UI thread's context.
     let id = unsafe { sys::igGetItemID() };
     let on = Touch {

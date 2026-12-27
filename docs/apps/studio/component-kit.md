@@ -159,7 +159,8 @@ and, for several things, a count.
 - One pane has the keyboard. Its title is blue, and one part inside it has a
   2 point ring.
 - **Tab** and **⇧Tab** move between parts. Arrows move inside one: rows, tabs,
-  a grid, the choices of a combo.
+  a grid, the choices of a combo. When the part with the ring goes, Tab begins
+  at the window's first part and ⇧Tab at its last.
 - **⌃Tab** moves between open documents. **⌥1** to **⌥4** go to the panes at
   the left, the right, below that and the foot, **⌥0** to the document and
   **⌥F6** to the next of them.
@@ -228,6 +229,7 @@ short shows its whole name.
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
 | Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |
+| Strip of tools (`bar::strip`) | What does not stand whole in its height is left out, and an arrow under the rest opens the others beside it. The arrow is lit while one of them is in hand | | Tab |
 | Inset (`pane::inset`) | The pane's 8 points round words and buttons that are not rows | | |
 | Splitter | Double click gives both sides their usual size | Sizes, and catches at usual sizes | Arrows when focused |
 | Graph node | Selects, Shift adds. Double click its title renames it, its picture opens it | Moves the picked ones | Tab goes along the lines, arrows move, F fits, ⇧A adds, Delete |

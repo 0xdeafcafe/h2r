@@ -487,7 +487,7 @@ fn the_plan_bench_draws_with_no_findings() {
     assert_eq!(
         app.frame.chain.current().map(|l| l.address.clone()),
         Some(crate::app::plan_marks::address(MAP)),
-        "the Plan tool brings its bench forward"
+        "the Plan tool brings the plan forward"
     );
     let out = t.path("plan-bench.png");
     let params = json!({"size": [1440, 900], "out": out.display().to_string()});
@@ -496,7 +496,16 @@ fn the_plan_bench_draws_with_no_findings() {
         Err(e) if e.code == code::NO_GPU => return,
         Err(e) => panic!("{e}"),
     };
-    let windows = got["windows"].as_array().unwrap();
-    assert!(windows.iter().any(|w| w["name"].as_str().is_some_and(|n| n.ends_with("###bench-plan"))), "{got}");
+    // The plan is a part of the World's Block-out pane, which comes in front
+    // with the marks to pick, and the brushes to make or to take.
+    let pane = got["panes"].as_array().unwrap().iter().any(|p| p["id"] == "blockout");
+    assert!(pane, "{}", got["panes"]);
+    let label = |id: &str| {
+        let items = got["items"].as_array().unwrap();
+        items.iter().any(|i| i["label"].as_str().is_some_and(|l| l.contains(id)) && i["window"].as_str().is_some_and(|w| w.contains("pane-world-blockout")))
+    };
+    for id in ["blockout-plan", "plan-tool", "plan-mark-story-beat", "plan-generate"] {
+        assert!(label(id), "the Block-out pane has no {id}");
+    }
     assert_eq!(got["findings"].as_array().unwrap().len(), 0, "{}", got["findings"]);
 }

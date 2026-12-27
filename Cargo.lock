@@ -1650,7 +1650,7 @@ dependencies = [
  "campaign-evolved-map",
  "campaign-evolved-tags",
  "serde",
- ]
+]
 
 [[package]]
 name = "candle-core"

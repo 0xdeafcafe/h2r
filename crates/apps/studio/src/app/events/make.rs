@@ -478,13 +478,14 @@ pub fn free_name(wanted: &str, list: &EventList) -> String {
 }
 
 impl EventsNow {
-    /// The names a field takes, sorted.
+    /// The names a field takes, sorted: those somebody gave a thing of the
+    /// level, then the labels of its netgame flags.
     pub fn names(&self, take: Take) -> Vec<String> {
         let mut out: Vec<String> = Resolver::names(&self.level.names)
             .into_iter()
             .filter(|n| self.level.names.find(n).is_some_and(|t| take.takes(t.kind)))
             .collect();
-        out.sort();
+        out.sort_by_cached_key(|n| (self.level.names.is_flag(n), n.clone()));
         out
     }
 }
