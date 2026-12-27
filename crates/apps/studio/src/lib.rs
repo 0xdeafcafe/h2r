@@ -106,6 +106,7 @@ pub mod imagegen;
 pub mod imgui_errors;
 #[cfg(feature = "native")]
 pub mod os;
+pub mod programs;
 #[cfg(feature = "native")]
 pub mod pads;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]

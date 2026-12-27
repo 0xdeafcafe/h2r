@@ -1466,7 +1466,7 @@ pub fn program_dirs(path_var: Option<&str>) -> Vec<PathBuf> {
     dirs
 }
 
-pub use crate::os::find_program;
+pub use crate::programs::find_program;
 
 /// The rules extension's id in VS Code (`publisher.name` of
 /// `crates/tools/rules-editors/vscode/package.json`) and in Zed (`crates/tools/rules-editors/zed/extension.toml`).
