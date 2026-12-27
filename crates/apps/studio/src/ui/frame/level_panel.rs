@@ -91,10 +91,10 @@ impl Studio {
                 };
                 let name = format!("{}###level-{}", tab.label(), tab.id());
                 let window = match &key {
-                    Some(key) => ui.window(key),
-                    None => ui.window(name.as_str()),
+                    Some(key) => pinned(ui.window(key), body, WindowFlags::empty()),
+                    None => pinned(ui.window(name.as_str()), body, WindowFlags::empty()),
                 };
-                super::side_panel(ui, pinned(window, body, WindowFlags::empty()), || self.level_tool_body(ui, app, gpu, tab, actions));
+                super::side_panel(ui, window, || self.level_tool_body(ui, app, gpu, tab, actions));
             }
         }
     }
