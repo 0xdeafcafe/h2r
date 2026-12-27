@@ -2484,6 +2484,7 @@ impl Play {
             }
             let Some(r) = self.play_after_reload(app, r) else { continue };
             if let Some(why) = r.refusal(&link) {
+                app.pairing.trying.refused(&r, why);
                 // Stop gives the World back to the map even with no game of
                 // Studio's to stop (docs/apps/studio/game-view.md, "In the viewport").
                 if matches!(r, Request::Stop) {

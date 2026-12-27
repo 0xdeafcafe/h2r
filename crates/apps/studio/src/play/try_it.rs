@@ -127,6 +127,14 @@ pub struct View {
 }
 
 impl View {
+    /// A request can fail before the game is ready for its first step.
+    pub(super) fn refused(&mut self, request: &Request, why: &str) {
+        if let Request::Try(Op::Try { kind, tag, .. }) = request {
+            self.of = Some((*kind, *tag));
+            self.why = Some(why.to_owned());
+        }
+    }
+
     fn phase(&self, waiting: bool) -> &'static str {
         if self.leaving {
             "stopping"
@@ -686,7 +694,9 @@ impl Play {
         }
         self.subject_again();
         self.try_publish(app);
-        app.pairing.trying.why = on.why.or_else(|| Some("The level was loaded again, which ended it".into()));
+        app.pairing.trying.why = on.why
+            .or_else(|| app.pairing.exited.as_ref().map(|exit| exit.why.clone()))
+            .or_else(|| Some("The level was loaded again, which ended it".into()));
     }
 
     /// After the writes the game took this frame: a field of the thing that

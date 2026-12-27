@@ -99,17 +99,64 @@ fn stop_puts_the_level_back_in_order() {
     let (_t, _game, mut app, mut play, log) = playing("try-stop", true);
     let camera = *app.session.camera();
     let asked = app.frame.world.asked;
+    assert_eq!(wire(&app)["phase"], "still");
     begin(&mut app, &mut play, Kind::Drive);
+    assert_eq!(wire(&app)["phase"], "starting");
     ready(&mut app, &mut play);
+    assert_eq!(wire(&app)["phase"], "running");
     log.lock().unwrap().clear();
     request(&mut app, Op::Stop).unwrap();
     until(&mut play, &mut app, "it is put away", |p, a| !p.trying.is_on() && a.pairing.trying.on.is_none());
+    assert_eq!(wire(&app)["phase"], "still");
     assert_eq!(names_of(&log), [sim::PLAYER_RECALL, sim::OBJECT_DELETE, hot::WORLD_INSTANCE_REMOVE]);
     assert_eq!(last(&log, sim::OBJECT_DELETE)["id"], "vehicle.0000abcd");
     assert_eq!(last(&log, hot::WORLD_INSTANCE_REMOVE)["ids"], json!(stage::ids(false)));
     assert_eq!(app.session.camera().target, camera.target);
     assert_eq!(app.frame.world.asked, asked);
     assert!(play.is_playing(&app), "it played before, so it plays after");
+}
+
+#[test]
+fn a_visible_trial_needs_a_picture_after_setup() {
+    use crate::play::picture::{Frame, Picture};
+    let (_t, _game, mut app, mut play, _) = playing("try-first-frame", true);
+    begin(&mut app, &mut play, Kind::Drive);
+    let mut at = play.status.as_ref().unwrap().at.clone();
+    at.mode = Some("multiplayer".into());
+    at.phase = agent_proto::Phase::Gameplay;
+    play.world_cut.reset();
+    play.world_cut.observe(&at, false);
+    let picture = |present| Picture::still(Frame {
+        camera: None, width: 1, height: 1, rgba: vec![255; 4],
+        number: present, tick: None, present, rev: present, surface: None,
+    });
+    let now = Instant::now();
+    play.trying.on.as_mut().unwrap().queue = VecDeque::from([Step::Keys]);
+    app.pairing.trying.seen();
+    app.pairing.picture = Some(picture(at.present + 1));
+    for _ in 0..2 {
+        play.try_steps(&mut app, now);
+        play.try_publish(&mut app);
+        assert_eq!(wire(&app)["phase"], "starting");
+        assert_eq!(wire(&app)["ready"], false);
+    }
+    app.pairing.picture = Some(picture(at.present + 2));
+    play.try_steps(&mut app, now);
+    play.try_publish(&mut app);
+    assert_eq!(wire(&app)["phase"], "running");
+    assert_eq!(wire(&app)["ready"], true);
+}
+
+#[test]
+fn a_failed_level_start_leaves_the_reason_with_the_still() {
+    let mut app = App::new();
+    let mut play = Play::new();
+    let drive = Request::Try(Op::Try { kind: Kind::Drive, tag: TAG, seat: None });
+    app.pairing.play_due = Some((app.session.world_rev(), drive));
+    app.pairing.start_failure = Some("No disc".into());
+    play.drive_play_due(&mut app, Instant::now());
+    assert_eq!(wire(&app)["phase"], "still");
+    assert_eq!(app.pairing.trying.ended(Kind::Drive, TAG), Some("No disc"));
 }
 
 #[test]
