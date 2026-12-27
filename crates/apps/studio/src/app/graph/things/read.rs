@@ -1,7 +1,10 @@
 //! Keep the live level's outgoing edges over edits. Only a tag whose draft
 //! mark moved (including an undo back to zero) needs another layout walk.
 use super::{Arc, Book, Gather, HashMap, Index, Kind, Level, Slots, TagKey};
-use crate::app::{App, tag_api, tag_doc::{TagDoc, TagEntry}};
+use crate::app::{
+    App, tag_api,
+    tag_doc::{TagDoc, TagEntry},
+};
 use map::TagId;
 use scenario_edit::Scenario;
 
@@ -49,7 +52,9 @@ struct Live {
 impl Live {
     fn patch(&mut self, doc: &TagDoc, scenario: Option<&Scenario>, placement: u64, tag: &TagEntry) {
         let mark = (doc.draft_mark(tag.id), if scenario.is_some_and(|s| s.tag == tag.id) { placement } else { 0 });
-        if self.links.get(&tag.id).is_some_and(|old| old.mark == mark) { return }
+        if self.links.get(&tag.id).is_some_and(|old| old.mark == mark) {
+            return;
+        }
         #[cfg(test)]
         self.reads.push((std::thread::current().id(), tag.id));
         let mut links = Links::read(doc, scenario, tag);
@@ -62,8 +67,12 @@ impl Live {
     #[cfg(not(feature = "native"))]
     fn seed(&mut self, doc: &TagDoc, list: &h2_web::tag_lists::MapTags) {
         for (tag, row) in doc.tags().iter().zip(&list.tags) {
-            if tag.group != row.key.group { continue }
-            let Some(targets) = row.uses.iter().map(|&i| doc.tags().get(i as usize).map(|t| t.id)).collect::<Option<Vec<_>>>() else { continue };
+            if tag.group != row.key.group {
+                continue;
+            }
+            let Some(targets) = row.uses.iter().map(|&i| doc.tags().get(i as usize).map(|t| t.id)).collect::<Option<Vec<_>>>() else {
+                continue;
+            };
             self.links.insert(tag.id, Links { targets, slots: row.slots.clone(), ..Default::default() });
         }
     }
@@ -84,11 +93,15 @@ impl Live {
             let id = ids[&tag.id];
             let links = &self.links[&tag.id];
             let name = if tag.group.0 == *b"scnr" { map_name } else { links.name.as_deref() };
-            if let Some(name) = name { all.names.insert(id, name.to_owned()); }
+            if let Some(name) = name {
+                all.names.insert(id, name.to_owned());
+            }
             all.incomplete |= links.incomplete;
             // Keep positions even for unresolved references.
             level.edges.insert(id, links.targets.iter().map(|t| ids.get(t).copied().unwrap_or(usize::MAX)).collect());
-            if !links.slots.is_empty() { level.slots.insert(id, links.slots.clone()); }
+            if !links.slots.is_empty() {
+                level.slots.insert(id, links.slots.clone());
+            }
         }
         all.include(level);
     }
@@ -116,16 +129,17 @@ struct State {
 
 impl State {
     fn current(&self, stamp: &Stamp, index: Option<&Arc<Index>>) -> bool {
-        self.stamp.as_ref() == Some(stamp) && index.is_none_or(|ix| {
-            self.all.is_some() && self.index.as_ref().is_some_and(|old| Arc::ptr_eq(old, ix))
-        })
+        self.stamp.as_ref() == Some(stamp)
+            && index.is_none_or(|ix| self.all.is_some() && self.index.as_ref().is_some_and(|old| Arc::ptr_eq(old, ix)))
     }
 
     fn start(&mut self, stamp: &Stamp, index: Option<Arc<Index>>) {
         if self.stamp.as_ref().is_none_or(|s| (s.level, &s.map) != (stamp.level, &stamp.map)) {
             *self = Self::default();
         }
-        if let Some(ix) = index && self.index.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &ix)) {
+        if let Some(ix) = index
+            && self.index.as_ref().is_none_or(|old| !Arc::ptr_eq(old, &ix))
+        {
             self.index = Some(ix);
             self.rest = None;
             self.all = None;
@@ -188,23 +202,46 @@ impl Cache {
     }
 
     #[cfg(feature = "native")]
-    fn prepare(&mut self, stamp: Stamp, doc: &TagDoc, scenario: Option<&Scenario>, index: Option<Arc<Index>>, wait: bool) -> Result<bool, String> {
+    fn prepare(
+        &mut self,
+        stamp: Stamp,
+        doc: &TagDoc,
+        scenario: Option<&Scenario>,
+        index: Option<Arc<Index>>,
+        wait: bool,
+        titles: HashMap<usize, String>,
+    ) -> Result<bool, String> {
         self.collect(wait)?;
-        if self.job.is_some() { return Ok(false); }
-        if self.state.current(&stamp, index.as_ref()) { return Ok(true); }
+        if self.job.is_some() {
+            return Ok(false);
+        }
+        if self.state.current(&stamp, index.as_ref()) {
+            return Ok(true);
+        }
         let doc = doc.search_snapshot();
         let scenario = scenario.cloned();
         let mut state = std::mem::take(&mut self.state);
         let (tx, rx) = std::sync::mpsc::sync_channel(1);
-        std::thread::Builder::new().name("library-things".into()).spawn(move || {
-            let every = index.is_some();
-            state.start(&stamp, index);
-            for tag in doc.tags() {
-                state.live.patch(&doc, scenario.as_ref(), stamp.placement, tag);
-            }
-            state.finish(stamp, &doc, every);
-            let _ = tx.send(state);
-        }).map_err(|e| e.to_string())?;
+        std::thread::Builder::new()
+            .name("library-things".into())
+            .spawn(move || {
+                let every = index.is_some();
+                state.start(&stamp, index);
+                if every
+                    && state.rest.is_none()
+                    && let Some(ix) = &state.index
+                {
+                    let mut rest = ix.gather(stamp.map.as_deref());
+                    rest.names = titles;
+                    state.rest = Some(rest);
+                }
+                for tag in doc.tags() {
+                    state.live.patch(&doc, scenario.as_ref(), stamp.placement, tag);
+                }
+                state.finish(stamp, &doc, every);
+                let _ = tx.send(state);
+            })
+            .map_err(|e| e.to_string())?;
         self.job = Some(rx);
         self.collect(wait)?;
         Ok(self.job.is_none())
@@ -213,15 +250,26 @@ impl Cache {
     // The browser receives both the open map and disc lists from workers.
     // Patch local drafts in slices and publish only a complete level.
     #[cfg(not(feature = "native"))]
-    fn prepare(&mut self, stamp: Stamp, doc: &TagDoc, scenario: Option<&Scenario>, index: Option<Arc<Index>>, seed: Option<&h2_web::tag_lists::MapTags>) -> Result<bool, String> {
+    fn prepare(
+        &mut self,
+        stamp: Stamp,
+        doc: &TagDoc,
+        scenario: Option<&Scenario>,
+        index: Option<Arc<Index>>,
+        seed: Option<&h2_web::tag_lists::MapTags>,
+    ) -> Result<bool, String> {
         use timeline::host_clock::Instant;
-        if self.state.current(&stamp, index.as_ref()) { return Ok(true); }
+        if self.state.current(&stamp, index.as_ref()) {
+            return Ok(true);
+        }
         let every = index.is_some();
         if self.progress.as_ref().is_none_or(|p| p.stamp != stamp)
             || index.as_ref().is_some_and(|ix| self.state.index.as_ref().is_none_or(|old| !Arc::ptr_eq(old, ix)))
         {
             self.state.start(&stamp, index);
-            if self.state.live.links.is_empty() && let Some(list) = seed {
+            if self.state.live.links.is_empty()
+                && let Some(list) = seed
+            {
                 self.state.live.seed(doc, list);
             }
             self.progress = Some(Progress { stamp: stamp.clone(), at: 0, maps: Vec::new(), rest: None });
@@ -232,18 +280,24 @@ impl Cache {
         while let Some(t) = doc.tags().get(*at) {
             self.state.live.patch(doc, scenario, stamp.placement, t);
             *at += 1;
-            if *at % 8 == 0 && start.elapsed().as_millis() >= 4 { return Ok(false); }
+            if *at % 8 == 0 && start.elapsed().as_millis() >= 4 {
+                return Ok(false);
+            }
         }
-        if every && self.state.rest.is_none() && let Some(ix) = &self.state.index {
+        if every
+            && self.state.rest.is_none()
+            && let Some(ix) = &self.state.index
+        {
             if progress.rest.is_none() {
                 progress.rest = Some(ix.begin());
-                progress.maps = ix.maps.keys()
-                    .filter(|m| !stamp.map.as_ref().is_some_and(|here| here.eq_ignore_ascii_case(m)))
-                    .cloned().collect();
+                progress.maps =
+                    ix.maps.keys().filter(|m| !stamp.map.as_ref().is_some_and(|here| here.eq_ignore_ascii_case(m))).cloned().collect();
             }
             while let Some(map) = progress.maps.pop() {
                 ix.include_map(progress.rest.as_mut().unwrap(), &ix.maps[&map]);
-                if start.elapsed().as_millis() >= 4 { return Ok(false); }
+                if start.elapsed().as_millis() >= 4 {
+                    return Ok(false);
+                }
             }
             self.state.rest = progress.rest.take();
         }
@@ -259,14 +313,25 @@ impl App {
     pub(crate) fn library_things(&mut self, index: Option<Arc<Index>>, wait: bool) -> Result<Option<Arc<Book>>, String> {
         let map = self.loaded_map().map(str::to_owned);
         let title = map.as_ref().map(|m| self.name_of_map(m)).filter(|n| Some(n) != map.as_ref());
-        let stamp = Stamp {
-            level: self.tags.for_rev,
-            revision: self.tags.rev(),
-            placement: self.session.placement_rev(), map, title,
-        };
+        let stamp = Stamp { level: self.tags.for_rev, revision: self.tags.rev(), placement: self.session.placement_rev(), map, title };
         let every = index.is_some();
         #[cfg(feature = "native")]
-        let ready = self.things.prepare(stamp, &self.tags, self.session.scenario(), index, wait)?;
+        let ready = {
+            let mut titles = HashMap::new();
+            if let Some(ix) = &index
+                && (wait || self.things.job.is_none())
+                && !self.things.state.current(&stamp, Some(ix))
+            {
+                for (name, entry) in &ix.maps {
+                    let Some(id) = entry.scenario.as_ref().and_then(|k| ix.key_id(k)) else { continue };
+                    let title = self.name_of_map(name);
+                    if title != *name {
+                        titles.insert(id as usize, title);
+                    }
+                }
+            }
+            self.things.prepare(stamp, &self.tags, self.session.scenario(), index, wait, titles)?
+        };
         #[cfg(not(feature = "native"))]
         let ready = {
             let _ = wait;

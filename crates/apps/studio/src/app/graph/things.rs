@@ -15,7 +15,13 @@ pub(crate) use read::Cache;
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Kind {
-    Weapons, Vehicles, Characters, Equipment, Scenery, Levels, Menus,
+    Weapons,
+    Vehicles,
+    Characters,
+    Equipment,
+    Scenery,
+    Levels,
+    Menus,
 }
 
 impl Kind {
@@ -38,7 +44,7 @@ impl Kind {
             b"weap" => Self::Weapons,
             b"vehi" => Self::Vehicles,
             b"bipd" | b"crea" => Self::Characters,
-            b"eqip" | b"garb" => Self::Equipment,
+            b"eqip" => Self::Equipment,
             b"scen" | b"bloc" | b"mach" | b"ctrl" | b"lifi" | b"ssce" => Self::Scenery,
             b"scnr" | b"sky " => Self::Levels,
             b"wgit" | b"wgtz" | b"wigl" | b"hudg" => Self::Menus,
@@ -49,8 +55,19 @@ impl Kind {
 
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub(crate) enum Part {
-    Model, Animation, Hands, Pictures, Shots, Effects, Sounds,
-    Character, Hud, Structure, Other, Links, Shared,
+    Model,
+    Animation,
+    Hands,
+    Pictures,
+    Shots,
+    Effects,
+    Sounds,
+    Character,
+    Hud,
+    Structure,
+    Other,
+    Links,
+    Shared,
 }
 
 impl Part {
@@ -80,10 +97,9 @@ impl Part {
             b"jmad" | b"trak" => Self::Animation,
             b"shad" | b"bitm" | b"stem" | b"vrtx" | b"spas" | b"colo" | b"pixl" => Self::Pictures,
             b"proj" | b"jpt!" | b"cdmg" => Self::Shots,
-            b"effe" | b"ligh" | b"lens" | b"deca" | b"prt3" | b"prtm" | b"egor" | b"pmov" | b"foot" | b"cont"
-            | b"tdtl" | b"mgs2" | b"pphy" => Self::Effects,
-            b"snd!" | b"lsnd" | b"sncl" | b"snmx" | b"snde" | b"sfx+" | b"udlg" | b"adlg"
-            | b"mdlg" | b"ugh!" => Self::Sounds,
+            b"effe" | b"ligh" | b"lens" | b"deca" | b"prt3" | b"prtm" | b"egor" | b"pmov" | b"foot" | b"cont" | b"tdtl" | b"mgs2"
+            | b"pphy" | b"garb" => Self::Effects,
+            b"snd!" | b"lsnd" | b"sncl" | b"snmx" | b"snde" | b"sfx+" | b"udlg" | b"adlg" | b"mdlg" | b"ugh!" => Self::Sounds,
             b"char" | b"styl" => Self::Character,
             b"nhdt" | b"unic" | b"hmt " | b"skin" => Self::Hud,
             b"sbsp" | b"ltmp" | b"fog " | b"weat" | b"clwd" | b"bsdt" => Self::Structure,
@@ -162,14 +178,15 @@ impl Level {
                         if let Some(unit) = unit {
                             extra.entry(unit).or_default().extend(models.iter().map(|&m| (m, Part::Hands)));
                         }
-
                     }
                 }
                 _ => {}
             }
         }
         for (&from, slots) in &self.slots {
-            if keys[from].group.0 != *b"weap" { continue }
+            if keys[from].group.0 != *b"weap" {
+                continue;
+            }
             let parts = extra.entry(from).or_default();
             for &(slot, _, i) in slots {
                 if let Some(&id) = self.edges[&from].get(i as usize) {
@@ -188,7 +205,9 @@ impl Gather {
         let mut seen = HashSet::new();
         let mut todo = Vec::new();
         for &root in level.edges.keys() {
-            if Kind::of(self.keys[root].group).is_none() { continue }
+            if Kind::of(self.keys[root].group).is_none() {
+                continue;
+            }
             let parts = self.parts.entry(root).or_default();
             seen.clear();
             seen.insert(root);
@@ -196,7 +215,9 @@ impl Gather {
             while let Some(from) = todo.pop() {
                 let Some(edges) = level.edges.get(&from) else { continue };
                 for &id in edges {
-                    if !seen.insert(id) || !level.edges.contains_key(&id) { continue }
+                    if !seen.insert(id) || !level.edges.contains_key(&id) {
+                        continue;
+                    }
                     let group = self.keys[id].group;
                     let part = if Kind::of(group).is_some() {
                         Part::Links
@@ -209,8 +230,12 @@ impl Gather {
                 // Synthetic links belong only to the actual owner.
                 if from == root {
                     for &(id, part) in extra.get(&root).into_iter().flatten() {
-                        if id == root || !level.edges.contains_key(&id) { continue }
-                        if seen.insert(id) { todo.push(id); }
+                        if id == root || !level.edges.contains_key(&id) {
+                            continue;
+                        }
+                        if seen.insert(id) {
+                            todo.push(id);
+                        }
                         parts.insert(id, part);
                     }
                 }
@@ -223,7 +248,9 @@ impl Gather {
         let mut owners = vec![0; keys.len()];
         for parts in self.parts.values() {
             for (&id, &part) in parts {
-                if part != Part::Links { owners[id] += 1; }
+                if part != Part::Links {
+                    owners[id] += 1;
+                }
             }
         }
         let mut things = Vec::new();
@@ -255,15 +282,17 @@ impl Gather {
                     }
                 }
                 let class = same.iter().any(|&j| i != j && keys[things[j].root].path == key.path);
-                let which = if class { crate::app::kinds::group_label(key.group) } else { suffix.to_owned() };
+                let which = if class {
+                    let label = crate::app::kinds::group_label(key.group);
+                    if same.iter().any(|&j| keys[things[j].root].path != key.path) { format!("{label}, {suffix}") } else { label }
+                } else {
+                    suffix.to_owned()
+                };
                 things[i].name.push_str(&format!(" ({which})"));
             }
         }
         things.sort_by_cached_key(|t| (t.kind, t.name.to_lowercase(), t.root));
-        Book {
-            addresses: keys.iter().map(|k| Address::tag(k).to_string()).collect(),
-            things, owners, incomplete: self.incomplete,
-        }
+        Book { addresses: keys.iter().map(|k| Address::tag(k).to_string()).collect(), things, owners, incomplete: self.incomplete }
     }
 }
 
@@ -289,10 +318,12 @@ impl Index {
             if previous == Some(key) {
                 return None;
             }
-            if let Some(origin) = origin && !maps.iter().any(|&i| {
-                let map = &self.maps[&self.names.maps[i as usize]];
-                (map.set == "mappack") == (origin == "map pack")
-            }) {
+            if let Some(origin) = origin
+                && !maps.iter().any(|&i| {
+                    let map = &self.maps[&self.names.maps[i as usize]];
+                    (map.set == "mappack") == (origin == "map pack")
+                })
+            {
                 return None;
             }
             previous = Some(key);
@@ -301,11 +332,7 @@ impl Index {
     }
 
     fn begin(&self) -> Gather {
-        Gather {
-            keys: self.names.keys.clone(),
-            incomplete: !self.problems.is_empty(),
-            ..Default::default()
-        }
+        Gather { keys: self.names.keys.clone(), incomplete: !self.problems.is_empty(), ..Default::default() }
     }
 
     fn include_map(&self, all: &mut Gather, map: &super::MapEntry) {
@@ -324,7 +351,9 @@ impl Index {
     fn gather(&self, except: Option<&str>) -> Gather {
         let mut all = self.begin();
         for (name, map) in &self.maps {
-            if except.is_some_and(|s| s.eq_ignore_ascii_case(name)) { continue }
+            if except.is_some_and(|s| s.eq_ignore_ascii_case(name)) {
+                continue;
+            }
             self.include_map(&mut all, map);
         }
         all
@@ -347,11 +376,15 @@ pub(super) fn slots(tag: &tags::repo::LooseTag, uses: &[TagKey]) -> Slots {
         _ => None,
     });
     let Some(block) = block.filter(|b| b.size != 0) else { return Vec::new() };
-    block.fields.iter().filter_map(|(at, v)| {
-        let Value::Ref(key) = v else { return None };
-        let field = (*at % block.size).checked_sub(4)?;
-        Some((*at / block.size, field, uses.iter().position(|k| k == key)? as u32))
-    }).collect()
+    block
+        .fields
+        .iter()
+        .filter_map(|(at, v)| {
+            let Value::Ref(key) = v else { return None };
+            let field = (*at % block.size).checked_sub(4)?;
+            Some((*at / block.size, field, uses.iter().position(|k| k == key)? as u32))
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -382,14 +415,18 @@ pub(crate) fn fixture() -> Book {
         (b"effe", "shield", vec![]),
         (b"char", "major", vec![14]),
     ];
-    let tags = rows.into_iter().enumerate().map(|(i, (g, name, uses))| {
-        let slots = match i {
-            0 => vec![(0, 0, 1), (0, 8, 2)],
-            7 => vec![(2, 0, 0), (2, 8, 1), (3, 0, 1)],
-            _ => Vec::new(),
-        };
-        (TagKey::new(FourCC(*g), name), uses, slots)
-    }).collect();
+    let tags = rows
+        .into_iter()
+        .enumerate()
+        .map(|(i, (g, name, uses))| {
+            let slots = match i {
+                0 => vec![(0, 0, 1), (0, 8, 2)],
+                7 => vec![(2, 0, 0), (2, 8, 1), (3, 0, 1)],
+                _ => Vec::new(),
+            };
+            (TagKey::new(FourCC(*g), name), uses, slots)
+        })
+        .collect();
     maps.add_slots("one", None, tags);
     let index = maps.finish();
     let kept = Index::read(&index.write("stamp"), "stamp").unwrap();

@@ -49,14 +49,44 @@ fn extracted_slots_keep_both_references_to_one_model() {
     let model = TagKey::new(FourCC(*b"mode"), "draw");
     let mut root = Node::default();
     root.fields.push((0x2a8, Value::Block(1)));
-    let block = Node {
-        size: 0x10,
-        fields: vec![(4, Value::Ref(model.clone())), (20, Value::Ref(model.clone()))],
-        ..Default::default()
-    };
+    let block =
+        Node { size: 0x10, fields: vec![(4, Value::Ref(model.clone())), (20, Value::Ref(model.clone()))], ..Default::default() };
     let weapon = LooseTag {
         key: TagKey::new(FourCC(*b"weap"), "bolt"),
         body: Body::Tree(Tree { nodes: vec![root, block], ..Default::default() }),
     };
     assert_eq!(slots(&weapon, &weapon.references()), [(0, 0, 0), (1, 0, 0)]);
+}
+
+#[test]
+fn the_same_weapon_in_two_maps_is_one_owner() {
+    let weapon = TagKey::new(FourCC(*b"weap"), "bolt");
+    let effect = TagKey::new(FourCC(*b"effe"), "fire");
+    let mut maps = Gathered::default();
+    for map in ["a", "b"] {
+        maps.add(map, None, vec![(weapon.clone(), vec![1]), (effect.clone(), vec![])]);
+    }
+    let mut index = maps.finish();
+    index.maps.get_mut("b").unwrap().set = "mappack".into();
+    let book = index.gather(None).finish();
+    assert_eq!(book.things.len(), 1);
+    let id = book.things[0].parts[&Part::Effects][0];
+    assert_eq!(book.owners[id], 1);
+    #[cfg(feature = "native")]
+    for origin in [None, Some("disc"), Some("map pack")] {
+        assert_eq!(index.thing_keys(origin).count(), 2);
+    }
+}
+
+#[cfg(feature = "native")]
+#[test]
+fn an_explicit_name_wins_over_the_path() {
+    use crate::app::tag_tests;
+    let temp = crate::play::testing::Temp::new("thing-name");
+    let (mut app, ..) = tag_tests::app_with_registry(&temp.0, tag_tests::kinds_source(), tag_tests::kinds_registry());
+    app.wait_loads();
+    app.sync_tags();
+    let book = app.library_things(None, true).unwrap().unwrap();
+    let item = book.things.iter().find(|t| t.kind == Kind::Weapons).unwrap();
+    assert_eq!(item.name, "all");
 }
