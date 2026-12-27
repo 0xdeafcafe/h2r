@@ -171,9 +171,13 @@ fn a_level_s_clouds_are_lit_by_the_sky_it_wears_now() {
     };
     let dark = draw(under([6, 6, 6, 255]));
     let red = draw(under([200, 20, 20, 255]));
-    let green = draw(under([20, 200, 20, 255]));
+    let green_sky = under([20, 200, 20, 255]);
+    let green = draw(green_sky.clone());
+    let later = draw(green_sky);
     let none = draw(None);
     assert!(red.iter().sum::<i64>() > dark.iter().sum::<i64>() + 30, "{red:?} after a dark sky's {dark:?}");
     assert!(red[0] - red[1] > green[0] - green[1] + 10, "{red:?} under a red sky, {green:?} under a green one");
+    let drift = (0..3).map(|c| (later[c] - green[c]).abs()).max().unwrap_or(0);
+    assert!(drift <= 6, "{green:?} still had the red sky, {later:?} later");
     assert!((none[0] - none[1]).abs() < (green[0] - green[1]).abs(), "{none:?} has nothing of {green:?}");
 }
