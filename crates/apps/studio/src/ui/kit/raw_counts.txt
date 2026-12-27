@@ -10,7 +10,6 @@
 8 fields/view_as_ui.rs
 7 ui.rs
 7 ui/about.rs
-1 ui/asset_maker.rs
 1 ui/campaign_evolved_scan.rs
 1 ui/chain_row.rs
 3 ui/cinematic_drafts.rs

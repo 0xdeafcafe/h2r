@@ -83,6 +83,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | [Text](strings.md) | The words of a level, a string table | Strings, Map labels | Strings, map notes |
 | Package | A package | Contents; Changes, History, Levels | Package, Changes, Patches |
 | [Versions](../project-history.md#the-versions-page) | A project's folder in Git | | History |
+| [Make](../asset-makers.md#the-make-page) | A picture to be like, or a script that makes one or a sound | Like another, From code | Asset makers |
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |

@@ -107,7 +107,6 @@ pub(crate) mod states;
 pub mod tags;
 mod hud;
 mod small_picture;
-mod asset_maker;
 mod destination;
 mod vr_grip;
 /// Home's content sections: the disc folder's sources and their maps.
@@ -734,7 +733,7 @@ impl Studio {
         self.previous_scope = Some(scope);
         // Make's script runs tick with its page shut; the tools draw on
         // their pages (`tool_pages`).
-        asset_maker::tick(app);
+        screens::maker::tick(app);
         self.modals(ui, app, &mut actions);
         about::window(ui, app, &self.fonts);
         rebuild::compare(ui, app, &mut self.rebuild, gpu);
@@ -860,6 +859,9 @@ impl Studio {
         }
         if let Some(context) = screens::changes::context(app) {
             return context;
+        }
+        if screens::maker::has_keys(app) {
+            return Context::Maker;
         }
         if screens::versions::has_keys(app) {
             return Context::Versions;

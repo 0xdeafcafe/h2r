@@ -29,7 +29,7 @@ pub(crate) use words::{group_code, grouped};
 pub(super) use words::{editor_lens, open_editor, open_fields};
 
 #[cfg(feature = "native")]
-use super::kit::button::{Button, Tone, Tool};
+use super::kit::button::{self, Button, Tone, Tool, ToolHit};
 use super::kit::icon::Icon;
 #[cfg(feature = "native")]
 use super::kit::menu::{self, MenuRow};
@@ -52,6 +52,8 @@ use super::tag_explorer;
 use super::tag_tree::{self, Node, Tag, Tree};
 use super::tags::{class, preview};
 use crate::app::frame::{LibraryScope, NodeType, TagsHome};
+#[cfg(feature = "native")]
+use crate::app::commands::catalogue::{self, Menu, Run};
 use crate::app::graph::Address;
 use crate::app::kinds;
 use crate::app::{Action, App};
@@ -656,7 +658,7 @@ pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &
     };
     tag_explorer::search(ui, "library-text-here", &mut st.text, focus, TOOLS);
     #[cfg(feature = "native")]
-    tools(ui, app, st, at);
+    tools(ui, app, st, at, actions);
     let scope = app.library_scope();
     list(ui, app, st, scope, actions);
 }
@@ -665,9 +667,10 @@ pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &
 /// makes no tags, and lists one map's.
 const TOOLS: f32 = if cfg!(feature = "native") { 2.0 * size::TOOL } else { 0.0 };
 
-/// What the list shows, and a new tag, at `at`.
+/// What the list shows, and a new tag with every other kind there is to
+/// make behind it, at `at`.
 #[cfg(feature = "native")]
-fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, at: [f32; 2]) {
+fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, at: [f32; 2], actions: &mut Vec<Action>) {
     let [x, y] = ui.cursor_screen_pos();
     let tk = tokens(&st.text);
     let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
@@ -688,11 +691,28 @@ fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, at: [f32; 2]) {
         by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
     }
     ui.set_cursor_screen_pos([at[0] + size::TOOL, at[1]]);
-    if Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked").show(ui) {
+    let hit = Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked. Hold it, or press Down, for everything else there is to make").more().answer(ui);
+    if hit == Some(ToolHit::Run) {
         let context = new_tag_context(st.selected.as_deref(), tk.group.as_deref());
         super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
     }
+    button::fly_out(ui, "library-new-kinds", hit == Some(ToolHit::More), || new_rows(ui, app, actions));
     end_at(ui, [x, y]);
+}
+
+/// Every kind there is to make: the rows of File > New.
+#[cfg(feature = "native")]
+fn new_rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+    for d in catalogue::CATALOGUE.iter().filter(|d| d.menu == Menu::File && d.group == "New") {
+        let off = catalogue::off(app, d);
+        let row = MenuRow::new(d.id, d.label).does(d.explain).key(super::native_menu::bound(d));
+        if row.off(off.as_deref()).show(ui) {
+            match d.run {
+                Run::Window(item) => app.window_menus.queued.push(item),
+                _ => actions.extend(catalogue::action(app, d)),
+            }
+        }
+    }
 }
 
 /// The tags of `scope` that fit the search. A click shows one, a double

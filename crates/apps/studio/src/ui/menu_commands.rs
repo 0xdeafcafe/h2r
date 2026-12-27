@@ -5,6 +5,7 @@
 //! socket are serviced on the window thread.
 use super::screens::playlists;
 use super::{Studio, frame, hud, interact, screens};
+use crate::app::asset_maker::MakeKind;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
@@ -16,9 +17,9 @@ impl Studio {
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
             OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | ExportPlaylist
-            | ImportMesh | ReplaceStructure | ExportStructure
+            | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
-            OpenSource | OpenFolder => None,
+            OpenSource | OpenFolder | ImportWav | ImportModel => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
             ShareMap => app.share_map_off(),
             // Local packages open with no scenario; its own are listed when one is.
@@ -109,6 +110,8 @@ impl Studio {
             DeviceBuilds => screens::devices::open(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
+            ImportWav => made_from_file(app, self.dialogs, MakeKind::Sound),
+            ImportModel => made_from_file(app, self.dialogs, MakeKind::Model),
             ImportPng => screens::picture::bring_in(app),
             ExportPng => actions.extend(screens::picture::write_out(app).map(Action::Bitmap)),
             ExportPlaylist => actions
@@ -199,6 +202,25 @@ impl Studio {
         app.window_menus.disabled = disabled;
         app.window_menus.enabled = enabled;
         app.window_menus.checked = checked;
+    }
+}
+
+/// File > New, Sound from a file and Model from a file: a file dialog, then
+/// `App::make_import` into the package saves go to, under the file's name.
+/// It opens where it is edited.
+fn made_from_file(app: &mut App, dialogs: bool, kind: MakeKind) {
+    if !dialogs {
+        return;
+    }
+    let (title, name, ends): (&str, &str, &[&str]) = match kind {
+        MakeKind::Model => ("Choose a model", "Model source", &["yaml", "yml"]),
+        _ => ("Choose a sound", "WAV", &["wav"]),
+    };
+    let Some(file) = crate::ui::file_dialog::FileDialog::new().set_title(title).add_filter(name, ends).pick_file() else { return };
+    let made = app.save_package(None).and_then(|package| app.make_import(kind, &file, &package, ""));
+    match made {
+        Ok(said) => app.info(said),
+        Err(why) => app.error(why),
     }
 }
 

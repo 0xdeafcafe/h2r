@@ -43,6 +43,7 @@ use self::tools::Said;
 use self::wrap::{Of, Wrap};
 use super::parts::Run;
 use super::tag;
+pub(super) use self::make::sign_in;
 pub(in crate::ui) use self::start::NewPicture;
 use crate::app::pixels::{Sides, View, tag_text};
 use crate::app::shell::Page;

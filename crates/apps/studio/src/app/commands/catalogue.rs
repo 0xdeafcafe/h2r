@@ -12,6 +12,7 @@
 //! runs.
 use super::MenuCommand;
 use super::menu_bar::WindowItem;
+use crate::app::asset_maker::New;
 use crate::app::game_setup::{MapMode, SetupAction};
 use crate::app::shell::Page;
 use crate::app::shortcuts::{self, Command as K};
@@ -358,6 +359,30 @@ fn new_sound(_: &App) -> Action {
     Action::Mix(crate::app::mixes::MixAction::New)
 }
 
+fn new_like(_: &App) -> Action {
+    Action::New(New::Like)
+}
+
+fn new_from_code(_: &App) -> Action {
+    Action::New(New::Code)
+}
+
+fn new_tag(_: &App) -> Action {
+    Action::New(New::Tag(None))
+}
+
+fn new_effect(_: &App) -> Action {
+    Action::New(New::Tag(Some(map::FourCC(*b"effe"))))
+}
+
+fn blockout_materials(_: &App) -> Action {
+    Action::New(New::BlockoutMaterials)
+}
+
+fn concept_look(_: &App) -> Action {
+    Action::New(New::Look)
+}
+
 fn new_cinematic(_: &App) -> Action {
     Action::OpenCinematicDrafts { create: true }
 }
@@ -432,8 +457,16 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("new-map", M::File, "New", i::MAP_PLUS, "New scenario...", "Name a scenario, pick a starter and build it", R::Window(W::NewMap)).key(K::Row("new-map")),
     def("import-mesh", M::File, "New", i::FOLDER_OPEN, "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-asset", M::File, "New", i::IMAGE, "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
+    def("new-like", M::File, "New", i::SPARKLES, "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
+    def("new-code", M::File, "New", i::SPARKLES, "New picture or sound from code...", "A script makes it, with a slider for each of its values", R::Act(new_from_code)),
     def("new-material", M::File, "New", i::PALETTE, "New material", "Build a material by joining parts", R::Act(new_material)),
     def("new-sound", M::File, "New", i::SOUND, "New sound", "Cut and mix a sound on tracks", R::Act(new_sound)),
+    def("new-sound-file", M::File, "New", i::SOUND, "New sound from a file...", "Put a WAV in the package saves go to", R::Window(W::ImportWav)),
+    def("new-model-file", M::File, "New", i::BOX, "New model from a file...", "A model.yaml with its PNG atlas beside it", R::Window(W::ImportModel)),
+    def("new-effect", M::File, "New", i::SPARKLES, "New effect...", "A tag for sparks, smoke or a blast, with its usual values", R::Act(new_effect)),
+    def("new-tag", M::File, "New", i::FILE, "New tag...", "A tag of any class, with its usual values", R::Act(new_tag)),
+    def("blockout-materials", M::File, "New", i::PALETTE, "Block-out materials", "One for each role a face has in the block-out", R::Act(blockout_materials)).when(scenario),
+    def("concept-look", M::File, "New", i::PALETTE, "Material look from a concept", "The look is made from the painting picked on its board", R::Act(concept_look)).when(scenario),
     def("open-source", M::File, "Open", i::FOLDER_OPEN, "Open disc or map...", "Open a disc image or a .map file", R::Window(W::OpenSource)).key(K::OpenSource),
     def("open-folder", M::File, "Open", i::FOLDER, "Open maps folder...", "Open a folder of .map files", R::Window(W::OpenFolder)),
     def("open-package", M::File, "Open", i::PACKAGE_OPEN, "Open package...", "A local package, or one made for the open scenario", R::Window(W::OpenPackage)),
@@ -831,6 +864,11 @@ mod tests {
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
+        // Every kind `make.kinds` lists is made from New.
+        let new = group(Menu::File, "New").unwrap();
+        for id in ["new-like", "new-code", "new-sound-file", "new-model-file", "new-effect", "new-tag", "blockout-materials", "concept-look"] {
+            assert!(new.contains(&id), "{id}");
+        }
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "level-picture", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
         // every row of the menu has one.
