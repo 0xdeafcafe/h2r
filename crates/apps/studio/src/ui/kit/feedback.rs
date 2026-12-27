@@ -11,10 +11,12 @@ use super::touch::{aside, end_at, fill, label, line, mid, text, touch};
 use crate::plain;
 use crate::theme;
 
+pub(super) const PROGRESS_HEIGHT: f32 = 4.0;
+
 /// A line of progress, `width` wide: how far, or with `None` that
 /// something is under way.
 pub(crate) fn progress(ui: &Ui, width: f32, done: Option<f32>) {
-    progress_of(ui, width, 3.0, done);
+    progress_of(ui, width, PROGRESS_HEIGHT, done);
 }
 
 /// [`progress`], `h` tall.

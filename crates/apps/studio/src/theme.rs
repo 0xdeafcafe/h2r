@@ -2307,7 +2307,7 @@ fn shown(label: &str) -> &str {
 
 /// A label whose text is hidden: `id` as is when it has a `##`, else
 /// `##id`.
-fn hidden(id: &str) -> Cow<'_, str> {
+pub(crate) fn hidden(id: &str) -> Cow<'_, str> {
     if id.contains("##") { Cow::Borrowed(id) } else { Cow::Owned(format!("##{id}")) }
 }
 
@@ -3498,16 +3498,13 @@ pub(crate) fn keyboard_focus(ui: &Ui) -> bool {
     }
 }
 
-/// A search box: the input well with the search glyph at x 8, the text
-/// from x 26, and a ghost x at the right that clears it while it has
-/// text. Whether the text changed.
+/// The kit search with a magnifier or clear action at the right.
 pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) -> bool {
     search_focus(ui, id, hint, text, width, false)
 }
 
 /// [`search`], taking the keyboard when `focus` (Cmd+F asked,
-/// `ui::interact::find_asked`): the input itself, not the clear button
-/// drawn before it.
+/// `ui::interact::find_asked`).
 pub fn search_focus(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32, focus: bool) -> bool {
     search_with_flags(ui, id, hint, text, width, focus, dear_imgui_rs::InputTextFlags::empty())
 }
@@ -3523,54 +3520,8 @@ pub(crate) fn search_with_flags(
     focus: bool,
     flags: dear_imgui_rs::InputTextFlags,
 ) -> bool {
-    let w = width.max(60.0);
-    let [x, y] = ui.cursor_screen_pos();
-    let clear_at = [x + w - 20.0, y + (control_h() - 16.0) * 0.5];
-    let mut cleared = false;
-    let mut clear_hot = false;
-    let had_text = !text.is_empty();
-    if had_text {
-        // Before the input, so it takes the pointer over its square.
-        ui.set_cursor_screen_pos(clear_at);
-        if ui.invisible_button(format!("{}-clear", hidden(id)), [16.0, 16.0]) {
-            text.clear();
-            cleared = true;
-        }
-        clear_hot = ui.is_item_hovered();
-        if clear_hot {
-            tips::says(ui, "Clear: empties the search, and everything is listed again");
-        }
-        ui.set_cursor_screen_pos([x, y]);
-    }
-    let icon_slot = ui.calc_text_size(icon::SEARCH)[0] + TIGHT;
-    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_FramePadding, [GAP + icon_slot, (control_h() - FONT_SIZE) * 0.5]);
-    push_colour(StyleColor::TextDisabled, FAINT);
-    ui.set_next_item_width(w);
-    if focus {
-        ui.set_keyboard_focus_here();
-    }
-    let changed = ui.input_text(hidden(id).into_owned(), text).hint(hint).flags(flags).build();
-    pop_colours(1);
-    pop_vars(1);
-    tips::last(ui, &tips::Tip::new(shown(hint), "Lists only what has these words in it"));
-    let active = ui.is_item_active();
-    if active {
-        focus_ring(ui);
-    }
-    let dl = paint();
-    dl.add_text([x + GAP, text_top(ui, y, control_h())], ink(FAINT), icon::SEARCH);
-    if had_text && !cleared {
-        let gw = ui.calc_text_size(icon::CLOSE)[0];
-        if clear_hot {
-            dl.add_rect(clear_at, [clear_at[0] + 16.0, clear_at[1] + 16.0], ink(HOVER)).rounding(CONTROL_R).filled(true).build();
-        }
-        dl.add_text(
-            [clear_at[0] + ((16.0 - gw) * 0.5).round(), text_top(ui, clear_at[1], 16.0)],
-            ink(if clear_hot { TEXT } else { DIM }),
-            icon::CLOSE,
-        );
-    }
-    changed || cleared
+    let tip = tips::Tip::new(shown(hint), "Lists only what has these words in it");
+    crate::ui::kit::field::Search { id, tip, hint, width, count: "" }.input(ui, text, &mut false, focus, flags).0
 }
 
 /// How far a press on a number box moves before it is a scrub, not a

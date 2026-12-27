@@ -28,7 +28,7 @@ const STEP: f32 = 1.12;
 const AHEAD: f32 = 1.5;
 const SLIDE: f32 = 0.8;
 /// The strip a build under way sweeps along the foot.
-const WORK_H: f32 = 3.0;
+const WORK_H: f32 = feedback::PROGRESS_HEIGHT;
 
 /// Something drawn over the picture. Places are 0 to 1 from the top left.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -208,4 +208,3 @@ impl Stage<'_> {
         hit
     }
 }
-

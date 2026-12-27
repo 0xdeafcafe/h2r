@@ -26,7 +26,7 @@ pub const WIDE: f32 = 560.0;
 pub const MENU: f32 = 24.0;
 pub const GAP: f32 = theme::GAP;
 /// Between a label and its field.
-const LABEL_GAP: f32 = 4.0;
+const LABEL_GAP: f32 = crate::ui::kit::tokens::space::EDGE;
 
 /// Where a row's parts go, from the row's start (x 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -96,8 +96,7 @@ impl Mark {
 
 /// A list filter in the same lined well as its cells.
 pub fn search(ui: &Ui, id: &str, hint: &str, text: &mut String, width: f32) {
-    ui.set_next_item_width(width.max(1.0));
-    theme::field_input(ui, id, || theme::search(ui, id, hint, text, width));
+    theme::search(ui, id, hint, text, width);
 }
 
 /// Text committed with Enter in a sheet well, including compact cells

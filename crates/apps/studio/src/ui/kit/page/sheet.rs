@@ -264,7 +264,7 @@ fn empty(ui: &Ui, y: f32) {
             1 => {
                 centre(48.0, "Loading battle_rifle", t::DIM);
                 ui.set_cursor_screen_pos([x + 81.0, y + 72.0]);
-                feedback::progress_of(ui, 160.0, 4.0, Some(0.6));
+                feedback::progress(ui, 160.0, Some(0.6));
                 let _small = theme::push_caption(ui);
                 centre(84.0, "2 of 3", t::DIM);
             }

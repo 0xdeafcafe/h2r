@@ -583,7 +583,7 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
 }
 
 /// The same search well with room to show a match count.
-pub(super) struct Search<'a> {
+pub(crate) struct Search<'a> {
     pub id: &'a str,
     pub tip: Tip<'a>,
     pub hint: &'a str,
@@ -594,6 +594,10 @@ pub(super) struct Search<'a> {
 impl Search<'_> {
     /// Whether the text changed and whether the search has the keyboard.
     pub(super) fn show(&self, ui: &Ui, value: &mut String, caret: &mut bool) -> (bool, bool) {
+        self.input(ui, value, caret, false, dear_imgui_rs::InputTextFlags::empty())
+    }
+
+    pub(crate) fn input(&self, ui: &Ui, value: &mut String, caret: &mut bool, focus: bool, flags: dear_imgui_rs::InputTextFlags) -> (bool, bool) {
         let width = self.width.max(1.0);
         if left_out(ui, [width, size::SEARCH]).is_some() {
             return (false, false);
@@ -611,11 +615,11 @@ impl Search<'_> {
         // The text box has its own right padding. The clear target starts
         // two points before the glyph and leaves the outer border free.
         let input_w = if count { count_x - a[0] } else { action_x - a[0] };
-        let requested = SEEK.replace(false) && !well.disabled;
+        let requested = (SEEK.replace(false) || focus) && !well.disabled;
         if requested {
             ui.set_keyboard_focus_here();
         }
-        let id = format!("##{}", self.id);
+        let id = theme::hidden(self.id).into_owned();
         let typing = requested || theme::editing_input(ui, &id) || theme::posed() == Some(Pose::Focused);
         let ink = if well.disabled { t::DISABLED } else if typing { t::TEXT } else { t::DIM };
         let mut changed = {
@@ -623,7 +627,7 @@ impl Search<'_> {
             let _hint = ui.push_style_color(StyleColor::TextDisabled, if well.disabled { t::DISABLED } else { t::DIM });
             let _pad = ui.push_style_var(StyleVar::FramePadding([SEARCH_PAD, frame_pad(ui, size::SEARCH)]));
             ui.set_next_item_width(input_w.max(1.0));
-            bare(|| ui.input_text(&id, value).hint(self.hint)
+            bare(|| ui.input_text(&id, value).hint(self.hint).flags(flags)
                 .callback(CaretEnd(caret)).callback_flags(InputTextCallback::ALWAYS).build())
         };
         let active = ui.is_item_active();

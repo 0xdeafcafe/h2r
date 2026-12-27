@@ -203,7 +203,7 @@ pub struct ThumbHit {
 
 /// A thumb row's height.
 pub const THUMB_ROW_H: f32 = 44.0;
-const THUMB: f32 = 32.0;
+pub(crate) const THUMB_PICTURE: f32 = 32.0;
 const TITLE_LINE: f32 = 16.0;
 const CAPTION_LINE: f32 = 14.0;
 
@@ -251,9 +251,9 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
 
     let right = trailing.map_or(b[0], |_| trail_x) - space::EDGE;
     let mut left = x + space::EDGE;
-    if let Some(thumb) = r.thumb.filter(|_| left + THUMB <= right) {
-        let top = mid(y, THUMB_ROW_H, THUMB);
-        let (a, end) = ([left, top], [left + THUMB, top + THUMB]);
+    if let Some(thumb) = r.thumb.filter(|_| left + THUMB_PICTURE <= right) {
+        let top = mid(y, THUMB_ROW_H, THUMB_PICTURE);
+        let (a, end) = ([left, top], [left + THUMB_PICTURE, top + THUMB_PICTURE]);
         fill(&dl, a, end, t::WELL);
         match thumb {
             RowThumb::Image(tex) => ui.get_window_draw_list().add_image(
@@ -266,16 +266,16 @@ pub fn thumb_row(ui: &Ui, id: &str, r: ThumbRow<'_>) -> ThumbHit {
             ),
             RowThumb::Glyph(glyph, colour) => {
                 let _icon = theme::icon_size(ui, size::ICON);
-                let centre = mid(left, THUMB, ui.calc_text_size(glyph)[0]);
+                let centre = mid(left, THUMB_PICTURE, ui.calc_text_size(glyph)[0]);
                 dl.add_text(
-                    [centre, theme::text_top(ui, top, THUMB)],
+                    [centre, theme::text_top(ui, top, THUMB_PICTURE)],
                     theme::ink(colour),
                     glyph,
                 );
             }
         }
         thumbnail_frame(&dl, a, end, false, false);
-        left += THUMB + space::EDGE;
+        left += THUMB_PICTURE + space::EDGE;
     }
 
     let room = (right - left).max(0.0);
