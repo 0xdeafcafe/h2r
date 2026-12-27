@@ -4,6 +4,8 @@
 
 use dear_imgui_rs::{ChildFlags, PopupQueryFlags, Ui, WindowFlags};
 
+#[cfg(feature = "native")]
+use super::steer;
 use super::{View, copy_to, find, front, jump, show};
 use crate::app::disc::DiscAction;
 #[cfg(feature = "native")]
@@ -48,6 +50,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, t: &TagEntry) {
         }
         return;
     }
+    #[cfg(feature = "native")]
+    steer::draw(cx, t);
     #[cfg(feature = "native")]
     let dialogs = cx.studio.dialogs;
     #[cfg(not(feature = "native"))]

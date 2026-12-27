@@ -491,7 +491,8 @@ A plot has one scale. Two measures are two plots, or a switch over one.
   controller moves it. Return keeps it, Escape goes back. The rig is
   `ui/kit/steer.rs`: it is drawn over a stage, answers how far it was moved
   or turned, and holds no value of its own. Tab goes to the thing and to a
-  knob on each ring, and the arrows do what a drag does; Shift is finer.
+  knob on each ring, and the arrows do what a drag does; Shift is finer. A
+  thing that turns only some ways has only those rings (`Rig::turns`).
 - A controller works in the native build while Studio is the window in front.
   The kit reads Dear ImGui's gamepad keys, which `src/pads.rs` fills while
   something asks (`pads::want`). A game reads the controller itself, so while

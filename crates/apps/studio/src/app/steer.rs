@@ -87,6 +87,14 @@ pub struct Place {
 }
 
 impl Place {
+    /// Which ways it is turned: leaned, tilted and turned round. A point of
+    /// a camera's track is only tilted: the game finds it by how far up the
+    /// player looks (docs/apps/studio/camera-tracks.md, "The tag").
+    pub fn turns(&self) -> [bool; 3] {
+        let round = matches!(self.from, Against::Bone(_));
+        [round, true, round]
+    }
+
     /// What it is stored against, in the space of a model whose bones stand
     /// at `bones`.
     pub fn frame(&self, bones: &[Matrix]) -> Matrix {
@@ -343,6 +351,8 @@ mod tests {
         let mode = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"mode").unwrap().id;
         let place = app.steer_place(mode, "marker_groups[0].markers[0].translation").unwrap();
         assert_eq!((place.name.as_str(), place.tag, place.of, place.off.clone()), ("turret", mode, mode, None));
+        assert_eq!(place.turns(), [true; 3]);
+        assert_eq!(Place { from: Against::Point(0, [0.0; 3]), ..place.clone() }.turns(), [false, true, false]);
         let was = app.steer_read(&place).unwrap();
         assert_eq!(was.at, [0.0, 0.0, 1.0]);
 

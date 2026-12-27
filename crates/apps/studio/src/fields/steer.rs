@@ -6,6 +6,7 @@
 use dear_imgui_rs::Ui;
 
 use super::{Cx, RUN_GAP, Row};
+#[cfg(feature = "native")]
 use crate::app::steer;
 use crate::ui::controls::popup_anchor::keep_last_item;
 use crate::ui::kit::button::Tool;
@@ -31,8 +32,16 @@ fn beside(ui: &Ui, width: f32, least: f32) -> Beside {
 }
 
 impl Cx<'_, '_> {
+    #[cfg(feature = "native")]
     pub(super) fn steers(&self, r: &Row) -> bool {
         self.form && self.doc.tag(self.tag).is_some_and(|t| steer::steers(t.group, &r.path))
+    }
+
+    /// The browser draws no model to steer over.
+    #[cfg(not(feature = "native"))]
+    #[allow(clippy::unused_self)]
+    pub(super) fn steers(&self, _: &Row) -> bool {
+        false
     }
 
     /// Room for the button beside `r`'s field, when it has one.

@@ -179,6 +179,8 @@ pub enum Action {
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
+    /// The window of every string, or the rename of one.
+    StringIds(string_ids::Ask),
     Go(shell::Dest),
     /// Bring a tag's tab to the front, opening it.
     OpenDoc(Doc),
@@ -246,6 +248,8 @@ pub struct App {
     pub(crate) edits: documents::Edits,
     pub(crate) interact: interact::Interact,
     pub(crate) tag_run: Option<tag_record::Run>,
+    /// A window of the strings asked for, until it opens.
+    pub(crate) string_ids_asked: Option<string_ids::Ask>,
     /// The materials of our own that are open.
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     pub(crate) art_reads: art_reads::ArtReads,
@@ -282,6 +286,7 @@ impl App {
             edits: Default::default(),
             interact: Default::default(),
             tag_run: None,
+            string_ids_asked: None,
             shader_graphs: Default::default(),
             art_reads: Default::default(),
             tag_homes: Default::default(),
@@ -479,6 +484,7 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::StringIds(ask) => self.string_ids_asked = Some(ask),
             Action::Material(action) => self.run_material(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
