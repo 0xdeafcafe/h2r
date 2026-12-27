@@ -54,8 +54,10 @@ mod never;
 mod raw;
 #[cfg(test)]
 mod told;
+pub(crate) mod rename;
 pub(crate) mod row;
 pub(crate) mod run;
+pub(crate) mod selection;
 pub(crate) mod splash;
 pub(crate) mod split;
 pub(crate) mod stage;
@@ -82,6 +84,7 @@ use dear_imgui_rs::Ui;
 /// Before the window's first part draws.
 pub(crate) fn begin_frame(ui: &Ui) {
     drag::begin(ui);
+    selection::begin(ui);
     tips::begin();
     keys::begin(ui);
     colour::begin(ui);
@@ -92,7 +95,7 @@ pub(crate) fn end_frame(ui: &Ui) {
     colour::end(ui);
     drag::draw(ui);
     tips::draw(ui);
+    focus::end(ui);
     keys::draw(ui);
     menu::end(ui);
 }
-    focus::end(ui);

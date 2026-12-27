@@ -522,9 +522,9 @@ impl Film {
             Hit::Range(Some([a, b])) if a >= b => self.mark_here(f, usize::from(a == self.span.head)),
             Hit::Range(range) => self.mark = range,
             Hit::Open(Item::Clip(n)) => return Some(Ask::Open(Key::of_clip(clip(n)?))),
-            Hit::Menu { on, .. } => {
+            Hit::Menu { on, anchor, .. } => {
                 self.on = if let Some(Item::Clip(n)) = on { clip(n).map(Key::of_clip) } else { None };
-                menu::open_here(cx.ui, MENU);
+                menu::open_at(cx.ui, MENU, anchor);
             }
             Hit::Play => self.toggle(cx, f),
             Hit::Delete => return delete_clip(cx.app),
@@ -550,7 +550,7 @@ impl Film {
 
     fn menu(&mut self, cx: &mut Cx<'_, '_>, f: &FilmRow) -> Option<Ask> {
         let ui = cx.ui;
-        let _menu = menu::here(ui, MENU)?;
+        let _menu = menu::popup(ui, MENU)?;
         if let Some(key) = self.on.clone() {
             let thing = Thing::at(cx.app, &key)?;
             return super::command::menu(cx, &key, &thing);

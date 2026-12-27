@@ -4,6 +4,8 @@
 //! grid keeps where its cursor is ([`Cells`]) and changes nothing itself
 //! (docs/apps/studio/component-kit.md, "The grid").
 
+use std::collections::BTreeSet;
+
 use dear_imgui_rs::{FocusedFlags, Key, MouseButton, Ui, sys};
 
 use super::button::Tool;
@@ -13,6 +15,7 @@ use super::icon::{self, Icon};
 use super::keys;
 use super::menu::{self, MenuRow};
 use super::row::{CELL_LINE, DISABLED_ICON, row_fill, row_lit, table_rule};
+use super::selection::{self, Bounds, Drag, Follow, Mode};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, aside, end_at, fill, label, line, mid, scroll, text, tight, touch};
@@ -33,7 +36,7 @@ const LIST_ROWS: usize = 12;
 const SLIDE: f32 = 200.0;
 
 /// A cell, by its row and its column.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct Spot {
     pub row: usize,
     pub col: usize,
@@ -172,6 +175,14 @@ impl Typing {
     }
 }
 
+#[derive(Clone, Debug, PartialEq)]
+struct GridPick {
+    at: Spot,
+    from: Spot,
+    head: bool,
+    mixed: Option<BTreeSet<Spot>>,
+}
+
 /// Where a grid's cursor is and what is open in it, kept by the page that
 /// shows it.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -179,6 +190,8 @@ pub(crate) struct Cells {
     at: Spot,
     /// The other corner of the box picked.
     from: Spot,
+    /// Picks from a drag with a modifier can have gaps.
+    mixed: Option<BTreeSet<Spot>>,
     /// The cursor is on the headings.
     head: bool,
     /// It was pressed last, so the keys are its.
@@ -188,14 +201,15 @@ pub(crate) struct Cells {
     /// Bring the cursor into sight.
     go: bool,
     press: Option<Press>,
+    sweep: Option<Drag<GridPick>>,
     /// The number of the drag under way.
     now: Option<f32>,
     typing: Option<Typing>,
     list: Option<Typing>,
     /// The choice of the open list under the pointer.
     over: Option<usize>,
-    /// Open the menu: at the pointer, or under the cell.
-    menu: Option<bool>,
+    /// The bounds of the cell or heading that asks for its menu.
+    menu: Option<Rect>,
     /// Give the cursor's cell the ring back.
     refocus: bool,
     /// Where the box typed in is.
@@ -218,22 +232,34 @@ impl Cells {
     }
 
     pub(crate) fn rows(&self) -> std::ops::RangeInclusive<usize> {
+        if let Some(picks) = &self.mixed
+            && let (Some(first), Some(last)) = (picks.first(), picks.last())
+        {
+            return first.row..=last.row;
+        }
         self.at.row.min(self.from.row)..=self.at.row.max(self.from.row)
     }
 
     pub(crate) fn cols(&self) -> std::ops::RangeInclusive<usize> {
+        if let Some(picks) = &self.mixed
+            && let (Some(first), Some(last)) = (picks.iter().map(|p| p.col).min(), picks.iter().map(|p| p.col).max())
+        {
+            return first..=last;
+        }
         self.at.col.min(self.from.col)..=self.at.col.max(self.from.col)
     }
 
-    /// Every cell of the box, along each row in turn.
+    /// The picked cells, in row order, including disjoint picks.
     pub(crate) fn picked(&self) -> impl Iterator<Item = Spot> + use<> {
-        let cols = self.cols();
-        self.rows()
-            .flat_map(move |row| cols.clone().map(move |col| Spot { row, col }))
+        let rect = self.mixed.is_none().then(|| between(self.from, self.at));
+        self.mixed.clone().into_iter().flatten().chain(rect.into_iter().flatten())
     }
 
     pub(crate) fn holds(&self, spot: Spot) -> bool {
-        self.rows().contains(&spot.row) && self.cols().contains(&spot.col)
+        self.mixed.as_ref().map_or_else(
+            || self.rows().contains(&spot.row) && self.cols().contains(&spot.col),
+            |picks| picks.contains(&spot),
+        )
     }
 
     /// Pick `spot` alone and bring it into sight.
@@ -266,9 +292,33 @@ impl Cells {
     fn put(&mut self, spot: Spot, grow: bool) {
         self.at = spot;
         self.head = false;
+        self.mixed = None;
         if !grow {
             self.from = spot;
         }
+    }
+
+    fn snapshot(&self) -> GridPick {
+        GridPick { at: self.at, from: self.from, head: self.head, mixed: self.mixed.clone() }
+    }
+
+    fn restore(&mut self, was: GridPick) {
+        (self.at, self.from, self.head, self.mixed) = (was.at, was.from, was.head, was.mixed);
+    }
+
+    fn swept(&mut self, mode: Mode, was: &GridPick, from: Spot, to: Spot) -> bool {
+        let mixed = (mode != Mode::Replace).then(|| {
+            let base = was.mixed.clone().unwrap_or_else(|| {
+                if was.head { BTreeSet::new() } else { between(was.from, was.at).collect() }
+            });
+            mode.apply(&base, between(from, to))
+        });
+        let at = mixed.as_ref().and_then(|picks| {
+            if picks.contains(&to) { Some(to) } else { picks.first().copied() }
+        }).unwrap_or(to);
+        let changed = self.at != at || self.from != from || self.head || self.mixed != mixed;
+        (self.at, self.from, self.head, self.mixed) = (at, from, false, mixed);
+        changed
     }
 
     /// Step the cursor by `rows` and `cols` in a grid this big. Up from
@@ -282,10 +332,12 @@ impl Cells {
         if self.head {
             self.at.col = col;
             self.from = self.at;
+            self.mixed = None;
             self.head = rows <= 0 || count == 0;
         } else if rows < 0 && self.at.row == 0 && !grow {
             self.head = true;
             self.from = self.at;
+            self.mixed = None;
         } else {
             let row = self
                 .at
@@ -303,12 +355,27 @@ impl Cells {
             s.row = s.row.min(rows.saturating_sub(1));
             s.col = s.col.min(cols.saturating_sub(1));
         }
+        if let Some(picks) = &mut self.mixed {
+            picks.retain(|p| p.row < rows && p.col < cols);
+        }
         self.head |= rows == 0;
     }
 
     fn alone(&self) -> bool {
-        self.at == self.from
+        self.mixed.as_ref().map_or(self.at == self.from, |picks| picks.len() == 1)
     }
+}
+
+fn between(a: Spot, b: Spot) -> impl Iterator<Item = Spot> {
+    (a.row.min(b.row)..=a.row.max(b.row)).flat_map(move |row| {
+        (a.col.min(b.col)..=a.col.max(b.col)).map(move |col| Spot { row, col })
+    })
+}
+
+/// Grid coordinates keep the first columns still while the others scroll.
+fn grid_point([x, y]: [f32; 2], origin: [f32; 2], held: f32, across: f32) -> [f32; 2] {
+    let x = x - origin[0];
+    [x + if x >= held { across } else { 0.0 }, y - origin[1]]
 }
 
 /// Where the number of a drag `by` points long from `from` is.
@@ -491,15 +558,15 @@ impl Grid<'_> {
         if clicked && !popup_open(ui) {
             state.keys = ui.is_mouse_hovering_rect([x, y], [x + w, y + h]);
         }
+        // A list opened by a key draws from the next frame: the key is
+        // not its search's too.
+        let listed = state.list.is_some();
         if let Some(on) = on {
-            // A list opened by a key draws from the next frame: the key is
-            // not its search's too.
-            let listed = state.list.is_some();
             hit = self.keyed(ui, state, &on, body).or(hit);
-            self.menus(ui, state, &on);
-            if listed {
-                hit = self.choosing(ui, state, &on).or(hit);
-            }
+        }
+        self.menus(ui, state);
+        if let (true, Some(on)) = (listed, on) {
+            hit = self.choosing(ui, state, &on).or(hit);
         }
         end_at(ui, [x, y + h]);
         first.or(hit)
@@ -707,6 +774,7 @@ impl Grid<'_> {
             state.at.col = n;
             state.from = state.at;
             state.head = true;
+            state.mixed = None;
             hit = Some(if right {
                 GridHit::Moved
             } else {
@@ -714,7 +782,7 @@ impl Grid<'_> {
             });
         }
         if right {
-            state.menu = Some(true);
+            state.menu = Some(part.rect());
         }
         if part.hovered && head.renames && ui.is_mouse_double_clicked(MouseButton::Left) {
             state.typing = Some(Typing::new(&head.words, None));
@@ -828,8 +896,14 @@ impl Grid<'_> {
         }
         let first = (ui.scroll_y() / size::ROW).floor().max(0.0) as usize;
         let last = (first + (h / size::ROW).ceil() as usize + 1).min(self.rows);
+        let [a, b] = selection::window(ui);
+        let view = [[x, a[1]], [x + room, b[1]]];
+        let held = lefts[self.held.min(self.heads.len())];
+        let before = (self.rows > 0 && !state.parked && state.typing.is_none() && state.list.is_none()
+            && !super::drag::carrying() && theme::posed().is_none() && selection::pressed(ui, view))
+            .then(|| state.snapshot());
+        let (paint, mut hit) = self.sweep(ui, state, view, [x, y], lefts, held);
         let (cursor, across) = ((!state.head).then_some(state.at), state.across);
-        let mut hit = None;
         let far = cursor.map(|c| c.row).filter(|r| !(first..last).contains(r));
         let dl = theme::paint();
         for row in (first..last).chain(far) {
@@ -844,8 +918,67 @@ impl Grid<'_> {
                     .or(hit.take());
             });
         }
+        if let Some(before) = before && !state.press.is_some_and(|p| p.slides.is_some()) && state.sweep.is_none() {
+            let point = grid_point(ui.io().mouse_pos(), [x, y], held, across);
+            state.sweep = Some(Drag::new(ui, point, before));
+        }
+        if let Some(bounds) = paint {
+            selection::paint(view, bounds);
+        }
         end_at(ui, [x, y + self.rows as f32 * size::ROW]);
         hit
+    }
+
+    fn sweep(&self, ui: &Ui, state: &mut Cells, view: Bounds, origin: [f32; 2], lefts: &[f32], held: f32) -> (Option<Bounds>, Option<GridHit>) {
+        let Some(mut sweep) = state.sweep.take() else { return (None, None) };
+        match sweep.follow(ui) {
+            Follow::Click => (None, None),
+            Follow::Waiting => {
+                state.sweep = Some(sweep);
+                (None, None)
+            }
+            Follow::Cancelled => {
+                state.press = None;
+                state.restore(sweep.before);
+                state.fit(self.rows, self.heads.len());
+                (None, Some(GridHit::Moved))
+            }
+            Follow::Box { point, done } => {
+                state.press = None;
+                if self.rows == 0 {
+                    return (None, None);
+                }
+                if !done {
+                    selection::scroll(ui, point, view);
+                    let by = selection::edge_speed(point[0], view[0][0] + held, view[1][0]);
+                    let max = (lefts[self.heads.len()] - state.room).max(0.0);
+                    state.across = (state.across + by).clamp(0.0, max);
+                }
+                let end = selection::clamp(point, view);
+                let to = grid_point(end, origin, held, state.across);
+                let spot = |[x, y]: [f32; 2]| Spot {
+                    row: (y / size::ROW).floor().max(0.0) as usize,
+                    col: lefts.partition_point(|edge| *edge <= x).saturating_sub(1),
+                };
+                let clamp = |p: Spot| Spot { row: p.row.min(self.rows - 1), col: p.col.min(self.heads.len() - 1) };
+                let from = spot(sweep.from);
+                let to = spot(to);
+                let changed = if from.row.min(to.row) < self.rows && from.col.min(to.col) < self.heads.len() {
+                    state.swept(sweep.mode, &sweep.before, clamp(from), clamp(to))
+                } else {
+                    let changed = state.snapshot() != sweep.before;
+                    state.restore(sweep.before.clone());
+                    changed
+                };
+                let [x, y] = sweep.from;
+                let start = [origin[0] + if x >= held { (x - state.across).max(held) } else { x }, origin[1] + y];
+                let paint = selection::bounds(start, end);
+                if !done {
+                    state.sweep = Some(sweep);
+                }
+                ((!done).then_some(paint), changed.then_some(GridHit::Moved))
+            }
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -962,36 +1095,33 @@ impl Grid<'_> {
         }
         if part.pressed {
             let from = ui.io().mouse_pos()[0];
-            let grow = ui.io().key_shift();
+            let mode = Mode::at_press(ui);
+            let grow = mode == Mode::Add;
             let slides = cell
                 .slides
                 .filter(|_| !disabled && from >= number[0] && from <= number[1]);
             state.press = Some(Press {
                 spot,
-                opens: !grow
+                opens: mode == Mode::Replace
                     && opens
                     && state.list.is_none()
                     && ((is && state.alone()) || (arrow && from >= b[0] - space::EDGE - MARK)),
                 slides: slides.map(|s| (s.ends, s.value, s.step)),
                 moved: false,
             });
-            state.put(spot, grow);
+            if mode == Mode::Toggle && state.press.is_some_and(|p| p.slides.is_none()) {
+                state.swept(mode, &state.snapshot(), spot, spot);
+            } else {
+                state.put(spot, grow);
+            }
             return Some(GridHit::Moved);
         }
         if right {
-            state.menu = Some(true);
+            state.menu = Some(part.rect());
             if !box_picked {
                 state.put(spot, false);
                 return Some(GridHit::Moved);
             }
-        }
-        // A drag takes the box along to the cell under the pointer.
-        if state.press.is_some_and(|p| p.moved && p.slides.is_none())
-            && state.at != spot
-            && ui.is_mouse_hovering_rect([x, y], b)
-        {
-            state.put(spot, true);
-            return Some(GridHit::Moved);
         }
         None
     }
@@ -1200,9 +1330,14 @@ impl Grid<'_> {
         let (command, shift) = (io.key_super() || io.key_ctrl(), io.key_shift());
         if command {
             if key(Key::C) && !state.head {
+                let cols = state.cols();
                 crate::ui::interact::copy_table(state.rows().map(|row| {
-                    state.cols().map(|col| {
-                        let cell = (self.cell)(Spot { row, col });
+                    cols.clone().map(|col| {
+                        let spot = Spot { row, col };
+                        if !state.holds(spot) {
+                            return String::new();
+                        }
+                        let cell = (self.cell)(spot);
                         match (cell.words.is_empty(), cell.note.is_empty()) {
                             (true, _) => cell.note,
                             (_, true) => cell.words,
@@ -1216,6 +1351,7 @@ impl Grid<'_> {
                 return Some(GridHit::Paste);
             }
             if key(Key::A) && !state.head {
+                state.mixed = None;
                 state.from = Spot::default();
                 state.at = Spot {
                     row: self.rows - 1,
@@ -1225,8 +1361,9 @@ impl Grid<'_> {
             }
             return None;
         }
-        if key(Key::Menu) || (shift && key(Key::F10)) {
-            state.menu = Some(false);
+        if (Touch { focused: mine, ..*on }).menu_key(ui) {
+            state.menu = Some(on.rect());
+            keys::take();
             return None;
         }
         let page = (self.heads.len() as isize, (height / size::ROW).floor().max(1.0) as isize);
@@ -1263,7 +1400,7 @@ impl Grid<'_> {
             self.open_by_key(state, None);
             return None;
         }
-        if key(Key::F2) {
+        if super::rename::pressed(ui) {
             self.open_by_key(state, None);
             return None;
         }
@@ -1285,31 +1422,15 @@ impl Grid<'_> {
         }
     }
 
-    /// The page's menu, at the pointer or under the cursor.
-    fn menus(&self, ui: &Ui, state: &mut Cells, on: &Touch) {
-        let rect = Rect {
-            min: on.min,
-            max: on.max,
-        };
+    /// The page's menu, beside the cell or heading that opened it.
+    fn menus(&self, ui: &Ui, state: &mut Cells) {
+        let Some(rows) = self.menu else { return };
         let menu = format!("##{}-menu", self.id);
-        if self.menu.is_some() {
-            match state.menu.take() {
-                Some(true) => menu::open_here(ui, &menu),
-                Some(false) => {
-                    keys::take();
-                    popup_anchor::open_popup_from(ui, &format!("{menu}-under"), rect);
-                }
-                None => {}
-            }
+        if let Some(rect) = state.menu.take() {
+            menu::open_at(ui, &menu, Some(rect));
         }
-        let place = state.heading().map_or(Place::Cell(state.at), Place::Head);
-        for open in [
-            menu::here(ui, &menu),
-            menu::popup(ui, &format!("{menu}-under")),
-        ] {
-            if let (Some(_open), Some(rows)) = (open, self.menu) {
-                rows(place);
-            }
+        if let Some(_open) = menu::popup(ui, &menu) {
+            rows(state.heading().map_or(Place::Cell(state.at), Place::Head));
         }
     }
 

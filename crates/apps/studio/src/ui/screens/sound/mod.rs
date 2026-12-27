@@ -292,6 +292,9 @@ impl Sound {
             }
             return;
         }
+        if theirs && crate::ui::kit::rename::pressed(ui) && !self.view(id).has_points() {
+            self.side.rename(cx, id);
+        }
         let taking = cx.app.mix_recorder(id).is_some_and(|r| r.is_taking());
         if pressed(ui, Key::Space) && !theirs && !kit_keys::steering() {
             if taking { side::leave(cx, id) } else { play(cx, id) }
@@ -448,7 +451,7 @@ impl Screen for Sound {
             }
             self.views.insert(id, view);
         }
-        if let Some(_menu) = menu::here(ui, MENU) {
+        if let Some(_menu) = menu::popup(ui, MENU) {
             let (item, at) = self.menu;
             let point = if let Some(Item::Key(k)) = item { self.view(id).points.of(k) } else { None };
             self.tools.menu(cx, id, &project, item, point, tracks::frames(at, project.rate));

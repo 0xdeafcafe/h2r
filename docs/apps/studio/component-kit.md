@@ -245,7 +245,7 @@ Disabled commands keep their explanation and cannot take the highlight.
 | Double click | Opens the thing: a tag in a tab, a name for renaming, a group for editing inside it |
 | Right click | Selects what is under the pointer if it was not selected, then opens its menu |
 | Shift click, ⌘ click | Extends the selection, adds or removes one |
-| Drag on empty space | Draws a selection box in lists, tables, timelines and the World |
+| Drag a selection box | Selects intersecting items. Shift adds, Cmd/Ctrl toggles, and the view scrolls at its edge |
 | Drag past 3 points | Starts a drag. Less than that is still a click |
 | Middle drag, wheel | Pans, zooms on the pointer. The wheel never changes a value |
 | Escape during a drag | Puts everything back |
@@ -286,15 +286,20 @@ and, for several things, a count.
 - One pane has the keyboard. Its title is blue, and one part inside it has a
   2 point ring.
 - **Tab** and **⇧Tab** move between parts. Arrows move inside one: rows, tabs,
-  a grid, the choices of a combo. When the part with the ring goes, Tab begins
-  at the window's first part and ⇧Tab at its last.
+  a grid, the choices of a combo. When a focused row goes, the ring moves
+  to the next surviving row, or to the previous row at the end of the list.
 - **⌃Tab** moves between open documents. **⌥1** to **⌥4** go to the panes at
   the left, the right, below that and the foot, **⌥0** to the document and
   **⌥F6** to the next of them.
 - **Space** switches or selects. **Return** opens or commits. **Escape** backs
-  out one step: the drag, the edit, the popup, the selection.
-- Typing in a list jumps to the name. **F2** renames.
-- **The menu key**, or **⇧F10**, opens the right-click menu.
+  out one step: the drag, the edit, the popup, the selection. Hiding the
+  keyboard ring lets the same press reach the page.
+- Typing in a list jumps to the name. **F2** edits a focused, editable
+  name through `kit::rename`. **Return** keeps the draft and **Escape**
+  restores the saved name.
+- **The menu key**, or **⇧F10**, opens the same context menu as a right
+  click, beside the item. On close the keyboard returns to its opener
+  through `kit::focus`.
 - `ui/interact/navigation.rs` steps through the rows a filter leaves, in
   their displayed order. Store the pick by its key. Up and Down move one
   row, Page Up and Page Down move by the visible height, Home and End go to
@@ -307,6 +312,10 @@ and, for several things, a count.
   field, including lines outside the view (`field::triple_click`).
 - In the World, a keyboard cursor moves over surfaces with the arrows, and
   Space presses the tool at it, so brushes and placing need no mouse.
+
+Lists and grids use `kit::selection` for the box gesture, including
+package and capture cards. It applies the modifiers held at the start to
+the selection at the start, and restores that selection on Escape.
 
 ### Hold ⌥ for shortcuts
 

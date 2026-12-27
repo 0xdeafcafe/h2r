@@ -18,6 +18,7 @@ use super::icon::Icon;
 use super::menu::{self, MenuRow};
 use super::pane::Splitter;
 use super::row::{row_fill, row_lit};
+use super::selection::{self, Bounds, Drag, Follow};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, end_at, fill, finish, label, line, mid, scroll, text, tight, touch};
@@ -52,6 +53,7 @@ pub(crate) struct Picked {
     number: String,
     /// An entry to bring into sight.
     go: Option<usize>,
+    sweep: Option<Drag<(usize, usize, BTreeSet<usize>)>>,
 }
 
 impl Picked {
@@ -108,6 +110,19 @@ impl Picked {
         if self.all.is_empty() && count > 0 {
             self.all.insert(self.on);
         }
+    }
+
+    fn swept(&mut self, mode: selection::Mode, before: &BTreeSet<usize>, hits: impl IntoIterator<Item = usize>, end: Option<usize>) -> bool {
+        let mut all = mode.apply(before, hits);
+        // A block shows the fields of one entry whenever it has any.
+        // Keep that entry when a toggle would leave nothing to show.
+        if all.is_empty() {
+            all.insert(self.on);
+        }
+        let on = end.filter(|n| all.contains(n)).or_else(|| all.first().copied()).unwrap_or(self.on);
+        let changed = self.on != on || self.all != all;
+        (self.on, self.from, self.all) = (on, on, all);
+        changed
     }
 
     /// Show entry `n`, picked alone, wherever it is in the list.
@@ -280,6 +295,7 @@ impl<'a> BlockList<'a> {
         );
         if !*open {
             state.borrow_mut().0.keys = None;
+            state.borrow_mut().0.sweep = None;
         }
         state.into_inner().1
     }
@@ -318,6 +334,7 @@ impl<'a> BlockList<'a> {
         let dl = theme::paint();
         if self.count == 0 {
             picked.keys = None;
+            picked.sweep = None;
             let b = [x + w, y + size::ROW + 2.0 * FRAME];
             fill(&dl, [x, y], b, t::LIST);
             line(&dl, [x, y], b, t::FIELD_LINE);
@@ -410,10 +427,19 @@ impl<'a> BlockList<'a> {
             }
         }
         let w = ui.content_region_avail()[0];
-        let mut hit = None;
+        let [a, b] = selection::window(ui);
+        let view = [[x, a[1]], [x + w, b[1]]];
+        let grip = if self.off.is_none() && found.is_none() { space::ICON * 2.0 + GRIP_W } else { 0.0 };
+        let can_start = if ui.io().mouse_pos()[1] < y + shown as f32 * size::ROW { x + grip } else { x };
+        if !drag::carrying() && theme::posed().is_none() && selection::pressed(ui, [[can_start, a[1]], view[1]]) {
+            let p = ui.io().mouse_pos();
+            picked.sweep = Some(Drag::new(ui, [p[0] - x, p[1] - y], (picked.on, picked.from, picked.all.clone())));
+            picked.keys = Some(ui.frame_count());
+        }
+        let (swept, paint, mut hit) = self.sweep(ui, picked, view, [x, y], shown, &row);
         for at in in_sight(ui.scroll_y(), h, shown) {
             ui.set_cursor_screen_pos([x, y + at as f32 * size::ROW]);
-            hit = self.row(ui, picked, row(at), w, found, focused).or(hit);
+            hit = self.row(ui, picked, row(at), w, found, focused, swept).or(hit);
         }
         // Reordering is by place, so only the whole list, as it is, takes it.
         if found.is_none() && self.off.is_none() {
@@ -439,17 +465,51 @@ impl<'a> BlockList<'a> {
                 hit = Some(ListHit::Move(slot, copies));
             }
         }
+        if let Some(bounds) = paint {
+            selection::paint(view, bounds);
+        }
         drag::scroll_near_edge(ui);
         end_at(ui, [x, y + shown as f32 * size::ROW]);
         hit
     }
 
-    fn row(&self, ui: &Ui, picked: &mut Picked, n: usize, w: f32, found: Option<&[usize]>, focused: bool) -> Option<ListHit> {
+    fn sweep(&self, ui: &Ui, picked: &mut Picked, view: Bounds, [x, y]: [f32; 2], shown: usize, row: impl Fn(usize) -> usize) -> (bool, Option<Bounds>, Option<ListHit>) {
+        let Some(mut sweep) = picked.sweep.take() else { return (false, None, None) };
+        match sweep.follow(ui) {
+            Follow::Click => (false, None, None),
+            Follow::Waiting => {
+                picked.sweep = Some(sweep);
+                (false, None, None)
+            }
+            Follow::Cancelled => {
+                (picked.on, picked.from, picked.all) = sweep.before;
+                picked.fit(self.count);
+                (true, None, Some(ListHit::Picked))
+            }
+            Follow::Box { point, done } => {
+                if !done {
+                    selection::scroll(ui, point, view);
+                }
+                let to = selection::clamp(point, view)[1] - y;
+                let hits = selection::rows(sweep.from[1], to, size::ROW, shown).map(&row);
+                let end = selection::rows(to, to, size::ROW, shown).next().map(&row);
+                let hit = picked.swept(sweep.mode, &sweep.before.2, hits, end).then_some(ListHit::Picked);
+                let drawn = selection::bounds([x + sweep.from[0], y + sweep.from[1]], selection::clamp(point, view));
+                if !done {
+                    picked.sweep = Some(sweep);
+                }
+                (true, (!done).then_some(drawn), hit)
+            }
+        }
+    }
+
+    fn row(&self, ui: &Ui, picked: &mut Picked, n: usize, w: f32, found: Option<&[usize]>, focused: bool, swept: bool) -> Option<ListHit> {
         let entry = (self.entry)(n);
         let id = format!("{}-{n}", self.id);
         let name = if entry.name.is_empty() { "Unnamed" } else { &entry.name };
         let [x, y] = ui.cursor_screen_pos();
-        let tip = Tip::new(name, self.off.unwrap_or("An entry of the block")).note(&entry.facts);
+        let does = if found.is_none() { "Drag to select entries. Drag a grip to move them." } else { "Drag to select matching entries." };
+        let tip = Tip::new(name, self.off.unwrap_or(does)).note(&entry.facts);
         let on = tight(ui, || touch(ui, &label(name, &id), [w, size::ROW], &tip));
         let is = picked.all.contains(&n);
         let lit = row_lit(&on, is, focused);
@@ -473,17 +533,17 @@ impl<'a> BlockList<'a> {
         text(ui, &dl, left, y, size::ROW, end - left - facts_w - space::ICON, name_ink, name);
         text(ui, &dl, end - facts_w, y, size::ROW, facts_w + 1.0, note_ink, &facts);
         on.ring(ui, &dl, lit);
-        self.pressed(ui, picked, n, &on, name, found)
+        self.pressed(ui, picked, n, &on, name, found, swept)
     }
 
-    fn pressed(&self, ui: &Ui, picked: &mut Picked, n: usize, on: &Touch, name: &str, found: Option<&[usize]>) -> Option<ListHit> {
+    fn pressed(&self, ui: &Ui, picked: &mut Picked, n: usize, on: &Touch, name: &str, found: Option<&[usize]>, swept: bool) -> Option<ListHit> {
         let io = ui.io();
         let mut hit = None;
         let menu = on.asks_menu(ui);
         if theme::posed().is_none() && (on.pressed || on.focused || menu) {
             picked.keys = Some(ui.frame_count());
         }
-        if on.clicked && !drag::carrying() {
+        if on.clicked && !swept && !drag::carrying() {
             picked.press(n, io.key_super() || io.key_ctrl(), io.key_shift(), found);
             hit = Some(ListHit::Picked);
         } else if menu {
@@ -494,7 +554,7 @@ impl<'a> BlockList<'a> {
             }
             hit = Some(ListHit::Picked);
         }
-        if self.off.is_none() && found.is_none() {
+        if self.off.is_none() && found.is_none() && picked.sweep.is_none() && !swept {
             drag::carry(ui, on, || Carried {
                 what: Cargo::Entry { of: self.id.to_owned(), key: n.to_string() },
                 name: name.to_owned(),
@@ -670,6 +730,18 @@ mod tests {
         p.press(8, true, false, found);
         p.press(2, true, true, found);
         assert_eq!(p.all, BTreeSet::from([2, 3, 8, 10]));
+    }
+
+    #[test]
+    fn a_box_combines_the_filtered_rows_with_the_starting_selection() {
+        let mut picked = Picked::one(1);
+        let before = BTreeSet::from([1, 4]);
+        let filtered = [3, 4, 8, 12];
+        let hits = selection::rows(2.0, size::ROW * 2.5, size::ROW, filtered.len());
+        assert!(picked.swept(selection::Mode::Add, &before, filtered[hits.clone()].iter().copied(), Some(8)));
+        assert_eq!((picked.on, &picked.all), (8, &BTreeSet::from([1, 3, 4, 8])));
+        assert!(picked.swept(selection::Mode::Toggle, &before, filtered[hits].iter().copied(), Some(8)));
+        assert_eq!((picked.on, &picked.all), (8, &BTreeSet::from([1, 3, 8])));
     }
 
     #[test]

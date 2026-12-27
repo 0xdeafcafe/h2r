@@ -253,6 +253,7 @@ pub(super) struct Side {
     /// The bands that are folded.
     shut: BTreeSet<&'static str>,
     typed: Option<Typed>,
+    naming: Option<(u64, Words)>,
     /// The sample beside the join that is looked at.
     near: Option<usize>,
 }
@@ -353,6 +354,21 @@ fn takes(cx: &mut Cx<'_, '_>, id: u64, clip: &Clip) {
 }
 
 impl Side {
+    pub(super) fn rename(&mut self, cx: &mut Cx<'_, '_>, id: u64) {
+        let Ok(mix) = cx.app.mixes.get(id) else { return };
+        let whose = match mix.picked.as_slice() {
+            [clip] => Some(Words::Clip(*clip)),
+            [] if mix.stretch.is_none() => mix.lane.map(Words::Track),
+            _ => None,
+        };
+        if let Some(whose) = whose {
+            self.naming = Some((id, whose));
+            self.shut.remove(match whose { Words::Clip(_) => "sound-clips", _ => "sound-track" });
+            cx.show_pane(super::PROPERTIES);
+            crate::perf::keep_drawing("sound rename");
+        }
+    }
+
     /// The pane of sound `id`, with `point` its volume point that is picked.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, point: Option<(Whose, usize)>, held: &mut Held) {
         let (ui, room) = (cx.ui, cx.room);
@@ -411,8 +427,17 @@ impl Side {
             None => now.to_owned(),
         };
         let mut changed = false;
-        land::property(ui, id, tip, None, |w| changed = TextField::new(id, tip, hint, w).show(ui, &mut words));
-        if changed {
+        let mut cancelled = false;
+        land::property(ui, id, tip, None, |w| {
+            if self.naming.take_if(|asked| *asked == (mix, whose)).is_some() {
+                ui.set_keyboard_focus_here();
+            }
+            changed = TextField::new(id, tip, hint, w).show(ui, &mut words);
+            cancelled = crate::ui::kit::rename::finish(ui, true) == Some(false);
+        });
+        if cancelled {
+            self.typed.take_if(|t| t.whose == whose && t.mix == mix);
+        } else if changed {
             self.typed = Some(Typed { mix, whose, words, seen: true });
         }
     }

@@ -360,9 +360,9 @@ impl FlowView {
                 }
             }
             Hit::Step(by) => self.step(cx, by),
-            Hit::Menu { on, .. } => {
+            Hit::Menu { on, anchor, .. } => {
                 self.menu = Some(on);
-                menu::open_here(ui, MENU);
+                menu::open_at(ui, MENU, anchor);
             }
             Hit::Into { .. } | Hit::Bend { .. } | Hit::Number { .. } | Hit::Name { .. } | Hit::GroupName(..) => {}
             Hit::Add(_) | Hit::Delete | Hit::Duplicate | Hit::Copy | Hit::Paste(_) => {}
@@ -585,7 +585,7 @@ impl FlowView {
     fn menus(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let mut choose = None;
-        if let Some(_menu) = menu::here(ui, MENU)
+        if let Some(_menu) = menu::popup(ui, MENU)
             && let Some(on) = self.menu
         {
             match on {
