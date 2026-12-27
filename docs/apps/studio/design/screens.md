@@ -169,7 +169,7 @@ and the file of the same name.
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
-| Script | `scripts.rs`, `script_ai.rs` |
+| Script | built: `screens/script/` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game content | built: `screens/game_content/` |
 | Game type: the rest | `game_presets.rs`, `game_setup.rs` |

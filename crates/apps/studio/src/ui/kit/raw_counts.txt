@@ -70,8 +70,6 @@
 3 ui/pose/lighting.rs
 3 ui/pose/picker.rs
 4 ui/rebuild.rs
-1 ui/script_ai.rs
-13 ui/scripts.rs
 9 ui/sound.rs
 1 ui/source_view.rs
 2 ui/states.rs

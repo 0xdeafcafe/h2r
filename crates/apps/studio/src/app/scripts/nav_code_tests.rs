@@ -111,28 +111,3 @@ fn a_snippet_replaces_the_word_and_selects_its_first_argument() {
     assert_eq!(word_start("(ab cd", 6), 4);
     assert_eq!(word_start("(", 1), 1);
 }
-
-#[test]
-fn a_lines_runs_cover_it_once_with_links_over_tokens() {
-    let span = |start, end| Span {
-        line: 0,
-        start,
-        end,
-        kind: TokenKind::Function,
-    };
-    // The line is bytes 10..20; a link at 13..16 sits on a token.
-    let runs = runs((10, 20), &[(2, 4), (13, 16)], &[span(0, 2), span(3, 6)]);
-    let shape: Vec<_> = runs
-        .iter()
-        .map(|r| (r.start, r.end, r.link, r.colour.is_some()))
-        .collect();
-    assert_eq!(
-        shape,
-        [
-            (10, 12, None, true),
-            (12, 13, None, false),
-            (13, 16, Some(1), false),
-            (16, 20, None, false),
-        ]
-    );
-}

@@ -102,7 +102,6 @@ mod preview_switch;
 pub(crate) mod sound;
 mod music;
 pub(crate) mod sky;
-pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
@@ -258,8 +257,6 @@ pub struct Studio {
     grip_view: vr_grip::GripView,
     /// The Tags tab's UI state, including its field panel.
     pub tags: tags::TagsUi,
-    /// The Scripts tab's searches.
-    pub scripts: scripts::ScriptsUi,
     /// The Library's query and rows (the drawer's and the Repository's).
     pub library: library::LibraryUi,
     /// The level sidebar's Tags list (`sidebar_tags`).
@@ -445,7 +442,6 @@ impl Studio {
             play: play::PlayUi::default(),
             grip_view: Default::default(),
             tags: tags::TagsUi::default(),
-            scripts: scripts::ScriptsUi::default(),
             library: library::LibraryUi::default(),
             sidebar_tags: Default::default(),
             outline_empty: false,

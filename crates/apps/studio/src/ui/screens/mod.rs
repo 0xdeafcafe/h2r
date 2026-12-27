@@ -35,6 +35,8 @@ pub(in crate::ui) mod picture;
 mod profiler;
 #[cfg(feature = "native")]
 mod rig;
+#[cfg(feature = "native")]
+mod script;
 mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
@@ -73,6 +75,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(tag::Tag::default()),
         Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
+        Box::new(script::Scripts::default()),
         Box::new(training::Training::default()),
     ]
 }

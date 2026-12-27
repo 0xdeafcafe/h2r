@@ -1,0 +1,114 @@
+//! Ask AI: what to change, sent to the Chat, Studio's one conversation, a
+//! Rush session on the user's own account
+//! (docs/apps/studio/studio-chat.md). Studio keeps no text model of its
+//! own. The message names the script, carries its text and the request,
+//! and tells the session to make the change through the agent API's
+//! `script.*` methods, so it lands in the open level as one step to undo.
+
+use dear_imgui_rs::Ui;
+
+use super::shown;
+use crate::app::chat_session::script_edit_message;
+use crate::app::scripts::Entry;
+use crate::app::scripts::nav::Draft;
+use crate::app::{Action, App, ScriptAction};
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::area;
+use crate::ui::kit::menu;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::space;
+use crate::ui::kit::touch::end_at;
+
+const MAX_SOURCE_BYTES: usize = 128 * 1024;
+const MAX_INSTRUCTION_BYTES: usize = 4096;
+const ASK: &str = "##script-ai-request";
+/// The box for the request.
+const BOX: [f32; 2] = [420.0, 72.0];
+
+#[derive(Default)]
+pub(super) struct Ask {
+    request: String,
+    error: Option<String>,
+}
+
+impl Ask {
+    pub(super) fn clear(&mut self) {
+        *self = Self::default();
+    }
+
+    /// The box under the tool just drawn; `pressed` opens it.
+    pub(super) fn show(&mut self, ui: &Ui, app: &App, actions: &mut Vec<Action>, pressed: bool) {
+        if pressed {
+            self.error = None;
+            menu::open_below(ui, ASK, false);
+        }
+        let Some(_box) = menu::popup(ui, ASK) else { return };
+        if ui.is_window_appearing() {
+            ui.set_keyboard_focus_here();
+        }
+        let tip = Tip::new("What to change", "The Chat makes the change in the open level, as one step to undo");
+        if area(ui, "script-ai-change", tip, &mut self.request, BOX) {
+            self.error = None;
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        end_at(ui, [x, y + space::WORD]);
+        let off = self.request.trim().is_empty().then_some("Say what to change first");
+        let send = Button::new("script-ai-send", "Send to Chat", "Sends this script and what to change. It runs on your Rush account").tone(Tone::Primary);
+        if send.off(off).show(ui) {
+            match shown(app, |_, e, d| message(app, e, d, &self.request)) {
+                Some(Ok(message)) => {
+                    actions.push(Action::Script(ScriptAction::AskChat { message }));
+                    self.clear();
+                    ui.close_current_popup();
+                }
+                Some(Err(why)) => self.error = Some(why),
+                None => ui.close_current_popup(),
+            }
+        }
+        if let Some(why) = &self.error {
+            let [x, y] = ui.cursor_screen_pos();
+            end_at(ui, [x, y + space::ICON]);
+            feedback::message(ui, Level::Error, why, BOX[0]);
+        }
+    }
+}
+
+/// What is sent: the text as it is here, and the request.
+fn message(app: &App, entry: &Entry, edit: &Draft, request: &str) -> Result<String, String> {
+    let request = request.trim();
+    if request.len() > MAX_INSTRUCTION_BYTES || edit.text.len() > MAX_SOURCE_BYTES {
+        return Err("The request or the script is too long to send".into());
+    }
+    let kind = match entry.source.item {
+        hs::Item::Script(_) => "script",
+        hs::Item::Global(_) => "global",
+    };
+    Ok(script_edit_message(app.loaded_map(), kind, &entry.source.name, &edit.text, request))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn no_text_model_provider_is_left() {
+        // Every text call goes through the Chat: the ai layer has no chat
+        // provider, no model switch and no text key setting.
+        assert!(crate::ai::Hub::new().providers().is_empty());
+        let src = include_str!("../../../ai.rs");
+        assert!(!src.contains("pub mod chat;"));
+        let hub = include_str!("../../../ai/jobs.rs");
+        assert!(!hub.contains("ChatProvider") && !hub.contains("OpenAiChat"));
+    }
+
+    #[test]
+    fn ask_ai_goes_to_the_chat_session_not_a_provider() {
+        let mut app = App::new();
+        assert!(app.next_chat_message().is_none());
+        app.ask_chat("hello".into());
+        assert_eq!(app.command_panel.as_deref(), Some("chat"));
+        assert_eq!(app.next_chat_message().as_deref(), Some("hello"));
+        assert!(app.next_chat_message().is_none());
+    }
+}

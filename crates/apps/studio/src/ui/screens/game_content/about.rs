@@ -1,22 +1,17 @@
 //! What the picked game type is: its words, whether it builds, its presets
 //! and the playlists that play it.
 
-use dear_imgui_rs::Ui;
-
 use super::{act, icon, send};
 use crate::app::game_setup::SetupAction;
 use crate::app::game_setup::game_content::{Row as Item, RowAction};
-use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::{self as icons, Icon};
 use crate::ui::kit::row::Row;
-use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, scroll, text};
+use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words::{Words, paragraph};
-use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::screens::parts::{fact, opens, words_in};
 use crate::ui::shell::Cx;
 
 pub(super) struct About {
@@ -29,16 +24,6 @@ impl Default for About {
     fn default() -> Self {
         Self { facts: true, presets: true, playlists: true }
     }
-}
-
-/// A line that says something and changes nothing.
-fn fact(ui: &Ui, id: &str, name: &str, does: &str, value: &str) {
-    let line = Property { id, tip: Tip::new(name, does), fixed: true, ..Property::default() };
-    line.show(ui, |w, _| {
-        let [x, y] = ui.cursor_screen_pos();
-        text(ui, &theme::paint(), x, y, size::FIELD, w, t::TEXT, value);
-        ui.dummy([w, size::FIELD]);
-    });
 }
 
 /// Its name, what it is and the two things to do with it.

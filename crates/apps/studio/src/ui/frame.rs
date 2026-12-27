@@ -496,14 +496,8 @@ impl Studio {
             self.sidebar_divider(ui, app, places.sidebar, app.frame.panel.locked);
         }
         match shown {
-            Body::Scripts => {
-                self.sidebar_tags.release(app);
-                if app.pairing.input.captured() && !app.game_window.popped() {
-                    app.pairing.input.request_release();
-                }
-                let _dense = theme::density(ui, theme::Density::Compact);
-                self.scripts_bench(ui, app, body, actions);
-            }
+            // `screens::script` draws it.
+            Body::Scripts => {}
             Body::Cinematics => {
                 self.sidebar_tags.release(app);
                 self.cinematics_document(ui, app, gpu, body, actions);
@@ -1069,20 +1063,6 @@ impl Studio {
         window.build(|| live_rows(ui, app, a));
     }
 
-    /// The level’s script document. Keep the outline beside the code when it fits.
-    fn scripts_bench(&mut self, ui: &Ui, app: &mut App, r: Rect, actions: &mut Vec<Action>) {
-        let (list, source) = script_panes(r);
-        let dialogs = self.dialogs;
-        let window = pinned(ui.window(&self.keys.scripts), list, WindowFlags::empty());
-        side_panel(ui, window, || {
-            super::interact::panel(ui, super::interact::Panel::Scripts);
-            app.sync_scripts();
-            super::scripts::list(ui, app, &mut self.scripts, &self.fonts, dialogs, actions);
-        });
-        let window = pinned(ui.window("Script###bench-script"), source, WindowFlags::empty());
-        window.build(|| super::scripts::source(ui, app, &mut self.scripts, &self.fonts, actions));
-    }
-
     /// The Links column: is a, uses, used by, seen in, live, as chips.
     fn tool_bench(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: Rect, actions: &mut Vec<Action>) {
         let (list, rest) = r.split_x((r.size[0] * 0.24).clamp(160.0, 300.0));
@@ -1149,14 +1129,6 @@ fn bring_width(ui: &Ui) -> f32 {
     buttons.iter().sum::<f32>() + style.item_spacing()[0] * (buttons.len() as f32 - 1.0)
 }
 
-fn script_panes(r: Rect) -> (Rect, Rect) {
-    if r.size[0] >= 780.0 {
-        r.split_x((r.size[0] * 0.26).round().clamp(252.0, 396.0))
-    } else {
-        r.split_y((r.size[1] * 0.32).round().min(238.0))
-    }
-}
-
 /// The level's Cinematics page is in front ([`App::front_page`]).
 pub(super) fn cinematics_in_front(app: &App) -> bool {
     app.front_page() == Page::Cinematics
@@ -1178,19 +1150,6 @@ mod place_tests {
         let game = |rest: &str| super::Address::Other { kind: "game".into(), rest: rest.into() };
         assert_eq!(super::lenses(&game("vr")), [("primary", "VR")]);
         assert_eq!(super::lenses(&game("session")).len(), 3);
-    }
-
-    #[test]
-    fn scripts_keep_a_readable_source_area() {
-        for w in [780., 1024., 1440., 2560.] {
-            let (outline, code) = super::script_panes(super::Rect::new(10., 20., w, 640.));
-            assert_eq!(outline.size[1], 640.);
-            assert!(outline.size[0] >= 252. && code.size[0] >= 520.);
-            assert_eq!(code.pos[0] + code.size[0], w + 10.);
-        }
-        let (outline, code) = super::script_panes(super::Rect::new(10., 20., 640., 580.));
-        assert_eq!(outline.size[0], 640.);
-        assert!(code.size[1] > 380. && code.pos[1] >= outline.pos[1] + outline.size[1]);
     }
 
     #[test]

@@ -510,8 +510,8 @@ studio crate only draws them and turns input into actions.
     `app/tag_browse.rs` (browsing other maps, previews),
     `app/tag_tree.rs` (search and the tree), `app/tag_bundle.rs` (export
     and import), `app/shared_refs.rs` (where tags live) ([Tags](#tags)).
-  - `app/scripts.rs`, `ui/scripts.rs`, `api/scripts.rs`: the Scripts tab
-    of the Map tool, read only ([rich-editors.md](rich-editors.md#scripts)).
+  - `app/scripts.rs`, `ui/screens/script/`, `api/scripts.rs`: the Scripts
+    page ([scripts.md](design/scripts.md)).
   - `app/editing.rs`: multi-selection
     delete and duplicate, placing at the cursor, framing the selection.
   - `camera.rs`: the camera controller's maths (fly, orbit, pan, dolly,

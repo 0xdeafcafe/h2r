@@ -160,17 +160,15 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Firefight => "pane-world-firefight",
             LevelTab::Siege => "pane-world-siege",
             LevelTab::Playtest => "pane-world-playtest",
-            LevelTab::Scripts => "scripts",
+            LevelTab::Scripts => "screen-scripts",
             LevelTab::Cinematics => "screen-cinematic",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         assert!(pane[2] > pane[0], "{name} has room to draw");
         match job {
-            LevelTab::Scripts => {
-                let source = rect(&h, "bench-script").expect("the source beside the definitions");
-                assert!(world(&h).is_none(), "Scripts takes the whole workspace");
-                assert!(pane[2] <= source[0] && source[2] - source[0] >= 520.0, "{pane:?} {source:?}");
-            }
+            // Its list stands beside it once the level's scripts read
+            // (`ui/screens/script/tests.rs`); this level has no executable.
+            LevelTab::Scripts => assert!(world(&h).is_none(), "Scripts takes the whole workspace"),
             LevelTab::Cinematics => {
                 let region = |id: &str| h.scene.windows.iter()
                     .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
