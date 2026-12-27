@@ -10,7 +10,7 @@ import { SideWorker } from "../side";
 import type { Named } from "./madeMaps";
 
 /** What Studio asks to build (crates/apps/h2-web/src/package_build.rs, `Ask`). */
-export interface PackageAsk { id: string; packages: string[]; maps: string[] }
+export interface PackageAsk { id: string; packages: string[]; maps: string[]; bumps: number[][] }
 
 let running: SideWorker | null = null;
 /** The levels of the last build, by the names their rows have. */

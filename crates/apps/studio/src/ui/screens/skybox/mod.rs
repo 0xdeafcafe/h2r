@@ -323,6 +323,17 @@ impl Screen for Skybox {
             cells.push(Cell { id: "sky-shown", words, does: "How much of the sky's list is in the sky. Press to show all of it", acts: hidden > 0 });
         }
         let (words, does) = built(app.level_sky_built());
+        #[cfg(not(feature = "native"))]
+        let (words, does) = match (app.level_with_sky(), app.level_sky_builds()) {
+            (Some(_), _) => ("Built", "The level is built with this sky. Download gives it to you"),
+            (None, true) => ("Not in the level yet", "Build puts this sky in the level, for you to download"),
+            (None, false) => (words, does),
+        };
+        #[cfg(not(feature = "native"))]
+        if let Some(running) = &app.package_levels.running {
+            cells.push(Cell { id: "sky-built", words: running.step(), does: "The package of this sky is being built", acts: false });
+            return Status { hint: self.hint(app), cells };
+        }
         if let Some(running) = app.new_map_running() {
             cells.push(Cell { id: "sky-built", words: running.step(), does: "The map is being built", acts: false });
         } else if app.level_sky().is_some() && !words.is_empty() {

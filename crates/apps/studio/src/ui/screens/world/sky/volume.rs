@@ -466,7 +466,7 @@ fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
         "This browser keeps them as they change, with the map's sky. Build in the Skybox puts them in the map".to_owned()
     } else {
         let home = cx.app.package_name(&cx.app.patch_package(None));
-        format!("This browser keeps them as they change, in {home}. h2studio puts them in the map as it builds")
+        format!("This browser keeps them as they change, in {home}. Build in the Skybox makes the level with them, for you to download")
     };
     land::say(ui, Level::Info, &kept);
     let same = tag.saved == clouds::now(cx.app, tag);

@@ -19,6 +19,9 @@ use crate::web::start::Ask;
 /// Why nothing is built with no disc open.
 pub(crate) const NO_DISC: &str = "Open your Halo 2 disc first: a package is built on its levels";
 
+/// Why a level is not built with its sky.
+pub(crate) const NO_SKY: &str = "The level has no sky or clouds of its own to put in it";
+
 /// A package that is being built.
 pub(crate) struct Running {
     pub id: String,
@@ -26,6 +29,8 @@ pub(crate) struct Running {
     pub map: Option<String>,
     /// What the package is as the build has it ([`App::package_state`]).
     state: String,
+    /// What the packages were then (`package_set::Cache::rev`).
+    rev: u64,
     doing: String,
     at: (usize, usize),
     started: Instant,
@@ -69,6 +74,8 @@ pub(crate) struct Built {
     pub id: String,
     /// What the package was then.
     pub state: String,
+    /// What the packages were then (`package_set::Cache::rev`).
+    rev: u64,
     pub levels: Vec<Level>,
 }
 
@@ -137,6 +144,7 @@ impl App {
             id: id.to_owned(),
             map: map.map(str::to_owned),
             state: self.package_state(id).unwrap_or_default(),
+            rev: self.package_sets.rev(),
             doing: "Opening the disc".into(),
             at: (0, 0),
             started: Instant::now(),
@@ -171,7 +179,7 @@ impl App {
         for row in &rows {
             self.log_only(format!("{} {}", package_doc::method::PACKAGE_BUILD, json!(row)));
         }
-        let built = Built { levels: rows.into_iter().map(|row| self.level_of(&r.id, row)).collect(), id: r.id, state: r.state };
+        let built = Built { levels: rows.into_iter().map(|row| self.level_of(&r.id, row)).collect(), id: r.id, state: r.state, rev: r.rev };
         let mut said = built.said(&name);
         if built.levels.iter().any(Level::is_built) {
             said += &format!(" It took {:.0} s.", r.started.elapsed().as_secs_f32());
@@ -209,6 +217,28 @@ impl App {
         self.start.ask(Ask::PackedLevel(map.to_owned()));
     }
 
+    /// Builds the open level of the disc with the sky and the clouds it has of
+    /// its own, by the package they are in.
+    pub(crate) fn build_level_sky(&mut self) -> Result<(), Refusal> {
+        let home = level_docs::sky_home(self).map(|(package, map)| (package.to_owned(), map.to_owned()));
+        let (package, map) = home.ok_or_else(|| Refusal::Refused(NO_SKY.to_owned()))?;
+        self.build_package(&package, Some(&map)).map(drop)
+    }
+
+    /// Whether the open level has a sky or clouds of its own that a build of a
+    /// package puts in it.
+    pub(crate) fn level_sky_builds(&self) -> bool {
+        level_docs::sky_home(self).is_some()
+    }
+
+    /// The open level as it is built with the sky and the clouds it has now.
+    pub(crate) fn level_with_sky(&self) -> Option<&str> {
+        let (package, map) = level_docs::sky_home(self)?;
+        let built = self.package_levels.built.as_ref()?;
+        let now = built.id == package && built.rev == self.package_sets.rev() && !level_docs::waits(self);
+        built.level(map).filter(|_| now).map(|l| l.row.map.as_str())
+    }
+
     /// Once a frame: the levels of a disc that was closed are gone with it.
     pub(crate) fn poll_package_build(&mut self) {
         if self.package_levels.disc != self.start.discs {
@@ -232,7 +262,7 @@ mod tests {
 
     #[test]
     fn a_build_says_how_many_levels_it_made_and_what_did_not_build() {
-        let said = |levels| Built { id: "mine".into(), state: String::new(), levels }.said("Mine");
+        let said = |levels| Built { id: "mine".into(), state: String::new(), rev: 0, levels }.said("Mine");
         assert_eq!(said(vec![]), "Mine changes no level of this disc.");
         assert_eq!(said(vec![level("lockout", &[])]), "Built Mine on 1 level. Sharing has each to download.");
         assert_eq!(said(vec![level("lockout", &[]), level("warlock", &["no"])]), "1 of 2 levels did not build. warlock: no");

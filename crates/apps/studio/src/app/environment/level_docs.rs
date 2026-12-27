@@ -403,6 +403,23 @@ fn open_key(app: &App) -> Option<Key> {
     Some(Key { map, home })
 }
 
+/// The package that has the sky or the clouds with depth of the open level, one
+/// of the disc, and the level's name: its build puts them in the level. `None`
+/// when the level has neither, or it is a map made here.
+#[cfg(not(feature = "native"))]
+pub(in crate::app) fn sky_home(app: &App) -> Option<(&str, &str)> {
+    let own = &app.pairing.environment.own;
+    let Some(Key { map, home: Home::Edits(package) }) = &own.key else { return None };
+    let sky = own.sky.doc.is_some() && !own.sky_tags.is_empty() && (own.given || own.sky.waits());
+    (sky || own.clouds.doc.is_some()).then_some((package.as_str(), map.as_str()))
+}
+
+/// Whether a change of the documents is in no file yet.
+#[cfg(not(feature = "native"))]
+pub(in crate::app) fn waits(app: &App) -> bool {
+    app.pairing.environment.own.unwritten()
+}
+
 /// Where the map made here that is open keeps its documents; `None` for any
 /// other level.
 pub(in crate::app) fn made_sources(app: &App) -> Option<PathBuf> {

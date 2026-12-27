@@ -11,6 +11,8 @@ use super::told;
 use crate::app::Action;
 use crate::app::environment as env;
 use crate::app::environment::level_sky::Built;
+#[cfg(not(feature = "native"))]
+use crate::app::package_levels::NO_SKY;
 use crate::app::sky_screen::{From, Hand};
 use crate::ui::interact;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -23,7 +25,8 @@ use crate::ui::screens::world::view;
 use crate::ui::shell::Cx;
 
 const STAND_W: f32 = 120.0;
-const BUILD_W: f32 = 64.0;
+/// The page's button says Download too.
+const BUILD_W: f32 = if cfg!(feature = "native") { 64.0 } else { 88.0 };
 const FROM: [(&str, &str); 2] = [
     ("From the level", "As it is seen by who stands in the level (Tab)"),
     ("From outside", "From far off, with each piece where it stands and the level at the middle (Tab)"),
@@ -93,8 +96,9 @@ fn left(cx: &mut Cx<'_, '_>) {
     bar::word(ui, "Run the day");
 }
 
-/// Builds the open map, one made here, under its sky. Ends the build while one
-/// runs.
+/// Puts the sky in the open level: builds a map made here again under it, and
+/// a level of the disc by the package the sky is in, to download. Ends the
+/// build while one runs.
 #[cfg(not(feature = "native"))]
 fn build(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
@@ -105,11 +109,17 @@ fn build(cx: &mut Cx<'_, '_>) {
         }
         return;
     }
-    let off = match cx.app.level_sky_built() {
-        _ if cx.app.opened_package().is_none() => {
-            let kept = cx.app.patch_package(None);
-            Some(format!("Only a map you made is built here. The sky is kept in {}, for h2studio to build", cx.app.package_name(&kept)))
+    if cx.app.package_levels.running.is_some() {
+        crate::perf::keep_drawing("skybox-build");
+        if Button::new("skybox-build", "Stop", "Ends the build of the package").width(BUILD_W).beside_field().show(ui) {
+            cx.app.stop_package_build();
         }
+        return;
+    }
+    if cx.app.opened_package().is_none() {
+        return build_level(cx);
+    }
+    let off = match cx.app.level_sky_built() {
         Built::Never => Some("This map has no sky of its own to change".to_owned()),
         Built::Yes => Some("The map has this sky already".to_owned()),
         _ => None,
@@ -117,6 +127,26 @@ fn build(cx: &mut Cx<'_, '_>) {
     let does = "Puts the sky and its clouds in the map: builds it again out of your disc, as it is saved";
     if Button::new("skybox-build", "Build", does).tone(Tone::Primary).width(BUILD_W).beside_field().off(off.as_deref()).show(ui) {
         let done = cx.app.level_sky_build().map_err(|e| e.to_string());
+        told(cx.app, done);
+    }
+}
+
+/// A level of the disc: Build, then Download until its sky, or anything of the
+/// packages, changes.
+#[cfg(not(feature = "native"))]
+fn build_level(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    if let Some(map) = cx.app.level_with_sky().map(str::to_owned) {
+        let does = format!("Gives you {map}.map with this sky in it, built from your disc");
+        if Button::new("skybox-build", "Download", &does).tone(Tone::Primary).width(BUILD_W).beside_field().show(ui) {
+            cx.app.download_level(&map);
+        }
+        return;
+    }
+    let off = (!cx.app.level_sky_builds()).then_some(NO_SKY).or(cx.app.package_build_off());
+    let does = "Puts the sky and its clouds in the level: builds it out of your disc with the package they are in, for you to download";
+    if Button::new("skybox-build", "Build", does).tone(Tone::Primary).width(BUILD_W).beside_field().off(off).show(ui) {
+        let done = cx.app.build_level_sky().map_err(|e| e.to_string());
         told(cx.app, done);
     }
 }
