@@ -4,115 +4,64 @@
 //! ([`Output::pump`]), and the context plays the blocks end to end.
 
 use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::sync::Arc;
 
-use audio::sink::{AudioSink, SinkStats};
-use wasm_bindgen::JsValue;
-use web_sys::{AudioBufferSourceNode, AudioContext, AudioScheduledSourceNode};
+use audio::sink::AudioSink;
 
 use super::stream::{self, Streaming};
 use super::{Now, Playback, SoundError};
 
-/// How far ahead the first block is put, seconds: a time that has passed is
-/// not played.
-const LEAD: f64 = 0.02;
-/// The most the context holds at once, seconds.
-const HELD: f64 = 1.0;
+#[cfg(target_arch = "wasm32")]
+#[path = "audition_sink.rs"]
+mod sink;
+/// The same names where the page is checked on a computer of its own, with no
+/// browser to play in.
+#[cfg(not(target_arch = "wasm32"))]
+mod sink {
+    use audio::sink::{AudioSink, SinkStats};
 
-/// The context, and the blocks it has yet to play.
-struct Sink {
-    context: AudioContext,
-    rate: u32,
-    /// When the blocks that follow each other began, on the context's clock,
-    /// and the frames of them. Counted from there, so no gap opens between
-    /// two of them.
-    began: f64,
-    frames: u64,
-    /// Each block and when it ends, the first one first.
-    blocks: VecDeque<(f64, AudioBufferSourceNode)>,
-    /// Why the last block was not taken.
-    wrong: Option<String>,
-}
+    use super::SoundError;
 
-impl Sink {
-    /// When the last block ends.
-    fn end(&self) -> f64 {
-        self.began + self.frames as f64 / f64::from(self.rate)
+    #[derive(Default)]
+    pub(super) struct Sink {
+        pub(super) rate: u32,
+        pub(super) wrong: Option<String>,
     }
 
-    fn put(&mut self, samples: &[f32]) -> Result<usize, JsValue> {
-        let (frames, _) = samples.as_chunks::<2>();
-        if frames.is_empty() {
-            return Ok(0);
+    impl Sink {
+        pub(super) fn open() -> Result<Self, SoundError> {
+            Err(SoundError::Failed("no audio output: there is no browser here".into()))
         }
-        let now = self.context.current_time();
-        if self.end() < now {
-            self.began = now + LEAD;
-            self.frames = 0;
+
+        pub(super) fn resume(&self) {}
+
+        pub(super) fn clear(&mut self) {}
+    }
+
+    impl AudioSink for Sink {
+        fn sample_rate(&self) -> u32 {
+            self.rate
         }
-        let buffer = self.context.create_buffer(2, frames.len() as u32, self.rate as f32)?;
-        for side in 0..2 {
-            let one: Vec<f32> = frames.iter().map(|f| f[side]).collect();
-            buffer.copy_to_channel(&one, side as i32)?;
-        }
-        let block = self.context.create_buffer_source()?;
-        block.set_buffer(Some(&buffer));
-        block.connect_with_audio_node(&self.context.destination())?;
-        block.start_with_when(self.end())?;
-        self.frames += frames.len() as u64;
-        self.blocks.push_back((self.end(), block));
-        Ok(frames.len())
-    }
 
-    /// Stops the blocks that have yet to play.
-    fn clear(&mut self) {
-        for (_, block) in self.blocks.drain(..) {
-            // One that has ended is stopped already.
-            let _ = AudioScheduledSourceNode::stop(&block);
-        }
-        self.began = 0.0;
-        self.frames = 0;
-    }
-}
-
-impl AudioSink for Sink {
-    fn sample_rate(&self) -> u32 {
-        self.rate
-    }
-
-    fn queued_frames(&self) -> usize {
-        let left = (self.end() - self.context.current_time()).max(0.0) * f64::from(self.rate);
-        // The time put before the first block is not sound.
-        (left.round() as u64).min(self.frames) as usize
-    }
-
-    fn free_frames(&self) -> usize {
-        ((HELD * f64::from(self.rate)) as usize).saturating_sub(self.queued_frames())
-    }
-
-    fn write(&mut self, samples: &[f32]) -> usize {
-        self.put(samples).unwrap_or_else(|e| {
-            self.wrong = Some(words(&e));
+        fn queued_frames(&self) -> usize {
             0
-        })
-    }
+        }
 
-    fn stats(&self) -> SinkStats {
-        SinkStats::default()
-    }
+        fn free_frames(&self) -> usize {
+            0
+        }
 
-    fn maintain(&mut self) {
-        let now = self.context.current_time();
-        while self.blocks.front().is_some_and(|(end, _)| *end < now) {
-            self.blocks.pop_front();
+        fn write(&mut self, _: &[f32]) -> usize {
+            0
+        }
+
+        fn stats(&self) -> SinkStats {
+            SinkStats::default()
         }
     }
 }
 
-fn words(e: &JsValue) -> String {
-    e.as_string().unwrap_or_else(|| format!("{e:?}"))
-}
+use sink::Sink;
 
 struct State {
     sink: Sink,
@@ -131,9 +80,7 @@ impl Output {
     /// The browser's own output. It is opened by the first play, which a
     /// click or a key asks for: a browser starts none before one.
     pub fn device() -> Result<Self, SoundError> {
-        let context = AudioContext::new().map_err(|e| SoundError::Failed(format!("no audio output: {}", words(&e))))?;
-        let rate = (context.sample_rate() as u32).max(1);
-        let sink = Sink { context, rate, began: 0.0, frames: 0, blocks: VecDeque::new(), wrong: None };
+        let sink = Sink::open()?;
         Ok(Self(RefCell::new(State { sink, now: None, position: 0, turn: 0 })))
     }
 
@@ -166,9 +113,7 @@ impl Output {
     fn begin(&self, from: u64, now: impl FnOnce(u32) -> Now) -> u64 {
         let state = &mut *self.0.borrow_mut();
         state.sink.clear();
-        // It is held until the person has pressed something. Refused, it
-        // stays silent, and the place heard stays where it is.
-        let _ = state.sink.context.resume();
+        state.sink.resume();
         state.now = Some(now(state.sink.rate));
         state.position = from;
         state.turn += 1;

@@ -165,7 +165,8 @@ A material of the visitor's own is a file, not a part of the map. File > New mat
 
 The game type script (Tools > Game type script, or File > Open game type script for a `.rules` file) stays open while maps come and go too. Its Save writes `rules/<name>.rules` in Unsorted, which the page keeps, and its **Open** lists the scripts there (`crates/apps/studio/src/app/browser/game_type.rs`). **Export** downloads it.
 
-A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S downloads the finished sound as a WAV (`App::mix_save` in `crates/apps/studio/src/app/browser/mix_files.rs`). Its tracks are not in it: they last as long as its tab, and closing one that was changed warns first, saved or not. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
+A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S downloads the finished sound as a WAV (`App::mix_save` in `crates/apps/studio/src/app/browser/mix_files.rs`), and a looping one as three: its start, its loop and its end. Its tracks are not in it: they last as long as its tab, and closing one that was changed warns first, saved or not. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
+
 
 ## What is kept
 
@@ -203,7 +204,7 @@ The World's tools and the game type page write the package files `h2studio` writ
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
 | A material | the native Material screen ([material.md](../studio/design/material.md)): one of the disc as a form, as nodes and as code, and one of your own as nodes or a form with its preview |
 | A model | the native Model screen ([model.md](../studio/design/model.md)): Looks, Damage and Clips. A model opens on it; a vehicle, a weapon and a character have it beside their form |
-| A sound | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own |
+| A sound | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
 | The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Light and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
 | Status bar | the page's hint, what is being read, the newest error nobody has seen |
@@ -251,6 +252,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Console | `portable-pty` | none |
 | Every take of a sound, its levels and its lip movements | their page is native (`ui::sound`) | the Preview pane plays the first take, and **Edit on tracks** opens it |
 | A sound put into the game | it is kept in a package | File > Save the sound downloads the finished WAV |
+| Recording a sound | the page has no microphone | Import a WAV or a FLAC |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
 | Windows outside the main window | no multi-viewport on one canvas | panes dock inside the page |

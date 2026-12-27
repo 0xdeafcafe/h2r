@@ -6,6 +6,7 @@
 //! Everything it does to the sound is an [`Edit`], as `mix.*`'s calls are.
 
 mod chain;
+mod line;
 mod side;
 mod tools;
 mod tracks;
@@ -17,7 +18,7 @@ use sound_edit::Project;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, Loop, On, Ripple};
 
-use crate::app::mixes::{Edit, MixAction, TrackSet};
+use crate::app::mixes::{Edit, Lines, Look, MixAction, TrackSet};
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
@@ -28,6 +29,10 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const PROPERTIES: &str = "properties";
 const MENU: &str = "##sound-menu";
+/// The key that turns a track's spectrogram on, by its words.
+const SPECTROGRAM: &str = "The picked track's spectrogram, or its waveform";
+/// The key of Record, by its words.
+const RECORD: &str = "The microphone, then a take, then its end";
 /// Where a sound is brought to, dBFS.
 const EVEN: f64 = -1.0;
 
@@ -61,6 +66,22 @@ impl Held {
             self.run = None;
         }
     }
+}
+
+/// Change how sound `id` is looked at: no step of Undo.
+fn look(app: &mut App, id: u64, change: impl FnOnce(&mut Look)) {
+    if let Ok(mix) = app.mixes.get_mut(id) {
+        change(&mut mix.look);
+    }
+}
+
+/// Show the spectrogram of track `track`, or its waveform again.
+fn heard(app: &mut App, id: u64, track: u64) {
+    look(app, id, |l| {
+        if !l.spectrograms.remove(&track) {
+            l.spectrograms.insert(track);
+        }
+    });
 }
 
 fn act(action: MixAction) -> Action {
@@ -264,25 +285,44 @@ impl Sound {
             }
             return;
         }
+        let taking = cx.app.mix_recorder(id).is_some_and(|r| r.is_taking());
         if pressed(ui, Key::Space) && !theirs && !kit_keys::steering() {
-            play(cx, id);
+            if taking { side::leave(cx, id) } else { play(cx, id) }
         }
         if (pressed(ui, Key::Delete) || pressed(ui, Key::Backspace)) && !theirs {
             remove(cx, id);
         }
         if io.key_shift() {
+            if pressed(ui, Key::R) && cfg!(feature = "native") {
+                side::press(cx, id);
+            }
             return;
         }
         if pressed(ui, Key::Escape) {
-            if cx.app.mix_playing() == Some(id) {
+            if cx.app.mix_recorder(id).is_some() {
+                side::leave(cx, id);
+            } else if cx.app.mix_playing() == Some(id) {
                 cx.actions.push(act(MixAction::Stop { stay: false }));
             } else if let Ok(mix) = cx.app.mixes.get_mut(id) {
                 mix.stretch = None;
                 mix.picked.clear();
+                self.view(id).drop_points();
+            }
+        }
+        if pressed(ui, Key::V) {
+            look(cx.app, id, |l| l.lines = l.lines.next());
+        }
+        if pressed(ui, Key::G) {
+            let track = cx.app.mixes.get(id).ok().and_then(|m| m.lane).or(project.tracks.first().map(|t| t.id));
+            if let Some(track) = track {
+                heard(cx.app, id, track);
             }
         }
         if pressed(ui, Key::L) {
             repeat(cx.app, id);
+        }
+        if pressed(ui, Key::J) {
+            side::join(cx, id);
         }
         if pressed(ui, Key::T) {
             ask(cx, id, Edit::AddTrack { name: None });
@@ -300,8 +340,18 @@ impl Sound {
                 ask(cx, id, tracks::change(one));
             }
         }
+        if pressed(ui, Key::P) {
+            look(cx.app, id, |l| {
+                if l.lines == Lines::None {
+                    l.lines = Lines::Clips;
+                }
+            });
+            self.view(id).add_point(cx, id, project);
+        }
+        // A picked volume point has them before the clips.
+        let points = self.view(id).has_points();
         for (key, db) in [(Key::UpArrow, 1.0), (Key::DownArrow, -1.0)] {
-            if theirs && ui.is_key_pressed(key) {
+            if theirs && !points && ui.is_key_pressed(key) {
                 ask(cx, id, tracks::change(Change::Volume { db }));
             }
         }
@@ -341,6 +391,14 @@ impl Sound {
         let [x, y] = ui.cursor_screen_pos();
         let room = cx.room;
         let reading = cx.app.mixes.get(id).is_ok_and(|m| m.reading() > 0);
+        let taken = cx.app.mix_recorder(id).filter(|r| r.is_taking()).map(|r| r.seconds());
+        if let Some(taken) = taken {
+            let words = format!("Recording {}", says_time((taken * 1000.0) as u64, 1000));
+            if feedback::empty(ui, "sound-recorded", Icon::Record, &words, "It is a clip as soon as it ends", Some(("End the take", "Keeps it")), room) {
+                side::leave(cx, id);
+            }
+            return;
+        }
         if reading {
             feedback::empty(ui, "sound-reading", Icon::Wave, "Reading the sound", "Its waveform shows as soon as it is read", None, room);
         } else if feedback::empty(ui, "sound-import", Icon::Wave, "Drop a sound here", "A WAV or a FLAC, or a sound from the Library", Some(("Import", "Picks a file")), room) {
@@ -366,7 +424,9 @@ impl Screen for Sound {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let Page::Doc(Doc::Sound(id)) = cx.page else { return };
         let ui = cx.ui;
-        self.views.retain(|v, _| cx.app.mixes.get(*v).is_ok());
+        for (gone, _) in self.views.extract_if(.., |v, _| cx.app.mixes.get(*v).is_err()) {
+            cx.studio.map_list.forget(cx.gpu, &tracks::picture_of(gone));
+        }
         let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
         let theirs = !project.tracks.is_empty() && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
         self.keys(cx, id, &project, theirs);
@@ -381,7 +441,8 @@ impl Screen for Sound {
         }
         if let Some(_menu) = menu::here(ui, MENU) {
             let (item, at) = self.menu;
-            self.tools.menu(cx, id, &project, item, tracks::frames(at, project.rate));
+            let point = if let Some(Item::Key(k)) = item { self.view(id).points.of(k) } else { None };
+            self.tools.menu(cx, id, &project, item, point, tracks::frames(at, project.rate));
         }
         self.held.settle(ui);
         crate::theme::settle_cursor(ui);
@@ -393,7 +454,8 @@ impl Screen for Sound {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         if let Page::Doc(Doc::Sound(id)) = cx.page {
-            self.side.draw(cx, id, &mut self.held);
+            let point = self.view(id).point();
+            self.side.draw(cx, id, point, &mut self.held);
         }
     }
 
@@ -412,7 +474,18 @@ impl Screen for Sound {
     fn status(&self, app: &App) -> Status {
         let Some(mix) = front(app).and_then(|id| app.mixes.get(id).ok()) else { return Status::default() };
         let rate = mix.rate();
+        let view = front(app).and_then(|id| self.views.get(&id));
+        let point = view.and_then(|v| v.point()).and_then(|(whose, n)| whose.line(mix.project())?.points().get(n).copied());
+        let recorder = app.mix_recorder(mix.id);
         let hint = match (&mix.stretch, mix.picked.len()) {
+            _ if recorder.is_some_and(|r| r.is_taking()) => "Recording. Shift+R, Space or Escape ends the take.".to_owned(),
+            _ if recorder.is_some() => "The microphone is on. Shift+R starts a take at the playhead, Escape turns it off.".to_owned(),
+            _ if point.is_some() => {
+                let db = point.map_or(0.0, |p| p.db);
+                let level = if db <= sound_edit::envelope::SILENT_DB { "silence".to_owned() } else { says_db(db) };
+                format!("A volume point at {level}. Drag it, or press an arrow. Delete takes it away.")
+            }
+            _ if view.is_some_and(|v| v.has_points()) => "Volume points are picked. Drag them, or press an arrow. Delete takes them away.".to_owned(),
             _ if mix.reading() > 0 => "Reading the sound.".to_owned(),
             _ if mix.project().tracks.is_empty() => "Drop a sound here, or press Import.".to_owned(),
             (Some(s), _) => {

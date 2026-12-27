@@ -4,17 +4,25 @@
 //! A number goes to the sound as it is dragged and is one step of Undo once
 //! it is let go of ([`Held`]). Words go once they are typed.
 
+mod looping;
+mod record;
+
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
-use sound_edit::envelope::{Fade, Shape};
+use sound_edit::envelope::{Envelope, Fade, Point, SILENT_DB, Shape};
 use sound_edit::fx::SourceRange;
 use sound_edit::project::{Clip, Selection, Track};
+use sound_edit::spectrogram::Scale;
 use sound_edit::{Project, Target};
 
-use super::{Held, ask, chain, edit, says_db, tracks};
-use crate::app::Action;
-use crate::app::mixes::{ClipSet, Edit, TrackSet, Whose, heard_at};
+pub(super) use looping::join;
+pub(super) use record::{leave, press};
+
+use super::{Held, ask, chain, edit, heard, look, says_db, tracks};
+use crate::app::audition::SoundInfo;
+use crate::app::{Action, tag_api};
+use crate::app::mixes::{ClipSet, Edit, LineOp, TrackSet, Whose, heard_at, rounds};
 #[cfg(feature = "native")]
 use crate::app::shell::Doc;
 use crate::ui::kit::button::{self, Button};
@@ -43,6 +51,10 @@ const REACH: [f64; 2] = [1.0, 20.0];
 
 /// How each fade climbs, in [`Shape::ALL`]'s order.
 const SHAPES: [&str; 5] = ["Straight", "As loud all through", "Soft at both ends", "Slow, then fast", "Fast, then slow"];
+
+/// How the frequencies of a spectrogram are spread, in [`Scale::ALL`]'s
+/// order.
+const SCALES: [&str; 3] = ["As they sound", "Octave by octave", "Evenly"];
 
 /// The words that are typed in a field, and whose they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,7 +88,7 @@ fn wrote(project: &Project, whose: Words, words: &str) -> Option<Edit> {
             let tag = words.replace('/', "\\");
             let was = project.target.clone();
             // The take was the other sound's.
-            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, ..was.unwrap_or_default() })))
+            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, looping: None, ..was.unwrap_or_default() })))
         }
     }
 }
@@ -130,6 +142,26 @@ fn said(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
         Shown::new(id, tip, words, w).show(ui);
     });
+}
+
+/// How many points a volume line has, with a button that takes them away.
+fn line(cx: &mut Cx<'_, '_>, id: u64, key: &str, whose: Whose, line: &Envelope) {
+    let ui = cx.ui;
+    let n = line.points().len();
+    let words = match n {
+        0 => "No points".to_owned(),
+        1 => "Clear 1 point".to_owned(),
+        n => format!("Clear {n} points"),
+    };
+    let does = "How loud it is along its length. Volume lines, over the tracks, draws it";
+    let none = (n == 0).then_some("Turn Volume lines on over the tracks and press on the line");
+    let mut hit = false;
+    land::property(ui, key, Tip::new("Volume line", does), None, |w| {
+        hit = Button::new(&format!("{key}-clear"), &words, "It is as loud all through as before them").width(w).beside_field().off(none).show(ui);
+    });
+    if hit {
+        ask(cx, id, Edit::Line(vec![(whose, LineOp::Clear)]));
+    }
 }
 
 /// The clips the pane is of: those that are picked, else those the picked
@@ -221,14 +253,74 @@ pub(super) struct Side {
     /// The bands that are folded.
     shut: BTreeSet<&'static str>,
     typed: Option<Typed>,
+    /// The sample beside the join that is looked at.
+    near: Option<usize>,
+}
+
+/// Which of the game's sound's takes it is saved over.
+fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: &SoundInfo) {
+    let takes: Vec<String> = own
+        .ranges
+        .get(now.range)
+        .into_iter()
+        .flatten()
+        .enumerate()
+        .map(|(n, p)| match &p.name {
+            Some(name) => format!("{}, {name}", n + 1),
+            None => format!("{}", n + 1),
+        })
+        .collect();
+    if takes.is_empty() {
+        return;
+    }
+    let ui = cx.ui;
+    let words: Vec<&str> = takes.iter().map(String::as_str).collect();
+    let shown = format!("{} of {}", now.permutation + 1, takes.len());
+    let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays. This one is saved over, the others stay");
+    let mut picked = None;
+    land::property(ui, "sound-into-take", tip, None, |w| picked = Combo::new("sound-into-take", tip, &shown, w).choose(ui, &words, now.permutation));
+    if let Some(permutation) = picked.filter(|n| *n != now.permutation) {
+        ask(cx, id, Edit::Target(Some(Target { permutation, ..now.clone() })));
+    }
+}
+
+/// What the path of a tag dropped on the sound's own is: a sound, or the
+/// first thing that a looping one plays round and round.
+fn dropped(cx: &Cx<'_, '_>, path: &str) -> Target {
+    let doc = cx.app.shown_tags();
+    let looping = tag_api::find_tag(doc, &format!("lsnd:{path}")).and_then(|tag| rounds(doc, tag).first().map(|r| r.into));
+    Target { looping, ..Target::new(path) }
+}
+
+/// Which of the takes that lie over one another at `clip` is heard, when it
+/// is one of several.
+fn takes(cx: &mut Cx<'_, '_>, id: u64, clip: &Clip) {
+    let Ok(mix) = cx.app.mixes.get(id) else { return };
+    let over = |c: &&Clip| c.take && c.at < clip.end() && c.end() > clip.at;
+    let track = mix.project().tracks.iter().find(|t| t.clips.iter().any(|c| c.id == clip.id));
+    let all: Vec<(u64, String)> = track.filter(|_| clip.take).into_iter().flat_map(|t| &t.clips).filter(over).map(|c| (c.id, c.name.clone())).collect();
+    if all.len() < 2 {
+        return;
+    }
+    let words: Vec<&str> = all.iter().map(|t| t.1.as_str()).collect();
+    let on = all.iter().position(|t| t.0 == clip.id).unwrap_or(0);
+    let tip = Tip::new("Take", "The takes recorded over one another here. The one that is picked is heard, and the others stay and are not");
+    if let Some(n) = land::one_of(cx.ui, "sound-clip-take", tip, &words, on) {
+        ask(cx, id, Edit::UseTake(all[n].0));
+    }
 }
 
 impl Side {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, held: &mut Held) {
+    /// The pane of sound `id`, with `point` its volume point that is picked.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, point: Option<(Whose, usize)>, held: &mut Held) {
         let (ui, room) = (cx.ui, cx.room);
         let Ok(mix) = cx.app.mixes.get(id) else { return };
         let (project, picked, stretch, lane) = (mix.project().clone(), mix.picked.clone(), mix.stretch.clone(), mix.lane);
         scroll(ui, "##sound-side", room, || {
+            self.record(cx, id);
+            if let Some((whose, n)) = point {
+                self.point(cx, id, &project, whose, n, held);
+            }
             let clips = clips(&project, &picked, stretch.as_ref());
             if !clips.is_empty() {
                 self.clips(cx, id, &clips, stretch.as_ref(), held);
@@ -237,6 +329,7 @@ impl Side {
             if let Some(track) = lane.and_then(|t| project.track(t).ok()).or(project.tracks.first()) {
                 self.track(cx, id, track, held);
             }
+            self.round(cx, id, &project, held);
             self.goes(cx, id, &project, held);
             self.heard(cx, id);
             self.whole(cx, id, &project, held);
@@ -282,6 +375,32 @@ impl Side {
         }
     }
 
+    /// The volume point that is picked.
+    fn point(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, whose: Whose, n: usize, held: &mut Held) {
+        let ui = cx.ui;
+        let Some(point) = whose.line(project).and_then(|l| l.points().get(n)).copied() else { return };
+        if !self.band(ui, "sound-point", "Volume point", "") {
+            return;
+        }
+        let to = |to: Point| Edit::Line(vec![(whose, LineOp::Move(vec![(n, to)]))]);
+        let does = "How much louder or quieter it is there. -96 is silence";
+        let level = Row { id: "sound-point-level", name: "Level", does, ends: [SILENT_DB as f32, 24.0], places: 1, unit: "dB", times: 1.0 };
+        if let Some(db) = level.show(ui, &[point.db]) {
+            cx.actions.push(edit(id, to(Point { db, ..point }), Some(held.run())));
+        }
+        let (rate, of) = (project.rate, if let Whose::Clip(clip) = whose { project.clip(clip).map_or(0, Clip::frames) } else { project.end() });
+        let tip = Tip::new("At", "When it is, from the start of its clip, or of the sound for a track's");
+        let mut at = tracks::secs(point.at, rate);
+        let mut changed = false;
+        land::property(ui, "sound-point-at", tip, None, |w| {
+            let field = Number::new("sound-point-at", tip, w).ends([0.0, tracks::secs(of, rate)]).step(0.01, 3).unit("s");
+            changed = field.show(ui, &mut at);
+        });
+        if changed && at.is_finite() {
+            cx.actions.push(edit(id, to(Point { at: tracks::frames(at, rate), ..point }), Some(held.run())));
+        }
+    }
+
     fn clips(&mut self, cx: &mut Cx<'_, '_>, id: u64, clips: &[&Clip], stretch: Option<&Selection>, held: &mut Held) {
         let ui = cx.ui;
         let [first, more @ ..] = clips else { return };
@@ -294,6 +413,7 @@ impl Side {
         let set = |set: ClipSet| Edit::Clips { clips: ids.clone(), set };
         if more.is_empty() {
             self.text(ui, "sound-clip-name", Tip::new("Name", "What it is called here"), "Its name", id, Words::Clip(first.id), &first.name);
+            takes(cx, id, first);
         }
         let gains: Vec<f64> = clips.iter().map(|c| c.gain_db).collect();
         if let Some(db) = volume("sound-clip-volume", "Louder or quieter than it came").show(ui, &gains) {
@@ -329,6 +449,7 @@ impl Side {
             ask(cx, id, set(ClipSet { mute: Some(out), ..ClipSet::default() }));
         }
         if more.is_empty() {
+            line(cx, id, "sound-clip-line", Whose::Clip(first.id), &first.volume);
             chain::draw(cx, id, Whose::Clip(first.id), &first.effects, noise(first, stretch), held);
         }
     }
@@ -353,6 +474,19 @@ impl Side {
         if check(ui, "sound-track-alone", Tip::new("Others", "Leaves out every track that is not alone"), "Play it alone", &mut alone) {
             ask(cx, id, set(TrackSet { solo: Some(alone), ..TrackSet::default() }));
         }
+        line(cx, id, "sound-track-line", Whose::Track(track.id), &track.volume);
+        let shown = cx.app.mixes.get(id).map(|m| m.look.clone()).unwrap_or_default();
+        let mut on = shown.spectrograms.contains(&track.id);
+        if check(ui, "sound-track-heard", Tip::new("Shows", "Which notes are in it, the low ones at the foot and the loud ones light"), "Its spectrogram", &mut on) {
+            heard(cx.app, id, track.id);
+        }
+        if on {
+            let tip = Tip::new("Up it goes", "How the notes are spread from its foot to its top, on every track that shows one");
+            let at = Scale::ALL.iter().position(|s| *s == shown.scale).unwrap_or(0);
+            if let Some(n) = land::choice(ui, "sound-scale", tip, &SCALES, at) {
+                look(cx.app, id, |l| l.scale = Scale::ALL[n]);
+            }
+        }
         chain::draw(cx, id, Whose::Track(track.id), &track.effects, Err("Pick a clip for this one: it learns the noise from a part of its file"), held);
     }
 
@@ -365,19 +499,31 @@ impl Side {
         let own = cx.app.mix_own(id);
         let now = project.target.clone();
         let path = now.as_ref().map_or("", |t| t.tag.as_str());
+        let looping = now.as_ref().is_some_and(|t| t.looping.is_some());
         let to = |target: Target| Edit::Target(Some(target));
         let tip = Tip::new("Sound", "The game's sound this is saved over, or the path of a new one").note("Drag another onto it from the Library");
         let mut hit = None;
         land::property(ui, "sound-into", tip, None, |width| {
-            hit = TagField { id: "sound-into", tip, icon: Icon::Sound, path, class: "snd!", missing: false, takes: &["snd!"], width, change: Mark::None, off: None }.show(ui);
+            hit = TagField { id: "sound-into", tip, icon: Icon::Sound, path, class: if looping { "lsnd" } else { "snd!" }, missing: false, takes: &["snd!", "lsnd"], width, change: Mark::None, off: None }.show(ui);
         });
         match hit {
             Some(TagHit::Pick) => cx.show_pane("library"),
+            Some(TagHit::Open) if looping => {
+                let tag = tag_api::find_tag(cx.app.shown_tags(), &format!("lsnd:{path}"));
+                cx.actions.extend(tag.map(Action::OpenTagBeside));
+            }
             Some(TagHit::Open) => cx.actions.extend(own.as_ref().map(|o| Action::OpenTagBeside(o.tag))),
             Some(TagHit::Clear) => ask(cx, id, Edit::Target(None)),
             // Its kind, distances and pitch are its own again.
-            Some(TagHit::Drop(path)) => ask(cx, id, to(Target::new(&path))),
+            Some(TagHit::Drop(path)) => {
+                let target = dropped(cx, &path);
+                ask(cx, id, to(target));
+            }
             None => {}
+        }
+        if let Some(now) = now.as_ref().filter(|_| looping) {
+            self.goes_round(cx, id, now, own.as_ref().map(|o| &o.info));
+            return;
         }
         let Some(own) = own else {
             self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
@@ -397,34 +543,13 @@ impl Side {
         } else if ranges > 1 {
             land::say(ui, Level::Warning, "A sound with more than one pitch range is not saved over");
         }
-        let takes: Vec<String> = own
-            .info
-            .ranges
-            .get(now.range)
-            .into_iter()
-            .flatten()
-            .enumerate()
-            .map(|(n, p)| match &p.name {
-                Some(name) => format!("{}, {name}", n + 1),
-                None => format!("{}", n + 1),
-            })
-            .collect();
-        if !takes.is_empty() {
-            let words: Vec<&str> = takes.iter().map(String::as_str).collect();
-            let shown = format!("{} of {}", now.permutation + 1, takes.len());
-            let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays. This one is saved over, the others stay");
-            let mut picked = None;
-            land::property(ui, "sound-into-take", tip, None, |w| picked = Combo::new("sound-into-take", tip, &shown, w).choose(ui, &words, now.permutation));
-            if let Some(permutation) = picked.filter(|n| *n != now.permutation) {
-                ask(cx, id, to(Target { permutation, ..now.clone() }));
-            }
-        }
+        take(cx, id, &now, &own.info);
         self.kind(cx, id, &now, Some(&own.info), held);
     }
 
     /// What kind of sound it is, how far it is heard and how its pitch
     /// varies. A field left alone keeps what the game's sound has.
-    fn kind(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&crate::app::audition::SoundInfo>, held: &mut Held) {
+    fn kind(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>, held: &mut Held) {
         use ::workspace::import::{DEFAULT_CLASS, class_name, class_of};
         let ui = cx.ui;
         let to = |target: Target| Edit::Target(Some(target));

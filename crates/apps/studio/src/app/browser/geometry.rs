@@ -6,7 +6,6 @@ use map::TagId;
 
 use super::App;
 use super::bsp_areas::{AreaAction, AreaMode};
-use super::modeling::Modeling;
 use super::package_doc;
 use crate::web::start::{Ask, Lay};
 
@@ -40,7 +39,7 @@ impl App {
         self.bsp = Default::default();
         self.surgery = Default::default();
         self.reads = Default::default();
-        self.modeling = Modeling { allow_unverified: self.modeling.allow_unverified, ..Modeling::default() };
+        self.modeling.forget();
     }
 
     /// Done and Escape: back to Select. The open areas and their edits stay.

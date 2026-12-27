@@ -199,6 +199,57 @@ fn a_seam_hides_the_jump_back() {
 }
 
 #[test]
+fn a_join_that_jumps_is_told_from_one_that_does_not() {
+    // A period is four blocks: ten of them, and a quarter more.
+    let wave = sine(1, 44_100, 44_100.0 / 256.0, 10_000.0, 6000);
+    let (mut p, pool) = open(&wave);
+    for (len, clicks) in [(2560, false), (2624, true)] {
+        p.loop_points = Some(Loop { from: 0, to: len });
+        let parts = loop_parts(&p, &pool, &out(44_100, 1), 0.0).unwrap();
+        let join = parts.join(5.0);
+        assert_eq!(join.samples.len(), 440);
+        assert_eq!(
+            join.samples[219],
+            f32::from(*parts.body.pcm.last().unwrap()) / 32768.0
+        );
+        assert_eq!(join.samples[220], f32::from(parts.body.pcm[0]) / 32768.0);
+        assert_eq!(
+            join.clicks(),
+            clicks,
+            "{len}: a jump of {} by steps of {}",
+            join.jump,
+            join.usual
+        );
+    }
+    // No more on each side than there is.
+    p.loop_points = Some(Loop { from: 0, to: 64 });
+    let parts = loop_parts(&p, &pool, &out(44_100, 1), 0.0).unwrap();
+    assert_eq!(parts.join(5.0).samples.len(), 128);
+}
+
+#[test]
+fn one_mix_is_cut_at_every_loop_as_the_project_is() {
+    let wave = sine(2, 44_100, 300.0, 10_000.0, 6000);
+    let (mut p, pool) = open(&wave);
+    let all = LoopMix::new(
+        play(Mixer::new(&p, &pool).unwrap(), Mixer::frames),
+        p.rate,
+        &out(44_100, 2),
+    )
+    .unwrap();
+    for (from, to, seam) in [(0, 2560, 0.0), (1300, 3860, 10.0), (4000, 9000, 5.0)] {
+        let points = Loop { from, to };
+        p.loop_points = Some(points);
+        assert_eq!(
+            all.cut(points, seam),
+            loop_parts(&p, &pool, &out(44_100, 2), seam)
+        );
+    }
+    p.seam_ms = 10_001.0;
+    assert!(p.check().unwrap_err().contains("seam_ms"));
+}
+
+#[test]
 fn a_loop_past_the_end_of_the_sound_is_filled_with_silence() {
     let (mut p, pool) = open(&sine(2, 44_100, 300.0, 10_000.0, 100));
     p.loop_points = Some(Loop { from: 0, to: 640 });
@@ -213,10 +264,18 @@ fn a_loop_past_the_end_of_the_sound_is_filled_with_silence() {
 fn a_mixer_that_is_playing_mixes_down_as_its_project_does_and_plays_on() {
     let (mut project, pool) = open(&sine(1, 22_050, 440.0, 8_000.0, 4_000));
     let clip = project.tracks[0].clips[0].id;
-    project.clip_mut(clip).unwrap().effects.insert(crate::fx::Effect::Reverse, None).unwrap();
+    project
+        .clip_mut(clip)
+        .unwrap()
+        .effects
+        .insert(crate::fx::Effect::Reverse, None)
+        .unwrap();
     let mut mixer = Mixer::begin(&project, &pool).unwrap();
     mixer.seek(700).unwrap();
     let made = mixdown_of(&mixer, None, &out(22_050, 1)).unwrap();
-    assert_eq!(made, mixdown(&project, &pool, None, &out(22_050, 1)).unwrap());
+    assert_eq!(
+        made,
+        mixdown(&project, &pool, None, &out(22_050, 1)).unwrap()
+    );
     assert_eq!(mixer.position(), 700);
 }

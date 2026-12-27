@@ -15,13 +15,13 @@ pub(super) fn stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Sound".into())
 }
 
-fn leaf(tag: &str) -> &str {
+pub(super) fn leaf(tag: &str) -> &str {
     tag.rsplit('\\').next().unwrap_or(tag)
 }
 
 /// A document's name for a sound: its own name and a mark of its samples, so
 /// one name is one sound in every document, and a file's name too.
-fn key_of(name: &str, wave: &Wave) -> String {
+pub(super) fn key_of(name: &str, wave: &Wave) -> String {
     let mark = content_hash::Sha256::of(&wave.to_wav()).to_string();
     format!("{}-{}", super::super::slug::slug_of(name), &mark[..8])
 }

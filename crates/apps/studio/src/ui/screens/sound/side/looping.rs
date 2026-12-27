@@ -1,0 +1,173 @@
+//! The loop of a sound, in the pane at the right: where it goes round, where
+//! its end meets its start, drawn sample by sample, and which track of a
+//! looping sound it goes into.
+
+use sound_edit::project::Loop;
+use sound_edit::{Project, Target};
+
+use super::{Side, said};
+use crate::app::audition::SoundInfo;
+use crate::app::mixes::{Edit, MixAction, Round, rounds};
+use crate::app::tag_api;
+use crate::ui::kit::button::Button;
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::Number;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::plot::{Level as At, Plot, Point};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::space;
+use crate::ui::kit::touch::end_at;
+use crate::ui::screens::sound::{Held, act, ask, edit, tracks};
+use crate::ui::screens::world::land;
+use crate::ui::shell::Cx;
+
+/// How much is drawn on each side of the join, ms: about as much as a click
+/// is heard in.
+const NEAR_MS: f64 = 5.0;
+const PLOT_H: f32 = 112.0;
+/// The longest blend its field goes to, ms.
+const LONGEST: f32 = 1000.0;
+
+/// What of a looping sound is where, as the page says when no part of the
+/// sound is marked.
+const UNMARKED: &str = "Shift and a drag on the ruler marks the part that goes round. I and O set its ends at the playhead";
+
+/// Plays the join, or stops it.
+pub(in crate::ui::screens::sound) fn join(cx: &mut Cx<'_, '_>, id: u64) {
+    let on = cx.app.mix_joining(id);
+    cx.actions.push(act(if on { MixAction::Stop { stay: false } } else { MixAction::Join(id) }));
+}
+
+/// The last part of a path.
+fn leaf(path: &str) -> &str {
+    path.rsplit('\\').next().unwrap_or(path)
+}
+
+impl Side {
+    /// The part that goes round, when there is one or should be.
+    pub(super) fn round(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held) {
+        let ui = cx.ui;
+        let goes = project.target.as_ref().is_some_and(|t| t.looping.is_some());
+        if !(goes || project.loop_points.is_some()) || !self.band(ui, "sound-loop", "Loop", "") {
+            return;
+        }
+        let Some(points) = project.loop_points else {
+            land::say(ui, Level::Info, UNMARKED);
+            return;
+        };
+        let rate = project.rate;
+        let end = tracks::secs(project.end().max(points.to), rate);
+        for (key, name, does, from) in [
+            ("sound-loop-from", "Goes round from", "What is before it is the start, which plays once", true),
+            ("sound-loop-to", "Up to", "What is after it is the end, which plays once when the loop is stopped", false),
+        ] {
+            let tip = Tip::new(name, does).key(Bound::Panel(if from { "The part that repeats starts here" } else { "The part that repeats ends here" }));
+            let mut at = tracks::secs(if from { points.from } else { points.to }, rate);
+            let mut changed = false;
+            land::property(ui, key, tip, None, |w| changed = Number::new(key, tip, w).ends([0.0, end]).step(0.001, 3).unit("s").show(ui, &mut at));
+            if changed && at.is_finite() {
+                let at = tracks::frames(at, rate);
+                let to = if from { Loop { from: at.min(points.to - 1), ..points } } else { Loop { to: at.max(points.from + 1), ..points } };
+                cx.actions.push(edit(id, Edit::Repeat(Some(to)), Some(held.run())));
+            }
+        }
+        let tip = Tip::new("Blend", "How long its end turns into its start, so the jump back is not heard. The longer, the softer");
+        let mut blend = project.seam_ms as f32;
+        let was = (blend != 0.0).then_some("None");
+        let mut changed = false;
+        if land::property(ui, "sound-loop-blend", tip, was, |w| changed = Number::new("sound-loop-blend", tip, w).ends([0.0, LONGEST]).step(1.0, 0).unit("ms").show(ui, &mut blend)) {
+            ask(cx, id, Edit::Seam(0.0));
+        } else if changed && blend.is_finite() {
+            cx.actions.push(edit(id, Edit::Seam(f64::from(blend)), Some(held.run())));
+        }
+        self.join(cx, id);
+        let on = cx.app.mix_joining(id);
+        let (icon, words, does) = if on { (Icon::Stop, "Stop", "Goes back to where the playhead was") } else { (Icon::Repeat, "Hear the join", "The end of the loop into its start, over and over") };
+        let mut hit = false;
+        land::acts(ui, |w| hit = Button::new("sound-loop-hear", words, does).icon(icon).key(Bound::Panel("Hear the loop join, or stop")).width(w).show(ui));
+        if hit {
+            join(cx, id);
+        }
+    }
+
+    /// The end of the loop beside its start, as they are saved, and whether
+    /// the jump is heard.
+    fn join(&mut self, cx: &mut Cx<'_, '_>, id: u64) {
+        let ui = cx.ui;
+        let Some(parts) = cx.app.mixes.get_mut(id).ok().and_then(|m| m.parts()) else {
+            land::say(ui, Level::Info, "Working out how it joins");
+            return;
+        };
+        let join = parts.join(NEAR_MS);
+        let first = join.samples.len() / 2;
+        let ms = |n: usize| (n as f32 - first as f32) * 1000.0 / parts.body.rate as f32;
+        let points: Vec<Point> = join.samples.iter().enumerate().map(|(n, &y)| Point { x: ms(n), y, within: None, marked: n == first }).collect();
+        let loudest = join.samples.iter().fold(0.01f32, |a, s| a.max(s.abs()));
+        let plot = Plot {
+            id: "sound-loop-join",
+            name: "The join",
+            does: "The last of the loop and then the first of it, sample by sample. The gold dot is where it goes back",
+            points: &points,
+            others: &[],
+            level: Some(At { at: 0.0, name: "" }),
+            ends: Some([-loudest, loudest]),
+            value: &|v| format!("{v:.2}"),
+            said: &|n| join.samples.get(n).map(|s| format!("{:+.2} ms: {s:.3}", ms(n))).unwrap_or_default(),
+            feet: ["The end", "The start"],
+        };
+        let [x, y] = ui.cursor_screen_pos();
+        let w = ui.content_region_avail()[0] - 2.0 * space::ICON;
+        ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
+        if let Some(n) = plot.show(ui, [w.max(1.0), PLOT_H], self.near.filter(|n| *n < points.len())).picked {
+            self.near = Some(n);
+        }
+        end_at(ui, [x, y + PLOT_H + 2.0 * space::ICON]);
+        if join.clicks() {
+            land::say(ui, Level::Warning, "It clicks where it goes back. A longer blend hides that, or an end where the sound is as it is at its start");
+        } else {
+            land::say(ui, Level::Info, "It goes back without a click");
+        }
+    }
+
+    /// The track of a looping sound that `now` says.
+    pub(super) fn goes_round(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) {
+        let ui = cx.ui;
+        let tag = tag_api::find_tag(cx.app.shown_tags(), &format!("lsnd:{}", now.tag));
+        let all: Vec<Round> = tag.map(|tag| rounds(cx.app.shown_tags(), tag)).unwrap_or_default();
+        let on = all.iter().position(|r| Some(r.into) == now.looping);
+        let Some(on) = on else {
+            // It says why.
+            let why = cx.app.loop_round(now).err().unwrap_or_default();
+            land::say(ui, Level::Warning, &format!("{}. Open the level that has it to save over it", sentence(&why)));
+            return;
+        };
+        if all.len() > 1 {
+            let words: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
+            let tip = Tip::new("Track", "A looping sound plays all its tracks at once. The alternate is what a script of the level turns it to");
+            if let Some(n) = land::choice(ui, "sound-into-round", tip, &words, on) {
+                ask(cx, id, Edit::Target(Some(Target { looping: Some(all[n].into), permutation: 0, ..now.clone() })));
+            }
+        }
+        if let Some(own) = own {
+            super::take(cx, id, now, own);
+        }
+        let doc = cx.app.shown_tags();
+        let names = all[on].pieces.map(|p| p.and_then(|t| doc.tag(t)).map_or_else(|| "None".to_owned(), |t| leaf(&t.name).to_owned()));
+        for (shown, (key, words, does)) in names.iter().zip([
+            ("sound-into-start", "Start is", "The sound that what is before the loop is saved over"),
+            ("sound-into-loop", "Loop is", "The sound that the loop is saved over"),
+            ("sound-into-end", "End is", "The sound that what is after the loop is saved over"),
+        ]) {
+            said(ui, key, Tip::new(words, does), shown);
+        }
+        if cfg!(not(feature = "native")) {
+            land::say(ui, Level::Info, "Save downloads its start, its loop and its end as WAVs. h2studio puts them in the game");
+        }
+    }
+}
+
+/// `why` with a capital.
+fn sentence(why: &str) -> String {
+    let mut chars = why.chars();
+    chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
+}
