@@ -34,18 +34,27 @@ pub(in crate::ui::screens) fn colour_in(ui: &Ui, id: &str, tip: Tip<'_>, value: 
 
 /// `cards` in rows of three. The one that was pressed.
 pub(in crate::ui::screens) fn cards(ui: &Ui, cards: &[Card<'_>]) -> Option<usize> {
+    cards_over(ui, cards)[0]
+}
+
+/// The same: the one that was pressed, and the one under the pointer.
+pub(super) fn cards_over(ui: &Ui, cards: &[Card<'_>]) -> [Option<usize>; 2] {
     let [x, y] = ui.cursor_screen_pos();
     let gap = space::ICON;
     let w = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - (ACROSS - 1) as f32 * gap) / ACROSS as f32).floor().max(1.0);
-    let mut hit = None;
+    let [mut hit, mut over] = [None; 2];
     for (n, card) in cards.iter().enumerate() {
         ui.set_cursor_screen_pos([x + space::EDGE + (n % ACROSS) as f32 * (w + gap), y + gap + (n / ACROSS) as f32 * (SMALL[1] + gap)]);
-        if card.small(ui, w, "").clicked {
+        let on = card.small(ui, w, "");
+        if on.clicked {
             hit = Some(n);
+        }
+        if on.hovered {
+            over = Some(n);
         }
     }
     end_at(ui, [x, y + 2.0 * gap + cards.len().div_ceil(ACROSS) as f32 * (SMALL[1] + gap)]);
-    hit
+    [hit, over]
 }
 
 /// The picture of `light`, which answers the linear light at a place, 0 to 1

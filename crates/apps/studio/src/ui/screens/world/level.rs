@@ -125,6 +125,8 @@ enum Did {
     #[cfg(feature = "native")]
     Textures,
     Take(WorldTool),
+    /// Mist in one place by its id, or the one over the whole level.
+    Mist(Option<String>),
     Squad(usize),
     #[cfg(feature = "native")]
     Brush(String),
@@ -841,10 +843,7 @@ impl Level {
         let map = app.loaded_map().or_else(|| app.session.map_name()).unwrap_or("Level").to_owned();
         let words = name.unwrap_or_else(|| map.clone());
         Row::new("level-root", &words).icon(Icon::Level).note(if words == map { "" } else { &map }).tree(0, None).does("The level that is open").show(ui);
-        // The tools of the sky and of the structure are not in the browser.
-        #[cfg(feature = "native")]
         let sky = app.world_tool() == WorldTool::Sky;
-        #[cfg(feature = "native")]
         if Row::new("level-sky", "Sky and air")
             .icon(Icon::Sky)
             .tree(1, None)
@@ -855,9 +854,7 @@ impl Level {
         {
             did.push(Did::Take(WorldTool::Sky));
         }
-        #[cfg(feature = "native")]
         let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
-        #[cfg(feature = "native")]
         if Row::new("level-fog", "Fog and mist")
             .icon(Icon::Fog)
             .note(&far)
@@ -869,6 +866,8 @@ impl Level {
         {
             did.push(Did::Take(WorldTool::Fog));
         }
+        super::fog::under_the_level(ui, app, fog, |id| did.push(Did::Mist(id)));
+        // The tool of the structure is not in the browser.
         let shown = app.layers.visible(LayerId::Structure);
         let faces = format!("{} faces", theme::thousands(app.session.world().0.len()));
         let on = app.world.structure;
@@ -994,6 +993,11 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         }
         Did::Take(tool) => {
             take(app, tool);
+        }
+        Did::Mist(id) => {
+            if take(app, WorldTool::Fog) {
+                app.fog.placing.pick(id);
+            }
         }
         Did::Squad(i) => {
             if take(app, WorldTool::Squad) {
