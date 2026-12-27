@@ -46,6 +46,10 @@ struct Fake {
     version: String,
     /// Units this run leaves for a later one.
     defer: Vec<String>,
+    /// The units this run is for; all with none.
+    only: Vec<String>,
+    /// A unit no run but another one's input gives.
+    kept_unit: Option<String>,
     ran: RefCell<Vec<String>>,
 }
 
@@ -63,6 +67,8 @@ impl Fake {
             kept: false,
             version: "1".into(),
             defer: Vec::new(),
+            only: Vec::new(),
+            kept_unit: None,
             ran: RefCell::new(Vec::new()),
         }
     }
@@ -115,7 +121,15 @@ impl Converter for Fake {
     }
 
     fn defers(&self, unit: &Unit) -> bool {
-        self.defer.contains(&unit.name)
+        self.defer.contains(&unit.name) || !self.again(&unit.name)
+    }
+
+    fn again(&self, unit: &str) -> bool {
+        self.only.is_empty() || self.only.iter().any(|u| u == unit)
+    }
+
+    fn keeps(&self, unit: &str) -> bool {
+        self.kept_unit.as_deref() == Some(unit)
     }
 
     fn convert(
@@ -348,6 +362,46 @@ fn a_missing_partial_output_retries_once_even_if_the_key_is_unchanged() {
     assert_eq!(run(&data, &p, &conv, false).not_retried, 2);
     assert!(conv.take_ran().is_empty());
     let _ = std::fs::remove_dir_all(&data);
+}
+
+/// A forced run for one unit converts that one again and leaves the stamps
+/// of the rest: they are not converted next time either.
+#[test]
+fn a_run_for_one_unit_leaves_the_rest_as_they_were() {
+    let d = temp("only");
+    let (data, out) = (d.join("data"), d.join("out"));
+    let p = package("converter = \"fake\"\n");
+    let mut conv = Fake::new(&out, &[("a10", "k"), ("b30", "k"), ("c10", "k")]);
+    conv.fail = vec!["b30".into(), "c10".into()];
+    run(&data, &p, &conv, false);
+    conv.take_ran();
+    conv.fail.clear();
+    conv.only = vec!["b30".into()];
+    let one = run(&data, &p, &conv, true);
+    assert_eq!((conv.take_ran(), one.ran.len()), (vec!["b30".to_owned()], 1));
+    conv.only.clear();
+    let after = run(&data, &p, &conv, false);
+    assert!(conv.take_ran().is_empty(), "nothing else was forgotten");
+    assert_eq!((after.held, after.not_retried), (2, 1));
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A unit whose input this run was not told of is still done when a run
+/// that knows of it comes round.
+#[test]
+fn a_unit_another_run_knows_of_keeps_its_stamp() {
+    let d = temp("keeps");
+    let (data, out) = (d.join("data"), d.join("out"));
+    let p = package("converter = \"fake\"\n");
+    let both = Fake::new(&out, &[("a10", "k"), ("mine", "k")]);
+    run(&data, &p, &both, false);
+    let mut one = Fake::new(&out, &[("a10", "k")]);
+    one.kept_unit = Some("mine".into());
+    run(&data, &p, &one, false);
+    both.take_ran();
+    assert_eq!(run(&data, &p, &both, false).held, 2);
+    assert!(both.take_ran().is_empty());
+    let _ = std::fs::remove_dir_all(&d);
 }
 
 #[test]

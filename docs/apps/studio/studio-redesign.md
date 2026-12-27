@@ -1192,8 +1192,9 @@ describes.
   `halo1` and `map-pack` take none (a setting is an error). A key the converter does not know is an error.
 - **The run** is `workspace::convert(data, packages, converters, force,
   say)`. A `workspace::Converter` finds its input (the disc beside the
-  game disc), lists its units (the Halo 1 store import and the Map Pack are
-  one unit each) and converts the ones it is given, saying each as it
+  game disc), lists its units (the Halo 1 disc with the folders beside the game
+  disc is one, each folder of Halo 1 maps found elsewhere is one, and the Map
+  Pack is one) and converts the ones it is given, saying each as it
   finishes. Its own lines go through the run's `say`, never to stdout or
   stderr, since `h2 import`'s screen may own the terminal. The converters
   include Halo 1, Halo 3, the Map Pack and the Halo 2 Vista maps
@@ -1213,6 +1214,12 @@ describes.
   `Converted::again` counts the units to convert that were converted
   before (a stamp line or their output in place): a part with none is
   `new`, else `stale`.
+- **A few levels.** A run for some levels (`ark_install::Ark::only`) is a forced
+  run whose converter forgets only their stamps (`Converter::again`) and defers
+  the rest. Halo 3's units are its levels. For Halo 1 each level asked for is a
+  unit of that run. A unit whose input a run does not know of keeps its stamp
+  (`Converter::keeps`): `h2 play` does not know of the folders added in Studio.
+  `workspace::Told` hears each level as it starts.
 - **Deferred.** A converter may leave a unit it is to convert for a later
   run (`Converter::defers`): the unit is listed in `Converted::deferred`,
   is neither converted nor counted in `to_convert`, and its stamp line is

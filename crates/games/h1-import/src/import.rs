@@ -860,6 +860,8 @@ pub fn import_discs_progress(
         };
         let report = cx.source();
         // The full lines are the log's; the console gets the short one.
+        let steps = &report.stages;
+        log.borrow_mut().push(crate::console::took(steps.assets.time + steps.objects.time + steps.level.time));
         log.borrow_mut().push(report.line());
         log.borrow_mut().push(report.stages_line());
         say(report.console_line());

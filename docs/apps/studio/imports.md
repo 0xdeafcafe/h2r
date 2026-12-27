@@ -84,7 +84,7 @@ each map's `title` and `group`.
 |---|---|---|
 | `imports.convert {game, source}` | Runs the installer over the source as the background job `install-content`: every map of it that is new or stale | **Convert**, **Update**, **Try again** |
 | `imports.convert {…, force: true}` | The same, and every unit converts again (`Ark::force`, the `force` job parameter) | **Do all again** |
-| `imports.convert {game, map}` | Converts the source that holds the map | |
+| `imports.convert {game, map}` | Converts that level and no other (`Ark::only`, the `levels` job parameter), again if it failed before | **Convert it**, **Try again**, **Convert it again** on a level |
 | `imports.open {game, map}` | Opens the converted level from its tag store and Halo 2's shared maps (`App::open_store_level`) | **Open** |
 | `imports.view {open, game, query, problems, map, log}` | Brings the Games page to the front, and sets what it shows: the first of that game's discs and folders, the search, only the games that need something, the level that is picked, the log | |
 | `imports.list`, `imports.log` | The state, the gaps and the log | |
@@ -94,9 +94,8 @@ too. `chain.layout {drawer: "imports"}` is refused: Games is a page, not a pane.
 
 `imports.convert` is refused while another install runs, for a source up to
 date without `force`, and for a game the disc folder holds no source of.
-`games.convert` waits its turn instead. An install cannot stop part way. A map
-is not converted alone: the converters work per source, and skip every map
-already stamped under the current converter.
+`games.convert` waits its turn instead. An install cannot stop part way. The
+Map Pack and Halo 2 for Windows convert whole, and refuse a `map`.
 
 `imports.view {log: true}` is refused for Campaign Evolved: it has no
 conversion log, and an import's progress is `campaign-evolved.import.progress`.
@@ -106,11 +105,9 @@ The params and answers are in
 
 ## Not built
 
-A Halo 1 or Halo 3 conversion of one map alone, a per-map stale state from the
-converter's own stamp (a source's state stands for its maps), the loss list for
-Halo 1 (its converter records errors only), and a title for a map the table does
-not know beyond its prettified stem (the scenario's own name is not read) are
-not built.
+The loss list for Halo 1 (its converter records errors only), and a title for a
+map the table does not know beyond its prettified stem (the scenario's own name
+is not read).
 
 ## Campaign Evolved
 

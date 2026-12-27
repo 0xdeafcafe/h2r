@@ -3,7 +3,7 @@
 use dear_imgui_rs::{Key as K, MouseButton, StyleVar};
 
 use super::{Ask, Games, pressed};
-use crate::app::games::{Level, LevelState, Row, State};
+use crate::app::games::{Level, LevelState, Row, State, What};
 use crate::app::imports_titles::Group;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::card::Shown;
@@ -76,13 +76,18 @@ impl Levels {
             return Some(Ask::Level(Some(level.stem.clone())));
         }
         let level = all.get(at?)?;
+        if pressed(ui, K::U)
+            && let Some((_, _, what)) = convert_one(row, level)
+        {
+            return Some(Ask::Convert(row.id.clone(), what));
+        }
         pressed(ui, K::Enter).then(|| Ask::Open(row.id.clone(), Some(level.stem.clone())))
     }
 }
 
 /// A level's picture, from its game's own files.
 pub(super) fn picture(cx: &mut Cx<'_, '_>, row: &Row, level: &Level) -> Option<Shown> {
-    let pic = cx.app.level_picture(&row.path, &level.stem).cloned()?;
+    let pic = cx.app.level_picture(&row.path, &level.file).cloned()?;
     let on = cx.studio.map_list.picture(cx.gpu, &format!("games-{}-{}", row.id, level.stem), &pic)?;
     Some((on, [pic.width, pic.height]))
 }
@@ -185,6 +190,11 @@ impl Games {
             if MenuRow::new("games-level-open", "Open").icon(Icon::Level).does("Opens the level").key(Bound::Own("Return")).off(shut).show(ui) {
                 ask = Some(open());
             }
+            if let Some((words, does, what)) = convert_one(row, level) {
+                if MenuRow::new("games-level-convert", words).icon(Icon::Repeat).does(does).key(convert_key(level)).show(ui) {
+                    ask = Some(Ask::Convert(row.id.clone(), what));
+                }
+            }
             if MenuRow::new("games-level-left-out", "What was left out").icon(Icon::Remove).does("Lists what the conversion left out of it").show(ui) {
                 ask = Some(Ask::Show(super::LEFT_OUT));
             }
@@ -198,6 +208,27 @@ impl Games {
         }
         ask
     }
+}
+
+/// The way to convert `level` of `row` by itself, in words, what it does,
+/// and what is asked for; none for one that is not converted, or not alone.
+pub(super) fn convert_one(row: &Row, level: &Level) -> Option<(&'static str, &'static str, What)> {
+    let one = || What::levels([level.stem.as_str()]);
+    if !row.by_level() {
+        return None;
+    }
+    Some(match level.state {
+        LevelState::Waits => ("Convert it", "Converts this level, and leaves the rest", one()),
+        LevelState::Older => ("Update it", "Makes this level again with what this ick has learned", one()),
+        LevelState::Failed | LevelState::Alone => ("Try again", "Converts this level again, and leaves the rest", one()),
+        LevelState::Opens => ("Convert it again", "Makes this level again from the start. The one you have opens until then", What { again: true, ..one() }),
+        LevelState::Now | LevelState::InGame => return None,
+    })
+}
+
+/// Its key, but for one that opens: that is asked for on purpose.
+pub(super) fn convert_key(level: &Level) -> Bound {
+    if level.state == LevelState::Opens { Bound::None } else { Bound::Own("U") }
 }
 
 /// What leaves a level that failed out of the count, or takes it back in.

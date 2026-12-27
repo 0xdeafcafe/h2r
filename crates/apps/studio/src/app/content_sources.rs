@@ -8,12 +8,14 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use ark_install::discovery::Snapshot;
 use cmd_import::{Install, Installer, Kind, Source, Status};
 use serde_json::{Value, json};
 
+use super::games::What;
+use super::imports_titles::Group;
 use super::level_catalog::OpenWith;
 use super::map_pack::Picture;
 use super::store_levels::{self, FromStore, StoreLevels};
@@ -98,6 +100,10 @@ pub struct Progress {
     pub total: u64,
     /// The installer's last line.
     pub line: String,
+    /// The levels it is to convert, where that is known.
+    pub todo: Vec<(String, Group)>,
+    /// Each level as the converter started it, and when.
+    pub starts: Vec<(String, Instant)>,
     /// Set when the job ends: `Ok` with its closing lines, or why it failed.
     pub finished: Option<Result<Vec<String>, String>>,
 }
@@ -157,14 +163,22 @@ pub fn source_id(s: &Source) -> String {
 pub fn opens(kind: Kind) -> Result<(), &'static str> {
     match kind {
         Kind::Halo2Xbox | Kind::Halo2XboxDlc | Kind::MapPack | Kind::Halo1Xbox | Kind::Halo1Ce => Ok(()),
-        Kind::Halo1Pc => Err(
-            "ick reads Halo 1 Xbox and Custom Edition maps, not retail Halo PC ones; Install converts them for the game",
-        ),
+        Kind::Halo1Pc => Err("These are the maps of the first Halo for Windows. ick reads those of Halo Custom Edition, which has the same levels"),
         // Opened from the imported store, as the game builds it
         // (`app::store_levels`); a level not imported says so on its card.
         Kind::Halo3Xbox | Kind::Halo3XboxDlc => Ok(()),
         Kind::Halo2Vista => Err("ick does not read Halo 2 Vista maps; Install converts them for the game"),
     }
+}
+
+/// Whether the levels of a kind can be converted one by one.
+pub fn by_level(kind: Kind) -> bool {
+    matches!(kind, Kind::Halo1Xbox | Kind::Halo1Ce | Kind::Halo3Xbox | Kind::Halo3XboxDlc)
+}
+
+/// Whether the map file `map` of `s` is the level `stem` of its store.
+fn holds(s: &Source, map: &str, stem: &str) -> bool {
+    map.eq_ignore_ascii_case(stem) || super::imports::store_game(s.kind.game()).is_some_and(|g| super::imports::stem_in(g, map) == stem)
 }
 
 /// The worker: look now, then every [`RESCAN`], and send a look whose
@@ -461,21 +475,25 @@ impl App {
     /// Install `id` as a console job; its id. Refused while another install
     /// runs, for a source not supported or already up to date.
     pub fn content_install(&mut self, id: &str) -> Result<u64, String> {
-        self.content_install_with(id, false)
+        self.content_install_with(id, &What::rest())
     }
 
-    /// [`Self::content_install`], converting every unit again when `force`
-    /// (Games' Convert again); a source up to date is then
-    /// accepted.
-    pub fn content_install_with(&mut self, id: &str, force: bool) -> Result<u64, String> {
-        self.content_check(id, force)?;
-        let params = if force { json!({"source": id, "force": "true"}) } else { json!({"source": id}) };
+    /// [`Self::content_install`] for `what` of it. All of it again, or some
+    /// of its levels, is also done with a source that is up to date.
+    pub fn content_install_with(&mut self, id: &str, what: &What) -> Result<u64, String> {
+        self.content_check(id, what)?;
+        let mut params = json!({"source": id});
+        if what.again {
+            params["force"] = json!("true");
+        }
+        if !what.levels.is_empty() {
+            params["levels"] = json!(what.levels.iter().cloned().collect::<Vec<_>>().join(","));
+        }
         self.start_job(super::jobs::INSTALL_CONTENT, &params)
     }
 
-    /// Why `id` cannot install now, if it cannot; else the source. `force`
-    /// accepts a source that is up to date.
-    fn content_check(&self, id: &str, force: bool) -> Result<Source, String> {
+    /// Why `what` of `id` cannot install now, if it cannot; else the source.
+    fn content_check(&self, id: &str, what: &What) -> Result<Source, String> {
         if let Some(p) = self.content_progress() {
             return Err(format!("{} is installing (job {})", p.source, p.job));
         }
@@ -483,7 +501,16 @@ impl App {
         if s.kind.status() == Status::Unsupported {
             return Err(format!("{}: not supported yet", s.kind.label()));
         }
-        if !force && self.content_state(&s) == "installed" {
+        if s.kind == Kind::Halo1Pc {
+            return Err(opens(s.kind).unwrap_err().to_owned());
+        }
+        if !what.levels.is_empty() && !by_level(s.kind) {
+            return Err(format!("{} is converted whole, not level by level", s.kind.label()));
+        }
+        if let Some(none) = what.levels.iter().find(|l| !s.maps.iter().any(|m| holds(&s, m, l))) {
+            return Err(format!("{} holds no level {none}", s.kind.label()));
+        }
+        if *what == What::rest() && self.content_state(&s) == "installed" {
             return Err(format!("{} is installed and up to date", s.kind.label()));
         }
         Ok(s)
@@ -495,11 +522,12 @@ impl App {
         &mut self,
         id: &str,
         job: u64,
-        force: bool,
+        what: &What,
     ) -> Result<(Source, Arc<Snapshot>, PathBuf, Arc<Mutex<Progress>>), String> {
-        let s = self.content_check(id, force)?;
+        let s = self.content_check(id, what)?;
         let snapshot = self.content().map(|f| f.snapshot.clone()).ok_or("the disc folder has not been read yet")?;
         let progress = Arc::new(Mutex::new(Progress {
+            todo: self.games_todo(&source_id(&s), what),
             source: source_id(&s),
             job,
             ..Progress::default()

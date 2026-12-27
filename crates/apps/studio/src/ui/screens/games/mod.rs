@@ -21,7 +21,7 @@ use dear_imgui_rs::{Key as K, Ui};
 
 use super::model::free;
 use crate::app::frame::plural;
-use crate::app::games::{Next, Row, Show, State};
+use crate::app::games::{Next, Row, Show, State, What};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
 use crate::ui::controls;
@@ -71,6 +71,12 @@ fn pressed(ui: &Ui, key: K) -> bool {
     ui.is_key_pressed_with_repeat(key, false)
 }
 
+/// What Try again does to a game: the levels that failed and no others.
+/// One that stopped goes on from where it was.
+fn again(row: &Row) -> What {
+    What::levels(row.failed().map(|l| l.stem.clone()))
+}
+
 /// What a part of the page asks the page for. A game is by its row's id.
 #[derive(Clone, Debug, PartialEq)]
 enum Ask {
@@ -85,8 +91,8 @@ enum Ask {
     Do(String, Next),
     /// A level of it, or the one that was open last.
     Open(String, Option<String>),
-    /// Convert it, or with true all of it again.
-    Convert(String, bool),
+    /// Convert this much of it.
+    Convert(String, What),
     TakeOff(String),
     PutBack,
     Reveal(PathBuf),
@@ -244,10 +250,10 @@ impl Games {
             }
         }
         if pressed(ui, K::U) && matches!(row.next(), Some(Next::Convert | Next::Update)) {
-            return Some(Ask::Convert(id(), false));
+            return Some(Ask::Convert(id(), What::rest()));
         }
         if pressed(ui, K::R) && matches!(row.state, State::Failed | State::Stopped(_)) {
-            return Some(Ask::Convert(id(), false));
+            return Some(Ask::Convert(id(), again(&row)));
         }
         (pressed(ui, K::Delete) || pressed(ui, K::Backspace)).then(|| Ask::TakeOff(id()))
     }
@@ -274,8 +280,8 @@ impl Games {
             }
             Ask::Do(id, next) => self.do_next(cx, id, next),
             Ask::Open(id, stem) => self.open(cx, &id, stem),
-            Ask::Convert(id, again) => {
-                if let Err(why) = cx.app.games_convert(&id, again) {
+            Ask::Convert(id, what) => {
+                if let Err(why) = cx.app.games_convert(&id, what) {
                     cx.app.games.said = Some(crate::app::games::Said::Refused(why));
                 }
             }
@@ -314,7 +320,7 @@ impl Games {
         self.go = true;
         match next {
             Next::Open => self.open(cx, &id, None),
-            Next::Convert | Next::Update => self.answer(cx, Ask::Convert(id, false)),
+            Next::Convert | Next::Update => self.answer(cx, Ask::Convert(id, What::rest())),
             Next::Fix => {
                 let failed = self.row(&id).and_then(|r| r.failed().next()).map(|l| l.stem.clone());
                 if failed.is_some() {

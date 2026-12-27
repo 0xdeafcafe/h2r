@@ -57,7 +57,7 @@ places are looked in at the start and every 5 seconds.
 | **All, Need you, Ready** | Which games are listed | |
 | A game | Its levels below, its details beside | Twice: opens the level of it that was open last. Right click: what it needs, open, convert it again, its log, show it in Finder, take it off |
 | The word at the end of a row | The one thing it needs next: Open, Convert, Update, Fix, Check again, Find, Add | |
-| A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, what was left out, leave it out |
+| A level | Its state, its map file, why it failed and what was left out | Twice: opens it. Right click: open, convert it by itself, what was left out, leave it out |
 | A red line of the log | Picks its level | |
 | **Take it off the list...** | Asks, then takes the game off | Its disc, the levels converted from it and the packages stay. A line at the end of the list puts back what was taken off |
 
@@ -65,8 +65,8 @@ places are looked in at the start and every 5 seconds.
 |---|---|
 | ↑ ↓ | Through the games. → goes into the levels, where the arrows go through them; ← or Esc goes back |
 | ⏎ | What the game needs next, or opens the level |
-| U | Converts or updates, when that is what the game needs |
-| R | Tries again what failed |
+| U | Converts or updates, when that is what the game needs. On a level that does not open, or that an older ick made, only that level |
+| R | Tries again what failed, and nothing else |
 | N | The next one that needs you |
 | L, E | The log; only what went wrong in it |
 | ⌫ | Takes the game off the list |
@@ -81,7 +81,7 @@ places are looked in at the start and every 5 seconds.
 | Green | Converted, the disc is not here | Its levels | Open |
 | Ring | Not converted | How many levels, that it is done once | Convert |
 | Amber | Some converted | How many of them | Convert |
-| Blue | Converting | The share, and the level in progress | Open, for what was there before |
+| Blue | Converting | The share, the level in progress, and how long is left | Open, for what is there |
 | Ring | Next | Which game is before it | Open, for what was there before |
 | Amber | From an older ick | How many open | Update |
 | Red | Some failed | Which, why, and what to do | Fix |
@@ -90,15 +90,35 @@ places are looked in at the start and every 5 seconds.
 | Amber | Not where it was | That what was converted still opens | Find |
 | Grey | Not a game ick reads | Why | |
 
-The converter says the share and the level in progress, not which levels are
-finished, so a level that was not there before turns green when the whole game
-is done.
+A game is from an older ick when a level of it is: one whose converter had
+another version, or whose textures are gone (`ark_install::current_levels`). The
+installer may also have something to look at when no level is older, such as a
+disc that was moved; the game is Ready then.
 
 ## Converting
 
 One conversion runs at a time and it can't stop part way, so another waits its
 turn (`Games::queue`). Every game stands on Halo 2's own files: when they were
-not made yet, they are made first. A game is converted whole.
+not made yet, they are made first.
+
+| Asked for | Converts |
+|---|---|
+| **Convert**, **Convert the rest**, **Update** | The levels that are not there and those an older ick made. Two discs or folders of the same game are each done by themselves |
+| **Convert it**, **Update it** on a level | That level |
+| **Try again** | The levels that failed. After a stop, whatever is left |
+| **Convert it again** on a level, **Do all again** | That level, or all of them, from the start |
+
+A level asked for while its game waits is added to what waits.
+
+The converter says each level as it starts, so the one before it is done: it
+turns green, and the share is the levels done of those to do
+(`games::far_of`). How long is left is said from the second level on
+(`games::time_left`). Each level that waits is taken to need as long as those
+done of its kind, story or multiplayer, since a story level takes minutes and
+the others do not. After the last level the lightmaps and textures of all of
+them are finished, which has no measure: it says "Nearly done".
+
+The log has how long each level took beside its heading.
 
 | What the page says | What is true |
 |---|---|
@@ -109,8 +129,7 @@ not made yet, they are made first. A game is converted whole.
 ## A failure
 
 The banner at the top of the details says what failed, why in one sentence, and
-what to do. **Try again** converts what is left; with nothing else left it
-converts all of the game again, since one level is not converted alone.
+what to do. **Try again** converts the levels that failed and no others.
 **Leave it out** ends the red without fixing it: the level stays in the list in
 grey, and **Count it again** takes that back. **Show the log** brings the Log
 pane to the front at the level.
@@ -174,4 +193,4 @@ levels share the store's.
 | Dragging a level on to the tabs | The strip takes no levels |
 | Copying a missing `bitmaps.map` in | The banner names the file and the folder it belongs in |
 | Choosing which games of a folder to list | All are listed, and each can be taken off |
-| How long is left, and times in the log | The converter says neither |
+

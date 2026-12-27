@@ -28,12 +28,13 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use workspace::{ConvertSpec, Converter, Input, Unit};
 
-use super::{Request, Summary, converter_version, disc_and_loose_maps, import_with};
+use super::{Request, Summary, converter_version, disc_and_loose_maps, import_with_progress};
 
 /// The Halo 3 disc's name beside the Halo 2 disc.
 pub const AUTO_NAME: &str = "halo3.iso";
 
 /// The Halo 3 disc beside `game_disc`, imported into the store under `data`.
+#[derive(Default)]
 pub struct Halo3 {
     pub game_disc: PathBuf,
     pub data: PathBuf,
@@ -50,6 +51,8 @@ pub struct Halo3 {
     pub loose: Option<Vec<PathBuf>>,
     /// The maps this run leaves for a later one ([`Defer`]).
     pub defer: Defer,
+    /// Told as each map starts.
+    pub told: workspace::Told,
 }
 
 /// Which stale maps a run leaves for a later one ([`Converter::defers`];
@@ -213,6 +216,11 @@ impl Converter for Halo3 {
         self.defer.defers(&unit.name, unit.output.as_deref())
     }
 
+    /// The levels a run is for: it leaves the stamps of the rest.
+    fn again(&self, unit: &str) -> bool {
+        !matches!(&self.defer, Defer::AllBut(levels) if !levels.contains(unit))
+    }
+
     fn convert(
         &self,
         input: &Input,
@@ -299,7 +307,7 @@ impl Halo3 {
         crate::safe_out::protect(&self.game_disc);
         let content = crate::repo_root().join("content");
         let loose = self.loose_maps();
-        import_with(
+        import_with_progress(
             &Request {
                 iso: &h3_import::DiscRef::Path(h3.to_owned()),
                 loose: &loose,
@@ -312,6 +320,7 @@ impl Halo3 {
             },
             console,
             &mut |s| say(format!("halo3: {s}")),
+            &mut |done, total, map| self.told.starts(done, total, map),
         )
     }
 }

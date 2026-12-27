@@ -105,6 +105,12 @@ pub fn map_line(stem: &str, time: Duration, new: usize, reused: usize, errors: u
     format!("{stem}: {}, new {new}, reused {reused}, {errors} error(s); {result}", seconds(time))
 }
 
+/// The line of a level's part of the log that says how long it took, which
+/// Studio shows beside the level's heading.
+pub fn took(time: Duration) -> String {
+    format!("  took {}", seconds(time))
+}
+
 /// Every line of the run, in order: the console's and the detail it left out.
 #[derive(Debug, Default)]
 pub struct Log {

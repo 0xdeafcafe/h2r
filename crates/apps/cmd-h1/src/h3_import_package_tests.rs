@@ -46,6 +46,7 @@ fn the_converter_without_a_halo3_disc_says_why_and_writes_nothing() {
         iso: None,
         loose: None,
         defer: Defer::Nothing,
+        ..Halo3::default()
     };
     let why = conv.input(&spec()).unwrap_err();
     assert!(why.contains("no Halo 3 disc"), "{why}");
@@ -75,6 +76,7 @@ fn a_disc_found_by_the_caller_is_used_where_it_lies() {
         iso: None,
         loose: None,
         defer: Defer::Nothing,
+        ..Halo3::default()
     };
     // Not beside the game disc: not found by name...
     assert!(conv.input(&spec()).unwrap_err().contains("no Halo 3 disc"));
@@ -82,6 +84,14 @@ fn a_disc_found_by_the_caller_is_used_where_it_lies() {
     conv.iso = Some(iso.clone());
     assert_eq!(conv.input(&spec()).unwrap().path, iso);
     let _ = std::fs::remove_dir_all(&d);
+}
+
+#[test]
+fn a_run_for_one_level_forgets_only_that_one() {
+    let conv = Halo3 { defer: Defer::AllBut(["guardian".to_owned()].into()), ..Halo3::default() };
+    assert!(conv.again("guardian") && !conv.again("chill"));
+    assert!(conv.defer.defers("chill", None) && !conv.defer.defers("guardian", None));
+    assert!(Halo3::default().again("chill"), "a run for all of them forgets them all");
 }
 
 #[test]
@@ -94,6 +104,7 @@ fn the_converter_has_a_unit_per_playable_map_and_takes_no_settings() {
         iso: None,
         loose: None,
         defer: Defer::Nothing,
+        ..Halo3::default()
     };
     let input = Input {
         path: d.join("halo3.iso"),
@@ -143,7 +154,7 @@ fn loose_maps_beside_the_disc_are_units_and_part_of_the_input() {
     let h3x = d.join("h3x");
     std::fs::create_dir_all(&h3x).unwrap();
     std::fs::write(h3x.join("armory.map"), h3_header(1)).unwrap();
-    let conv = Halo3 { game_disc: game, data: d.join("data"), force: false, iso: None, loose: None, defer: Defer::Nothing };
+    let conv = Halo3 { game_disc: game, data: d.join("data"), force: false, iso: None, loose: None, defer: Defer::Nothing, ..Halo3::default() };
     assert_eq!(conv.loose_maps(), [h3x.join("armory.map")]);
     let why = conv.input(&spec()).unwrap_err();
     assert!(why.contains("no Halo 3 disc") && why.contains("armory.map"), "{why}");

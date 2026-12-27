@@ -10,7 +10,7 @@ use super::{Ask, Games, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
 use crate::app::frame::plural;
-use crate::app::games::{Level, LevelState, Reason, Row, State};
+use crate::app::games::{Level, LevelState, Reason, Row, State, What};
 use crate::app::imports::stamp;
 use crate::app::store_levels::label;
 use crate::ui::file_dialog::NO_WINDOW;
@@ -23,9 +23,9 @@ use crate::ui::kit::things::Banner;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::screens::home::Pen;
 use crate::ui::screens::model::parts::words_in;
+use crate::ui::screens::parts::facts::{band, fact};
 use crate::ui::shell::Cx;
 
 /// How many reasons the details list before the rest is asked for.
@@ -79,9 +79,13 @@ impl Games {
         let count = row.levels.len();
         let no_window = (!dialogs).then_some(NO_WINDOW);
         let convert = |words, does| Button::new("games-convert", words, does).tone(Tone::Primary).key(Bound::Own("U"));
-        let retry = Button::new("games-retry", "Try again", "Converts what is left. With nothing else left, all of it again: one level is not done alone")
-            .tone(Tone::Primary)
-            .key(Bound::Own("R"));
+        let failed = row.failed().count();
+        let retry = match failed {
+            0 => Button::new("games-retry", "Try again", "Goes on from where it stopped"),
+            1 => Button::new("games-retry", "Try again", "Converts the level that failed, and no other"),
+            _ => Button::new("games-retry", "Try again", "Converts the levels that failed, and no others"),
+        };
+        let retry = retry.tone(Tone::Primary).key(Bound::Own("R"));
         let log = Button::new("games-show-log", "Show the log", "What the conversion said").key(Bound::Own("L"));
         Some(match &row.state {
             State::Converting(share) => {
@@ -90,6 +94,9 @@ impl Games {
                 let mut about = [on, next].into_iter().flatten().collect::<Vec<_>>().join(", then ");
                 if !about.is_empty() {
                     about.push('.');
+                }
+                if let Some(left) = app.games_time_left() {
+                    about = format!("{left}. {about}").trim_end().to_owned();
                 }
                 let mut told = Told::new(Meant::Info, "Converting", about);
                 told.amount = share.map_or_else(String::new, |s| format!("{s}%"));
@@ -100,10 +107,10 @@ impl Games {
             State::New if count == 0 => return None,
             State::New => {
                 let about = format!("{} become ones ick opens and the game plays. {MAKE}", plural(count, "level", "levels"));
-                Told::new(Meant::Info, "Not converted yet", about).act(convert("Convert", "Converts every level of it"), Ask::Convert(id(), false))
+                Told::new(Meant::Info, "Not converted yet", about).act(convert("Convert", "Converts every level of it"), Ask::Convert(id(), What::rest()))
             }
             State::Part => Told::new(Meant::Info, format!("{} of {count} converted", row.open()), MAKE)
-                .act(convert("Convert the rest", "Converts those that are not there yet"), Ask::Convert(id(), false)),
+                .act(convert("Convert the rest", "Converts those that are not there yet"), Ask::Convert(id(), What::rest())),
             State::Older => {
                 let open = if row.open() == count { "Every level opens".to_owned() } else { format!("{} of {count} open", row.open()) };
                 let about = format!("{open}. Update makes them again with what this ick has learned. Your own levels stay as they are.");
@@ -120,12 +127,12 @@ impl Games {
                 let rest = if row.open() > 0 { format!(" The other {} open.", row.open()) } else { String::new() };
                 let (words_alone, does) = levels::leave(false);
                 Told::new(Meant::Error, words, format!("{of}{why} {fix}{rest}"))
-                    .act(retry, Ask::Convert(id(), false))
+                    .act(retry, Ask::Convert(id(), super::again(row)))
                     .act(Button::new("games-leave", words_alone, does), Ask::Alone(one.stem.clone(), false))
                     .act(log, Ask::Show(super::LOG))
             }
             State::Stopped(why) => {
-                Told::new(Meant::Error, "It stopped before it was done", stopped(why)).act(retry, Ask::Convert(id(), false)).act(log, Ask::Show(super::LOG))
+                Told::new(Meant::Error, "It stopped before it was done", stopped(why)).act(retry, Ask::Convert(id(), super::again(row))).act(log, Ask::Show(super::LOG))
             }
             State::Unchecked => {
                 let (words, does) = crate::app::games::Next::Retry.words();
@@ -238,7 +245,7 @@ impl Games {
         }
         fact(ui, "games-opens", "Opens", "How many of its levels open", &format!("{} of {}", row.open(), plural(row.levels.len(), "level", "levels")));
         let again = Button::new("games-all-again", "Do all again", AGAIN).off(converting(&row.state));
-        buttons(ui, &[again]).map(|_| Ask::Convert(row.id.clone(), true))
+        buttons(ui, &[again]).map(|_| Ask::Convert(row.id.clone(), What::all()))
     }
 
     /// The level that is picked.
@@ -259,7 +266,7 @@ impl Games {
             end_at(ui, [pen.x - space::EDGE, pen.y + space::ICON]);
         }
         fact(ui, "games-level-state", "State", "Whether it opens", level.state.words());
-        fact(ui, "games-level-file", "Map file", "What the game calls it", &level.stem);
+        fact(ui, "games-level-file", "Map file", "What the game calls it", &level.file);
         if let Some((why, fix)) = &level.why {
             words_in(ui, &format!("{why} {fix}"));
         }
@@ -268,6 +275,10 @@ impl Games {
             Button::new("games-level-open", "Open", "Opens the level").tone(Tone::Primary).key(Bound::Own("Return")).off(shut),
             Ask::Open(row.id.clone(), Some(level.stem.clone())),
         )];
+        if let Some((words, does, what)) = levels::convert_one(row, level) {
+            let button = Button::new("games-level-convert", words, does).key(levels::convert_key(level));
+            acts.push((button, Ask::Convert(row.id.clone(), what)));
+        }
         if matches!(level.state, LevelState::Failed | LevelState::Alone) {
             let alone = level.state == LevelState::Alone;
             let (words, does) = levels::leave(alone);

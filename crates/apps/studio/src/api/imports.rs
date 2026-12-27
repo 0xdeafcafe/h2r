@@ -35,7 +35,7 @@ impl Provider for ImportsApi {
             ),
             def(
                 m::IMPORTS_CONVERT,
-                "Convert (or with `force` convert again) the source that holds `map` of `game`, or the source named `source` (a content.sources id or kind), or with neither the game's first source that is not up to date: the background job install-content, answered at once with its id (job.log has its lines, imports.list its progress). One conversion converts every map of its source that is new or stale; `force` converts them all again. REFUSED while another install runs, for a source up to date without `force`, or when the disc folder holds no source of the game",
+                "Convert (or with `force` convert again) the level `map` of `game` and no other, or all of the source named `source` (a content.sources id or kind), or with neither the game's first source that is not up to date: the background job install-content, answered at once with its id (job.log has its lines, imports.list its progress). A source converts every map of it that is new or stale, or with `force` all of them again. With `source` and `map` it is the map of that source. REFUSED while another install runs, for a source up to date without `force`, or when the disc folder holds no source of the game",
                 r#"{"game":"halo1|halo3","map?":"string","source?":"string","force?":"boolean"}"#,
                 r#"{"job":"integer","source":"string","game":"string","force":"boolean"}"#,
                 r#"{"game":"halo3","force":true}"#,

@@ -133,6 +133,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
         halo2_vista: true,
         halo2_vista_dir: None,
         halo3_defer: crate::h3_store_import::package::Defer::Nothing,
+        halo1_iso: None,
+        halo1_maps: Vec::new(),
+        only: Default::default(),
     };
     // The store first: the one place a stale store extracts besides
     // `h2 build`.
