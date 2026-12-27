@@ -753,6 +753,65 @@ fn a_done_voice_line_saves_and_updates_only_its_package_item() {
     assert!(!t.0.join("content/announcer/invented-line.wav").exists());
 }
 
+/// A kept line is dialogue, never the class of a menu's sounds: the class
+/// of the line it replaces, which the build reads from the level, or the
+/// one spoken lines have.
+#[test]
+fn a_kept_line_has_the_class_of_the_line_it_replaces_or_is_dialogue() {
+    use content::package::{Kind, Maps};
+    use crate::app::voice_takes::SPOKEN;
+
+    const NEW_LINE: &str = r"sound\dialog\cortana\cortana_invented";
+    let t = Temp::new("batch-class");
+    let mut app = test_app(&t);
+    let mut api = Api::new();
+    test_setup(&mut app, true, true);
+    let said = call(&mut api, &mut app, m::VOICE_SAY_BATCH, json!({
+        "character": "cortana",
+        "rows": [{"text": "Wake up.", "tag": CORTANA_LINE}, {"text": "Over here.", "tag": NEW_LINE}],
+        "wait": true,
+    }));
+    assert_eq!(said["counts"]["done"], 2, "{said}");
+
+    let data = app.data_root();
+    let kept = |tag: &str| {
+        let loaded = ::workspace::Loaded::from_dir(&data.join("packages/scratch")).unwrap();
+        let sounds = loaded.package.manifest.items.iter().filter(|i| i.kind == Kind::Sound);
+        let mut of_tag = sounds.filter(|i| i.tag.as_deref() == Some(tag));
+        let item = of_tag.next().expect("the line is kept").clone();
+        assert!(of_tag.next().is_none(), "one sound for {tag}");
+        let source = item.source.clone().unwrap();
+        (item, crate::app::sound_edit::open(&data, "scratch", &source).unwrap().doc)
+    };
+    let save = |api: &mut Api, app: &mut App| {
+        let saved = call(api, app, m::VOICE_BATCH_SAVE, json!({}));
+        assert_eq!((saved["saved"].clone(), saved["failed"].clone()), (json!(2), json!(0)), "{saved}");
+    };
+    // Kept again, each stays what it is.
+    for _ in 0..2 {
+        save(&mut api, &mut app);
+        let (item, doc) = kept(CORTANA_LINE);
+        assert!(doc.replace, "it is heard instead of the game's own");
+        assert_eq!(doc.class, None, "the class is the replaced line's");
+        assert_eq!(item.maps, Maps::Names(vec!["test_a".into()]), "a level without the line has none to replace");
+        assert!(!doc.mouth.is_none());
+
+        let (item, doc) = kept(NEW_LINE);
+        assert!(!doc.replace);
+        assert_eq!(doc.class.as_deref(), Some(SPOKEN));
+        assert_eq!(item.maps, Maps::default());
+        assert!(!doc.mouth.is_none());
+    }
+
+    // A class chosen for the new line since is kept too.
+    let (item, _) = kept(NEW_LINE);
+    let mut open = crate::app::sound_edit::open(&data, "scratch", item.source.as_deref().unwrap()).unwrap();
+    open.doc.class = Some("unit_dialog".into());
+    open.save().unwrap();
+    save(&mut api, &mut app);
+    assert_eq!(kept(NEW_LINE).1.class.as_deref(), Some("unit_dialog"));
+}
+
 #[test]
 fn the_window_will_not_say_a_line_with_no_output_name_and_no_game_line() {
     use crate::app::voice_batch::Batch;

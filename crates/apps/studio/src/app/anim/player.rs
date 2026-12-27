@@ -1,9 +1,8 @@
-//! The Model tab's animation player and animation porting
-//! (docs/apps/studio/model-tab.md).
+//! The Model tab's animation player (docs/apps/studio/model-tab.md).
 //!
 //! **The list.** A model's graph and every graph it inherits from (the
 //! graph's parent at `+0`, then its inheritance list, breadth first), read
-//! once through [`super::read_graph`]. A parent's animation whose name a
+//! once through `loaded::read_graph`. A parent's animation whose name a
 //! nearer graph has is that graph's, as the engine looks a name up from
 //! the model's own graph first. Session documents on the graph
 //! (`anim.new`, `anim.port {save: false}`) are listed after the retail
@@ -18,24 +17,20 @@
 //! engine's rule), else by node name (an inherited graph with its own
 //! skeleton); a node neither gives keeps its rest transform.
 //!
-//! **Porting.** [`App::anim_port`] runs the existing transfer path for each
-//! clip: the source clip opened as a document (`anim.duplicate`),
-//! retargeted onto the target graph's skeleton with its rest pose
-//! (`anim.retarget`, [`anim_edit::retarget`]), then saved as an animation
-//! item of a package (`anim.save`), replacing the target's clip of the
-//! same name or adding one at the mode, class, weapon type and action its
-//! name spells.
+//! **Porting** is `port.rs`, beside this.
 
 use std::collections::{HashSet, VecDeque};
 
-use anim_edit::NodeMapping;
 use map::TagId;
 use tags::anim::AnimationType;
 use tags::anim_sample::{NodeTransform, Pose};
 use tags::object::Context;
 
-use super::{AnimError, AnimationPlacement, App, Loaded, Raw, RetargetOptions, read_graph};
-use crate::app::assets::CopyRefusal;
+use super::AnimError;
+#[cfg(feature = "native")]
+use super::face;
+use super::loaded::{Loaded, Raw, read_graph};
+use crate::app::App;
 
 /// The most graphs an inheritance chain is followed through.
 const MAX_GRAPHS: usize = 8;
@@ -176,10 +171,9 @@ impl Chain {
             }
         }
         // The session's documents on the model's graph, after the clips.
-        for doc in app.anim_docs(graph) {
-            let Ok(info) = app.anim_doc_info(doc) else { continue };
+        for (doc, info) in app.played_docs(graph) {
             animations.push(Entry {
-                name: info.name.clone(),
+                name: info.name,
                 clip: Clip::Doc(doc),
                 graph,
                 graph_name: graphs[0].name.clone(),
@@ -199,7 +193,7 @@ impl Chain {
     /// length has.
     pub(crate) fn stale(&self, app: &App) -> bool {
         let longer = |e: &Entry| match e.clip {
-            Clip::Doc(doc) => app.anim_doc(doc).is_ok_and(|clip| clip.frames() != e.frames),
+            Clip::Doc(doc) => app.played_frames(doc).is_some_and(|n| n != e.frames),
             Clip::Retail { .. } => false,
         };
         self.graphs.iter().any(|g| g.key != app.anim_graph_key(g.key.tag)) || self.animations.iter().any(longer)
@@ -230,6 +224,26 @@ impl Chain {
         self.animations.iter().position(|a| a.name == name)
     }
 
+    /// Whether [`Self::sample`] of entry `entry` reads nothing of the disc.
+    pub(crate) fn has(&self, entry: usize) -> bool {
+        self.animations.get(entry).is_none_or(|a| match a.clip {
+            Clip::Retail { graph, index } => self.graphs[graph].clips.contains_key(&index),
+            Clip::Doc(_) => true,
+        })
+    }
+
+    /// Entry `entry` is read again when it is next sampled: what it was read
+    /// from was not all here.
+    pub(crate) fn forget(&mut self, entry: usize) {
+        if let Some(Clip::Retail { graph, index }) = self.animations.get(entry).map(|a| a.clip) {
+            let loaded = &mut self.graphs[graph];
+            loaded.clips.remove(&index);
+            if let Some(a) = loaded.graph.animations.get(index) {
+                loaded.resources.remove(&a.resource_index);
+            }
+        }
+    }
+
     /// Entry `entry` sampled at `frame` (fractional frames blend; past the
     /// end holds the last) and laid on the model's nodes `model` by
     /// [`remap`]. Documents sample their keys as the Clip screen
@@ -242,24 +256,89 @@ impl Chain {
         frame: f32,
         model: &[Option<String>],
     ) -> Result<Pose, AnimError> {
-        let a = self
+        let clip = self
             .animations
             .get(entry)
-            .ok_or_else(|| AnimError::Refused(format!("no animation {entry} in the list")))?;
-        match a.clip {
+            .ok_or_else(|| AnimError::Refused(format!("no animation {entry} in the list")))?
+            .clip;
+        self.sample_of(app, files, clip, frame, model)
+    }
+
+    /// [`Self::sample`] of a clip.
+    fn sample_of(
+        &mut self,
+        app: &App,
+        files: &mut assets::ResourceFiles,
+        clip: Clip,
+        frame: f32,
+        model: &[Option<String>],
+    ) -> Result<Pose, AnimError> {
+        match clip {
             Clip::Retail { graph, index } => {
                 let loaded = &mut self.graphs[graph];
                 let pose = loaded.sample_clip(index, frame, &mut Raw(&mut *files))?;
                 Ok(remap(pose, &loaded.node_names, model))
             }
             Clip::Doc(doc) => {
-                let clip = app.anim_doc(doc)?;
-                let last = clip.frames().saturating_sub(1) as f32;
-                let pose = clip.sample(if frame.is_nan() { 0.0 } else { frame.clamp(0.0, last) });
-                let names: Vec<Option<String>> = clip.nodes().iter().map(|n| n.name.clone()).collect();
+                let (pose, names) = app.played_pose(doc, frame)?;
                 Ok(remap(pose, &names, model))
             }
         }
+    }
+
+}
+
+/// What a cinematic's people are posed by.
+#[cfg(feature = "native")]
+impl Chain {
+    /// `clip` at `frame` as the game plays it. Past the end one that is
+    /// `looped` goes on from the frame it loops to, and blends over to it,
+    /// and another stays at its last.
+    pub(crate) fn sample_round(
+        &mut self,
+        app: &App,
+        files: &mut assets::ResourceFiles,
+        clip: Clip,
+        frame: f64,
+        looped: bool,
+        model: &[Option<String>],
+    ) -> Result<Pose, AnimError> {
+        let (count, back) = match clip {
+            Clip::Retail { graph, index } => {
+                let a = &self.graphs[graph].graph.animations[index];
+                (f64::from(a.frame_count.max(1)), f64::from((a.unknown_2e as i16).max(0)))
+            }
+            Clip::Doc(doc) => (app.anim_doc(doc)?.frames().max(1) as f64, 0.0),
+        };
+        let back = back.min(count - 1.0);
+        let frame = if looped && frame >= count { back + (frame - count) % (count - back) } else { frame };
+        let mut pose = self.sample_of(app, files, clip, frame as f32, model)?;
+        let over = frame - (count - 1.0);
+        if looped && over > 0.0 {
+            pose.mix(&self.sample_of(app, files, clip, back as f32, model)?, over as f32);
+        }
+        Ok(pose)
+    }
+
+    /// What the game lays over a body whose mouth moves with a sound.
+    pub(crate) fn talk(&self) -> Option<Clip> {
+        self.action(face::TALK, true)
+    }
+
+    /// What a body does with nothing to do.
+    pub(crate) fn idle(&self) -> Option<Clip> {
+        self.action(face::IDLE, false)
+    }
+
+    /// The animation the game finds for `action`, or the overlay, as the
+    /// face preview looks one up ([`face::LOOKUP`]), in the nearest graph
+    /// that has it.
+    fn action(&self, action: &str, overlay: bool) -> Option<Clip> {
+        self.graphs.iter().enumerate().find_map(|(graph, loaded)| {
+            let entry = face::find(&loaded.tree, face::LOOKUP, action, overlay)?;
+            let index = usize::try_from(entry.animation).ok()?;
+            (entry.graph_index == -1 && index < loaded.graph.animations.len()).then_some(Clip::Retail { graph, index })
+        })
     }
 }
 
@@ -267,199 +346,6 @@ impl Chain {
 pub fn rest(nodes: usize) -> Pose {
     Pose {
         nodes: vec![NodeTransform::default(); nodes],
-    }
-}
-
-/// `anim.port`'s request (docs/apps/studio/model-tab.md, "Porting").
-pub struct PortRequest<'a> {
-    /// The source and target graphs (jmad tags of the shown map).
-    pub from: TagId,
-    pub to: TagId,
-    /// The source animations, by name.
-    pub animations: &'a [String],
-    /// Node pairs that win over names (`anim.retarget`'s `map`).
-    pub mapping: &'a [NodeMapping],
-    /// Renames: a source name to the name the port gets on the target.
-    pub labels: &'a [(String, String)],
-    pub from_model: Option<&'a str>,
-    pub to_model: Option<&'a str>,
-    /// Report the node table only: no document, nothing written.
-    pub preview: bool,
-    /// The package the clips are saved to; `None` keeps them as session
-    /// documents (played on the Model screen, not built).
-    pub package: Option<&'a str>,
-}
-
-/// One clip a port made.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Ported {
-    pub source: String,
-    pub name: String,
-    pub doc: Option<u64>,
-    /// The target already had a clip of the name: the save replaces it.
-    pub replaces: bool,
-    /// The saved item's source path in the package, when saved.
-    pub saved: Option<String>,
-    pub item: Option<usize>,
-}
-
-pub struct Port {
-    /// The node table of the first clip (every clip of one source graph
-    /// maps alike).
-    pub transfer: super::Transfer,
-    pub clips: Vec<Ported>,
-    pub notes: Vec<String>,
-}
-
-/// The placement an added clip takes from its name:
-/// `mode:class:weapon_type:action`, `mode:class:action` (type `any`),
-/// `mode:action` (class and type `any`), or `action` alone (all `any`).
-pub fn placement_of(name: &str) -> (String, String, String, String) {
-    let parts: Vec<&str> = name.split(':').collect();
-    let s = |x: &str| x.to_owned();
-    match parts.as_slice() {
-        [mode, class, kind, action] => (s(mode), s(class), s(kind), s(action)),
-        [mode, class, action] => (s(mode), s(class), s("any"), s(action)),
-        [mode, action] => (s(mode), s("any"), s("any"), s(action)),
-        _ => (s("any"), s("any"), s("any"), s(name)),
-    }
-}
-
-fn refusal(e: CopyRefusal) -> AnimError {
-    match e {
-        CopyRefusal::Params(m) | CopyRefusal::Refused(m) => AnimError::Refused(m),
-        CopyRefusal::Failed(m) => AnimError::Failed(m),
-    }
-}
-
-impl App {
-    /// Ports `req.animations` from one graph onto another
-    /// (`anim.port`; the Model screen's Bring clips). Every clip goes through
-    /// [`App::anim_duplicate`], [`App::anim_retarget`] and, with a
-    /// package, [`App::anim_save`]. A clip that fails stops the port with
-    /// its name; the clips before it stay made.
-    pub fn anim_port(&mut self, req: PortRequest<'_>) -> Result<Port, AnimError> {
-        if req.animations.is_empty() {
-            return Err(AnimError::Refused("name at least one animation to port".to_owned()));
-        }
-        let source = self.anim_info(req.from)?;
-        let target = self.anim_info(req.to)?;
-        let pick = |users: &[super::ModelUser], named: Option<&str>| -> Option<String> {
-            named.map(str::to_owned).or_else(|| users.first().map(|u| u.name.clone()))
-        };
-        let from_model = pick(&source.users, req.from_model);
-        let to_model = pick(&target.users, req.to_model);
-        let mut notes = Vec::new();
-        if source.users.len() > 1 && req.from_model.is_none() {
-            notes.push(format!("{} models use the source graph: its rest pose is {}'s", source.users.len(), from_model.as_deref().unwrap_or("?")));
-        }
-        if target.users.len() > 1 && req.to_model.is_none() {
-            notes.push(format!("{} models use the target graph: its rest pose is {}'s", target.users.len(), to_model.as_deref().unwrap_or("?")));
-        }
-        if req.package.is_some() && !req.preview {
-            let chain = Chain::read(self, req.to)?;
-            if chain.inherits() {
-                return Err(AnimError::Refused(
-                    "the target graph inherits from a parent graph: the package builder writes no clip into it".to_owned(),
-                ));
-            }
-        }
-        let mut first: Option<super::Transfer> = None;
-        let mut clips = Vec::new();
-        for want in req.animations {
-            let index = source
-                .animations
-                .iter()
-                .position(|a| &a.name == want)
-                .ok_or_else(|| AnimError::Refused(format!("the source graph has no animation {want:?}")))?;
-            let name = req
-                .labels
-                .iter()
-                .find(|(from, _)| from == want)
-                .map_or_else(|| want.clone(), |(_, to)| to.clone());
-            if name.trim().is_empty() {
-                return Err(AnimError::Refused(format!("{want}: the new name is empty")));
-            }
-            let options = RetargetOptions {
-                mapping: req.mapping,
-                name: Some(&name),
-                from_model: from_model.as_deref(),
-                to_model: to_model.as_deref(),
-                preview: req.preview,
-            };
-            // The source clip's own document (the Clip screen's, with
-            // any session edits) is what is retargeted; opening it adds no
-            // row to the source graph's documents.
-            let source_doc = self.anim_open(req.from, index)?;
-            let transfer = self.anim_retarget(source_doc, req.to, options)?;
-            if req.preview {
-                first.get_or_insert(transfer);
-                clips.push(Ported {
-                    source: want.clone(),
-                    replaces: target.animations.iter().any(|a| a.name == name),
-                    name,
-                    doc: None,
-                    saved: None,
-                    item: None,
-                });
-                break;
-            }
-            let doc = transfer.doc.expect("a retarget that is not a preview opens a document");
-            let replaced = target.animations.iter().position(|a| a.name == name);
-            let (saved, item) = match req.package {
-                None => {
-                    if replaced.is_some() {
-                        notes.push(format!(
-                            "the target has {name:?}: a port saved to a package replaces it"
-                        ));
-                    }
-                    (None, None)
-                }
-                Some(package) => {
-                    // Only a saved port stands for the target's clip: an
-                    // unsaved one stays a document the player lists.
-                    if let Some(at) = replaced {
-                        self.anim_doc_replaces(doc, at)?;
-                    }
-                    let (mode, class, weapon_type, action) = placement_of(&name);
-                    let placement = if replaced.is_some() {
-                        AnimationPlacement::default()
-                    } else {
-                        AnimationPlacement {
-                            mode: Some(&mode),
-                            class: Some(&class),
-                            weapon_type: Some(&weapon_type),
-                            action: Some(&action),
-                        }
-                    };
-                    let saved = self.anim_save(doc, package, placement).map_err(refusal)?;
-                    (Some(saved.source), Some(saved.item))
-                }
-            };
-            notes.extend(transfer.notes.iter().cloned());
-            first.get_or_insert(transfer);
-            clips.push(Ported {
-                source: want.clone(),
-                name,
-                doc: Some(doc),
-                replaces: replaced.is_some(),
-                saved,
-                item,
-            });
-        }
-        let transfer = first.expect("at least one animation");
-        if req.preview && req.animations.len() > 1 {
-            notes.push(format!(
-                "the node table is the first clip's; {} more would map alike",
-                req.animations.len() - 1
-            ));
-        }
-        notes.dedup();
-        Ok(Port {
-            transfer,
-            clips,
-            notes,
-        })
     }
 }
 
@@ -493,15 +379,6 @@ mod tests {
         assert_eq!(out.nodes[0], turned(0.2));
         assert_eq!(out.nodes[1], NodeTransform::default());
         assert_eq!(out.nodes[2], turned(0.1));
-    }
-
-    #[test]
-    fn a_name_spells_its_placement() {
-        let s = |a: &str, b: &str, c: &str, d: &str| (a.to_owned(), b.to_owned(), c.to_owned(), d.to_owned());
-        assert_eq!(placement_of("combat:rifle:any:idle"), s("combat", "rifle", "any", "idle"));
-        assert_eq!(placement_of("turret_g:any:acc_front_back"), s("turret_g", "any", "any", "acc_front_back"));
-        assert_eq!(placement_of("combat:idle"), s("combat", "any", "any", "idle"));
-        assert_eq!(placement_of("wave"), s("any", "any", "any", "wave"));
     }
 
     fn entry(name: &str) -> Entry {

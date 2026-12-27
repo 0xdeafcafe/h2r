@@ -139,7 +139,8 @@ fn format_id(f: PixelFormat) -> Option<u16> {
     })
 }
 
-fn compressed(f: PixelFormat) -> bool {
+/// Whether `f` stores four by four pixels at a time.
+pub fn compressed(f: PixelFormat) -> bool {
     matches!(f, PixelFormat::Dxt1 | PixelFormat::Dxt3 | PixelFormat::Dxt5)
 }
 

@@ -61,16 +61,43 @@ fn a_map_made_here_shows_the_dome_a_build_would_give_it() {
     let sky = presets::named("clear day").expect("a preset");
     let loaded = built::Loaded::default();
     let eye = [0.0, 0.0, 0.62];
-    let drawn = draw(&sky, &loaded, Some(eye), false).expect("it draws");
+    let drawn = draw(&sky, &loaded, Some(eye), None, false).expect("it draws");
     let dome = drawn.dome.expect("a dome");
     assert_eq!((dome.width as usize, dome.height as usize), (2 * ROWS_DRAGGED, ROWS_DRAGGED));
     let would = built::dress(&sky, &loaded, eye, ROWS_DRAGGED).expect("it dresses");
     assert!(dome.rgba == would.dome.picture.pixels, "the picture is the build's");
     assert_eq!(drawn.key, None, "a rough one says nothing of what is built");
     assert!(drawn.on_level[1] > 0.2, "{:?} at midday", drawn.on_level);
-    let disc = draw(&sky, &loaded, None, true).expect("it draws");
-    assert!(disc.dome.is_none() && disc.fog.is_none(), "another level keeps its sky");
+    let disc = draw(&sky, &loaded, None, None, false).expect("it draws");
+    assert!(disc.dome.expect("a level of the disc has the paint too").rgba == dome.rgba);
+    assert!(disc.air.is_none() && disc.key.is_none(), "it keeps its fog, and is not built here");
     assert_eq!(disc.on_level, drawn.on_level);
+}
+
+#[test]
+fn a_level_of_the_disc_has_its_light_once_in_the_tag_or_in_the_file() {
+    let own_of = |sky: Sky, power: f32| {
+        let mut own = own(sky, None);
+        (own.made, own.tag_power) = (None, power);
+        own
+    };
+    let sky = presets::named("harvest moon").expect("a preset");
+    let own = own_of(sky.clone(), 2.0);
+    let light = Light::of(&own).0;
+    let (lamp, _) = built::lamp(&sky, sky.day.hour(0.0), sky_edit::Pictures::default()).unwrap();
+    assert!((light.strength - lamp.power / 2.0).abs() < 1e-4, "so much of the light the tag has now");
+    assert!((light.sun.expect("the moon's way")[1] - lamp.up).abs() < 1e-3);
+    let file = for_game(&own, light.clone());
+    assert_eq!((file.sun, file.strength, &file.night), (None, 1.0, &light.night), "the built tag has the rest");
+
+    let mut keeps = sky.clone();
+    keeps.light.keeps_level = true;
+    let light = Light::of(&own_of(keeps, 2.0)).0;
+    assert_eq!((light.sun, light.strength), (None, 1.0));
+    // With no light in a tag the file has it all, as it always did.
+    let bare = own_of(sky, 0.0);
+    let light = Light::of(&bare).0;
+    assert!(light.sun.is_some() && for_game(&bare, light.clone()) == light);
 }
 
 #[test]
@@ -120,4 +147,20 @@ fn a_file_s_name_becomes_one_a_document_can_have() {
     for name in names(&"x".repeat(300)) {
         assert!(built::picture_file(Path::new("."), &name).is_ok(), "{name}");
     }
+}
+
+#[test]
+fn the_pages_picture_is_lit_by_the_sky_the_level_has() {
+    let mut app = App::new();
+    assert_eq!(super::super::picture_light(&mut app, timeline::host_clock::Instant::now()), None, "no level");
+    let sky = presets::named("clear day").expect("a preset");
+    let env = &mut app.pairing.environment;
+    env.hour = sky.day.hour(0.0);
+    env.draft = Light::of(&own(sky.clone(), None)).over(&env.draft);
+    env.own = own(sky, None);
+    let day = super::super::picture_light(&mut app, timeline::host_clock::Instant::now()).expect("a light");
+    assert!(day.to_light[2] > 0.3, "a clear day's sun is up: {day:?}");
+    let ground = scenario_edit::render::day_live(&day, [0.0, 0.0, 1.0])[1];
+    let wall = scenario_edit::render::day_live(&day, [-day.to_light[0], -day.to_light[1], 0.0])[1];
+    assert!(ground > 1.2 * wall && wall > 0.0, "{ground} {wall}");
 }

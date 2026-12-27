@@ -18,6 +18,7 @@
 //! - [`snap`]: the mixer's machine-snapshot section (feature `snapshot`).
 //! - [`sink`]: lock-free ring, `AudioSink`, headless `NullSink`, latency-targeting `Pump`.
 //! - [`voice`]: voice chat's host devices (the list; its cpal half is feature `device`).
+//! - [`input`]: a microphone through cpal (feature `device`).
 //! - [`output`]: the cpal device output (feature `device`).
 //! - [`spatial_out`]: the AVAudioEngine output that renders objects (feature `device`, macOS).
 
@@ -40,6 +41,8 @@ pub mod sink;
 pub mod snap;
 pub mod voice;
 
+#[cfg(feature = "device")]
+pub mod input;
 #[cfg(feature = "device")]
 pub mod output;
 #[cfg(all(feature = "device", target_os = "macos"))]

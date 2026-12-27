@@ -15,6 +15,7 @@ use crate::app::material::MaterialAction;
 use crate::app::shader::{ShaderRead, SlotKind as ReadKind};
 use crate::app::{Action, TagDoc, tag_api};
 use crate::ui::kit::button::{Flag, Tool, flags};
+use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::{self, Change, Combo, Number, Shown, TagField, TagHit, TextField, Vector, note};
 use crate::ui::kit::form::{self, Property, RowHit};
 use crate::ui::kit::icon::Icon;
@@ -34,8 +35,7 @@ const THUMB: [f32; 2] = [96.0, 2.0 * size::FIELD + space::ICON];
 /// Under this a number with its name has a line of its own.
 const NUMBER_W: f32 = 104.0;
 const SMALL_FIELD_W: f32 = 140.0;
-/// The alpha beside a colour, the list of what moves a curve.
-const ALPHA_W: f32 = 60.0;
+/// The list of what moves a curve.
 const MOVER_W: f32 = 128.0;
 /// Rows of the objects that have it before the rest are a count.
 const USERS: usize = 12;
@@ -187,13 +187,17 @@ fn colour(cx: &mut Cx<'_, '_>, at: &str, (named, used): (&Named, &str), c: &mut 
     let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, at);
     let mut moved = false;
     let hit = row(ui, of.wide, &Property { id: at, tip, change: stands.change, was: &stands.was, value: &said, off: of.off, ..Property::default() }, |w| {
-        let beside = if much.is_some() { ALPHA_W + space::FIELD } else { 0.0 };
-        moved |= field::colour(ui, at, tip, c, w - beside, stands.change, of.off);
-        if let Some(a) = much {
-            ui.same_line_with_spacing(0.0, space::FIELD);
-            let tip = Tip::new("How much", "How much there is of the colour").note(used);
-            moved |= Number::new(&format!("{at}-alpha"), tip, ALPHA_W).ends([0.0, 1.0]).step(0.01, 2).off(of.off).show(ui, a);
-        }
+        let field = ColourField::new(at, tip, w, Kept::Screen).change(stands.change).off(of.off);
+        moved = match much {
+            Some(a) => {
+                let mut all = [c[0], c[1], c[2], *a];
+                let changed = field.show(ui, &mut all).changed;
+                let [r, g, b, much] = all;
+                (*c, *a) = ([r, g, b], much);
+                changed
+            }
+            None => field.show(ui, c).changed,
+        };
     });
     (hit, moved)
 }
@@ -463,11 +467,7 @@ impl Form {
         let known = cx.app.shown_tags().tags().iter().any(|t| t.group == words::BITM && t.name == now);
         let does = if named.does.is_empty() { "A picture the material reads" } else { named.does };
         let small = self.thumbs.get(now).copied();
-        #[cfg(feature = "native")]
-        let note = used;
-        #[cfg(not(feature = "native"))]
-        let note = &format!("{used} {}", crate::app::art::NO_PICTURES);
-        let tip = Tip::new(&named.name, does).note(note).picture(small);
+        let tip = Tip::new(&named.name, does).note(used).picture(small);
         let stands = places.each_ref().map(|p| cx.studio.tags.panel.stands(cx.app.shown_tags(), of.tag, p));
         // The row is marked as the most of its three.
         let most = [Change::Level, Change::Everywhere].into_iter().find_map(|c| stands.iter().find(|s| s.change == c));

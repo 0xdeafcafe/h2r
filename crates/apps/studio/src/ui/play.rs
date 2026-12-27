@@ -619,6 +619,8 @@ impl PlayUi {
                 .and_then(|p| p.frame())
                 .is_some_and(|f| self.play.world_cut.shows(f.present))
             && !self.play.keeps_renderer(app)
+            // The renderer's follows the colours as they are changed.
+            && !(app.level_colours_open() && app.colours_no_picture().is_none())
     }
 
     /// Both World and the cinematic stage show the same editor game.

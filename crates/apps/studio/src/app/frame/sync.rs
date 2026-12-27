@@ -12,7 +12,7 @@ use ::tags::repo::TagKey;
 
 use super::{Link, Scope};
 use crate::app::graph::Address;
-use crate::app::{App, Doc, NavAction, places, tag_api};
+use crate::app::{App, Doc, NavAction, Pick, places, tag_api};
 
 /// The address of a placement of the open level.
 pub fn place_address(map: &str, kind: BlockKind, index: usize) -> Option<Address> {
@@ -264,6 +264,20 @@ impl App {
         }
     }
 
+    /// A screen's link in front gives way to the page of all of them,
+    /// unless it is `but`'s: what is picked there is what the link shows.
+    pub(crate) fn leave_screen(&mut self, but: Option<&Pick>) {
+        let Some(link) = self.frame.chain.current().filter(|link| brought_by(link, Doc::Ui)) else { return };
+        let same = match (&link.address, but) {
+            (Address::Tag { key, .. }, Some(Pick::Retail { tag, .. })) => key.path == *tag,
+            (Address::Other { rest, .. }, Some(Pick::Native { screen, .. })) => rest.rsplit('/').next() == Some(screen.as_str()),
+            _ => false,
+        };
+        if !same {
+            self.frame.chain.restore(None);
+        }
+    }
+
     /// Run once a frame before the frame draws. A tag list's preview ask
     /// lasts until the open it asked for has run.
     pub fn sync_bench(&mut self) {
@@ -378,16 +392,21 @@ impl App {
                 // The HUD and the Screen benches' tools show what the bench does.
                 match fourcc_text(key.group).as_str() {
                     "nhdt" | "hudg" => self.show_hud(&key),
-                    "wgit" => self.dispatch(crate::app::Action::UiPick(crate::app::Pick::retail(key.path.clone()))),
+                    // The sample it is picked in stays.
+                    "wgit" if !matches!(&self.ui_screens.pick, Some(Pick::Retail { tag, .. }) if *tag == key.path) => {
+                        self.dispatch(crate::app::Action::UiPick(Pick::retail(key.path.clone())));
+                    }
                     _ => {}
                 }
             }
             Some(Address::Other { kind, rest }) if kind == "screen" => {
                 let name = rest.rsplit('/').next().unwrap_or(&rest).to_owned();
+                // The state it is picked in stays.
+                let picked = matches!(&self.ui_screens.pick, Some(Pick::Native { screen, .. }) if *screen == name);
                 let states = self.ui_screens.all().into_iter().find(|(n, _)| *n == name).map(|(_, s)| s);
-                if let Some(states) = states {
+                if let Some(states) = states.filter(|_| !picked) {
                     let state = states.first().cloned().unwrap_or_default();
-                    self.dispatch(crate::app::Action::UiPick(crate::app::Pick::Native { screen: name, state }));
+                    self.dispatch(crate::app::Action::UiPick(Pick::Native { screen: name, state }));
                 }
             }
             // A hop to a brush picks it.
@@ -449,7 +468,10 @@ impl App {
             self.sync_tags();
             if let Some(id) = tag_api::find_tag(&self.tags, &text) {
                 self.set_browse(None);
-                if let Err(e) = self.navigate(NavAction::Open(vec![id])) {
+                // Back and Forward put the tag there with the field that was
+                // picked in it: opening it again would lose the field.
+                let there = self.tags.selected == Some(id) && self.nav_location().tag() == Some(id);
+                if !there && let Err(e) = self.navigate(NavAction::Open(vec![id])) {
                     self.error(e);
                     return true;
                 }

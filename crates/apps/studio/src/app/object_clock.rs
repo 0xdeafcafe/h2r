@@ -3,7 +3,7 @@
 //! moves in it"). One for every picture, as the light they stand in is, so
 //! two pictures of one thing show it at the same time.
 
-use std::time::Instant;
+use timeline::host_clock::Instant;
 
 /// How many times a second a picture that moves is drawn again: once for
 /// each tick of the game.

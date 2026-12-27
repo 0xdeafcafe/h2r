@@ -12,7 +12,10 @@ use ::tags::repo::TagKey;
 
 use crate::app::model_view::{Setup, SetupEdit};
 use crate::app::tag_doc::TagEntry;
-use crate::app::{Action, App, Doc, tag_tree};
+#[cfg(feature = "native")]
+use crate::app::Doc;
+use crate::app::mixes::{MixAction, rounds};
+use crate::app::{Action, App, tag_tree};
 use crate::fields::model_view;
 use crate::play::try_it::Kind;
 use crate::theme;
@@ -22,6 +25,7 @@ use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::pad::Does;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tabs;
@@ -33,6 +37,7 @@ use crate::ui::shell::Cx;
 use crate::ui::tags::{class, go_to_tag, preview as peek};
 
 const PARTS: &str = "##tag-preview-parts-list";
+const ROUNDS: &str = "##tag-preview-rounds";
 
 /// What there is to show of a tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,6 +74,15 @@ enum Tab {
     Try(Kind),
 }
 
+/// The word of the tab that tries it, and what it is for.
+fn try_words(kind: Kind) -> (&'static str, &'static str) {
+    match kind {
+        Kind::Drive => ("Drive", "Puts you in it, in the running game"),
+        Kind::Fire => ("Fire", "Puts it in your hands, in the running game"),
+        Kind::Damage => ("Damage", "Hurts it, here and in the running game"),
+    }
+}
+
 /// The pane's tabs for what it shows of a tag of `group`.
 fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str))> {
     let look = match shows {
@@ -80,7 +94,7 @@ fn tabs_of(shows: Shows, group: FourCC) -> Vec<(Tab, (&'static str, &'static str
     if shows == Shows::Model {
         out.push((Tab::Materials, ("Materials", "What its parts wear")));
     }
-    out.extend(Kind::of(group).iter().map(|kind| (Tab::Try(*kind), super::try_it::tab(*kind))));
+    out.extend(Kind::of(group).iter().map(|kind| (Tab::Try(*kind), try_words(*kind))));
     out
 }
 
@@ -166,6 +180,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry) {
                 }
             }
         }
+        #[cfg(not(feature = "native"))]
+        Shows::Effect => {
+            let why = "An effect is drawn in h2studio. Its fields are here";
+            feedback::empty(ui, "tag-preview-none", Icon::Show, "Not in the browser", why, None, room);
+        }
+        #[cfg(feature = "native")]
         Shows::Effect => {
             let studio = &mut *cx.studio;
             scroll(ui, "##tag-preview-effect", room, || studio.tags.fx.hover(ui, cx.app, t.id, cx.gpu, &mut studio.map_list, w));
@@ -191,10 +211,16 @@ fn tools(cx: &mut Cx<'_, '_>, id: TagId, what: Shows, end: [f32; 2]) -> f32 {
         }
         ui.same_line_with_spacing(0.0, 0.0);
     }
-    let doc = Doc::Tag(id);
-    let off = cx.app.in_game_off(doc);
-    if Tool::new("tag-preview-game", Icon::Play, "Show in the game", "Puts it in front of you in the running game").off(off.as_deref()).show(ui) {
-        cx.actions.push(Action::PreviewInGame(Some(doc)));
+    let game = Tool::new("tag-preview-game", Icon::Play, "Show in the game", "Puts it in front of you in the running game");
+    #[cfg(not(feature = "native"))]
+    game.off(Some("Not in the browser: no game runs beside the page")).show(ui);
+    #[cfg(feature = "native")]
+    {
+        let doc = Doc::Tag(id);
+        let off = cx.app.in_game_off(doc);
+        if game.off(off.as_deref()).show(ui) {
+            cx.actions.push(Action::PreviewInGame(Some(doc)));
+        }
     }
     width + 2.0 * space::ICON
 }
@@ -315,9 +341,15 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
         Err(why) => (None, why.clone()),
     };
     let tip = Tip::new("The model", "A drag turns it and the wheel goes nearer; so do the arrows, + and -");
-    let hit = Stage { id: "tag-preview-model", tip, picture, icon: Icon::Mesh, words: &words, busy: false }.show(ui, room);
-    if hit.moved() {
-        model_view::turn(cx.app, hit.turn, hit.nearer);
+    let stage = Stage { id: "tag-preview-model", tip, picture, icon: Icon::Mesh, words: &words, busy: false };
+    let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Shows it whole") }));
+    if hit.moved()
+        && let Ok(look) = &look
+    {
+        model_view::turn(cx.app, look.bounds, room, &hit);
+    }
+    if hit.picked {
+        cx.app.model_view.state.orbit = Default::default();
     }
     if let Ok(look) = &look {
         let name = setup.variant.filter(|_| !setup.variants.is_empty()).map_or_else(|| "The model".to_owned(), |n| variant_name(&setup, n));
@@ -403,6 +435,32 @@ fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
             };
             if Tool::new("tag-preview-play", icon, name, does).show(ui) {
                 player.toggle(cx.app);
+            }
+            ui.same_line_with_spacing(0.0, 0.0);
+            let does = if looping { "Opens its start, its loop and its end on the Sound screen, one after the other" } else { "Opens the sound on the Sound screen, to cut and mix" };
+            let all = if looping { rounds(cx.app.shown_tags(), id) } else { Vec::new() };
+            let mut tracks = Tool::new("tag-preview-tracks", Icon::Wave, "Edit on tracks", does);
+            if all.len() > 1 {
+                tracks = tracks.more();
+            }
+            let hit = tracks.show(ui);
+            let open = |into| Action::Mix(MixAction::Loop { tag: id, into, take: 0 });
+            if hit && all.len() > 1 {
+                menu::open_below(ui, ROUNDS, false);
+            }
+            if let Some(_list) = menu::popup(ui, ROUNDS) {
+                for (n, round) in all.iter().enumerate() {
+                    if MenuRow::new(&format!("tag-preview-round-{n}"), &format!("Track {}", round.name)).does("Opens this track of the looping sound").icon(Icon::Wave).show(ui) {
+                        cx.actions.push(open(round.into));
+                    }
+                }
+            }
+            if let ([one], true) = (all.as_slice(), hit) {
+                cx.actions.push(open(one.into));
+            } else if hit && all.is_empty()
+                && let Some((tag, range)) = player.held()
+            {
+                cx.actions.push(Action::Mix(MixAction::Sound { tag, range, permutation: 0 }));
             }
             ui.same_line_with_spacing(0.0, 0.0);
             bar::word(ui, &length);

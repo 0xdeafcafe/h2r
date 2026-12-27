@@ -1,0 +1,98 @@
+//! `model.view`, and the Model page coming to a mesh that is opened, over
+//! the invented stickman.
+use std::path::PathBuf;
+
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use crate::App;
+use crate::api::Api;
+use crate::app::model_view::bench::Bench;
+use crate::app::{Action, tag_tests};
+
+const BIPED: &str = r"bipd:invented\stickman";
+const MODE: &str = r"mode:invented\stickman";
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("h2s-bench-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Temp(dir)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn open(t: &Temp) -> (App, Api) {
+    let map = super::tests::anim_map_parts(true, true, &["gun"], &|_, _| ());
+    let (app, ..) = tag_tests::app_with_registry(&t.0, map, tags::registry::Registry::builtin());
+    (app, Api::new())
+}
+
+fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
+    match api.call(app, method, params.clone()) {
+        Ok(v) => v,
+        Err(e) => panic!("{method} {params}: {e}"),
+    }
+}
+
+/// What the page does before each frame.
+fn frame(app: &mut App) {
+    if let Some(action) = app.sync_shape() {
+        app.dispatch(action);
+    }
+}
+
+#[test]
+fn a_call_sets_the_bench_and_how_the_wrap_is_looked_at() {
+    let t = Temp::new("view");
+    let (mut app, mut api) = open(&t);
+    let first = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED }));
+    assert_eq!((&first["tag"], &first["bench"], &first["wrap"], &first["brighter"]), (&json!(BIPED), &json!("looks"), &json!("picture"), &Value::Null));
+    assert_eq!(first["benches"], json!(["looks", "damage", "shape", "bumps"]));
+    assert_eq!(app.front_tag_doc().and_then(|id| crate::app::edit_lines::tag_ref(&app.tags, id)).as_deref(), Some(BIPED), "it is brought to the front");
+    assert!(!app.model_view.wrap_asked());
+
+    let set = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "bench": "damage", "wrap": "stretch", "brighter": 2.5 }));
+    assert_eq!((&set["bench"], &set["wrap"], &set["brighter"]), (&json!("damage"), &json!("stretch"), &json!(2.5)));
+    assert!(app.model_view.wrap_asked(), "the pane is brought to the front");
+    // What is not said stays, and null goes by the picture again.
+    let kept = call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "brighter": null }));
+    assert_eq!((&kept["bench"], &kept["wrap"], &kept["brighter"]), (&json!("damage"), &json!("stretch"), &Value::Null));
+}
+
+#[test]
+fn what_it_does_not_have_is_refused() {
+    let t = Temp::new("refused");
+    let (mut app, mut api) = open(&t);
+    for (name, value) in [("bench", json!("paint")), ("wrap", json!("checker")), ("brighter", json!(0.5)), ("brighter", json!(9))] {
+        let e = api.call(&mut app, m::MODEL_VIEW, json!({ "tag": BIPED, name: value })).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{name}: {e}");
+        assert!(e.message.starts_with(name), "{e}");
+    }
+    let e = api.call(&mut app, m::MODEL_VIEW, json!({ "tag": MODE, "bench": "damage" })).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    assert_eq!(call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": MODE }))["benches"], json!(["looks", "shape"]));
+}
+
+#[test]
+fn a_mesh_that_is_open_already_brings_the_page_to_shape_again() {
+    let t = Temp::new("again");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::MODEL_VIEW, json!({ "tag": BIPED, "bench": "looks" }));
+    let biped = app.front_tag_doc().unwrap();
+    for _ in 0..2 {
+        // The mesh stays open while the page looks at something else.
+        call(&mut api, &mut app, m::MESH_OPEN, json!({ "tag": "stickman", "section": 0 }));
+        frame(&mut app);
+        assert_eq!(app.model_view.state.bench(), Bench::Shape);
+        assert_eq!(app.front_tag_doc(), Some(biped), "the thing in front is drawn by this mesh: it stays");
+        assert!(app.sync_shape().is_none(), "once is enough");
+        app.model_view.state_for(biped).set_bench(Bench::Looks);
+    }
+}

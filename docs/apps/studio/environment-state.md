@@ -1,7 +1,7 @@
 # The day's and the light's state and undo
 
 Status: Built. Tested with no game.
-Code: `crates/apps/studio/src/play/local.rs` (`hub`, `rows`, `set`, `layer`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `refresh`, `pump_sun`, `Play::engine_pump`), `crates/engine/native-render/src/hot_params.rs` (`declare`), `crates/apps/studio/src/app/environment.rs` (`seed`, `put`, `apply`, `world`, `sync_world`), `crates/apps/studio/src/app/environment_undo.rs` (`History`, `Step`, `set_dial`, `note_draft`, `note_world`, `note_clouds`, `App::environment_undo_redo`). Tests: `play::engine::tests`, `app::environment_undo::tests`, `app::environment::tests`, `api::tests::env_tests`.
+Code: `crates/apps/studio/src/play/local.rs` (`hub`, `rows`, `set`, `layer`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `refresh`, `pump_sun`, `Play::engine_pump`), `crates/apps/studio/src/play/engine/light.rs` (`Lighting`, `lighting_params`, `sun_params`), `crates/apps/studio/src/play/engine/page.rs` (the browser's `Engine`, which keeps the values with no game), `crates/engine/native-render/src/hot_params.rs` (`declare`), `crates/apps/studio/src/app/environment.rs` (`seed`, `put`, `apply`, `world`, `sync_world`), `crates/apps/studio/src/app/environment_undo.rs` (`History`, `Step`, `set_dial`, `note_draft`, `note_world`, `note_clouds`, `App::environment_undo_redo`). Tests: `play::engine::tests`, `app::environment_undo::tests`, `app::environment::tests`, `api::tests::env_tests`.
 Switch: none.
 
 The World's [Sky and Light tools](light-lens.md) need no game. This page says where
@@ -41,7 +41,9 @@ Cmd+Z in the Sky tool, and in the Light tool while a dial was the last thing
 changed, takes back the last of these edits, whatever kind
 (`app::environment_undo`): a dial, the time of day or sun, the map's world
 (its tag document's step, or the draft over its source) or the clouds
-(`clouds::undo`, which has no redo). The edits are listed in the order they
+(`clouds::undo`, which has no redo). Many colours
+[changed together](design/colour.md#change-many) are a step of the map's own
+Cmd+Z, and of this list too. The edits are listed in the order they
 were made; a drag is one step (changes of one control within half a second
 join), and a typed value is one step of its own the moment it commits, so
 Cmd+Z right after typing takes it back. While a field is still being typed

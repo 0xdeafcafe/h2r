@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{FloorTexels, HostLight, HostObjects, HostPlacement, ObjectLight, ShadowGround};
+use game_render::native_objects_glue::host::{FloorTexels, HostObjects, HostPlacement, ShadowGround};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::{FourCC, Map, TagId};
 use native_render::debug_mode::{self, DebugMode};
@@ -35,9 +35,9 @@ use tags::object::Context;
 use super::{Floor, Shot, Stood, Worn};
 use crate::app::App;
 use crate::app::art_reads::MapKey;
-use crate::app::pose_backdrop_gpu::{self as backdrop, Scene};
+use crate::app::object_light::by_its_colours;
+use crate::app::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use crate::app::pose_background::{Background, Kind, Sweep};
-use crate::app::pose_stage::stage_view;
 use crate::app::tag_browse::ShownMap;
 use crate::viewport::level::Loading;
 
@@ -380,7 +380,7 @@ impl Whole {
                 key: worn.1 + before.min(EACH - 1),
                 definition,
                 placement: one.place,
-                light: Some(floor.map_or_else(by_its_colours, |floor| self.objects.light_over(definition, floor))),
+                light: Some(floor.map_or_else(|| by_its_colours().into(), |floor| self.objects.light_over(definition, floor))),
                 nodes: one.nodes.clone(),
                 colours: self.objects.change_colours(definition),
             });
@@ -410,13 +410,6 @@ impl Whole {
     }
 }
 
-/// The light that shows an object by its colours: as much from everywhere as
-/// draws a base map whole (`ObjectLight`), and none from anywhere.
-fn by_its_colours() -> HostLight {
-    let down = [0.0, 0.0, -1.0];
-    let none = [0.0; 3];
-    ObjectLight { ambient: [0.5; 3], primary: none, primary_direction: down, secondary: none, secondary_direction: down }.into()
-}
 
 /// The model of `geometry` in `wears`. The copy that is seen from further
 /// away is laid where the near one is.
@@ -493,6 +486,7 @@ fn load(
     let formats = app.session.stream_formats.clone();
     let defaults = app.session.object_defaults;
     let emblem = app.pose.host_emblem;
+    let floor = app.object_light().floor;
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     let objects = objects.to_vec();
     Ok(move || {
@@ -519,6 +513,18 @@ fn load(
             Some((definition, (std::array::from_fn(|a| at[a] - half[a]), std::array::from_fn(|a| at[a] + half[a]))))
         };
         let bounds = wanted.iter().filter_map(round).collect();
+        for &definition in &wanted {
+            let at_rest = HostPlacement {
+                key: OBJECTS,
+                definition,
+                placement: preview::Matrix::IDENTITY,
+                light: Some(read.light_over(definition, &floor)),
+                nodes: None,
+                colours: read.change_colours(definition),
+            };
+            // One that does not build is said by the frame that wants it.
+            let _ = read.build_pipelines(&at_rest, defaults, Some(0.0), (device.clone(), COLOUR_FORMAT, DEPTH_FORMAT));
+        }
         Ok(Whole {
             number: DRESSED.fetch_add(1, Ordering::Relaxed),
             objects: read,
@@ -582,13 +588,6 @@ mod tests {
         }
     }
 
-    /// By its colours alone it has the same light on every side.
-    #[test]
-    fn an_object_by_its_colours_has_no_lamp() {
-        let HostLight { light, cast } = by_its_colours();
-        assert_eq!((light.primary, light.secondary, cast), ([0.0; 3], [0.0; 3], None));
-        assert_eq!(light.ambient, [0.5; 3], "half range is a base map whole");
-    }
 
     /// Pictures of two sizes that both run each keep their own, and one that
     /// is dragged from size to size takes neither a new one each time nor

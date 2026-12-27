@@ -55,11 +55,18 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
+    /// The map's timeline with the meshes' steps in it, while a model is in
+    /// front: what is changed there is in several tags and in the open
+    /// meshes (`App::model_step`).
+    Model,
     /// The VR page's own history: the hold, the scope, the pacing, the
     /// buttons and the settings changed there (`app::vr_desk`).
     Vr,
     /// The file of the package's HUD in front (`app::package_hud`).
     PackageHud,
+    /// The saved clips, while the Captures page is in front
+    /// (`app::films::gallery`).
+    Captures,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or the map's timeline in that order (the
     /// one `App::undo_redo` runs). The timeline is the placements' and the
@@ -88,6 +95,9 @@ impl App {
                 RigBench::Match => Vec::new(),
             };
         }
+        if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Films) {
+            return vec![EditOwner::Captures];
+        }
         if self.vr_in_front() {
             return vec![EditOwner::Vr];
         }
@@ -103,6 +113,10 @@ impl App {
         // forward and named, never silently to the session behind the page.
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
+        }
+        // A model's own page: a change to it can be in any of its tags.
+        if self.model_in_front() {
+            return vec![EditOwner::Model];
         }
         if self.package_hud_front().is_some() {
             return vec![EditOwner::PackageHud];
@@ -168,8 +182,10 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
+            EditOwner::Model => self.model_can(),
             EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
             EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
+            EditOwner::Captures => self.films.can_step(),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -235,6 +251,12 @@ impl App {
         }
     }
 
+    /// A model of the open map is in front, with its tag's tab: a browsed
+    /// map's steps are its own draft's.
+    fn model_in_front(&self) -> bool {
+        self.tag_browse.is_none() && self.front_tag_doc().is_some() && self.shows_model(self.front_page())
+    }
+
     /// The Fonts page is in front with a font open: Undo and Redo are the
     /// font's alone.
     fn fonts_in_front(&self) -> bool {
@@ -295,9 +317,11 @@ impl App {
             EditOwner::Terrain => "Ground".into(),
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
+            EditOwner::Model => self.front_tag_doc().map_or_else(|| "Model".to_owned(), |id| self.doc_title(Doc::Tag(id))),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
             EditOwner::Vr => "VR".into(),
             EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
+            EditOwner::Captures => "Captures".into(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
@@ -334,6 +358,11 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
+            Some(EditOwner::Model) => {
+                if !self.model_step(undo) {
+                    self.edit_nothing(undo);
+                }
+            }
             Some(EditOwner::Vr) => {
                 if let Some(name) = self.vr_desk.step(undo) {
                     self.info(format!("{}: {name}", if undo { "Undid" } else { "Redid" }));
@@ -346,6 +375,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Some(EditOwner::Captures) => match self.films.step(undo) {
+                Ok(name) => self.info(format!("{} {name}", if undo { "Undid" } else { "Redid" })),
+                Err(why) => self.error(why),
+            },
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -370,8 +403,10 @@ impl App {
                     self.error(why);
                 }
             }
+            // The page in front, or nothing.
+            EditOwner::Model => {}
             // It owns a step only while it is in front.
-            EditOwner::PackageHud => {}
+            EditOwner::PackageHud | EditOwner::Captures => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver
@@ -430,6 +465,7 @@ impl App {
             {
                 self.pose_step_title(undo)
             }
+            EditOwner::Captures => self.films.step_name(undo).map(str::to_owned),
             EditOwner::Vr => self.vr_desk.step_name(undo).map(str::to_owned),
             _ => None,
         }

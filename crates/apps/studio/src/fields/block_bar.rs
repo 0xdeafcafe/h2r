@@ -20,6 +20,7 @@ use crate::app::ToolKind;
 use crate::app::{Action, BlockOp, NavAction, TagAction};
 use crate::ui::interact as pick;
 use crate::ui::kit::button::Button;
+use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Change, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::list::{BlockList, Entry, ListHit};
@@ -219,11 +220,11 @@ impl Cx<'_, '_> {
             self.select(bar.at, bar.layout, r);
         }
         if self.form {
-            self.actions.extend(pick::drop_target(
-                ui,
-                |p| matches!(p, Payload::Tag(_)).then(|| Target::List { tag, path: r.path.clone() }),
-                |p, t| doc_drop_check(doc, p, t),
-            ));
+            let target = Target::List { tag, path: r.path.clone() };
+            let landed = drag::land(ui, on.min, on.max, |c| Some(doc_drop_check(doc, &tag_of(c)?, &target)));
+            if let Some(payload) = landed.as_ref().and_then(tag_of) {
+                self.actions.push(Action::Drop { payload, target });
+            }
         }
         if menu_key {
             menu::open_below(ui, &format!("##{id}-context"), false);
@@ -587,6 +588,14 @@ impl Cx<'_, '_> {
             Action::Tag(TagAction::Block { tag: self.tag, pair: r.address, layout: child.clone(), op })
         };
         self.actions.push(action);
+    }
+}
+
+/// The tag that is carried, as a drop on a list takes it.
+fn tag_of(c: &Carried) -> Option<Payload> {
+    match &c.what {
+        Cargo::Tag { path, class } => Some(Payload::Tag(format!("tag:{class}:{path}"))),
+        _ => None,
     }
 }
 

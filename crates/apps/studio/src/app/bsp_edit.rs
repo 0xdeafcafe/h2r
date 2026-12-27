@@ -11,18 +11,23 @@
 //! The window (`ui::screens::world::geometry`, the viewport's pointer) and the agent API
 //! (`bsp.mesh.*`, `api/bsp_mesh.rs`) both go through [`BspAction`].
 
+#[cfg(feature = "native")]
 use std::io::Cursor;
 
 use geometry_edit::mesh_edit::coplanar::{self, Coplanar};
 use geometry_edit::mesh_edit::{MeshOp, SelectHow, SelectMode};
 use geometry_edit::{CollisionState, Target, TargetKind};
+#[cfg(feature = "native")]
 use scenario_edit::GeometryChanges;
 use scenario_edit::geometry::Ray;
+#[cfg(feature = "native")]
 use scenario_edit::save::MapSource;
 
 use super::bsp_areas::AreaMode;
 use super::modeling::ModelAction;
-use super::{App, SaveTarget, package_doc};
+use super::App;
+#[cfg(feature = "native")]
+use super::{SaveTarget, package_doc};
 
 /// The BSP tab's settings.
 #[derive(Clone, Debug, PartialEq)]
@@ -127,6 +132,7 @@ impl BspStatus {
 }
 
 /// What [`App::save_bsp`] wrote.
+#[cfg(feature = "native")]
 #[derive(Clone, Debug, PartialEq)]
 pub struct BspSaved {
     /// The package the patch is in, or the map file or map package the
@@ -198,6 +204,7 @@ impl App {
             BspAction::Surgery(a) => self.run_surgery(a),
             // A map with a home of its own saves whole, on the worker: the
             // save says what it wrote once it has.
+            #[cfg(feature = "native")]
             BspAction::Save { package: None }
                 if self.aside()
                     && self.bsp_save_refusal().is_none()
@@ -206,6 +213,7 @@ impl App {
                 self.run(super::Action::Save);
                 Ok(())
             }
+            #[cfg(feature = "native")]
             BspAction::Save { package } => self.save_bsp(package.as_deref()).map(|saved| {
                 let line = match &saved.patch {
                     Some(p) => format!("saved the level geometry in {}: {p} ({} bytes)", saved.to, saved.bytes),
@@ -213,6 +221,8 @@ impl App {
                 };
                 self.info(line);
             }),
+            #[cfg(not(feature = "native"))]
+            BspAction::Save { .. } => self.save_bsp(),
         };
         if let Err(e) = r {
             self.error(format!("BSP: {e}"));
@@ -291,6 +301,7 @@ impl App {
             self.modeling.session.close(open);
         }
         self.modeling.session.keep_collision(t.tag, keep);
+        self.areas.sync(&self.session);
         self.areas.mode = AreaMode::Geometry;
         self.areas.selected = Some(t);
         self.areas.hover = None;
@@ -304,6 +315,10 @@ impl App {
     /// [`BspAction::Pick`]: what the ray meets first, the open mesh or
     /// another cluster (opened, in the mode the tab was in), selected.
     fn bsp_pick(&mut self, ray: Ray, extend: bool, mode: Option<SelectMode>) -> Result<(), String> {
+        #[cfg(not(feature = "native"))]
+        if self.areas_wait(super::Action::Bsp(BspAction::Pick { origin: ray.origin, dir: ray.dir, extend, mode })) {
+            return Ok(());
+        }
         self.sync_modeling();
         self.reads.forget(super::side_reads::Kind::Model);
         let open = self.modeling.session.active.filter(|t| self.modeling.session.mesh(*t).is_some());
@@ -433,12 +448,9 @@ impl App {
         self.geometry_changes().refusal
     }
 
-    /// Save the level geometry edits. A map with a home of its own (a file
-    /// saved before, a map package) saves whole, edits and all. Otherwise
-    /// the edits go in `package` (the edit target, else `scratch`) as a
-    /// `map-patch` item: the patch from the disc map to the map with the
-    /// geometry edits and no others (those are the package's edit lines).
-    pub fn save_bsp(&mut self, package: Option<&str>) -> Result<BspSaved, String> {
+    /// What a save does first: why it cannot be, and the placed pieces set
+    /// into the level. One the format cannot hold leaves them as they were.
+    pub(super) fn bsp_save_ready(&mut self) -> Result<(), String> {
         self.sync_modeling();
         if !self.session.is_open() {
             return Err("no scenario is open".into());
@@ -446,8 +458,6 @@ impl App {
         if let Some(why) = self.bsp_save_refusal() {
             return Err(why);
         }
-        // What is saved is the level with the placed pieces part of it. One
-        // the format cannot hold leaves them as they were.
         if self.settle_pieces()? > 0
             && let Some(why) = self.bsp_save_refusal()
         {
@@ -455,6 +465,17 @@ impl App {
             self.push_geometry_changes();
             return Err(why);
         }
+        Ok(())
+    }
+
+    /// Save the level geometry edits. A map with a home of its own (a file
+    /// saved before, a map package) saves whole, edits and all. Otherwise
+    /// the edits go in `package` (the edit target, else `scratch`) as a
+    /// `map-patch` item: the patch from the disc map to the map with the
+    /// geometry edits and no others (those are the package's edit lines).
+    #[cfg(feature = "native")]
+    pub fn save_bsp(&mut self, package: Option<&str>) -> Result<BspSaved, String> {
+        self.bsp_save_ready()?;
         match self.save_target() {
             SaveTarget::File(path) if package.is_none() => {
                 self.inline(|app| app.run(super::Action::Save));
@@ -474,9 +495,11 @@ impl App {
     }
 
     /// [`Self::save_bsp`] into a package as a `map-patch` item.
+    #[cfg(feature = "native")]
     fn save_bsp_patch(&mut self, package: Option<&str>) -> Result<BspSaved, String> {
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
-        if source.bytes.is_some() || self.session.is_derived() {
+        // One with a package's geometry laid over it is still the disc's.
+        if (source.bytes.is_some() && self.laid_geometry().is_none()) || self.session.is_derived() {
             return Err("the open scenario is a package's map, not the disc's: save it with its package".into());
         }
         let map = self.session.map_name().ok_or("no scenario is open")?.to_owned();
@@ -502,6 +525,7 @@ impl App {
 /// `scenario_edit::save::write_patched` writes them: patches, region and
 /// raw patches, appended raw blocks with their pointer words, grown
 /// blocks with their pairs.
+#[cfg(feature = "native")]
 pub fn geometry_map(source: &MapSource, c: &GeometryChanges) -> Result<Vec<u8>, String> {
     if !c.moved.is_empty() {
         return Err("a texture edit moved a tag: save the textures with the map first".into());

@@ -14,13 +14,18 @@
 //! the trim and the loudness are the same. Nothing is written outside
 //! `<data root>/voices` until a save.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use content::package::Maps;
 use serde_json::{Value, json};
+use tags::repo::TagKey;
 
 use super::App;
 use super::announcer::{SayParams, Said};
-use crate::voice::{Engine, VoiceError};
+use super::graph::Address;
+use super::voice_takes::{Becomes, Lips};
+use crate::voice::{Engine, VoiceError, dataset};
 
 /// The most a text file imported into the batch may be.
 const MAX_IMPORT: u64 = 1 << 20;
@@ -77,8 +82,9 @@ pub struct Row {
     /// The output name (a clip id: lowercase letters, digits and -), or
     /// empty. Names the saved WAV when the row has no target tag.
     pub clip: String,
-    /// The `snd!` tag this line replaces in the edit target package, or
-    /// `None`. The row is saved as a sound item.
+    /// The `snd!` tag this line is kept as in the edit target package, or
+    /// `None`: a sound of the game is replaced by it, any other path is a
+    /// new line. The row is saved as a sound item.
     pub tag: Option<String>,
     pub state: RowState,
     pub said: Option<Said>,
@@ -403,7 +409,8 @@ impl App {
         package: Option<&str>,
     ) -> Vec<(u64, Result<String, String>)> {
         let replace = self.voices.batch.replace;
-        let todo: Vec<(u64, PathBuf, String, Option<String>)> = self
+        let default = self.voices.batch.default_character.clone();
+        let todo: Vec<(u64, PathBuf, String, Option<String>, String)> = self
             .voices
             .batch
             .rows
@@ -412,11 +419,11 @@ impl App {
             .filter_map(|r| {
                 r.said
                     .as_ref()
-                    .map(|s| (r.id, s.file.clone(), r.clip.clone(), r.tag.clone()))
+                    .map(|s| (r.id, s.file.clone(), r.clip.clone(), r.tag.clone(), r.character.clone().unwrap_or_else(|| default.clone())))
             })
             .collect();
         let mut out = Vec::new();
-        for (id, file, clip, tag) in todo {
+        for (id, file, clip, tag, voice) in todo {
             let r = if clip.is_empty() && tag.is_none() {
                 Err("no output name and no target sound".into())
             } else if let Some(repo) = repo.filter(|_| tag.is_none()) {
@@ -425,8 +432,11 @@ impl App {
                     .map_err(|e| e.to_string())
             } else {
                 self.save_package(package).and_then(|target| {
-                    self.save_voice_item(&target, &file, &clip, tag.as_deref())
-                        .map(|path| path.display().to_string())
+                    match &tag {
+                        Some(tag) => self.voice_batch_keep(&target, &file, tag, &voice),
+                        None => self.save_voice_item(&target, &file, &clip, None),
+                    }
+                    .map(|path| path.display().to_string())
                 })
             };
             if let Some(row) = self.voices.batch.rows.iter_mut().find(|x| x.id == id) {
@@ -435,5 +445,54 @@ impl App {
             out.push((id, r));
         }
         out
+    }
+
+    /// Keeps the line `voice` says in `file` as the sound `tag` of
+    /// `package`. In place of a sound of the game it keeps that sound's
+    /// class, on the levels that have it; any other `tag` is a new line, of
+    /// the class spoken lines have. A line kept before stays the kind it
+    /// is. Its mouth is the one heard in it.
+    fn voice_batch_keep(&mut self, package: &str, file: &Path, tag: &str, voice: &str) -> Result<PathBuf, String> {
+        let tag = tag.trim().replace('/', "\\");
+        let levels = self.levels_with_line(&tag, voice)?;
+        // The mouth is heard before anything is written.
+        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let heard = Becomes { lips: Lips::FromSound, ..Becomes::default() };
+        let mouth = heard.mouth(&bytes, "")?;
+        self.mouths_leave(package, &tag)?;
+        let maps = levels.clone().map(Maps::Names).unwrap_or_default();
+        let path = self.save_voice_item(package, file, "", Some((tag.as_str(), maps)))?;
+        self.keep_settings(package, &path, |old| {
+            let becomes = Becomes { class: old.class.clone(), ..heard.clone() };
+            becomes.settings(old, levels.is_some() || old.replace, mouth.clone(), None)
+        })
+        .map_err(|e| format!("the sound was kept ({}) but its kind and lip movement were not: {e}", path.display()))?;
+        Ok(path)
+    }
+
+    /// The levels where the game has a sound called `tag`, or `None` when
+    /// it has none: every one the Index lists, else (no Index yet) the
+    /// level that is open and the one `voice`'s own line was read from.
+    fn levels_with_line(&self, tag: &str, voice: &str) -> Result<Option<Vec<String>>, String> {
+        let name = dataset::norm(tag);
+        let mut levels = BTreeSet::new();
+        match self.index_now() {
+            Some(index) => {
+                let key = |path: &str| Address::tag(&TagKey::new(super::music::SND, path));
+                levels.extend(index.reach(&key(tag)).or_else(|| index.reach(&key(&name))).unwrap_or_default());
+            }
+            None => {
+                if super::audition::sound_named(self.shown_tags(), tag).is_some() {
+                    levels.extend(self.shown_map_name().map(str::to_owned));
+                }
+            }
+        }
+        let read = self.voices_dir().join(voice).join(dataset::MANIFEST);
+        // A voice with no dataset has read no line of the game.
+        if levels.is_empty() && !voice.is_empty() && read.is_file() {
+            let lines = dataset::read_manifest(&read).map_err(|e| e.to_string())?;
+            levels.extend(lines.into_iter().filter(|l| dataset::norm(&l.source_tag) == name).map(|l| l.map));
+        }
+        Ok((!levels.is_empty()).then(|| levels.into_iter().collect()))
     }
 }

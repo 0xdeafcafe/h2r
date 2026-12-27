@@ -5,9 +5,10 @@
 //! outline of an area on the screen. No UI.
 
 use std::io::{Read, Seek};
+use std::ops::Range;
 
 use level_geo::store::StructureSections;
-use map::{FourCC, Map, TagId};
+use map::{FourCC, Map, Tag, TagId};
 use tags::geometry::RawSource;
 use tags::structure::StructureRender;
 
@@ -258,25 +259,53 @@ pub fn convex_hull(points: &[[f32; 2]]) -> Vec<[f32; 2]> {
 /// pick under the cursor. A BSP or a cluster that does not read is
 /// skipped.
 pub fn read_areas<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource) -> Vec<AreaGeom> {
-    let bsps: Vec<TagId> = map
-        .tags()
-        .iter()
-        .filter(|t| t.group == FourCC(*b"sbsp") && t.location.is_some())
-        .map(|t| t.id)
-        .collect();
     let mut out = Vec::new();
-    for bsp in bsps {
-        let Ok(render) = StructureRender::read(map, bsp) else {
-            continue;
-        };
+    for bsp in structures(map) {
+        if let Some(areas) = StructureAreas::open(map, raw, bsp) {
+            out.extend(areas.read(raw, 0..areas.len()));
+        }
+    }
+    out
+}
+
+/// The structure BSPs whose clusters [`read_areas`] reads, in order.
+pub fn structures<R: Read + Seek>(map: &Map<R>) -> Vec<TagId> {
+    let is_structure = |t: &&Tag| t.group == FourCC(*b"sbsp") && t.location.is_some();
+    map.tags().iter().filter(is_structure).map(|t| t.id).collect()
+}
+
+/// One structure BSP, to read its clusters a few at a time.
+pub struct StructureAreas {
+    bsp: TagId,
+    render: StructureRender,
+    sections: StructureSections,
+}
+
+impl StructureAreas {
+    /// `None` for one that does not read.
+    pub fn open<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource, bsp: TagId) -> Option<Self> {
+        let render = StructureRender::read(map, bsp).ok()?;
         // A wide twin's sections are in its `wgeo` tag
         // (docs/engine/wide-geometry.md, "What the guest keeps").
-        let Ok(sections) = StructureSections::read(map, raw, bsp) else {
-            continue;
-        };
-        for (i, c) in render.clusters.iter().enumerate() {
-            let materials = Some(render.material_count as usize);
-            let Ok(Some(section)) = sections.cluster(i, &c.geometry, raw, materials) else {
+        let sections = StructureSections::read(map, raw, bsp).ok()?;
+        Some(Self { bsp, render, sections })
+    }
+
+    /// How many clusters it has.
+    pub fn len(&self) -> usize {
+        self.render.clusters.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.render.clusters.is_empty()
+    }
+
+    /// Those of `clusters` that read and have triangles.
+    pub fn read(&self, raw: &mut dyn RawSource, clusters: Range<usize>) -> Vec<AreaGeom> {
+        let mut out = Vec::new();
+        for (i, c) in self.render.clusters.iter().enumerate().take(clusters.end).skip(clusters.start) {
+            let materials = Some(self.render.material_count as usize);
+            let Ok(Some(section)) = self.sections.cluster(i, &c.geometry, raw, materials) else {
                 continue;
             };
             let Ok(v) = section.vertices(None) else {
@@ -291,13 +320,13 @@ pub fn read_areas<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource) -> 
                     }
                 }
             }
-            let geom = AreaGeom::new(Target::new(TargetKind::Cluster, bsp, i as u32), tris);
+            let geom = AreaGeom::new(Target::new(TargetKind::Cluster, self.bsp, i as u32), tris);
             if !geom.is_empty() {
                 out.push(geom);
             }
         }
+        out
     }
-    out
 }
 
 #[cfg(test)]

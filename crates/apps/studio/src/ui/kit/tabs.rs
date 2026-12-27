@@ -68,6 +68,12 @@ impl DocTab<'_> {
         let hot = over(ui, a, b);
         let tools = if self.on || hot { self.tools() } else { 0.0 };
         let on = tight(ui, || touch(ui, &label(self.words, self.id), [(width - tools).max(1.0), size::TAB], &Tip::new(self.words, self.tip).key(super::tips::Bound::Own("Ctrl+Tab"))));
+        let at = x + space::TAB + if self.icon.is_some() { size::ICON + space::ICON } else { 0.0 };
+        // Past its name a tab with no tools shown has only its own inset.
+        let end = if tools > 0.0 { b[0] - tools - 2.0 } else { b[0] - space::TAB + 1.0 };
+        // Its whole name is in its tip.
+        let (name, room) = (self.shown(), (end - at).max(0.0));
+        cut_to(&name, &theme::fit(ui, &name, room));
         let dl = theme::paint();
         let accent = self.on && self.focused;
         match (self.on, self.focused) {
@@ -77,14 +83,10 @@ impl DocTab<'_> {
             _ => {}
         }
         let lit = accent || (hot && !self.on);
-        let mut at = x + space::TAB;
         if let Some(icon) = self.icon {
-            icon::draw(ui, icon, [at, mid(y, size::TAB, size::ICON)]);
-            at += size::ICON + space::ICON;
+            icon::draw(ui, icon, [x + space::TAB, mid(y, size::TAB, size::ICON)]);
         }
-        // Past its name a tab with no tools shown has only its own inset.
-        let end = if tools > 0.0 { b[0] - tools - 2.0 } else { b[0] - space::TAB + 1.0 };
-        text(ui, &dl, at, y, size::TAB, end - at, if lit { t::ON_SELECTED } else { t::TEXT }, &self.shown());
+        text(ui, &dl, at, y, size::TAB, room, if lit { t::ON_SELECTED } else { t::TEXT }, &name);
         on.ring(ui, &dl, lit);
         let mut hit = on.clicked.then_some(TabHit::Show);
         if self.closes && on.hovered && ui.is_mouse_clicked(MouseButton::Middle) {
@@ -276,6 +278,11 @@ pub(crate) fn strip_tabs(ui: &Ui, id: &str, words: &[(&str, &str)], on: usize) -
         hit = at.clicked.then_some(n).or(stepped(ui, at.focused, n, words.len())).or(hit);
     }
     hit
+}
+
+/// How wide [`strip_tabs`] is.
+pub(crate) fn strip_width(ui: &Ui, words: &[(&str, &str)]) -> f32 {
+    words.iter().map(|(w, _)| (ui.calc_text_size(w)[0] + 2.0 * 8.0).ceil()).sum()
 }
 
 /// What a list is narrowed to, in equal parts across `width`: All tags,

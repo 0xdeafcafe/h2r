@@ -1,18 +1,19 @@
 //! Values: a combo, a text box, a search box, a number, a vector, a
-//! colour, a slider, a reference to a tag and a string id. Each is
-//! [`size::FIELD`] tall and fills the width it is given.
+//! colour, a slider and a reference to a tag. Each is [`size::FIELD`] tall
+//! and fills the width it is given.
 
 use std::cell::Cell;
 
 use dear_imgui_rs::{InputTextCallback, InputTextCallbackHandler, Key, MouseCursor, StyleColor, TextCallbackData, Ui};
 
 use super::button::{Button, Tool};
+use super::colour::{ColourField, Kept};
 use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
 use super::menu::{self, MenuRow};
 use super::tips::{self, Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, mid, over, scroll, text, touch};
+use super::touch::{Touch, end_at, fill, finish, label, left_out, line, mid, over, scroll, text, touch};
 use crate::theme::{self, Pose};
 use crate::ui::controls;
 
@@ -144,6 +145,11 @@ pub(crate) struct Combo<'a> {
 /// A list longer than this has a search at its top.
 const LONG: usize = 14;
 
+thread_local! {
+    /// What is typed in the open list's search.
+    static TYPED: Cell<Option<String>> = const { Cell::new(None) };
+}
+
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
         Self { id, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
@@ -273,7 +279,7 @@ impl<'a> Combo<'a> {
     fn found(&self, ui: &Ui, list: &str, options: &[&str], on: usize) -> Option<usize> {
         let _list = menu::popup(ui, list)?;
         let w = self.width.max(200.0);
-        let (mut typed, _) = TYPED.take().unwrap_or_default();
+        let mut typed = TYPED.take().unwrap_or_default();
         let opening = ui.is_window_appearing();
         if opening {
             ui.set_keyboard_focus_here();
@@ -301,7 +307,7 @@ impl<'a> Combo<'a> {
         if picked.is_some() {
             ui.close_current_popup();
         }
-        TYPED.set(Some((typed, false)));
+        TYPED.set(Some(typed));
         picked
     }
 }
@@ -349,18 +355,21 @@ impl<'a> TextField<'a> {
 
 /// The text box every field that is typed in shares. `trail` is kept
 /// clear at its right.
-struct Input<'a> {
-    id: &'a str,
-    tip: Tip<'a>,
-    hint: &'a str,
-    width: f32,
-    height: f32,
-    trail: f32,
-    secret: bool,
-    change: Change,
+pub(super) struct Input<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    pub hint: &'a str,
+    pub width: f32,
+    pub height: f32,
+    pub trail: f32,
+    pub secret: bool,
+    pub change: Change,
 }
 
-fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
+pub(super) fn input(ui: &Ui, look: &Input<'_>, value: &mut String) -> bool {
+    if left_out(ui, [look.width, look.height]).is_some() {
+        return false;
+    }
     let [x, y] = ui.cursor_screen_pos();
     let max = [x + look.width, y + look.height];
     let dl = theme::paint();
@@ -433,7 +442,9 @@ pub(crate) fn search(ui: &Ui, id: &str, tip: Tip<'_>, hint: &str, value: &mut St
     let at = ui.cursor_screen_pos();
     let look = Input { id, tip, hint, width, height: size::SEARCH, trail: size::SEARCH, secret: false, change: Change::None };
     let mut changed = input(ui, &look, value);
-    if ui.is_item_active() && ui.is_key_pressed(Key::Escape) && !value.is_empty() {
+    // Escape lets go of the box in the frame it is pressed, with the words
+    // that were there when it was gone into.
+    if (ui.is_item_active() || ui.is_item_deactivated()) && ui.is_key_pressed(Key::Escape) && !value.is_empty() {
         value.clear();
         changed = true;
     }
@@ -515,6 +526,9 @@ impl<'a> Number<'a> {
     }
 
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
+        if left_out(ui, [self.width, size::FIELD]).is_some() {
+            return false;
+        }
         let _off = theme::off(ui, self.off);
         let _size = theme::density(ui, theme::Density::Compact);
         let [x, y] = ui.cursor_screen_pos();
@@ -550,12 +564,17 @@ impl<'a> Number<'a> {
     }
 }
 
+/// The button that opens **Steer in 3D** ([`super::steer`]), at the right of
+/// a position's numbers or a marker's name.
+pub(crate) fn steer_button<'a>(id: &'a str, off: Option<&'a str>) -> Button<'a> {
+    Button::new(id, "Steer in 3D", "Places it and turns it over the model: Return keeps it, Escape goes back").icon(Icon::Steer).beside_field().off(off)
+}
+
 /// What was done to a [`Vector`].
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct VectorHit {
     pub changed: bool,
-    /// Steer was pressed: the 3D view takes the pointer and turns it,
-    /// Return keeps it and Escape puts it back ([`super::bar::steer_note`]).
+    /// **Steer in 3D** was pressed ([`super::steer`]).
     pub steer: bool,
 }
 
@@ -579,10 +598,7 @@ impl Vector<'_> {
         const GAP: f32 = 4.0;
         const AXIS: [&str; 4] = ["X", "Y", "Z", "W"];
         let id = format!("{}-steer", self.id);
-        let steer = Button::new(&id, "Steer in 3D", "Takes over the 3D view to turn it there: Return keeps it, Escape goes back")
-            .icon(Icon::Steer)
-            .beside_field()
-            .off(self.off);
+        let steer = steer_button(&id, self.off);
         let steer_w = if self.steers { steer.natural(ui) + GAP } else { 0.0 };
         let n = value.len().max(1) as f32;
         let each = ((self.width - steer_w - GAP * (n - 1.0)) / n).max(1.0);
@@ -624,55 +640,9 @@ impl Vector<'_> {
     }
 }
 
-/// A colour: a swatch that opens the picker beside it, and its hex to
-/// type. A swatch dragged onto another copies its colour.
+/// A colour as the display shows it, in a field.
 pub(crate) fn colour(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 3], width: f32, change: Change, off: Option<&str>) -> bool {
-    let _off = theme::off(ui, off);
-    let mut moved = false;
-    let on = touch(ui, &format!("##{id}-swatch"), [size::FIELD * 1.6, size::FIELD], &tip);
-    let dl = theme::paint();
-    let [r, g, b] = *value;
-    fill(&dl, on.min, on.max, [r, g, b, 1.0]);
-    line(&dl, on.min, on.max, on.ease(t::FIELD_LINE, t::TEXT, t::ACCENT));
-    on.ring(ui, &dl, false);
-    let bytes = value.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-    let mut hex = format!("#{:02X}{:02X}{:02X}", bytes[0], bytes[1], bytes[2]);
-    drag::carry(ui, &on, || Carried { what: Cargo::Colour(*value), name: hex.clone(), icon: Icon::Colour, picture: None, count: 1 });
-    let list = format!("##{id}-picker");
-    if on.clicked && off.is_none() {
-        menu::open_below(ui, &list, false);
-    }
-    if let Some(_picker) = menu::popup(ui, &list) {
-        moved |= ui.color_picker3("##picker", value);
-    }
-    if off.is_none()
-        && let Some(Carried { what: Cargo::Colour(c), .. }) =
-            drag::land(ui, on.min, on.max, |c| matches!(c.what, Cargo::Colour(_)).then(|| Ok("Copy the colour here".into())))
-    {
-        *value = c;
-        moved = true;
-    }
-    ui.same_line_with_spacing(0.0, space::ICON);
-    let hex_id = format!("{id}-hex");
-    let name = format!("{} as hex", tip.name);
-    let hex_tip = Tip::new(&name, "Type it as #RRGGBB");
-    let w = (width - size::FIELD * 1.6 - space::ICON).max(1.0);
-    let look = Input { id: &hex_id, tip: hex_tip, hint: "#RRGGBB", width: w, height: size::FIELD, trail: 0.0, secret: false, change };
-    if input(ui, &look, &mut hex) && let Some(typed) = parse_hex(&hex) {
-        *value = typed;
-        moved = true;
-    }
-    moved
-}
-
-/// `#RRGGBB`, with or without its mark.
-fn parse_hex(words: &str) -> Option<[f32; 3]> {
-    let digits = words.trim().trim_start_matches('#');
-    if digits.len() != 6 {
-        return None;
-    }
-    let n = u32::from_str_radix(digits, 16).ok()?;
-    Some([16, 8, 0].map(|shift| ((n >> shift) & 0xff) as f32 / 255.0))
+    ColourField::new(id, tip, width, Kept::Screen).change(change).off(off).show(ui, value).changed
 }
 
 /// A slider between two ends: a press jumps there and a drag follows, a
@@ -830,122 +800,6 @@ impl TagField<'_> {
     }
 }
 
-/// What was asked of a [`string_id`].
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum StringHit {
-    /// Use this string.
-    Set(String),
-    /// Make this string, and use it.
-    New(String),
-    /// Rename the one in use, wherever it is used.
-    Rename(String),
-    /// Show what uses it.
-    UsedBy,
-}
-
-/// A string the level knows, and how many places use it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct Known {
-    pub name: String,
-    pub used: usize,
-}
-
-thread_local! {
-    /// What is typed in the open string id's list, and whether it renames.
-    static TYPED: Cell<Option<(String, bool)>> = const { Cell::new(None) };
-}
-
-/// A string id: the string, and a list that finds another, makes one,
-/// renames it or shows what uses it. `find` answers the strings that fit
-/// what is typed, best first.
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn string_id(
-    ui: &Ui,
-    id: &str,
-    tip: Tip<'_>,
-    value: &str,
-    used: usize,
-    width: f32,
-    change: Change,
-    off: Option<&str>,
-    find: impl Fn(&str) -> Vec<Known>,
-) -> Option<StringHit> {
-    let shown = if value.is_empty() { "None" } else { value };
-    let mut opened = false;
-    let on = {
-        let on = Combo::new(id, tip, shown, width - size::FIELD).icon(Icon::Label).change(change).off(off).face(ui);
-        let words = format!("used by {used}");
-        let w = ui.calc_text_size(&words)[0];
-        if !value.is_empty() && width > w + 150.0 {
-            text(ui, &theme::paint(), on.max[0] - 20.0 - w, on.min[1], size::FIELD, w + 1.0, t::DIM, &words);
-        }
-        controls::popup_anchor::keep_last_item(|| {
-            ui.same_line_with_spacing(0.0, 0.0);
-            let why = off.or(value.is_empty().then_some("The field has no string"));
-            opened = Tool::new(&format!("{id}-open"), Icon::FolderOpen, "Open", "Shows the string and everything that uses it").side(size::FIELD).off(why).show(ui);
-        });
-        on
-    };
-    if opened {
-        return Some(StringHit::UsedBy);
-    }
-    let list = format!("##{id}-strings");
-    if on.clicked && off.is_none() {
-        TYPED.set(Some((String::new(), false)));
-        menu::open_below(ui, &list, false);
-    }
-    let _list = menu::popup(ui, &list)?;
-    const W: f32 = 280.0;
-    let (mut typed, mut renames) = TYPED.take().unwrap_or_default();
-    if ui.is_window_appearing() {
-        ui.set_keyboard_focus_here();
-    }
-    let (hint, does) = if renames { ("The new name", "Type the string's new name") } else { ("Find or make a string", "Type to find a string") };
-    search(ui, &format!("{id}-find"), Tip::new(hint, does), hint, &mut typed, W);
-    let name = typed.trim().to_lowercase().replace(' ', "_");
-    let enter = ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter);
-    let mut hit = None;
-    if renames {
-        let empty = name.is_empty().then_some("Type the new name first");
-        let words = format!("Rename in {used} places");
-        if MenuRow::new("string-rename-go", &words).does("Renames the string wherever it is used").icon(Icon::Done).off(empty).show(ui)
-            || (enter && empty.is_none())
-        {
-            hit = Some(StringHit::Rename(name));
-        }
-    } else {
-        let found = find(&name);
-        for (n, known) in found.iter().take(10).enumerate() {
-            let does = format!("Used in {} places", known.used);
-            let row = MenuRow::new(&known.name, &known.name).does(&does).radio(known.name == value).show(ui);
-            if row || (enter && n == 0 && !name.is_empty()) {
-                hit = Some(StringHit::Set(known.name.clone()));
-            }
-        }
-        menu::rule(ui);
-        let exists = found.iter().any(|k| k.name == name);
-        let why = if name.is_empty() { Some("Type its name first") } else { exists.then_some("There is one by that name") };
-        let words = if name.is_empty() { "New string".to_owned() } else { format!("New string {name}") };
-        if MenuRow::new("string-new", &words).does("Makes the string and uses it").icon(Icon::New).off(why).show(ui) {
-            hit = Some(StringHit::New(name));
-        }
-        let none = value.is_empty().then_some("The field has no string");
-        if MenuRow::new("string-rename", "Rename").does("Renames the string wherever it is used").check(false).off(none).show(ui) {
-            (typed, renames) = (value.to_owned(), true);
-        }
-        let words = format!("Used by {used}");
-        if MenuRow::new("string-used", &words).does("Shows what uses the string").icon(Icon::Link).off(none).show(ui) {
-            hit = Some(StringHit::UsedBy);
-        }
-    }
-    if hit.is_some() {
-        ui.close_current_popup();
-    } else {
-        TYPED.set(Some((typed, renames)));
-    }
-    hit
-}
-
 /// A value that is only shown, or that opens what holds it: raw bytes, a
 /// curve, a block of data. It has a field's face and is pressed whole.
 #[derive(Clone, Copy, Debug)]
@@ -992,14 +846,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_colour_is_typed_as_hex() {
-        assert_eq!(parse_hex("#FF0000"), Some([1.0, 0.0, 0.0]));
-        assert_eq!(parse_hex(" 00ff00 "), Some([0.0, 1.0, 0.0]));
-        assert_eq!(parse_hex("#FFF"), None);
-        assert_eq!(parse_hex("#GG0000"), None);
-    }
-
-    #[test]
     fn a_reference_takes_only_its_classes() {
         let tag = |class: &str| Carried {
             what: Cargo::Tag { path: "objects\\warthog".into(), class: class.into() },
@@ -1022,7 +868,7 @@ mod tests {
         };
         assert_eq!(field.judge(&tag("hlmt")), Some(Ok("Use as model".into())));
         assert_eq!(field.judge(&tag("snd!")), Some(Err("It takes hlmt, not snd!".into())));
-        let colour = Carried { what: Cargo::Colour([0.0; 3]), ..tag("hlmt") };
+        let colour = Carried { what: Cargo::Colour(super::super::colour::Colour::default()), ..tag("hlmt") };
         assert_eq!(field.judge(&colour), None);
     }
 }

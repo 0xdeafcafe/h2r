@@ -1,6 +1,7 @@
 //! Bitmap, model and sound previews shared by the tag form, the command pane
 //! and the hover card ([`Card`]) every tag list and reference row offers to
 //! (docs/apps/studio/frame.md, "Tag hover card").
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, TextureId, Ui};
@@ -13,32 +14,80 @@ use tags::object::Context;
 use tags::repo::TagKey;
 
 use crate::App;
+use crate::app::art_reads::is_reading;
+use crate::app::edited_map::AnyMap;
+use crate::app::flat_picture::{bitmap_picture, shrink};
 use crate::app::map_pack::Picture;
 use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stood};
-use crate::app::{tag_api, tag_browse};
+use crate::app::tag_api;
 use crate::theme;
 use crate::viewport::Gpu;
 
 use super::super::map_list::MapListUi;
-use super::peek::{CARD_W, card_pos, words};
+use super::peek::{CARD_W, card_pos, key_text, words};
 pub(crate) use super::peek::{PeekKind, offer, offer_keyboard, peek_kind};
 #[cfg(test)]
 use super::peek::place_line;
 
-type PreviewKey = (Option<std::path::PathBuf>, Option<String>, TagKey, u64, Option<u64>, bool);
+#[path = "tag_preview/sound.rs"]
+mod sound;
+pub(crate) use sound::{Heard, Sound};
 
+/// Which files a preview is read from: the disc, a folder or a map.
+#[cfg(feature = "native")]
+type ReadFrom = Option<std::path::PathBuf>;
+/// The map the page opened: each has its number.
+#[cfg(not(feature = "native"))]
+type ReadFrom = u64;
+
+type PreviewKey = (ReadFrom, Option<String>, TagKey, u64, Option<u64>, bool);
+
+#[cfg(feature = "native")]
+fn read_from(app: &App) -> ReadFrom {
+    app.source().map(|source| source.path().to_path_buf())
+}
+
+#[cfg(not(feature = "native"))]
+fn read_from(app: &App) -> ReadFrom {
+    app.level
+}
+
+#[cfg(feature = "native")]
 fn pixel_doc<'a>(app: &'a App, key: &TagKey) -> Option<&'a ::workspace::pixels::Doc> {
     if key.group.0 != *b"bitm" || app.browsing().is_some() { return None; }
-    app.pixels.doc.as_ref().filter(|_| app.pixels.tag.as_deref() == Some(::workspace::edits::key_text(key).as_str()))
+    app.pixels.doc.as_ref().filter(|_| app.pixels.tag.as_deref() == Some(key_text(key).as_str()))
+}
+
+/// The bitmap's Pixels draft as it is by now.
+#[cfg(feature = "native")]
+fn draft(app: &App, key: &TagKey) -> Option<Picture> {
+    pixel_doc(app, key).map(|d| Picture { width: d.width(), height: d.height(), rgba: d.composite() })
+}
+
+/// The count of its changes.
+#[cfg(feature = "native")]
+fn draft_rev(app: &App, key: &TagKey) -> Option<u64> {
+    pixel_doc(app, key).map(|d| d.rev())
+}
+
+/// A page draws no pixels of its own.
+#[cfg(not(feature = "native"))]
+fn draft(_: &App, _: &TagKey) -> Option<Picture> {
+    None
+}
+
+#[cfg(not(feature = "native"))]
+fn draft_rev(_: &App, _: &TagKey) -> Option<u64> {
+    None
 }
 
 fn preview_key(app: &App, key: &TagKey) -> PreviewKey {
     (
-        app.source().map(|source| source.path().to_path_buf()),
+        read_from(app),
         app.shown_map_name().map(str::to_owned),
         key.clone(),
         app.shown_tags().rev(),
-        pixel_doc(app, key).map(|d| d.rev()),
+        draft_rev(app, key),
         // A bitmap has no light to turn off.
         app.lit() || key.group.0 == *b"bitm",
     )
@@ -99,7 +148,7 @@ impl Visual {
         // The picture follows the draft but for a list grown since the last
         // save: a Stale band says so over it.
         let doc = app.shown_tags();
-        let behind = tag_api::find_tag(doc, &::workspace::edits::key_text(key))
+        let behind = tag_api::find_tag(doc, &key_text(key))
             .filter(|&id| doc.is_changed(id))
             .and_then(|id| doc.tag(id))
             .is_some_and(|t| {
@@ -204,7 +253,7 @@ impl Visual {
             pictures.forget(gpu, slot);
             self.resize = None;
             let bitmap = key.group.0 == *b"bitm";
-            self.current = Some((cache_key, read(app, key, bitmap, gpu, size)));
+            self.current = read(app, key, bitmap, gpu, size).map(|media| (cache_key, media));
         }
     }
 
@@ -214,7 +263,7 @@ impl Visual {
         self.lit = None;
         let Some((_, Ok(Media::Model { size, .. }))) = self.current else { return };
         // The renderer reads the shown map alone.
-        let Some(id) = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) else { return };
+        let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else { return };
         self.whole.follow(app, &[id], gpu.ctx);
         let Some(bounds) = self.whole.bounds() else { return };
         let shot = Shot { camera: seen(bounds, size), size, seconds: None, flat: !app.lit(), background: preview::WELL_BACKGROUND, floor: Floor::Under };
@@ -290,7 +339,7 @@ impl Visual {
                 if held >= RESIZE_DEBOUNCE {
                     if let Some((cache_key, Ok(Media::Model { id, .. }))) = self.current.take() {
                         self.retired = Some(id);
-                        self.current = Some((cache_key, read(app, key, bitmap, gpu, wanted)));
+                        self.current = read(app, key, bitmap, gpu, wanted).map(|media| (cache_key, media));
                     }
                     self.resize = None;
                 } else {
@@ -301,7 +350,7 @@ impl Visual {
         self.light(app, key, gpu);
         // What the picture draws and what it does not, under it in a well.
         let _image = ui.push_style_var(dear_imgui_rs::StyleVar::ImageRounding(theme::CONTAINER_R));
-        let covers = coverage(key.group, pixel_doc(app, key).is_some());
+        let covers = coverage(key.group, draft_rev(app, key).is_some());
         match self.current.as_ref().map(|(_, value)| value) {
             Some(Ok(Media::Image(pic))) => {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
@@ -335,7 +384,12 @@ impl Visual {
                     None => crate::theme::empty_state(ui, crate::theme::icon::PACKAGE, title, &hint),
                 }
             }
-            None => {}
+            // It is on its way from the disc.
+            None => {
+                if let Some(height) = self.well {
+                    Self::loading(ui, height);
+                }
+            }
         }
     }
 }
@@ -373,25 +427,42 @@ pub(crate) fn no_preview(reason: &str) -> (&'static str, String) {
     ("No preview", hint)
 }
 
-fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
-    if let Some(draft) = pixel_doc(app, key) {
-        let picture = Picture { width: draft.width(), height: draft.height(), rgba: draft.composite() };
-        return Ok(Media::Image(Arc::new(crate::app::assets::shrink(&picture, 480))));
+/// What a preview is made of, as it is read from the map.
+enum Source {
+    Image(Picture),
+    Model(Box<Piece>),
+}
+
+/// The preview of `key`, or why there is none. None while it is on its way
+/// from the disc.
+fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Option<Result<Media, String>> {
+    if let Some(picture) = draft(app, key) {
+        return Some(Ok(Media::Image(Arc::new(shrink(&picture, 480)))));
     }
-    let (mut map, mut files, id) = app.tag_preview_source(key)?;
-    if bitmap {
-        let picture = tag_browse::bitmap_picture(&mut map, &mut files, id, 0)?;
-        return Ok(Media::Image(Arc::new(crate::app::assets::shrink(
-            &picture, 480,
-        ))));
+    let mut what = std::hash::DefaultHasher::new();
+    key.hash(&mut what);
+    let source = app.disc().read(("tag preview", what.finish()), || {
+        let (mut map, mut files, id) = app.tag_preview_source(key)?;
+        if bitmap {
+            return bitmap_picture(&mut map, &mut files, id, 0).map(Source::Image);
+        }
+        piece_of(&mut map, &mut files, key.group, id).map(|piece| Source::Model(Box::new(piece)))
+    });
+    match source {
+        Err(why) if is_reading(&why) => None,
+        Err(why) => Some(Err(why)),
+        Ok(Source::Image(picture)) => Some(Ok(Media::Image(Arc::new(shrink(&picture, 480))))),
+        Ok(Source::Model(piece)) => Some(model(app, &piece, gpu, size)),
     }
-    let piece = piece_of(&mut map, &mut files, key.group, id)?;
+}
+
+fn model(app: &App, piece: &Piece, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Result<Media, String> {
     let bounds = piece.bounds().ok_or("This model has no visible bounds")?;
     let camera = seen(bounds, size);
     let texture = preview::render(
         gpu.device,
         gpu.queue,
-        &[(&piece, Matrix::IDENTITY)],
+        &[(piece, Matrix::IDENTITY)],
         &camera,
         size,
         preview::WELL_BACKGROUND,
@@ -411,7 +482,7 @@ fn read(app: &mut App, key: &TagKey, bitmap: bool, gpu: &mut Gpu<'_>, size: [u32
 
 /// The model piece a render model, a model tag or any object tag stands for.
 fn piece_of(
-    map: &mut tag_browse::AnyMap,
+    map: &mut AnyMap,
     files: &mut ::assets::ResourceFiles,
     group: map::FourCC,
     id: TagId,
@@ -433,226 +504,6 @@ fn piece_of(
             preview::object(map, &ctx, files, id, None)
         }
     }
-}
-
-type SoundKey = (Option<std::path::PathBuf>, Option<String>, TagId, u64);
-
-fn sound_key(app: &App, id: TagId) -> SoundKey {
-    (app.source().map(|source| source.path().to_path_buf()), app.shown_map_name().map(str::to_owned), id, app.shown_tags().rev())
-}
-
-struct Audio {
-    id: TagId,
-    range: usize,
-    duration: u64,
-    waveform: Vec<[i16; 2]>,
-}
-
-/// Whether a sound can be played ([`Sound::heard`]).
-pub(crate) enum Heard {
-    Reading,
-    Failed(String),
-    Ready { length: String },
-}
-
-#[derive(Default)]
-pub(crate) struct Sound {
-    current: Option<(SoundKey, Result<Audio, String>)>,
-}
-
-impl Sound {
-    /// Whether the sound `id` is not read yet.
-    pub(crate) fn is_cold(&self, app: &App, id: TagId) -> bool {
-        let key = sound_key(app, id);
-        self.current.as_ref().is_none_or(|(old, _)| old != &key)
-    }
-
-    /// Play the sound last drawn, or stop it while it plays (the
-    /// preview's play button, for a caller with a button of its own).
-    /// Does nothing before the sound is read.
-    pub(crate) fn toggle(&mut self, app: &mut App) {
-        let Some((_, Ok(audio))) = self.current.as_ref() else {
-            return;
-        };
-        if app.audition.state().playing {
-            app.sound_stop();
-        } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
-            app.error(error.to_string());
-        }
-    }
-
-    /// Read the sound `id` if it is not the one held.
-    pub(super) fn load(&mut self, app: &mut App, id: TagId, looping: bool) {
-        if self.is_cold(app, id) {
-            let key = sound_key(app, id);
-            self.current = Some((key, audio(app, id, looping)));
-        }
-    }
-
-    /// The sound `id`, read as soon as it can be: what the Tag screen's
-    /// Preview pane says of it.
-    pub(crate) fn heard(&mut self, app: &mut App, id: TagId, looping: bool) -> Heard {
-        // The read runs on a worker (`App::sound_read`), shared with the
-        // Wave tab.
-        if !looping && self.is_cold(app, id) {
-            match app.sound_read(id) {
-                crate::app::audition::SoundRead::Reading { .. } => return Heard::Reading,
-                crate::app::audition::SoundRead::Failed(e) => return Heard::Failed(e.to_string()),
-                crate::app::audition::SoundRead::Ready { .. } => {}
-            }
-        }
-        self.load(app, id, looping);
-        match &self.current {
-            Some((_, Ok(audio))) => Heard::Ready { length: seconds(audio.duration) },
-            Some((_, Err(why))) => Heard::Failed(why.clone()),
-            None => Heard::Reading,
-        }
-    }
-
-    /// The waveform of the sound held.
-    pub(crate) fn wave(&self, ui: &Ui, [w, h]: [f32; 2]) {
-        if let Some((_, Ok(audio))) = &self.current {
-            waveform(ui, &audio.waveform, w, h);
-        }
-    }
-
-    /// The player with its waveform (the command pane's preview).
-    pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, id: TagId, looping: bool) {
-        // The read runs on a worker (`App::sound_read`), shared with the
-        // Wave tab: while it runs this says so rather than wait on it.
-        if !looping && self.is_cold(app, id) {
-            match app.sound_read(id) {
-                crate::app::audition::SoundRead::Reading { .. } => {
-                    crate::ui::states::loading_step(ui, "Reading the sound");
-                    return;
-                }
-                crate::app::audition::SoundRead::Failed(e) => {
-                    ui.text_wrapped(e.to_string());
-                    return;
-                }
-                crate::app::audition::SoundRead::Ready { .. } => {}
-            }
-        }
-        self.load(app, id, looping);
-        let Some((_, current)) = self.current.as_ref() else {
-            return;
-        };
-        let audio = match current {
-            Ok(audio) => audio,
-            Err(message) => {
-                ui.text_wrapped(message);
-                return;
-            }
-        };
-        // One toggle: play, then stop while it plays; the length is a caption.
-        let playing = app.audition.state().playing;
-        let (glyph, tip) = match (playing, looping) {
-            (true, _) => (crate::theme::icon::STOP, "Stop the sound"),
-            (false, true) => (crate::theme::icon::PLAY, "Play the loop sample"),
-            (false, false) => (crate::theme::icon::PLAY, "Play the preview"),
-        };
-        if crate::theme::icon_button(ui, glyph, "sound-toggle", tip, playing) {
-            if playing {
-                app.sound_stop();
-            } else if let Err(error) = app.sound_play(audio.id, audio.range, 0, 0) {
-                app.error(error.to_string());
-            }
-        }
-        ui.same_line();
-        ui.align_text_to_frame_padding();
-        ui.text_disabled(seconds(audio.duration));
-        waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
-    }
-
-    /// The waveform and length with no button: the hover card takes no
-    /// clicks. The band is laid out at its final height before the sound
-    /// is read (a skeleton with `glyph` faint), the waveform fades in over
-    /// it, and the caption line is there from the first frame.
-    fn still(&self, ui: &Ui, id: TagId, app: &App, width: f32, playing: bool, glyph: (&str, [f32; 4])) {
-        let read = !self.is_cold(app, id);
-        let current = self.current.as_ref().map(|(_, value)| value).filter(|_| read);
-        theme::preview_slot(ui, "##peek-wave", [width, WAVE_H], glyph, current.is_some(), |a, b, alpha| match current {
-            Some(Ok(audio)) => wave_at(&ui.get_window_draw_list(), &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
-            Some(Err(message)) => {
-                let dl = ui.get_window_draw_list();
-                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
-                let ty = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
-                dl.add_text([a[0] + 8.0, ty], theme::faded(theme::DIM, alpha), theme::fit(ui, message, width - 16.0));
-            }
-            None => {}
-        });
-        let state = if ui.io().want_text_input() {
-            "Leave search to use Space"
-        } else if playing { "Playing · Space stops" } else { "Space plays" };
-        let length = match current {
-            Some(Ok(audio)) => seconds(audio.duration),
-            _ => "\u{2013}.\u{2013}\u{2013} s".to_owned(),
-        };
-        ui.text_disabled(format!("{length}  {state}"));
-    }
-}
-
-fn seconds(ms: u64) -> String {
-    format!("{:.2} s", ms as f64 / 1000.0)
-}
-
-fn waveform(ui: &Ui, peaks: &[[i16; 2]], width: f32, height: f32) {
-    let origin = ui.cursor_screen_pos();
-    ui.dummy([width, height]);
-    wave_at(&ui.get_window_draw_list(), peaks, origin, [width, height], 1.0);
-}
-
-/// A waveform's band at `origin`, `width` by `height`, at `alpha`.
-fn wave_at(dl: &dear_imgui_rs::DrawListMut<'_>, peaks: &[[i16; 2]], origin: [f32; 2], [width, height]: [f32; 2], alpha: f32) {
-    let mid = origin[1] + height * 0.5;
-    let step = width / peaks.len().max(1) as f32;
-    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::WELL, alpha))
-        .rounding(theme::CONTAINER_R)
-        .filled(true)
-        .build();
-    dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::faded(theme::RULE, alpha)).build();
-    for (i, [lo, hi]) in peaks.iter().enumerate() {
-        let x = origin[0] + i as f32 * step;
-        let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
-        let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
-        dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::faded(theme::DIM, alpha))
-            .filled(true)
-            .build();
-    }
-}
-
-fn audio(app: &mut App, id: TagId, looping: bool) -> Result<Audio, String> {
-    let id = if looping {
-        let fields = tag_api::read_tag(app.shown_tags(), id)?;
-        fields["fields"]["tracks"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|track| {
-                ["sound_loop", "sound_in", "sound_out"]
-                    .into_iter()
-                    .filter_map(|field| track[field].as_str())
-            })
-            .find_map(|reference| tag_api::find_tag(app.shown_tags(), reference))
-            .ok_or("This looping sound has no sound on its tracks")?
-    } else {
-        id
-    };
-    let info = app.sound_info(id).map_err(|error| error.to_string())?;
-    let range = info
-        .ranges
-        .iter()
-        .position(|permutations| !permutations.is_empty())
-        .ok_or("No sound permutations")?;
-    let clip = app
-        .sound_clip(id, range, 0)
-        .map_err(|error| error.to_string())?;
-    Ok(Audio {
-        id,
-        range,
-        duration: clip.duration_ms(),
-        waveform: clip.peaks(192),
-    })
 }
 
 // ---- the hover card ----
@@ -702,7 +553,7 @@ fn first_reached<T: Copy + Eq + std::hash::Hash>(
 /// The bitmap the shown map's `key` draws with, if it reaches one.
 pub(crate) fn texture_of(app: &App, key: &TagKey) -> Option<TagKey> {
     let doc = app.shown_tags();
-    let id = tag_api::find_tag(doc, &::workspace::edits::key_text(key))?;
+    let id = tag_api::find_tag(doc, &key_text(key))?;
     let bitmap = first_reached(
         id,
         |tag| doc.tag_refs(tag, app.session.scenario()).links.iter().map(|l| l.tag).collect(),
@@ -710,6 +561,10 @@ pub(crate) fn texture_of(app: &App, key: &TagKey) -> Option<TagKey> {
     )?;
     doc.tag(bitmap).map(|t| TagKey::new(t.group, &t.name))
 }
+
+/// What a page says where `h2studio` draws an effect.
+#[cfg(not(feature = "native"))]
+pub(crate) const NO_EFFECT: &str = "Not in the browser: an effect is drawn in h2studio";
 
 /// What a card or pane says in place of a preview it cannot show: the
 /// shown map lacks the tag, and opening the tag shows one of its maps.
@@ -723,6 +578,7 @@ pub(crate) struct Card {
     held: Option<(TagKey, f32)>,
     visual: Visual,
     sound: Sound,
+    #[cfg(feature = "native")]
     fx: crate::fields::fx::FxUi,
     /// The bitmap found for a [`PeekKind::Texture`] tag.
     texture: Option<(PreviewKey, Option<TagKey>)>,
@@ -738,7 +594,7 @@ impl Card {
     pub(crate) fn draw(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
         let offer = super::peek::offered(ui);
         if self.auditioning.as_ref().is_some_and(|key| offer.as_ref().is_none_or(|o| o.key != *key)) {
-            app.sound_stop();
+            Sound::stop(app);
             self.auditioning = None;
         }
         let Some(offer) = offer else {
@@ -797,8 +653,14 @@ impl Card {
         let picture = match kind {
             PeekKind::Picture => key.clone(),
             PeekKind::Stage if !ready => return,
+            #[cfg(not(feature = "native"))]
             PeekKind::Stage => {
-                match tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) {
+                ui.text_disabled(NO_EFFECT);
+                return;
+            }
+            #[cfg(feature = "native")]
+            PeekKind::Stage => {
+                match tag_api::find_tag(app.shown_tags(), &key_text(key)) {
                     Some(id) => self.fx.hover(ui, app, id, gpu, pictures, CARD_W),
                     None => ui.text_disabled(OPEN_TO_PREVIEW),
                 }
@@ -817,7 +679,7 @@ impl Card {
                 bitmap.clone()
             }
             PeekKind::Sound { looping } => {
-                match tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) {
+                match tag_api::find_tag(app.shown_tags(), &key_text(key)) {
                     Some(id) => {
                         if ready && self.sound.is_cold(app, id) {
                             // The read stalls its frame: the skeleton shows a frame first.
@@ -828,7 +690,7 @@ impl Card {
                                 crate::perf::keep_drawing("tag preview loading");
                             }
                         }
-                        let playing = self.auditioning.as_ref() == Some(key) && app.audition.state().playing;
+                        let playing = self.auditioning.as_ref() == Some(key) && Sound::playing(app);
                         self.sound.still(ui, id, app, CARD_W, playing, theme::type_glyph::tag(key.group));
                     }
                     None => ui.text_disabled("Open the tag to hear it"),
@@ -861,12 +723,12 @@ impl Card {
     fn audition(&mut self, app: &mut App, key: &TagKey, looping: bool) {
         // Space is Studio's peek key too; on a sound it auditions only.
         app.frame.peek = None;
-        let Some(id) = tag_api::find_tag(app.shown_tags(), &::workspace::edits::key_text(key)) else {
+        let Some(id) = tag_api::find_tag(app.shown_tags(), &key_text(key)) else {
             return;
         };
         self.sound.load(app, id, looping);
         self.sound.toggle(app);
-        self.auditioning = app.audition.state().playing.then(|| key.clone());
+        self.auditioning = Sound::playing(app).then(|| key.clone());
     }
 }
 

@@ -154,6 +154,112 @@ pub(crate) fn anim_map_parts(
     guns: &[&str],
     shape: &dyn Fn(&mut defs::Record, &[TagId]),
 ) -> Vec<u8> {
+    anim_map_all(link, setup, guns, false, shape, None)
+}
+
+/// [`anim_map_with`] both, whose stickman has a skin and a shape to move by
+/// ([`solids`]), beside a biped `blank` that names no model.
+pub(crate) fn anim_map_solid() -> Vec<u8> {
+    anim_map_all(true, true, &[], true, &|_: &mut defs::Record, _: &[TagId]| (), None)
+}
+
+/// A `coll` whose region `one` has, as `base`, a cube one unit wide on each
+/// bone, made of the second of its two materials, and a `phmo` with a ball
+/// on `body`, a quarter across and half a unit up.
+fn solids(set: &mut TagSet) -> (TagId, TagId) {
+    use map::build::Block;
+    use tags::collision::{BSP_BLOCKS_SIZE, BSP_SIZE, BSP_STRIDES, COLL_ROOT_SIZE, PHMO_ROOT_SIZE};
+    /// Rows of `stride` bytes, each filled by `fill`.
+    fn rows(n: usize, stride: usize, mut fill: impl FnMut(&mut Block, usize, u32)) -> Block {
+        let mut out = Block::zeroed(n * stride);
+        for i in 0..n {
+            fill(&mut out, i, (i * stride) as u32);
+        }
+        out
+    }
+    let names = |n: &'static [&'static str], stride| rows(n.len(), stride, |b, i, at| {
+        b.string_id(at, n[i]);
+    });
+
+    let mut cube = scenario_edit::fixture::collision_cube();
+    for s in &mut cube.surfaces {
+        s.material = 1;
+    }
+    let encoded = cube.encode_blocks(0);
+    let bsps = rows(2, BSP_SIZE, |b, i, at| {
+        b.put_u32(at as usize, i as u32);
+        let mut from = BSP_BLOCKS_SIZE;
+        for (k, stride) in BSP_STRIDES.iter().enumerate() {
+            let count = u32::from_le_bytes(encoded[k * 8..k * 8 + 4].try_into().unwrap());
+            let len = count as usize * stride;
+            if count > 0 {
+                b.block(at + 4 + 8 * k as u32, count, Block::new(encoded[from..from + len].to_vec()));
+            }
+            from += len;
+        }
+    });
+    let mut base = names(&["base"], 0x14);
+    base.block(4, 2, bsps);
+    let mut region = names(&["one"], 12);
+    region.block(4, 1, base);
+    let mut coll = Block::zeroed(COLL_ROOT_SIZE);
+    coll.block(0x14, 2, names(&["soft_organic_flesh", "hard_metal_solid"], 4));
+    coll.block(0x1c, 1, region);
+    coll.block(0x2c, 2, names(&["body", "arm"], 12));
+    let coll = set.add_tag(FourCC(*b"coll"), r"invented\stickman", TagPayload::Built(coll)).unwrap();
+
+    let mut ball = names(&["torso"], 0x80);
+    ball.put_f32(0x2c, 0.125);
+    for k in 0..3 {
+        ball.put_f32(0x40 + k * 0x14, 1.0);
+    }
+    ball.put_f32(0x78, 0.5);
+    let mut phmo = Block::zeroed(PHMO_ROOT_SIZE);
+    // The body: node, region, version and shape all the first of theirs.
+    let mut body = Block::zeroed(0x90);
+    body.put_f32(0x3c, 80.0);
+    phmo.block(0x38, 1, body);
+    phmo.block(0x40, 2, names(&["soft_organic_flesh", "hard_metal_solid"], 12));
+    phmo.block(0x48, 1, ball);
+    phmo.block(0xc8, 2, names(&["body", "arm"], 12));
+    let phmo = set.add_tag(FourCC(*b"phmo"), r"invented\stickman", TagPayload::Built(phmo)).unwrap();
+    (coll, phmo)
+}
+
+/// The same map, its body and its arm two bodies that a ragdoll's joint
+/// called `elbow` holds where the arm starts.
+pub(crate) fn anim_map_jointed() -> Vec<u8> {
+    let d = Defs::builtin().group(FourCC(*b"phmo")).unwrap();
+    let mut r = defs::default_record(d);
+    let nodes = [("body", -1), ("arm", 0)].map(|(name, parent)| {
+        let mut node = defs::default_record(d.child("nodes").unwrap());
+        node.set("name", Val::text(name)).unwrap();
+        node.set("parent", Val::Int(parent)).unwrap();
+        node
+    });
+    r.set("nodes", Val::Block(nodes.to_vec())).unwrap();
+    let mut joint = defs::default_record(d.child("ragdoll_constraints").unwrap());
+    let list = |v: [f32; 3]| Val::List(v.map(Val::Float).to_vec());
+    joint.set("header.name", Val::text("elbow")).unwrap();
+    for (end, node, at) in [("a", 0, 1.0), ("b", 1, 0.0)] {
+        joint.set(&format!("header.node_{end}"), Val::Int(node)).unwrap();
+        for (field, v) in [("position", [at, 0.0, 0.0]), ("forward", [1.0, 0.0, 0.0]), ("left", [0.0, 1.0, 0.0]), ("up", [0.0, 0.0, 1.0])] {
+            joint.set(&format!("header.frame_{end}.{field}"), list(v)).unwrap();
+        }
+    }
+    r.set("ragdoll_constraints", Val::Block(vec![joint])).unwrap();
+    let physics = defs::to_built(d, &r, &mut |_| None).unwrap();
+    anim_map_all(true, true, &[], false, &|_, _| (), Some(physics))
+}
+
+fn anim_map_all(
+    link: bool,
+    setup: bool,
+    guns: &[&str],
+    solid: bool,
+    shape: &dyn Fn(&mut defs::Record, &[TagId]),
+    physics: Option<map::build::Block>,
+) -> Vec<u8> {
     use h1_assets::models::{jmad, mode};
 
     // A fresh multiplayer set (not a decomposed map, whose pinned index
@@ -168,6 +274,10 @@ pub(crate) fn anim_map_parts(
         set.add_group(FourCC(*group), None, None);
     }
     set.add_group(FourCC(*b"bipd"), Some(FourCC(*b"unit")), Some(FourCC(*b"obje")));
+    if solid {
+        set.add_group(FourCC(*b"coll"), None, None);
+        set.add_group(FourCC(*b"phmo"), None, None);
+    }
     let mut names = map::build::Block::zeroed(0xb4);
     names.string_id(0, "soft_organic_flesh");
     let mut globals = map::build::Block::zeroed(0x284);
@@ -315,19 +425,27 @@ pub(crate) fn anim_map_parts(
         .install(&mut set, r"invented\stickman")
         .unwrap();
 
+    let solids = solid.then(|| solids(&mut set));
+    let physics = physics.map(|root| {
+        set.add_group(FourCC(*b"phmo"), None, None);
+        set.add_tag(FourCC(*b"phmo"), r"invented\stickman", TagPayload::Built(root)).unwrap()
+    });
     let hlmt = h1_objects::rebuild::model(&h1_objects::rebuild::Model {
         render,
-        collision: None,
+        collision: solids.map(|s| s.0),
         animation: Some(graph),
-        physics: None,
+        physics: physics.or(solids.map(|s| s.1)),
         nodes: mode::hlmt_nodes(&model),
         regions: vec![h1_objects::rebuild::Region {
             name: "one".into(),
-            collision: -1,
-            physics: -1,
+            collision: if solid { 0 } else { -1 },
+            physics: if solid { 0 } else { -1 },
             permutations: std::iter::once("base")
                 .chain(setup.then_some("torso"))
-                .map(|name| h1_objects::rebuild::Permutation { name: name.into(), collision: -1, physics: -1, not_random: false })
+                .map(|name| {
+                    let has = if solid && name == "base" { 0 } else { -1 };
+                    h1_objects::rebuild::Permutation { name: name.into(), collision: has, physics: has, not_random: false }
+                })
                 .collect(),
         }],
         materials: vec![h1_objects::rebuild::ModelMaterial {
@@ -340,7 +458,9 @@ pub(crate) fn anim_map_parts(
     let bipd = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
     let object = |set: &mut TagSet, name: &str, hlmt: TagId| {
         let mut r = defs::default_record(bipd);
-        r.set("unit.obje.model", Val::tag(FourCC(*b"hlmt"), hlmt)).unwrap();
+        if hlmt != TagId::NULL {
+            r.set("unit.obje.model", Val::tag(FourCC(*b"hlmt"), hlmt)).unwrap();
+        }
         let root = defs::to_built(bipd, &r, &mut |_| None).unwrap();
         set.add_tag(FourCC(*b"bipd"), name, TagPayload::Built(root)).unwrap()
     };
@@ -363,6 +483,9 @@ pub(crate) fn anim_map_parts(
 
     if link {
         object(&mut set, r"invented\stickman", hlmt);
+    }
+    if solid {
+        object(&mut set, r"invented\blank", TagId::NULL);
     }
     set.build().unwrap().0
 }

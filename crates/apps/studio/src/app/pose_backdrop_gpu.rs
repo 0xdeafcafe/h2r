@@ -29,6 +29,7 @@
 use std::sync::Mutex;
 
 use frame_types::RenderCamera;
+use scenario_edit::geometry::Camera;
 
 use super::pose_background::{Background, Kind};
 
@@ -265,6 +266,13 @@ fn sky_at(at: vec2<i32>) -> vec3<f32> {
 }
 
 ";
+
+/// The game's view of `camera` on a `size` stage, as the stage draws it.
+pub(crate) fn stage_view(camera: &Camera, size: [u32; 2]) -> RenderCamera {
+    let mut view = scenario_edit::native_view::render_camera(camera, size);
+    view.viewport = [0, 0, 480, 640];
+    view
+}
 
 /// What the pass needs beyond the background: the view the frame was
 /// drawn from, the character's posed bounds and the key light's way.

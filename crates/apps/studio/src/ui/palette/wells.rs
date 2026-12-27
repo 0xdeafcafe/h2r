@@ -1,6 +1,10 @@
 //! What the command pane's side shows of the picked result: its picture,
 //! or its sound, and the facts read for it. All of it is read once the
 //! pick has held still, so typing and arrowing never wait on one.
+//!
+//! A tag's picture is made by a worker ([`App::tag_picture`]), and one that is
+//! there already shows at once. Only what the worker has none of (a tag the
+//! disc lacks) and a tag with changes that are not saved are read here.
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -13,6 +17,7 @@ use crate::app::App;
 use crate::app::assets::AssetId;
 use crate::app::graph::Address;
 use crate::app::map_pack::Picture;
+use crate::app::thing_pictures::{Stands, seen_by_its_model};
 use crate::app::{kinds, tag_api};
 use crate::fields::fx::FxUi;
 use crate::ui::kit::icon;
@@ -123,9 +128,35 @@ impl Wells {
         }
     }
 
+    /// How the worker's picture of `row`'s tag stands: asked for once the
+    /// pick holds still.
+    fn drawn(&mut self, app: &mut App, row: &Value) -> Stands {
+        let id = text(row, "id");
+        let Some((map, group, path)) = tag_parts(id) else { return Stands::Never };
+        let still = self.settled() && self.held.0 == id;
+        if still && self.held_tag(app, row).is_some_and(|(_, tag)| app.shown_tags().is_changed(tag)) {
+            return Stands::Never;
+        }
+        let key = TagKey::new(group, path);
+        app.tag_picture(&key, still, |app| maps_with(app, &key, map))
+    }
+
     /// `row`'s picture in `size` at the cursor. Whether it had one.
     pub fn show(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, row: &Value, [w, h]: [f32; 2]) -> bool {
         let id = text(row, "id");
+        let mut put = |gpu: &mut Gpu<'_>, picture: &Arc<Picture>| {
+            let Some(texture) = pictures.picture(gpu, "command-pane", picture) else { return false };
+            icon::fitted(ui, texture, [picture.width as f32, picture.height as f32], [w, h]);
+            true
+        };
+        match self.drawn(app, row) {
+            Stands::Ready(picture) => return put(gpu, &picture),
+            Stands::Coming(small) => {
+                crate::perf::keep_drawing("command pane picture");
+                return small.is_some_and(|small| put(gpu, &small));
+            }
+            Stands::Never => {}
+        }
         if !self.settled() || self.held.0 != id {
             return false;
         }
@@ -141,10 +172,7 @@ impl Wells {
         } else {
             id.strip_prefix("level:h2:").and_then(|stem| app.halo2_card(stem)).and_then(|card| card.picture.clone())
         };
-        let Some(picture) = picture else { return false };
-        let Some(texture) = pictures.picture(gpu, "command-pane", &picture) else { return false };
-        icon::fitted(ui, texture, [picture.width as f32, picture.height as f32], [w, h]);
-        true
+        picture.is_some_and(|picture| put(gpu, &picture))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -193,6 +221,22 @@ impl Wells {
     }
 }
 
+/// The maps the tag `key` is read from, the shown level first: those the
+/// Index knows of, and the one its row names (`map`, "" for the shown one).
+fn maps_with(app: &mut App, key: &TagKey, map: &str) -> Vec<String> {
+    let shown = app.shown_map_name().unwrap_or_default().to_owned();
+    let known = app.index().ok().and_then(|index| index.reach(&Address::tag(key))).unwrap_or_default();
+    in_order(known, if map.is_empty() { &shown } else { map }, &shown)
+}
+
+fn in_order(mut maps: Vec<String>, named: &str, shown: &str) -> Vec<String> {
+    if !named.is_empty() && !maps.iter().any(|m| m.eq_ignore_ascii_case(named)) {
+        maps.push(named.to_owned());
+    }
+    maps.sort_by_key(|m| !m.eq_ignore_ascii_case(shown));
+    maps
+}
+
 /// What there is to say of `row` beyond its name and its place: read from
 /// the level and the Index.
 fn facts(app: &mut App, row: &Value) -> Vec<String> {
@@ -222,9 +266,12 @@ fn tag_facts(app: &mut App, row: &Value) -> Vec<String> {
     }
     let mut out = vec![kind];
     if shown.is_none() && !map.is_empty() {
-        out.push(format!("Open {map} to see it"));
-    } else if shown.is_some() && preview::peek_kind(group) == PeekKind::Texture {
+        out.push(format!("Open {map} to change it"));
+    }
+    if preview::peek_kind(group) == PeekKind::Texture {
         out.push("The picture is a texture it uses, not how it looks in the game".to_owned());
+    } else if seen_by_its_model(group) {
+        out.push("The picture is the model of the same name".to_owned());
     }
     if let Ok(index) = app.index() {
         let maps = index.reach(&Address::tag(&key)).unwrap_or_default();
@@ -269,7 +316,15 @@ fn voice_facts(app: &App, row_id: &str) -> Vec<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::levels;
+    use super::{in_order, levels};
+
+    #[test]
+    fn a_tag_is_read_from_the_shown_level_when_that_has_it() {
+        let known = || vec!["one".to_owned(), "two".to_owned()];
+        assert_eq!(in_order(known(), "Two", "two"), ["two", "one"]);
+        assert_eq!(in_order(known(), "three", "four"), ["one", "two", "three"], "a row's own level is one of them");
+        assert_eq!(in_order(Vec::new(), "", ""), Vec::<String>::new());
+    }
 
     #[test]
     fn a_tag_names_a_few_of_its_levels() {

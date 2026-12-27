@@ -37,6 +37,8 @@ use super::scenario::{group_text, tag_id};
 use super::view::Gpu;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
+use crate::app::attach;
+use crate::app::tag_raw::{elements, string_at, tag_data, tag_ref, word};
 use crate::app::object_picture::{ASKED_PLAIN, Asked, Floor, Shot, Still, Stood, told};
 
 /// The `model.*` provider: the map it reads, and a GPU for renders.
@@ -1392,45 +1394,6 @@ fn check_target(ctx: &Context, tag: TagId) -> Result<TagId, String> {
     }
 }
 
-/// A tag's root bytes.
-fn tag_data(ctx: &Context, id: TagId) -> Option<&[u8]> {
-    let (address, size) = ctx.catalog.get(id)?.location?;
-    ctx.meta.slice(address, u64::from(size)).ok()
-}
-
-fn word(b: &[u8], at: usize) -> Option<u32> {
-    b.get(at..at + 4).map(|w| u32::from_le_bytes([w[0], w[1], w[2], w[3]]))
-}
-
-/// The tag a reference at `b[at..]` names, `None` for a null one.
-fn tag_ref(b: &[u8], at: usize) -> Option<TagId> {
-    word(b, at + 4).map(TagId).filter(|id| *id != TagId::NULL && id.0 != 0)
-}
-
-/// The elements of the block at `b[at..]`, each `stride` bytes; none when
-/// the block is empty or out of the metadata.
-fn elements<'a>(ctx: &'a Context, b: &[u8], at: usize, stride: usize) -> Vec<&'a [u8]> {
-    let (Some(count), Some(address)) = (word(b, at), word(b, at + 4)) else {
-        return Vec::new();
-    };
-    if count == 0 || count > 0x10000 {
-        return Vec::new();
-    }
-    match ctx.meta.slice(address, count as u64 * stride as u64) {
-        Ok(bytes) => bytes.chunks_exact(stride).collect(),
-        Err(_) => Vec::new(),
-    }
-}
-
-/// The string a string ID at `b[at..]` names.
-fn string_at(ctx: &Context, b: &[u8], at: usize) -> Option<String> {
-    tags::StringId(word(b, at)?)
-        .resolve(&ctx.catalog.strings)
-        .ok()
-        .flatten()
-        .map(str::to_owned)
-}
-
 /// The globals' player representation `character`.
 fn player(ctx: &Context, character: usize) -> Option<&[u8]> {
     let globals = ctx
@@ -2210,7 +2173,6 @@ mod checks {
     }
 }
 
-pub(crate) mod attach;
 mod fp_pose;
 mod grip;
 pub(crate) mod held;

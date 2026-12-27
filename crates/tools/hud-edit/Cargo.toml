@@ -14,6 +14,8 @@ tags.workspace = true
 assets.workspace = true
 xiso.workspace = true
 font = { path = "../../formats/font" }
+# How a HUD goes on a window that is not 4:3 (src/shapes.rs).
+canvas-fit = { path = "../../platform/canvas-fit" }
 # The overlay stage's items the HUD walk emits (src/overlay.rs).
 frame-scene = { path = "../../engine/frame-scene" }
 # The screen modes the HUD kit's model shares (`layout::Mode`).

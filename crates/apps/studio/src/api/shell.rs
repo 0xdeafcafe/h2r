@@ -283,7 +283,7 @@ pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
         m::SHELL_PANEL => {
             let id = p.str("panel")?;
             let id = if id == "log" { "console" } else { id };
-            // The tag library is the sidebar: it shows and takes the search, and the
+            // The Library is a pane: it shows and takes the search, and the
             // page in front stays. The scenario names set its scope too.
             if matches!(id, "library" | "tags-home" | "repository" | "browser" | "scenario-tags" | "map-tags") {
                 let scenario = matches!(id, "scenario-tags" | "map-tags");

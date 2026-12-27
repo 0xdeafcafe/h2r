@@ -17,9 +17,12 @@
 use audio::resample::resample_sinc;
 use tag_writers::sounds::convert::{CHUNK_LEN, PermutationOut, RangeOut, snd};
 use tag_writers::sounds::gestalt::{DEFAULT_NAME, SoundGestalt, UGH};
+use tag_writers::sounds::mouth::{self, Given};
 use tag_writers::sounds::{ConvertedSound, H2_NAMES, install_sounds};
 use map::FourCC;
 pub use tag_writers::sounds::{MergeMap, merge_sound};
+use map::ResourceFile;
+use map::build::RawRef;
 use tags::repo::TagKey;
 
 use crate::build::Cx;
@@ -32,6 +35,26 @@ const SND: FourCC = FourCC(*b"snd!");
 pub const DEFAULT_CLASS: u8 = 51;
 /// Its name.
 pub const DEFAULT_CLASS_NAME: &str = "ui";
+
+/// The classes of a sound that moves the mouth of who says it: the ones the
+/// game's own sound classes have `is_speech` on (`sncl` row `+8`, bit 1).
+/// Every line of the disc is in one, and the game reads no mouth for a
+/// sound of another.
+pub const SPOKEN_CLASSES: [u8; 5] = [19, 45, 46, 47, 48];
+
+/// Whether a sound of `class` moves a mouth with the game's own sound
+/// classes.
+pub fn speaks(class: u8) -> bool {
+    SPOKEN_CLASSES.contains(&class)
+}
+
+/// The mouth heard in a line that is added without one: how open its shapes
+/// are over time (`sound_edit::mouth`).
+pub fn heard(clip: &Clip) -> Result<sound_edit::Mouth, String> {
+    let wave = sound_edit::Wave { channels: clip.channels, rate: clip.rate, pcm: clip.pcm.clone() };
+    let ticks = sound_edit::lipsync::ticks(clip.frames(), clip.rate);
+    sound_edit::mouth::hear(&wave, ticks, &Default::default()).map(|h| sound_edit::Mouth::Keys(h.keys))
+}
 
 /// Samples of a clip: 16-bit, interleaved.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -403,4 +426,59 @@ pub fn replace(cx: &mut Cx<'_>, path: &str, parts: &[Part], class: Option<u8>, h
     let hash = crate::hash::tag_hash(cx.set, id).ok_or("the replaced sound is not in the map")?;
     cx.note_replaced(&key, hash);
     Ok(())
+}
+
+/// Give takes of the map's `snd!` at `path` the curves of `mouths`. Its
+/// audio, its other takes' curves and every facial sequence stay as they
+/// are, and so does its datum: only its rows in the gestalt are written
+/// again ([`tag_writers::sounds::mouth::give`]). Of a sound with its mouths
+/// in a shared cache the file has them all.
+pub fn give_mouths(cx: &mut Cx<'_>, path: &str, mouths: &sound_edit::Mouths) -> Result<(), String> {
+    let key = Cx::key(SND, path);
+    let id = cx.replace_in_place(&key)?;
+    cx.touch(id)?;
+    let mut sound = cx.read_block(id)?;
+    if sound.bytes.len() < snd::LEN {
+        return Err(format!("{key} is {} bytes, not a snd!", sound.bytes.len()));
+    }
+    let failed = |e: tag_writers::sounds::Error| format!("giving {key} a mouth: {e}");
+    let slot = SoundGestalt::slot(cx.set).ok_or("the map has no sound gestalt")?;
+    let slot = &cx.set.slots[slot];
+    let ugh = slot.tag.as_ref().map(|t| t.id).ok_or("the map has no sound gestalt")?;
+    let named = slot.name.clone();
+    cx.touch(ugh)?;
+    let mut gestalt = SoundGestalt::from_set(cx.set).map_err(failed)?;
+    let own = mouth::resource(&gestalt, &sound.bytes).map_err(failed)?;
+    let held = match own.filter(|_| !mouths.whole) {
+        None => None,
+        Some((at, len)) => Some(raw_of(cx, at, len).map_err(|e| format!("reading the mouths {key} has: {e}"))?),
+    };
+    let given: Vec<Given> = mouths
+        .takes
+        .iter()
+        .map(|t| Given { range: t.range, permutation: t.permutation, curve: t.curve.clone(), facial: t.facial.clone() })
+        .collect();
+    mouth::give(&mut gestalt, cx.set, &mut sound.bytes, held.as_deref(), &given).map_err(failed)?;
+    gestalt.install(cx.set, DEFAULT_NAME).map_err(failed)?;
+    cx.write_block(id, &key, sound)?;
+    cx.note_set(&key, "mouth");
+    if let Some(name) = named {
+        cx.note_changed(&TagKey::new(UGH, name));
+    }
+    Ok(())
+}
+
+/// The `len` bytes of a resource of the map.
+fn raw_of(cx: &Cx<'_>, at: RawRef, len: usize) -> Result<Vec<u8>, String> {
+    match at {
+        RawRef::Local(raw) => {
+            let bytes = cx.set.raw.get(raw.0).and_then(|r| r.bytes.get(..len));
+            bytes.map(<[u8]>::to_vec).ok_or_else(|| "they end before they should".into())
+        }
+        RawRef::External { file: ResourceFile::Local, offset } => cx.read_prefix(u64::from(offset), len),
+        RawRef::External { .. } => Err(
+            "they are in a shared cache, which this map does not hold. A file with every mouth of the sound says whole: true".into(),
+        ),
+        RawRef::Null => Err("there is nothing there".into()),
+    }
 }

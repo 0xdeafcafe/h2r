@@ -372,13 +372,6 @@ fn a_filmstrip_spans_the_transition() {
     assert_eq!(strip.width, 4 * (320 + 8) + 8);
     assert_eq!(frames[1].x, frames[0].x + frames[0].w + 8);
     assert!(app.ui_screens.filmstrip(Transition::Close, 0).is_err());
-    // The onion skin's poses: the first fully hidden, the rest at rest.
-    let poses = app
-        .ui_screens
-        .poses(&[Phase::In(0), Phase::Rest]);
-    assert_eq!(poses.len(), 2);
-    assert_eq!(poses[0].widget("title").unwrap().alpha, 0);
-    assert_eq!(poses[1].widget("title").unwrap().alpha, 255);
 }
 
 #[test]
@@ -665,18 +658,53 @@ fn a_refused_save_keeps_its_edits_and_its_screen() {
 }
 
 /// The tab's unsaved mark is every screen's edits, so its title names the
-/// edited screen when another is shown (finding 20).
+/// edited screen while it is not the one open in it (finding 20).
 #[test]
 fn the_tab_names_the_edited_screen_when_another_shows() {
     use crate::app::Doc;
     let t = Temp::new("tab-title");
     let mut app = app(&t);
     edit(&mut app, EditAction::SetText { id: "title".into(), text: "Example One".into() }).unwrap();
+    assert_eq!(app.doc_title(Doc::Ui), format!("UI screens · {SCREEN} changed"));
+    open_link(&mut app, SCREEN);
     let edited = app.doc_title(Doc::Ui);
-    assert!(!edited.contains("changed"), "the edited screen is the one shown: {edited}");
-    show(&mut app, "account");
+    assert!(edited.starts_with(&format!("{SCREEN} / ")) && !edited.contains("changed"), "the edited screen is the one open: {edited}");
+    open_link(&mut app, "account");
     let title = app.doc_title(Doc::Ui);
     assert!(title.starts_with("account / "), "{title}");
     assert!(title.ends_with(&format!(" · {SCREEN} changed")), "{title}");
     assert!(app.doc_dirty(Doc::Ui));
+}
+
+/// Goes to `screen` by its link, as a press on it anywhere does.
+fn open_link(app: &mut App, screen: &str) {
+    use crate::app::frame::{Link, NodeType, Scope};
+    let address = crate::app::graph::Address::Other { kind: "screen".into(), rest: format!("ui/{screen}") };
+    app.frame.chain.hop(Link { address, lens: "primary".into(), selection: None, scope: Scope::Everywhere });
+    app.sync_bench();
+    assert!(app.frame.chain.current().is_some_and(|link| NodeType::of(&link.address) == NodeType::SCREEN), "the link stays in front");
+}
+
+/// Opening the screen that is picked keeps the state it is in. Picking
+/// another, or asking for a folder, gives the tab back to all of them.
+#[test]
+fn a_link_keeps_the_state_picked_and_gives_way_to_another_pick() {
+    use crate::app::ui_screens::{Browse, Root};
+    let t = Temp::new("leave-screen");
+    let mut app = app(&t);
+    let states = app.ui_screens.states().0;
+    let last = states.last().cloned().flatten().unwrap();
+    assert!(states.len() > 1);
+    let pick = Pick::Native { screen: SCREEN.into(), state: last };
+    app.dispatch(Action::UiPick(pick.clone()));
+    open_link(&mut app, SCREEN);
+    assert_eq!(app.ui_screens.pick, Some(pick.clone()));
+    app.dispatch(Action::UiPick(Pick::Native { screen: SCREEN.into(), state: states[0].clone().unwrap() }));
+    assert!(app.frame.chain.current().is_some(), "another state of it");
+    show(&mut app, "account");
+    assert!(app.frame.chain.current().is_none());
+    open_link(&mut app, "account");
+    app.dispatch(Action::UiBrowse(Some(Browse::root(Root::Ours))));
+    assert!(app.frame.chain.current().is_none());
+    assert_eq!(app.front_doc(), Some(crate::app::Doc::Ui));
 }

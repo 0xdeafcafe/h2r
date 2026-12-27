@@ -1,8 +1,8 @@
 # Mouth keys
 
-Status: Partly built. The one way to write what a mouth does, for lip sync and for cinematics. Built: the type, a line's keys, the keys from audio and the face clip. Design: a cinematic's Face clip (`Face::mouth` holds one number).
-Code: `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`), `crates/tools/sound-edit/src/doc.rs` (`Mouth`) and `mouth.rs` (`hear`), `crates/tools/anim-edit/src/mouth.rs` (`Face`). Beside them are `crates/tools/sound-edit/src/lipsync.rs` (`auto`, `curve_from_keys`) and `crates/tools/cine-edit/src/timeline.rs` (`Face::mouth`).
-Tests: `crates/formats/key-curves/src/mouth_tests.rs`, `crates/tools/sound-edit/src/mouth_tests.rs`.
+Status: Built, not yet seen in the game. The one way to write what a mouth does, for lip sync and for cinematics.
+Code: `crates/formats/key-curves/src/mouth.rs` (`MouthKeys`), `crates/tools/sound-edit/src/doc.rs` (`Mouth`) and `mouth.rs` (`hear`), `crates/tools/anim-edit/src/mouth.rs` (`Face`), `crates/tools/cine-edit/src/timeline.rs` (`Face::mouth`), `crates/tools/workspace/src/animation/face.rs` (the build). Beside them is `crates/tools/sound-edit/src/lipsync.rs` (`auto`, `curve_from_keys`).
+Tests: `crates/formats/key-curves/src/mouth_tests.rs`, `crates/tools/sound-edit/src/mouth_tests.rs`, `crates/tools/anim-edit/src/mouth_tests.rs`, `crates/tools/cine-edit/src/walk_tests.rs`, `crates/tools/workspace/src/cinematic/tests.rs`.
 Switch: none.
 
 A mouth is a weight over time for each of a few named shapes. The shapes
@@ -73,11 +73,13 @@ every tick. A line has as many ticks as its sound, rounded up.
 | Place | Holds |
 |---|---|
 | A line's `.sound.yaml` (`mouth`) | the keys, or the list of bytes it holds today. The build writes the bytes |
-| A cinematic's Face clip (`Face::mouth`) | the same map, in place of its one number. Time counts from the clip's own start, with its trim and speed, and its fades weigh it |
+| A cinematic's Face clip (`Face::mouth`) | the same map. Time counts from the clip's own start, with its trim and speed, and its fades weigh it. Each shape is a value of the clip that takes keys: `mouth_open`, `mouth_wide`, `mouth_round`, `mouth_teeth`, `mouth_closed` |
 | A character's face shapes | not here: they are poses, beside the animation graph they are for |
 
 A Face clip without `mouth` leaves the line's own. With one, it has the say
-for as long as it shows.
+for as long as it shows, and of two at once the later one has it. Under one
+the build can lay over an animation, a line's own mouth isn't played at all
+([cinematics.md](../../apps/studio/cinematics.md#a-mouth-on-the-timeline)).
 
 ## Who does what
 
@@ -86,7 +88,8 @@ for as long as it shows.
 | The type, its checks, `weights_at(tick)`, `jaw_at(tick)` and `bytes(ticks)` | `key-curves`, `mouth.rs`: both editors use that crate already, and it has no files, devices or clocks |
 | Keys from audio | `sound-edit`, `mouth.rs`, over its `lipsync` ([animation-documents.md](../anim-edit/animation-documents.md#a-lines-shapes)) |
 | A character's shapes, the face at a tick (`Face::at`), and a face clip of `MouthKeys` for a length (`Face::clip`) | `anim-edit`, `mouth.rs` ([animation-documents.md](../anim-edit/animation-documents.md#the-characters-shapes)) |
-| Keys on a timeline, and the face clip laid over what the actor does | `cine-edit` and `workspace::cinematic`, which bakes an actor's poses already ([cinematics.md](../../apps/studio/cinematics.md#an-actor-on-its-way)) |
+| Keys on a timeline, and what the mouth does at a tick (`Player::mouth_of`) | `cine-edit`, `timeline.rs` and `play.rs` |
+| The shapes laid over what the actor does, in the clip the build bakes | `cine-edit`, `walk.rs`, and `workspace`, `cinematic/walks.rs` and `animation/face.rs` ([cinematics.md](../../apps/studio/cinematics.md#a-mouth-on-the-timeline)) |
 
 ## Open
 
@@ -94,4 +97,3 @@ for as long as it shows.
 |---|---|
 | Are five shapes enough? | start with five. Another is a new row here and a new name in the enum |
 | The jaw each shape opens, without a pose to read it from | the defaults above are a first guess, to be set by looking at a face |
-| A line that already has bytes and gets a Face clip in a cutscene | the game plays both. The build has to write the line again with no curve, under a path of its own, or the jaw opens twice |

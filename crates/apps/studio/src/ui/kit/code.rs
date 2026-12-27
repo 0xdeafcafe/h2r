@@ -1,7 +1,7 @@
 //! A script's text in an editor: the text widget's callback, the coloured
 //! text, line numbers, marks, underlines and notes drawn under it, the list
 //! at its caret and a hover's blocks. The game type script
-//! (`ui::screens::game_type`) and a level's scripts (`ui::scripts`) are both
+//! (`ui::screens::game_type`) and a level's scripts (`ui::screens::script`) are both
 //! made of these.
 //!
 //! The text widget draws its glyphs and its frame transparent

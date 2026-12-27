@@ -7,7 +7,7 @@
 use std::path::PathBuf;
 
 use boot::editor_bots::{Difficulty, Request as Bots};
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, Ui};
 
 use super::row;
 use crate::app::commands::catalogue;
@@ -19,7 +19,7 @@ use crate::play::{Apply, pair::Request};
 use crate::theme;
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Button, Split, Tool, ToolHit};
-use crate::ui::kit::field::Combo;
+use crate::ui::kit::field::{self, Combo};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -38,11 +38,23 @@ const PACKAGE: f32 = 168.0;
 const PACKAGE_LEAST: f32 = 60.0;
 /// The window's width under which the setup's combo is narrow.
 const NARROW: f32 = 900.0;
+/// The setup's game types: how wide they are, and how many show at once.
+/// The rest scroll, so the rows under them are always in reach.
+const TYPES: f32 = 240.0;
+const TYPES_SHOWN: usize = 12;
 
 /// What the toolbar keeps between frames.
 #[derive(Default)]
 pub(crate) struct State {
-    /// The variants saved on disk, read when the setup's list opens.
+    /// The setup's list while it is open.
+    setup: Setup,
+}
+
+#[derive(Default)]
+struct Setup {
+    /// The words typed to find a game type.
+    find: String,
+    /// The variants saved on disk, read when the list opens.
     saved: Option<Vec<(String, PathBuf)>>,
 }
 
@@ -233,17 +245,17 @@ impl Studio {
         };
         let shown = self.played_as(app);
         let tip = Tip::new("Played as", "The game type, the bots and how well they play").note("From the next start");
-        let (play, saved) = (&mut self.play.play, &mut self.chrome.toolbar.saved);
+        let (play, kept) = (&mut self.play.play, &mut self.chrome.toolbar.setup);
         let mut open = false;
         Combo::new("bar-setup", tip, &shown, width).bar().off(why).list(ui, || {
             open = true;
             if let Some(doc) = &doc {
-                setup_rows(ui, app, play, saved, doc);
+                setup_rows(ui, app, play, kept, doc);
             }
         });
         crate::ui::play_setup::popup(ui, app);
         if !open {
-            *saved = None;
+            *kept = Setup::default();
         }
     }
 
@@ -259,7 +271,7 @@ impl Studio {
         if package >= PACKAGE_LEAST {
             end -= package;
             ui.set_cursor_screen_pos([end, top]);
-            package_bar::saves_to(ui, app, package, self.dialogs, actions);
+            package_bar::saves_to(ui, app, package, actions);
             if worded {
                 end -= label;
                 touch::text(ui, &theme::paint(), end, top, size::TOOL, label, t::DIM, LABEL);
@@ -358,20 +370,36 @@ fn setup_words(mode: &str, bots: u8) -> String {
     }
 }
 
-fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, saved: &mut Option<Vec<(String, PathBuf)>>, doc: &str) {
+fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, kept: &mut Setup, doc: &str) {
     let on = app.pairing.modes.launch_mode(doc);
     let mut picked = None;
-    let mut group = "";
-    for entry in crate::ui::play::launch_entries("") {
-        if entry.group != group {
-            group = entry.group;
-            menu::group(ui, group);
+    let opening = ui.is_window_appearing();
+    let tip = Tip::new("Find a game type", "Shows only the game types with these words");
+    field::search(ui, "bar-setup-find", tip, "Find a game type", &mut kept.find, TYPES);
+    let typed = !kept.find.trim().is_empty();
+    let enter = typed && (ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter));
+    let types = crate::ui::play::launch_entries(&kept.find);
+    let tall = types.len().clamp(1, TYPES_SHOWN) as f32 * size::MENU_ROW;
+    touch::scroll(ui, "##bar-setup-types", [TYPES, tall], || {
+        if types.is_empty() {
+            field::note(ui, "None by that name");
         }
-        if MenuRow::new(&entry.mode.id(), &entry.label).does("Plays the level as this").radio(entry.mode == on).show(ui) {
-            picked = Some(entry.mode);
+        for (at, entry) in types.into_iter().enumerate() {
+            let now = entry.mode == on;
+            let hit = MenuRow::new(&entry.mode.id(), &entry.label).does("Plays the level as this").radio(now).show(ui);
+            if opening && now {
+                ui.set_scroll_here_y(0.5);
+            }
+            if hit || (enter && at == 0) {
+                picked = Some(entry.mode);
+            }
         }
+    });
+    if enter && picked.is_some() {
+        ui.close_current_popup();
     }
-    let files = saved.get_or_insert_with(|| app.variants_files_typed().into_iter().map(|(name, path, _)| (name, path)).collect());
+    menu::rule(ui);
+    let files = kept.saved.get_or_insert_with(|| app.variants_files_typed().into_iter().map(|(name, path, _)| (name, path)).collect());
     let none = files.is_empty().then_some("No variant is saved yet: save one in Game types");
     menu::sub(ui, "bar-variants", "Saved variants", "The variants in your game-variants folder", none, || {
         for (name, path) in files.iter() {
@@ -384,7 +412,6 @@ fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, saved: &mut Option<Vec<(S
     if let Some(mode) = picked {
         app.pairing.modes.set(doc, mode);
     }
-    menu::rule(ui);
     let count = play.bots.map_or(0, |b| b.count);
     let skill = play.bots.map_or(Difficulty::default(), |b| b.difficulty);
     menu::sub(ui, "bar-bots", "Bots", "How many bots play, hosted on this Mac only", None, || {

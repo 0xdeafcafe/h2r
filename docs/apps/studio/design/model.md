@@ -1,10 +1,15 @@
 # Model
 
-Status: Partly built, in the desktop window. One thing's parts, its looks, what
-damage does to it, its shape and what it bumps into. Looks, Damage, Shape, the
-clips and bringing clips are built. Bumps and the empty states are not built.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_damage.rs`.
-Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`.
+Status: Partly built, in the desktop window and in the browser. One thing's
+parts, its looks, what damage does to it, its shape and what it bumps into.
+Looks, Damage, Shape, Bumps, the clips, bringing clips, starting from a thing
+of the game and bringing in a model are built. Building one from a box is not:
+its card rests and says so. Nothing here makes a model from words, since no
+generator Studio can ask makes one. The browser's build has no Shape,
+no Bumps, no Wrap, no health for one look and no bringing in of clips or a model, and a
+thing of a package can't start from another there: each says so where it would be.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/mesh_model.rs` (`App::bring_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`, `api::anim::bench_tests`.
 Switch: none.
 
 ```text
@@ -126,6 +131,46 @@ clips of another character's or weapon's graph on this one: pick the graph,
 its clips, and see which bone moves which before they are made
 ([model-tab.md](../model-tab.md#porting)).
 
+## Wrap
+
+How a picture lies on the model, on Looks, Damage and Bumps. The picture is
+flat at the foot, with the faces that show it over it
+([component-kit.md](../component-kit.md#what-a-picture-lies-on)).
+
+```
++-----------------------------------------------------------------------------+
+| Material  Picture | outline, every face | squares, stretch | pick, piece    |
+|                                                    look at it, open (right) |
+|          the picture, the faces that show it, the one that is picked        |
+| 512 x 512. Goes 4 times across and down. 812 faces in 36 pieces             |
++-----------------------------------------------------------------------------+
+```
+
+| To | Do |
+|---|---|
+| See where a face lies | Click it on the model. It is lit on the picture |
+| See what shows a place | Click it on the picture. Again goes to the next face there |
+| See the whole piece | **The whole piece**. Every face that hangs together with it is lit |
+| See how evenly it lies | **Squares** or **Stretch**, on the picture and on the model |
+| Change the picture | **Open the picture** |
+
+- Picking a part brings its first material, and picking a face brings its own.
+- **Picture** has the material's pictures that lie on the faces: base, detail,
+  bump. One that shows what is round the model is not among them.
+- A model has one place on a picture for each corner. Every picture of a
+  material uses it, and differs only in how often it repeats.
+- A face that lies on a later copy of the picture is drawn on the first.
+- The picture is shown solid, as its alpha is how much it shines, and a dark
+  one is shown brighter (`app/model_view/bright.rs`). Neither is saved.
+- What the model hides of a line or a tint is left out of its own picture
+  (`app/model_view/depth.rs`), here and on Shape.
+- Damage hits nothing while **Pick faces** is on and the pane is open.
+- On Bumps a press on the model picks what it bumps into, not a face.
+- On Shape the pane moves the faces instead ([Shape](#shape)).
+
+The reading is `crates/apps/studio/src/app/model_view/laid.rs`, the pane
+`crates/apps/studio/src/ui/screens/model/lay.rs`.
+
 ## Shape
 
 One part's points, edges and faces, in the picture itself, for a model of a
@@ -136,7 +181,7 @@ level that is open to edit. The rest of the model stands round it.
 | The strip | Select, move, turn, size. Points, edges, faces. Pull out, bevel, bridge, cut. Raise, flatten, smooth. Measure, take a material |
 | The bar | **Turn about** the middle, its foot or the model. **In steps**. **Both sides**. **Seen from**. A brush's size and strength |
 | Properties | Place, the operation and its numbers, Material, This part, Smooth, Check |
-| **Wrap**, at the foot | Where the faces lie on their picture. A click picks one, a drag moves, turns or sizes |
+| **Wrap**, at the foot | Where the faces lie on their picture, off it too. A click picks one, a drag moves, turns or sizes. **Squares** and **Stretch** as in [Wrap](#wrap) |
 
 - A click on another part takes that one in hand.
 - An operation's numbers go on changing what was just done, until something
@@ -157,9 +202,31 @@ last shape that could.
 
 ## Bumps
 
-What other things hit, drawn over the model in its own colour: boxes, balls,
-pills and shapes for how it moves, and a skin for shots. Each has a material and
-the bone it follows. **Make from the shape** builds the skin.
+What other things hit, drawn over the model at rest: balls, pills, boxes and
+shapes for how it moves in one colour, and a skin for shots in another. Each
+has a material and the bone it follows. It is what the look in the picture has,
+so a version that is not worn is not there.
+
+| To | Do |
+|---|---|
+| Pick one | Click its lines, or its row in **Bumps** at the foot |
+| Move one it moves by | Drag an arm. Escape puts it back |
+| Size one | **Across**, **Size**, **From**, **To** or **Bigger** in Properties |
+| Say what it is made of | **Made of** in Properties. A skin's goes on all of it |
+| Hang it on another bone | **Follows**. Every shape of the same body goes with it |
+| Hide either kind | **How it moves** and **What shots hit** in the bar |
+| Make the skin again | **Make from the shape**. **Faces** is the most each part has |
+
+**Make from the shape** fills the skins the model has. What is drawn on a bone
+without one goes to the nearest bone over it that has one, and a skin with
+nothing drawn on it stays as it was. What each is made of stays. It is one step
+of Undo.
+
+| Stays as it was made | Why |
+|---|---|
+| The size and place of a packed shape | It is found through a table that is not made again |
+| What a body weighs, and how it tips | They are not worked out from its shapes |
+| How many shapes and skins there are | None is added or taken away |
 
 ## Keyboard
 
@@ -171,10 +238,10 @@ the bone it follows. **Make from the shape** builds the skin.
 | ⌘D | New look from this |
 | `[` and `]` | The look before and after |
 | H, ⌥H | Hides the part, shows them all |
-| Z | Its light, or its plain colours |
 | L, ⇧L | The next light, the one before. Not in Shape |
 | T, ⇧T | What moves in its materials runs or stops, an eighth further. In Shape T alone |
 | F | Fits the part |
+| Z | The game's light, or plain colours |
 
 In Shape:
 
@@ -195,17 +262,40 @@ In Shape:
 
 | State | Shows |
 |---|---|
-| Nothing yet | Bring in a model, start from one in the game, build it here, have one made. The right pane lists what it still needs |
-| Just brought in | The same list, with what ick filled in ticked and a button on the rest |
-| Loading | The last picture, then the plain shape, then its pictures |
-| A picture is missing | That part in magenta with **Pick another** |
-| Shared by other levels | The mark on each value, and **Only in this map** |
-| No room for another look | The plus is off and says why |
+| Nothing yet | Start from one in the game, bring in a model, build it here. The right pane lists what it still needs, and the other panes say what will be there |
+| Just brought in | The same list, with what came with the model ticked and a field on the rest. A copy of yours shows it until it is whole |
+| Loading | The last picture, then the plain shape, then its pictures. Not built: the model is read before the page draws |
+| A picture is missing | That part in plain grey. **Made of** in Properties takes another. Magenta is not built |
+| Shared by other levels | **Edits apply to**, first in Properties while no part is picked: every level, or this one alone. No mark stands on each value |
+| No room for another look | The plus, **New from this** and **Duplicate** are off and say why |
+
+**Start from one in the game** lists the things of its own kind on the level,
+then the models by themselves. A thing you made from another gets a copy of
+the model, with its looks and damage. One of the level's own has the same
+model as the other, since a map file can't name a copy: a change to it changes
+both, and ick says so. It starts with the look the other does, and it is one
+step of Undo.
+
+**Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
+the three ways were (`ui/screens/model/bring.rs`). Nothing changes until
+**Bring it in**, which is one step of Undo.
+
+| Row | Is |
+|---|---|
+| Size, Shape, Materials | From front to back, side to side and up; triangles and parts; how many |
+| Up | Which axis of the file points up |
+| One unit is | How long 1 is in the file |
+| Bones of | A model whose bones and clips it gets, matched by name. Unset is its own |
+| What is changed | A line for each thing changed to make it a model, or why it can't be one |
+
+It is for a thing you made: one of the level's own can't name a model of a
+package, and the row says so. What is made of the file and its limits are in
+[structure-import.md](../structure-import.md#a-model-of-its-own).
 
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `view.object_light`, `view.object_time`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

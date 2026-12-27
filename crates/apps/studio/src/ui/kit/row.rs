@@ -7,7 +7,7 @@ use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::{Bound, Tip};
-use super::touch::{Touch, aside, end_at, fill, label, line, mid, text, tight, touch};
+use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, text, tight, touch};
 use crate::theme;
 
 /// What a row's fill says: selected, in a pane that has the keyboard or
@@ -191,7 +191,10 @@ impl<'a> Row<'a> {
         let note = theme::fit(ui, self.note, ((end - at) * 0.5).max(0.0));
         let note_w = if note.is_empty() { 0.0 } else { ui.calc_text_size(&note)[0] + space::WORD };
         let shown = if self.changed { format!("{} *", self.words) } else { self.words.to_owned() };
-        let name_w = text(ui, &dl, at, y, size::ROW, end - note_w - at, ink, &shown);
+        // Its whole name is in its tip.
+        let room = (end - note_w - at).max(0.0);
+        cut_to(&shown, &theme::fit(ui, &shown, room));
+        let name_w = text(ui, &dl, at, y, size::ROW, room, ink, &shown);
         let of_at = at + name_w + space::WORD;
         if !self.of.is_empty() && of_at < end - note_w {
             text(ui, &dl, of_at, y, size::ROW, end - note_w - of_at, if lit { t::ON_SELECTED_NOTE } else { t::DIM }, self.of);

@@ -7,6 +7,10 @@
 //! <name>-<take>.mix/       the sounds it plays, as they came
 //! ```
 //!
+//! A track of a looping sound the open level has is written over a part at a
+//! time, each as below, and its document is `track<n>-<take>.mix.yaml` in
+//! `sources/music/<its path>/`.
+//!
 //! A sound the open level has is written over (`app::sound_replace`), in
 //! `sources/sounds/<name>/`. Any other is a sound of the package's own
 //! (`package_doc::put_sound`), in `sounds/`.
@@ -17,10 +21,11 @@ use sound_edit::mixdown::mixdown_of;
 use sound_edit::{SoundDoc, Target};
 use tags::repo::TagKey;
 
-use super::super::music::{sound_named, write_file};
+use super::super::audition::sound_named;
+use super::super::music::write_file;
 use super::super::sound_replace::{NewTake, Placing};
 use super::super::{App, package_doc};
-use super::open::{mix_beside, parts_of};
+use super::files::{mix_beside, parts_of};
 
 /// What a save wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -59,6 +64,54 @@ impl App {
         path.is_file().then_some(path)
     }
 
+    /// Where the document of the parts `target` says is kept, in a package.
+    fn loop_file(target: &Target) -> String {
+        let into = target.looping.unwrap_or_default();
+        let which = if into.alternate { "-alternate" } else { "" };
+        format!("sources/music/{}/track{}{which}-{}.mix.yaml", target.tag.replace('\\', "/"), into.track, target.permutation)
+    }
+
+    /// The document the parts `target` says were last made with, in the
+    /// package Studio saves to.
+    pub(super) fn loop_saved(&self, target: &Target) -> Option<PathBuf> {
+        let package = self.patch_package(None);
+        let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(&package);
+        let path = dir.join(Self::loop_file(target));
+        path.is_file().then_some(path)
+    }
+
+    /// Saves sound `id` over the sounds of a looping one: its start, its loop
+    /// and its end.
+    fn mix_save_loop(&mut self, id: u64, target: &Target, package: Option<&str>) -> Result<Saved, String> {
+        let goes = self.loop_goes(id, target)?;
+        let parts = self.mixes.get_mut(id)?.parts().ok_or("the loop could not be made")?;
+        // What a sound can't have is refused before the first is written.
+        let mut takes = Vec::new();
+        for (part, sound, _) in &goes {
+            self.sound_takes(*sound)?;
+            takes.push(self.loop_take(part, *sound, target.permutation)?);
+        }
+        let package = self.save_package(package)?;
+        for ((_, sound, wave), take) in goes.into_iter().zip(takes) {
+            self.sound_replace_with(sound, take, NewTake { wave, edits: Vec::new(), placing: None }, Some(&package))?;
+        }
+        let dir = super::super::sound_replace::package_dir_in(&self.data_root(), &package)?;
+        let path = dir.join(Self::loop_file(target));
+        self.mix_write(id, &package, &dir, &path)?;
+        self.mix_written(id, &package, &path)?;
+        Ok(Saved { package, tag: target.tag.clone(), path, duration_ms: parts.body.duration_ms(), clipped: parts.clipped })
+    }
+
+    /// Sound `id` is what the document at `path` of `package` has.
+    fn mix_written(&mut self, id: u64, package: &str, path: &Path) -> Result<(), String> {
+        self.packages_changed();
+        let mix = self.mixes.get_mut(id)?;
+        mix.saved = mix.project().clone();
+        mix.path = Some(path.to_owned());
+        mix.package = Some(package.to_owned());
+        Ok(())
+    }
+
     /// Saves sound `id` into `package`, or the one it came from, or the one
     /// Studio saves to. One with no sound to go into is a new one, called
     /// what its tab is.
@@ -68,7 +121,7 @@ impl App {
         let target = match &mix.project().target {
             Some(target) => target.clone(),
             None => {
-                let new = Target::new(&format!("sounds\\{}", super::super::edit_target::slug_of(&mix.title())));
+                let new = Target::new(&format!("sounds\\{}", super::super::slug::slug_of(&mix.title())));
                 mix.step("Goes into", None, |p| {
                     p.target = Some(new.clone());
                     Ok(())
@@ -77,6 +130,9 @@ impl App {
             }
         };
         let package = package.map(str::to_owned).or_else(|| mix.package.clone());
+        if target.looping.is_some() {
+            return self.mix_save_loop(id, &target, package.as_deref());
+        }
         let made = {
             // A copy, so what plays goes on.
             let mixer = mix.mixer().map(|m| m.clone()).ok_or("its sounds are still being read")?;
@@ -102,11 +158,7 @@ impl App {
         let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
         let path = mix_beside(&dir.join(&wav));
         self.mix_write(id, &package, &dir, &path)?;
-        self.packages_changed();
-        let mix = self.mixes.get_mut(id)?;
-        mix.saved = mix.project().clone();
-        mix.path = Some(path.clone());
-        mix.package = Some(package.clone());
+        self.mix_written(id, &package, &path)?;
         Ok(Saved { package, tag: target.tag, path, duration_ms, clipped: made.clipped })
     }
 
@@ -146,15 +198,22 @@ impl App {
         if target.permutation != 0 {
             return Err("a new sound has one take: choose the first".into());
         }
-        if let Some(class) = &placing.class {
-            ::workspace::import::class_of(class)?;
-        }
+        // A line somebody says comes with the mouth heard in it.
+        let spoken = match &placing.class {
+            Some(class) => ::workspace::import::speaks(::workspace::import::class_of(class)?),
+            None => false,
+        };
+        let mouth = match spoken {
+            true => ::workspace::import::heard(&::workspace::import::read_wav(wav)?)?,
+            false => ::sound_edit::Mouth::default(),
+        };
         let package = self.save_package(package)?;
+        self.mouths_leave(&package, &target.tag)?;
         let data = self.data_root();
-        let path = package_doc::put_sound(&data, &package, "", Some(&target.tag), wav).map_err(|e| e.to_string())?;
+        let path = package_doc::put_sound(&data, &package, "", Some((target.tag.as_str(), Default::default())), wav).map_err(|e| e.to_string())?;
         let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
         let rel = path.strip_prefix(&dir).map_err(|e| e.to_string())?.to_string_lossy().replace('\\', "/");
-        let doc = SoundDoc { class: placing.class, distance: placing.distance, pitch_cents: placing.pitch_cents, ..SoundDoc::default() };
+        let doc = SoundDoc { class: placing.class, distance: placing.distance, pitch_cents: placing.pitch_cents, mouth, ..SoundDoc::default() };
         doc.check()?;
         let sidecar = ::workspace::import::sidecar_path(&rel);
         write_file(&dir, &sidecar, doc.to_yaml().as_bytes())?;

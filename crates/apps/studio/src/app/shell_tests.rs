@@ -680,12 +680,6 @@ fn every_undo_button_runs_undo_doc() {
             if label.ends_with("##px-undo") || label.ends_with("##px-redo") {
                 continue;
             }
-            // The script editor's AI Undo puts back the draft's text from
-            // before the AI's change; the draft is not compiled into the
-            // map yet, so no document's undo stack holds it.
-            if label.ends_with("##script-ai-undo") {
-                continue;
-            }
             *buttons += 1;
             // What the `if` that draws it does, to the line that closes it.
             let line = source[..at].rfind('\n').map_or(0, |n| n + 1);
@@ -1399,9 +1393,9 @@ fn routes_that_edit_the_level_bring_world_forward() {
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
     bare.go(Dest::Level).unwrap();
-    // With no level, World is the tag library: the sidebar shows, the front stays Home.
+    // With no level, World is the Library: it shows, the front stays Home.
     assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
-    assert!(bare.frame.library.showing());
+    assert!(bare.library_open());
 }
 
 /// The window is named after the tab in front, whatever page it is and

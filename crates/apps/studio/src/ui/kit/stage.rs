@@ -1,13 +1,15 @@
 //! A picture that is looked round: a material on a ball, an effect in a
 //! room. A drag turns it and the wheel goes nearer; with the keyboard on it
-//! the arrows turn, and + and - go nearer and further. The screen that
-//! shows one keeps where it is looked at from and draws the picture again;
-//! the stage says what was asked ([`StageHit`]).
+//! the arrows turn, and + and - go nearer and further. A controller flies it
+//! ([`super::pad`]). The screen that shows one keeps where it is looked at
+//! from and draws the picture again; the stage says what was asked
+//! ([`StageHit`]).
 
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, TextureId, Ui, sys};
 
 use super::feedback;
 use super::icon::{self, Icon};
+use super::pad::{self, Does};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, label, line, text, touch};
@@ -20,6 +22,11 @@ const TURN: f32 = 0.01;
 const ARROW: f32 = 0.1;
 /// How much nearer a step of the wheel, or a key, goes.
 const STEP: f32 = 1.12;
+/// What a controller's stick does in a second, full over: goes so many times
+/// nearer (as a power of e), and slides by this share of the picture's
+/// height.
+const AHEAD: f32 = 1.5;
+const SLIDE: f32 = 0.8;
 /// The strip a build under way sweeps along the foot.
 const WORK_H: f32 = 3.0;
 
@@ -49,6 +56,13 @@ pub(crate) struct Stage<'a> {
 pub(crate) struct StageHit {
     /// Turned by this much, round and up, in radians.
     pub turn: [f32; 2],
+    /// The part of [`StageHit::turn`] a controller asked for, for a screen
+    /// that takes the drag itself.
+    pub flown: [f32; 2],
+    /// Slid by this much, as a drag of so many points would.
+    pub slid: [f32; 2],
+    /// A controller asked for what [`Does::picked`] says.
+    pub picked: bool,
     /// How much nearer: over 1 is nearer, 1 is as it was.
     pub nearer: f32,
     /// Where it was clicked, 0 to 1 from the top left.
@@ -59,7 +73,23 @@ pub(crate) struct StageHit {
 impl StageHit {
     /// It is looked at from somewhere else.
     pub(crate) fn moved(&self) -> bool {
-        self.turn != [0.0; 2] || self.nearer != 1.0
+        self.turn != [0.0; 2] || self.slid != [0.0; 2] || self.nearer != 1.0
+    }
+}
+
+/// What a controller alone asks of the picture `id` between `min` and `max`:
+/// for one whose mouse and keys a handle over it has.
+pub(crate) fn flown(ui: &Ui, id: &str, [min, max]: [[f32; 2]; 2], does: Does) -> StageHit {
+    let fly = pad::fly(ui, id, [min, max], does);
+    // The eye goes right: what it sees goes left.
+    let slide = if does.slides { fly.step * SLIDE * (max[1] - min[1]) } else { 0.0 };
+    StageHit {
+        turn: fly.look,
+        flown: fly.look,
+        slid: [-fly.go[0] * slide, fly.go[1] * slide],
+        nearer: (fly.go[2] * fly.step * AHEAD).exp(),
+        picked: fly.picked,
+        ..StageHit::default()
     }
 }
 
@@ -88,12 +118,23 @@ impl Stage<'_> {
 
     /// The same, with `over` drawn over the picture.
     pub(crate) fn show_with(&self, ui: &Ui, size: [f32; 2], over: &[Over]) -> StageHit {
-        self.show_part(ui, size, over, [[0.0; 2], [1.0; 2]])
+        self.show_as(ui, size, over, Some(Does { slides: false, picked: Some("Shows it whole") }))
     }
 
-    /// The same with one part of the picture, by its corners: one eye of
-    /// two that stand side by side.
-    pub(crate) fn show_part(&self, ui: &Ui, size: [f32; 2], over: &[Over], [from, to]: [[f32; 2]; 2]) -> StageHit {
+    /// The same, with what a controller does to it; `None` for a picture it
+    /// has nothing to do with. A screen that says it slides answers
+    /// [`StageHit::slid`], and each answers [`StageHit::picked`].
+    pub(crate) fn show_as(&self, ui: &Ui, size: [f32; 2], over: &[Over], does: Option<Does>) -> StageHit {
+        self.paint(ui, size, over, [[0.0; 2], [1.0; 2]], does)
+    }
+
+    /// One part of the picture, by its corners: one eye of two that stand
+    /// side by side. A controller has nothing to do with it.
+    pub(crate) fn show_part(&self, ui: &Ui, size: [f32; 2], over: &[Over], part: [[f32; 2]; 2]) -> StageHit {
+        self.paint(ui, size, over, part, None)
+    }
+
+    fn paint(&self, ui: &Ui, size: [f32; 2], over: &[Over], [from, to]: [[f32; 2]; 2], does: Option<Does>) -> StageHit {
         let on = touch(ui, &label("", self.id), size, &self.tip);
         let dl = theme::paint();
         fill(&dl, on.min, on.max, t::WELL);
@@ -114,7 +155,10 @@ impl Stage<'_> {
         }
         line(&dl, on.min, on.max, t::LINE);
         on.ring(ui, &dl, false);
-        self.answer(ui, on)
+        let hit = self.answer(ui, on);
+        let Some(does) = does else { return hit };
+        let pad = flown(ui, self.id, [on.min, on.max], does);
+        StageHit { turn: [0, 1].map(|i| hit.turn[i] + pad.turn[i]), nearer: hit.nearer * pad.nearer, at: hit.at, touch: hit.touch, ..pad }
     }
 
     fn nothing(&self, ui: &Ui, on: &Touch) {

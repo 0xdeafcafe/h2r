@@ -633,17 +633,7 @@ fn a_script_saves_as_its_own_game_variant() {
     assert_eq!(got.id(), want.id());
     assert_eq!(got.name, "Sun King");
 
-    let ed = RulesEditor { text: src.to_string(), ..Default::default() };
-    let dir = std::env::temp_dir().join(format!("h2-script-variant-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
-    let path = ed.save_game_variant(&dir.join(&name)).unwrap();
-    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
-    std::fs::remove_dir_all(&dir).unwrap();
-
-    // A script that does not build writes nothing.
-    let bad = RulesEditor { text: "rules".into(), ..Default::default() };
-    assert!(bad.save_game_variant(&dir.join("x.h2variant")).is_err());
-    assert!(!dir.exists());
+    assert!(game_variant_file("rules").is_err(), "a script that does not build has none");
 }
 
 #[test]

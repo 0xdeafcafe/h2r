@@ -7,12 +7,11 @@
 //!
 //! The author is the window's owner unless the call came in on the socket:
 //! `Api::take` runs a socket call inside [`as_by`] with the caller's name.
-#[cfg(feature = "native")]
 use std::cell::RefCell;
+use std::path::Path;
 #[cfg(feature = "native")]
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
-#[cfg(feature = "native")]
 use ::workspace::journal::{self, Change, Note, Row};
 #[cfg(feature = "native")]
 use ::workspace::patches::Patch;
@@ -27,7 +26,6 @@ use super::tag_changes::SaveReceipt;
 #[cfg(feature = "native")]
 use crate::App;
 
-#[cfg(feature = "native")]
 thread_local! {
     static BY: RefCell<Option<String>> = const { RefCell::new(None) };
     static LAST: RefCell<Option<ChangeRef>> = const { RefCell::new(None) };
@@ -35,7 +33,6 @@ thread_local! {
 
 /// Who a package write made now is by: `owner`, or the socket caller
 /// [`as_by`] names.
-#[cfg(feature = "native")]
 pub fn by() -> String {
     BY.with(|b| b.borrow().clone()).unwrap_or_else(|| journal::OWNER.to_owned())
 }
@@ -63,7 +60,6 @@ pub struct ChangeRef {
     pub name: String,
 }
 
-#[cfg(feature = "native")]
 impl ChangeRef {
     pub(crate) fn new(package: &str, change: &Change) -> Self {
         Self { package: package.to_owned(), id: change.id.clone(), name: change.name.clone() }
@@ -71,14 +67,12 @@ impl ChangeRef {
 }
 
 /// The change the last package write recorded on this thread.
-#[cfg(feature = "native")]
 pub fn last_change() -> Option<ChangeRef> {
     LAST.with(|l| l.borrow().clone())
 }
 
 /// Append `rows` to package folder `dir`'s journal as one change by
 /// [`by`], now; the change is the last one ([`last_change`]).
-#[cfg(feature = "native")]
 pub(crate) fn record(pkg: &str, dir: &Path, note: Note, rows: Vec<Row>) -> Result<Option<Change>, String> {
     let c = journal::record(dir, &by(), &journal::now(), note, rows)
         .map_err(|e| format!("{pkg} was written, but its journal was not: {e}"))?;

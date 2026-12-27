@@ -54,7 +54,7 @@ several tags is `INVALID_PARAMS` with the candidates.
   `first_person` entries with their `model` and `animations` and paths.
 - `model.attachments {tag, variant?}`: the object's parts that come and
   go, as `groups` of `{name, kind, options, current, parts}`, worked out
-  from the `hlmt` alone (`api/models/attach.rs`):
+  from the `hlmt` alone (`app/attach.rs`):
 
   | `kind` | Is | From |
   |---|---|---|
@@ -106,7 +106,8 @@ several tags is `INVALID_PARAMS` with the candidates.
   `kind` and the zero-based array index. Fields are `radius` for
   primitives, `half_extents` for boxes, `bottom` and `top` for pills,
   `translation` and `rotation` for spheres and boxes, and `vertex` for
-  polyhedra. Rotation takes three right-handed orthonormal rows. For a
+  polyhedra. `shift` (a vector) moves any of them and `grow` (a number)
+  sizes any of them about its middle. Rotation takes three right-handed orthonormal rows. For a
   vertex, pass its zero-based `vertex` index and a position as `value`.
   The editor returns `REFUSED` for a shape under a MOPP or a vertex move
   that breaks the convex faces. A change saves with the map. Use
@@ -540,10 +541,27 @@ Code: `api/anim/player.rs`.
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
+| `model.wrap.read` | `{tag, material?, picture?, at?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, at?}}` |
+| `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
+| `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
+| `model.start` | `{tag, from}` | `{hlmt, copied}` |
+| `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
+| `model.file.take` | `{tag, file, up?, metres?, mass?, bones?}` | `{hlmt, changes}` |
+| `model.bumps.read` | `{tag}` | `{coll, phmo, moves, skins, move_materials, skin_materials, bones, off, wrong}` |
+| `model.bumps.make` | `{tag, faces?}` | `{skins, faces, kept}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
 | `anim.sample` | `{tag, animation?, frame?, overlay?, variant?, picks?, shading?, bones?, markers?, fitted?, camera?, root_motion?, plain?, seconds?, size?, out?}` | `{tag, animation, frame, frames, shading, picks, triangles, fitted, png, width, height, covered, notes, light, plain, left_out, seconds, swing}` |
 | `anim.port` | `{from, to, animations, map?, labels?, from_model?, to_model?, preview?, save?, package?, frame?, plain?, seconds?, size?, out?}` | `{from, to, nodes, unmatched_source, unmatched_target, clips, png, width, height, covered, notes, light, plain, left_out, seconds, swing}` |
 
+- `model.view`: what the Model page is set up for. `bench` is its tab
+  (`looks`, `damage`, `shape`, `bumps`; `benches` lists the model's, and a
+  render model by itself has `looks` and `shape`). `wrap` is what shows of a
+  material's picture on the model and in the Wrap pane: `picture`, `squares`
+  or `stretch`; saying it brings the pane to the front. `brighter`, 1 to 4,
+  is how much brighter the flat picture is shown, and `null` goes by the
+  picture. It is never saved. `tag` comes to the front. `mesh.open` brings
+  the page to Shape on that mesh, open before or not.
+  Code: `api/model_bench.rs`, `app/model_view/bench.rs`.
 - `model.setup.read`: `variants` is `[{index, name, regions: [{region,
   permutations: [{name, probability, hidden}]}]}]`, read from the Tags tool's
   document, so unsaved edits show. `regions` is the render model's,
@@ -579,6 +597,16 @@ Code: `api/anim/player.rs`.
   Tags tool (`doc.undo {doc: "tags"}`). Two changes in one call, or none,
   are `INVALID_PARAMS`; a browsed map, a taken name and a full block
   are `REFUSED`.
+- `model.file.read` says what a `.glb`, `.gltf` or `.obj` would be as a
+  model, and changes nothing. `size` is metres from front to back, side to
+  side and up. `up` (`y` or `z`), `metres` (what one unit of the file is),
+  `mass` and `bones` (a `hlmt` whose bones and clips it gets) take it another
+  way. `matched` is how many of that model's bones the file has, and of how
+  many. `refused` says why it can't be a model, and what it would be is then
+  left out. `model.file.take` makes it the model of `tag`, an object a
+  package adds, as one undo step
+  ([structure-import.md](../structure-import.md#in-studio)). Code:
+  `api/model_file.rs`.
 - `model.damage.read`: `parts` is the table: the whole (`part: null`),
   then each part as `{part, section, share, points, versions, states}`.
   `states` has `new`, `minor`, `medium`, `major` and `destroyed` where
@@ -720,7 +748,7 @@ animation that is not there, a negative or unknown tolerance).
 keys within tolerance at every frame on a noisy clip, a flipped
 quaternion sign, undriven channels, one frame, none. The timeline's
 transport (scrub, play, step, loop, speed) is `app::anim::Transport`,
-tested in `app/anim.rs`. The same invented graph tests animation
+tested in `app/anim/transport.rs`. The same invented graph tests animation
 documents, including gizmo/RPC equivalence and single-step drag undo.
 `crates/tools/anim-edit/src/tests.rs` covers interpolation, history,
 diagnostics and angle display. `app/anim/grab.rs` tests that plotting

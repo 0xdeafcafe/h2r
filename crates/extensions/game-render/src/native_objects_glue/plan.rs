@@ -187,6 +187,7 @@ impl Plan for ObjectsPlan {
                         view: 0,
                         models: Arc::clone(&models),
                         draws,
+                        dynamic: None,
                         mirror_extra: own,
                         mirror_bodies: Vec::new(),
                         texaccum,

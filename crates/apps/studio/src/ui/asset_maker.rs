@@ -18,6 +18,8 @@ use crate::app::asset_maker::{MakeKind, MakeRoute, MakerCell, SOURCE, check_code
 use crate::app::assets::{NewTagContext, NewTagScope};
 use crate::app::new_asset::{Made, keep_words};
 use crate::theme;
+use crate::ui::kit::colour::{Colour, ColourField, Kept};
+use crate::ui::kit::tips::Tip;
 
 /// A run finished or an edited script seen, even with the page shut: run
 /// every frame.
@@ -479,10 +481,12 @@ fn code_run(ui: &Ui, app: &mut App, want: Made) {
             }
             "color" => cur.as_str().and_then(crate::fields::colour::parse_hex).and_then(|[r, g, b, _]| {
                 let mut rgb = [r, g, b];
-                ui.color_edit3(&label, &mut rgb).then(|| {
-                    let [r, g, b] = rgb.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
-                    Value::String(format!("#{r:02x}{g:02x}{b:02x}"))
-                })
+                let words = p["label"].as_str().unwrap_or(&name);
+                let tip = Tip::new(words, "A colour the script is given");
+                let picked = ColourField::new(&label, tip, 220.0, Kept::Screen).show(ui, &mut rgb).changed;
+                ui.same_line();
+                ui.text(words);
+                picked.then(|| Value::String(Colour::plain(rgb).hex().to_lowercase()))
             }),
             _ => {
                 ui.text_colored(theme::ERROR, format!("Unsupported parameter {name}"));

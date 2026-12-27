@@ -17,6 +17,10 @@ pub enum ShapeEdit {
     Translation(Point),
     Rotation([Point; 3]),
     Vertex { index: usize, position: Point },
+    /// The whole shape moved by this much.
+    Shift(Point),
+    /// The whole shape this many times its size, about its own middle.
+    Grow(f32),
 }
 
 /// Plan disjoint four-byte writes, relative to the tag root. Validate the
@@ -145,6 +149,70 @@ pub fn plan(
                 put(block_offset(&p, 0x80, 16, cursor + i)?, plane)?;
             }
         }
+        (ShapeType::Sphere, ShapeEdit::Shift(by)) => {
+            put(at + 0x70, &plus(model.spheres[index].transform.translation, *by))?;
+        }
+        (ShapeType::Box, ShapeEdit::Shift(by)) => {
+            put(at + 0x80, &plus(model.boxes[index].transform.translation, *by))?;
+        }
+        (ShapeType::Pill, ShapeEdit::Shift(by)) => {
+            put(at + 0x30, &plus(model.pills[index].bottom, *by))?;
+            put(at + 0x40, &plus(model.pills[index].top, *by))?;
+        }
+        (ShapeType::Sphere, ShapeEdit::Grow(times)) if *times > 0.0 => {
+            return plan(bytes, base, kind, index, &ShapeEdit::Radius(model.spheres[index].radius * times));
+        }
+        (ShapeType::Box, ShapeEdit::Grow(times)) if *times > 0.0 => {
+            put(at + 0x30, &model.boxes[index].half_extents.map(|h| h * times))?;
+        }
+        (ShapeType::Pill, ShapeEdit::Grow(times)) if *times > 0.0 => {
+            let pill = &model.pills[index];
+            let middle: Point = std::array::from_fn(|i| pill.bottom[i] * 0.5 + pill.top[i] * 0.5);
+            let grown = |p: Point| std::array::from_fn::<f32, 3, _>(|i| middle[i] + times * (p[i] - middle[i]));
+            let mut all = plan(bytes, base, kind, index, &ShapeEdit::Radius(pill.radius * times))?;
+            put(at + 0x30, &grown(pill.bottom))?;
+            put(at + 0x40, &grown(pill.top))?;
+            writes.append(&mut all);
+        }
+        (ShapeType::Polyhedron, ShapeEdit::Shift(_) | ShapeEdit::Grow(_)) => {
+            let hull = &model.polyhedra[index];
+            let (times, by) = match edit {
+                ShapeEdit::Grow(times) if *times > 0.0 => (*times, [0.0; 3]),
+                ShapeEdit::Shift(by) => (1.0, *by),
+                _ => return Err(Error::Invalid("a shape's size must be more than nothing")),
+            };
+            let middle = hull.aabb_center;
+            let preceding = &model.polyhedra[..index];
+            // Every slot of the groups, so the spare ones stay copies of a
+            // point of the hull.
+            let first: usize = preceding
+                .iter()
+                .filter(|h| h.group_capacity > 3)
+                .map(|h| h.group_count as usize)
+                .sum();
+            for group in 0..hull.group_count as usize {
+                let points = if hull.group_capacity <= 3 {
+                    at + 0x60 + group * 0x30
+                } else {
+                    block_offset(&p, 0x78, 0x30, first + group)?
+                };
+                for axis in 0..3 {
+                    for lane in 0..4 {
+                        let word = points + axis * 16 + lane * 4;
+                        let was = f32_at(bytes, word);
+                        put(word, &[middle[axis] + times * (was - middle[axis]) + by[axis]])?;
+                    }
+                }
+            }
+            put(at + 0x30, &hull.aabb_half_extents.map(|h| h * times))?;
+            put(at + 0x40, &plus(middle, by))?;
+            let first: usize = preceding.iter().map(|h| h.plane_count as usize).sum();
+            for (i, plane) in hull.planes.iter().enumerate() {
+                let n = [plane[0], plane[1], plane[2]];
+                let w = times * plane[3] + (times - 1.0) * dot(n, middle) - dot(n, by);
+                put(block_offset(&p, 0x80, 16, first + i)? + 12, &[w])?;
+            }
+        }
         _ => {
             return Err(Error::Invalid(
                 "field or value is invalid for this physics shape",
@@ -166,7 +234,13 @@ pub fn plan(
     Ok(writes)
 }
 
-fn used_by_mopp(model: &PhysicsModel, kind: ShapeType, index: usize) -> bool {
+fn plus(a: Point, b: Point) -> Point {
+    std::array::from_fn(|i| a[i] + b[i])
+}
+
+/// Shape `index` of `kind` is under a MOPP, which is compiled against its
+/// children: it can't be edited in place.
+pub fn used_by_mopp(model: &PhysicsModel, kind: ShapeType, index: usize) -> bool {
     let mut pending: Vec<_> = model.mopps.iter().map(|mopp| mopp.child).collect();
     let mut seen = std::collections::HashSet::new();
     while let Some(shape) = pending.pop() {

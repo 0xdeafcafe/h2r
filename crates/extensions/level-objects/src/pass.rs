@@ -35,6 +35,10 @@ pub struct ObjectsPass {
     pub models: Arc<Models>,
     /// The planned draws with their model index.
     pub draws: Vec<(u32, PlannedDraw)>,
+    /// What draws in place of `draws` under Dynamic lighting: a sky whose
+    /// painted stars go with the day ([`sky::stars`]). `None` when it is the
+    /// same, as for every other pass.
+    pub dynamic: Option<Vec<(u32, PlannedDraw)>>,
     /// The sky's parts a far model of the 3D sky replaces, planned as they
     /// were ([`sky::plan`]): drawn after `draws` in a mirror, which has no
     /// far models, never in the view; and in the opaque base's pass, the
@@ -66,13 +70,13 @@ pub struct ObjectsPass {
 
 impl native_render::stage::Stage for ObjectsPass {
     fn set_model_rows(&mut self, rows: &[frame_scene::Row]) {
-        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies) {
+        for (_, draw) in self.all_draws() {
             draw.set_model_rows(rows);
         }
     }
 
     fn set_aux_depth(&mut self, swaps: &[(frame_scene::AuxDepth, frame_scene::AuxDepth)]) {
-        for (_, draw) in self.draws.iter_mut().chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies) {
+        for (_, draw) in self.all_draws() {
             draw.set_aux_depth(swaps);
         }
     }
@@ -163,16 +167,17 @@ impl native_render::stage::Stage for ObjectsPass {
     ) -> bool {
         let sun_unshared = lighting == native_render::lighting::Lighting::Dynamic
             && !native_render::stereo::single_pass::sun_block_stereo();
-        if sun_unshared || self.draws.is_empty() {
+        let draws = shown(&self.draws, self.dynamic.as_deref(), lighting);
+        if sun_unshared || draws.is_empty() {
             return false;
         }
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let Some(lit) = lit.as_mut() else { return false };
-        if !lit.stereo_ready(&self.draws) {
+        if !lit.stereo_ready(draws) {
             return false;
         }
         let _multiview = native_render::program::multiview_scope();
-        lit.prewarm_draws(device, color, depth, &self.draws)
+        lit.prewarm_draws(device, color, depth, draws)
     }
 
     /// [`Self::record`] for both eyes: the same packets, drawn by the
@@ -189,7 +194,25 @@ impl native_render::stage::Stage for ObjectsPass {
     }
 }
 
+/// What a pass draws under `lighting`: `dynamic` in place of `draws` under
+/// Dynamic when there is such.
+pub(crate) fn shown<'a, T>(draws: &'a [T], dynamic: Option<&'a [T]>, lighting: gfx::external::Lighting) -> &'a [T] {
+    dynamic.filter(|_| lighting == gfx::external::Lighting::Dynamic).unwrap_or(draws)
+}
+
 impl ObjectsPass {
+    fn all_draws(&mut self) -> impl Iterator<Item = &mut (u32, PlannedDraw)> {
+        self.draws.iter_mut().chain(self.dynamic.iter_mut().flatten()).chain(&mut self.mirror_extra).chain(&mut self.mirror_bodies)
+    }
+
+    /// Draws `more` after the pass's own, whatever the lighting.
+    pub fn extend(&mut self, more: Vec<(u32, PlannedDraw)>) {
+        if let Some(dynamic) = &mut self.dynamic {
+            dynamic.extend(more.iter().cloned());
+        }
+        self.draws.extend(more);
+    }
+
     /// The run is a far model of the 3D sky (`far.rs`): a `sky` stage in the
     /// opaque base.
     pub fn far(&self) -> bool {
@@ -220,17 +243,18 @@ impl ObjectsPass {
         // The sky's run before the first body's part holds none when the
         // body's part is the sky's first: it draws nothing, and stands
         // where the bodies follow it.
-        if self.draws.is_empty() {
+        let draws = shown(&self.draws, self.dynamic.as_deref(), t.lighting);
+        if draws.is_empty() {
             return Ok(gfx::external::ExternalDraws { ranges: 0, packets: Vec::new(), discards: false, writes: Vec::new() });
         }
         let accumulation = texaccum_level(t, self.texaccum)?;
         let picture = camera_level(t, self.wants_camera(), self.camera_index())?;
         let mut lit = self.models.lit.lock().unwrap_or_else(|e| e.into_inner());
         let lit = lit.as_mut().ok_or("planned object geometry unavailable")?;
-        if self.draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
+        if draws.iter().any(|(model, draw)| !lit.has_draw_assets(*model, draw)) {
             return Err("planned object geometry or material unavailable");
         }
-        if self.draws.iter().any(|(_, d)| d.indices.is_empty()) {
+        if draws.iter().any(|(_, d)| d.indices.is_empty()) {
             return Err("planned object indices empty");
         }
         let view = ViewInputs { size: t.size, ..*request };
@@ -247,7 +271,7 @@ impl ObjectsPass {
         let live = self.live_objects(t.lighting);
         let atmosphere = self.object_scale(t.lighting, true);
         let draws = lit.draws_with_view(&t.device, &t.queue, &t.uploads, t.color_format, t.depth_format, t.size, &view,
-            (self.models.seams.projection_factor)(), &self.draws, accumulation, None, None, picture, atmosphere,
+            (self.models.seams.projection_factor)(), draws, accumulation, None, None, picture, atmosphere,
             live.as_ref().map(|f| f as &native_render::object_program_gpu::LiveLighting<'_>), false)?;
         Ok(draws)
     }
@@ -313,7 +337,7 @@ impl ObjectsPass {
         // "The painted mask"): the sky's painted cloud layers alone (the
         // draws with a fade band), each whole.
         let painting = native_render::clouds::painting();
-        let turned: Vec<(u32, PlannedDraw)> = self.draws.iter().chain(extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
+        let turned: Vec<(u32, PlannedDraw)> = shown(&self.draws, self.dynamic.as_deref(), t.lighting).iter().chain(extra).chain(bodies).filter(|(_, draw)| seen(draw) && (!painting || draw.sky_fade.is_some())).map(|(model, draw)| {
             let mut draw = draw.clone();
             if painting {
                 draw.sky_fade = Some(native_render::clouds::PAINT_BAND);

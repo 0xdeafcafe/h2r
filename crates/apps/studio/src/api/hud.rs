@@ -11,6 +11,7 @@ use std::path::PathBuf;
 use agent_proto::RpcError;
 use hud_edit::checks::Severity;
 use hud_edit::layout::{Field, Kind};
+use hud_edit::shapes::{Cell, Sheet, WINDOWS};
 use hud_edit::{HudState, Mode, Value as HudValue, WidgetKey, WidgetKind};
 use map::{FourCC, TagId};
 use serde_json::{Value, json};
@@ -20,6 +21,19 @@ use super::scenario::{group_text, refused, tag_id};
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::shapes::frame_of;
+
+/// The cells of a sheet of every shape, with the safe area of each (`safe`
+/// is a menu's at 640 by 480).
+pub(super) fn cells(sheet: &Sheet, safe: Option<[f32; 4]>) -> Value {
+    let cell = |c: &Cell| {
+        json!({
+            "window": WINDOWS[c.window].name, "mode": mode_name(c.mode),
+            "at": c.at, "size": c.size, "frame": frame_of(c, sheet.pinned, safe).map(|v| v.round() as i32),
+        })
+    };
+    sheet.cells.iter().map(cell).collect()
+}
 
 /// The HUD tool's provider.
 #[derive(Default)]
@@ -96,9 +110,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::HUD_RENDER,
-        "Draw the HUD at a state (mode, shield, body, grenade, frags, plasmas, rounds_loaded, magazine, rounds_reserve, heat, battery, zoomed, gate, words, inputs) to a PNG (default: the cache directory's studio/hud/; never into a Git checkout). `before` draws it without the edits",
-        r#"{"hud?":"string","state?":"object","out?":"string","before?":"boolean"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","fonts_found":"boolean"}"#,
+        "Draw the HUD at a state (mode, shield, body, grenade, frags, plasmas, rounds_loaded, magazine, rounds_reserve, heat, battery, zoomed, gate, words, inputs) to a PNG (default: the cache directory's studio/hud/; never into a Git checkout). `before` draws it without the edits. `shapes` draws it at 4:3, 16:9 and 21:9 as one player, two and four see it, side by side, as the game's setting HUD Position puts it: at the window's edges, or `centred`",
+        r#"{"hud?":"string","state?":"object","out?":"string","before?":"boolean","shapes?":"boolean","centred?":"boolean"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","fonts_found":"boolean","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
         r#"{"out":"$OUT/hud.png","state":{"mode":"half"}}"#,
     ),
     def(
@@ -230,6 +244,24 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             if let Some(dir) = out.parent().filter(|d| !d.as_os_str().is_empty()) {
                 std::fs::create_dir_all(dir)
                     .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
+            }
+            if p.bool("shapes")? {
+                if p.bool("before")? {
+                    return Err(err(code::INVALID_PARAMS, "shapes: it is drawn with the edits, so not with `before`"));
+                }
+                let drawn = app.hud.shot().map(|s| (s.findings.len(), s.picture.fonts_found));
+                let (Some((findings, fonts)), Some((sheet, _))) = (drawn, app.hud_sheet(!p.bool("centred")?)) else {
+                    return Err(err(code::FAILED, "the HUD could not be drawn"));
+                };
+                sheet.canvas.write_png(&out).map_err(|e| err(code::FAILED, format!("{}: {e:#}", out.display())))?;
+                return Ok(json!({
+                    "path": out.display().to_string(),
+                    "width": sheet.canvas.width,
+                    "height": sheet.canvas.height,
+                    "findings": findings,
+                    "fonts_found": fonts,
+                    "cells": cells(&sheet, None),
+                }));
             }
             let shot = if p.bool("before")? { app.hud.before() } else { app.hud.shot() };
             let Some(shot) = shot else {

@@ -660,13 +660,15 @@ impl App {
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
             ),
-            // The tab's mark is every screen's edits: the title names the
+            // The screen open in it, else the page of all of them. The
+            // tab's mark is every screen's edits: the title names the
             // edited screens other than the one shown.
             Doc::Ui => {
-                let (shown, screen) = match &self.ui_screens.pick {
+                let open = self.front_doc() == Some(doc) && self.frame.chain.current().is_some_and(|link| super::frame::sync::brought_by(link, doc));
+                let (shown, screen) = match self.ui_screens.pick.as_ref().filter(|_| open) {
                     Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
                     Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
-                    None => ("UI".to_owned(), None),
+                    None => ("UI screens".to_owned(), None),
                 };
                 let others: Vec<String> = self
                     .ui_screens
@@ -718,7 +720,9 @@ impl App {
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
             Doc::Tag(id) => {
-                (self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id)) || self.picture_dirty(id)
+                (self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id))
+                    || self.picture_dirty(id)
+                    || self.mouths_unsaved(Some(id))
             }
             // The game type page: its script, its variant and its map setup.
             Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
@@ -828,6 +832,11 @@ impl App {
     /// (docs/tools/mesh-edit/modeling.md).
     pub fn doc_can(&self, doc: Doc) -> (bool, bool) {
         match doc {
+            // The steps of a smaller copy are its own (`super::picture_copies`).
+            Doc::Tag(id) if self.copy_of_bitmap(id) => {
+                let steps = self.pixels.doc.as_ref();
+                steps.map_or((false, false), |d| (d.undo_len() > 0, d.redo_len() > 0))
+            }
             Doc::Tag(id) => {
                 let top = self.doc_top(id);
                 let floor = top.map_or(0, |(_, serial)| serial);
@@ -1721,6 +1730,14 @@ impl App {
             };
             return self.undo_redo(tool, undo);
         };
+        if self.copy_of_bitmap(id) {
+            match self.pixels_undo(!undo) {
+                Ok(true) => {}
+                Ok(false) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
+            }
+            return;
+        }
         self.sync_tags();
         match self.doc_step(id, undo) {
             Ok(Some((_, what))) => {

@@ -25,19 +25,21 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::time::{Duration, Instant};
 
+use agent_proto::editor::method::CONTROLLER;
 use agent_proto::{PadParams, PadStep, method};
 use input::HostBackend;
 use input::HostPadId;
 use input::backend::keyboard::KeyboardMouse;
 use input::bindings::{Bindings, MouseButton};
 use input::host::{HostButton, HostPadState};
-use serde_json::Value;
+use serde_json::{Value, json};
 
 use super::Play;
 use super::camera::{self, Mode};
 use super::link::Purpose;
 use super::stage::Link;
 use crate::App;
+use crate::camera::CameraMode;
 
 /// How often a changed pad is sent at most: one game tick (30 Hz).
 pub const TICK: Duration = Duration::from_nanos(1_000_000_000 / 30);
@@ -64,6 +66,19 @@ pub struct PadSample {
     pub right: [f32; 2],
     pub lt: f32,
     pub rt: f32,
+}
+
+impl PadSample {
+    /// The controller `s` as it is: how far each stick and trigger is over.
+    pub fn of(s: &HostPadState) -> Self {
+        Self {
+            buttons: HostButton::ALL.into_iter().filter(|b| s.buttons.contains(*b)).map(pad_name).collect(),
+            left: [s.left_stick.0, s.left_stick.1],
+            right: [s.right_stick.0, s.right_stick.1],
+            lt: s.left_trigger,
+            rt: s.right_trigger,
+        }
+    }
 }
 
 /// The devices as one UI frame read them.
@@ -284,9 +299,9 @@ fn params(step: PadStep) -> Value {
         .unwrap_or(Value::Null)
 }
 
-/// The agent's step for a host pad state: the held buttons by name.
-pub fn pad_step(s: &HostPadState) -> PadStep {
-    let name = |b: HostButton| match b {
+/// A button's name on the game's pad (`agent_proto::pad::PAD_BUTTONS`).
+fn pad_name(b: HostButton) -> &'static str {
+    match b {
         HostButton::South => "a",
         HostButton::East => "b",
         HostButton::West => "x",
@@ -301,17 +316,18 @@ pub fn pad_step(s: &HostPadState) -> PadStep {
         HostButton::DpadDown => "down",
         HostButton::DpadLeft => "left",
         HostButton::DpadRight => "right",
-    };
+    }
+}
+
+/// The agent's step for a host pad state: the held buttons by name.
+pub fn pad_step(s: &HostPadState) -> PadStep {
+    let pad = PadSample::of(s);
     PadStep {
-        buttons: HostButton::ALL
-            .into_iter()
-            .filter(|b| s.buttons.contains(*b))
-            .map(|b| name(b).to_owned())
-            .collect(),
-        left: [s.left_stick.0, s.left_stick.1],
-        right: [s.right_stick.0, s.right_stick.1],
-        lt: (s.left_trigger > 0.0).then_some(s.left_trigger),
-        rt: (s.right_trigger > 0.0).then_some(s.right_trigger),
+        buttons: pad.buttons.iter().map(|b| (*b).to_owned()).collect(),
+        left: pad.left,
+        right: pad.right,
+        lt: (pad.lt > 0.0).then_some(pad.lt),
+        rt: (pad.rt > 0.0).then_some(pad.rt),
         ..Default::default()
     }
 }
@@ -356,13 +372,38 @@ impl Link for Queued<'_> {
 }
 
 impl Play {
+    /// The game this Studio started is the one it is linked to, and offers
+    /// `method`.
+    fn own_offers(&self, method: &str) -> bool {
+        self.is_paired()
+            && self.child_endpoint.is_some()
+            && self.endpoint() == self.child_endpoint.as_ref()
+            && self.has_method(method)
+    }
+
+    /// Once a frame: whether the controller goes to and fro between the Free
+    /// cam and the game under it, and the game told who has it
+    /// (`crate::pads::Hands`).
+    pub(super) fn drive_hands(&mut self, app: &mut App, now: Instant) {
+        let bridge = &mut app.pairing;
+        if !self.own_offers(CONTROLLER) {
+            bridge.hands.gone();
+            return;
+        }
+        let free = bridge.view.mode() == Mode::Editor
+            && bridge.view.drawn().is_some()
+            && bridge.camera.mode == CameraMode::Free
+            && !bridge.input.captured();
+        bridge.hands.set_free(free);
+        if let (Some(studio), Some(link)) = (bridge.hands.tell(now), &self.link) {
+            link.call_latest(CONTROLLER, json!({"editor": studio}), Purpose::Control("controller"));
+        }
+    }
+
     /// Once a frame: the panel's capture, over the own game's link. With no
     /// own game paired that offers `input.pad` there is nothing to send to.
     pub(super) fn drive_input(&mut self, app: &mut App) {
-        let up = self.is_paired()
-            && self.child_endpoint.is_some()
-            && self.endpoint() == self.child_endpoint.as_ref()
-            && self.has_method(method::INPUT_PAD);
+        let up = self.own_offers(method::INPUT_PAD);
         let now = Instant::now();
         let bridge = &mut app.pairing;
         let result = if up {

@@ -10,7 +10,7 @@ use serde::{
     },
 };
 
-use crate::{Curve, Problem, Value};
+use crate::{Curve, Key, Problem, Value};
 
 /// A property of something on a timeline. In a file, a fixed one is just
 /// its value (`focal: 35`) and a keyed one is a curve (`focal: {keys: [..]}`).
@@ -36,6 +36,34 @@ impl<V: Value> Keyed<V> {
             Keyed::Fixed(v) => *v,
             Keyed::Curve(c) => c.at(t),
         }
+    }
+
+    /// The value at a time that comes round every `every`, as the hours of a
+    /// day do: after the last key it goes on to the first of the next round,
+    /// so where one round ends and the next begins is no jump.
+    pub fn at_round(&self, t: f64, every: f64) -> V {
+        let Keyed::Curve(curve) = self else {
+            return self.at(t);
+        };
+        let (first, last) = curve.span();
+        if (first..=last).contains(&t) || curve.keys().len() < 2 {
+            return curve.at(t);
+        }
+        let rounds = [-every, 0.0, every].into_iter().flat_map(|by| {
+            curve.keys().iter().map(move |k| Key {
+                at: k.at + by,
+                ..*k
+            })
+        });
+        // Keys at the start and at the end are one time; the first of them
+        // is dropped, so the last of a round leads into the next.
+        let mut keys: Vec<Key<V>> = Vec::new();
+        for key in rounds {
+            if keys.last().is_none_or(|was| key.at > was.at) {
+                keys.push(key);
+            }
+        }
+        Curve::new(keys).map_or_else(|_| curve.at(t), |c| c.at(t))
     }
 
     /// Whether it has keys.

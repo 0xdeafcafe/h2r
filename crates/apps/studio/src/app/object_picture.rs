@@ -16,18 +16,23 @@
 //! ```
 //!
 //! An edit reads the objects again, one read at a time. The picture stays as
-//! it was until the new objects have all their pipelines.
+//! it was until the new objects have all their pipelines, which the read
+//! builds: the compile workers have the lowest priority there is, and a level
+//! that loads leaves them next to nothing. The last few reads are kept, so an
+//! object that is gone back to is there at once.
+//!
+//! The browser's is its own (`app/browser/object_picture.rs`).
 
 use std::sync::{Arc, Mutex};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
-use game_render::native_objects_glue::host::{FloorTexels, HostLight};
+use game_render::native_objects_glue::host::FloorTexels;
 use map::TagId;
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use scenario_edit::GeometryChanges;
 use scenario_edit::geometry::Camera;
-use scenario_edit::native_view::preview::{Lamp, Matrix, Piece, ShapeLight};
+use scenario_edit::native_view::preview::{Matrix, Piece};
 use scenario_edit::render::lock;
 
 use super::App;
@@ -42,15 +47,9 @@ mod shared;
 pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
 use shared::{Missed, Read, Taken, Whole};
 
-/// `light` on a shape that is not an object.
-pub(crate) fn shape_light(light: &HostLight) -> ShapeLight {
-    let lamp = |colour, from: [f32; 3]| Lamp { colour, toward: from.map(|v| -v) };
-    let light = &light.light;
-    ShapeLight {
-        ambient: light.ambient,
-        lamps: [lamp(light.primary, light.primary_direction), lamp(light.secondary, light.secondary_direction)],
-    }
-}
+/// How many reads are kept besides the one that shows. Each holds its models
+/// and its pictures on the device.
+const KEPT: usize = 3;
 
 /// What the pictures of the app have besides their own.
 #[derive(Default)]
@@ -178,6 +177,9 @@ pub(crate) struct ObjectPicture {
     of: Option<(MapKey, TagId)>,
     load: Option<Arc<Read>>,
     whole: Option<(Arc<Read>, Arc<Mutex<Whole>>)>,
+    /// The ones shown before it, of the same map, each by its first object,
+    /// the last one last.
+    kept: Vec<(TagId, (Arc<Read>, Arc<Mutex<Whole>>))>,
     refused: Option<(Arc<Read>, String)>,
     target: Option<Target>,
     id: Option<ExternalTextureId>,
@@ -207,8 +209,16 @@ impl ObjectPicture {
         let Some(&first) = objects.first() else { return Stands::Refused("there is nothing to draw") };
         let of = (app.art_map(), first);
         if self.of.as_ref() != Some(&of) {
+            // Tags of another map have other numbers.
+            if self.of.as_ref().is_some_and(|(map, _)| *map != of.0) {
+                (self.whole, self.kept) = (None, Vec::new());
+            }
+            self.kept.extend(self.of.as_ref().map(|(_, last)| *last).zip(self.whole.take()));
+            let back = self.kept.iter().position(|(object, _)| *object == first).map(|at| self.kept.remove(at).1);
+            let over = self.kept.len().saturating_sub(KEPT);
+            self.kept.drain(..over);
             self.of = Some(of);
-            (self.load, self.whole, self.refused, self.shows) = (None, None, None, None);
+            (self.load, self.whole, self.refused, self.shows) = (None, back, None, None);
             self.swing = None;
             self.left_out.clear();
         }
@@ -496,12 +506,13 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+    use crate::app::object_light::shape_light;
 
     /// A shape takes the very light an object does.
     #[test]
     fn a_shape_is_lit_as_an_object_is() {
         let light = LightRules::default().over(&App::new().object_light().floor, 1);
-        let shape = shape_light(&light);
+        let shape = shape_light(&light.light);
         assert_eq!(shape.ambient, light.light.ambient);
         assert_eq!(shape.lamps[0].colour, light.light.primary);
         assert!(shape.lamps[0].toward[2] > 0.5, "{shape:?} is lit from above");

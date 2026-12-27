@@ -8,7 +8,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{Touch, end_at, fill, finish, label, line, mid, text, tight, touch};
+use super::touch::{Touch, end_at, fill, finish, in_hand, label, line, mid, text, tight, touch};
 use crate::theme::{self, Paint};
 
 /// What a [`Button`] is for.
@@ -238,6 +238,13 @@ impl<'a> Tool<'a> {
         let _off = theme::off(ui, self.off);
         let tip = Tip::new(self.name, self.does).key(self.key);
         let on = touch(ui, &format!("##{}", self.id), [self.side, self.side], &tip);
+        if on.id == 0 {
+            // Its bar has no room for it.
+            if self.on {
+                in_hand();
+            }
+            return None;
+        }
         let dl = theme::paint();
         let face = if self.on {
             on.ease(t::ACCENT, t::ACCENT_HOVER, t::ACCENT_PRESS)
@@ -395,6 +402,18 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
     let hit = boxed(ui, id, tip, *on, changed, off, Mark::Tick);
     *on ^= hit;
     hit
+}
+
+/// A checkbox alone, whose words stand elsewhere: they are its tooltip's.
+/// Whether it was flipped.
+pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
+    let _off = theme::off(ui, off);
+    let at = touch(ui, &label(tip.name, id), [size::CHECK, size::BUTTON], tip);
+    let dl = theme::paint();
+    box_face(&dl, [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
+    at.ring(ui, &dl, false);
+    *on ^= at.clicked;
+    at.clicked
 }
 
 /// One choice of a few that are all in view. Whether it was picked.

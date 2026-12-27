@@ -13,8 +13,9 @@
 //! `play::terrain`, and `terrain.*` (`api::terrain`) calls the functions here.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
+use content::package::bare_map;
 use ground_edit::brush::{MAX_BY, MAX_RADIUS};
 use ground_edit::sheet::{BlockId, CELLS};
 use ground_edit::{
@@ -22,10 +23,11 @@ use ground_edit::{
     Symmetry, Weights,
 };
 use scenario_edit::geometry::{Ray, Vec3};
+use timeline::host_clock::Instant;
 
 use super::App;
+#[cfg(feature = "native")]
 use super::place_tools::AreaKind;
-use super::water::bare;
 use crate::viewport::desk::DeskMut;
 
 pub mod coat;
@@ -866,7 +868,7 @@ impl DeskMut<'_> {
         if !self.session.is_open() {
             return Err("Open a level first".into());
         }
-        let map = self.loaded_map.or_else(|| self.session.map_name()).map(bare).filter(|m| !m.is_empty());
+        let map = self.loaded_map.or_else(|| self.session.map_name()).map(bare_map).filter(|m| !m.is_empty());
         let map = map.ok_or("This level has no name to keep its ground under: save it first")?;
         Ok((self.store.ground_home(), map))
     }
@@ -938,18 +940,25 @@ impl DeskMut<'_> {
             if self.water.on {
                 self.water_set_tool(false)?;
             }
-            let climbers = self.blockout.gauges.as_ref().map(|g| g.climbers()).unwrap_or_default();
-            if climbers != self.terrain.climbers {
-                self.terrain.climbers = climbers;
-                self.terrain.counted.clear();
-                if let Some(sheet) = &self.terrain.sheet {
-                    self.terrain.uncounted = sheet.ground().block_ids().collect();
-                }
-            }
+            #[cfg(feature = "native")]
+            self.terrain_see_climbers();
         }
         self.terrain.cursor = None;
         self.terrain.holding = holding;
         Ok(())
+    }
+
+    /// Who climbs what, by the block-out's gauges.
+    #[cfg(feature = "native")]
+    fn terrain_see_climbers(&mut self) {
+        let climbers = self.blockout.gauges.as_ref().map(|g| g.climbers()).unwrap_or_default();
+        if climbers != self.terrain.climbers {
+            self.terrain.climbers = climbers;
+            self.terrain.counted.clear();
+            if let Some(sheet) = &self.terrain.sheet {
+                self.terrain.uncounted = sheet.ground().block_ids().collect();
+            }
+        }
     }
 
     /// Once a frame: the file goes on opening, weather goes on a step, and
@@ -1397,6 +1406,7 @@ impl DeskMut<'_> {
     }
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// Ground's or Paint's pointer on the sheet, or neither.
     pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
@@ -1437,6 +1447,28 @@ impl App {
         if self.place_tools.scatter.brushing() {
             self.paint_things_away();
         }
+        self.terrain_hold(Holding::Nothing)
+    }
+}
+
+/// The browser's: Paint has the ground's layers, and the pane says why it
+/// has no things (docs/apps/studio-web/viewport-desk.md, "The shell").
+#[cfg(not(feature = "native"))]
+impl App {
+    pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
+        self.desk_mut().terrain_hold(holding)
+    }
+
+    pub fn paints_things(&self) -> bool {
+        self.terrain.things.unwrap_or(false)
+    }
+
+    pub(crate) fn paint_hold(&mut self, things: Option<bool>) -> Result<(), String> {
+        self.terrain.things = things.or(self.terrain.things);
+        self.terrain_hold(if self.paints_things() { Holding::Nothing } else { Holding::Coat })
+    }
+
+    pub(crate) fn terrain_let_go(&mut self) -> Result<(), String> {
         self.terrain_hold(Holding::Nothing)
     }
 }

@@ -106,6 +106,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
 | [Level document](tools/scenario-edit/level-document.md) | palettes that grow, names for objects, volumes, squads and device groups that scripts compile against, lights, decals, sound scenery, controls and device groups as rows to add, change and remove, the placements, names and volumes saved in a package and opened again | the same names in a panel, a squad's starting locations in scripts, a decal turned to face its surface, ambience and weather, a game run on a map with the new rows, encounters, areas and the other edits in the document | L | game |
 | [Editing a render model's mesh](apps/studio/model-editor.md) | one render section at a time | no game has loaded a saved patch | M | game |
+| [A model made from words](apps/studio/asset-makers.md#what-each-kind-is-made-with-makekinds) | `ai.generate` asks for pictures and lines | a provider for its `model` kind, then a card on the Model page's start list | M | owner |
 | [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings, curves, shaders, effects | shader template parameter names (S3), re-recording from input (K4), writing Xbox shader programs (S6) | L | game |
 | [Our own shaders](formats/shader-program/shader-program.md#what-the-game-needs) | the node graph, its checks, the WGSL and seven to start from; tests only | the renderer that draws one (ten pieces, waiting on `crates/engine`), the page in Studio | L | game |
 | [Effects on a timeline](tools/effect-edit/effect-documents.md#what-the-game-needs) | the document, its drops, curves, copies and templates, Studio's calls and its screen over them; tests only | `effect.play` and live changes of shape in the game (seven pieces) | L | game |
@@ -124,10 +125,30 @@ picking one up. Finished features are in [features.md](features.md).
 | [Path tool](tools/path-array/studio-path-tool.md) | drawing a curve, repeating pieces along it on a level, `path.*` | Forge variants, which have no field for a recipe | M | |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
 | [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener or issues a grant, the Agent panel | M | owner |
+| [Halo 1 and Halo 3 things](apps/studio/other-games.md) | finding, converting and placing them, a Halo 1 vehicle's own or Halo 2's physics, Halo 3's water as a look | the match's physics kept with a level, one Halo 3 level's own water on another, the Warthog driven on a Halo 2 map with that water | M | game |
 | [Extract](apps/studio/extract.md) | `h2 studio extract` and the page: sounds, models, bitmaps, structures, strings, placements | a structure's lightmap UVs | S | |
 | [Loading](apps/studio/loading.md) | levels, another map's tags, bitmaps, meshes and the open map's saves on a worker | opening a source, the preview of a hovered tag, a check run and a save of several documents at once still block the UI | M | |
+| [Skybox](apps/studio/design/skybox.md) | the document, the pieces, the list, the build into a sky tag, a sky of the game's taken whole or in part | the rows of [the table below](#skybox-what-a-game-cannot-show-yet); no built sky has been seen in a running game | M | game |
 | [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
 | [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |
+
+#### Skybox: what a game cannot show yet
+
+The [Skybox](apps/studio/design/skybox.md) document holds each of these.
+Studio says them beside the layer (`skybox::game::not_done`,
+`sky_edit::game::ROWS`).
+
+| In the document | In a game today | Where | It needs |
+|---|---|---|---|
+| Keys over the day, clouds that drift, a piece on its way | The sky as it is at the hour it was built at | `plan`, `crates/extensions/level-objects/src/sky.rs:583`: each section's pose and nothing more for its parts | A place, a tint and a strength for each part, each frame |
+| A piece held to the level, or that faces one who goes about | All of a sky goes with the eye alike | the sky tag's one `follows`, `crates/tools/workspace/src/skybox_item.rs:261` | A movement for each part |
+| Light of the hour on a piece | Its picture as it was painted | the layer-15 passes, `crates/extensions/level-objects/src/sky.rs:534` | A lit shader for skies |
+| An alpha piece brighter than its picture | Its picture's own brightness | `Dye`, `crates/tools/skybox/src/scene.rs:101`: strength over 1 only brightens what adds light | The same shader |
+| Fog of the document on a level of the disc | The fog of the level | `wear`, `crates/tools/workspace/src/skybox_item.rs:255` | The build writing the sky tag's fog |
+| Shadows that follow the moon on a level of the disc | They lie where they were baked, in the new light's colour | `relight`, `crates/tools/workspace/src/baked_light.rs:49` | A new bake of the level's lightmap |
+| The moon's colour on the ground in Studio's Dynamic view of a level of the disc | The way and the strength of the document, the colour of the level's tag | `settle`, `crates/apps/studio/src/app/environment/level_sky.rs:206` | A colour beside the live sun's angles |
+| A sky for each part of a level that has several | One document, for the first | `crates/apps/studio/src/app/environment/level_docs.rs:410` | A document for each sky tag |
+| A dark gradient with no bands | A compressed picture of 2,048 by 1,024 | `crates/tools/skybox/src/build.rs:531` | A look at one in a game, and an uncompressed picture if it bands |
 
 ### Platforms
 
@@ -171,6 +192,19 @@ but boot is written. Size M, needs a game and two machines. Boot has to:
 | 2 | Show what the build is doing on the join's status line, and keep the join waiting for it: it takes longer than a download | `MapGate::doing` |
 | 3 | Put the shared copy in the lobby when the host picks a working map that has a current one. Otherwise say `Share this map in Studio to host it.` Until then the host picks the copy itself, under Mods | `starter_map::shared::copy_of`, its `current` |
 | 4 | See that the copy is on Live before anyone joins, unlisted, as a lobby's Forge variant is sent. Until then the maker sends it by hand | `h2 live maps publish DIR --unlisted`, `live_maps::publish_member` |
+
+#### HUDs and menus on wide windows
+
+The game lays out every HUD and menu at 640 by 480 and only moves the result to
+fit the window ([Every shape](tools/hud-edit/hud-editor.md#every-shape)). Studio
+offers what the game reads and nothing more. For more, the engine needs:
+
+| Missing | Where | Do | Size | Needs |
+|---|---|---|---|---|
+| An offset for a wide window. A piece has one for each split screen alone | `Place` (`crates/engine/hud-kit-core/src/model.rs:437`), `PlaceFile` (`crates/engine/hud-kit-core/src/data.rs:240`), `group_fit` (`crates/engine/render-bridge/src/ui_layout.rs:98`) | Add `at.wide` to a kit piece and add its difference from `at.full` to the fit when `stretch_ratio` is above 1. A disc HUD's tag has no field for one | M | game |
+| Holding a piece to the middle of the top or the bottom, or a line of text to the centre. Converted widgets have it | `widget_fit` (`crates/engine/render-bridge/src/native_hud/walk.rs:445`) reads the high byte of the flags at `+0x1e`; the kit writes the low byte alone (`crates/engine/hud-kit-core/src/records.rs`) | Add `top`, `bottom` and `middle` to the kit's `AnchorName` and write `tags::hud_fit` in the record. On the disc's own HUDs see first that retail never sets those bits | S | game |
+| A safe area of the player's own: the frame is 7.5 % in on every side | `Frame::for_mode` (`crates/tools/hud-edit/src/place.rs:141`); the game's is the camera's `+0x38` | A setting that moves the camera's frame in | M | game |
+| A menu that uses the width. Its widgets stay in the centred 4:3 box; only art that reaches both edges is stretched over the window | `menu_fit` (`crates/engine/render-bridge/src/ui_layout.rs:59`), `is_background` (`crates/extensions/game-core/src/render_aspect.rs:619`) | Give a widget of our screens (`crates/extensions/game-core/src/ui_kit/view.rs`, `Widget`) an anchor and fit each about it, as a HUD's | L | owner, game |
 
 ## Built, never tried for real
 

@@ -44,15 +44,28 @@ use tags::object::Context;
 
 use super::anim::player::{self, Chain, Entry};
 use super::anim::{GraphKey, Transport};
+use super::art_reads::is_reading;
 use super::model_damage::hit::{Blow, Hurt};
 use super::model_damage::plan::{Plan, State};
 use super::modeling::section_edit;
 use super::tag_doc::{BlockOp, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
+use crate::fields::reference::datum;
 
+pub mod bench;
+pub(crate) mod blank;
+#[cfg(feature = "native")]
+pub mod bright;
+/// The browser has no Bumps bench and no Wrap pane.
+#[cfg(feature = "native")]
+pub(crate) mod bumps;
+pub mod depth;
 pub mod fitted;
+#[cfg(feature = "native")]
+pub(crate) mod laid;
 pub mod looks;
+#[cfg(feature = "native")]
 pub mod own_health;
 pub mod pick;
 pub mod raster;
@@ -144,6 +157,11 @@ impl Preset {
         Self::ALL.into_iter().find(|p| p.id() == id)
     }
 
+    /// The one an orbit looks from, when it is one.
+    pub fn of(orbit: &Orbit) -> Option<Self> {
+        Self::ALL.into_iter().find(|p| p.angles() == (orbit.yaw, orbit.pitch))
+    }
+
     /// Yaw and pitch, radians: yaw 0 looks along -x (at the model's
     /// front), a positive pitch looks down.
     pub fn angles(self) -> (f32, f32) {
@@ -185,6 +203,27 @@ impl From<Preset> for Orbit {
 }
 
 impl Orbit {
+    /// Look from `by` further round and up, `nearer` times as near.
+    pub(crate) fn turn(&mut self, by: [f32; 2], nearer: f32) {
+        self.yaw -= by[0];
+        self.pitch = (self.pitch + by[1]).clamp(-1.5, 1.5);
+        self.zoom = (self.zoom / nearer.max(0.01)).clamp(0.05, 20.0);
+    }
+
+    /// Slide the picture of `bounds`, `view` points wide and high, by `by`
+    /// points as a drag would: what is looked at goes the other way.
+    pub(crate) fn slide(&mut self, bounds: ([f32; 3], [f32; 3]), view: [f32; 2], by: [f32; 2]) {
+        if by == [0.0; 2] {
+            return;
+        }
+        let camera = self.camera(bounds, view.map(|v| v.max(1.0) as u32));
+        let [_, right, up] = camera.basis();
+        let point = 2.0 * camera.distance * (camera.fov_y * 0.5).tan() / view[1].max(1.0);
+        let (lo, hi) = self.on.unwrap_or(bounds);
+        let to = |p: [f32; 3]| std::array::from_fn(|i| p[i] + (up[i] * by[1] - right[i] * by[0]) * point);
+        self.on = Some((to(lo), to(hi)));
+    }
+
     /// The camera for a picture of `size` framing `bounds` (the model's
     /// rest bounds, so a playing animation does not move the camera).
     pub fn camera(&self, bounds: ([f32; 3], [f32; 3]), size: [u32; 2]) -> Camera {
@@ -228,6 +267,9 @@ pub struct ViewState {
     pub trying: Option<(String, Option<String>)>,
     /// The shape of its parts is worked on ([`shape`]): it stands at rest.
     pub shape: bool,
+    /// What it bumps into things with is worked on ([`bumps`]): it stands
+    /// at rest.
+    pub bumps: bool,
     /// The section drawn in place of another: a copy that is seen from
     /// further away, where the near one is (near, far).
     pub far: Option<(usize, usize)>,
@@ -255,6 +297,7 @@ impl Default for ViewState {
             show_damage: false,
             trying: None,
             shape: false,
+            bumps: false,
             far: None,
         }
     }
@@ -528,7 +571,17 @@ pub struct ModelView {
     plan: Option<((TagId, u64, Option<usize>), Result<Arc<Plan>, String>)>,
     /// The blows played on that plan.
     hurt: Option<(Arc<Plan>, Vec<Blow>, Arc<Hurt>)>,
+    #[cfg(feature = "native")]
     shaping: shape::Shaping,
+    /// How the way a picture lies is looked at.
+    #[cfg(feature = "native")]
+    pub wearing: bench::Wearing,
+    #[cfg(feature = "native")]
+    bumps: bumps::Kept,
+    /// The mesh file that is looked at, and the thing it is for
+    /// (`app::mesh_model`).
+    #[cfg(feature = "native")]
+    pub(crate) mesh: Option<(TagId, crate::app::mesh_model::Reading)>,
 }
 
 /// What the picture says while it shows geometry that is not saved.
@@ -643,16 +696,47 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
     }
 }
 
+/// The tag the reference at `path` of `tag` names.
+fn named(doc: &TagDoc, tag: TagId, path: &str) -> Option<TagId> {
+    let (at, _, f) = tag_api::resolve(doc, tag, path).ok()?;
+    let bytes = doc.read(tag, at + f.offset, f.kind.width())?;
+    datum(&f.kind, &bytes).map(TagId).filter(|id| doc.tag(*id).is_some())
+}
+
+/// A look's own thing, with a health of its own (`own_health`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OwnHealth {
+    pub tag: TagId,
+    pub hlmt: TagId,
+    /// It was not there before.
+    pub made: bool,
+}
+
 /// [`resolve`] for a tag of `doc`: a copy a package adds, which the map does
-/// not hold, has the shape and the animations of the model it names.
+/// not hold, and a thing given another model than the map file has for it,
+/// have the shape and the animations of the model they name.
 pub(crate) fn resolve_in(doc: &TagDoc, ctx: &Context, tag: TagId) -> Result<Target, String> {
-    if doc.copied(tag).is_none() {
-        return resolve(ctx, tag);
-    }
-    let group = doc.tag(tag).ok_or("no such tag")?.group;
+    let copied = doc.copied(tag).is_some();
+    let group = match doc.tag(tag) {
+        Some(t) => t.group,
+        None if copied => return Err("no such tag".into()),
+        None => return resolve(ctx, tag),
+    };
+    const NONE: &str = "the object names no model (obje.model is null)";
     let hlmt = match &group.0 {
+        // The map read has a model brought in, under the id it has here.
+        b"hlmt" | b"mode" if !copied || doc.root_like(tag) == tag => return resolve(ctx, tag),
         b"hlmt" => tag,
-        _ => own_health::named(doc, tag, "model").ok_or("the object names no model (obje.model is null)")?,
+        _ if copied => named(doc, tag, "model").ok_or(NONE)?,
+        _ => {
+            let of = resolve(ctx, tag);
+            match blank::reference(doc, tag, "model") {
+                None => return of,
+                Some(None) => return Err(NONE.into()),
+                Some(Some(hlmt)) if of.as_ref().is_ok_and(|of| of.hlmt == Some(hlmt)) => return of,
+                Some(Some(hlmt)) => hlmt,
+            }
+        }
     };
     let of = resolve(ctx, doc.root_like(hlmt))?;
     Ok(Target { tag, group, hlmt: Some(hlmt), ..of })
@@ -672,6 +756,20 @@ fn defaults(piece: &Piece) -> Vec<NodeDefault> {
 }
 
 impl App {
+    /// Whether `page` shows the tag in front as a model: its own tab, or an
+    /// object's Model lens.
+    pub fn shows_model(&self, page: super::shell::Page) -> bool {
+        use super::graph::Address;
+        use super::shell::Page;
+        if matches!(page, Page::Link(_) | Page::Scripts | Page::Cinematics) {
+            return false;
+        }
+        let Some(link) = self.frame.chain.current() else { return false };
+        let Address::Tag { key, .. } = &link.address else { return false };
+        let model = crate::fields::model_view::ID;
+        super::frame::kind_tab(key.group).is_some_and(|k| k.rich == Some(model) && (link.lens == k.lens || link.lens == model))
+    }
+
     /// Reads `tag`'s model once per map: the render model, its regions and
     /// markers.
     fn model_view_source(&mut self, tag: TagId) -> Result<(), String> {
@@ -680,12 +778,15 @@ impl App {
             return Ok(());
         }
         self.model_view.source = None;
-        let mut map = self.open_shown_map()?;
-        let mut files = self.shown_raw_files()?;
-        let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let target = resolve_in(self.shown_tags(), &ctx, tag)?;
-        let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
-        let markers = preview::markers(&ctx, target.mode).unwrap_or_default();
+        let (target, pickable, markers) = self.disc().read(("model", u64::from(tag.0)), || {
+            let mut map = self.open_shown_map()?;
+            let mut files = self.shown_raw_files()?;
+            let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+            let target = resolve_in(self.shown_tags(), &ctx, tag)?;
+            let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
+            let markers = preview::markers(&ctx, target.mode).unwrap_or_default();
+            Ok((target, pickable, markers))
+        })?;
         self.model_view.source = Some(Source {
             key,
             target,
@@ -715,9 +816,9 @@ impl App {
         let Some(graph) = source.target.graph else {
             return meshes;
         };
-        self.anim_docs(graph)
+        self.played_docs(graph)
             .into_iter()
-            .filter_map(|d| self.anim_doc(d).ok().map(|doc| (d, doc.revision())))
+            .filter_map(|(d, _)| Some((d, self.played_revision(d)?)))
             .fold(mix(meshes, self.shown_tags().draft_mark(graph)), |h, (d, r)| {
                 mix(h, d.wrapping_mul(31).wrapping_add(r))
             })
@@ -729,11 +830,13 @@ impl App {
         if self.shown_tags().tag(tag).is_some_and(|t| t.group == FourCC(*b"jmad")) {
             return Ok(tag);
         }
-        let mut map = self.open_shown_map()?;
-        let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        resolve_in(self.shown_tags(), &ctx, tag)?
-            .graph
-            .ok_or_else(|| "the model names no animation graph".to_owned())
+        self.disc().read(("model graph", u64::from(tag.0)), || {
+            let mut map = self.open_shown_map()?;
+            let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+            resolve_in(self.shown_tags(), &ctx, tag)?
+                .graph
+                .ok_or_else(|| "the model names no animation graph".to_owned())
+        })
     }
 
     /// `tag`'s model setup: its variants (edits included), the variant
@@ -903,6 +1006,7 @@ impl App {
             .and_then(|s| s.built.as_ref())
             .filter(|b| b.picks == picks)
             .and_then(|b| b.framing);
+        let disc = self.disc();
         let mut map = self.open_shown_map()?;
         let mut files = self.shown_raw_files()?;
         let source = self.model_view.source.as_mut().expect("read above");
@@ -934,7 +1038,14 @@ impl App {
             notes.push(UNSAVED.to_owned());
         }
         notes.extend(refused);
-        let piece = source.pickable.piece(&mut map, &mut files, key, picks).map(Arc::new);
+        let pickable = &mut source.pickable;
+        let piece = disc
+            .read(("model piece", u64::from(key.0)), || pickable.piece(&mut map, &mut files, key, picks))
+            .map(Arc::new);
+        if piece.as_ref().is_err_and(|why| is_reading(why)) {
+            pickable.forget_decoded();
+            return piece;
+        }
         let framing = framing.or_else(|| piece.as_ref().ok().and_then(|p| p.bounds()));
         source.built = Some(Built {
             picks: picks.to_vec(),
@@ -953,17 +1064,20 @@ impl App {
     /// it change.
     fn model_view_chain(&mut self) -> Option<&mut Result<Chain, String>> {
         let graph = self.model_view.source.as_ref()?.target.graph?;
-        let docs = self.anim_docs(graph).len();
+        let docs = self.played_docs(graph).len();
         let stale = self
             .model_view
             .source
             .as_ref()
             .is_none_or(|s| {
                 let edited = |c: &Result<Chain, String>| c.as_ref().is_ok_and(|c| c.stale(self));
-                s.chain.as_ref().is_none_or(|(n, chain)| *n != docs || edited(chain))
+                let reading = |c: &Result<Chain, String>| c.as_ref().is_err_and(|why| is_reading(why));
+                s.chain.as_ref().is_none_or(|(n, chain)| *n != docs || edited(chain) || reading(chain))
             });
         if stale {
-            let chain = Chain::read(self, graph).map_err(|e| e.to_string());
+            let chain = self
+                .disc()
+                .read(("model graphs", u64::from(graph.0)), || Chain::read(self, graph).map_err(|e| e.to_string()));
             if let Some(s) = self.model_view.source.as_mut() {
                 s.chain = Some((docs, chain));
             }
@@ -1020,7 +1134,7 @@ impl App {
         let setup = self.model_setup(tag)?;
         let piece = self.model_view_piece(&setup.picks())?;
         let mut state = self.model_view.state.clone();
-        if state.shape {
+        if state.shape || state.bumps {
             // Its points are where they are at rest.
             (state.animation, state.overlay) = (None, None);
         }
@@ -1037,13 +1151,22 @@ impl App {
             let mut files = self.shown_raw_files()?;
             let overlay = state.overlay.clone();
             let (sampled, a, over) = self.with_chain(|app, chain| {
+                let mut sample = |chain: &mut Chain, at: usize| {
+                    let what = ("model clip", u64::from(tag.0) << 32 | at as u64);
+                    let here = chain.has(at);
+                    let mut read = || chain.sample(app, &mut files, at, frame, &names).map_err(|e| e.to_string());
+                    let pose = if here { read() } else { app.disc().read(what, read) };
+                    if pose.as_ref().is_err_and(|why| is_reading(why)) {
+                        chain.forget(at);
+                    }
+                    pose
+                };
                 let index = chain.find(name).ok_or_else(|| format!("the model has no animation {name:?}"))?;
-                let sampled = chain.sample(app, &mut files, index, frame, &names).map_err(|e| e.to_string())?;
+                let sampled = sample(chain, index)?;
                 let over = match &overlay {
                     Some((over, weight)) => {
                         let at = chain.find(over).ok_or_else(|| format!("the model has no overlay {over:?}"))?;
-                        let o = chain.sample(app, &mut files, at, frame, &names).map_err(|e| e.to_string())?;
-                        Some((o, weight.clamp(0.0, 1.0)))
+                        Some((sample(chain, at)?, weight.clamp(0.0, 1.0)))
                     }
                     None => None,
                 };
@@ -1078,7 +1201,7 @@ impl App {
             .or_else(|| piece.bounds())
             .ok_or("the model has no visible bounds")?;
         let posed_bounds = preview::posed_bounds(&piece, &nodes);
-        let carried = self.model_carried(&setup, &piece, &nodes, bounds, &mut notes);
+        let carried = self.model_carried(&setup, &piece, &nodes, bounds, &mut notes)?;
         let source = self.model_view.source.as_ref().expect("read above");
         let markers = source
             .markers
@@ -1669,7 +1792,12 @@ pub fn picture(
     let mut canvas = match (state.shading, gpu) {
         (Shading::Textured, Some((device, queue))) => {
             let texture = textured(device, queue, posed, &camera, size, lit);
-            match crate::headless::read_texture(device, queue, &texture) {
+            #[cfg(feature = "native")]
+            let read = crate::headless::read_texture(device, queue, &texture);
+            // A page reads no picture back in the frame it is drawn in.
+            #[cfg(not(feature = "native"))]
+            let read = Err::<Vec<u8>, _>(anyhow::anyhow!("not in the browser"));
+            match read {
                 Ok(rgba) => raster::Canvas::over([texture.width(), texture.height()], rgba),
                 Err(e) => {
                     notes.push(format!("the textured picture did not read back ({e:#}): drawn shaded"));
@@ -1796,6 +1924,15 @@ mod tests {
         assert_eq!(pick("leftshoulder", &["extra", "base"]).as_deref(), Some("base"));
         assert_eq!(pick("chest", &["extra"]), None);
         assert_eq!(pick("body", &["base", "other"]).as_deref(), Some("base"));
+    }
+
+    #[test]
+    fn a_slide_takes_the_model_with_it() {
+        let bounds = ([-0.5; 3], [0.5; 3]);
+        let mut orbit = Orbit::default();
+        orbit.slide(bounds, [400.0, 300.0], [40.0, -30.0]);
+        let [x, y] = orbit.camera(bounds, [400, 300]).project([0.0; 3], 400.0 / 300.0).unwrap();
+        assert!((x - 0.6).abs() < 1e-3 && (y - 0.4).abs() < 1e-3, "a tenth to the right and up: {x} {y}");
     }
 
     #[test]

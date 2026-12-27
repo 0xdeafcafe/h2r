@@ -556,6 +556,8 @@ pub struct Bridge {
     pub pane: super::pane_size::Fit,
     /// The panel's hold on the keyboard, mouse and gamepad (`play::input`).
     pub input: super::input::Capture,
+    /// Who has the controller with the Free cam over the game (`pads`).
+    pub hands: crate::pads::Hands,
     /// The sample shown this editor frame, shared by the viewport and API.
     pub shown: Option<live_mirror::Sample>,
     /// The path a played recording's unit takes, from the streamed samples.
@@ -665,6 +667,7 @@ impl Default for Bridge {
             env: Default::default(),
             pane: Default::default(),
             input: Default::default(),
+            hands: Default::default(),
             shown: None,
             path: Default::default(),
             display: Default::default(),

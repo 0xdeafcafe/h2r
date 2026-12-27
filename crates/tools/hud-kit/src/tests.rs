@@ -1673,6 +1673,33 @@ fn script_objective_clears_the_tallest_base_score_block() {
     assert!(conflicts.is_empty(), "{conflicts:?}");
 }
 
+/// The banner is centred and a row at the bottom left can be long enough to
+/// reach under it, so every such row ends above the banner's line, at the
+/// line's full height (these fonts are shorter) and in every layout.
+#[test]
+fn no_row_at_the_bottom_left_reaches_into_a_banner() {
+    use crate::layout::Profile;
+    let mut looked = Vec::new();
+    for view in crate::views::all() {
+        let hud = view.hud();
+        if !hud.elements.iter().any(|e| matches!(e.kind, Kind::Banner { .. })) {
+            continue;
+        }
+        for layout in ["halo1", "halo2", "halo3"] {
+            let placed = Profile::named(layout).unwrap().adapt(&hud);
+            for e in placed.elements.iter().filter(|e| matches!(e.kind, Kind::Text { .. }) && e.at.anchor == Anchor::BottomLeft) {
+                let ends = f32::from(e.at.full.1) + crate::rects::MESSAGE_LINE;
+                assert!(ends <= -crate::preview::BANNER_UP, "{layout}: {} ends {ends} from the bottom", e.id);
+                looked.push(hud.name);
+            }
+        }
+    }
+    looked.dedup();
+    for name in ["ctf", "assault", "oddball", "koth", "territories"] {
+        assert!(looked.contains(&name), "{name} was not looked at");
+    }
+}
+
 /// Reproduce the reported layout even if the shipped rows move. The
 /// second Assault label is a real local collision in either check.
 #[test]

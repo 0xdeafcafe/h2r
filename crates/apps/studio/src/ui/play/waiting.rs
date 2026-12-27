@@ -1,7 +1,7 @@
 //! The Changes pane (docs/apps/studio/frame-content.md, "The panes at the
 //! foot"): the edits that wait for the running game, by what sending them
 //! does, what the game already holds, and the game's own settings. Saved
-//! and unsaved changes are the Changes page's (`ui/changes_page.rs`): one
+//! and unsaved changes are the Changes page's (`ui/screens/changes`): one
 //! link here goes there.
 
 use dear_imgui_rs::{ChildFlags, StyleVar, Ui};

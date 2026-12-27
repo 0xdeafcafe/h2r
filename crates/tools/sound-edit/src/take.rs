@@ -8,8 +8,6 @@ use crate::project::Project;
 /// A take being recorded.
 #[derive(Debug, Clone)]
 pub struct Take {
-    track: u64,
-    at: u64,
     channels: usize,
     rate: u32,
     /// Samples at the head that were on their way in before it began.
@@ -26,32 +24,27 @@ pub struct Recorded {
 }
 
 impl Take {
-    /// Begin at frame `at` of `track`, from a device of `channels` (1 or 2)
-    /// at `rate` Hz that hears `latency_ms` late.
-    pub fn start(
-        project: &Project,
-        track: u64,
-        at: u64,
-        channels: usize,
-        rate: u32,
-        latency_ms: f64,
-    ) -> Result<Take, String> {
-        project.track(track)?;
+    /// Begin one from a device of `channels` (1 or 2) at `rate` Hz.
+    pub fn start(channels: usize, rate: u32) -> Result<Take, String> {
         if !(1..=BUS).contains(&channels) || rate == 0 {
             return Err(format!("{channels} channels at {rate} Hz: mono or stereo"));
         }
-        if !(0.0..=1000.0).contains(&latency_ms) {
-            return Err(format!("latency_ms: {latency_ms} is not from 0 to 1000"));
-        }
-        let frames = (latency_ms * f64::from(rate) / 1000.0).round() as usize;
         Ok(Take {
-            track,
-            at,
             channels,
             rate,
-            late: frames * channels,
+            late: 0,
             samples: Vec::new(),
         })
+    }
+
+    /// The device heard `ms` late: that much of its head is no part of it.
+    /// How late is known only once some of it is recorded.
+    pub fn late(&mut self, ms: f64) -> Result<(), String> {
+        if !(0.0..=1000.0).contains(&ms) {
+            return Err(format!("ms: {ms} is not from 0 to 1000"));
+        }
+        self.late = (ms * f64::from(self.rate) / 1000.0).round() as usize * self.channels;
+        Ok(())
     }
 
     /// Add interleaved samples, in blocks of any length. The largest of
@@ -94,21 +87,9 @@ impl Take {
         self.rate
     }
 
-    /// End the take: the source `key`, kept in `file`, and a clip over it.
-    /// The other takes it lies over are muted. It is held as the 16-bit
-    /// file will be, so the project sounds the same opened again.
-    pub fn finish(
-        &self,
-        project: &mut Project,
-        pool: &mut Pool,
-        key: &str,
-        file: &str,
-    ) -> Result<Recorded, String> {
-        if self.frames() == 0 {
-            return Err("nothing was recorded".into());
-        }
-        project.track(self.track)?;
-        let wave = Wave {
+    /// What it is as a 16-bit file.
+    pub fn wave(&self) -> Wave {
+        Wave {
             channels: self.channels as u16,
             rate: self.rate,
             pcm: self
@@ -116,9 +97,28 @@ impl Take {
                 .iter()
                 .map(|s| (s * 32768.0).round().clamp(-32768.0, 32767.0) as i16)
                 .collect(),
-        };
+        }
+    }
+
+    /// End the take: the source `key`, kept in `file`, and a clip over it at
+    /// frame `at` of `track`. The other takes it lies over are muted. It is
+    /// held as the 16-bit file will be, so the project sounds the same opened
+    /// again.
+    pub fn finish(
+        &self,
+        project: &mut Project,
+        pool: &mut Pool,
+        (track, at): (u64, u64),
+        key: &str,
+        file: &str,
+    ) -> Result<Recorded, String> {
+        if self.frames() == 0 {
+            return Err("nothing was recorded".into());
+        }
+        project.track(track)?;
+        let wave = self.wave();
         pool.add(project, key, file, &wave, &[])?;
-        let clip = project.insert_clip(self.track, key, self.at)?;
+        let clip = project.insert_clip(track, key, at)?;
         project.clip_mut(clip)?.take = true;
         project.choose_take(clip)?;
         Ok(Recorded { clip, wave })

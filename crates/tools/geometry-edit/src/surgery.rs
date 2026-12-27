@@ -354,7 +354,7 @@ impl GeometrySession {
                 let at = Placement::at(pivot).moved(matrix).map_err(refused)?;
                 if kind == SnipKind::InstanceCopy {
                     // No cluster edit to take the undo snapshot or rebuild the level.
-                    self.undo.record(self.state.clone());
+                    self.record(self.state.clone(), None);
                     self.rev += 1;
                 } else {
                     self.apply_sealed(t, &[MeshOp::Snip { to: SnipTo::Remove, matrix: Affine::IDENTITY.rows, pivot: None }], 0)?;
@@ -376,7 +376,7 @@ impl GeometrySession {
         let new = old.moved(matrix).map_err(refused)?;
         self.seal();
         let before = self.state.clone();
-        self.undo.record(before);
+        self.record(before, None);
         let d = &mut self.state.snipped[definition];
         let at = if copy {
             d.placements.push(new);

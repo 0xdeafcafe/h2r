@@ -4,10 +4,14 @@
 //! is in edit mode (`App::sync_shape`).
 
 use geometry_edit::mesh_edit::Mesh;
-use geometry_edit::{Target as MeshTarget, TargetKind};
+use geometry_edit::Target as MeshTarget;
+#[cfg(feature = "native")]
+use geometry_edit::TargetKind;
+#[cfg(feature = "native")]
 use map::TagId;
 use scenario_edit::native_view::preview::SectionEdit;
 
+#[cfg(feature = "native")]
 use crate::app::{Action, App, NavAction, tag_api};
 
 /// The sections a version is drawn from, by the tag's fields, nearest first.
@@ -86,6 +90,7 @@ pub(crate) fn copy_of(copies: &[Copies], section: usize) -> Option<(&Copies, usi
     copies.iter().find_map(|c| Some((c, c.sections.iter().position(|s| *s == section)?)))
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// The versions of render model `mode`'s parts and what draws them.
     pub(crate) fn model_copies(&self, mode: TagId) -> Result<Vec<Copies>, String> {
@@ -97,6 +102,15 @@ impl App {
     pub(crate) fn shape_in_hand(&mut self, t: MeshTarget, keys: bool) {
         let s = &mut self.model_view.shaping;
         (s.on, s.drawn, s.keys) = (Some(t), true, keys);
+    }
+
+    /// Mesh `t` is opened: the screen comes to it when it was not the screen
+    /// that opened it, though it was open before.
+    pub(crate) fn shape_opened(&mut self, t: MeshTarget) {
+        let s = &mut self.model_view.shaping;
+        if s.on != Some(t) {
+            s.seen = None;
+        }
     }
 
     /// The plain keys are the Model screen's.
@@ -132,9 +146,10 @@ impl App {
         s.seen = active;
         let t = active.filter(|t| s.on != Some(*t))?;
         s.asked = Some(t);
-        // The model or the thing that is open already, when it is drawn by
+        // The thing in front, or the one last looked at, when it is drawn by
         // this one.
-        let here = self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag).map(|m| m.target.tag);
+        let front = self.front_tag_doc().filter(|&tag| self.model_setup(tag).is_ok_and(|m| m.target.mode == t.tag));
+        let here = front.or_else(|| self.model_view.source.as_ref().filter(|m| m.target.mode == t.tag).map(|m| m.target.tag));
         let tag = here.unwrap_or(t.tag);
         self.model_view.state_for(tag).shape = true;
         Some(Action::Navigate(NavAction::Go { tag, path: None, element: None }))

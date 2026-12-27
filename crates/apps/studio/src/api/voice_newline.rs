@@ -85,8 +85,8 @@ const GENERATE: MethodDef = def(
 );
 const SET: MethodDef = def(
     m::VOICE_NEWLINE_SET,
-    "Change a draft: the words, whose line it is, what is happening, how it is said (`like`: a real line whose way of saying it is copied, by tag or clip id; `speed`; `takes`) and what the kept take becomes (`name`: the sound's name, or its whole tag path when it has a `\\`; `replaces`: the game sound it is heard instead of; `class`: its sound class; `words`: its words are kept as a subtitle; `subtitle`: when that is not what is said; `lips`: its lip movement, heard from the `sound` or `shut`). `picked` is the take voice.newline.keep and Return take. What is left out stays; an empty string is the draft's own again. Another voice drops the takes",
-    r#"{"draft":"integer","character?":"string","context?":"string","text?":"string","like?":"string","speed?":"number (0.5 to 2)","takes?":"integer (1 to 6)","picked?":"integer","name?":"string","replaces?":"string (a snd! path)","class?":"string","words?":"boolean","subtitle?":"string","lips?":"sound|shut"}"#,
+    "Change a draft: the words, whose line it is, what is happening, how it is said (`like`: a real line whose way of saying it is copied, by tag or clip id; `speed`; `takes`) and what the kept take becomes (`name`: the sound's name, or its whole tag path when it has a `\\`; `replaces`: the game sound it is heard instead of; `class`: its sound class; `words`: its words are kept as a subtitle; `subtitle`: when that is not what is said; `lips`: its lip movement, the shapes of its `words` where they are said, which it is unless something else is asked for, heard from the `sound` or `shut`). `picked` is the take voice.newline.keep and Return take. What is left out stays; an empty string is the draft's own again. Another voice drops the takes",
+    r#"{"draft":"integer","character?":"string","context?":"string","text?":"string","like?":"string","speed?":"number (0.5 to 2)","takes?":"integer (1 to 6)","picked?":"integer","name?":"string","replaces?":"string (a snd! path)","class?":"string","words?":"boolean","subtitle?":"string","lips?":"words|sound|shut"}"#,
     DRAFT,
     r#"{"draft":1,"speed":1.1,"takes":2,"name":"l_gate_010_cor","lips":"shut"}"#,
 );
@@ -303,7 +303,7 @@ fn set(app: &mut App, p: &P) -> Reply {
     }
     let lips = p
         .opt_str("lips")?
-        .map(|l| Lips::parse(l).ok_or_else(|| err(code::INVALID_PARAMS, format!("lips: sound or shut, not {l:?}"))))
+        .map(|l| Lips::parse(l).ok_or_else(|| err(code::INVALID_PARAMS, format!("lips: words, sound or shut, not {l:?}"))))
         .transpose()?;
     if let Some(c) = class.as_deref().filter(|c| !c.is_empty()) {
         ::workspace::import::class_of(c).map_err(|e| err(code::INVALID_PARAMS, format!("class: {e}")))?;

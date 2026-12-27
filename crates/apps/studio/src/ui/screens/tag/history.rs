@@ -8,11 +8,11 @@ use map::TagId;
 use ::workspace::journal::Row as Saved;
 
 use super::changes::said;
+use crate::app::changes_history::{author, when};
 use crate::app::package_journal::ChangeRef;
 use crate::app::tag_checkpoint::Differs;
 use crate::app::tag_doc::{Access, TagEntry};
 use crate::app::{Action, App, tags_side};
-use crate::ui::changes_page::{self, history as page};
 use crate::ui::frame::ask_keep;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback;
@@ -203,7 +203,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut History, t: &TagEntry) {
             }
         }
         Some(Did::Go(path)) => go_to(app, t.id, &path, cx.actions),
-        Some(Did::Open(change)) => changes_page::open_change(app, &change.package, &change.id),
+        Some(Did::Open(change)) => app.open_change(&change.package, &change.id),
         None => {}
     }
 }
@@ -243,7 +243,7 @@ fn line(ui: &Ui, app: &App, tag: TagId, line: &Line<'_>, open: Option<&str>, now
             (hit.clicked || hit.opened).then(|| Did::Go(path.to_owned()))
         }
         Line::Change(c) => {
-            let does = format!("{}, {}. A click opens the change", page::when(&c.at), page::author(&c.by));
+            let does = format!("{}, {}. A click opens the change", when(&c.at), author(&c.by));
             let id = format!("tag-history-{}-{}", c.change.package, c.change.id);
             let hit = Row::new(&id, &c.change.name).icon(Icon::Package).note(&c.package).tree(0, None).does(&does).show(ui);
             hit.clicked.then(|| Did::Open(c.change.clone()))

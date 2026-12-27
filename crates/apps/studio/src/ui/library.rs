@@ -1,6 +1,5 @@
-//! The Tag Explorer's **All tags** and **Changed** lists
-//! (docs/apps/studio/frame.md, "The tag library sidebar"): every tag of the
-//! library by path, the folders of its path as a file tree with the count
+//! The Library's tags (docs/apps/studio/frame.md, "The Library"): every tag
+//! of what it lists by path, the folders of its path as a file tree with the count
 //! of the tags under each, a tag named as its file with its class code at
 //! the right; or the tags a package or the open level's edits change.
 //! Only the rows of the open folders are drawn, through a list clipper.
@@ -30,7 +29,7 @@ pub(crate) use words::{group_code, grouped};
 pub(super) use words::{editor_lens, open_editor, open_fields};
 
 #[cfg(feature = "native")]
-use super::kit::button::{Button, Tone};
+use super::kit::button::{Button, Tone, Tool};
 use super::kit::icon::Icon;
 #[cfg(feature = "native")]
 use super::kit::menu::{self, MenuRow};
@@ -42,13 +41,13 @@ use super::kit::tokens::size;
 use super::kit::tokens::{self as t, space};
 use super::kit::drag::{self, Cargo, Carried};
 use super::kit::touch::{Touch, scroll};
+#[cfg(feature = "native")]
+use super::kit::touch::{end_at, mid};
 #[cfg(not(feature = "native"))]
 use super::kit::feedback::{self, Level};
 use super::kit::keys;
 #[cfg(feature = "native")]
 use super::kit::{field, words::paragraph};
-#[cfg(feature = "native")]
-use super::tag_explorer::Ask;
 use super::tag_explorer;
 use super::tag_tree::{self, Node, Tag, Tree};
 use super::tags::{class, preview};
@@ -126,11 +125,10 @@ pub struct LibraryUi {
     /// tree in folder order, the ones shut.
     folds: tag_tree::Folds,
     selected: Option<String>,
-    /// The rows carry the kit's cargo: the Library pane's, not the old
-    /// sidebar's.
-    kit_drag: bool,
     /// The tag in front of the chain last frame; a change selects it.
     front_seen: Option<String>,
+    /// What was selected in the level when the list was last drawn.
+    placed_seen: Vec<(scenario_edit::BlockKind, usize)>,
     /// A tag to scroll to once.
     reveal: Option<String>,
     /// The result cursor was last moved by the keyboard, so its row has the
@@ -139,10 +137,6 @@ pub struct LibraryUi {
     /// The Art bible list shows in place of the tags.
     #[cfg(feature = "native")]
     bible: bool,
-    /// The repository's sidebar drew the Art bible list last frame (the
-    /// mode can be on while the list is not offered).
-    #[cfg(feature = "native")]
-    bible_shown: bool,
     #[cfg(feature = "native")]
     bible_state: super::reference::BibleUi,
     /// A row's **What uses it**: the tag that opens shows that pane in
@@ -175,11 +169,11 @@ impl LibraryUi {
         }
     }
 
-    /// Whether the sidebar shows the art bible's list in place of the
+    /// Whether the pane shows the art bible's list in place of the
     /// tags, so the empty bench asks for a card, not a tag.
     #[cfg(feature = "native")]
     pub(super) fn showing_bible(&self) -> bool {
-        self.bible_shown
+        self.bible
     }
 
     /// Show the art bible's list in place of the tags, or the tags.
@@ -188,17 +182,12 @@ impl LibraryUi {
         self.bible = on;
     }
 
-    /// Draw the art bible's list, `height` high, when it is `offered` and
-    /// shown. Whether it was.
+    /// Draw the art bible's list, `height` high.
     #[cfg(feature = "native")]
-    pub(super) fn art_bible(&mut self, ui: &Ui, app: &mut App, offered: bool, height: f32) -> bool {
-        self.bible_shown = offered && self.bible;
-        if self.bible_shown {
-            theme::inset_pane(ui, "##tag-bible", [0.0, height], || {
-                super::reference::library(ui, app, &mut self.bible_state, &mut self.text, "here", false);
-            });
-        }
-        self.bible_shown
+    pub(super) fn art_bible(&mut self, ui: &Ui, app: &mut App, height: f32) {
+        theme::inset_pane(ui, "##tag-bible", [0.0, height], || {
+            super::reference::library(ui, app, &mut self.bible_state, &mut self.text, "here", false);
+        });
     }
 
     /// Every tag again: the words, the class, the origin and the levels go.
@@ -428,6 +417,26 @@ impl LibraryUi {
         }
     }
 
+    /// Something else is selected in the level: open the folders of its
+    /// tag and mark it, where the list is of the level's tags.
+    fn follow_placed(&mut self, app: &App) {
+        let now = app.session.selection();
+        if now == self.placed_seen {
+            return;
+        }
+        let of = now.last().and_then(|&(kind, n)| {
+            let placed = app.session.scenario()?.object_tag(kind, n).filter(|r| !r.is_none())?;
+            app.tags.tag(placed.id)
+        });
+        if let Some(tag) = of {
+            let address = address_of(tag);
+            self.folds.reveal(tag_tree::folders_of(&tag.name));
+            self.reveal = Some(address.clone());
+            self.selected = Some(address);
+        }
+        self.placed_seen = now;
+    }
+
     /// Select a tag and open its folders: what a hop to it does.
     pub fn select(&mut self, a: &Address) {
         let address = a.to_string();
@@ -635,86 +644,71 @@ fn stepped(at: Option<usize>, delta: isize, len: usize) -> Option<usize> {
     Some(at.map_or(0, |at| at.saturating_add_signed(delta).min(last)))
 }
 
-/// Draw the tags of `scope` under the pane's title, and leave `foot` under
-/// them. `count` is how many are changed.
-#[cfg(feature = "native")]
-pub(super) fn draw(
-    ui: &Ui,
-    app: &mut App,
-    st: &mut LibraryUi,
-    scope: LibraryScope,
-    count: usize,
-    foot: f32,
-    actions: &mut Vec<Action>,
-) {
-    st.kit_drag = false;
-    let changed = matches!(scope, LibraryScope::Changed | LibraryScope::Favourites);
-    let tk = tokens(&st.text);
-    let index = app.index_now();
-    let levels: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
+/// The Library pane's tags (`ui::screens::library`): the search with its
+/// tools, and the list under them.
+pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) {
+    st.read_marks(app, ui.is_mouse_down(MouseButton::Left));
+    let focus = std::mem::take(&mut app.frame.library.focus);
+    #[cfg(feature = "native")]
+    let at = {
+        let [x, y] = ui.cursor_screen_pos();
+        [x + ui.content_region_avail()[0] - space::ICON - TOOLS, mid(y, size::SEARCH, size::TOOL)]
+    };
+    tag_explorer::search(ui, "library-text-here", &mut st.text, focus, TOOLS);
+    #[cfg(feature = "native")]
+    tools(ui, app, st, at);
+    let scope = app.library_scope();
+    list(ui, app, st, scope, actions);
+}
 
+/// The room the tools beside the search take. The browser has none: it
+/// makes no tags, and lists one map's.
+const TOOLS: f32 = if cfg!(feature = "native") { 2.0 * size::TOOL } else { 0.0 };
+
+/// What the list shows, and a new tag, at `at`.
+#[cfg(feature = "native")]
+fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, at: [f32; 2]) {
+    let [x, y] = ui.cursor_screen_pos();
+    let tk = tokens(&st.text);
     let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
-    let reveal = st.selected.is_none().then_some("Open or pick a tag first");
-    let searching = !tk.text.is_empty();
-    let ask = tag_explorer::tools(ui, narrowed, reveal, |ui| filters(ui, st, &mut app.frame.tags_home, searching, changed));
+    ui.set_cursor_screen_pos(at);
+    let filter = Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, and how the tags are arranged").on(narrowed);
+    if filter.more().show(ui) {
+        menu::open_below(ui, FILTERS, false);
+    }
+    if let Some(_list) = menu::popup(ui, FILTERS) {
+        filters(ui, app, st, !tk.text.is_empty());
+    }
     if std::mem::take(&mut st.levels_ask) {
         menu::open_below(ui, LEVELS, false);
     }
     if let Some(_list) = menu::popup(ui, LEVELS) {
+        let index = app.index_now();
+        let levels: Vec<String> = index.as_ref().map(|ix| ix.maps.keys().cloned().collect()).unwrap_or_default();
         by_level(ui, &mut st.level_words, &mut app.frame.tags_home, &levels);
     }
-    match ask {
-        Some(Ask::All) => st.show_all(app),
-        Some(Ask::Refresh) => {
-            st.read = None;
-            (st.level_rev, st.package_marks) = (None, None);
-        }
-        Some(Ask::Reveal) => {
-            if let Some(address) = st.selected.as_deref().and_then(|a| Address::parse(a).ok()) {
-                // The tree by folder, where its folders are.
-                st.text.clear();
-                st.select(&address);
-                app.frame.tags_home.by_type = false;
-                app.set_library_scope(LibraryScope::Everything);
-            }
-        }
-        Some(Ask::New) => {
-            let context = new_tag_context(st.selected.as_deref(), tk.group.as_deref());
-            super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
-        }
-        None => {}
+    ui.set_cursor_screen_pos([at[0] + size::TOOL, at[1]]);
+    if Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked").show(ui) {
+        let context = new_tag_context(st.selected.as_deref(), tk.group.as_deref());
+        super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
     }
-    // The search takes the keyboard when Cmd+L or Cmd+F asked.
-    let focus = std::mem::take(&mut app.frame.library.focus);
-    tag_explorer::search(ui, "library-text-here", &mut st.text, focus);
-    if converted::game(&st.text).is_none() {
-        tag_explorer::scopes(ui, app, count);
-    }
-    list(ui, app, st, scope, foot, actions);
+    end_at(ui, [x, y]);
 }
 
-/// The Library pane's search and its tags (`ui::screens::library`): the
-/// words, the folders and the selection are the ones the old sidebar shows.
-pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) {
-    st.kit_drag = true;
-    st.read_marks(app, ui.is_mouse_down(MouseButton::Left));
-    let focus = std::mem::take(&mut app.frame.library.focus);
-    tag_explorer::search(ui, "library-text-here", &mut st.text, focus);
-    let scope = app.library_scope();
-    list(ui, app, st, scope, 0.0, actions);
-}
-
-/// The tags of `scope` that fit the search, `foot` left under them. A click
-/// shows one, a double click or Return keeps its tab.
-fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f32, actions: &mut Vec<Action>) {
+/// The tags of `scope` that fit the search. A click shows one, a double
+/// click or Return keeps its tab.
+fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions: &mut Vec<Action>) {
     st.follow(app);
+    if scope == LibraryScope::Scenario {
+        st.follow_placed(app);
+    }
     if std::mem::take(&mut app.frame.tags_show_all) {
         st.show_all(app);
     }
     #[cfg(feature = "native")]
     if let Some(game) = converted::game(&st.text) {
         st.read = None;
-        theme::inset_pane(ui, "##tag-converted", [0.0, tag_explorer::list_height(ui, foot)], || {
+        theme::inset_pane(ui, "##tag-converted", [0.0, tag_explorer::list_height(ui)], || {
             st.converted.draw(ui, app, &st.text, game);
         });
         return;
@@ -734,7 +728,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
     if let Some(told) = st.told(&home) && tag_explorer::narrowed(ui, &told) {
         st.show_all(app);
     }
-    let height = tag_explorer::list_height(ui, foot);
+    let height = tag_explorer::list_height(ui);
     let asked = match &st.read {
         None => return,
         Some((_, Err(why))) => {
@@ -761,12 +755,16 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, foot: f
 }
 
 #[cfg(feature = "native")]
-const LEVELS: &str = "##tag-explorer-levels";
+const LEVELS: &str = "##library-levels";
+#[cfg(feature = "native")]
+const FILTERS: &str = "##library-filters";
 
 /// The rows of the filter's menu: how the tags are arranged, and the
 /// classes and origins that show.
 #[cfg(feature = "native")]
-fn filters(ui: &Ui, st: &mut LibraryUi, home: &mut TagsHome, searching: bool, changed: bool) {
+fn filters(ui: &Ui, app: &mut App, st: &mut LibraryUi, searching: bool) {
+    let changed = matches!(app.library_scope(), LibraryScope::Changed | LibraryScope::Favourites);
+    let home = &mut app.frame.tags_home;
     menu::group(ui, "Arrange");
     if searching || changed {
         // A search lists its matches flat, or in the folder tree.
@@ -812,6 +810,21 @@ fn filters(ui: &Ui, st: &mut LibraryUi, home: &mut TagsHome, searching: bool, ch
     menu::rule(ui);
     let row = MenuRow::new("library-levels", "Tags of chosen levels\u{2026}").does("Lists only the tags some levels hold").icon(Icon::Level);
     st.levels_ask |= row.off(off).show(ui);
+    menu::rule(ui);
+    let off = st.selected.is_none().then_some("Open or pick a tag first");
+    let row = MenuRow::new("library-reveal", "Go to the open tag").does("Shows it in the tree of every level's tags, its folders open");
+    if row.icon(Icon::FolderOpen).off(off).show(ui)
+        && let Some(address) = st.selected.as_deref().and_then(|a| Address::parse(a).ok())
+    {
+        st.text.clear();
+        st.select(&address);
+        home.by_type = false;
+        app.set_library_scope(LibraryScope::Everything);
+    }
+    if MenuRow::new("library-refresh", "Read the tags again").does("For tags changed outside the app").icon(Icon::Refresh).show(ui) {
+        st.read = None;
+        (st.level_rev, st.package_marks) = (None, None);
+    }
 }
 
 /// The levels to list the tags of, found by name.
@@ -886,9 +899,7 @@ fn failed(ui: &Ui, app: &mut App, why: &str, actions: &mut Vec<Action>) {
     });
     match pressed {
         Some(EmptyAction::SetUpLibrary) => {
-            if app.frame.library.overlay {
-                app.frame.library.fold();
-            }
+            app.frame.library.asked = false;
             app.frame.home_extract = true;
             actions.push(Action::ShowHome);
         }
@@ -953,7 +964,7 @@ fn results(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> Asked {
                 asked.menu = Some((tag.address.clone(), ask));
             }
             // A tag drags to a reference field, the viewport or a palette.
-            carried(ui, st.kit_drag, &hit.at, &name, tag.group.as_str(), &tag.address);
+            carried(ui, &hit.at, &name, tag.group.as_str(), &tag.address);
             row_peek(ui, app, &tag.address, mark, shipped);
             if on && st.keyboard {
                 keyboard_peek(ui, &tag.address);
@@ -1043,7 +1054,7 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
                     if let Some(ask) = row_menu::show(ui, app, &hit.at, address, st.level_tags.get(address).copied()) {
                         asked.menu = Some((address.clone(), ask));
                     }
-                    carried(ui, st.kit_drag, &hit.at, &words, group, address);
+                    carried(ui, &hit.at, &words, group, address);
                     row_peek(ui, app, address, mark, shipped);
                     if hit.opened {
                         asked.opened = Some(address.clone());
@@ -1065,13 +1076,8 @@ fn tree(ui: &Ui, app: &mut App, st: &mut LibraryUi, home: &TagsHome, height: f32
     asked
 }
 
-/// A tag's row drags to a field, the World or a package: as the kit's
-/// cargo from the Library pane, as the old panels' from their sidebar.
-fn carried(ui: &Ui, kit: bool, at: &Touch, name: &str, group: &str, address: &str) {
-    if !kit {
-        super::interact::drag_source(ui, name, || crate::app::interact::Payload::Tag(address.to_owned()));
-        return;
-    }
+/// A tag's row drags to a field, the World or a package.
+fn carried(ui: &Ui, at: &Touch, name: &str, group: &str, address: &str) {
     drag::carry(ui, at, || {
         let code = group_code(group);
         let path = address.splitn(3, ':').nth(2).unwrap_or_default().to_owned();
@@ -1101,9 +1107,6 @@ pub(super) fn pick_tag(app: &mut App, address: &str, map: Option<&str>, id: Opti
             app.pin_doc(crate::app::Doc::Tag(id));
         }
         app.frame.tab_open = TabOpen::Keep;
-        if app.frame.library.overlay {
-            app.frame.library.fold();
-        }
     } else {
         app.frame.tab_open = TabOpen::Preview;
     }

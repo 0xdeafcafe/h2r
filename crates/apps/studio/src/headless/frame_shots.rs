@@ -160,17 +160,15 @@ fn the_frame_screens_render_with_one_shape() {
             LevelTab::Firefight => "pane-world-firefight",
             LevelTab::Siege => "pane-world-siege",
             LevelTab::Playtest => "pane-world-playtest",
-            LevelTab::Scripts => "scripts",
+            LevelTab::Scripts => "screen-scripts",
             LevelTab::Cinematics => "screen-cinematic",
         };
         let pane = rect(&h, body).unwrap_or_else(|| panic!("missing tool body for {name}"));
         assert!(pane[2] > pane[0], "{name} has room to draw");
         match job {
-            LevelTab::Scripts => {
-                let source = rect(&h, "bench-script").expect("the source beside the definitions");
-                assert!(world(&h).is_none(), "Scripts takes the whole workspace");
-                assert!(pane[2] <= source[0] && source[2] - source[0] >= 520.0, "{pane:?} {source:?}");
-            }
+            // Its list stands beside it once the level's scripts read
+            // (`ui/screens/script/tests.rs`); this level has no executable.
+            LevelTab::Scripts => assert!(world(&h).is_none(), "Scripts takes the whole workspace"),
             LevelTab::Cinematics => {
                 let region = |id: &str| h.scene.windows.iter()
                     .find(|w| w.name.contains(id)).unwrap_or_else(|| panic!("missing {id}")).rect;
@@ -367,7 +365,7 @@ fn the_frame_screens_render_with_one_shape() {
     let kept = app.frame.chain.cursor;
     app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
-    assert!(rect(&h, "tag-library").is_some());
+    assert!(h.scene.find("##library-text-here").is_ok());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
@@ -380,15 +378,14 @@ fn the_frame_screens_render_with_one_shape() {
     );
     app.frame.chain.restore(kept);
 
-    // The Changes page: the [K] bench.
+    // The Changes screen.
     app.frame.drawer = Some(Drawer::Patches);
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "pkg".into(), rest: "kit-test".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "7-packages");
-    assert!(rect(&h, "bench-packages").is_some());
-    // Its header is the page's one title, with its commands.
-    assert!(h.scene.find("Import\u{2026}###changes-import").is_ok());
-    assert!(h.scene.find("New package\u{2026}###changes-new").is_ok());
+    assert!(rect(&h, "screen-changes").is_some());
+    assert!(h.scene.find("pane-changes-packages>##changes-import").is_ok());
+    assert!(h.scene.find("pane-changes-packages>##changes-new").is_ok());
 
     // Game types are global: the Game menu opens their workspace
     // over whatever level is open (the menu also shows the floating
@@ -598,7 +595,8 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
     shot(&mut h, &mut app, &dir, "9-levels-opened");
     assert_eq!(app.frame.chain.cursor, Some(0));
     assert!(h.controls.iter().all(|d| !d.label.ends_with("###chain-here-menu")));
-    assert!(h.controls.iter().any(|d| d.label.ends_with("###level-tab-Outliner")));
+    assert!(rect(&h, "pane-world-level").is_some(), "what is in the level is listed beside it");
+    h.scene.find("pane-world-level>###level-root").expect("the open level heads its list");
 
     let opener = "##studio-bar>##bar-maps";
     assert!(h.scene.find("##document-tabs>###document-Map").is_ok(), "the Scenario home is on the strip");
@@ -731,7 +729,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     assert!(app.home_front(), "opening the sidebar leaves Home in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(world(&h).is_none(), "the Repository has no World");
-    let tree = rect(&h, "pane-start-library").expect("the tree");
+    assert!(rect(&h, "pane-start-library").is_some(), "the tree stands beside Home");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
         "the folders are rows: {:?}",
@@ -753,6 +751,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     );
     assert!(app.shown_tags().selected.is_some(), "the middle column reads the tag's fields");
     let page = rect(&h, "screen-tag").expect("the form");
+    let tree = rect(&h, "pane-tag-library").expect("the tree stands beside the tag too");
     assert!(tree[2] <= page[0] + 1.0, "the tree is left of the fields: {tree:?} {page:?}");
     // The levels it is in stand over the tags in the Used by pane.
     h.step(&mut app, &Step::Click("###tag-below-1".into(), Button::Left)).unwrap();
@@ -762,10 +761,11 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     drop(turn);
 }
 
-/// This scenario lists the map's tags by type. Filter, reveal a placement,
-/// find uses and preview and keep tags beside the World.
+/// The World's Library lists the open level's tags. Search by name and by
+/// class, reveal a placement's tag, ask what uses one, and show and keep
+/// tags with the Library beside them.
 #[test]
-fn the_map_home_lists_the_maps_tags_by_type() {
+fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
     use scenario_edit::BlockKind;
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
@@ -773,7 +773,7 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     };
     let dir = out_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let t = crate::app::shell_tests::Temp::new("frame-shots-sidebar-tags");
+    let t = crate::app::shell_tests::Temp::new("frame-shots-level-tags");
     super::tests::browser_tree(&t.0.join("data"));
     let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
         &t.0,
@@ -784,106 +784,125 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
     let click = |target: &str| Step::Click(target.into(), Button::Left);
+    // The classes of what the list holds.
+    let shown = |h: &Headless| -> Vec<String> {
+        let mut classes: Vec<String> = h.studio.library.shown().iter().filter_map(|a| a.split(':').nth(1).map(str::to_owned)).collect();
+        classes.sort();
+        classes
+    };
+    // The tags drawn: the matches of a search, or those of the open folders.
     let rows = |h: &Headless| -> Vec<String> {
-        h.scene
+        let mut rows: Vec<String> = h
+            .scene
             .items
             .iter()
-            .filter(|i| i.label.contains("###sidebar-tag-"))
+            .filter(|i| i.label.contains("###library-result-tag:") || i.label.contains("###lib-here-tag:"))
             .map(|i| crate::ui::controls::visible(&i.label).to_owned())
-            .collect()
+            .collect();
+        rows.sort();
+        rows
     };
 
-    // The scenario scope lives in the sidebar, separate from the Outliner.
-    assert!(h.scene.find("###level-sidebar-0").is_err());
+    // The level's tags are in the Library, apart from what is placed in it.
     app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
     h.frames(&mut app, 3).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
-    assert!(rect(&h, "tag-library").is_some());
-    assert!(h.scene.find("##sidebar-tags-filter").is_ok());
+    shot(&mut h, &mut app, &dir, "0g-level-tags");
+    assert!(rect(&h, "pane-world-library").is_some());
+    h.scene.find("###library-scope").expect("it says whose tags they are");
+    assert_eq!(shown(&h), ["itmc", "matg", "scnr", "weap"]);
 
-    // The search has the keyboard. Type into its live input buffer so
-    // ImGui and the filters see the same words.
+    // The search has the keyboard.
     h.step(&mut app, &Step::Type("test".into())).unwrap();
-    assert_eq!(app.frame.map_tags.text, "test");
     h.frames(&mut app, 3).unwrap();
-    let mut shown = rows(&h);
-    shown.sort();
-    assert_eq!(shown, ["blaster.weapon", "fixture.scenario", "kit.item_collection"]);
-    // The filter's menu narrows to a class; All classes lists every tag again.
-    h.step(&mut app, &click("##tag-explorer-filter")).unwrap();
+    assert_eq!(shown(&h), ["itmc", "scnr", "weap"]);
+    // The filter's menu narrows to a class; All types lists every match again.
+    h.step(&mut app, &click("##library-filter")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-filter");
-    assert!(h.scene.find("###menu-sidebar-tags-type-vehicle").is_err(), "no row for a class the map lacks");
-    h.step(&mut app, &click("###menu-sidebar-tags-type-weapon")).unwrap();
+    shot(&mut h, &mut app, &dir, "0g-level-tags-filter");
+    h.step(&mut app, &click("###menu-library-type-4")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert!(shown(&h).is_empty(), "the level has no bitmap");
+    h.step(&mut app, &click("##library-filter")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    h.step(&mut app, &click("###menu-library-type-0")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(shown(&h).len(), 3);
+
+    // A class's name narrows to it too.
+    h.step(&mut app, &click("##library-text-here")).unwrap();
+    h.step(&mut app, &Step::Type(" weapon".into())).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert_eq!(rows(&h), ["blaster.weapon"]);
-    h.step(&mut app, &click("###menu-sidebar-tags-type-all")).unwrap();
-    assert!(app.frame.map_tags.classes.is_empty());
-    h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
-
-    // A placement selected in the view opens and marks its tag's group.
-    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    shot(&mut h, &mut app, &dir, "0h-map-tags-selected");
-    assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
-
-    // Find uses from the row's menu lists the referrers and outlines the
-    // placements; Show all lists every tag again.
-    let row = format!("###sidebar-tag-{:08x}", crate::app::tag_tests::weap_id().0);
-    h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
-    assert!(h.scene.find("Copy path").is_ok() && h.scene.find("Open in Tags").is_ok());
-    h.step(&mut app, &click("Find uses")).unwrap();
-    assert_eq!(app.frame.map_tags.uses_of, Some(crate::app::tag_tests::weap_id()));
-    assert!(app.highlighted.contains(&(BlockKind::Weapons, 0)));
+    h.step(&mut app, &click("##library-text-here-clear")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "the tag is not its own use");
-    h.step(&mut app, &click("###tag-explorer-every")).unwrap();
-    assert_eq!(app.frame.map_tags.uses_of, None);
-    app.dispatch(Action::Select(None));
-    h.frames(&mut app, 3).unwrap();
 
-    // A click previews the tag in the editor beside the World.
-    h.step(&mut app, &click("##sidebar-tags-filter")).unwrap();
+    // A placement selected in the view opens the folders of its tag.
+    assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "its folder is shut: {:?}", rows(&h));
+    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
+    shot(&mut h, &mut app, &dir, "0h-level-tags-selected");
+    assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
+    app.dispatch(Action::Select(None));
+
+    // A click shows the tag in a tab for looking, the Library still beside it.
+    let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
+    let row = "###library-result-tag:weap:objects\\test\\blaster".to_owned();
+    h.step(&mut app, &click("##library-text-here")).unwrap();
     h.step(&mut app, &Step::Type("blaster".into())).unwrap();
     h.frames(&mut app, 2).unwrap();
     h.step(&mut app, &click(&row)).unwrap();
     h.frames(&mut app, 3).unwrap();
-    let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview));
     assert_eq!(app.tags.selected, Some(crate::app::tag_tests::weap_id()));
-    assert!(rect(&h, "viewport").is_some() && rect(&h, "bench-head").is_some());
-    assert!(h.scene.find("win:##map-tags-form").is_err(), "only one editor");
+    assert!(rect(&h, "screen-tag").is_some() && rect(&h, "pane-tag-library").is_some());
+    assert_eq!(rows(&h), ["blaster.weapon"], "the search stays");
     shot(&mut h, &mut app, &dir, "0i-level-tag-edit");
 
-    // Open in a tab keeps the same preview and its package chip.
+    // What uses it, from the row's menu, keeps the tab with that pane in front.
     h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
-    h.step(&mut app, &click("Open in a tab")).unwrap();
+    assert!(h.scene.find("###menu-library-row-path").is_ok() && h.scene.find("###menu-library-row-open").is_ok());
+    h.step(&mut app, &click("###menu-library-row-uses")).unwrap();
     h.frames(&mut app, 3).unwrap();
+    assert!(rect(&h, "pane-tag-used-by").is_some(), "what uses it is in front");
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
     let link = app.frame.chain.current().expect("the tag's link");
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
-    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let words = super::package_shots::label_of(&h, "###bar-writes");
     assert!(words.starts_with("Unsorted"), "the toolbar says where edits go: {words}");
     h.scene.find("###tag-reach").expect("the tag's bar says which levels they change");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
+    // Its placements have a frame in the picture. The pane stops them, and
+    // outlines them again with the level in front; the status bar stops them.
+    assert_eq!(app.highlighted.len(), 2);
+    h.step(&mut app, &click("###tag-links-outline")).unwrap();
+    assert!(app.highlighted.is_empty());
+    h.frames(&mut app, 2).unwrap();
+    h.step(&mut app, &click("###tag-links-outline")).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert_eq!(app.highlighted.len(), 2);
+    assert_eq!(app.front_page(), crate::app::shell::Page::World);
+    shot(&mut h, &mut app, &dir, "0j-level-uses-outlined");
+    h.step(&mut app, &click("##status-row>###world-uses")).unwrap();
+    h.frames(&mut app, 2).unwrap();
+    assert!(app.highlighted.is_empty());
+
     // The next preview leaves the kept tag in the strip.
     app.open_page("world").unwrap();
     h.frames(&mut app, 3).unwrap();
-    h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
-    h.step(&mut app, &click("##sidebar-tags-filter")).unwrap();
+    h.step(&mut app, &click("##library-text-here-clear")).unwrap();
+    h.step(&mut app, &click("##library-text-here")).unwrap();
     h.step(&mut app, &Step::Type("kit".into())).unwrap();
     h.frames(&mut app, 3).unwrap();
     let kit = crate::app::shell_tests::kit_id();
-    h.step(&mut app, &click(&format!("###sidebar-tag-{:08x}", kit.0))).unwrap();
+    h.step(&mut app, &click("###library-result-tag:itmc:objects\\test\\kit")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.tags.selected, Some(kit));
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
     assert!(app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit) && t.preview));
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview));
-    shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
+    shot(&mut h, &mut app, &dir, "0k-level-tag-preview-replaced");
 }
 
 /// The World through a level's life: a source open with no level picked
@@ -1014,7 +1033,7 @@ fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
     out
 }
 
-/// Films & Screenshots (docs/apps/studio/films.md): the browser, the film
+/// Captures (docs/apps/studio/design/captures.md): the library, the film
 /// player on an injected picture and state, and the screenshot viewer, at
 /// 1600x1000, each one large picture or grid with the inspector at the right.
 #[test]
@@ -1084,9 +1103,11 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
 
     // 1. The browser, a film selected.
     app.dispatch(Action::OpenFilms);
-    app.films.selected = Some(film.clone());
+    app.films.pick(Some(film.clone().into()));
     shot(&mut h, &mut app, &dir, "films-1-browser");
-    assert!(rect(&h, "bench-films").is_some(), "the browser is the bench");
+    for part in ["screen-captures", "pane-captures-show", "pane-captures-properties"] {
+        assert!(rect(&h, part).is_some(), "{part}");
+    }
 
     // 2. The player: its session's picture and state injected, as the
     // theater player would publish them.

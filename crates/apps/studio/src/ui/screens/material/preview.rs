@@ -361,12 +361,6 @@ impl Preview {
             };
             let old = built.old.map(|since| words::ago(ui.time() - since));
             words = format!("{name}   {}", old.unwrap_or(on));
-            #[cfg(not(feature = "native"))]
-            if let (Some(painter), Some(program)) = (&self.painter, &built.program)
-                && !painter.lacks(program).is_empty()
-            {
-                words = format!("{name}   Pictures draw grey: the page has none");
-            }
         } else if busy {
             words = "Reading it\u{2026}".to_owned();
         }
@@ -395,9 +389,15 @@ impl Preview {
         let moving = ui.is_mouse_down(MouseButton::Left);
         // Until it is known what it is on, a ball would only flash by.
         let look = disc::Look { on: self.on, size, moving, turn, near: self.near, seconds: cx.app.object_clock.now() };
-        let picture = if self.chosen { disc.paint(cx.app, cx.gpu, &look) } else { None };
-        let words = if self.chosen { disc.said() } else { "Finding what has it\u{2026}".to_owned() };
+        let mut picture = if self.chosen { disc.paint(cx.app, cx.gpu, &look) } else { None };
+        let mut words = if self.chosen { disc.said() } else { "Finding what has it\u{2026}".to_owned() };
         let busy = !self.chosen || disc.busy();
+        if self.chosen && picture.is_none() && busy {
+            picture = self.rough(cx.app, cx.gpu, size);
+            if picture.is_some() {
+                "A first look. The game's own is on its way".clone_into(&mut words);
+            }
+        }
         let tip = Tip::new("Preview", "Drawn by the game's own passes. Drag to turn it, wheel to go nearer");
         let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy }.show(ui, room);
         self.look(&hit);
@@ -406,12 +406,30 @@ impl Preview {
         }
     }
 
+    /// The object it stands on, each part in its own base map: a read of
+    /// the model and nothing else, so it is there long before the game's own
+    /// picture is. None on a shape, or before that is read.
+    fn rough(&mut self, app: &mut App, gpu: &mut Gpu<'_>, size: [u32; 2]) -> Option<TextureId> {
+        if !matches!(self.on, OnShape::Object(_)) {
+            return None;
+        }
+        self.stand(app, gpu);
+        if !matches!(&self.stand, Some((on, Ok(_))) if *on == self.on) {
+            return None;
+        }
+        self.paint(gpu, &None, &[], size);
+        self.drawn.as_ref().and_then(|_| self.face.texture())
+    }
+
     /// What is asked of the stage.
     fn look(&mut self, hit: &StageHit) {
         if hit.moved() {
             let [yaw, pitch] = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
             self.turn = Some([yaw - hit.turn[0], (pitch + hit.turn[1]).clamp(-1.5, 1.5)]);
             self.near = (self.near * hit.nearer).clamp(NEAR[0], NEAR[1]);
+        }
+        if hit.picked {
+            (self.turn, self.near) = (None, 1.0);
         }
     }
 
@@ -466,7 +484,6 @@ impl Preview {
         if ours && self.parts(ui, [x + gap, top], w - 2.0 * gap) {
             top += size::PROPERTY;
         }
-        #[cfg(feature = "native")]
         if let Some(swing) = swing {
             ui.set_cursor_screen_pos([x + gap, top]);
             super::super::lit_by::time_field(cx, "material-time", w - 2.0 * gap, swing);
@@ -530,6 +547,7 @@ impl Preview {
         to
     }
 
+    /// Draws it with `program` on it, or without one as it is.
     fn paint(&mut self, gpu: &mut Gpu<'_>, program: &Option<Arc<Program>>, values: &[[f32; 4]], size: [u32; 2]) {
         let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
         let look = Look {
@@ -547,11 +565,12 @@ impl Preview {
         if self.drawn.as_ref() == Some(&look) {
             return;
         }
-        let (Some(painter), Some((_, Ok((shape, _)))), Some(program)) = (&mut self.painter, &self.stand, program) else { return };
+        let (Some(painter), Some((_, Ok((shape, _))))) = (&mut self.painter, &self.stand) else { return };
         let Some(target) = self.face.fit(gpu, size) else { return };
         let camera = disc::seen(self.on, shape.bounds, turn, self.near, size);
         let block = ObjectBlock { seconds: self.seconds, health: self.hurt[0], shield: self.hurt[1], ..self.light.block() };
-        painter.draw(target, shape, Some(Shown { program, values, on: self.part }), &camera, &block, BACKGROUND);
+        let shown = program.as_ref().map(|program| Shown { program, values, on: self.part });
+        painter.draw(target, shape, shown, &camera, &block, BACKGROUND);
         self.drawn = Some(look);
     }
 

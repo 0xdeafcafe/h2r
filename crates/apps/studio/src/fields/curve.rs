@@ -18,15 +18,16 @@
 use crate::ui::controls;
 use std::sync::Arc;
 
-use dear_imgui_rs::{ColorEditFlags, Key, Ui};
+use dear_imgui_rs::{Key, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::effects::function::{Function, FunctionType, Set, Tables};
-use tags::registry::{Field, Layout};
+use tags::registry::{Field, FieldView, Layout};
 
 use super::{Cx, PanelState, Row, write_action};
 use crate::app::{Action, TagAction, TagDoc};
 use crate::theme;
+use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::Shown;
 use crate::ui::kit::tips::Tip;
 
@@ -560,24 +561,20 @@ fn colour_controls(
         draw.add_rect([left, y], [right, y + height], c).filled(true).build();
     }
     for (i, word) in stops.into_iter().enumerate() {
-        let mut colour = super::colour::unpack_argb(word);
-        let _off = theme::off_if(ui, read_only, "Read only: see the note above the plot");
-        ui.set_next_item_width(width - 105.0);
-        if ui.color_edit4_config(format!("##stop{i}"), &mut colour)
-            .flags(ColorEditFlags::ALPHA_BAR | ColorEditFlags::ALPHA_PREVIEW_HALF)
-            .build()
-        {
-            let new = super::colour::packed_argb(colour);
+        let id = format!("curve-stop-{i}");
+        let name = format!("Stop {}", i + 1);
+        let tip = Tip::new(&name, "A colour the function goes through");
+        let of = ColourField::new(&id, tip, width, Kept::Screen).off(read_only.then_some("Read only: see the note above the plot"));
+        let (wrote, done) = super::colour::edit(ui, of, FieldView::Argb8, &word.to_le_bytes());
+        if let Some(word) = wrote.and_then(|b| b.try_into().ok()).map(u32::from_le_bytes) {
             let mut next = f.clone();
-            if new != word && next.set_colour_stop(i, new).is_ok() {
+            if next.set_colour_stop(i, word).is_ok() {
                 write(actions, open, start, &next);
             }
         }
-        if ui.is_item_deactivated_after_edit() {
+        if done {
             actions.push(Action::Tag(TagAction::Seal));
         }
-        ui.same_line();
-        ui.text_disabled(format!("#{word:08x}"));
     }
 }
 

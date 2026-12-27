@@ -5,6 +5,7 @@
 //! pointer never touches the picture's own piece.
 
 use std::collections::HashMap;
+use std::hash::{Hash, Hasher};
 use std::sync::Arc;
 
 use map::TagId;
@@ -14,6 +15,7 @@ use scenario_edit::native_view::preview::{Matrix, Piece};
 
 use super::{Posed, project};
 use crate::app::anim::player;
+use crate::app::art_reads::is_reading;
 use crate::app::{App, tag_api};
 
 /// A region and the permutation it is drawn with.
@@ -76,24 +78,7 @@ impl PartShape {
 
     /// How far away the nearest face of it under `at` is.
     fn depth_at(&self, camera: &Camera, aspect: f32, at: [f32; 2]) -> Option<f32> {
-        let seen: Vec<_> = self
-            .points
-            .iter()
-            .map(|&p| project(camera, aspect, p))
-            .collect();
-        let face = |f: &[u32; 3]| {
-            let [a, b, c] = f.map(|i| seen.get(i as usize).copied().flatten());
-            let (a, b, c) = (a?, b?, c?);
-            let cross = |p: [f32; 2], q: [f32; 2]| {
-                (q[0] - p[0]) * (at[1] - p[1]) - (q[1] - p[1]) * (at[0] - p[0])
-            };
-            let (w0, w1, w2) = (cross(b.0, c.0), cross(c.0, a.0), cross(a.0, b.0));
-            let area = w0 + w1 + w2;
-            let inside =
-                (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
-            (inside && area.abs() > 1e-9).then(|| (w0 * a.1 + w1 * b.1 + w2 * c.1) / area)
-        };
-        self.faces.iter().filter_map(face).min_by(f32::total_cmp)
+        nearest(&self.points, &self.faces, camera, aspect, at).map(|(_, far)| far)
     }
 
     /// The lines around it as `camera` sees it, 0..1 from the top left, each
@@ -123,6 +108,32 @@ impl PartShape {
             })
             .collect()
     }
+}
+
+/// Which of `faces` is nearest the eye under `at` (0..1 from the picture's
+/// top left), and how far away it is there.
+pub(super) fn nearest(
+    points: &[[f32; 3]],
+    faces: &[[u32; 3]],
+    camera: &Camera,
+    aspect: f32,
+    at: [f32; 2],
+) -> Option<(usize, f32)> {
+    let seen: Vec<_> = points.iter().map(|&p| project(camera, aspect, p)).collect();
+    let face = |(n, f): (usize, &[u32; 3])| {
+        let [a, b, c] = f.map(|i| seen.get(i as usize).copied().flatten());
+        let (a, b, c) = (a?, b?, c?);
+        let cross = |p: [f32; 2], q: [f32; 2]| {
+            (q[0] - p[0]) * (at[1] - p[1]) - (q[1] - p[1]) * (at[0] - p[0])
+        };
+        let (w0, w1, w2) = (cross(b.0, c.0), cross(c.0, a.0), cross(a.0, b.0));
+        let area = w0 + w1 + w2;
+        let inside =
+            (w0 >= 0.0 && w1 >= 0.0 && w2 >= 0.0) || (w0 <= 0.0 && w1 <= 0.0 && w2 <= 0.0);
+        (inside && area.abs() > 1e-9).then(|| (n, (w0 * a.1 + w1 * b.1 + w2 * c.1) / area))
+    };
+    let under = faces.iter().enumerate().filter_map(face);
+    under.min_by(|a, b| a.1.total_cmp(&b.1))
 }
 
 /// The part nearest the eye under `at` (0..1 from the picture's top left),
@@ -287,20 +298,32 @@ impl App {
             .cloned()
             .collect();
         if !missing.is_empty() {
+            let disc = self.disc();
             let mut map = self.open_shown_map()?;
             let mut files = self.shown_raw_files()?;
             let source = self.model_view.source.as_mut().ok_or("no model read")?;
-            for one in missing {
-                let picks: Vec<_> = source
-                    .regions
+            let (pickable, regions, key) = (&mut source.pickable, &source.regions, source.target.tag);
+            let mut one = |(region, permutation): &Worn| {
+                let picks: Vec<_> = regions
                     .iter()
-                    .map(|r| (r.name.clone(), (r.name == one.0).then(|| one.1.clone())))
+                    .map(|r| (r.name.clone(), (r.name == *region).then(|| permutation.clone())))
                     .collect();
-                let piece = source
-                    .pickable
-                    .piece(&mut map, &mut files, source.target.tag, &picks)
-                    .map(Arc::new);
-                source.parts.insert(one, piece);
+                pickable
+                    .piece(&mut map, &mut files, key, &picks)
+                    .map(Arc::new)
+            };
+            // All of them in one read: their pictures are in the same files.
+            let mut of = std::hash::DefaultHasher::new();
+            (key.0, &missing).hash(&mut of);
+            let read = disc.read(("model parts", of.finish()), || {
+                Ok(missing.iter().map(&mut one).collect::<Vec<_>>())
+            });
+            match read {
+                Ok(pieces) => source.parts.extend(missing.into_iter().zip(pieces)),
+                Err(why) => {
+                    source.pickable.forget_decoded();
+                    return Err(why);
+                }
             }
         }
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
@@ -316,16 +339,19 @@ impl App {
             .collect())
     }
 
-    /// Every part `posed` draws, where it is.
-    pub fn model_part_shapes(&mut self, tag: TagId, posed: &Posed) -> Vec<PartShape> {
+    /// Every part `posed` draws, where it is. None while they are on their
+    /// way from the disc.
+    pub fn model_part_shapes(&mut self, tag: TagId, posed: &Posed) -> Option<Vec<PartShape>> {
         let worn = &posed.piece.picked;
-        let Ok(parts) = self.model_parts(tag, worn) else {
-            return Vec::new();
+        let parts = match self.model_parts(tag, worn) {
+            Ok(parts) => parts,
+            Err(why) if is_reading(&why) => return None,
+            Err(_) => return Some(Vec::new()),
         };
         let shape = |(w, p): (&Worn, Result<Arc<Piece>, String>)| {
             Some(PartShape::new(w.clone(), &*p.ok()?, &posed.nodes))
         };
-        worn.iter().zip(parts).filter_map(shape).collect()
+        Some(worn.iter().zip(parts).filter_map(shape).collect())
     }
 
     /// One version of a part by itself, at rest: its own picture.

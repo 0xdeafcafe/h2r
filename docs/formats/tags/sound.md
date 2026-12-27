@@ -64,7 +64,7 @@ tests read the same layout back):
   i16 value × 0.0001). The engine keeps the 12 largest smoothed weights
   and blends those frames as overlays (**E** `0x10de40`, `0x10e530`;
   [the note](notes/2026-11-24-facial-sequences.md)). Nothing here reads
-  or writes it;
+  or changes it, and it is kept when a sound is given a mouth;
 - `fklb` ends the resource.
 
 The two locators that find the data and the descriptors are the element's
@@ -76,6 +76,58 @@ data as the permutation's curve; a resource that is not an `hklb` block,
 an index out of range or a span outside the data is an error naming it,
 never a guess. Reading a curve needs no decoder and no executable, so it
 works where the sound's audio cannot be read.
+
+A permutation has one curve for its whole length, however many chunks its
+audio is cut into (**V**: retail lines of up to 24 chunks).
+
+### Giving a sound a mouth
+
+`tag_writers::sounds::mouth::give` gives curves to permutations of a sound
+the map has. Its audio, its chunks and its other fields stay.
+
+```text
+ snd! +0x8.. ranges ─► pitch range ─► permutation +5 ─► descriptor ┐
+      +0xe extra info ─► gestalt [10] ─► hklb: curves │ facial │ descriptors
+```
+
+| Written | How |
+|---|---|
+| Pitch ranges and permutations | copied to the end of their blocks, since a row may be another sound's too, with each voiced permutation's `+5` byte set. The header points at the copies |
+| Extra info | a new element and a new `hklb` resource, holding every curve and facial sequence the sound had and the ones it is given |
+| Header `+0xe` | the new element |
+
+A package gives them in a `.mouth.yaml` file (`sound_edit::mouths`), the
+source of a `raw` patch of the sound or of a `sound` item with a `tag`:
+
+```yaml
+takes:
+- range: 0          # the pitch range, 0 when left out
+  permutation: 0    # the take in it, 0 when left out
+  curve: [0, 12, 80]  # one a tick, 30 a second, 255 all the way open
+```
+
+A build cannot read the shared caches. A sound that has its mouths in one is
+given all of them at once: the file says `whole: true`, has every take that
+had a mouth, and beside a `curve` the take's `facial` sequence, as the bytes
+the game has. With `whole`, the mouths the sound came with are not read, so a
+take left out has none.
+
+`workspace::import::give_mouths` reads it into the build. A take or a sound
+that is not there is refused by name, and so is a take that is there twice.
+
+A sound added or replaced with audio brings its own mouth: the `mouth` of
+its `.sound.yaml`. A WAV put in by itself is given the mouth heard in it
+when its class speaks (`workspace::importer`).
+
+**Which sounds can have one.** The game moves a mouth to a sound only when:
+
+| Rule | Where | Else |
+|---|---|---|
+| its class speaks | the class's row in `sncl` (`0x5c` each), flags `+8` bit 1. On the disc: 19 `unit_dialog`, 45 `cortana_mission`, 46 `cortana_cinematic`, 47 `mission_dialog`, 48 `cinematic_dialog`, and 44, which has no name (**V**; `workspace::import::SPOKEN_CLASSES`) | it is never read. An effect, music and the menus' own class have none |
+| it is not told to use none | `snd!` flags bit 9, `dont_use_lipsync_data`. No sound on the disc has it on | it is never read |
+| it has at most 128 permutations | the signed byte at a permutation's `+5` | refused |
+| its curve is at most 32,768 ticks, 18 minutes | the game counts them in 16 bits | refused |
+| the mouths it has are in the map being built, or the file has them all (`whole`) | a shared cache's bytes are not the build's to read | refused |
 
 ## Codec facts
 
@@ -150,8 +202,8 @@ a scale with both multipliers 1.0, the range, the permutation (its
 size the sum of its chunks, its length in milliseconds at `+6`) and its
 chunks, all appended after the rows the gestalt held, so no existing index
 moves. `+0x10` is the floor of the clip's length in milliseconds, as read
-above. A clip is never given an extra info (no mouth curve), a promotion or
-a custom playback.
+above. It is given an extra info when it has a mouth ("Giving a sound a
+mouth"), never a promotion or a custom playback.
 
 ## `h2 sound` behaviour
 

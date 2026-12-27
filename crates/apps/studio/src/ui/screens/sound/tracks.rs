@@ -2,25 +2,31 @@
 //! its waveform. What is picked is the sound's own (`app::mixes::Mix`), so
 //! a call and the pointer see the same.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use dear_imgui_rs::TextureId;
 use sound_edit::Project;
 use sound_edit::envelope::Fade;
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
 
-use super::{Held, MENU, PROPERTIES, act, edit, says_db};
+use super::line::Points;
+use super::{Held, MENU, PROPERTIES, SPECTROGRAM, act, ask, edit, heard, says_db};
 use crate::app::App;
-use crate::app::mixes::{ClipSet, Edit, Mix, MixAction, TrackSet};
+use crate::app::mixes::{ClipSet, Edit, LineOp, Lines, Look, Mix, MixAction, TrackSet, Whose};
 use crate::ui::kit::drag::{Cargo, Carried};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu;
-use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Stretch, Timeline, Track, Wave, ink};
+use crate::ui::kit::timeline::{Clip, Clock, Hit, Item, Span, Stretch, Switch, Timeline, Track, Wave, ink};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::KEYFRAME;
 use crate::ui::shell::Cx;
 
 /// How tall a track starts.
 const HIGH: f32 = 72.0;
 /// The most columns a waveform is worked out in.
 const COLUMNS: f32 = 4096.0;
+/// The timeline's number for the take that is being recorded.
+const GROWING: u32 = u32::MAX;
 /// The time on the ruler with less than that in it, s.
 const LEAST: f32 = 1.0;
 
@@ -46,6 +52,49 @@ impl Picked {
     }
 }
 
+/// What is drawn of a clip: the part of it in sight, as a waveform or as a
+/// spectrogram.
+#[derive(Default)]
+struct Drawn {
+    over: [f32; 2],
+    columns: Vec<[f32; 2]>,
+    picture: Option<TextureId>,
+}
+
+/// What the pictures of sound `id` on the GPU are called, up to the clip.
+pub(super) fn picture_of(id: u64) -> String {
+    format!("sound-spectrogram-{id}-")
+}
+
+/// The frequencies written beside a spectrogram `tall` points tall, by how
+/// far up it they are.
+fn hertz(look: &Look, rate: u32, tall: f32) -> Vec<(f32, &'static str)> {
+    /// The ones to have first come first.
+    const SAID: [(f64, &str); 10] = [
+        (1000.0, "1 kHz"),
+        (10_000.0, "10 kHz"),
+        (100.0, "100 Hz"),
+        (5000.0, "5 kHz"),
+        (500.0, "500 Hz"),
+        (2000.0, "2 kHz"),
+        (200.0, "200 Hz"),
+        (15_000.0, "15 kHz"),
+        (50.0, "50 Hz"),
+        (3000.0, "3 kHz"),
+    ];
+    /// The room one takes, points.
+    const APART: f32 = 13.0;
+    let [low, high] = look.ends(rate);
+    let mut out: Vec<(f32, &str)> = Vec::new();
+    for (hz, words) in SAID.into_iter().filter(|(hz, _)| low < *hz && *hz < high) {
+        let up = look.scale.up(hz, low, high) as f32;
+        if out.iter().all(|(other, _)| (other - up).abs() * tall >= APART) {
+            out.push((up, words));
+        }
+    }
+    out
+}
+
 /// How a sound is looked at.
 pub(super) struct View {
     pub span: Span,
@@ -54,11 +103,17 @@ pub(super) struct View {
     /// Where the clips in hand were when they were taken, by the step they
     /// make.
     taken: Option<(u64, BTreeMap<u32, u64>)>,
+    pub points: Points,
+    /// The volume point the press in hand made, by the step it is in: the
+    /// drag that goes on from it is the same step.
+    made: Option<(u64, (Whose, LineOp))>,
+    /// Spectrograms were on show.
+    pictured: bool,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { span: Span::sweeping(), highs: BTreeMap::new(), picked: Picked::default(), taken: None }
+        Self { span: Span::sweeping(), highs: BTreeMap::new(), picked: Picked::default(), taken: None, points: Points::default(), made: None, pictured: false }
     }
 }
 
@@ -108,9 +163,14 @@ impl View {
     fn tell(&mut self, app: &mut App, id: u64) {
         let Ok(mix) = app.mixes.get_mut(id) else { return };
         let rate = mix.rate();
-        let clips: Vec<u64> = self.span.picked.iter().filter_map(|i| if let Item::Clip(c) = i { Some(u64::from(*c)) } else { None }).collect();
+        let clips: Vec<u64> = self.span.picked.iter().filter_map(|i| if let Item::Clip(c) = i { Some(u64::from(*c)) } else { None }).filter(|c| *c != u64::from(GROWING)).collect();
         let of = |clip: u64| mix.project().tracks.iter().find(|t| t.clips.iter().any(|c| c.id == clip)).map(|t| t.id);
-        let named = self.span.tracks().first().map(|t| u64::from(*t));
+        let line = self.point_ids().next().and_then(|k| match self.points.of(k)?.0 {
+            Whose::Clip(clip) => of(clip),
+            Whose::Track(track) => Some(track),
+            Whose::Mix => None,
+        });
+        let named = self.span.tracks().first().map(|t| u64::from(*t)).or(line);
         let stretch = self.span.stretch.as_ref().map(|s| Selection { from: frames(s.from, rate), to: frames(s.to, rate), tracks: s.tracks.iter().map(|t| u64::from(*t)).collect() });
         let lane = named.or_else(|| clips.first().and_then(|c| of(*c))).or(stretch.as_ref().and_then(|s| s.tracks.first().copied())).or(mix.lane);
         self.picked = Picked { stretch: stretch.filter(|s| s.from < s.to), clips, lane };
@@ -119,34 +179,131 @@ impl View {
         app.mix_follow(id);
     }
 
+    /// How tall a track is.
+    fn high(&self, track: u32) -> f32 {
+        self.highs.get(&track).copied().unwrap_or(HIGH)
+    }
+
+    fn point_ids(&self) -> impl Iterator<Item = u32> + '_ {
+        self.span.picked.iter().filter_map(|i| if let Item::Key(k) = i { Some(*k) } else { None })
+    }
+
+    /// Whether volume points are picked.
+    pub(super) fn has_points(&self) -> bool {
+        self.point_ids().next().is_some()
+    }
+
+    /// The volume point that is picked alone, and its place in its line.
+    pub(super) fn point(&self) -> Option<(Whose, usize)> {
+        let mut ids = self.point_ids();
+        ids.next().filter(|_| ids.next().is_none()).and_then(|k| self.points.of(k))
+    }
+
+    pub(super) fn drop_points(&mut self) {
+        self.span.picked.retain(|i| !matches!(i, Item::Key(_)));
+    }
+
+    /// Take the picked volume points away.
+    pub(super) fn remove_points(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project) {
+        let ops = self.points.remove(project, self.point_ids());
+        self.drop_points();
+        if !ops.is_empty() {
+            ask(cx, id, Edit::Line(ops));
+        }
+    }
+
+    /// Put a volume point at the playhead, on the line as it is there.
+    pub(super) fn add_point(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project) {
+        let at = cx.app.mix_head(id);
+        let Ok(mix) = cx.app.mixes.get(id) else { return };
+        let lane = mix.lane.or(project.tracks.first().map(|t| t.id));
+        let (whose, at) = if mix.look.lines == Lines::Tracks {
+            let Some(track) = lane else { return };
+            (Whose::Track(track), at)
+        } else {
+            let there = |c: &&sound_edit::project::Clip| c.at <= at && at <= c.end();
+            let all = || project.tracks.iter().flat_map(|t| &t.clips).filter(there);
+            let on_lane = lane.and_then(|t| project.track(t).ok()).and_then(|t| t.clips.iter().find(there));
+            let Some(clip) = all().find(|c| mix.picked.contains(&c.id)).or(on_lane).or(all().next()) else {
+                cx.app.info("No clip is at the playhead to put a volume point on");
+                return;
+            };
+            (Whose::Clip(clip.id), at - clip.at)
+        };
+        self.points.fresh = Some((whose, at));
+        ask(cx, id, Edit::Line(vec![(whose, LineOp::Add { at, db: None })]));
+    }
+
+    /// The take that is being recorded as it is drawn, with its track.
+    fn growing(&self, app: &mut App, id: u64, project: &Project, [left, right]: [f32; 2], wide: f32) -> Option<(u64, Drawn)> {
+        let r = app.mix_recorder_mut(id)?;
+        let (at, track) = r.place()?;
+        let track = track.filter(|&t| project.track(t).is_ok()).or(project.tracks.first().map(|t| t.id))?;
+        let at = secs(at, project.rate);
+        let over = [at.max(left), (at + r.seconds() as f32).min(right)];
+        if over[1] <= over[0] {
+            return Some((track, Drawn { over: [at, at + r.seconds() as f32], ..Drawn::default() }));
+        }
+        let width = ((over[1] - over[0]) / (right - left) * wide).ceil().clamp(1.0, COLUMNS) as usize;
+        let [from, to] = over.map(|s| f64::from(s - at));
+        Some((track, Drawn { over, columns: r.shape(from, to, width), picture: None }))
+    }
+
     /// The tracks over `cx.room`, and what was done to them.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: bool) -> Option<(Option<Item>, f32)> {
         self.follow(cx.app, id);
+        let look = cx.app.mixes.get(id).map(|m| m.look.clone()).unwrap_or_default();
+        let over = self.points.over(project, look.lines);
+        // A point that is not on show is not picked.
+        let shown: BTreeSet<u32> = over.iter().flat_map(|o| &o.keys).map(|k| k.id).collect();
+        self.span.picked.retain(|i| !matches!(i, Item::Key(k) if !shown.contains(k)));
+        let mut over = over.into_iter();
+        if let Some(key) = self.points.arrived(project) {
+            self.span.pick(Item::Key(key));
+            self.tell(cx.app, id);
+        }
         let rate = project.rate;
-        let length = secs(project.end(), rate).max(LEAST);
+        let taken = cx.app.mix_recorder(id).filter(|r| r.is_taking()).map_or(0, |_| cx.app.mix_head(id));
+        let length = secs(project.end().max(taken), rate).max(LEAST);
         let ([left, right], wide) = self.span.lane(cx.room[0], length);
-        let mut waves: BTreeMap<u64, ([f32; 2], Vec<[f32; 2]>)> = BTreeMap::new();
+        let sharp = cx.ui.io().display_framebuffer_scale().map(|s| s.clamp(1.0, 2.0));
+        let mut waves: BTreeMap<u64, Drawn> = BTreeMap::new();
         if let Ok(mix) = cx.app.mixes.get_mut(id) {
-            for c in project.tracks.iter().flat_map(|t| &t.clips) {
-                let over = [secs(c.at, rate).max(left), secs(c.end(), rate).min(right)];
-                let columns = if over[1] > over[0] {
-                    let width = ((over[1] - over[0]) / (right - left) * wide).ceil().clamp(1.0, COLUMNS);
-                    let own = over.map(|at| f64::from(at) * f64::from(rate) - c.at as f64);
-                    mix.columns(c.id, own[0], own[1], width as usize)
-                } else {
-                    Vec::new()
-                };
-                waves.insert(c.id, (over, columns));
+            for (t, c) in project.tracks.iter().flat_map(|t| t.clips.iter().map(move |c| (t, c))) {
+                let mut drawn = Drawn { over: [secs(c.at, rate).max(left), secs(c.end(), rate).min(right)], ..Drawn::default() };
+                let [from, to] = drawn.over;
+                if to > from {
+                    let width = (to - from) / (right - left) * wide;
+                    let own = drawn.over.map(|at| f64::from(at) * f64::from(rate) - c.at as f64);
+                    if look.spectrograms.contains(&t.id) {
+                        let tall = Wave::body(self.high(t.id as u32));
+                        let size = [width * sharp[0], tall * sharp[1]].map(|v| v.ceil().clamp(1.0, COLUMNS) as usize);
+                        let picture = mix.spectrogram(c.id, own[0], own[1], size);
+                        drawn.picture = picture.and_then(|p| cx.studio.map_list.picture(cx.gpu, &format!("{}{}", picture_of(id), c.id), &p));
+                    } else {
+                        drawn.columns = mix.columns(c.id, own[0], own[1], width.ceil().clamp(1.0, COLUMNS) as usize);
+                    }
+                }
+                waves.insert(c.id, drawn);
             }
         }
+        let growing = self.growing(cx.app, id, project, [left, right], wide);
+        let was = std::mem::replace(&mut self.pictured, !look.spectrograms.is_empty());
+        if was && !self.pictured {
+            cx.studio.map_list.forget(cx.gpu, &picture_of(id));
+        }
+        let scales: Vec<Vec<(f32, &str)>> = project.tracks.iter().map(|t| if look.spectrograms.contains(&t.id) { hertz(&look, rate, Wave::body(self.high(t.id as u32))) } else { Vec::new() }).collect();
         let under: Vec<String> = project.tracks.iter().map(|t| [(t.solo, "only this".to_owned()), (t.gain_db != 0.0, says_db(t.gain_db))].into_iter().filter_map(|(on, words)| on.then_some(words)).collect::<Vec<_>>().join(", ")).collect();
         let tracks: Vec<Track<'_>> = project
             .tracks
             .iter()
-            .zip(&under)
-            .map(|(t, under)| {
+            .zip(under.iter().zip(&scales))
+            .map(|(t, (under, scale))| {
                 let silent = !project.audible(t);
-                let clips = t.clips.iter().map(|c| Clip {
+                // The take that is heard is drawn over the others.
+                let mut order: Vec<&sound_edit::project::Clip> = t.clips.iter().collect();
+                order.sort_by_key(|c| !(c.take && c.mute));
+                let clips = order.into_iter().map(|c| Clip {
                     id: c.id as u32,
                     from: secs(c.at, rate),
                     to: secs(c.end(), rate),
@@ -156,19 +313,39 @@ impl View {
                     moves: true,
                     trims: [true; 2],
                     fades: Some([secs(c.fade_in.len, rate), secs(c.fade_out.len, rate)]),
-                    wave: waves.get(&c.id).map(|(over, columns)| Wave { over: *over, columns }),
+                    wave: waves.get(&c.id).map(|d| Wave { over: d.over, columns: &d.columns, picture: d.picture }),
                     faint: c.mute || silent,
                     ..Clip::default()
                 });
+                let growing = growing.iter().filter(|g| g.0 == t.id).map(|(_, taken)| Clip {
+                    id: GROWING,
+                    from: taken.over[0],
+                    to: taken.over[1],
+                    name: "Recording",
+                    does: "The take so far. It is a clip as soon as it ends",
+                    colour: ink::SOUND,
+                    wave: Some(Wave { over: taken.over, columns: &taken.columns, picture: None }),
+                    ..Clip::default()
+                });
+                let over = over.next().unwrap_or_default();
                 Track {
                     id: t.id as u32,
                     icon: Some(Icon::Wave),
                     name: &t.name,
                     does: "A track of sound. Paste and Import go on the picked one",
                     under,
-                    high: self.highs.get(&(t.id as u32)).copied().unwrap_or(HIGH),
-                    clips: clips.collect(),
+                    high: self.high(t.id as u32),
+                    scale,
+                    switch: Some(Switch {
+                        icon: Icon::Ramp,
+                        on: look.spectrograms.contains(&t.id),
+                        tip: Tip::new("Spectrogram", "Shows which notes are in it in place of its waveform: low ones at the foot, loud ones light. Everything is picked and cut on it the same").key(Bound::Panel(SPECTROGRAM)),
+                    }),
+                    clips: clips.chain(growing).collect(),
                     muted: Some(t.mute),
+                    lines: over.lines,
+                    inks: &[KEYFRAME],
+                    keys: over.keys,
                     ..Track::default()
                 }
             })
@@ -188,13 +365,13 @@ impl View {
         let hits = line.show(cx.ui, cx.room, &mut self.span);
         let mut menu = None;
         for hit in hits {
-            menu = self.hit(cx, id, project, held, hit).or(menu);
+            menu = self.hit(cx, id, project, held, look.lines, hit).or(menu);
         }
         menu
     }
 
     /// Does `hit`. What a menu was asked for, and when.
-    fn hit(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, hit: Hit) -> Option<(Option<Item>, f32)> {
+    fn hit(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, lines: Lines, hit: Hit) -> Option<(Option<Item>, f32)> {
         let rate = project.rate;
         let at = |s: f32| frames(s, rate);
         match hit {
@@ -233,6 +410,7 @@ impl View {
                 let mute = Some(!project.track(track).ok()?.mute);
                 cx.actions.push(edit(id, Edit::Track { track, set: TrackSet { mute, ..TrackSet::default() } }, None));
             }
+            Hit::Switched(track) => heard(cx.app, id, u64::from(track)),
             Hit::High { track, high } => {
                 self.highs.insert(track, high);
             }
@@ -242,14 +420,32 @@ impl View {
                 return Some((on, at));
             }
             Hit::Play => super::play(cx, id),
+            Hit::AddKey { track, at: to, value: Some(value) } => {
+                let run = held.run();
+                let add = Points::add(project, lines, u64::from(track), at(to), value)?;
+                self.made = Some((run, add.clone()));
+                cx.actions.push(edit(id, Edit::Line(vec![add]), Some(run)));
+            }
+            Hit::KeysMoved { keys, .. } => {
+                let run = held.run();
+                // A step is made again whole each frame, with the point the
+                // press began it with.
+                let made = self.made.iter().filter(|m| m.0 == run).map(|m| m.1.clone());
+                let ops = made.chain(self.points.drag(project, &keys, run)).collect();
+                cx.actions.push(edit(id, Edit::Line(ops), Some(run)));
+            }
+            Hit::Delete if self.has_points() => self.remove_points(cx, id, project),
             Hit::Delete => super::remove(cx, id),
-            Hit::Duplicate => super::ask(cx, id, Edit::Double(None)),
+            // A point has no copy.
+            Hit::Duplicate if self.has_points() => {}
+            Hit::Duplicate => ask(cx, id, Edit::Double(None)),
             Hit::Dropped { what, track, at: to } => {
                 if let Cargo::Tag { path, .. } = what.what {
                     cx.actions.push(act(MixAction::Take { mix: id, sound: path, track: track.map(u64::from), at: at(to) }));
                 }
             }
-            Hit::Spread { .. } | Hit::KeysMoved { .. } | Hit::AddKey { .. } | Hit::Folded(_) => {}
+            // K is the page's own.
+            Hit::Spread { .. } | Hit::AddKey { value: None, .. } | Hit::Folded(_) => {}
         }
         None
     }
@@ -301,6 +497,18 @@ mod tests {
                 assert_eq!(frames(secs(f, rate), rate), f, "{f} at {rate}");
             }
         }
+    }
+
+    #[test]
+    fn the_scale_beside_a_spectrogram_has_what_there_is_room_for() {
+        use sound_edit::spectrogram::Scale;
+        let of = |scale, tall| hertz(&Look { scale, ..Look::default() }, 44_100, tall).into_iter().map(|h| h.1).collect::<Vec<_>>();
+        assert_eq!(of(Scale::Linear, 54.0), ["1 kHz", "10 kHz"]);
+        let tall = of(Scale::Log, 300.0);
+        assert!(["100 Hz", "1 kHz", "10 kHz", "50 Hz"].iter().all(|w| tall.contains(w)), "{tall:?}");
+        let up = hertz(&Look::default(), 44_100, 140.0);
+        let at = |words: &str| up.iter().find(|h| h.1 == words).map(|h| h.0).unwrap();
+        assert!(at("1 kHz") < at("5 kHz") && at("5 kHz") < at("10 kHz") && at("10 kHz") < 1.0);
     }
 
     #[test]

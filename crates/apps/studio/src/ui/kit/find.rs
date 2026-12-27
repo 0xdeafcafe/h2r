@@ -160,7 +160,7 @@ pub(crate) struct Found {
     pub verb: &'static str,
     /// It can be opened beside what is in front.
     pub beside: bool,
-    /// The tree that shows it (`Tag Explorer`), and whether it can be
+    /// The tree that shows it (`the Library`), and whether it can be
     /// searched inside.
     pub tree: &'static str,
     pub inside: bool,
@@ -486,8 +486,10 @@ impl CommandPane {
         let dl = theme::paint();
         fill(&dl, [x, y], b, t::PANE);
         let live = theme::posed().is_none();
+        let before = self.typed.clone();
         let typing = self.head(ui, room[0], found);
         self.kinds(ui, [x + space::WORD, y + HEAD_H]);
+        let old = self.typed != before;
         let kinds: Vec<Kind> = found.iter().map(|f| f.kind).collect();
         let lines = grouped(&kinds, asked(&self.typed).0, &self.opened);
         let order: Vec<On> = lines.iter().filter_map(|l| l.on()).collect();
@@ -549,6 +551,11 @@ impl CommandPane {
         if pressed || key.is_some_and(|how| how != Go::Inside) {
             self.type_on();
         }
+        if old {
+            // `found` is of the words before these: a place in it is some
+            // other result's in the list to come.
+            self.on = On::First;
+        }
         self.foot(ui, &dl, [x, b[1] - FOOT_H], room[0]);
         line(&dl, [x, y], b, t::ACCENT);
         end_at(ui, [x, b[1]]);
@@ -587,7 +594,11 @@ impl CommandPane {
             ui.set_keyboard_focus_here();
         }
         let room = [x + wide - w - 20.0 - left, HEAD_H];
+        // Inside a tag it is another box: one that is being typed in keeps
+        // its own words, and would put the last ones back over these.
+        let inside = (!self.within.is_empty()).then(|| ui.push_id("inside"));
         let (typed, typing) = super::field::line_edit(ui, "command-pane-search", tip, &hint, &mut self.typed, &mut self.caret, room);
+        drop(inside);
         // A window still finding its size drops the request: it is asked
         // for until the search has the keyboard.
         self.wants &= !typing;

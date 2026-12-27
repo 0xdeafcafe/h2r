@@ -957,7 +957,7 @@ their `char` tags and donor maps as constants in `retail::donors`, every one
 `flood_combat_human`, `flood_carrier`, `marine`. `retail::choose_factions`
 takes each class's first donor on the disc and refuses a class none of whose
 donors is there by its name and donors; nothing stands in for a missing
-class. `retail::KEEP_ORDER` is the whole keep order, last cut first: the
+class. `firefight::keep::KEEP_ORDER` is the whole keep order, last cut first: the
 Elite, `flood_combat_human`, `marine`, the pod, the Phantom and the Pelican,
 `flood_combat_elite`, `flood_carrier`, then the Covenant table; the vehicles
 are not copied yet, and each is cut before the first Flood class. A class

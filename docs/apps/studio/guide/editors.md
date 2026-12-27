@@ -55,9 +55,9 @@ Keep Simulation open to retain the sample history.
 
 ## Edit assets
 
-The tag library (Cmd+L) searches the current level under the level's name. **Tag → Tag library**
-browses the wider collection. Use **By folder** to find a folder, **Related** for
-direct references and **Similar** to compare candidates. A tag document can
+The Library (Cmd+L) searches the open level's tags on **This level**, and every level's on
+**All levels**. Use **By folder** in its filter to find a folder, and a tag's **Used by** and
+**Uses** panes for what it is tied to. A tag document can
 offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Changes**.
 
 | Task | Where to work |
@@ -69,7 +69,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Play it, drag its bars, and press a curve to open it. [Effect](../design/effect.md) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Tag → UI screens** for [screens](editor-guide-content.md), **Tag → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
-| Find reference material | **Tag → Tag library → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
+| Find reference material | **Tag → Library**, then **Art**, when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
 | Bring in a level from another game | **File → Imports…** shows conversion status and logs for Halo 1 and Halo 3. [Imports](../imports.md) |
 
 ## Script, play and publish

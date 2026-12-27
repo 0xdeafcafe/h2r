@@ -1,8 +1,8 @@
 # The picture document, painting and developing
 
 Status: Partly built. Studio's [Picture](../../apps/studio/design/picture.md) screen paints it, flat and on the model; developing and the format output have no tool yet.
-Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
-Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`; `workspace::picture_output::tests`.
+Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `mesh/stripe.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
+Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`, `src/mesh/stripe_tests.rs`; `workspace::picture_output::tests`.
 Switch: none.
 
 | You have | Use | It changes |
@@ -100,6 +100,63 @@ and the place that was hit (`MeshHit`: a face and its barycentrics).
 `Document::pad_islands` fills the padding from inside each island, for a
 picture that came without it.
 
+### A stripe
+
+`Stripe` is bands of one colour across a model, as wide on every piece they
+meet. `Document::add_stripe` gives it a layer that keeps what it is, so
+`set_stripe` moves, widens or colours it until the layer is painted on;
+resizing the picture leaves it a stripe.
+
+| Field | Is |
+|---|---|
+| `along`, `bands`, `wide` | the way the bands follow one another, the middle of each on it, and their width, in units of the model |
+| `around` | `flat`: the faces that look the way `facing` does. `round`: all of them. `through`: that side and the far side |
+| `edge` | how much of a band fades out |
+| `wear` | how much of the light and dark of the lowest layer shows in the colour, without that layer's own colours |
+| `skips` | names of parts it leaves alone. The caller turns them into faces |
+
+`MeshMap::stripe` answers the pixels and the faces, and
+`MeshMap::stripe_lines` the lines round the bands, each on the picture and on
+the model.
+
+## How it lies on a model
+
+`unwrap::Unwrap` is the same faces to look at: the caller gives each a name
+(`FaceName`: a section and a face), so a face with more than one triangle is
+one face.
+
+| Call | Answers |
+|---|---|
+| `at`, `all_at` | the face at a place of the picture, on any copy of one that repeats |
+| `next_at` | the same, and the next one there each time it is asked with the last |
+| `index_of`, `piece_of`, `piece` | a face by its name, and the piece it hangs together with |
+| `outline`, `face_outline`, `piece_outline` | the lines to draw, round every face or round each piece, on the picture (`Lay::OnPicture`) or where the corners say (`Lay::AsItIs`) |
+| `on_picture`, `on_model` | one face's corners on the picture, and the lines round some faces on the model |
+| `ends` | which sides of each face its piece ends at |
+| `in_pixels` | those lines of a picture of one size |
+| `stretches`, `stretch_colour` | how much wider or narrower each face's pixels are than the usual, and a colour for it |
+| `checker` | squares to lay in the picture's place |
+| `Look` | which of the three is drawn: its own pixels, squares, or the stretch |
+
+Faces hang together where they share an edge on the model and that edge has
+one place on the picture.
+
+## Recolouring
+
+`Recolour` changes colours and nothing else. Each colour goes to one other
+wherever it is, so a stored picture is recoloured block by block in every
+size of it, and how see-through a pixel is never changes.
+
+| Order | Field | Does |
+|---|---|---|
+| 1 | `hue` | turns round the wheel, in degrees |
+| 1 | `richness` | -1 is grey; 1 is as rich as it goes, a weak colour four times as rich |
+| 2 | `light` | -1 is a quarter as light; 1 lifts the darks four times and leaves white white |
+| 3 | `tint` | pulls towards a colour, as through glass or with each pixel's brightness kept |
+| 4 | `gradient` | lays colours by how bright a pixel is, from the dark to the light |
+
+The default changes no byte. `check` says what is wrong with a recipe.
+
 ## To the game's formats
 
 `picture_output` flattens documents (one, a cube's six faces, or a volume's
@@ -156,8 +213,7 @@ to bring back.
 
 ## Not verified
 
-- A painted model and a developed screenshot in Studio: no tool calls
-  `MeshMap` or `Develop`.
+- A developed screenshot in Studio: no tool calls `Develop`.
 - An image from `picture_output` in the running game.
 
 ## Related

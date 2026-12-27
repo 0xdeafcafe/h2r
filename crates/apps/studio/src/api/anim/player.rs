@@ -15,7 +15,8 @@ use studio_proto::{code, method as m};
 use super::{Anim, MethodDef, P, Reply, def, err, failed};
 use crate::App;
 use crate::app::anim::Transport;
-use crate::app::anim::player::{Entry, PortRequest};
+use crate::app::anim::player::Entry;
+use crate::app::anim::port::PortRequest;
 use crate::app::model_view::{self, Garment, Preset, SetupEdit, Shading, ViewState};
 use crate::app::object_picture::{ASKED_PLAIN, told};
 

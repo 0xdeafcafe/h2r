@@ -8,24 +8,25 @@ use std::path::Path;
 use agent_proto::RpcError;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use sound_edit::Target;
-use sound_edit::envelope::Shape;
+use sound_edit::{Looping, Target};
+use sound_edit::envelope::{Point, Shape};
 use sound_edit::fx::Effect;
 use sound_edit::fx::presets::Voice;
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
+use sound_edit::spectrogram::Scale;
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::mixes::{ClipSet, Edit, EffectOp, TrackSet, Whose, heard_at};
+use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, OFF, TrackSet, Whose, heard_at};
 
 /// The most columns `mix.measure` answers.
 const MAX_BINS: usize = 4096;
 
 const OPEN: MethodDef = def(
     m::MIX_OPEN,
-    "Open a sound on the Sound screen, in front: file (a WAV, a FLAC or a saved .mix.yaml), a sound of a package (package and source), a take of a sound of the open level (tag, range, permutation), which opens on the tracks it was last made with when the package has them, or with none of these a new sound with nothing in it. One that is open comes to the front. Files are read in the background: reading counts them, and wait holds the answer until they are read. The other mix methods are on the sound in front unless mix names one",
-    r#"{"file?":"string (a path)","package?":"string","source?":"string (a file of the package)","tag?":"string (a snd! path)","range?":"integer","permutation?":"integer","wait?":"boolean"}"#,
+    "Open a sound on the Sound screen, in front: file (a WAV, a FLAC or a saved .mix.yaml), a sound of a package (package and source), a take of a sound of the open level (tag, range, permutation) or a track of a looping one (an lsnd: tag, track, alternate for what a script turns it to, permutation), its start, its loop and its end one after the other with the loop marked, which opens on the tracks it was last made with when the package has them, or with none of these a new sound with nothing in it. One that is open comes to the front. Files are read in the background: reading counts them, and wait holds the answer until they are read. The other mix methods are on the sound in front unless mix names one",
+    r#"{"file?":"string (a path)","package?":"string","source?":"string (a file of the package)","tag?":"string (a snd! or lsnd: path)","range?":"integer","permutation?":"integer","track?":"integer (of a looping sound)","alternate?":"boolean","wait?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","rate":"integer","frames":"integer","reading":"integer"}"#,
     r#"{"file":"$OUT/clip.wav","wait":true}"#,
 );
@@ -40,7 +41,7 @@ const READ: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::MIX_SAVE,
-    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. clipped counts the samples that were too loud for the file. The game has it once the level is built again. REFUSED for a sound with more than one pitch range",
+    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it: REFUSED when one of them has none. clipped counts the samples that were too loud for the file. The game has it once the level is built again. REFUSED for a sound with more than one pitch range",
     r#"{"mix?":"integer","package?":"string"}"#,
     r#"{"package":"string","tag":"string","file":"string (the document)","duration_ms":"integer","clipped":"integer"}"#,
     r#"{"package":"mine"}"#,
@@ -64,8 +65,8 @@ const UNDO: MethodDef = def(
 
 const PLAY: MethodDef = def(
     m::MIX_PLAY,
-    "Play a sound in Studio, at once: what is behind is heard as it was. from and to are the part, else it is the picked stretch or from the playhead. repeat plays the part of mix.mark over and over, else the stretch, else all of it; with to it plays once. away turns it down as the game does at that many world units (null is close up); heard_db is by how much, null close up, where it is silent and with no open level to say how far the sound goes. To hear it in the game, game.preview takes doc mix:<id>",
-    r#"{"mix?":"integer","from?":"integer","to?":"integer","repeat?":"boolean","away?":"number|null"}"#,
+    "Play a sound in Studio, at once: what is behind is heard as it was. from and to are the part, else it is the picked stretch or from the playhead. repeat plays the part of mix.mark over and over, else the stretch, else all of it; with to it plays once. join plays the end of the loop into its start over and over, as it is saved. away turns it down as the game does at that many world units (null is close up); heard_db is by how much, null close up, where it is silent and with no open level to say how far the sound goes. To hear it in the game, game.preview takes doc mix:<id>",
+    r#"{"mix?":"integer","from?":"integer","to?":"integer","repeat?":"boolean","join?":"boolean","away?":"number|null"}"#,
     r#"{"mix":"integer","playing":"boolean","behind":"integer","heard_db":"number|null"}"#,
     r#"{"from":0,"to":320}"#,
 );
@@ -86,10 +87,18 @@ const PICK: MethodDef = def(
     r#"{"from":100,"to":300}"#,
 );
 
+const LOOK: MethodDef = def(
+    m::MIX_LOOK,
+    "How the screen draws a sound: lines is whose volume lines are over the tracks, spectrograms the tracks that show their frequencies in place of a waveform, and scale how those are spread from foot to top (mel is as they sound, octaves gives each octave the same height, even each Hz). What is left out stays, and with nothing it only says. No step of undo",
+    r#"{"mix?":"integer","lines?":"none|clips|tracks","spectrograms?":"[integer] (track ids)","scale?":"mel|octaves|even"}"#,
+    r#"{"mix":"integer","lines":"string","spectrograms":"[integer]","scale":"string"}"#,
+    r#"{"lines":"clips","scale":"octaves"}"#,
+);
+
 const CLIP: MethodDef = def(
     m::MIX_CLIP,
-    "Change clips by id. set gives clips a name, gain_db, pan (-1 left, 1 right), mute, and fade_in and fade_out as {len, shape}. move takes clips by frames and rows tracks down. trim puts an edge of clip at the frame to, showing more or less of its file. split cuts clips, or every clip there, at at. ripple is what moves along: off, tracks (what is later on those tracks) or all. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","op":"set|move|trim|split","clips?":"[integer]","clip?":"integer","name?":"string","gain_db?":"number","pan?":"number","mute?":"boolean","fade_in?":"{len,shape}","fade_out?":"{len,shape}","by?":"integer","rows?":"integer","edge?":"start|end","to?":"integer","at?":"integer","ripple?":"off|tracks|all"}"#,
+    "Change clips by id. set gives clips a name, gain_db, pan (-1 left, 1 right), mute, and fade_in and fade_out as {len, shape}. move takes clips by frames and rows tracks down. trim puts an edge of clip at the frame to, showing more or less of its file. split cuts clips, or every clip there, at at. take turns to clip of several recorded takes, and leaves out the others under it. ripple is what moves along: off, tracks (what is later on those tracks) or all. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","op":"set|move|trim|split|take","clips?":"[integer]","clip?":"integer","name?":"string","gain_db?":"number","pan?":"number","mute?":"boolean","fade_in?":"{len,shape}","fade_out?":"{len,shape}","by?":"integer","rows?":"integer","edge?":"start|end","to?":"integer","at?":"integer","ripple?":"off|tracks|all"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","clips":"[integer]"}"#,
     r#"{"op":"split","at":320}"#,
 );
@@ -126,27 +135,43 @@ const EFFECT: MethodDef = def(
     r#"{"on":{"finished":true},"op":"add","effect":{"kind":"high_pass","hz":120}}"#,
 );
 
+const LINE: MethodDef = def(
+    m::MIX_LINE,
+    "Change the volume line of a clip, a track or the finished sound (on: {clip}, {track} or {finished: true}), which is on top of its gain: points of at (a frame, from the start of a clip or of the sound) and db, straight between them and level outside them. add puts a point at at, in place of one there, at db (-96 and under is silence, default where the line is). move takes the point at index to at or db or both, no further than the next point. remove takes index away, and clear all of them. points is the line after it. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","on":"{clip|track|finished}","op":"add|move|remove|clear","at?":"integer","db?":"number","index?":"integer"}"#,
+    r#"{"mix":"integer","revision":"integer","changed":"boolean","points":"[{at,db}]"}"#,
+    r#"{"on":{"finished":true},"op":"add","at":100,"db":-6}"#,
+);
+
 const MARK: MethodDef = def(
     m::MIX_MARK,
-    "Mark the part of a sound that repeats, from from up to to, or take the mark away with op unloop. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","op":"loop|unloop","from?":"integer","to?":"integer"}"#,
-    r#"{"mix":"integer","revision":"integer","changed":"boolean","loop":"{from,to}|null"}"#,
+    "Mark the part of a sound that repeats, from from up to to, or take the mark away with op unloop. blend is how many ms of its end turn into its start, so the jump back is not heard. Saved as a looping sound, what is before it is the start and what is after it the end, and the loop is brought to whole blocks of 64 frames. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","op":"loop|unloop|blend","from?":"integer","to?":"integer","ms?":"number"}"#,
+    r#"{"mix":"integer","revision":"integer","changed":"boolean","loop":"{from,to}|null","blend_ms":"number"}"#,
     r#"{"op":"loop","from":100,"to":500}"#,
 );
 
 const TARGET: MethodDef = def(
     m::MIX_TARGET,
-    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. clear takes the target away. reach is the distances in effect, null with no level open to say. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean"}"#,
+    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping ({track, alternate}) says tag is a looping sound, an lsnd: path, and which of its tracks. clear takes the target away. reach is the distances in effect, null with no level open to say. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","looping?":"{track,alternate?}|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","reach":"[number,number]|null"}"#,
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
 );
 
+const RECORD: MethodDef = def(
+    m::MIX_RECORD,
+    "Record a take into a sound from the computer's microphone. REFUSED while the microphone is off: only a person can turn it on, by pressing Record on the Sound screen in Studio's window, and no call can. It goes off again when they press it, turn to another tab or close the sound. op state says whether it is on, start begins a take at at (default: the playhead) on track (default: the picked one, or a track of its own where there is a sound already), and stop ends it: clip is the new clip, and other takes under it are left out until mix.clip's take turns to one. on is whether the microphone is on for this sound, level_db how loud it is now and peak_db the loudest it has been, null for silence",
+    r#"{"mix?":"integer","op?":"state|start|stop","at?":"integer","track?":"integer"}"#,
+    r#"{"mix":"integer","on":"boolean","recording":"boolean","seconds":"number","level_db":"number|null","peak_db":"number|null","clip":"integer|null"}"#,
+    r#"{"op":"state"}"#,
+);
+
 const MEASURE: MethodDef = def(
     m::MIX_MEASURE,
-    "How loud a sound is once everything is worked out: peak_db of its loudest point (0 is the most a file can hold, null is silence) and over, how many samples are past that and would be cut off. With clip, peaks are the lowest and highest of bins columns of it as it is heard, from from to to of its own frames. NOT_YET while it is being worked out: wait holds the answer until it is",
-    r#"{"mix?":"integer","clip?":"integer","from?":"integer","to?":"integer","bins?":"integer (default 64)","wait?":"boolean"}"#,
-    r#"{"mix":"integer","revision":"integer","peak_db":"number|null","over":"integer","peaks":"[[low,high]]|null"}"#,
+    "How loud a sound is once everything is worked out: peak_db of its loudest point (0 is the most a file can hold, null is silence) and over, how many samples are past that and would be cut off. With clip, peaks are the lowest and highest of bins columns of it as it is heard, from from to to of its own frames. With join, join is how the end of the loop meets its start: jump is the step from the last sample to the first, usual the largest step in the 5 ms on either side, clicks whether that is heard, and start_ms, loop_ms and end_ms how long the parts are as they are saved. NOT_YET while it is being worked out: wait holds the answer until it is",
+    r#"{"mix?":"integer","clip?":"integer","from?":"integer","to?":"integer","bins?":"integer (default 64)","join?":"boolean","wait?":"boolean"}"#,
+    r#"{"mix":"integer","revision":"integer","peak_db":"number|null","over":"integer","peaks":"[[low,high]]|null","join":"{jump,usual,clicks,start_ms,loop_ms,end_ms}|null"}"#,
     r#"{"wait":true}"#,
 );
 
@@ -155,7 +180,7 @@ pub struct Mix;
 
 impl Provider for Mix {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, CLIP, RANGE, CHANGE, TRACK, EFFECT, MARK, TARGET, MEASURE]
+        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, LOOK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, RECORD, MEASURE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -169,13 +194,16 @@ impl Provider for Mix {
             m::MIX_PLAY => play(app, p),
             m::MIX_STOP => p.bool("stay").map(|stay| json!({"stopped": app.mix_stop(stay)})),
             m::MIX_PICK => pick(app, p),
+            m::MIX_LOOK => look(app, p),
             m::MIX_CLIP => clip(app, p),
             m::MIX_RANGE => range(app, p),
             m::MIX_CHANGE => change(app, p),
             m::MIX_TRACK => track(app, p),
             m::MIX_EFFECT => effect(app, p),
+            m::MIX_LINE => line(app, p),
             m::MIX_MARK => mark(app, p),
             m::MIX_TARGET => target(app, p),
+            m::MIX_RECORD => record(app, p),
             m::MIX_MEASURE => measure(app, p),
             _ => return None,
         })
@@ -310,7 +338,12 @@ fn open(app: &mut App, p: &P) -> Reply {
         (None, None, true) => {
             let (range, permutation) = (p.opt_usize("range")?.unwrap_or(0), p.opt_usize("permutation")?.unwrap_or(0));
             let tag = super::tag_fields::resolve(app, p)?;
-            app.mix_open_sound(tag, range, permutation).map_err(failed)?
+            if app.shown_tags().tag(tag).is_some_and(|t| t.group.0 == *b"lsnd") {
+                let into = Looping { track: p.opt_usize("track")?.unwrap_or(0), alternate: p.bool("alternate")? };
+                app.mix_open_loop(tag, into, permutation).map_err(failed)?
+            } else {
+                app.mix_open_sound(tag, range, permutation).map_err(failed)?
+            }
         }
         (None, None, false) if p.has("package") => return Err(invalid("package needs source, the sound's file in it")),
         (None, None, false) => {
@@ -348,6 +381,7 @@ fn read(app: &mut App, p: &P) -> Reply {
         "reading": mix.reading(),
         "behind": mix.behind(),
         "playing": app.mix_playing() == Some(id),
+        "microphone": app.mix_recorder(id).is_some(),
         "repeat": mix.repeat,
         "away": mix.away,
         "open": open,
@@ -433,7 +467,16 @@ fn play(app: &mut App, p: &P) -> Reply {
     let mix = app.mixes.get_mut(id).map_err(refused)?;
     mix.away = away.unwrap_or(mix.away);
     mix.repeat = repeat.unwrap_or(mix.repeat);
-    app.mix_play_part(id, from, to).map_err(refused)?;
+    if p.bool("join")? {
+        if from.is_some() || to.is_some() {
+            return Err(invalid("join plays the loop's own end and start: from and to go without it"));
+        }
+        // What it is cut from is worked out first.
+        app.mix_finish(id).map_err(|e| err(code::FAILED, e))?;
+        app.mix_join(id).map_err(refused)?;
+    } else {
+        app.mix_play_part(id, from, to).map_err(refused)?;
+    }
     let heard = heard(app, id);
     let behind = app.mixes.get(id).map_or(0, |m| m.behind());
     Ok(json!({"mix": id, "playing": app.mix_playing() == Some(id), "behind": behind, "heard_db": heard}))
@@ -464,6 +507,33 @@ fn pick(app: &mut App, p: &P) -> Reply {
     picked(app, id)
 }
 
+/// The one of `all` that param `k` names, and what they are called.
+fn one_of<T: Copy, const N: usize>(p: &P, k: &str, all: [(&str, T); N]) -> Result<Option<T>, RpcError> {
+    let Some(name) = p.opt_str(k)? else { return Ok(None) };
+    let names = || all.map(|a| a.0).join(", ");
+    all.iter().find(|a| a.0 == name).map(|a| Some(a.1)).ok_or_else(|| invalid(format!("{k}: {name:?} is not one of {}", names())))
+}
+
+fn look(app: &mut App, p: &P) -> Reply {
+    const LINES: [(&str, Lines); 3] = [("none", Lines::None), ("clips", Lines::Clips), ("tracks", Lines::Tracks)];
+    const SCALES: [(&str, Scale); 3] = [("mel", Scale::Mel), ("octaves", Scale::Log), ("even", Scale::Linear)];
+    let id = named(app, p)?;
+    let (lines, scale, tracks) = (one_of(p, "lines", LINES)?, one_of(p, "scale", SCALES)?, ids(p, "spectrograms")?);
+    let mix = app.mixes.get_mut(id).map_err(refused)?;
+    if let Some(tracks) = &tracks {
+        tracks.iter().try_for_each(|t| mix.project().track(*t).map(drop)).map_err(refused)?;
+    }
+    let look = &mut mix.look;
+    look.lines = lines.unwrap_or(look.lines);
+    look.scale = scale.unwrap_or(look.scale);
+    if let Some(tracks) = tracks {
+        look.spectrograms = tracks.into_iter().collect();
+    }
+    let lines = LINES.iter().find(|l| l.1 == look.lines).map(|l| l.0);
+    let scale = SCALES.iter().find(|s| s.1 == look.scale).map(|s| s.0);
+    Ok(json!({"mix": id, "lines": lines, "spectrograms": look.spectrograms, "scale": scale}))
+}
+
 fn clip(app: &mut App, p: &P) -> Reply {
     let id = mine(app, p)?;
     let some = || ids(p, "clips")?.ok_or_else(|| invalid("clips is required"));
@@ -483,7 +553,8 @@ fn clip(app: &mut App, p: &P) -> Reply {
             Edit::Trim { clip: p.u64("clip")?, edge, to: p.u64("to")?, ripple: ripple(p, Ripple::Off)? }
         }
         "split" => Edit::Split { clips: ids(p, "clips")?, at: p.opt_u64("at")? },
-        other => return Err(invalid(format!("op: {other:?} is not set, move, trim or split"))),
+        "take" => Edit::UseTake(p.u64("clip")?),
+        other => return Err(invalid(format!("op: {other:?} is not set, move, trim, split or take"))),
     };
     edit(app, id, one, clips)
 }
@@ -539,15 +610,45 @@ fn track(app: &mut App, p: &P) -> Reply {
     edit(app, id, one, |_, ids| json!({ "track": ids.first() }))
 }
 
+/// The clip, the track or the finished sound that `on` names.
+fn whose(p: &P) -> Result<Whose, RpcError> {
+    let v = p.get("on").ok_or_else(|| invalid("on is required"))?;
+    match (v["clip"].as_u64(), v["track"].as_u64(), v["finished"].as_bool()) {
+        (Some(clip), None, None) => Ok(Whose::Clip(clip)),
+        (None, Some(track), None) => Ok(Whose::Track(track)),
+        (None, None, Some(true)) => Ok(Whose::Mix),
+        _ => Err(invalid(format!("on: expected {{clip}}, {{track}} or {{finished: true}}, not {v}"))),
+    }
+}
+
+fn line(app: &mut App, p: &P) -> Reply {
+    let id = mine(app, p)?;
+    let on = whose(p)?;
+    let (at, db) = (p.opt_u64("at")?, number(p, "db")?);
+    let op = match p.str("op")? {
+        "add" => LineOp::Add { at: at.ok_or_else(|| invalid("at is required"))?, db },
+        "move" => {
+            let index = p.usize("index")?;
+            let project = app.mixes.get(id).map_err(refused)?.project();
+            let was = on.line(project).and_then(|l| l.points().get(index)).ok_or_else(|| refused(format!("no point {index} there")))?;
+            if at.is_none() && db.is_none() {
+                return Err(invalid("move takes at, db or both"));
+            }
+            LineOp::Move(vec![(index, Point { at: at.unwrap_or(was.at), db: db.unwrap_or(was.db) })])
+        }
+        "remove" => LineOp::Remove(vec![p.usize("index")?]),
+        "clear" => LineOp::Clear,
+        other => return Err(invalid(format!("op: {other:?} is not add, move, remove or clear"))),
+    };
+    edit(app, id, Edit::Line(vec![(on, op)]), |app, _| {
+        let points = app.mixes.get(id).ok().and_then(|m| on.line(m.project())).map(|l| l.points().to_vec());
+        json!({ "points": points.unwrap_or_default() })
+    })
+}
+
 fn effect(app: &mut App, p: &P) -> Reply {
     let id = mine(app, p)?;
-    let v = p.get("on").ok_or_else(|| invalid("on is required"))?;
-    let on = match (v["clip"].as_u64(), v["track"].as_u64(), v["finished"].as_bool()) {
-        (Some(clip), None, None) => Whose::Clip(clip),
-        (None, Some(track), None) => Whose::Track(track),
-        (None, None, Some(true)) => Whose::Mix,
-        _ => return Err(invalid(format!("on: expected {{clip}}, {{track}} or {{finished: true}}, not {v}"))),
-    };
+    let on = whose(p)?;
     let made = || p.get("effect").map(|v| of::<Effect>("effect", v)).transpose();
     let op = match p.str("op")? {
         "add" => EffectOp::Add { effect: made()?.ok_or_else(|| invalid("effect is required"))?, at: p.opt_usize("at")? },
@@ -577,29 +678,37 @@ fn effect(app: &mut App, p: &P) -> Reply {
 
 fn mark(app: &mut App, p: &P) -> Reply {
     let id = mine(app, p)?;
+    let marked = |app: &mut App, _: Vec<u64>| {
+        let project = app.mixes.get(id).ok().map(|m| m.project());
+        json!({ "loop": project.and_then(|p| p.loop_points), "blend_ms": project.map_or(0.0, |p| p.seam_ms) })
+    };
     let part = match p.str("op")? {
+        "blend" => return edit(app, id, Edit::Seam(needed(p, "ms")?), marked),
         "loop" => Some(Loop { from: p.u64("from")?, to: p.u64("to")? }),
         "unloop" => None,
-        other => return Err(invalid(format!("op: {other:?} is not loop or unloop"))),
+        other => return Err(invalid(format!("op: {other:?} is not loop, unloop or blend"))),
     };
     if part.is_some_and(|l| l.from >= l.to) {
         return Err(invalid("from is before to"));
     }
-    edit(app, id, Edit::Repeat(part), |app, _| json!({ "loop": app.mixes.get(id).ok().and_then(|m| m.project().loop_points) }))
+    edit(app, id, Edit::Repeat(part), marked)
 }
 
 fn target(app: &mut App, p: &P) -> Reply {
-    const KEYS: [&str; 5] = ["tag", "permutation", "class", "distance", "pitch_cents"];
+    const KEYS: [&str; 6] = ["tag", "permutation", "looping", "class", "distance", "pitch_cents"];
     let id = mine(app, p)?;
     let to = if p.bool("clear")? {
         None
     } else {
         let was = app.mixes.get(id).map_err(refused)?.project().target.clone();
-        let tag = p.opt_str("tag")?.map(|t| t.strip_prefix("snd!:").unwrap_or(t));
+        let tag = p.opt_str("tag")?.map(|t| t.strip_prefix("snd!:").or(t.strip_prefix("lsnd:")).unwrap_or(t));
+        // An lsnd: path is of a looping sound with nothing more said, and a
+        // snd! path of none.
+        let looping = p.opt_str("tag")?.map(|t| t.starts_with("lsnd:"));
         let start = match (was, tag) {
             (Some(was), None) => was,
-            (Some(was), Some(tag)) if was.tag == tag => was,
-            (_, Some(tag)) => Target::new(tag),
+            (Some(was), Some(tag)) if was.tag == tag && looping.is_none_or(|l| l == was.looping.is_some()) => was,
+            (_, Some(tag)) => Target { looping: looping.filter(|l| *l).map(|_| Looping::default()), ..Target::new(tag) },
             (None, None) => return Err(invalid("tag is required: the sound goes into none yet")),
         };
         // Null is told from left out: it is as the game's sound has it.
@@ -615,6 +724,29 @@ fn target(app: &mut App, p: &P) -> Reply {
         let target = app.mixes.get(id).ok().and_then(|m| m.project().target.clone());
         json!({"target": target, "in_level": app.mix_own(id).is_some(), "reach": app.mix_reach(id)})
     })
+}
+
+fn record(app: &mut App, p: &P) -> Reply {
+    let id = named(app, p)?;
+    let mut clip = None;
+    match p.opt_str("op")?.unwrap_or("state") {
+        "state" => {}
+        "start" => app.mix_take_begin(id, p.opt_u64("at")?, p.opt_u64("track")?).map_err(refused)?,
+        "stop" => {
+            let taking = app.mix_recorder(id).ok_or_else(|| refused(OFF))?.is_taking();
+            if !taking {
+                return Err(refused("no take is being recorded"));
+            }
+            clip = app.mix_take_end().map_err(refused)?;
+        }
+        other => return Err(invalid(format!("op: {other:?} is not state, start or stop"))),
+    }
+    let r = app.mix_recorder(id);
+    let db = |level: Option<f32>| level.filter(|l| *l > 0.0).map(|l| 20.0 * f64::from(l).log10());
+    Ok(json!({
+        "mix": id, "on": r.is_some(), "recording": r.is_some_and(|r| r.is_taking()), "seconds": r.map_or(0.0, |r| r.seconds()),
+        "level_db": db(r.map(|r| r.level())), "peak_db": db(r.map(|r| r.loudest())), "clip": clip,
+    }))
 }
 
 fn measure(app: &mut App, p: &P) -> Reply {
@@ -640,11 +772,20 @@ fn measure(app: &mut App, p: &P) -> Reply {
     let columns = |app: &mut App| part.and_then(|(clip, from, to)| Some(app.mixes.get_mut(id).ok()?.columns(clip, from, to, bins)));
     columns(app);
     wait(app, id, p)?;
-    let mix = app.mixes.get(id).map_err(refused)?;
+    let joined = p.bool("join")?;
+    let mix = app.mixes.get_mut(id).map_err(refused)?;
     if mix.is_busy() {
         return Err(err(code::NOT_YET, "the sound is still being worked out: ask again, or with wait"));
     }
     let (level, revision) = (mix.level(), mix.revision);
+    let join = if joined {
+        let parts = mix.parts().ok_or_else(|| refused("no part of it is marked to go round: mix.mark"))?;
+        let join = parts.join(5.0);
+        let ms = |w: &Option<sound_edit::Wave>| w.as_ref().map_or(0, |w| w.duration_ms());
+        json!({"jump": join.jump, "usual": join.usual, "clicks": join.clicks(), "start_ms": ms(&parts.start), "loop_ms": parts.body.duration_ms(), "end_ms": ms(&parts.end)})
+    } else {
+        Value::Null
+    };
     let peak = level.map(|l| f64::from(l.peak)).filter(|peak| *peak > 0.0).map(|peak| 20.0 * peak.log10());
-    Ok(json!({"mix": id, "revision": revision, "peak_db": peak, "over": level.map_or(0, |l| l.over), "peaks": columns(app)}))
+    Ok(json!({"mix": id, "revision": revision, "peak_db": peak, "over": level.map_or(0, |l| l.over), "peaks": columns(app), "join": join}))
 }
