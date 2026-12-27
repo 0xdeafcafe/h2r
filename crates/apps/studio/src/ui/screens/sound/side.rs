@@ -91,7 +91,7 @@ fn wrote(project: &Project, whose: Words, words: &str) -> Option<Edit> {
             let was = project.target.clone();
             // The take was the other sound's, and so was the track.
             let looping = was.as_ref().and_then(|t| t.looping).map(|_| Looping::default());
-            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, looping, ..was.unwrap_or_default() })))
+            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, looping, every: None, when: None, ..was.unwrap_or_default() })))
         }
     }
 }
@@ -559,15 +559,14 @@ impl Side {
             None => {}
         }
         if let Some(now) = now.as_ref().filter(|t| looping && cx.app.has_loop(&t.tag)) {
-            self.goes_round(cx, id, now, own.as_ref().map(|o| &o.info));
+            self.goes_round(cx, id, now, own.as_ref().map(|o| &o.info), held);
             return;
         }
         let Some(own) = own else {
             self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
             self.repeats(cx, id, project);
             if let Some(now) = now.as_ref().filter(|_| looping) {
-                self.new_round(cx, id, now);
-                self.kind(cx, id, now, None, held);
+                self.goes_round(cx, id, now, None, held);
                 return;
             }
             let again = now.as_ref().is_some_and(|now| take(cx, id, now, None));

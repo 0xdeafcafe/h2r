@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 
 use scenario_edit::fixture::META_FILE;
-use sound_edit::Target;
+use sound_edit::{Target, When};
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
 use sound_edit::{SoundDoc, Wave};
 
@@ -473,7 +473,7 @@ fn loop_file(app: &App, path: &str) -> ::workspace::loop_file::LoopFile {
 fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
     let t = Temp::new("new-loop");
     let mut app = app_on(&t, sound_map());
-    let into = |track, alternate| Some(Looping { track, alternate });
+    let into = |track, alternate| Some(Looping::track(track, alternate));
     let hum = Target { looping: into(0, false), ..Target::new(r"sounds\hum") };
     let make = |app: &mut App, target: Target, name: &str, marked: Option<Loop>| {
         let path = file(&t, name, 1000, 6400);
@@ -504,7 +504,7 @@ fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
     assert_eq!([r"sounds\hum_start", r"sounds\hum_loop", r"sounds\hum_end"].map(|p| lengths(&app, p)), [640, 2560, 3200]);
     let takes = app.mix_takes(id);
     assert_eq!((takes.count, takes.adds, takes.saved.as_ref()), (1, true, Some(&saved.path)));
-    assert_eq!(takes.places.iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["1", "1, a new alternate", "One more"]);
+    assert_eq!(takes.places.iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["Track 1", "Track 1, a new alternate", "One more track", "One more now and then"]);
 
     // An alternate, another track and another take, each saved by itself. A
     // start that is taken away goes, and the others stay.
@@ -529,9 +529,112 @@ fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
     let place = |kind: content::package::Kind| items.iter().rposition(|i| i.kind == kind).unwrap();
     assert!(place(content::package::Kind::Tag) > place(content::package::Kind::Sound));
     app.dispatch(Action::CloseDoc(Doc::Sound(id)));
-    let again = app.mix_open_new_loop(r"sounds\hum", Looping { track: 0, alternate: true }, 0).unwrap();
+    let again = app.mix_open_new_loop(r"sounds\hum", Looping::track(0, true), 0).unwrap();
     assert_eq!(mix(&app, again).title(), "hum alternate");
-    assert!(app.mix_open_new_loop(r"sounds\hum", Looping { track: 2, alternate: false }, 0).unwrap_err().contains("no looping sound"));
+    assert!(app.mix_open_new_loop(r"sounds\hum", Looping::track(2, false), 0).unwrap_err().contains("no looping sound"));
+}
+
+/// A sound of `marked` made and saved into `target`, and its document.
+fn save_into(app: &mut App, t: &Temp, target: Target, marked: Option<Loop>) -> (u64, Result<PathBuf, String>) {
+    let path = file(t, "a.wav", 1000, 6400);
+    let id = open(app, &path);
+    edit(app, id, Edit::Target(Some(target)));
+    if marked.is_some() {
+        edit(app, id, Edit::Repeat(marked));
+    }
+    (id, app.mix_save(id, None).map(|saved| saved.path))
+}
+
+const WHOLE: Option<Loop> = Some(Loop { from: 0, to: 6400 });
+
+#[test]
+fn a_detail_and_a_way_out_are_one_sound_each_and_are_taken_out_again() {
+    let t = Temp::new("loop-detail");
+    let mut app = app_on(&t, sound_map());
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sounds\hum") };
+    let drip = Target { every: Some([2.0, 4.0]), when: Some(When::Usual), ..into(Looping::detail(0)) };
+    let why = save_into(&mut app, &t, drip.clone(), None).1.unwrap_err();
+    assert!(why.contains("a track of it is saved first"), "{why}");
+    save_into(&mut app, &t, into(Looping::track(0, false)), WHOLE).1.unwrap();
+    let why = save_into(&mut app, &t, into(Looping::way_out(0)), None).1.unwrap_err();
+    assert!(why.contains("no alternate"), "{why}");
+    save_into(&mut app, &t, into(Looping::track(0, true)), WHOLE).1.unwrap();
+
+    // Neither needs a loop marked.
+    let path = save_into(&mut app, &t, into(Looping::way_out(0)), None).1.unwrap();
+    assert!(path.ends_with("sources/music/sounds/hum/track0-way-out-0.mix.yaml"), "{}", path.display());
+    let (id, path) = save_into(&mut app, &t, drip, None);
+    let path = path.unwrap();
+    assert!(path.ends_with("sources/music/sounds/hum/detail0-0.mix.yaml"), "{}", path.display());
+    let made = loop_file(&app, r"sounds\hum");
+    assert_eq!(made.sound("tracks[0].sound_alternate_transition_out"), Some(r"sounds\hum_alternate_out"));
+    assert_eq!((made.rows("detail_sounds"), made.sound("detail_sounds[0].sound")), (1, Some(r"sounds\hum_detail1")));
+    assert_eq!(made.pair("detail_sounds[0].random_period_bounds"), Some([2.0, 4.0]));
+    assert_eq!(made.get("detail_sounds[0].flags").and_then(|v| v.as_u64()), Some(1));
+    let takes = app.mix_takes(id);
+    assert_eq!((takes.count, takes.every, takes.when, takes.saved.as_ref()), (1, [2.0, 4.0], When::Usual, Some(&path)));
+    let places: Vec<&str> = takes.places.iter().map(|p| p.1.as_str()).collect();
+    let all = ["Track 1", "Track 1, alternate", "Track 1, out of the alternate", "One more track", "Now and then: hum_detail1", "One more now and then"];
+    assert_eq!(places, all);
+
+    // Taken out, its row is the next one's, which is heard as a new one is.
+    app.mix_loop_out(id).unwrap();
+    assert_eq!(mix(&app, id).project().target, None);
+    let made = loop_file(&app, r"sounds\hum");
+    assert_eq!((made.rows("detail_sounds"), made.sound("detail_sounds[0].sound")), (1, None));
+    assert!(app.mix_loop_out(id).is_err(), "it goes nowhere now");
+    save_into(&mut app, &t, into(Looping::detail(0)), None).1.unwrap();
+    let made = loop_file(&app, r"sounds\hum");
+    assert_eq!((made.rows("detail_sounds"), made.pair("detail_sounds[0].random_period_bounds")), (1, Some([5.0, 15.0])));
+    assert_eq!(made.get("detail_sounds[0].flags").and_then(|v| v.as_u64()), Some(0));
+    let package = crate::app::package_doc::loaded(&app.data_root(), "scratch").unwrap();
+    assert!(::workspace::check_package(&package).is_empty());
+}
+
+#[test]
+fn a_looping_sound_of_the_level_is_given_what_it_has_not_by_patches() {
+    let t = Temp::new("level-loop");
+    let mut app = app_on(&t, crate::api::lsnd::tests::music_map());
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sound\music\test_loop") };
+    let patches = |app: &App| {
+        let all = app.patches_read("scratch").unwrap();
+        all.into_iter().filter(|p| p.tag.starts_with("lsnd:")).collect::<Vec<_>>()
+    };
+    save_into(&mut app, &t, into(Looping::track(0, true)), WHOLE).1.unwrap();
+    let made = patches(&app);
+    assert_eq!(made.len(), 1, "its track is there, and is told of one sound");
+    assert!(made[0].block.is_empty());
+    assert_eq!(made[0].set.iter().map(|l| (l.path.as_str(), l.value.as_str())).collect::<Vec<_>>(), [("tracks[0].sound_alternate_loop", Some(r"snd!:sounds\music\test_loop_alternate_loop"))]);
+    save_into(&mut app, &t, into(Looping::way_out(0)), None).1.unwrap();
+    save_into(&mut app, &t, into(Looping::track(1, false)), WHOLE).1.unwrap();
+    let (id, saved) = save_into(&mut app, &t, Target { when: Some(When::Alternate), ..into(Looping::detail(0)) }, None);
+    saved.unwrap();
+    let made = patches(&app);
+    // The rows are there before what is in them is set.
+    assert_eq!(made.len(), 2);
+    assert_eq!(made[0].block.iter().map(|b| b.path.as_str()).collect::<Vec<_>>(), ["tracks", "detail_sounds"]);
+    let value = |made: &[::workspace::patches::Patch], path: &str| made[1].set.iter().find(|l| l.path == path).map(|l| l.value.clone());
+    assert_eq!(value(&made, "tracks[0].sound_alternate_transition_out").unwrap(), r"snd!:sounds\music\test_loop_alternate_out");
+    assert_eq!(value(&made, "tracks[1].sound_loop").unwrap(), r"snd!:sounds\music\test_loop_track2_loop");
+    assert_eq!(value(&made, "tracks[1].fade_out").unwrap().as_f64(), Some(0.2));
+    assert_eq!(value(&made, "detail_sounds[0].sound").unwrap(), r"snd!:sounds\music\test_loop_detail1");
+    assert_eq!(value(&made, "detail_sounds[0].flags").unwrap().as_u64(), Some(2));
+    assert_eq!(value(&made, "tracks[0].sound_loop"), None, "what it has is left alone");
+    assert_eq!(app.mix_takes(id).when, When::Alternate);
+
+    app.mix_loop_out(id).unwrap();
+    assert!(value(&patches(&app), "detail_sounds[0].sound").unwrap().is_null());
+
+    // Rows that another patch adds would move these.
+    let mut other = made[0].clone();
+    (other.id, other.label) = ("p-0900".to_owned(), None);
+    app.patches_edit("scratch", |list| {
+        list.push(other);
+        Ok(())
+    })
+    .unwrap();
+    let why = save_into(&mut app, &t, into(Looping::detail(0)), None).1.unwrap_err();
+    assert!(why.contains("patch p-0900: revert that first"), "{why}");
 }
 
 #[test]

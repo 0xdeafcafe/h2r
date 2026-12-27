@@ -411,7 +411,7 @@ fn sound(cx: &mut Cx<'_, '_>, id: TagId, looping: bool, room: [f32; 2]) {
             }
             if let Some(_list) = menu::popup(ui, ROUNDS) {
                 for (n, round) in all.iter().enumerate() {
-                    if MenuRow::new(&format!("tag-preview-round-{n}"), &format!("Track {}", round.name)).does("Opens this track of the looping sound").icon(Icon::Wave).show(ui) {
+                    if MenuRow::new(&format!("tag-preview-round-{n}"), &round.name).does("Opens this part of the looping sound").icon(Icon::Wave).show(ui) {
                         cx.actions.push(open(round.into));
                     }
                 }

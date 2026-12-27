@@ -7,10 +7,10 @@
 //! <name>-<take>.mix/       the sounds it plays, as they came
 //! ```
 //!
-//! A track of a looping sound the open level has is written over a part at a
-//! time, each as below, and its document is `track<n>-<take>.mix.yaml` in
-//! `sources/music/<its path>/`. One that no level has is a looping sound of
-//! the package's own (`new_loop`).
+//! One that goes into a looping sound is saved a part at a time, each as below
+//! (`loop_save`), and its document is in `sources/music/<its path>/`:
+//! `track<n>-<take>.mix.yaml`, `track<n>-alternate-<take>.mix.yaml`,
+//! `track<n>-way-out-<take>.mix.yaml` or `detail<n>-<take>.mix.yaml`.
 //!
 //! A sound the open level has is written over (`app::sound_replace`), in
 //! `sources/sounds/<name>/`. Any other is a sound of the package's own
@@ -25,7 +25,7 @@ use sound_edit::{Permutation, SoundDoc, Target};
 use tags::repo::TagKey;
 
 use super::super::audition::sound_named;
-use super::super::music::{LSND, SND, write_file};
+use super::super::music::{SND, write_file};
 use super::super::sound_replace::{NewTake, Placing, take_file};
 use super::super::{App, package_doc};
 use super::Takes;
@@ -107,8 +107,13 @@ impl App {
     /// Where the document of the parts `target` says is kept, in a package.
     pub(super) fn loop_file(target: &Target) -> String {
         let into = target.looping.unwrap_or_default();
-        let which = if into.alternate { "-alternate" } else { "" };
-        format!("sources/music/{}/track{}{which}-{}.mix.yaml", target.tag.replace('\\', "/"), into.track, target.permutation)
+        let which = match into.detail {
+            Some(n) => format!("detail{n}"),
+            None if into.way_out => format!("track{}-way-out", into.track),
+            None if into.alternate => format!("track{}-alternate", into.track),
+            None => format!("track{}", into.track),
+        };
+        format!("sources/music/{}/{which}-{}.mix.yaml", target.tag.replace('\\', "/"), target.permutation)
     }
 
     /// The document the parts `target` says were last made with, in the
@@ -118,34 +123,10 @@ impl App {
     }
 
     /// [`Self::loop_saved`] in `package`.
-    fn loop_saved_in(&self, package: &str, target: &Target) -> Option<PathBuf> {
+    pub(super) fn loop_saved_in(&self, package: &str, target: &Target) -> Option<PathBuf> {
         let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(package);
         let path = dir.join(Self::loop_file(target));
         path.is_file().then_some(path)
-    }
-
-    /// Saves sound `id` over the sounds of a looping one: its start, its loop
-    /// and its end.
-    fn mix_save_loop(&mut self, id: u64, target: &Target, package: Option<&str>) -> Result<Saved, String> {
-        if !self.has_loop(&target.tag) {
-            return self.mix_save_new_loop(id, target, package);
-        }
-        let goes = self.loop_goes(id, target)?;
-        let parts = self.mixes.get_mut(id)?.parts().ok_or("the loop could not be made")?;
-        // What a sound can't have is refused before the first is written.
-        let mut takes = Vec::new();
-        for (part, sound, _) in &goes {
-            takes.push(self.loop_take(part, *sound, target.permutation)?);
-        }
-        let package = self.save_package(package)?;
-        for ((_, sound, wave), take) in goes.into_iter().zip(takes) {
-            self.sound_replace_with(sound, 0, take, NewTake { wave, edits: Vec::new(), placing: None }, Some(&package))?;
-        }
-        let dir = super::super::sound_replace::package_dir_in(&self.data_root(), &package)?;
-        let path = dir.join(Self::loop_file(target));
-        self.mix_write(id, &package, &dir, &path)?;
-        self.mix_written(id, &package, &path)?;
-        Ok(Saved { package, tag: target.tag.clone(), path, duration_ms: parts.body.duration_ms(), clipped: parts.clipped })
     }
 
     /// Sound `id` is what the document at `path` of `package` has.
@@ -256,20 +237,14 @@ impl App {
     /// The takes of the sound that sound `id` goes into: the level's with
     /// those the package adds that a save of it goes to, or those of a sound
     /// of the package's own, which has none before its first save. A looping
-    /// sound's are its loop's, and one of the level's has those it came with.
+    /// sound's are its loop's.
     pub fn mix_takes(&mut self, id: u64) -> Takes {
         let Ok(mix) = self.mixes.get(id) else { return Takes::default() };
         let Some(target) = mix.project().target.clone() else { return Takes::default() };
-        let of_level = target.looping.is_some() && self.has_loop(&target.tag);
-        if of_level {
-            let count = self.mix_own(id).and_then(|own| own.info.ranges.first().map(Vec::len));
-            return Takes { count: count.unwrap_or(0), ..Takes::default() };
-        }
-        let Ok(mix) = self.mixes.get(id) else { return Takes::default() };
         let package = self.patch_package(mix.package.as_deref());
         let map = self.shown_map_name().unwrap_or_default();
         // Asked every frame: read once until a package changes.
-        let key = format!("{}|{package}|{map}|{}|{:?}|{}|{}", self.package_sets.rev(), target.tag, target.looping, target.range, target.permutation);
+        let key = format!("{}|{}|{package}|{map}|{}|{:?}|{}|{}", self.package_sets.rev(), self.shown_tags().rev(), target.tag, target.looping, target.range, target.permutation);
         if let Some((k, takes)) = &mix.takes
             && *k == key
         {
@@ -277,8 +252,8 @@ impl App {
         }
         let takes = match sound_named(self.shown_tags(), &target.tag) {
             _ if target.looping.is_some() => {
-                let (count, places) = self.new_loop_takes(&package, &target);
-                Takes { count, adds: true, saved: self.loop_saved_in(&package, &target), places }
+                // Of one that can't be saved into, what the level has.
+                self.mix_loop_takes(&package, &target).unwrap_or_else(|_| self.level_loop_takes(&target))
             }
             Some(tag) => {
                 let has = self.sound_takes_with(tag, &package).ok();
@@ -286,16 +261,16 @@ impl App {
                 Takes {
                     count: has.and_then(|has| has.get(target.range).copied()).unwrap_or(0),
                     adds: true,
-                    places: Vec::new(),
                     saved: whole.and_then(|tag| self.saved_in(&package, &tag, target.range, target.permutation)),
+                    ..Takes::default()
                 }
             }
             None => match self.new_sound(&package, &target.tag).ok().flatten() {
                 Some(sound) => Takes {
                     count: sound.takes(),
                     adds: true,
-                    places: Vec::new(),
                     saved: sound.has(target.permutation).map(|file| mix_beside(&sound.dir.join(file))).filter(|p| p.is_file()),
+                    ..Takes::default()
                 },
                 None => Takes::default(),
             },

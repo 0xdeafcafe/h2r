@@ -2,7 +2,7 @@
 
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
-Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,ears,files,look,looping,new_loop,open,play,record,save}.rs`, `crates/platform/audio/src/input.rs` (`Microphone`), `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
+Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,ears,files,look,loop_save,looping,open,play,record,save}.rs`, `crates/platform/audio/src/input.rs` (`Microphone`), `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
 Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
 Switch: none.
 
@@ -124,13 +124,13 @@ loop marked, and Save cuts it there again.
 
 | Part | Is |
 |---|---|
-| Open one | **Edit on tracks** in its tag's Preview pane, which asks which track when there are several, or **Edit its start, loop and end on the Sound screen** in the Music window |
+| Open one | **Edit on tracks** in its tag's Preview pane, which asks which part when there are several, or **Edit its start, loop and end on the Sound screen** in the Music window |
 | Goes round from, Up to | Where the loop starts and ends: the part that repeats. Dragged on the ruler, typed here, or I and O |
 | **Go round this**, in Change | Makes the stretch the loop |
 | Blend | How many ms of the loop's end turn into its start. It hides a jump |
 | The join | The last 5 ms of the loop beside its first 5 ms, sample by sample, as they are saved, and whether it clicks there |
 | **Hear the join** | The end of the loop into its start, 1.5 s of each, over and over. A change is heard while it plays |
-| Track, in Goes into | Which track, and whether it is the alternate: what a script of the level turns the sound to |
+| Part, in Goes into | Which part of the looping sound this is ([Its parts](#its-parts)) |
 | Start is, Loop is, End is | The sounds the parts are saved over |
 
 The loop is saved in whole blocks of 64 samples, which is what the game's
@@ -138,9 +138,9 @@ codec has, so its end moves by up to 32.
 
 | Refused | Because |
 |---|---|
-| Sound before the loop when the track has no start, or after it when it has no end | There is no sound to save it over. Mark the loop from the very start or up to the end, or give the track one on its tag first |
 | Two different parts whose sound is the same one | One would be written over the other |
 | A looping sound of another level | It is saved over in its own level. Open that one first |
+| A part of a looping sound whose rows another change of the package adds or takes away | Which row is which would be a guess. Revert that change first |
 
 A new one is made of any sound with its loop marked:
 
@@ -148,13 +148,51 @@ A new one is made of any sound with its loop marked:
 |---|---|
 | **It goes round** | Makes the new sound a looping one. It is there once a part is marked |
 | New sound | Its path. Its parts are sounds of the package called `<path>_start`, `<path>_loop` and `<path>_end` |
-| Track | Once it is saved: which of its tracks this is, a track's alternate, or **One more**. The game plays three tracks of a looping sound |
+| Part | Once it is saved: which part of it this is, or one more |
 | Take | Which take of the loop. **One more** adds one |
 
 With nothing before or after the loop it has no start or no end. Stopped, the
 loop fades out over a fifth of a second while the end plays. The game plays it
 where something names it: a Sound clip of a cinematic, a script, or a tag with
 a looping sound in it.
+
+### Its parts
+
+A looping sound of the level and one of the package are given parts in the
+same way. The sound in front goes into one of them:
+
+```text
+ track 1    start  [ loop ]  end         as it usually goes
+              |        ^
+   a script   v        |  way out
+ alternate  start  [ loop ]  end
+ track 2, track 3   the same, all at once
+ now and then       drip ........ drip .... drip
+```
+
+| Part | Is |
+|---|---|
+| Track 1, 2, 3 | A start, a loop and an end. The game plays three tracks of a looping sound at once |
+| Track 1, alternate | The same three, for when a script of the level turns the sound to its alternate. Its start is the way in |
+| Track 1, out of the alternate | One sound, played as the track goes back to its usual loop |
+| Now and then | One sound of no track, heard again and again after a wait |
+| One more track, a new alternate, a new way out, One more now and then | A part it does not have. Save makes it |
+
+One sound needs no loop marked: all of it is saved. These say how one that is
+heard now and then goes:
+
+| Field | Is |
+|---|---|
+| Once in, And up to | The shortest and the longest it waits, in seconds. A new one waits 5 to 15 |
+| Heard | Always, not in the alternate, or only in it |
+| **Take it out** | The looping sound no longer plays it. Also for a way out. The sound itself stays in the package, and the tracks here stay open |
+
+A part that has no sound is a new sound of the package, called
+`<path>_alternate_loop`, `<path>_track2_start`, `<path>_detail1` and so on. For
+a looping sound in the game's `sound` folder it is in `sounds`. It is heard as
+the loop's other sounds are until its Kind and distances say otherwise. The
+looping sound of the level is told of it by changes in the package, called
+**Sounds of** and its path. Reverting those takes all the added parts out.
 
 ## Recording
 
@@ -235,8 +273,9 @@ and the pane says so.
 
 A looping sound's parts are each saved so, as the finished takes of their own
 sounds, and its tracks are in `sources/music/<path>/track<n>-<take>.mix.yaml`,
-with `-alternate` after the track for that one. A new looping sound's parts are
-new sounds, and its own tag is `sounds/<name>.lsnd.yaml`.
+with `-alternate` or `-way-out` after the track for those, and
+`detail<n>-<take>.mix.yaml` for one that is heard now and then. A new looping
+sound's parts are new sounds, and its own tag is `sounds/<name>.lsnd.yaml`.
 
 A take of a pitch range past the first is `<name>-pitch<n>-<take>`.
 
@@ -299,7 +338,6 @@ can undo ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
 
 ## Not here
 
-The tracks of a looping sound together, their flags and fades, its detail
-sounds and what plays on the way to and from the alternate are the
+All of a looping sound together, and the flags and fades of its tracks, are the
 [Music window's](../rich-editors.md#music-looping-sounds). The mouth that goes with a line is made again when the take is saved, and drawn by
 hand on [Lips](../lips.md), beside the sound's wave.

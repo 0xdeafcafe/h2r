@@ -20,6 +20,8 @@ pub const EXTENSION: &str = ".lsnd.yaml";
 /// The tracks the engine plays of one (`sim_sound::looping::TRACKS`).
 pub const MOST_TRACKS: usize = 3;
 pub const TRACKS: &str = "tracks";
+/// The sounds heard now and then while it plays.
+pub const DETAILS: &str = "detail_sounds";
 /// The sounds of a track in the order of the engine's segments
 /// (`sim_sound::looping::Segment`).
 pub const SOUNDS: [&str; 7] = [
@@ -100,7 +102,26 @@ impl LoopFile {
         }
     }
 
-    /// Leaves the field at `path` as a new tag has it.
+    /// The fields it sets, in their order.
+    pub fn fields(&self) -> impl Iterator<Item = (&str, &Value)> {
+        let fields = self.0.get(FIELDS).and_then(Value::as_mapping);
+        fields.into_iter().flatten().filter_map(|(path, value)| Some((path.as_str()?, value)))
+    }
+
+    /// The two numbers it sets the field at `path` to.
+    pub fn pair(&self, path: &str) -> Option<[f64; 2]> {
+        match self.get(path)?.as_sequence()?.as_slice() {
+            [a, b] => Some([a.as_f64()?, b.as_f64()?]),
+            _ => None,
+        }
+    }
+
+    /// Has the field at `path` name no tag.
+    pub fn put_none(&mut self, path: &str) {
+        self.put(path, Value::Null);
+    }
+
+    /// Leaves the field at `path` as it is without this file.
     pub fn leave(&mut self, path: &str) {
         if let Some(Value::Mapping(fields)) = self.0.get_mut(FIELDS) {
             fields.remove(path);
@@ -135,8 +156,14 @@ mod tests {
         assert_eq!((back.rows(TRACKS), back.sound("tracks[1].sound_loop")), (2, Some(r"sounds\hum_loop")));
         assert_eq!(back.get("flags").and_then(Value::as_u64), Some(4));
         assert_eq!(back.get("tracks[0].gain").and_then(Value::as_f64), Some(-3.0));
+        file.put_none("tracks[1].sound_loop");
+        assert_eq!((file.sound("tracks[1].sound_loop"), file.get("tracks[1].sound_loop").is_some()), (None, true));
         file.leave("tracks[1].sound_loop");
-        assert_eq!(file.sound("tracks[1].sound_loop"), None);
+        assert_eq!(file.get("tracks[1].sound_loop"), None);
+        file.put("distance_bounds", vec![1.0, 20.0]);
+        assert_eq!(file.pair("distance_bounds"), Some([1.0, 20.0]));
+        let fields: Vec<&str> = file.fields().map(|f| f.0).collect();
+        assert_eq!(fields, ["flags", "tracks[0].gain", "tracks[1].fade_out", "distance_bounds"]);
     }
 
     #[test]

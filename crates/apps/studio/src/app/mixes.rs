@@ -18,7 +18,7 @@ mod files;
 mod look;
 mod looping;
 #[cfg(feature = "native")]
-mod new_loop;
+mod loop_save;
 mod open;
 mod play;
 mod record;
@@ -34,7 +34,7 @@ use map::TagId;
 use sound_edit::mixdown::GAME_RATES;
 use sound_edit::project::{Clip, Clipboard, On, Selection};
 use sound_edit::spectrogram::View;
-use sound_edit::{Audio, History, Loading, Looping, Mixer, Pool, Project, Wave};
+use sound_edit::{Audio, History, Loading, Looping, Mixer, Pool, Project, Wave, When};
 use timeline::host_clock::Instant;
 
 use super::shell::Doc;
@@ -79,6 +79,9 @@ pub enum MixAction {
     /// A sound of a package, in front.
     Item { package: String, source: String },
     Save(u64),
+    /// Takes the detail or the way out that the sound goes into out of its
+    /// looping sound.
+    LoopOut(u64),
     /// A change of the document. `run` names a drag, which is one step.
     Edit { mix: u64, edit: Box<Edit>, run: Option<u64> },
     /// The drag is let go of with Escape.
@@ -137,9 +140,13 @@ pub struct Takes {
     pub adds: bool,
     /// The document the take it goes into was last saved with.
     pub saved: Option<PathBuf>,
-    /// What a looping sound of the package's own has a place for, in words:
-    /// its tracks, their alternates and one track more.
+    /// What a looping sound has and what it has a place for, in words: its
+    /// tracks, their alternates and the ways out of them, its details, and
+    /// one more of each.
     pub places: Vec<(Looping, String)>,
+    /// How often a detail of one is heard, seconds, and when.
+    pub every: [f64; 2],
+    pub when: When,
 }
 
 /// Where a file that is being read goes.
@@ -274,8 +281,11 @@ impl Mix {
                     if into.track > 0 {
                         name.push_str(&format!(" track {}", into.track + 1));
                     }
-                    if into.alternate {
-                        name.push_str(" alternate");
+                    match into.detail {
+                        Some(n) => name.push_str(&format!(" now and then {}", n + 1)),
+                        None if into.way_out => name.push_str(" out of the alternate"),
+                        None if into.alternate => name.push_str(" alternate"),
+                        None => {}
                     }
                 }
                 if t.permutation == 0 { name } else { format!("{name} {}", t.permutation + 1) }
@@ -611,6 +621,7 @@ impl App {
             MixAction::Loop { tag, into, take } => self.mix_open_loop(tag, into, take).map(drop),
             MixAction::Item { package, source } => self.mix_open_item(&package, &source).map(drop),
             MixAction::Save(id) => self.mix_save(id, None).map(|saved| self.info(saved.line())),
+            MixAction::LoopOut(id) => self.mix_loop_out(id),
             MixAction::Edit { mix, edit, run } => self.mix_edit(mix, *edit, run).map(drop),
             MixAction::PutBack { mix, run } => self.mixes.get_mut(mix).map(|m| m.put_back(run)),
             MixAction::Import { mix, file, track, at } => self.mix_import(mix, &file, track, at),

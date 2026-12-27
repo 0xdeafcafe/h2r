@@ -241,11 +241,13 @@ fn a_looping_sound_is_saved_a_part_over_each_of_its_sounds() {
     call(api, app, m::MIX_MARK, json!({"op": "blend", "ms": 50}));
     let e = api.call(app, m::MIX_SAVE, json!({"package": "mine"})).unwrap_err();
     assert!(e.message.contains("one would be written over the other"), "{e}");
-    // With no start of its own, what is before the loop has nowhere to go.
-    call(api, app, m::LSND_SET, json!({"tag": tag, "track": 0, "field": "in", "value": null}));
-    let e = api.call(app, m::MIX_SAVE, json!({"package": "mine"})).unwrap_err();
-    assert!(e.message.contains("before the loop"), "{e}");
     assert!(!t.path("data/packages/mine/sources").exists(), "nothing is written by a save that is refused");
+    // With no start of its own, what is before the loop is a new sound.
+    call(api, app, m::LSND_SET, json!({"tag": tag, "track": 0, "field": "in", "value": null}));
+    call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
+    let start = r"snd!:sounds\music\test_loop_start";
+    let told = |app: &App| app.patches_read("mine").unwrap().iter().flat_map(|p| p.set.clone()).any(|l| l.path == "tracks[0].sound_in" && l.value == start);
+    assert!(told(app));
     call(api, app, m::MIX_RANGE, json!({"op": "delete", "from": 0, "to": 38_400}));
     // The mark went with the sound it is on.
     assert_eq!(call(api, app, m::MIX_READ, json!({}))["project"]["loop"], json!({"from": 0, "to": 38_400}));
@@ -254,6 +256,19 @@ fn a_looping_sound_is_saved_a_part_over_each_of_its_sounds() {
     assert!(file.ends_with("sources/music/sound/music/test_loop/track0-0.mix.yaml"), "{file}");
     assert!(std::path::Path::new(file).is_file());
     assert_eq!(call(api, app, m::MIX_READ, json!({}))["unsaved"], false);
+    assert!(!told(app), "the start that was only the package's goes with what was in it");
+
+    // A sound heard now and then, saved, opened again and taken out.
+    let v = call(api, app, m::MIX_TARGET, json!({"looping": {"detail": 0}, "every": [1, 3], "when": "usual"}));
+    assert_eq!((&v["takes"], &v["every"], &v["when"]), (&json!(0), &json!([1.0, 3.0]), &json!("usual")), "{v}");
+    let id = v["mix"].clone();
+    call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
+    let v = call(api, app, m::MIX_OPEN, json!({"tag": tag, "detail": 0}));
+    assert_eq!(v["mix"], id);
+    let e = api.call(app, m::MIX_TARGET, json!({"looping": {"track": 0}})).unwrap_err();
+    assert!(e.message.contains("every and when are of a looping sound's detail"), "{e}");
+    let v = call(api, app, m::MIX_TARGET, json!({"remove": true}));
+    assert_eq!((&v["target"], &v["changed"]), (&Value::Null, &json!(true)));
 }
 
 #[test]

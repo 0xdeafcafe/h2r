@@ -16,7 +16,7 @@ use super::super::App;
 use super::super::art_reads::is_reading;
 use super::super::audition::wave_of;
 use super::super::tag_doc::TagDoc;
-use super::Mix;
+use super::{Mix, Takes};
 use super::open::{key_of, leaf};
 
 /// What is before a document's loop, the loop and what is after it, each as
@@ -35,7 +35,15 @@ pub const PARTS: [&str; 3] = ["Start", "Loop", "End"];
 /// (`defs/lsnd.txt`).
 const TRACKS: u32 = 0x1c;
 const TRACK_LEN: u32 = 0x58;
-const MOST_TRACKS: u32 = 64;
+/// The rows of a list that are read at most.
+const MOST_ROWS: u32 = 64;
+/// What a track plays as its alternate goes back to what it usually plays.
+const WAY_OUT: u32 = 0x48;
+/// Where the details of a looping sound are in it, how long one is, and where
+/// its sound is in it.
+const DETAILS: u32 = 0x24;
+const DETAIL_LEN: u32 = 0x34;
+const DETAIL_SOUND: u32 = 4;
 /// Where the start, the loop and the end are in a track: as it usually goes,
 /// and the alternate.
 const PIECES: [[u32; 3]; 2] = [[0x14, 0x1c, 0x24], [0x40, 0x2c, 0x34]];
@@ -44,13 +52,15 @@ const PIECES: [[u32; 3]; 2] = [[0x14, 0x1c, 0x24], [0x40, 0x2c, 0x34]];
 #[cfg(feature = "native")]
 const ROUNDED: usize = BLOCK / 2;
 
-/// One thing a looping sound plays round and round.
+/// One thing a looping sound plays: round and round, or the one sound of a
+/// way out or a detail.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Round {
     pub into: Looping,
     /// It in a word or two: which track, and whether it is the alternate.
     pub name: String,
-    /// [`PARTS`]' sounds. A track need not have a start or an end.
+    /// [`PARTS`]' sounds, the one sound as the loop. A track need not have a
+    /// start or an end.
     pub pieces: [Option<TagId>; 3],
 }
 
@@ -62,26 +72,34 @@ fn word(doc: &TagDoc, tag: TagId, at: u32) -> Option<u32> {
 pub fn rounds(doc: &TagDoc, tag: TagId) -> Vec<Round> {
     let Some(lsnd) = doc.tag(tag).filter(|t| t.group.0 == *b"lsnd") else { return Vec::new() };
     let head = |at: u32| word(doc, tag, lsnd.address + at).unwrap_or(0);
-    let (count, tracks) = (head(TRACKS).min(MOST_TRACKS), head(TRACKS + 4));
+    let (count, tracks) = (head(TRACKS).min(MOST_ROWS), head(TRACKS + 4));
+    let sound = |at: u32| word(doc, tag, at + 4).map(TagId).filter(|&s| doc.tag(s).is_some_and(|t| t.group.0 == *b"snd!"));
     let mut out = Vec::new();
     for n in 0..count {
         let track = tracks + n * TRACK_LEN;
+        let name = word(doc, tag, track).filter(|&id| id != 0).and_then(|id| doc.string(id).map(str::to_owned));
+        let named = match name {
+            Some(name) => format!("Track {}, {name}", n + 1),
+            None => format!("Track {}", n + 1),
+        };
         for (alternate, pieces) in [false, true].into_iter().zip(PIECES) {
-            let sound = |at: u32| word(doc, tag, track + at + 4).map(TagId).filter(|&s| doc.tag(s).is_some_and(|t| t.group.0 == *b"snd!"));
+            let sound = |at: u32| sound(track + at);
             let pieces = pieces.map(sound);
             if pieces[1].is_none() {
                 continue;
             }
-            let name = word(doc, tag, track).filter(|&id| id != 0).and_then(|id| doc.string(id).map(str::to_owned));
-            let mut words = match name {
-                Some(name) => format!("{}, {name}", n + 1),
-                None => format!("{}", n + 1),
-            };
-            if alternate {
-                words.push_str(", alternate");
-            }
-            out.push(Round { into: Looping { track: n as usize, alternate }, name: words, pieces });
+            let name = if alternate { format!("{named}, alternate") } else { named.clone() };
+            out.push(Round { into: Looping::track(n as usize, alternate), name, pieces });
         }
+        if let Some(one) = sound(track + WAY_OUT) {
+            out.push(Round { into: Looping::way_out(n as usize), name: format!("{named}, out of the alternate"), pieces: [None, Some(one), None] });
+        }
+    }
+    let (count, details) = (head(DETAILS).min(MOST_ROWS), head(DETAILS + 4));
+    for n in 0..count {
+        let Some(one) = sound(details + n * DETAIL_LEN + DETAIL_SOUND) else { continue };
+        let name = doc.tag(one).map(|t| leaf(&t.name)).unwrap_or_default();
+        out.push(Round { into: Looping::detail(n as usize), name: format!("Now and then: {name}"), pieces: [None, Some(one), None] });
     }
     out
 }
@@ -131,7 +149,7 @@ impl Mix {
 
 impl App {
     /// The open level's looping sound called `path`.
-    fn loop_tag(&self, path: &str) -> Option<TagId> {
+    pub(super) fn loop_tag(&self, path: &str) -> Option<TagId> {
         self.shown_tags().tags().iter().find(|t| t.group.0 == *b"lsnd" && t.name.eq_ignore_ascii_case(path)).map(|t| t.id)
     }
 
@@ -145,9 +163,23 @@ impl App {
         let into = target.looping.ok_or("it does not go into a looping sound")?;
         let tag = self.loop_tag(&target.tag).ok_or_else(|| format!("the open level has no looping sound {}", target.tag))?;
         rounds(self.shown_tags(), tag).into_iter().find(|r| r.into == into).ok_or_else(|| {
-            let other = if into.alternate { "alternate loop" } else { "loop" };
-            format!("track {} of {} has no {other}", into.track + 1, target.tag)
+            let what = match into.detail {
+                Some(n) => return format!("{} has no detail {}", target.tag, n + 1),
+                None if into.way_out => "way out of the alternate",
+                None if into.alternate => "alternate loop",
+                None => "loop",
+            };
+            format!("track {} of {} has no {what}", into.track + 1, target.tag)
         })
+    }
+
+    /// The takes of what `target` says of a looping sound, and what else it
+    /// has, as the open level has it.
+    pub(super) fn level_loop_takes(&mut self, target: &Target) -> Takes {
+        let has = self.loop_round(target).ok().and_then(|round| round.pieces[1]);
+        let count = has.and_then(|sound| Some(self.sound_info(sound).ok()?.ranges.first()?.len()));
+        let all = self.loop_tag(&target.tag).map(|tag| rounds(self.shown_tags(), tag)).unwrap_or_default();
+        Takes { count: count.unwrap_or(0), places: all.into_iter().map(|r| (r.into, r.name)).collect(), ..Takes::default() }
     }
 
     /// Which take of a part's sound goes with take `take` of the loop: the
@@ -163,7 +195,8 @@ impl App {
 
     /// Opens a track of the open level's looping sound `tag`, in front: its
     /// start, its loop and its end, one after the other, or the document they
-    /// were last made with, when the package has one.
+    /// were last made with, when the package has one. A way out and a detail
+    /// are one sound.
     pub fn mix_open_loop(&mut self, tag: TagId, into: Looping, take: usize) -> Result<u64, String> {
         let whole = super::super::edit_lines::tag_ref(self.shown_tags(), tag).ok_or("the looping sound has no path in this level")?;
         let path = whole.split_once(':').map_or(whole.as_str(), |(_, p)| p).to_owned();
@@ -174,9 +207,19 @@ impl App {
             self.show_mix(open);
             return Ok(open);
         }
-        let round = self.loop_round(&target)?;
+        // What the package adds to it is in no round of the level's.
         if let Some(saved) = self.loop_saved(&target) {
             return self.mix_open(&saved);
+        }
+        let round = self.loop_round(&target)?;
+        if let (false, Some(sound)) = (into.goes_round(), round.pieces[1]) {
+            let wave = self.loop_wave(PARTS[1], sound, take);
+            if !wave.as_ref().is_err_and(|why| is_reading(why)) {
+                self.mixes.pieces.clear();
+            }
+            let id = self.mix_of(leaf(&path), (*wave?).clone(), &[], Some(target))?;
+            self.show_mix(id);
+            return Ok(id);
         }
         let mut parts = Vec::new();
         for (name, sound) in PARTS.into_iter().zip(round.pieces) {
@@ -251,33 +294,6 @@ impl App {
         let end = parts.end.clone().filter(|_| after as usize > ROUNDED);
         let none = Wave { channels: parts.body.channels, rate: parts.body.rate, pcm: vec![0; BLOCK * usize::from(parts.body.channels)] };
         Ok(Around { parts: [parts.start.clone(), Some(parts.body.clone()), end], none })
-    }
-
-    /// The parts of sound `id` with the sound each goes into. Refused, before
-    /// anything is written, when one of them has nowhere to go.
-    #[cfg(feature = "native")]
-    pub(super) fn loop_goes(&mut self, id: u64, target: &Target) -> Result<Vec<(&'static str, TagId, Wave)>, String> {
-        let round = self.loop_round(target)?;
-        let Around { parts, none } = self.loop_around(id)?;
-        let mut goes: Vec<(&str, TagId, Wave)> = Vec::new();
-        for ((name, sound), part) in PARTS.into_iter().zip(round.pieces).zip(parts) {
-            let Some(sound) = sound else {
-                if part.is_some() {
-                    let (what, fix) = if name == PARTS[0] { ("before", "Mark the loop from the very start") } else { ("after", "Mark the loop up to the end") };
-                    return Err(format!("there is sound {what} the loop, and track {} of {} has no {} for it. {fix}, or give the track one on its tag first", round.into.track + 1, target.tag, name.to_lowercase()));
-                }
-                continue;
-            };
-            if let Some(at) = goes.iter().position(|g| g.1 == sound) {
-                if part.as_ref().is_some_and(|p| *p == goes[at].2) {
-                    continue;
-                }
-                let path = self.shown_tags().tag(sound).map(|t| t.name.clone()).unwrap_or_default();
-                return Err(format!("the {} and another part are both {path}, so one would be written over the other. Give the track a sound of its own for it on its tag first", name.to_lowercase()));
-            }
-            goes.push((name, sound, part.unwrap_or_else(|| none.clone())));
-        }
-        Ok(goes)
     }
 }
 

@@ -1,7 +1,7 @@
 //! The Sound screen as a person works it: what stands in it, and what a
 //! press, a drag and a key do.
 
-use sound_edit::Wave;
+use sound_edit::{Looping, Target, Wave};
 use sound_edit::fx::Effect;
 use sound_edit::project::Clip;
 
@@ -30,8 +30,12 @@ fn key(h: &mut Headless, app: &mut App, key: Key) {
 
 /// `test` on the page of a second of sound.
 fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App, u64)) {
+    page_of([1440.0, 900.0], name, test);
+}
+
+fn page_of(size: [f32; 2], name: &str, test: impl FnOnce(&mut Headless, &mut App, u64)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut h = Headless::new(size, 1.0).unwrap();
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
@@ -260,7 +264,8 @@ fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
 
 #[test]
 fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
-    page("sound-new-loop", |h, app, id| {
+    // As tall as all of the pane.
+    page_of([1440.0, 2600.0], "sound-new-loop", |h, app, id| {
         let (tick, track) = ("pane-sound-properties>###sound-into-loops", "pane-sound-properties>###sound-into-round");
         assert!(h.scene.find(tick).is_err(), "nothing goes round yet");
         app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
@@ -272,6 +277,23 @@ fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
         app.mix_save(id, None).unwrap();
         frames(h, app, 3);
         assert!(h.scene.find(track).is_ok());
+
+        // A detail says how often it is heard, and is taken out once it is in.
+        let detail = Target { looping: Some(Looping::detail(0)), ..target(app) };
+        app.mix_edit(id, Edit::Target(Some(detail.clone())), None).unwrap();
+        frames(h, app, 3);
+        let out = "pane-sound-properties>###sound-into-remove";
+        for part in ["###sound-into-soonest", "###sound-into-latest", "###sound-into-when"] {
+            assert!(h.scene.find(&format!("pane-sound-properties>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find(out).is_err(), "nothing is saved there yet");
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        press(h, app, out);
+        assert!(app.mixes.get(id).unwrap().project().target.is_none());
+
+        app.mix_edit(id, Edit::Target(Some(detail)), None).unwrap();
+        frames(h, app, 3);
         press(h, app, tick);
         assert_eq!(target(app).looping, None);
     });

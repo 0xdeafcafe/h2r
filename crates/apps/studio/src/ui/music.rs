@@ -467,8 +467,9 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     controls::readout(ui, &format!("{path}  {length}  {source}"), None);
 
     let swap_item = ToolItem::new(Mark::Font(icon::FOLDER_OPEN), format!("music-swap-{i}-{p}"), "Swap for a WAV or FLAC file");
-    // The three that go together, one after the other.
-    let into = Looping { track: i, alternate: p >= 3 };
+    // The three that go together, one after the other, or the way out of the
+    // alternate by itself.
+    let into = if p == 5 { Looping::way_out(i) } else { Looping::track(i, p >= 3) };
     let tracks = ToolItem::new(Mark::Font(icon::SOUND), format!("music-tracks-{i}-{p}"), "Edit its start, loop and end on the Sound screen");
     let mut verbs = vec![swap_item, tracks];
     if swap.is_some() {
