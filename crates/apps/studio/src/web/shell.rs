@@ -60,11 +60,7 @@ pub fn memory() -> u64 {
     return u64::MAX;
 }
 
-/// The caches a map's pictures, models and sounds may be in, beside its own
-/// file.
-const SHARED_FILES: [&str; 3] = ["mainmenu.map", "shared.map", "single_player_shared.map"];
-
-/// The game's executable, beside them: the tables its materials and models
+/// The game's executable, beside the maps: the tables its materials and models
 /// are drawn with are in it (`web/src/halo2/studio/model.ts`, `EXECUTABLE`).
 pub const EXECUTABLE: &str = "default.xbe";
 
@@ -364,14 +360,15 @@ impl WebStudio {
     }
 
     /// The open map's files, the map first: what was `sent` of each, and
-    /// the shared caches of the disc that nothing was sent of.
+    /// the disc's other maps, of which nothing was. The document reads the
+    /// shared caches among them; a sky takes pieces of any.
     fn disc_bytes(&self, sent: Vec<(String, SentMap)>) -> DiscBytes {
         use hostfs::ReadOnly;
         let mut files: Vec<_> = sent.into_iter().map(|(name, map)| (name, map.size(), Some(map))).collect();
         let maps = self.editor.start().disc.iter().flat_map(|disc| &disc.maps);
         for map in maps {
             let name = map.file().to_ascii_lowercase();
-            if SHARED_FILES.contains(&name.as_str()) && !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
+            if !files.iter().any(|(n, ..)| n.eq_ignore_ascii_case(&name)) {
                 files.push((name, map.bytes, None));
             }
         }

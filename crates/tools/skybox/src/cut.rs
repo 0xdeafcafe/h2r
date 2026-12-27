@@ -30,13 +30,15 @@ pub struct Cutout {
 type Named = (String, String);
 
 /// Finds pieces, and keeps what it has read: opening a sky, drawing it and
-/// building it ask for the same ones.
-#[derive(Default)]
+/// building it ask for the same ones. What an open map does not have, or has
+/// and cannot be read, is kept as that; a map that did not open is asked for
+/// again. A clone has all of it, and reads on by itself.
+#[derive(Clone, Default)]
 pub struct Cutter {
-    models: BTreeMap<Named, Arc<Model>>,
-    looks: BTreeMap<Named, Option<Arc<Look>>>,
+    models: BTreeMap<Named, Result<Arc<Model>>>,
+    looks: BTreeMap<Named, Result<Option<Arc<Look>>>>,
     cuts: BTreeMap<GameCut, Arc<Cutout>>,
-    pictures: BTreeMap<Named, Arc<Picture>>,
+    pictures: BTreeMap<Named, Result<Arc<Picture>>>,
     meshes: BTreeMap<String, Arc<Mesh>>,
     own: BTreeMap<String, Arc<Picture>>,
     rounds: BTreeMap<String, Arc<Panorama>>,
@@ -91,32 +93,32 @@ impl Cutter {
     pub fn model(&mut self, sources: &mut dyn Sources, map: &str, path: &str) -> Result<Arc<Model>> {
         let name = (map.to_owned(), path.to_owned());
         if let Some(model) = self.models.get(&name) {
-            return Ok(model.clone());
+            return model.clone();
         }
-        let model = Arc::new(Model::read(sources.map(map)?, path)?);
+        let model = Model::read(sources.map(map)?, path).map(Arc::new);
         self.models.insert(name, model.clone());
-        Ok(model)
+        model
     }
 
     /// What `shader` draws in the sky; nothing when it has no pass there.
     pub fn look(&mut self, sources: &mut dyn Sources, map: &str, shader: &TagKey) -> Result<Option<Arc<Look>>> {
         let name = (map.to_owned(), shader.path.clone());
         if let Some(look) = self.looks.get(&name) {
-            return Ok(look.clone());
+            return look.clone();
         }
-        let look = Look::read(sources.map(map)?, shader)?.map(Arc::new);
+        let look = Look::read(sources.map(map)?, shader).map(|look| look.map(Arc::new));
         self.looks.insert(name, look.clone());
-        Ok(look)
+        look
     }
 
     pub fn picture(&mut self, sources: &mut dyn Sources, map: &str, bitmap: &TagKey) -> Result<Arc<Picture>> {
         let name = (map.to_owned(), bitmap.path.clone());
         if let Some(picture) = self.pictures.get(&name) {
-            return Ok(picture.clone());
+            return picture.clone();
         }
-        let picture = Arc::new(Picture::read(sources.map(map)?, bitmap)?);
+        let picture = Picture::read(sources.map(map)?, bitmap).map(Arc::new);
         self.pictures.insert(name, picture.clone());
-        Ok(picture)
+        picture
     }
 
     /// The piece `cut` names. Refused when this disc's is another.
