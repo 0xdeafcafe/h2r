@@ -152,7 +152,11 @@ round it, and a hilltop is refused.
 
 One drag or one stroke is one step of Undo (**Test**
 `a_drag_is_one_step_and_is_made_from_what_was_taken`,
-`a_stroke_is_mist_on_the_ground_and_one_step`). Mist is copied as text, so it
+`a_stroke_is_mist_on_the_ground_and_one_step`), and so is a drag of keys of the
+air and of a mist together
+(`a_drag_of_keys_of_the_air_and_of_the_mist_is_one_step`). Undo and Redo take the
+air and the mist in the order they were changed
+([Undo](../environment-state.md#undo)). Mist is copied as text, so it
 pastes in another level too.
 
 | Number | Is |
@@ -343,7 +347,9 @@ that a level takes one.
 | `fog.view {view}` | how much of the fog the picture has: `all`, `game` or `off` |
 
 Each is one step of Undo (`doc.undo`; `level_sky.undo` for the air of a map
-made here by itself), but for `fog.view`, which changes no document.
+made here by itself), but for `fog.view`, which changes no document. With the
+Fog tool in hand `doc.undo` takes the air and the mist in the order they were
+changed ([Undo](../environment-state.md#undo)).
 
 ## Not built
 

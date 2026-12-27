@@ -157,7 +157,9 @@ Scenario tool's commands, and save as those do.
   Scenario or Tags tool undoes the last thing done to the map, in
   whichever of them it was; redo takes the oldest undone step, unless a
   newer one was made after it was undone. Colours and pictures kept together
-  are in two histories and one step (`App::pictures_go_with`). A drag stays one step until
+  are in two histories and one step (`App::pictures_go_with`). With the Fog or
+  the Light tool in hand the edits of the sky and the dials are in it too
+  ([environment-state.md](environment-state.md#undo)). A drag stays one step until
   another document of the map takes one. `doc.undo {"doc": "map"}` and
   `{"doc": "tags"}` name the same timeline. A tag's tab steps that tag's
   edits alone, and a browsed map's draft has a stack of its own

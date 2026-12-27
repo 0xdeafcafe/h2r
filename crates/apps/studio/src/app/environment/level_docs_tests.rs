@@ -1,9 +1,12 @@
 use std::path::PathBuf;
 
+use content::fog_doc::LevelMist;
 use sky_edit::Op;
+use sky_edit::air::{Ramp, Ramps};
 
 use super::*;
 use crate::app::Action;
+use crate::app::world_tool::WorldTool;
 
 struct Temp(PathBuf);
 
@@ -87,7 +90,7 @@ fn the_air_of_a_map_made_here_has_its_keys_in_the_day() {
     tick(&mut app, Instant::now());
     app.level_sky_start(Some("clear day")).unwrap();
     // Undo is the air's while its tool is in hand.
-    app.take_world_tool(crate::app::world_tool::WorldTool::Fog).unwrap();
+    app.take_world_tool(WorldTool::Fog).unwrap();
     app.fog_preset("marsh").unwrap();
     app.day_key(&Line::Air.into(), 6.0).unwrap();
     app.day_key(&Line::Air.into(), 18.0).unwrap();
@@ -105,6 +108,132 @@ fn the_air_of_a_map_made_here_has_its_keys_in_the_day() {
     let air = app.sky_fog().unwrap().id.clone();
     assert!(both.iter().any(|row| row.of == Line::Sky("sky".into()).into()), "the sky's rows are in the same day");
     assert!(both.iter().all(|row| row.of.line != Line::Sky(air.clone())), "and the air is there once");
+}
+
+/// A map made here with a sky of its own and the Fog tool in hand.
+fn fogged(t: &Temp) -> App {
+    let mut app = app(t);
+    made(t, &mut app, "mine");
+    tick(&mut app, Instant::now());
+    app.level_sky_start(Some("clear day")).unwrap();
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    app
+}
+
+/// Its air is whole at `full`. Every call is a change of the same control.
+fn air(app: &mut App, full: f32) {
+    let near = Ramp { full, ..app.usual_air().near.unwrap() };
+    app.set_level_air(Ramps { near: Some(near), beyond: None }).unwrap();
+}
+
+fn mist(app: &mut App) {
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    app.fog_let_go();
+}
+
+fn fog_now(app: &App) -> (Vec<sky_edit::Fog>, Option<LevelMist>) {
+    (app.level_sky().unwrap().fog.clone(), app.level_mist().cloned())
+}
+
+#[test]
+fn undo_with_the_fog_tool_takes_the_air_and_the_mist_in_the_order_they_were_changed() {
+    let t = Temp::new("fog-order");
+    let mut app = fogged(&t);
+    let mut was = vec![fog_now(&app)];
+    air(&mut app, 500.0);
+    was.push(fog_now(&app));
+    mist(&mut app);
+    was.push(fog_now(&app));
+    air(&mut app, 900.0);
+    was.push(fog_now(&app));
+    assert!(was.windows(2).all(|two| two[0] != two[1]));
+    let (sky, mist) = ("Change the level's sky", "Change the mist");
+    assert_eq!(app.edit_steps(true, 3), [sky, mist, sky]);
+    for at in [2, 1, 0] {
+        app.dispatch(Action::Undo);
+        assert_eq!(fog_now(&app), was[at], "undone to {at}");
+    }
+    assert_eq!(app.edit_steps(false, 9), [sky, mist, sky]);
+    for at in [1, 2, 3] {
+        app.dispatch(Action::Redo);
+        assert_eq!(fog_now(&app), was[at], "done again to {at}");
+    }
+    assert!(app.edit_steps(false, 9).is_empty());
+}
+
+#[test]
+fn a_change_of_the_air_or_the_mist_drops_what_was_undone_of_both() {
+    let t = Temp::new("fog-dropped");
+    let mut app = fogged(&t);
+    air(&mut app, 500.0);
+    let first = fog_now(&app);
+    mist(&mut app);
+    air(&mut app, 900.0);
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.edit_steps(false, 9).len(), 2);
+
+    air(&mut app, 700.0);
+    let second = fog_now(&app);
+    assert!(app.edit_steps(false, 9).is_empty(), "the mist and the air that were undone are gone");
+    app.dispatch(Action::Undo);
+    assert_eq!(fog_now(&app), first);
+    assert_eq!(app.edit_steps(false, 9), ["Change the level's sky"], "and stay gone once the new change is undone");
+    app.dispatch(Action::Redo);
+    assert_eq!(fog_now(&app), second);
+
+    app.dispatch(Action::Undo);
+    mist(&mut app);
+    assert!(app.edit_steps(false, 9).is_empty(), "the air that was undone is gone");
+    app.dispatch(Action::Undo);
+    assert_eq!(fog_now(&app), first);
+    assert_eq!(app.edit_steps(false, 9), ["Change the mist"]);
+}
+
+#[test]
+fn a_drag_of_keys_of_the_air_and_of_the_mist_is_one_step() {
+    use crate::app::day_rows::{Line, Move};
+    let t = Temp::new("fog-day");
+    let mut app = fogged(&t);
+    app.fog_preset("marsh").unwrap();
+    let lines = [Line::Air, Line::Level];
+    for line in lines.clone() {
+        app.day_key(&line.clone().into(), 6.0).unwrap();
+        app.day_key(&line.into(), 18.0).unwrap();
+    }
+    let was = fog_now(&app);
+    let steps = app.edit_steps(true, 20).len();
+    for (to, done) in [(7.0, false), (7.5, false), (8.0, true)] {
+        let moves = lines.clone().map(|line| Move { of: line.into(), from: 6.0, to, value: None });
+        app.day_move(&moves, done).unwrap();
+    }
+    let moved = fog_now(&app);
+    assert!(moved.0 != was.0 && moved.1 != was.1, "keys of both went");
+    assert_eq!(app.edit_steps(true, 20).len(), steps + 1);
+    app.dispatch(Action::Undo);
+    assert_eq!(fog_now(&app), was);
+    app.dispatch(Action::Redo);
+    assert_eq!(fog_now(&app), moved);
+}
+
+#[test]
+fn undo_with_the_light_tool_takes_a_dial_in_its_turn() {
+    let t = Temp::new("dial-order");
+    let mut app = fogged(&t);
+    app.take_world_tool(WorldTool::Light).unwrap();
+    // Nothing declares this one, so no other test reads it.
+    let dial = |app: &mut App| crate::app::environment_undo::note_dial(app, "test.order");
+    dial(&mut app);
+    mist(&mut app);
+    dial(&mut app);
+    let (dialled, laid) = ("Change the test.order dial", "Change the mist");
+    assert_eq!(app.edit_steps(true, 3), [dialled, laid, dialled]);
+    app.dispatch(Action::Undo);
+    assert!(app.level_mist().is_some());
+    app.dispatch(Action::Undo);
+    assert!(app.level_mist().is_none());
+    app.dispatch(Action::Undo);
+    assert_eq!(app.edit_steps(false, 9), [dialled, laid, dialled]);
 }
 
 #[test]

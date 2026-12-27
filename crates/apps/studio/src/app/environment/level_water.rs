@@ -18,7 +18,7 @@ use water_edit::{LEVEL, Op, Pools, Shape, Waters};
 use super::level_docs;
 use super::level_sky;
 use crate::app::App;
-use crate::app::environment_undo::Step;
+use crate::app::environment_undo::{self, Step};
 
 /// The document, in `sources/<map>/` of its package.
 pub const FILE: &str = "water.json";
@@ -250,7 +250,7 @@ impl App {
         }
         let control = if let [op] = ops { control(&was, op) } else { None };
         let step = Step::LevelWater(Before::now(self, control));
-        self.pairing.environment.history.note(step, timeline::host_clock::Instant::now());
+        environment_undo::note(self, step);
         put(self, Some(next));
         Ok(())
     }

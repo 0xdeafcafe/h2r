@@ -20,7 +20,7 @@ use starter_map::sky as built;
 use super::level_docs::{self, Own};
 use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent, SunAt};
 use crate::app::App;
-use crate::app::environment_undo::Step;
+use crate::app::environment_undo::{self, Step};
 use crate::app::sky_scene::{self, Skies};
 
 /// Rows of the picture while a control is dragged. The page draws it in the
@@ -389,8 +389,7 @@ fn control(sky: &Sky, op: &Op) -> Option<String> {
 
 fn note(app: &mut App, control: Option<String>) {
     let step = Step::LevelSky(Before::now(app, control));
-    let at = app.session.step_serial();
-    app.pairing.environment.history.note_sky(step, timeline::host_clock::Instant::now(), at);
+    environment_undo::note(app, step);
 }
 
 /// Does `op`, a step of Undo. Answers what the renderer was told.

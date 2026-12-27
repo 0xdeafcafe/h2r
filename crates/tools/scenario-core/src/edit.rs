@@ -440,6 +440,10 @@ impl History {
     pub fn can_redo(&self) -> bool {
         !self.undone.is_empty()
     }
+    /// Drop what [`Self::redo`] would take.
+    pub fn forget_undone(&mut self) {
+        self.undone.clear();
+    }
     /// Stop the last command from merging with the next one (end of a drag).
     pub fn seal(&mut self) {
         if let Some(last) = self.done.last_mut() {

@@ -506,18 +506,19 @@ impl App {
         self.sky_screen.rework.as_ref().map(|r| &*r.sky).or_else(|| self.level_sky())
     }
 
-    /// Changes the sky from what there was when the drag began: each call has
-    /// all of it, until [`App::sky_run_over`].
-    fn sky_rework(&mut self, change: impl FnOnce(&mut Sky) -> Result<(), String>) -> Result<(), String> {
+    /// What changes the sky from what there was when the drag began, and the
+    /// drag's number: each call has all of it, until [`App::sky_run_over`].
+    fn sky_rework(&mut self, change: impl FnOnce(&mut Sky) -> Result<(), String>) -> Result<(Vec<Op>, u64), String> {
         if self.sky_screen.rework.is_none() {
             let sky = self.level_sky().cloned().ok_or(super::environment::level_sky::NONE)?;
             let number = self.sky_drag_next();
             self.sky_screen.rework = Some(Rework { number, sky: Box::new(sky) });
         }
-        let Some(Rework { number, sky }) = self.sky_screen.rework.clone() else { return Ok(()) };
+        let Some(Rework { number, sky }) = self.sky_screen.rework.clone() else { return Ok((Vec::new(), 0)) };
         let mut next = *sky;
         change(&mut next)?;
-        self.sky_make_all(&next, number)
+        let now = self.level_sky().ok_or(super::environment::level_sky::NONE)?;
+        Ok((whole_between(now, &next), number))
     }
 
     /// Takes keys to other hours: for each, the dials that have it and the
@@ -525,6 +526,12 @@ impl App {
     /// at the hour a key of it is at by then. All of a drag is one step of
     /// Undo.
     pub fn sky_move_keys(&mut self, moves: &[(Vec<String>, f32, f32)], worths: &[(String, f32, f32)]) -> Result<(), String> {
+        let (ops, number) = self.sky_keys_moved(moves, worths)?;
+        if ops.is_empty() { Ok(()) } else { self.level_sky_drag(&ops, number) }
+    }
+
+    /// The changes of [`Self::sky_move_keys`], not made, and the drag's number.
+    pub(super) fn sky_keys_moved(&mut self, moves: &[(Vec<String>, f32, f32)], worths: &[(String, f32, f32)]) -> Result<(Vec<Op>, u64), String> {
         self.sky_rework(|sky| {
             keys_moved(sky, moves)?;
             worths.iter().try_for_each(|(name, hour, to)| raised(sky, name, *hour, *to))
