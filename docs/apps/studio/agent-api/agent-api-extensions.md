@@ -831,16 +831,17 @@ opens the map.
 | `name` | the title; the map name is its lowercase form, `_` for spaces (`Big Yard` is `big_yard`) |
 | `kind` | `multiplayer` (default) or `campaign` |
 | `template` | `ground` (default: hills of grass under a clear day, [ground.md](../ground.md#in-the-built-map)), `empty` (a floor plate), `courtyard`, `range` (the weapon range for `h2 vr --range`) or `incursion` (a start pad in a play volume for live terrain patches): a template of `content/new-map`; its `structure` is the block-out document built into the level, its `pieces` are placed crates |
-| `replace` | overwrite a package of that name |
+| `replace` | make it in the place of the map of that name, which is kept aside. The new one has nothing of it ([editor-scenario.md](../editor-scenario.md#in-place-of-another-map)) |
 
-It answers `{custom, name, kind, dir, map_id, scenario, opened}`.
+It answers `{custom, name, kind, dir, map_id, scenario, opened, replaced}`.
+`replaced` is the number of the map it took the place of, else null.
 `custom` is true: the package says Studio made it, so the game lists it
 under Custom Maps. Pass `map_id` to the game's `maps.load`.
 
 | Code | When |
 |---|---|
 | `INVALID_PARAMS` | `kind` is not one of the two |
-| `REFUSED` | no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists without `replace`, the data directory is in a Git checkout |
+| `REFUSED` | no source is open, the source lacks the base map, the name is not a map name, a build is running, the package exists without `replace`, the map to be replaced is open with unsaved edits, the data directory is in a Git checkout |
 | `FAILED` | the build failed; the message names the step and the tag |
 
 Boot check for a multiplayer map, on the game's agent API:
@@ -853,8 +854,17 @@ h2 agent maps.load '{"map_id":"<map_id>"}'    # a Slayer game on it
 The block-out document is saved as `sources/<map>/blockout.yaml`, a ground as
 `terrain.json` and a sky as `sky.json` beside it.
 
+| Method | Answers | What it does |
+|---|---|---|
+| `map.replaced {map?}` | `{maps: [{map, replaced: [{id, title, holds}]}], kept}` | The replaced maps of one name or of every name, the last one first. `holds` is what each has beside its level; `kept` how many of a name are kept |
+| `map.bring_back {map?, id?}` | `{map, back, replaced, left, folder}` | Swaps replaced map `id` (default the last) with the map that has the name (default the open one) and opens it. `replaced` is the number of the one that went. `left` is what a package could not take back because something else has its place, still in `folder` |
+
+`map.bring_back` is `NO_DOCUMENT` when no map of the name was replaced, and
+`REFUSED` while a map is built, shared or opened, and when the map that would go
+is open with unsaved edits.
+
 The dialog behind File > New scenario opens with `shell.dialog {id: "new-map",
-fields: {name?, kind?, starter?}}` and closes with `open: false`
+fields: {name?, kind?, starter?, replace?}}` and closes with `open: false`
 ([agent-api.md](agent-api.md#dialogs)); `map.new` is its **Build map**. A map
 built from the dialog opens with the Ground tool in hand when it has ground,
 else in block-out with the Plan tool on, and the status line names the next step ([editor-scenario.md](../editor-scenario.md#new-maps)).
@@ -924,7 +934,7 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 
 | Method | What it does |
 |---|---|
-| `structure.import {file, title?, base_environment?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. For a new map, `base_environment: true` retains the first sky and scenery palette of the base without its placements. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) or the package is built again from its template (`template`); the structure and the edits made to the level in Studio are overwritten (the window asks first, the call does not); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
+| `structure.import {file, title?, base_environment?, map?, placements?, kind?, template?, scale?, up?, max_picture?, replace?, bake?}` | builds a map whose structure is the `.glb`, `.gltf` or `.obj` `file` (metres, one cluster of at most 65,535 drawn vertices); a material takes the base map's shader of its name, else the file's picture, else the dev ruler with a row in `imported.problems`. For a new map, `base_environment: true` retains the first sky and scenery palette of the base without its placements. With `map` (made by `map.new`) the package's structure is replaced and its scenario kept (`placements`: `keep`, the default) (the old structure is written over: the window asks first, the call does not), or the package is built again from its template (`template`) in the place of the old one, which is kept (`replaced`, `map.bring_back`); the level is lit flat, and with `bake` (default true) Studio's GPU bake of BSP 0 starts at the Bake button's tier; waits for the build, not the bake, and answers `{map, dir, map_id, scenario, opened, imported, bake, replaced, seconds, timings}`, `seconds` the wall time with the file read in it, `timings` a row `{stage, seconds, count}` a stage (Timings in [structure-import.md](../structure-import.md#timings)) and `bake` being `{job}` (read it with `lighting.bake.result`) or `{skipped: "<why>"}` (not asked, the bake gate refuses the map, a bake is running, or no `h2` runs the job); a skipped bake leaves the import standing |
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
 | `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
 | `structure.pack {}` | the structures of the [player's own pack](../structure-pack.md), built by `h2 structures pack`: `{dir, structures: [{key, name, from, part_of, style, kind, tags, state, size, triangles, holes_left, joints, things, missing, picture}]}` |

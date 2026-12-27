@@ -353,7 +353,12 @@ fn build(
     let standing = styled.standing(held, &building.key, &building.name, &picture);
     placed::keep_building(data, &standing.packed)?;
     let built = starter_map::build(&template, request, &disc)?;
-    starter_map::write(&built, data, true)?;
+    // The one before was made here too: it is not kept.
+    let before = content::store::maps_dir(data).join(&request.name);
+    if before.exists() {
+        std::fs::remove_dir_all(&before).with_context(|| format!("remove {}", before.display()))?;
+    }
+    starter_map::write(&built, data, false)?;
     starter_map::place_structures(data, &request.name, placements, &disc)?;
     Ok(())
 }

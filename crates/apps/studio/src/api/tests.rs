@@ -2881,6 +2881,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // No map took the place of another
+            // (`a_map_in_place_of_another_starts_afresh_and_the_other_comes_back`).
+            (None, Err(e)) if d.name == m::MAP_BRING_BACK && e.code == code::NO_DOCUMENT => {}
             // Only a map made by map.new has a recipe
             // (`map_share_names_why_it_cannot_start`).
             (None, Err(e))

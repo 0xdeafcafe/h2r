@@ -156,6 +156,15 @@ impl Standing {
         };
     }
 
+    /// Another map is called `name` now: where structures stand is read again,
+    /// and no step is left.
+    pub(super) fn forget(&mut self, name: &str) {
+        if self.package.as_deref() == Some(name) {
+            self.leave();
+            self.seen = None;
+        }
+    }
+
     /// The map came back built another way than was asked for here, by the
     /// rocks of the brush or the Building tool. What that changed holds in
     /// every step too, so that no undo takes it back. Whether there was any.
