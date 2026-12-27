@@ -256,6 +256,8 @@ impl App {
         let names: Vec<String> = takes.iter().map(|(_, p)| p.file.clone()).collect();
         let sidecar = ::workspace::import::sidecar_path(&names[0]);
         let own = &takes[0].1;
+        let before = std::fs::read_to_string(dir.join(&sidecar)).ok();
+        let subtitle = before.and_then(|text| SoundDoc::from_yaml(&text).ok()?.subtitle);
         let doc = SoundDoc {
             replace: true,
             class: placing.class,
@@ -264,6 +266,7 @@ impl App {
             edits: own.edits.clone(),
             mouth: own.mouth.clone(),
             permutations: takes[1..].iter().map(|(_, p)| p.clone()).collect(),
+            subtitle,
         };
         doc.check()?;
         if let Some(class) = &doc.class {

@@ -91,7 +91,7 @@ impl Alpha {
 
 /// A picture as its layers show it, and as the open map's copy has it.
 #[derive(Clone, Default)]
-struct OnMap {
+pub(super) struct OnMap {
     /// What the layers show.
     shown: Option<Canvas>,
     /// The map's copy as it was last written or read.
