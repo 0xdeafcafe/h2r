@@ -12,7 +12,8 @@ import (
 	"strings"
 )
 
-const cleanHeader = "entry\tname\tsignature\tfile\treplay_cases\tpaths_covered"
+const legacyCleanHeader = "entry\tname\tsignature\tfile\treplay_cases\tpaths_covered"
+const cleanHeader = legacyCleanHeader + "\taddress_taken"
 
 func fractionComplete(s string) (bool, error) {
 	a, b, ok := strings.Cut(s, "/")
@@ -79,7 +80,8 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 		return fmt.Errorf("README.tsv requires LF endings")
 	}
 	lines := strings.Split(strings.TrimSuffix(string(manifest), "\n"), "\n")
-	if lines[0] != cleanHeader {
+	legacy := lines[0] == legacyCleanHeader
+	if !legacy && lines[0] != cleanHeader {
 		return fmt.Errorf("unexpected clean header")
 	}
 	expected, err := cleanRead(root, "DIGEST")
@@ -98,7 +100,14 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 	last := ""
 	for _, line := range lines[1:] {
 		r := strings.Split(line, "\t")
-		if len(r) != 6 || !oxAddress(r[0]) || r[0] <= last || !allowed[r[0]] || r[2] == "" {
+		if legacy {
+			// Earlier publishers supplied no evidence excluding indirect callers.
+			if len(r) != 6 {
+				return fmt.Errorf("invalid legacy clean row after %q", last)
+			}
+			r = append(r, "1")
+		}
+		if len(r) != 7 || (r[6] != "0" && r[6] != "1") || !oxAddress(r[0]) || r[0] <= last || !allowed[r[0]] || r[2] == "" {
 			return fmt.Errorf("invalid, unknown or unordered clean entry after %q", last)
 		}
 		entry, name, file := r[0], r[1], r[3]
@@ -125,6 +134,8 @@ func stageClean(dir, out string, allowed map[string]bool, places map[string]clea
 		switch {
 		case p.Existing != "":
 			it.reason = "review-existing"
+		case r[6] == "1":
+			it.reason = "review-callers"
 		case p.Crate == "":
 			it.reason = "unplaced"
 		case p.PointerResult:

@@ -491,10 +491,17 @@ declared fields stop generation.
 links fields to their pointee records, and represents arrays of pointers
 with a separate slot type. Overlapping globals, conflicting field widths
 and missing target records stop generation before publication.
-The team relation root contains eight timer slots followed by the two
-pair bitsets. The command script root uses the catalog's actor handles
-and countdowns. The HUD root contains four user records followed by
-state including the visibility byte and fade values.
+The team relation root stores the count at byte zero and eight 20-byte
+timers at byte four, followed by two pair bitsets. The command script
+root uses the catalog's actor handles and countdowns. Each of the four
+108-byte HUD user records stores shield strength at byte zero and nine
+four-byte dashlights at byte 44. The current HUD record pointer sits at
+byte 444 of the root, before the visibility byte and fade values.
+Collision prisms start at byte 19464 (256 slots of 108 bytes). The replication
+view holds 1024 entities at byte 36 with stride 20. The static aim-assist
+array starts at zero and holds 64 targets of 96 bytes. Cloth vertex storage
+spans bytes 32 through 4639 before the bitset. Its 128 slots describe capacity,
+independent of the live vertex count.
 The D3D namespace itself is excluded from object types. The concrete
 device record uses the documented push-buffer layout. Network session
 and observer arrays carry their element type, base offset and full extent.
@@ -580,10 +587,17 @@ port-plan -clean "$EXPORT" -tables "$TABLES" -signatures "$SIGNATURES" -targets 
 ```
 
 `README.tsv` has the columns `entry`, `name`, `signature`, `file`,
-`replay_cases`, and `paths_covered`. Entries are sorted eight-digit lowercase
+`replay_cases`, `paths_covered`, and `address_taken`. Entries are sorted eight-digit lowercase
 hex target addresses. Each relative Rust file supplies one public function.
 Both fractions use decimal counts with a positive denominator. All replay
 cases must pass. The converter keeps rejected entries in a separate file.
+
+The last column is exactly `0` or `1`. An address in the image or a possible
+call from the host or refused code gives `1`. Intake treats legacy six-column
+manifests as all ones and holds these entries for caller review. Clean bodies
+may omit register results. Even a zero requires review of all direct Rust
+callers together before integration. Never register a clean body at a guest
+address. Indirect calls require a verified bridge or the lifted implementation.
 
 `DIGEST` is the lowercase SHA-256 of the concatenated entry, tab, lowercase
 file SHA-256 and LF for each row in order. Both files end in LF. This binds

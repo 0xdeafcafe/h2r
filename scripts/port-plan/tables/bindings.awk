@@ -77,6 +77,10 @@ FILENAME==ARGV[1]{
     if(NF!=8)fail("owner schema")
     if(FNR>1){
         applyLayout($1)
+        if($1=="NewHudPersistentDashlightState"){
+            if($7!="" && $7!="embedded")fail("dashlight storage conflict")
+            $7="embedded"
+        }
         if($1=="NetworkConnection"){
             if($7!="" && $7!="heap")fail("connection storage conflict")
             $7="heap"
@@ -178,6 +182,7 @@ FILENAME==ARGV[13] && /^const HUD_USERS: u32 = /{split($0,b,/[ ;]+/);constant("H
 END{
     if(bad)exit 1
     gameRoots()
+    indexedRecords()
     platformRecords();networkRecords();screenRecords()
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)

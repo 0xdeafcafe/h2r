@@ -13,6 +13,8 @@ func TestCleanIntake(t *testing.T) {
 	const body = "pub fn double(value: u32) -> u32 { value.wrapping_mul(2) }\n"
 	for _, tc := range []struct{ kind, decision string }{
 		{"pointer", "review-pointer-result"},
+		{"taken", "review-callers"}, {"legacy", "review-callers"},
+		{"missing", ""}, {"badFlag", ""}, {"legacyExtra", ""},
 		{"good", "candidate"}, {"partial", "partial-paths"}, {"existing", "review-existing"}, {"unknown", "unplaced"}, {"collision", "destination-conflict"},
 		{"tamper", ""}, {"order", ""}, {"escape", ""}, {"failed", ""}, {"empty", ""}, {"crlf", ""}, {"target", ""}, {"duplicate", ""}, {"digestLF", ""},
 	} {
@@ -26,12 +28,22 @@ func TestCleanIntake(t *testing.T) {
 			}
 			write("one.rs", body)
 			write("two.rs", body)
-			row := "00012000\tdouble\tfn double(value: u32) -> u32\tone.rs\t4/4\t2/2\n"
+			row := "00012000\tdouble\tfn double(value: u32) -> u32\tone.rs\t4/4\t2/2\t0\n"
 			manifest := cleanHeader + "\n" + row
 			hashes := fmt.Sprintf("00012000\t%x\n", sha256.Sum256([]byte(body)))
 			place := cleanPlace{Crate: "sim-ai", Folder: "actor"}
 			allowed := map[string]bool{"00012000": true, "00012001": true}
 			switch tc.kind {
+			case "taken":
+				manifest = strings.Replace(manifest, "\t0\n", "\t1\n", 1)
+			case "legacy":
+				manifest = legacyCleanHeader + "\n" + strings.Replace(row, "\t0\n", "\n", 1)
+			case "legacyExtra":
+				manifest = legacyCleanHeader + "\n" + row
+			case "missing":
+				manifest = strings.Replace(manifest, "\t0\n", "\n", 1)
+			case "badFlag":
+				manifest = strings.Replace(manifest, "\t0\n", "\t01\n", 1)
 			case "pointer":
 				place.PointerResult = true
 			case "partial":

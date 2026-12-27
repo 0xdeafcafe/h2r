@@ -23,6 +23,16 @@ function gameRoots(    src,t,i,labels,types,offsets){
         t="HudSeatGlobals"
         owner(t,"","","sim-objects","simulation","global",src)
         elements(t,"users",0,"HudUser",4,src)
+        if("NewHudTemporaryUserState" in known)
+            field(t,"current_record",444,"u32","NewHudTemporaryUserState","crates/engine/render-bridge/src/native_hud/definitions.rs:14-17, 0013954b calls 0013992a then 001393f3, 001394bf stores the cached or temporary record")
+        if("NewHudPersistentDashlightState" in known){
+            # 002003dc starts at +45 and decrements two signed counters.
+            # 002007b3 takes the signed maximum at +46. Byte three is unknown.
+            elements("HudUser","dashlights",44,"NewHudPersistentDashlightState",9,dashSrc)
+            field("NewHudPersistentDashlightState","pulse_ticks",0,"i8","",dashSrc)
+            field("NewHudPersistentDashlightState","fade_ticks",1,"i8","",dashSrc)
+            field("NewHudPersistentDashlightState","pulse_level",2,"i8","",dashSrc)
+        }
         field(t,"shown",466,"u8","",src)
         field(t,"fade_from",472,"f32","",src)
         field(t,"fade_to",476,"f32","",src)
@@ -44,6 +54,10 @@ function gameRoots(    src,t,i,labels,types,offsets){
     root("TEAM_RELATIONS","TeamRelations")
 }
 function layouts(){
+    assignLayout("ReplicationEntityManagerView","","sim-net","simulation","00097f60 view initialization")
+    assignLayout("StaticArrayAimAssistTarget64",6144,"sim-players","simulation","001a5370 static target array")
+    dashSrc="new_hud_dashlights: 002003dc nine counters, 00200462 state walk, 002007b3 user * 108 + 44 + index * 4, 00200891 fade"
+    assignLayout("NewHudPersistentDashlightState",4,"native-render","renderer",dashSrc)
     # 818f4 stores the connection array. Its constructor writes vtable
     # 450dd8 (81410, 95dc0, 95df0, 95e40, 96360 after the first slot).
     connectionSrc="crates/extensions/game-core/src/lobby_quality.rs:105-111, 000818f4-00081979, c_network_connection::reset 00095cf0"
@@ -163,4 +177,40 @@ function networkRecords(    t,s){
     field(t,"user_index",16,"u32","",s)
     field(t,"controller_index",20,"u32","",s)
     elements("NetworkSession","players",4384,t,16,s)
+}
+
+# Use the offset of element zero after the indexed addition. A scaled
+# pointer alone cannot distinguish the containing record from its array.
+function indexedRecords(    t,s){
+    t="CollisionFeatureList"
+    if(t in known){
+        s="00244de0 and 00245270: count at +4 capped at 256, prism address +0x4c08 + 108*i"
+        owner("CollisionFeaturePrism","",108,"sim-collision","simulation","embedded",s)
+        field(t,"prism_count",4,"i16","",s)
+        elements(t,"prisms",19464,"CollisionFeaturePrism",256,s)
+    }
+    t="ReplicationEntityManagerView"
+    if(t in known){
+        s="00097f60: 1024 records from +40-4 through +0x5024 exclusive, 00098bf0: low ten bits select a record"
+        owner("ReplicationViewEntity","",20,"sim-net","simulation","embedded",s)
+        elements(t,"entities",36,"ReplicationViewEntity",1024,s)
+        field("ReplicationViewEntity","update_mask",4,"u32","",s)
+        field("ReplicationViewEntity","update_time",12,"u32","",s)
+    }
+    t="StaticArrayAimAssistTarget64"
+    if(t in known){
+        s="001a5370: 0x1800 bytes sorted in units of 96, 001a5c00: base + (i + 2*i)*32, 001a5e40: displacement and normalization"
+        owner("AimAssistTarget","s_aim_assist_target",96,"sim-players","simulation","embedded",s)
+        elements(t,"targets",0,"AimAssistTarget",64,s)
+        elements("AimAssistTarget","displacement",44,"f32",3,s)
+        elements("AimAssistTarget","direction",56,"f32",3,s)
+        field("AimAssistTarget","distance",68,"f32","",s)
+    }
+    # Physical capacity ends at the bitset. Live vertex count varies.
+    s="arrays.tsv: 004e0338 cloth, 00117790: +32 + 36*i before bitset +0x1220, 00118140: Verlet position copy"
+    owner("ClothDatum","",4696,"sim-effects","simulation","datum_array",s,8)
+    owner("ClothVertex","",36,"sim-effects","simulation","embedded",s)
+    elements("ClothDatum","vertices",32,"ClothVertex",128,s)
+    elements("ClothVertex","position",0,"f32",3,s)
+    elements("ClothVertex","previous_position",12,"f32",3,s)
 }

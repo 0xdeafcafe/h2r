@@ -419,7 +419,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject NetworkConnection Location NewHudPersistentDashlightState NewHudTemporaryUserState CollisionFeatureList ReplicationEntityManagerView StaticArrayAimAssistTarget64") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -465,6 +465,17 @@ func TestPointerBindings(t *testing.T) {
 	}
 	for _, row := range []string{
 		"TeamRelations\ttimers\t4\t160\t[TeamRelationTimer; 8]",
+		"TeamRelations\tcount\t0\t2\ti16",
+		"HudUser\tshield\t0\t4\tf32",
+		"CollisionFeatureList\tprisms\t19464\t27648\t[CollisionFeaturePrism; 256]",
+		"ReplicationEntityManagerView\tentities\t36\t20480\t[ReplicationViewEntity; 1024]",
+		"StaticArrayAimAssistTarget64\ttargets\t0\t6144\t[AimAssistTarget; 64]",
+		"ClothDatum\tvertices\t32\t4608\t[ClothVertex; 128]",
+		"HudUser\tdashlights\t44\t36\t[NewHudPersistentDashlightState; 9]",
+		"NewHudPersistentDashlightState\tpulse_ticks\t0\t1\ti8",
+		"NewHudPersistentDashlightState\tfade_ticks\t1\t1\ti8",
+		"NewHudPersistentDashlightState\tpulse_level\t2\t1\ti8",
+		"HudSeatGlobals\tcurrent_record\t444\t4\tu32\tNewHudTemporaryUserState",
 		"TeamRelations\tpairs_b\t196\t32\t[u32; 8]",
 		"ScriptGlobals\tpicked\t24\t12\t[u32; 3]",
 		"HudSeatGlobals\tusers\t0\t432\t[HudUser; 4]",
