@@ -31,11 +31,13 @@ use super::place_tools::AreaKind;
 use crate::viewport::desk::DeskMut;
 
 pub mod coat;
+pub mod grips;
 pub mod sheet;
 mod stand;
 #[cfg(test)]
 mod tests;
 
+use grips::Which;
 use sheet::{Opening, Recipe, Sheet, Step};
 use stand::Stood;
 
@@ -333,8 +335,9 @@ enum Gesture {
     /// The last hill's arrow: its stroke, taken up again.
     Lift { drag: Drag, from: f32, by: f32 },
     /// Something dragged from a place to another, on the ground as it would
-    /// be now.
-    Trial { from: Vec3, ops: Vec<Op>, edit: Edit },
+    /// be now. With a `grip` it is the last step taken up again by one of its
+    /// handles, from what it was.
+    Trial { from: Vec3, grip: Option<(Which, Op)>, ops: Vec<Op>, edit: Edit },
     Lock { on: bool, last: [f32; 2], ops: Vec<Op>, edit: Edit },
 }
 
@@ -526,12 +529,22 @@ impl TerrainTool {
         }
     }
 
-    /// The line straight up that the drag follows, by a point on it: the last
-    /// hill's arrow, and Pull up. Other drags follow the ground.
+    /// The line straight up that the drag follows, by a point on it: an
+    /// arrow, and Pull up. Other drags follow the ground.
     pub fn upright(&self) -> Option<Vec3> {
         match self.gesture.as_ref()? {
             Gesture::Lift { drag, from, .. } => drag.stroke().path.last().map(|p| [p[0], p[1], *from]),
+            Gesture::Trial { from, grip: Some((which, _)), .. } => which.upright().then_some(*from),
             Gesture::Trial { from, .. } if self.tool == ShapeTool::PullUp => Some(*from),
+            _ => None,
+        }
+    }
+
+    /// The height a handle is dragged over the level at. The ground would not
+    /// do: it goes up and down under the handle.
+    pub fn level(&self) -> Option<f32> {
+        match self.gesture.as_ref()? {
+            Gesture::Trial { from, grip: Some((which, _)), .. } if !which.upright() => Some(from[2]),
             _ => None,
         }
     }
@@ -703,7 +716,9 @@ impl TerrainTool {
     /// drag does nothing.
     fn dragged(&self, from: Vec3, to: Vec3) -> Vec<Op> {
         let (w, b) = (&self.ways, self.shape);
-        let line = [[from[0], from[1]], [to[0], to[1]]];
+        let on = [from[0], from[1]];
+        let line = [on, grips::straight(on, [to[0], to[1]], self.held.smooth && self.tool.lines())];
+        let to = [line[1][0], line[1][1], to[2]];
         let far = (to[0] - from[0]).hypot(to[1] - from[1]) >= LEAST;
         let op = match self.tool {
             ShapeTool::Ramp if far => {
@@ -1223,7 +1238,7 @@ impl DeskMut<'_> {
                     return self.terrain_drag(at);
                 }
                 ShapeTool::Ramp | ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::PullUp | ShapeTool::Copy => {
-                    g.gesture = Some(Gesture::Trial { from: at, ops: Vec::new(), edit: Edit::default() });
+                    g.gesture = Some(Gesture::Trial { from: at, grip: None, ops: Vec::new(), edit: Edit::default() });
                     return self.terrain_drag(at);
                 }
                 _ => {}
@@ -1269,8 +1284,11 @@ impl DeskMut<'_> {
                     }
                 }
             }
-            Gesture::Trial { from, ops, edit } => {
-                let next = g.dragged(*from, at);
+            Gesture::Trial { from, grip, ops, edit } => {
+                let next = match grip {
+                    Some((which, was)) => g.on_both(vec![grips::moved(was, *which, *from, at, g.held.smooth)]),
+                    None => g.dragged(*from, at),
+                };
                 if let (true, Some(sheet)) = (next != *ops, g.sheet.as_mut()) {
                     let back = sheet.put_back(edit);
                     let tried = sheet.attempt(&next);
@@ -1282,8 +1300,12 @@ impl DeskMut<'_> {
                             (*ops, *edit) = (next, now);
                             g.changed(&blocks);
                         }
+                        // A step taken by its handle stays as it last could be.
                         Err(why) => {
-                            (*ops, *edit) = (Vec::new(), Edit::default());
+                            let kept = if grip.is_some() { std::mem::take(ops) } else { Vec::new() };
+                            let (now, blocks) = g.sheet.as_mut().and_then(|s| s.attempt(&kept).ok()).unwrap_or_default();
+                            (*ops, *edit) = (kept, now);
+                            g.changed(&blocks);
                             refused = Some(why);
                         }
                     }
@@ -1360,6 +1382,10 @@ impl DeskMut<'_> {
             Gesture::Stroke { drag, .. } => put(drag.cancel(sheet.ground_mut())),
             // The hill as it was is the step Redo has.
             Gesture::Lift { drag, .. } => put(drag.cancel(sheet.ground_mut())).and_then(|mut blocks| {
+                blocks.extend(sheet.redo(&clock)?.map(|c| c.blocks).unwrap_or_default());
+                Ok(blocks)
+            }),
+            Gesture::Trial { grip: Some(_), edit, .. } => sheet.put_back(&edit).and_then(|mut blocks| {
                 blocks.extend(sheet.redo(&clock)?.map(|c| c.blocks).unwrap_or_default());
                 Ok(blocks)
             }),

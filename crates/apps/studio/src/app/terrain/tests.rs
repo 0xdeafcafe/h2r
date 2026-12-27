@@ -197,6 +197,41 @@ fn a_ramp_follows_the_pointer_and_is_laid_when_it_lets_go() {
 }
 
 #[test]
+fn a_handle_changes_the_step_it_is_on_and_escape_puts_it_back() {
+    let t = Temp::new("terrain-grips");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::PullUp;
+    app.terrain.shape.size = 4.0;
+    assert!(app.terrain.grips().is_empty(), "nothing was pulled yet");
+    drag(&mut app, &[[0.0, 0.0, 1.0], [0.0, 0.0, 3.0]], NONE);
+    assert_eq!(app.terrain.grips().iter().map(|g| g.which).collect::<Vec<_>>(), [Which::Place, Which::Up]);
+    // Its height, then its place: one step, and the ground it left is as it was.
+    app.desk_mut().terrain_grip(Which::Up, [0.0, 0.0, 3.0]);
+    assert!(app.terrain.upright().is_some());
+    app.desk_mut().terrain_drag([0.0, 0.0, 4.5]);
+    app.desk_mut().terrain_up();
+    assert!((height(&app, [0.0, 0.0]) - 4.5).abs() < 0.01);
+    app.desk_mut().terrain_grip(Which::Place, [0.0, 0.0, 4.5]);
+    assert_eq!((app.terrain.upright(), app.terrain.level()), (None, Some(4.5)));
+    app.desk_mut().terrain_drag([12.0, 8.0, 4.5]);
+    app.desk_mut().terrain_up();
+    assert_eq!(height(&app, [0.0, 0.0]), 1.0);
+    assert!((height(&app, [12.0, 8.0]) - 4.5).abs() < 0.01);
+    assert_eq!(steps(&app), ["Pull up"]);
+    app.desk_mut().terrain_grip(Which::Place, [12.0, 8.0, 4.5]);
+    app.desk_mut().terrain_drag([-12.0, 8.0, 4.5]);
+    app.step_out();
+    assert_eq!((height(&app, [-12.0, 8.0]), steps(&app).len()), (1.0, 1));
+    assert!((height(&app, [12.0, 8.0]) - 4.5).abs() < 0.01);
+    app.dispatch(Action::Undo);
+    assert_eq!((height(&app, [12.0, 8.0]), steps(&app).len()), (1.0, 0));
+    app.dispatch(Action::Redo);
+    app.terrain.tool = ShapeTool::Ramp;
+    assert!(app.terrain.grips().is_empty(), "another tool has the pointer");
+}
+
+#[test]
 fn both_halves_change_in_one_step() {
     let t = Temp::new("terrain-halves");
     let mut app = on_ground(&t);

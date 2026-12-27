@@ -10,6 +10,7 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::terrain::coat::{LAYERS, THINGS, material_words};
+use crate::app::terrain::grips::Which;
 use crate::app::terrain::sheet::Recipe;
 use crate::app::terrain::{CoatTool, ShapeTool, no_sheet};
 use crate::app::world_tool::WorldTool;
@@ -18,7 +19,7 @@ use crate::app::world_tool::WorldTool;
 const MOST_OPS: usize = 64;
 
 const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
-const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","offers?":"[{material,kind}]"}"#;
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
@@ -68,6 +69,14 @@ const DO: MethodDef = def(
     r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
 );
 
+const ADJUST: MethodDef = def(
+    m::TERRAIN_ADJUST,
+    "Drag one of the handles on the last step of the ground: the step is done again from there, and is still one step. `terrain.state` lists the `handles` there are and where: a ramp's `start` and `end` and their `start_height` and `end_height`, the ends and `height` of a cut, the ends of a mirror's line, the `place` and `height` of what was pulled up, the `place` and `turn` of a copy. There are some while the tool that made the last step is in hand. `to` is where the handle goes, in world units: a height only looks at its z, the others at its x and y. REFUSED with no such handle, or when the ground cannot take it: then it is as it was",
+    r#"{"handle":"start|end|start_height|end_height|place|turn|height","to":"[x,y,z]"}"#,
+    STATE_RESULT,
+    r#"{"handle":"end","to":[12,4,3]}"#,
+);
+
 const LOOK: MethodDef = def(
     m::TERRAIN_LOOK,
     "Lay layers over the ground for a kind of land, of the ground and cliffs the disc's levels have there. The rules that go with it put rock where it is steep, sand by the water and so on. What was painted by hand stays. `missing` is what the look would use as well and no level has. One step of Undo",
@@ -104,7 +113,7 @@ pub struct TerrainApi;
 
 impl Provider for TerrainApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, LOOK, UNDO, STOP, TOOL]
+        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, ADJUST, LOOK, UNDO, STOP, TOOL]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -116,6 +125,7 @@ impl Provider for TerrainApi {
             m::TERRAIN_TAKE_PLATE => take_plate,
             m::TERRAIN_BUILD => build,
             m::TERRAIN_DO => change,
+            m::TERRAIN_ADJUST => adjust,
             m::TERRAIN_LOOK => look,
             m::TERRAIN_UNDO => undo,
             m::TERRAIN_STOP => stop,
@@ -206,6 +216,7 @@ fn state(app: &App) -> Value {
             "things": app.paints_things(),
             "picked": g.picked.ids,
         },
+        "handles": g.grips().iter().map(|grip| json!({"handle": grip.which.id(), "at": grip.at})).collect::<Vec<_>>(),
         "can_undo": g.can_undo(),
         "can_redo": g.can_redo(),
     })
@@ -334,6 +345,17 @@ fn named(name: &str) -> Result<Look, agent_proto::RpcError> {
 fn look(app: &mut App, p: &P) -> Reply {
     let missing = app.coat_look(named(p.str("look")?)?).map_err(refused)?;
     Ok(json!({"missing": missing, "layers": layers(app)}))
+}
+
+fn adjust(app: &mut App, p: &P) -> Reply {
+    let id = p.str("handle")?;
+    let which = Which::from_id(id).ok_or_else(|| {
+        let ids = Which::ALL.map(Which::id).join(", ");
+        invalid(format!("handle: one of {ids}, not {id:?}"))
+    })?;
+    let to: [f32; 3] = p.get("to").and_then(|v| serde_json::from_value(v.clone()).ok()).ok_or_else(|| invalid("to: expected [x, y, z]"))?;
+    app.desk_mut().terrain_adjust(which, to).map_err(refused)?;
+    Ok(state(app))
 }
 
 fn undo(app: &mut App, p: &P) -> Reply {

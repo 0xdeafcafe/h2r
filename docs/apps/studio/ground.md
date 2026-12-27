@@ -438,14 +438,35 @@ The renderer's own process does the same without being told the parts
 | Mirror | a line: what is on its left is copied over the rest | |
 | Lock | keeps ground as it is | Ctrl lets it go |
 
-`[` and `]` change the brush's size, with Shift its strength. After a Raise
-or Dig an arrow stands on the hill: dragging it changes that stroke's height.
+`[` and `]` change the brush's size, with Shift its strength. Shift held in
+a drag keeps a line to every 15 degrees.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
 checks: holes, and how much of the ground each vehicle cannot climb. **In the
 built map** says whether the map has the ground as it is. Its buttons are
 **Build it in**, once the level is saved, and **Take the floor plate away**,
 while there is one.
+
+### Handles
+
+What a tool just did has handles on it while that tool is in hand
+(`app/terrain/grips.rs`). A drag of one does the step again from there, so
+it is still one step of Undo, and Escape puts it back.
+
+| After | Dots go over the level | Arrows go up and down |
+|---|---|---|
+| Raise, Dig | | the height of the stroke |
+| Ramp | its foot, its top | the height of each |
+| Slice | the ends of the line | how far the side moves |
+| Mirror | the ends of the line | |
+| Pull up | where it is | how far it is pulled |
+| Copy | where it is; the blue one on its rim turns it | |
+
+What it comes to stands beside the handle: a ramp's angle and rise, a line's
+length and way, a turn. Shift turns and lays lines by 15 degrees. What stands
+on the ground goes along. A place the ground cannot take is passed over: the
+step stays as it last could be (**Test**
+`a_handle_changes_the_step_it_is_on_and_escape_puts_it_back`).
 
 ### Paint's two sides
 
@@ -465,7 +486,7 @@ The calls are `terrain.*`
 
 ## Not verified
 
-- How the ring and the marks look on screen. No picture of them has been taken.
+- How the ring, the marks and the handles look on screen. No picture of them has been taken.
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.

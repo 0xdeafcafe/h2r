@@ -1143,6 +1143,7 @@ pub mod method {
     pub const TERRAIN_TAKE_PLATE: &str = "terrain.take_plate";
     pub const TERRAIN_BUILD: &str = "terrain.build";
     pub const TERRAIN_DO: &str = "terrain.do";
+    pub const TERRAIN_ADJUST: &str = "terrain.adjust";
     pub const TERRAIN_LOOK: &str = "terrain.look";
     pub const TERRAIN_UNDO: &str = "terrain.undo";
     pub const TERRAIN_STOP: &str = "terrain.stop";

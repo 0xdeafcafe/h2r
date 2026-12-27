@@ -17,6 +17,18 @@ pub(super) fn setup(api: &mut Api, app: &mut App) {
     call(api, app, m::TERRAIN_DO, json!({"ops": [{"op": "paint", "paint": paint}], "name": "Layers"}));
 }
 
+/// The same with a ramp on it, and the tool that made it in hand.
+pub(super) fn ramped(api: &mut Api, app: &mut App) {
+    setup(api, app);
+    ramped_on(api, app);
+}
+
+fn ramped_on(api: &mut Api, app: &mut App) {
+    let ramp = json!({"op": "ramp", "path": [[0, 0, 1], [10, 0, 3]], "width": 3, "soft": 1});
+    call(api, app, m::TERRAIN_DO, json!({"ops": [ramp], "name": "Ramp"}));
+    call(api, app, m::TERRAIN_TOOL, json!({"hand": "ground", "tool": "ramp"}));
+}
+
 fn hill(by: f64) -> Value {
     json!({"op": "stroke", "brush": {"raise": {"by": by}}, "path": [[0, 0]], "radius": 6})
 }
@@ -31,7 +43,7 @@ fn every_terrain_method_has_a_short_one_line_help() {
     let mut api = Api::new();
     let brief = call(&mut api, &mut app, m::METHODS, json!({"prefix": "terrain.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 10, "{brief:?}");
+    assert_eq!(brief.len(), 11, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -121,6 +133,30 @@ fn a_call_is_one_step_and_none_of_it_goes_in_when_a_part_cannot() {
     call(&mut api, &mut app, m::TERRAIN_UNDO, json!({"redo": true}));
     assert_eq!(code_of(api.call(&mut app, m::TERRAIN_UNDO, json!({"redo": true}))), code::REFUSED);
     assert!((height(&mut api, &mut app) - 4.0).abs() < 0.05);
+}
+
+#[test]
+fn the_last_step_is_changed_by_its_handles_and_stays_one_step() {
+    let t = Temp::new("terrain-adjust");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let none = api.call(&mut app, m::TERRAIN_ADJUST, json!({"handle": "end", "to": [0, 0, 0]})).unwrap_err();
+    assert!(none.code == code::REFUSED && none.message.contains("no handles"), "{}", none.message);
+    ramped_on(&mut api, &mut app);
+    let state = call(&mut api, &mut app, m::TERRAIN_STATE, json!({}));
+    let ids: Vec<&str> = state["handles"].as_array().unwrap().iter().map(|h| h["handle"].as_str().unwrap()).collect();
+    assert_eq!(ids, ["start", "start_height", "end", "end_height"]);
+    let steps = state["ground"]["steps"].clone();
+    let higher = call(&mut api, &mut app, m::TERRAIN_ADJUST, json!({"handle": "end_height", "to": [0, 0, 7]}));
+    assert_eq!(higher["ground"]["steps"], steps);
+    let middle = |api: &mut Api, app: &mut App| call(api, app, m::TERRAIN_AT, json!({"at": [5, 0]}))["z"].as_f64().unwrap();
+    assert!((middle(&mut api, &mut app) - 4.0).abs() < 0.05);
+    call(&mut api, &mut app, m::TERRAIN_ADJUST, json!({"handle": "end", "to": [0, 10, 0]}));
+    assert!((middle(&mut api, &mut app) - 1.0).abs() < 0.05, "it runs the other way");
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_ADJUST, json!({"handle": "turn", "to": [0, 0, 0]}))), code::REFUSED);
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_ADJUST, json!({"handle": "nose", "to": [0, 0, 0]}))), code::INVALID_PARAMS);
+    let undone = call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
+    assert_eq!((&undone["ground"]["last"], &undone["handles"]), (&json!("Layers"), &json!([])));
 }
 
 #[test]

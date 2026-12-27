@@ -415,7 +415,11 @@ impl Hand for Ground {
     }
 
     fn status(&self, app: &App) -> Status {
-        Status { hint: land::not_ready(app).unwrap_or_else(|| hint(&app.terrain)), cells: Vec::new() }
+        let hint = land::not_ready(app).unwrap_or_else(|| {
+            let more = if app.terrain.grips().is_empty() { "" } else { " Its handles change what you just did." };
+            format!("{}{more}", hint(&app.terrain))
+        });
+        Status { hint, cells: Vec::new() }
     }
 }
 
