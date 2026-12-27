@@ -79,7 +79,7 @@ one sees further in.
 | Clusters | each cluster in the mist or over it is told of the plane. One that has a planar fog of its own keeps it |
 | The hour | the tags hold none, so mist with keys lies as it does at the hour there is most of it (`LevelMist::fullest`) |
 | Built again | the tag of an earlier build is replaced, not added to. A document whose mist is gone or `hidden` leaves the tag, and no cluster names it |
-| `body`, `shafts`, `[[place]]` | stay in the document, for a renderer that draws volumes (`Volumes::at`) |
+| `body`, `shafts`, `[[place]]` | stay in the document, for a renderer that draws volumes (`Volumes::at`, [mist.md](../../engine/native-render/post/mist.md)) |
 
 | Refused | What is said |
 |---|---|

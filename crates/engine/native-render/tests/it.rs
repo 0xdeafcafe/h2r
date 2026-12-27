@@ -25,6 +25,8 @@ mod glamour_gpu;
 mod gpu;
 #[path = "markers_gpu.rs"]
 mod markers_gpu;
+#[path = "mist_gpu.rs"]
+mod mist_gpu;
 #[path = "model_rows_differential.rs"]
 mod model_rows_differential;
 #[path = "models_gpu.rs"]

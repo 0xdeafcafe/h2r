@@ -59,6 +59,8 @@ pub mod native_first_person_glue;
 #[cfg(feature = "gpu")]
 pub mod native_first_person_load;
 #[cfg(feature = "gpu")]
+pub mod level_mist;
+#[cfg(feature = "gpu")]
 pub mod native_fog_glue;
 #[cfg(feature = "gpu")]
 pub mod native_gels_glue;

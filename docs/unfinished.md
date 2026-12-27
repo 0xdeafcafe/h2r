@@ -27,6 +27,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Incursion regions](apps/studio-director/incursion-regions.md) | regions built, measured and fitted to retail archetypes offline; runs place retail ground instead (`director/live/place/ground.rs`) | something that places them in a run | M | owner |
 | [Incursion retail interiors](apps/studio-director/retail-interiors.md) | chunks and joins cut offline (`h2 playspace interiors`) | the Director laying them, AI walking through the joins | L | game |
 | [Halo 1 shared map](games/h1-runtime/shared-map.md) | the sandbox layer, as the asset store | the appendix that removes repeated raw bytes from each image | L | |
+| [Mist on disc maps](engine/native-render/post/mist.md#from-the-fog-document) | `game::level_mist::install_packaged` takes the fog documents of the packages that are on; `ensure` finds a disc map's by name at its load | one call in `crates/apps/boot/src/packages.rs`, `at_boot`, beside `game::map_variant::install_packaged` (line 158, before `set.loaded` is moved): the bytes, `l.files[item.source]`, of every `Kind::Fog` item in `set.loaded`, in the set's order. The page has the lines. `lib.rs` does not change. The browser host makes the same call | S | game |
 
 ## Half built
 
