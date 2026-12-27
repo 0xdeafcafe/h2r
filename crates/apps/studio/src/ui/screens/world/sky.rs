@@ -450,7 +450,11 @@ impl Sky {
             let asked = dials.show(cx, "sun", &[]);
             self.edit(cx, asked.as_slice());
         }
-        let kind = if matches!(sky.backdrop, Backdrop::Picture(_)) { "a picture" } else { "colours" };
+        let kind = match sky.backdrop {
+            Backdrop::Gradient(_) => "colours",
+            Backdrop::Picture(_) => "a picture",
+            Backdrop::Plain(_) => "one colour",
+        };
         if self.band(ui, Part::Behind, "sky-behind", "Behind it all", kind) {
             self.behind(cx, dials);
         }
@@ -481,12 +485,18 @@ impl Sky {
         let ui = cx.ui;
         let sky = dials.sky;
         let picture = if let Backdrop::Picture(picture) = &sky.backdrop { Some(picture) } else { None };
-        let tip = Tip::new("Is", "Colours from overhead down, or one picture all round");
-        let ways = ["Colours", "A picture"];
+        let tip = Tip::new("Is", "Colours from overhead down, one picture all round, or one colour");
+        let ways = ["Colours", "A picture", "One colour"];
+        let way = match sky.backdrop {
+            Backdrop::Gradient(_) => 0,
+            Backdrop::Picture(_) => 1,
+            Backdrop::Plain(_) => 2,
+        };
         let mut press = false;
-        match land::choice(ui, "sky-backdrop", tip, &ways, usize::from(picture.is_some())) {
-            Some(0) if picture.is_some() => self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Gradient(Gradient::default()) }]),
+        match land::choice(ui, "sky-backdrop", tip, &ways, way) {
+            Some(0) if way != 0 => self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Gradient(Gradient::default()) }]),
             Some(1) if picture.is_none() => press = true,
+            Some(2) if way != 2 => self.edit(cx, &[Op::Backdrop { backdrop: Backdrop::Plain([0.0; 3].into()) }]),
             _ => {}
         }
         if let Some(picture) = picture {

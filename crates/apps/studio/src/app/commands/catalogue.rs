@@ -875,12 +875,12 @@ mod tests {
     fn close_page_is_off_on_home_even_with_other_pages_open() {
         let mut app = App::new();
         let close = keyed(K::ClosePage).unwrap();
-        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
         app.open_page("games").unwrap();
         assert!(matches!(action(&app, close), Some(Action::ClosePage)));
         app.open_page("home").unwrap();
         assert!(action(&app, close).is_none());
-        assert_eq!(off(&app, close).as_deref(), Some("Start is pinned and cannot be closed"));
+        assert_eq!(off(&app, close).as_deref(), Some("Home is pinned and cannot be closed"));
     }
 
     /// The rows of the open scenario are off with none open and say why;
