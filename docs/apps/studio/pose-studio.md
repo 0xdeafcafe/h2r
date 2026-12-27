@@ -290,9 +290,9 @@ properties read too (`HostObjects::set_emblem`). Chief's emblem reads the
 emblem names, which the game answers from the body's emblem at the base
 level's emblem callout (`bc970`). The stage answers them as the game does
 for a new profile's emblem (all zero), with the executable's names and
-constants (`HostEmblem`, read with its tables). A name the definition
-exports, or another level of the evaluator answers, is not given, and its
-draw is a named gap.
+constants (`HostEmblem`, read with its tables). Every other name has what an
+object that stands gives it
+([Functions at rest](../../engine/native-render/objects/native-objects-host.md#functions-at-rest)).
 
 ## Background
 
