@@ -157,7 +157,7 @@ a heading and a wrapped line from the same corner). With no tag library, or
 one still building, and no tag open, the list stays quiet and the bench
 beside draws the Tags tab's one state ([editor-tags.md](editor-tags.md),
 "Empty and first-run states"); with a tag open the list draws the same
-words from its top left. **Set up tag library** has the Start Page ask
+words from its top left. **Set up tag library** has Home ask
 for the disc (`App::frame.home_extract`); **Browse ascension's tags** lists
 the open level's, which needs no library.
 
@@ -202,68 +202,8 @@ The fields are editable at once. The Bench head says which maps an edit
 reaches on its write chip; **Tag actions** picks **This scenario only** or
 **All scenarios**.
 
-**Assets → Text** searches **Localized strings** in the open or browsed map
-using `strings.list`. The page is a list and a detail, built from the
-data-view kit ([design-standards.md](design-standards.md#data-views)): choose
-a language, then click a row to see and edit its text in that language
-(`ui/text.rs`). The page's one title is **Strings**, in the kit's page
-header.
-
-From 720 pt wide the two sit side by side. In a narrower window the detail
-goes under the list. Before a row is picked the list takes 65% of the
-width (up to 820 pt), after it 45% (up to 560 pt). A key too long for the
-Name column is cut before its last component (`theme::fit_key`:
-`ge_territories…_3`), so keys that differ only at their end stay apart,
-and the Name divider drags wider.
-
-```text
-wide
-+--------------------------------------------------------------------------------------+
-| 2 unsaved strings · 1 here, 1 elsewhere  Review 2 edits  [Save all]   Discard all…   |
-| [Find words or a string name]                                                   [en] |
-| 212 matches · lockout                                            1-200 of 212  < >   |
-| Name            Text                    | ▤ flag_taken   ● Unsorted ·                |
-| a_button_prompt Press (A) to start      |                 lockout  1 unsaved          |
-| flag_taken      Taken by the en… unsaved|   [Save] [Revert draft] [Use game text…]   |
-| ...                                     | [string] ui\mp_messages · 0x08000001        |
-|                                         | ─────────────────────────────────────────── |
-|                                         | ▾ Text                                       |
-|                                         |   Language      English (en)                 |
-|                                         |   Game text     Taken by the enemy           |
-|                                         |   Package text  Grabbed by the enemy         |
-|                                         |   Edit          [Stolen by the enemy ‹E100›] |
-|                                         |   Preview       Stolen by the enemy (A)      |
-|                                         |   Icons         U+E100 · A button            |
-|                                         |   Length UTF-16 21 of 255                    |
-|                                         |                 Icons…  Copy                 |
-|                                         | ▾ Duplicate ids 1                            |
-|                                         |   1 other tag holds the key in English: …    |
-|                                         |   ui\mp_messages_ctf                         |
-+--------------------------------------------------------------------------------------+
-```
-
-| Part | What it does |
-|---|---|
-| List | Name and Text, paged 200 at a time and clipped to the rows in view. A click selects a row (by tag and id). An overridden row's text is in the accent colour with **edited** at its right, a drafted one says **unsaved**, and the tooltip gives the game's own text. With no rows it says why: no strings in the language, or no matches with **Clear search**. A failed read is a red band with **Try again**; with no map open the page says so |
-| Header | the string's name, `string` and its tag and id, then the write chip: the package the edit goes to (`patch_store::package_label`: **Unsorted** for `scratch`) and the map, with the count of this map's unsaved strings in that package. Save, **Revert draft** and **Use game text…** beside it, each off with its reason |
-| **Save** | `strings.set`: writes the field as a line of the write target's `strings/<map>.yaml` (`scratch` when none is chosen). Off while nothing changed, while the text is over 255 UTF-16 units, or while the listing is another map's or package's. The game shows it after a map reload, which the bar counts and offers. A refusal shows under the field |
-| **Revert draft** | drops the draft: the field goes back to what the game shows (the package's text where it has one). Off with no draft |
-| **Use game text…** | asks first, naming the package, the language, the other tags that hold the key and change too, and the unsaved edit it drops; **Remove package text** then runs `strings.reset`, which takes the package's line out and the draft with it, and the map's own text shows again. Off where the package holds no text for the string |
-| Game text, Package text | the map's own text, and the package's line (or **None**), icons as tokens |
-| Edit | the field, icons as `‹E123›` tokens (its font has no glyph for them) |
-| Preview, Icons | the field as the game draws it, each icon as the game font's glyph picture, and the icons it holds by code and name |
-| Length | the field in UTF-16 units against the game's 255 (an icon is one, a character past U+FFFF two); over it, a red note says by how much |
-| Duplicate ids | the other `unic` tags holding the key in this language (`strings.list`'s `shared`): Save and Use game text change it there too |
-| **Icons…** | a picker of every private-use glyph the game font has, each drawn as the game's own glyph (`app::glyph_set`, from `font_edit::OpenFont::glyph_rgba`). Hover gives its code and, for the Xbox buttons, its name; a click inserts it at the field's cursor |
-| **Copy** | puts the field's text on the clipboard |
-| Unsaved text | a typed edit is a draft of the app, keyed by the map the listing read (`strings.list`'s `map`, the open scenario), language, string id and package, and stays through a switch; a text over the limit is drafted too, and stays a draft when saved. A draft staged (`strings.set {stage: true}`) or dropped (`strings.draft.discard`) elsewhere shows in the field at once. Changing the language, the map or the write target with drafts left behind asks **Save**, **Discard** or **Cancel** (Cancel keeps them); a save that fails keeps the question open with the reason. The banner above the search gives the full count and scope ("2 unsaved strings · 1 here, 1 elsewhere") with **Review 2 edits**, **Save all**, and **Discard all…** apart from them, which names the groups it would clear and asks first. Review lists each map, language and package whole with its count, and **Show**, **Save** and **Discard…**; Discard… names the group and count again and asks (**Keep** or **Discard 2 edits**). Quit, Restart and a map change ask about them too ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"). `strings.draft.*` reads and settles the same drafts ([agent-api-extensions.md](agent-api/agent-api-extensions.md)). File > Save and Cmd+S on the page write the drafts of the map, language and package it lists (`App::save_shown_strings`), off when that group has none; **Save all** writes every group. Each string write (the page, File > Save, `strings.set`, `strings.reset`, `strings.draft.save`) bumps a revision the page lists again on, so the field shows what the package now holds |
-| Listing identity | Save, Use game text and the drafts use the map and package the listing read. Once the open map or the write target changes, the page lists again before it drafts or writes, and Save and **Use game text** are off with the reason meanwhile; `strings.set` and `strings.reset` refuse a `map` that is not open |
-
-The list draws the same glyph pictures in place of `‹E123›`. The glyphs are
-read from the open source's fonts folder (the font with the most icons); with
-no fonts, or none for an icon, the list and preview draw an outlined box the
-size of a glyph with `?` in it, its code `‹E123›` on hover (`ui::text::draw_runs`),
-and the picker says why. The field keeps the token.
+**Tag → Strings** opens the words of the open level, and the labels on its map
+([Strings](design/strings.md)).
 
 **Tag → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
@@ -271,14 +211,6 @@ and the picker says why. The field keeps the token.
 **Animate → Captures** opens the owner's films, screenshots and clips, a film
 on its timeline and a screenshot large ([Captures](design/captures.md)).
 What is read and played is in [films.md](films.md).
-
-To place editor text, choose **More → Add map text…** in the map viewport
-and click a surface. Text opens **Map annotations** with that position. Save
-the label to show it in the editor viewport. Search the annotations and select
-one to edit it.
-
-Studio keeps annotations per source map or authored map package in its local
-data under `studio/map-text` (`app/map_text.rs`).
 
 **Game → Inspect** holds the running game's pages (Session, Rendering,
 Objects, VR); **Assets** holds UI screens and HUD; **Game → Pending
@@ -428,6 +360,7 @@ it does not run goes to the Chat's conversation
 | [i] Drive the Warthog           ⌘D    | ⏎   Open              |
 |                                       | ⌘⏎  Open beside       |
 |                                       | ⇥   Search inside it  |
+|                                       | ⌘U  List what uses it |
 +---------------------------------------+-----------------------+
 | ↑↓ move   ⇥ go inside   esc closes      ⌘K or ⌘P from anywhere |
 +---------------------------------------------------------------+
@@ -436,8 +369,9 @@ it does not run goes to the Chat's conversation
 | Part | Is |
 |---|---|
 | Rows | `palette/rows.rs` turns each row of `command.list` into the kit's result: a tag by its file name (`battle_rifle.weapon`), its folder after it, with its level first when that is not the one shown; a field by its lists and its label, its value after it; a command with its place and its keys. One that is off says where it is and why |
-| Keys | Return opens or runs. A tag also takes ⌘Return (beside the front one, `Action::OpenTagBeside`), ⌥Return (shown in the Library, `take_reveal`), Tab (its fields alone, `command.list`'s `in`), ⇧⌘C (its path) and, for a sound, ⌘Y. One of another level opens, but not beside, and cannot be searched inside |
+| Keys | Return opens or runs. A tag also takes ⌘Return (beside the front one, `Action::OpenTagBeside`), ⌥Return (shown in the Library, `take_reveal`), Tab (its fields alone, `command.list`'s `in`), ⌘U (the tags that use it, `users_of`), ⇧⌘C (its path) and, for a sound, ⌘Y. One of another level opens, but not beside, and cannot be searched inside |
 | Out | Escape goes back from a form, then from inside a tag, then closes; Backspace with nothing typed also leaves a tag, and what was typed before is put back; ⌘K or ⌘P again, or a click outside, closes (`palette::verdict`) |
+| Find box | A press opens the pane empty. Its right-click menu has **Paste and search**, with the first line of what was copied. A tag dropped on it opens the pane on the tags that use it (`PaletteUi::open_users`). They come from the Index: while it is being read the pane says how far it is, and lists them when it is done |
 | Cut | `command.list` is asked for 200 rows a time. When it stops there the count says **The best 200** |
 | Side | The picked result's picture and facts (`palette/wells.rs`), read once it has held 0.15 s so typing and arrowing never wait on one. A tag: its type and size, the levels it is in, how many tags use it (`Index::reach`, `Index::users`) and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture, an effect's birth or the sound's waveform. A voice: its state, what is left to set up, and a few lines of its dataset. A package's picture item: the picture. A level: its card's picture and description |
 | Form | A method with arguments opens a page with a field for each (`palette/form.rs`): Return runs it, **Back** or Escape returns to the same words and pick |

@@ -1,10 +1,17 @@
 //! What the Model screen has in the browser where the native build edits a
 //! mesh or writes a package: each pane says that it is not here, and why.
 
-use super::{Bench, Desk, Facts};
+use super::{Bench, Desk, Facts, Model};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::shell::{Cell, Cx};
+
+impl Model {
+    /// The document of the Wrap bench: the model, with nothing laid beside it.
+    pub(super) fn wrap(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+        self.view.draw(cx, f, &mut self.desk, &mut self.lay, &mut self.shape, &mut self.bumps, Bench::Wrap);
+    }
+}
 
 /// Shape: the model stands there and can be turned, and nothing of it can
 /// be changed.
@@ -15,7 +22,7 @@ pub(super) mod shape {
     use crate::ui::kit::marks::Over;
     use crate::ui::kit::touch::Touch;
 
-    const WHY: &str = "The mesh tools keep their work in a package, and the page has none";
+    const WHY: &str = "What the mesh tools make is a new tag, which a package's build adds to a level";
 
     /// Where the picture is looked at from, and where it lies.
     pub(in super::super) struct Eye {
@@ -88,7 +95,7 @@ pub(super) mod bumps {
     use crate::ui::kit::marks::Over;
     use crate::ui::kit::stage::StageHit;
 
-    const WHY: &str = "The shapes it bumps with are made anew in a package, and the page has none";
+    const WHY: &str = "The shapes it bumps with are new tags, which a package's build adds to a level";
 
     #[derive(Default)]
     pub(in super::super) struct Bench;
@@ -131,9 +138,12 @@ pub(super) mod lay {
     use scenario_edit::geometry::Camera;
     use scenario_edit::native_view::preview::Piece;
 
+    use super::super::side::Side;
     use super::laid::{Shown, Skinned};
-    use super::{Bench, Cx, Desk, Facts, Icon, feedback};
+    use super::{Cx, Desk, Facts, Icon, feedback};
     use crate::ui::kit::marks::Over;
+
+    pub(in super::super) const HINT: &str = "Not in the browser. How a picture lies on the model is in the app you install.";
 
     /// The model has one look here, its own.
     #[derive(Default)]
@@ -147,35 +157,56 @@ pub(super) mod lay {
     #[derive(Default)]
     pub(in super::super) struct Lay {
         pub ways: Ways,
-        pub near: Option<bool>,
+        pub near: bool,
     }
 
     impl Lay {
-        pub(in super::super) fn live(&self, _: &Ui) -> bool {
-            false
-        }
+        /// It has no tools at the end of the bar.
+        pub(in super::super) const ENDS_W: f32 = 0.0;
 
-        pub(in super::super) fn picks(&self, _: &Ui, _: Bench) -> bool {
-            false
-        }
+        pub(in super::super) fn begin(&mut self) {}
 
         pub(in super::super) fn shown(&self, _: &mut Cx<'_, '_>) -> Option<(String, Shown)> {
             None
         }
 
+        pub(in super::super) fn both(&self, _: &mut Cx<'_, '_>) -> Option<(String, Shown)> {
+            None
+        }
+
         pub(in super::super) fn over(&mut self, _: Option<(u32, u16)>) {}
 
-        pub(in super::super) fn pick(&mut self, _: Option<(u32, u16)>, _: Option<&str>) {}
+        pub(in super::super) fn press(&mut self, _: Option<(u32, u16)>, _: Option<&str>) {}
 
-        pub(in super::super) fn on_model(&mut self, _: &Ui, _: &Over, _: &Skinned, _: &Camera, _: f32) {}
+        pub(in super::super) fn on_model(&mut self, _: &Over, _: &Skinned, _: &Camera, _: f32) {}
 
-        pub(in super::super) fn looks_at(&mut self, _: &Skinned) -> Option<Option<([f32; 3], [f32; 3])>> {
+        pub(in super::super) fn looks_at(&mut self, _: &Skinned) -> Option<([f32; 3], [f32; 3])> {
+            None
+        }
+
+        pub(in super::super) fn named(&self) -> Option<(String, String)> {
+            None
+        }
+
+        pub(in super::super) fn also(&self) -> Option<(String, bool)> {
+            None
+        }
+
+        pub(in super::super) fn cell(&self) -> Option<String> {
             None
         }
 
         pub(in super::super) fn beside(&mut self, _: &mut Cx<'_, '_>, _: &Facts, _: &Desk, _: Option<Arc<Piece>>, _: Option<u16>) {}
 
-        pub(in super::super) fn draw(&mut self, cx: &mut Cx<'_, '_>, _: &Facts, _: &Desk, _: Option<Arc<Piece>>) {
+        pub(in super::super) fn tools(&mut self, _: &mut Cx<'_, '_>) {}
+
+        pub(in super::super) fn ends(&mut self, _: &mut Cx<'_, '_>) {}
+
+        pub(in super::super) fn keys(&mut self, _: &mut Cx<'_, '_>, _: bool) {}
+
+        pub(in super::super) fn tab(&mut self, _: &Ui) {}
+
+        pub(in super::super) fn side(&mut self, cx: &mut Cx<'_, '_>, _: &mut Side) {
             let why = "How a picture lies on the model is in the app you install";
             feedback::empty(cx.ui, "model-lay-none", Icon::Picture, "Not in the browser", why, None, cx.room);
         }
@@ -197,12 +228,25 @@ pub(super) mod laid {
         pub(in super::super) fn draw(&self, _: &Posed, _: &Camera, _: [u32; 2]) -> Canvas {
             match *self {}
         }
+
+        pub(in super::super) fn split(&self, _: &Posed, _: &Camera, _: [u32; 2], _: f32) -> Canvas {
+            match *self {}
+        }
+    }
+
+    /// No stretch is drawn, so no colour stands for one.
+    pub(in super::super) fn stretch_inks() -> [[f32; 4]; 0] {
+        []
     }
 
     pub(in super::super) struct Skinned;
 
     impl Skinned {
         pub(in super::super) fn new(_: &Piece, _: &[Matrix]) -> Self {
+            Self
+        }
+
+        pub(in super::super) fn again(&self) -> Self {
             Self
         }
 
@@ -240,7 +284,7 @@ pub(super) mod port {
 
     impl Ports {
         pub(in super::super) fn draw(&mut self, cx: &mut Cx<'_, '_>, _: &Facts) {
-            let why = "The clips it makes are kept in a package, and the page has none";
+            let why = "The clips it makes are new tags, which a package's build adds to a level";
             feedback::empty(cx.ui, "model-port-none", Icon::Download, "Not in the browser", why, None, cx.room);
         }
     }

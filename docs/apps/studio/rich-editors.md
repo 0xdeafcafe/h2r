@@ -699,7 +699,7 @@ exists.
 | Redraw a curve at its length | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | never by itself: a curve in a shared cache is redrawn as the next row says |
 | Give a curve to a permutation that has none, or redraw one in a shared cache | a `.mouth.yaml` and a `raw` patch in the package that is saved to, on Save; the level's build writes it ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) | the game would not play it, or the build could not write it: [lips.md](lips.md#a-line-without-a-mouth) lists them |
 | Change a curve's length | not written | always: it is as long as its sound |
-| The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | the sound has more than one pitch range; another permutation does not decode here |
+| The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | another permutation does not decode here |
 
 A curve's length follows the sound's length, so a redraw never needs
 another length.
@@ -764,6 +764,7 @@ package
   sources/sounds/<leaf>/<leaf>-0.wav         permutation 0: the raw patch's source
   sources/sounds/<leaf>/<leaf>-0.sound.yaml  replace: true, trim, mouth, permutations (a data item)
   sources/sounds/<leaf>/<leaf>-<i>.wav       permutation i (data items)
+  sources/sounds/<leaf>/<leaf>-pitch<n>-<i>.wav  permutation i of the nth pitch range, from the second
   patches.yaml                               raw: snd!:<path>, source permutation 0
 ```
 
@@ -775,6 +776,9 @@ package
   them. Without one they are the map's audio, decoded as for play, with
   their gain and skip fraction. A codec stream needs the source's
   executable.
+- The number after a pitch range's last permutation adds one, as loud as the
+  range's first, that is never skipped. Reverting the sound's patch takes it
+  away again.
 - Another sound of the same leaf name in the package gets the folder
   `<leaf>-2`, so neither writes over the other.
 - A voiced permutation keeps its mouth curve. A replaced one of a class that
@@ -789,8 +793,11 @@ package
   scale, except what the sidecar's `class:`, `distance:` and `pitch_cents:`
   say. A sound another package already overrides, or a path the map
   does not have, is refused by name.
-- A sound with more than one pitch range is refused: the builder writes
-  one range.
+- Every pitch range is written, each with its permutations (`range:` of a
+  sidecar's permutation) and the name and pitches it had. The sound keeps its
+  promotion and custom playback. A hand-written sidecar that leaves out the
+  last ranges takes them from the sound, and its promotion with them, since a
+  promotion counts the ranges.
 
 Changing takes clears the replacement message and waveform selection.
 **Play replacement** hears the trimmed file here at once (`sound.play`
@@ -1107,9 +1114,7 @@ locale table of each changed language is re-encoded
 the new text), placed as two raw resources, and pointed at by that
 language's `matg` descriptor. Rows keep their places, so no `unic` span
 moves. `strings.set {stage: true}` and `strings.draft.list`, `.save` and
-`.discard` hold edits in the app until they are saved. The Text page is the view, a
-list and a detail on the data-view kit: **Content** > **Text**
-([frame-content.md](frame-content.md#content)).
+`.discard` hold edits in the app until they are saved. [Strings](design/strings.md) is the view.
 
 ### Effects, particles, decals and sky
 
@@ -1143,9 +1148,9 @@ from the shown map with the document's edits:
 |---|---|
 | the tag decoded | `tags::effects::particle` |
 | the definition baked: properties, colour gradient, sprite sequences, held inputs | `native_render::particle_definition::definition`, with the engine's function tables and constants (`[0x43f17c]` 2π, `[0x4123ec]` π/2, tint scale 2) |
-| the blend and its constants (window, edge fade, tint mix, distortion bump) | `native_particle_systems::template`, `look`, `particle_material::bump_matrix` |
+| the blend and its constants (window, edge fade, tint mix, distortion bump) | `level_objects::particle_templates::template`, `look`, `particle_material::bump_matrix` |
 | the sprite sheet, the page the draw binds, sprites on several images stacked into one | `sprite_page`, `native_render::sprite_stack`, the sheet read as `mirror_host::sheet` reads it |
-| the bitmap decoded | `native_world_glue::decode_image` |
+| the bitmap decoded | `native_render::load::decode_image` |
 | the particles evaluated, laid out and blended | `ParticleCompute` (the mirror kernel), `ParticleDraw` with the template's pass |
 
 A system the game would not draw is not drawn, and the screen names it with

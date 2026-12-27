@@ -1,5 +1,11 @@
 //! The form owns the cursor. The order is rebuilt by the same walk that
-//! draws the form, including section heads and the shown element of a list.
+//! draws the form, including section heads, the lines that fold what is
+//! under them, and the shown element of a list.
+//!
+//! A row can have several parts ([`Cx::parts`]): the numbers of a run, then
+//! its buttons. Left and Right go along them, Return edits or presses the
+//! one with the ring, and Tab goes from one number to the next before it
+//! goes to the next row.
 use super::{Cx, Row, keys, picker};
 use crate::theme;
 use dear_imgui_rs::Ui;
@@ -11,6 +17,10 @@ pub(super) enum Place {
     Section(u32, String),
     Field(u32),
     Element(u32),
+    /// The line that shows or hides an element's empty lists.
+    Empties(u32),
+    /// The line over the fields nothing names.
+    Unnamed(u32),
 }
 
 /// The keys that act on the cursor's row. One of them brings its outline;
@@ -29,6 +39,15 @@ pub(super) struct Cursor {
     pub key: Option<&'static str>,
     pub moved: bool,
     pub bit: Option<u32>,
+    /// The part of the row the keys are on, 0 the first.
+    pub part: usize,
+    /// How many parts of the row are typed in, and how many it has, as it
+    /// was last drawn.
+    parts: (usize, usize),
+    /// A number of the row's run is being typed in.
+    pub typing: bool,
+    /// The row names a tag the keys can open.
+    opens: bool,
     /// Column offset to focus after moving vertically in a table.
     pub column: Option<u32>,
     /// The keys put the cursor on its row, so its 1 pt outline is drawn.
@@ -75,6 +94,15 @@ impl Cursor {
                 self.marked = false;
                 crate::ui::interact::clear_rows();
             }
+            Some(k @ ("next" | "previous")) if self.editing && self.typed_beside(k == "previous").is_some() => {
+                self.part = self.typed_beside(k == "previous").unwrap_or_default();
+                self.editing = false;
+                self.key = Some("tab_edit");
+            }
+            Some(k @ ("left" | "right")) if !self.editing && self.parts.1 > 1 && matches!(self.here, Some(Place::Field(_))) => {
+                self.part = if k == "left" { self.part.saturating_sub(1) } else { (self.part + 1).min(self.parts.1 - 1) };
+                self.key = None;
+            }
             Some(k @ ("next" | "previous" | "up" | "down" | "section_up" | "section_down"))
                 if !self.editing || matches!(k, "next" | "previous") =>
             {
@@ -85,10 +113,11 @@ impl Cursor {
                 let from = self.order.iter().position(|p| Some(p) == self.here.as_ref());
                 let mut candidates = self.order.iter().enumerate().filter(|(i, p)| {
                     let head = matches!(p, Place::Section(..));
+                    let field = matches!(p, Place::Field(_) | Place::Element(_));
                     // From no row the arrows start at the first or last field;
                     // a head is reached by moving through it, as Tab skips them.
                     let fields_only = !sections && (tab || from.is_none());
-                    (!sections || head) && (!fields_only || !head)
+                    (!sections || head) && (!fields_only || field)
                         && from.is_none_or(|n| if back { *i < n } else { *i > n })
                 });
                 let next = if back { candidates.next_back() } else { candidates.next() };
@@ -98,6 +127,8 @@ impl Cursor {
                     self.here = Some(place.clone());
                     self.moved = true;
                     self.bit = None;
+                    // Tab back goes to the last number of the row above.
+                    self.part = if k == "previous" { usize::MAX } else { 0 };
                     if tab {
                         self.key = Some("tab_edit");
                     }
@@ -109,6 +140,26 @@ impl Cursor {
             self.marked = true;
         }
         self.order.clear();
+        (self.parts, self.typing, self.opens) = ((0, 0), false, false);
+    }
+
+    /// The last part of the row being drawn.
+    pub fn last_part(&self) -> usize {
+        self.parts.1.saturating_sub(1)
+    }
+
+    /// The number of the row's run before or after the one typed in.
+    fn typed_beside(&self, back: bool) -> Option<usize> {
+        let to = if back { self.part.checked_sub(1) } else { self.part.checked_add(1) };
+        to.filter(|n| *n < self.parts.0)
+    }
+
+    /// The row has `all` parts, and the first `typed` are typed in.
+    fn fit(&mut self, (typed, all): (usize, usize)) {
+        self.parts = (typed, all);
+        if self.part >= all {
+            self.part = typed.saturating_sub(1);
+        }
     }
 
     pub fn visit(&mut self, place: Place) -> bool {
@@ -121,7 +172,7 @@ impl Cursor {
     /// current. A click's row shows no outline until a key moves.
     pub fn choose(&mut self, place: Place) {
         if self.here.as_ref() != Some(&place) {
-            self.bit = None;
+            (self.bit, self.part) = (None, 0);
         }
         self.here = Some(place);
         self.column = None;
@@ -174,7 +225,7 @@ impl Cursor {
     }
 
     pub fn entering(&self, address: u32) -> bool {
-        self.field(address) && matches!(self.key, Some("edit" | "tab_edit"))
+        self.field(address) && self.part == 0 && matches!(self.key, Some("edit" | "tab_edit"))
     }
 }
 
@@ -193,6 +244,18 @@ impl super::PanelState {
     #[cfg(test)]
     pub(crate) fn cursor_at(&self) -> String {
         format!("{:?}", self.cursor.here)
+    }
+
+    /// The part of its row the cursor is on, for a test.
+    #[cfg(test)]
+    pub(crate) fn cursor_part(&self) -> usize {
+        self.cursor.part
+    }
+
+    /// Whether Command and Return open the tag the cursor's row names, not
+    /// what the window does with them.
+    pub fn opens_by_keys(&self) -> bool {
+        self.cursor.opens
     }
 
     /// Whether a key has put the cursor on its row: its outline is on.
@@ -225,7 +288,13 @@ impl super::PanelState {
         if key == Some("play") && !self.cursor.by_keys {
             key = None;
         }
+        let io = ui.io();
+        let opens = !blocked && !typing && self.cursor.opens && (io.key_super() || io.key_ctrl())
+            && ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::Enter, false);
         self.cursor.begin(tag, key);
+        if opens {
+            self.cursor.key = Some("open");
+        }
         if matches!(key, Some("next" | "previous")) {
             // SAFETY: the focused control belongs to this UI thread.
             let active = unsafe { dear_imgui_rs::sys::igGetActiveID() };
@@ -249,11 +318,91 @@ impl Cx<'_, '_> {
         self.form && self.st.cursor.field(r.address) && self.st.cursor.key == Some(id)
     }
 
+    /// The tag the reference in row `r` names, when it opens.
+    fn named(&self, r: &Row) -> Option<u32> {
+        let bytes = self.doc.read(self.tag, r.address, r.field.kind.width())?;
+        super::reference::datum(&r.field.kind, &bytes).filter(|id| super::reference::buttons(self.doc, None, *id).open.is_none())
+    }
+
+    /// How many parts of the row are typed in or pick its value, and how
+    /// many it has with its buttons: a colour's strength and alpha, a
+    /// reference's Open and Clear, a string ID's Open, an unnamed value's
+    /// Show as, then Steer in 3D.
+    fn parts(&self, r: &Row) -> (usize, usize) {
+        let f = r.field;
+        let (typed, more) = match f.kind {
+            _ if super::colour::form(f).is_some() => (1, self.colour_numbers(r).len()),
+            Kind::Float { count, .. } if self.chosen_view(f, count as usize).is_some() => (1, 0),
+            Kind::Int { count, .. } | Kind::Float { count, .. } => (count.max(1) as usize, 0),
+            Kind::TagRef { .. } | Kind::Datum { .. } => (1, 2),
+            Kind::StringId | Kind::Unknown { .. } => (1, 1),
+            _ => (1, 0),
+        };
+        (typed, typed + more + usize::from(self.steers(r)))
+    }
+
+    /// The numbers a colour's row has after the colour itself.
+    fn colour_numbers(&self, r: &Row) -> Vec<&'static str> {
+        let Some(form) = super::colour::form(r.field) else { return Vec::new() };
+        let bytes = self.doc.read(self.tag, r.address, r.field.kind.width());
+        bytes.map_or_else(Vec::new, |b| super::colour::numbers(form, &b))
+    }
+
+    /// The button of the row that Return presses: its part.
+    pub(super) fn part_pressed(&self, r: &Row) -> Option<usize> {
+        if self.row_key(r, "open") {
+            return Some(1);
+        }
+        let cursor = &self.st.cursor;
+        (self.row_key(r, "edit") && cursor.part >= cursor.parts.0).then_some(cursor.part)
+    }
+
+    /// Part `n` of the row was drawn last, from `min` and `w` wide: it has
+    /// the ring while the keys are on it.
+    pub(super) fn part(&mut self, r: &Row, n: usize, min: [f32; 2], w: f32) {
+        if !self.form || !self.st.cursor.field(r.address) {
+            return;
+        }
+        let cursor = &mut self.st.cursor;
+        if n < cursor.parts.0 && self.ui.is_item_active() {
+            cursor.typing = true;
+            // The one a click is in is where the keys go on from.
+            if !cursor.by_keys {
+                cursor.part = n;
+            }
+        }
+        if n > 0 && n == cursor.part && cursor.by_keys && !cursor.editing {
+            let max = [min[0] + w, min[1] + crate::ui::kit::tokens::size::FIELD];
+            crate::ui::kit::touch::finish(self.ui, &theme::paint(), min, max, true, false);
+        }
+    }
+
     pub(super) fn field_key(&mut self, r: &Row) {
         if !self.form || !self.st.cursor.field(r.address) {
             return;
         }
+        let parts = self.parts(r);
+        self.st.cursor.fit(parts);
+        let reference = matches!(r.field.kind, Kind::TagRef { .. } | Kind::Datum { .. });
+        self.st.cursor.opens = reference && self.st.cursor.by_keys && self.named(r).is_some();
+        let part = self.st.cursor.part;
         match self.st.cursor.key {
+            Some("remove") if reference && r.read_only.is_none() => {
+                if let Ok(Some(action)) = super::reference::clear_action(self.doc, self.tag, &r.path) {
+                    self.actions.push(super::Action::Tag(action));
+                    self.actions.push(super::Action::Tag(super::TagAction::Seal));
+                }
+            }
+            // A colour's own numbers are typed; every other part past the
+            // value is a button, which the part itself answers
+            // ([`Cx::part_pressed`]).
+            Some("edit" | "tab_edit") if part >= parts.0 => {
+                let number = part.checked_sub(1).and_then(|n| self.colour_numbers(r).get(n).copied());
+                if let Some(id) = number.filter(|_| r.read_only.is_none()) {
+                    self.st.cursor.edit_by_keys();
+                    theme::focus_number(self.ui, id);
+                }
+            }
             Some("cancel") => {
                 if let Some((address, before, after)) = self.st.cursor.stepped.take()
                     && r.address == address && r.read_only.is_none()
@@ -302,11 +451,11 @@ impl Cx<'_, '_> {
                     Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } => {
                         self.st.cursor.edit_by_keys();
                         let id = match r.field.kind {
-                            Kind::Int { .. } => "##v0",
-                            Kind::Float { .. } => "##v-0",
-                            _ => "##v",
+                            Kind::Int { .. } => format!("##v{part}"),
+                            Kind::Float { .. } => format!("##v-{part}"),
+                            _ => "##v".to_owned(),
                         };
-                        theme::focus_number(self.ui, id);
+                        theme::focus_number(self.ui, &id);
                     }
                     _ => {}
                 }

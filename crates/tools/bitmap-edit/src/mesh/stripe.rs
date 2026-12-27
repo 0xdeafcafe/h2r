@@ -255,6 +255,32 @@ impl MeshMap {
         })
     }
 
+    /// The faces the bands of `stripe` are on, in order, as
+    /// [`MeshMap::stripe`] has them.
+    pub fn stripe_faces(&self, stripe: &Stripe, leave: &[bool]) -> Result<Vec<u32>, Error> {
+        let s = stripe.sound()?;
+        let spans = s.spans();
+        let on = self.laid().filter(|(n, f)| {
+            let ends = f.p.map(|p| dot(p, s.along));
+            let (lo, hi) = (
+                ends[0].min(ends[1]).min(ends[2]),
+                ends[0].max(ends[1]).max(ends[2]),
+            );
+            leave.get(*n as usize) != Some(&true)
+                && s.takes(f.normal)
+                && spans.iter().any(|[a, b]| *a <= hi && *b >= lo)
+        });
+        Ok(on.map(|(n, _)| n).collect())
+    }
+
+    /// How far along the way `along` a pixel across the picture goes on face
+    /// `n`, and a pixel down it.
+    pub fn way_on(&self, n: u32, along: [f32; 3]) -> Option<[f32; 2]> {
+        let f = self.faces.get(n as usize)?.as_ref()?;
+        let along = unit(along.map(f64::from))?;
+        Some([dot(f.across, along) as f32, dot(f.down, along) as f32])
+    }
+
     /// The lines round the bands of `stripe` on `faces`: its cuts, and what
     /// is between them of each side a face has alone. `alone` says whether
     /// side `k` of a face, from its corner `k` to the next, is such a one.

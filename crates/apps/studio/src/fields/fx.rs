@@ -14,13 +14,14 @@ use serde_json::{Value, json};
 use super::rich::ViewCx;
 use super::{PanelState, colour};
 use crate::ui::kit::colour::ColourField;
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips;
+use tips::Tip;
 use crate::App;
 use crate::app::fx::{self, Effect, Particle, Read, preview, render};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, NavAction, TagAction, TagDoc, tag_api};
 use crate::theme;
-use crate::ui::controls;
+use crate::ui::kit::button::{Button, Tone};
 use crate::viewport::Gpu;
 
 pub mod sky;
@@ -134,7 +135,7 @@ fn first_burst(effect: &Effect) -> Option<f32> {
 /// has the whole of it.
 pub fn placeholder(ui: &Ui, _app: &App, tag: TagId, _cx: &mut ViewCx<'_, '_>, actions: &mut Vec<Action>) {
     ui.text_disabled("It opens in a tab of its own.");
-    if controls::ghost(ui, "Open", "fx-open") {
+    if Button::new("fx-open", "Open", "Opens the effect in a tab of its own").show(ui) {
         open(actions, tag);
     }
 }
@@ -170,7 +171,7 @@ pub(super) fn tag_row(ui: &Ui, doc: &TagDoc, label: &str, id: TagId, actions: &m
     ui.text(doc.tag_label(id.0));
     if id != TagId::NULL {
         ui.same_line();
-        if controls::ghost(ui, "Open", "open") {
+        if Button::new("open", "Open", "Shows this tag").tone(Tone::Link).show(ui) {
             open(actions, id);
         }
     }
@@ -218,7 +219,7 @@ pub(super) fn number_row(
 ) {
     let mut v = value;
     ui.set_next_item_width(120.0);
-    ui.input_float(format!("{label}##{path}"), &mut v);
+    tips::told(ui, ui.input_float(format!("{label}##{path}"), &mut v), format!("{label}: type a number, then Enter"));
     if ui.is_item_deactivated_after_edit() && v.is_finite() && v != value {
         write(doc, tag, path, &json!(v), panel, actions);
     }
@@ -266,10 +267,10 @@ pub(super) struct Canvas {
 
 impl Canvas {
     /// A well as wide as the pane and `height` high, taking its place.
-    pub(super) fn take(ui: &Ui, id: &str, height: f32) -> (Canvas, bool, bool) {
+    pub(super) fn take(ui: &Ui, id: &str, height: f32, does: &str) -> (Canvas, bool, bool) {
         let width = ui.content_region_avail()[0].max(120.0);
         let origin = ui.cursor_screen_pos();
-        ui.invisible_button(id, [width, height]);
+        tips::told(ui, ui.invisible_button(id, [width, height]), does);
         let hovered = ui.is_item_hovered();
         let active = ui.is_item_active();
         let c = Canvas {

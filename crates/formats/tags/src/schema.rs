@@ -508,6 +508,12 @@ pub struct Detail {
 /// shares identical blocks), arrays outside it must sit inside one other
 /// tag, and no undescribed word may hold an address in a known space.
 pub fn walk(root: &Struct, address: u32, mem: &Memory) -> Result<Walk, Detail> {
+    walk_edited(root, address, mem, false)
+}
+
+/// [`walk`]; with `edited`, bytes of the tag that no array covers are let
+/// through ([`Relocator::allow_left_behind`]).
+fn walk_edited(root: &Struct, address: u32, mem: &Memory, edited: bool) -> Result<Walk, Detail> {
     let fail = |refusal, path: &[u32], offset, value| Detail {
         refusal,
         path: path.to_vec(),
@@ -588,12 +594,13 @@ pub fn walk(root: &Struct, address: u32, mem: &Memory) -> Result<Walk, Detail> {
         // alignment padding.
         let align = aligns.get(&at).copied().unwrap_or(1);
         let aligned = (address + at).is_multiple_of(align) && at - pos < align;
-        if at - pos >= MAX_ALIGN || !(aligned || padding(&own[pos as usize..at as usize], pos)) {
+        let covered = at - pos < MAX_ALIGN && (aligned || padding(&own[pos as usize..at as usize], pos));
+        if !edited && !covered {
             return Err(fail(Refusal::Uncovered, &[], pos, at - pos));
         }
         pos = at + n;
     }
-    if len - pos >= MAX_ALIGN || !padding(&own[pos as usize..], pos) {
+    if !edited && (len - pos >= MAX_ALIGN || !padding(&own[pos as usize..], pos)) {
         return Err(fail(Refusal::Uncovered, &[], pos, len - pos));
     }
     Ok(out)
@@ -806,6 +813,9 @@ pub struct Relocator<'s> {
     by_address: std::collections::HashMap<u32, TagId>,
     metadata: Option<map::AddressSpace>,
     salt: u64,
+    /// Tags whose bytes need not all be covered
+    /// ([`Relocator::allow_left_behind`]).
+    edited: std::collections::HashSet<TagId>,
 }
 
 impl<'s> Relocator<'s> {
@@ -829,7 +839,17 @@ impl<'s> Relocator<'s> {
             tags,
             metadata,
             salt,
+            edited: std::collections::HashSet::new(),
         })
+    }
+
+    /// Let `ids` have bytes no array covers. An edit in place leaves them:
+    /// the end of a list that lost an entry, or a whole list whose longer
+    /// copy went past the metadata. The tag is laid out without them. Every
+    /// word that could name them is still checked
+    /// ([`Refusal::UnknownPointer`]).
+    pub fn allow_left_behind(&mut self, ids: impl IntoIterator<Item = TagId>) {
+        self.edited.extend(ids);
     }
 
     /// The map's metadata.
@@ -869,7 +889,7 @@ impl<'s> Relocator<'s> {
         match tag.location {
             None => Err(fail(Refusal::NoData)),
             Some(l) if Some(l.space) != self.metadata => Err(fail(Refusal::BspRegion)),
-            Some(l) => walk(root, l.address, &self.memory),
+            Some(l) => walk_edited(root, l.address, &self.memory, self.edited.contains(&id)),
         }
     }
 
@@ -964,12 +984,13 @@ impl<'s> Relocator<'s> {
 
     /// [`Relocator::to_built`] when exactly the tags in `moving` become
     /// built: arrays in any other tag stay where they are and are not copied.
+    /// One in metadata no tag owns is copied: nothing keeps it there.
     pub fn to_built_among(
         &self,
         id: TagId,
         moving: &std::collections::HashSet<TagId>,
     ) -> Result<Block, Refusal> {
-        self.build(id, &|a| self.owner(a).is_none_or(|o| !moving.contains(&o)))
+        self.build(id, &|a| self.owner(a).is_some_and(|o| !moving.contains(&o)))
     }
 
     fn build(&self, id: TagId, stays: &dyn Fn(u32) -> bool) -> Result<Block, Refusal> {

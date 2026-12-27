@@ -7,7 +7,6 @@
 //! writes). docs/apps/studio/rich-editors.md, "Effects, particles, decals
 //! and sky"; docs/apps/studio/agent-api/agent-api-methods-assets.md.
 
-use std::cell::RefCell;
 use std::path::PathBuf;
 
 use serde_json::{Value, json};
@@ -19,9 +18,11 @@ use crate::App;
 use crate::app::fx;
 use crate::app::fx::render::picture::{self as pic, Orbit, Subject};
 
-/// The provider.
+/// The provider: a GPU for the renders, held between calls.
 #[derive(Default)]
-pub struct Fx;
+pub struct Fx {
+    gpu: Option<Result<Gpu, String>>,
+}
 
 const READ: MethodDef = def(
     m::FX_READ,
@@ -38,12 +39,6 @@ const RENDER: MethodDef = def(
     r#"{"png":"string|null","width":"integer","height":"integer","sha256":"string|null","covered":"integer","tag":"string","map":"string","edited":"boolean","kind":"effect|particle","effect":"string|null","time":"number","length":"number","first_burst":"number|null","framing":"orbit|alone","camera":"{yaw, pitch (degrees), distance, fitted, eye:[x,y,z], fov (degrees)}","particles":"integer","systems":"[{particle, births, template, blend, bitmap, sprites}]","refused":"[{particle, why}]","warnings":"[string]","approximations":"string","background":"dark|light"}"#,
     r#"{"tag":"effe:effects\\impacts\\plasma_small","time":0.2}"#,
 );
-
-thread_local! {
-    /// The device `fx.render` draws on, made at its first call (calls run
-    /// on the window's thread).
-    static GPU: RefCell<Option<Result<Gpu, String>>> = const { RefCell::new(None) };
-}
 
 /// `fx.render`'s size: `[w, h]`, each 16 to 2048.
 fn size(p: &P) -> Result<[u32; 2], agent_proto::RpcError> {
@@ -105,7 +100,7 @@ fn id_in(map: &crate::app::tag_browse::AnyMap, key: &tags::repo::TagKey) -> Opti
         .map(|t| t.id)
 }
 
-fn render(app: &mut App, p: &P) -> Reply {
+fn render(app: &mut App, gpu: &mut Option<Result<Gpu, String>>, p: &P) -> Reply {
     let failed = |e: String| err(code::REFUSED, e);
     let size = size(p)?;
     let (time, orbit, background) = view(p)?;
@@ -167,16 +162,13 @@ fn render(app: &mut App, p: &P) -> Reply {
     super::docs::outside_git(&out)?;
     let colour = if background == "light" { pic::LIGHT } else { pic::DARK };
     let mut warnings = plan.warnings.clone();
-    let picture = GPU.with_borrow_mut(|gpu| {
-        let gpu = gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
-        match gpu {
-            Ok(g) => pic::render(&mut opened.map, &mut opened.files, &plan, size, colour, Some((&g.device, &g.queue))),
-            Err(e) => {
-                warnings.push(format!("no renderer here: {e}"));
-                pic::render(&mut opened.map, &mut opened.files, &plan, size, colour, None)
-            }
+    let picture = match gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}"))) {
+        Ok(g) => pic::render(&mut opened.map, &mut opened.files, &plan, size, colour, Some((&g.device, &g.queue))),
+        Err(e) => {
+            warnings.push(format!("no renderer here: {e}"));
+            pic::render(&mut opened.map, &mut opened.files, &plan, size, colour, None)
         }
-    });
+    };
     let picture = picture.map_err(failed)?;
     let (png, sha) = match &picture.rgba {
         Some(rgba) => {
@@ -295,7 +287,7 @@ impl Provider for Fx {
         let p = P(params);
         Some(match method {
             m::FX_READ => read(app, &p),
-            m::FX_RENDER => render(app, &p),
+            m::FX_RENDER => render(app, &mut self.gpu, &p),
             _ => return None,
         })
     }

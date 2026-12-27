@@ -1,9 +1,9 @@
 //! A structure cut off a level, made ready to build from: its walls square
 //! to the axes, its middle over 0, 0 and the ground at height 0.
 
-use building_kit::Material;
 use building_kit::geom::{Transform, Vec2, Vec3, dot, length, sub};
-use structure_pack::{Joint, Level, Matter, Proposal, Recipe, Words, matter};
+use building_kit::{Face, Material};
+use structure_pack::{Joint, Level, Matter, Plinth, Proposal, Recipe, Words, matter, plinth};
 
 use crate::glow::unlit;
 use crate::mass::{Mass, Palette, Skin, level};
@@ -16,6 +16,13 @@ const UP: f32 = 0.9;
 pub const HIDDEN: f32 = 0.5;
 /// And the share that lies lower than what is counted as buried.
 const DOWN: f32 = 0.1;
+/// Where the ground of a cliff may be put, as shares of the foot that lie
+/// lower. The first that leaves the plinth no more than [`TALL`] is taken.
+const LOWER: [f32; 4] = [0.0, 0.1, 0.25, 0.5];
+/// The most a plinth measures, as a share of what stands on it.
+const TALL: f32 = 0.5;
+/// How far a plinth goes on into the ground.
+const INTO: f32 = 0.25;
 /// Two structures are the same when no side differs by more than this, in
 /// units, nor their area by more than this share.
 const SIDE: f32 = 0.05;
@@ -41,8 +48,12 @@ pub struct Source {
     /// No ground met it, so it was set down on its lowest point.
     pub hangs: bool,
     /// Its foot climbs a cliff: most of it lies lower than where most of its
-    /// foot does, so it was set down on its lowest point.
+    /// foot does, so it was set down where the lowest of its foot is, or on a
+    /// plinth.
     pub cliff: bool,
+    /// How high the walls are that carry its foot down to level ground, at
+    /// their highest. 0 for none.
+    pub plinth: f32,
     /// Only made to be seen from afar.
     pub backdrop: bool,
     /// How many of its glowing strips are built unlit.
@@ -102,6 +113,79 @@ fn under(foot: &[[Vec3; 2]], share: f32) -> Option<f32> {
     found.or(parts.last()).map(|p| p.0)
 }
 
+/// Where a building's ground is put.
+#[derive(Copy, Clone)]
+struct Stands {
+    ground: f32,
+    buried: f32,
+    hangs: bool,
+    cliff: bool,
+}
+
+impl Stands {
+    fn of(mass: &Mass) -> Stands {
+        let top = under(&mass.foot, UP);
+        let all: Vec<(f32, f32)> = mass.skins.iter().map(Skin::height).collect();
+        let is_most_under = |ground: f32| {
+            let under = all.iter().filter(|(z, _)| *z < ground).map(|(_, a)| a);
+            under.sum::<f32>() > HIDDEN * all.iter().map(|(_, a)| a).sum::<f32>()
+        };
+        let cliff = top.is_some_and(is_most_under);
+        let ground = if cliff {
+            under(&mass.foot, LOWER[0])
+        } else {
+            top
+        };
+        let ground = ground.unwrap_or(mass.bounds()[0][2]);
+        Stands {
+            ground,
+            buried: 0.0,
+            hangs: top.is_none(),
+            cliff,
+        }
+        .at(ground, &mass.foot)
+    }
+
+    /// With the ground at another height.
+    fn at(self, ground: f32, foot: &[[Vec3; 2]]) -> Stands {
+        let low = under(foot, DOWN).unwrap_or(ground);
+        Stands {
+            ground,
+            buried: (ground - low).max(0.0),
+            ..self
+        }
+    }
+
+    /// Where else it could stand, with the walls it would need there.
+    /// `None` where it stands as it is, or can't be made to.
+    fn on_a_plinth(
+        self,
+        mass: &Mass,
+        make: impl Fn(f32) -> Option<Plinth>,
+    ) -> Option<(Stands, Plinth)> {
+        let hanging = |to: f32| gaping(&mass.foot, to + ON_GROUND);
+        if self.hangs || hanging(self.ground) <= 0.0 {
+            return None;
+        }
+        let shares = if self.cliff { &LOWER[..] } else { &[UP] };
+        shares.iter().find_map(|share| {
+            let ground = under(&mass.foot, *share)?;
+            let made = make(ground - INTO)?;
+            let standing = mass.along(crate::mass::Axis::Z, -ground).standing()?.1;
+            let is_better = gaping(&made.left, ground + ON_GROUND) < hanging(ground);
+            (made.area <= TALL * standing && is_better).then(|| (self.at(ground, &mass.foot), made))
+        })
+    }
+}
+
+/// How much of some edges is above a height.
+fn gaping(edges: &[[Vec3; 2]], from: f32) -> f32 {
+    let above = edges.iter().filter(|[a, b]| 0.5 * (a[2] + b[2]) > from);
+    let long = above.map(|[a, b]| length(sub(*b, *a)));
+    // An empty sum is -0.
+    long.fold(0.0, |sum, long| sum + long)
+}
+
 impl Source {
     /// The structure of a proposal whose cut was made and closed
     /// (`Proposal::settle`). `None` when nothing of it is left.
@@ -125,21 +209,13 @@ impl Source {
             .faces
             .iter()
             .map(|f| f.face)
-            .chain(patches.flat_map(|p| &p.faces).map(|f| f.face))
-            .filter(|f| {
-                belongs
-                    .get(usize::from(f.material))
-                    .copied()
-                    .unwrap_or(false)
-            });
-        let mut skins = Vec::new();
-        let mut objects = 0;
-        for face in faces {
+            .chain(patches.flat_map(|p| &p.faces).map(|f| f.face));
+        let is_of_it = |f: &Face| belongs.get(usize::from(f.material)) == Some(&true);
+        let skin = |face: Face| -> Option<Skin> {
             let object = match face.part {
                 building_kit::Part::Object(n) => Some(n),
                 building_kit::Part::Room(_) => None,
             };
-            objects = objects.max(object.map_or(0, |n| n + 1));
             let mut skin = Skin {
                 corners: face.corners,
                 material: ids[usize::from(face.material)],
@@ -151,13 +227,13 @@ impl Source {
             if dot(skin.normal(), shows) < 0.0 {
                 skin.corners.swap(1, 2);
             }
-            if length(skin.normal()) > 1e-9 {
-                skins.push(skin);
-            }
-        }
+            (length(skin.normal()) > 1e-9).then_some(skin)
+        };
+        let skins: Vec<Skin> = faces.filter(is_of_it).filter_map(skin).collect();
         if skins.is_empty() {
             return None;
         }
+        let objects = skins.iter().filter_map(|s| s.object).max();
         // What was cut open is a hole in a whole building: what no piece
         // closed, the joints, and doorways into rooms left behind.
         let holes = settled
@@ -186,12 +262,32 @@ impl Source {
             skins,
             open,
             foot: settled.foot.line.clone(),
-            objects,
+            objects: objects.map_or(0, |n| n + 1),
         };
         let unlit = unlit(&mut mass, &palette.materials);
         let backdrop = proposal.backdrop.is_some();
         let (s, c) = proposal.recipe.front.to_radians().sin_cos();
-        let mut out = Source::of(proposal.recipe.clone(), mass, [c, s], backdrop);
+        let mut stands = Stands::of(&mass);
+        let mut high = 0.0;
+        // Ground that came along is taken off it again above, and left no
+        // edge that says where.
+        let on = stands.on_a_plinth(&mass, |to| {
+            plinth(level, &proposal.taken, settled, words, to)
+        });
+        if let Some((at, made)) = on.filter(|_| !proposal.recipe.keep_ground) {
+            stands = at;
+            high = made.high - INTO;
+            let walls = made.faces.iter().filter_map(|f| skin(f.face));
+            // They are the structure's own, whatever they were cut from.
+            mass.skins.extend(walls.map(|s| Skin { object: None, ..s }));
+            mass.foot
+                .retain(|[a, b]| 0.5 * (a[2] + b[2]) <= at.ground + ON_GROUND);
+            mass.foot.extend(made.ground);
+            mass.foot.extend(made.left);
+        }
+        let recipe = proposal.recipe.clone();
+        let mut out = Source::set(recipe, mass, [c, s], backdrop, stands);
+        out.plinth = high;
         out.unlit = unlit;
         out.joints = settled.joints.clone();
         for joint in &mut out.joints {
@@ -206,6 +302,11 @@ impl Source {
 
     /// Squares a building up and sets it on the ground.
     pub fn of(recipe: Recipe, mass: Mass, front: Vec2, backdrop: bool) -> Source {
+        let stands = Stands::of(&mass);
+        Source::set(recipe, mass, front, backdrop, stands)
+    }
+
+    fn set(recipe: Recipe, mass: Mass, front: Vec2, backdrop: bool, stands: Stands) -> Source {
         let walls: Vec<(Vec3, f32)> = mass
             .skins
             .iter()
@@ -219,18 +320,10 @@ impl Source {
             ..Transform::default()
         };
         let [low, high] = mass.moved(&moved).bounds();
-        let top = under(&mass.foot, UP);
-        let is_most_under = |ground: f32| {
-            let all: Vec<(f32, f32)> = mass.skins.iter().map(Skin::height).collect();
-            let under = all.iter().filter(|(z, _)| *z < ground).map(|(_, a)| a);
-            under.sum::<f32>() > HIDDEN * all.iter().map(|(_, a)| a).sum::<f32>()
-        };
-        let cliff = top.is_some_and(is_most_under);
-        let ground = top.filter(|_| !cliff).unwrap_or(low[2]);
         moved.offset = [
             -0.5 * (low[0] + high[0]),
             -0.5 * (low[1] + high[1]),
-            -ground,
+            -stands.ground,
         ];
         let way = moved.vector([front[0], front[1], 0.0]);
         Source {
@@ -238,9 +331,10 @@ impl Source {
             name: recipe.name.clone(),
             levels: vec![recipe.level.clone()],
             recipe,
-            buried: (ground - under(&mass.foot, DOWN).unwrap_or(ground)).max(0.0),
-            hangs: top.is_none(),
-            cliff,
+            buried: stands.buried,
+            hangs: stands.hangs,
+            cliff: stands.cliff,
+            plinth: 0.0,
             mass: mass.moved(&moved),
             moved,
             front: [way[0], way[1]],
@@ -275,14 +369,7 @@ impl Mass {
     /// The length of what is open above the ground: holes, and a foot the
     /// ground does not reach.
     pub fn gaping(&self) -> [f32; 2] {
-        let above = |list: &[[Vec3; 2]], from: f32| -> f32 {
-            list.iter()
-                .filter(|[a, b]| 0.5 * (a[2] + b[2]) > from)
-                .map(|[a, b]| length(sub(*b, *a)))
-                // An empty sum is -0.
-                .fold(0.0, |sum, long| sum + long)
-        };
-        [above(&self.open, 0.0), above(&self.foot, ON_GROUND)]
+        [gaping(&self.open, 0.0), gaping(&self.foot, ON_GROUND)]
     }
 }
 
@@ -297,19 +384,25 @@ mod tests {
 
     /// The hall sunk half a unit in ground at height 1.5, turned by 3, 4, 5.
     fn level() -> Level {
+        on(hall(3), 0.5, 0.0)
+    }
+
+    /// A building in ground that is `z` high at x 0 and rises `by` for each
+    /// unit along x.
+    fn on(mut mass: Mass, z: f32, by: f32) -> Level {
         let turned = Transform {
             turn: [0.8, 0.6],
             offset: [20.0, 10.0, 1.0],
             ..Transform::default()
         };
-        let mut mass = hall(3);
+        let at = |x: f32, y: f32| [x, y, z + by * x];
         crate::fixtures::quad(
             &mut mass,
             [
-                [-40.0, -40.0, 0.5],
-                [40.0, -40.0, 0.5],
-                [40.0, 40.0, 0.5],
-                [-40.0, 40.0, 0.5],
+                at(-40.0, -40.0),
+                at(40.0, -40.0),
+                at(40.0, 40.0),
+                at(-40.0, 40.0),
             ],
         );
         let count = mass.skins.len();
@@ -399,6 +492,88 @@ cut = [{ prism = [[5, 5], [40, 5], [40, 30], [5, 30]], from = 0, to = 9 }]
         let hall = crate::fixtures::source("hall-1", mass);
         assert!(!hall.cliff);
         assert!((hall.mass.bounds()[0][2] + 0.5).abs() < 1e-5);
+    }
+
+    /// 8 long, 6 deep and 9 high, its walls ending a little in ground that
+    /// rises one for one.
+    fn on_a_slope() -> Mass {
+        let mut m = Mass::default();
+        let (x, y, top) = (8.0, 6.0, 9.0);
+        let (low, high) = (-0.05, x - 0.05);
+        let mut wall = |p: [Vec3; 4]| crate::fixtures::quad(&mut m, p);
+        wall([
+            [0.0, 0.0, low],
+            [x, 0.0, high],
+            [x, 0.0, top],
+            [0.0, 0.0, top],
+        ]);
+        wall([[x, y, high], [0.0, y, low], [0.0, y, top], [x, y, top]]);
+        wall([
+            [0.0, y, low],
+            [0.0, 0.0, low],
+            [0.0, 0.0, top],
+            [0.0, y, top],
+        ]);
+        wall([[x, 0.0, high], [x, y, high], [x, y, top], [x, 0.0, top]]);
+        wall([[0.0, 0.0, top], [x, 0.0, top], [x, y, top], [0.0, y, top]]);
+        m
+    }
+
+    #[test]
+    fn a_hall_off_a_cliff_stands_on_a_plinth_of_its_own_stone() {
+        let (level, words) = (on(on_a_slope(), 0.0, 1.0), Words::default());
+        let style = Style::new("invented", "Invented", &["invented"], &[]);
+        let structures = std::slice::from_ref(&level.structure);
+        let library = Library::read(&style, structures, &Settings::default()).unwrap();
+        let mut recipe = recipe();
+        let Volume::Prism { from, to, .. } = &mut recipe.cut[0] else {
+            panic!("the cut is a prism")
+        };
+        (*from, *to) = (-5.0, 19.0);
+        let mut proposal = Proposal::new(recipe.clone(), take(&level, &recipe, &words));
+        proposal.close(&level, &words, &library);
+        let mut palette = Palette::default();
+        let source = Source::new(&level, &proposal, &words, &mut palette).unwrap();
+
+        assert!(source.cliff && source.plinth > 1.0, "{}", source.plinth);
+        assert_eq!(source.mass.gaping(), [0.0; 2]);
+        let more = source.mass.skins.len() - on_a_slope().skins.len();
+        assert!(more > 0);
+        let stone = palette.id(&level.structure.materials[0]);
+        assert!(source.mass.skins.iter().all(|s| s.material == stone));
+    }
+
+    #[test]
+    fn a_plinth_is_no_larger_than_what_it_carries() {
+        let mut mass = hall(3);
+        let long = 3.0 * BAY;
+        // Along the top of a cliff, and down to 0 and to 1.
+        mass.foot = vec![
+            [[0.0, 0.0, 2.8], [long, 0.0, 2.8]],
+            [[0.0, 0.0, 0.0], [0.0, 0.2, 0.0]],
+            [[0.0, 0.2, 1.0], [0.0, 2.2, 1.0]],
+        ];
+        let stands = Stands::of(&mass);
+        assert!(stands.cliff && stands.ground == 0.0);
+        let made = |to: f32| Plinth {
+            area: if to < 0.0 { 900.0 } else { 9.0 },
+            ..Plinth::default()
+        };
+        let (at, _) = stands.on_a_plinth(&mass, |to| Some(made(to))).unwrap();
+        assert_eq!(at.ground, 1.0);
+        // One that closes nothing is no help.
+        let idle = |to: f32| Plinth {
+            left: mass.foot.clone(),
+            ..made(to)
+        };
+        assert!(stands.on_a_plinth(&mass, |to| Some(idle(to))).is_none());
+        assert!(stands.on_a_plinth(&mass, |_| None).is_none());
+        mass.foot.truncate(0);
+        assert!(
+            Stands::of(&mass)
+                .on_a_plinth(&mass, |to| Some(made(to)))
+                .is_none()
+        );
     }
 
     #[test]

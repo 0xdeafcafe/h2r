@@ -77,8 +77,25 @@ const FLOATING: f32 = 0.01;
 /// this, about 120 m, and beyond the style's own.
 const LONG: f32 = 39.4;
 pub(crate) const APART: f32 = 0.02;
+/// With less of its walls having depth than this a building is flat.
+const FLAT: f32 = 0.15;
+/// With no more than one triangle for so many square units of the box round
+/// it, a structure is made to be seen from afar; the second is for one with
+/// no door or window.
+const COARSE: [f32; 2] = [20.0, 5.0];
+/// So many times as high as it is long, it is a spire.
+const TALL: f32 = 1.5;
 /// A structure with more of its back showing is part of a room.
 const SHELL: f32 = 0.15;
+
+/// What a structure is good for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Class {
+    Building,
+    /// Tall, with nowhere to go in or made to be seen from afar.
+    Spire,
+}
 
 /// What a building measures.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Serialize)]
@@ -128,6 +145,27 @@ impl Judged {
             ("walls that lean", self.leaning),
             ("openings", self.openings as f32),
         ]
+    }
+
+    /// What it is good for, or why it is neither a building nor a spire.
+    /// `doorways` are those that lead on into another structure, which no
+    /// one sees from outside.
+    pub fn class(&self, doorways: usize) -> Result<Class, &'static str> {
+        let [x, y, z] = self.size;
+        let round = 2.0 * (x + y) * z + x * y;
+        let coarse = round / self.faces.max(1) as f32;
+        let is_blind = self.openings + doorways == 0;
+        if self.depth < FLAT {
+            Err("its walls are flat")
+        } else if (is_blind || coarse > COARSE[0]) && z >= TALL * x.max(y) {
+            Ok(Class::Spire)
+        } else if coarse > COARSE[0] {
+            Err("made to be seen from afar")
+        } else if is_blind && coarse > COARSE[1] {
+            Err("few triangles, no door or window")
+        } else {
+            Ok(Class::Building)
+        }
     }
 
     /// Whether it is whole: closed, on the ground, with its outside out.
@@ -774,6 +812,39 @@ mod tests {
 
     fn stone() -> Vec<Material> {
         vec![Material::new("stone_wall", false)]
+    }
+
+    #[test]
+    fn a_building_a_spire_and_what_is_neither() {
+        let of = |size: Vec3, faces: usize, depth: f32, openings: usize| Judged {
+            size,
+            faces,
+            depth,
+            openings,
+            ..Judged::default()
+        };
+        let hall = of([14.0, 12.0, 4.0], 2000, 0.8, 8);
+        assert_eq!(hall.class(0), Ok(Class::Building));
+        // A tower one can go in, and the same one with nowhere to.
+        let tower = of([9.0, 7.0, 20.0], 1900, 0.8, 2);
+        assert_eq!(tower.class(0), Ok(Class::Building));
+        let shut = Judged {
+            openings: 0,
+            ..tower
+        };
+        assert_eq!(shut.class(0), Ok(Class::Spire));
+        assert_eq!(shut.class(1), Ok(Class::Building), "it leads on inside");
+        assert_eq!(of([33.0, 18.0, 74.0], 170, 0.3, 0).class(0), Ok(Class::Spire));
+        for plain in [
+            // A post, an arm and a wall, all of a backdrop.
+            of([23.0, 23.0, 36.0], 28, 0.04, 0),
+            of([62.0, 18.0, 42.0], 140, 0.2, 0),
+            of([62.0, 51.0, 35.0], 375, 0.25, 9),
+            // A slab.
+            of([11.5, 7.0, 5.2], 46, 0.3, 0),
+        ] {
+            assert!(plain.class(0).is_err(), "{plain:?}");
+        }
     }
 
     #[test]

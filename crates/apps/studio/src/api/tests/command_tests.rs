@@ -69,6 +69,17 @@ fn listed_navigation_is_bound_to_its_destination_and_kind() {
     );
 }
 
+/// `users_of` takes a tag, and says when nothing has been read to look in.
+#[test]
+fn what_uses_a_tag_needs_the_index() {
+    let dir = Temp::new("command-users");
+    let mut app = app(&dir);
+    let mut api = Api::new();
+    let mut ask = |of: &str| code_of(api.call(&mut app, m::COMMAND_LIST, json!({"query": "", "users_of": of})));
+    assert_eq!(ask("no such thing"), code::INVALID_PARAMS);
+    assert_eq!(ask("weap:objects\\test\\blaster"), code::NOT_YET);
+}
+
 /// `/` lists the switches with which way each stands, `?` the keys.
 #[test]
 fn settings_and_keys_are_listed_by_their_own_letter() {

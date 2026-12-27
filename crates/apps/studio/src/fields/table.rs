@@ -41,6 +41,7 @@ use crate::ui::interact::{self as pick, Pick};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{self, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::kit::touch;
 
@@ -418,7 +419,7 @@ impl Cx<'_, '_> {
         let filter_w = ui.content_region_avail()[0].min(160.0);
         sheet::search(ui, "##table-filter", &format!("Filter {}", thousands(n)), &mut view.filter, filter_w);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip("Words in the index, title or columns; =0.65 matches a value");
+            tips::says(ui, "Words in the index, title or columns; =0.65 matches a value");
         }
         let order = order(doc, tag, list, child, &titles, &view);
         if !view.filter.trim().is_empty() || view.changed_only {
@@ -432,7 +433,7 @@ impl Cx<'_, '_> {
         let entered = sheet::entry(ui, "##table-jump", &mut view.jump, "Go to #", jump_w);
         let jumped = jump(&view.jump, n);
         if ui.is_item_hovered() {
-            ui.set_item_tooltip(match &jumped {
+            tips::says(ui, match &jumped {
                 Ok(i) => format!("Enter shows element {i}"),
                 Err(why) => format!("The index to show: {why}"),
             });
@@ -559,7 +560,7 @@ impl Cx<'_, '_> {
                     sorted = Some(by.clone());
                 }
                 if ui.is_item_hovered() {
-                    ui.set_item_tooltip(format!("{label}: a click sorts by it"));
+                    tips::says(ui, format!("{label}: a click sorts by it"));
                 }
             }
             if let Some(i) = scroll_to.and_then(|i| order.iter().position(|&o| o == i)) {
@@ -598,7 +599,7 @@ impl Cx<'_, '_> {
                     theme::level_with_cell(ui);
                     selected |= controls::list_row(ui, &format!("{title}##title{i}"), on);
                     if ui.is_item_hovered() {
-                        ui.set_item_tooltip(&title);
+                        tips::says(ui, &title);
                     }
                 }
                 for f in &cols {
@@ -616,7 +617,7 @@ impl Cx<'_, '_> {
                             self.st.cursor.column = None;
                             enter = false;
                         }
-                        let commit = sheet::entry(ui, &id, &mut text, hint, width);
+                        let commit = tips::told(ui, sheet::entry(ui, &id, &mut text, hint, width), format!("{}: type a value. Enter goes to the next row", f.name));
                         let active = ui.is_item_active();
                         if vertical && active && i == shown {
                             from_cell = Some(f.offset);
@@ -706,6 +707,7 @@ impl Cx<'_, '_> {
         if !view.whole {
             let width = ui.content_region_avail()[0];
             theme::press_box(ui, "##table-edge", [width.max(1.0), 4.0]);
+            tips::last(ui, &Tip::new("The table's edge", "Drag it to show more rows or fewer."));
             if ui.is_item_hovered() || ui.is_item_active() {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
             }

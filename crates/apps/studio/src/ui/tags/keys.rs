@@ -41,8 +41,8 @@ pub const TAG_PAGE: &[Key] = &[
     k("commands", "Command pane", "\u{2318}K"),
     k("up", "Previous row or step up", "↑"),
     k("down", "Next row or step down", "↓"),
-    k("left", "Fold or move left", "←"),
-    k("right", "Unfold or move right", "→"),
+    k("left", "Fold, or go back along the row", "←"),
+    k("right", "Unfold, or go along the row", "→"),
     k("next", "Edit next row", "Tab"),
     k("previous", "Edit previous row", "⇧Tab"),
     k("menu", "Row menu", "⌥⏎"),
@@ -84,7 +84,8 @@ pub(crate) fn bound(id: &str) -> Bound {
     TAG_PAGE.iter().find(|k| k.id == id).map_or(Bound::None, |k| Bound::Own(k.keys))
 }
 
-/// `words` and the keys of `id`, as a tooltip shows them: `Save  ⌘S`.
+/// `words` and the keys of `id`, side by side: `Save  ⌘S`.
+#[cfg(test)]
 pub fn tip(words: &str, id: &str) -> String {
     match keys(id) {
         k if k.is_empty() => words.to_owned(),

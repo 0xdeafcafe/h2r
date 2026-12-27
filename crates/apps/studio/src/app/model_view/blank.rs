@@ -166,7 +166,7 @@ impl App {
         // The thing of a package takes a copy, which a page has nowhere to keep.
         #[cfg(not(feature = "native"))]
         if doc.copied(tag).is_some() {
-            return Some("The copy it takes is kept in a package, and the page has none".into());
+            return Some("The copy it takes is a new tag, which a package's build adds to a level".into());
         }
         tag_api::resolve(doc, tag, "model").is_err().then(|| "It takes no model".into())
     }

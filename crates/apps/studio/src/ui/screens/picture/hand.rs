@@ -9,6 +9,7 @@ use bitmap_edit::{
 };
 
 use super::laid::Decal;
+use super::stripe::Banding;
 use crate::ui::kit::icon::Icon;
 
 /// The narrowest and the widest brush, in pixels.
@@ -32,6 +33,7 @@ pub(super) enum Hold {
     Copy,
     Fill,
     Smooth,
+    Stripe,
     Decal,
     Text,
     Line,
@@ -69,6 +71,7 @@ pub(super) const FACES: [&[Face]; 3] = [
         face(Hold::Smooth, "picture-smooth", Icon::Smooth, "Smooth", "R", "Softens what it goes over", "Drag to soften. [ and ] change the size."),
     ],
     &[
+        face(Hold::Stripe, "picture-stripe", Icon::Stripe, "Stripe", "U", "Lays bands round what wears the picture, across every piece they meet", "Press where a band goes. Drag a band along, or its edge to make it wider. Option and a press leaves a piece alone."),
         face(Hold::Decal, "picture-decal", Icon::Decal, "Decal", "D", "Puts a mark on: a number, a stripe, an emblem", "Press where the mark goes, then drag its corners to bend it to the panel."),
         face(Hold::Text, "picture-text", Icon::Text, "Text", "T", "Writes on the picture", "Press where the words start. A drag moves them."),
         face(Hold::Line, "picture-line", Icon::Path, "Line", "P", "Paints a straight line", "Drag a straight line. Shift keeps it level, upright or half way between."),
@@ -235,6 +238,8 @@ pub(super) struct Hand {
     pub unlike: f32,
     pub joined: bool,
     pub from: Option<Source>,
+    /// What the stripe tool lays.
+    pub banding: Banding,
     /// The mark the Decal tool puts on, and what it says when it is a
     /// number.
     pub decal: Decal,
@@ -259,6 +264,7 @@ impl Default for Hand {
             unlike: 0.1,
             joined: true,
             from: None,
+            banding: Banding::default(),
             decal: Decal::default(),
             number: "7".to_owned(),
             words: "Text".to_owned(),
@@ -395,8 +401,8 @@ mod tests {
 
     #[test]
     fn every_tool_has_a_face_and_a_key_of_its_own() {
-        use Hold::{Box as Marquee, Brush, Copy, Decal, Eraser, Fill, Line, Loop, Move, Pick, Smooth, Text};
-        let all = [Move, Marquee, Loop, Pick, Brush, Eraser, Copy, Fill, Smooth, Decal, Text, Line];
+        use Hold::{Box as Marquee, Brush, Copy, Decal, Eraser, Fill, Line, Loop, Move, Pick, Smooth, Stripe, Text};
+        let all = [Move, Marquee, Loop, Pick, Brush, Eraser, Copy, Fill, Smooth, Stripe, Decal, Text, Line];
         let mut keys: Vec<_> = all.iter().map(|h| h.face()).map(|f| f.key).collect();
         assert!(all.iter().all(|h| h.face().hold == *h));
         keys.sort_unstable();

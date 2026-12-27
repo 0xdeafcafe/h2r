@@ -3,12 +3,11 @@
 //! looping sound it goes into.
 
 use sound_edit::project::Loop;
-use sound_edit::{Project, Target};
+use sound_edit::{Looping, Project, Target, When};
 
 use super::{Side, said};
 use crate::app::audition::SoundInfo;
-use crate::app::mixes::{Edit, MixAction, Round, rounds};
-use crate::app::tag_api;
+use crate::app::mixes::{Edit, MixAction, Takes};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Number;
@@ -31,6 +30,14 @@ const LONGEST: f32 = 1000.0;
 /// What of a looping sound is where, as the page says when no part of the
 /// sound is marked.
 const UNMARKED: &str = "Shift and a drag on the ruler marks the part that goes round. I and O set its ends at the playhead";
+
+/// The longest a detail's fields let it wait, seconds.
+const LONGEST_WAIT: f32 = 600.0;
+/// When a detail is heard, in words.
+const WHENS: [(When, &str); 3] = [(When::Always, "Always"), (When::Usual, "Not in the alternate"), (When::Alternate, "Only in the alternate")];
+
+/// What a save does where there is no package to save into.
+const DOWNLOADED: &str = "Save downloads its start, its loop and its end as WAVs. h2studio puts them in the game";
 
 /// Plays the join, or stops it.
 pub(in crate::ui::screens::sound) fn join(cx: &mut Cx<'_, '_>, id: u64) {
@@ -129,40 +136,123 @@ impl Side {
         }
     }
 
-    /// The track of a looping sound that `now` says.
-    pub(super) fn goes_round(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) {
-        let ui = cx.ui;
-        let tag = tag_api::find_tag(cx.app.shown_tags(), &format!("lsnd:{}", now.tag));
-        let all: Vec<Round> = tag.map(|tag| rounds(cx.app.shown_tags(), tag)).unwrap_or_default();
-        let on = all.iter().position(|r| Some(r.into) == now.looping);
-        let Some(on) = on else {
-            // It says why.
-            let why = cx.app.loop_round(now).err().unwrap_or_default();
-            land::say(ui, Level::Warning, &format!("{}. Open the level that has it to save over it", sentence(&why)));
+    /// Whether a new sound is one that goes round, once a part of it is
+    /// marked or it is one.
+    pub(super) fn repeats(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project) {
+        let was = project.target.clone();
+        let mut on = was.as_ref().is_some_and(|t| t.looping.is_some());
+        if !on && project.loop_points.is_none() {
             return;
-        };
-        if all.len() > 1 {
-            let words: Vec<&str> = all.iter().map(|r| r.name.as_str()).collect();
-            let tip = Tip::new("Track", "A looping sound plays all its tracks at once. The alternate is what a script of the level turns it to");
-            if let Some(n) = land::choice(ui, "sound-into-round", tip, &words, on) {
-                ask(cx, id, Edit::Target(Some(Target { looping: Some(all[n].into), permutation: 0, ..now.clone() })));
+        }
+        let tip = Tip::new("Loops", "The game plays what is before the loop once, the loop until it is stopped, and then what is after it");
+        if super::check(cx.ui, "sound-into-loops", tip, "It goes round", &mut on) {
+            let new = || cx.app.mixes.get(id).map(|m| Target::new(&m.new_path())).unwrap_or_default();
+            // Its takes were the other kind's.
+            let to = Target { looping: on.then(Looping::default), permutation: 0, range: 0, every: None, when: None, ..was.unwrap_or_else(new) };
+            ask(cx, id, Edit::Target(Some(to)));
+        }
+    }
+
+    /// Which part of a looping sound `now` says, one of the level's or of the
+    /// package's own.
+    pub(super) fn goes_round(&mut self, cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>, held: &mut Held) {
+        let ui = cx.ui;
+        let Some(into) = now.looping else { return };
+        let level = cx.app.has_loop(&now.tag);
+        let takes = cx.app.mix_takes(id);
+        let on = takes.places.iter().position(|p| p.0 == into);
+        if takes.places.is_empty() {
+            let words = if cfg!(feature = "native") { "Save makes a new looping sound of it, with a sound for its start, its loop and its end" } else { DOWNLOADED };
+            land::say(ui, Level::Info, words);
+        } else {
+            let mut words: Vec<&str> = takes.places.iter().map(|p| p.1.as_str()).collect();
+            // It is asked for what it has not.
+            words.extend(on.is_none().then_some("None it has"));
+            let tip = Tip::new("Part", "A looping sound plays all its tracks at once, three at most. The alternate is what a script of the level turns it to, and what is heard now and then is of no track");
+            let at = on.unwrap_or(words.len() - 1);
+            if let Some((looping, _)) = land::one_of(ui, "sound-into-round", tip, &words, at).and_then(|n| takes.places.get(n)) {
+                ask(cx, id, Edit::Target(Some(Target { looping: Some(*looping), permutation: 0, every: None, when: None, ..now.clone() })));
             }
         }
-        if let Some(own) = own {
-            super::take(cx, id, now, own);
+        if on.is_none() && level {
+            // It says why.
+            let why = cx.app.loop_round(now).err().unwrap_or_else(|| "the package has taken it out of the looping sound".to_owned());
+            land::say(ui, Level::Warning, &sentence(&why));
+            return;
         }
-        let doc = cx.app.shown_tags();
-        let names = all[on].pieces.map(|p| p.and_then(|t| doc.tag(t)).map_or_else(|| "None".to_owned(), |t| leaf(&t.name).to_owned()));
-        for (shown, (key, words, does)) in names.iter().zip([
-            ("sound-into-start", "Start is", "The sound that what is before the loop is saved over"),
-            ("sound-into-loop", "Loop is", "The sound that the loop is saved over"),
-            ("sound-into-end", "End is", "The sound that what is after the loop is saved over"),
-        ]) {
-            said(ui, key, Tip::new(words, does), shown);
+        if !super::take(cx, id, now, own) && on.is_some() {
+            land::say(ui, Level::Info, "Saved as a part the looping sound does not have yet");
         }
-        if cfg!(not(feature = "native")) {
-            land::say(ui, Level::Info, "Save downloads its start, its loop and its end as WAVs. h2studio puts them in the game");
+        let round = cx.app.loop_round(now).ok().filter(|_| into.goes_round());
+        if let Some(round) = round {
+            let doc = cx.app.shown_tags();
+            let names = round.pieces.map(|p| p.and_then(|t| doc.tag(t)).map_or_else(|| "A new sound".to_owned(), |t| leaf(&t.name).to_owned()));
+            for (shown, (key, words, does)) in names.iter().zip([
+                ("sound-into-start", "Start is", "The sound that what is before the loop is saved over"),
+                ("sound-into-loop", "Loop is", "The sound that the loop is saved over"),
+                ("sound-into-end", "End is", "The sound that what is after the loop is saved over"),
+            ]) {
+                said(ui, key, Tip::new(words, does), shown);
+            }
+            if cfg!(not(feature = "native")) {
+                land::say(ui, Level::Info, DOWNLOADED);
+            }
         }
+        if into.detail.is_some() && cfg!(feature = "native") {
+            detail(cx, id, now, &takes, held);
+        }
+        if takes.part {
+            let mut hit = false;
+            let (words, does) = match into {
+                Looping { detail: None, way_out: false, alternate: false, .. } => (
+                    "Take this track out",
+                    "The looping sound no longer plays it, nor its alternate, and the tracks after it move up. The tracks here stay open, and go nowhere",
+                ),
+                Looping { detail: None, way_out: false, .. } => (
+                    "Take the alternate out",
+                    "The looping sound no longer has it, nor the way out of it. The tracks here stay open, and go nowhere",
+                ),
+                _ => ("Take it out", "The looping sound no longer plays it. The tracks here stay open, and go nowhere"),
+            };
+            land::acts(ui, |w| hit = Button::new("sound-into-remove", words, does).width(w).show(ui));
+            if hit {
+                cx.actions.push(act(MixAction::LoopOut(id)));
+            }
+        }
+        // The parts of a track of the level's keep what they are heard as.
+        if !level || !into.goes_round() {
+            self.kind(cx, id, now, own, held);
+        }
+    }
+}
+
+/// How often a detail is heard, and when.
+fn detail(cx: &mut Cx<'_, '_>, id: u64, now: &Target, takes: &Takes, held: &mut Held) {
+    let ui = cx.ui;
+    let to = |target: Target| Edit::Target(Some(target));
+    let every = now.every.unwrap_or(takes.every);
+    let was = now.every.is_some().then_some("As it is");
+    for (i, key, name, does) in [
+        (0, "sound-into-soonest", "Once in", "The shortest it waits before it is heard, again and again"),
+        (1, "sound-into-latest", "And up to", "The longest it waits"),
+    ] {
+        let tip = Tip::new(name, does);
+        let mut shown = every[i] as f32;
+        let mut changed = false;
+        let back = land::property(ui, key, tip, was, |w| changed = Number::new(key, tip, w).ends([0.0, LONGEST_WAIT]).step(0.1, 1).unit("s").show(ui, &mut shown));
+        if back {
+            ask(cx, id, to(Target { every: None, ..now.clone() }));
+        } else if changed && shown.is_finite() {
+            // The other end goes with one that passes it.
+            let at = f64::from(shown).max(if i == 1 { 0.1 } else { 0.0 });
+            let every = if i == 0 { [at, every[1].max(at).max(0.1)] } else { [every[0].min(at), at] };
+            cx.actions.push(edit(id, to(Target { every: Some(every), ..now.clone() }), Some(held.run())));
+        }
+    }
+    let on = WHENS.iter().position(|w| w.0 == now.when.unwrap_or(takes.when)).unwrap_or(0);
+    let tip = Tip::new("Heard", "Always, or only while the looping sound is one of the two ways a script turns it to");
+    if let Some(n) = land::one_of(ui, "sound-into-when", tip, &WHENS.map(|w| w.1), on) {
+        ask(cx, id, to(Target { when: Some(WHENS[n].0), ..now.clone() }));
     }
 }
 

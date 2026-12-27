@@ -6,23 +6,27 @@
 
 use dear_imgui_rs::{MouseButton, PopupQueryFlags, Ui};
 
+use crate::app::creatures::Pick;
 use crate::app::environment::level_docs;
 use crate::app::frame::LibraryScope;
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, Doc, LinkPage, Page};
-use crate::app::shortcuts::{self, Command, Context};
+use crate::app::shortcuts::{self, Command, Context, Run};
 use crate::app::sky_list::SkyAction;
 use crate::app::world_tool::WorldTool;
-use crate::app::{Action, App, EncounterAction, NavAction};
+use crate::app::{Action, App, CreatureAction, EncounterAction, NavAction};
 use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
+/// What can be made and the first steps, for Home.
+mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
+mod package_dialogs;
 /// How a level's rows are named, found and picked.
 pub mod outliner {
     mod rows;
@@ -37,6 +41,7 @@ mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
+pub mod toast;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -95,7 +100,12 @@ impl Studio {
         app.sync_chain();
         app.desk_mut().terrain_tick();
         app.water_keep_up();
-        level_docs::tick(app, timeline::host_clock::Instant::now());
+        let now = timeline::host_clock::Instant::now();
+        level_docs::tick(app, now);
+        app.keep_flocks(now);
+        if app.creatures_go(now) {
+            crate::perf::keep_drawing("creatures");
+        }
         app.keep_time_of_day(ui.is_mouse_down(MouseButton::Left));
         let popup = ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP);
         if let Some(text) = app.take_clipboard_text() {
@@ -113,7 +123,10 @@ impl Studio {
         }
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
+        package_dialogs::import_dialog(ui, app);
+        package_dialogs::picker_dialog(ui, app, &mut actions);
         self.card.draw(ui, app, gpu, &mut self.map_list);
+        toast::draw(ui);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {
             self.library.select(&address);
@@ -175,10 +188,15 @@ impl Studio {
             // The Skybox and the Sound screen answer their own keys.
             Page::Sky => Context::Skybox,
             Page::Doc(Doc::Sound(_)) => Context::Sound,
+            // And the Package screen its own.
+            Page::Doc(Doc::Package) => Context::Package,
             Page::Doc(_) => Context::TagData,
+            // The Changes screen answers its own.
+            Page::Link(LinkPage::Packages) => Context::Changes,
             _ => Context::Global,
         };
         interact::set_context(context);
+        interact::offer_keys(ui, context, answers);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -205,6 +223,7 @@ impl Studio {
             match command {
                 Command::CheatSheet => interact::toggle_sheet(app),
                 Command::Home => app.open_tool_page(LinkPage::Home),
+                Command::Row("guide") => app.open_tool_page(LinkPage::Guide),
                 Command::Find => {
                     let first = match context {
                         _ if world => interact::Panel::Outliner,
@@ -226,7 +245,7 @@ impl Studio {
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
                 Command::Row("skybox") => actions.push(Action::Sky(SkyAction::Open)),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Skybox) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Skybox | Context::Package | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
@@ -250,15 +269,19 @@ impl Studio {
                 }
                 Command::Paste => actions.push(Action::Clipboard(ClipAction::Paste { to: PasteTo::Cursor(None), system: interact::system_text(ui) })),
                 Command::Take(tool) => app.press_world_tool(tool, ui.time()),
+                // X, Y and Z keep a move or a try to an axis (viewport/bsp_whole.rs).
+                Command::Along(_) if self.viewport.tools.under_way() || app.desk().whole_trying().is_some() => {}
                 Command::Along(axis) => {
                     let kind = match app.world_tool() {
-                        WorldTool::Move => Kind::Grab,
-                        WorldTool::Rotate => Kind::Rotate,
-                        WorldTool::Scale => Kind::Scale,
-                        _ => continue,
+                        WorldTool::Move => Some(Kind::Grab),
+                        WorldTool::Rotate => Some(Kind::Rotate),
+                        WorldTool::Scale => Some(Kind::Scale),
+                        _ => None,
                     };
-                    if app.session.selected_transform().is_some() {
-                        self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)]));
+                    match kind.filter(|_| app.session.selected_transform().is_some()) {
+                        Some(kind) => self.viewport.begin_modal(ui, app, kind, Some(Axis::ALL[usize::from(axis)])),
+                        None if axis == 2 && app.level_art_off().is_none() => actions.push(app.other_light()),
+                        None => {}
                     }
                 }
                 Command::DuplicateGrab if app.session.selected().is_some() => {
@@ -293,8 +316,20 @@ impl Studio {
                     if app.world_tool() == WorldTool::Fog && app.mist_step_out() {
                         continue;
                     }
+                    // Building: an opening being added first, then the work that runs.
+                    if app.world_tool() == WorldTool::Building {
+                        if app.building.adding().is_some() {
+                            app.building.add_next(None);
+                            continue;
+                        }
+                        if app.building_stop() {
+                            continue;
+                        }
+                    }
                     if app.desk().encounter_in_hand().is_some() {
                         actions.push(Action::Encounter(EncounterAction::Select(None)));
+                    } else if app.desk().creature_in_hand().is_some() {
+                        actions.push(Action::Creature(CreatureAction::Select(None)));
                     } else if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
                     } else if app.session.selection().is_empty() && app.session.selected_volume().is_none() && app.stop_outlines() {
@@ -306,6 +341,11 @@ impl Studio {
                 Command::LocalAxes => self.viewport.local = !self.viewport.local,
                 Command::Frame => actions.push(Action::FocusSelected),
                 Command::FrameAll => actions.push(Action::FrameAll),
+                Command::Duplicate | Command::Delete if app.desk().creature_in_hand().is_some() => {
+                    let pick = app.desk().creature_in_hand();
+                    let done = |pick: Pick| if command == Command::Delete { CreatureAction::Remove(pick) } else { CreatureAction::Copy(pick.flock()) };
+                    actions.extend(pick.map(done).map(Action::Creature));
+                }
                 Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
                 Command::Delete => match app.desk().encounter_in_hand() {
                     Some(target) => actions.push(Action::Encounter(EncounterAction::Remove(target))),
@@ -327,6 +367,56 @@ pub(crate) fn snap_to_ground_action(app: &App) -> Action {
     match app.desk().encounter_in_hand() {
         Some(target @ (Target::Start(..) | Target::Position(..))) => Action::Encounter(EncounterAction::Ground(target)),
         _ => Action::SnapToGround { align: None },
+    }
+}
+
+/// Whether the browser has an answer to a row of the shortcut table: what
+/// [`Studio::keys`] runs, and what the page (`web/shell.rs`), the form and
+/// the level's tools read themselves. The rest are the game's, the Mac's or
+/// screens' the browser does not have.
+fn answers(place: Context, run: Run) -> bool {
+    use Command as C;
+    match run {
+        Run::Panel => !matches!(place, Context::Global | Context::Viewport),
+        Run::Shell(command) => matches!(
+            command,
+            C::OpenSource
+                | C::Save
+                | C::Undo
+                | C::Redo
+                | C::CheatSheet
+                | C::Home
+                | C::Find
+                | C::Document
+                | C::Pane(_)
+                | C::NextPart
+                | C::PreviousPart
+                | C::FoldPanes
+                | C::SearchLeft
+                | C::NextPage
+                | C::PreviousPage
+                | C::ClosePage
+                | C::CloseOthers
+                | C::ReopenClosed
+                | C::ToggleAside
+                | C::ChainBack
+                | C::ChainForward
+                | C::NavBack
+                | C::NavForward
+                | C::Copy
+                | C::Cut
+                | C::Paste
+                | C::Duplicate
+                | C::Delete
+                | C::Take(_)
+                | C::Along(_)
+                | C::DuplicateGrab
+                | C::StepOut
+                | C::LocalAxes
+                | C::Frame
+                | C::FrameAll
+                | C::SnapToGround
+        ),
     }
 }
 

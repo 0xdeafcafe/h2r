@@ -98,7 +98,7 @@ fn listed(words: &[&str]) -> String {
 
 impl Side {
     /// A band, and whether what is under it shows.
-    fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
+    pub(super) fn band(&mut self, ui: &Ui, id: &'static str, words: &str, note: &str, starts: bool) -> bool {
         let mut open = self.open.get(id).copied().unwrap_or(starts);
         if band(ui, id, words, note, &mut open) {
             self.open.insert(id, open);

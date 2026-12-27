@@ -680,7 +680,7 @@ comes from the tag's shader template ([Templates](#templates)) and the
 image from the running map, found by its tag data address (`SpriteBitmap`, one a bitmap and
 image). The image is the one the shader names, as the retail draw binds it: the compiled shader's first
 parameter bitmap (`+0x5c`, `0x00224459`) selects an entry of its bitmaps (`+4`), whose image (`+4`, set as the slot frame by
-`0x00016f60`) `0x0001b0a0` wraps by the bitmap's image count (`native_particle_systems::sprite_page`). Neither the draw nor
+`0x00016f60`) `0x0001b0a0` wraps by the bitmap's image count (`level_objects::particle_templates::sprite_page`). Neither the draw nor
 the callback `0x00224550` reads a sprite's own image (`+0`), so a sheet whose sprites sit on several images would draw each
 sprite from this one: a hard-edged patch of other sprites. Such a sheet (a converted Halo 1 bitmap: `smoke tank cannon` has 16
 sprites on a 128 px image and 2 on a 64 px one) is stacked into one square power-of-two image, its sprites' windows and
@@ -862,7 +862,7 @@ test (`tests/particles_compute_gpu/reference.rs`), not a runtime path.
 
 #### Templates
 
-A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template has one pass, and implementation 0 of it (vertex shader `particle`) is the sprite draw. The draw matches a template only when that pass's pixel program is the sprite pair mixed by the frame blend and the vertex colour, with no engine texture but the distortion pass's frame, no second bitmap, and every constant it binds is one the draw takes; then its combiners, render states and colour mask are the pipeline's (`Blend::plan`, `native_particle_systems::TEMPLATES`).
+A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template has one pass, and implementation 0 of it (vertex shader `particle`) is the sprite draw. The draw matches a template only when that pass's pixel program is the sprite pair mixed by the frame blend and the vertex colour, with no engine texture but the distortion pass's frame, no second bitmap, and every constant it binds is one the draw takes; then its combiners, render states and colour mask are the pipeline's (`Blend::plan`, `level_objects::particle_templates::TEMPLATES`).
 
 | Template (`transparent\`) | Pass | `Blend` | Blend, mask | Final colour | Alpha test |
 |---|---|---|---|---|---|
@@ -879,7 +879,7 @@ A `prt3` names its shader template (`+0x0c`, a `stem`). Each particle template h
 
 `particle_alphatest` sets `ALPHATESTENABLE` and `ALPHAFUNC` but not `ALPHAREF`, so it tests against what the device holds. Every disc pass implementation that sets `ALPHAREF` (25: 1 six times, 255 seventeen, 128 twice) restores it to 0, none drives it (`ANIMATED_RENDER_STATES` target 2), and 0 is D3D's default, so the draw takes 0. Its `SAMPLEALPHA` (`0x9e` = `0x110`, to coverage and to one) acts only on a multisampled target; the stage's is single-sampled. `effect_shader_alphablend_tint` is `effect_shader_additive_tint`'s four stages with the final combiner `r0` alone, and its template binds no colour, so `fs_tint_tested` mixes with `c0.a` 0 whatever `Look::tint_mix` holds.
 
-The constants each template binds from the `prt3`'s compiled shader (`+0x8c`), read once a system by `native_particle_systems::look` into `Definition::look`:
+The constants each template binds from the `prt3`'s compiled shader (`+0x8c`), read once a system by `level_objects::particle_templates::look` into `Definition::look`:
 
 | Binding (`stem` target) | Templates | `prt3` source | Draw |
 |---|---|---|---|

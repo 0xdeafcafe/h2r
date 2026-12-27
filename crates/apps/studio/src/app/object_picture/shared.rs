@@ -1,23 +1,25 @@
-//! What every object picture has in common: the one renderer that draws
-//! them, and the objects as they were read, once for all the pictures that
-//! show them.
+//! What every object picture has in common: the renderers that draw them, one
+//! for each size, and the objects as they were read, once for all the
+//! pictures that show them.
 //!
 //! ```text
 //!  picture ─┐                          ┌─ a read: a map as it is, its objects
-//!  picture ─┼─> Shared ── one renderer ┤   (geometry, textures, programs)
-//!  picture ─┘                          └─ a read ...
+//!  picture ─┼─> Shared ── by its size, ┤   (geometry, textures, programs)
+//!  picture ─┘             a renderer   └─ a read ...
 //!     └── its own: what it shows, and the picture it keeps
 //! ```
 //!
-//! The renderer's targets are of the last size drawn, so a picture is laid
-//! into a texture of its own before another is drawn.
+//! A renderer's targets are of one size and are made again at another, so
+//! pictures of a few sizes that run at once each find theirs as they left
+//! them. Two of one size draw into the same, so a picture is laid into a
+//! texture of its own before another is drawn.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{FloorTexels, HostObjects, HostPlacement, ShadowGround};
+use game_render::native_objects_glue::host::{Dress, FloorTexels, HostObjects, HostPlacement, ShadowGround};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::{FourCC, Map, TagId};
 use native_render::debug_mode::{self, DebugMode};
@@ -30,9 +32,11 @@ use scenario_edit::render::lock;
 use tags::model::RenderModelGeometry;
 use tags::object::Context;
 
+use super::painted::Painted;
 use super::{Floor, Shot, Stood, Worn};
 use crate::app::App;
 use crate::app::art_reads::MapKey;
+use crate::app::object_light::by_its_colours;
 use crate::app::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use crate::app::pose_background::{Background, Kind, Sweep};
 use crate::app::tag_browse::ShownMap;
@@ -99,17 +103,58 @@ impl Read {
     }
 }
 
-/// The renderer and the reads the pictures of one device share.
-#[derive(Default)]
+/// How many sizes of picture have a renderer: the document's, a pane's
+/// beside it, the card over a tag and one more.
+const SIZES: usize = 4;
+
+/// Things made for a size of picture, the last used last.
+struct BySize<T> {
+    most: usize,
+    kept: Vec<([u32; 2], T)>,
+}
+
+impl<T> BySize<T> {
+    fn new(most: usize) -> Self {
+        Self { most, kept: Vec::new() }
+    }
+
+    /// The one for `size`. One more is made while there is room; after that
+    /// the one that was not used for longest goes over to `size`, which costs
+    /// it its targets and not its pipelines.
+    fn of(&mut self, size: [u32; 2], make: impl FnOnce() -> T) -> &mut T {
+        let one = match self.kept.iter().position(|(of, _)| *of == size) {
+            Some(at) => self.kept.remove(at).1,
+            None if self.kept.len() < self.most => make(),
+            None => self.kept.remove(0).1,
+        };
+        self.kept.push((size, one));
+        &mut self.kept.last_mut().expect("one was just put in").1
+    }
+}
+
+/// The renderers and the reads the pictures of one device share. The App
+/// keeps them, and a capture is a window of its own over the App: at a
+/// window on another device all of it is let go, since nothing made on one
+/// device can be used with another ([`Self::on`]). A picture, its texture
+/// and the read it shows ([`Whole`], its looks with it) are the window's.
 pub(crate) struct Shared {
-    renderer: Option<Box<Renderer>>,
+    /// What all of it was made on; none before the first.
+    device: Option<wgpu::Device>,
+    renderers: BySize<Box<Renderer>>,
     /// Counts the frames of all the pictures.
     tick: u32,
     /// Those a picture still holds.
     reads: Vec<Weak<Read>>,
 }
 
-/// A frame of a picture, in the renderer's targets until it draws another.
+impl Default for Shared {
+    fn default() -> Self {
+        Self::of_sizes(SIZES)
+    }
+}
+
+/// A frame of a picture, in the targets of its size until another of that
+/// size is drawn.
 pub(super) struct Taken {
     frame: HostedFrame,
     pub size: [u32; 2],
@@ -138,6 +183,26 @@ impl Missed {
 }
 
 impl Shared {
+    /// For pictures of `sizes` sizes at once.
+    pub(super) fn of_sizes(sizes: usize) -> Self {
+        Self { device: None, renderers: BySize::new(sizes.max(1)), tick: 0, reads: Vec::new() }
+    }
+
+    /// The pictures from here on are on `device`.
+    fn on(&mut self, device: &wgpu::Device) {
+        if self.device.as_ref() != Some(device) {
+            self.renderers.kept.clear();
+            self.reads.clear();
+            self.device = Some(device.clone());
+        }
+    }
+
+    /// How many frames were drawn.
+    #[cfg(test)]
+    pub(super) fn frames(&self) -> u32 {
+        self.tick
+    }
+
     /// The read of `objects` of the map as it is in `of`, when a picture
     /// has it.
     pub(super) fn read_of(&mut self, of: &Of, objects: &[TagId]) -> Option<Arc<Read>> {
@@ -159,11 +224,12 @@ impl Shared {
         shot: &Shot,
         floor: &FloorTexels,
     ) -> Result<Taken, Missed> {
+        self.on(&ctx.device);
         let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
         let mut left_out = {
             let mut whole = lock(whole);
-            whole.seconds = shot.seconds;
-            let missing = whole.stand(stood, floor).map_err(Missed::Look)?;
+            whole.seconds = shot.seconds.unwrap_or(0.0);
+            let missing = whole.stand(stood, (!shot.flat).then_some(floor)).map_err(Missed::Look)?;
             let foot = match shot.floor {
                 Floor::Under => stood.first().and_then(|one| whole.bounds(one.object)).map(|round| round.0[2]),
                 Floor::At(z) => Some(z),
@@ -180,7 +246,8 @@ impl Shared {
         let look = Look {
             sky: [clear[0], clear[1], clear[2], 1.0],
             lighting: Lighting::Retail,
-            debug: if shot.flat { DebugMode::Flat } else { DebugMode::default() },
+            // The renderer's own flat look is grey on an object.
+            debug: DebugMode::default(),
             ..Look::noon()
         };
         let mut options =
@@ -188,7 +255,7 @@ impl Shared {
         if shot.flat {
             options.shadows = Shadows::Off;
         }
-        let renderer = self.renderer.get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (w, h), options)));
+        let renderer = self.renderers.of([w, h], || Box::new(Renderer::with_options(ctx.clone(), (w, h), options)));
         let view = stage_view(&shot.camera, [w, h]);
         let frame = LevelFrame {
             camera: level_frame::fit_aspect(view, w as f32 / h as f32),
@@ -204,6 +271,7 @@ impl Shared {
             return Err(Missed::Stage(why.clone()));
         }
         left_out.extend(whole.left_out.iter().cloned());
+        left_out.extend(whole.painted.left_out());
         let scene = Scene { view, bounds: None, key: [0.0, 0.0, 1.0], soles: [None, None], floor: on_floor };
         Ok(Taken { frame, size: [w, h], background, scene, warming: whole.warming, left_out })
     }
@@ -229,6 +297,7 @@ impl App {
     pub(super) fn read_objects(&mut self, of: Of, objects: Vec<TagId>, ctx: Option<&gfx::GfxContext>) -> Arc<Read> {
         let refused = |of, objects, why: String| Read::new(of, objects, Loading::Done(Err(why)));
         let Some(ctx) = ctx else { return refused(of, objects, "there is no renderer".to_owned()) };
+        self.object_pictures.shared.on(&ctx.device);
         if let Some(read) = self.object_pictures.shared.read_of(&of, &objects) {
             return read;
         }
@@ -272,18 +341,68 @@ fn wearer<R: std::io::Read + std::io::Seek>(map: &Map<R>, ctx: &Context, tag: Ta
     map.tags().iter().filter(|t| tags::object::is_object_group(t.group)).find(wears).map(|t| t.id)
 }
 
+/// How many looks of one definition are kept. The Model screen's picture,
+/// the Preview pane, the card over a tag and some of the small pictures of
+/// a model's versions can each show another.
+const LOOKS: usize = 8;
+
+/// A look a definition was dressed in.
+struct Dressed<D> {
+    /// None is its own.
+    wears: Option<Worn>,
+    /// Its scene key: what its shadow is kept by.
+    key: u32,
+    /// What it draws; none for its own.
+    dress: Option<D>,
+}
+
+/// The looks one definition was dressed in last, the one it has on last.
+struct Looks<D = Dress>(Vec<Dressed<D>>);
+
+impl<D> Default for Looks<D> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<D> Looks<D> {
+    fn on(&self) -> Option<&Dressed<D>> {
+        self.0.last()
+    }
+
+    /// Puts `wears` on: as it was made when it is kept, else as `make`
+    /// makes it, in the room of the one not worn for longest.
+    fn put_on(&mut self, wears: &Option<Worn>, make: impl FnOnce(&Worn) -> Result<D, String>) -> Result<&Dressed<D>, String> {
+        let one = match self.0.iter().position(|look| look.wears == *wears) {
+            Some(at) => self.0.remove(at),
+            None => {
+                let dress = wears.as_ref().map(make).transpose()?;
+                if self.0.len() == LOOKS {
+                    self.0.remove(0);
+                }
+                let key = OBJECTS | (DRESSED.fetch_add(1, Ordering::Relaxed).wrapping_mul(EACH) & 0xffff);
+                Dressed { wears: wears.clone(), key, dress }
+            }
+        };
+        self.0.push(one);
+        Ok(self.0.last().expect("one was just put in"))
+    }
+}
+
 /// The objects as the game's object stage draws them, the one layer of
 /// their frame.
 pub(super) struct Whole {
     /// Another for each read.
     pub number: u32,
-    objects: HostObjects,
+    pub(super) objects: HostObjects,
+    /// What its textures hold of the level's paint.
+    pub(super) painted: Painted,
     /// The definition each object asked for is drawn as, or why it is not.
     drawn_as: HashMap<TagId, Result<TagId, String>>,
     /// The box round each definition at rest in its own look.
     bounds: HashMap<TagId, Bounds>,
-    /// What each definition was last dressed in, and the key it has since.
-    worn: HashMap<TagId, (Option<Worn>, u32)>,
+    /// The looks each definition was dressed in last.
+    looks: HashMap<TagId, Looks>,
     defaults: Option<frame_scene::Defaults>,
     device: wgpu::Device,
     /// What the next frame shows.
@@ -298,10 +417,10 @@ pub(super) struct Whole {
 }
 
 impl Whole {
-    /// The next frame shows `stood` over `floor`. The objects of one
-    /// definition wear one look in a picture. Gives why each that is left
-    /// out is.
-    fn stand(&mut self, stood: &[Stood], floor: &FloorTexels) -> Result<Vec<String>, String> {
+    /// The next frame shows `stood` in the light of `floor`, or in none:
+    /// [`by_its_colours`]. The objects of one definition wear one look in a
+    /// picture. Gives why each that is left out is.
+    fn stand(&mut self, stood: &[Stood], floor: Option<&FloorTexels>) -> Result<Vec<String>, String> {
         self.stands.clear();
         let mut missing = Vec::new();
         for one in stood {
@@ -314,34 +433,41 @@ impl Whole {
                 // One that is not read yet comes with the next read.
                 None => continue,
             };
-            let next = || OBJECTS | (DRESSED.fetch_add(1, Ordering::Relaxed).wrapping_mul(EACH) & 0xffff);
-            let worn = self.worn.entry(definition).or_insert_with(|| (None, next()));
+            let looks = self.looks.entry(definition).or_default();
             let before = self.stands.iter().filter(|s| s.definition == definition).count() as u32;
-            if worn.0 != one.wears {
+            if looks.on().is_none_or(|on| on.wears != one.wears) {
                 match &one.wears {
                     // One that says no look of its own takes the first's.
                     None if before > 0 => {}
                     Some(_) if before > 0 => return Err("two of one object are in different looks".to_owned()),
-                    None => {
-                        self.objects.undress(definition);
-                        *worn = (None, next());
-                    }
-                    Some(wears) => {
-                        self.objects.dress(definition, |geometry| dressed(geometry, wears))?;
-                        *worn = (one.wears.clone(), next());
+                    wears => {
+                        let objects = &mut self.objects;
+                        let made = looks.put_on(wears, |wears| objects.dress(definition, |geometry| dressed(geometry, wears)))?;
+                        match &made.dress {
+                            Some(dress) => objects.wear(definition, dress),
+                            None => objects.undress(definition),
+                        }
                     }
                 }
             }
+            let key = looks.on().expect("one was just put on").key;
             self.stands.push(HostPlacement {
-                key: worn.1 + before.min(EACH - 1),
+                key: key + before.min(EACH - 1),
                 definition,
                 placement: one.place,
-                light: Some(self.objects.light_over(definition, floor)),
+                light: Some(floor.map_or_else(|| by_its_colours().into(), |floor| self.objects.light_over(definition, floor))),
                 nodes: one.nodes.clone(),
                 colours: self.objects.change_colours(definition),
             });
         }
         Ok(missing)
+    }
+
+    /// How long what moves by itself in the materials of `stood` takes to
+    /// come round, the slowest of them, in seconds.
+    pub fn swing(&self, stood: &[Stood]) -> Option<f64> {
+        let swings = stood.iter().filter_map(|one| self.objects.swing(*self.drawn_as.get(&one.object)?.as_ref().ok()?));
+        swings.reduce(f64::max)
     }
 
     /// The box round `object` at rest in its own space and its own look.
@@ -358,6 +484,7 @@ impl Whole {
         Err(self.objects.gaps().first().cloned().unwrap_or_else(|| "it has no model to draw".to_owned()))
     }
 }
+
 
 /// The model of `geometry` in `wears`. The copy that is seen from further
 /// away is laid where the near one is.
@@ -476,9 +603,10 @@ fn load(
         Ok(Whole {
             number: DRESSED.fetch_add(1, Ordering::Relaxed),
             objects: read,
+            painted: Painted::default(),
             drawn_as,
             bounds,
-            worn: HashMap::new(),
+            looks: HashMap::new(),
             defaults,
             device,
             stands: Vec::new(),
@@ -519,7 +647,7 @@ mod tests {
     use super::*;
 
     fn shot(flat: bool, floor: Floor) -> Shot {
-        Shot { camera: Camera::default(), size: [64, 48], seconds: 0.0, flat, background: [0.1, 0.1, 0.12], floor }
+        Shot { camera: Camera::default(), size: [64, 48], seconds: None, flat, background: [0.1, 0.1, 0.12], floor }
     }
 
     /// An object stands on a floor paler than what is behind it, so that its
@@ -534,6 +662,95 @@ mod tests {
             let (background, floor) = behind(&bare);
             assert_eq!((background.kind, floor), (Kind::Colour, None));
         }
+    }
+
+
+    /// Pictures of two sizes that both run each keep their own, and one that
+    /// is dragged from size to size takes neither a new one each time nor
+    /// that of a picture that runs beside it.
+    #[test]
+    fn a_picture_that_runs_keeps_the_targets_of_its_size() {
+        let mut made = 0;
+        let mut sizes = BySize::new(3);
+        let mut of = |size| {
+            *sizes.of(size, || {
+                made += 1;
+                made
+            })
+        };
+        let (big, small) = ([900, 700], [300, 200]);
+        for _ in 0..5 {
+            assert_eq!((of(big), of(small)), (1, 2));
+        }
+        for width in 400..420 {
+            assert_eq!(of([width, 700]), 3, "the dragged one's goes from size to size");
+            assert_eq!((of(big), of(small)), (1, 2));
+        }
+        assert_eq!(made, 3);
+    }
+
+    /// What was made on one device is not used with another, and a window
+    /// and what is drawn beside it are never taken for one device.
+    #[test]
+    fn what_the_pictures_share_is_of_one_device() {
+        let window = pollster::block_on(gfx::GfxContext::new(gfx::GfxContext::shared_instance(), None));
+        let (Ok(window), Ok(beside)) = (window, gfx::GfxContext::headless()) else { return };
+        assert_ne!(window.device, beside.device);
+        let mut shared = Shared::default();
+        shared.on(&window.device);
+        let read = shared.keep(Read::new(Of::Own(1), vec![TagId(1)], Loading::Done(Err("not read".to_owned()))));
+        let options = Look::noon().options();
+        shared.renderers.of([64, 48], || Box::new(Renderer::with_options(window.clone(), (64, 48), options)));
+        shared.on(&window.device);
+        assert!(shared.read_of(&read.of, &read.objects).is_some());
+        assert_eq!(shared.renderers.kept.len(), 1, "it is kept on its own device");
+        shared.on(&beside.device);
+        assert!(shared.read_of(&read.of, &read.objects).is_none());
+        assert!(shared.renderers.kept.is_empty());
+    }
+
+    /// Pictures of one object in different looks that run at once make each
+    /// look once, and its shadow is kept by the same key. Past the looks
+    /// kept, the one not worn for longest is made again.
+    #[test]
+    fn a_look_is_made_once_while_it_is_shown() {
+        let look = |name: &str| Some(Worn { picks: vec![("hull".to_owned(), Some(name.to_owned()))], far: None });
+        let mut made = Vec::new();
+        let mut looks = Looks::default();
+        let mut wear = |looks: &mut Looks<String>, wears: Option<Worn>| {
+            let on = looks.put_on(&wears, |wears| {
+                let name = wears.picks[0].1.clone().unwrap();
+                made.push(name.clone());
+                Ok(name)
+            });
+            let on = on.unwrap();
+            (on.key, on.dress.clone())
+        };
+        let first = [look("red"), None, look("blue")].map(|wears| wear(&mut looks, wears));
+        assert_eq!(first.each_ref().map(|(_, dress)| dress.as_deref()), [Some("red"), None, Some("blue")]);
+        assert!(first[0].0 != first[1].0 && first[1].0 != first[2].0);
+        for _ in 0..3 {
+            let again = [look("red"), None, look("blue")].map(|wears| wear(&mut looks, wears));
+            assert_eq!(again, first);
+        }
+        for n in 0..LOOKS {
+            wear(&mut looks, look(&format!("look {n}")));
+        }
+        assert_eq!(looks.0.len(), LOOKS);
+        let red = wear(&mut looks, look("red"));
+        assert_ne!(red.0, first[0].0);
+        assert_eq!(made.iter().filter(|name| *name == "red").count(), 2);
+        assert_eq!(made.len(), LOOKS + 3);
+    }
+
+    /// A look that cannot be made leaves the one that is on.
+    #[test]
+    fn a_look_that_is_not_made_is_not_put_on() {
+        let mut looks = Looks::<()>::default();
+        looks.put_on(&None, |_| Ok(())).unwrap();
+        let wears = Some(Worn::default());
+        assert!(looks.put_on(&wears, |_| Err("no such region".to_owned())).is_err());
+        assert!(looks.on().is_some_and(|on| on.wears.is_none()));
     }
 
     /// Pictures of the same objects of the same map share one read while

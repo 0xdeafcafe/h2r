@@ -205,7 +205,10 @@ off. The Skulls and
 Campaigns pages are their own histories (`Doc::Skulls`, `Doc::Campaigns`,
 `app/game_setup/steps.rs`): every change to the set or the campaign is a
 step, a name or a dial changed in one go is one, and "Undo in Floaty"
-names the set. A document drawn over the Engine bench (those two, Game
+names the set. The Strings page is what is typed there and not saved, or the
+labels on the map while they are shown (`EditOwner::Strings`,
+[strings.md](design/strings.md#what-is-typed)), and names its steps ("Undo
+Edit flag_taken"). A document drawn over the Engine bench (those two, Game
 variants, the game type page, Game content) is its own stack, never the
 Playlists tool's behind it. A document page in front that holds unsaved
 edits it has no step for (a script's text, whose undo is the text's own)

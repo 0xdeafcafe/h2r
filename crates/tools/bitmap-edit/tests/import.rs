@@ -1,7 +1,8 @@
 //! Import: PNG in and out, and resampling when the sizes differ.
 
 use bitmap_edit::{
-    Bitmap, BitmapOp, Canvas, Error, LayerId, Rect, decode_png, encode_png, resample, to_srgb,
+    Bitmap, BitmapOp, Canvas, Error, LayerId, Rect, decode_png, encode_png, resample,
+    resample_part, to_srgb,
 };
 
 const L0: LayerId = LayerId::new(0, 0, 0);
@@ -10,7 +11,12 @@ fn gradient(w: u32, h: u32) -> Vec<u8> {
     let mut v = Vec::new();
     for y in 0..h {
         for x in 0..w {
-            v.extend_from_slice(&[(x * 255 / (w - 1).max(1)) as u8, (y * 255 / (h - 1).max(1)) as u8, 7, 255]);
+            v.extend_from_slice(&[
+                (x * 255 / (w - 1).max(1)) as u8,
+                (y * 255 / (h - 1).max(1)) as u8,
+                7,
+                255,
+            ]);
         }
     }
     v
@@ -37,6 +43,33 @@ fn down_by_two_is_a_box_average_in_linear_light() {
     for px in out.chunks_exact(4) {
         assert_eq!(px, &[90, 120, 30, 200]);
     }
+}
+
+#[test]
+fn a_part_is_what_the_whole_has_there() {
+    let src = Canvas::from_rgba(12, 8, &gradient(12, 8)).unwrap();
+    for (w, h) in [(6, 4), (5, 3), (24, 16), (12, 8)] {
+        let all = resample(&src.to_rgba(), 12, 8, w, h).unwrap();
+        let whole = Canvas::from_rgba(w, h, &all).unwrap();
+        let (r, part) = resample_part(&src, src.bounds(), (w, h), false).unwrap();
+        assert_eq!((r, part), (whole.bounds(), all));
+        let (r, part) = resample_part(&src, Rect::new(5, 2, 3, 2), (w, h), false).unwrap();
+        assert!(!r.is_empty() && r != whole.bounds());
+        assert_eq!(part, whole.read_rect(r).1);
+    }
+    let none = resample_part(&src, Rect::default(), (6, 4), false).unwrap();
+    assert_eq!(none, (Rect::default(), Vec::new()));
+}
+
+#[test]
+fn an_alpha_of_its_own_weighs_no_colour() {
+    let src = [[200, 10, 20, 0], [200, 10, 20, 255]].concat();
+    let src = Canvas::from_rgba(2, 1, &src).unwrap();
+    let (_, down) = resample_part(&src, src.bounds(), (1, 1), true).unwrap();
+    assert_eq!(down, [200, 10, 20, 128]);
+    let (_, up) = resample_part(&src, src.bounds(), (4, 1), true).unwrap();
+    assert!(up.chunks_exact(4).all(|p| p[..3] == [200, 10, 20]));
+    assert_eq!((up[3], up[15]), (0, 255));
 }
 
 #[test]

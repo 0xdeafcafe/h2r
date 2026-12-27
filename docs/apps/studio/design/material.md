@@ -90,7 +90,8 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 | Light, a graph | **Room**, **Sun** or **Night** |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
-| Play | Runs the things that move. Off to start, on when a moving node is picked |
+| Play, a graph | Runs the things that move. Off to start, on when a moving node is picked |
+| Play, a disc material | Runs the clock of every object's picture, with the time under it to drag ([level-lights.md](../level-lights.md#what-moves-in-it)). Off when nothing in it moves |
 
 | A disc material on | Drawn by |
 |---|---|

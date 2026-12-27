@@ -11,7 +11,7 @@ use dear_imgui_rs::{Key, MouseButton, Ui, WindowFlags, WindowHoveredFlags, sys};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
-use super::touch::{end_at, fill, label, line, scroll, text, tight, touch};
+use super::touch::{end_at, fill, label, line, past_tab, scroll, text, tight, touch};
 use super::words;
 use crate::theme::{self, Paint};
 
@@ -164,6 +164,8 @@ pub(crate) struct Found {
     /// searched inside.
     pub tree: &'static str,
     pub inside: bool,
+    /// Other things can use it, and are listed.
+    pub used: bool,
     /// It has a path to copy.
     pub copies: bool,
     /// It is heard: whether it is playing now.
@@ -185,6 +187,7 @@ impl Found {
             beside: false,
             tree: "",
             inside: false,
+            used: false,
             copies: false,
             plays: None,
             off: None,
@@ -202,6 +205,8 @@ pub(crate) enum Go {
     InTree,
     /// Search inside it.
     Inside,
+    /// List what uses it.
+    Users,
     /// Copy its path. The pane stays.
     Copy,
     /// Play it, or stop it. The pane stays.
@@ -209,7 +214,7 @@ pub(crate) enum Go {
 }
 
 impl Go {
-    const ALL: [Go; 6] = [Go::Open, Go::Beside, Go::InTree, Go::Inside, Go::Copy, Go::Play];
+    const ALL: [Go; 7] = [Go::Open, Go::Beside, Go::InTree, Go::Inside, Go::Users, Go::Copy, Go::Play];
 
     fn keys(self) -> &'static str {
         match self {
@@ -217,6 +222,7 @@ impl Go {
             Go::Beside => "Cmd+Return",
             Go::InTree => "Alt+Return",
             Go::Inside => "Tab",
+            Go::Users => "Cmd+U",
             Go::Copy => "Shift+Cmd+C",
             Go::Play => "Cmd+Y",
         }
@@ -239,6 +245,7 @@ impl Go {
             Go::Beside => f.beside.then(|| "Open beside".into()),
             Go::InTree => (!f.tree.is_empty()).then(|| format!("Show in {}", f.tree)),
             Go::Inside => f.inside.then(|| "Search inside it".into()),
+            Go::Users => f.used.then(|| "List what uses it".into()),
             Go::Copy => f.copies.then(|| "Copy its path".into()),
             Go::Play => f.plays.map(|on| if on { "Stop" } else { "Play" }.into()),
         }
@@ -266,6 +273,7 @@ impl Go {
             () if ui.is_key_pressed(Key::Tab) && !io.key_shift() && !cmd => Some(Go::Inside),
             () if cmd && io.key_shift() && ui.is_key_pressed(Key::C) => Some(Go::Copy),
             () if cmd && ui.is_key_pressed(Key::Y) => Some(Go::Play),
+            () if cmd && ui.is_key_pressed(Key::U) => Some(Go::Users),
             () => None,
         }
     }
@@ -290,6 +298,8 @@ pub(crate) struct CommandPane {
     pub inside: String,
     /// What it searches inside of, when it is not everything.
     pub within: String,
+    /// It lists what uses that, not what is in it.
+    pub users: bool,
     /// What went wrong, over the foot's words until something is typed.
     pub wrong: String,
     /// There is more than it was given.
@@ -580,9 +590,9 @@ impl CommandPane {
         let mut left = x + 30.0;
         let mut hint = "Search everything, or ask the agent".to_owned();
         if !self.within.is_empty() {
-            let name = format!("{} \u{203a}", self.within);
+            let name = if self.users { format!("Uses {} \u{203a}", self.within) } else { format!("{} \u{203a}", self.within) };
             left += text(ui, &dl, left + 4.0, y, HEAD_H, wide * 0.4, t::LINK, &name) + 10.0;
-            hint = "Search its fields".to_owned();
+            hint = if self.users { "Search the tags that use it" } else { "Search its fields" }.to_owned();
         }
         ui.set_cursor_screen_pos([left, y]);
         let tip = Tip::new("Search everything", "Finds anything with a name and goes there or runs it").key(Bound::Own("Cmd+K"));
@@ -612,7 +622,10 @@ impl CommandPane {
     fn kinds(&mut self, ui: &Ui, at: [f32; 2]) {
         ui.set_cursor_screen_pos(at);
         if !self.within.is_empty() {
-            let words = "Its fields, by name or value. Backspace goes back to everything";
+            let words = match self.users {
+                true => "The tags that use it, in any level. Backspace goes back to everything",
+                false => "Its fields, by name or value. Backspace goes back to everything",
+            };
             text(ui, &theme::paint(), at[0], at[1], size::BLOCK, SIZE[0], t::DIM, words);
             return;
         }
@@ -696,9 +709,10 @@ impl CommandPane {
             _ => format!("{} more", theme::thousands(count)),
         };
         let id = format!("command-pane-more-{}", kind as usize);
-        let on = tight(ui, || touch(ui, &label(&words, &id), [w, RESULT_H], &Tip::new(&words, "Shows the rest of the group")));
-        let dl = theme::paint();
         let lit = self.on == On::More(kind);
+        let tip = Tip::new(&words, "Shows the rest of the group");
+        let on = stop(ui, lit, || touch(ui, &label(&words, &id), [w, RESULT_H], &tip));
+        let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
         let x = on.min[0] + space::WORD + size::ICON + space::TAB;
         text(ui, &dl, x, on.min[1], RESULT_H, w, if lit { t::ON_SELECTED } else { t::LINK }, &words);
@@ -714,9 +728,9 @@ impl CommandPane {
     fn result(&mut self, ui: &Ui, n: usize, f: &Found, typed: &str, w: f32) -> bool {
         let keys = theme::key_glyphs(&f.keys);
         let tip = Tip::new(&f.words, f.off.as_deref().unwrap_or(&f.note)).note(&keys);
-        let on = tight(ui, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, RESULT_H], &tip));
-        let dl = theme::paint();
         let lit = self.on == On::Result(n);
+        let on = stop(ui, lit, || touch(ui, &label(&f.words, &format!("command-pane-{n}")), [w, RESULT_H], &tip));
+        let dl = theme::paint();
         fill(&dl, on.min, on.max, if lit { t::SELECTED } else { on.ease(theme::FLAT_BUTTON, t::POPUP_HOVER, t::ACCENT) });
         let (ink, dim) = match (lit, f.off.is_some()) {
             (true, _) => (t::ON_SELECTED, t::ON_SELECTED),
@@ -821,6 +835,13 @@ impl CommandPane {
             text(ui, dl, x + w - ww - space::WORD, y, FOOT_H, ww + 1.0, t::DIM, &words);
         }
     }
+}
+
+/// A row of the results. Tab stops at the `picked` one alone and the arrows
+/// go to the rest: a row picks itself as the keyboard reaches it, so Tab over
+/// every row would leave only the last one's actions to go on to.
+fn stop<T>(ui: &Ui, picked: bool, row: impl FnOnce() -> T) -> T {
+    tight(ui, || if picked { row() } else { past_tab(ui, row) })
 }
 
 /// `words` on one line with `parts` of them in semibold, underlined.

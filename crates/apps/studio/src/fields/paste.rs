@@ -18,6 +18,9 @@ use crate::app::interact::{ClipAction, PasteTo};
 use crate::app::{Action, TagDoc};
 use crate::theme;
 use crate::ui::interact;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::tips;
+use tips::Bound;
 
 /// The dialog's state while it is open.
 pub struct Review {
@@ -119,7 +122,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                     ui.table_next_column();
                     ui.text(field_names(&c.from, &c.to));
                     if ui.is_item_hovered() {
-                        ui.set_item_tooltip(format!(
+                        tips::says(ui, format!(
                             "{} to {}",
                             field_clip::display_field(source, &c.from),
                             field_clip::display_field(&destination, &c.to)
@@ -151,11 +154,14 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     drop(wrap);
     ui.separator();
     let (cancel, apply) = crate::ui::controls::action_group(ui, |row| {
-        let cancel = row.button("Cancel##review-cancel", theme::ButtonKind::Ghost) || ui.is_key_pressed(Key::Escape);
+        let cancel = Button::new("review-cancel", "Cancel", "Pastes nothing").key(Bound::Own("Escape"));
+        let cancel = row.item(cancel.natural(ui), |ui| cancel.show(ui)) || ui.is_key_pressed(Key::Escape);
         let apply = count.is_some_and(|k| {
-            let _off = theme::off_if(ui, k == 0, "No field would change");
-            let label = format!("Paste {k} field{}##review-apply", if k == 1 { "" } else { "s" });
-            row.button(&label, theme::ButtonKind::Primary)
+            let words = format!("Paste {k} field{}", if k == 1 { "" } else { "s" });
+            let paste = Button::new("review-apply", &words, "Writes the values listed here, as one undo step")
+                .tone(Tone::Primary)
+                .off((k == 0).then_some("No field would change"));
+            row.item(paste.natural(ui), |ui| paste.show(ui))
         });
         (cancel, apply)
     });

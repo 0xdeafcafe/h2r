@@ -6,13 +6,16 @@
 //! every corridor and room an outline inside it. What lies between them is
 //! covered with a flat side of the same level, cut to that shape and laid
 //! again beside itself where it is too small. A corridor stays open.
+//!
+//! A hole beside something left behind is covered the same way when it lies
+//! in one plane.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use building_kit::{Corner, Face};
 use mesh_edit::math::{Vec2, Vec3, add, cross, dot, length, normalize, scale, sub};
 
-use crate::close::{Hole, Patch, PatchFace};
+use crate::close::{Hole, Patch, PatchFace, Unclosed, Was};
 use crate::foot::Foot;
 use crate::hang::flat_sides;
 use crate::joint::{self, Joint};
@@ -24,6 +27,8 @@ use crate::settle::Settled;
 use crate::take::Taken;
 use crate::volume::{Convex, Node, Side, area, whole};
 
+pub mod plinth;
+
 /// Ends this close are one corner.
 const WELD: f32 = 0.02;
 /// How far from a flat side of the cut an edge on it may lie.
@@ -34,6 +39,8 @@ const GAP: f32 = 0.5;
 const FOOT: f32 = 0.1;
 /// How far off its plane a face of a flat side may be.
 const OFF: f32 = 0.05;
+/// Twice the least a hole in one plane goes round, in square units.
+const LID: f32 = 1e-3;
 /// Anything thinner is not covered.
 const THIN: f32 = 1e-3;
 /// The least a flat side measures to be used, each way.
@@ -48,6 +55,9 @@ const LAID: usize = 400;
 const NAMED: f32 = 1.5;
 /// A passage through a section is a joint from this area.
 const PASSAGE: f32 = 0.3;
+/// An outline that does not close may be a way through when it is this large
+/// both ways: what is solid round it is not covered.
+const WAY: f32 = 0.5;
 
 /// A flat side of the cut, with its own two axes. Seen from outside, `v` is
 /// up and `u` to the right.
@@ -118,10 +128,12 @@ struct Section {
     slabs: Vec<(Slab, usize)>,
     /// By line: the lot it goes round.
     lots: Vec<usize>,
+    /// The open edges in it that go round no lot, and why.
+    open: Vec<(u32, Unclosed)>,
 }
 
 /// Closes the solid parts of the sections that are still holes, and those
-/// the recipe names.
+/// the recipe names, then the holes that lie in one plane.
 pub(crate) fn cap(
     level: &Level,
     recipe: &Recipe,
@@ -129,6 +141,84 @@ pub(crate) fn cap(
     words: &Words,
     settled: &mut Settled,
 ) {
+    let materials = &level.structure.materials;
+    let matters: Vec<Matter> = materials.iter().map(|m| matter(m, words)).collect();
+    let sheets = Sheets {
+        level,
+        matters: &matters,
+    };
+    sections(level, recipe, taken, &sheets, settled);
+    let Settled {
+        edges,
+        foot,
+        closed,
+        ..
+    } = settled;
+    for (hole, why) in std::mem::take(&mut closed.left) {
+        match lid(&hole, taken, edges, foot, &sheets) {
+            Some(faces) => {
+                let patch = Patch { piece: None, faces };
+                closed.closed.push((hole, vec![patch]));
+            }
+            None => closed.left.push((hole, why)),
+        }
+    }
+}
+
+/// What covers a hole in one plane where something was left behind.
+fn lid(
+    hole: &Hole,
+    taken: &Taken,
+    edges: &[OpenEdge],
+    foot: &Foot,
+    sheets: &Sheets,
+) -> Option<Vec<PatchFace>> {
+    if hole.was.iter().any(|w| matches!(w, Was::Cut(_))) {
+        return None;
+    }
+    let round: Vec<&OpenEdge> = hole.edges.iter().map(|e| &edges[*e as usize]).collect();
+    let section = Section::new(flat(&round)?, &hole.edges, edges, &[], foot);
+    let has_slab = |lot: &usize| section.slabs.iter().any(|(_, l)| l == lot);
+    if !section.open.is_empty() || section.lots.is_empty() || !section.lots.iter().all(has_slab) {
+        return None;
+    }
+    let lots: BTreeSet<usize> = section.lots.iter().copied().collect();
+    let most = sheets.most(taken, edges, &hole.edges);
+    let covers = lots
+        .iter()
+        .map(|lot| section.cover(*lot, sheets, most, None));
+    Some(covers.collect::<Option<Vec<_>>>()?.concat())
+}
+
+/// The upright or level plane that open edges go round something in, with
+/// its front on the side that is outside.
+fn flat(round: &[&OpenEdge]) -> Option<Plane> {
+    let ends = || round.iter().flat_map(|e| e.ends);
+    let middle = scale(ends().fold([0.0; 3], add), 0.5 / round.len() as f32);
+    let twice = |e: &&OpenEdge| cross(sub(e.ends[0], middle), sub(e.ends[1], middle));
+    let mut n = round.iter().map(twice).fold([0.0; 3], add);
+    if length(n) < LID {
+        return None;
+    }
+    n = normalize(n);
+    if n[2].abs() < 0.02 {
+        n[2] = 0.0;
+    } else if n[2].abs() > 0.9998 {
+        n = [0.0, 0.0, 1.0];
+    } else {
+        return None;
+    }
+    n = normalize(n);
+    let out = |e: &&OpenEdge| e.length() * (dot(n, e.facing) + dot(n, e.normal));
+    if round.iter().map(out).sum::<f32>() < 0.0 {
+        n = scale(n, -1.0);
+    }
+    let plane = Plane::new(n, dot(n, middle));
+    ends().all(|p| plane.off(p).abs() <= ON).then_some(plane)
+}
+
+/// The sections the flat sides of the cut make.
+fn sections(level: &Level, recipe: &Recipe, taken: &Taken, sheets: &Sheets, settled: &mut Settled) {
     let Settled {
         edges,
         foot,
@@ -176,8 +266,10 @@ pub(crate) fn cap(
     let borders: Vec<(Vec3, f32)> = shapes.concat();
     let sections: Vec<Section> = planes
         .into_iter()
-        .filter_map(|(plane, on)| Section::new(plane, &on, edges, &borders, foot))
+        .map(|(plane, on)| Section::new(plane, &on, edges, &borders, foot))
         .collect();
+    let open = sections.iter().flat_map(|s| &s.open);
+    let mut why: BTreeMap<u32, Unclosed> = open.cloned().collect();
 
     let left: BTreeSet<u32> = closed
         .left
@@ -205,20 +297,6 @@ pub(crate) fn cap(
             wanted.insert(key, *with);
         }
     }
-    if wanted.is_empty() {
-        return;
-    }
-
-    let matters: Vec<Matter> = level
-        .structure
-        .materials
-        .iter()
-        .map(|m| matter(m, words))
-        .collect();
-    let sheets = Sheets {
-        level,
-        matters: &matters,
-    };
     let mut covered: BTreeSet<u32> = BTreeSet::new();
     for ((s, lot), with) in wanted {
         let section = &sections[s];
@@ -226,8 +304,9 @@ pub(crate) fn cap(
         if round.is_empty() {
             continue;
         }
-        let Some(faces) = section.cover(lot, &sheets, sheets.most(taken, edges, &round), with)
-        else {
+        let most = sheets.most(taken, edges, &round);
+        let Some(faces) = section.cover(lot, sheets, most, with) else {
+            why.extend(round.into_iter().map(|e| (e, Unclosed::NothingFlat)));
             continue;
         };
         covered.extend(&round);
@@ -237,12 +316,13 @@ pub(crate) fn cap(
             .closed
             .push((Hole::of(level, edges, round), vec![patch]));
     }
-    if covered.is_empty() {
-        return;
-    }
     closed.left = std::mem::take(&mut closed.left)
         .into_iter()
-        .filter_map(|(hole, why)| {
+        .filter_map(|(hole, had)| {
+            // Why a side of the cut stayed open says more than why no piece
+            // fits.
+            let why = hole.edges.iter().find_map(|e| why.get(e)).cloned();
+            let why = why.unwrap_or(had);
             if hole.edges.iter().all(|e| !covered.contains(e)) {
                 return Some((hole, why));
             }
@@ -255,6 +335,9 @@ pub(crate) fn cap(
             (rest.length > WELD).then_some((rest, why))
         })
         .collect();
+    if covered.is_empty() {
+        return;
+    }
     // A joint that was closed is one no more, but for the passages in it.
     let bits = |e: &[Vec3; 2]| e.map(|p| p.map(f32::to_bits));
     let gone: BTreeSet<_> = covered
@@ -267,14 +350,27 @@ pub(crate) fn cap(
 }
 
 impl Section {
-    /// `None` when its outlines do not close.
+    /// Nothing but its plane.
+    fn bare(plane: Plane) -> Section {
+        Section {
+            plane,
+            nodes: Vec::new(),
+            lines: Vec::new(),
+            slabs: Vec::new(),
+            lots: Vec::new(),
+            open: Vec::new(),
+        }
+    }
+
+    /// An outline that does not close is left out, and so is what is solid
+    /// round it where it may be a way through.
     fn new(
         plane: Plane,
         on: &[u32],
         edges: &[OpenEdge],
         borders: &[(Vec3, f32)],
         foot: &Foot,
-    ) -> Option<Section> {
+    ) -> Section {
         let mut weld = Weld::new(WELD);
         let mut lines: Vec<Line> = Vec::new();
         for i in on {
@@ -289,10 +385,16 @@ impl Section {
             if a == b {
                 continue;
             }
-            // Solid is behind the face, and belongs on the left.
+            // Solid is behind the face, or beside one that lies in the
+            // plane itself, and belongs on the left.
             let way = sub(e.ends[1], e.ends[0]);
-            let right = dot(cross(plane.n, way), e.normal) > 0.0;
-            let ends = if right { [b, a] } else { [a, b] };
+            let solid = if dot(plane.n, e.normal).abs() > 0.7 {
+                e.facing
+            } else {
+                scale(e.normal, -1.0)
+            };
+            let left = dot(cross(plane.n, way), solid) >= 0.0;
+            let ends = if left { [a, b] } else { [b, a] };
             // The two sides of a wall with no thickness are no outline.
             let other = [ends[1], ends[0]];
             if let Some(at) = lines.iter().position(|l| l.ends == other) {
@@ -305,17 +407,42 @@ impl Section {
             }
         }
         let nodes: Vec<Vec2> = weld.points.iter().map(|p| [p[0], p[1]]).collect();
-        join(&plane, &nodes, &mut lines, borders, foot)?;
-        let slabs = fill(&nodes, &lines)?;
+        let broken = closing(&plane, &nodes, &mut lines, borders, foot);
+        let (slabs, tangled) = filled(&nodes, &lines);
         let lots = lots(nodes.len(), &lines, &slabs);
-        let slabs = slabs.into_iter().map(|s| (s, lots[s.lines[0]])).collect();
-        Some(Section {
+        let mut slabs: Vec<(Slab, usize)> =
+            slabs.into_iter().map(|s| (s, lots[s.lines[0]])).collect();
+
+        let mut open: Vec<(u32, Unclosed)> = Vec::new();
+        for (outline, far) in broken {
+            let of = outline.iter().filter_map(|l| l.edge);
+            open.extend(of.map(|e| (e, Unclosed::Ends(far))));
+            let round = around(&nodes, outline.iter());
+            if (0..2).any(|k| round[1][k] - round[0][k] < WAY) {
+                continue;
+            }
+            let middles = outline.iter().map(|l| {
+                let [a, b] = l.ends.map(|n| nodes[n]);
+                [0, 1].map(|k| 0.5 * (a[k] + b[k]))
+            });
+            let middles: Vec<Vec2> = middles.collect();
+            let is_round = |(slab, _): &&(Slab, usize)| middles.iter().any(|p| slab.has(*p));
+            let shut: BTreeSet<usize> = slabs.iter().filter(is_round).map(|(_, l)| *l).collect();
+            slabs.retain(|(_, lot)| !shut.contains(lot));
+            let of = lines.iter().zip(&lots).filter(|(_, l)| shut.contains(l));
+            let of = of.filter_map(|(line, _)| line.edge);
+            open.extend(of.map(|e| (e, Unclosed::Ends(far))));
+        }
+        let tangled = tangled.into_iter().filter_map(|i| lines[i].edge);
+        open.extend(tangled.map(|e| (e, Unclosed::Tangled)));
+        Section {
             plane,
             nodes,
             lines,
             slabs,
             lots,
-        })
+            open,
+        }
     }
 
     /// The open edges round a lot.
@@ -417,10 +544,26 @@ impl Section {
         }
         let size = [bounds[1][0] - bounds[0][0], bounds[1][1] - bounds[0][1]];
         let sheet = sheets.find(&self.plane, size, material, with)?;
+        let slabs: Vec<Slab> = mine().copied().collect();
+        let (out, done) = self.laid(sheets.level, &sheet, size, bounds[0], &slabs);
+        let all: f32 = slabs.iter().map(Slab::area).sum();
+        (done >= FULL * all).then_some(out)
+    }
+
+    /// `sheet` laid beside itself from `corner` until it covers `size`, cut
+    /// to `slabs`. The number is how much of them it covers.
+    fn laid(
+        &self,
+        level: &Level,
+        sheet: &Sheet,
+        size: [f32; 2],
+        corner: Vec2,
+        slabs: &[Slab],
+    ) -> (Vec<PatchFace>, f32) {
         let times = sheet.times(size);
         let mut out = Vec::new();
         let mut done = 0.0;
-        for slab in mine() {
+        for slab in slabs {
             let [x0, x1] = [
                 slab.left[0].min(slab.left[1]),
                 slab.right[0].max(slab.right[1]),
@@ -428,8 +571,8 @@ impl Section {
             for i in 0..times[0] {
                 for j in 0..times[1] {
                     let at = [
-                        bounds[0][0] + i as f32 * sheet.size[0],
-                        bounds[0][1] + j as f32 * sheet.size[1],
+                        corner[0] + i as f32 * sheet.size[0],
+                        corner[1] + j as f32 * sheet.size[1],
                     ];
                     let misses = at[0] >= x1
                         || at[0] + sheet.size[0] <= x0
@@ -439,13 +582,12 @@ impl Section {
                         continue;
                     }
                     for face in &sheet.faces {
-                        done += self.lay(sheets.level, &sheet, *face, at, slab, &mut out);
+                        done += self.lay(level, sheet, *face, at, slab, &mut out);
                     }
                 }
             }
         }
-        let all: f32 = mine().map(Slab::area).sum();
-        (done >= FULL * all).then_some(out)
+        (out, done)
     }
 
     /// The part of one face of `sheet`, laid with its corner `at`, that is
@@ -552,6 +694,12 @@ impl Slab {
         let wide = |k: usize| self.right[k] - self.left[k];
         0.5 * (wide(0) + wide(1)) * (self.v[1] - self.v[0])
     }
+
+    fn has(&self, [x, y]: Vec2) -> bool {
+        let t = (y - self.v[0]) / (self.v[1] - self.v[0]).max(1e-6);
+        let at = |x: [f32; 2]| x[0] + t * (x[1] - x[0]);
+        (0.0..=1.0).contains(&t) && x > at(self.left) && x < at(self.right)
+    }
 }
 
 /// Which corners hang together.
@@ -575,15 +723,98 @@ impl Groups {
     }
 }
 
+/// The box round some lines.
+fn around<'a>(nodes: &[Vec2], lines: impl Iterator<Item = &'a Line>) -> [Vec2; 2] {
+    let mut out = [[f32::INFINITY; 2], [f32::NEG_INFINITY; 2]];
+    for p in lines.flat_map(|l| l.ends).map(|n| nodes[n]) {
+        for k in 0..2 {
+            out[0][k] = out[0][k].min(p[k]);
+            out[1][k] = out[1][k].max(p[k]);
+        }
+    }
+    out
+}
+
+/// The lines that hang together, each lot by their places.
+fn hanging(nodes: usize, lines: &[Line]) -> Vec<Vec<usize>> {
+    let mut group = Groups::new(nodes);
+    lines.iter().for_each(|l| group.join(l.ends[0], l.ends[1]));
+    let mut out: BTreeMap<usize, Vec<usize>> = BTreeMap::new();
+    for (i, l) in lines.iter().enumerate() {
+        out.entry(group.root(l.ends[0])).or_default().push(i);
+    }
+    out.into_values().collect()
+}
+
+/// Closes the outlines that end, and takes out those it can't, each with
+/// how far what it ends is from the next end.
+fn closing(
+    plane: &Plane,
+    nodes: &[Vec2],
+    lines: &mut Vec<Line>,
+    borders: &[(Vec3, f32)],
+    foot: &Foot,
+) -> Vec<(Vec<Line>, f32)> {
+    let mut broken = Vec::new();
+    loop {
+        let mut joined = lines.clone();
+        let Err((loose, far)) = join(plane, nodes, &mut joined, borders, foot) else {
+            *lines = joined;
+            return broken;
+        };
+        let mut kept = Vec::new();
+        for lot in hanging(nodes.len(), lines) {
+            let ends = |i: &usize| lines[*i].ends.iter().any(|n| loose.contains(n));
+            if lot.iter().any(ends) {
+                broken.push((lot.iter().map(|i| lines[*i]).collect(), far));
+            } else {
+                kept.extend(lot);
+            }
+        }
+        kept.sort_unstable();
+        *lines = kept.into_iter().map(|i| lines[i]).collect();
+    }
+}
+
+/// What lies between the outlines, and the lines of those that say that
+/// something is solid without end. Where some do, each that stands clear of
+/// the others is looked at by itself.
+fn filled(nodes: &[Vec2], lines: &[Line]) -> (Vec<Slab>, Vec<usize>) {
+    let all: Vec<usize> = (0..lines.len()).collect();
+    if let Some(slabs) = fill(nodes, lines, &all) {
+        return (slabs, Vec::new());
+    }
+    let mut clear: Vec<([Vec2; 2], Vec<usize>)> = Vec::new();
+    for mut lot in hanging(nodes.len(), lines) {
+        let mut round = around(nodes, lot.iter().map(|i| &lines[*i]));
+        let meets =
+            |a: &[Vec2; 2], b: &[Vec2; 2]| (0..2).all(|k| a[0][k] <= b[1][k] && b[0][k] <= a[1][k]);
+        while let Some(i) = clear.iter().position(|(r, _)| meets(r, &round)) {
+            lot.extend(clear.swap_remove(i).1);
+            round = around(nodes, lot.iter().map(|i| &lines[*i]));
+        }
+        clear.push((round, lot));
+    }
+    let (mut slabs, mut tangled) = (Vec::new(), Vec::new());
+    for (_, lot) in clear {
+        match fill(nodes, lines, &lot) {
+            Some(found) => slabs.extend(found),
+            None => tangled.extend(lot),
+        }
+    }
+    (slabs, tangled)
+}
+
 /// Closes the outlines that end: along another side of the cut, along the
-/// ground, or over a small gap. `None` when one can't be.
+/// ground, or over a small gap. Where some can't be, the corners they end at
+/// and how near the nearest two are.
 fn join(
     plane: &Plane,
     nodes: &[Vec2],
     lines: &mut Vec<Line>,
     borders: &[(Vec3, f32)],
     foot: &Foot,
-) -> Option<()> {
+) -> Result<(), (Vec<usize>, f32)> {
     let mut net = vec![0i32; nodes.len()];
     for l in lines.iter() {
         net[l.ends[0]] += 1;
@@ -596,7 +827,7 @@ fn join(
     };
     let (mut starts, mut ends) = (loose(1), loose(-1));
     if ends.is_empty() {
-        return Some(());
+        return Ok(());
     }
     // Where another side of the cut crosses this one: a line, and the way
     // along it with the section on the left.
@@ -652,13 +883,23 @@ fn join(
                 }
             }
         }
-        let (_, i, j) = best?;
+        let Some((_, i, j)) = best else {
+            let far = |a: usize, b: usize| {
+                let [a, b] = [nodes[a], nodes[b]];
+                (b[0] - a[0]).hypot(b[1] - a[1])
+            };
+            let between = ends
+                .iter()
+                .flat_map(|a| starts.iter().map(move |b| far(*a, *b)));
+            let nearest = between.fold(f32::INFINITY, f32::min);
+            return Err(([ends, starts].concat(), nearest));
+        };
         lines.push(Line {
             ends: [ends.swap_remove(i), starts.swap_remove(j)],
             edge: None,
         });
     }
-    Some(())
+    Ok(())
 }
 
 fn from_line(p: Vec3, [a, b]: [Vec3; 2]) -> f32 {
@@ -672,12 +913,13 @@ fn from_line(p: Vec3, [a, b]: [Vec3; 2]) -> f32 {
     length(sub(p, add(a, scale(run, t))))
 }
 
-/// What lies between outlines, as parts with level foot and top. `None` when
-/// the outlines say that something is solid without end.
-fn fill(nodes: &[Vec2], lines: &[Line]) -> Option<Vec<Slab>> {
-    let mut heights: Vec<f32> = lines
+/// What lies between the outlines that `of` the lines make, as parts with
+/// level foot and top. `None` when they say that something is solid without
+/// end.
+fn fill(nodes: &[Vec2], lines: &[Line], of: &[usize]) -> Option<Vec<Slab>> {
+    let mut heights: Vec<f32> = of
         .iter()
-        .flat_map(|l| l.ends)
+        .flat_map(|i| lines[*i].ends)
         .map(|n| nodes[n][1])
         .collect();
     heights.sort_by(f32::total_cmp);
@@ -688,8 +930,8 @@ fn fill(nodes: &[Vec2], lines: &[Line]) -> Option<Vec<Slab>> {
         let [low, high] = [pair[0], pair[1]];
         let middle = 0.5 * (low + high);
         let mut over: Vec<(f32, usize, [f32; 2], bool)> = Vec::new();
-        for (i, l) in lines.iter().enumerate() {
-            let [a, b] = l.ends.map(|n| nodes[n]);
+        for i in of {
+            let [a, b] = lines[*i].ends.map(|n| nodes[n]);
             if a[1].min(b[1]) >= middle || a[1].max(b[1]) <= middle {
                 continue;
             }
@@ -697,7 +939,7 @@ fn fill(nodes: &[Vec2], lines: &[Line]) -> Option<Vec<Slab>> {
                 let t = ((v - a[1]) / (b[1] - a[1])).clamp(0.0, 1.0);
                 a[0] + t * (b[0] - a[0])
             };
-            over.push((at(middle), i, [at(low), at(high)], b[1] < a[1]));
+            over.push((at(middle), *i, [at(low), at(high)], b[1] < a[1]));
         }
         // Of two in one place, the one that something solid follows first.
         let place = |x: f32| (x / THIN).round() as i64;
@@ -916,18 +1158,12 @@ impl Sheets<'_> {
         found.sort_by(|a, b| (b.size[0] * b.size[1]).total_cmp(&(a.size[0] * a.size[1])));
         found.truncate(TRIED);
         found.retain_mut(|sheet| {
-            let plane = Section {
-                plane: Plane {
-                    n,
-                    far: dot(n, sheet.corner),
-                    u: sheet.u,
-                    v: sheet.v,
-                },
-                nodes: Vec::new(),
-                lines: Vec::new(),
-                slabs: Vec::new(),
-                lots: Vec::new(),
-            };
+            let plane = Section::bare(Plane {
+                n,
+                far: dot(n, sheet.corner),
+                u: sheet.u,
+                v: sheet.v,
+            });
             let [x, y] = plane.plane.flat(sheet.corner);
             let [w, h] = sheet.size;
             let shape = plane.outline(&[[x, y], [x + w, y], [x + w, y + h], [x, y + h]]);

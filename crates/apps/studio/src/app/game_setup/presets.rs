@@ -18,7 +18,6 @@
 //! file (`variants::game_type::import`), and Playtest writes one to a cache
 //! file and starts it through Launch.
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use rules::preset::{self, Preset};
@@ -49,9 +48,6 @@ pub enum PresetEdit {
     Option { index: usize, value: i32 },
     /// The selected preset's about; empty takes it out.
     About(String),
-    /// Commit the numbers being typed in the settings' fields
-    /// ([`PresetsPage::drafts`]): Enter, Tab or a click elsewhere.
-    Commit,
     /// A new preset, under a free name, with nothing set.
     New,
     /// A copy of the selected preset, under a free name.
@@ -90,12 +86,6 @@ pub struct PresetsPage {
     from_disc: bool,
     /// The preset the form shows, by name.
     pub selected: Option<String>,
-    /// The numbers being typed in settings' fields, as typed, one per
-    /// setting: committed on Enter, Tab or a click elsewhere, and before
-    /// Save, Export or Playtest ([`App::presets_flush`]). Text the setting
-    /// cannot take ([`draft_problem`]) stays at its own field, with why,
-    /// until it is corrected or Escape puts back the value.
-    pub drafts: BTreeMap<SettingId, String>,
     /// The text the presets were read from, and what it gave.
     parsed: Option<(String, Parsed)>,
     /// The text and preset the form's record was made from.
@@ -116,6 +106,12 @@ pub struct PresetsPage {
 impl PresetsPage {
     pub fn editor(&self) -> Option<&VariantEditor> {
         self.editor.as_ref()
+    }
+
+    /// Ends the step of a value being dragged or typed: the next change of
+    /// it is a step of its own.
+    pub fn seal(&mut self) {
+        self.steps.seal();
     }
 
     /// The lens's own history can undo, and redo, for `text`.
@@ -284,8 +280,7 @@ impl App {
 
     /// Bring the lens up to the text: a selection the text no longer holds
     /// moves to its first preset, and the form's record is made again from
-    /// the selected preset when the text or the selection changed. The
-    /// numbers being typed stay over a change the lens made itself.
+    /// the selected preset when the text or the selection changed.
     pub fn presets_sync(&mut self) {
         self.presets_editor();
         let text = self.rules.text.clone();
@@ -309,7 +304,6 @@ impl App {
         if self.game_setup.presets.built.as_ref() == Some(&key) {
             return;
         }
-        let own = self.game_setup.presets.stepped.as_deref() == Some(text.as_str());
         let parsed = self.presets_parsed().clone();
         let (Some(ir), Some(p)) = (parsed.ir.as_ref(), parsed.presets.iter().find(|p| p.name == name)) else {
             // Not built: the lens shows why and keeps the form away.
@@ -317,9 +311,6 @@ impl App {
         };
         let made = presets_of::record_for_preset(ir, p);
         let page = &mut self.game_setup.presets;
-        if !own {
-            page.drafts.clear();
-        }
         page.built = Some(key);
         match made {
             Ok(v) => {
@@ -397,8 +388,9 @@ impl App {
     }
 
     /// Write `text` as the script's, one step of the lens's history, and
-    /// select `select`.
-    fn preset_write(&mut self, text: String, select: Option<String>) {
+    /// select `select`. The changes of one `run`, a value dragged, are one
+    /// step until [`PresetsPage::seal`].
+    fn preset_write(&mut self, text: String, select: Option<String>, run: Option<String>) {
         let before = self.rules.text.clone();
         let page = &mut self.game_setup.presets;
         if page.stepped.as_deref() != Some(before.as_str()) {
@@ -406,7 +398,7 @@ impl App {
             // lens, or another script): that history is not this text's.
             page.steps = Steps::default();
         }
-        page.steps.record(before, &text, None);
+        page.steps.record(before, &text, run);
         page.stepped = Some(text.clone());
         page.selected = select;
         self.rules.set_text(text);
@@ -415,7 +407,7 @@ impl App {
     /// The form's record read back as the selected preset and spliced into
     /// the text, or why it cannot be: a value no preset line holds is named
     /// rather than dropped.
-    fn preset_from_form(&mut self) -> Result<(), String> {
+    fn preset_from_form(&mut self, run: String) -> Result<(), String> {
         let p = self.preset_selected().ok_or("no preset is selected")?;
         let parsed = self.presets_parsed().clone();
         let ir = parsed.ir.as_ref().ok_or("the script does not build: fix it in the Rules lens first")?;
@@ -435,7 +427,7 @@ impl App {
         let text = preset::splice(&self.rules.text, &p.name, Some(&preset::render(&read, ir)))
             .ok_or("the script does not parse: fix it in the Rules lens first")?;
         let name = p.name.clone();
-        self.preset_write(text, Some(name));
+        self.preset_write(text, Some(name), Some(run));
         Ok(())
     }
 
@@ -447,8 +439,6 @@ impl App {
         self.presets_sync();
         match edit {
             PresetEdit::Select(name) => {
-                // What is typed is this preset's: it commits before another shows.
-                self.presets_flush()?;
                 if !self.presets_parsed().presets.iter().any(|p| p.name == name) {
                     return Err(format!("{} has no preset {name:?}: game_type.preset.list lists them", self.rules.title));
                 }
@@ -459,19 +449,17 @@ impl App {
             PresetEdit::Set { id, value } => {
                 self.preset_form_ready()?;
                 self.presets_editor().set_setting(id, value).map_err(|e| e.to_string())?;
-                self.preset_from_form()?;
+                self.preset_from_form(format!("setting:{}", id.0))?;
                 Ok("set".into())
             }
             PresetEdit::Option { index, value } => {
                 self.preset_form_ready()?;
                 let ir = self.presets_parsed().ir.clone().ok_or("the script does not build")?;
                 self.presets_editor().set_script_option(&ir, index, value).map_err(|e| e.to_string())?;
-                self.preset_from_form()?;
+                self.preset_from_form(format!("option:{index}"))?;
                 Ok("set".into())
             }
-            PresetEdit::Commit => self.presets_flush().map(|()| "committed".into()),
             PresetEdit::New | PresetEdit::Duplicate | PresetEdit::Rename(_) | PresetEdit::Delete | PresetEdit::About(_) => {
-                self.presets_flush()?;
                 let (text, select) = self.preset_text(&edit)?;
                 let said = match (&edit, &select) {
                     (PresetEdit::Delete, _) => "deleted the preset".to_owned(),
@@ -479,7 +467,7 @@ impl App {
                     (_, Some(name)) => format!("{name} is the preset shown"),
                     (_, None) => String::new(),
                 };
-                self.preset_write(text, select);
+                self.preset_write(text, select, None);
                 self.presets_sync();
                 Ok(said)
             }
@@ -520,10 +508,9 @@ impl App {
     }
 
     /// The selected preset's `.h2variant`: its file name and its text, the
-    /// script's source travelling with it. The numbers being typed commit
-    /// first.
+    /// script's source travelling with it.
     pub fn preset_bundle(&mut self) -> Result<(String, String), String> {
-        self.presets_flush()?;
+        self.presets_sync();
         let p = self.preset_selected().ok_or("no preset is selected: New makes one")?;
         let src = self.rules.text.clone();
         let ir = self.presets_parsed().ir.clone().ok_or("the script does not build: fix it in the Rules lens first")?;
@@ -536,7 +523,6 @@ impl App {
     /// back against this script, under a free name. Refused for a variant
     /// of another game type, naming it.
     fn preset_import(&mut self, path: &Path) -> Result<String, String> {
-        self.presets_flush()?;
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
         let bundle = portable::read(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let v = bundle.variant().map_err(|e| format!("{}: {e}", path.display()))?;
@@ -562,63 +548,13 @@ impl App {
             ));
         }
         let name = got.preset.clone();
-        self.preset_write(got.source, Some(name.clone()));
+        self.preset_write(got.source, Some(name.clone()), None);
         self.presets_sync();
         Ok(if got.lost.is_empty() {
             format!("imported {name}")
         } else {
             format!("imported {name}; a preset cannot hold {}", got.lost.join(", "))
         })
-    }
-
-    /// Commit every number being typed ([`PresetsPage::drafts`]) as its
-    /// setting's value, and the preset back into the text. Each one the
-    /// setting cannot take stays, with its text, and the answer names every
-    /// one of them; the rest commit.
-    pub fn presets_flush(&mut self) -> Result<(), String> {
-        if self.game_setup.presets.drafts.is_empty() {
-            return Ok(());
-        }
-        self.presets_sync();
-        let drafts = std::mem::take(&mut self.game_setup.presets.drafts);
-        let mut kept = BTreeMap::new();
-        let mut why = Vec::new();
-        let mut changed = false;
-        for (id, text) in drafts {
-            match self.presets_commit(id, &text) {
-                Ok(c) => changed |= c,
-                Err(e) => {
-                    why.push(e);
-                    kept.insert(id, text);
-                }
-            }
-        }
-        self.game_setup.presets.drafts = kept;
-        if changed && let Err(e) = self.preset_from_form() {
-            why.push(e);
-        }
-        // Back over the change just made, the drafts kept.
-        self.presets_sync();
-        if why.is_empty() { Ok(()) } else { Err(why.join("; ")) }
-    }
-
-    /// One setting's typed text as its value in the form, or why not.
-    fn presets_commit(&mut self, id: SettingId, text: &str) -> Result<bool, String> {
-        let e = self.presets_editor();
-        let title = e.schema().settings.get(&id).map_or_else(|| format!("setting {}", id.0), |d| d.title.to_string());
-        let n = draft_value(id, text).map_err(|why| format!("{title}: {why}"))?;
-        if e.current().and_then(|v| v.get(id)) == Some(n) {
-            return Ok(false);
-        }
-        e.set_setting(id, n).map_err(|why| format!("{title}: {why}"))?;
-        Ok(true)
-    }
-
-    /// Drop the numbers being typed: a closed tab's Discard.
-    pub fn presets_discard(&mut self) {
-        let page = &mut self.game_setup.presets;
-        page.drafts.clear();
-        page.built = None;
     }
 
     /// One step of the lens's history (Edit > Undo and Redo with the lens in
@@ -632,7 +568,6 @@ impl App {
         }
         let Some(text) = page.steps.step(now, undo) else { return false };
         page.stepped = Some(text.clone());
-        page.drafts.clear();
         self.rules.set_text(text);
         true
     }
@@ -685,7 +620,6 @@ impl App {
         let Some(p) = self.preset_selected() else { return Value::Null };
         let ir = self.presets_parsed().ir.clone();
         let refused = self.game_setup.presets.refused.clone();
-        let drafts = self.game_setup.presets.drafts.clone();
         let defaults = self.preset_defaults().cloned();
         let e = self.presets_editor();
         let Some(v) = e.current() else {
@@ -711,7 +645,6 @@ impl App {
                             "text": e.value_text(*id, value),
                             "set": set.contains(&id.0),
                             "default": defaults.as_ref().and_then(|d| d.get(*id)),
-                            "typed": drafts.get(id),
                             "choices": choices,
                         }))
                     })
@@ -771,30 +704,6 @@ pub fn setting_bounds(id: SettingId) -> Option<(i32, i32)> {
         Kind::I16 => Some((i16::MIN.into(), i16::MAX.into())),
         Kind::I32 => None,
     }
-}
-
-/// [`setting_bounds`] as the field shows it: `0 or 1`, `0 to 255`.
-pub fn bounds_text(id: SettingId) -> String {
-    match setting_bounds(id) {
-        Some((0, 1)) => "0 or 1".to_owned(),
-        Some((lo, hi)) => format!("{lo} to {hi}"),
-        None => "a whole number".to_owned(),
-    }
-}
-
-/// The value typed text gives setting `id`, or why it gives none: not a
-/// whole number, or outside what the setting holds.
-pub fn draft_value(id: SettingId, text: &str) -> Result<i32, String> {
-    let n: i32 = text.trim().parse().map_err(|_| format!("{:?} is not a whole number ({})", text.trim(), bounds_text(id)))?;
-    match setting_bounds(id) {
-        Some((lo, hi)) if !(lo..=hi).contains(&n) => Err(format!("{n} is not {}", bounds_text(id))),
-        _ => Ok(n),
-    }
-}
-
-/// Why typed text cannot be setting `id`'s value, as its field says it.
-pub fn draft_problem(id: SettingId, text: &str) -> Option<String> {
-    draft_value(id, text).err()
 }
 
 /// A setting no source names: the built-in model's `Setting <n>`. The
@@ -883,24 +792,24 @@ mod tests {
         assert!(!app.presets_step(true));
     }
 
-    /// A number typed and not entered is what Save writes; text that is not
-    /// one stays at its field and blocks it.
+    /// A value that is dragged is one step for all it went through, and
+    /// the next drag of it another.
     #[test]
-    fn a_typed_number_commits_and_a_bad_one_waits() {
+    fn a_dragged_value_is_one_step_until_it_is_let_go() {
         let mut app = slayer_with_pro();
         let id = score_limit(&mut app);
-        app.game_setup.presets.drafts.insert(id, "40".into());
-        assert!(app.game_type_dirty(Lens::Presets));
-        app.presets_flush().unwrap();
-        assert!(app.game_setup.presets.drafts.is_empty());
-        assert!(app.rules.text.contains("score_limit = 40"), "{}", app.rules.text);
-        app.game_setup.presets.drafts.insert(id, "4x".into());
-        let why = app.presets_flush().unwrap_err();
-        assert!(why.contains("not a whole number"), "{why}");
-        assert_eq!(app.game_setup.presets.drafts.get(&id).map(String::as_str), Some("4x"));
-        assert!(app.preset_bundle().is_err(), "Export waits for the correction");
-        app.presets_discard();
-        assert!(app.game_setup.presets.drafts.is_empty());
+        let before = app.rules.text.clone();
+        for value in [49, 48, 47] {
+            app.preset_apply(PresetEdit::Set { id, value }).unwrap();
+        }
+        let first = app.rules.text.clone();
+        app.game_setup.presets.seal();
+        app.preset_apply(PresetEdit::Set { id, value: 30 }).unwrap();
+        assert!(app.presets_step(true));
+        assert_eq!(app.rules.text, first);
+        assert!(app.presets_step(true));
+        assert_eq!(app.rules.text, before);
+        assert!(!app.presets_step(true));
     }
 
     /// New, Duplicate, Rename and Delete are edits of the source, each

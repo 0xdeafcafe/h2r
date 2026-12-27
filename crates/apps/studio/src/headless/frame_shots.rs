@@ -28,16 +28,6 @@ fn world(h: &Headless) -> Option<[f32; 4]> {
     rect(h, "screen-world")
 }
 
-/// Here's share of the width Here and the Bench split.
-fn here_share(h: &Headless, here: &str, bench: &str) -> f32 {
-    let (Some(a), Some(b)) = (rect(h, here), rect(h, bench)) else {
-        panic!("no {here} or {bench} among {:?}", h.scene.windows.iter().map(|w| &w.name).collect::<Vec<_>>());
-    };
-    let left = a[2] - a[0];
-    let right = b[2] - b[0];
-    left / (left + right)
-}
-
 /// Example gauges for block-out mode's shot: the figures of the doc's mockup, not read from a disc.
 fn example_gauges() -> blockout_build::Gauges {
     use blockout_build::gauges::{Measured, Vehicle, VehicleMeasure};
@@ -105,8 +95,8 @@ fn the_frame_screens_render_with_one_shape() {
     app.set_data_root(t.0.join("empty"));
     app.load_session_snapshot();
     shot(&mut h, &mut app, &dir, "1-first-start");
-    assert!(rect(&h, "screen-start").is_some());
-    assert!(rect(&h, "bench-head").is_none(), "the Start Page is a document");
+    assert!(rect(&h, "screen-home").is_some());
+    assert!(rect(&h, "bench-head").is_none(), "Home is a document");
 
     // The invented tree with its Index, and its map `example` open as Here.
     super::tests::browser_tree(&t.0.join("data"));
@@ -353,14 +343,15 @@ fn the_frame_screens_render_with_one_shape() {
     let (library, page) = (rect(&h, "pane-tag-library").unwrap(), rect(&h, "screen-tag").unwrap());
     assert!(library[2] <= page[0] + 0.5, "{library:?} {page:?}");
 
-    // Bitmap: an Editor, so the bench has the room: Here at 20 %, 288 pt
-    // of this 1440 pt window, over the 260 pt floor (`bench_share::widths`
-    // hides a narrower one).
+    // A bitmap is a document of its own too: its picture has most of the
+    // window, with the library at its left and no level beside it.
     hop(&mut app, tag(b"bitm", "objects\\pixels"), "primary", Scope::Level("example".into()));
     shot(&mut h, &mut app, &dir, "4-bitmap");
     assert_eq!(app.frame.chain.links.len(), 4);
-    let share = here_share(&h, "viewport", "bench-head");
-    assert!(share < 0.3, "an Editor is 20 / 80: {share}");
+    assert!(rect(&h, "viewport").is_none() && world(&h).is_none(), "the picture has the document");
+    let (library, picture) = (rect(&h, "pane-picture-library").unwrap(), rect(&h, "screen-picture").unwrap());
+    assert!(library[2] <= picture[0] + 0.5, "{library:?} {picture:?}");
+    assert!(picture[2] - picture[0] > 0.5 * h.size[0], "the picture has most of the window: {picture:?}");
 
     // Back along the chain: the weapon's bench again, nothing closed.
     app.frame.chain.back(None).unwrap();
@@ -368,13 +359,14 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.frame.chain.links.len(), 4);
     assert_eq!(app.frame.chain.cursor, Some(2));
 
-    // The Tags home: every tag of every map in Here's place, the level
+    // Every tag of every map, in the library beside the tag, the level
     // still open behind it; no pane at the foot lists tags.
     let kept = app.frame.chain.cursor;
     app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
+    assert!(rect(&h, "pane-tag-library").is_some());
     assert!(h.scene.find("##library-text-here").is_ok());
-    assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
+    assert!(!h.studio.library.shown().is_empty(), "the library lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
         .filter(|i| i.window == "##edge-row" && i.label != "##edge-row")
@@ -737,7 +729,7 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
     assert!(app.home_front(), "opening the sidebar leaves Home in front");
     shot(&mut h, &mut app, &dir, "12-repository-empty");
     assert!(world(&h).is_none(), "the Repository has no World");
-    assert!(rect(&h, "pane-start-library").is_some(), "the tree stands beside Home");
+    assert!(rect(&h, "pane-home-library").is_some(), "the tree stands beside Home");
     assert!(
         h.scene.items.iter().any(|i| i.label.contains("##lib-here-dir-objects")),
         "the folders are rows: {:?}",

@@ -1,7 +1,7 @@
 //! The Sound screen as a person works it: what stands in it, and what a
 //! press, a drag and a key do.
 
-use sound_edit::Wave;
+use sound_edit::{Looping, Target, Wave};
 use sound_edit::fx::Effect;
 use sound_edit::project::Clip;
 
@@ -30,8 +30,12 @@ fn key(h: &mut Headless, app: &mut App, key: Key) {
 
 /// `test` on the page of a second of sound.
 fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App, u64)) {
+    page_of([1440.0, 900.0], name, test);
+}
+
+fn page_of(size: [f32; 2], name: &str, test: impl FnOnce(&mut Headless, &mut App, u64)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let mut h = Headless::new(size, 1.0).unwrap();
     let dir = Temp::new(name);
     let mut app = App::new();
     app.set_data_root(dir.0.join("data"));
@@ -243,6 +247,72 @@ fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
         assert_eq!(clips.iter().map(|c| (c.take, c.len)).collect::<Vec<_>>(), [(false, u64::from(RATE)), (true, 2205)]);
         key(h, app, Key::Escape);
         assert!(app.mix_recorder(id).is_none());
+    });
+}
+
+#[test]
+fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
+    page_of([1440.0, 2600.0], "sound-takes", |h, app, id| {
+        let take = "pane-sound-properties>###sound-into-take";
+        assert!(h.scene.find(take).is_err());
+        assert_eq!(app.mixes.get(id).unwrap().package(), None, "it is of no package to start a level with");
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(take).is_ok());
+        assert_eq!(app.mix_takes(id).count, 1);
+        assert_eq!(app.mixes.get(id).unwrap().package(), Some("scratch"));
+        assert!(h.scene.find("pane-sound-properties>###sound-in-level").is_ok());
+
+        // Its first take stays, and one that is added is taken out again.
+        let out = "pane-sound-properties>###sound-into-take-out";
+        assert!(h.scene.find(out).is_err());
+        let target = app.mixes.get(id).unwrap().project().target.clone().unwrap();
+        app.mix_edit(id, Edit::Target(Some(Target { permutation: 1, ..target.clone() })), None).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(out).is_err(), "it is not saved yet");
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        press(h, app, out);
+        assert!(app.mixes.get(id).unwrap().project().target.is_none());
+        app.mix_edit(id, Edit::Target(Some(target)), None).unwrap();
+        assert_eq!(app.mix_takes(id).count, 1);
+    });
+}
+
+#[test]
+fn a_marked_loop_makes_a_new_looping_sound_with_a_tick() {
+    // As tall as all of the pane.
+    page_of([1440.0, 2600.0], "sound-new-loop", |h, app, id| {
+        let (tick, track) = ("pane-sound-properties>###sound-into-loops", "pane-sound-properties>###sound-into-round");
+        assert!(h.scene.find(tick).is_err(), "nothing goes round yet");
+        app.mix_edit(id, Edit::Repeat(Some(Loop { from: 6400, to: 12_800 })), None).unwrap();
+        frames(h, app, 3);
+        press(h, app, tick);
+        let target = |app: &App| app.mixes.get(id).unwrap().project().target.clone().unwrap();
+        assert_eq!((target(app).tag.as_str(), target(app).looping), (r"sounds\door", Some(Default::default())));
+        assert!(h.scene.find(track).is_err(), "it has no track before it is saved");
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(track).is_ok());
+
+        // A detail says how often it is heard, and is taken out once it is in.
+        let detail = Target { looping: Some(Looping::detail(0)), ..target(app) };
+        app.mix_edit(id, Edit::Target(Some(detail.clone())), None).unwrap();
+        frames(h, app, 3);
+        let out = "pane-sound-properties>###sound-into-remove";
+        for part in ["###sound-into-soonest", "###sound-into-latest", "###sound-into-when"] {
+            assert!(h.scene.find(&format!("pane-sound-properties>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find(out).is_err(), "nothing is saved there yet");
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        press(h, app, out);
+        assert!(app.mixes.get(id).unwrap().project().target.is_none());
+
+        app.mix_edit(id, Edit::Target(Some(detail)), None).unwrap();
+        frames(h, app, 3);
+        press(h, app, tick);
+        assert_eq!(target(app).looping, None);
     });
 }
 

@@ -10,6 +10,7 @@ use dear_imgui_rs::{ChildFlags, StyleColor, StyleVar, Ui};
 use super::drawer::Act;
 use super::{Kind, record};
 use crate::theme;
+use crate::ui::kit::tips;
 
 /// A card's head: its title, and what else the band holds.
 pub struct CardHead<'a> {
@@ -153,6 +154,8 @@ fn band_parts(
         let hit_w = (acts_x - GAP - x).max(1.0);
         *toggled = ui.invisible_button("##card-fold", [hit_w, band]);
         record(Kind::Toggle, head.title);
+        tips::called(head.title);
+        tips::says(ui, if open { "Folds this away" } else { "Opens this" });
         if ui.is_item_hovered() {
             theme::paint()
                 .add_rect([x + 1.0, y + 1.0], [x + hit_w, y + band - 1.0], theme::Surface::Card.hover()).rounding(theme::ROW_R)

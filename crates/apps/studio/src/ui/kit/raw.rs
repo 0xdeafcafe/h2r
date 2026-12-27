@@ -41,16 +41,22 @@ const COUNTS: &str = "src/ui/kit/raw_counts.txt";
 
 /// Whether the file at `path` (from `src`) is a screen's: not the kit, the
 /// theme and the controls it replaces, the 3D view's overlays, or a test.
-fn screen(path: &str) -> bool {
+pub(super) fn screen(path: &str) -> bool {
     let screen = path.starts_with("ui/") || path.starts_with("fields/") || matches!(path, "ui.rs" | "fields.rs");
     let own = ["ui/kit/", "ui/controls/", "ui/controls.rs"];
     screen && !own.iter().any(|p| path.starts_with(p)) && !path.contains("test")
 }
 
-/// The raw calls in `text`, but for its comments and the tests at its end.
-fn count(text: &str) -> usize {
+/// The line of each raw call in `text`, from 1, but for its comments and
+/// the tests at its end.
+fn raw(text: &str) -> Vec<usize> {
     let code = text.split("\n#[cfg(test)]\nmod ").next().unwrap_or("");
-    code.lines().map(|l| l.split("//").next().unwrap_or("")).map(|l| RAW.iter().map(|r| l.matches(r).count()).sum::<usize>()).sum()
+    let mut out = Vec::new();
+    for (n, line) in code.lines().enumerate() {
+        let line = line.split("//").next().unwrap_or("");
+        out.extend(RAW.iter().flat_map(|r| line.matches(r)).map(|_| n + 1));
+    }
+    out
 }
 
 fn files(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -64,8 +70,9 @@ fn files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
-#[test]
-fn screens_draw_through_the_kit() {
+/// Fails when a file that `screen` takes has more of `what` than `list`
+/// allows it, with the lines `found` gives and what to do instead (`fix`).
+pub(super) fn may_only_fall(list: &str, what: &str, fix: &str, screen: fn(&str) -> bool, found: fn(&str) -> Vec<usize>) {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let src = root.join("src");
     let mut all = Vec::new();
@@ -74,13 +81,13 @@ fn screens_draw_through_the_kit() {
     for path in all {
         let name = path.strip_prefix(&src).unwrap().to_string_lossy().replace('\\', "/");
         if screen(&name) {
-            let n = count(&std::fs::read_to_string(&path).unwrap());
-            if n > 0 {
-                now.insert(name, n);
+            let lines = found(&std::fs::read_to_string(&path).unwrap());
+            if !lines.is_empty() {
+                now.insert(name, lines);
             }
         }
     }
-    let listed = std::fs::read_to_string(root.join(COUNTS)).unwrap();
+    let listed = std::fs::read_to_string(root.join(list)).unwrap();
     let allowed: BTreeMap<String, usize> = listed
         .lines()
         .filter(|l| !l.starts_with('#') && !l.trim().is_empty())
@@ -91,19 +98,25 @@ fn screens_draw_through_the_kit() {
         .collect();
     let more: Vec<String> = now
         .iter()
-        .filter(|(name, n)| **n > allowed.get(*name).copied().unwrap_or(0))
-        .map(|(name, n)| format!("{name}: {n} raw calls, {} allowed", allowed.get(name).copied().unwrap_or(0)))
+        .filter(|(name, lines)| lines.len() > allowed.get(*name).copied().unwrap_or(0))
+        .map(|(name, lines)| format!("{name}: {} {what}, {} allowed, on lines {lines:?}", lines.len(), allowed.get(name).copied().unwrap_or(0)))
         .collect();
-    assert!(more.is_empty(), "draw these with ui::kit instead: {more:#?}");
+    assert!(more.is_empty(), "{fix}: {more:#?}");
     if std::env::var("H2_KIT_COUNTS").is_ok_and(|v| v == "lower") {
         let head: String = listed.lines().filter(|l| l.starts_with('#')).map(|l| format!("{l}\n")).collect();
-        let rows: String = now.iter().map(|(name, n)| format!("{n} {name}\n")).collect();
-        std::fs::write(root.join(COUNTS), head + &rows).unwrap();
+        let rows: String = now.iter().map(|(name, lines)| format!("{} {name}\n", lines.len())).collect();
+        std::fs::write(root.join(list), head + &rows).unwrap();
     }
 }
 
 #[test]
+fn screens_draw_through_the_kit() {
+    may_only_fall(COUNTS, "raw calls", "draw these with ui::kit instead", screen, raw);
+}
+
+#[test]
 fn a_raw_call_is_counted_once_and_not_in_a_comment() {
+    let count = |text| raw(text).len();
     assert_eq!(count("dl.add_rect(a, b, c).build(); // ui.button(\"x\")\nui.button(\"y\");"), 2);
     assert_eq!(count("kit::touch(ui)\n\n#[cfg(test)]\nmod tests {\n ui.button(\"y\");"), 0);
     assert!(screen("ui/tags.rs") && !screen("ui/kit/button.rs") && !screen("viewport/menus.rs"));

@@ -38,15 +38,15 @@ fn the_page_has_its_tools_its_cards_and_its_panes() {
         for part in [
             "win:screen-package",
             "win:pane-package-about",
-            "tools-package>###package-share-open",
-            "tools-package>###package-send",
+            "tools-package>##package-share-open",
+            "tools-package>##package-send",
             "screen-package>###package-item-0",
             "pane-package-about>##package-name",
         ] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         assert!(has_keys(app));
-        press(h, app, "tools-package>###package-share-open", Button::Left);
+        press(h, app, "tools-package>##package-share-open", Button::Left);
         assert!(h.scene.find("pane-package-sharing>###package-share").is_ok(), "Share shows what goes, and sends nothing");
         assert!(!app.live_account.busy());
     });

@@ -704,11 +704,13 @@ fn image_want(
         }
     }
     let refs: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
+    let table = app.bump_table();
     let planes = Planes {
         width: desc0.width,
         height: desc0.height,
         depth,
         planes: &refs,
+        palette: table.as_ref(),
     };
     let dirty: Vec<Dirty> = layers
         .iter()

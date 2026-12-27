@@ -27,7 +27,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
 use crate::ui::play::WalkPick;
-use crate::ui::{Studio, chain_row, package_bar, rebuild};
+use crate::ui::{Studio, chain_row, package_bar, package_dialogs, rebuild};
 use crate::update::Restart;
 use crate::viewport::Gpu;
 
@@ -71,6 +71,8 @@ struct Notice {
 enum Act {
     Restart(Restart),
     Reload,
+    /// It only says how far something is.
+    None,
 }
 
 impl Studio {
@@ -93,7 +95,7 @@ impl Studio {
             let left = ui.cursor_screen_pos()[0];
             self.right(ui, app, left, x + w - space::EDGE, actions);
             super::account::popup(ui, app, [x + w - space::EDGE, y + h], actions);
-            package_bar::import_dialog(ui, app);
+            package_dialogs::import_dialog(ui, app);
         });
     }
 
@@ -153,12 +155,15 @@ impl Studio {
         let d = catalogue::get("play");
         let why = catalogue::off(app, d);
         let playing = app.pairing.input.captured();
-        let tip = Tip::new(if playing { "Playing" } else { "Play" }, d.explain).key(bound(d));
+        let named = app.play_with().map(|with| format!("Play with {}", with.name));
+        let name = if playing { "Playing" } else { named.as_deref().unwrap_or("Play") };
+        let tip = Tip::new(name, d.explain).key(bound(d));
         let hit = button::split(ui, "bar-play", Icon::Play, &tip, playing, why.as_deref());
         if hit == Some(Split::Main) {
             self.run_command(ui, app, "play", actions);
         }
         button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || self.play_rows(ui, app));
+        self.silent(ui, app);
         bar::next(ui);
         self.setup(ui, app, setup);
         bar::next(ui);
@@ -186,12 +191,45 @@ impl Studio {
         }
     }
 
+    /// Beside Play once a sound was saved: the game is silent, and the way
+    /// out of that.
+    fn silent(&mut self, ui: &Ui, app: &App) {
+        const WORDS: &str = "Game audio is off";
+        if !app.saved_sound_is_silent() {
+            return;
+        }
+        bar::next(ui);
+        let [x, top] = ui.cursor_screen_pos();
+        let words = ui.calc_text_size(WORDS)[0];
+        touch::text(ui, &theme::paint(), x + space::WORD, top, size::TOOL, words, t::DIM, WORDS);
+        let button = Button::new("bar-game-audio", "Turn on", "The game plays its sounds, so you hear the one you saved. A game at rest starts again");
+        let at = x + space::WORD * 2.0 + words;
+        ui.set_cursor_screen_pos([at, touch::mid(top, size::TOOL, size::BUTTON)]);
+        let pressed = button.show(ui);
+        // What follows is beside the tools, not the lower button.
+        ui.set_cursor_screen_pos([at + button.natural(ui), top]);
+        ui.dummy([space::WORD, size::TOOL]);
+        if pressed {
+            self.play.play.request(Request::GameAudio(true));
+        }
+    }
+
     pub(in crate::ui) fn restart_game(&mut self) {
         self.play.play.request(Request::EndGame);
         self.play.play.request(Request::StartOwn);
     }
 
     fn play_rows(&mut self, ui: &Ui, app: &mut App) {
+        if let Some(name) = app.play_package_front().map(|with| with.name.clone()) {
+            let with = app.play_with().is_some();
+            let does = format!("Starts the level without {name}, from its next start on. Pick it again to play with it");
+            if MenuRow::new("without-package", "Without the package").does(&does).check(!with).show(ui)
+                && let Err(why) = app.set_play_with(!with)
+            {
+                app.error(why);
+            }
+            menu::rule(ui);
+        }
         let view = self.play.play.displayed_link(app);
         let held = app.pairing.held && view.paired && matches!(app.game_at(), GameAt::Here);
         let ready = held || view.play_waits;
@@ -313,12 +351,22 @@ impl Studio {
             Some(Act::Reload) => {
                 self.play.play.request(Request::Apply(Apply::Reload));
             }
-            None => {}
+            Some(Act::None) | None => {}
         }
     }
 
     fn notices(&self, app: &App) -> Vec<Notice> {
         let mut out = Vec::new();
+        if let Some(build) = &app.pairing.package_build {
+            let does = if build.asked { "The game starts with it when it is done" } else { "Play starts at once when it is done" };
+            out.push(Notice {
+                id: "bar-package-build".into(),
+                words: build.line(),
+                does: does.into(),
+                off: Some("It is under way. Stop calls it off"),
+                act: Act::None,
+            });
+        }
         let waiting = app.waiting_count();
         if waiting > 0 {
             out.push(Notice {

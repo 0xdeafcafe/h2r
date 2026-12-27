@@ -188,16 +188,16 @@ fn layout_sets_the_library_pane() {
     assert!(app.frame.panes.layout("tag").shut.is_empty(), "another page keeps its own");
     let g = set(&mut api, &mut app, json!({"library_open": true, "put_away": {"left": true}}));
     assert_eq!(g["library"]["open"], true, "opening it brings its place back");
-    // The Start Page has it only while it is asked for.
+    // Home has it only while it is asked for.
     app.show_home();
-    app.frame.panes.screen = "start";
+    app.frame.panes.screen = "home";
     let g = set(&mut api, &mut app, json!({"side_open": true}));
     assert_eq!(g["library"]["open"], false);
     let g = set(&mut api, &mut app, json!({"library_open": true}));
     assert_eq!(g["library"]["open"], true);
     let g = set(&mut api, &mut app, json!({"library_open": false}));
     assert_eq!(g["library"]["open"], false);
-    assert!(app.frame.panes.layout("start").shut.is_empty());
+    assert!(app.frame.panes.layout("home").shut.is_empty());
     for method in [m::SHELL_TABS, m::CHAIN_LAYOUT] {
         assert_eq!(call(&mut api, &mut app, method, json!({}))["library"], g["library"]);
     }

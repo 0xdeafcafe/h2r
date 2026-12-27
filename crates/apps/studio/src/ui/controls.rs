@@ -12,6 +12,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme;
+use crate::ui::kit::tips;
 
 pub(crate) mod catalogue;
 mod actions;
@@ -81,8 +82,6 @@ pub struct Drawn {
     /// Whether what it shows is a label [`fit_text`] cut, so its … is the
     /// cut mark and not a picker's.
     pub cut: bool,
-    /// A control named by its row, such as a field's value or a repair action.
-    pub field: Option<String>,
 }
 
 thread_local! {
@@ -129,6 +128,10 @@ pub(super) fn record(kind: Kind, label: &str) {
 }
 
 fn record_shown(kind: Kind, label: &str, shown: &str) {
+    #[cfg(test)]
+    if !matches!(kind, Kind::Readout | Kind::Breadcrumb) {
+        crate::ui::kit::tips::owed(label);
+    }
     DRAWN.with(|d| {
         if let Some(v) = d.borrow_mut().as_mut() {
             let cut = overlay::was_cut(shown);
@@ -141,7 +144,6 @@ fn record_shown(kind: Kind, label: &str, shown: &str) {
                 #[cfg(not(feature = "native"))]
                 window: Default::default(),
                 cut,
-                field: None,
             });
         }
     });
@@ -162,7 +164,7 @@ pub(super) fn level_tab(ui: &Ui, tab: crate::app::level_tab::LevelTab, selected:
     let label = format!("{}###level-tab-{}", glyph.0, tab.label());
     let clicked = theme::rail_tab(ui, &label, glyph, selected);
     record(Kind::Tab, &label);
-    ui.set_item_tooltip(tip);
+    tips::says(ui, tip);
     clicked
 }
 
@@ -217,6 +219,12 @@ pub fn segmented(ui: &Ui, options: &[&str], id: &str, selected: usize) -> Option
     segmented_off(ui, options, &[], id, selected)
 }
 
+/// [`segmented`] with what each option does, in the options' order. The
+/// last of `tips` stands for the options after it.
+pub fn segmented_tips(ui: &Ui, options: &[&str], tips: &[&str], id: &str, selected: usize) -> Option<usize> {
+    segmented_all(ui, options, tips, &[], id, selected)
+}
+
 /// [`segmented`] with options that are off: `off[i]` is `Some(reason)` when
 /// option `i` cannot be picked, the reason one line. An off option is
 /// greyed, its reason is its tooltip, and a click on it picks nothing.
@@ -227,6 +235,11 @@ pub fn segmented_off(
     id: &str,
     selected: usize,
 ) -> Option<usize> {
+    segmented_all(ui, options, &[], off, id, selected)
+}
+
+/// [`segmented_tips`] and [`segmented_off`] in one.
+pub fn segmented_all(ui: &Ui, options: &[&str], tips: &[&str], off: &[Option<&str>], id: &str, selected: usize) -> Option<usize> {
     // One lens is no choice: no tab bar (frame.md, "Controls").
     if !has_choice(options.len()) {
         return None;
@@ -241,6 +254,9 @@ pub fn segmented_off(
             let _off = theme::off(ui, why);
             tab(ui, o, &format!("{id}-{i}"), i == selected)
         };
+        if let Some(does) = tips.get(i).or(tips.last()) {
+            tips::says(ui, does);
+        }
         if pickable(clicked, why) {
             picked = Some(i);
         }
@@ -258,19 +274,20 @@ pub fn segmented_width(ui: &Ui, options: &[String]) -> f32 {
 /// One of `options` in `width`: the [`segmented`] tabs while they fit,
 /// else a compact menu that names `label` and the current option and
 /// lists every option, so none is cut at the pane's edge. The tabs keep
-/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. The
+/// their `{id}-{i}` IDs, as do the menu's rows; the menu is `id`. `does`
+/// says what each option is, the last standing for those after it. The
 /// index picked.
-pub fn choice(ui: &Ui, label: &str, options: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
+pub fn choice(ui: &Ui, label: &str, options: &[&str], does: &[&str], id: &str, selected: usize, width: f32) -> Option<usize> {
     let owned: Vec<String> = options.iter().map(|o| (*o).to_owned()).collect();
     if segmented_width(ui, &owned) <= width {
-        return segmented(ui, options, id, selected);
+        return segmented_tips(ui, options, does, id, selected);
     }
     let current = options.get(selected).copied().unwrap_or("\u{2014}");
     rich_menu(ui, &format!("{label}: {current}"), id, label, || {
         options
             .iter()
             .enumerate()
-            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, "").current(i == selected).row())
+            .map(|(i, o)| MenuItem::new(i, format!("{id}-{i}"), "", *o, does.get(i).or(does.last()).copied().unwrap_or("")).current(i == selected).row())
             .collect()
     })
 }
@@ -350,24 +367,6 @@ pub(super) fn field_menu<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str) -> O
     dropdown(ui, text, id, tip, Some(ui.content_region_avail()[0]), || false, || {})
 }
 
-/// [`field_menu`] `width` wide, for a form whose fields share one width,
-/// named by `field`, the label of the row it edits: two rows may show one
-/// value ("Map Default").
-pub(super) fn field_menu_w<'ui>(ui: &'ui Ui, field: &str, text: &str, id: &str, tip: &str, width: f32) -> Option<popup_anchor::AnchoredPopup<'ui>> {
-    let list = dropdown(ui, text, id, tip, Some(width.min(ui.content_region_avail()[0])), || false, || {});
-    // The menu's own record is the last one drawn: the list's rows come after.
-    name_last_control(field);
-    list
-}
-
-pub(super) fn name_last_control(field: &str) {
-    DRAWN.with(|d| {
-        if let Some(last) = d.borrow_mut().as_mut().and_then(|v| v.last_mut()) {
-            last.field = Some(field.to_owned());
-        }
-    });
-}
-
 fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Option<f32>, drag_over: impl FnOnce() -> bool, prepare: impl FnOnce()) -> Option<popup_anchor::AnchoredPopup<'ui>> {
     let label = format!("{text}###{id}");
     let list = format!("##{id}-list");
@@ -381,7 +380,7 @@ fn dropdown<'ui>(ui: &'ui Ui, text: &str, id: &str, tip: &str, field_width: Opti
         ui.open_popup(&list);
     }
     if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
+        tips::says(ui, tip);
     }
     let shown = if text.is_empty() { CHEVRON.to_owned() } else { format!("{text} {CHEVRON}") };
     record_shown(Kind::Menu, &label, &shown);
@@ -639,12 +638,10 @@ pub fn rich_row<K>(ui: &Ui, item: &MenuItem<K>, width: f32) -> bool {
     };
     // An item that is off says why as its tooltip; one whose text is cut
     // shows it whole.
-    let (clicked, cut) = {
-        let _off = theme::off(ui, item.off.as_deref());
-        theme::menu_row(ui, &item.label(), width, &look)
-    };
-    if item.off.is_none() && cut && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
-        ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
+    let _off = theme::off(ui, item.off.as_deref());
+    let (clicked, cut) = theme::menu_row(ui, &item.label(), width, &look);
+    if item.off.is_some() || cut {
+        tips::last(ui, &tips::Tip::new(&item.title, &item.explain));
     }
     clicked && item.off.is_none()
 }
@@ -661,13 +658,9 @@ pub fn rich_tiles<K: Clone>(ui: &Ui, items: &[MenuItem<K>], columns: usize) -> O
             ui.same_line();
         }
         let colour = item.colour.unwrap_or(theme::DIM);
-        let (clicked, _cut) = {
-            let _off = theme::off(ui, item.off.as_deref());
-            theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current)
-        };
-        if item.off.is_none() && ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::FOR_TOOLTIP) {
-            ui.tooltip_text(tooltip(&format!("{}: {}", item.title, item.line())));
-        }
+        let _off = theme::off(ui, item.off.as_deref());
+        let (clicked, _cut) = theme::menu_tile(ui, &item.label(), (item.icon, colour), &item.title, item.mark == MenuMark::Current);
+        tips::last(ui, &tips::Tip::new(&item.title, &item.explain));
         if clicked && item.off.is_none() && picked.is_none() {
             picked = Some(item.key.clone());
         }
@@ -709,7 +702,10 @@ pub fn tooltip(text: &str) -> String {
 /// `tooltips_are_one_plain_line` checks prose tooltips and leaves this
 /// one alone by its name. Empty lines are left out.
 pub fn tooltip_data<S: AsRef<str>>(ui: &Ui, lines: &[S]) {
-    ui.set_item_tooltip(data_lines(lines));
+    let mut lines = lines.iter().map(AsRef::as_ref).filter(|l| !l.is_empty());
+    let name = lines.next().unwrap_or_default();
+    let rest = lines.collect::<Vec<_>>().join("\n");
+    tips::last(ui, &tips::Tip::new(name, &rest));
 }
 
 /// [`tooltip_data`] shown now, for a hover the caller tested itself.
@@ -950,13 +946,7 @@ pub fn check(items: &[crate::probe::Item], drawn: &[Drawn]) -> Vec<String> {
         && !d.label.contains("###here-tabs-")
         // So are the Imports page's: Halo 1 and Halo 3.
         && !d.label.contains("###imports-game-")) {
-        let n = match (d.kind, d.field.as_deref()) {
-            // The number in a repair's subject (Halo 1, Halo 3) is part of
-            // the name. Only captions with trailing counts lose the number.
-            (Kind::Action | Kind::Picker, Some(row)) => row.trim().to_lowercase(),
-            (_, Some(field)) => name(field),
-            (_, None) => name(&d.shown),
-        };
+        let n = name(&d.shown);
         if n.is_empty() {
             continue;
         }
@@ -1215,22 +1205,11 @@ mod tests {
     }
 
     fn d(kind: Kind, label: &str, window: &str) -> Drawn {
-        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false, field: None }
+        Drawn { kind, label: label.into(), shown: visible(label).into(), window: window.into(), cut: false }
     }
 
     fn item(label: &str, window: &str) -> crate::probe::Item {
         crate::probe::Item { label: label.into(), window: window.into(), rect: [0.0; 4] }
-    }
-
-    #[test]
-    fn repair_buttons_are_named_by_the_problem_they_fix() {
-        let repair = |id: &str, source: &str| Drawn {
-            field: Some(format!("Update · {source} is out of date")),
-            ..d(Kind::Action, &format!("Update###{id}"), "home")
-        };
-        let a = repair("a", "Halo 1 disc");
-        assert!(check(&[], &[a.clone(), repair("b", "Halo 3 disc")]).is_empty());
-        assert_eq!(check(&[], &[a, repair("b", "Halo 1 disc")]).len(), 1);
     }
 
     #[test]

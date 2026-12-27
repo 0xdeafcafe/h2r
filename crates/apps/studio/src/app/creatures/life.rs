@@ -4,12 +4,15 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
+#[cfg(feature = "native")]
 use std::time::Instant;
 
 use ::content::creatures_doc::Flock;
 use map::TagId;
 use scenario_edit::geometry::{Vec3, cross, normalize, scale};
 use scenario_edit::volumes::Frame;
+#[cfg(not(feature = "native"))]
+use timeline::host_clock::Instant;
 
 use super::super::App;
 use super::super::interact::asset_tag;

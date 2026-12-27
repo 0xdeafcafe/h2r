@@ -16,7 +16,7 @@ use super::art_reads::{LightKey, MapKey};
 use super::edited_map::{AnyMap, Reader, edited_reader, open_reader};
 use super::model_view::{OwnHealth, Setup};
 
-const NO_OWN_HEALTH: &str = "Not in the browser: the copy goes in a package, and the page has none";
+const NO_OWN_HEALTH: &str = "Not in the browser: the copy is a new tag, which a package's build adds to a level";
 
 /// The open map as it is now, to be opened.
 pub(crate) struct ShownMap {
@@ -104,7 +104,7 @@ impl App {
 
     /// Why a mesh file can't be brought in as a model on a page.
     pub(crate) fn mesh_refusal(&self, _: TagId) -> Option<String> {
-        Some("A model made of a file is kept in a package, and the page has none".to_owned())
+        Some("A model made of a file is a new tag, which a package's build adds to a level".to_owned())
     }
 
     /// Why a look can't have a health of its own on a page.

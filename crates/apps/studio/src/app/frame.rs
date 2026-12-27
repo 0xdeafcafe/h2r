@@ -318,6 +318,7 @@ pub fn short_name(a: &Address) -> String {
             // A film or a screenshot by its file's name; the browser by its title.
             "film" | "shot" => rest.rsplit(['/', '\\']).next().unwrap_or(rest).to_owned(),
             "films" => "Captures".to_owned(),
+            super::guide::KIND => super::guide::title(rest.split('/').next().unwrap_or(rest)).to_owned(),
             _ => rest.clone(),
         },
     }
@@ -602,6 +603,8 @@ pub struct Frame {
     gameplay: std::cell::RefCell<gameplay::LastFrame>,
     /// The Library pane (`ui::screens::library`).
     pub library: LibraryState,
+    /// The page the guide was left on (`app::guide`): "" before its first.
+    pub guide: &'static str,
     pub chain: Chain,
     pub level_tabs: std::collections::BTreeMap<String, super::level_tab::LevelTab>,
     /// The tool that was in front before Geometry came to the front: where
@@ -676,15 +679,15 @@ pub struct Frame {
     /// everything: its next draw clears the search, type, origin and map
     /// filters (and the Art bible mode) once.
     pub tags_show_all: bool,
-    /// The Start Page asks for the disc next, to read its tags
-    /// (`ui::screens::start`, which takes it once).
+    /// Home asks for the disc next, to read its tags
+    /// (`ui::screens::home`, which takes it once).
     pub home_extract: bool,
-    /// The Start Page asks for the disc now, so a disc or a folder of maps
+    /// Home asks for the disc now, so a disc or a folder of maps
     /// dropped on the window is its answer ([`super::App::take_file`]).
     pub disc_asked: bool,
     /// The answer dropped on it, until it is read.
     pub disc_dropped: Option<std::path::PathBuf>,
-    /// The user's: ick opens on the last level, not on the Start Page
+    /// The user's: ick opens on the last level, not on Home
     /// ([`super::App::open_last_session`]).
     pub start_hidden: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).

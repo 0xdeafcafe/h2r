@@ -22,6 +22,7 @@ use crate::app::game_window::{Placement, Surface};
 use crate::play::camera::Mode;
 use crate::play::pair::Request;
 use crate::play::picture::State;
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// The Game window's UI state: its own texture of the picture.
@@ -124,7 +125,7 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
             for choice in Mode::PLAY {
                 ui.same_line();
                 let _picked = crate::theme::off_if(ui, choice == mode, "This camera is already in use");
-                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##game-window-camera-{}", choice.label(), choice.name())) {
+                if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("{}##game-window-camera-{}", choice.label(), choice.name())), choice.does()) {
                     app.pairing.view.choose(choice, None);
                 }
             }
@@ -147,7 +148,7 @@ fn bar(ui: &Ui, app: &mut App, studio: &mut Studio) {
         let paused = view.paused;
         let why = if paused { view.controls.resume } else { view.controls.pause };
         let _off = crate::theme::off(ui, why);
-        if crate::theme::ButtonKind::Secondary.draw(ui, if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }) {
+        if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, if paused { "Resume##game-window-pause" } else { "Pause##game-window-pause" }), "Stops the game's time, or lets it run on from where it stopped") {
             studio.play.play.request(if paused { Request::Resume } else { Request::Pause });
         }
     }

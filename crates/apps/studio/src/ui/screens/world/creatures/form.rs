@@ -21,7 +21,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::world::{land, parts, pieces};
+use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 
 #[derive(Default)]
@@ -120,7 +120,7 @@ impl Form {
             picked = self.picker.pick(cx, "flock-creature", &field, on);
         });
         if !on.is_empty() {
-            let picture = pieces::picture(cx, &format!("tag:{on}"));
+            let picture = super::picture(cx, on);
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + size::LABEL_W + space::TAB, y + space::ICON]);
             let tip = Tip::new(&name, "Opens the creature: its model, its parts and what they are made of. A change there is for every one of it");

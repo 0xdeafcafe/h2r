@@ -4,7 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, Heard, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -28,6 +28,10 @@ interface Exports {
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
   h2w_doc_lay(handle: number, pathPtr: number, pathLen: number, sumPtr: number, sumLen: number, patchPtr: number, patchLen: number): number;
   h2w_doc_patch(handle: number, pathPtr: number, pathLen: number, over: number, textPtr: number, textLen: number, changesPtr: number, changesLen: number): number;
+  // A level's buildings (crates/apps/h2-web/src/buildings.rs); absent from a
+  // module built without the `buildings` feature.
+  h2w_buildings_key?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  h2w_buildings_cut?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -49,6 +53,19 @@ function movieOf(m: Exports) {
   return { open, next, pixelsPtr, pixelsLen, audioPtr, audioLen, close };
 }
 
+/** Run `job`, an export that reads a level's buildings, with `list` held as
+ * the disc while it does. */
+function withDisc(m: Exports, job: Exports["h2w_buildings_cut"], list: DiscFile[], level: string): unknown {
+  if (!job) throw new Error("this build of the site cuts no buildings");
+  const held = list.map(({ name, file, inside }) => ({ name, inside, handle: hold(file) }));
+  const enc = new TextEncoder();
+  try {
+    return callWith(m, ([fp, fl, lp, ll]) => job(fp!, fl!, lp!, ll!), enc.encode(JSON.stringify(held)), enc.encode(level));
+  } finally {
+    for (const { handle } of held) files.delete(handle);
+  }
+}
+
 /** The decoded frame's buffers copied out of the module's memory, once, into
  * buffers of their own that the reply transfers. */
 function movieFrame(m: Exports): MovieFrame {
@@ -65,6 +82,8 @@ let movieFile = 0;
 const files = new Map<number, File>();
 const reader = new FileReaderSync();
 let mod: Exports | null = null;
+/** The request that runs, for what its job says of itself. */
+let asked = 0;
 
 const imports = {
   h2w: {
@@ -77,6 +96,10 @@ const imports = {
     },
     file_size(handle: number): number {
       return files.get(handle)?.size ?? 0;
+    },
+    heard(ptr: number, len: number, done: number, of: number) {
+      const doing = new TextDecoder().decode(new Uint8Array(mod!.memory.buffer, ptr, len));
+      self.postMessage({ id: asked, heard: { doing, done, of } satisfies Heard } as Reply);
     },
   },
 };
@@ -130,6 +153,7 @@ function hold(f: File): number {
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
   const q = ev.data;
+  asked = q.id;
   const reply = (r: Omit<Reply, "id">, transfer: Transferable[] = []) => self.postMessage({ id: q.id, ...r } as Reply, transfer);
   try {
     if (q.op === "decodeMenuAudio") {
@@ -250,6 +274,15 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         ) as Omit<DocPatched, "patch">;
         const patch = takeSaved(m).buffer as ArrayBuffer;
         reply({ ok: { ...info, patch } satisfies DocPatched }, [patch]);
+        break;
+      }
+      case "buildings.key":
+        reply({ ok: withDisc(m, m.h2w_buildings_key, q.files, q.level) });
+        break;
+      case "buildings.cut": {
+        const info = withDisc(m, m.h2w_buildings_cut, q.files, q.level) as Omit<BuildingsCut, "stock">;
+        const stock = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, stock } satisfies BuildingsCut }, [stock]);
         break;
       }
       case "movie.open": {

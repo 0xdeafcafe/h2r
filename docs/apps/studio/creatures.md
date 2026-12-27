@@ -1,7 +1,7 @@
 # Creatures: flocks and herds in a level
 
 Status: Built. No level with flocks made here has been played.
-Code: `crates/apps/studio/src/app/creatures.rs` (`App::creature_apply`), `app/creatures/life.rs` and `steer.rs` (the preview), `app/creatures/file.rs` (the package and the play copy), `viewport/creatures.rs` (the picture), `ui/screens/world/creatures/` (the bar and the panes), `api/creatures.rs` (the calls). The document is [creatures-document.md](../../tools/scenario-edit/creatures-document.md). Tests: beside each, and `api/tests/creatures_tests.rs`.
+Code: `crates/apps/studio/src/app/creatures.rs` (`App::creature_apply`), `app/creatures/life.rs` and `steer.rs` (the preview), `app/creatures/file.rs` (the package and the play copy), `app/browser/flocks.rs` (what a page keeps), `viewport/creatures.rs` (the picture), `ui/screens/world/creatures/` (the bar and the panes), `api/creatures.rs` (the calls). The document is [creatures-document.md](../../tools/scenario-edit/creatures-document.md). Tests: beside each, and `api/tests/creatures_tests.rs`.
 Switch: none.
 
 A flock is a group of one creature that comes, goes about and leaves: birds, fish,
@@ -130,6 +130,19 @@ of it.
 | A map saved as a file of its own | has no flocks of ours: the tool is refused there |
 | Forge | the tool is off: a map variant holds no creatures |
 
+## In a browser
+
+The tool, its panes and the preview are the ones here. What differs:
+
+| Part | In a page |
+|---|---|
+| Kept | the flocks are written as they change (`app/browser/flocks.rs`), to the documents Save writes here: `levels/<map>.creatures.toml` in Unsorted, and `levels/<map>.level.toml` with the level's volumes and no other edit (`Scenario::volumes_doc`). Both are over the level again when it opens |
+| A patched copy | has the boxes the flocks stay in and not the flocks. Saving one says so |
+| The level opened from such a copy | keeps its own flocks: the documents are for the disc's level, so the tool is off there and says why |
+| Creatures of other levels | not offered: a package brings one in |
+| The picture | a creature is a mark, and its card has the tool's icon |
+| The structure a new flock is in | by the bounds of the structures' collision (`app/browser/structures.rs`) |
+
 ## Interfaces
 
 | Call | Does |
@@ -181,7 +194,7 @@ The tool:
 - End does not drop a flock's places to the ground.
 - Every step of the preview has the picture's process place all the level's
   objects again (`level.life`, [level-view.md](level-view.md#interfaces)).
-- The browser build has no Creature tool.
+- In a browser, see [In a browser](#in-a-browser).
 
 ## Not verified
 

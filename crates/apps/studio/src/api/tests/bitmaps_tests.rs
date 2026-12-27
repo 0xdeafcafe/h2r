@@ -1623,6 +1623,10 @@ fn a_picture_is_shown_on_the_level_and_says_how_it_lies_there() {
     for end in ["widest", "narrowest"] {
         assert!((lies[end].as_f64().unwrap() - 1.0).abs() < 1e-3, "{lies}");
     }
+    assert_eq!(lies["shared"], json!({"faces": 0, "all": false, "most": 1, "sides": false, "words": "Every dot is worn once"}));
+    let at = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"at": [1.5, 2.5], "size": [96, 72]}));
+    assert_eq!(at["lies"]["at"].as_array().unwrap().len(), 1, "{at}");
+    assert!(api.call(&mut app, m::BITMAP_PREVIEW, json!({"at": [1]})).is_err());
     let mut seen = vec![own["sha"].clone()];
     for look in ["checker", "stretch"] {
         let v = call(&mut api, &mut app, m::BITMAP_PREVIEW, json!({"look": look, "size": [96, 72]}));

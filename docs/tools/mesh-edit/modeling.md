@@ -206,6 +206,7 @@ selected face on one side only), `Vb` the verts on `B`.
 | `SetMaterial` | assigns the face material | none |
 | `BindWeights`, `PaintWeights`, `SetWeights` | which nodes a vertex follows and how much: from the bones, by a brush, or exactly. A vertex's weights still sum to 255 on at most four nodes (`ops/weights.rs`; [the rig](../anim-edit/animation-documents.md#weights)) | none |
 | `UvTransform` | applies two affine rows to selected, unpinned corners in UV space | none |
+| `UvPlace` | lays each corner that is named, by its face and its number round it, where it says; pinned corners stay, and the selection is neither read nor changed | none |
 | `UvProject` | projects in mesh space onto XY (planar), the face normal's dominant plane (box), or around Z with Z as V (cylindrical) | none |
 | `UvSelectIsland`, `UvPin` | extends the selection across edges whose UVs match at both ends, or pins and unpins selected corners for subsequent UV operations | none |
 | `Remesh` | the selected faces remeshed into near-equilateral triangles of `edge_length`, or about `faces` of them, keeping features ("Retopology, unwrap and LODs"); the new faces are selected (`ops/remesh.rs`) | F to the budget, within 3% where the features allow |
@@ -214,7 +215,7 @@ selected face on one side only), `Vb` the verts on `B`.
 | `AddPiece` | BSP surgery: a placed piece put into a room's mesh, its points and faces carried in the op; a face marked `foot` that lies flat on what is there is stitched into it, so a piece set down where it was cut closes the level. Adds, and selects what it added |
 | `UvUnwrap` | seams, charts, a conformal flatten and a packing of the selected faces' coordinates into 0 to 1; edges between charts flagged seams (`ops/unwrap.rs`) | none |
 | `Inset` | the selected faces as one region (or with `individual`, each alone) are rewired to copies of their border verts, as `ExtrudeFaces` does, and a quad joins each border edge to its copy; the copies then move into the face by `thickness` (measured across the plane from each border edge, so a corner runs along its bisector, at most four times as far) and the region's verts move along its normal by `depth`. Coordinates stay on the faces: the inset face keeps its own, a side takes the border's. Refuses a region with no border (`ops/inset.rs`) | V +\|Vb\|, E +\|B\|+\|Vb\|, F +\|B\| per region |
-| `Bevel` | each selected edge with two faces that run it in opposite directions is replaced by one strip face. At each end the two faces' other edges are cut `width` from the end (at most half the edge, new verts interpolating position, coordinates and skin); a face round the end between the cuts takes them in place of the end, an end no face is left on goes, and any other end stays with the strip passing through it. The strip takes material and group from the first face and a flat normal. The bevelled edges may not share an end, and no edge may be cut by two of them (`ops/bevel.rs`) | edge whose ends each have three edges: V +2, E +3, F +1 |
+| `Bevel` | each selected edge with two faces that run it in opposite directions is replaced by one strip face. At each end the two faces' other edges are cut `width` from the end (at most half the edge, new verts interpolating position, coordinates and skin); a face round the end between the cuts takes them in place of the end, an end no face is left on goes, and any other end stays with the strip passing through it. The strip takes material and group from the first face and a flat normal. The bevelled edges may not share an end, and no edge may be cut by two of them; `Mesh::can_bevel` says whether the selection will do (`ops/bevel.rs`) | edge whose ends each have three edges: V +2, E +3, F +1 |
 
 | `Sculpt` | one brush stroke: refine the faces it reaches, then raise, lower, smooth, flatten or cut ("Sculpting" below; `ops/sculpt.rs`) | refine: V +1 per split edge and per split face, an n-corner face becomes ⌈n/2⌉ faces; deform: none; cut: V +1 per rim edge split, then as `Delete` `faces` |
 
@@ -778,9 +779,10 @@ pages open read-only.
 - **Decode.** `assets::bitmap::decode_image` gives every level, face and
   slice of an image as RGBA8. The canvas keeps the source's stored bytes
   beside it. `P8` lightmap pages decode through their group's palette
-  (`tags::lighting::palette_rgba`); `P8Bump`, `V8U8` and `G8B8` open
-  read-only as data (their channels are hypotheses in
-  `assets::FORMAT_TABLE`).
+  (`tags::lighting::palette_rgba`); `P8Bump`, `V8U8` and `G8B8` open as
+  data no tool paints. A `P8Bump` image's own pixels are moved in it when a
+  model's faces are
+  ([model.md](../../apps/studio/design/model.md#wrap)).
 - **Canvas.** One RGBA8 layer per face or slice at mip 0, in tiles of
   256, each an `Arc`, so an undo snapshot shares every tile a stroke did
   not touch. Every tool writes only the ticked channels (alpha is often a
@@ -834,8 +836,9 @@ pages open read-only.
   the stored encoding, so a region encoded alone equals the same region
   of a whole chain. Chains are laid out as the decoder reads them (DXT
   chains stop at one block, cube faces `face_stride` apart, a LOD rounded
-  up to 128). The formats whose channels are hypotheses (`P8`, `P8Bump`,
-  `V8U8`, `G8B8`) and the float formats are not written.
+  up to 128). `P8Bump` is written in place from its own numbers, its mips
+  through the game's table (`Planes::palette`). `P8`, `V8U8`, `G8B8` and the
+  float formats are not written.
   `encode_lod(image, lod, planes)` writes a whole LOD chain.
   `encode_tiles(image, planes, dirty)` writes only the units (a texel, or
   a 4x4 block) that dirty rectangles of mip 0 touch, in every LOD the

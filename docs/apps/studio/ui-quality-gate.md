@@ -117,6 +117,11 @@ context's error callback keeps each with the window ImGui was in.
 | A headless frame (`Headless::build`) | the frame fails with the same line, so every headless test fails on one |
 | The browser build | ImGui's debug log (its ImGui has no callback to set) |
 
+The walk below also fails when a part of the kit it draws has no name for its
+tooltip, or a control of the old panels has no tooltip. It names every such
+control at its end, each with the first page that drew it. The pages in `UNTOLD`
+are left out of the second check.
+
 The fix for the cursor error is an item after the last cursor move
 (`theme::settle_cursor`, a `dummy`), or content sized to what it holds.
 
@@ -154,6 +159,7 @@ PNG (answer `{path, size, source: "window", scope, tool}`, no findings). The
 serve capture draws with the
 serve loop's game link (`Api::lend`), so the menu and status match the real
 link, and it never starts a game of its own (`PlayUi::auto_start` is off).
+Every serve capture draws on one device, the one `view.snapshot` uses.
 
 For an open menu, pass its title as `menu` (`file`, `level`, ...) to the
 serve capture. The menu opens in the offscreen context for that picture

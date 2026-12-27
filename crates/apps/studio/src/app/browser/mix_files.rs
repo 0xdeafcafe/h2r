@@ -14,8 +14,8 @@ use super::super::slug::slug_of;
 use super::open::stem;
 use crate::web::start::Ask;
 
-/// Said of what reads or writes a package, or a file by its path.
-const NO_PACKAGES: &str = "Not in the browser: the page has no packages and opens a file through File > Open a sound";
+/// Said of what puts a sound in a package, or reads a file by its path.
+const NO_PACKAGES: &str = "Not in the browser: a sound is not put into a package here, and a file is opened through File > Open a sound";
 
 /// What a save handed over.
 #[derive(Clone, Debug, PartialEq)]
@@ -109,8 +109,28 @@ impl App {
     }
 
     /// No package keeps the document a take was made with.
-    pub(super) fn mix_saved(&self, _tag: &str, _permutation: usize) -> Option<PathBuf> {
+    pub(super) fn mix_saved(&self, _tag: &str, _range: usize, _permutation: usize) -> Option<PathBuf> {
         None
+    }
+
+    /// The takes the level's sound has: no package adds any.
+    pub fn mix_takes(&mut self, id: u64) -> super::Takes {
+        let looping = self.mixes.get(id).ok().and_then(|m| m.project().target.clone()).filter(|t| t.looping.is_some());
+        if let Some(target) = looping {
+            return self.level_loop_takes(&target);
+        }
+        let range = self.mixes.get(id).ok().and_then(|m| Some(m.project().target.as_ref()?.range));
+        let own = self.mix_own(id).zip(range);
+        let count = own.and_then(|(own, range)| Some(own.info.ranges.get(range)?.len()));
+        super::Takes { count: count.unwrap_or(0), ..super::Takes::default() }
+    }
+
+    pub fn mix_loop_out(&mut self, _id: u64) -> Result<(), String> {
+        Err(NO_PACKAGES.to_owned())
+    }
+
+    pub fn mix_take_out(&mut self, _id: u64) -> Result<(), String> {
+        Err(NO_PACKAGES.to_owned())
     }
 
     pub(super) fn loop_saved(&self, _target: &Target) -> Option<PathBuf> {

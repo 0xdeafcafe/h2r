@@ -47,7 +47,7 @@ mod tool_pages;
 mod view;
 pub use page::{CloseBatch, Doc, told_apart};
 pub use tool_pages::TOOL_PAGES;
-pub use view::{Body, Dest, LinkPage, Mismatch, Page, level_page};
+pub use view::{Body, Dest, LinkPage, Mismatch, Page, item_key, level_page};
 
 /// The stacks a tag document's steps are kept in: the map's tag document
 /// (writes of the tag's bytes), and the editor of the tag's kind whose
@@ -798,13 +798,10 @@ impl App {
                 }
                 None => setup.campaign = Default::default(),
             },
-            // The typed numbers go too: the closed tab leaves nothing
-            // unsaved behind.
             Doc::Rules => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                self.presets_discard();
             }
             Doc::Material(id) => {
                 let _ = self.shader_graphs.discard(id);
@@ -1175,6 +1172,22 @@ impl App {
     pub(crate) fn leave_home(&mut self) {
         if self.frame.chain.current().is_some_and(|l| LinkPage::of(&l.address) == Some(LinkPage::Home)) {
             self.frame.chain.restore(None);
+        }
+    }
+
+    /// Another level is in: a link page its open was started from gives way
+    /// to it, and one that came to the front since stays, as in
+    /// [`Self::sync_tool_tabs`].
+    pub(in crate::app) fn level_landed(&mut self) {
+        let front = self.front_page();
+        let late = self.tabs.opening.is_some_and(|(_, page)| page != front);
+        if late || self.frame.chain.current().is_none_or(|l| LinkPage::of(&l.address).is_none()) {
+            return;
+        }
+        self.frame.chain.restore(None);
+        let front = self.front_page();
+        if let Some((_, page)) = &mut self.tabs.opening {
+            *page = front;
         }
     }
 

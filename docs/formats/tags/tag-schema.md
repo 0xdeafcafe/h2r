@@ -262,6 +262,12 @@ r.relocate(&mut set, &ids, true)?; // set = TagSet::from_map(&mut map); true: so
   is in the ordinary metadata (`BspRegion`: BSP and lightmap tags move with
   their region, which this lane does not do).
 
+A scenario edited in place (a saved map, a play copy) has a longer list past
+the map's tags and the old one, or the end of a shortened one, still in its
+bytes. `workspace::MapUnpin` lays such a scenario out: it adds the metadata
+no tag owns (`Memory::add_regions`) and lets the scenario's bytes go
+uncovered (`Relocator::allow_left_behind`). The other rules hold.
+
 `to_built` turns the tag into a `map::build::Block` tree: block and data
 reference fields become `Block`/`Data` fixups. **Sharing is kept**: every
 array gets a sharing key (`Block::share`: a hash of the source map, the

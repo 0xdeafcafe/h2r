@@ -8,7 +8,7 @@ use super::*;
 use crate::app::model_view::{Orbit, Preset};
 
 /// Two squares facing +x, side by side, their corners their own.
-fn piece() -> Piece {
+pub(super) fn piece() -> Piece {
     let mut vertices = Vec::new();
     for middle in [-0.5f32, 0.5] {
         for [y, z] in [[-0.5f32, -0.5f32], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5]] {
@@ -38,11 +38,10 @@ fn a_material_has_its_own_faces_and_they_hang_together() {
     let laid = Laid::new(&piece, 1, Tile::default(), [64, 64]);
     assert_eq!((laid.faces(), laid.pieces()), (2, 1));
     assert!(laid.has(2) && laid.has(3) && !laid.has(0), "a face goes by its number in the whole piece");
-    assert_eq!(laid.with(2, false), [2]);
-    assert_eq!(laid.with(2, true), [2, 3]);
-    assert_eq!(laid.round(2, false).len(), 3);
-    assert_eq!(laid.round(2, true).len(), 4, "the side between its two faces is inside the piece");
-    assert!(laid.round(0, true).is_empty());
+    assert_eq!(laid.faces_in(laid.piece_of(2).unwrap()), [2, 3]);
+    assert_eq!(laid.rim_of(&[2]).len(), 3);
+    assert_eq!(laid.rim_of(&[2, 3]).len(), 4, "the side between its two faces is inside the piece");
+    assert!(laid.piece_of(0).is_none() && laid.rim_of(&[0]).is_empty());
     assert_eq!(Laid::new(&piece, 7, Tile::default(), [64, 64]).faces(), 0);
 }
 
@@ -50,10 +49,8 @@ fn a_material_has_its_own_faces_and_they_hang_together() {
 fn a_press_on_the_picture_finds_the_face_there() {
     let laid = Laid::new(&piece(), 0, Tile::default(), [64, 64]);
     // The corner at y -0.5, z -0.5 is at the picture's bottom left.
-    let low = laid.next_at([48.0, 60.0], None).unwrap();
-    let high = laid.next_at([16.0, 4.0], None).unwrap();
-    assert_eq!((low, high), (0, 1));
-    assert_eq!(laid.next_at([48.0, 60.0], Some(low)), Some(low), "nothing else lies there");
+    assert_eq!(laid.all_at([0.75, 0.94], 9), [0], "nothing else lies there");
+    assert_eq!(laid.all_at([0.25, 0.06], 9), [1]);
 }
 
 #[test]
@@ -117,4 +114,70 @@ fn the_squares_go_on_its_faces_alone() {
     let (ours, beside) = (colour([0.0, -0.5, 0.0]), colour([0.0, 0.5, 0.0]));
     assert!(ours[0] > 60 && ours[1] == 0, "{ours:?}");
     assert!(beside[0] == beside[1] && beside[0] > 20, "{beside:?}");
+}
+
+#[test]
+fn a_wrap_is_looked_over_piece_by_piece() {
+    // Both squares are of one material here, and have all of the picture.
+    let mut piece = piece();
+    piece.model.model.draws[1].material = 0;
+    let laid = Laid::new(&piece, 0, Tile::default(), [64, 32]);
+    let all = laid.survey();
+    assert_eq!((all.rows.len(), all.places), (2, 1), "they lie on each other");
+    for row in &all.rows {
+        assert_eq!((row.faces, row.round, row.there), (2, 1, 2));
+        assert!((row.covers - 1.0).abs() < 1e-3 && (row.sharp - 1.0).abs() < 1e-3, "{row:?}");
+        assert_eq!(row.ends, [[0.0, 0.0], [64.0, 32.0]]);
+    }
+    assert!(all.free < 0.01 && all.far.is_empty() && all.outside.is_empty() && all.nowhere.is_empty());
+    assert_eq!(all.there(laid.piece_of(0).unwrap()).len(), 2);
+    let (n, row) = all.row(laid.piece_of(2).unwrap()).unwrap();
+    assert_eq!((n, laid.faces_in(row.piece)), (1, vec![2, 3]));
+    assert_eq!(laid.sharing(&[0, 1]), [2, 3]);
+    assert_eq!(laid.rim_of(&[0, 1]).len(), 4);
+    assert_eq!(laid.rim_of(&[0, 1, 2, 3]).len(), 4, "one on the other is one");
+}
+
+#[test]
+fn what_is_wrong_with_a_wrap_is_said_face_by_face() {
+    let mut piece = piece();
+    piece.model.model.draws[1].material = 0;
+    // The second square, a quarter as wide on the model, is a sliver that
+    // hangs over the edge, and one of the first's faces has no place.
+    let of = &mut piece.model.model.vertices;
+    for v in &mut of[4..8] {
+        v.position = v.position.map(|p| p * 0.25);
+        v.uv = [v.uv[0] * 0.25 + 0.9, v.uv[1] / 256.0];
+    }
+    of[1].uv = of[0].uv;
+    let laid = Laid::new(&piece, 0, Tile::default(), [64, 64]);
+    let all = laid.survey();
+    assert_eq!(all.nowhere, [0]);
+    assert_eq!(all.outside, [2, 3]);
+    assert_eq!(all.far, [2, 3], "the one with no place is told apart");
+    assert_eq!(all.places, 2);
+    let small = all.row(laid.piece_of(2).unwrap()).unwrap().1;
+    assert!(small.sharp < EVEN[0], "{small:?}");
+    assert!((small.covers - 1.0 / 1024.0).abs() < 1e-5);
+}
+
+#[test]
+fn a_piece_a_little_over_the_edge_is_told_from_a_picture_that_goes_round() {
+    let mut piece = piece();
+    piece.model.model.draws[1].material = 0;
+    // The second square is a quarter of the picture, on the copy after this
+    // one, and two pixels past the foot of that.
+    for v in &mut piece.model.model.vertices[4..8] {
+        v.uv = [v.uv[0] * 0.25 + 1.5, v.uv[1] * 0.25 + 0.75 + 2.0 / 256.0];
+    }
+    let read = |times| Laid::new(&piece, 0, Tile { times, from: [0.0; 2] }, [256, 256]).survey();
+    let all = read([1.0; 2]);
+    assert_eq!(all.over.len(), 1);
+    assert!((all.over[0].1 - 2.0).abs() < 0.01 && all.outside.is_empty(), "{:?}", all.over);
+    // Under half a pixel is rounding.
+    let coarse = Laid::new(&piece, 0, Tile::default(), [32, 32]).survey();
+    assert!(coarse.over.is_empty() && coarse.outside.is_empty());
+    // The same on a picture that repeats is no fault.
+    let all = read([2.0; 2]);
+    assert!(all.over.is_empty() && !all.outside.is_empty());
 }

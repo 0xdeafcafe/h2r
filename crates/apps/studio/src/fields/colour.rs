@@ -24,6 +24,7 @@ use crate::app::{Action, TagAction, TagDoc};
 use crate::ui::kit::colour::{Colour as Picked, ColourField, Kept};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::tokens::space;
 
 /// Recent colours kept, newest first.
 pub const RECENT: usize = 24;
@@ -370,12 +371,24 @@ pub(crate) fn remembered(text: &str) -> Option<Picked> {
     Some(Picked { shown: [r, g, b], strength, alpha })
 }
 
+/// How many times as strong as white the field of a colour lets it be.
+fn strongest(form: FieldView, bytes: &[u8]) -> f32 {
+    most(form).max(Kept::Screen.read(raw(form, bytes)).strength)
+}
+
+/// The numbers the field of a colour has after its hex, in their order, by
+/// the names they are drawn under: the row's parts after the colour itself.
+pub(super) fn numbers(form: FieldView, bytes: &[u8]) -> Vec<&'static str> {
+    let shown = [(strongest(form, bytes) > 1.0, "##colour-strength"), (has_alpha(form), "##colour-alpha")];
+    shown.into_iter().filter(|(on, _)| *on).map(|(_, id)| id).collect()
+}
+
 /// The kit's field over a colour a tag keeps in `form`. The bytes to write
 /// when it changed, and whether the change is over. How strong a colour is
 /// is the same either way it is kept.
 pub(super) fn edit(ui: &Ui, field: ColourField<'_>, form: FieldView, bytes: &[u8]) -> (Option<Vec<u8>>, bool) {
     let was = raw(form, bytes);
-    let field = field.strong(most(form).max(Kept::Screen.read(was).strength));
+    let field = field.strong(strongest(form, bytes));
     let mut now = was;
     let hit = if has_alpha(form) {
         field.show(ui, &mut now)
@@ -404,6 +417,13 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
         .off(r.read_only)
         .opens(opens);
     let (wrote, done) = edit(cx.ui, field, form, b);
+    // The numbers stand one after another, the last one drawn last.
+    let count = numbers(form, b).len();
+    let [x, y] = cx.ui.item_rect_min();
+    for n in 0..count {
+        let back = (count - 1 - n) as f32 * (ColourField::NUMBER + space::ICON);
+        cx.part(r, n + 1, [x - back, y], ColourField::NUMBER);
+    }
     if let Some(bytes) = wrote {
         cx.write(r.address, bytes, &f.name);
     }

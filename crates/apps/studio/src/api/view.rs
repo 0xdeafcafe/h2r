@@ -402,21 +402,19 @@ pub fn snapshot(gpu: &Gpu, app: &mut App, p: &P) -> Reply {
 /// picture is drawn smaller until it fits). The renderer is made on the
 /// first and kept for the next. Returns where the picture is.
 pub(crate) fn preview_picture(app: &mut App) -> Result<PathBuf, String> {
-    with_renderer(|gpu| fitted_preview(gpu, app))
+    with_renderer(app, fitted_preview)
 }
 
 /// Runs `draw` with the renderer the pictures a page asks for are drawn
-/// with: made on the first and kept for the next.
-fn with_renderer<T>(draw: impl FnOnce(&Gpu) -> Result<T, String>) -> Result<T, String> {
-    thread_local! {
-        static GPU: std::cell::RefCell<Option<Gpu>> = const { std::cell::RefCell::new(None) };
-    }
-    let gpu = match GPU.with(|g| g.borrow_mut().take()) {
+/// with: made on the first and kept for the next. The App holds it, not the
+/// thread: a device cannot be let go of once its thread's store is gone.
+fn with_renderer<T>(app: &mut App, draw: impl FnOnce(&Gpu, &mut App) -> Result<T, String>) -> Result<T, String> {
+    let gpu = match app.page_gpu.take() {
         Some(g) => g,
         None => Gpu::new().map_err(|e| format!("No renderer here: {e:#}"))?,
     };
-    let done = draw(&gpu);
-    GPU.with(|g| *g.borrow_mut() = Some(gpu));
+    let done = draw(&gpu, app);
+    app.page_gpu = Some(gpu);
     done
 }
 
@@ -426,7 +424,7 @@ fn with_renderer<T>(draw: impl FnOnce(&Gpu) -> Result<T, String>) -> Result<T, S
 pub(crate) fn still(app: &mut App, size: [u32; 2]) -> Result<(u32, u32, Vec<u8>), String> {
     let mut cam = *app.session.camera();
     cam.ortho = None;
-    with_renderer(|gpu| {
+    with_renderer(app, |gpu, app| {
         let (w, h, rgba, _) = draw_pixels(gpu, app, &cam, size, Shown::Level, None).map_err(|e| e.message)?;
         Ok((w, h, rgba))
     })
@@ -712,6 +710,24 @@ pub fn object_light(app: &mut App, p: &P) -> Reply {
         "lights": app.object_light_choices().iter().map(ObjectLight::json).collect::<Vec<_>>(),
         "waiting": app.object_lights_wait(),
     }))
+}
+
+/// `view.object_time`: the clock of what moves by itself in the pictures of
+/// an object (`app::object_clock`), read, stood somewhere, run or stopped.
+pub fn object_time(app: &mut App, p: &P) -> Reply {
+    let _ = m::VIEW_OBJECT_TIME;
+    let seconds = p.0.get("seconds").map(|v| v.as_f64().filter(|s| *s >= 0.0).ok_or("seconds: a number, 0 or more"));
+    let running = p.0.get("running").map(|v| v.as_bool().ok_or("running: true or false"));
+    let refused = |why: &str| err(code::INVALID_PARAMS, why);
+    let (seconds, running) = (seconds.transpose().map_err(refused)?, running.transpose().map_err(refused)?);
+    let clock = &mut app.object_clock;
+    if let Some(seconds) = seconds {
+        clock.stand_at(seconds);
+    }
+    if let Some(running) = running {
+        clock.run(running);
+    }
+    Ok(json!({"seconds": clock.now(), "running": clock.runs()}))
 }
 
 /// `view.pick`: what a plain left click at `uv` (0..1 over the viewport's

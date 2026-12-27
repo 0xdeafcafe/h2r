@@ -38,7 +38,7 @@ impl Shots {
         let mut bare = App::new();
         bare.set_data_root(t.0.join("empty"));
         bare.load_session_snapshot();
-        self.save(h, &mut bare, "home-empty", &["win:screen-start"]);
+        self.save(h, &mut bare, "home-empty", &["win:screen-home"]);
 
         let mut level = frame_sidebar_shots::opened_level(t);
         // Opening a level brings World forward on its first frame. Let
@@ -47,7 +47,7 @@ impl Shots {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
         self.step(h, &mut level, Step::Click("##document-tabs>###page-home".into(), Button::Left));
-        self.save(h, &mut level, "home-level", &["win:screen-start", "###document-Map"]);
+        self.save(h, &mut level, "home-level", &["win:screen-home", "###document-Map"]);
 
         let mut games = games_tab_shots::app(t, "games");
         if let Err(e) = games.open_page("games") {

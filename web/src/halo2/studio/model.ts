@@ -17,6 +17,9 @@ export type HostEvent =
   | { kind: "saved"; name: string; bytes: number }
   | { kind: "patched"; file: string; sha256: string; patch: Uint8Array }
   | { kind: "patched"; file: string; why: string }
+  | { kind: "cutting"; level: string; doing: string; done: number; of: number }
+  | { kind: "cut"; level: string; bytes: Uint8Array; kept: boolean; unkept?: string }
+  | { kind: "cut"; level: string; why: string }
   | { kind: "file"; name: string; bytes: Uint8Array }
   | { kind: "dropped"; name: string; bytes: Uint8Array }
   | { kind: "remembered"; name: string | null }
@@ -84,9 +87,10 @@ export function askedFiles<F extends { name: string }>(files: readonly F[], ask:
   });
 }
 
-/** The sounds of the visitor's own that were dropped, when nothing else was. */
-export function droppedSounds<F extends { name: string }>(files: F[]): F[] {
-  return files.every((f) => /\.(wav|flac)$/i.test(f.name)) ? files : [];
+/** The files of the visitor's own that were dropped, sounds and packages,
+ * when nothing else was. */
+export function droppedOwn<F extends { name: string }>(files: F[]): F[] {
+  return files.every((f) => /\.(wav|flac|h2pkg)$/i.test(f.name)) ? files : [];
 }
 
 /** Which dropped files to open: a disc image, or .map files. A folder is
@@ -94,7 +98,7 @@ export function droppedSounds<F extends { name: string }>(files: F[]): F[] {
  * folder picker. */
 export function routeDrop<F extends { name: string; webkitRelativePath?: string }>(files: F[]): { files: F[] } | { why: string } {
   const p = pick(files);
-  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files or a WAV or FLAC, or use File > Open game folder.` };
+  if (p.kind === "none") return { why: `${p.why} Drop a disc image, .map files, a WAV or FLAC or a .h2pkg package, or use File > Open game folder.` };
   if (p.kind === "iso") return { files: [p.image] };
   if (p.maps.length === 0) return { why: "Drop a disc image or .map files; open a game folder with File > Open game folder." };
   return { files: p.maps };

@@ -79,6 +79,11 @@ thread_local! {
     static OPEN: RefCell<Option<Open>> = const { RefCell::new(None) };
 }
 
+/// Closes this thread's level.
+pub(crate) fn let_go() {
+    OPEN.take();
+}
+
 /// `f` with the level of `home`, the one that is open if it is that.
 pub(crate) fn with<T>(home: &StoreHome, f: impl FnOnce(&mut Open) -> Result<T, String>) -> Result<T, String> {
     OPEN.with(|open| {

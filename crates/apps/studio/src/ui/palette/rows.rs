@@ -122,6 +122,7 @@ pub(super) fn found(row: &Value, shown: Option<&str>) -> Found {
             beside: here,
             tree: "the Library",
             inside: here,
+            used: true,
             copies: true,
             plays: (here && sound).then_some(false),
             ..Found::new(kind, icon, kinds::file_name(text(row, "label"), group), place(map, path, shown))
