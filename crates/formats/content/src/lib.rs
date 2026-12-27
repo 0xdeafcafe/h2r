@@ -17,6 +17,8 @@
 //!   (docs/tools/scenario-edit/level-document.md).
 //! - [`plants_doc`]: the plants laid in a level, what a `plants` item holds
 //!   (docs/tools/scenario-edit/plants-document.md).
+//! - [`creatures_doc`]: a level's flocks, what a `creatures` item holds
+//!   (docs/tools/scenario-edit/creatures-document.md).
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
 //! - [`disc_mark`]: the mark on what is built from the player's own disc,
@@ -29,6 +31,7 @@
 mod bytes;
 pub mod campaign_list;
 mod canonical;
+pub mod creatures_doc;
 pub mod disc_mark;
 pub mod forge;
 mod id;
