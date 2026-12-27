@@ -164,6 +164,7 @@ pub const OWNER_ONLY: &[&str] = &[
     m::REVIEW_RESOLVE,
     m::IMAGE_ACCEPT,
     m::IMAGE_APPLY,
+    m::MAKE_PICTURE_KEEP,
     m::MAKE_LIKE_KEEP,
     m::MAKE_CODE_KEEP,
     "asset.new.keep",
