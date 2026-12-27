@@ -391,8 +391,7 @@ fn match_start(doc: Option<&EnvDoc>, cycle: MatchClock) -> Start {
             (d.hour.unwrap_or(d.start_hour), d.period_minutes)
         }
         MatchClock::Fallback { start_hour, period_minutes } => {
-            // A sky of the level's own whose clock stands is its sun too.
-            if start.time.is_some() || start.angles.is_some() || start.own_light.is_some() {
+            if start.time.is_some() || start.angles.is_some() {
                 return start;
             }
             (start_hour, period_minutes)
@@ -695,8 +694,7 @@ mod tests {
             EnvDoc { hour: Some(7.5), ..doc.clone() },
             EnvDoc { sun: Some([25.0, 30.0]), ..doc.clone() },
             EnvDoc { kind: CycleKind::Cycle, period_minutes: 45.0, ..doc.clone() },
-            EnvDoc { kind: CycleKind::Scripted, ..doc.clone() },
-            EnvDoc { own_light: sky_light::own_light::OwnLight::of_values([0.1; 10]), ..doc },
+            EnvDoc { kind: CycleKind::Scripted, ..doc },
         ] {
             assert_eq!(match_start(Some(&saved), fallback), saved.start());
         }

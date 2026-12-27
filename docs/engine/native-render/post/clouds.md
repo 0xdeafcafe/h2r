@@ -151,8 +151,9 @@ stands still, its clouds and its mist have that sky's light instead.
 | the sky is a picture for a level that keeps its own light (`keeps_level`), or there is no sky document | the same |
 | Lighting Retail | none of this |
 
-A mode's supplied day (`MatchClock::Fallback`) leaves such a level's clock
-standing. The layer's own light stays in its tag and is not seen there.
+On the Incursion map a match can bring a day of its own (`MatchClock::Fallback`).
+It runs over such a sky, and its hour lights the level, the clouds and the mist
+alike. The layer's own light stays in its tag and is not seen there.
 
 ### The paint grade
 
