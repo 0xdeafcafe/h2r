@@ -302,7 +302,7 @@ impl<'a> Gradient<'a> {
         self.paint(ui, &strip, value, &look, (count(value) > 0).then_some(on), going);
         finish(ui, &theme::paint(), strip.min, strip.max, strip.focused, false);
         end_at(ui, [x, y + BAR + MARK + WORDS + space::ICON]);
-        hit = hit.and(ui.group(|| self.figures(ui, value, &look, &mut on)));
+        hit = hit.and(ui.group(|| self.figures(ui, strip.id, value, &look, &mut on)));
         take_in_hand(strip.id, on);
         hit
     }
@@ -567,7 +567,7 @@ impl<'a> Gradient<'a> {
     }
 
     /// The fields of the stop in hand; of a fixed colour, its colour.
-    fn figures<V: Value>(&self, ui: &Ui, value: &mut Keyed<V>, look: &impl Fn(&Keyed<V>, f64) -> V, on: &mut usize) -> Hit {
+    fn figures<V: Value>(&self, ui: &Ui, strip: u32, value: &mut Keyed<V>, look: &impl Fn(&Keyed<V>, f64) -> V, on: &mut usize) -> Hit {
         let id = |part: &str| format!("{}-{part}", self.id);
         let tools = if self.fixed { 0.0 } else { 2.0 * (size::FIELD + space::ICON) };
         let name = if count(value) > 0 { "Stop's colour" } else { "Colour" };
@@ -613,9 +613,7 @@ impl<'a> Gradient<'a> {
         if number.show(ui, &mut at) && let Some(n) = moved(value, &self.along, *on, f64::from(at)) {
             (*on, slid.changed) = (n, true);
         }
-        // SAFETY: reads the last item's id on the UI thread's context.
-        let item = unsafe { dear_imgui_rs::sys::igGetItemID() };
-        hit = hit.and(settled(ui, item, slid.changed));
+        hit = hit.and(settled(ui, strip.wrapping_add(1), slid.changed));
         ui.same_line_with_spacing(0.0, space::ICON);
         let ease = Tip::new("Goes on", "How its colour goes on to the next stop");
         let names = EASES.map(Ease::name);
