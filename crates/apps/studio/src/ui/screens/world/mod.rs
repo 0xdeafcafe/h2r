@@ -614,6 +614,7 @@ impl World {
         let land = Land {
             art: cx.app.read_level_art(cx.gpu.ctx),
             objects: cx.app.read_level_objects(cx.gpu.ctx),
+            scenery: cx.app.read_level_scenery(cx.gpu.ctx),
             lit: cx.app.lit(),
             dug: &dug,
             worn: cx.app.pairing.environment.own.dressing(),

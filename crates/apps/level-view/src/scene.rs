@@ -8,9 +8,9 @@
 //!  the open document's placements ───> Lit::place ──────────────┘
 //! ```
 //!
-//! The browser's Studio draws by the same layers. It reads the objects one
-//! after another (`HostLoader`) and gives each to the layer as it comes
-//! ([`Lit::take`]).
+//! The browser's Studio draws by the same layers, made of the files it has
+//! open ([`Sky::of`]). It reads the objects one after another (`HostLoader`)
+//! and gives each to the layer as it comes ([`Lit::take`]).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -182,14 +182,22 @@ impl Sky {
         source: &MapSource,
         tables: &Tables,
     ) -> Result<Self, String> {
+        Self::of(ctx, files(source)?, tables)
+    }
+
+    /// The sky of the open map `map`, whose raw pointers select `files`.
+    pub fn of(
+        ctx: &gfx::GfxContext,
+        (mut map, files): Files,
+        tables: &Tables,
+    ) -> Result<Self, String> {
         let constants = tables.constants.clone()?;
-        let mut map = open(source)?;
         let sky = *scene::scenario_skies(&mut map)
             .first()
             .ok_or("the scenario names no sky")?;
         let sky = HostSky::load(
             map,
-            scene::resource_files(source),
+            files,
             tables.palettes.clone(),
             tables.formats.clone(),
             sky,

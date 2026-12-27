@@ -19,10 +19,12 @@ use level_objects::host::{HostLoader, HostRead};
 use level_view::scene::{Light, Lit, Tables, Wanted};
 use map::TagId;
 use scenario_edit::render::lock;
-use scenario_edit::{BlockKind, scene};
+use scenario_edit::BlockKind;
 
 use super::App;
 use super::art_reads::{Got, is_reading};
+use super::level_art::Floors;
+use super::level_scenery::atmosphere;
 
 /// The most the models and their pictures take on the device.
 const MODELS: u64 = 96 << 20;
@@ -75,18 +77,11 @@ fn placed(app: &App) -> Vec<TagId> {
     placed.into_iter().map(TagId).collect()
 }
 
-/// The light of the first sky of `map` that has a sun.
-fn sun(map: &mut map::NativeMap) -> Option<Light> {
-    let skies = scene::scenario_skies(map);
-    let sky = skies.into_iter().find_map(|id| map::sky::Sky::read_from_map(map, id).ok())?;
-    scene::atmosphere_of(&sky, "").sun.map(|sun| sun.light())
-}
-
 /// The level's tags, with nothing of its objects read.
 fn open(app: &App, tables: &Tables, placed: &[TagId]) -> Got<(HostLoader, Wanted, Option<Light>)> {
     app.disc().read(("level objects", app.level), || {
         let (mut map, files) = app.shown_map()?.open_native()?;
-        let sun = sun(&mut map);
+        let sun = atmosphere(&mut map).and_then(|air| air.sun).map(|sun| sun.light());
         let mut loader = tables.loader((map, files))?;
         loader.share();
         loader.release();
@@ -246,8 +241,11 @@ impl App {
         let tables = self.level_tables().ok_or("the game's own tables did not read")?;
         let placed = placed(self);
         let (loader, wanted, sun) = open(self, &tables, &placed)?;
-        let floors = self.take_level_floors();
-        let lit = Lit::over(&ctx.device, loader.objects(), &tables, floors, sun);
+        let Floors { lights, ground } = self.take_level_floors();
+        let mut lit = Lit::over(&ctx.device, loader.objects(), &tables, lights, sun);
+        if let Some(ground) = ground {
+            lit.stand_on(ground);
+        }
         let mut reading = Reading {
             loader,
             wanted,

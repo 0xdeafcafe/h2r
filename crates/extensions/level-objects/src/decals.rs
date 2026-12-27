@@ -636,6 +636,13 @@ pub struct HostDecals {
 const JOINED_QUADS: usize = 4096;
 
 impl HostDecals {
+    /// Reads the tags that [`Self::load`] walks, and makes nothing of them: a
+    /// host whose reads may come up short does this first.
+    pub fn touch(map: &mut NativeMap) -> Result<(), String> {
+        let data = MapData::load(map)?;
+        placed::touch(map, data.library())
+    }
+
     /// Builds the decals `map`'s structures place, uploads their textures
     /// from `files` and compiles their programs for `target`. `offset` is
     /// the word at `decal_material::OFFSET_CONSTANT_ADDRESS`. `Err` when no

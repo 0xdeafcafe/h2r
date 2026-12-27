@@ -25,8 +25,8 @@ pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling 
 pub const GATED: &[Gated] = &[
     Gated {
         name: "The level's art as the game draws it",
-        why: "the live light is the game's world, which the page does not read, and the page does not load the level's own sky, decals and plants",
-        instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with the models of its placements as far as 96 MiB go, and marks for the rest",
+        why: "the live light is the game's world, which the page does not read",
+        instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
         name: "A picture and an animation on their own pages",

@@ -328,7 +328,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 | the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
 | placements | their models ([below](#the-levels-objects)); a mark where there is none |
-| the sky model | no (`level_picture::NO_SKY_GAP`) |
+| the sky model, the screen fog, the level's decals and plants | yes, by `level-view`'s layers ([below](#the-levels-sky-decals-and-plants)) |
 
 `Viewport::render_worn` draws them in this order: the level and the ground, what the level wears, then every mark. What it wears reads the depth of the first and is hidden by it.
 
@@ -382,8 +382,6 @@ Missing beside the level as the game draws it:
 | holes, in plain colours and at another hour of the day | those are the fixed pass's, and `native_render::gpu::GpuWorld::new` takes no alpha tests |
 | moving textures | the layers are planned at one moment (`plan_without_game`), in the process too |
 | water and floors that mirror the level | the mirror is the frame graph's |
-| the level's own sky and fog, decals, decorators | their layers are `level-view`'s ([below](#the-levels-objects)), and the page does not load them |
-| the shadows of objects | the page does not hold the ground they fall on (`Lit::stand_on`) |
 
 ### The level's objects
 
@@ -395,12 +393,28 @@ The page draws placed objects by the layer the renderer's process draws them by:
 |---|---|---|
 | models: vertices, indices and the images they sample, on the device | 96 MiB | that kind and those after it that do not fit stay marks |
 | the level's floors, whose lightmap lights what stands on them | 64 MiB | the objects are lit by the sky's sun alone |
+| the ground their shadows fall on (`Lit::stand_on`) | 32 MiB | they cast none |
 
 - **Once a kind.** A definition is uploaded once, however many stand of it, and an image once however many models sample it. Each placement is a draw of its own, as in the game.
 - **Marks.** A placement with no model keeps its mark whatever Show says (`ViewportView::unseen`): one still to be read, one that does not fit, one that did not load. Properties says which (`App::mark_why`), and the log says how many kinds there are when the last is tried.
 - **Edits.** A placement that moves, comes or goes is drawn where it is. Edits of the tags of its model made after it was read do not show.
 - **Plain colours.** With the light off, and at another hour of the day, the objects are grey, by the renderer's own debug view: the sketch has no light for them there.
 - **Halo 1 models** from another map are read at upload, outside a disc read, so they stay marks.
+
+### The level's sky, decals and plants
+
+`app/browser/level_scenery.rs` reads the rest of what the process draws, one thing at a time, and makes the same layers of it (`Sky::of`, `Fog::load`, `Decals::of`, `Plants::of`):
+
+| Layer | Read | Drawn in |
+|---|---|---|
+| the fog of the first sky: the haze over the picture, and what the materials take of it | with the level's first colours | the baked light, unless the level has an air of its own |
+| the sky model | after the fog | every look with a perspective, unless the level wears a sky of its own |
+| the decals its structures place | after the materials, whose images do not fit beside a structure | the baked light |
+| the plants it ships with | after the decals | the baked light |
+
+- **What does not load** is a line in the log and one of the picture's gaps, with its reason. A read of more than the page keeps of the disc is one: the decals and the plants read every structure.
+- **Decals are laid on the level's collision**, which is walked. `DiscBytes::lacks` stops a run that would walk zeroes.
+- **Edits.** Decals and plants stay where the level has them, on an area that Geometry has edited too. The sets of `level.plants` are not drawn: their tool is native.
 
 `ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 

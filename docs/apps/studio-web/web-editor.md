@@ -135,6 +135,7 @@ sequenceDiagram
 - The game's own tables, which its materials and objects are drawn with, are read once from `default.xbe` (`app/browser/tables.rs`). A folder without one draws materials without them, the Log says so, and an object is drawn by Studio alone.
 - The first run goes on past the zeroes, so it finds nearly all its bytes at once. A reader whose second place is written at its first asks twice.
 - Outside `DiscBytes::read` such a read is an error that names the offset.
+- A reader that follows links through what it read asks `DiscBytes::lacks` first: a chain of zeroes may have no end.
 - A command that needs a take of a sound waits for it (`Mixes::waiting`), and is run again each frame until the take is in.
 - Bytes come in parts of 64 KiB and are kept up to `max_kept_bytes` (32 MiB in the 512 MiB module). The ones used longest ago go first. A read that needs more than that says so.
 - Two reads run in a frame at most, so a list of thumbnails fills in while the page answers.
@@ -244,7 +245,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 
 | Part | Why not in the browser | Instead |
 |---|---|---|
-| The level's art as the game draws it | the live light is the game's world, which the page does not read, and the page does not load the level's own sky, decals and plants ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with the models of its placements as far as 96 MiB go, and marks for the rest |
+| The level's art as the game draws it | the live light is the game's world, which the page does not read ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
 | Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |

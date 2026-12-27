@@ -22,6 +22,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::mem::take;
 use std::sync::Arc;
 
+use level_objects::ShadowGround;
 use map::TagId;
 use native_render::gpu::Image;
 use native_render::load;
@@ -45,6 +46,8 @@ const PICTURES: usize = 64 << 20;
 /// The most that is kept of the level for the light of what stands in it: its
 /// floors, their lightmap pages and their smallest base maps.
 const FLOORS: usize = 64 << 20;
+/// The most that is kept of it for their shadows to fall on.
+const GROUND: usize = 32 << 20;
 
 /// The structures of a level whose materials are read take no more than this:
 /// while they are, there is one of them again with all its vertices have.
@@ -133,6 +136,15 @@ impl Reading {
     }
 }
 
+/// What is kept of the level for the objects that stand in it.
+#[derive(Default)]
+pub(super) struct Floors {
+    /// What lights them, or nothing where it takes too much.
+    pub(super) lights: LevelLights,
+    /// What their shadows fall on, or none where it takes too much.
+    pub(super) ground: Option<ShadowGround>,
+}
+
 enum Work {
     Reading(Box<Reading>),
     /// All there is of it is in the picture.
@@ -148,8 +160,8 @@ pub(super) struct LevelArt {
     /// opened.
     of: (u64, u64),
     work: Option<Work>,
-    /// What lights its objects, until they take it.
-    floors: Option<LevelLights>,
+    /// What its objects need of it, until they take it.
+    floors: Option<Floors>,
 }
 
 /// How many of `sizes` one run decodes.
@@ -396,10 +408,16 @@ impl Reading {
         Art::Level { loads, surface: Arc::clone(&self.surface) }
     }
 
-    /// The floors of `loads`, or none when they take too much.
-    fn floors(&self, loads: &[NativeLoad]) -> LevelLights {
+    /// What the objects need of `loads`, as far as it fits.
+    fn floors(&self, loads: &[NativeLoad]) -> Floors {
         let bytes = self.page_bytes + self.shapes.iter().map(Shape::bytes).sum::<usize>();
-        if bytes > FLOORS { LevelLights::default() } else { LevelLights::of(loads) }
+        let worlds = || loads.iter().map(NativeLoad::world);
+        // A place and a normal a vertex, and the triangles.
+        let ground: usize = worlds().map(|w| w.vertices.len() * 24 + w.indices.len() * 4).sum();
+        Floors {
+            lights: if bytes > FLOORS { LevelLights::default() } else { LevelLights::of(loads) },
+            ground: (ground <= GROUND).then(|| ShadowGround::of(worlds())),
+        }
     }
 }
 
@@ -468,8 +486,13 @@ impl App {
         }
     }
 
-    pub(super) fn take_level_floors(&mut self) -> LevelLights {
+    pub(super) fn take_level_floors(&mut self) -> Floors {
         self.level_art.floors.take().unwrap_or_default()
+    }
+
+    /// Whether all there is of the level's art is in the picture.
+    pub(super) fn level_art_read(&self) -> bool {
+        matches!(self.level_art.work, Some(Work::Done))
     }
 
     /// Why the level's plain colours cannot be shown, when they cannot.

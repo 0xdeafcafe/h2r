@@ -5,7 +5,8 @@
 //!
 //! ```text
 //!  App::read_level_art ─> Art ──────┬> LevelPicture::draw ─┐ colour, depth
-//!  App::read_level_objects ─> Lit ───┘                      │
+//!  App::read_level_objects ─> Lit ───┤                      │
+//!  App::read_level_scenery ─> Scenery┘                      │
 //!  Session ─> grey triangles, collision, nav ───────────────┴> Viewport ─> TextureId
 //! ```
 //!
@@ -38,6 +39,8 @@ use scenario_edit::native_view::{Lighting, NativeLoad, render_camera};
 use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear, lock};
 use sky_edit::Veils;
 use timeline::host_clock::Instant;
+
+use crate::app::level_scenery::Scenery;
 
 use super::desk::Desk;
 use super::edited_surface::EditedSurface;
@@ -74,6 +77,8 @@ pub(crate) struct Land<'a> {
     pub(crate) art: Option<Art>,
     /// The objects that stand in it, as far as they are read.
     pub(crate) objects: Option<Arc<Mutex<Lit>>>,
+    /// Its sky, its fog and what lies on it, as far as they are read.
+    pub(crate) scenery: Scenery,
     /// It is shown in light, not in its plain colours.
     pub(crate) lit: bool,
     /// The blocks of the ground that changed since they were drawn last.
@@ -373,13 +378,25 @@ impl Open {
             ..LevelLook::default()
         };
         let objects = land.objects.as_ref().filter(|_| look.objects);
+        // The layers `level-view` draws in each look, in its order. The sky
+        // that is worn stands in for the level's in every look here.
+        let there = &land.scenery;
+        let worn_sky = own.is_some_and(|own| own.sky.is_some());
+        let decals = there.decals.as_ref().filter(|_| look.world && baked);
+        let plants = there.plants.as_ref().filter(|_| look.world && baked);
+        let sky = there.sky.as_ref().filter(|_| look.sky && !worn_sky && camera.ortho.is_none());
+        let haze = there.fog.as_ref().filter(|_| look.fog && baked);
         let mut scene: Vec<SharedScene> = Vec::new();
+        scene.extend(decals.map(|decals| Arc::clone(decals) as SharedScene));
+        scene.extend(plants.map(|plants| Arc::clone(plants) as SharedScene));
         scene.extend(objects.map(|lit| Arc::clone(lit) as SharedScene));
+        scene.extend(sky.map(|sky| Arc::clone(sky) as SharedScene));
+        scene.extend(haze.map(|haze| Arc::clone(haze) as SharedScene));
         let level = Level {
             worlds: &worlds,
             objects: objects.is_none().then_some(&models),
             collision: desk.session.collision(),
-            fog: self.vp.atmosphere().view_fog,
+            fog: there.view_fog,
             camera: level_picture::camera(camera, size),
             dressing: None,
             air: None,
@@ -387,6 +404,21 @@ impl Open {
         };
         let drawn = self.picture.draw(ctx, level, &look, size);
         *gaps = drawn.gaps;
+        gaps.extend(there.missing.iter().cloned());
+        gaps.extend(decals.map(|decals| lock(decals).gaps()).unwrap_or_default());
+        gaps.extend(haze.map(|haze| lock(haze).gaps()).unwrap_or_default());
+        if let Some(plants) = plants.map(|plants| lock(plants)) {
+            gaps.extend(plants.gaps());
+            if plants.is_compiling() {
+                crate::perf::keep_drawing("the level's plants compile");
+            }
+        }
+        if let Some(sky) = sky.map(|sky| lock(sky)) {
+            gaps.extend(sky.gaps());
+            if sky.is_compiling() {
+                crate::perf::keep_drawing("the level's sky compiles");
+            }
+        }
         if let Some(lit) = objects.map(|lit| lock(lit)) {
             gaps.extend(lit.gaps());
             if lit.is_compiling() {

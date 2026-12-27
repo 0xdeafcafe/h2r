@@ -141,6 +141,16 @@ pub fn decode<R: Read + Seek>(
     shared
 }
 
+/// The screen fog's ramp ([`NativeLoad::fog_ramp`]) with no material read.
+pub fn fog_ramp<R: Read + Seek>(map: &mut Map<R>, files: &mut ResourceFiles, palette: Option<&ScenePalette>) -> Result<Image, String> {
+    let library = tags_material::ShaderLibrary::read(map).map_err(|_| "ramp_unread")?;
+    let datum = |offset| library.rasterizer_datum(offset);
+    let (bitmap, default) = (datum(tags_material::RASTERIZER_BITMAP_14), datum(tags_material::RASTERIZER_DEFAULT));
+    let mut images = StageImages::new();
+    let ramp = layers_load::fog_ramp(map, files, &mut images, &mut ScenePalette::decoder(palette), bitmap, default)?;
+    images.remove(&(ramp, 0)).ok_or_else(|| "ramp_image: not decoded".to_owned())
+}
+
 /// The parts of `world` that `keep` takes by themselves and their material,
 /// with only the vertices and the indices they are drawn from; those of
 /// `World::program_vertices` too with `programs`.

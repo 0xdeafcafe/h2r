@@ -7,9 +7,9 @@ use frame_types::{RenderCamera, Slot};
 use level_frame::SceneLayer;
 use level_objects::decals::HostDecals;
 use native_render::Stage;
-use scenario_edit::{MapSource, scene};
+use scenario_edit::MapSource;
 
-use crate::scene::{Tables, open, target};
+use crate::scene::{Files, Tables, files, target};
 
 /// The decals of the open level.
 pub struct Decals(HostDecals);
@@ -20,10 +20,23 @@ impl Decals {
         source: &MapSource,
         tables: &Tables,
     ) -> Result<Self, String> {
+        Self::of(ctx, files(source)?, tables)
+    }
+
+    /// Reads the tags [`Self::of`] walks ([`HostDecals::touch`]).
+    pub fn touch((map, _): &mut Files) -> Result<(), String> {
+        HostDecals::touch(map)
+    }
+
+    /// The decals of the open map `map`, whose raw pointers select `files`.
+    pub fn of(
+        ctx: &gfx::GfxContext,
+        (map, files): Files,
+        tables: &Tables,
+    ) -> Result<Self, String> {
         let offset = tables.decal_offset.clone()?;
-        let files = scene::resource_files(source);
         let target = target(&ctx.device);
-        HostDecals::load(open(source)?, files, offset, &target, &ctx.queue).map(Self)
+        HostDecals::load(map, files, offset, &target, &ctx.queue).map(Self)
     }
 
     /// What of them is not drawn, each named.
