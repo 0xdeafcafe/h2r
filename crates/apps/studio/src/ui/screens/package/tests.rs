@@ -254,7 +254,11 @@ fn what_an_ai_noted_is_read_put_right_and_taken_away() {
     page("package-ai-notes", |h, app| {
         app.assistants.change_notes("mine", By::Assistant, &[NoteEdit::Add("The red base is called Alpha".into())]).unwrap();
         frames(h, app, 2);
-        let tab = h.scene.items.iter().find(|i| i.label.starts_with("AI notes")).map(|i| i.label.clone()).expect("the pane has a tab");
+        // The text on this tab includes the number of notes, which changes below.
+        let tab = h.scene.items.iter()
+            .find(|i| i.label.starts_with("AI notes"))
+            .and_then(|i| i.label.find("###").map(|at| i.label[at..].to_owned()))
+            .expect("the pane has a tab");
         press(h, app, &tab, Button::Left);
         h.screenshot(app, 3, &std::env::temp_dir().join("studio-package-shots").join("package-ai-notes.png")).unwrap();
         // A new one is typed, and kept once the field is left.
