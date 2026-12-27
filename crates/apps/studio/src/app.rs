@@ -65,6 +65,7 @@ pub(crate) mod new_map;
 pub(crate) mod replaced_map;
 pub mod notices;
 pub(crate) mod share_map;
+pub mod xbox;
 pub mod structure;
 pub mod history;
 pub(crate) mod restore;
@@ -1359,6 +1360,8 @@ pub struct App {
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
     sharing: share_map::Sharing,
+    /// The level made for the original Xbox.
+    pub(crate) xbox: xbox::Xbox,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New scenario, a
@@ -1791,6 +1794,7 @@ impl App {
             new_map_error: None,
             new_map_written: None,
             sharing: Default::default(),
+            xbox: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: Default::default(),

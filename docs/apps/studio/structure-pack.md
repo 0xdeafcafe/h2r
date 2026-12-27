@@ -613,7 +613,7 @@ as do the pieces of a block-out.
 | Studio: live edits to a game on another machine | Refused, over the lab and over `tcp://` | `Play::map_refusal` |
 | `h2 lab put` | Refused | `h2-lab-client/src/client.rs` |
 | `h2 lab sync` | Refused when a file in any commit it would send is marked | `transfer::check_marks` |
-| The player's own headset or Xbox | Allowed, with the mark | `Way::OwnDevice` |
+| The player's own headset or Xbox | Allowed, with the mark; an export for the original Xbox has it in the words beside the map ([xbox-export.md](xbox-export.md)) | `Way::OwnDevice` |
 | Save and Save as on this machine | Allowed, with the mark | `App::save_map_as` |
 
 A `tcp://` game counts as the player's own when it is on this machine (a

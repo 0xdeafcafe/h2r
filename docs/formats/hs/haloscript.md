@@ -424,7 +424,10 @@ in the executable (`Builtin::is_host`, evaluator 0), so the compiler resolves
 it by name like any builtin, and the VM runs it only through a Rust body
 bound by name, never through the guest. The game's script runtime
 (`engine::hs_runtime`), Studio's script editor and `h2 scripts` build their
-builtin table with them.
+builtin table with them. `Scenario::without_host_builtins`
+(`crates/formats/hs/src/without_host.rs`) puts a value in the place of each
+call of one, for a map that goes to the original game
+([xbox-export.md](../../apps/studio/xbox-export.md)).
 
 | Call | Parameters (degrees, hours, seconds) | Effect on the render-only live sun, its clock and the clouds |
 |---|---|---|

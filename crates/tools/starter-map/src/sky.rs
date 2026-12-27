@@ -23,7 +23,7 @@ use content_kit::stage::layout::{Dome, DomeFog, Lights, Sun};
 use content_kit::stage::texture::Image;
 use map::{Map, ResourceFile};
 use serde::{Deserialize, Serialize};
-use sky_edit::{Art, Cut, Panorama, Pictures, Ramp, Ramps, Sky};
+use sky_edit::{Art, Cut, Kind, Layer, Panorama, Pictures, Ramp, Ramps, Sky};
 use skybox::{Cutter, Files, Held};
 use tag_repo_build::extract::{MapSource, SharedFiles};
 use tags::repo::TagSource;
@@ -420,6 +420,32 @@ pub fn from_package(sources: &Path, eye: [f32; 3]) -> Result<Option<Dressed>> {
         out.pieces = Some(Arc::new((sky, loaded.files)));
     }
     Ok(Some(out))
+}
+
+/// The dome's picture as a build stores it, and as it is with the clouds
+/// painted that stand back for the ones with depth: for a game that has none
+/// with depth. Nothing for a sky that has no such clouds.
+pub fn with_clouds_painted(sources: &Path) -> Result<Option<[Vec<u8>; 2]>> {
+    let Some(sky) = read(sources)? else { return Ok(None) };
+    let Some(whole) = all_painted(&sky) else { return Ok(None) };
+    let loaded = load(sources, &sky);
+    let stored = |sky: &Sky| {
+        // The picture is the same from anywhere.
+        let dressed = dress(sky, &loaded, [0.0; 3], ROWS)?;
+        content_kit::stage::sky::stored(&dressed.dome.picture).map_err(|e| Error::Sky(e.to_string()))
+    };
+    Ok(Some([stored(&sky)?, stored(&whole)?]))
+}
+
+/// `sky` with every cloud painted, when some stand back.
+fn all_painted(sky: &Sky) -> Option<Sky> {
+    let stands_back = |layer: &Layer| layer.hidden && matches!(layer.kind, Kind::Clouds(_));
+    if sky.depth.is_empty() || !sky.layers.iter().any(stands_back) {
+        return None;
+    }
+    let mut out = Sky { depth: String::new(), ..sky.clone() };
+    out.layers.iter_mut().filter(|l| stands_back(l)).for_each(|l| l.hidden = false);
+    Some(out)
 }
 
 /// Writes down in `sources` what the map was built with, or that it wore no

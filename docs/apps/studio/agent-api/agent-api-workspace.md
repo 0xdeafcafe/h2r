@@ -735,7 +735,8 @@ The [Changes page](../design/changes.md) without the window
 counts, with the checks run and skipped. The footer counts errors and
 warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
-returns all severities.
+returns all severities. With the source `xbox` the rows are those of the
+check for the original console, while it is on ([xbox-export.md](../xbox-export.md)).
 
 Rows identify their source,
 severity and target, and may identify an asset, field or tool to open.
