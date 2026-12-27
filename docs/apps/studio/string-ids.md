@@ -93,10 +93,13 @@ merges when the name typed is one the map has.
 The index of uses (`TagDoc::string_uses`) reads every string ID field of
 every tag with data in the map, nested lists included. It is kept until a
 write lands on one of the fields or list counts it read, or the shape of the
-document changes. A form counts a few milliseconds of it a frame
-(`TagDoc::string_uses_soon`), so the numbers come in shortly after a level
-opens, and the last ones stand while they are counted again. Tags whose data
-is in a shared map are not read; `unread` counts them.
+document changes. The window never reads the level: a thread counts over a
+copy of the document (`TagDoc::string_uses_kept`). So the list under a field
+and **String IDs** open in the frame that asks for them, draw only the rows
+in view, and fill in the uses once they are counted; the last ones stand
+while they are counted again. A rename waits for the count, since it changes
+what the count lists. Tags whose data is in a shared map are not read;
+`unread` counts them.
 
 A rename and a merge are one undo step each, all of it or none, with the
 name added in the same step. The step belongs to no single tag when it

@@ -126,7 +126,7 @@ fn list(app: &mut App, p: &P) -> Reply {
     };
     let (offset, limit) = page(p)?;
     let doc = app.shown_tags();
-    let found = names::names(doc, &asked);
+    let found = names::names(doc, &asked, &doc.string_uses());
     let yours = doc.new_strings().len();
     Ok(json!({
         "game": names::count(doc) - yours,

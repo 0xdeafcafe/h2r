@@ -392,8 +392,8 @@ struct Loaded {
     by_id: HashMap<TagId, usize>,
     /// Group → (parent, grandparent), for reference filters.
     parents: HashMap<FourCC, [Option<FourCC>; 2]>,
-    strings: Vec<Option<String>>,
-    string_ids: HashMap<String, u32>,
+    strings: Arc<Vec<Option<String>>>,
+    string_ids: Arc<HashMap<String, u32>>,
     /// String IDs added, after the map's own.
     new_strings: Vec<String>,
     /// Virtual address of `meta[0]`.
@@ -753,8 +753,8 @@ impl TagDoc {
     }
 
     /// A worker's read view of the current tag values, including unsaved
-    /// edits and grown blocks. The file's immutable metadata and BSP bytes
-    /// are shared; a later write changes only the editor's overlay.
+    /// edits and grown blocks. The file's immutable metadata, BSP bytes and
+    /// strings are shared; a later write changes only the editor's overlay.
     pub(super) fn search_snapshot(&self) -> Self {
         let mut snapshot = Self::new(self.registry);
         snapshot.loaded = self.loaded.clone();
@@ -870,8 +870,8 @@ impl TagDoc {
             tags,
             by_id,
             parents,
-            strings,
-            string_ids,
+            strings: Arc::new(strings),
+            string_ids: Arc::new(string_ids),
             new_strings: Vec::new(),
             base,
             meta: Arc::new(meta),

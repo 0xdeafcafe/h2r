@@ -420,8 +420,6 @@ pub struct PanelState {
     text: HashMap<(TagId, u32), String>,
     /// The string ID field being typed in, and its list.
     typing: crate::ui::kit::string_id::Typing,
-    /// What uses each name, and the frame it was asked in ([`string_id`]).
-    uses: (usize, Option<Arc<crate::app::string_ids::Index>>),
     /// What each list has picked, searched and scrolled to, by the address
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,

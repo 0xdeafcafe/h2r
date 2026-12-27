@@ -4,6 +4,10 @@
 //! everywhere** ([`Change`]), which says which fields change, what keeps the
 //! old name and what would break, before anything does. A name the level
 //! has already is joined.
+//!
+//! What uses each name is counted on another thread
+//! ([`TagDoc::string_uses_kept`]): the window opens at once and the uses
+//! fill in.
 
 use std::collections::BTreeSet;
 
@@ -24,11 +28,13 @@ use super::kit::words::paragraph;
 use super::library::grouped;
 use super::tags::{class, go_to};
 use crate::app::frame::plural;
-use crate::app::string_ids::{self as names, Ask, Asked, Field, Name, Only, Origin, Plan};
+use crate::app::string_ids::{self as names, Ask, Asked, Field, Index, Kept, Name, Only, Origin, Plan};
 use crate::app::{Action, App, TagAction, TagDoc, tag_tree};
 use crate::fields::row::kind_name;
 use crate::theme;
 
+/// What the window says where the uses are not counted yet.
+const COUNTING: &str = "Counting what uses each string";
 const LIST: &str = "String IDs###string-ids";
 const CHANGE: &str = "###string-ids-rename";
 /// How wide the picked name's side is.
@@ -68,9 +74,22 @@ struct List {
     show: bool,
     names: Vec<Name>,
     /// What `names` was read for.
-    read: Option<(u64, String, usize, Option<(usize, bool)>)>,
+    read: Option<Read>,
+    /// What the name shown joins, in words, and what it was worked out from.
+    joins: Option<((u64, u64, String), String)>,
     /// What is typed for a new one.
     new: String,
+}
+
+/// What a list of names depends on: the document's edits, the count of what
+/// uses each, and what is asked for.
+#[derive(PartialEq)]
+struct Read {
+    rev: u64,
+    turn: u64,
+    find: String,
+    which: usize,
+    sorted: Option<(usize, bool)>,
 }
 
 /// Names to give another, and what is typed for it.
@@ -78,7 +97,7 @@ struct Change {
     from: Vec<String>,
     to: String,
     /// What that does, and what it was worked out from.
-    plan: Option<((u64, String), Result<Plan, String>)>,
+    plan: Option<((u64, u64, String), Result<Plan, String>)>,
 }
 
 impl Change {
@@ -100,13 +119,15 @@ impl List {
             show: true,
             names: Vec::new(),
             read: None,
+            joins: None,
             new: String::new(),
         }
     }
 
-    /// List the names again where the level, or what is asked, changed.
-    fn refresh(&mut self, doc: &TagDoc) {
-        let now = (doc.rev(), self.find.clone(), self.which, self.sorted);
+    /// List the names again where the level, its uses or what is asked
+    /// changed.
+    fn refresh(&mut self, doc: &TagDoc, uses: &Kept) {
+        let now = Read { rev: doc.rev(), turn: uses.turn(), find: self.find.clone(), which: self.which, sorted: self.sorted };
         if self.read.as_ref() == Some(&now) {
             return;
         }
@@ -116,10 +137,15 @@ impl List {
             used: (self.which == 3).then_some(false),
             by_uses: false,
         };
-        self.names = names::names(doc, &asked);
+        self.names = match &uses.index {
+            Some(index) => names::names(doc, &asked, index),
+            // Nothing is known to be unused yet.
+            None if self.which == 3 => Vec::new(),
+            None => names::names(doc, &asked, &Index::default()),
+        };
         sort(&mut self.names, self.sorted);
         self.from = None;
-        let typed = self.read.replace(now).is_some_and(|(_, find, ..)| find != self.find);
+        let typed = self.read.replace(now).is_some_and(|was| was.find != self.find);
         // Return uses what is typed for, not what was picked before.
         if typed {
             self.picked.clear();
@@ -210,16 +236,29 @@ fn to_join(list: &List) -> Option<Change> {
     Some(Change::new(list.picked.iter().cloned().collect(), to))
 }
 
-/// Draw the dialog that is open, if one is.
+/// Draw the dialog that is open, if one is. One asked for in this frame
+/// opens in it.
 pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec<Action>) {
+    for action in actions.extract_if(.., |a| matches!(a, Action::StringIds(_))) {
+        if let Action::StringIds(ask) = action {
+            app.string_ids_asked = Some(ask);
+        }
+    }
     match app.string_ids_asked.take() {
         Some(Ask::Show { name, field }) => *st = StringIds { list: Some(List::new(name, field)), change: None },
         Some(Ask::Rename(name)) => *st = StringIds { list: None, change: Some(Change::new(vec![name.clone()], name)) },
         None => {}
     }
+    if st.change.is_none() && st.list.is_none() {
+        return;
+    }
+    let uses = app.shown_tags().string_uses_kept();
+    if uses.counting {
+        crate::perf::keep_drawing("string uses");
+    }
     if let Some(mut change) = st.change.take() {
         let mut named = None;
-        if rename(ui, app, &mut change, &mut named) {
+        if rename(ui, app, &uses, &mut change, &mut named) {
             st.change = Some(change);
         } else if let (Some(list), Some(name)) = (&mut st.list, named) {
             list.turn_to(name);
@@ -228,7 +267,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
     }
     let Some(mut list) = st.list.take() else { return };
     let mut want = true;
-    controls::dialog(ui, LIST, &mut want, [760.0, 440.0], [860.0, 600.0], || body(ui, app, &mut list, &mut st.change, actions));
+    controls::dialog(ui, LIST, &mut want, [760.0, 440.0], [860.0, 600.0], || body(ui, app, &uses, &mut list, &mut st.change, actions));
     // The rename asked for stands in its place until it is done.
     if want || st.change.is_some() {
         st.list = Some(list);
@@ -236,10 +275,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut StringIds, actions: &mut Vec
 }
 
 /// The dialog's body. Whether it is done.
-fn body(ui: &Ui, app: &mut App, list: &mut List, change: &mut Option<Change>, actions: &mut Vec<Action>) -> bool {
+fn body(ui: &Ui, app: &mut App, uses: &Kept, list: &mut List, change: &mut Option<Change>, actions: &mut Vec<Action>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = ui.content_region_avail();
-    list.refresh(app.shown_tags());
+    list.refresh(app.shown_tags(), uses);
 
     // What is listed, and what can be done to it.
     let appearing = ui.is_window_appearing();
@@ -287,10 +326,10 @@ fn body(ui: &Ui, app: &mut App, list: &mut List, change: &mut Option<Change>, ac
     let mut use_it = !appearing && !boxed && ui.io().want_text_input() && returned(ui);
     head(ui, list, left);
     ui.set_cursor_screen_pos([x, top + size::BAND]);
-    scroll(ui, "##string-ids-list", [left, tall - size::BAND], || use_it |= rows(ui, list, boxed));
+    scroll(ui, "##string-ids-list", [left, tall - size::BAND], || use_it |= rows(ui, uses, list, boxed));
     ui.set_cursor_screen_pos([x + left + space::WORD, top]);
     let mut gone = None;
-    scroll(ui, "##string-ids-side", [SIDE, tall], || gone = side(ui, app.shown_tags(), &list.on));
+    scroll(ui, "##string-ids-side", [SIDE, tall], || gone = side(ui, app.shown_tags(), uses, list));
     if let Some((tag, path)) = gone {
         go_to(app, tag, &path, actions);
         return true;
@@ -333,9 +372,13 @@ fn head(ui: &Ui, list: &mut List, width: f32) {
 
 /// The list's rows, `boxed` while the keys are another box's. Whether a
 /// name was double clicked.
-fn rows(ui: &Ui, list: &mut List, boxed: bool) -> bool {
+fn rows(ui: &Ui, uses: &Kept, list: &mut List, boxed: bool) -> bool {
     if list.names.is_empty() {
         let room = ui.content_region_avail();
+        if list.which == 3 && uses.index.is_none() {
+            feedback::empty(ui, "string-ids-counting", Icon::Search, COUNTING, "Those that nothing uses are listed once it is done", None, room);
+            return false;
+        }
         feedback::empty(ui, "string-ids-none", Icon::Search, "No string has those words", "New makes one", None, room);
         return false;
     }
@@ -355,7 +398,7 @@ fn rows(ui: &Ui, list: &mut List, boxed: bool) -> bool {
     }
     for i in clip.iter() {
         let n = &list.names[i];
-        let used = grouped(n.uses);
+        let used = uses.index.as_ref().map(|_| grouped(n.uses)).unwrap_or_default();
         let cells = [n.text.as_str(), from_words(n.from), &used];
         let touch = row::table_row_with(ui, &format!("string-ids-{:08x}", n.value), Some(Icon::Label), &COLUMNS, &cells, list.picked.contains(&n.text), true, None);
         if touch.clicked {
@@ -375,7 +418,8 @@ fn rows(ui: &Ui, list: &mut List, boxed: bool) -> bool {
 
 /// The name shown: what it joins, and every place that uses it. The place
 /// that was pressed.
-fn side(ui: &Ui, doc: &TagDoc, name: &str) -> Option<(TagId, String)> {
+fn side(ui: &Ui, doc: &TagDoc, uses: &Kept, list: &mut List) -> Option<(TagId, String)> {
+    let name = list.on.as_str();
     let [x, y] = ui.cursor_screen_pos();
     let [w, h] = ui.content_region_avail();
     fill(&theme::paint(), [x - space::WORD, y], [x - space::WORD + 1.0, y + h], t::LINE);
@@ -388,10 +432,18 @@ fn side(ui: &Ui, doc: &TagDoc, name: &str) -> Option<(TagId, String)> {
         let _bold = theme::push_bold(ui);
         text(ui, &theme::paint(), x + space::EDGE, y, size::BAND, w - 2.0 * space::EDGE, t::TEXT, name);
     }
-    let index = doc.string_uses();
-    let uses = index.uses(value);
     ui.set_cursor_screen_pos([x + space::EDGE, y + size::BAND]);
-    paragraph(ui, &joins(doc, uses), t::LABEL, w - 2.0 * space::EDGE);
+    let Some(index) = &uses.index else {
+        paragraph(ui, COUNTING, t::DIM, w - 2.0 * space::EDGE);
+        return None;
+    };
+    let uses = index.uses(value);
+    let now = (doc.rev(), index.turn, name.to_owned());
+    if list.joins.as_ref().is_none_or(|(of, _)| *of != now) {
+        list.joins = Some((now, joins(doc, uses)));
+    }
+    let joined = list.joins.as_ref().map_or("", |(_, words)| words);
+    paragraph(ui, joined, t::LABEL, w - 2.0 * space::EDGE);
     let at = ui.cursor_screen_pos()[1];
     end_at(ui, [x, at + space::WORD]);
     if uses.len() > 1 {
@@ -475,7 +527,7 @@ fn changed(ui: &Ui, doc: &TagDoc, plan: &Plan, room: [f32; 2]) {
 
 /// **Rename it everywhere**. Whether it is still open; `named` is the name
 /// they have once it was done.
-fn rename(ui: &Ui, app: &mut App, ask: &mut Change, named: &mut Option<String>) -> bool {
+fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Option<String>) -> bool {
     /// What stands under the list: the foot.
     const UNDER: f32 = space::WORD + size::DIALOG_BUTTON[1];
     let mut want = true;
@@ -494,14 +546,22 @@ fn rename(ui: &Ui, app: &mut App, ask: &mut Change, named: &mut Option<String>) 
 
         let typed = ask.to.trim();
         let doc = app.shown_tags();
-        let now = (doc.rev(), typed.to_owned());
-        if ask.plan.as_ref().is_none_or(|(of, _)| *of != now) {
+        let now = (doc.rev(), uses.turn(), typed.to_owned());
+        if uses.counting {
+            // It would leave out what the last edit added.
+            ask.plan = None;
+        } else if ask.plan.as_ref().is_none_or(|(of, _)| *of != now) {
             ask.plan = Some((now, plan(doc, &ask.from, typed)));
         }
         let made = ask.plan.as_ref().map(|(_, made)| made);
         let same = !many && typed == ask.from[0];
         let mut off = None;
         match made {
+            None => {
+                off = Some("What uses the string is still being counted");
+                let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
+                feedback::empty(ui, "string-ids-rename-counting", Icon::Search, COUNTING, "The fields that change are listed here", None, room);
+            }
             Some(Ok(plan)) => {
                 feedback::message(ui, Level::Info, &changes(plan), w);
                 for warning in &plan.warnings {

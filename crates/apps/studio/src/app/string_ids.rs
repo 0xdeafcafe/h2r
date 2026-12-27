@@ -9,8 +9,9 @@
 //!
 //! - [`Index`] is every string ID field of every tag that has a name, kept
 //!   in the document until an edit writes one of them
-//!   ([`TagDoc::string_uses`]). A form counts them a slice of a frame at a
-//!   time ([`TagDoc::string_uses_soon`]).
+//!   ([`TagDoc::string_uses`]). A level has thousands of tags to read, so
+//!   the window never waits for it: it counts on a thread of its own, and
+//!   what is shown fills in ([`TagDoc::string_uses_kept`]).
 //! - [`names`] lists the map's names, [`plan`] works out a rename or a
 //!   merge with nothing changed, and [`App::string_apply`] runs it.
 //! - The game finds some lists' entries by binary search over their string
@@ -18,7 +19,7 @@
 //!   names puts its list back in order in the same step ([`keep_order`]).
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 
 use map::TagId;
 use serde_json::{Value, json};
@@ -105,7 +106,30 @@ pub struct Index {
     pub turn: u64,
 }
 
+/// How often this thread read a whole level for its names' uses: what the
+/// tests hold the window's thread to.
+#[cfg(test)]
+thread_local! {
+    pub(crate) static SCANS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl Index {
+    fn build(doc: &TagDoc) -> Self {
+        #[cfg(test)]
+        SCANS.with(|n| n.set(n.get() + 1));
+        let mut index = Self::default();
+        let mut walk = Walk { doc, named: HashMap::new(), index: &mut index };
+        for t in doc.tags() {
+            if matches!(t.access, Access::None(_)) {
+                walk.index.unread += 1;
+            } else if let Some(layout) = doc.layout(t.id) {
+                walk.element(t.id, t.address, layout, "", 0);
+            }
+        }
+        index.reads.sort_unstable();
+        index
+    }
+
     pub fn uses(&self, value: u32) -> &[Use] {
         self.uses.get(&value).map_or(&[], Vec::as_slice)
     }
@@ -124,57 +148,88 @@ impl Index {
 /// (`TagDoc::string_uses_cache`).
 #[derive(Default)]
 pub struct Counting {
-    /// The last whole count.
+    /// The last count.
     done: Option<Arc<Index>>,
     /// Whether it is of the document as it stands.
     fresh: bool,
-    /// The count on its way, and the tags it has read.
-    part: Option<(Index, usize)>,
-    /// The shape of the document that was counted ([`TagDoc::shape_rev`]).
+    /// The count on its way.
+    job: Option<Job>,
+    /// The shape of the document as last seen ([`TagDoc::shape_rev`]), and
+    /// the one whose count came to nothing.
     shape: u64,
+    stuck: Option<u64>,
     turns: u64,
+}
+
+/// A count on a thread of its own, over a copy of the document.
+struct Job {
+    index: Receiver<Index>,
+    shape: u64,
+    /// What was written since it began.
+    since: BTreeSet<(u32, u32)>,
 }
 
 impl Counting {
     /// The document wrote `len` bytes at `address`.
     pub(super) fn wrote(&mut self, address: u32, len: u32) {
-        // The one on its way has no order yet, and may not have come to it.
-        self.part = None;
         self.fresh &= self.done.as_ref().is_some_and(|index| !index.read_at(address, len));
+        if let Some(job) = &mut self.job {
+            job.since.insert((address, len));
+        }
     }
 
-    /// Count on, until `until` or to the end. Whether the last whole count
-    /// is of the document as it stands.
-    fn go_on(&mut self, doc: &TagDoc, until: Option<Instant>) -> bool {
-        if self.shape != doc.shape_rev() {
-            (self.shape, self.fresh, self.part) = (doc.shape_rev(), false, None);
-        }
-        if self.fresh {
-            return true;
-        }
-        let (mut index, mut at) = self.part.take().unwrap_or_default();
-        let mut walk = Walk { doc, named: HashMap::new(), index: &mut index };
-        while let Some(t) = doc.tags().get(at) {
-            at += 1;
-            if matches!(t.access, Access::None(_)) {
-                walk.index.unread += 1;
-            } else if let Some(layout) = doc.layout(t.id) {
-                walk.element(t.id, t.address, layout, "", 0);
-            }
-            if until.is_some_and(|until| Instant::now() >= until) {
-                break;
-            }
-        }
-        if at < doc.tags().len() {
-            self.part = Some((index, at));
-            return false;
-        }
-        index.reads.sort_unstable();
+    fn keep(&mut self, mut index: Index, fresh: bool) {
         self.turns += 1;
         index.turn = self.turns;
-        self.done = Some(Arc::new(index));
-        self.fresh = true;
-        true
+        (self.done, self.fresh, self.job) = (Some(Arc::new(index)), fresh, None);
+    }
+
+    /// Take the count that came in, if one did.
+    fn look(&mut self, shape: u64) {
+        self.fresh &= self.shape == shape;
+        self.shape = shape;
+        let Some(job) = &self.job else { return };
+        match job.index.try_recv() {
+            Ok(index) => {
+                let fresh = job.shape == shape && !job.since.iter().any(|&(at, n)| index.read_at(at, n));
+                self.keep(index, fresh);
+            }
+            Err(TryRecvError::Empty) => {}
+            Err(TryRecvError::Disconnected) => (self.job, self.stuck) = (None, Some(shape)),
+        }
+    }
+
+    fn start(&mut self, doc: TagDoc) {
+        let (tx, index) = mpsc::channel();
+        let run = move || {
+            let _ = tx.send(Index::build(&doc));
+        };
+        match std::thread::Builder::new().name("studio-string-uses".into()).spawn(run) {
+            Ok(_) => self.job = Some(Job { index, shape: self.shape, since: BTreeSet::new() }),
+            Err(_) => self.stuck = Some(self.shape),
+        }
+    }
+}
+
+/// What [`TagDoc::string_uses_kept`] has without counting.
+#[derive(Clone, Default)]
+pub struct Kept {
+    /// The last count, of the document as it stands or as it was.
+    pub index: Option<Arc<Index>>,
+    /// Another is on its way: the uses are not known yet, or are older than
+    /// the last edit.
+    pub counting: bool,
+}
+
+impl Kept {
+    /// How many places use the name `value`, once they are counted.
+    pub fn used(&self, value: u32) -> Option<usize> {
+        self.index.as_ref().map(|i| i.uses(value).len())
+    }
+
+    /// Which count this is: another number, other uses.
+    pub fn turn(&self) -> u64 {
+        self.index.as_ref().map_or(0, |i| i.turn)
     }
 }
 
@@ -294,9 +349,9 @@ pub struct Asked<'a> {
     pub by_uses: bool,
 }
 
-/// The map's names that match, best match first.
-pub fn names(doc: &TagDoc, asked: &Asked) -> Vec<Name> {
-    let index = doc.string_uses();
+/// The map's names that match, best match first, with their uses in
+/// `index`.
+pub fn names(doc: &TagDoc, asked: &Asked, index: &Index) -> Vec<Name> {
     let mut out: Vec<Name> = doc
         .string_matches(asked.query, usize::MAX)
         .matches
@@ -776,20 +831,27 @@ impl TagDoc {
         out
     }
 
-    /// Every use of every name, kept until one of them is written.
+    /// Every use of every name, kept until one of them is written. It reads
+    /// the whole level when they are not counted, so what draws asks
+    /// [`Self::string_uses_kept`].
     pub fn string_uses(&self) -> Arc<Index> {
         let mut count = self.string_uses_cache.borrow_mut();
-        count.go_on(self, None);
+        count.look(self.shape_rev());
+        if !count.fresh {
+            count.keep(Index::build(self), true);
+        }
         count.done.clone().unwrap_or_default()
     }
 
-    /// The last whole count of [`Self::string_uses`], and whether it is of
-    /// the document as it stands. When it is not, the next one goes on for
-    /// `slice`: a level has thousands of tags to read, too many for a frame.
-    pub fn string_uses_soon(&self, slice: Duration) -> (Option<Arc<Index>>, bool) {
+    /// The uses as last counted, at once: where they are not of the
+    /// document as it stands, a thread counts them again.
+    pub fn string_uses_kept(&self) -> Kept {
         let mut count = self.string_uses_cache.borrow_mut();
-        let whole = count.go_on(self, Some(Instant::now() + slice));
-        (count.done.clone(), whole)
+        count.look(self.shape_rev());
+        if self.is_open() && !count.fresh && count.job.is_none() && count.stuck != Some(count.shape) {
+            count.start(self.search_snapshot());
+        }
+        Kept { index: count.done.clone(), counting: count.job.is_some() }
     }
 }
 
@@ -834,6 +896,52 @@ mod tests {
         assert!(count.fresh);
         count.wrote(0x202, 1);
         assert!(!count.fresh);
+    }
+
+    /// A count that comes in after one of its fields was written is shown,
+    /// and counted again; one that did not read what was written stands.
+    #[test]
+    fn a_count_that_was_written_under_is_not_the_last_one() {
+        for (at, fresh) in [(0x100, false), (0x104, true)] {
+            let (tx, index) = mpsc::channel();
+            let mut count = Counting { job: Some(Job { index, shape: 0, since: BTreeSet::new() }), ..Counting::default() };
+            count.look(0);
+            assert!(count.done.is_none() && count.job.is_some(), "nothing came in yet");
+            count.wrote(at, 4);
+            tx.send(Index { reads: vec![(0x100, 4)], ..Index::default() }).unwrap();
+            count.look(0);
+            assert_eq!((count.done.is_some(), count.fresh, count.job.is_some()), (true, fresh, false));
+            count.look(1);
+            assert!(!count.fresh, "another shape is counted again");
+        }
+    }
+
+    /// What draws never reads the level: the uses are counted on another
+    /// thread and come in.
+    #[test]
+    fn asking_for_the_uses_scans_nothing_here() {
+        use crate::app::tag_tests as t;
+        let dir = std::env::temp_dir().join(format!("h2studio-string-uses-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (mut app, ..) = t::app_with_registry(&dir, t::map(), t::names_registry());
+        let set = tag_api::set_field(&app.tags, t::weap_id(), "label", &json!("gunner")).unwrap();
+        app.dispatch(super::super::Action::Tag(set));
+        let before = SCANS.with(std::cell::Cell::get);
+        let first = app.tags.string_uses_kept();
+        assert!(first.counting);
+        let kept = (0..500)
+            .map(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+                app.tags.string_uses_kept()
+            })
+            .find(|kept| !kept.counting)
+            .expect("the count came in");
+        assert_eq!(SCANS.with(std::cell::Cell::get), before, "nothing was read here");
+        let gunner = app.tags.string_id("gunner").unwrap();
+        assert_eq!(kept.used(gunner), Some(1));
+        assert_eq!(app.tags.string_uses().uses(gunner).len(), 1);
+        assert_eq!(SCANS.with(std::cell::Cell::get), before, "and what came in is the count");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
