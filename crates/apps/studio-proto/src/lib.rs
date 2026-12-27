@@ -1221,6 +1221,12 @@ pub mod method {
     pub const ENCOUNTERS_EDIT: &str = "encounters.edit";
     pub const ENCOUNTERS_CHECK: &str = "encounters.check";
     pub const ENCOUNTERS_LIVE: &str = "encounters.live";
+    // The Creature tool: flocks and herds (docs/apps/studio/creatures.md).
+    pub const CREATURE_LIST: &str = "creature.list";
+    pub const CREATURE_KINDS: &str = "creature.kinds";
+    pub const CREATURE_SELECT: &str = "creature.select";
+    pub const CREATURE_EDIT: &str = "creature.edit";
+    pub const CREATURE_TOOL: &str = "creature.tool";
     // The Event tool (docs/apps/studio/events.md).
     pub const EVENTS_LIST: &str = "events.list";
     pub const EVENTS_SELECT: &str = "events.select";

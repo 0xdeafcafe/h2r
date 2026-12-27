@@ -7,7 +7,7 @@
 //! [`CreatureAction::EndGesture`]. [`file`] keeps them in the level's
 //! package, [`life`] has them go about in the World, by [`steer`].
 
-use ::content::creatures_doc::{CREATURE, Flock, MANNERS, Manner, N, Rule, Sink, Source};
+use ::content::creatures_doc::{CREATURE, Flock, MANNERS, MOST, Manner, N, Rule, Sink, Source};
 use scenario_edit::geometry::Vec3;
 use scenario_edit::volumes::Frame;
 
@@ -338,6 +338,17 @@ impl App {
         self.level_file.creatures.unread.as_ref().map(|why| {
             format!("The creatures saved for this level did not open ({why}), so what is changed here could not be saved over them")
         })
+    }
+
+    /// What keeps flock `index` from doing what it says in the game.
+    pub fn flock_faults(&self, index: usize) -> Vec<&'static str> {
+        let flocks = self.session.flocks();
+        let Some(flock) = flocks.get(index) else { return Vec::new() };
+        let mut out = flock.faults(self.session.volumes().map_or(0, |v| v.triggers.len()));
+        if flocks[..index].iter().filter(|f| f.bsp == flock.bsp).count() >= MOST {
+            out.push("Its structure has ten flocks before it, and the game runs no more than that");
+        }
+        out
     }
 
     /// The creatures of the open map, and those to come it names, by name.

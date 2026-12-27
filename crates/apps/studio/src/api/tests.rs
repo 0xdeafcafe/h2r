@@ -47,6 +47,7 @@ mod patches_tests;
 mod bench_tests;
 mod world_tests;
 mod encounters_tests;
+mod creatures_tests;
 mod events_tests;
 mod mix_tests;
 mod names_tests;
@@ -895,6 +896,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::CINEMATIC_FLAG_REMOVE
         | m::CINEMATIC_TITLE_SET
         | m::CINEMATIC_TITLE_REMOVE => cinematic_authoring_tests::setup(api, app, t, name),
+        m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT | m::CREATURE_EDIT | m::CREATURE_TOOL => creatures_tests::level(api, app, t),
         m::ENCOUNTERS_LIST | m::ENCOUNTERS_SELECT | m::ENCOUNTERS_EDIT | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_LIVE => {
             // The invented campaign encounter (two squads, one zone).
             let map = t.path("encounters.map");

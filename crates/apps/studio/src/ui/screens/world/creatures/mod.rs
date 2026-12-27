@@ -68,8 +68,7 @@ fn put_off(app: &App, put: Put) -> Option<&'static str> {
 
 /// How many things keep a flock from doing what it says.
 fn faults(app: &App) -> usize {
-    let volumes = app.session.volumes().map_or(0, |v| v.triggers.len());
-    app.session.flocks().iter().map(|f| f.faults(volumes).len()).sum()
+    (0..app.session.flocks().len()).map(|f| app.flock_faults(f).len()).sum()
 }
 
 impl Hand for Creatures {

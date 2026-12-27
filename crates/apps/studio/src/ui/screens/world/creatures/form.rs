@@ -140,7 +140,7 @@ impl Form {
         let set = |change: Change| Do::Change { flock: f, change, drag: false };
         let drag = |change: Change| Do::Change { flock: f, change, drag: true };
         scroll(ui, "##flock-form", cx.room, || {
-            for fault in flock.faults(cx.app.session.volumes().map_or(0, |v| v.triggers.len())) {
+            for fault in cx.app.flock_faults(f) {
                 land::say(ui, Level::Warning, fault);
             }
             if let Some(name) = self.name(ui, f, &flock.name) {

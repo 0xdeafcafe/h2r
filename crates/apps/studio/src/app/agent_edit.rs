@@ -258,6 +258,7 @@ fn inspection(method: &str) -> bool {
         | m::SCENARIO_LIST | m::SCENARIO_BLOCKS | m::SCENARIO_GET | m::CHECK_RUN
         | m::ENCOUNTERS_LIST | m::ENCOUNTERS_CHECK | m::ENCOUNTERS_SELECT
         | m::EVENTS_LIST | m::EVENTS_SELECT
+        | m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT)
 }
 

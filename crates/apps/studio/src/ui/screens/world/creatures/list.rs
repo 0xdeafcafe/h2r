@@ -57,7 +57,6 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String) {
     end_at(ui, [x, y + size::PANE_TOOLS]);
 
     let flocks = cx.app.session.flocks().to_vec();
-    let volumes = cx.app.session.volumes().map_or(0, |v| v.triggers.len());
     let search = typed.trim().to_owned();
     let found: Vec<usize> =
         (0..flocks.len()).filter(|f| search.is_empty() || find::fits(&format!("{} {}", title(&flocks[*f], *f), note(&flocks[*f])), &search).is_some()).collect();
@@ -74,7 +73,7 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String) {
             for f in found {
                 let (flock, mine) = (&flocks[f], Pick::Flock(f));
                 let (id, words, note) = (format!("flocks-{f}"), title(flock, f), note(flock));
-                let faults = flock.faults(volumes);
+                let faults = cx.app.flock_faults(f);
                 let does = match faults.split_first() {
                     Some((first, [])) => (*first).to_owned(),
                     Some((first, rest)) => format!("{first}. And {} more", count(rest.len(), "thing")),
