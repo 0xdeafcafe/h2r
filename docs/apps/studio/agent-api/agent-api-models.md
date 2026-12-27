@@ -521,6 +521,8 @@ Code: `api/anim/player.rs`.
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
+| `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
+| `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.bumps.read` | `{tag}` | `{coll, phmo, moves, skins, move_materials, skin_materials, bones, off, wrong}` |
 | `model.bumps.make` | `{tag, faces?}` | `{skins, faces, kept}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |

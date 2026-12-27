@@ -309,7 +309,7 @@ impl App {
             tags: self.shown_tags().rev(),
             meshes: self.modeling.session.rev(),
             picks: setup.picks(),
-            off: self.no_bumps_edit(),
+            off: self.model_locked(),
         };
         if let Some((was, bumps)) = &self.model_view.bumps.0
             && *was == of
@@ -319,15 +319,6 @@ impl App {
         let bumps = Arc::new(self.read_bumps(&setup)?);
         self.model_view.bumps.0 = Some((of, bumps.clone()));
         Ok(bumps)
-    }
-
-    /// Why none of it can be changed: it is not the open level's, or Forge
-    /// mode is on (`app::forge_mode`).
-    fn no_bumps_edit(&self) -> Option<String> {
-        if self.forge_mode.on {
-            return Some(format!("Forge mode: {}", crate::app::forge_mode::GEOMETRY));
-        }
-        self.browsing().is_some().then(|| "It is in a map that is only being looked at. Open that map to change what it bumps into".into())
     }
 
     /// The names of the picture's bones. None of a look that draws nothing.
@@ -341,7 +332,7 @@ impl App {
 
     fn read_bumps(&mut self, setup: &Setup) -> Result<Bumps, String> {
         let hlmt = setup.target.hlmt.ok_or("a render model by itself bumps into nothing")?;
-        let mut out = Bumps { off: self.no_bumps_edit(), ..Bumps::default() };
+        let mut out = Bumps { off: self.model_locked(), ..Bumps::default() };
         (out.coll, out.phmo) = (named(self.shown_tags(), hlmt, "collision_model"), named(self.shown_tags(), hlmt, "physics_model"));
         let fields = tag_api::read_tag(self.shown_tags(), hlmt)?["fields"].take();
         let drawn = self.drawn_bones(setup);
@@ -483,7 +474,7 @@ impl App {
     /// Runs `edit` with these skins open to it, and the mesh that was in
     /// edit mode still in it after.
     fn with_skins(&mut self, targets: Vec<MeshTarget>, edit: impl FnOnce(&mut Self) -> Result<(), String>) -> Result<(), String> {
-        if let Some(why) = self.no_bumps_edit() {
+        if let Some(why) = self.model_locked() {
             return Err(why);
         }
         self.sync_modeling();
@@ -522,7 +513,7 @@ impl App {
 
     /// Changes the size or place of shape `body` it moves by.
     pub(crate) fn body_shape(&mut self, phmo: TagId, body: &Body, edit: ShapeEdit) -> Result<(), String> {
-        if let Some(why) = self.no_bumps_edit().or(body.packed.then(|| PACKED.into())) {
+        if let Some(why) = self.model_locked().or(body.packed.then(|| PACKED.into())) {
             return Err(why);
         }
         let (kind, index) = (body.kind, body.index);
@@ -531,7 +522,7 @@ impl App {
 
     /// What shape `body` is made of.
     pub(crate) fn body_material(&mut self, phmo: TagId, body: &Body, material: usize) -> Result<(), String> {
-        if let Some(why) = self.no_bumps_edit() {
+        if let Some(why) = self.model_locked() {
             return Err(why);
         }
         let list = list_of(body.kind).ok_or("no such shape")?;
@@ -541,7 +532,7 @@ impl App {
 
     /// The bone that `body` follows, with every shape of the same body.
     pub(crate) fn body_follows(&mut self, phmo: TagId, body: &Body, node: usize) -> Result<(), String> {
-        if let Some(why) = self.no_bumps_edit() {
+        if let Some(why) = self.model_locked() {
             return Err(why);
         }
         let path = format!("rigid_bodies[{}].node", body.body);

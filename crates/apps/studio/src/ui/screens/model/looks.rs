@@ -219,7 +219,7 @@ impl Table {
             choices: &choices,
             held: HELD,
             menu: Some(&menu),
-            add: Some(("New look", "Makes a look of what the picture shows, and waits for its name", f.off())),
+            add: Some(("New look", "Makes a look of what the picture shows, and waits for its name", f.full())),
         };
         let hit = grid.show(ui, &mut self.cells, [room[0], h]);
         asked = asked.or(from_menu.get());
@@ -394,11 +394,11 @@ impl Table {
         tools(ui, || {
             let look = f.setup.variant.filter(|_| !f.setup.variants.is_empty());
             let none = f.off().or(look.is_none().then_some("It has no look yet"));
-            if Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").key(Bound::Own("Cmd+D")).off(f.off()).show(ui) {
+            if Tool::new("looks-add", Icon::Add, "New look", "Makes a look of what the picture shows, and waits for its name").key(Bound::Own("Cmd+D")).off(f.full()).show(ui) {
                 desk.keep(cx.app, f);
             }
             bar::next(ui);
-            if Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(none).show(ui) {
+            if Tool::new("looks-duplicate", Icon::Duplicate, "Duplicate", "A copy of the look the picture wears, with every chance it has").off(f.full().or(none)).show(ui) {
                 ask = look.map(Ask::Copied);
             }
             bar::next(ui);
@@ -711,7 +711,7 @@ fn rows(ui: &Ui, app: &App, f: &Facts, lines: &[Line], place: Place, asked: &Slo
     if MenuRow::new("look-name", "Rename").does("Types another name for the look").key(Bound::Own("F2")).off(off).show(ui) {
         ask(Ask::Name(n));
     }
-    if MenuRow::new("look-duplicate", "Duplicate").does("A copy of the look, with every chance it has").icon(Icon::Duplicate).off(off).show(ui) {
+    if MenuRow::new("look-duplicate", "Duplicate").does("A copy of the look, with every chance it has").icon(Icon::Duplicate).off(f.full()).show(ui) {
         ask(Ask::Copied(n));
     }
     menu::rule(ui);

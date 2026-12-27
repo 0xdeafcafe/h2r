@@ -158,7 +158,7 @@ pub(crate) fn anim_map_parts(
 }
 
 /// [`anim_map_with`] both, whose stickman has a skin and a shape to move by
-/// ([`solids`]).
+/// ([`solids`]), beside a biped `blank` that names no model.
 pub(crate) fn anim_map_solid() -> Vec<u8> {
     anim_map_all(true, true, &[], true, &|_: &mut defs::Record, _: &[TagId]| ())
 }
@@ -427,7 +427,9 @@ fn anim_map_all(
     let bipd = Defs::builtin().group(FourCC(*b"bipd")).unwrap();
     let object = |set: &mut TagSet, name: &str, hlmt: TagId| {
         let mut r = defs::default_record(bipd);
-        r.set("unit.obje.model", Val::tag(FourCC(*b"hlmt"), hlmt)).unwrap();
+        if hlmt != TagId::NULL {
+            r.set("unit.obje.model", Val::tag(FourCC(*b"hlmt"), hlmt)).unwrap();
+        }
         let root = defs::to_built(bipd, &r, &mut |_| None).unwrap();
         set.add_tag(FourCC(*b"bipd"), name, TagPayload::Built(root)).unwrap()
     };
@@ -450,6 +452,9 @@ fn anim_map_all(
 
     if link {
         object(&mut set, r"invented\stickman", hlmt);
+    }
+    if solid {
+        object(&mut set, r"invented\blank", TagId::NULL);
     }
     set.build().unwrap().0
 }

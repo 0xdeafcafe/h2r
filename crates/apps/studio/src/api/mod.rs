@@ -132,6 +132,7 @@ mod mirror;
 mod model_damage;
 mod model_bumps;
 mod model_looks;
+mod model_start;
 mod try_it;
 pub(crate) mod models;
 mod names;

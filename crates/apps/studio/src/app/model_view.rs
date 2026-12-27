@@ -51,6 +51,7 @@ use super::tag_doc::{BlockOp, TagDoc};
 use super::tag_structure::{self, Command, Op};
 use super::{App, tag_api};
 
+pub(crate) mod blank;
 pub(crate) mod bumps;
 pub mod fitted;
 pub mod looks;
@@ -650,15 +651,29 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
 }
 
 /// [`resolve`] for a tag of `doc`: a copy a package adds, which the map does
-/// not hold, has the shape and the animations of the model it names.
+/// not hold, and a thing given another model than the map file has for it,
+/// have the shape and the animations of the model they name.
 pub(crate) fn resolve_in(doc: &TagDoc, ctx: &Context, tag: TagId) -> Result<Target, String> {
-    if doc.copied(tag).is_none() {
-        return resolve(ctx, tag);
-    }
-    let group = doc.tag(tag).ok_or("no such tag")?.group;
+    let copied = doc.copied(tag).is_some();
+    let group = match doc.tag(tag) {
+        Some(t) => t.group,
+        None if copied => return Err("no such tag".into()),
+        None => return resolve(ctx, tag),
+    };
+    const NONE: &str = "the object names no model (obje.model is null)";
     let hlmt = match &group.0 {
+        b"hlmt" | b"mode" if !copied => return resolve(ctx, tag),
         b"hlmt" => tag,
-        _ => own_health::named(doc, tag, "model").ok_or("the object names no model (obje.model is null)")?,
+        _ if copied => own_health::named(doc, tag, "model").ok_or(NONE)?,
+        _ => {
+            let of = resolve(ctx, tag);
+            match blank::reference(doc, tag, "model") {
+                None => return of,
+                Some(None) => return Err(NONE.into()),
+                Some(Some(hlmt)) if of.as_ref().is_ok_and(|of| of.hlmt == Some(hlmt)) => return of,
+                Some(Some(hlmt)) => hlmt,
+            }
+        }
     };
     let of = resolve(ctx, doc.root_like(hlmt))?;
     Ok(Target { tag, group, hlmt: Some(hlmt), ..of })

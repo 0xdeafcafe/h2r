@@ -7,8 +7,10 @@
 //! of at its left ([`tree`]).
 //!
 //! What it shows is the app's (`app::model_view`), which `model.setup.*`
-//! and `model.damage.*` work on too. Every edit is one step of Undo.
+//! and `model.damage.*` work on too. Every edit is one step of Undo. A thing
+//! with no model yet has the ways to start one there ([`blank`]).
 
+mod blank;
 mod bumps;
 mod clips;
 mod damage;
@@ -94,22 +96,31 @@ struct Facts {
     hurt: Option<Arc<Hurt>>,
     /// Why its looks and its damage can't be changed.
     off: Option<String>,
+    /// Why it takes no look more.
+    full: Option<String>,
 }
 
 impl Facts {
     fn read(app: &mut App, tag: TagId) -> Result<Self, String> {
         let setup = app.model_setup(tag)?;
         if setup.target.hlmt.is_none() {
-            return Ok(Self { tag, off: Some("A render model by itself has no looks".into()), setup, plan: None, hurt: None });
+            let off = Some("A render model by itself has no looks".to_owned());
+            return Ok(Self { tag, off: off.clone(), full: off, setup, plan: None, hurt: None });
         }
         // One whose damage does not read still has its looks.
         let (plan, hurt) = app.model_hurt(tag).ok().unzip();
         let off = app.writable_hlmt(&setup).err();
-        Ok(Self { tag, setup, plan, hurt, off })
+        let full = off.clone().or_else(|| app.no_room_for_a_look(&setup));
+        Ok(Self { tag, setup, plan, hurt, off, full })
     }
 
     fn off(&self) -> Option<&str> {
         self.off.as_deref()
+    }
+
+    /// Why another look can't be made.
+    fn full(&self) -> Option<&str> {
+        self.full.as_deref()
     }
 
     /// The look the picture wears.
@@ -141,6 +152,8 @@ struct Desk {
     fresh: Option<String>,
     /// Why the last edit was not done, until another is.
     refused: Option<String>,
+    /// It was just given its model: what it still needs shows.
+    brought: bool,
     /// The thing that opens next, on its damage.
     hurt_next: Option<TagId>,
     draft: Draft,
@@ -242,6 +255,7 @@ pub(in crate::ui) struct Model {
     bumps: bumps::Bench,
     side: side::Side,
     tree: tree::Tree,
+    blank: blank::Blank,
     clips: clips::Clips,
     port: port::Ports,
     /// Its changes, its links and its history, as every tag has them.
@@ -259,6 +273,11 @@ fn front(app: &App, page: Page) -> bool {
 pub(super) fn free(ui: &Ui) -> bool {
     let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
     !popup && !ui.io().want_text_input() && !keys::steering()
+}
+
+/// The thing in front, while it has nothing to draw yet.
+fn blank_tag(app: &App) -> Option<TagId> {
+    tag::entry(app).map(|t| t.id).filter(|id| app.nothing_to_draw(*id))
 }
 
 impl Model {
@@ -341,7 +360,7 @@ impl Model {
         let (command, alt) = (io.key_ctrl() || io.key_super(), io.key_alt());
         let shaping = self.bench(cx.app) == Bench::Shape;
         if command {
-            if ui.is_key_pressed(Key::D) && f.off.is_none() && !shaping {
+            if ui.is_key_pressed(Key::D) && f.full.is_none() && !shaping {
                 self.desk.keep(cx.app, f);
             }
             return;
@@ -413,7 +432,7 @@ impl Model {
         let new = Button::new("model-new-look", "New from this", "Makes a look of what the picture shows, and waits for its name")
             .icon(Icon::Add)
             .key(Bound::Own("Cmd+D"))
-            .off(f.off());
+            .off(f.full());
         if bar::centred(ui, size::BUTTON, || new.show(ui)) {
             self.desk.keep(cx.app, f);
         }
@@ -581,9 +600,16 @@ impl Screen for Model {
             }
             return;
         }
-        let Ok(f) = facts.as_ref() else { return };
-        self.keys(cx, f);
         let _tight = cx.ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+        let Ok(f) = facts.as_ref() else {
+            let Some(tag) = blank_tag(cx.app) else { return };
+            return match (id, blank::foot(id)) {
+                ("model", _) => blank::tree(cx.ui),
+                (_, Some(words)) => parts::words_in(cx.ui, words),
+                _ => self.blank.side(cx, &mut self.desk, tag),
+            };
+        };
+        self.keys(cx, f);
         match id {
             "model" => self.tree.draw(cx, f, &mut self.desk, &mut self.view),
             "looks" => self.looks.draw(cx, f, &mut self.desk),
@@ -605,6 +631,15 @@ impl Screen for Model {
                     Bench::Bumps => return self.bumps.side(cx, &mut self.desk),
                     _ => {}
                 }
+                // What was just started, or is a copy of yours, says what it lacks.
+                let whole = self.desk.part.is_none() && self.desk.point.is_none();
+                if let Some(hlmt) = f.setup.target.hlmt.filter(|_| whole) {
+                    let tip = Tip::new(tag::bar::REACH_WORDS, "Which levels the edits you save to the model change");
+                    parts::property(cx.ui, "model-reach", tip, "", None, |w| tag::bar::reach(cx.ui, cx.app, &mut cx.studio.tags, hlmt, w));
+                }
+                if whole && bench == Bench::Looks && (self.desk.brought || cx.app.lacks_of_its_own(f.tag)) {
+                    self.blank.needs(cx, &mut self.desk, f.tag);
+                }
                 if let Some(bench) = self.side.draw(cx, f, &mut self.desk, &mut self.view, bench) {
                     self.go_to(cx.app, bench);
                 }
@@ -624,8 +659,10 @@ impl Screen for Model {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Some(facts) = self.ready(cx) else { return };
-        let Ok(f) = facts.as_ref() else { return };
         let ui = cx.ui;
+        let Ok(f) = facts.as_ref() else {
+            return bar::word(ui, if blank_tag(cx.app).is_some() { blank::CELL } else { "The model could not be read" });
+        };
         let room = cx.room[0];
         let right = SHOW_W + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
@@ -661,14 +698,25 @@ impl Screen for Model {
                 let bench = self.bench(cx.app);
                 self.view.draw(cx, f, &mut self.desk, &mut self.shape, &mut self.bumps, bench);
             }
-            Err(why) => picture::unread(cx, why),
+            Err(why) => match blank_tag(cx.app) {
+                Some(tag) => self.blank.document(cx, &mut self.desk, tag),
+                None => picture::unread(cx, why),
+            },
         }
     }
 
     fn status(&self, app: &App) -> Status {
         let Some(id) = tag::entry(app).map(|t| t.id) else { return Status::default() };
         let mut cells = Vec::new();
-        let Some(f) = self.last().filter(|f| f.tag == id) else { return Status { hint: String::new(), cells: tag::cells(app, id) } };
+        let Some(f) = self.last().filter(|f| f.tag == id) else {
+            let mut hint = String::new();
+            if blank_tag(app).is_some() {
+                hint = self.desk.refused.clone().unwrap_or_else(|| blank::HINT.to_owned());
+                cells.push(Cell { id: "blank", words: blank::CELL.to_owned(), does: "It has no model yet", acts: false });
+            }
+            cells.extend(tag::cells(app, id));
+            return Status { hint, cells };
+        };
         let bench = self.bench(app);
         match (&f.plan, &f.hurt, f.look()) {
             _ if bench == Bench::Shape => self.shape.cells(f, &mut cells),

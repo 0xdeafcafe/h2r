@@ -2,9 +2,11 @@
 
 Status: Partly built, in the desktop window. One thing's parts, its looks, what
 damage does to it, its shape and what it bumps into. Looks, Damage, Shape,
-Bumps, the clips and bringing clips are built. The empty states are not built.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_damage.rs`.
-Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`.
+Bumps, the clips, bringing clips and starting from a thing of the game are
+built. Bringing in a model, building one from a box and having one made are
+not: their cards rest and say so.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/model_damage.rs`.
+Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`.
 Switch: none.
 
 ```text
@@ -212,17 +214,24 @@ In Shape:
 
 | State | Shows |
 |---|---|
-| Nothing yet | Bring in a model, start from one in the game, build it here, have one made. The right pane lists what it still needs |
-| Just brought in | The same list, with what ick filled in ticked and a button on the rest |
-| Loading | The last picture, then the plain shape, then its pictures |
-| A picture is missing | That part in magenta with **Pick another** |
-| Shared by other levels | The mark on each value, and **Only in this map** |
-| No room for another look | The plus is off and says why |
+| Nothing yet | Start from one in the game, bring in a model, build it here, have one made. The right pane lists what it still needs, and the other panes say what will be there |
+| Just brought in | The same list, with what came with the model ticked and a field on the rest. A copy of yours shows it until it is whole |
+| Loading | The last picture, then the plain shape, then its pictures. Not built: the model is read before the page draws |
+| A picture is missing | That part in plain grey. **Made of** in Properties takes another. Magenta is not built |
+| Shared by other levels | **Edits apply to**, first in Properties while no part is picked: every level, or this one alone. No mark stands on each value |
+| No room for another look | The plus, **New from this** and **Duplicate** are off and say why |
+
+**Start from one in the game** lists the things of its own kind on the level,
+then the models by themselves. A thing you made from another gets a copy of
+the model, with its looks and damage. One of the level's own has the same
+model as the other, since a map file can't name a copy: a change to it changes
+both, and ick says so. It starts with the look the other does, and it is one
+step of Undo.
 
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.needs`, `model.start`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

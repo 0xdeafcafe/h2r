@@ -637,5 +637,8 @@ mod player_tests;
 #[path = "anim/bumps_tests.rs"]
 mod bumps_tests;
 #[cfg(test)]
+#[path = "anim/start_tests.rs"]
+mod start_tests;
+#[cfg(test)]
 #[path = "anim/own_health_tests.rs"]
 mod own_health_tests;
