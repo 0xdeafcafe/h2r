@@ -10,7 +10,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use building_chunks::grow::Miss;
 use building_chunks::stock::CUTTER;
-use building_chunks::{Made, Palette, Source, Step, Stock, Study, Styled, Wish};
+use building_chunks::{Class, Made, Palette, Source, Step, Stock, Study, Styled, Wish};
 use building_kit::picture::Rgb;
 use building_kit::{Library, Style};
 use content_hash::Sha256;
@@ -111,8 +111,20 @@ impl Ready {
         wish: &Wish,
         at_once: usize,
     ) -> Vec<Result<Made, Miss>> {
+        self.attempts_of(Class::Building, first, tries, wish, at_once)
+    }
+
+    /// The same, of a class: buildings or spires.
+    pub fn attempts_of(
+        &self,
+        class: Class,
+        first: u64,
+        tries: usize,
+        wish: &Wish,
+        at_once: usize,
+    ) -> Vec<Result<Made, Miss>> {
         side_by_side(at_once, tries, |i| {
-            self.styled.attempt(first + i as u64, wish)
+            self.styled.attempt_of(class, first + i as u64, wish)
         })
     }
 

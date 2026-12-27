@@ -90,8 +90,9 @@ pub(crate) struct Offered {
 pub(crate) struct Offer {
     pub style: String,
     pub seed: u64,
-    /// How many seeds were tried for them.
+    /// How many seeds were tried for them, and how many cards were asked for.
     pub tried: usize,
+    pub asked: usize,
     pub cards: Vec<Offered>,
     ready: Option<Arc<Ready>>,
     /// The buildings a card takes the place of, each with how far it was
@@ -537,7 +538,7 @@ impl BuildingTool {
         };
         match done {
             Done::Stopped => {}
-            Done::Offer { ready, seed, tried, cards, shape } => {
+            Done::Offer { ready, seed, tried, asked, cards, shape } => {
                 let cards = cards.into_iter().map(|(made, picture, turn)| {
                     self.cards += 1;
                     let base = ready.styled.sources[made.base].key.clone();
@@ -545,7 +546,7 @@ impl BuildingTool {
                 });
                 let cards = cards.collect();
                 let style = ready.style.key.clone();
-                self.offer = Offer { style, seed, tried, cards, ready: Some(ready), shape: shape.map(|of| (of, 0.0)).into_iter().collect() };
+                self.offer = Offer { style, seed, tried, asked, cards, ready: Some(ready), shape: shape.map(|of| (of, 0.0)).into_iter().collect() };
                 if self.offer.cards.is_empty() {
                     self.problem = Some(format!("none of the {tried} tried is worth showing: ask for another size, or another seed"));
                 }
@@ -710,7 +711,7 @@ impl App {
             };
             let pictures = side_by_side(at_once, best.len(), |i| portrait(ready, &best[i].0.mass, best[i].0.base));
             let cards = best.into_iter().zip(pictures).map(|((made, turn), picture)| (made, picture, turn)).collect();
-            Ok(Done::Offer { ready: ready.clone(), seed: ask.seed, tried, cards, shape })
+            Ok(Done::Offer { ready: ready.clone(), seed: ask.seed, tried, asked: ask.count, cards, shape })
         })
     }
 
