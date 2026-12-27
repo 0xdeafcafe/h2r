@@ -29,6 +29,8 @@ pub struct ResolvedDefinition {
     /// Prepared alongside the first read of this mode, using the same
     /// decoded bitmaps as its material passes.
     pub cutouts: Option<ModelCutouts>,
+    /// The model's geometry, when only its casters are to be built from it.
+    pub geometry: Option<RenderModelGeometry>,
 }
 
 pub fn resolve_definition(o: &Opened, definition: TagId) -> Definition {
@@ -53,7 +55,7 @@ fn of_model(model: tags::object::ResolvedModel) -> Definition {
         return Ok(None);
     }
     let mode = model.render_model.as_ref().ok_or("the model has no valid render model")?.id;
-    Ok(Some(Box::new(ResolvedDefinition { mode, model, cutouts: None })))
+    Ok(Some(Box::new(ResolvedDefinition { mode, model, cutouts: None, geometry: None })))
 }
 
 /// Loads object definition `definition`'s render model into `loaded`, as
@@ -72,7 +74,7 @@ pub fn load_definition(
     read: &mut dyn FnMut(TagId) -> Option<ReadModel>,
 ) -> Result<Option<(TagId, Vec<tags::object::RegionChoice>)>, String> {
     let Some(resolved) = resolved? else { return Ok(None) };
-    let ResolvedDefinition { mode, model, cutouts } = *resolved;
+    let ResolvedDefinition { mode, model, cutouts, geometry } = *resolved;
     // The geometry read for the first definition of a render model.
     let fresh = preload_into(o, loaded, (device, queue), mode, || read(mode))?;
     let nodes = loaded.coverage.read().unwrap_or_else(|e| e.into_inner()).get(&mode).map(|c| c.nodes);
@@ -84,7 +86,7 @@ pub fn load_definition(
     if let Some(cutouts) = cutouts {
         casters.cutouts.entry(mode).or_insert_with(|| Arc::new(cutouts));
     }
-    casters.add(definition, mode, &model, fresh, o);
+    casters.add(definition, mode, &model, fresh.or(geometry), o);
     Ok(Some((mode, model.regions)))
 }
 
@@ -860,6 +862,35 @@ pub fn drawn_layer(layer: usize) -> bool {
     native_render::object_program_gpu::OBJECT_LAYERS.iter().any(|&l| usize::from(l) == layer)
 }
 
+/// Reads what every lit model of the map draws with besides its own
+/// materials, which the first model read otherwise does.
+pub fn read_shared(o: &mut Opened) {
+    let overrides = override_materials(o);
+    o.overrides = Some(overrides);
+    engine_textures(o);
+}
+
+/// The normalization cube and the objects' lightmap, once per map.
+fn engine_textures(o: &mut Opened) {
+    // The normalization cube, as the lights load it (once per map).
+    if o.normalization.is_none() {
+        let cube = rasterizer_textures::light_textures(&mut o.map, o.lib.metadata(), &mut o.raw.0).0;
+        o.normalization = Some(cube);
+    }
+    if o.lightmap.is_none() {
+        let l = object_lightmap(o);
+        match &l {
+            Ok(i) => {
+                if native_verbose() {
+                    logging::info!(target: "native_objects", "the objects' lightmap stage loads ({}x{}, uniform)", i.width, i.height);
+                }
+            }
+            Err(why) => logging::warn!(target: "native_objects", "the objects' lightmap stage is left out: {why}"),
+        }
+        o.lightmap = Some(l);
+    }
+}
+
 /// The lit parts of `loaded`'s drawn sections for `materials`
 /// ([`lit_model`]): its vertex programs per section classification read
 /// from the shader tags, its stage bitmaps through the stage decoder.
@@ -926,23 +957,7 @@ pub fn lit_parts(o: &mut Opened, geo: &RenderModelGeometry, materials: &HashMap<
             }
         }
     }
-    // The normalization cube, as the lights load it (once per map).
-    if o.normalization.is_none() {
-        let cube = rasterizer_textures::light_textures(&mut o.map, o.lib.metadata(), &mut o.raw.0).0;
-        o.normalization = Some(cube);
-    }
-    if o.lightmap.is_none() {
-        let l = object_lightmap(o);
-        match &l {
-            Ok(i) => {
-                if native_verbose() {
-                    logging::info!(target: "native_objects", "the objects' lightmap stage loads ({}x{}, uniform)", i.width, i.height);
-                }
-            }
-            Err(why) => logging::warn!(target: "native_objects", "the objects' lightmap stage is left out: {why}"),
-        }
-        o.lightmap = Some(l);
-    }
+    engine_textures(o);
     let Some(formats) = o.formats.clone() else {
         o.overrides = Some(overrides);
         return LitBuild {

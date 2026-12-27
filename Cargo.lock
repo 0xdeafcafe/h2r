@@ -7865,6 +7865,7 @@ version = "0.1.0"
 dependencies = [
  "agent-proto",
  "agent-proto-render",
+ "assets",
  "background",
  "canvas-fit",
  "editor-core",
@@ -7883,6 +7884,7 @@ dependencies = [
  "serde_json",
  "sky-edit",
  "tags",
+ "timeline",
  "wgpu 30.0.2",
  "xbe",
 ]

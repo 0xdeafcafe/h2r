@@ -5,6 +5,7 @@
 use std::path::Path;
 
 use h2_web::on_demand::Wait;
+use level_view::scene;
 use scenario_edit::native_view::{self, ScenePalette};
 
 use super::App;
@@ -18,13 +19,22 @@ pub(crate) struct Tables {
     /// were looked for.
     of: Option<u32>,
     /// What puts them in a session.
-    lay: Option<Box<dyn Fn(&mut scenario_edit::Session)>>,
+    lay: Option<Lay>,
+    /// What the layers of a level's scene are read with.
+    level: Option<scene::Tables>,
 }
+
+type Lay = Box<dyn Fn(&mut scenario_edit::Session)>;
 
 impl App {
     /// Whether what is drawn with the tables has them, or there are none.
     pub(crate) fn tables_in(&self) -> bool {
         self.tables.of == Some(self.start.discs)
+    }
+
+    /// What the layers of a level's scene are read with, when they are in.
+    pub(super) fn level_tables(&self) -> Option<scene::Tables> {
+        self.tables.level.clone()
     }
 
     /// Reads the tables of the open disc, and gives them to the level that
@@ -40,9 +50,9 @@ impl App {
             };
             let Some(got) = got else { return };
             match got.and_then(|got| got) {
-                Ok(lay) => self.tables.lay = Some(lay),
+                Ok((lay, level)) => (self.tables.lay, self.tables.level) = (Some(lay), Some(level)),
                 Err(why) => {
-                    self.tables.lay = None;
+                    (self.tables.lay, self.tables.level) = (None, None);
                     self.info(format!("Materials are drawn without the game's own tables: {why}"));
                 }
             }
@@ -56,17 +66,19 @@ impl App {
     }
 }
 
-fn parse(bytes: &[u8]) -> Result<Box<dyn Fn(&mut scenario_edit::Session)>, String> {
+fn parse(bytes: &[u8]) -> Result<(Lay, scene::Tables), String> {
     let xbe = xbe::Xbe::parse(bytes).map_err(|e| e.to_string())?;
     let palette = ScenePalette::read(&xbe)?;
     native_view::install_wave_tables(&xbe)?;
     let formats = native_view::stream_formats(&xbe);
     let defaults = native_view::object_defaults(&xbe);
     let sky = native_view::sky_constants(&xbe);
-    Ok(Box::new(move |session| {
+    let level = scene::Tables::read(bytes, &xbe, Some(&palette));
+    let lay: Lay = Box::new(move |session| {
         session.scene_palette = Some(palette.clone());
         session.stream_formats = formats.clone();
         session.object_defaults = defaults;
         session.sky_constants = sky.clone();
-    }))
+    });
+    Ok((lay, level))
 }

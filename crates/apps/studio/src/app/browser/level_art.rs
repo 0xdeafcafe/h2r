@@ -22,10 +22,11 @@ use map::TagId;
 use native_render::gpu::Image;
 use native_render::load;
 use native_render::world::LightmapKey;
+use scenario_edit::native_view::LevelLights;
 use scenario_edit::native_view::sketch::{Shape, bytes_within, image_within, side_that_fits};
 
 use super::App;
-use super::art_reads::{Got, is_reading};
+use super::art_reads::{Got, READING, is_reading};
 use crate::viewport::edit_picture::{Art, Surface};
 
 /// The most the structures' vertices and indices take. There are three of
@@ -34,6 +35,10 @@ const SHAPES: usize = 48 << 20;
 /// The most the lightmap pages take, and the base maps.
 const PAGES: usize = 48 << 20;
 const PICTURES: usize = 64 << 20;
+
+/// The most that is kept of the level for the light of what stands in it: its
+/// floors, their lightmap pages and their smallest base maps.
+const FLOORS: usize = 64 << 20;
 
 /// How wide a page or a base map may be, the widest that fits first.
 const PAGE_SIDES: [u32; 4] = [1024, 512, 256, 128];
@@ -63,6 +68,8 @@ struct Reading {
     /// how large it is decoded.
     pages: Vec<(usize, LightmapKey, usize)>,
     page_side: u32,
+    /// How large the pages are, all of them.
+    page_bytes: usize,
     headers: HashMap<TagId, tags::Image>,
     /// The base maps that are not read in this step.
     left: Vec<TagId>,
@@ -77,6 +84,7 @@ impl Reading {
             surface: Arc::default(),
             pages: Vec::new(),
             page_side: 0,
+            page_bytes: 0,
             headers: HashMap::new(),
             left: Vec::new(),
             images: HashMap::new(),
@@ -99,6 +107,8 @@ pub(super) struct LevelArt {
     /// opened.
     of: (u64, u64),
     work: Option<Work>,
+    /// What lights its objects, until they take it.
+    floors: Option<LevelLights>,
 }
 
 /// How many of `sizes` one run decodes.
@@ -210,6 +220,7 @@ impl Reading {
         let pages: Vec<_> = self.shapes.iter().enumerate().flat_map(of).collect();
         self.page_side = side_that_fits(pages.iter().map(|(_, _, image)| image), &PAGE_SIDES, PAGES);
         self.pages = pages.into_iter().map(|(n, key, image)| (n, key, bytes_within(&image, self.page_side))).collect();
+        self.page_bytes = self.pages.iter().map(|(_, _, size)| size).sum();
         let parts = |shape: &Shape| {
             let bsp = shape.bsp();
             shape.surface().into_iter().map(move |(owner, tris)| ((bsp, owner), tris)).collect::<Vec<_>>()
@@ -227,6 +238,12 @@ impl Reading {
         let loads = self.shapes.iter().map(|shape| shape.plain_sketch(&self.images)).collect();
         Art { loads, surface: Arc::clone(&self.surface) }
     }
+
+    /// The floors of `art`, or none when they take too much.
+    fn floors(&self, art: &Art) -> LevelLights {
+        let bytes = self.page_bytes + self.shapes.iter().map(Shape::bytes).sum::<usize>();
+        if bytes > FLOORS { LevelLights::default() } else { LevelLights::of(&art.loads) }
+    }
 }
 
 impl App {
@@ -236,7 +253,7 @@ impl App {
     pub(crate) fn read_level_art(&mut self) -> Option<Art> {
         let of = (self.level, self.session.world_rev());
         if self.level_art.of != of || self.level_art.work.is_none() {
-            self.level_art = LevelArt { of, work: Some(Work::Reading(Box::new(Reading::new()))) };
+            self.level_art = LevelArt { of, work: Some(Work::Reading(Box::new(Reading::new()))), floors: None };
         }
         let mut reading = match take(&mut self.level_art.work) {
             Some(Work::Reading(reading)) => reading,
@@ -249,9 +266,19 @@ impl App {
             Ok(Came::More) => (Work::Reading(reading), None),
             Ok(Came::Picture) => {
                 let art = reading.picture();
+                // The first picture has no colours yet.
+                if !matches!(reading.step, Step::Pictures(SMALL)) {
+                    self.level_art.floors = Some(reading.floors(&art));
+                }
                 (Work::Reading(reading), Some(art))
             }
-            Ok(Came::Last) => (Work::Done, Some(reading.picture())),
+            Ok(Came::Last) => {
+                let art = reading.picture();
+                if reading.headers.is_empty() {
+                    self.level_art.floors = Some(reading.floors(&art));
+                }
+                (Work::Done, Some(art))
+            }
             Err(why) if is_reading(&why) => (Work::Reading(reading), None),
             Err(why) => {
                 self.error(format!("The level is shown in grey: {why}"));
@@ -263,6 +290,20 @@ impl App {
         }
         self.level_art.work = Some(work);
         art
+    }
+
+    /// Whether the level's floors are read, as a read that waits for them takes
+    /// it.
+    pub(super) fn level_floors_in(&self) -> Got<()> {
+        match &self.level_art.work {
+            _ if self.level_art.floors.is_some() => Ok(()),
+            Some(Work::Not(why)) => Err(why.clone()),
+            _ => Err(READING.to_owned()),
+        }
+    }
+
+    pub(super) fn take_level_floors(&mut self) -> LevelLights {
+        self.level_art.floors.take().unwrap_or_default()
     }
 
     /// Why the level's plain colours cannot be shown, when they cannot.

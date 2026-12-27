@@ -327,8 +327,8 @@ Plain data the game and the viewport share needs no trait and sits with the view
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
 | the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
-| placements | as the viewport's marks; no models |
-| the sky model, lit objects | no: game crates draw them (`level_picture::GAPS`) |
+| placements | their models ([below](#the-levels-objects)); a mark where there is none |
+| the sky model | no (`level_picture::NO_SKY_GAP`) |
 
 `Viewport::render_worn` draws them in this order: the level and the ground, what the level wears, then every mark. What it wears reads the depth of the first and is hidden by it.
 
@@ -363,8 +363,25 @@ Missing beside the level as the game draws it:
 | bump, detail and glowing layers, reflections, moving textures | they are the materials' programs |
 | the holes in fences and leaves | the alpha test is a program's too: such a face is solid |
 | glass, water and other see-through surfaces | drawn after the level by its later layers |
-| the level's own sky and fog | the sky model's loader is a game crate's |
-| objects, decals, decorators, shadows | the same. A placement is a mark |
+| the level's own sky and fog, decals, decorators | their layers are `level-view`'s ([below](#the-levels-objects)), and the page does not load them |
+| the shadows of objects | the page does not hold the ground they fall on (`Lit::stand_on`) |
+
+### The level's objects
+
+The page draws placed objects by the layer the renderer's process draws them by: `level_view::scene::Lit` over `level_objects::host::HostObjects`, a `Level::scene` layer of the frame. Their programs, change colours, glow, reflections and what they carry are the desktop's code. `level-view`'s feature `process` holds what a page cannot run: the reader's threads, the draw loop and the socket. Without it the crate is the layers alone (`scene`, `carried`, `decals`, `plants`, `fog`).
+
+`app/browser/level_objects.rs` loads them with `HostLoader` ([one by one](../../engine/native-render/objects/native-objects-host.md#one-by-one)), after the level's own surfaces: one definition at a time, those the most stand of first.
+
+| What | Most | Past it |
+|---|---|---|
+| models: vertices, indices and the images they sample, on the device | 96 MiB | that kind and those after it that do not fit stay marks |
+| the level's floors, whose lightmap lights what stands on them | 64 MiB | the objects are lit by the sky's sun alone |
+
+- **Once a kind.** A definition is uploaded once, however many stand of it, and an image once however many models sample it. Each placement is a draw of its own, as in the game.
+- **Marks.** A placement with no model keeps its mark whatever Show says (`ViewportView::unseen`): one still to be read, one that does not fit, one that did not load. Properties says which (`App::mark_why`), and the log says how many kinds there are when the last is tried.
+- **Edits.** A placement that moves, comes or goes is drawn where it is. Edits of the tags of its model made after it was read do not show.
+- **Plain colours.** With the light off, and at another hour of the day, the objects are grey, by the renderer's own debug view: the sketch has no light for them there.
+- **Halo 1 models** from another map are read at upload, outside a disc read, so they stay marks.
 
 `ViewportView::draw` does not draw the level. Natively the running game or the [renderer's process](../studio/level-view.md) does: `ui/game_view.rs` shows its frame and hands over a `World` (the picture's place and the camera it was drawn from), and the viewport puts marks, gizmos and tools over it. `LevelView`, `Placements`, `follow_paint` and `upload_overlays` run only for `view.snapshot` (`draw_framed` in `crates/apps/studio/src/api/view.rs`).
 
@@ -387,7 +404,7 @@ The browser's picture follows the snapshot's path, kept between frames:
 | Piece | Today | Shared as |
 |---|---|---|
 | the level's stages (built) | `level_picture::layers`, from `viewport/level.rs`, `app/pose_level.rs` and the process | `crates/tools/level-picture`: no socket and no process, and wasm32 builds it |
-| one frame of a level (built) | `level_picture::LevelPicture::draw`, from `viewport::level::LevelView::draw` and the process | worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are `Level::scene` layers the caller adds, since `HostSky` and `HostObjects` are in a game crate |
+| one frame of a level (built) | `level_picture::LevelPicture::draw`, from `viewport::level::LevelView::draw` and the process | worlds, objects, collision, look and camera in, a `HostedFrame` out. The sky model and the lit objects are `Level::scene` layers the caller adds, since they are `level-objects`' and a tool crate may not depend on an extension; `level-view` and the page add the same ones (`level_view::scene`) |
 | how it looks (built) | `level_picture::LevelLook`, ten values, which are also `level.look`'s params | `viewport::level::Inputs::with_layers` makes it from the `Inputs` and the `Desk`'s layers |
 | the placements | `Session::markers` at a `placement_rev`; `level.place` sends the whole list | nothing on `Stage`: both read the `Desk`'s `Session` |
 | what the picture lacks | `level_picture::GAPS`, `viewport::level::Drawn::gaps` | the crate's list, shown in the page as in Studio |

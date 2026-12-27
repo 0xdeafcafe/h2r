@@ -4,8 +4,9 @@
 //! (docs/apps/studio-web/viewport-desk.md, "The picture").
 //!
 //! ```text
-//!  App::read_level_art ─> Art ─> LevelPicture::draw ─┐ colour, depth
-//!  Session ─> grey triangles, collision, nav ────────┴> Viewport ─> TextureId
+//!  App::read_level_art ─> Art ──────┬> LevelPicture::draw ─┐ colour, depth
+//!  App::read_level_objects ─> Lit ───┘                      │
+//!  Session ─> grey triangles, collision, nav ───────────────┴> Viewport ─> TextureId
 //! ```
 //!
 //! Until its art is read the level is its grey triangles. An area that has
@@ -18,7 +19,7 @@
 //! its own air, then every mark.
 
 use std::collections::{BTreeSet, HashSet};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, Mutex};
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
@@ -26,13 +27,15 @@ use ground_edit::sheet::BlockId;
 use level_packs::water_authored::Placed;
 use level_picture::air::AirLayer;
 use level_picture::dress::{DressStage, Dressing};
+use level_frame::SharedScene;
 use level_picture::{Attached, Level, LevelLook, LevelPicture};
+use level_view::scene::Lit;
 use map::TagId;
 use native_render::world::Owner;
 use scenario_edit::geometry::{Camera, Tri};
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::native_view::{Lighting, NativeLoad, render_camera};
-use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear};
+use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear, lock};
 use sky_edit::Veils;
 use timeline::host_clock::Instant;
 
@@ -66,6 +69,8 @@ pub(crate) struct Art {
 pub(crate) struct Land<'a> {
     /// The level's art, when more of it is read.
     pub(crate) art: Option<Art>,
+    /// The objects that stand in it, as far as they are read.
+    pub(crate) objects: Option<Arc<Mutex<Lit>>>,
     /// It is shown in light, not in its plain colours.
     pub(crate) lit: bool,
     /// The blocks of the ground that changed since they were drawn last.
@@ -341,7 +346,7 @@ impl Open {
         let (true, Some(ctx)) = (self.vp.has_native(), gpu.ctx) else {
             return self.vp.render_worn(gpu.device, gpu.queue, camera, size, None, wear);
         };
-        let (worlds, objects) = self.vp.native_shared();
+        let (worlds, models) = self.vp.native_shared();
         // The light the level came with is in its lightmap: another hour's is
         // laid over its plain colours.
         let baked = land.lit && land.day.is_none();
@@ -356,18 +361,27 @@ impl Open {
             transparent: desk.layers.transparent_geometry,
             ..LevelLook::default()
         };
+        let objects = land.objects.as_ref().filter(|_| look.objects);
+        let mut scene: Vec<SharedScene> = Vec::new();
+        scene.extend(objects.map(|lit| Arc::clone(lit) as SharedScene));
         let level = Level {
             worlds: &worlds,
-            objects: Some(&objects),
+            objects: objects.is_none().then_some(&models),
             collision: desk.session.collision(),
             fog: self.vp.atmosphere().view_fog,
             camera: level_picture::camera(camera, size),
             dressing: None,
             air: None,
-            scene: Vec::new(),
+            scene,
         };
         let drawn = self.picture.draw(ctx, level, &look, size);
         *gaps = drawn.gaps;
+        if let Some(lit) = objects.map(|lit| lock(lit)) {
+            gaps.extend(lit.gaps());
+            if lit.is_compiling() {
+                crate::perf::keep_drawing("the level's objects compile");
+            }
+        }
         let (width, height) = drawn.frame.size;
         let base = HostedBase { colour: &drawn.frame.colour, depth: &drawn.frame.depth, size: [width, height] };
         self.vp.render_worn(gpu.device, gpu.queue, camera, size, Some(&base), wear)

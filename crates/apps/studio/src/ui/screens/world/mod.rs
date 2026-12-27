@@ -613,6 +613,7 @@ impl World {
         let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
         let land = Land {
             art: cx.app.read_level_art(),
+            objects: cx.app.read_level_objects(cx.gpu.ctx),
             lit: cx.app.lit(),
             dug: &dug,
             worn: cx.app.pairing.environment.own.dressing(),
@@ -626,6 +627,7 @@ impl World {
         ui.image(picture, cx.room);
         self.gaps = cx.studio.picture.gaps.len();
         let world = crate::viewport::World::of_item(ui, camera);
+        cx.studio.viewport.unseen = cx.app.marked_objects();
         let mut asked = Vec::new();
         cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
         cx.actions.extend(queued(asked));

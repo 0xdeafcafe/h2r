@@ -244,7 +244,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 
 | Part | Why not in the browser | Instead |
 |---|---|---|
-| The level's art as the game draws it | its materials are programs the page does not compile, and its own sky, objects, decals and plants are drawn by the game's renderer ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's surfaces by their textures and their baked light, with its placements as marks |
+| The level's art as the game draws it | its materials are programs the page does not compile, and the page does not load its own sky, decals and plants ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's surfaces by their textures and their baked light, with the models of its placements as far as 96 MiB go, and marks for the rest |
 | Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |

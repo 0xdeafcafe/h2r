@@ -9,21 +9,38 @@ publish = false
 [[bin]]
 name = "level-view"
 path = "src/main.rs"
+required-features = ["process"]
+
+[[test]]
+name = "process"
+required-features = ["process"]
+
+[features]
+default = ["process"]
+# The process itself: the reader, the draw loop and the socket. Without it
+# what is left are the layers of a level's scene, which the browser's Studio
+# draws too (docs/apps/studio-web/viewport-desk.md, "The level's art").
+process = [
+    "dep:agent-proto", "dep:agent-proto-render", "dep:background", "dep:canvas-fit", "dep:editor-core", "dep:level-picture", "dep:libc",
+    "dep:serde", "dep:serde_json", "dep:sky-edit",
+]
 
 # No game crate (`game-core`, `game-render`, `render-bridge`, `agent`,
 # `boot`): a renderer change rebuilds this and not the game
 # (tests/process.rs, `the_process_links_no_game_crate`).
 [dependencies]
 # The picture's transports and the socket's line protocol, as the game's.
-agent-proto = { path = "../../extensions/agent-proto" }
+agent-proto = { path = "../../extensions/agent-proto", optional = true }
 # `render.view`'s params, `render.capture`'s answer and the PNG writer.
-agent-proto-render = { path = "../../extensions/agent-proto-render" }
+agent-proto-render = { path = "../../extensions/agent-proto-render", optional = true }
+# The files a layer is read from.
+assets.workspace = true
 # The draw loop and the readers run before the light volume's trace.
-background = { path = "../../runtime/background" }
+background = { path = "../../runtime/background", optional = true }
 # The one widescreen rule, for a pose's lens.
-canvas-fit = { path = "../../platform/canvas-fit" }
+canvas-fit = { path = "../../platform/canvas-fit", optional = true }
 # The disc's `default.xbe` (`editor_core::MapSource::executable`).
-editor-core = { path = "../../tools/editor-core" }
+editor-core = { path = "../../tools/editor-core", optional = true }
 frame-scene = { path = "../../engine/frame-scene" }
 frame-types = { path = "../../platform/frame-types" }
 gfx = { path = "../../platform/gfx" }
@@ -32,25 +49,27 @@ level-frame = { path = "../../engine/level-frame" }
 # The sky model and the lit objects, by the stages the game draws them with.
 level-objects = { path = "../../extensions/level-objects" }
 # The level's frame and its look, which Studio and the browser draw too.
-level-picture = { path = "../../tools/level-picture" }
+level-picture = { path = "../../tools/level-picture", optional = true }
 map.workspace = true
 native-render = { path = "../../engine/native-render" }
 scenario-edit = { path = "../../tools/scenario-edit", default-features = false, features = ["native-preview"] }
 # Where the game's screen fog goes, from its ported setup (src/fog.rs).
 scene-extract = { path = "../../engine/scene-extract" }
-serde.workspace = true
-serde_json.workspace = true
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
 # The air and the mist of `level.air`.
-sky-edit = { path = "../../tools/sky-edit" }
+sky-edit = { path = "../../tools/sky-edit", optional = true }
 
 # A level the tag store serves (`tags::repo::StoreFile`).
 tags.workspace = true
+# The clock of what moves in a material, which a page has too.
+timeline = { path = "../../runtime/timeline" }
 wgpu = "30"
 xbe.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 # The process ends with the Studio that started it.
-libc.workspace = true
+libc = { workspace = true, optional = true }
 
 [lints]
 workspace = true
