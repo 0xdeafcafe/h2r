@@ -1332,6 +1332,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::ANIM_GRAPH_FIND
         | m::ANIM_GRAPH_CLIP
         | m::ANIM_GRAPH_EDIT
+        | m::CLIP_VIEW
+        | m::CLIP_DO
         | m::ANIM_SAVE => {
             let map = t.path("timeline.map");
             std::fs::write(&map, super::anim::read_tests::read_map()).unwrap();
@@ -1357,6 +1359,9 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     json!({"tag": r"jmad:invented\stickman", "name": "wave", "frames": 30}),
                 );
                 assert_eq!(opened["doc"], 1, "the example's document");
+            }
+            if name == m::CLIP_DO {
+                call(api, app, m::CLIP_VIEW, json!({"tag": r"jmad:invented\stickman", "bones": ["arm"]}));
             }
         }
         n if n.starts_with("hud.") => {

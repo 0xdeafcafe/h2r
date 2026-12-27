@@ -199,7 +199,7 @@ fn pose_animation_save_holds_the_pose_in_one_package_item_per_name() {
     assert_eq!((keys.len(), keys[0].frame), (1, 0));
     assert!((keys[0].value[2].abs() - 0.5f32.sqrt()).abs() < 1e-3, "a quarter turn about z: {keys:?}");
 
-    // The draft is the Animation window's, saved, and no step of the pose.
+    // The draft is the Clip screen's, saved, and no step of the pose.
     let doc = saved["doc"].clone();
     let read = call(&mut api, &mut app, m::ANIM_READ, json!({"doc": doc, "keys": false}));
     assert_eq!(read["status"]["state"], "saved", "{read}");

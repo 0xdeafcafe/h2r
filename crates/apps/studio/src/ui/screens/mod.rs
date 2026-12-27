@@ -7,6 +7,8 @@ mod browser_world;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod clip;
+#[cfg(feature = "native")]
 mod effect;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
@@ -45,6 +47,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(rig::Rig::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(sound::Sound::default()),
+        Box::new(clip::Clip::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
     ]

@@ -129,6 +129,11 @@ impl App {
             .ok_or_else(|| unknown_doc(doc))
     }
 
+    /// The graph's clip `doc` is of, or none for a new one.
+    pub fn anim_doc_clip(&self, doc: u64) -> Result<Option<usize>, AnimError> {
+        Ok(self.anim_document(doc)?.retail_index)
+    }
+
     pub fn anim_doc_info(&self, doc: u64) -> Result<&AnimSummary, AnimError> {
         Ok(&self.anim_document(doc)?.summary)
     }
@@ -300,6 +305,18 @@ impl App {
             retail_index: None,
             clip,
         }))
+    }
+
+    /// Give a clip that is not the graph's own another name. Undo does not
+    /// take it back.
+    pub fn anim_rename(&mut self, doc: u64, name: &str) -> Result<(), String> {
+        let entry = self.anim.docs.get_mut(doc_index(doc).map_err(|e| e.to_string())?).ok_or_else(|| unknown_doc(doc).to_string())?;
+        if entry.retail_index.is_some() {
+            return Err("a clip of the graph keeps its name".to_owned());
+        }
+        entry.clip.rename(name)?;
+        entry.clip.name().clone_into(&mut entry.summary.name);
+        Ok(())
     }
 
     /// Copy a document's current keys into a new document with its own history.

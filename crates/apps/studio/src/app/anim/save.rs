@@ -42,7 +42,7 @@ fn animation_error(e: AnimError) -> CopyRefusal {
 }
 
 impl App {
-    /// The socket and the Animation window save through this path. The package
+    /// The socket and the Clip screen save through this path. The package
     /// item is scoped to this map's variant of the graph.
     pub fn anim_save(
         &mut self,

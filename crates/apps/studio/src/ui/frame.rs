@@ -1047,10 +1047,6 @@ impl Studio {
                 let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
                 window.build(|| super::pixels::draw(ui, app, gpu, &mut self.pixels, &tag));
             }
-            (Address::Tag { .. }, "primary") if t == NodeType::ANIMATION => {
-                next(r);
-                super::anim::window(ui, app, gpu, &mut self.anim);
-            }
             // The HUD and the Screen benches: the stage with Draft, Game and
             // Diff, and the parts of what is open.
             (Address::Tag { .. }, "primary") if t == NodeType::HUD || t == NodeType::SCREEN => {

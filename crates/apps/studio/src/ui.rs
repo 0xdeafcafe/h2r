@@ -121,7 +121,6 @@ mod lipsync;
 mod lipsync_face;
 mod music;
 pub(crate) mod sky;
-pub(crate) mod anim;
 mod voices;
 pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
@@ -310,8 +309,6 @@ pub struct Studio {
     music: music::MusicUi,
     /// The Pixels bench's pictures (`ui::pixels`).
     pixels: pixels::PixelsUi,
-    /// The Animation window over the Tags tool's selected `jmad`.
-    anim: anim::AnimUi,
     /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
@@ -501,7 +498,6 @@ impl Studio {
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
-            anim: anim::AnimUi::default(),
             pose: pose::PoseUi::default(),
             voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
@@ -864,6 +860,9 @@ impl Studio {
         }
         if screens::sound::has_keys(app) {
             return Context::Sound;
+        }
+        if screens::clip::has_keys(app) {
+            return Context::Clip;
         }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
@@ -1342,7 +1341,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && !matches!(context, Context::Cinematic | Context::Sound)
+            && !matches!(context, Context::Cinematic | Context::Sound | Context::Clip)
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

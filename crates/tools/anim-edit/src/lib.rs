@@ -31,11 +31,11 @@ pub use angles::{
 };
 pub use check::{Check, FootContact, NodeCheck};
 pub use clip::{Body, Bone, ClipEdit, Outcome, Planted};
-pub use foot::{Contact, contacts};
+pub use foot::{Contact, Slide, contacts, slides};
 pub use gltf::{GltfClip, gltf_clips, read_gltf};
 pub use layers::{How, Layer};
 pub use retarget::{DroppedChannel, NodeMapping, RetargetReport, retarget, retarget_report};
-pub use rig::{Limit, Limits};
+pub use rig::{Limit, Limits, Past, past_limits};
 pub use source::{
     ClipKind, Encoded, Operation, Source, SourceChannel, SourceKey, SourceKind, SourceLayer, SourceLimit, SourceNode,
     encode,
@@ -293,6 +293,20 @@ impl AnimDoc {
         &self.name
     }
 
+    /// Call it something else. No undo step: the name is the document's, not
+    /// its keys'. The revision moves on, so it is saved again.
+    pub fn rename(&mut self, name: &str) -> Result<(), String> {
+        let name = name.trim();
+        if name.is_empty() {
+            return Err("the animation needs a name".to_owned());
+        }
+        if name != self.name {
+            name.clone_into(&mut self.name);
+            self.revision += 1;
+        }
+        Ok(())
+    }
+
     pub fn frames(&self) -> usize {
         self.frames
     }
@@ -363,7 +377,7 @@ impl AnimDoc {
     /// menu says ("Undo Rotate l_forearm"). No new step, no name; a
     /// gesture's later writes join the step its first write named.
     pub fn name_step(&mut self, since: Option<u64>, label: impl Into<String>) {
-        if let Some(step) = self.undo.last_mut().filter(|u| Some(u.serial) != since) {
+        if let Some(step) = self.undo.last_mut().filter(|u| Some(u.serial) > since) {
             step.label = Some(label.into());
         }
     }

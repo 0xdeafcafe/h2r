@@ -15,7 +15,7 @@ use crate::app::anim::FacePose;
 use crate::app::pose::{Character, RigBench, RigPane, Space, Tool};
 use crate::app::pose_ik;
 use crate::app::pose_stage::Shown;
-use crate::ui::anim::{key_gizmo, parent_local};
+use crate::app::anim::grab::{key_gizmo, parent_local};
 use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Joint, Over};
@@ -471,7 +471,7 @@ fn picked(under: &[usize], now: Option<usize>, next: bool) -> Option<usize> {
 }
 
 /// What there is to say of the picture itself.
-fn said_of(shown: &Shown) -> Option<String> {
+pub(in crate::ui::screens) fn said_of(shown: &Shown) -> Option<String> {
     match shown {
         Shown::None => None,
         Shown::Loading => Some("Shown plainly while the game's picture is made".to_owned()),

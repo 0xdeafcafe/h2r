@@ -83,7 +83,7 @@
 //!   `model.colors`, `model.emblem` and `custom.*` are planned
 //!   (docs/apps/studio/agent-api/agent-api.md).
 //! - **model poses**: `anim.list` and `anim.pose` over the Tags tool's
-//!   own pose reading (`app::anim`), one path with the Animation window
+//!   own pose reading (`app::anim`), one path with the Clip screen
 //!   ([`super::anim`]); read-only.
 //! - **the Announcer** and **Voices**: `voice.say`, `voice.list`,
 //!   `voice.commit`, `voice.characters`, `voice.dataset.build`,
@@ -382,7 +382,7 @@ pub fn register(api: &mut Api) {
     // map's lightmap recipe (docs/apps/studio/light-lens.md, "Bake").
     api.register(Box::new(super::light_bake::LightBakeApi));
     // anim.*: a jmad's animations listed and one posed on the model that
-    // uses it (app::anim), the Animation window's own path.
+    // uses it (app::anim), the Clip screen's own path.
     api.register(Box::new(super::anim::Anim::default()));
     // The Announcer: a line said by a voice, made a clip and kept
     // (app::announcer).

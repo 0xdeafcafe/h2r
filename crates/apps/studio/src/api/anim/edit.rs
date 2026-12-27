@@ -1,4 +1,4 @@
-//! In-memory animation documents shared with the Animation window.
+//! In-memory animation documents shared with the Clip screen.
 
 use anim_edit::{AnimDoc, Interp, Key, NodeCheck};
 use serde_json::{Value, json};
@@ -34,9 +34,9 @@ pub(super) const KEY: MethodDef = def(
 
 pub(super) const CHECK: MethodDef = def(
     m::ANIM_CHECK,
-    "Measure codec quantisation error per node, named feet below ground, and the pose difference across the loop seam",
+    "What is wrong with a clip, as the Clip screen's Check says it: a foot that slides or goes under the ground, a joint past its limit, a jump where it goes round, a moment outside it, a clip too big to save, each with its frame, its node and, where one step puts it right, what clip.do takes for it. Also the measures behind them: codec quantisation error per node, named feet below ground and the pose difference across the loop seam",
     r#"{"doc":"integer","model?":"string (a model user by name or 0x... id; default its only one)"}"#,
-    r#"{"doc":"integer","nodes":"[{node,rotation_degrees,translation,scale}]","feet_checked":"boolean","feet_below_ground":"[{node,frame,z}]","loop_seam":"[{node,rotation_degrees,translation,scale}]"}"#,
+    r#"{"doc":"integer","nodes":"[{node,rotation_degrees,translation,scale}]","feet_checked":"boolean","feet_below_ground":"[{node,frame,z}]","loop_seam":"[{node,rotation_degrees,translation,scale}]","found":"[{level:problem|warning|note,words,more,frame?,node?,fix?}]","size":"integer|null (bytes of keys, as saved)"}"#,
     r#"{"doc":1}"#,
 );
 
@@ -236,6 +236,7 @@ fn check_node(node: &NodeCheck) -> Value {
 pub(super) fn check(app: &mut App, p: &P) -> Reply {
     let id = p.u64("doc")?;
     let check = app.anim_check(id, p.opt_str("model")?).map_err(failed)?;
+    let found = app.anim_found(id, p.opt_str("model")?).map_err(failed)?;
     let contacts: Vec<Value> = check
         .feet_below_ground
         .iter()
@@ -247,5 +248,7 @@ pub(super) fn check(app: &mut App, p: &P) -> Reply {
         "feet_checked": check.feet_checked,
         "feet_below_ground": contacts,
         "loop_seam": check.loop_seam.iter().map(check_node).collect::<Vec<_>>(),
+        "found": found.list,
+        "size": found.size,
     }))
 }

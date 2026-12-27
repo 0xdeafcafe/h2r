@@ -927,8 +927,10 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   renders through `scenario_edit::native_view::preview`).
   `api/markers.rs`: `markers.*`, over `scenario_edit::marker_view`.
   `api/anim.rs` and `api/anim/edit.rs`: `anim.*` over `app/anim.rs` and
-  `app/anim/document.rs`. The Animation window in `ui/anim.rs` draws
-  the same poses and edits the same `anim-edit::AnimDoc` tracks.
+  `app/anim/document.rs`, and `api/anim/view.rs`: `clip.view` and
+  `clip.do` over `app/anim/bench.rs`. The Clip screen
+  (`ui/screens/clip/`) draws the same poses and edits the same
+  `anim-edit::AnimDoc` tracks.
   `api/playtest.rs`: the playtest checks (`app/playtest_static.rs`) and
   the runner's methods (`app/playtest.rs`). `api/workspace.rs` (with
   `app/workspace.rs`: the tree's root, the plan, the extraction thread,
