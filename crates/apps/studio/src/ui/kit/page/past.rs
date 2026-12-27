@@ -101,7 +101,8 @@ pub(super) fn draw(ui: &Ui, p: &mut Past) {
 
     ui.text_colored(t::LABEL, "Before and after: drag the line, wheel or + and - to go nearer, 0 for all of it");
     let sheet = icon::shown();
-    let ghosts = [Ghost { name: "Crate", was: [0.1, 0.3, 0.2, 0.5], is: [0.6, 0.4, 0.7, 0.6] }];
+    let bounds = |[left, top]: [f32; 2], [right, bottom]: [f32; 2]| [left, top, right, bottom];
+    let ghosts = [Ghost { name: "Crate", was: bounds([0.1, 0.3], [0.2, 0.5]), is: bounds([0.6, 0.4], [0.7, 0.6]) }];
     let mut compare = Compare {
         id: "kit-compare",
         tip: Tip::new("The icons, before and after", "Drag to see more of one"),

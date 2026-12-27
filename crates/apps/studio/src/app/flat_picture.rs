@@ -64,7 +64,10 @@ impl super::App {
 /// The first sequence of `b` a HUD draws as all of image `image`.
 fn sequence_of(b: &tags::Bitmap, image: usize) -> Option<i8> {
     let last = i8::try_from(b.sequences.len().max(1) - 1).unwrap_or(i8::MAX);
-    (0..=last).find(|n| hud_edit::render::sprite_at(b, *n).is_ok_and(|at| at.image == image && at.bounds == [0.0, 1.0, 0.0, 1.0]))
+    (0..=last).find(|n| hud_edit::render::sprite_at(b, *n).is_ok_and(|at| {
+        let [left, right, top, bottom] = at.bounds;
+        at.image == image && [left, right] == [0.0, 1.0] && [top, bottom] == [0.0, 1.0]
+    }))
 }
 
 /// [`bitmap_picture`], and what it is kept as.

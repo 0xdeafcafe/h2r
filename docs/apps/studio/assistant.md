@@ -28,14 +28,14 @@ conversations, one conversation, and the connections.
 | The end | Stays in view as more comes. A turn of the wheel leaves it, and **Newest** goes back. |
 | A tool | One plain line (`says::line`). It folds open to what it was given and what came back. |
 | A picture | In the text, and large when it is pressed. It is kept beside the conversation. |
-| A change | A card: each value before and after, **Accept**, **Undo**. One that waits in Review has **Pick in Review** instead of Undo. Accepted or undone, the card is one line. |
+| A change | A card: each value before and after, **Accept**, **Take back**. One that waits in Review has **Pick in Review** instead. Accepted or undone, the card is one line. |
 | A step only the owner takes | A card with why, the method and all of its parameters, and a button that runs it as the owner's own call. |
 | A question, or a permission | A card with the choices and a field, or **Allow**, **Always here** and **No**. |
 | The owner's message | Pressed, it has **Edit and send again** and **Copy**. |
 | The box | `Return` sends, `Shift+Return` begins a line. What is sent while it works waits above the box, and goes back into it when pressed. |
 | **Stop** | `Cmd+.`. Pressed twice, it ends the program. |
 
-Undo takes the step back while it is still the newest of its document
+**Take back** reverses the step while it is still the newest of its document
 (`App::can_take_back`); otherwise it is off and says why. Only what is in view
 is laid out, so a long conversation costs no more than a short one
 (`screens/assistant/said.rs`).
