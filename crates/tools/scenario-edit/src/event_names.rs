@@ -10,7 +10,7 @@
 //! its name, as its orders are. A name the host cannot reach is not offered,
 //! and [`Resolver::why_not`] says why.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use forge_doc::{CENSUS_FLAG_LIMIT, FlagRow, MapRows, VolumeFault, VolumeRow, labelled};
 use map::scenario_layout::flag_rules::FLAGS;
@@ -49,6 +49,8 @@ const GROUP: &str = "a device group: name the door or the lift itself";
 pub struct LevelNames {
     things: BTreeMap<String, Thing>,
     refused: BTreeMap<String, &'static str>,
+    /// Those of `things` that are a netgame flag's label.
+    flags: BTreeSet<String>,
     orders: Vec<String>,
 }
 
@@ -154,14 +156,24 @@ impl LevelNames {
             refused.entry(n.name).or_insert(why);
         }
         // A flag has no name of its own: its label is what a person picks.
+        let mut flags = BTreeSet::new();
         for thing in flagged {
-            things.entry(thing.label.clone()).or_insert(thing);
+            if !things.contains_key(&thing.label) {
+                flags.insert(thing.label.clone());
+                things.insert(thing.label.clone(), thing);
+            }
         }
         let mut orders: Vec<String> =
             encounters.orders.iter().map(|o| name32(&o.raw, 0)).filter(|n| spelled(n)).collect();
         orders.sort_unstable_by_key(|n| n.to_ascii_lowercase());
         orders.dedup_by(|a, b| a.eq_ignore_ascii_case(b));
-        Self { things, refused, orders }
+        Self { things, refused, flags, orders }
+    }
+
+    /// Whether `name` is a netgame flag's label, and no name that somebody
+    /// gave a thing of the level.
+    pub fn is_flag(&self, name: &str) -> bool {
+        self.flags.contains(name)
     }
 
     /// The level's orders a squad can be given, each name once.
@@ -372,6 +384,8 @@ mod tests {
         let names = LevelNames::of(&s);
         assert_eq!(names.find("yard"), thing(Kind::Area, "yard"));
         assert!(names.names().contains(&"yard".to_string()));
+        // The fixture's one flag has its type's label, which nobody typed.
+        assert!(names.is_flag("assault_bomb_spawn") && !names.is_flag("yard"));
         if let Err(found) = build(BASE, &comes_and_goes("yard"), &names) {
             panic!("{}", found[0]);
         }

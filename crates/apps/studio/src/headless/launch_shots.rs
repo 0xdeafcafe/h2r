@@ -38,6 +38,8 @@ fn the_play_menu_offers_forge_in_the_open_variant_and_the_setup_has_bots() {
         let setup = label_of(&h, "###bar-setup");
         assert!(setup.contains("3 bots"), "{w}: {setup}");
         click(&mut h, &mut app, "###bar-setup");
+        let ([_, _, _, foot], _) = h.scene.find("###menu-bar-skill").unwrap();
+        assert!(foot <= size[1] as f32, "{w}: the bots stand under the game types, in the window: {foot}");
         click(&mut h, &mut app, "###menu-bar-skill");
         h.screenshot(&mut app, 4, &shots().join(format!("launch-bots-{w}.png"))).unwrap();
         assert!(h.scene.find("###menu-Heroic").is_ok(), "{w}: bots have a skill");

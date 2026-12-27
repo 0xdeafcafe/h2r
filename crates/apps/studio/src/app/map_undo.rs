@@ -29,8 +29,10 @@ enum Stack {
     Structures,
     /// Many colours of the level's sky, water and lights, in the
     /// Environment tool's history ([`super::environment_undo`]).
+    #[cfg(feature = "native")]
     Colours,
     /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
+    #[cfg(feature = "native")]
     Pictures,
 }
 
@@ -44,7 +46,9 @@ impl App {
             (Stack::Events, self.events_newest()),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
+            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(true)),
+            #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
         ]
         .into_iter()
@@ -63,7 +67,9 @@ impl App {
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
+            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
+            #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
         ]
         .into_iter()
@@ -72,6 +78,7 @@ impl App {
     }
 
     /// The number of the step Undo takes next.
+    #[cfg(feature = "native")]
     pub(super) fn map_newest(&self) -> Option<u64> {
         self.map_top().map(|(_, serial)| serial)
     }
@@ -90,7 +97,10 @@ impl App {
         let Some((stack, serial)) = self.map_next(undo) else {
             return false;
         };
+        #[cfg(feature = "native")]
         let with = self.pictures_go_with(undo, serial);
+        #[cfg(not(feature = "native"))]
+        let with: Option<u64> = None;
         let done = self.map_step_of(stack, serial, undo);
         match self.map_next(undo) {
             Some((stack, next)) if with == Some(next) => self.map_step_of(stack, next, undo) || done,
@@ -131,7 +141,9 @@ impl App {
                 }
                 label.is_some()
             }
+            #[cfg(feature = "native")]
             Stack::Colours => self.environment_undo_redo(undo),
+            #[cfg(feature = "native")]
             Stack::Pictures => {
                 match self.pictures_step(undo) {
                     Ok(label) => self.info(format!("{} {label}", if undo { "undid" } else { "redid" })),

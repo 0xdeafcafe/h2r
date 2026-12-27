@@ -299,7 +299,16 @@ impl Shell {
                 self.want = Some((Part::Pane(place_of(&cx.app.frame.panes.layout(id), &items[item])), TRIES));
             }
         }
-        if cx.app.frame.library.focus && let Some(item) = items.iter().find(|i| i.pane.id == LIBRARY) {
+        let library = items.iter().find(|i| i.pane.id == LIBRARY);
+        match (cx.app.frame.library.ask.take(), library) {
+            (Some(true), Some(item)) => self.show(cx, id, item),
+            (Some(false), Some(_)) => {
+                cx.app.frame.panes.edit(id).shut.insert(LIBRARY.to_owned());
+                self.filled = self.filled.filter(|id| *id != LIBRARY);
+            }
+            _ => {}
+        }
+        if cx.app.frame.library.focus && let Some(item) = library {
             // Its search takes the keyboard itself.
             self.show(cx, id, item);
             self.filled = self.filled.filter(|id| *id == LIBRARY);
@@ -428,8 +437,10 @@ impl Shell {
             }
         });
         let seen: Vec<Seen> = seen.collect();
-        if !seen.iter().any(|p| p.id == LIBRARY && p.rect.is_some()) && self.screens.iter().any(|s| s.id() == id) {
-            cx.app.frame.library.inside = false;
+        let library = &mut cx.app.frame.library;
+        library.pane = seen.iter().find(|p| p.id == LIBRARY).map(|p| p.rect.is_some());
+        if library.pane != Some(true) && self.screens.iter().any(|s| s.id() == id) {
+            library.inside = false;
         }
         (cx.app.frame.panes.screen, cx.app.frame.panes.seen) = (id, seen);
     }

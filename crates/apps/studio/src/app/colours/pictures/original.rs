@@ -8,29 +8,33 @@ use std::fs::File;
 use std::io::{BufReader, Read, Seek};
 
 use assets::ResourceFiles;
+use editor_core::MapSource as Whole;
 use map::{Map, TagId, TagQuery};
 use scenario_edit::MapSource;
 
 use crate::app::App;
+use crate::app::halo2_disc::source_disc;
 use crate::app::map_pack::Picture;
 use crate::app::tag_browse::bitmap_picture;
 
 /// Where the level's pictures are read from.
-#[derive(Clone)]
 pub(super) struct Origin {
     /// The level that is open.
     pub open: MapSource,
-    /// The disc and the level's name on it, for a map that lies loose.
-    disc: Option<(MapSource, String)>,
+    /// Its name, as the disc has it.
+    pub name: String,
+    /// All of the disc, when one is at hand.
+    pub whole: Option<Whole>,
+    /// It is a file of its own, not in the disc or a copy of it.
+    loose: bool,
 }
 
 impl App {
     pub(super) fn pictures_from(&self) -> Option<Origin> {
         let open = self.session.source()?.clone();
-        let loose = crate::app::halo2_disc::source_disc(&open).is_none();
-        let name = self.session.map_name().filter(|_| loose).map(str::to_owned);
-        let disc = name.and_then(|name| Some((self.whole_disc()?, name)));
-        Some(Origin { open, disc })
+        let loose = open.region.is_none() && source_disc(&Whole::Loose(open.path.clone())).is_none();
+        let name = self.session.map_name()?.to_owned();
+        Some(Origin { open, name, whole: self.whole_disc(), loose })
     }
 }
 
@@ -43,9 +47,9 @@ pub(super) struct Disc {
 impl Origin {
     /// None for a level off the disc, and for one the disc does not have.
     pub(super) fn disc(&self) -> Option<Disc> {
-        let (source, name) = self.disc.as_ref()?;
-        let map = source.open_map(name).ok()?;
-        let files = level_read::looks::files(source, name).ok()?;
+        let source = self.whole.as_ref().filter(|_| self.loose)?;
+        let map = source.open_map(&self.name).ok()?;
+        let files = level_read::looks::files(source, &self.name).ok()?;
         Some(Disc { map, files })
     }
 }
