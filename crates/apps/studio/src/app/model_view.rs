@@ -82,6 +82,8 @@ pub(crate) mod wrap_edit;
 #[cfg(feature = "native")]
 mod wrap_far;
 #[cfg(feature = "native")]
+mod wrap_own;
+#[cfg(feature = "native")]
 pub(crate) mod wrap_paint;
 #[cfg(feature = "native")]
 mod wrap_pins;

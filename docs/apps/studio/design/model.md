@@ -217,6 +217,14 @@ picked or under the pointer in one of the three views is lit in all of them.
   their names are in its tip (`app/model_view/wearers.rs`). **Pack**'s tip says
   it too. They show what is painted for this one. It is not said with
   **Stays**, which paints nothing.
+- **Give it its own picture**, under that, adds a copy of each picture others
+  wear to its bitmap, as it is painted, and the material shows the copy
+  (`app/model_view/wrap_own.rs`). What is painted then shows on nothing else.
+  It is one step of Undo, from the model, the material and the bitmap alike. A
+  save writes the bitmap whole
+  ([modeling.md](../../../tools/mesh-edit/modeling.md), "Adding images"). It
+  is off, with why, when the material itself is on another model or on the
+  level.
 - What other faces show is never painted over, those of versions that are not
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the

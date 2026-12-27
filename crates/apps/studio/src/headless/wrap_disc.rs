@@ -14,7 +14,7 @@ use crate::app::modeling::ModelAction;
 use crate::app::model_view::laid::{Laid, Made};
 use crate::app::model_view::wrap_edit::WrapOp;
 use crate::app::model_view::wrap_paint::Paint;
-use crate::app::{Action, App};
+use crate::app::{Action, App, ToolKind};
 
 #[test]
 #[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
@@ -113,6 +113,55 @@ fn the_hammer_looks_as_it_did_once_its_pieces_are_packed() -> Result<()> {
     app.dispatch(Action::Model(ModelAction::Undo));
     let (near, plain) = copies(&mut app, tag).map_err(why)?;
     assert_eq!([shown(&mut app, &near, of).map_err(why)?, shown(&mut app, &plain, of).map_err(why)?], before);
+    assert!(!app.textures.is_edited());
+    Ok(())
+}
+
+/// A material nobody else has is given its own of a picture others wear: it
+/// looks as it did, nobody else wears it, it can be saved, and one Undo has
+/// all of it back.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn a_material_gets_a_picture_of_its_own() -> Result<()> {
+    let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
+    let (_temp, mut app) = disc_map(&iso, "08b_deltacontrol");
+    let why = |e: String| anyhow!(e);
+    let graph = app.worn_graph().map_err(why)?;
+    let mut found = None;
+    for (mode, _) in &graph.modes {
+        let Ok(posed) = app.model_view_pose(*mode) else { continue };
+        let made = app.model_materials(&posed.piece);
+        let fits = |m: &&Made| app.own_pictures_off(&graph, *mode, m).is_none() && app.also_worn(&graph, *mode, m).many().is_some();
+        if let Some(m) = made.iter().find(fits) {
+            found = Some((*mode, m.clone()));
+            break;
+        }
+    }
+    let (mode, made) = found.ok_or_else(|| anyhow!("every picture is on one model alone"))?;
+    let now = |app: &mut App| -> Result<Made> {
+        let piece = app.model_view_pose(mode).map_err(why)?.piece;
+        app.model_materials(&piece).into_iter().find(|m| m.material == made.material).ok_or_else(|| anyhow!("the material is gone"))
+    };
+    let pictures = |app: &App, of: &Made| of.sheets.iter().map(|s| app.worn_picture(s.bitmap, s.image).map(|p| p.rgba)).collect::<Result<Vec<_>, _>>();
+
+    let many = app.own_pictures(&graph, mode, &made).map_err(why)?;
+    let own = now(&mut app)?;
+    let moved = made.sheets.iter().zip(&own.sheets).filter(|(a, b)| a.bitmap == b.bitmap && a.image != b.image).count();
+    eprintln!("a picture of its own: {many} of the {} of {}", made.sheets.len(), made.shader);
+    assert!(many > 0 && moved >= many, "{:?}", own.sheets);
+    assert!(app.also_worn(&graph, mode, &own).many().is_none());
+    assert_eq!(pictures(&app, &own).map_err(why)?, pictures(&app, &made).map_err(why)?);
+    // The model is drawn from the level with them in it.
+    let (mut map, mut files) = app.painted_shown_map().map_err(why)?.open().map_err(why)?;
+    for s in &own.sheets {
+        crate::app::flat_picture::bitmap_picture(&mut map, &mut files, s.bitmap, s.image).map_err(why)?;
+    }
+    let changes = app.bitmap_changes();
+    assert_eq!(changes.refusal, None);
+    assert!(!changes.moved.is_empty(), "its bitmaps are written whole");
+
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    assert_eq!(now(&mut app)?.sheets, made.sheets);
     assert!(!app.textures.is_edited());
     Ok(())
 }

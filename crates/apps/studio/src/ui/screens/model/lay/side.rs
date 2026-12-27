@@ -34,6 +34,7 @@ const ROWS: usize = 3;
 const PIN: &str = "What is picked stays where it lies: a move goes without it, and Lay flat brings the rest to it. It is known while the level is open";
 const UNPIN: &str = "It can be moved again";
 const PACK: &str = "Puts every piece on the picture beside the others. Those that share a place still do";
+const OWN_PICTURE: &str = "Its material gets a copy of each picture others wear, as it is painted now. Those others keep theirs";
 /// What becomes of the paint, as the switch has it.
 const PAINT: [(&str, &str); 2] = [
     ("Moves with it", "What it shows is painted where it goes, on every picture of the material, so it looks as it did"),
@@ -282,17 +283,25 @@ impl Lay {
         if !bands.band(ui, "lay-after", "After a move", "", true) {
             return;
         }
+        let mut own = false;
         if self.off.is_none() && self.paint != Paint::Stays {
             match self.others(cx.app) {
-                Some(Ok(also)) => {
+                Some(Ok((also, off))) => {
                     if let Some(many) = also.many() {
                         fact(ui, "lay-also", "Also worn by", &also.names(), &many);
                         words_in(ui, "What is painted for this one shows there too. With Stays, its pictures are left as they are.");
+                        let [x, y] = ui.cursor_screen_pos();
+                        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+                        own = Button::new("lay-own-picture", "Give it its own picture", OWN_PICTURE).off(off.as_deref()).show(ui);
+                        end_at(ui, [x, y + size::BUTTON + space::ICON]);
                     }
                 }
                 Some(Err(why)) => words_in(ui, &format!("Who else wears its pictures can't be read: {why}.")),
                 None => words_in(ui, "Finding who else wears its pictures."),
             }
+        }
+        if own {
+            self.own_picture(cx);
         }
         let off = self.off.as_deref();
         let stays = self.paint == Paint::Stays;
