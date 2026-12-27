@@ -180,9 +180,6 @@ pub(super) fn begin(ui: &Ui) {
     if steering() {
         let leave = !popup && ui.is_key_pressed_with_repeat(Key::Escape, false)
             && !ui.is_any_item_active() && !crate::ui::interact::text_active(ui);
-        if leave {
-            crate::ui::interact::consume_escape();
-        }
         if clicked || leave {
             steer(false);
         }
