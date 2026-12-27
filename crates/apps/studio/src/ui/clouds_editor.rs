@@ -179,7 +179,7 @@ fn no_clouds(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudT
         (None, None) => format!("{} has no clouds", t.map),
     };
     controls::readout(ui, &line, None);
-    if t.item.is_none() && controls::action(ui, CLDS.add, "sky-clouds-add") {
+    if t.item.is_none() && tips::told(ui, controls::action(ui, CLDS.add, "sky-clouds-add"), "Gives this map a cloud layer to shape here") {
         st.said = Some(clouds::add(app).unwrap_or_else(|why| why));
     }
 }
@@ -208,7 +208,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
     if room > 140.0 {
         ui.set_cursor_pos_x(ui.cursor_pos_x() + room - 140.0);
     }
-    if controls::ghost(ui, "Undo", "clouds-editor-undo") && !clouds::undo(app) {
+    if tips::told(ui, controls::ghost(ui, "Undo", "clouds-editor-undo"), "Takes back the last change to the clouds") && !clouds::undo(app) {
         st.said = Some("Nothing to undo".into());
     }
     ui.same_line();
@@ -334,7 +334,7 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
     }
 
     let origin = ui.cursor_screen_pos();
-    ui.invisible_button("##clouds-picture", size);
+    tips::told(ui, ui.invisible_button("##clouds-picture", size), "Clouds: drag a handle to shape them. The right button turns the view, the wheel zooms");
     let hovered = ui.is_item_hovered();
     let mouse = ui.io().mouse_pos();
     let uv = [((mouse[0] - origin[0]) / size[0]).clamp(0.0, 1.0), ((mouse[1] - origin[1]) / size[1]).clamp(0.0, 1.0)];
@@ -478,7 +478,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();
         }
-        if ui.input_float("##exact", &mut x) && x.is_finite() {
+        if tips::told(ui, ui.input_float("##exact", &mut x), format!("Exact value: type it, from {lo} to {hi}")) && x.is_finite() {
             next = Some(x.clamp(lo, hi));
         }
         if ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter) || ui.is_key_pressed(Key::Escape) {
@@ -606,14 +606,14 @@ fn wind_xy(heading: f32, speed: f32) -> [f32; 2] {
 /// and the last word.
 fn footer(ui: &Ui, st: &mut CloudsEditorUi, over: Option<Grab>) {
     let word = if st.playing { "Pause wind" } else { "Play wind" };
-    if controls::ghost(ui, word, "clouds-editor-play") {
+    if tips::told(ui, controls::ghost(ui, word, "clouds-editor-play"), "Moves the clouds along the wind in this picture, or stops them") {
         st.playing = !st.playing;
         if !st.playing {
             st.seconds = 0.0;
         }
     }
     ui.same_line();
-    if controls::ghost(ui, "Reset view", "clouds-editor-view") {
+    if tips::told(ui, controls::ghost(ui, "Reset view", "clouds-editor-view"), "Puts the camera back where it started") {
         st.orbit = Orbit::default();
     }
     ui.same_line();

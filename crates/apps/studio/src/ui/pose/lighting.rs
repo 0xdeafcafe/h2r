@@ -137,10 +137,10 @@ fn presets(ui: &Ui, app: &mut App, st: &mut PoseUi, gpu: &mut Gpu<'_>) {
 /// whether the light was saved.
 fn save_as(ui: &Ui, app: &mut App, name: &mut String) -> bool {
     ui.set_next_item_width((ui.content_region_avail()[0] - 80.0).max(80.0));
-    ui.input_text("##pose-light-name", name).hint("Name this light").build();
+    tips::told(ui, ui.input_text("##pose-light-name", name).hint("Name this light").build(), "Light name: what this light is called in the list");
     ui.same_line();
     let off = name.trim().is_empty().then_some("Name the light first");
-    if controls::action_off(ui, "Save", "pose-light-save-name", off) {
+    if tips::told(ui, controls::action_off(ui, "Save", "pose-light-save-name", off), "Keeps the light under this name, to use on any character") {
         let r = app.pose_light_save(name).map(|path| format!("Saved the light {} to {}", name.trim(), path.display()));
         let done = r.is_ok();
         app.pose.said = Some(r);

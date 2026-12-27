@@ -449,7 +449,7 @@ impl Daylight {
         // The menus.
         if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-speed") {
             for (name, minutes) in speeds {
-                if ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build() {
+                if tips::told(ui, ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build(), format!("{name}: how long a day of the sky takes here")) {
                     said = Some(sky.set_speed(minutes));
                 }
             }

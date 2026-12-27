@@ -98,16 +98,16 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     theme::menu_group(ui, "Nudge", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     step_combo(ui, "nudge", " wu", &mut app.tool_options.nudge, &NUDGE_STEPS);
-    tips::says(ui, "Arrows move, PgUp and PgDn raise or lower: the translation step");
+    tips::says(ui, "Nudge: how far an arrow key moves what is picked, and PgUp or PgDn lifts or lowers it");
     ui.same_line();
     step_combo(ui, "angle-nudge", "\u{b0}", &mut app.tool_options.angle_nudge, &ANGLE_NUDGE_STEPS);
-    tips::says(ui, "Shift turns: the rotation step");
+    tips::says(ui, "Turn: how far an arrow key with Shift turns what is picked");
 
     theme::menu_group(ui, "Handles", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     let ops = [GizmoOp::Translate, GizmoOp::Rotate, GizmoOp::Scale];
     let active = ops.iter().position(|op| *op == viewport.op).unwrap_or(0);
-    if let Some(i) = super::controls::segmented(ui, &["Move", "Rotate", "Scale"], "placement-gizmo", active) {
+    if let Some(i) = super::controls::segmented_tips(ui, &["Move", "Rotate", "Scale"], &["Drags what is picked along an arrow", "Turns what is picked about a ring", "Makes what is picked larger or smaller"], "placement-gizmo", active) {
         viewport.op = ops[i];
     }
 
@@ -161,7 +161,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
         if axis != 0 {
             ui.same_line();
         }
-        theme::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]);
+        tips::told(ui, theme::checkbox(ui, &format!("{name}##random-{axis}"), &mut o.random[axis]), "Gives each new object a different turn this way");
     }
 }
 

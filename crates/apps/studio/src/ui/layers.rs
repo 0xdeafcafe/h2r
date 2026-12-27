@@ -27,6 +27,28 @@ pub(super) fn view_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
 }
 
+/// What each of `Lighting::ALL` shows of the level.
+const SHADING_DOES: [&str; 5] = [
+    "Draws the level as the game does",
+    "Draws every surface in its own colour with no light on it, to see in dark places",
+    "Draws the baked light alone",
+    "Colours the level by how fine its baked light is, in texels to a world unit",
+    "Draws the shape that players and shots hit, in place of the level",
+];
+
+/// What a preset of the Layers menu keeps in the view.
+fn preset_does(preset: Preset) -> &'static str {
+    match preset {
+        Preset::Art => "Shows the level, sky, fog and objects, with no markers",
+        Preset::Gameplay => "Shows the level with every marker, spawn, flag and volume over it",
+        Preset::Function => "Shows the gameplay markers, and what each near object is set to do",
+        Preset::Collision => "Shows what players and shots hit, and where a player dies",
+        Preset::Navigation => "Shows where the AI and the bots can walk",
+        Preset::Playtest => "Shows what the playtests found, over the ground the bots walk on",
+        Preset::Everything => "Shows every layer at once",
+    }
+}
+
 /// Show (docs/apps/studio/game-view.md, "Studio's marks over the picture"):
 /// whose marks stay drawn over the clean picture. One call places it in a
 /// toolbar; the choice is remembered (`app::world_show`).
@@ -201,10 +223,9 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // own frame or the game's (docs/apps/studio/frame.md, "One World").
     theme::menu_group(ui, "Shading", width);
     let at = scenario_edit::native_view::Lighting::ALL.iter().position(|l| *l == app.lighting).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &shading, "viewport-shading", at) {
+    if let Some(i) = controls::segmented_tips(ui, &shading, &SHADING_DOES, "viewport-shading", at) {
         actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
     }
-    tips::says(ui, "How the World draws the level: the game's look, or one of its debug views");
 
     // Lighting and the bake are the Light tool's alone.
     theme::menu_group(ui, "Presets", width);
@@ -216,7 +237,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 ui.same_line();
             }
         }
-        if controls::action(ui, preset.label(), &format!("preset-{}", preset.id())) {
+        if tips::told(ui, controls::action(ui, preset.label(), &format!("preset-{}", preset.id())), preset_does(preset)) {
             layers.apply(preset);
             changed = true;
         }
