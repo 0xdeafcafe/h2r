@@ -107,6 +107,11 @@ pub mod lighting;
 pub mod live;
 pub mod log;
 mod map_facts;
+/// A package's own picture.
+pub mod map_cards {
+    mod file_picture;
+    pub use file_picture::package_picture;
+}
 pub mod map_tags;
 mod map_undo;
 pub mod material;
@@ -133,7 +138,7 @@ pub mod package_doc {
     pub(super) use files::keep_item;
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
-    pub use manifest::{item_add, item_remove, item_set, picture, restore_file, set};
+    pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
     pub(super) use manifest::{item_add_as, item_remove_as, manifest_of, restore_manifest};
     pub use map_patch::{kept_map_patch, put_map_patch};
     pub use patches_file::{put_patches, read_patches};

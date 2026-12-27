@@ -156,6 +156,7 @@ impl App {
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Rules => self.rules.display_name(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
+            Doc::Package => self.package_document.name().unwrap_or("Package").to_owned(),
             // No other document opens here.
             _ => String::new(),
         }
@@ -184,6 +185,7 @@ impl App {
             Page::Doc(Doc::Material(id)) => format!("material:{id}"),
             Page::Doc(Doc::Rules) => "rules".to_owned(),
             Page::Doc(Doc::Sound(id)) => format!("mix:{id}"),
+            Page::Doc(Doc::Package) => format!("package:{}", self.package_document.id().unwrap_or_default()),
             other => format!("{other:?}"),
         }
     }
@@ -242,10 +244,10 @@ impl App {
     }
 
     /// No map is open: its tabs go with it, and the materials of our own,
-    /// the script, the sounds and the tool pages stay.
+    /// the script, the sounds, the package and the tool pages stay.
     pub(super) fn close_tabs(&mut self) {
         let mut open = std::mem::take(&mut self.tabs.open);
-        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_)));
+        open.retain(|t| matches!(t.doc, Doc::Material(_) | Doc::Rules | Doc::Sound(_) | Doc::Package));
         let links = std::mem::take(&mut self.tabs.links);
         self.tabs = Tabs { open, links, ..Tabs::default() };
         self.frame.chain = Default::default();
@@ -284,6 +286,8 @@ impl App {
                 self.add_tag(doc, false);
             }
             Doc::Sound(id) if self.mixes.get(id).is_ok() => self.add_tag(doc, false),
+            // One tab, for the package read last.
+            Doc::Package if self.package_document.read.is_some() => self.add_tag(doc, false),
             _ => return self.error("that document is not in the browser: open it in h2studio"),
         }
         self.focus_doc(doc);
@@ -547,6 +551,10 @@ impl App {
         }
         if let Some(id) = key.strip_prefix("mix:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Sound(id));
+            return Ok(());
+        }
+        if let Some(id) = key.strip_prefix("package:") {
+            self.open_package_document(id);
             return Ok(());
         }
         if let Some(page) = LinkPage::from_key(key) {

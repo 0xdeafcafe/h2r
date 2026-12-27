@@ -170,6 +170,8 @@ impl Studio {
             Page::World => Context::Viewport,
             // The Sound screen answers its own keys.
             Page::Doc(Doc::Sound(_)) => Context::Sound,
+            // And the Package screen its own.
+            Page::Doc(Doc::Package) => Context::Package,
             Page::Doc(_) => Context::TagData,
             // The Changes screen answers its own.
             Page::Link(LinkPage::Packages) => Context::Changes,
@@ -218,7 +220,7 @@ impl Studio {
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Changes) => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Package | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

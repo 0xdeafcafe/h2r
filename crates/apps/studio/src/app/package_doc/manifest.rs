@@ -127,17 +127,22 @@ const _: () = assert!(MAX_PICTURE == live_proto::map_variants::MAX_PREVIEW);
 /// picture (`[package] image`), copied into its folder; `None` takes the
 /// picture off, and leaves its file.
 pub fn picture(data: &Path, id: &str, from: Option<&Path>) -> Res {
+    let read = |from: &Path| fs::read(from).map_err(|_| Params(format!("Can't read the picture {}", from.display())));
+    picture_of(data, id, from.map(|from| Ok((from, read(from)?))).transpose()?)
+}
+
+/// [`picture`] of the bytes of the file `from`.
+pub fn picture_of(data: &Path, id: &str, from: Option<(&Path, Vec<u8>)>) -> Res {
     let k = known(data);
     let (loaded, dir) = k.local(id)?;
     let before = &loaded.package.manifest;
     let mut manifest = before.clone();
-    let Some(from) = from else {
+    let Some((from, bytes)) = from else {
         manifest.package.image = None;
         let l = commit(data, &dir, &manifest)?;
         Wrote::manifest(before, &manifest).record(id, &dir, Vec::new())?;
         return Ok(changed(id, &l));
     };
-    let bytes = fs::read(from).map_err(|_| Params(format!("Can't read the picture {}", from.display())))?;
     if bytes.len() > MAX_PICTURE {
         return Err(Refused(format!("The picture is over {} KB", MAX_PICTURE / 1024)));
     }

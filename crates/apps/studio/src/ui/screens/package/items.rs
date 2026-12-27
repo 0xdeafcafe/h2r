@@ -7,13 +7,13 @@ use std::sync::Arc;
 
 use dear_imgui_rs::{Key, TextureId};
 use serde_json::{Value, json};
-use studio_proto::method as m;
 
 use super::command;
 use super::kinds::{GROUPS, is};
 use crate::app::{Action, App};
 use crate::app::map_cards::package_picture;
 use crate::app::map_pack::Picture;
+use crate::app::package_doc::method as m;
 use crate::ui::kit::card::{CARD, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::form;
@@ -83,8 +83,27 @@ fn opens_in(app: &App, item: &Value) -> Option<String> {
     {
         return Some(open.to_owned());
     }
-    let pack = app.mappack_maps();
-    names.iter().find(|n| app.maps().iter().chain(&pack).any(|map| map.eq_ignore_ascii_case(n))).map(|n| (*n).to_owned())
+    #[cfg(feature = "native")]
+    let first = {
+        let pack = app.mappack_maps();
+        names.iter().find(|n| app.maps().iter().chain(&pack).any(|map| map.eq_ignore_ascii_case(n)))
+    };
+    // The page opens no level by itself: it says which one to open.
+    #[cfg(not(feature = "native"))]
+    let first = names.first();
+    first.map(|n| (*n).to_owned())
+}
+
+/// The picture the game lists level `map` by.
+#[cfg(feature = "native")]
+fn level_card(app: &App, map: &str) -> Option<Arc<Picture>> {
+    app.halo2_card(map)?.picture.clone()
+}
+
+/// The browser does not read the main menu's pictures.
+#[cfg(not(feature = "native"))]
+fn level_card(_app: &App, _map: &str) -> Option<Arc<Picture>> {
+    None
 }
 
 /// The file of an item that is a picture.
@@ -142,7 +161,7 @@ impl Pictures {
         }
         let [map] = item["maps"].as_array()?.as_slice() else { return None };
         let map = map.as_str()?;
-        let picture = cx.app.halo2_card(map)?.picture.clone()?;
+        let picture = level_card(cx.app, map)?;
         cx.studio.map_list.picture(cx.gpu, &format!("{PICTURES}level:{map}"), &picture)
     }
 }

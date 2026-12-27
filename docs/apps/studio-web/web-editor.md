@@ -217,6 +217,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Open one | **Import**, File > Open a package, or a `.h2pkg` dropped on the window. What it holds is shown first, and it is off until it is turned on |
 | Download one | **Export**: the `.h2pkg` that `h2studio` opens (`App::download_h2pkg`) |
 | Undo a save | its **History**, as in `h2studio` |
+| See what is in one | its own page, [the native one](../studio/design/package.md): **Open its page** on the Changes page. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
 - A tag's edits go into the copy of the map, not into a package. **Not saved yet** on the Changes page lists the open map as one row, and saving it is File > Save patched copy.
@@ -228,7 +229,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | Part | What it has |
 |---|---|
 | Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, and the game type script, with the native tabs' menu |
+| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
@@ -274,7 +275,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling and Animation tools | their panels are native, and some keep their work in files | their tags |
 | A game type's presets and map setup | the forms are older panels over the native `App`, and a map's places are saved in a map variant ([game-types.md](../studio/design/game-types.md#in-a-browser)) | the presets as text in the script |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
-| A package's own page, and projects | the page is not built for the browser yet; a project is a folder | Tools > Changes ([Packages](#packages)) |
+| A package built, shared or played, and projects | a build reads the whole disc, Live is reached from `h2studio`, and a project is a folder | the package's page and Tools > Changes, whose Export `h2studio` opens ([Packages](#packages)) |
 | A value for one level alone | it is kept in a package, and a tag's edits here go into the copy of the map | the edit is the tag's |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |

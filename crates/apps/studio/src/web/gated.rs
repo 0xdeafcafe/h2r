@@ -84,9 +84,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Library lists the open map's tags, and the ones you changed",
     },
     Gated {
-        name: "A package's own page, and projects",
-        why: "the page is not built for the browser yet, and a project is a folder on the computer",
-        instead: "Tools > Changes: what each of your packages changes, moved, switched, exported and opened",
+        name: "A package built, shared or played, and projects",
+        why: "a build reads the whole disc, Live is reached from h2studio, and a project is a folder on the computer",
+        instead: "the package's page and Tools > Changes make it and export it, and h2studio opens the file",
     },
     Gated {
         name: "A value for one level alone",

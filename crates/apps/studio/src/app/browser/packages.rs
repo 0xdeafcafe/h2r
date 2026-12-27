@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::App;
 use super::graph::Address;
 use super::package_doc::{self, Refusal, method as m};
+use super::patch_store::{SCRATCH, UNSORTED_OFF};
 use super::rules_edit::Replacement;
 use super::shell::{Dest, Doc};
 use super::tag_api::find_tag;
@@ -18,6 +19,11 @@ use super::tag_api::find_tag;
 pub(crate) const NO_BUILD: &str = "Not in the browser: a level is built where the whole disc can be read. Export the package and open it in h2studio";
 /// Why nothing is played here.
 pub(crate) const NO_PLAY: &str = "Not in the browser: a page cannot start the game or reach one that runs";
+
+/// What the picker is asked a picture for: package `id`'s own.
+pub(crate) fn picture_for(id: &str) -> String {
+    format!("package:{id}")
+}
 
 fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str, Refusal> {
     params[key].as_str().ok_or_else(|| Refusal::Params(format!("{key} is a string")))
@@ -51,14 +57,25 @@ impl App {
                 let file = self.download_h2pkg(id).map_err(Refusal::Refused)?;
                 Ok(json!({"id": id, "out": file}))
             }
-            m::PACKAGE_PICTURE => {
-                let from = params["file"].as_str().map(std::path::Path::new);
-                package_doc::picture(&data, text(params, "id")?, from)
+            // The page's picker gives a file's bytes and no path.
+            m::PACKAGE_PICTURE if params["picked"] == true => {
+                let id = text(params, "id")?;
+                let (name, bytes) = self.take_picture(&picture_for(id)).ok_or_else(|| Refusal::Params("no picture was picked".to_owned()))?;
+                package_doc::picture_of(&data, id, Some((std::path::Path::new(&name), bytes)))
             }
+            m::PACKAGE_PICTURE if params["clear"] == true => package_doc::picture(&data, text(params, "id")?, None),
             m::PACKAGE_BUILD => Err(Refusal::Refused(NO_BUILD.to_owned())),
             m::PACKAGE_PLAY => Err(Refusal::Refused(NO_PLAY.to_owned())),
             _ => Err(Refusal::Refused(format!("Not in the browser: {method}"))),
         }
+    }
+
+    /// Why package `id` is not handed out as a file.
+    pub(crate) fn export_off(&self, id: &str) -> Option<String> {
+        if id == SCRATCH {
+            return Some(UNSORTED_OFF.to_owned());
+        }
+        package_doc::archive::exportable(&self.data_root(), None, id).err().map(|why| why.to_string())
     }
 
     /// Text for the Log that the status bar does not say.
@@ -94,15 +111,21 @@ impl App {
             self.open_package_document(id);
             return Ok(());
         }
-        if let Some(map) = map.filter(|m| self.loaded_map().is_none_or(|open| !open.eq_ignore_ascii_case(m))) {
-            return Err(format!("That is on {}. Open the level from Home first", self.name_of_map(map)));
-        }
         if let Some(item) = asset.strip_prefix("item:") {
             let (package, n) = item.rsplit_once(':').ok_or_else(|| format!("{asset} names no item"))?;
             let n: usize = n.parse().map_err(|_| format!("{asset} names no item"))?;
-            return self.open_item(package, n);
+            return self.open_item(package, n, map);
         }
+        self.on_map(map)?;
         self.open_tag_named(asset.strip_prefix("tag:").unwrap_or(asset))
+    }
+
+    /// Whether `map`, where one is named, is the open level.
+    fn on_map(&self, map: Option<&str>) -> Result<(), String> {
+        match map.filter(|m| self.loaded_map().is_none_or(|open| !open.eq_ignore_ascii_case(m))) {
+            Some(map) => Err(format!("That is on {}. Open the level from Home first", self.name_of_map(map))),
+            None => Ok(()),
+        }
     }
 
     fn open_tag_named(&mut self, name: &str) -> Result<(), String> {
@@ -114,8 +137,9 @@ impl App {
         Ok(())
     }
 
-    /// The item `n` of `package`, in the editor of its kind.
-    fn open_item(&mut self, package: &str, n: usize) -> Result<(), String> {
+    /// The item `n` of `package`, in the editor of its kind. All but a
+    /// script open over their level, `map`.
+    fn open_item(&mut self, package: &str, n: usize, map: Option<&str>) -> Result<(), String> {
         let (loaded, dir) = package_doc::loaded_local(&self.data_root(), package).map_err(|e| e.to_string())?;
         let item: Item = loaded.package.manifest.items.get(n).cloned().ok_or_else(|| format!("{package} has no item {n}"))?;
         match (item.kind, &item.source) {
@@ -126,11 +150,12 @@ impl App {
                 Ok(())
             }
             (Kind::Edits, _) => {
+                self.on_map(map)?;
                 let edits = package_doc::edits_of(&loaded, &item)?;
                 let tag = edits.first().ok_or("It changes no tag")?;
                 self.open_tag_named(&tag.tag)
             }
-            (Kind::MapPatch | Kind::Level | Kind::Plants | Kind::Water | Kind::SkyLight, _) => {
+            (Kind::MapPatch | Kind::Level | Kind::Creatures | Kind::Plants | Kind::Fog | Kind::Skybox | Kind::Water | Kind::SkyLight, _) => {
                 let open = self.loaded_map().ok_or("Open its level from Home first")?;
                 let here = match &item.maps {
                     Maps::Names(names) => names.iter().any(|m| m.eq_ignore_ascii_case(open)),

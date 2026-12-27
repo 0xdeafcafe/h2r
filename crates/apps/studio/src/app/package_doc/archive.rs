@@ -25,7 +25,7 @@ use super::load_set::enable;
 /// The local package `id` and its folder, when it may be sent: no file a
 /// package may not hold, nothing the store holds where there is one, every
 /// named file inside the folder.
-pub(super) fn exportable(data: &Path, store: Option<&Path>, id: &str) -> Res<(Loaded, PathBuf)> {
+pub(in crate::app) fn exportable(data: &Path, store: Option<&Path>, id: &str) -> Res<(Loaded, PathBuf)> {
     if !valid_slug(id) {
         return Err(Params(format!("invalid package id {id:?}")));
     }

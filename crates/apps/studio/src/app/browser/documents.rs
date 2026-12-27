@@ -272,6 +272,11 @@ impl App {
         self.pictures.came = Some((name, bytes));
     }
 
+    /// Whether a picture was picked for `id` that nothing took yet.
+    pub(crate) fn picture_is_here(&self, id: &str) -> bool {
+        self.pictures.asked.as_deref() == Some(id) && self.pictures.came.is_some()
+    }
+
     /// The picture that was picked for `id`, once: its file's name and bytes.
     pub(crate) fn take_picture(&mut self, id: &str) -> Option<(String, Vec<u8>)> {
         if self.pictures.asked.as_deref() != Some(id) {
