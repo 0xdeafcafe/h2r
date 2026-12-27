@@ -973,9 +973,15 @@ pub fn game_start_ini(start: GameStart, warms: bool) -> String {
     ini
 }
 
-/// When the game starts, where the ini text says.
+/// When the game starts, where the ini text says. A layout with `Start=`
+/// and no `Starts=` keeps a choice of `play` or `never` out of it. Its
+/// `background` was written whether or not anybody had chosen it, so it is
+/// no choice.
 pub fn game_start_from_ini(text: &str) -> Option<GameStart> {
-    GameStart::from_id(game_ini_value(text, "Starts=")?)
+    if let Some(id) = game_ini_value(text, "Starts=") {
+        return GameStart::from_id(id);
+    }
+    GameStart::from_id(game_ini_value(text, "Start=")?).filter(|s| matches!(s, GameStart::Play | GameStart::Never))
 }
 
 /// Whether the game warms up on its own, as the ini text has it.
@@ -1022,6 +1028,17 @@ mod game_audio_tests {
         }
         assert_eq!(game_start_from_ini("[Studio][Workspace]\nStarts=play\n"), None);
         assert_eq!(game_start_ini(GameStart::default(), true), "", "what is as it comes is not written");
+    }
+
+    /// `Start=` is what a layout has that was saved when the game started
+    /// with every level: only what somebody chose in it is kept.
+    #[test]
+    fn a_choice_in_an_older_layout_is_kept() {
+        let read = |lines: &str| game_start_from_ini(&format!("{}{lines}", game_audio_ini(true)));
+        assert_eq!(read("Start=never\n"), Some(GameStart::Never));
+        assert_eq!(read("Start=play\n"), Some(GameStart::Play));
+        assert_eq!(read("Start=background\n"), None);
+        assert_eq!(read("Start=never\nStarts=background\n"), Some(GameStart::Background), "the newer one goes first");
     }
 
     /// One level's game, asked for while opening starts none, is that
