@@ -5,7 +5,7 @@
 use anyhow::{Context, Result, ensure};
 use content_kit::stage::kit::Facts;
 use content_kit::stage::map::{child, set_block};
-use tags::repo::{Body, Node, TagKey, TagSource, Tree, Value};
+use tags::repo::{Body, LooseTag, Node, TagKey, TagSource, Tree, Value};
 use workspace::sandbox_globals::{prune, ref_at, set_ref};
 
 use super::{Layer, Pulse, pulse};
@@ -23,6 +23,10 @@ pub(super) fn install(layer: &mut Layer<'_>, globals: &TagKey, facts: &mut Facts
     let mut tag = layer.read(globals)?.context("Missing range globals")?;
     let Body::Tree(tree) = &mut tag.body else { anyhow::bail!("The range globals are an alias") };
     let grid = material(tree, facts)?;
+    if let Some(foot) = root_contacts(tree)? {
+        ensure!(layer.read(&foot.key)?.is_none(), "The level already uses {}", foot.key);
+        layer.put(foot);
+    }
     layer.put(tag);
 
     // 1883e0 can reach a foot through either the object or the contacting
@@ -37,6 +41,32 @@ pub(super) fn install(layer: &mut Layer<'_>, globals: &TagKey, facts: &mut Facts
         layer.put(tag);
     }
     Ok(())
+}
+
+/// Tyres with no table of their own walk up to the root material. Supply
+/// a table there only if that whole chain otherwise ends without one.
+/// The loop in install fills its empty kinds with grid entries alone.
+fn root_contacts(tree: &mut Tree) -> Result<Option<LooseTag>> {
+    let list = child(tree, 0, MATERIALS).context("No global materials")?;
+    let rows = &mut tree.nodes[list as usize];
+    let key = TagKey::new(map::FourCC(*b"foot"), r"ick_range\contacts\fallback");
+    let mut needed = false;
+    for i in 0..rows.count as usize {
+        let at = i * MATERIAL;
+        if word(&rows.bytes, at + 8) == u16::MAX && ref_at(rows, at + 0xac).is_none() {
+            set_ref(rows, at + 0xac, Some(&key));
+            needed = true;
+        }
+    }
+    if !needed {
+        return Ok(None);
+    }
+    let block = |size: u32, count: u32| Node {
+        size, count, bytes: vec![0; (size * count) as usize], align: 4, ..Node::default()
+    };
+    let mut table = Tree { nodes: vec![block(8, 1)], ..Tree::default() };
+    set_block(&mut table, 0, 0, block(KIND, 21));
+    Ok(Some(LooseTag { key, body: Body::Tree(table) }))
 }
 
 struct Grid {
@@ -181,7 +211,6 @@ mod tests {
     use content_kit::stage::{fixture, kit};
     use map::FourCC;
     use tags::defs::{self, Defs, Target, Val};
-    use tags::repo::LooseTag;
 
     fn block(size: u32, count: u32) -> Node {
         Node { bytes: vec![0; (size * count) as usize], count, size, align: 4, fields: Vec::new() }

@@ -105,25 +105,19 @@ mod tests {
     use super::*;
     use super::super::{Kind, course, range};
     use content_kit::stage::{fixture, kit};
-    use content_kit::stage::map::{child, set_block};
+    use content_kit::stage::map::child;
     use scenario_edit::{BlockKind, scenario::{Scenario, Value}};
-    use tags::repo::{Node, Tree};
 
     #[test]
     fn packed_range_keeps_the_players_materials_and_contacts_private() {
         let (mut src, mut base) = fixture::make();
         armour::add_player(&mut src);
-        let foot = TagKey::new(map::FourCC(*b"foot"), r"invented\contacts");
+        // No foot on the tyre or any ancestor. A valid root has parent -1.
+        let foot = TagKey::new(map::FourCC(*b"foot"), r"ick_range\contacts\fallback");
         let globals = src.tags.iter_mut().find(|t| t.key == base.globals).unwrap();
         let Body::Tree(tree) = &mut globals.body else { panic!() };
         let list = child(tree, 0, 0x150).unwrap();
-        workspace::sandbox_globals::set_ref(&mut tree.nodes[list as usize], 0xac, Some(&foot));
-        let node = |size: u32, count: u32| Node {
-            size, count, bytes: vec![0; (size * count) as usize], align: 4, ..Node::default()
-        };
-        let mut table = Tree { nodes: vec![node(8, 1)], ..Tree::default() };
-        set_block(&mut table, 0, 0, node(0x18, 21));
-        src.tags.push(LooseTag { key: foot, body: Body::Tree(table) });
+        tree.nodes[list as usize].bytes[8..10].fill(0xff);
         base.keys = src.keys();
         base.strings.resize(0x22c, None);
         base.strings[0x22b] = Some("impact".into());
@@ -136,6 +130,7 @@ mod tests {
                 t.group == k.group && t.name.as_deref() == Some(k.path.as_str())
             });
             assert!(has(&subject));
+            assert_eq!(has(&foot), mode != Effects::Off);
             for kind in [Pulse::Touch, Pulse::Land, Pulse::Roll, Pulse::Skid] {
                 assert_eq!(has(&pulse::key(kind)), mode != Effects::Off);
             }
