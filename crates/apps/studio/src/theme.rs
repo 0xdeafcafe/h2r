@@ -504,7 +504,7 @@ pub(crate) fn on_select(selected: bool, colour: [f32; 4]) -> [f32; 4] {
 /// The words a filter matched, behind a row's title (the Outliner).
 pub const FILTER_MARK: [f32; 4] = rgb(38, 79, 120);
 /// The scenario and model viewports' clear (sRGB): a well.
-pub const VIEWPORT_BG: [f32; 4] = rgb(27, 27, 28);
+pub const VIEWPORT_BG: [f32; 4] = rgb(20, 20, 22);
 /// The plate under text on the viewport.
 pub const SCRIM: [f32; 4] = rgba(16, 16, 16, 0.70);
 /// The dim behind a modal (`ModalWindowDimBg`).
@@ -929,9 +929,9 @@ pub const POPUP_R: f32 = 0.0;
 pub const PANE_R: f32 = 0.0;
 /// A tooltip's radius.
 pub const TOOLTIP_R: f32 = 0.0;
-/// A chip's and a badge's radius: a pill, half its 18 pt height.
+/// Chips and badges have square corners.
 pub const BADGE_R: f32 = 0.0;
-/// The scrollbar is a pill, half its width.
+/// The scrollbar has square ends and an inset thumb.
 pub(crate) const SCROLLBAR_W: f32 = 12.0;
 pub const SCROLLBAR_R: f32 = 0.0;
 
@@ -950,7 +950,7 @@ fn every_corner_is_square() {
     assert_eq!((pill_r(BADGE_H), pill_r(SCROLLBAR_W)), (BADGE_R, SCROLLBAR_R));
 }
 
-/// Keyboard focus is a 2 pt accent ring inside the hit area, in place of
+/// Keyboard focus is a 1 pt accent ring inside the hit area, in place of
 /// the control's border.
 pub const FOCUS_RING_W: f32 = 1.0;
 /// The space between two cards on the canvas.
@@ -5307,7 +5307,7 @@ pub fn fade_floating() {
             }
             let tooltip = flags & sys::ImGuiWindowFlags_Tooltip != 0;
             tip_up |= tooltip;
-            let rise = if tooltip && recent { 0.0 } else { ANIM_POPUP };
+            let rise = if tooltip && recent && (*w).Appearing { 0.0 } else { ANIM_POPUP };
             let t = motion::fade_ui_current((*w).ID, rise);
             if t >= 1.0 {
                 continue;

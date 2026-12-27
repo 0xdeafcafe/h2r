@@ -11,12 +11,12 @@ use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
 use super::touch::{Room, Touch, end_at, fill, follows, glass as glass_fill, label, line, mid, parts, text, tight, touch, within};
-use crate::theme::{self, illustration_ink as rgb};
+use crate::theme;
 
-const RULE: [f32; 4] = rgb(0x46464a);
+const RULE: [f32; 4] = t::TOOL_LINE;
 const RULE_LENGTH: f32 = 16.0;
 const RULE_MARGIN: f32 = 4.0;
-const GRIP_INK: [f32; 4] = rgb(0x5f5f64);
+const GRIP_INK: [f32; 4] = theme::rgb(95, 95, 100);
 const GRIP_WIDTH: f32 = 5.0;
 const GRIP_MARGIN: f32 = 2.0;
 const PANE_INSET: f32 = 2.0;
@@ -338,7 +338,7 @@ pub(super) fn drop_shadow(
 pub(crate) fn word(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
     let w = ui.calc_text_size(words)[0].ceil();
-    text(ui, &theme::paint(), x + space::ICON, y, size::TOOL, w, t::LABEL, words);
+    text(ui, &theme::paint(), x + space::ICON, y, size::TOOL, w, t::DIM, words);
     ui.dummy([w + 2.0 * space::ICON, size::TOOL]);
     ui.same_line_with_spacing(0.0, 0.0);
 }
