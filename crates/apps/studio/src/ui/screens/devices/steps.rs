@@ -432,7 +432,7 @@ impl Devices {
             let id = format!("device-command-{}", action.name());
             let tip = Tip::new("Command", "What runs in the checkout. A press copies it").note(command);
             prop(&id, tip).form(ui, |w, _| {
-                if Shown::new(&id, tip, command, w).show(ui).clicked {
+                if Shown::opens(&id, tip, command, w).show(ui).clicked {
                     copied(ui, command);
                 }
             });

@@ -462,6 +462,11 @@ impl ObjectPicture {
         None
     }
 
+    /// The page has no list of what is wrong to go to.
+    pub(crate) fn left_out(&self, _: bool) -> &[String] {
+        &[]
+    }
+
     /// Lets go of the picture's texture.
     pub(crate) fn free(self, gpu: &mut Gpu<'_>) {
         if let Some(id) = self.id {

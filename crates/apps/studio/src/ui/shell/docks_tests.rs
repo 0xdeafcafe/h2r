@@ -103,6 +103,20 @@ fn no_page_with_a_pane_of_its_own_at_the_left_starts_on_the_library() {
     }
 }
 
+/// The first tab at the left is what is in the document in front, then the
+/// Library and the Package.
+#[test]
+fn the_library_and_the_package_follow_the_pages_own_tab() {
+    let app = App::new();
+    let shell = Shell::new();
+    let left = |n: Option<usize>| -> Vec<&'static str> {
+        shell.items(n, &app, Page::World).iter().filter(|i| i.pane.place == Place::Left).map(|i| i.pane.id).collect()
+    };
+    assert_eq!(left(None), [LIBRARY, "package"], "no level is open");
+    let campaigns = shell.screens.iter().position(|s| s.id() == "campaigns");
+    assert_eq!(left(campaigns), ["saved", LIBRARY, "package"]);
+}
+
 #[test]
 fn a_pane_let_go_docks_where_the_side_says() {
     let none = |_: Place| false;

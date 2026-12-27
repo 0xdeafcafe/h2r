@@ -7,7 +7,7 @@ use super::{Steps, shown};
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Combo, Number, Vector};
 use crate::ui::kit::form;
@@ -76,7 +76,7 @@ impl Volume {
                 }
                 ui.same_line_with_spacing(0.0, space::WORD);
                 let delete = Button::new("volume-delete", "Delete", "Takes it out of the level").key(Bound::Shell(Command::Delete));
-                if delete.tone(Tone::Danger).width(half).off(kept.as_deref()).show(ui) {
+                if delete.width(half).off(kept.as_deref()).show(ui) {
                     cx.actions.push(Action::RemoveVolume(VolumeKind::Trigger, index));
                 }
             });

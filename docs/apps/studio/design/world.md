@@ -1,7 +1,10 @@
 # The World
 
 Status: Partly built. The frame, the Level pane, Select, Move, Rotate, Scale,
-Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light and Geometry are in. [What each tool adds](../screens.md#the-worlds-tools)
+Place, Path, Volume, Ground, Paint, Water, Sky, Fog, Light, Building, Geometry,
+Squad, Event, Creature, Sound and Decal are in. Camera and Measure are not
+written: they are names in `WorldTool` with no button. Sound and Decal are not
+in the browser. [What each tool adds](../screens.md#the-worlds-tools)
 is where the next one goes.
 Code: `crates/apps/studio/src/ui/screens/world/` (`World`, `hand::Hand`), `crates/apps/studio/src/app/world_tool.rs` (`WorldTool`), `crates/apps/studio/src/viewport.rs` (`ViewportView`).
 Switch: none.
@@ -41,7 +44,8 @@ click does. Everything else stays put. The frame round it is
 | N | Squad | Squad | Puts a squad or a member | Moves it |
 | J | Event | Event | Picks an area, a door, a squad | Draws an area |
 | E | Creature | Flock | Picks a flock or a place of one, or puts a small one | Draws where a new flock stays. On a place, moves it |
-| U D C M | Sound, Decal, Camera, Measure | Properties | Puts one | Sizes it; Measure pulls a tape |
+| U | Sound | Sounds | Puts one, once it is picked at the right | |
+| D | Decal | Decals | Puts one on the wall or the ground, once it is picked at the right | |
 
 - G, R and S move, turn and size what is selected at once, with the pointer
   over the picture and no button held. X, Y or Z keeps it to a line and a
@@ -147,8 +151,25 @@ worked on (its row in the Level pane): what it is, its material as a tag field,
 how often it stands, and **Go to it** and **Edit its shape**. A light, a decal or
 the level's own water is picked at any time. So is a
 [ready-made structure](../structure-pack.md#moved-by-hand): where it stands, its
-turn, and whether the map is built with it yet. With nothing selected the pane is
-about the level.
+turn, and whether the map is built with it yet.
+
+With nothing selected the pane is about the level
+(`ui/screens/world/properties/level.rs`):
+
+| Band | What is there |
+|---|---|
+| At the top | Its name, to type, and what kind of level it is |
+| Shown to players | What the game's lists say of it, to type, and its picture. A press on the picture [frames another](level-picture.md) |
+| Plays as | The game types, a tick on each that what is placed makes playable. The tooltip says what the others need |
+| Limits | Faces, rooms, and the weapons and vehicles that come back, each a bar up to [the most there can be](#limits) |
+| Parts | Of a level of several: which one the running game draws |
+| What is in it, File | How far it reaches, what is counted in it, its map file. Closed at first |
+
+### Sound and Decal
+
+The pane lists the level's own with a search, then those of other levels. One
+is taken in hand by a press, and each press in the picture puts one down until
+Escape. **Rest on the ground** and the snap are in the options bar.
 
 ### Place
 
@@ -302,8 +323,9 @@ Each tool's parts and presses: [squads](../encounters.md#the-tool),
 | Scenery | 32,767; 2,000 on an Xbox | the same |
 | Crates | 8,192; 1,024 on an Xbox | the same |
 
-The pane shows ours. The Xbox's shows under it when the package is for an
-Xbox, or the level is over it.
+Properties shows ours with nothing selected, and under it as many weapons and
+vehicles as an Xbox holds. Faces are the solid ones, of the part of the level
+that has the most.
 
 ## States
 

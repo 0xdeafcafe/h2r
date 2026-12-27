@@ -17,7 +17,7 @@ use crate::app::mist_places::{Brush, FogAction, SIZES, Way};
 use crate::app::pools::words;
 use crate::app::shortcuts::Command;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::{self, Button, Tone, Tool};
+use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::card;
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::feedback::Level;
@@ -362,7 +362,7 @@ impl Picked {
             }
             lies(ui, &mut now, hour);
             land::acts(ui, |w| {
-                remove = Button::new("fog-remove", "Remove", "Takes it out of the level").key(Bound::Shell(Command::Delete)).tone(Tone::Danger).width(w).show(ui);
+                remove = Button::new("fog-remove", "Remove", "Takes it out of the level").key(Bound::Shell(Command::Delete)).width(w).show(ui);
             });
             if !cx.app.game_skips_volumes() {
                 land::say(ui, Level::Info, "The game draws it under Evolve. Retail has one flat mist for a level, and leaves this out");

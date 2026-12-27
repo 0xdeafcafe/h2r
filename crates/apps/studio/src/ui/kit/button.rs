@@ -18,7 +18,8 @@ pub(crate) enum Tone {
     Plain,
     /// The one thing a dialog or a pane is there to do.
     Primary,
-    /// It destroys work.
+    /// It destroys work, and Undo does not bring it back. What Undo takes
+    /// back is [`Tone::Plain`], a Delete too.
     Danger,
     /// A word that is pressed: a link.
     Link,
@@ -420,6 +421,21 @@ pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<
     at.ring(ui, &dl, false);
     *on ^= at.clicked;
     at.clicked
+}
+
+/// What a thing has, in a list of what it could have: its name with a tick,
+/// or dim with none. There is no box round the tick, for no press flips it.
+pub(crate) fn has(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, w: f32) {
+    let at = touch(ui, &label(tip.name, id), [w, size::ROW], tip);
+    let dl = theme::paint();
+    let y = mid(at.min[1], size::ROW, size::CHECK);
+    if on {
+        let p = |x: f32, down: f32| [at.min[0] + 1.0 + x, y + 1.0 + down];
+        dl.add_polyline(vec![p(2.0, 5.5), p(4.5, 8.0), p(9.0, 3.0)], theme::ink(t::LINK)).thickness(1.8).build();
+    }
+    let x = at.min[0] + size::CHECK + space::ICON;
+    text(ui, &dl, x, at.min[1], size::ROW, at.max[0] - x, if on { t::TEXT } else { t::DISABLED }, tip.name);
+    at.ring(ui, &dl, false);
 }
 
 /// One choice of a few that are all in view. Whether it was picked.

@@ -320,6 +320,8 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "place-tool" => Icon::Crate,
         "path-tool" => Icon::Path,
         "volume-tool" => Icon::Volume,
+        "sound-tool" => Icon::Sound,
+        "decal-tool" => Icon::Decal,
         "ground-tool" => Icon::Ground,
         "paint-tool" => Icon::Paint,
         "place-water" => Icon::Water,

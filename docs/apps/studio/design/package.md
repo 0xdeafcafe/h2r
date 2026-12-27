@@ -2,7 +2,7 @@
 
 Status: Built. What is in a package as pictures, its words, and the way it
 gets to a game, to a file and to Xbox Live.
-Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `browser.rs`, the browser's Sharing pane), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
+Code: `crates/apps/studio/src/ui/screens/package/` (`Package`; `beside.rs`, the pane beside a document; `browser.rs`, the browser's Sharing pane), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
 Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
 Switch: none.
 
@@ -39,6 +39,13 @@ kind.
 | Delete | Takes it out. Its file stays in the folder |
 
 What stops it from building stands above the cards, each with its reason.
+
+## Beside a document
+
+**Package** is the third tab at the left, after Level and Library: what is in
+the package saves go to, as a tree, in the groups of the page. A press on an
+item opens it where it is edited, and one on the package opens its page.
+**Changes** goes to its [Changes page](changes.md).
 
 ## The tools
 

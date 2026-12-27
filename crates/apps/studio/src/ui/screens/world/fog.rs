@@ -257,7 +257,7 @@ impl Fog {
                     let to = cx.app.usual_air();
                     self.set_air(cx, to);
                 }
-            } else if Button::new("fog-clear", "Clear the air", "Takes this fog out of the level").tone(Tone::Danger).width(half).off(off).show(ui) {
+            } else if Button::new("fog-clear", "Clear the air", "Takes this fog out of the level").width(half).off(off).show(ui) {
                 self.set_air(cx, Ramps::default());
             }
             if air.whose == Whose::Document {
@@ -438,7 +438,7 @@ impl Fog {
                 // The game's own fog planes, which have sheets.
                 sheets(ui, &cx.app.drifting_fogs(), &mut now);
             }
-            land::acts(ui, |w| lift = Button::new("fog-lift", "Take the mist away", "The level has no mist but its own").tone(Tone::Danger).width(w).show(ui));
+            land::acts(ui, |w| lift = Button::new("fog-lift", "Take the mist away", "The level has no mist but its own").width(w).show(ui));
             if skipped {
                 let at = env::clock(cx.app.tag_hour());
                 land::say(ui, Level::Info, &format!("On the disc's own maps the game draws it flat, as Retail does, and as it is at {at} all day"));

@@ -346,7 +346,7 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
     if hit.moved()
         && let Ok(look) = &look
     {
-        model_view::turn(cx.app, look.bounds, room, &hit);
+        model_view::turn(cx.app, &look.camera, room, &hit);
     }
     if hit.picked {
         cx.app.model_view.state.orbit = Default::default();

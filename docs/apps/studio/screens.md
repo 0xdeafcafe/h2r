@@ -71,8 +71,8 @@ which keeps its own scroll and search from one document to the next.
 | `note` | what its tab says after its name |
 | `draw` | its content, under its title |
 
-They come before the screen's own panes of the same place, and stand beside a
-page with no screen too. The window's own panes (Problems, Output, Changes, Review, Console) come
+At the left they come after the Level pane or the screen's own, and stand beside
+a page with no screen too. The window's own panes (Problems, Output, Changes, Review, Console) come
 last at the foot of every page ([Docking](frame.md#docking)).
 
 A pane's `place` and size are where it starts. The user can move, size, close
@@ -110,6 +110,7 @@ of `WorldTool::ALL`, so a tool that is not written has no button.
 | `status`, `pressed` | what the next press does, and cells | needed; nothing |
 | `has_others`, `others` | the fly-out behind the corner mark, as `MenuRow`s | none |
 | `taken`, `put_away`, `frame` | what the picture keeps: arm it, put it down, each frame before the picture | nothing |
+| `arms` | the tag it has armed the picture with itself, so that this does not take Place | none |
 
 1. Write `ui/screens/world/<tool>.rs` with a struct and `impl Hand`, and add it
    to `hand::all()`.
@@ -121,7 +122,7 @@ Work that is no tool's (block-out, Firefight, Siege, a playtest) is an
 front, whatever tool is in hand. When Physics or the block-out is put away
 from the front, another that is still there takes its place.
 
-What Place puts down is `app.world.piece`: `tag:<class>:<path>`, or
+What Place, Sound and Decal put down is `app.world.piece`: `tag:<class>:<path>`, or
 `kind:<block>` for a new entry of a block (`world_tool::block_piece`). The
 list of pieces is `world::pieces::draw`.
 
@@ -139,7 +140,7 @@ Properties (`world/properties.rs`) is about what is selected:
 
 | Selected | Shows |
 |---|---|
-| nothing | the level: how far it reaches, its parts, faces, scripts, cinematics and game types, and its file |
+| nothing | the level: its name, what players are shown of it, its game types and how near its limits it is, then its parts, what is in it and its file ([design/world.md](design/world.md#select)) |
 | a piece picked in the picture | what it is, its material as a tag field, and its buttons |
 | placements, one or several | their shared fields, where they stand, when they come back, their game types and what the running game says of them ([editor-scenario.md](editor-scenario.md#properties)) |
 | a trigger volume | its box, and what uses it |

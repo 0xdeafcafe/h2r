@@ -151,8 +151,7 @@ impl Build {
         if hit.moved() {
             // A drag is the piece's while there is one in hand.
             let turn = if self.grab.is_some() { hit.flown } else { hit.turn };
-            let frame = body.frame();
-            body.orbit.slide(frame, room, hit.slid);
+            body.orbit.slide(&camera, room, hit.slid);
             body.orbit.turn(turn, hit.nearer);
         }
         if hit.picked {

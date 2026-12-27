@@ -16,7 +16,7 @@ use crate::app::anim::sheet::{kind_words, moves_words};
 use crate::app::anim::{channel_value, grab};
 use crate::app::{Action, App, NavAction};
 use crate::ui::kit::button::Button;
-use crate::ui::kit::field::{Change, Combo, Number, TextField, Vector};
+use crate::ui::kit::field::{Change, Combo, Number, Shown, TextField, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
@@ -161,9 +161,9 @@ impl Side {
                 act(app, &Act::Length { frames: to.round().max(1.0) as usize });
             }
         });
-        let tip = Tip::new("Plays", "By itself, added to what plays under it, or instead of a part of it");
-        property(ui, "clip-plays", tip, "", Some(PLAYS), |w| {
-            Combo::new("clip-plays-field", tip, plays(s.summary.kind), w).off(Some(PLAYS)).list(ui, || {});
+        let tip = Tip::new("Plays", "By itself, added to what plays under it, or instead of a part of it").note(PLAYS);
+        property(ui, "clip-plays", tip, "", None, |w| {
+            Shown::new("clip-plays-field", tip, plays(s.summary.kind), w).show(ui);
         });
         self.round(ui, app, s);
         let moves = match app.clip_steps(s) {
@@ -172,9 +172,9 @@ impl Side {
             Err(_) => "It does not read".to_owned(),
         };
         let does = format!("How far the clip takes him from where it starts: {moves}");
-        let tip = Tip::new("Moves him", &does);
-        property(ui, "clip-moves", tip, "", Some(GOES), |w| {
-            Combo::new("clip-moves-field", tip, &moves, w).off(Some(GOES)).list(ui, || {});
+        let tip = Tip::new("Moves him", &does).note(GOES);
+        property(ui, "clip-moves", tip, "", None, |w| {
+            Shown::new("clip-moves-field", tip, &moves, w).show(ui);
         });
     }
 

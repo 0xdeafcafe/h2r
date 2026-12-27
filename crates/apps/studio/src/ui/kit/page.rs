@@ -12,7 +12,7 @@ use super::button::{self, Button, Flag, Tone, Tool, ToolHit};
 use super::card::{Card, SMALL};
 use super::drag::{self, Cargo, Carried};
 use super::feedback::{self, Level};
-use super::field::{self, Change, Combo, Number, Shown, Slider, TagField, TextField, Vector};
+use super::field::{self, Change, Combo, Limit, Number, Shown, Slider, TagField, TextField, Vector};
 use super::find::{self, CommandPane, Found, Kind};
 use super::findings::{self, Finding};
 use super::form::{self, Property};
@@ -372,6 +372,9 @@ fn buttons(ui: &Ui, s: &mut Sample) {
                 s.ticked = on;
             }
         });
+        row("What it has", &mut |state| {
+            button::has(ui, "has", &Tip::new("Slayer", "The level has player starts"), state != State::Off, COLUMN - 8.0);
+        });
         row("Radio", &mut |state| {
             let live = state == State::Live;
             if button::radio(ui, "radio", &Tip::new("Retail", "Lights the level as it shipped"), if live { s.choice == 0 } else { state.on() }, state == State::Changed, state.off()) && live {
@@ -451,8 +454,16 @@ fn fields(ui: &Ui, s: &mut Sample) {
             }
         });
         row("Shown value", &mut |state| {
+            let tip = Tip::new("Size", "A value that nothing changes: words, with no box");
+            Shown { off: state.off(), ..Shown::new("shown", tip, "20 bytes", W) }.show(ui);
+        });
+        row("Limit", &mut |state| {
+            let now = if state == State::Changed { 94 } else if state == State::Off { 100 } else { 61 };
+            Limit { id: "limit", tip: Tip::new("Weapons, vehicles", "As many as the original game holds"), now, most: 100, width: W }.show(ui);
+        });
+        row("Value that opens", &mut |state| {
             let tip = Tip::new("Function", "A value that opens what holds it");
-            Shown { change: state.change(), off: state.off(), ..Shown::new("shown", tip, "20 bytes", W) }.show(ui);
+            Shown { change: state.change(), off: state.off(), ..Shown::opens("shown-opens", tip, "20 bytes", W) }.show(ui);
         });
         row("Tag reference", &mut |state| {
             TagField {
@@ -835,6 +846,12 @@ fn panes(ui: &Ui, s: &mut Sample) {
             Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);
         }
     });
+    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    heading(ui, "What a bar says and nothing changes");
+    let from = ui.cursor_screen_pos();
+    bar::ground(ui, 200.0, size::TOOLBAR);
+    bar::word(ui, "Holding");
+    bar::said(ui, "kit-holding", &Tip::new("Holding", "The weapon in his hand"), "Nothing");
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();

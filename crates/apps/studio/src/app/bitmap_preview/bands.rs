@@ -401,6 +401,7 @@ mod tests {
             pitch: 0.0,
             zoom: 1.0,
             on: None,
+            moved: [0.0; 3],
         };
         assert_eq!(
             skin.drag_along(&down, SIZE, [200.0; 2], [0.5, 0.0, 0.0], [1.0, 0.0, 0.0], [1.0, 0.0, 0.0]),

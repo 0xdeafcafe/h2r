@@ -26,7 +26,7 @@ use crate::play::pair::Request;
 use crate::theme;
 #[cfg(feature = "native")]
 use crate::ui::issue_marks;
-use crate::ui::kit::button::{self, Button, Flag, Tone, Tool};
+use crate::ui::kit::button::{self, Button, Flag, Tool};
 use crate::ui::kit::field::{Change, Combo, DIFFER, Number, Shown};
 use crate::ui::kit::form::{self, Property};
 use crate::ui::kit::icon::Icon;
@@ -632,7 +632,7 @@ impl Sheet<'_> {
             }
             ui.same_line_with_spacing(0.0, space::WORD);
             let delete = Button::new("placed-delete", "Delete", "Takes it out of the level").key(Bound::Shell(crate::app::shortcuts::Command::Delete));
-            if delete.tone(Tone::Danger).width(half).off(off).show(ui) {
+            if delete.width(half).off(off).show(ui) {
                 self.asked.actions.push(Action::Delete);
             }
         });

@@ -77,6 +77,12 @@ pub(crate) trait Hand {
         let _ = cx;
     }
 
+    /// The piece it armed the picture with itself. Anything else the picture
+    /// is armed with takes Place.
+    fn arms(&self) -> Option<&str> {
+        None
+    }
+
     /// Each frame it is in hand, before the picture is drawn.
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let _ = cx;
@@ -104,5 +110,10 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(building::Building::default()));
     all.push(Box::new(creatures::Creatures::default()));
     all.push(Box::new(events::Events::default()));
+    #[cfg(feature = "native")]
+    {
+        all.push(Box::new(super::marks::Marks::sound()));
+        all.push(Box::new(super::marks::Marks::decal()));
+    }
     all
 }

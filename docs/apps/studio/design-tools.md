@@ -23,7 +23,8 @@ once a frame for whichever field has the keys (`theme::active_field_ring`),
 so focus stays visible between caret blinks and moves no text.
 
 The primary action
-has a filled face. Destructive commands use an explicit verb in red.
+has a filled face. A command that Undo does not take back uses an explicit verb
+in red (`Tone::Danger`); a Delete that it does is a plain button.
 Use `controls::action_off` for a disabled command with a reason.
 
 | Component | Use | Examples |

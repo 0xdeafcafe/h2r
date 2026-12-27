@@ -1067,7 +1067,7 @@ mod tests {
                 h.scene
                     .items
                     .iter()
-                    .any(|i| { i.window == "##status-row" && i.label.starts_with("No live view") }),
+                    .any(|i| { i.window == "##status-row" && i.label.starts_with("No game running") }),
                 "game link missing in {tool:?}",
             );
             // No map is open, so F5 reaches Play and reports the missing map.
@@ -1092,7 +1092,7 @@ mod tests {
             h.scene
                 .items
                 .iter()
-                .any(|i| { i.window == "##status-row" && i.label.starts_with("Viewing") }),
+                .any(|i| { i.window == "##status-row" && i.label.starts_with("Game ") }),
         );
         // The edit switch is in the game's menu.
         h.step(&mut app, &Step::Click("##status-row>###link-pill".into(), Button::Left))
@@ -1533,6 +1533,8 @@ mod tests {
             // The scenario sidebar and the independently scrolling tag panes.
             "##tag-found",
             "##pane-library",
+            "##pane-package",
+            "##package-beside-rows",
             "##pane-level",
             "##pane-properties",
             "##pane-blockout",

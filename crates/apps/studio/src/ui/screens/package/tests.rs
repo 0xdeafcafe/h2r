@@ -112,3 +112,29 @@ fn an_item_is_taken_out_from_its_menu() {
         assert!(app.data_root().join("packages/mine/edits/kit.yaml").is_file(), "its file stays");
     });
 }
+
+/// Beside a document that is not the package's own page: a press on an item
+/// or on the package opens it, and a search leaves what has its words.
+#[test]
+fn the_package_saves_go_to_stands_beside_a_document() {
+    page("package-beside", |h, app| {
+        app.dispatch(Action::PackageCommand { method: m::PACKAGE_TARGET, params: json!({"id": "mine"}) });
+        frames(h, app, 2);
+        h.studio.shell.pick("package");
+        frames(h, app, 3);
+        assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-package-package")), "its own page has no second one");
+
+        app.open_page("strings").unwrap();
+        frames(h, app, 3);
+        h.studio.shell.pick("package");
+        frames(h, app, 3);
+        assert!(h.scene.find("###package-beside").is_ok(), "the package by its name");
+        assert!(h.scene.find("###package-beside-item-0").is_ok());
+        press(h, app, "###package-beside-Tags", Button::Left);
+        assert!(h.scene.find("###package-beside-item-0").is_err(), "its group is folded");
+        press(h, app, "###package-beside-Tags", Button::Left);
+        assert!(h.scene.find("###package-beside-item-0").is_ok());
+        press(h, app, "###package-beside", Button::Left);
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package));
+    });
+}

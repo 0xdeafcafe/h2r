@@ -181,6 +181,7 @@ pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
     vec![
         Box::new(world::Level::default()),
         Box::new(library::Library::default()),
+        Box::new(package::Beside::default()),
         Box::new(colour::Colour),
         #[cfg(feature = "native")]
         Box::new(assistant::Assistant::default()),

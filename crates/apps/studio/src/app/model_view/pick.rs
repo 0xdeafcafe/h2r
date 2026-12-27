@@ -362,6 +362,7 @@ impl App {
         Ok(Posed {
             parents: piece.skeleton.iter().map(|n| n.parent).collect(),
             sphere: crate::app::anim::sphere_of(Some(bounds)),
+            reach: piece.reach(),
             piece,
             nodes,
             things: Vec::new(),

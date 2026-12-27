@@ -262,6 +262,17 @@ pub(crate) fn word(ui: &Ui, words: &str) {
     ui.same_line_with_spacing(0.0, 0.0);
 }
 
+/// What a [`word`] on a bar says when nothing changes it: plain words, with
+/// no box. What comes next goes beside it.
+pub(crate) fn said(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
+    let w = ui.calc_text_size(words)[0].ceil();
+    let on = touch(ui, &label(words, id), [w + 2.0 * space::ICON, size::TOOL], tip);
+    let dl = theme::paint();
+    text(ui, &dl, on.min[0], on.min[1], size::TOOL, w + 1.0, t::DIM, words);
+    on.ring(ui, &dl, false);
+    ui.same_line_with_spacing(0.0, 0.0);
+}
+
 /// An end of a bar ([`ends`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum End {

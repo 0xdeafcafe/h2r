@@ -30,6 +30,8 @@ mod light;
 pub(super) mod level;
 #[cfg(feature = "native")]
 mod level_picture;
+#[cfg(feature = "native")]
+mod marks;
 mod materials;
 mod metres;
 pub(super) mod mode;
@@ -61,6 +63,8 @@ mod water;
 use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
+#[cfg(feature = "native")]
+use crate::app::shell::LinkPage;
 use crate::app::shell::Page;
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
@@ -221,7 +225,9 @@ impl World {
     fn settle(&mut self, cx: &mut Cx<'_, '_>) {
         let view = &cx.studio.viewport;
         if cx.app.world_tool() == self.held && view.modal.is_none() {
-            let placing = view.placing.is_some() || view.placing_label.is_some() || view.placing_tag.is_some();
+            let own = self.hands[self.at(self.held)].arms();
+            let tag = view.placing_tag.as_deref().filter(|tag| Some(*tag) != own);
+            let placing = view.placing.is_some() || view.placing_label.is_some() || tag.is_some();
             let asked = if view.drawing_volume {
                 Some(WorldTool::Volume)
             } else if placing {
@@ -620,7 +626,7 @@ impl Screen for World {
         cells.extend(goto::cell(app));
         #[cfg(feature = "native")]
         if let Some(fps) = app.picture_fps() {
-            cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second", acts: false });
+            cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second. Opens the Profiler, which says what they wait for", acts: true });
         }
         #[cfg(not(feature = "native"))]
         if self.gaps > 0 {
@@ -636,6 +642,11 @@ impl Screen for World {
         }
         if id == "world-uses" {
             cx.app.stop_outlines();
+            return;
+        }
+        #[cfg(feature = "native")]
+        if id == "world-fps" {
+            cx.app.open_tool_page(LinkPage::Profiler);
             return;
         }
         #[cfg(feature = "native")]

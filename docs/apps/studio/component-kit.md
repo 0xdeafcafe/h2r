@@ -235,6 +235,7 @@ and shows while Option is held. An empty state's button takes one through
 | Part | Click | Drag | Keys |
 |---|---|---|---|
 | Button | Runs on release, if still over it | Off it cancels | Space, Return |
+| Button in red (`Tone::Danger`) | The same. Only for what Undo does not bring back | | |
 | Tool button with more | Runs. Held 300 ms opens its others | Down into them picks one | Down opens |
 | Checkbox and flag row | Anywhere on the row switches it | Down a flag list switches each row passed to the same value | Space; arrows move |
 | Combo | Opens with the current choice under the pointer | Straight into the list picks on release | Arrows change, typing jumps |
@@ -250,10 +251,14 @@ and shows while Option is held. An empty state's button takes one through
 | Colour | Opens the [picker](design/colour.md#the-picker) beside its window. The pin docks it at the page's side, where it follows the next colour that is pressed | Onto another colour copies it | Return opens; arrows step the part last pressed, Return keeps, Escape puts back |
 | Gradient | Opens the picker with its stops | Onto another gradient copies it, stretched to that one's length | Tab goes through the stops, A adds one, Backspace takes it out |
 | Slider | Jumps there | Follows; double click resets | Arrows, Home, End |
-| Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it | Return opens the picker, ⌘Return opens the tag, Delete clears |
+| Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it. One that cannot be changed is its icon, its path and the open icon, with no box | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
-| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes (`Property::fixed`) has no mark | Return edits |
+| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes, one with a `Shown` in it or `Property::fixed`, has no mark | Return edits |
+| Value that is only shown (`field::Shown`, `bar::said` on a bar) | Nothing: it is dim words with no box, and its tooltip says why nothing changes it | | |
+| How near a count is to its most (`field::Limit`) | Nothing: a bar behind the number and the most at its right, gold at nine in ten, red when full | | |
+| What a thing has of a list (`button::has`) | Nothing: a tick and a name, dim with no tick, and no box round it | | |
+| Value that opens what holds it (`Shown::opens`): a curve, a template | Opens it. It has a field's box | | Return |
 | Section | Anywhere on its bar folds it. `form::band_with` has a note after its name and tools at its right | Reorders list entries | Left and Right fold |
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
@@ -853,6 +858,10 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
   tooltip (`ui/kit/told.rs`, against `untold_counts.txt`). A file that is not
   listed may have none, so a new control needs one. A control whose tooltip is
   given elsewhere says where in a comment on its line, `// tip: the caller's`.
+- A box means that a value can be changed. A test reads the screens for a combo
+  with an empty list and a field with a reason to be off that is always there
+  (`ui/kit/never.rs`): each is drawn with `field::Shown`. A field that is off
+  for now keeps its box.
 - Tests read Studio's source for raw buttons, folds, child windows, tooltips
   and colours outside the tokens (`headless.rs`, `headless/gate.rs`). They read
   it through `source_scan.rs`, which blanks comments and what is quoted, so

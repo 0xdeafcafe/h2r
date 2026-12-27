@@ -375,14 +375,45 @@ fn drawn(kind: &str, more: serde_json::Value) -> agent_proto_render::PickRecord 
 #[test]
 fn properties_is_the_level_until_something_is_picked() {
     world("world-properties-level", |h, app| {
-        for part in ["###level-itself", "###level-size", "###level-faces", "###level-game-types", "###level-file"] {
-            assert!(h.scene.find(&format!("pane-world-properties>{part}")).is_ok(), "{part}");
+        let has = |h: &Headless, part: &str| h.scene.find(&format!("pane-world-properties>##{part}")).is_ok();
+        for part in ["level-name", "level-kind", "level-shown", "level-picture", "level-plays-0", "level-faces-of", "level-items-of", "level-xbox-of", "level-more", "level-file"] {
+            assert!(has(h, part), "{part}");
         }
+        // What nothing changes has no mark beside it.
+        for part in ["level-kind", "level-faces", "level-xbox"] {
+            assert!(!has(h, &format!("{part}-mark")), "{part}");
+        }
+        assert!(!has(h, "level-size") && !has(h, "level-scenario"), "what is read of it waits to be asked for");
+        press(h, app, "pane-world-properties>###level-more");
+        assert!(has(h, "level-size") && has(h, "level-scripts") && !has(h, "level-scripts-mark"));
+        press(h, app, "pane-world-properties>###level-more");
         press(h, app, "pane-world-properties>###level-file");
-        assert!(h.scene.find("pane-world-properties>###level-scenario").is_ok(), "the file opens");
+        assert!(has(h, "level-scenario"), "the file opens");
         app.dispatch(Action::Select(Some((BlockKind::Scenery, 0))));
         frames(h, app, 3);
-        assert!(h.scene.find("pane-world-properties>###level-itself").is_err());
+        assert!(!has(h, "level-limits"));
+    });
+}
+
+/// The name and what players are told are typed in Properties too, and one
+/// Undo takes each back.
+#[test]
+fn a_level_is_named_in_properties() {
+    world("world-properties-name", |h, app| {
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        frames(h, app, 3);
+        for (part, words) in [("level-name", "Yard"), ("level-says", "A yard with two walls")] {
+            h.step(app, &Step::Click(format!("pane-world-properties>##{part}-field"), Button::Left)).unwrap();
+            h.step(app, &Step::Type(words.into())).unwrap();
+            h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+            frames(h, app, 4);
+        }
+        let facts = app.picture_facts().unwrap();
+        assert!(facts.name.ends_with("Yard"), "{}", facts.name);
+        assert!(facts.description.ends_with("A yard with two walls"), "{}", facts.description);
+        app.dispatch(Action::Undo);
+        assert!(!app.picture_facts().unwrap().description.contains("two walls"));
     });
 }
 
@@ -1168,4 +1199,33 @@ fn a_place_typed_in_the_status_bar_is_gone_to() {
         assert_eq!(app.session.camera().target, [12.5, -3.0, 4.0]);
         assert!(h.scene.find("###world-go").is_ok(), "it stays until there is a place");
     });
+}
+
+/// Decal and Sound stand at the end of the strip. One picked in the pane is
+/// in hand for every press, and its tool stays in hand.
+#[test]
+fn a_decal_is_picked_at_the_right_and_goes_down_where_the_picture_is_pressed() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let dir = Temp::new("world-decal");
+    let map = dir.0.join("marked.map");
+    std::fs::write(&map, scenario_edit::fixture::fixture_with_decals().0).unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.0.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    frames(&mut h, &mut app, 4);
+
+    press(&mut h, &mut app, "strip-world>##decal");
+    assert_eq!(app.world_tool(), WorldTool::Decal);
+    assert!(!h.studio.viewport.tool_armed(), "none is picked yet");
+    press(&mut h, &mut app, r"pane-world-decals>###tag:deca:invented\mark");
+    assert_eq!(h.studio.viewport.placing_tag.as_deref(), Some(r"tag:deca:invented\mark"));
+    assert_eq!(app.world_tool(), WorldTool::Decal, "what it armed is its own, not Place's");
+
+    press(&mut h, &mut app, "strip-world>##sound");
+    assert_eq!(app.world_tool(), WorldTool::Sound);
+    assert!(!h.studio.viewport.tool_armed(), "a decal is no sound");
+    h.studio.viewport.arm_place(BlockKind::Scenery, None);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.world_tool(), WorldTool::Place, "what a menu arms takes Place");
 }

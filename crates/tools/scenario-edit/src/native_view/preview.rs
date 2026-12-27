@@ -87,6 +87,11 @@ impl Piece {
         self.model.model.bounds.map(|b| (b.min, b.max))
     }
 
+    /// Its points that stand out furthest at rest ([`reach`]).
+    pub fn reach(&self) -> Vec<[f32; 3]> {
+        reach(self.model.model.vertices.iter().map(|v| v.position))
+    }
+
     pub fn triangles(&self) -> usize {
         self.model.model.indices.len() / 3
     }
@@ -1103,6 +1108,79 @@ pub fn framing_fill(bounds: ([f32; 3], [f32; 3]), yaw: f32, pitch: f32, size: [u
         if extent <= 1e-4 {
             break;
         }
+        camera.distance = (camera.distance * extent / fill).max(1e-3);
+    }
+    camera
+}
+
+/// Which ways [`reach`] looks for the points of a model that stand out.
+const WAYS: usize = 128;
+
+/// The points of a model that stand out furthest, each way: enough to know
+/// how much of a picture it takes from anywhere, without all its points.
+pub fn reach(points: impl IntoIterator<Item = [f32; 3]>) -> Vec<[f32; 3]> {
+    // Ways spread evenly over a ball, a turn of the golden angle apart.
+    let golden = std::f32::consts::PI * (3.0 - 5f32.sqrt());
+    let ways: Vec<[f32; 3]> = (0..WAYS)
+        .map(|n| {
+            let z = 1.0 - (2 * n + 1) as f32 / WAYS as f32;
+            let (sin, cos) = (golden * n as f32).sin_cos();
+            let round = (1.0 - z * z).sqrt();
+            [round * cos, round * sin, z]
+        })
+        .collect();
+    let mut furthest = vec![(f32::MIN, [0.0; 3]); WAYS];
+    for p in points {
+        if !p.iter().all(|v| v.is_finite()) {
+            continue;
+        }
+        for (way, best) in ways.iter().zip(&mut furthest) {
+            let far = way[0] * p[0] + way[1] * p[1] + way[2] * p[2];
+            if far > best.0 {
+                *best = (far, p);
+            }
+        }
+    }
+    let mut out: Vec<[f32; 3]> = furthest.into_iter().filter(|(far, _)| *far > f32::MIN).map(|(_, p)| p).collect();
+    out.sort_by(|a, b| a.iter().zip(b).map(|(a, b)| a.total_cmp(b)).find(|o| o.is_ne()).unwrap_or(std::cmp::Ordering::Equal));
+    out.dedup();
+    out
+}
+
+/// An orbit camera at `yaw` and `pitch` that puts what reaches to `points`
+/// in the middle of a picture of `size` and fills `fill` (0..1) of its
+/// width or its height, whichever is full first. [`framing_fill`] goes by
+/// the corners of a box, which a model seldom reaches.
+pub fn framing_reach(bounds: ([f32; 3], [f32; 3]), points: &[[f32; 3]], yaw: f32, pitch: f32, size: [u32; 2], fill: f32) -> Camera {
+    let mut camera = framing(bounds, yaw, pitch);
+    let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
+    let [_, right, up] = camera.basis();
+    for _ in 0..12 {
+        let mut lo = [f32::MAX; 2];
+        let mut hi = [f32::MIN; 2];
+        let mut behind = false;
+        for &p in points {
+            match camera.project(p, aspect) {
+                Some(uv) => {
+                    lo = [0, 1].map(|k| lo[k].min(uv[k]));
+                    hi = [0, 1].map(|k| hi[k].max(uv[k]));
+                }
+                None => behind = true,
+            }
+        }
+        if behind {
+            camera.distance *= 2.0;
+            continue;
+        }
+        let extent = (hi[0] - lo[0]).max(hi[1] - lo[1]);
+        if extent <= 1e-4 {
+            break;
+        }
+        // How much of the model's space the picture is high there.
+        let high = 2.0 * camera.distance * (camera.fov_y * 0.5).tan();
+        let across = ((lo[0] + hi[0]) * 0.5 - 0.5) * high * aspect;
+        let above = (0.5 - (lo[1] + hi[1]) * 0.5) * high;
+        camera.target = std::array::from_fn(|k| camera.target[k] + right[k] * across + up[k] * above);
         camera.distance = (camera.distance * extent / fill).max(1e-3);
     }
     camera
@@ -2382,6 +2460,36 @@ mod tests {
         let side = light.way([0.8, 0.0, 0.6]);
         assert!(side[2] > 0.6 && side[0] > 0.0, "{side:?} leans up to the brighter one");
         assert!((dot(side, side) - 1.0).abs() < 1e-5);
+    }
+
+    /// A long thing with a mast fills the picture it opens in, whichever
+    /// side is full first, and stands in the middle of it; its box alone
+    /// leaves it small and low.
+    #[test]
+    fn a_model_fills_its_picture_by_what_it_reaches() {
+        // A hull, and a thin mast over its back.
+        let mut points = Vec::new();
+        for n in 0..400 {
+            let (sin, cos) = (n as f32 * 0.7).sin_cos();
+            points.push([2.0 * cos, 0.8 * sin, 0.4 + 0.4 * (n as f32 * 1.3).sin()]);
+            points.push([-1.0, 0.0, 0.8 + n as f32 / 400.0]);
+        }
+        let bounds = ([-2.0, -0.8, 0.0], [2.0, 0.8, 1.8]);
+        let out = reach(points.iter().copied());
+        assert!(!out.is_empty() && out.len() <= WAYS);
+        for (yaw, size) in [(0.8, [900, 500]), (0.8, [160, 400]), (2.4, [300, 300])] {
+            let camera = framing_reach(bounds, &out, yaw, 0.35, size, 0.86);
+            let aspect = size[0] as f32 / size[1] as f32;
+            let uv: Vec<[f32; 2]> = points.iter().map(|&p| camera.project(p, aspect).unwrap()).collect();
+            let ends = [0, 1].map(|k| uv.iter().fold((1.0f32, 0.0f32), |(lo, hi), p| (lo.min(p[k]), hi.max(p[k]))));
+            let full = ends.map(|(lo, hi)| hi - lo);
+            assert!((full[0].max(full[1]) - 0.86).abs() < 0.03, "{yaw} {size:?}: {full:?}");
+            for (lo, hi) in ends {
+                assert!(((lo + hi) * 0.5 - 0.5).abs() < 0.02, "{yaw} {size:?} is off the middle: {lo} to {hi}");
+            }
+            assert!(camera.distance < framing_fill(bounds, yaw, 0.35, size, 0.86).distance);
+        }
+        assert!(reach([[f32::NAN, 0.0, 0.0]]).is_empty());
     }
 
     /// A ball fits in a narrow picture and in a wide one, and a long thing

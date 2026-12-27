@@ -88,6 +88,7 @@ pub mod local;
 pub mod look;
 pub mod sun;
 pub mod inspect;
+mod in_short;
 pub mod light_tools;
 mod world_pick;
 pub(crate) mod live_object;
@@ -793,7 +794,7 @@ impl Play {
                     n.short,
                     Some(n.text),
                 ),
-                None => (State::NoGame, Tone::Idle, "No live view".into(), None),
+                None => (State::NoGame, Tone::Idle, in_short::NO_GAME.into(), None),
             },
             Conn::Connecting => (
                 State::Connecting,
@@ -848,6 +849,13 @@ impl Play {
                         Tone::View,
                         format!("Viewing {shown_map} · {activity}"),
                         None,
+                    )
+                } else if let Some(why) = self.edit_refusal(app).filter(|why| in_short::passes(why)) {
+                    (
+                        State::Blocked { why: why.clone() },
+                        Tone::Idle,
+                        in_short::STARTING.into(),
+                        Some(why),
                     )
                 } else if let Some(why) = self.edit_refusal(app) {
                     let kind = self

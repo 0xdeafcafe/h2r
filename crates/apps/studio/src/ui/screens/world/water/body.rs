@@ -6,7 +6,7 @@ use water_edit::{Body, Level as Everywhere, Note, Op, Shape, Under, Waters};
 use super::Target;
 use crate::app::pools;
 use crate::app::shortcuts::Command;
-use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -113,7 +113,7 @@ impl Picked {
                 parts::go_to(cx.app, at, pools::across(&body.shape));
             }
             ui.same_line_with_spacing(0.0, space::WORD);
-            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete)).tone(Tone::Danger);
+            let remove = Button::new("water-remove", "Remove", "Takes this water out of the level").key(Bound::Shell(Command::Delete));
             if remove.width(half).show(ui) {
                 let done = cx.app.pool_remove_whole(&body.id);
                 super::told(cx.app, done);

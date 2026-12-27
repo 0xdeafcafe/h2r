@@ -298,6 +298,7 @@ impl App {
             tool if tool.arranges() => None,
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
+            WorldTool::Sound | WorldTool::Decal => Some("Not in the browser: a sound or a decal is put in with h2studio".into()),
             _ => (!self.session.is_open()).then(|| "Open a level first".into()),
         }
     }

@@ -81,8 +81,13 @@ pub(super) fn grouped(lacks: &[Lack]) -> Vec<(What, usize)> {
 /// What `lacks` says on a screen, a line for each kind of thing. `name` has
 /// the name of a tag.
 pub(super) fn words(lacks: &[Lack], name: impl Fn(TagId) -> Option<String>) -> Vec<String> {
+    grouped(lacks).into_iter().map(|(what, count)| line(what, count, &name)).collect()
+}
+
+/// What one of [`grouped`] says.
+pub(super) fn line(what: What, count: usize, name: &impl Fn(TagId) -> Option<String>) -> String {
     let of = |tag: TagId, else_: &str| name(tag).unwrap_or_else(|| else_.to_owned());
-    let line = |(what, count): (What, usize)| match what {
+    match what {
         What::Objects(Lacks::Layer { shader, moves, .. }) => {
             let (layers, are) = if count == 1 { ("layer", "is") } else { ("layers", "are") };
             let moving = if moves { "moving " } else { "" };
@@ -99,18 +104,17 @@ pub(super) fn words(lacks: &[Lack], name: impl Fn(TagId) -> Option<String>) -> V
         What::Paint(None) => "what is painted on its pictures does not show".to_owned(),
         What::Behind => "a part of what is behind it is not drawn".to_owned(),
         What::Late => "a part of it was not ready".to_owned(),
-    };
-    grouped(lacks).into_iter().map(line).collect()
+    }
 }
 
-/// The line under a picture that lacks `words`; none when it lacks nothing.
-pub fn said(words: &[String]) -> Option<String> {
-    let (first, rest) = words.split_first()?;
-    Some(match rest {
-        [] => format!("Not as in the game: {first}"),
-        [second] => format!("Not as in the game: {first}, {second}"),
-        more => format!("Not as in the game: {first}, and {} more under Notes in Problems", more.len()),
-    })
+/// What stands over a picture that lacks `words`: how many things, and no
+/// more. Problems names each. None when it lacks nothing.
+pub fn counted(words: &[String]) -> Option<String> {
+    match words.len() {
+        0 => None,
+        1 => Some("1 thing not drawn".to_owned()),
+        n => Some(format!("{n} things not drawn")),
+    }
 }
 
 /// Whether `why` was written for a person: it has no address, no value of the
@@ -181,10 +185,6 @@ pub(crate) mod tests {
         for named in [true, false] {
             let lines = words(&lacks, |tag| name(tag).filter(|_| named));
             assert_eq!(lines.len(), lacks.len());
-            for n in 1..=lines.len() {
-                let line = said(&lines[lines.len() - n..]).unwrap();
-                assert!(is_plain(&line), "{line}");
-            }
             assert!(lines.iter().all(|line| is_plain(line)), "{lines:?}");
         }
         assert_eq!(plainly(raw), "Shown plainly: the game's renderer cannot draw this one");
@@ -192,11 +192,10 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_long_list_is_for_the_problems_panel() {
+    fn a_picture_says_only_how_many_things_it_lacks() {
         let lines = ["a", "b", "c"].map(str::to_owned);
-        assert_eq!(said(&[]), None);
-        assert_eq!(said(&lines[..1]).unwrap(), "Not as in the game: a");
-        assert_eq!(said(&lines[..2]).unwrap(), "Not as in the game: a, b");
-        assert_eq!(said(&lines).unwrap(), "Not as in the game: a, and 2 more under Notes in Problems");
+        assert_eq!(counted(&[]), None);
+        assert_eq!(counted(&lines[..1]).unwrap(), "1 thing not drawn");
+        assert_eq!(counted(&lines).unwrap(), "3 things not drawn");
     }
 }

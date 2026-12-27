@@ -433,7 +433,7 @@ impl Sky {
         }
         land::acts(ui, |w| {
             let does = "The level has the sky and the light it was built with again";
-            if Button::new("sky-drop", "Take the sky away", does).tone(Tone::Danger).width(w).show(ui) {
+            if Button::new("sky-drop", "Take the sky away", does).width(w).show(ui) {
                 let done = cx.app.level_sky_drop();
                 self.told(done);
             }

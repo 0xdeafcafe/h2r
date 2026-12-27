@@ -7,6 +7,7 @@
 //! API's are.
 
 mod about;
+mod beside;
 #[cfg(not(feature = "native"))]
 mod browser;
 mod items;
@@ -16,6 +17,7 @@ mod send;
 #[cfg(feature = "native")]
 mod share;
 
+pub(in crate::ui::screens) use beside::Beside;
 use dear_imgui_rs::{FocusedFlags, Key};
 use serde_json::{Value, json};
 
