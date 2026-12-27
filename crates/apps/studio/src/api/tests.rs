@@ -288,7 +288,12 @@ fn example(d: &MethodDef, t: &Temp, app: &mut App) -> Value {
         let first = crate::app::UiScreens::tree()[0].0;
         text = text.replace("$SCREEN", first);
     }
-    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: example {text}: {e}", d.name))
+    let mut params: Value = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{}: example {text}: {e}", d.name));
+    if d.name == super::assistant::ASK {
+        // A conversation id belongs to the session that started the turn.
+        params["conversation"] = json!(app.assistant.shown.as_deref().expect("a running example conversation"));
+    }
+    params
 }
 
 /// The discs the `games.*` examples name, with nothing at their paths: Halo 2
@@ -315,6 +320,17 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // The examples use the same fake program as the assistant's own tests.
+        m::SHELL_COMMAND | "assistant.send" => {
+            crate::assistant::tests::Fakes::install(app);
+        }
+        super::assistant::ASK | "assistant.read" | "assistant.stop" | "assistant.answer" => {
+            crate::assistant::tests::Fakes::install(app);
+            let id = app.ask_assistant("Which map is this?").unwrap();
+            if name == "assistant.answer" {
+                app.assistant_ask(&id, "Bash", json!({"command": "ls"}), Some("ask-1")).unwrap();
+            }
+        }
         // The invented map with its index laid out as retail's.
         m::MAP_CHECK => {
             let map = t.path("retail/example.map");
