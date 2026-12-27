@@ -77,6 +77,22 @@ fn a_tag_written_as_it_was_changes_nothing() {
     assert_eq!((app.tags.undo_len(), app.tags.patches()), (0, Vec::new()));
 }
 
+/// The game has tags no longer than their root: they are edited as any other,
+/// and have none of what only a tag from another game has.
+#[test]
+fn a_tag_as_short_as_the_games_shortest_is_edited() {
+    let t = Temp::new("short");
+    let app = open(&t.0);
+    let tag = find(&app, r"weap:invented\rifle");
+    let entry = app.tags.tag(tag).unwrap();
+    assert_eq!(entry.access, crate::app::tag_doc::Access::Edit);
+    let def = definition(entry.group).unwrap();
+    let layout = app.tags.layout(tag).unwrap();
+    assert!(layout.size < def.size && layout.size == def.retail.unwrap());
+    assert!(layout.fields.iter().all(|f| f.name != "extension_signature"));
+    tag_api::resolve(&app.tags, tag, "h3_triggers").unwrap_err();
+}
+
 /// A list's entries move, go and come with the lists and curves in them,
 /// and one undo leaves nothing behind.
 #[test]
