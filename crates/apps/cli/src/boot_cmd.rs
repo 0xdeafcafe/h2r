@@ -420,6 +420,11 @@ pub fn run(cmd: &str, args: Vec<String>) -> Result<()> {
         #[cfg(unix)]
         {
             between_slices = stop_on_signal(path, light)?;
+            // Install the signal handler first so a lost editor follows
+            // the same shutdown path as an explicit SIGTERM.
+            if let Some(parent) = crate::editor_parent::Parent::from_env() {
+                crate::editor_parent::watch_parent(parent);
+            }
         }
         plan.dylib
     } else {
