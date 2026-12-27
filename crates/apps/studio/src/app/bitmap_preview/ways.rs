@@ -216,6 +216,7 @@ pub(crate) fn looks(way: Way) -> Orbit {
             zoom: 1.0,
             on: None,
             moved: [0.0; 3],
+            held: None,
         },
         Way::Held => Orbit {
             zoom: ROOM,

@@ -60,6 +60,7 @@ pub mod bright;
 pub(crate) mod bumps;
 pub mod depth;
 pub mod fitted;
+pub(crate) mod framing;
 pub(crate) mod laid;
 pub mod looks;
 pub mod own_health;
@@ -200,6 +201,8 @@ pub struct Orbit {
     pub on: Option<([f32; 3], [f32; 3])>,
     /// How far what is looked at has been slid from the middle of it.
     pub moved: [f32; 3],
+    /// The view after direct stage input, kept across automatic refits.
+    pub(crate) held: Option<Camera>,
 }
 
 impl Default for Orbit {
@@ -211,7 +214,7 @@ impl Default for Orbit {
 impl From<Preset> for Orbit {
     fn from(p: Preset) -> Self {
         let (yaw, pitch) = p.angles();
-        Self { yaw, pitch, zoom: 1.0, on: None, moved: [0.0; 3] }
+        Self { yaw, pitch, zoom: 1.0, on: None, moved: [0.0; 3], held: None }
     }
 }
 
@@ -237,7 +240,7 @@ impl Orbit {
     /// Go to `on`, a part's box, or to all of the model, the way it is
     /// looked at now.
     pub(crate) fn go_to(&mut self, on: Option<([f32; 3], [f32; 3])>) {
-        (self.on, self.zoom, self.moved) = (on, 1.0, [0.0; 3]);
+        (self.on, self.zoom, self.moved, self.held) = (on, 1.0, [0.0; 3], None);
     }
 
     /// The camera for a picture of `size` framing the box `bounds`.
@@ -1915,10 +1918,40 @@ pub fn marker_points(posed: &Posed, camera: &Camera, aspect: f32) -> Vec<(String
 /// window's, so the two read alike).
 pub const BACKGROUND: [f64; 3] = super::anim::BACKGROUND;
 
-/// The camera of a `size` picture of `posed` from `orbit`: the model at
-/// rest fills it, so a playing animation does not move it.
+impl Posed {
+    pub(crate) fn visible_points(&self) -> Vec<[f32; 3]> {
+        let mut points = Vec::new();
+        framing::visible(&self.piece, &self.nodes, &mut points);
+        for thing in &self.things {
+            framing::visible(&thing.piece, &thing.nodes, &mut points);
+        }
+        points
+    }
+}
+
 pub fn camera_for(posed: &Posed, orbit: &Orbit, size: [u32; 2]) -> Camera {
-    orbit.camera_of(posed.bounds, &posed.reach, size)
+    stage_camera(posed, orbit, *b"mode", size, 0.0).0
+}
+
+/// The pane camera and the bounds of the geometry the camera sees.
+pub(crate) fn stage_camera(posed: &Posed, orbit: &Orbit, group: [u8; 4], size: [u32; 2], bottom: f32) -> (Camera, framing::Bounds) {
+    let points = posed.visible_points();
+    let visible = framing::bounds(&points).unwrap_or(posed.bounds);
+    let bounds = orbit.on.unwrap_or(visible);
+    if let Some(camera) = orbit.held {
+        return (framing::clipped(camera, visible), visible);
+    }
+    let angle = if (orbit.yaw, orbit.pitch) == Preset::ThreeQuarter.angles() {
+        framing::angles(group, bounds)
+    } else {
+        [orbit.yaw, orbit.pitch]
+    };
+    let points: &[[f32; 3]] = if orbit.on.is_some() { &[] } else { &points };
+    let mut camera = framing::fit(bounds, points, angle, size, bottom);
+    camera.exact = None;
+    camera.distance *= orbit.zoom;
+    camera.target = std::array::from_fn(|i| camera.target[i] + orbit.moved[i]);
+    (framing::clipped(camera, visible), visible)
 }
 
 /// Textured: the posed model by the native object renderer, with light or

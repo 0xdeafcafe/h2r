@@ -6,7 +6,7 @@
 //! ([`super::try_it`]), and **Show in the game** sends the tag there. A kind
 //! with nothing to show has no Preview pane.
 
-use dear_imgui_rs::Ui;
+use dear_imgui_rs::{Key, Ui};
 use map::{FourCC, TagId};
 use ::tags::repo::TagKey;
 
@@ -340,15 +340,15 @@ pub(super) fn model(cx: &mut Cx<'_, '_>, id: TagId, [w, h]: [f32; 2]) {
         Ok(look) => (Some(look.picture), String::new()),
         Err(why) => (None, why.clone()),
     };
-    let tip = Tip::new("The model", "A drag turns it and the wheel goes nearer; so do the arrows, + and -");
+    let tip = Tip::new("The model", "Drag to turn, scroll towards the pointer, or press F to frame");
     let stage = Stage { id: "tag-preview-model", tip, picture, icon: Icon::Mesh, words: &words, busy: false };
     let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Shows it whole") }));
     if hit.moved()
         && let Ok(look) = &look
     {
-        model_view::turn(cx.app, &look.camera, room, &hit);
+        model_view::turn(&mut cx.app.model_view.state.orbit, look.camera, look.bounds, room, &hit, hit.turn, ui);
     }
-    if hit.picked {
+    if hit.picked || hit.touch.key(ui, Key::F) {
         cx.app.model_view.state.orbit = Default::default();
     }
     if let Ok(look) = &look {
