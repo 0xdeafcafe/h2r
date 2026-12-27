@@ -836,7 +836,7 @@ impl Studio {
     /// stand down while another page is in front of it (a link page, a
     /// document, Home or the Tags home): its selection waits there for the
     /// return to World.
-    fn key_context(&self, app: &App) -> Context {
+    fn key_context(&self, app: &App, frame: i32) -> Context {
         use crate::app::shell::Page;
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
@@ -868,8 +868,12 @@ impl Studio {
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
+        let in_fog = map && app.world_tool() == WorldTool::Fog;
+        if in_fog && app.fog.placing.day_has_keys(frame) {
+            return Context::Fog;
+        }
         if map && self.viewport.hovered() {
-            let fog = app.world_tool() == WorldTool::Fog && app.mist_off().is_none();
+            let fog = in_fog && app.mist_off().is_none();
             return if fog { Context::Fog } else { Context::Viewport };
         }
         match interact::focused() {
@@ -973,7 +977,7 @@ impl Studio {
         {
             app.release_world_tool(ui.time());
         }
-        let context = self.key_context(app);
+        let context = self.key_context(app, ui.frame_count());
         interact::set_context(context);
         // The Edit menu's placement edits read this too
         // (`App::placement_edit_refusal`).

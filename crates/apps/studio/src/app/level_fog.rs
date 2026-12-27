@@ -27,6 +27,7 @@ use scenario_edit::edit::Op;
 use scenario_edit::{BlockKind, Command};
 use key_curves::{Curve, Key, Keyed};
 use level_mist::Shown;
+use scenario_edit::geometry::Vec3;
 use sky_edit::fogs::{self, Ground};
 use sky_edit::{Fog, Op as SkyOp, Plane, Ramp, Ramps, Sheets, Sight, Standing, Veils, day};
 use timeline::host_clock::Instant;
@@ -34,7 +35,9 @@ use timeline::host_clock::Instant;
 use super::App;
 #[cfg(feature = "native")]
 use super::environment::level_docs;
+use super::fog_shore::Shore;
 use super::mist_places::{Placing, Way};
+use super::world_tool::WorldTool;
 #[cfg(feature = "native")]
 use super::{package_doc, patch_store};
 use crate::play::engine::Lighting;
@@ -76,6 +79,13 @@ pub struct FogTool {
     run: Option<(String, u64)>,
     /// What Studio's picture draws, kept while it is the same.
     haze: Haze,
+    /// The line where the mist's top meets the level.
+    pub(super) shore: Shore,
+    /// The preset that is pointed at: Studio's picture has it, and the level
+    /// keeps its own ([`fogs::NAMES`]).
+    pub trying: Option<&'static str>,
+    /// A distance that is pointed at, for a ring of it in the picture.
+    pub ringed: Option<f32>,
     /// The fog the game's play copy was made with.
     pub(crate) in_play: Option<LevelFog>,
 }
@@ -366,7 +376,7 @@ impl App {
     }
 
     /// The key steps of `what` join by while it is dragged.
-    fn fog_run(&mut self, what: &str) -> u64 {
+    pub(super) fn fog_run(&mut self, what: &str) -> u64 {
         if let Some((held, key)) = &self.fog.run
             && held == what
         {
@@ -527,10 +537,27 @@ impl App {
     /// mist over it: as volumes where the game draws those, or as the plane
     /// its own fog has.
     pub(crate) fn level_haze(&mut self) -> Haze {
-        let (veils, mist) = (self.veils_now(), self.volumes_now());
+        let trying = self.fog.trying.filter(|_| self.world_tool() == WorldTool::Fog);
+        let tried = trying.and_then(|name| self.haze_of(name));
+        let (veils, mist) = tried.unwrap_or_else(|| (self.veils_now(), self.volumes_now()));
         let had = std::mem::take(&mut self.fog.haze);
         self.fog.haze = Haze { veils: same(had.veils, veils), mist: same(had.mist, mist) };
         self.fog.haze.clone()
+    }
+
+    /// What the picture would be with a preset's air and mist in the level.
+    fn haze_of(&self, name: &str) -> Option<(Option<Veils>, Option<Shown>)> {
+        let mist = laid(fogs::mist(name, &self.fog_ground()).ok()?, None);
+        let ramps = fogs::air(name).ok()?.ramps_at(self.fog_hour(), self.horizon());
+        let volumes = self.volumes_off().is_none();
+        // The game's own tags would have it at its own hour, not at the one
+        // of the mist that is there.
+        let hour = if volumes || self.pairing.environment.own.made_here() { self.mist_hour() } else { mist.fullest() };
+        let plane = mist.at(hour).filter(|_| !volumes).map(|m| plane(&m).veil());
+        let veils = Veils { airs: Standing::built(ramps).into_iter().collect(), mists: plane.into_iter().collect(), by_depth: true, air_is_drawn: false };
+        let places = self.placed_mists().to_vec();
+        let shown = volumes.then(|| Shown { fog: LevelFog { air: None, mist: Some(mist), places }, hour });
+        Some((Some(veils), shown))
     }
 
     fn volumes_now(&self) -> Option<Shown> {
@@ -671,6 +698,48 @@ impl Fogs for App {
         self.fog_said(done);
     }
 
+    fn ringed(&self) -> Option<f32> {
+        self.fog.ringed
+    }
+
+    fn drift(&self) -> Option<(Option<Vec3>, Drift)> {
+        if self.mist_off().is_some() || self.fog.placing.brush.is_some() {
+            return None;
+        }
+        // An even mist has no patches to move.
+        let moves = |body: &Body| (body.patches.torn > 0.0).then_some(body.drift);
+        if let Some(place) = self.placed_mist() {
+            let at = place.shape.middle();
+            let under = place.ground.as_ref().map_or(0.0, |g| g.at([0.5; 2]));
+            let z = place.heights(self.mist_hour())[0] + under;
+            return moves(&place.body).filter(|_| !place.keeps_out).map(|drift| (Some([at[0], at[1], z]), drift));
+        }
+        // It stands down with the arrow of its height.
+        self.mist_height()?;
+        moves(&self.level_mist()?.body).map(|drift| (None, drift))
+    }
+
+    fn set_drift(&mut self, drift: Drift) {
+        let done = if let Some(mut place) = self.placed_mist().cloned() {
+            place.body.drift = drift;
+            self.mist_put(place)
+        } else if let Some(mut mist) = self.level_mist().cloned() {
+            mist.body.drift = drift;
+            self.set_level_mist(Some(mist))
+        } else {
+            Ok(())
+        };
+        self.fog_said(done);
+    }
+
+    fn shore(&mut self, eye: Vec3) -> Arc<Vec<[Vec3; 2]>> {
+        self.mist_shore(eye)
+    }
+
+    fn under(&mut self, at: [f32; 2], near: f32) -> Option<f32> {
+        self.mist_ground(at, near)
+    }
+
     fn held(&self) -> Option<Drag> {
         self.fog.drag
     }
@@ -678,7 +747,7 @@ impl Fogs for App {
     fn hold(&mut self, drag: Option<Drag>) {
         self.fog_let_go();
         let why = match drag {
-            Some(Drag::Height { .. }) => self.fog_refusal(),
+            Some(Drag::Height { .. } | Drag::Drift { .. }) => self.fog_refusal(),
             Some(Drag::Sight { .. }) => self.air_refusal(),
             None => None,
         };

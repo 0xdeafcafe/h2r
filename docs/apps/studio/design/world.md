@@ -180,8 +180,9 @@ parts: [the Sky tool](../water-and-sky.md#the-sky-tool).
 
 ### Fog and mist
 
-Air and mist to start from as pictures, how thick the air is by distance as a
-curve over its colours, and the mist under one height. Its parts:
+Ready-made fogs as pictures, how thick the air is by distance as a curve over
+its colours, and a list of the level's mists with the numbers of the picked
+one. **The day** under the picture has their keys by the hour. Its parts:
 [fog and mist](fog.md).
 
 ### Light

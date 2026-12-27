@@ -122,6 +122,27 @@ fn the_picture_has_the_air_and_the_mist_of_the_document() {
 }
 
 #[test]
+fn a_preset_that_is_pointed_at_is_in_the_picture_alone() {
+    let (_t, mut app) = open("fog-trying");
+    app.set_level_air(haze(60.0)).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let (had, kept) = (app.level_haze(), app.session.fog().cloned());
+    app.fog.trying = Some("graveyard");
+    assert_eq!(app.level_haze(), had, "the tool is not in hand");
+    app.take_world_tool(WorldTool::Fog).unwrap();
+    let tried = app.level_haze();
+    assert!(tried.mist.is_none() && tried.veils.is_some() && tried.veils != had.veils);
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    let tried = app.level_haze();
+    assert!(tried.veils.unwrap().mists.is_empty());
+    assert_ne!(tried.mist.unwrap().fog.mist.as_ref(), app.level_mist());
+    assert_eq!(app.session.fog().cloned(), kept, "the level keeps its own");
+    app.pairing.engine.lighting = Some(Lighting::Retail);
+    app.fog.trying = None;
+    assert_eq!(app.level_haze(), had);
+}
+
+#[test]
 fn the_picture_has_the_mist_as_a_plane_under_retail_and_as_volumes_under_evolve() {
     let (_t, mut app) = open("fog-volumes");
     app.set_level_air(haze(60.0)).unwrap();

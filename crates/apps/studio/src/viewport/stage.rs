@@ -7,7 +7,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use ::content::fog_doc::{Place, Shape as MistShape};
+use ::content::fog_doc::{Drift, Place, Shape as MistShape};
 #[cfg(feature = "native")]
 use agent_proto_render::PickRecord;
 #[cfg(feature = "native")]
@@ -169,6 +169,18 @@ pub(crate) trait Fogs {
     /// How far one sees; `None` in clear air.
     fn sight(&self) -> Option<f32>;
     fn set_sight(&mut self, far: f32);
+    /// A distance the Fog pane's curve is pointed at.
+    fn ringed(&self) -> Option<f32>;
+    /// How the patches of the mist in hand go by, and where in it that is
+    /// shown; `None` for the mist over all of the level, and all of it `None`
+    /// for mist that is even.
+    fn drift(&self) -> Option<(Option<Vec3>, Drift)>;
+    fn set_drift(&mut self, drift: Drift);
+    /// The line in which the mist's top meets the ground and the walls, as
+    /// far as an eye sees it.
+    fn shore(&mut self, eye: Vec3) -> Arc<Vec<[Vec3; 2]>>;
+    /// The ground under a place of the map, nearest to a height.
+    fn under(&mut self, at: [f32; 2], near: f32) -> Option<f32>;
     fn held(&self) -> Option<super::fog_tool::Drag>;
     /// Holds a handle, or lets go: the drag is one step of Undo.
     fn hold(&mut self, drag: Option<super::fog_tool::Drag>);
@@ -208,6 +220,8 @@ pub(crate) trait Mists {
     fn only(&mut self);
     /// The picked one has a key at the hour.
     fn key_here(&mut self);
+    /// The day goes so many quarters of an hour on, or back.
+    fn hour_by(&mut self, quarters: f32);
 }
 
 /// The level's time of day, its sun and its clouds.

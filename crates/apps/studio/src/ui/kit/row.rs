@@ -45,12 +45,16 @@ pub(crate) struct RowHit {
     pub at: Touch,
 }
 
+/// How wide a row's box of a colour is.
+const SWATCH_W: f32 = 18.0;
+
 /// A row of a tree or a list.
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Row<'a> {
     id: &'a str,
     words: &'a str,
     icon: Option<Icon>,
+    swatch: Option<[f32; 4]>,
     of: &'a str,
     note: &'a str,
     depth: usize,
@@ -74,6 +78,12 @@ impl<'a> Row<'a> {
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
         self.icon = Some(icon);
+        self
+    }
+
+    /// A box of a colour, as the screen shows it, before its name.
+    pub(crate) fn swatch(mut self, ink: [f32; 3]) -> Self {
+        self.swatch = Some([ink[0], ink[1], ink[2], 1.0]);
         self
     }
 
@@ -178,6 +188,13 @@ impl<'a> Row<'a> {
                 }
             }
             at += size::ARROW;
+        }
+        if let Some(ink) = self.swatch {
+            let faint = if self.dim && !lit { 0.5 } else { 1.0 };
+            let (a, b) = ([at, y + 5.0], [at + SWATCH_W, y + size::ROW - 5.0]);
+            fill(&dl, a, b, theme::faded(ink, faint));
+            line(&dl, a, b, t::LINE);
+            at += SWATCH_W + space::ICON;
         }
         if let Some(icon) = self.icon {
             let faint = if self.dim && !lit { 0.5 } else { 1.0 };

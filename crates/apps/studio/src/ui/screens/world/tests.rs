@@ -529,6 +529,13 @@ fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
             assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
         }
         assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
+        assert!(h.scene.find("pane-world-fog>##fog-add-mist").is_ok(), "the list's +");
+        app.fog.placing.pick(None);
+        press(h, app, "pane-world-level>###level-mist-mist-1");
+        assert_eq!(app.placed_mist().map(|p| p.id.as_str()), Some("mist-1"), "its row in the level's tree picks it");
+        press(h, app, "pane-world-fog-day>##fog-day-key");
+        assert!(app.placed_mist().unwrap().amount.is_keyed(), "all of the picked row has a key");
+        app.dispatch(Action::Undo);
         press(h, app, "pane-world-fog>###fog-remove");
         assert!(app.placed_mists().is_empty());
         app.dispatch(Action::Undo);

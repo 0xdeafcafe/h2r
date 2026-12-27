@@ -159,7 +159,8 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
-        let mist = world && self.viewport.hovered() && app.world_tool() == WorldTool::Fog && app.mist_off().is_none();
+        let in_fog = world && app.world_tool() == WorldTool::Fog;
+        let mist = in_fog && (app.fog.placing.day_has_keys(ui.frame_count()) || self.viewport.hovered() && app.mist_off().is_none());
         let context = match app.front_page() {
             Page::World if mist => Context::Fog,
             Page::World => Context::Viewport,

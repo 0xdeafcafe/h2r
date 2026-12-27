@@ -81,6 +81,8 @@ pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
 pub mod kinds;
+pub mod fog_day;
+mod fog_shore;
 pub mod level_fog;
 pub mod mist_places;
 pub mod level_tab;

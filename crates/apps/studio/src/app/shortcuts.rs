@@ -525,6 +525,8 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(shift("Up"), X::Fog, "Raise it ten times as far")),
     over(panel(shift("Down"), X::Fog, "Lower it ten times as far")),
     over(panel(key("K"), X::Fog, "Key the mist at this hour")),
+    panel(key(","), X::Fog, "A quarter of an hour back"),
+    panel(key("."), X::Fog, "A quarter of an hour on"),
     over(panel(key("H"), X::Fog, "Show only this mist, or all")),
     panel(key("Enter"), X::Fog, "Close the outline"),
     // The Scene list.
