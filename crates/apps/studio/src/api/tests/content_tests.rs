@@ -158,7 +158,7 @@ fn content_list_splits_the_library_into_sections() {
     let official = call(&mut api, &mut app, m::CONTENT_LIST, json!({"section": "official"}));
     let rows = official["items"].as_array().unwrap();
     assert_eq!(rows.len(), 4, "{official}");
-    let alpha = rows.iter().find(|i| i["title"] == "alpha").expect("the Custom Edition map");
+    let alpha = rows.iter().find(|i| i["title"] == "Alpha").expect("the Custom Edition map");
     assert_eq!(alpha["game"], "Halo 1");
     assert_eq!(alpha["source"], "Custom Edition");
     assert_eq!(alpha["opens"], true);

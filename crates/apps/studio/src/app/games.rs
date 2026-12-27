@@ -33,7 +33,7 @@ use super::games_away::Away;
 use super::games_keep::Keep;
 use super::games_shared::Copying;
 use super::imports::{GameRead, MapRow, kind_name, stem_in, store_game};
-use super::imports_titles::{Group, evolved_title, known, pretty, title_of};
+use super::imports_titles::{Group, evolved_title};
 use super::kept::Kept;
 use super::shell::LinkPage;
 use super::{Action, App, store_levels};
@@ -907,7 +907,7 @@ impl App {
             row.levels.push(Level {
                 stem,
                 file: file.clone(),
-                title: self.games_title(s.kind, &s.path, file),
+                title: self.level_name(s.kind, &s.path, file).0,
                 group,
                 state,
                 why: (state == LevelState::Failed).then(|| failure(map.map_or(&[][..], |m| m.errors.as_slice()), row.disc)),
@@ -926,25 +926,6 @@ impl App {
             _ => state_of(&row, install, last.map(String::as_str)),
         };
         row
-    }
-
-    /// What people call the map file `stem` of the source at `path`: what
-    /// its game's files call it, else the name it is known by, else its file
-    /// name as somebody wrote it.
-    fn games_title(&self, kind: Kind, path: &Path, stem: &str) -> String {
-        let (name, _) = self.level_name(kind, path, stem);
-        if !name.eq_ignore_ascii_case(stem) {
-            return name;
-        }
-        match store_game(kind.game()) {
-            Some(game) => match known(game, stem) {
-                Some(title) => title.to_owned(),
-                None if name != stem => name,
-                None => title_of(game, stem),
-            },
-            // A Halo 2 map whose own name is not read yet, or is not in it.
-            None => pretty(stem),
-        }
     }
 
     /// The game `id` waits for, while it does.
@@ -974,7 +955,7 @@ impl App {
                     Mode::Multiplayer => Group::Multiplayer,
                     Mode::Shared => continue,
                 };
-                row.levels.push(Level::new(m.stem, m.label, group, LevelState::Opens));
+                row.levels.push(Level::new(m.stem, &m.label, group, LevelState::Opens));
             }
             sort_levels(&mut row.levels);
             rows.push(row);

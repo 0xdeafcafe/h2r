@@ -35,6 +35,7 @@
 //! lists do not name) keeps its file name and a line on what it is; every
 //! surface that shows a level draws the one placeholder for it
 //! (`theme::welcome::poster`).
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -70,10 +71,11 @@ pub struct Card {
 }
 
 /// A source map as the pickers and agent API list it.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub struct MapEntry<'a> {
     pub stem: &'a str,
-    pub label: &'a str,
+    /// What it is called (`app::level_names`).
+    pub label: Cow<'a, str>,
     pub group: MapGroup,
     pub card: Option<&'a Card>,
     pub halo1: bool,
@@ -81,7 +83,7 @@ pub struct MapEntry<'a> {
 
 impl MapEntry<'_> {
     pub fn sort(entries: &mut [Self]) {
-        entries.sort_by_cached_key(|entry| (entry.group.sort_key(entry.label), entry.stem));
+        entries.sort_by_cached_key(|entry| (entry.group.sort_key(&entry.label), entry.stem));
     }
 
     /// Take the final section so callers can put their other maps before it.
@@ -96,6 +98,7 @@ fn map_entries<'a>(
     groups: &HashMap<String, MapGroup>,
     cards: &'a CardSet,
     halo1: bool,
+    name: impl Fn(&'a str, Option<&'a Card>) -> Cow<'a, str>,
 ) -> Vec<MapEntry<'a>> {
     let mut entries: Vec<_> = stems
         .iter()
@@ -115,7 +118,7 @@ fn map_entries<'a>(
             let card = card.filter(|_| group != MapGroup::SharedAndMenu);
             MapEntry {
                 stem,
-                label: card.map_or(stem.as_str(), |card| card.name.as_str()),
+                label: name(stem, card),
                 group,
                 card,
                 halo1,
@@ -568,21 +571,29 @@ impl App {
     }
 
     pub fn halo2_map_entries(&self) -> Vec<MapEntry<'_>> {
-        map_entries(&self.maps, &self.h2_map_groups, &self.h2_cards, false)
+        let names = &self.content.names;
+        map_entries(&self.maps, &self.h2_map_groups, &self.h2_cards, false, |stem, card| {
+            let read = card.map(|card| card.name.as_str()).or_else(|| names.of_level(level_sources::host::GAME, stem));
+            Cow::Borrowed(read.unwrap_or(stem))
+        })
     }
 
     pub fn halo1_map_entries(&self) -> Vec<MapEntry<'_>> {
-        map_entries(&self.h1_maps, &self.h1_map_groups, &self.h1_cards, true)
+        map_entries(&self.h1_maps, &self.h1_map_groups, &self.h1_cards, true, |stem, card| {
+            Cow::Owned(self.name_in(cmd_import::Game::Halo1, stem, card.map(|card| card.name.as_str())))
+        })
+    }
+
+    /// The open Halo 1 source's card for map `name`, once read.
+    pub(super) fn halo1_card(&self, name: &str) -> Option<&Card> {
+        self.h1_cards.get(name)
     }
 
     /// The open Halo 2 source's card for map `name`, once read.
     pub fn halo2_card(&self, name: &str) -> Option<&Card> {
         self.h2_cards.get(name)
     }
-    /// What the open Halo 2 source calls map `name`, else `name` itself.
-    pub(crate) fn name_of_map(&self, name: &str) -> String {
-        self.halo2_card(name).map_or_else(|| name.to_owned(), |card| card.name.clone())
-    }
+
     /// Shows `card` for map `name`: what the edits make of the disc's
     /// ([`super::map_picture`]).
     pub(super) fn set_halo2_card(&mut self, name: &str, card: Card) {
@@ -598,10 +609,11 @@ impl App {
     }
 
     /// The card of store level `stem` of `game` (a converted Halo 1 or Halo 3
-    /// level): its entry's English name and description, and its game's
-    /// picture as the Open level picker shows it (read from the source's
-    /// files, [`App::level_picture`]), else the one the store keeps beside
-    /// the level (`h1_store::preview_path`: the menu picture first).
+    /// level): its name (`app::level_names`), its entry's English
+    /// description, and its game's picture as the Open level picker shows
+    /// it (read from the source's files, [`App::level_picture`]), else the
+    /// one the store keeps beside the level (`h1_store::preview_path`: the
+    /// menu picture first).
     pub(super) fn store_level_card(&self, game: h1_store::key::Game, stem: &str) -> Option<Card> {
         let root = self.tags_root();
         let entry = h1_store::LevelEntry::find(&root, &format!("{}/{stem}", game.dir())).ok()??.1;
@@ -613,7 +625,7 @@ impl App {
         let picture = from_source.or_else(|| file_picture(&h1_store::preview_path(&root.join(game.dir()), stem)?));
         let en = |m: &std::collections::BTreeMap<String, String>| m.get("en").cloned();
         Some(Card {
-            name: en(&entry.info.names).unwrap_or_else(|| stem.to_owned()),
+            name: self.name_in_store(game, stem),
             description: en(&entry.info.descriptions).unwrap_or_default(),
             picture,
             kind: match entry.kind {
@@ -693,6 +705,7 @@ impl App {
     }
 
     fn take_cards(&mut self, wait: bool) {
+        let reading = self.h2_cards.loading();
         let mut notes = Vec::new();
         for (what, set) in [
             ("the Halo 2 maps' names and pictures", &mut self.h2_cards),
@@ -705,6 +718,12 @@ impl App {
         }
         for n in notes {
             self.info(n);
+        }
+        if reading && !self.h2_cards.loading() && let Some(path) = self.source.as_ref().map(|s| s.path().to_owned()) {
+            for (stem, card) in &self.h2_cards.cards.0 {
+                self.content.names.put(level_sources::host::GAME, &path, stem, Some(&card.name));
+            }
+            self.keep_level_names();
         }
     }
 }

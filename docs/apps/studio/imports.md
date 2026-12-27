@@ -74,7 +74,9 @@ neither: `b30` is
 The Silent Cartographer, `010_jungle` is Sierra 117, `bloodgulch` is Blood
 Gulch. `app/imports_titles.rs` holds a static table of the shipped maps and of
 those that were downloaded for Halo 3 (`warehouse` is Foundry); a
-stem it does not know reads as its prettified stem, in the group the store's
+stem it does not know has the name its files give
+([A level's name](design/games.md#a-levels-name-and-picture)), else its
+prettified stem, in the group the store's
 level entry says (`kind`), else by its shape (`a10`, `010_x` are missions),
 else Other. The menus and shared resources (`ui`, `mainmenu`, `campaign`,
 `shared`) are Other, whatever the store's entry says. `imports.list` gives
@@ -107,9 +109,7 @@ The params and answers are in
 
 ## Not built
 
-The loss list for Halo 1 (its converter records errors only), and a title for a
-map the table does not know beyond its prettified stem (the scenario's own name
-is not read).
+The loss list for Halo 1 (its converter records errors only).
 
 ## Campaign Evolved
 

@@ -425,10 +425,7 @@ impl Properties {
         if self.facts.as_ref().is_none_or(|(m, r, _)| *m != map || *r != rev) {
             self.facts = Some((map.clone(), rev, cx.app.map_facts()));
         }
-        #[cfg(not(feature = "native"))]
         let name = land::level(cx.app);
-        #[cfg(feature = "native")]
-        let name = cx.app.level_card().map_or_else(|| land::level(cx.app), |card| card.name.clone());
         form::band(ui, "level-itself", &name, if name == map { "" } else { &map }, &mut self.open[2]);
         if self.open[2] {
             self.level_facts(cx);

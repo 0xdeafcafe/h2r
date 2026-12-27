@@ -618,10 +618,10 @@ impl App {
             .into_iter()
             .map(|e| {
                 let title = match super::map_cards::shared_map_name(e.stem) {
-                    Some(own) if e.label.eq_ignore_ascii_case(e.stem) => own,
-                    _ => e.label,
+                    Some(own) if e.label.eq_ignore_ascii_case(e.stem) => own.to_owned(),
+                    _ => e.label.into_owned(),
                 };
-                (e.stem.to_owned(), title.to_owned())
+                (e.stem.to_owned(), title)
             })
             .collect()
     }

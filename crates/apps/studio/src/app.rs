@@ -93,6 +93,7 @@ mod navigation;
 mod desk;
 mod stage;
 pub mod level_catalog;
+mod level_names;
 pub(crate) mod campaign_evolved_scan;
 pub mod store_levels;
 pub mod map_cards;
@@ -1814,6 +1815,7 @@ impl App {
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
+        self.content.names = level_names::LevelNames::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();

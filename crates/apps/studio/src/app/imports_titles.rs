@@ -210,7 +210,7 @@ pub fn title_of(game: Game, stem: &str) -> String {
 }
 
 /// A file name as words: `dark_forest` is `Dark forest`.
-pub fn pretty(stem: &str) -> String {
+fn pretty(stem: &str) -> String {
     let spaced = stem.replace('_', " ");
     let mut chars = spaced.chars();
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())

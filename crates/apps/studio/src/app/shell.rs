@@ -653,7 +653,7 @@ impl App {
             Doc::SourceAsset(_) => self.source_asset(doc).map(|s| s.title().to_owned()).unwrap_or_default(),
             Doc::Material(id) => self.shader_graphs.get(id).map(|g| g.title()).unwrap_or_default(),
             Doc::Sound(id) => self.mixes.get(id).map(|m| m.title()).unwrap_or_default(),
-            Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).unwrap_or("map").to_owned(),
+            Doc::Map => self.loaded_map().or_else(|| self.loaded_halo1()).map_or_else(|| "map".to_owned(), |map| self.name_of_map(map)),
             // The page's name until a file is open: no document yet.
             Doc::Playlists if !self.hoppers.is_open() => "Playlists".to_owned(),
             Doc::Playlists => self.hoppers.path().and_then(|p| p.file_name()).map_or_else(

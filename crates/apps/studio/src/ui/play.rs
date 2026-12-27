@@ -120,7 +120,7 @@ pub(crate) struct NoLevelCard {
 /// The card for an open Halo 1 map read from its source and the way to
 /// its live view (`App::halo1_way`), or for a view with neither
 /// (docs/apps/studio/frame-world.md, "A Halo 1 map read from its source").
-pub(crate) fn no_level_card(way: Option<&(String, crate::app::world::Halo1Way)>) -> NoLevelCard {
+pub(crate) fn no_level_card(app: &App, way: Option<&(String, crate::app::world::Halo1Way)>) -> NoLevelCard {
     use crate::app::world::Halo1Way;
     let Some((stem, way)) = way else {
         return NoLevelCard {
@@ -130,7 +130,7 @@ pub(crate) fn no_level_card(way: Option<&(String, crate::app::world::Halo1Way)>)
             action: None,
         };
     };
-    let name = crate::app::imports_titles::title_of(h1_store::key::Game::Halo1, stem);
+    let name = app.name_of_map(stem);
     let card = |title: String, hint: &str, action| NoLevelCard { glyph: icon::DISC, title, hint: hint.into(), action };
     match way {
         Halo1Way::Open => card(
@@ -1103,7 +1103,7 @@ impl PlayUi {
             // A Halo 1 map read from its source: the game cannot run it, so
             // the card names the level it can, or its import.
             let way = app.halo1_way();
-            let shown = no_level_card(way.as_ref());
+            let shown = no_level_card(app, way.as_ref());
             let cmd = shown.action.map(|(label, id)| EmptyAction { label, id, off: None });
             if card(shown.glyph, &shown.title, &shown.hint, cmd)
                 && let Some((stem, way)) = way

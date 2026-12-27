@@ -6,7 +6,7 @@
 //! `app::jobs`) running the installer `h2 import` runs.
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -17,6 +17,7 @@ use serde_json::{Value, json};
 use super::games::What;
 use super::imports_titles::Group;
 use super::level_catalog::OpenWith;
+use super::level_names::LevelNames;
 use super::map_cards::Seen;
 use super::map_pack::Picture;
 use super::store_levels::{self, FromStore, StoreLevels};
@@ -131,13 +132,13 @@ pub struct ContentSources {
     install: Option<Arc<Mutex<Progress>>>,
     /// The last install's source and how it ended, for its row.
     last: Option<(String, Result<(), String>)>,
-    /// What each level's game says of it, by source path and stem: its name
-    /// and the picture the games' finders read (`app::level_catalog`).
-    seen: HashMap<(PathBuf, String), Seen>,
+    /// Each level's picture the games' finders read, by source path and
+    /// stem (`app::level_catalog`); `None` once looked for and not there.
+    pictures: HashMap<(PathBuf, String), Option<Arc<Picture>>>,
+    /// The name each level has in its game's own files.
+    pub(super) names: LevelNames,
     /// The reader's results, while it runs.
-    seen_in: Option<Receiver<((PathBuf, String), Seen)>>,
-    /// Goes up as a name comes in that was another one, or none.
-    named: u64,
+    seen_in: Option<Receiver<Read>>,
     /// The tag store's levels (`app::store_levels`); the game's own builder
     /// until a test gives another.
     store: Option<Arc<dyn StoreLevels>>,
@@ -147,11 +148,23 @@ pub struct ContentSources {
     rescanning: bool,
 }
 
+/// What was read of the level `map` of the source of `game` at `path`.
+struct Read {
+    game: &'static str,
+    path: PathBuf,
+    map: String,
+    seen: Seen,
+    /// The source was there as it was read. Of one that went away nothing
+    /// was read, and the names it had stay.
+    there: bool,
+}
+
 impl ContentSources {
-    fn see(&mut self, key: (PathBuf, String), seen: Seen) {
-        let was = self.seen.get(&key).and_then(|s| s.name.as_ref());
-        self.named += u64::from(was != seen.name.as_ref());
-        self.seen.insert(key, seen);
+    fn see(&mut self, read: Read) {
+        if read.there || read.seen.name.is_some() {
+            self.names.put(read.game, &read.path, &read.map, read.seen.name.as_deref());
+        }
+        self.pictures.insert((read.path, read.map), read.seen.picture);
     }
 }
 
@@ -410,6 +423,7 @@ impl App {
                 // menu map (Halo 1's `ui.map`, Halo 2's `mainmenu.map`) or
                 // the level itself, whether or not it is open or imported.
                 let mut menu = super::map_cards::source_levels(source);
+                let there = source.path.exists();
                 for level in &source.levels {
                     let mut seen = menu.remove(&level.stem.to_ascii_lowercase()).unwrap_or_default();
                     seen.picture = seen.picture.or_else(|| {
@@ -417,7 +431,7 @@ impl App {
                         let (w, h, rgba) = content::map_list::decode_image(&bytes).ok()?;
                         super::map_cards::picture(u32::try_from(w).ok()?, u32::try_from(h).ok()?, rgba)
                     });
-                    if tx.send(((source.path.clone(), level.stem.clone()), seen)).is_err() {
+                    if tx.send(Read { game: source.game, path: source.path.clone(), map: level.stem.clone(), seen, there }).is_err() {
                         return;
                     }
                 }
@@ -427,43 +441,49 @@ impl App {
 
     fn take_level_pictures(&mut self) {
         let Some(rx) = self.content.seen_in.take() else { return };
-        while let Ok((key, seen)) = rx.try_recv() {
-            self.content.see(key, seen);
+        loop {
+            match rx.try_recv() {
+                Ok(read) => self.content.see(read),
+                Err(TryRecvError::Empty) => {
+                    self.content.seen_in = Some(rx);
+                    return;
+                }
+                Err(TryRecvError::Disconnected) => break,
+            }
         }
-        self.content.seen_in = Some(rx);
+        self.keep_level_names();
     }
 
     /// Level `stem` of the source at `path`: its picture from its game's
     /// own files, once read.
     pub fn level_picture(&self, path: &Path, stem: &str) -> Option<&Arc<Picture>> {
-        self.content.seen.get(&(path.to_path_buf(), stem.to_owned()))?.picture.as_ref()
+        self.content.pictures.get(&(path.to_path_buf(), stem.to_owned()))?.as_ref()
     }
 
-    /// The name level `stem` of the source at `path` has in its game's own
-    /// files, once read, when it has one there.
-    pub(super) fn level_seen_name(&self, path: &Path, stem: &str) -> Option<&str> {
-        self.content.seen.get(&(path.to_path_buf(), stem.to_owned()))?.name.as_deref()
-    }
-
-    /// Goes up as the names of [`Self::level_seen_name`] change.
+    /// Goes up as the names in the games' own files are read
+    /// (`app::level_names`).
     pub(super) fn levels_named(&self) -> u64 {
-        self.content.named
+        self.content.names.rev()
     }
 
     /// Wait for the reader of names and pictures to finish (tests).
     #[cfg(test)]
     pub(crate) fn wait_level_pictures(&mut self) {
         let Some(rx) = self.content.seen_in.take() else { return };
-        while let Ok((key, seen)) = rx.recv() {
-            self.content.see(key, seen);
+        while let Ok(read) = rx.recv() {
+            self.content.see(read);
         }
+        self.keep_level_names();
     }
 
     /// The games' files say `seen` of level `stem` of the source at `path`
     /// (tests).
     #[cfg(test)]
     pub(crate) fn level_seen_for_test(&mut self, path: &Path, stem: &str, seen: Seen) {
-        self.content.see((path.to_path_buf(), stem.to_owned()), seen);
+        let look = self.content().expect("a look at the sources");
+        let game = look.scan.sources.iter().find(|s| s.path == path).expect("a source").kind.game().key();
+        self.content.see(Read { game, path: path.to_path_buf(), map: stem.to_owned(), seen, there: true });
+        self.keep_level_names();
     }
 
     /// The source `id` names: a [`source_id`], or a kind's slug when the

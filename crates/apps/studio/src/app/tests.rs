@@ -954,7 +954,7 @@ fn a_halo1_source_lists_its_maps_and_shows_one_read_only() {
     app.dispatch(Action::SelectHalo1Map("bloodgulch".into()));
     assert_eq!(app.loaded_halo1(), Some("bloodgulch"));
     assert!(app.tabs().iter().any(|tab| tab.doc == Doc::Map));
-    assert_eq!(app.doc_title(Doc::Map), "bloodgulch");
+    assert_eq!(app.doc_title(Doc::Map), "Blood Gulch");
     assert!(app.halo1_view().is_some());
     assert!(app.session.reference().is_some());
     assert!(!app.session.is_open(), "nothing to edit");

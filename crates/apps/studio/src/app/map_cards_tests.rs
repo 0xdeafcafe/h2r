@@ -239,11 +239,8 @@ fn source_rows_sort_by_group_and_display_name_before_shared_maps() {
     app.dispatch(Action::OpenSource(maps));
     app.wait_cards();
 
-    let rows: Vec<_> = app
-        .halo2_map_entries()
-        .into_iter()
-        .map(|entry| (entry.stem, entry.label, entry.group))
-        .collect();
+    let entries = app.halo2_map_entries();
+    let rows: Vec<_> = entries.iter().map(|entry| (entry.stem, entry.label.as_ref(), entry.group)).collect();
     use MapGroup::*;
     assert_eq!(
         rows,

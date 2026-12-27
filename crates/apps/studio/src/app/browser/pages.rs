@@ -148,7 +148,7 @@ impl App {
 
     pub fn doc_title(&self, doc: Doc) -> String {
         match doc {
-            Doc::Map => self.loaded_map().unwrap_or("map").to_owned(),
+            Doc::Map => self.loaded_map().map_or_else(|| "map".to_owned(), |map| self.name_of_map(map)),
             Doc::Tag(id) => match self.tags.tag(id) {
                 Some(t) => format!("{}.{}", tag_api::display_name(&self.tags, id), kinds::group_id(t.group)),
                 None => "Missing tag".to_owned(),

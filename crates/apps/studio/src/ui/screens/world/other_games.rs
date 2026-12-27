@@ -9,6 +9,7 @@ use h1_store::key::Game;
 
 use super::land;
 use super::pieces::{FEW, Pieces, group, picture};
+use crate::app::App;
 use crate::app::level_catalog::{OpenWith, What};
 use crate::app::map_pack::Picture;
 use crate::app::other_games::{Kind, Shelf, Stand, State, Thing, Took};
@@ -79,7 +80,7 @@ pub(super) struct Known {
 pub(super) fn known(cx: &Cx<'_, '_>, id: &str) -> Option<Known> {
     [Game::Halo1, Game::Halo3].into_iter().find_map(|game| {
         let thing = cx.app.other_games.held(game)?.get(id)?;
-        Some(Known { name: thing.name.clone(), from: from(game, &thing.levels), icon: icon(thing.kind) })
+        Some(Known { name: thing.name.clone(), from: from(cx.app, game, &thing.levels), icon: icon(thing.kind) })
     })
 }
 
@@ -101,8 +102,8 @@ pub(super) fn physics(cx: &mut Cx<'_, '_>, id: &str) {
 }
 
 /// Where a thing is from: its first level and how many more.
-pub(super) fn from(game: Game, levels: &[String]) -> String {
-    let title = |stem: &str| crate::app::imports_titles::title_of(game, stem);
+pub(super) fn from(app: &App, game: Game, levels: &[String]) -> String {
+    let title = |stem: &str| app.name_in_store(game, stem);
     match levels {
         [] => game.label().to_owned(),
         [one] => title(one),
@@ -222,7 +223,7 @@ fn thing_row(cx: &mut Cx<'_, '_>, game: Game, thing: &Thing, taken: &mut Option<
     let ready = thing.state == State::Ready;
     let shown = ready && thing.kind != Kind::Sounds && ui.is_rect_visible([w, PICTURE_ROW]);
     let picture = if shown { picture(cx, &thing.id) } else { None };
-    let place = from(game, &thing.levels);
+    let place = from(cx.app, game, &thing.levels);
     let (note, does) = match &thing.state {
         State::Ready if thing.kind == Kind::Characters => {
             (place, format!("{}. Copies it into the level's package, for Squads to put down", thing.key.path))
@@ -361,7 +362,8 @@ mod tests {
 
     #[test]
     fn a_thing_says_the_level_it_is_from_by_its_name() {
-        let of = |stems: &[&str]| from(Game::Halo1, &stems.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
+        let app = App::new();
+        let of = |stems: &[&str]| from(&app, Game::Halo1, &stems.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>());
         assert_eq!(of(&["bloodgulch"]), "Blood Gulch");
         assert_eq!(of(&["bloodgulch", "a30", "b30"]), "Blood Gulch and 2 more");
         assert_eq!(of(&[]), "Halo 1");

@@ -93,7 +93,7 @@ fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
     assert_eq!(h1[0].0, "PC");
     assert!(h1[0].1[0].contains("Halo 1"), "the PC source's own card: {h1:?}");
     assert_eq!(h1[1], ("Custom Edition".to_owned(), vec!["Halo 1 \u{b7} Custom Edition".to_owned()]));
-    assert_eq!(h1[2], ("Custom Edition \u{b7} Multiplayer".to_owned(), vec!["mymap".to_owned()]));
+    assert_eq!(h1[2], ("Custom Edition \u{b7} Multiplayer".to_owned(), vec!["Mymap".to_owned()]));
     // A readable source opens its levels; the import card sits above them.
     let tab = c.tabs.iter().find(|t| t.key == "halo1").unwrap();
     let ce_level = &tab.groups[2].entries[0];
@@ -118,8 +118,8 @@ fn a_source_to_import_is_a_card_and_a_readable_one_lists_its_levels() {
     app.set_content_for_test(found);
     let c = app.level_catalog("");
     let h1 = titles(&c, "halo1");
-    assert_eq!(h1[0], ("PC \u{b7} Campaign".to_owned(), vec!["a10".to_owned()]));
-    assert_eq!(h1[1], ("PC \u{b7} Multiplayer".to_owned(), vec!["bloodgulch".to_owned()]));
+    assert_eq!(h1[0], ("PC \u{b7} Campaign".to_owned(), vec!["Pillar of Autumn".to_owned()]));
+    assert_eq!(h1[1], ("PC \u{b7} Multiplayer".to_owned(), vec!["Blood Gulch".to_owned()]));
     assert!(matches!(c.tabs[0].groups[0].entries[0].what, What::Locked(_)));
     assert!(!id.is_empty());
 }
@@ -337,7 +337,7 @@ fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
             })
             .unwrap_or_else(|| panic!("no card {title}"))
     };
-    let (mymap, ascension) = (with(&app, "mymap"), with(&app, "ascension"));
+    let (mymap, ascension) = (with(&app, "Mymap"), with(&app, "ascension"));
     app.remember_level(Opened::of(&mymap));
     app.remember_level(Opened::of(&ascension));
     // A level whose source is no longer on disc.
@@ -349,7 +349,7 @@ fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
     let catalog = app.level_catalog("");
     let shown = resolve(&recent, &catalog);
     let titles: Vec<_> = shown.iter().map(|s| s.entry.title.as_str()).collect();
-    assert_eq!(titles, ["mymap", "ascension"]);
+    assert_eq!(titles, ["Mymap", "ascension"]);
     assert_eq!(shown[0].with, mymap);
     assert!(RECENT_SHOWN >= 1);
     // A level opened by its map's name finds the card that opens it by path.
@@ -361,7 +361,7 @@ fn recent_levels_open_their_cards_newest_first_and_a_gone_source_is_left_out() {
     let shown = resolve(&recent, &catalog);
     // Once: the name's visit and the card's are one level.
     let titles: Vec<_> = shown.iter().map(|s| s.entry.title.as_str()).collect();
-    assert_eq!(titles, ["ascension", "mymap"]);
+    assert_eq!(titles, ["ascension", "Mymap"]);
     assert_eq!(shown[0].with, ascension);
     // They were kept for the next run.
     let mut again = super::tags_side::RecentLevels::default();

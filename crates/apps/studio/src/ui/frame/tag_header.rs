@@ -462,7 +462,8 @@ impl Studio {
         // The tag's own view comes to the front before anything reads it.
         self.tags.show_view(app, &Address::tag(key).to_string());
         let here = app.loaded_map().map(str::to_owned);
-        let name = frame::display_name(&l.address, here.as_deref());
+        let level = here.as_deref().map(|map| app.name_of_map(map));
+        let name = frame::display_name(&l.address, level.as_deref());
         let tag = ::workspace::edits::key_text(key);
         let [sx, sy] = ui.window_pos();
         let width = ui.window_size()[0];

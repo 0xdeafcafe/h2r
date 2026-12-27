@@ -118,6 +118,8 @@ pub fn stem_in(game: StoreGame, map: &str) -> String {
 pub struct Level {
     pub kind: &'static str,
     pub source: &'static str,
+    /// What its game calls it, where the conversion wrote that down.
+    pub name: Option<String>,
 }
 
 /// One map of the Imports list.
@@ -490,7 +492,10 @@ pub fn read_game(tags: &Path, game: StoreGame) -> GameRead {
     let text = |name: &str| std::fs::read_to_string(dir.join(name)).unwrap_or_default();
     let (errors, refused) = parse_errors(&text("errors.txt"));
     let log = dir.join("import.log");
-    let level = |e: LevelEntry| (e.stem.clone(), Level { kind: kind_word(e.kind), source: source_word(e.source) });
+    let level = |mut e: LevelEntry| {
+        let name = e.info.names.remove("en");
+        (e.stem, Level { kind: kind_word(e.kind), source: source_word(e.source), name })
+    };
     let levels = LevelEntry::list_in(game, tags).into_iter().map(level).collect();
     let mut deleted: BTreeMap<String, Option<Level>> = away::freed(game, tags).into_iter().map(|stem| (stem, None)).collect();
     deleted.extend(away::held(game, tags).into_iter().map(level).map(|(stem, level)| (stem, Some(level))));
@@ -527,6 +532,12 @@ impl App {
         let read: Arc<[GameRead]> = StoreGame::all().into_iter().map(|g| read_game(&tags, g)).collect();
         self.imports.home_rows = None;
         self.imports.read = Some((Instant::now(), read.clone()));
+        for (game, levels) in read.iter().filter_map(|r| Some((r.game?, &r.levels))) {
+            for (stem, name) in levels.iter().filter_map(|(stem, level)| Some((stem, level.name.as_deref()?))) {
+                self.content.names.put(game.dir(), &tags.join(game.dir()), stem, Some(name));
+            }
+        }
+        self.keep_level_names();
         read
     }
 
@@ -609,7 +620,7 @@ impl App {
         let blank = |stem: &str, state: &'static str| MapRow {
             game,
             stem: stem.to_owned(),
-            title: imports_titles::title_of(game, stem),
+            title: self.name_in_store(game, stem),
             group: imports_titles::group_of(game, stem, None),
             from: None,
             state,

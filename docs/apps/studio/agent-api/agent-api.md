@@ -382,7 +382,7 @@ A list our hooks fill is drawn with its hooked rows: the Xbox Live hub's list sh
 
 It also lists what the Open level picker offers from the disc folder (`content.sources`'s folder), by the games' finders: `level_sources` has one row per source (`id`, `game` key, `game_label`, `source` slug, `edition`, `path`, `levels`, and `state`, `availability`, `opens`), and `levels` one row per level (`game`, `source`, `edition`, `mode` of `campaign`, `multiplayer` or `shared`, `map`, `label`, `path`, and the source's `state`, `availability`, `opens`). `state` is the install state: `installed`, `stale`, `new`, `installing` or `unsupported`; `availability` folds it to `installed` (up to date), `available` (detected, to import or update) or `unsupported`; `opens` says Studio opens the source's maps. `levels_scanning` is true until the folder's first look lands (`content.sources` with `wait` holds for it).
 
-- The groups in those arrays are `multiplayer`, `campaign`, `other` and `shared_and_menu`, in that order. Each section is sorted by display name, using file names while the cards load or when a card is missing.
+- The groups in those arrays are `multiplayer`, `campaign`, `other` and `shared_and_menu`, in that order. Each section is sorted by display name. A level's `label` is its name in Studio ([A level's name](../design/games.md#a-levels-name-and-picture)), and its file name when nothing names it.
 - `map_pack` and `packages` entries also report `group` (`map_pack`, `packages` or `halo1_sandbox`) and use display-name order within each group.
 - `maps` remains the array of Halo 2 file stems in source order.
 

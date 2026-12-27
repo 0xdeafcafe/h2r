@@ -289,8 +289,10 @@ The cards are read off the UI thread (`map_cards::CardSet`, one thread
 a group): the Halo 2 source's when it opens and has a `mainmenu.map`, the
 Halo 1 source's when it opens and has `ui.map`, the packages' pictures
 whenever the packages are listed and one names an image. Until a reader
-finishes its group shows file names (a Halo 2 row's tooltip says the
-lists are being read); each frame takes the finished ones
+finishes its group shows the names kept from the last read, and file
+names where there is none (`App::name_of_map`,
+[A level's name](design/games.md#a-levels-name-and-picture); a Halo 2
+row's tooltip says the lists are being read); each frame takes the finished ones
 (`App::poll_cards`), and a failed reader is logged once. Screenshots
 (`--screenshot`) wait for them (`App::wait_cards`).
 

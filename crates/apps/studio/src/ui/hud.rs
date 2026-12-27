@@ -110,7 +110,7 @@ pub fn tree(ui: &Ui, app: &mut App, st: &mut HudUi, fonts: &Fonts, actions: &mut
                            actions: &mut Vec<Action>| {
             for entry in entries {
                 let name = entry.stem;
-                let label = entry.label;
+                let label = &*entry.label;
                 if !keep(name) && !keep(label) {
                     continue;
                 }
