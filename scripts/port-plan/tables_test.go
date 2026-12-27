@@ -444,6 +444,9 @@ func TestPointerBindings(t *testing.T) {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	owners += "CandyMonitorManager\tc_candy_monitor_manager\t\t\t\tfixture\t\t\n"
+	for _, name := range []string{"OnlineTask", "Impact", "ParticleSystem", "ParticleEmitter", "ParticleLocation"} {
+		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
+	}
 	owners += "AsyncQueueElement\ts_async_queue_element\t\t\t\tfixture\t\t\n"
 	write("owners", owners)
 	fields := "type\tfield\toffset\twidth\trust_type\tpointee\tsource\textension\tparam\nKpcr\tprcb\t32\t4\tu32\t\tfixture\t\t\n"
@@ -476,6 +479,8 @@ func TestPointerBindings(t *testing.T) {
 		"HkClosestPointManifoldHkAgentContactPoint\tHkClosestPointManifoldHkAgentContactPoint\t48\t",
 		"XonlineUser\tXonlineUser\t112\t", "StaticFlags32\tStaticFlags32\t4\t",
 		"PathLink\tPathLink\t48\t", "HkTypedBroadPhaseHandlePair\tHkTypedBroadPhaseHandlePair\t8\t",
+		"OnlineTask\tOnlineTask\t20\tsim-net\t", "Impact\tImpact\t160\t",
+		"ParticleSystem\tParticleSystem\t84\t", "ParticleEmitter\tParticleEmitter\t76\t", "ParticleLocation\tParticleLocation\t52\t",
 	} {
 		if !strings.Contains(read("owners"), row) {
 			t.Fatalf("missing element size %q", row)
@@ -615,6 +620,7 @@ func TestPointerBindings(t *testing.T) {
 		"HkWorld\tinput_source\t204\t4\tu32\tHkWorldInputSource",
 		"HkSimulationIsland\tinput\t152\t4\tu32\tHkWorldInputSource",
 		"HavokComponent\tbodies\t112\t4\tu32\tHavokRigidBodyRecord",
+		"OnlineTask\tsalt\t0\t2\tu16", "OnlineTask\tkind\t4\t4\tu32", "OnlineTask\tcontroller\t8\t4\tu32",
 		"HsThreadDatum\tcurrent_frame\t16\t4\tu32\tHsStackFrame",
 		"BehaviorState\tpayload\t12\t52\t[u8; 52]\t\tunion:per-state",
 		"NetworkObserver\tchannels\t168\t19800\t[NetworkObserverChannel; 15]",

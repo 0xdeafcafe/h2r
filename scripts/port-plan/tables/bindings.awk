@@ -96,9 +96,9 @@ FILENAME==ARGV[1]{
             if($7!="" && $7!="heap")fail("connection storage conflict")
             $7="heap"
         }
-        if($1=="HavokComponent"){
-            if(($7!="" && $7!="datum_array") || ($8!="" && $8!=512))fail("component storage conflict")
-            $7="datum_array";$8=512
+        if($1 in poolLimit){
+            if(($7!="" && $7!="datum_array") || ($8!="" && $8!=poolLimit[$1]))fail("pool storage conflict " $1)
+            $7="datum_array";$8=poolLimit[$1]
         }
         if($2 in alias && alias[$2]!=$1)fail("ambiguous alias " $2)
         alias[$2]=$1;known[$1]=1;size[$1]=$3;dest[$1]=$4;domain[$1]=$5

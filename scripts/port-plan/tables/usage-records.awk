@@ -8,7 +8,21 @@ function catalogSetup(){
     assignLayout("RealOrientation",32,"sim-objects","simulation","crates/engine/sim-objects/src/biped/facing_update.rs:137-139,745-753")
     locationSrc="docs/engine/sim-collision/collision-queries.md:42, crates/engine/sim-collision-bridge/src/queries/query.rs:54-58"
     assignLayout("Location",8,"sim-collision","simulation",locationSrc)
+    # Each lookup passes the start of the element to the symbol receiver.
+    # Capacity is the pool limit, independent of the element size.
     assignLayout("HavokComponent",160,"sim-havok","simulation","crates/engine/sim-objects/src/machine_slots.rs:93-102, arrays.tsv 0051e9b8")
+    poolLimit["HavokComponent"]=512
+    assignLayout("OnlineTask",20,"sim-net","simulation","crates/engine/sim-net/src/online_tasks.rs:21-25, crates/engine/sim-bridge/src/boundary/leaf05.rs:95-132, arrays.tsv 004cf78c")
+    poolLimit["OnlineTask"]=24
+    assignLayout("Impact",160,"sim-ai","simulation","crates/engine/engine/src/tick_phases/physics_activity.rs:107-111,306-319, 00228770 receives entry in EDI, arrays.tsv 0051ebfc")
+    poolLimit["Impact"]=32
+    particleRecords="crates/engine/sim-effects/src/particle/records.rs:"
+    assignLayout("ParticleSystem",84,"sim-effects","simulation",particleRecords "236-241, 00174a01 passes slot to 00174a30, arrays.tsv 00510c74")
+    poolLimit["ParticleSystem"]=128
+    assignLayout("ParticleEmitter",76,"sim-effects","simulation",particleRecords "149-157, 00248970 passes slot to 00247470, arrays.tsv 0051ec88")
+    poolLimit["ParticleEmitter"]=256
+    assignLayout("ParticleLocation",52,"sim-effects","simulation",particleRecords "323-331, 001753a0 passes slot to 00248d50, arrays.tsv 0051ec8c")
+    poolLimit["ParticleLocation"]=256
     assignLayout("SimulationView","","sim-net","simulation","c_simulation_view::attach_observer_channel 00085650")
     assignLayout("DamageOwner",12,"sim-objects","simulation","crates/engine/sim-objects/src/projectile_detonate.rs:211")
     catalogRecord("PlayerGlobals","mark_walks",172)
@@ -30,6 +44,12 @@ function catalogField(    r,path){
     field(r,$6,$7,$9,"",$5 ", h2-knowledge.json:structs[" $2 "]")
 }
 function usageRecords(    s,t){
+    if("OnlineTask" in known){
+        s="crates/engine/sim-bridge/src/boundary/leaf05.rs:239-275"
+        field("OnlineTask","salt",0,"u16","",s)
+        field("OnlineTask","kind",4,"u32","",s)
+        field("OnlineTask","controller",8,"u32","",s)
+    }
     if("ObjectDatum" in known){
         s="crates/engine/sim-objects/src/biped/facing_update.rs:137-139,745-753"
         field("ObjectDatum","orientation_offset",270,"i16","",s)
