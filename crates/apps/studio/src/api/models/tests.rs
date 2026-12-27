@@ -1014,7 +1014,10 @@ fn disc_a_hammers_glow_moves_with_the_time_asked_for() {
                 "tag": r"weap:objects\weapons\melee\gravity_hammer\gravity_hammer", "map": "08b_deltacontrol",
                 "size": [640, 400], "lit": lit, "seconds": seconds, "out": out.display().to_string()
             })) {
-                Err(e) if e.code == code::NO_GPU => return None,
+                Err(e) if e.code == code::NO_GPU => {
+                    eprintln!("skipped: the hammer's glow was not drawn, {e}");
+                    return None;
+                }
                 r => r.unwrap_or_else(|e| panic!("{seconds} s: {e}")),
             };
             assert_eq!(r["plain"], Value::Null, "the game's renderer draws it: {r}");

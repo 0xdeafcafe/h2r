@@ -258,18 +258,19 @@ picture in seconds, null when nothing in it moves.
 
 ### What the pictures share
 
-All the pictures of the window are drawn by one renderer
-(`object_picture::shared`), so its device, pipelines and targets are there
-once:
+The pictures of the window share what draws them (`object_picture::shared`):
 
 | Shared by | What |
 |---|---|
-| Every picture | The renderer, its pipelines and its targets, the unsaved shapes, the light picked, the clock |
+| Every picture | The device, the unsaved shapes, the light picked, the clock |
+| Those of one size | A renderer and its targets, for the four sizes drawn last |
 | Those of the same objects of the same map, in the same state | What was read: geometry, textures, the look each object is in |
 | None: each has its own | The texture that shows it and its size, the objects it follows, what it is of, why it is plain or what it lacks |
 
-The renderer's targets are of the last size drawn, so a picture is laid into
-its own texture before another is drawn. A read goes when the last picture of
+A renderer makes its targets again at another size, so pictures of up to four
+sizes run at once at one draw each. A fifth size takes over the renderer not
+used for longest, which keeps its pipelines. A picture is laid into its own
+texture before another of its size is drawn. A read goes when the last picture of
 it does. A picture of a model and one of an object that has it are two reads.
 
 An agent's pictures have a device and a renderer of their own

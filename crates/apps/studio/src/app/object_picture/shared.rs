@@ -1,16 +1,18 @@
-//! What every object picture has in common: the one renderer that draws
-//! them, and the objects as they were read, once for all the pictures that
-//! show them.
+//! What every object picture has in common: the renderers that draw them, one
+//! for each size, and the objects as they were read, once for all the
+//! pictures that show them.
 //!
 //! ```text
 //!  picture ─┐                          ┌─ a read: a map as it is, its objects
-//!  picture ─┼─> Shared ── one renderer ┤   (geometry, textures, programs)
-//!  picture ─┘                          └─ a read ...
+//!  picture ─┼─> Shared ── by its size, ┤   (geometry, textures, programs)
+//!  picture ─┘             a renderer   └─ a read ...
 //!     └── its own: what it shows, and the picture it keeps
 //! ```
 //!
-//! The renderer's targets are of the last size drawn, so a picture is laid
-//! into a texture of its own before another is drawn.
+//! A renderer's targets are of one size and are made again at another, so
+//! pictures of a few sizes that run at once each find theirs as they left
+//! them. Two of one size draw into the same, so a picture is laid into a
+//! texture of its own before another is drawn.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -100,17 +102,52 @@ impl Read {
     }
 }
 
-/// The renderer and the reads the pictures of one device share.
-#[derive(Default)]
+/// How many sizes of picture have a renderer: the document's, a pane's
+/// beside it, the card over a tag and one more.
+const SIZES: usize = 4;
+
+/// Things made for a size of picture, the last used last.
+struct BySize<T> {
+    most: usize,
+    kept: Vec<([u32; 2], T)>,
+}
+
+impl<T> BySize<T> {
+    fn new(most: usize) -> Self {
+        Self { most, kept: Vec::new() }
+    }
+
+    /// The one for `size`. One more is made while there is room; after that
+    /// the one that was not used for longest goes over to `size`, which costs
+    /// it its targets and not its pipelines.
+    fn of(&mut self, size: [u32; 2], make: impl FnOnce() -> T) -> &mut T {
+        let one = match self.kept.iter().position(|(of, _)| *of == size) {
+            Some(at) => self.kept.remove(at).1,
+            None if self.kept.len() < self.most => make(),
+            None => self.kept.remove(0).1,
+        };
+        self.kept.push((size, one));
+        &mut self.kept.last_mut().expect("one was just put in").1
+    }
+}
+
+/// The renderers and the reads the pictures of one device share.
 pub(crate) struct Shared {
-    renderer: Option<Box<Renderer>>,
+    renderers: BySize<Box<Renderer>>,
     /// Counts the frames of all the pictures.
     tick: u32,
     /// Those a picture still holds.
     reads: Vec<Weak<Read>>,
 }
 
-/// A frame of a picture, in the renderer's targets until it draws another.
+impl Default for Shared {
+    fn default() -> Self {
+        Self::of_sizes(SIZES)
+    }
+}
+
+/// A frame of a picture, in the targets of its size until another of that
+/// size is drawn.
 pub(super) struct Taken {
     frame: HostedFrame,
     pub size: [u32; 2],
@@ -139,6 +176,11 @@ impl Missed {
 }
 
 impl Shared {
+    /// For pictures of `sizes` sizes at once.
+    pub(super) fn of_sizes(sizes: usize) -> Self {
+        Self { renderers: BySize::new(sizes.max(1)), tick: 0, reads: Vec::new() }
+    }
+
     /// The read of `objects` of the map as it is in `of`, when a picture
     /// has it.
     pub(super) fn read_of(&mut self, of: &Of, objects: &[TagId]) -> Option<Arc<Read>> {
@@ -190,7 +232,7 @@ impl Shared {
         if shot.flat {
             options.shadows = Shadows::Off;
         }
-        let renderer = self.renderer.get_or_insert_with(|| Box::new(Renderer::with_options(ctx.clone(), (w, h), options)));
+        let renderer = self.renderers.of([w, h], || Box::new(Renderer::with_options(ctx.clone(), (w, h), options)));
         let view = stage_view(&shot.camera, [w, h]);
         let frame = LevelFrame {
             camera: level_frame::fit_aspect(view, w as f32 / h as f32),
@@ -546,6 +588,30 @@ mod tests {
         let HostLight { light, cast } = by_its_colours();
         assert_eq!((light.primary, light.secondary, cast), ([0.0; 3], [0.0; 3], None));
         assert_eq!(light.ambient, [0.5; 3], "half range is a base map whole");
+    }
+
+    /// Pictures of two sizes that both run each keep their own, and one that
+    /// is dragged from size to size takes neither a new one each time nor
+    /// that of a picture that runs beside it.
+    #[test]
+    fn a_picture_that_runs_keeps_the_targets_of_its_size() {
+        let mut made = 0;
+        let mut sizes = BySize::new(3);
+        let mut of = |size| {
+            *sizes.of(size, || {
+                made += 1;
+                made
+            })
+        };
+        let (big, small) = ([900, 700], [300, 200]);
+        for _ in 0..5 {
+            assert_eq!((of(big), of(small)), (1, 2));
+        }
+        for width in 400..420 {
+            assert_eq!(of([width, 700]), 3, "the dragged one's goes from size to size");
+            assert_eq!((of(big), of(small)), (1, 2));
+        }
+        assert_eq!(made, 3);
     }
 
     /// Pictures of the same objects of the same map share one read while

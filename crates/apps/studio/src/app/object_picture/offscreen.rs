@@ -23,11 +23,17 @@ const WARM_STEP: Duration = Duration::from_millis(20);
 const KEPT: usize = 4;
 
 /// The device of the pictures that are read back.
-#[derive(Default)]
 pub(super) struct Offscreen {
     ctx: Option<Result<gfx::GfxContext, String>>,
     shared: Shared,
     kept: Vec<Arc<Read>>,
+}
+
+impl Default for Offscreen {
+    fn default() -> Self {
+        // One is drawn at a time, so none waits at another size.
+        Self { ctx: None, shared: Shared::of_sizes(1), kept: Vec::new() }
+    }
 }
 
 /// A picture read back.
