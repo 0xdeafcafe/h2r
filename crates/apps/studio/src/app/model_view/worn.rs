@@ -124,6 +124,13 @@ impl App {
         Ok(self.shown_map()?.with_painting(painting))
     }
 
+    /// [`App::painted_shown_map`] with the pictures that are new and no
+    /// other paint: what paint is then laid on, and taken off again.
+    pub(in crate::app) fn grown_shown_map(&mut self) -> Result<ShownMap, String> {
+        let grown = self.painting(|_| false);
+        Ok(self.shown_map()?.with_painting(grown))
+    }
+
     /// The files of [`App::painted_shown_map`] with the paint of the bitmaps
     /// `wanted` alone. The pictures that are new are all in them, at the
     /// places a map that was opened before has them at while

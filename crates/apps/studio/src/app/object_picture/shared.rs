@@ -64,9 +64,10 @@ type Bounds = ([f32; 3], [f32; 3]);
 /// A map, as it is when objects are read from it.
 #[derive(Clone, PartialEq)]
 pub(crate) enum Of {
-    /// The one the screens show, by its count of changes and the unsaved
-    /// shapes of its models.
-    Shown { map: MapKey, rev: u64, shapes: Option<Arc<GeometryChanges>> },
+    /// The one the screens show, by its count of changes, the images its
+    /// bitmaps gained ([`App::grown_now`]) and the unsaved shapes of its
+    /// models.
+    Shown { map: MapKey, rev: u64, grown: u64, shapes: Option<Arc<GeometryChanges>> },
     /// One of the caller's own, by a number no other has.
     Own(u64),
 }
@@ -289,7 +290,8 @@ impl Taken {
 impl App {
     /// The map the screens show, as it is now.
     pub(super) fn shown_objects(&mut self) -> Of {
-        Of::Shown { map: self.art_map(), rev: self.shown_tags().rev(), shapes: self.unsaved_shapes() }
+        self.sync_textures();
+        Of::Shown { map: self.art_map(), rev: self.shown_tags().rev(), grown: self.grown_now(), shapes: self.unsaved_shapes() }
     }
 
     /// The read of `objects` of the shown map as it is in `of`: the one a
@@ -301,7 +303,7 @@ impl App {
         if let Some(read) = self.object_pictures.shared.read_of(&of, &objects) {
             return read;
         }
-        let map = self.shown_map().map(|map| map.with_shapes(of.shapes().cloned()));
+        let map = self.grown_shown_map().map(|map| map.with_shapes(of.shapes().cloned()));
         let got = match map.and_then(|map| load(self, map, &objects, ctx)) {
             Ok(load) if self.aside() => Loading::start(load),
             Ok(load) => Loading::Done(load().map(|whole| Arc::new(Mutex::new(whole)))),
