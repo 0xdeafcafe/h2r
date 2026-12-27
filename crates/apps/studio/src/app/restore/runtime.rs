@@ -205,6 +205,12 @@ impl App {
         }
     }
 
+    pub(in crate::app) fn restart_load_keeps_focus(&self) -> bool {
+        self.frame.restart.pending.as_ref().is_some_and(|opening| {
+            !opening.focus && opening.generation == Some(self.loads.generation())
+        })
+    }
+
     pub fn restart_opening(&self) -> Option<&str> {
         let opening = self.frame.restart.pending.as_ref().filter(|p| p.focus)?;
         Some(
@@ -441,6 +447,24 @@ mod tests {
         assert_eq!(next.page_key(next.front_page()), "settings");
         assert!(next.loaded_map().is_none());
         assert_eq!(next.restart_status()["state"], "interrupted");
+    }
+
+    #[test]
+    fn the_restore_worker_cannot_leave_home_after_the_user_picks_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let first = open_alpha(dir.path());
+        let mut next = new_app(dir.path());
+        next.loads.background = true;
+        next.prepare_window_restart(first.restore_snapshot(), Instant::now());
+        next.start_window_restart();
+        assert!(next.loads.busy());
+        next.restart_user_input();
+        next.dispatch(Action::ShowHome);
+        next.wait_loads();
+        next.poll_window_restart();
+        next.sync_bench();
+        assert_eq!(next.loaded_map(), Some("alpha"));
+        assert!(next.home_front());
     }
 
     #[test]

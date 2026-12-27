@@ -731,7 +731,7 @@ pub struct Frame {
     #[cfg(feature = "native")]
     pub held_session: Option<super::restore::HeldSession>,
     #[cfg(feature = "native")]
-    pub(crate) restart: super::restore::RestartState,
+    pub(crate) restart: Box<super::restore::RestartState>,
 }
 
 /// The Tags home's own filters, shared by its controls and `chain.layout`.

@@ -654,10 +654,17 @@ impl App {
         debug_assert_eq!(p.generation, self.loads.generation);
         let then = self.loads.then.take();
         let landed = r.is_ok();
+        let front = self.restart_load_keeps_focus().then(|| (self.tool, self.frame.chain.clone()));
         self.land(p.open, r, p.tool);
+        let focus_new = front.is_none();
+        if let Some((tool, chain)) = front {
+            self.tool = tool;
+            self.frame.chain = chain;
+            self.frame.level_started = self.loaded_map().map(str::to_owned);
+        }
         // As a dispatched action leaves them (`App::run`).
         self.packages_changed();
-        self.sync_tool_tabs(true);
+        self.sync_tool_tabs(focus_new);
         if let Some(action) = then.filter(|_| landed && self.loads.last_ok()) {
             self.run(action);
         }
