@@ -271,6 +271,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_liquid_arc_state() {
         compare(
             std::slice::from_ref(site(ARC_ENTRY)),
@@ -288,6 +289,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_liquid_object_index() {
         compare(
             std::slice::from_ref(site(OBJECT_ENTRY)),
@@ -305,6 +307,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_scenery_lightmapping() {
         compare(
             std::slice::from_ref(site(LIGHTMAPPING_ENTRY)),
@@ -361,6 +364,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_liquid_faults() {
         for entry in [ARC_ENTRY, OBJECT_ENTRY] {
             compare_fault(entry, 0x100, 3, |_, _| {});
@@ -379,6 +383,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_scenery_lightmapping_faults() {
         compare_fault(LIGHTMAPPING_ENTRY, 0x100, 0, |_, _| {});
         compare_fault(LIGHTMAPPING_ENTRY, LENGTH, 0, |_, put| {

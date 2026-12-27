@@ -196,6 +196,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn particle_group_registers() {
         ordinary(PARTICLES, 2, |_, _, c, write| write(c.esp, HARNESS_EXIT));
         // Cut the mapping before each store, then after the final store so
@@ -211,6 +212,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn static_string_comparison() {
         ordinary(EQUAL, 9, |_, k, c, write| {
             let (a, b) = [
@@ -258,6 +260,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn waypoint_group_lookup() {
         ordinary(WAYPOINT, 9, |_, k, c, write| {
             c.ecx = A;

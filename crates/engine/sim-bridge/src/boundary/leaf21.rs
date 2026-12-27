@@ -46,6 +46,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_clock_query() {
         compare(
             std::slice::from_ref(site()),
@@ -67,6 +68,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn faults_at_clock_pointer_tick_and_return() {
         let base = 0x510000;
         let end = base + 0x1000;

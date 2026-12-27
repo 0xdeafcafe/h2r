@@ -116,6 +116,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn profile_loaders_match_image() {
         let references: Vec<_> = super::LOADERS.iter().flat_map(|row| row.pointers).collect();
         compare(
@@ -140,6 +141,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn profile_read_and_return_faults_match_image() {
         // Put the first unavailable field just beyond the mapped region.
         // Leave the return address unmapped for each completed selection.

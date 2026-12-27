@@ -1,12 +1,12 @@
 # The XBE check in CI
 
-Status: Built. It skips until the repo has the R2 key secrets.
+Status: Built. The image tests require the repository's R2 secrets.
 Code: `.github/workflows/xbe.yml`, `scripts/ci/fetch-xbe.sh`, `scripts/ci/xbe-boot.sh`. Tests: the workflow is the test.
 Switch: none (`XBE_BOOT_PRESENTS`, the script's present limit, default 2000).
 
 The generated C is checked every six hours on `master`'s head and on
 manual dispatch, from the retail `default.xbe` alone: no ISO, no maps, no fonts. The job
-emits the C, builds the clang module, runs emit's disc tests and boots
+emits the C, builds the clang module, runs emit and simulation boundary tests and boots
 the module with no DVD to a fixed present. The one rule: nothing derived
 from the XBE leaves the runner. No C, object, image or guest log goes into
 the Actions cache or an artifact, because the repo is public and a fork's
@@ -19,6 +19,7 @@ flowchart LR
     r2[(R2 h2-host-data<br/>ci/default.xbe)] -->|read-only key| fetch[fetch-xbe.sh<br/>SHA-256 pinned]
     fetch --> disc[disc/default.xbe]
     disc --> tests[cargo xtask test --disc -p emit]
+    disc --> boundary[sim-bridge boundary tests]
     disc --> boot[xbe-boot.sh<br/>h2 run, H2_OPT=0, no DVD]
     boot --> ok{registered entries,<br/>no panic,<br/>stop: SliceLimit}
 ```
@@ -28,6 +29,7 @@ flowchart LR
 | `fetch-xbe.sh` | the file is the retail XBE (SHA-256 `03215919…935d`) |
 | `cargo build --profile play -p cli --bin h2` | the CLI builds; rust-cache keeps the Rust targets, never the image |
 | `cargo xtask test --disc -p emit --no-ledger` | emit's tests, then its ignored tier with `H2_XBE`: the lifted entry compiled and checked against the interpreter, the differentials |
+| `sim-bridge` boundary tests | nextest selects every `boundary::` test including ignored tests and fails on an empty selection or missing image |
 | `xbe-boot.sh` | the whole image's C compiles at `-O0`, links, registers every entry and runs guest code with no DVD until `H2_BOOT_STOP_AT_PRESENT` |
 
 `h2 run` accepts a raw XBE (`recomp::read_xbe`). With no XISO to mount it
@@ -48,7 +50,7 @@ with the object cache under the runner's temp directory.
 - The R2 key is read-only and scoped to the `h2-host-data` bucket:
   secrets `H2_CI_R2_ACCESS_KEY_ID` and `H2_CI_R2_SECRET_ACCESS_KEY`, with
   the existing `CLOUDFLARE_ACCOUNT_ID` for the endpoint. Without the key
-  the job prints a notice and passes.
+  the image job fails.
 
 ## Evidence
 
@@ -123,7 +125,13 @@ The dispatch input `job` defaults to `all`. Both export modes skip the
 separate unmodified boot job when selected individually. Each checks
 its own converted image. A no-DVD boot does not exercise level play.
 
+Use `job=boundary` to run just the simulation boundary checks against
+the private image. Each test carries `#[ignore]` so ordinary
+`cargo xtask test` runs can work without the image. The converted job
+includes these tests through `cargo xtask test --disc`.
+
 ```sh
+gh workflow run xbe.yml --ref port/zero -f job=boundary
 gh workflow run xbe.yml --ref port/zero -f job=oxidise
 gh workflow run xbe.yml --ref port/zero -f job=oxidise-subset
 ```

@@ -385,6 +385,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn portal_masks_cross_words_and_preserve_unmarked_bits() {
         ordinary(PORTALS_OFF, 6, &[(BSP, 4), (ACTIVE, 4), (DATA, 0x4000)]);
         fault(PORTALS_OFF, DATA, END, |_, _| {});
@@ -427,6 +428,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn input_disposal_clears_the_whole_block_in_either_direction() {
         ordinary(DISPOSE, 2, &[(RATES - 0x200, 0x400), (DATA, 0x4000)]);
         fault(DISPOSE, DATA, END, |c, _| c.esp = DATA);
@@ -441,6 +443,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn default_layout_rates_aliases_and_store_boundaries() {
         ordinary(DEFAULTS, 4, &[(YAW, 0x40), (DATA, 0x4000)]);
         fault(DEFAULTS, DATA, END, |_, _| {});
@@ -491,6 +494,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn pilot_lookup_checks_each_link_and_seat_role() {
         ordinary(PILOT, 10, &[(TABLE, 0x9000), (DATA, 0x4000)]);
         // The three independently faultable global reads. The tag table

@@ -195,6 +195,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_rule_returns() {
         for entry in [TIME, ENEMY, TRAIT, INDEX, PLAYER, GLOBAL] {
             compare(
@@ -245,6 +246,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn argument_output_and_return_faults() {
         for entry in [TIME, ENEMY, INDEX, TRAIT, PLAYER, GLOBAL] {
             fault(entry, SP, 4, SP, &[]);
@@ -257,6 +259,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn trait_flags_and_each_return_fault() {
         for id in 1..=3 {
             fault(TRAIT, SP, 12, SP, &[(SP + 8, id)]);
@@ -278,6 +281,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn baseline_faults_keep_the_completed_stores() {
         fault(PLAYER, SP, 16, SP, &[(SP + 12, OUT)]);
         fault(PLAYER, ONE, 32, ONE, &[(ONE + 12, OUT)]);

@@ -116,6 +116,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn visibility_cluster_order_matches_the_original() {
         compare(
             std::slice::from_ref(site(REGION_COMPARE)),
@@ -149,6 +150,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn visibility_cluster_order_preserves_fault_state() {
         let site = site(REGION_COMPARE);
         // End the mapped region immediately before each successive argument.
@@ -178,6 +180,7 @@ mod tests {
     const USERS: [i32; 8] = [i32::MIN, -1, 0, 1, 2, 3, 4, i32::MAX];
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn global_hud_fade_matches_the_original() {
         compare(
             std::slice::from_ref(site(HUD_FADE)),
@@ -205,6 +208,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn global_hud_fade_preserves_fault_state() {
         let site = site(HUD_FADE);
         let mut stack = vec![0x5a; SIZE];

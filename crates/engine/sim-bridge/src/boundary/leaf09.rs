@@ -274,6 +274,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn network_leaves_match_the_image() {
         for entry in [INIT, PENDING, TERMINATOR, DAILY, FAQ, FRIEND, REGISTER] {
             compare(
@@ -305,6 +306,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn initialization_stores_and_return() {
         let c = fault_cpu(INIT);
         for size in [12, 16, 20, 0x718, 0x71c, 0x720] {
@@ -323,6 +325,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn control_masks_and_both_returns() {
         let c = fault_cpu(PENDING);
         compare_leaf_faults(site(PENDING), BASE, &[0; 16], &[c]);
@@ -336,6 +339,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn terminator_argument_cursor_and_return() {
         let mut c = fault_cpu(TERMINATOR);
         compare_leaf_faults(site(TERMINATOR), BASE, &[0; 4], &[c]);
@@ -347,6 +351,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn announcement_text_flags_and_both_returns() {
         let c = fault_cpu(DAILY);
         compare_leaf_faults(site(DAILY), DAILY_FLAGS, &[2; 4], &[c]);
@@ -358,6 +363,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn friend_state_return() {
         let cases = [0, 2, 0x410, u32::MAX].map(|ecx| CpuAbi {
             ecx,
@@ -367,6 +373,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn listener_count_arguments_columns_and_return() {
         let mut c = fault_cpu(REGISTER);
         compare_leaf_faults(site(REGISTER), BASE, &[0; 4], &[c]);

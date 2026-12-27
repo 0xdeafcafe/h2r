@@ -115,6 +115,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn overlay_matches_original() {
         compare(
             std::slice::from_ref(site()),
@@ -132,6 +133,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn overlay_faults_match_original() {
         let cpu = CpuAbi {
             eip: ENTRY,

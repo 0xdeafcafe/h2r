@@ -242,6 +242,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn object_replication_matches_image() {
         for (entry, cases) in [(JOIN, 6), (ROTATE, 7), (CREATE, 6)] {
             compare(
@@ -309,6 +310,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn lookup_faults_match_image() {
         for entry in [JOIN, ROTATE, CREATE] {
             fault(entry, LOW, TOP - 4, &[]);
@@ -324,6 +326,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn rotation_faults_match_image() {
         fault(ROTATE, LOW, STACK, &[(STACK + 4, TOP)]);
         fault(ROTATE, LOW, STACK, &[(STACK + 4, TOP - 16), (TOP - 8, ID)]);
@@ -348,6 +351,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn creation_faults_match_image() {
         for n in 0..4 {
             fault(CREATE, LOW, STACK, &[(STACK + 12, TOP - n * 4)]);

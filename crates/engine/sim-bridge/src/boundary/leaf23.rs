@@ -61,6 +61,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn online_campaign_predicate_matches_the_original() {
         compare(
             std::slice::from_ref(site(MAP_MEMORY)),
@@ -78,6 +79,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn online_campaign_return_read_faults() {
         let cases = [0x8000_0002, 2, 3, 4].map(|eax| CpuAbi {
             eip: MAP_MEMORY,

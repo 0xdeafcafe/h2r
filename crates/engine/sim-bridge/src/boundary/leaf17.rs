@@ -278,6 +278,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn read_campaign_difficulty() {
         normal(GET, 8);
         let site = lookup(GET);
@@ -294,6 +295,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn save_campaign_difficulty() {
         for (entry, field) in [(SET, SOLO), (SET_COOP, COOP)] {
             normal(entry, 8);
@@ -310,6 +312,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn initialize_preferences() {
         normal(DEFAULTS, 2);
         let site = lookup(DEFAULTS);
@@ -334,6 +337,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn controller_type() {
         normal(TYPE, 8);
         let site = lookup(TYPE);
@@ -357,6 +361,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn controller_motors() {
         normal(RUMBLE, 8);
         let site = lookup(RUMBLE);

@@ -310,6 +310,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_returns_and_writes() {
         for entry in [SHAPE, APPEARANCE, SETTINGS, VARIANT] {
             compare(
@@ -329,6 +330,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn shape_count_selected_pointer_and_return_faults() {
         let s = site(SHAPE);
         compare_leaf_faults(
@@ -361,6 +363,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn profile_field_marker_and_return_faults() {
         for (entry, options) in [(APPEARANCE, 4), (SETTINGS, 3)] {
             let mut cases = Vec::new();
@@ -403,6 +406,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn variant_name_settings_frame_and_return_faults() {
         let mut cases = Vec::new();
         for offset in (4..=0x40)

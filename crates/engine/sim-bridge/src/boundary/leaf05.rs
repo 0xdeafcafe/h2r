@@ -432,6 +432,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_task_queries() {
         for (entry, cases) in [(KIND, 4), (RESOLVE, 9), (FIND, 10), (COUNT, 11)] {
             compare(
@@ -493,6 +494,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_task_read_faults() {
         for entry in [KIND, RESOLVE, FIND, COUNT] {
             // Missing pool global with a readable argument and stack.

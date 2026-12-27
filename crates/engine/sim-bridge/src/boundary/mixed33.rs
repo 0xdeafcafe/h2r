@@ -170,6 +170,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn visits_and_exhaustion_match_the_image() {
         // Selection, second list, island, entity, active count, inactive count.
         const CASES: &[(u32, u8, i32, i32, i32, i32)] = &[
@@ -248,6 +249,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn frame_and_cursor_faults_match_the_image() {
         fault(END - 4, SP, &[]); // Initial island.
         for saved in 0..4 {
@@ -264,6 +266,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn both_island_arrays_fault_at_the_original_reads() {
         for (selector, offset) in [(0, 8), (0x100, 20)] {
             let cursor = [(IT, selector), (IT + 16, 2)];

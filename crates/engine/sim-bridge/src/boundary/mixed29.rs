@@ -211,6 +211,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_returns_and_writes() {
         // The BSP shape type pointers also identify these vtable targets.
         const REFERENCES: &[u32] = &[
@@ -244,6 +245,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn controller_stack_mode_handle_button_and_return_faults() {
         let c = CpuAbi {
             eip: BUTTON,
@@ -280,6 +282,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn bsp_count_code_shape_and_return_faults() {
         let c = CpuAbi {
             eip: FIXUP,

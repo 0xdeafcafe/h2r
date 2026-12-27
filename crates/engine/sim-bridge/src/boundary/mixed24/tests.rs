@@ -72,6 +72,7 @@ fn words(base: u32, len: usize, set: &[(u32, u32)]) -> Vec<u8> {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn physics_reset_matches_the_original() {
     check(RESET_PHYSICS, |_, case, _, put| {
         let block = BASE + 0x100 + case * 0x41;
@@ -90,6 +91,7 @@ fn physics_reset_matches_the_original() {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn physics_constant_faults_match_the_original() {
     // The block pointer, then gravity.
     for base in [0x0040_0000, 0x0051_e000] {
@@ -109,6 +111,7 @@ fn physics_constant_faults_match_the_original() {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn physics_frame_and_store_faults_match_the_original() {
     // One block covers every fixed address, so only the pointers can fail.
     const LOW: u32 = 0x0044_0000;
@@ -153,16 +156,19 @@ fn kill_world(case: u32, put: &mut dyn FnMut(u32, u32)) {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn kill_volume_start_matches_the_original() {
     check(START_KILL_VOLUMES, |_, case, _, put| kill_world(case, put));
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn kill_volume_end_matches_the_original() {
     check(END_KILL_VOLUMES, |_, case, _, put| kill_world(case, put));
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn kill_volume_faults_match_the_original() {
     for entry in [START_KILL_VOLUMES, END_KILL_VOLUMES] {
         // The pointer load.

@@ -292,6 +292,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn shadow_generation_original() {
         normal(GENERATE, 6, |_, k, cpu, put| {
             let (record, object, flags) = [
@@ -310,6 +311,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn shadow_generation_original_read_faults() {
         fault(GENERATE, PASS_PAGE, ABOVE_PASS_PAGE, OUTSIDE, &[], |_| {});
         fault(
@@ -333,6 +335,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn shadow_application_original() {
         normal(APPLY, 12, |_, k, cpu, put| {
             let (flags, definition, integer, shadow, record) = [
@@ -360,6 +363,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn shadow_application_original_read_faults() {
         fault(APPLY, SCRATCH, SCRATCH + PAGE, SP, &[], |_| {});
         fault(
@@ -428,6 +432,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn diffuse_original() {
         normal(DIFFUSE, 8, |_, k, cpu, put| {
             let (flags, definition, integer, shadow) = [
@@ -450,6 +455,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn diffuse_original_read_faults() {
         fault(DIFFUSE, SCRATCH, SCRATCH + PAGE, SP, &[], |_| {});
         fault(
@@ -509,6 +515,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn specular_original() {
         normal(SPECULAR, 8, |_, k, cpu, put| {
             put(cpu.esp, HARNESS_EXIT);
@@ -518,6 +525,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn specular_original_read_faults() {
         fault(SPECULAR, SCRATCH, SCRATCH + PAGE, SP, &[], |_| {});
         fault(

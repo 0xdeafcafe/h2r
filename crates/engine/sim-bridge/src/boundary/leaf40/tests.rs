@@ -56,6 +56,7 @@ fn words(set: &[(u32, u32)]) -> [u8; LEN] {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn section_size_matches_the_original() {
     check(SECTION_SIZE, |_, case, _, put| {
         let header = BASE + 0x100 + case * 0x11;
@@ -67,6 +68,7 @@ fn section_size_matches_the_original() {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn section_size_faults_match_the_original() {
     // At BASE the argument names a mapped header, for the return fault.
     let bytes = words(&[(BASE, BASE + 0x40), (BASE + 0x14, END)]);
@@ -83,6 +85,7 @@ fn section_size_faults_match_the_original() {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn lowest_set_bit_matches_the_original() {
     check(LOWEST_SET_BIT, |_, case, cpu, put| {
         let members = [0, 1, 2, 6, 0x100, 0x1_0000, 0x8000_0000, u32::MAX];
@@ -92,6 +95,7 @@ fn lowest_set_bit_matches_the_original() {
 }
 
 #[test]
+#[ignore = "requires H2_XBE"]
 fn lowest_set_bit_return_fault_matches_the_original() {
     compare_leaf_faults(
         site(LOWEST_SET_BIT),

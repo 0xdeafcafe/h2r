@@ -95,6 +95,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn gravemind_map_reset_matches_original() {
         compare(
             std::slice::from_ref(site()),
@@ -112,6 +113,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn gravemind_map_reset_matches_original_faults() {
         let initial = CpuAbi {
             eip: ENTRY,

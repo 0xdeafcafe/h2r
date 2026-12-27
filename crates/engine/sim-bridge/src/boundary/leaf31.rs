@@ -439,6 +439,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn synopsis_matches_original() {
         compare(
             std::slice::from_ref(site(SYNOPSIS)),
@@ -449,6 +450,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn overflow_reports_match_original() {
         for entry in [PRIMARY, SECONDARY] {
             compare(
@@ -487,6 +489,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn synopsis_read_faults_match_original() {
         let mut bytes = fault_bytes();
         at(&mut bytes, SP, HARNESS_EXIT);
@@ -519,6 +522,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn overflow_report_read_faults_match_original() {
         for entry in [PRIMARY, SECONDARY] {
             let site = site(entry);

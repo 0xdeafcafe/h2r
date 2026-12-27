@@ -34,6 +34,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn original_dialog_answer() {
         compare(
             std::slice::from_ref(site(CONFIRM)),
@@ -54,6 +55,7 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "requires H2_XBE"]
     fn flag_and_return_faults() {
         let cpu = CpuAbi {
             eip: CONFIRM,

@@ -16,7 +16,7 @@ on:
       job:
         description: Jobs to run
         type: choice
-        options: [all, oxidise, oxidise-subset, converter]
+        options: [all, boundary, oxidise, oxidise-subset, converter]
         default: all
       converter_sha:
         description: Full 0xidise main commit for converter checks
@@ -42,7 +42,7 @@ env:
 jobs:
   xbe:
     name: emit, clang build, boot (XBE only)
-    if: github.event_name != 'workflow_dispatch' || inputs.job == 'all'
+    if: github.event_name != 'workflow_dispatch' || inputs.job == 'all' || inputs.job == 'boundary'
     runs-on: macos-latest
     timeout-minutes: 120
     env:
@@ -50,9 +50,11 @@ jobs:
       CXX: clang++
       HAVE_KEY: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID != '' }}
     steps:
-      - name: Without the R2 key, skip
+      - name: Require the private XBE source
         if: env.HAVE_KEY != 'true'
-        run: echo "::notice::H2_CI_R2_ACCESS_KEY_ID is not set; the XBE check is skipped"
+        run: |
+          echo "::error::Missing R2 credentials for the XBE tests"
+          exit 1
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         if: env.HAVE_KEY == 'true'
       - uses: ./.github/actions/lfs
@@ -75,7 +77,7 @@ jobs:
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: scripts/ci/fetch-xbe.sh disc/default.xbe
       - name: Build h2
-        if: env.HAVE_KEY == 'true'
+        if: env.HAVE_KEY == 'true' && inputs.job != 'boundary'
         run: cargo build --locked --profile play -p cli --bin h2
       - name: Install nextest
         if: env.HAVE_KEY == 'true'
@@ -87,10 +89,19 @@ jobs:
       # emit's tests, then its ignored tier with H2_XBE (the lifted entry
       # compiled and checked against the interpreter, the differentials).
       - name: emit tests with the XBE
-        if: env.HAVE_KEY == 'true'
+        if: env.HAVE_KEY == 'true' && inputs.job != 'boundary'
         run: cargo xtask test --disc -p emit --no-ledger
-      - name: Boot the clang module with no DVD
+      - name: Simulation boundary differentials against the XBE
         if: ${{ env.HAVE_KEY == 'true' && !cancelled() }}
+        env:
+          H2_XBE: ${{ github.workspace }}/disc/default.xbe
+          H2_GAPS: panic
+        run: |
+          test -s "$H2_XBE"
+          cargo nextest run --locked --profile xtask --no-fail-fast --no-tests=fail \
+            --lib -p sim-bridge --run-ignored all -E 'test(/^boundary::/)'
+      - name: Boot the clang module with no DVD
+        if: ${{ inputs.job != 'boundary' && env.HAVE_KEY == 'true' && !cancelled() }}
         run: scripts/ci/xbe-boot.sh target/play/h2 disc/default.xbe "$RUNNER_TEMP/xbe"
 
   converter:
@@ -145,7 +156,7 @@ jobs:
 
   oxidise:
     name: 0xidise runtime and image differentials
-    if: github.event_name == 'workflow_dispatch' && inputs.job != 'converter'
+    if: github.event_name == 'workflow_dispatch' && inputs.job != 'converter' && inputs.job != 'boundary'
     # Keep the host-free run independent of the full export.
     concurrency:
       group: xbe-oxidise-${{ github.ref }}${{ inputs.job == 'oxidise-subset' && '-subset' || '' }}
