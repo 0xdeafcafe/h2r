@@ -147,7 +147,8 @@ fn a_copy_has_what_is_unsaved_and_its_edits_come_back_as_one_step() {
     assert_eq!((&read["state"], &read["title"]), (&json!("pending"), &json!("a quicker blaster")));
     assert!(read["rows"].as_array().unwrap().iter().all(|row| row["stands"] == "fits"), "{read}");
 
-    assert!(two.accept(&offered).unwrap().starts_with("3 edits are made"));
+    let receipt = two.accept(&offered).unwrap();
+    assert_eq!(receipt, format!("review {}: accepted; 3 edits are made, not saved yet", offered["review"]));
     assert_eq!((two.value("speed"), two.value("mode")), (json!(5.0), json!("off")));
     assert_eq!(flag_position(&two.app), [7.0, 8.0, 9.0]);
     assert_eq!(two.value("parts[0].value"), 7);
