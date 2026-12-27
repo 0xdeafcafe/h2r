@@ -1,6 +1,7 @@
-//! A round that was played, watched in the World: where every bot of it
-//! stood, five times a second, out of the trace it left
-//! ([`sim_bench::spatial`]), with who was killed when.
+//! A round of a clanker's training or a match of a playtest, watched in the
+//! World: where every bot of it stood, five times a second, out of the trace
+//! it left ([`sim_bench::spatial`]), with who was killed when. No game runs
+//! for it.
 
 use std::path::Path;
 use std::time::Instant;
@@ -11,6 +12,7 @@ use sim_bench::spatial::{Event, SAMPLE_EVERY, TICK_RATE, Trace, V3};
 use super::Training;
 use crate::App;
 use crate::app::Action;
+use crate::app::playtest::Run;
 
 /// How fast a round may be watched.
 pub const SPEEDS: [f32; 4] = [0.5, 1.0, 2.0, 4.0];
@@ -34,8 +36,10 @@ struct Stand {
 pub struct Track {
     pub player: u8,
     pub team: u8,
-    /// It is one of the learner's.
+    /// It is one of the learner's. None is in a match of a playtest.
     pub learner: bool,
+    /// What the match's report calls it; empty where there is none.
+    pub name: String,
     stands: Vec<Stand>,
 }
 
@@ -52,7 +56,10 @@ pub struct Fell {
 /// The round on show and where it is at.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Watching {
+    /// The playtest run it is a match of; `None` is a round of a step.
+    pub run: Option<String>,
     pub step: u32,
+    /// The round's id, or the match's (`JobId::id`).
     pub round: String,
     pub map: String,
     pub game_type: String,
@@ -106,15 +113,19 @@ impl Track {
 
 impl Watching {
     fn of(step: u32, round: &str, setup: &Setup, trace: &Trace) -> Watching {
+        Watching { step, round: round.to_owned(), ..Watching::laid(trace, Some(learner_team(setup, round))) }
+    }
+
+    /// The trace laid out by bot; those of team `mine` learn.
+    fn laid(trace: &Trace, mine: Option<u8>) -> Watching {
         let start = trace.header.start_tick;
-        let mine = learner_team(setup, round);
         let mut tracks: Vec<Track> = Vec::new();
         let mut track = |player: u8| {
             tracks.iter().position(|t| t.player == player).unwrap_or_else(|| {
                 // Seats are red and blue in turn, for a bot whose spawn
                 // named no team.
                 let team = player % 2;
-                tracks.push(Track { player, team, learner: team == mine, stands: Vec::new() });
+                tracks.push(Track { player, team, learner: mine == Some(team), name: String::new(), stands: Vec::new() });
                 tracks.len() - 1
             })
         };
@@ -139,7 +150,7 @@ impl Watching {
         }
         for (i, team) in teams {
             tracks[i].team = team;
-            tracks[i].learner = team == mine;
+            tracks[i].learner = mine == Some(team);
         }
         tracks.sort_by_key(|t| t.player);
         for t in &mut tracks {
@@ -147,8 +158,9 @@ impl Watching {
         }
         let header = &trace.header;
         Watching {
-            step,
-            round: round.to_owned(),
+            run: None,
+            step: 0,
+            round: String::new(),
             map: header.map.clone(),
             game_type: header.game_type.clone(),
             tracks,
@@ -200,6 +212,28 @@ impl Watching {
         so_far.filter_map(|f| f.killer.filter(|k| mine(*k) != mine(f.victim))).fold((0, 0), |(a, b), k| if mine(k) { (a + 1, b) } else { (a, b + 1) })
     }
 
+    /// Kills and deaths of `track`, up to now.
+    pub fn tally(&self, track: &Track) -> (usize, usize) {
+        let so_far = || self.fell.iter().filter(|f| f.at_s <= self.at);
+        let kills = so_far().filter(|f| f.killer == Some(track.player) && f.victim != track.player).count();
+        (kills, so_far().filter(|f| f.victim == track.player).count())
+    }
+
+    /// What it is, in a line.
+    pub fn title(&self) -> String {
+        match &self.run {
+            Some(run) => format!("Run {run}, {}", self.round),
+            None => format!("Step {}", self.step),
+        }
+    }
+
+    fn says_where(self) -> Result<Watching, String> {
+        if self.tracks.iter().all(|t| t.stands.is_empty()) {
+            return Err(format!("{} says nothing of where its bots were", self.round));
+        }
+        Ok(self)
+    }
+
     fn to(&mut self, seconds: f32) {
         self.at = seconds.clamp(0.0, self.long);
     }
@@ -217,11 +251,7 @@ impl Watching {
 /// Read round `dir` of step `n`.
 fn read(dir: &Path, n: u32, round: &str, setup: &Setup) -> Result<Watching, String> {
     let trace = Trace::read(&dir.join(sim_bench::spatial::FILE_NAME))?;
-    let watching = Watching::of(n, round, setup, &trace);
-    if watching.tracks.iter().all(|t| t.stands.is_empty()) {
-        return Err(format!("round {round} says nothing of where its bots were"));
-    }
-    Ok(watching)
+    Watching::of(n, round, setup, &trace).says_where()
 }
 
 impl Training {
@@ -231,7 +261,7 @@ impl Training {
     }
 
     pub(super) fn watched(&mut self, op: Op) -> Result<(), String> {
-        let w = self.watching.as_mut().ok_or("no round is being watched")?;
+        let w = self.watching.as_mut().ok_or("nothing is being watched")?;
         match op {
             Op::Play(on) => {
                 if on && w.at >= w.long {
@@ -274,6 +304,34 @@ impl App {
         .ok_or_else(|| if rounds.is_empty() { format!("no round of step {n} is kept") } else { format!("step {n} has no round {round:?}") })?;
         let open = self.training.open.as_ref().ok_or("no run is open")?;
         let watching = read(dir, n, id, &open.run.setup)?;
+        self.watch_it(watching)
+    }
+
+    /// Watch match `id` of the playtest `run` in the World, or the first
+    /// that ended. It is read out of what the match left, so no game runs.
+    pub fn match_watch(&mut self, run: &Run, id: Option<&str>) -> Result<(), String> {
+        let (job, trace, outcome) = run.match_of(id)?;
+        let mut watching = Watching {
+            run: Some(run.id.clone()),
+            round: job.id(),
+            map: run.map.clone(),
+            game_type: job.game_type.clone(),
+            ..Watching::laid(trace, None)
+        }
+        .says_where()?;
+        for t in &mut watching.tracks {
+            let known = outcome.and_then(|o| o.players.iter().find(|p| p.index == t.player));
+            // Each for itself: a colour each.
+            if known.is_some_and(|p| p.team.is_none()) {
+                t.team = t.player;
+            }
+            t.name = known.map(|p| p.name.clone()).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Player {}", t.player + 1));
+        }
+        self.watch_it(watching)
+    }
+
+    /// Puts it over its own level, which is opened when another is.
+    fn watch_it(&mut self, watching: Watching) -> Result<(), String> {
         let map = watching.map.clone();
         self.training.watching = Some(watching);
         self.training.watch_rev += 1;
@@ -285,7 +343,7 @@ impl App {
         self.open_world()
     }
 
-    /// The round that is watched, while its map is the one open.
+    /// The round or match that is watched, while its map is the one open.
     pub fn training_round(&self) -> Option<&Watching> {
         self.training.round(self.loaded_map())
     }
@@ -359,6 +417,18 @@ pub(crate) mod tests {
         assert!(t.watched(Op::Kill { next: true }).is_err());
         t.watched(Op::Close).unwrap();
         assert!(t.watched(Op::Play(true)).is_err());
+    }
+
+    #[test]
+    fn a_match_has_no_learner_and_counts_for_each_bot() {
+        let mut w = Watching::laid(&trace("lockout"), None);
+        assert!(w.tracks.iter().all(|t| !t.learner));
+        w.to(3.0);
+        assert_eq!((w.tally(&w.tracks[0]), w.tally(&w.tracks[1])), ((0, 0), (0, 0)));
+        w.to(4.0);
+        assert_eq!((w.tally(&w.tracks[0]), w.tally(&w.tracks[1])), ((0, 1), (1, 0)), "blue killed red");
+        let nowhere = Trace { events: Vec::new(), ..trace("lockout") };
+        assert!(Watching::laid(&nowhere, None).says_where().is_err());
     }
 
     #[test]

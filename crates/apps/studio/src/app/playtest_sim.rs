@@ -23,13 +23,9 @@ use std::time::Instant;
 use sim_bench::bounce::BounceReport;
 use sim_bench::spatial::{self, Trace};
 
-use super::playtest::{Batch, Built, Died, Finished, JobId, SUPERBOUNCE, Source, Versions};
+use super::playtest::{Batch, Built, Died, Finished, JobId, Outcome, SUPERBOUNCE, Source, Versions, alone};
 use crate::App;
 use host_shell::process::Tree;
-
-/// Most matches at once however many cores there are: each is a whole
-/// game.
-const MAX_PARALLEL: usize = 4;
 
 /// What the open project gave the run.
 struct Prepared {
@@ -54,6 +50,8 @@ pub struct SimSource {
     root: PathBuf,
     prepared: Option<Prepared>,
     running: Option<Running>,
+    /// The most memory a match of this session has said it held.
+    held: Option<u64>,
 }
 
 impl SimSource {
@@ -76,6 +74,7 @@ impl SimSource {
                 .join(std::process::id().to_string()),
             prepared: None,
             running: None,
+            held: None,
         })
     }
 
@@ -99,7 +98,7 @@ impl Drop for SimSource {
 /// with `-swapped` on a second leg (`sim_bench::config`, "Run").
 pub fn run_id(map: &str, job: &JobId) -> String {
     let map = sim_bench::config::safe(map);
-    let mut id = if job.game_type == SUPERBOUNCE {
+    let mut id = if alone(&job.game_type) {
         format!("{map}-s{}", job.seed)
     } else {
         format!("{map}-{}-s{}", job.game_type, job.seed)
@@ -114,7 +113,7 @@ pub fn run_id(map: &str, job: &JobId) -> String {
 enum Ended {
     /// Not yet, or a file being written.
     No,
-    Yes(Box<Trace>, Option<BounceReport>),
+    Yes(Box<Trace>, Option<BounceReport>, Option<Outcome>),
     Failed(String, &'static str),
 }
 
@@ -131,11 +130,13 @@ fn read_run(dir: &Path, bounce: bool) -> Ended {
     let Ok(report) = serde_json::from_slice::<serde_json::Value>(&report_bytes) else {
         return Ended::No;
     };
+    // The trace alone is a result: a report that says no more is no failure.
+    let outcome = Outcome::read(&report).ok();
     if !bounce {
-        return Ended::Yes(Box::new(trace), None);
+        return Ended::Yes(Box::new(trace), None, outcome);
     }
     match report.get("bounce").cloned().map(serde_json::from_value) {
-        Some(Ok(b)) => Ended::Yes(Box::new(trace), Some(b)),
+        Some(Ok(b)) => Ended::Yes(Box::new(trace), Some(b), outcome),
         Some(Err(e)) => Ended::Failed(format!("the report's bounce block: {e}"), "bounce block"),
         None => Ended::Failed("the match's report has no bounce block".into(), "bounce block"),
     }
@@ -214,9 +215,9 @@ impl Source for SimSource {
         }
     }
 
+    /// As many as the machine has room for now (`play::room::matches`).
     fn parallel(&self) -> usize {
-        std::thread::available_parallelism()
-            .map_or(2, |n| (n.get() / 2).clamp(1, MAX_PARALLEL))
+        crate::play::room::matches(&host_shell::machine(), self.held)
     }
 
     fn build(&mut self) -> Result<Built, String> {
@@ -256,6 +257,7 @@ impl Source for SimSource {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err);
+        crate::play::room::politely(&mut cmd);
         let (child, tree) = Tree::spawn(&mut cmd)
             .map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
         self.running = Some(Running {
@@ -287,10 +289,10 @@ impl Source for SimSource {
             let wall_s = r.started.elapsed().as_secs_f32();
             let mut died = None;
             let ended = match read_run(&dir, job.game_type == SUPERBOUNCE) {
-                Ended::Yes(t, b) => Some((Ok(*t), b)),
+                Ended::Yes(t, b, o) => Some((Ok(*t), b, o)),
                 Ended::Failed(why, phase) => {
                     died = Some(died_at(&dir, job, wall_s, phase, why.clone()));
-                    Some((Err(why), None))
+                    Some((Err(why), None, None))
                 }
                 Ended::No => exited.map(|status| {
                     let why = format!(
@@ -301,16 +303,18 @@ impl Source for SimSource {
                             .unwrap_or_default()
                     );
                     died = Some(died_at(&dir, job, wall_s, how_far(&dir), status.to_string()));
-                    (Err(why), None)
+                    (Err(why), None, None)
                 }),
             };
-            if let Some((trace, bounce)) = ended {
+            if let Some((trace, bounce, outcome)) = ended {
                 r.seen.insert(job.clone());
+                self.held = self.held.max(outcome.as_ref().and_then(Outcome::footprint));
                 out.push(Finished {
                     job: job.clone(),
                     wall_s,
                     trace,
                     bounce,
+                    outcome,
                     died,
                 });
             }
@@ -343,6 +347,7 @@ mod tests {
         assert_eq!(run_id("lockout", &job("slayer", 3, false)), "lockout-slayer-s3");
         assert_eq!(run_id("lockout", &job("ctf", 1, true)), "lockout-ctf-s1-swapped");
         assert_eq!(run_id("lockout", &job(SUPERBOUNCE, 2, false)), "lockout-s2");
+        assert_eq!(run_id("lockout", &job(crate::app::playtest::SCRIPT, 2, false)), "lockout-s2");
         assert_eq!(run_id("a b", &job("slayer", 1, false)), "a_b-slayer-s1");
     }
 
@@ -357,7 +362,7 @@ mod tests {
         std::fs::write(dir.join("report.json"), b"{}").unwrap();
         assert!(matches!(read_run(&dir, false), Ended::No));
         Trace::default().write(&dir.join(spatial::FILE_NAME)).unwrap();
-        assert!(matches!(read_run(&dir, false), Ended::Yes(_, None)));
+        assert!(matches!(read_run(&dir, false), Ended::Yes(_, None, None)));
         // A superbounce match needs its bounce block.
         assert!(matches!(read_run(&dir, true), Ended::Failed(..)));
         std::fs::write(
@@ -366,9 +371,11 @@ mod tests {
         )
         .unwrap();
         match read_run(&dir, true) {
-            Ended::Yes(_, Some(b)) => assert_eq!(b.totals.bounced_tries, 2),
+            Ended::Yes(_, Some(b), None) => assert_eq!(b.totals.bounced_tries, 2),
             _ => panic!("the bounce block reads"),
         }
+        std::fs::write(dir.join("report.json"), crate::app::playtest::fake::report().to_string()).unwrap();
+        assert!(matches!(read_run(&dir, false), Ended::Yes(_, None, Some(o)) if o.score() == "25 to 18"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

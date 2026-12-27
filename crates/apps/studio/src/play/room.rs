@@ -80,6 +80,50 @@ pub fn warm_up(machine: &Machine, hand: &Hand, whole: Option<Duration>, now: Ins
     full(machine)
 }
 
+/// The most matches that are ever played at once.
+const MATCHES: usize = 8;
+
+/// How many matches with no picture there is room for at once, one at the
+/// least: on half of the cores, and in the memory over what the machine
+/// keeps free. `each` is what one was seen to hold; before one was seen it
+/// is taken to need what a game with a picture does. A machine with no
+/// room plays them one after the other.
+pub fn matches(machine: &Machine, each: Option<u64>) -> usize {
+    if full(machine).is_some() {
+        return 1;
+    }
+    let most = (machine.cores as usize / 2).clamp(1, MATCHES);
+    let Some(free) = machine.memory.free else { return most.min(2) };
+    let each = each.unwrap_or(FREE).max(1);
+    usize::try_from(free.saturating_sub(FREE) / each).unwrap_or(most).clamp(1, most)
+}
+
+/// Has `cmd` and what it starts ask for the processor after whoever works in
+/// the window.
+pub fn politely(cmd: &mut std::process::Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        const NICE: i32 = 10;
+        // SAFETY: one system call between fork and exec, which takes numbers
+        // alone.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS, 0, NICE);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        /// `BELOW_NORMAL_PRIORITY_CLASS`.
+        const BELOW_NORMAL: u32 = 0x4000;
+        std::os::windows::process::CommandExt::creation_flags(cmd, BELOW_NORMAL);
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = cmd;
+}
+
 /// How long a game that nothing needs stays.
 pub const UNUSED: Duration = Duration::from_secs(5 * 60);
 /// The same on a machine that is short of memory.
@@ -126,6 +170,18 @@ pub(super) mod tests {
         assert!(off(memory(8, 3, Pressure::Normal)).is_some(), "the least there has to be");
         assert!(off(memory(64, 10, Pressure::Normal)).is_some(), "a quarter of a big one");
         assert_eq!(off(memory(8, 4, Pressure::Normal)), None);
+    }
+
+    #[test]
+    fn as_many_matches_are_played_as_there_is_room_for() {
+        let with = |cores, free| Machine { cores, memory: Memory { free: Some(free * GIB), ..quiet().memory }, ..quiet() };
+        assert_eq!(matches(&with(10, 20), None), 4, "each taken to be a whole game");
+        assert_eq!(matches(&with(10, 20), Some(GIB)), 5, "half of the cores");
+        assert_eq!(matches(&with(32, 30), Some(GIB)), MATCHES);
+        assert_eq!(matches(&with(1, 30), Some(GIB)), 1);
+        assert_eq!(matches(&with(10, 2), Some(GIB)), 1, "no room: one after the other");
+        assert_eq!(matches(&Machine { load: Some(0.9), ..quiet() }, Some(GIB)), 1);
+        assert_eq!(matches(&Machine { cores: 8, ..Machine::default() }, None), 2, "a system that does not say");
     }
 
     /// Never while the user drags or types, nor right after, nor before the

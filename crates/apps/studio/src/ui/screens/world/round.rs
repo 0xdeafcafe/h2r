@@ -1,13 +1,14 @@
 //! The round of a clanker's training that is watched
-//! (docs/apps/studio/design/training.md, "Watching a round"): where in it
-//! the picture is, how fast it goes, and how the two sides stand. The
-//! picture marks the bots (`viewport::round_marks`).
+//! (docs/apps/studio/design/training.md, "Watching a round"), or the match
+//! of a playtest (docs/apps/studio/playtest.md, "Watching a match"): where
+//! in it the picture is, how fast it goes, and how the two sides, or the
+//! bots, stand. The picture marks the bots (`viewport::round_marks`).
 
 use dear_imgui_rs::{Key, Ui};
 
 use crate::app::shell::LinkPage;
 use crate::app::training::watch::{Op, SPEEDS, Watching};
-use crate::app::training::{TrainingAction, act};
+use crate::app::training::{TrainingAction, View, act};
 use crate::app::{Action, frame::plural};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{Combo, Slider};
@@ -27,6 +28,11 @@ const SPEED_W: f32 = 64.0;
 fn clock(s: f32) -> String {
     let s = s.max(0.0) as u32;
     format!("{}:{:02}", s / 60, s % 60)
+}
+
+/// A team's colour in words, as `theme::team_color` has it.
+fn team(n: u8) -> &'static str {
+    ["red", "blue", "green", "yellow", "purple", "pink", "cyan", "brown"].get(usize::from(n)).copied().unwrap_or("")
 }
 
 /// What the pane's keys ask.
@@ -51,10 +57,11 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let Some(round) = cx.app.training_round() else { return };
     let mut op = (cx.focused && free(ui)).then(|| keys(ui, round)).flatten();
     let mut back = false;
-    let title = format!("Step {}, {} of {}", round.step, clock(round.at), clock(round.long));
+    let played = round.run.is_some();
+    let title = format!("{}, {} of {}", round.title(), clock(round.at), clock(round.long));
     bar::pane_tools(ui, w, SPEED_W + 2.0 * size::TOOL + 2.0 * bar::NEXT, |end| match end {
         bar::End::Left => {
-            let (icon, name, does) = if round.playing { (Icon::Pause, "Pause", "Holds the round where it is") } else { (Icon::Play, "Play", "Lets the round go on") };
+            let (icon, name, does) = if round.playing { (Icon::Pause, "Pause", "Holds it where it is") } else { (Icon::Play, "Play", "Lets it go on") };
             if Tool::new("round-play", icon, name, does).key(Bound::Own("Space")).show(ui) {
                 op = Some(Op::Play(!round.playing));
             }
@@ -73,13 +80,13 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
             let words = SPEEDS.map(|s| format!("{s}x"));
             let words = words.each_ref().map(String::as_str);
             let on = SPEEDS.iter().position(|s| *s == round.speed).unwrap_or(1);
-            if let Some(n) = Combo::new("round-speed", Tip::new("Speed", "How fast the round goes by"), words[on], SPEED_W).bar().choose(ui, &words, on) {
+            if let Some(n) = Combo::new("round-speed", Tip::new("Speed", "How fast it goes by"), words[on], SPEED_W).bar().choose(ui, &words, on) {
                 op = Some(Op::Speed(SPEEDS[n]));
             }
             bar::next(ui);
-            back = Tool::new("round-page", Icon::Graph, "Back to the run", "Opens Bots and training. The round stays here").show(ui);
+            back = Tool::new("round-page", Icon::Graph, "Back to the run", "Opens Bots and training. This stays here").show(ui);
             bar::next(ui);
-            if Tool::new("round-close", Icon::Close, "Done", "Puts the round and its marks away").key(Bound::Own("Escape")).show(ui) {
+            if Tool::new("round-close", Icon::Close, "Done", "Puts it and its marks away").key(Bound::Own("Escape")).show(ui) {
                 op = Some(Op::Close);
             }
         }
@@ -89,7 +96,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let mut at = round.at;
     let slider = Slider {
         id: "round-at",
-        tip: Tip::new("Where in the round", "Seconds since it began").key(Bound::Own("Left, Right")),
+        tip: Tip::new("Where it is at", "Seconds since it began").key(Bound::Own("Left, Right")),
         width: w - 2.0 * space::EDGE,
         ends: [0.0, round.long.max(1.0)],
         decimals: 0,
@@ -103,10 +110,19 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     touch::end_at(ui, [x, y + size::FIELD + space::ICON]);
     let left = (h - size::PANE_TOOLS - size::FIELD - space::ICON).max(1.0);
     touch::scroll(ui, "##round-sides", [w, left], || {
+        if played {
+            for t in &round.tracks {
+                let (kills, deaths) = round.tally(t);
+                let id = format!("round-bot-{}", t.player);
+                let note = format!("{}, {}", plural(kills, "kill", "kills"), plural(deaths, "death", "deaths"));
+                Row::new(&id, &t.name).list().of(team(t.team)).icon(Icon::Bot).note(&note).does("Its post in the World has this colour").show(ui);
+            }
+            return;
+        }
         let (mine, theirs) = round.score();
         for (id, name, learner, kills) in [("round-learner", "The one that learns", true, mine), ("round-rival", "Its rival", false, theirs)] {
             let side = |t: &&crate::app::training::watch::Track| t.learner == learner;
-            let team = round.tracks.iter().find(side).map_or("", |t| if t.team == 0 { "red" } else { "blue" });
+            let team = round.tracks.iter().find(side).map_or("", |t| team(t.team));
             let bots = plural(round.tracks.iter().filter(side).count(), "bot", "bots");
             let does = if learner { "Its bots have a ring at their feet" } else { "Its bots have no ring" };
             Row::new(id, name).list().of(team).icon(Icon::Bot).note(&format!("{bots}, {}", plural(kills, "kill", "kills"))).does(does).show(ui);
@@ -116,6 +132,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
         cx.actions.push(act(TrainingAction::Watched(op)));
     }
     if back {
+        cx.app.training.view = if played { View::Playtest } else { View::Train };
         cx.actions.push(Action::OpenPage(LinkPage::Training.key().into()));
     }
 }

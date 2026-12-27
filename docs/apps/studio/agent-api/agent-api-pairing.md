@@ -771,7 +771,8 @@ One game session per Studio instance, launched or connected locally or through a
   score limit). `seeds` (1 to 256) replaces the count, `minutes` (1 to
   120) the length, `bots` (2 to 16, default 4) the seats, and
   `game_types` names the ones to play (any name `h2 sim` takes); one
-  that is not ready is refused. A run with the same build, match, seeds,
+  that is not ready is refused. `script` plays a rules script in place of
+  a game type: `open`, a built-in's name or a `.rules` file. A run with the same build, match, seeds,
   bots' version and image as a finished run with no failed match answers
   with that run and `cached: true`, and starts nothing. A newer run
   cancels one still going. With no sim runner connected (none is wired
@@ -793,7 +794,13 @@ One game session per Studio instance, launched or connected locally or through a
   (its bins) or `refused`. `playtest.cancel` stops the running run, or
   the one named, and answers `{cancelled}`; what came back stays. `compare_to` on `run` is a run's
   id or `baseline` (the first run of the session with a match that
-  ended), kept on the run. `playtest.compare` compares two runs over the
+  ended), kept on the run. `playtest.matches` gives each match that ended
+  with its scores, speed and digest, and with `match` that one's players and
+  deaths. `playtest.watch` goes over one in the World with no game.
+  `playtest.level` runs a campaign level with no picture, and
+  `playtest.kinds` lists what runs with no picture
+  ([playtest.md](../playtest.md#what-runs-with-no-picture)).
+  `playtest.compare` compares two runs over the
   same seeds, length, seats and sides (otherwise `INVALID_PARAMS`): `a`
   defaults to the newest run's `compare_to`, else `baseline`, `b` to the
   newest run, `game_type` to the first both played. It answers `measures`

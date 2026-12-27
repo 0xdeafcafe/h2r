@@ -206,6 +206,7 @@ pub mod playtest_shown;
 pub mod playtest_static;
 pub mod playtest_words;
 pub mod map_review;
+pub mod sim_work;
 pub mod simulation;
 pub mod external;
 pub mod rules_edit;
@@ -971,6 +972,8 @@ pub enum Action {
     PackageHud(String, package_hud::PackageHudAction),
     /// Clanker training (`app::training`).
     Training(Box<training::TrainingAction>),
+    /// A level run with no picture (`play::apart`).
+    Apart(crate::play::apart::Op),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
     /// The workspace of the menus and the HUDs: its view, what is picked in
@@ -1459,6 +1462,8 @@ pub struct App {
     pub sim: simulation::Sim,
     /// Clanker training (docs/apps/studio/design/training.md).
     pub training: Box<training::Training>,
+    /// The level that runs with no picture, if one does.
+    pub apart: crate::play::apart::Apart,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1688,6 +1693,7 @@ impl App {
             map_review: Default::default(),
             sim: Default::default(),
             training: Default::default(),
+            apart: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
@@ -2819,6 +2825,11 @@ impl App {
             }
             Action::Training(action) => {
                 if let Err(why) = self.training_act(*action) {
+                    self.error(why);
+                }
+            }
+            Action::Apart(op) => {
+                if let Err(why) = self.apart_act(op) {
                     self.error(why);
                 }
             }

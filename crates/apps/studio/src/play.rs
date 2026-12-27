@@ -13,6 +13,7 @@
 //! teleport moves. The UI (`ui::play`) only draws it and
 //! calls its methods; tests drive it against the agent crate's server.
 
+pub mod apart;
 pub mod auto;
 mod blockout_live;
 pub mod camera;

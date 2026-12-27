@@ -328,7 +328,7 @@ Xbox, or the level is over it.
 | Squads | `encounters.list`, `encounters.edit`, `encounters.check`, `encounters.live` |
 | Events | `events.list`, `events.select`, `events.edit`, `events.try` |
 | Creatures | `creature.list`, `creature.kinds`, `creature.select`, `creature.edit`, `creature.tool` |
-| Playtest, Round | `playtest.static`, `playtest.run`, `playtest.simulation`, `map.review`, `view.layers`; `train.watch` |
+| Playtest, Round | `playtest.static`, `playtest.run`, `playtest.simulation`, `map.review`, `view.layers`; `train.watch`, `playtest.watch` |
 | In the game | `game.play`, `game.possession` (`get_in` for a placed vehicle), `game.need` |
 
 ## Not verified

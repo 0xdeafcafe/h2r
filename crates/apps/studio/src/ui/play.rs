@@ -259,6 +259,7 @@ impl PlayUi {
     pub fn update(&mut self, app: &mut App) {
         self.play.update(app);
         app.poll_simulation();
+        app.apart.poll();
     }
 
     /// The game's keys (`app::shortcuts`, the Play rows): F5 plays,

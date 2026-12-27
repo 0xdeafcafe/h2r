@@ -32,6 +32,10 @@ Game > Inspect has a row for each of its three page keys. They share one tab.
 A part is read about once a second while it is drawn, and at no other time
 ([the reads](../frame-world.md#engine-pages)).
 
+With no game too, the **Session** pane has **Mission with no picture**: a
+campaign level run out of sight, its pace, and a look at it in the World
+([playtest.md](../playtest.md#a-campaign-level-with-no-picture)).
+
 ## With no game
 
 The page says why there is nothing to show and has the one way on. The panes
