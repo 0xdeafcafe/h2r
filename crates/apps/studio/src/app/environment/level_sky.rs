@@ -351,11 +351,14 @@ impl Before {
         self.control.as_deref().is_some_and(|c| c.starts_with(DRAG))
     }
 
-    /// Puts it back, and answers the step the other way.
+    /// Puts it back, and answers the step the other way. The draft's clouds
+    /// stay: they are no part of the sky, and have steps of their own.
     pub(crate) fn put_back(self, app: &mut App) -> Result<Before, String> {
         let inverse = Before::now(app, None);
         let env = &mut app.pairing.environment;
+        let clouds = std::mem::take(&mut env.draft.clouds);
         (env.draft, env.hour) = (*self.draft, self.hour);
+        env.draft.clouds = clouds;
         let sent = put(app, self.sky.map(|sky| *sky));
         if sent.is_none() {
             super::apply(app)?;
