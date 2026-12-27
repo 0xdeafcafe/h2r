@@ -56,6 +56,7 @@ impl LinkPage {
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
+            ("tool", "training") => LinkPage::Training,
             ("tool", "kit") => LinkPage::Kit,
             (k, _) if crate::app::films::is_kind(k) => LinkPage::Films,
             _ => return None,
@@ -88,6 +89,7 @@ impl LinkPage {
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
+            | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
             LinkPage::Vr
             | LinkPage::Films
@@ -127,6 +129,7 @@ impl LinkPage {
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
+            LinkPage::Training => other("tool", "training"),
             LinkPage::Kit => other("tool", "kit"),
         }
     }
@@ -168,6 +171,7 @@ impl Body {
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
+            Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",

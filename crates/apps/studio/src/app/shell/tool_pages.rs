@@ -20,7 +20,7 @@ use super::LinkPage;
 use crate::app::App;
 
 /// The tools that are pages.
-pub const TOOL_PAGES: [LinkPage; 9] = [
+pub const TOOL_PAGES: [LinkPage; 10] = [
     LinkPage::Make,
     LinkPage::ImageEditor,
     LinkPage::ModelEditor,
@@ -29,6 +29,7 @@ pub const TOOL_PAGES: [LinkPage; 9] = [
     LinkPage::Shortcuts,
     LinkPage::NewPicture,
     LinkPage::GenerateLightmaps,
+    LinkPage::Training,
     LinkPage::Kit,
 ];
 

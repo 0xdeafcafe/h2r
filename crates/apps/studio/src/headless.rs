@@ -651,6 +651,9 @@ mod tag_head_shots;
 mod hud_screen_shots;
 
 #[cfg(all(test, unix))]
+mod training_screen_shots;
+
+#[cfg(all(test, unix))]
 mod tag_fixes_shots;
 
 #[cfg(all(test, unix))]

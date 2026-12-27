@@ -128,12 +128,15 @@ pub enum LinkPage {
     NewPicture,
     /// Generate lightmaps: the bake queue's setup and progress (`tool:generate-lightmaps`).
     GenerateLightmaps,
+    /// Bots and training (`tool:training`;
+    /// docs/apps/studio/design/training.md).
+    Training,
     /// The component kit, every part in every state (`tool:kit`).
     Kit,
 }
 
 impl LinkPage {
-    pub const ALL: [LinkPage; 25] = [
+    pub const ALL: [LinkPage; 26] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -158,6 +161,7 @@ impl LinkPage {
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
+        LinkPage::Training,
         LinkPage::Kit,
     ];
 
@@ -188,6 +192,7 @@ impl LinkPage {
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
+            LinkPage::Training => "training",
             LinkPage::Kit => "kit",
         }
     }
@@ -228,6 +233,7 @@ impl LinkPage {
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",
+            LinkPage::Training => "Bots and training",
             LinkPage::Kit => "Component kit",
         }
     }
