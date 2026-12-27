@@ -10,7 +10,6 @@ use crate::App;
 use crate::app::edit_lines::tag_ref;
 use crate::app::model_view::bench::{Bench, Wearing};
 use crate::app::model_view::bright;
-use crate::app::{Action, NavAction};
 
 /// The provider.
 #[derive(Default)]
@@ -64,7 +63,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         return Err(err(code::REFUSED, format!("a render model by itself has no {}", bench.id())));
     }
     if app.front_tag_doc() != Some(tag) {
-        app.dispatch(Action::Navigate(NavAction::Go { tag, path: None, element: None }));
+        app.dispatch(app.brings(tag));
     }
     let state = app.model_view.state_for(tag);
     if let Some(bench) = bench {
