@@ -361,7 +361,7 @@ fn draw(cx: &mut Cx<'_, '_>, pen: &mut Pen, lead: &Lead<'_>) -> Option<Option<Ot
     let (id, act, does, off) = &lead.act;
 
     let picture = lead.level.and_then(|l| l.shown(cx));
-    let shot = Shot { id: "start-lead", tip: Tip::new(&lead.title, does).key(Bound::Own("Return")), note: "", picture, icon: Icon::Level, selected: false, off: *off };
+    let shot = Shot { id: "start-lead", tip: Tip::new(&lead.title, does).key(Bound::Own("Return")), note: "", picture, icon: Icon::Level, off: *off };
     let mut under = *pen;
     let on = under.put(ui, |_| shot.alone(ui, size));
     if on.clicked {
@@ -413,7 +413,7 @@ fn grid(cx: &mut Cx<'_, '_>, pen: &mut Pen, title: &str, levels: &[(&Level, Stri
     for (n, (level, note)) in levels.iter().take(fit * ROWS).enumerate() {
         let picture = level.shown(cx);
         let id = format!("get-started-recent-{}", level.id);
-        let shot = Shot { id: &id, tip: Tip::new(&level.title, "Opens the level").note(&level.tip).key(Bound::Own("Return")), note, picture, icon: Icon::Level, selected: false, off: None };
+        let shot = Shot { id: &id, tip: Tip::new(&level.title, "Opens the level").note(&level.tip).key(Bound::Own("Return")), note, picture, icon: Icon::Level, off: None };
         let mut at = Pen { x: pen.x + (n % fit) as f32 * (SHOT + APART), y: pen.y + (n / fit) as f32 * row, w: SHOT };
         let on = at.put(ui, |w| shot.show(ui, w));
         if on.clicked {

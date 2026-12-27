@@ -166,7 +166,7 @@ pub(super) struct Day {
     /// What the menu is of, and the hour it was asked at.
     menu: (Option<timeline::Item>, f32),
     /// The frame it was last drawn in, and whether it had the keyboard.
-    seen: (i32, bool),
+    seen: (usize, bool),
 }
 
 impl Day {

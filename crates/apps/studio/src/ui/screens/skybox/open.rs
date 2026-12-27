@@ -331,7 +331,7 @@ impl Open {
         }
         let [x, y] = ui.cursor_screen_pos();
         let (across, wide) = grid(room[0]);
-        let high = Shot::height(wide) + space::WORD;
+        let high = Shot::pick_height(wide) + space::WORD;
         let view = ui.window_pos()[1];
         // One of the cards is a stop for Tab; the arrows go to the others.
         let stop = shown.iter().position(|p| self.picked.as_ref() == Some(&p.map)).unwrap_or(0);
@@ -347,8 +347,9 @@ impl Open {
             let selected = self.picked.as_ref() == Some(&place.map);
             let note = place.note();
             let tip = Tip::new(&place.name, "Shows what its sky is made of. A double click uses it for this level").key(Bound::Own("Return"));
-            let shot = Shot { id: &id, tip, note: &note, picture, icon: Icon::Level, selected, off: None };
-            let on = if n == stop { shot.show(ui, wide) } else { past_tab(ui, || shot.show(ui, wide)) };
+            let shot = Shot { id: &id, tip, note: &note, picture, icon: Icon::Level, off: None };
+            let draw = || shot.pick(ui, wide, selected, "");
+            let on = if n == stop { draw() } else { past_tab(ui, draw) };
             if on.clicked || on.focused && !selected && arrowed(ui) {
                 self.pick(&place.map);
             }

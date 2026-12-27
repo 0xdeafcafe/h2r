@@ -306,6 +306,56 @@ fn a_cloud_edit_is_the_layer_the_renderer_reads_that_frame() {
     assert!(share(&full) > share(&thin), "more coverage, more cloud in the picture: {full} {thin}");
 }
 
+/// The clouds with depth are taken hold of in the sky, hidden and shown for a
+/// moment (`app::clouds_hands`, `app::clouds`): a drag is one step of Undo,
+/// a drag that is put back is none, and hiding changes nothing that is kept.
+#[test]
+fn the_clouds_are_dragged_in_the_sky_and_hidden_from_it() {
+    use crate::app::clouds;
+    use crate::app::sky_list::{Arrange, Item, Turns};
+    let _turn = CLOUD_STATE.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("env-cloud-hands");
+    let (mut app, mut api) = ready(&t);
+    sky_package(&t, &mut app);
+    call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
+    clouds::set_fields(&mut app, &[("altitude", Some(2_000.0)), ("paint_shape", Some(0.0))], "clouds", true).unwrap();
+    let was = clouds::drawn(&mut app).unwrap();
+    app.sky_pick(vec![Item::Volume]);
+    app.sky_list.turns = Turns::Picked;
+
+    let way = |round: f32| sky_edit::way(round, 40.0);
+    for put_back in [true, false] {
+        app.sky_turn_begin(way(0.0)).unwrap();
+        for round in [2.0, 6.0, 10.0] {
+            app.sky_turn_to(way(round), false).unwrap();
+        }
+        assert_ne!(clouds::drawn(&mut app).unwrap().offset, was.offset);
+        app.sky_turn_end(put_back).unwrap();
+        assert!(!app.sky_turning());
+        assert_eq!(clouds::drawn(&mut app).unwrap().offset == was.offset, put_back);
+    }
+    assert!(clouds::undo(&mut app));
+    assert_eq!(clouds::drawn(&mut app).unwrap(), was, "the whole drag is one step");
+
+    app.sky_arrange(&Arrange::Hide(true)).unwrap();
+    assert_eq!((clouds::drawn(&mut app), clouds::hidden(&app)), (None, true));
+    assert!(app.sky_rows().iter().any(|row| row.item == Item::Volume && row.hidden), "its row is still there");
+    let tag = clouds::find(&mut app).unwrap();
+    assert_eq!(clouds::now(&mut app, &tag), Some(was), "the level keeps them");
+    app.sky_arrange(&Arrange::ShowAll).unwrap();
+    assert_eq!(clouds::drawn(&mut app), Some(was));
+
+    let other = sky_clouds::SkyClouds { coverage: 0.77, ..was };
+    clouds::show_now(&mut app, other);
+    assert_eq!(clouds::drawn(&mut app), Some(other));
+    assert_eq!(clouds::now(&mut app, &tag), Some(was), "what is shown for a moment is not kept");
+    clouds::show_over(&mut app);
+    assert_eq!(clouds::drawn(&mut app), Some(was));
+
+    clouds::set_fields(&mut app, &[("paint_shape", Some(1.0))], "clouds", true).unwrap();
+    assert!(app.sky_turn_begin(way(0.0)).is_err(), "the painted sky places them");
+}
+
 /// An item with no `clds` tag in the open map draws at once: Add clouds
 /// puts the source's layer in force with no build, and a field edited in
 /// the yaml on disk is the layer the next frame draws.
@@ -345,7 +395,7 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
     let refused = api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54]}));
     assert!(matches!(code_of(refused), code::REFUSED | code::NO_GPU), "no clds tag");
     let v = call(&mut api, &mut app, m::CLOUDS_STYLE, json!({}));
-    assert_eq!(v["styles"].as_array().map(Vec::len), Some(8), "{v}");
+    assert_eq!(v["styles"].as_array().map(Vec::len), Some(9), "{v}");
     assert_eq!(v["styles"][1]["label"], "Nimbus");
 
     call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));
@@ -451,13 +501,10 @@ fn the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source()
     clouds::sync(&mut app);
     assert_eq!(sky_clouds::loaded(), clouds::drawn(&mut app));
     assert!(sky_clouds::loaded().is_some(), "the map has its layer");
-    // The open map was not built with it, so the game has none yet.
-    let shown = clouds::drawn(&mut app);
-    assert_eq!(clouds::in_the_game(&mut app, shown), None);
+    // The open map was not built with it, so the game is sent it.
+    assert!(!clouds::in_the_map(&mut app));
     assert_eq!(clouds::set_cover(&mut app, Some(0.9), true), Ok(clouds::Wrote::Draft));
-    let shown = clouds::drawn(&mut app);
-    assert!(shown.is_some());
-    assert_eq!(clouds::in_the_game(&mut app, shown), shown, "an edit is sent to the game");
+    assert!(clouds::drawn(&mut app).is_some());
     sky_clouds::set_override("density", Some(0.3)).unwrap();
     let names = clouds::overrides(&app);
     assert!(names.contains(&"clouds.coverage".to_owned()) && names.contains(&"clouds.density".to_owned()), "{names:?}");

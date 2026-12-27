@@ -18,11 +18,13 @@
 //! The game's `clouds.<field>` `render.param` overrides (`clouds.set`) are
 //! a private tuning layer over the tag and are not written here.
 use std::path::PathBuf;
+use std::time::Duration;
 
 use map::TagId;
 use serde_json::{Value, json};
 use sky_clouds::SkyClouds;
 use sky_clouds::tag::{FLAGS, LAYOUT, OFFSET, PAINTED_BLOCK, SIZE};
+use timeline::host_clock::Instant;
 
 use crate::app::App;
 use crate::app::environment as env;
@@ -143,10 +145,11 @@ pub fn find(app: &mut App) -> Result<CloudTag, String> {
     Ok(t)
 }
 
-/// Opens the Clouds editor's page (`ui::clouds_editor`): the Sky tool's
-/// Clouds band and a double-click on the clouds in the viewport.
-pub fn open_editor(app: &mut App) {
-    app.pairing.environment.clouds_editor = true;
+/// Opens the clouds' pane in the World with them picked: a double-click on the
+/// clouds in the viewport, and the Clouds tab of their tag.
+pub fn open_editor(app: &mut App) -> Result<(), String> {
+    app.open_world()?;
+    app.sky_pick_volume()
 }
 
 /// Forgets what [`find`] read, so the next call reads the package again.
@@ -347,7 +350,7 @@ fn put(app: &mut App, t: &CloudTag, layer: SkyClouds, label: &str, begin: bool) 
 }
 
 /// Puts `layer` in the process-global cloud state the renderer reads
-/// (`sky_clouds::set`; the game's frame graph, the Clouds editor's picture
+/// (`sky_clouds::set`; the game's frame graph, the pictures of the clouds' pane
 /// and the World viewport's clouds all take it from `sky_clouds::get`), so
 /// an edit shows the same frame with no engine process
 /// (docs/apps/studio/clouds-editor.md, "In the viewport"). Every edit
@@ -357,25 +360,66 @@ pub fn publish(layer: Option<SkyClouds>) {
     crate::perf::keep_drawing("clouds edit");
 }
 
+/// How long a layer that is shown for a moment stays after it was last asked
+/// for: a few frames, so a pane that closes leaves none behind.
+const LOOK_STAYS: Duration = Duration::from_millis(250);
+
+/// Shows `layer` in place of the map's in every picture: a ready-made sky
+/// under the pointer, or the clouds as they were saved. Asked for each frame,
+/// and gone soon after the last. It changes nothing that is kept.
+pub fn show_now(app: &mut App, layer: SkyClouds) {
+    app.pairing.environment.cloud_look = Some((layer, Instant::now()));
+    crate::perf::keep_drawing("clouds shown for a moment");
+}
+
+/// The map's clouds are shown again at once.
+pub fn show_over(app: &mut App) {
+    app.pairing.environment.cloud_look = None;
+    sync(app);
+}
+
+/// The layer [`show_now`] was given, while it is shown.
+fn look(app: &App) -> Option<SkyClouds> {
+    let (layer, at) = app.pairing.environment.cloud_look?;
+    (Instant::now().duration_since(at) <= LOOK_STAYS).then_some(layer)
+}
+
+/// Hides the clouds or shows them again, until ick closes or another map
+/// opens. The level keeps them.
+pub fn set_hidden(app: &mut App, hidden: bool) {
+    app.pairing.environment.cloud_hidden = hidden;
+    sync(app);
+}
+
+pub fn hidden(app: &App) -> bool {
+    app.pairing.environment.cloud_hidden
+}
+
 /// The layer the viewport must draw, the one the Clouds panels describe:
 /// the open map's tag (or its source with the draft over it), and none
-/// when the map has none, when no level is open, or after a Remove. The
-/// only source of what the picture draws ([`sync`] puts it in force).
+/// when the map has none, when no level is open, after a Remove, or while they
+/// are hidden. A layer shown for a moment ([`show_now`]) comes first.
+/// The only source of what the picture draws ([`sync`] puts it in force).
 pub fn drawn(app: &mut App) -> Option<SkyClouds> {
     if app.pairing.environment.cloud_removed {
+        return None;
+    }
+    if let Some(layer) = look(app) {
+        return Some(layer);
+    }
+    if hidden(app) {
         return None;
     }
     find(app).ok().filter(CloudTag::found).and_then(|t| now(app, &t))
 }
 
-/// `layer`, the one [`drawn`] gives, as the game draws the open level: none
-/// while only the `content/sky` item has it. The level gets that one with
-/// its next build, and the game is sent it with its first edit
+/// Whether Studio's own game has [`drawn`]'s layer from its map: the open
+/// map holds the `clds` tag, so the play copy does. A disc map holds none,
+/// and the play copy is served as it is, without the `content/sky` items
+/// (`workspace::serve::mark_preview_map`), so its layer is sent
 /// (`play::env_sync`).
-pub fn in_the_game(app: &mut App, layer: Option<SkyClouds>) -> Option<SkyClouds> {
-    let has_tag = find(app).is_ok_and(|t| t.doc.is_some());
-    let edited = !app.pairing.environment.draft.clouds.is_empty() || app.pairing.env.clouds_sent();
-    layer.filter(|_| has_tag || edited)
+pub fn in_the_map(app: &mut App) -> bool {
+    find(app).is_ok_and(|t| t.doc.is_some())
 }
 
 /// Makes the state the renderer reads exactly [`drawn`]: the open map's
@@ -383,6 +427,12 @@ pub fn in_the_game(app: &mut App, layer: Option<SkyClouds>) -> Option<SkyClouds>
 /// a map load, an earlier map or another route left in the process-global
 /// state never outlives what the panels say. Writes only when it differs.
 pub fn sync(app: &mut App) {
+    // What is shown for a moment is shown whole, with nothing set over it.
+    let alone = look(app).is_some();
+    if !alone {
+        app.pairing.environment.cloud_look = None;
+    }
+    sky_clouds::set_alone(alone);
     let layer = drawn(app);
     if sky_clouds::loaded() != layer {
         publish(layer);

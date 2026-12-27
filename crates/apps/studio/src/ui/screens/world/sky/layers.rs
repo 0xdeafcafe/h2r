@@ -7,10 +7,10 @@ use dear_imgui_rs::Ui;
 use sky_edit::{Clip, Clouds, Far, Kind, Layer, Op, Orb, Place, Ring, Sky, Stars};
 
 use super::dials::Dials;
+use super::volume::Volume;
 use super::{art, number};
 use crate::app::shortcuts::Command;
 use crate::app::sky_list::{self, Arrange, Item, Picked, Press, SkyAction};
-#[cfg(feature = "native")]
 use crate::app::clouds;
 use crate::app::{App, pools};
 use crate::ui::kit::button::{Button, Tone};
@@ -93,7 +93,7 @@ impl List {
     /// The rows and, under them, the numbers of the one that was pressed last.
     /// The changes that were asked for, and what became of those that are done
     /// already.
-    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>, own: &mut super::own::Own) -> Asked {
+    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>, volume: &mut Volume) -> Asked {
         let ui = cx.ui;
         let sky = dials.sky;
         let mut asked = Vec::new();
@@ -105,7 +105,7 @@ impl List {
         let picked = cx.app.sky_picked().clone();
         let id = match picked.lead() {
             None => return (asked, done),
-            Some(Item::Volume) => return (asked, done.and(own.clouds(cx))),
+            Some(Item::Volume) => return (asked, done.and(volume.draw(cx))),
             Some(Item::Layer(id)) => id,
         };
         if sky.layer(id).is_none() {
@@ -207,19 +207,18 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>) -> Resu
         if row.trouble.is_none() {
             line = line.picture(face);
         }
-        if row.item.layer().is_some() {
-            let (name, does) = if row.hidden {
-                ("Show", "Puts it back in the sky")
-            } else {
-                ("Hide", "Takes it out of the sky and keeps it here. With Option all the others are hidden, and again all are shown")
-            };
-            line = line.trail_on_hover(Icon::Show, name, does);
-        }
-        let hit = line.show(ui);
+        let (eye, does) = match (&row.item, row.hidden) {
+            (_, true) => ("Show", "Puts it back in the sky"),
+            (Item::Volume, false) => ("Hide", "Takes them out of the pictures here until ick closes. The level keeps them"),
+            _ => ("Hide", "Takes it out of the sky and keeps it here. With Option all the others are hidden, and again all are shown"),
+        };
+        let hit = line.trail_on_hover(Icon::Show, eye, does).show(ui);
         if hit.at.hovered {
             over = Some(row.item.clone());
         }
-        if hit.trail && ui.io().key_alt() {
+        if hit.trail && row.item == Item::Volume {
+            clouds::set_hidden(cx.app, !row.hidden);
+        } else if hit.trail && ui.io().key_alt() {
             cx.app.sky_pick(vec![row.item.clone()]);
             act = Some(Do::Arrange(Arrange::Only));
         } else if hit.trail {
@@ -306,7 +305,7 @@ fn row_menu(ui: &Ui, rows: &[sky_list::Row], picked: &Picked) -> Option<Do> {
     line(MenuRow::new("sky-round", "To the other side").does("Half way round the sky").icon(Icon::Rotate).off(alone), Do::Arrange(Arrange::OtherSide));
     menu::rule(ui);
     let (name, does) = if shown { ("Hide", "Takes it out of the sky and keeps it here") } else { ("Show", "Puts it back in the sky") };
-    line(MenuRow::new("sky-hide", name).does(does).icon(Icon::Show).off(alone), Do::Arrange(Arrange::Hide(shown)));
+    line(MenuRow::new("sky-hide", name).does(does).icon(Icon::Show), Do::Arrange(Arrange::Hide(shown)));
     let does = "Hides all the others. Again, all are shown";
     line(MenuRow::new("sky-only", "Show nothing else").does(does).off(alone), Do::Arrange(Arrange::Only));
     line(MenuRow::new("sky-all", "Show all").does("Puts back all that is hidden").off(all), Do::Arrange(Arrange::ShowAll));

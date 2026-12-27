@@ -14,20 +14,30 @@ pub(in crate::ui::screens) mod own;
 /// own tags, which the browser does not show.
 #[cfg(not(feature = "native"))]
 mod own {
-    use crate::ui::shell::Cx;
-
     #[derive(Default)]
     pub(super) struct Own;
 
     impl Own {
         pub(super) fn settle(&mut self, _held: bool) {}
+    }
+}
+mod skies;
+#[cfg(feature = "native")]
+pub(in crate::ui::screens) mod volume;
+#[cfg(not(feature = "native"))]
+pub(in crate::ui::screens) mod volume {
+    use crate::ui::shell::Cx;
 
-        pub(super) fn clouds(&mut self, _cx: &mut Cx<'_, '_>) -> Result<(), String> {
+    /// The page's list never has the clouds with depth to pick.
+    #[derive(Default)]
+    pub(in crate::ui::screens) struct Volume;
+
+    impl Volume {
+        pub(in crate::ui::screens) fn draw(&mut self, _cx: &mut Cx<'_, '_>) -> Result<(), String> {
             Ok(())
         }
     }
 }
-mod skies;
 
 use dear_imgui_rs::Ui;
 use sky_edit::{Backdrop, Day, Gradient, Op, Path, Picture, Sky as Doc};
@@ -138,6 +148,7 @@ pub(in crate::ui::screens) struct Sky {
     /// Something of the window was held down in the last frame.
     held: bool,
     own: own::Own,
+    volume: volume::Volume,
     #[cfg(feature = "native")]
     air: game::Air,
 }
@@ -158,6 +169,7 @@ impl Default for Sky {
             want: None,
             held: false,
             own: Default::default(),
+            volume: Default::default(),
             #[cfg(feature = "native")]
             air: Default::default(),
         }
@@ -290,7 +302,7 @@ impl Sky {
             self.heard(done);
         }
         if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
-            let done = self.own.clouds(cx);
+            let done = self.volume.draw(cx);
             self.heard(done);
         }
         self.fog(cx, None);
@@ -468,7 +480,7 @@ impl Sky {
         }
         let count = cx.app.sky_items().len().to_string();
         if !self.beside && self.band(ui, Part::Layers, "sky-layers", "In the sky", &count) {
-            let (asked, done) = self.list.draw(cx, dials, &mut self.own);
+            let (asked, done) = self.list.draw(cx, dials, &mut self.volume);
             self.edit(cx, &asked);
             self.heard(done);
         }

@@ -6,8 +6,9 @@
 //! `content/`), assembled as a native boot assembles them over an empty
 //! data root ([`workspace::GameSet::baked_only`]), with the plan's switches
 //! saying which game features are on. Before the VFS mounts, the set's list
-//! entries and map variants go to the game through
-//! [`game::community_variants::install_registry`] and [`game::map_variant::install_packaged`].
+//! entries, map variants and levels' fog documents go to the game through
+//! [`game::community_variants::install_registry`], [`game::map_variant::install_packaged`]
+//! and `game::level_mist::install_packaged`.
 //! The disc is mounted through
 //! its one rewrite ([`workspace::serve::rewrite`]): the UI's screens, the
 //! pogo stick and every other per-map item, and the set's kits on the
@@ -100,6 +101,11 @@ pub fn mount<B: vfs::Backend + 'static>(
     let Packages { loaded, strict } = packages;
     game::community_variants::install_registry(workspace::script_registry(&loaded));
     game::map_variant::install_packaged(&workspace::map_variants(&loaded));
+    #[cfg(feature = "draw")]
+    game::level_mist::install_packaged(loaded.iter().flat_map(|l| {
+        let fogs = l.package.manifest.items.iter().filter(|i| i.kind == content::package::Kind::Fog);
+        fogs.filter_map(move |i| l.files.get(i.source.as_deref()?))
+    }));
     let kits = workspace::KitInputs {
         icons: Some(icons),
         cards: menu.and_then(crate::levels::Menu::cards),

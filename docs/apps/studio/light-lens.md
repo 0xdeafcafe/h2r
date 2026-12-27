@@ -63,7 +63,7 @@ What a band could not do is said at the top of the pane until the next press.
 | The day | [The day](#the-day) | `environment::set_hour`, `set_kind`, `set_speed` |
 | Sun | [Sun](#sun) | `environment::set_sun`, `reset_sun`, `set_strength` |
 | Ring, planet and moon | [Original sky or 3D sky](#original-sky-or-3d-sky) | `sky3d::choose`, `set_body` |
-| Clouds | [Clouds](#clouds) | `clouds::set_cover`, `add`, `remove`, `open_editor` |
+| Clouds | [their pane](#clouds) | `clouds::set_cover`, `set_fields`, `set_layer`, `add`, `remove` |
 | What it stands on | a planet, a ring or nothing that turns, and its latitude, tilt, day of the year, length of a day, axis and ring. A level with no `wrld` tag of its own says what it goes by, and **Give it its own** adds one | `world_tag::set`, `add`, `remove` |
 | The air | the atmosphere's [dials](#dials). **Keep for this level** says what it writes, then **Keep it** writes the level's `sky-light` item | `look::plan_save_light`, `look::write` |
 | Night | every number of the night (`sky_light::night::DIALS`), and **Put the night back** | `environment::night::set`, `reset` |
@@ -100,13 +100,13 @@ The sun also has its handle in the picture
 
 The band edits the map's `clds` tag
 ([Clouds and the world as tags](#clouds-and-the-world-as-tags)). Every edit
-shows in the World's clouds the same frame
-([clouds-editor.md](clouds-editor.md), "In the viewport").
+shows in the World's clouds the same frame. Its pictures, its ready-made
+skies, its hours and its numbers are in [clouds-editor.md](clouds-editor.md).
 
 | Control | Does | Calls |
 |---|---|---|
-| Cover, and Clear, Scattered, Broken, Overcast under it | how much of the sky is cloud, and the light that goes with it | `clouds::set_cover` |
-| Open the clouds | the [Clouds editor](clouds-editor.md), in a tab: their look, their height and their wind | `clouds::open_editor` |
+| A number or a colour | that field of the tag, by a drag or typed; its mark puts it back | `clouds::set_fields`, `set_cover` |
+| A ready-made sky | the shape of the clouds, all at once | `clouds_style::apply` |
 | Add clouds, Remove | for a map with none, and for one an item gives them | `clouds::add`, `clouds::remove` |
 | Let go of them | shown while render overrides stand over the tag | `clouds::clear_overrides` |
 
@@ -280,7 +280,7 @@ the world). Studio reads and writes them as tag data, in two places:
 | A world row, `env.set {world}` | `world_tag::set`: the whole root, checked (`SkyWorld::check`); a kind change drops the values that mean nothing on it (`with_kind`); a value cleared clears its `own_` bit |
 | Reset on a row | the source's value back (a world value: its `own_` bit cleared) |
 | **Save**, `clouds.save`, `env.set {save}` | the fields changed since the source, written into it. A source shared with other maps changes theirs too, and the band says which |
-| **Open the clouds**, a double-click on the clouds in the viewport | the [Clouds editor](clouds-editor.md): the layer in 3D, its style tiles (`clouds.style`) and its handles, each edit a `clouds::set_fields` tag edit by the same rules |
+| A ready-made sky (`clouds.style`), a row of the clouds' pane, a drag on their marks | `clouds::set_layer` or `set_fields`: a tag edit by the same rules ([clouds-editor.md](clouds-editor.md)) |
 | **Add clouds**, **Give it its own**, `clouds.save {add}`, `env.set {world_tag: "add"}` | a map no item takes gets `tags/<map>.clds.yaml` (or `.wrld.yaml`) from the open map's tag, else the defaults, and an item naming it alone, last in `package.toml`; a source of that name no item names (one a Remove left) is taken back as it is. The map takes it from its next build; Add clouds takes back the cover a Remove put on a paired game |
 | **Remove** (clouds), **Take it away** (the world), `clouds.save {remove}`, `env.set {world_tag: "remove"}` | the item that gives the map its tag names it no more (`sky_tags::plan_remove`): a shared item keeps its other maps, an item of the map alone leaves `package.toml` with its comment and its source stays on disc. From its next build the map draws no clouds (no `wrld`: a planet whose noon sun is the sky's). Removing clouds takes the layer out of the viewport at once: the renderer's cloud state is cleared, every `clouds.*` override over it is reset and the open map's tag, which stays until the next build, is not drawn (`EnvState::cloud_removed`); [clouds-sun-fog.md](../../engine/native-render/lighting/clouds-sun-fog.md) says what the viewport draws. Refused for an item whose `maps` is a scope |
 | The time bar's Real time | the world's day length (`environment::speeds`) |
@@ -294,6 +294,17 @@ How a cloud edit reaches a paired game depends on where it went
 |---|---|
 | The tag document (the open map holds the tag) | the `edit.batch` above; a `clouds.<field>` override on the moved fields (Studio's or one `clouds.set` set) is reset, since it would hide the edit |
 | The draft (the open map holds no `clds` tag) | each moved field as its `clouds.<field>` `render.param`, over the game's own tag, noted in `EnvState::cloud_live`; a field back at the source's value is reset. The overrides Studio sent are reset when the environment moves to another map (`environment::ensure`), as the game keeps them across map loads |
+
+Studio's own game gets the whole layer as one `render.environment`
+(`play::env_sync::cloud_for`), and its Clouds row On, as soon as it has
+loaded, when the open map holds no `clds` tag: a disc map's layer is only in
+`content/sky`, and the play copy is served as Studio wrote it, without the
+package's items ([editor-play.md](editor-play.md)). The fields above then sit
+over that layer. The map's painted cloud layers are not part of it: a game
+sent its layer this way keeps the painted clouds whole under the volumetric
+ones, where a map built with the tag fades one into the other. A game started
+outside Studio takes the tag from the package as it reads the map. A
+`clouds.<field>` param on a game with no layer draws nothing.
 
 With no game paired nothing is sent. Studio's own pictures (the Clouds
 editor's march and the viewport's [preview](time-of-day.md#studios-preview)) read the
@@ -320,8 +331,8 @@ edit, by `clouds::weather` (factors over a clear sky's):
 The fields move by the change from an anchor's cover to the new one
 (`Weather::change`): the source's layer, else the layer when the drag
 began, so a drag back to where it started gives the same light. Reset
-puts the source's coverage and light back. The Clouds editor's own
-Coverage bar moves `coverage` alone.
+puts the source's coverage and light back. A ready-made sky sets
+`coverage` alone.
 
 The viewport's preview takes the same factors over the cover the map's
 lighting was baked under (the open map's tag as built, else the source's;

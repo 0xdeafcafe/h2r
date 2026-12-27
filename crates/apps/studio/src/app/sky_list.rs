@@ -13,13 +13,13 @@ use sky_edit::{Clip, Kind, Layer, Op, Sky, angles};
 use timeline::host_clock::Instant;
 
 use super::App;
+use super::clouds_hands::CloudGrip;
 use super::environment::level_sky::NONE;
 use super::environment::{self as env, SkyPick};
 use super::level_tab::LevelTab;
 use super::shortcuts::Command;
 use super::sky_place::{Bring, TakeTo};
 use super::world_tool::WorldTool;
-#[cfg(feature = "native")]
 use super::clouds;
 use super::sky_pick;
 
@@ -224,6 +224,11 @@ impl State {
 pub(super) const NO_PICK: &str = "Pick something in the sky first";
 pub(crate) const VOLUME_FIRST: &str = "The clouds with depth are drawn over all of the sky, so they stay first";
 pub(crate) const VOLUME_ALONE: &str = "The clouds with depth are not of the painted sky: do this to them alone";
+/// Where the clouds are seen from when a drag says only which way it is: to
+/// clouds so high it is the same from all of a level.
+const EYE: [f32; 3] = [0.0; 3];
+/// Where the arrows take hold of the clouds, in degrees over the horizon.
+const CLOUDS_UP: f32 = 30.0;
 /// How near the sun a click picks it, in degrees.
 const SUN_REACH: f32 = 2.5;
 
@@ -252,12 +257,13 @@ impl App {
     pub fn sky_rows(&mut self) -> Vec<Row> {
         let items = self.sky_items();
         self.sky_list.picked.keep(&items);
+        let volume = clouds::hidden(self);
         let row = |item: Item| {
             let layer = item.layer().and_then(|id| self.level_sky()?.layer(id));
             let trouble = layer.and_then(|l| {
                 self.level_sky_notes().iter().find_map(|note| super::sky_scene::why_out(note, &l.id)).map(str::to_owned)
             });
-            Row { kind: layer.map(|l| l.kind.clone()), hidden: layer.is_some_and(|l| l.hidden), trouble, item }
+            Row { kind: layer.map(|l| l.kind.clone()), hidden: if item == Item::Volume { volume } else { layer.is_some_and(|l| l.hidden) }, trouble, item }
         };
         items.into_iter().map(row).collect()
     }
@@ -285,6 +291,8 @@ impl App {
     pub fn sky_pick_volume(&mut self) -> Result<(), String> {
         self.take_world_tool(WorldTool::Sky)?;
         self.sky_pick(vec![Item::Volume]);
+        // A drag in the picture moves what is being worked on.
+        self.sky_list.turns = Turns::Picked;
         self.sky_list.show = true;
         Ok(())
     }
@@ -348,12 +356,33 @@ impl App {
             self.info(done);
             return Ok(());
         }
+        // The clouds with depth are hidden for as long as ick is open: they are
+        // the level's and not the painted sky's.
+        let volume = self.sky_list.picked.has(&Item::Volume);
+        match what {
+            Arrange::Hide(hidden) if volume => {
+                clouds::set_hidden(self, *hidden);
+                if self.sky_list.picked.layers().is_empty() {
+                    return Ok(());
+                }
+            }
+            Arrange::ShowAll if clouds::hidden(self) => {
+                clouds::set_hidden(self, false);
+                if self.level_sky().is_none() {
+                    return Ok(());
+                }
+            }
+            _ => {}
+        }
         let sky = self.own_sky()?;
         if *what == Arrange::ShowAll {
             return self.level_sky_edit_all(&sky.all_shown());
         }
         let moves = matches!(what, Arrange::Nearer | Arrange::Further | Arrange::To(_));
-        let ids = self.sky_layers(if moves { VOLUME_FIRST } else { VOLUME_ALONE })?;
+        let ids = match what {
+            Arrange::Hide(_) if volume => self.sky_list.picked.layers(),
+            _ => self.sky_layers(if moves { VOLUME_FIRST } else { VOLUME_ALONE })?,
+        };
         let mut picks = None;
         let ops = match what {
             Arrange::Nearer => sky.stepped(&ids, true),
@@ -460,9 +489,12 @@ impl App {
     }
 
     /// Why a drag cannot turn `what` now.
-    pub fn sky_turns_off(&self, what: Turns) -> Option<&'static str> {
+    pub fn sky_turns_off(&mut self, what: Turns) -> Option<&'static str> {
         const SCRIPTED: &str = "The level's script moves its sun";
         const LEVELS: &str = "It is the level's own sky, which turns no way. Pick a sky to start from first";
+        if what == Turns::Picked && self.sky_turns_clouds() {
+            return self.clouds_stay();
+        }
         let picked = &self.sky_list.picked;
         match what {
             Turns::Sun => {
@@ -472,8 +504,14 @@ impl App {
             _ if self.level_sky().is_none() => Some(LEVELS),
             Turns::Sky => None,
             Turns::Picked if picked.all.is_empty() => Some(NO_PICK),
-            Turns::Picked => picked.layers().is_empty().then_some("The clouds with depth go with the wind"),
+            Turns::Picked => picked.layers().is_empty().then_some(NO_PICK),
         }
+    }
+
+    /// Whether what is picked is the clouds with depth and nothing else: a drag
+    /// moves them over the level, and turns nothing.
+    fn sky_turns_clouds(&self) -> bool {
+        self.sky_list.picked.all == [Item::Volume]
     }
 
     /// A drag begins on the sky, on what is seen towards `from`.
@@ -481,6 +519,9 @@ impl App {
         let what = self.sky_list.turns;
         if let Some(why) = self.sky_turns_off(what) {
             return Err(why.to_owned());
+        }
+        if what == Turns::Picked && self.sky_turns_clouds() {
+            return self.clouds_hold(CloudGrip::Body, EYE, from, from);
         }
         let sun = match what {
             Turns::Sun => {
@@ -508,6 +549,9 @@ impl App {
 
     /// The drag is at `to` now. `level`: it goes round and no higher.
     pub fn sky_turn_to(&mut self, to: [f32; 3], level: bool) -> Result<(), String> {
+        if self.clouds_held().is_some() {
+            return self.clouds_pull(to, level);
+        }
         let Some(turning) = self.sky_list.turning.clone() else { return Ok(()) };
         let [round, up] = between(turning.from, to);
         let by = [round, if level { 0.0 } else { up }];
@@ -525,6 +569,10 @@ impl App {
 
     /// The drag is over. `put_back`: all of it is as it was before.
     pub fn sky_turn_end(&mut self, put_back: bool) -> Result<(), String> {
+        if self.clouds_held().is_some() {
+            self.clouds_let_go(put_back);
+            return Ok(());
+        }
         let done = match self.sky_list.turning.as_ref().map(|t| t.from) {
             Some(from) if put_back => self.sky_turn_to(from, false),
             _ => Ok(()),
@@ -534,16 +582,18 @@ impl App {
     }
 
     pub fn sky_turning(&self) -> bool {
-        self.sky_list.turning.is_some()
+        self.sky_list.turning.is_some() || self.clouds_held().is_some()
     }
 
     /// Turns `what` by degrees round and up at once, one step of Undo.
     pub fn sky_turn_by(&mut self, what: Turns, by: [f32; 2]) -> Result<(), String> {
         let was = std::mem::replace(&mut self.sky_list.turns, what);
-        let from = [1.0, 0.0, 0.0];
-        let done = self.sky_turn_begin(from).and_then(|()| {
-            let done = self.sky_turn_to(sky_edit::way(by[0], by[1]), false);
+        // The clouds are taken hold of where they are, over the horizon.
+        let up = if what == Turns::Picked && self.sky_turns_clouds() { CLOUDS_UP } else { 0.0 };
+        let done = self.sky_turn_begin(sky_edit::way(0.0, up)).and_then(|()| {
+            let done = self.sky_turn_to(sky_edit::way(by[0], up + by[1]), false);
             self.sky_list.turning = None;
+            self.clouds_let_go(false);
             done
         });
         self.sky_list.turns = was;

@@ -1,0 +1,504 @@
+//! The clouds with depth (docs/apps/studio/clouds-editor.md): two pictures
+//! of them side by side, skies that are ready made, the hours of the day, and
+//! their numbers. What the pointer is over shows in the level itself, and the
+//! World pane and the Skybox screen both draw this.
+
+mod dials;
+mod pictures;
+
+use dear_imgui_rs::Ui;
+use sky_clouds::SkyClouds;
+use timeline::host_clock::Instant;
+
+use self::dials::{BANDS, Band, DENSITY, Dial, Line, OPACITY, Of, Tint, When};
+use self::pictures::Pictures;
+use crate::app::clouds::{self, CloudTag};
+use crate::app::clouds_render::Daylight;
+use crate::app::clouds_style::{self, STYLES};
+use crate::app::environment::{self as env, SunAt};
+use crate::app::{App, clouds_hands, sky_pick};
+use crate::fields::colour::STRONGEST;
+use crate::play::engine::Lighting;
+use crate::theme;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::card::{Card, SMALL};
+use crate::ui::kit::colour::{ColourField, Kept};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::Number;
+use crate::ui::kit::form;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::touch::{end_at, text};
+use crate::ui::screens::world::land;
+use crate::ui::shell::Cx;
+
+/// The hours that have a picture, with what each is called.
+const HOURS: [(f32, &str); 8] =
+    [(5.5, "Dawn"), (8.0, "Morning"), (11.0, "Late morning"), (14.0, "Afternoon"), (17.0, "Low sun"), (18.5, "Sunset"), (20.0, "Dusk"), (0.0, "Midnight")];
+/// The hour of the day that goes on is this near one of them, in hours.
+const NEAR: f32 = 0.26;
+
+const READY: usize = BANDS_OF_CARDS - 2;
+const DAY: usize = BANDS_OF_CARDS - 1;
+const BANDS_OF_CARDS: usize = 2;
+const ALL: usize = BANDS_OF_CARDS + 7;
+
+/// What the clouds with depth are to have done to them.
+enum Do {
+    Save,
+    PutBack,
+    Remove,
+}
+
+/// The clouds as they are, as they are saved, and the light on them.
+struct Seen {
+    now: SkyClouds,
+    saved: SkyClouds,
+    light: Daylight,
+}
+
+pub(in crate::ui::screens) struct Volume {
+    open: [bool; ALL],
+    pictures: Pictures,
+    /// The row whose drag goes on: only the first of its changes begins a step
+    /// of Undo.
+    dragged: Option<&'static str>,
+    /// The clouds as they were when it began.
+    before: Option<SkyClouds>,
+    /// The number the pointer was over in the last frame.
+    over: Option<&'static Dial>,
+    /// Another layer is in the level's picture for a moment.
+    looks: bool,
+}
+
+impl Default for Volume {
+    fn default() -> Self {
+        let mut open = [false; ALL];
+        for n in [READY, DAY, BANDS_OF_CARDS, BANDS_OF_CARDS + 1, BANDS_OF_CARDS + 2] {
+            open[n] = true;
+        }
+        Self { open, pictures: Pictures::default(), dragged: None, before: None, over: None, looks: false }
+    }
+}
+
+/// The sun at `hour`, or now, and the one the layer's colours were picked
+/// under.
+fn daylight(app: &mut App, hour: Option<f32>, layer: &SkyClouds) -> Daylight {
+    if let Some(sky) = app.level_sky() {
+        return Daylight { to_sun: sky.day.sun(hour.unwrap_or_else(|| super::hour(app))), authored: sky.day.sun(12.0) };
+    }
+    let Some((tag, _)) = env::tag_sun(app) else {
+        let sun = layer.fallback_sun();
+        return Daylight { to_sun: sun, authored: sun };
+    };
+    let to_sun = match hour {
+        Some(hour) => env::sun_dir(&env::world(app), tag, SunAt::Hour(hour)),
+        None => sky_pick::lights(app, Instant::now()).map_or(tag, |lights| lights.sun),
+    };
+    Daylight { to_sun, authored: tag }
+}
+
+/// Which of [`HOURS`] it is.
+fn hour_of(now: f32) -> Option<usize> {
+    HOURS.iter().position(|(hour, _)| {
+        let apart = (now - hour).rem_euclid(24.0);
+        apart.min(24.0 - apart) < NEAR
+    })
+}
+
+/// `cards` cards `across`, one after another: `draw` has each one's number and
+/// width.
+fn grid(ui: &Ui, cards: usize, across: usize, mut draw: impl FnMut(usize, f32)) {
+    let [x, y] = ui.cursor_screen_pos();
+    let gap = space::ICON;
+    let w = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - (across - 1) as f32 * gap) / across as f32).floor().max(1.0);
+    for n in 0..cards {
+        ui.set_cursor_screen_pos([x + space::EDGE + (n % across) as f32 * (w + gap), y + gap + (n / across) as f32 * (SMALL[1] + gap)]);
+        draw(n, w);
+    }
+    end_at(ui, [x, y + 2.0 * gap + cards.div_ceil(across) as f32 * (SMALL[1] + gap)]);
+}
+
+impl Volume {
+    fn begins(&mut self, id: &'static str, now: &SkyClouds) -> bool {
+        let begins = self.dragged.replace(id) != Some(id);
+        if begins {
+            self.before = Some(*now);
+        }
+        begins
+    }
+
+    fn settle(&mut self, held: bool) {
+        if !held {
+            self.dragged = None;
+            self.before = None;
+        }
+    }
+
+    pub(in crate::ui::screens) fn draw(&mut self, cx: &mut Cx<'_, '_>) -> Result<(), String> {
+        let ui = cx.ui;
+        self.settle(ui.is_any_item_active());
+        self.pictures.begin();
+        let tag = match clouds::find(cx.app) {
+            Ok(tag) => tag,
+            Err(why) => {
+                land::say(ui, Level::Info, &why);
+                return Ok(());
+            }
+        };
+        if let Some(why) = &tag.problem {
+            land::say(ui, Level::Warning, why);
+        }
+        let Some(now) = clouds::now(cx.app, &tag).filter(|_| tag.found()) else { return none(cx, &tag) };
+        super::own::shared(cx, tag.item.as_ref().and_then(|item| item.shared(&tag.map)).as_deref());
+        let mut done = notices(cx, &now);
+        let light = daylight(cx.app, None, &now);
+        let seen = Seen { now, saved: tag.saved.or(tag.built).unwrap_or(now), light };
+        let mut look = self.beside(cx, &seen);
+        self.over = None;
+        if self.band(ui, READY, "clouds-ready", "Ready-made", clouds_style::matching(&now).and_then(clouds_style::style).map_or("", |s| s.label)) {
+            look = look.or(self.ready(cx, &seen, &mut done));
+        }
+        if self.band(ui, DAY, "clouds-day", "Hour by hour", &env::clock(super::hour(cx.app))) {
+            self.day(cx, &seen, &mut done);
+        }
+        for (n, band) in BANDS.iter().enumerate() {
+            let changed = band.lines.iter().filter(|line| line.changed(&seen)).count();
+            let note = if changed == 0 { String::new() } else { format!("{changed} changed") };
+            if self.band(ui, BANDS_OF_CARDS + n, band.id, band.name, &note) {
+                self.lines(cx, band, &seen, &mut done);
+            }
+        }
+        match look {
+            Some(layer) => clouds::show_now(cx.app, layer),
+            None if self.looks => clouds::show_over(cx.app),
+            None => {}
+        }
+        self.looks = look.is_some();
+        let kept = keep(cx, &tag);
+        done.and(kept)
+    }
+
+    fn band(&mut self, ui: &Ui, n: usize, id: &str, words: &str, note: &str) -> bool {
+        form::band(ui, id, words, note, &mut self.open[n]);
+        self.open[n]
+    }
+
+    /// The two pictures: as they were and as they are; with the pointer on a
+    /// number, the least and the most of it. The first one, held, answers
+    /// what the level shows meanwhile.
+    fn beside(&mut self, cx: &mut Cx<'_, '_>, seen: &Seen) -> Option<SkyClouds> {
+        let ui = cx.ui;
+        let now = ("Now".to_owned(), seen.now);
+        let mut two = match (self.before, self.over) {
+            (Some(before), _) => [("Before".to_owned(), before), now],
+            (None, Some(dial)) => dial.ends.map(|end| (format!("{}: {}", dial.name, dial.says(end)), dial.at(&seen.now, end))),
+            (None, None) => [("As it is saved".to_owned(), seen.saved), now],
+        };
+        for (_, layer) in &mut two {
+            // The painting is the level's: the pictures here have a plain sky.
+            layer.paint_shape = 0.0;
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let w = ((ui.content_region_avail()[0] - 2.0 * space::EDGE - space::ICON) * 0.5).floor().max(1.0);
+        let h = (w * 0.59).round();
+        let mut look = None;
+        for (n, (name, layer)) in two.iter().enumerate() {
+            let left = x + space::EDGE + n as f32 * (w + space::ICON);
+            ui.set_cursor_screen_pos([left, y + space::ICON]);
+            let id = if n == 0 { "clouds-was" } else { "clouds-is" };
+            let does = if n == 0 { "Hold it to see these in the level" } else { "The clouds from the ground, in the light they have now" };
+            let picture = self.pictures.show(cx.gpu, id, layer, seen.light, true);
+            let card = Card { id, tip: Tip::new(name, does), note: "", picture, icon: Icon::Volume, selected: false, off: None };
+            if card.plain(ui, [w, h]).held && n == 0 {
+                look = Some(SkyClouds { paint_shape: seen.saved.paint_shape, ..*layer });
+            }
+            let _small = theme::push_caption(ui);
+            text(ui, &theme::paint(), left, y + space::ICON + h, size::ROW, w, t::DIM, name);
+        }
+        end_at(ui, [x, y + 2.0 * space::ICON + h + size::ROW]);
+        look
+    }
+
+    /// The skies to start from. The one under the pointer is in the level
+    /// until it leaves.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>, seen: &Seen, done: &mut Result<(), String>) -> Option<SkyClouds> {
+        let ui = cx.ui;
+        let on = clouds_style::matching(&seen.now);
+        let (mut look, mut pressed) = (None, None);
+        grid(ui, STYLES.len(), 3, |n, w| {
+            let style = &STYLES[n];
+            let layer = clouds_style::styled(&seen.now, style);
+            let id = format!("clouds-ready-{}", style.name);
+            let picture = self.pictures.show(cx.gpu, &id, &layer, seen.light, false);
+            let card = Card { id: &id, tip: Tip::new(style.label, style.about), note: style.looks, picture, icon: Icon::Volume, selected: on == Some(style.name), off: None };
+            let hit = card.small(ui, w, "");
+            if hit.hovered {
+                look = Some(layer);
+            }
+            if hit.clicked {
+                pressed = Some(style.name);
+            }
+        });
+        if let Some(name) = pressed {
+            *done = clouds_style::apply(cx.app, name).map(drop);
+        }
+        look
+    }
+
+    /// The clouds over the day, and the way to each of its hours.
+    fn day(&mut self, cx: &mut Cx<'_, '_>, seen: &Seen, done: &mut Result<(), String>) {
+        let ui = cx.ui;
+        let off = super::held(cx.app);
+        let on = hour_of(super::hour(cx.app));
+        let mut go = None;
+        let layer = SkyClouds { paint_shape: 0.0, ..seen.now };
+        grid(ui, HOURS.len(), 4, |n, w| {
+            let (hour, name) = HOURS[n];
+            let light = daylight(cx.app, Some(hour), &layer);
+            let (id, clock) = (format!("clouds-hour-{n}"), env::clock(hour));
+            let picture = self.pictures.show(cx.gpu, &id, &layer, light, false);
+            let card = Card { id: &id, tip: Tip::new(&clock, "The level goes to this hour"), note: name, picture, icon: Icon::Clock, selected: on == Some(n), off };
+            if card.small(ui, w, "").clicked {
+                go = Some(hour);
+            }
+        });
+        if let Some(hour) = go {
+            *done = env::set_hour(cx.app, hour).map(drop);
+        }
+    }
+
+    fn lines(&mut self, cx: &mut Cx<'_, '_>, band: &'static Band, seen: &Seen, done: &mut Result<(), String>) {
+        for line in band.lines {
+            let result = match line {
+                Line::Dial(dial) if dial.there(&seen.now) => self.dial(cx, dial, seen),
+                Line::Tint(tint) => self.tint(cx, tint, seen),
+                Line::Dial(_) => Ok(()),
+            };
+            if result.is_err() {
+                *done = result;
+            }
+        }
+    }
+
+    fn dial(&mut self, cx: &mut Cx<'_, '_>, dial: &'static Dial, seen: &Seen) -> Result<(), String> {
+        let ui = cx.ui;
+        let mut shown = dial.read(&seen.now);
+        let was = dial.changed(seen).then(|| dial.says(dial.read(&seen.saved)));
+        let tip = Tip::new(dial.name, dial.does);
+        // One that is out of the ends already can stay there.
+        let ends = [dial.ends[0].min(shown), dial.ends[1].max(shown)];
+        let off = dial.off(&seen.now);
+        let top = ui.cursor_screen_pos();
+        let mut moved = false;
+        let back = land::property(ui, dial.id, tip, was.as_deref(), |w| {
+            moved = Number::new(dial.id, tip, w).step(0.0, dial.places()).ends(ends).unit(dial.unit).off(off).show(ui, &mut shown);
+        });
+        let foot = [top[0] + ui.content_region_avail()[0], ui.cursor_screen_pos()[1]];
+        let at = ui.io().mouse_pos();
+        if off.is_none() && ui.is_window_hovered() && (0..2).all(|n| (top[n]..foot[n]).contains(&at[n])) {
+            self.over = Some(dial);
+        }
+        if back {
+            return put_back(cx.app, dial, seen);
+        }
+        if !moved {
+            return Ok(());
+        }
+        let begins = self.begins(dial.id, &seen.now);
+        if dial.of == Of::Cover {
+            return clouds::set_cover(cx.app, Some(shown / dial.times), begins).map(drop);
+        }
+        let sets: Vec<_> = dial.sets(&seen.now, shown).into_iter().map(|(field, v)| (field, Some(v))).collect();
+        clouds::set_fields(cx.app, &sets, &format!("clouds {}", dial.name), begins).map(drop)
+    }
+
+    fn tint(&mut self, cx: &mut Cx<'_, '_>, tint: &'static Tint, seen: &Seen) -> Result<(), String> {
+        let ui = cx.ui;
+        let mut rgb = tint.read(&seen.now);
+        let was = (rgb != tint.read(&seen.saved)).then_some("what is saved");
+        let tip = Tip::new(tint.name, tint.does);
+        let (kept, most) = if tint.light { (Kept::Light, STRONGEST) } else { (Kept::Screen, 1.0) };
+        let most = rgb.into_iter().fold(most, f32::max);
+        let mut moved = false;
+        let back = land::property(ui, tint.id, tip, was, |w| moved = ColourField::new(tint.id, tip, w, kept).strong(most).show(ui, &mut rgb).changed);
+        let sets: Vec<_> = tint.fields.iter().zip(rgb).map(|(field, v)| (*field, (!back).then_some(v))).collect();
+        if !back && !moved {
+            return Ok(());
+        }
+        let begins = back || self.begins(tint.id, &seen.now);
+        clouds::set_fields(cx.app, &sets, &format!("clouds {}", tint.name), begins).map(drop)
+    }
+}
+
+fn put_back(app: &mut App, dial: &Dial, seen: &Seen) -> Result<(), String> {
+    if dial.of == Of::Cover {
+        return clouds::set_cover(app, None, true).map(drop);
+    }
+    // How solid they are is saved in the one or the other.
+    let fields = if matches!(dial.id, DENSITY | OPACITY) { &["density", "opacity"][..] } else { dial.fields() };
+    let sets: Vec<_> = fields.iter().map(|field| (*field, seen.saved.field(field))).collect();
+    clouds::set_fields(app, &sets, &format!("clouds {}", dial.name), true).map(drop)
+}
+
+impl Dial {
+    fn changed(&self, seen: &Seen) -> bool {
+        self.fields().iter().any(|field| seen.now.field(field) != seen.saved.field(field)) && self.read(&seen.now) != self.read(&seen.saved)
+    }
+
+    /// Why it does nothing now.
+    fn off(&self, now: &SkyClouds) -> Option<&'static str> {
+        match (self.when, now.paint_shape > 0.5) {
+            (When::Own, true) => Some(clouds_hands::PAINTED),
+            (When::Painted, false) => Some("These clouds have a shape of their own"),
+            _ => None,
+        }
+    }
+}
+
+impl Tint {
+    fn read(&self, layer: &SkyClouds) -> [f32; 3] {
+        self.fields.map(|field| layer.field(field).unwrap_or(0.0))
+    }
+}
+
+impl Line {
+    fn changed(&self, seen: &Seen) -> bool {
+        match self {
+            Line::Dial(dial) => dial.there(&seen.now) && dial.changed(seen),
+            Line::Tint(tint) => tint.read(&seen.now) != tint.read(&seen.saved),
+        }
+    }
+}
+
+/// A level with no clouds, and the way to give it some.
+fn none(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
+    let ui = cx.ui;
+    if tag.item.is_some() {
+        land::say(ui, Level::Info, "The clouds are in the level the next time it is built");
+        return Ok(());
+    }
+    land::say(ui, Level::Info, "This level has no clouds with depth. They have light and shade of their own, cast shadows and go with the wind");
+    let mut add = false;
+    land::acts(ui, |w| add = Button::new("clouds-add", "Add clouds", "Gives the level clouds of its own, for you to change").tone(Tone::Primary).width(w).show(ui));
+    if !add {
+        return Ok(());
+    }
+    clouds::add(cx.app).map(|said| cx.app.info(said))
+}
+
+/// Why what is changed here is not seen in the level, each with its way out.
+fn notices(cx: &mut Cx<'_, '_>, now: &SkyClouds) -> Result<(), String> {
+    let ui = cx.ui;
+    let ask = |id: &str, name: &str, does: &str| {
+        let mut hit = false;
+        land::acts(ui, |w| hit = Button::new(id, name, does).width(w).show(ui));
+        hit
+    };
+    if cx.app.pairing.engine.lighting_shown() == Lighting::Retail {
+        land::say(ui, Level::Info, "The game draws these with its lighting at Evolve. At Retail the sky is as it was painted");
+    }
+    if clouds::hidden(cx.app) {
+        land::say(ui, Level::Info, "They are hidden here. The level keeps them");
+        if ask("clouds-unhide", "Show them", "Puts them back in the pictures") {
+            clouds::set_hidden(cx.app, false);
+        }
+    }
+    let over = clouds::overrides(cx.app).len();
+    if over > 0 {
+        land::say(ui, Level::Warning, &format!("{over} of their numbers are set over what the level keeps"));
+        if ask("clouds-let-go", "Let go of them", "The clouds are as the level keeps them again") {
+            clouds::clear_overrides(cx.app);
+        }
+    }
+    if now.paint_shape > 0.5 {
+        land::say(ui, Level::Info, "The painted sky says where these are. The pictures here have a plain sky, so they are not in the same places");
+        let does = "They go by their own cover and size, and you can drag them in the sky. The painted clouds stay behind them";
+        if ask("clouds-own-shape", "Give them their own shape", does) {
+            return clouds::set_fields(cx.app, &[("paint_shape", Some(0.0))], "clouds with their own shape", true).map(drop);
+        }
+    }
+    Ok(())
+}
+
+/// Under the numbers: save them, put them back, take them out.
+fn keep(cx: &mut Cx<'_, '_>, tag: &CloudTag) -> Result<(), String> {
+    let ui = cx.ui;
+    let pending = clouds::pending(cx.app);
+    let plan = clouds::plan_remove(cx.app).err();
+    let does = match &pending {
+        Ok((file, fields)) => format!("Writes {} into {}", fields.join(", "), file.display()),
+        Err(_) => "Keeps the clouds for this level".to_owned(),
+    };
+    let mut what = None;
+    land::acts(ui, |w| {
+        let w = ((w - 2.0 * space::ICON) / 3.0).floor();
+        let off = pending.as_ref().err().map(String::as_str);
+        if Button::new("clouds-save", "Save", &does).tone(Tone::Primary).width(w).off(off).show(ui) {
+            what = Some(Do::Save);
+        }
+        ui.same_line_with_spacing(0.0, space::ICON);
+        if Button::new("clouds-back", "Put back", "All of them as they were last saved").width(w).off(off).show(ui) {
+            what = Some(Do::PutBack);
+        }
+        ui.same_line_with_spacing(0.0, space::ICON);
+        let does = "Takes them out of the level. Adding clouds brings the same ones back";
+        if Button::new("clouds-remove", "Remove", does).tone(Tone::Danger).width(w).off(plan.as_deref()).show(ui) {
+            what = Some(Do::Remove);
+        }
+    });
+    match (what, tag.saved) {
+        (Some(Do::Save), _) => clouds::save(cx.app).map(|said| cx.app.info(said)),
+        (Some(Do::PutBack), Some(saved)) => clouds::set_layer(cx.app, saved, "clouds as saved").map(drop),
+        (Some(Do::Remove), _) => clouds::remove(cx.app).map(|said| cx.app.info(said)),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_drag_is_one_step_and_keeps_what_was_before_it() {
+        let (mut volume, layer) = (Volume::default(), SkyClouds::default());
+        assert!(volume.begins("clouds-cover", &layer));
+        volume.settle(true);
+        assert!(!volume.begins("clouds-cover", &SkyClouds { coverage: 0.9, ..layer }), "the same drag");
+        assert_eq!(volume.before, Some(layer));
+        volume.settle(false);
+        assert_eq!(volume.before, None);
+        assert!(volume.begins("clouds-cover", &layer), "the next drag of it");
+    }
+
+    #[test]
+    fn the_hours_are_known_round_midnight() {
+        assert_eq!(hour_of(0.1), Some(7));
+        assert_eq!(hour_of(23.9), Some(7));
+        assert_eq!(hour_of(11.2), Some(2));
+        assert_eq!(hour_of(12.5), None);
+    }
+
+    #[test]
+    fn each_band_has_its_own_fold() {
+        assert_eq!(ALL, BANDS_OF_CARDS + BANDS.len());
+        assert_ne!(READY, DAY);
+    }
+
+    #[test]
+    fn a_number_that_does_nothing_says_why() {
+        let own = SkyClouds { paint_shape: 0.0, ..SkyClouds::default() };
+        let painted = SkyClouds { paint_shape: 1.0, ..own };
+        let off = |id: &str, layer: &SkyClouds| {
+            let line = BANDS.iter().flat_map(|band| band.lines).find_map(|line| match line {
+                Line::Dial(dial) if dial.id == id => Some(dial.off(layer)),
+                _ => None,
+            });
+            line.expect("it is a row").is_some()
+        };
+        assert_eq!((off(dials::COVER, &own), off(dials::COVER, &painted)), (false, true));
+        assert_eq!((off("clouds-paint-gain", &own), off("clouds-paint-gain", &painted)), (true, false));
+        assert!(!off("clouds-height", &painted), "their height is theirs whoever places them");
+    }
+}

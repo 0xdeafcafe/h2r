@@ -58,7 +58,7 @@ pub(super) struct Left {
     typed: String,
     mark: Mark,
     /// The frame the colours last had the keyboard in.
-    focused: Option<i32>,
+    focused: Option<usize>,
 }
 
 /// The marks of `gradient` at `hour`, from the top down.

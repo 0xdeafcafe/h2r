@@ -239,9 +239,6 @@ pub struct EnvState {
     /// What of the sky the viewport last picked (the sun handle, the sky,
     /// the clouds), for the inspector's Sky panels.
     pub picked: Option<SkyPick>,
-    /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
-    /// `app::clouds::open_editor`).
-    pub clouds_editor: bool,
     /// The kept skies a level's bodies can be from (`app::sky_presets`).
     #[cfg(feature = "native")]
     pub sky_picker: crate::app::sky_presets::Picker,
@@ -253,6 +250,16 @@ pub struct EnvState {
     /// viewport draws none until Add, whatever the open map's tag still
     /// holds before its next build. Reset when the map changes.
     pub cloud_removed: bool,
+    /// The clouds are hidden until ick closes or another map opens
+    /// (`app::clouds::set_hidden`). The level keeps them.
+    pub cloud_hidden: bool,
+    /// A layer shown in place of the map's for a moment, and when it was
+    /// asked for last (`app::clouds::show_now`).
+    #[cfg(feature = "native")]
+    pub cloud_look: Option<(sky_clouds::SkyClouds, Instant)>,
+    /// The drag on the clouds in the sky (`app::clouds_hands`).
+    #[cfg(feature = "native")]
+    pub cloud_hold: Option<crate::app::clouds_hands::Held>,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
     pub scripted: Option<(String, usize, Option<String>)>,
@@ -778,8 +785,11 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
             env.cloud_undo.clear();
             env.clouds_tag = None;
             env.world_tag = None;
+            env.cloud_look = None;
+            env.cloud_hold = None;
         }
         env.cloud_removed = false;
+        env.cloud_hidden = false;
         env.history.clear();
         env.world_draft = None;
         env.world = None;

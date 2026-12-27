@@ -365,7 +365,8 @@ fn links(cx: &mut Cx<'_, '_>) {
     });
     end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
     if to_clouds {
-        clouds::open_editor(cx.app);
+        let done = clouds::open_editor(cx.app);
+        told(cx.app, done);
     }
     if to_fog {
         let done = cx.app.env_tab_show("fog").map(drop);

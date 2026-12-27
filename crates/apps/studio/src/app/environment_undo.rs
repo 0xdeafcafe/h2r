@@ -285,6 +285,14 @@ pub fn note_clouds(app: &mut App) {
     app.pairing.environment.history.undone.clear();
 }
 
+/// Drops the clouds' last step, which was taken back where it was made.
+pub(super) fn forget_clouds(app: &mut App) {
+    let done = &mut app.pairing.environment.history.done;
+    if matches!(done.last(), Some((Step::Clouds, _))) {
+        done.pop();
+    }
+}
+
 impl App {
     /// Whether Undo and Redo are the Sky tool's: it is the level's
     /// tab in front, a pane of the level's own sky or water is

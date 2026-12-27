@@ -285,7 +285,7 @@ fn levels(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, game: Game) -> bo
             let own = card.picture.as_ref().filter(|_| shown);
             let picture = own.and_then(|p| Some((cx.studio.map_list.picture(cx.gpu, &format!("other-level:{}", card.id), p)?, [p.width, p.height])));
             let off = card.does.as_ref().err().map(String::as_str);
-            let hit = Shot { id: &card.id, tip: Tip::new(&card.title, &card.tip), note: &card.note, picture, icon: Icon::Level, selected: false, off }.show(ui, w);
+            let hit = Shot { id: &card.id, tip: Tip::new(&card.title, &card.tip), note: &card.note, picture, icon: Icon::Level, off }.show(ui, w);
             if hit.clicked && !card.current {
                 pressed = card.does.as_ref().ok().cloned();
             }

@@ -334,7 +334,7 @@ at normal priority: they do not let a process raise it again.
 | Edit | To `level-view` | To the game |
 |---|---|---|
 | Moving, adding, removing a placement | `level.place`: the whole list, newest wins | the live link, as today |
-| Time of day, sun, clouds, Lighting look | `level.look`. Clouds only `content/sky` has are left out until the level is built with them or they are edited, as the game has none before (`clouds::in_the_game`) | `render.*`, as today |
+| Time of day, sun, clouds, Lighting look | `level.look`. Clouds only `content/sky` has are drawn too, as Studio's game is sent them (`play::env_sync`) | `render.*`, as today |
 | Layers | `level.look` | the viewport's own |
 | The ground's shape and paint | `level.ground`: the blocks that changed, in the next frame | `world.patch.set` |
 | A paint stroke | `level.image`: the first image's pixels, in the next frame | `pair.preview` |

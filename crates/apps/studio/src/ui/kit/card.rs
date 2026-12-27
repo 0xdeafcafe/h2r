@@ -41,7 +41,6 @@ pub(crate) struct Shot<'a> {
     /// Its picture, or while it has none the icon of its kind.
     pub picture: Option<Shown>,
     pub icon: Icon,
-    pub selected: bool,
     pub off: Option<&'a str>,
 }
 
@@ -70,7 +69,7 @@ impl Shot<'_> {
             Some(picture) => cover(ui, picture, a, b, [0.5; 2]),
             None => icon::draw_at(ui, self.icon, [mid(a[0], b[0] - a[0], 24.0), mid(a[1], b[1] - a[1], 24.0)], 24.0, 0.6),
         }
-        line(&dl, a, b, if self.selected { t::LINK } else { on.ease(t::LINE, t::ACCENT_HOVER, t::LINK) });
+        line(&dl, a, b, on.ease(t::LINE, t::ACCENT_HOVER, t::LINK));
     }
 
     /// Its picture alone, `size`.
@@ -87,11 +86,8 @@ impl Shot<'_> {
         let _off = theme::off(ui, self.off);
         let on = touch(ui, &label(self.tip.name, self.id), [width, Self::height(width)], &self.tip);
         let foot = on.min[1] + Self::picture_h(width);
-        let dl = theme::paint();
-        if self.selected {
-            fill(&dl, on.min, on.max, t::SELECTED_IDLE);
-        }
         self.face(ui, &on, foot);
+        let dl = theme::paint();
         let ink = on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
         text(ui, &dl, on.min[0], foot + 2.0, 18.0, width, ink, self.tip.name);
         let _small = theme::push_caption(ui);

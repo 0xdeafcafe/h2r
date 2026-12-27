@@ -28,7 +28,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, tab: &mut usize) {
             Link::new("guide", Icon::Help, Tip::new("Make a level", "Opens the guide")).line("Ground, buildings, light").off(state.off()).show(ui, 140.0);
         });
         row("Level", &mut |state| {
-            Shot { id: "shot", tip: Tip::new("Ascension", "Opens the level"), note: "Yesterday", picture: Art::Ring.picture(), icon: Icon::Level, selected: state.on(), off: state.off() }.show(ui, 140.0);
+            Shot { id: "shot", tip: Tip::new("Ascension", "Opens the level"), note: "Yesterday", picture: Art::Ring.picture(), icon: Icon::Level, off: state.off() }.show(ui, 140.0);
         });
         row("Picture to pick", &mut |state| {
             let shot = Shot { id: "pick", tip: Tip::new("Ascension", "Opens the film"), note: "Slayer, 14:32", picture: Art::Ring.picture(), icon: Icon::Film, off: state.off() };
@@ -36,7 +36,7 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts, tab: &mut usize) {
         });
         row("No picture", &mut |state| {
             let on = state != State::Selected;
-            Shot { id: "bare", tip: Tip::new("my_canyon", "Opens the level"), note: "Yours, 9 December", picture: None, icon: Icon::Level, selected: false, off: state.off() }.show(ui, if on { 140.0 } else { 100.0 });
+            Shot { id: "bare", tip: Tip::new("my_canyon", "Opens the level"), note: "Yours, 9 December", picture: None, icon: Icon::Level, off: state.off() }.show(ui, if on { 140.0 } else { 100.0 });
         });
     });
     heading(ui, "Tabs over the ring");

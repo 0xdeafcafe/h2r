@@ -142,6 +142,7 @@ pub mod profiler;
 pub mod vr_desk;
 pub mod light_sets;
 pub mod clouds;
+pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;

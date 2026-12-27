@@ -72,6 +72,12 @@ gfx = { path = "../../platform/gfx" }
 pollster = "1"
 xiso.workspace = true
 
+# The bench the clouds and the fog are drawn on (docs/engine/native-render/post/air-view.md).
+[[bin]]
+name = "air-view"
+path = "src/bin/air-view.rs"
+required-features = ["gpu"]
+
 [[test]]
 name = "it"
 path = "../../engine/native-render/tests/it.rs"

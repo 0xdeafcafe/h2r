@@ -107,6 +107,8 @@ impl Sky for App {
 
     fn open_clouds(&mut self) {
         #[cfg(feature = "native")]
-        clouds::open_editor(self);
+        if let Err(why) = clouds::open_editor(self) {
+            self.say(why);
+        }
     }
 }

@@ -1,5 +1,5 @@
-//! The tools' pages (docs/apps/studio/frame.md, "Tool pages"): Make,
-//! History and Clouds, each a page of the strip drawn over the whole width
+//! The tools' pages (docs/apps/studio/frame.md, "Tool pages"): Make
+//! and History, each a page of the strip drawn over the whole width
 //! under it, never a window over the frame. Each page is the page layout:
 //! the head naming the tool (`controls::page_head`), then the tool's own
 //! controls and body, scrolling under it. Which tool is open, and its
@@ -17,10 +17,9 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls;
 use super::frame::{Rect, pinned};
-use super::{Studio, asset_maker, clouds_editor, history, light_dialog};
+use super::{Studio, asset_maker, history, light_dialog};
 use crate::app::shell::LinkPage;
 use crate::app::{Action, App};
-use crate::viewport::Gpu;
 
 impl Studio {
     /// Tool page `page` over `r`, the region a link page's own page takes.
@@ -29,7 +28,6 @@ impl Studio {
         ui: &Ui,
         app: &mut App,
         page: LinkPage,
-        gpu: &mut Gpu<'_>,
         r: Rect,
         actions: &mut Vec<Action>,
     ) {
@@ -42,7 +40,6 @@ impl Studio {
             super::kit::touch::scroll(ui, &format!("##tool-page-{}", page.key()), [0.0, 0.0], || match page {
                 LinkPage::Make => asset_maker::page(ui, app, self.dialogs),
                 LinkPage::History => history::page(ui, app, &mut self.history, actions),
-                LinkPage::Clouds => clouds_editor::page(ui, app, &mut self.tags.clouds, gpu),
                 LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
                 LinkPage::GenerateLightmaps => light_dialog::page(ui, app),
                 _ => {}
@@ -96,16 +93,15 @@ mod tests {
     }
 
     /// The switch each tool's own buttons set (its menu row, the
-    /// inspector's History, the Sky tool's Clouds) opens its tab; closing
+    /// inspector's History) opens its tab; closing
     /// the tab from the strip turns the switch off, `shell.open` turns it
     /// on, and `shell.dialog` closes both.
     #[test]
     fn tool_pages_keep_their_switch_and_tab_in_step() {
         use crate::app::Action;
-        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 5] = [
+        let openers: [(LinkPage, fn(&mut App), fn(&App) -> bool); 4] = [
             (LinkPage::Make, |a| a.maker.ui.open = true, |a| a.maker.ui.open),
             (LinkPage::History, |a| a.dispatch(Action::HistoryWindow(true)), |a| a.history.shown),
-            (LinkPage::Clouds, crate::app::clouds::open_editor, |a| a.pairing.environment.clouds_editor),
             (LinkPage::NewPicture, |a| a.new_asset.form.open = true, |a| a.new_asset.form.open),
             (LinkPage::GenerateLightmaps, |a| a.light_bake.dialog.open = true, |a| a.light_bake.dialog.open),
         ];

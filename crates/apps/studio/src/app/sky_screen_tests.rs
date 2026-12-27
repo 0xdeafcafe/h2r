@@ -18,7 +18,9 @@ fn sky_of(layers: Vec<Layer>) -> Sky {
 
 fn made(from: &Sky, ops: &[Op]) -> Sky {
     let mut sky = from.clone();
-    ops.iter().for_each(|op| sky.apply(op).unwrap());
+    for op in ops {
+        sky.apply(op).unwrap();
+    }
     sky
 }
 

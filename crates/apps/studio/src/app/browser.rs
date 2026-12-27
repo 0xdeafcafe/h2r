@@ -45,11 +45,9 @@ pub mod bsp_edit;
 pub mod bsp_surgery;
 pub mod bsp_whole;
 pub mod byte_place;
-/// What a cloud cover does to the light.
-pub mod clouds {
-    mod weather;
-    pub use weather::Weather;
-}
+#[path = "browser/clouds.rs"]
+pub mod clouds;
+pub use clouds::hands as clouds_hands;
 pub mod crumbs;
 mod desk;
 mod editing;

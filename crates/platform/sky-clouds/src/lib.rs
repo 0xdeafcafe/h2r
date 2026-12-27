@@ -612,11 +612,22 @@ static CURRENT: RwLock<Option<SkyClouds>> = RwLock::new(None);
 /// set.
 static OVERRIDES: RwLock<Vec<(&'static str, f32)>> = RwLock::new(Vec::new());
 
+/// The loaded layer is shown as it is, without the session's overrides.
+static ALONE: AtomicBool = AtomicBool::new(false);
+
 /// The layer in force: the loaded one with the session's [`overrides`]
 /// over it, each kept only while the layer still passes
-/// [`SkyClouds::check`] with it.
+/// [`SkyClouds::check`] with it. None is over it while it is shown
+/// [`set_alone`].
 pub fn get() -> Option<SkyClouds> {
-    loaded().map(|c| with_overrides(c, &overrides()))
+    let layer = loaded()?;
+    Some(if ALONE.load(Ordering::Relaxed) { layer } else { with_overrides(layer, &overrides()) })
+}
+
+/// Shows the loaded layer without the session's overrides, which are kept:
+/// for an editor that shows another layer for a moment.
+pub fn set_alone(on: bool) {
+    ALONE.store(on, Ordering::Relaxed);
 }
 
 /// The layer the map load installed, without the session's overrides.

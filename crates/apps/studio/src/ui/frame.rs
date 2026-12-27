@@ -473,7 +473,7 @@ impl Studio {
             // Of a level of Halo 2 alone, whose Skybox screen draws it.
             Body::Sky => {}
             Body::Bench => self.bench(ui, app, gpu, r, actions),
-            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, gpu, r, actions),
+            Body::Page(page) if page.is_tool() => self.tool_page(ui, app, page, r, actions),
             Body::Page(page) => self.page(ui, app, gpu, page, r),
             Body::Dock => {
                 let _t = crate::perf::span("ui.dock");

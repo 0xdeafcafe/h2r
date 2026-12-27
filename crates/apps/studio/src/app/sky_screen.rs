@@ -271,7 +271,7 @@ fn turn(sky: &mut Sky, id: &str, field: &str, hour: f32, to: impl FnOnce(f32) ->
     let (was, range) = number(sky, id, field, hour).ok_or_else(|| format!("{id} has no {field}"))?;
     let worth = Worth::Number { value: to(was).clamp(range[0], range[1]), range, unit: "" };
     let op = sky.turn_dial(&format!("{id}.{field}"), hour, worth).map_err(|e| e.to_string())?;
-    sky.apply(&op).map_err(|e| e.to_string())
+    sky.apply(&op).map(drop).map_err(|e| e.to_string())
 }
 
 /// Half a turn either way.
@@ -320,7 +320,7 @@ fn pulled(sky: &mut Sky, id: &str, pull: Pull, hour: f32) -> Result<(), String> 
 fn put(sky: &mut Sky, id: &str, kind: Kind) -> Result<(), String> {
     let Some(was) = sky.layer(id) else { return Err(format!("the sky has no {id}")) };
     let layer = Layer { kind, ..was.clone() };
-    sky.apply(&Op::PutLayer { layer, at: None }).map_err(|e| e.to_string())
+    sky.apply(&Op::PutLayer { layer, at: None }).map(drop).map_err(|e| e.to_string())
 }
 
 /// The dials a press of the key gives a key: where it is and how large.

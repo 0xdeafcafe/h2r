@@ -1841,7 +1841,7 @@ impl Api {
         }
     }
 
-    /// `clouds.render` (api/world.rs): the Clouds editor's picture, on the
+    /// `clouds.render` (api/world.rs): a picture of the clouds, on the
     /// API's GPU.
     fn clouds_render(&mut self, app: &mut App, p: &P) -> Reply {
         let gpu = self.gpu.get_or_insert_with(|| view::Gpu::new().map_err(|e| format!("{e:#}")));

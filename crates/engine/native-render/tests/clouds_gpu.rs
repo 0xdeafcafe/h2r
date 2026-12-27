@@ -162,10 +162,11 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
         // Below the base (and above the top) the densest weather, shape and
         // detail make no cloud.
         let layer = light::layer_of(&look);
-        let (w, s, d) = ([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
-        assert!(light::cloud(w, s, 1.0, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
+        // (A cloud of type 0 stands on the layer's own base.)
+        let (w, s, d) = ([1.0, 0.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        assert!(light::cloud(w, s, s, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
         for h in [-2.0, -0.01, 0.0, 1.0, 1.3] {
-            assert_eq!(light::cloud(w, s, 1.0, Some(d), layer, h).0, 0.0, "{name}: {h}");
+            assert_eq!(light::cloud(w, s, s, Some(d), layer, h).0, 0.0, "{name}: {h}");
         }
     }
 }
@@ -900,7 +901,7 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     };
     use native_render::options::Clouds as Row;
     let size = (160, 120);
-    let on = native_render::RenderOptions { clouds: Row::On, ..Default::default() };
+    let on = native_render::RenderOptions { lighting: native_render::lighting::Lighting::Dynamic, clouds: Row::On, ..Default::default() };
     let off = native_render::RenderOptions { clouds: Row::Off, ..on };
     sky_clouds::set(Some(look()));
     let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
@@ -908,6 +909,17 @@ fn a_headless_frame_with_clouds_on_records_the_cloud_passes() {
     let with = renderer.capture_frame_with(&mut cloud_frame(Some(told.clone())), size, on);
     let lines = told.lock().unwrap().clone();
     let without = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(None), size, off);
+    // Retail, the row On all the same: no cloud stage and the same frame.
+    let retail = |clouds: Row| {
+        let told = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let options = native_render::RenderOptions { lighting: native_render::lighting::Lighting::Retail, clouds, ..Default::default() };
+        let frame = native_render::Renderer::new(ctx.clone(), size).capture_frame_with(&mut cloud_frame(Some(told.clone())), size, options);
+        let lines: Vec<String> = told.lock().unwrap().clone();
+        (frame.rgba, lines)
+    };
+    let (retail_on, retail_lines) = retail(Row::On);
+    assert!(retail_lines.iter().any(|l| l == "stage world") && !retail_lines.iter().any(|l| l == "stage clouds"), "{retail_lines:#?}");
+    assert_eq!(retail_on, retail(Row::Off).0, "Retail draws the same frame whatever the row says");
     sky_clouds::set(None);
 
     let at = |line: &str| lines.iter().position(|l| l == line).unwrap_or_else(|| panic!("{line:?} in {lines:#?}"));

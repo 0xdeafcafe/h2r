@@ -537,6 +537,35 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
 }
 
 #[test]
+fn a_level_is_given_clouds_and_a_ready_made_sky_from_the_pane() {
+    use crate::app::{clouds, clouds_style};
+    world_of([1440.0, 2800.0], "world-sky-clouds", |h, app| {
+        let dir = Temp::new("world-sky-clouds-package");
+        let package = dir.0.join("sky");
+        std::fs::create_dir_all(package.join("tags")).unwrap();
+        std::fs::write(package.join("package.toml"), "[package]\nformat = 1\nid = \"sky\"\nname = \"Sky\"\n").unwrap();
+        app.pairing.engine.sky_package = Some(package);
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-clouds");
+        press(h, app, "pane-world-sky>###clouds-add");
+        for part in ["###clouds-was", "###clouds-is", "###clouds-ready-torn", "###clouds-hour-0", "##clouds-cover", "###clouds-save"] {
+            assert!(h.scene.find(&format!("{SKY}>{part}")).is_ok(), "{part}");
+        }
+        let now = |app: &mut App| {
+            let tag = clouds::find(app).unwrap();
+            clouds::now(app, &tag).unwrap()
+        };
+        let was = now(app);
+        press(h, app, "pane-world-sky>###clouds-ready-torn");
+        assert_eq!(clouds_style::matching(&now(app)), Some("torn"));
+        press(h, app, "pane-world-sky>###clouds-back");
+        assert_eq!(now(app), was);
+        press(h, app, "pane-world-sky>###clouds-hour-5");
+        assert_eq!(app.pairing.environment.hour, 18.5);
+    });
+}
+
+#[test]
 fn the_night_is_changed_put_back_and_reverted_from_the_pane() {
     world_of([1440.0, 2800.0], "world-sky-night", |h, app| {
         press(h, app, "strip-world>##sky");

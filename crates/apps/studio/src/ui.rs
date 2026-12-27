@@ -39,8 +39,8 @@ mod extract_page;
 mod light_dialog;
 mod rebuild;
 mod pose;
-/// The Clouds editor (the `clds` tag's own editor); `fields::rich` names its tab.
-pub(crate) mod clouds_editor;
+/// The Clouds tab of a `clds` tag; `fields::rich` names it.
+pub(crate) mod clouds_tab;
 pub mod library;
 pub mod tag_tree;
 mod source_view;
