@@ -157,12 +157,16 @@ fn rows(cx: &mut Cx<'_, '_>, asked: &mut Vec<Op>) -> Result<(), String> {
         };
         let icon = if row.trouble.is_some() { Icon::Warning } else { icon };
         let mut line = Row::new(&id, &name).icon(icon).list().selected(on, cx.focused).dim(row.hidden).note(note).does(does);
-        if row.item.layer().is_some() {
-            let (name, does) = if row.hidden { ("Show", "Puts it back in the sky") } else { ("Hide", "Takes it out of the sky and keeps it here") };
-            line = line.trail_on_hover(Icon::Show, name, does);
-        }
+        let (name_eye, does_eye) = match (&row.item, row.hidden) {
+            (_, true) => ("Show", "Puts it back in the sky"),
+            (Item::Volume, false) => ("Hide", "Takes them out of the pictures here until ick closes. The level keeps them"),
+            _ => ("Hide", "Takes it out of the sky and keeps it here"),
+        };
+        line = line.trail_on_hover(Icon::Show, name_eye, does_eye);
         let hit = line.show(ui);
-        if hit.trail {
+        if hit.trail && row.item == Item::Volume {
+            clouds::set_hidden(cx.app, !row.hidden);
+        } else if hit.trail {
             if let Some(layer) = row.item.layer().and_then(|id| cx.app.level_sky()?.layer(id)) {
                 asked.push(Op::PutLayer { layer: Layer { hidden: !layer.hidden, ..layer.clone() }, at: None });
             }
@@ -233,7 +237,7 @@ fn row_menu(ui: &Ui, rows: &[sky_list::Row], picked: &Picked) -> Option<Do> {
     line(MenuRow::new("sky-round", "To the other side").does("Half way round the sky").icon(Icon::Rotate).off(alone), Do::Arrange(Arrange::OtherSide));
     menu::rule(ui);
     let (name, does) = if shown { ("Hide", "Takes it out of the sky and keeps it here") } else { ("Show", "Puts it back in the sky") };
-    line(MenuRow::new("sky-hide", name).does(does).icon(Icon::Show).off(alone), Do::Arrange(Arrange::Hide(shown)));
+    line(MenuRow::new("sky-hide", name).does(does).icon(Icon::Show), Do::Arrange(Arrange::Hide(shown)));
     let does = "Hides all the others. Again, all are shown";
     line(MenuRow::new("sky-only", "Show nothing else").does(does).off(alone), Do::Arrange(Arrange::Only));
     line(MenuRow::new("sky-all", "Show all").does("Puts back all that is hidden").off(all), Do::Arrange(Arrange::ShowAll));

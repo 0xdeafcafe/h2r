@@ -232,6 +232,14 @@ pub struct EnvState {
     /// viewport draws none until Add, whatever the open map's tag still
     /// holds before its next build. Reset when the map changes.
     pub cloud_removed: bool,
+    /// The clouds are hidden until ick closes or another map opens
+    /// (`app::clouds::set_hidden`). The level keeps them.
+    pub cloud_hidden: bool,
+    /// A layer shown in place of the map's for a moment, and when it was
+    /// asked for last (`app::clouds::show_now`).
+    pub cloud_look: Option<(sky_clouds::SkyClouds, Instant)>,
+    /// The drag on the clouds in the sky (`app::clouds_hands`).
+    pub cloud_hold: Option<crate::app::clouds_hands::Held>,
     /// The map's script that moves the sun or the clouds, by map and the
     /// count of definitions read ([`scripted_by`]).
     pub scripted: Option<(String, usize, Option<String>)>,
@@ -715,6 +723,9 @@ pub fn ensure(app: &mut App) -> Result<String, String> {
         env.map = Some(map.clone());
         env.cloud_undo.clear();
         env.cloud_removed = false;
+        env.cloud_hidden = false;
+        env.cloud_look = None;
+        env.cloud_hold = None;
         env.history.clear();
         env.clouds_tag = None;
         env.world_tag = None;

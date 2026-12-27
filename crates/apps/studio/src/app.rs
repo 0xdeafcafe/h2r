@@ -135,6 +135,7 @@ pub mod physics_lab;
 pub mod profiler;
 pub mod light_sets;
 pub mod clouds;
+pub mod clouds_hands;
 pub mod clouds_render;
 pub mod clouds_style;
 pub mod clouds_view;
