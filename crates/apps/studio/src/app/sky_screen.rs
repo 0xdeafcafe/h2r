@@ -227,7 +227,7 @@ fn whole_between(now: &Sky, then: &Sky) -> Vec<Op> {
 }
 
 /// Whether the dial `name` has a key at `hour`.
-fn has_key(sky: &Sky, name: &str, hour: f32) -> bool {
+pub(super) fn has_key(sky: &Sky, name: &str, hour: f32) -> bool {
     /// A key this near to an hour is the one of that hour.
     const NEAR: f32 = 0.02;
     sky.dials(hour).iter().any(|d| d.name == name && d.keys.iter().any(|k| (k - hour).abs() < NEAR))
