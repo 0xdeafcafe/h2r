@@ -1,4 +1,4 @@
-# History
+# The History page
 
 Status: Partly built. The page reads what was really done, and goes back.
 What is not built yet is [listed](#not-built).
