@@ -10,7 +10,7 @@
 //! goes at the end, so the numbers the clips, the vertices and the markers
 //! name stay as they are.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use scenario_edit::native_view::invert;
 use scenario_edit::native_view::preview::Matrix;
@@ -29,6 +29,10 @@ const WORD: usize = 32;
 const NAME: usize = 31;
 
 const SECTIONS: (u32, usize) = (0x24, 0x5c);
+/// A version's section at each distance, the nearest first.
+const DETAILS: [usize; 6] = [0xe, 0xc, 0xa, 8, 6, 4];
+/// Where a bone has where it rests: words to its end ([`rest_words`]).
+const REST: usize = 0xc;
 const BLENDS: (u32, usize) = (0x34, 0xc);
 const CLIPS: (u32, usize) = (0x2c, 0x6c);
 const PARENTS: (u32, usize) = (0x4c, 0x20);
@@ -139,6 +143,70 @@ pub struct RestBone {
     pub turn: [f32; 4],
 }
 
+/// A part that follows one bone whole.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WholePart {
+    pub section: usize,
+    /// Its region and version.
+    pub name: String,
+    pub bone: usize,
+}
+
+/// What the Bones of the Rig screen tell of a body.
+#[derive(Clone, Debug)]
+pub struct BoneFacts {
+    pub rest: Vec<RestBone>,
+    /// How many its file has.
+    pub own: usize,
+    /// How many more there is room for, or why none.
+    pub room: Result<usize, String>,
+    /// The models that change with it, by name.
+    pub models: Vec<String>,
+    pub parts: Vec<WholePart>,
+}
+
+impl BoneFacts {
+    /// Why bone `n` can't be taken out, as far as that is known without a
+    /// look through the clips.
+    pub fn stays(&self, n: usize) -> Option<String> {
+        spare(&self.rest, self.own, n).err()
+    }
+
+    /// The bones `bone` can hang from.
+    pub fn hangs(&self, bone: usize) -> Vec<usize> {
+        if self.rest.get(bone).is_none_or(|b| b.parent < 0) {
+            return Vec::new();
+        }
+        let below = under(&self.rest, bone);
+        (0..self.rest.len()).filter(|n| !below.contains(n)).collect()
+    }
+
+    /// A name no bone has yet.
+    pub fn free_name(&self) -> String {
+        let taken = |name: &str| good_name(&self.rest, name, None).is_err();
+        std::iter::once("new_bone".to_owned())
+            .chain((2..=MOST_BONES + 1).map(|n| format!("new_bone_{n}")))
+            .find(|name| !taken(name))
+            .unwrap_or_default()
+    }
+}
+
+/// Whether nothing in the skeleton itself keeps bone `n`, of which the
+/// file has the first `own`.
+fn spare(rest: &[RestBone], own: usize, n: usize) -> Result<(), String> {
+    let name = rest.get(n).and_then(|b| b.name.clone()).unwrap_or_else(|| "the bone".into());
+    if n < own {
+        return Err(format!("{name} came with the character: clips and vertices know it by its number"));
+    }
+    if n + 1 != rest.len() {
+        return Err(format!("{name} has a bone added after it: only the last one can go"));
+    }
+    match rest.iter().find(|b| usize::try_from(b.parent) == Ok(n)) {
+        Some(b) => Err(format!("{} is under {name}", b.name.as_deref().unwrap_or("a bone"))),
+        None => Ok(()),
+    }
+}
+
 /// One bone's links in one list.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Links {
@@ -204,6 +272,18 @@ fn undone(&(turn, at): &([f32; 4], [f32; 3])) -> Matrix {
         up: axis([0.0, 0.0, 1.0]),
         position: at,
     })
+}
+
+/// Where a bone rests, as the lists that have it keep it: its place, turn
+/// and scale from its parent, the way back from where it stands, and in the
+/// body how far its parent is.
+fn rest_words(b: &RestBone, back: &Matrix) -> [f32; 21] {
+    let far = if b.parent < 0 { 0.0 } else { b.at.iter().map(|v| v * v).sum::<f32>().sqrt() };
+    let mut out = [0.0; 21];
+    let words = b.at.iter().chain(&b.turn).chain([&1.0]);
+    let words = words.chain(&back.forward).chain(&back.left).chain(&back.up).chain(&back.position).chain([&far]);
+    out.iter_mut().zip(words).for_each(|(to, v)| *to = *v);
+    out
 }
 
 /// `bone` and what is under it.
@@ -392,29 +472,25 @@ impl App {
     }
 
     /// Where these bones rest, and the way back from it, in each list that
-    /// has it.
+    /// has it. A drag writes a whole limb each frame, so they go as words.
     fn write_rest(&mut self, kin: &Kin, rest: &[RestBone], bones: &[usize]) -> Result<(), String> {
         let stands = stand(rest);
-        for (&tag, _) in kin.iter().filter(|(_, l)| l.rest) {
+        for (&tag, &list) in kin.iter().filter(|(_, l)| l.rest) {
+            let root = self.list_root(tag, list)?;
+            let rows = self.entries(tag, root + list.at.0, list.at.1)?;
+            let mut words = Vec::new();
             for &i in bones {
-                let (b, back) = (&rest[i], undone(&stands[i]));
-                let far = b.at.iter().map(|v| v * v).sum::<f32>().sqrt();
-                let mut write = vec![
-                    ("translation", json!(b.at)),
-                    ("orientation", json!(b.turn)),
-                    ("default_scale", json!(1.0)),
-                    ("inverse_forward", json!(back.forward)),
-                    ("inverse_left", json!(back.left)),
-                    ("inverse_up", json!(back.up)),
-                    ("inverse_position", json!(back.position)),
-                ];
-                if kin[&tag] == &MODE {
-                    write.push(("distance_from_parent", json!(if b.parent < 0 { 0.0 } else { far })));
-                }
-                for (field, value) in write {
-                    self.rig_field(tag, &format!("nodes[{i}].{field}"), &value)?;
+                let (at, was) = rows.get(i).ok_or("the bones changed")?;
+                let now = rest_words(&rest[i], &undone(&stands[i]));
+                let has = (list.at.1 - REST) / 4;
+                for (k, value) in now.into_iter().take(has).enumerate() {
+                    let (off, word) = (REST + 4 * k, value.to_le_bytes());
+                    if was[off..off + 4] != word {
+                        words.push((at + off as u32, word));
+                    }
                 }
             }
+            self.shown_tags_mut().write_words(tag, "bones at rest".into(), words)?;
         }
         Ok(())
     }
@@ -484,9 +560,8 @@ impl App {
         Ok((rows.len() == bones).then_some(rows))
     }
 
-    fn add_bone(&mut self, mode: TagId, kin: &Kin, rest: &mut Vec<RestBone>, new: RestBone) -> Result<(), String> {
-        let n = rest.len();
-        let parent = usize::try_from(new.parent).map_err(|_| "a new bone needs a parent")?;
+    /// How many more bones a skeleton of `n` has room for, one at least.
+    fn bone_room(&self, mode: TagId, kin: &Kin, n: usize) -> Result<usize, String> {
         if n >= MOST_BONES {
             return Err(format!("the skeleton has {MOST_BONES} bones, the most a clip can count"));
         }
@@ -495,19 +570,28 @@ impl App {
         if blends.iter().any(|(_, b)| u32_of(b, 4) != 0) {
             return Err("the body has mixes of bones, numbered after the bones: one more would shift them all".into());
         }
-        let graphs: Vec<TagId> = kin.iter().filter(|(_, l)| **l == &JMAD).map(|(&t, _)| t).collect();
-        if n % WORD == 0 {
-            for &graph in &graphs {
-                let root = self.list_root(graph, &JMAD)?;
-                let held = self.entries(graph, root + CLIPS.0, CLIPS.1)?.len();
-                if held > 0 {
-                    return Err(format!(
-                        "his clips keep {WORD} bones to a word and all {n} are taken: one more means writing all {} again, which ick cannot do",
-                        clips(held)
-                    ));
-                }
-            }
+        let mut held = 0;
+        for (&graph, _) in kin.iter().filter(|(_, l)| **l == &JMAD) {
+            let root = self.list_root(graph, &JMAD)?;
+            held += self.entries(graph, root + CLIPS.0, CLIPS.1)?.len();
         }
+        if held == 0 {
+            return Ok(MOST_BONES - n);
+        }
+        if n % WORD == 0 {
+            return Err(format!(
+                "his clips keep {WORD} bones to a word and all {n} are taken: one more means writing all {} again, which ick cannot do",
+                clips(held)
+            ));
+        }
+        Ok((WORD - n % WORD).min(MOST_BONES - n))
+    }
+
+    fn add_bone(&mut self, mode: TagId, kin: &Kin, rest: &mut Vec<RestBone>, new: RestBone) -> Result<(), String> {
+        let n = rest.len();
+        let parent = usize::try_from(new.parent).map_err(|_| "a new bone needs a parent")?;
+        self.bone_room(mode, kin, n)?;
+        let graphs: Vec<TagId> = kin.iter().filter(|(_, l)| **l == &JMAD).map(|(&t, _)| t).collect();
         let under = self.graphs_under(kin);
         for (&tag, &list) in kin {
             let at = self.rig_list(tag, "nodes", BlockOp::Add)?;
@@ -583,19 +667,17 @@ impl App {
         self.shown_tags_mut().write_words(graph, "local_node_mask".into(), vec![(*at, now.to_le_bytes())])
     }
 
-    /// Why the last bone, `n`, cannot be taken out.
+    /// How many bones the file has.
+    fn own_bones(&self, mode: TagId) -> Result<usize, String> {
+        let root = self.model_root(mode)?;
+        Ok(self.shown_tags().read_disc(mode, root + NODES.0, 4).filter(|b| b.len() == 4).map_or(0, |b| u32_of(&b, 0) as usize))
+    }
+
+    /// Why bone `n` cannot be taken out.
     fn bone_held(&mut self, mode: TagId, kin: &Kin, rest: &[RestBone], n: usize) -> Result<(), String> {
+        spare(rest, self.own_bones(mode)?, n)?;
         let name = rest[n].name.clone().unwrap_or_default();
         let root = self.model_root(mode)?;
-        let first = self.shown_tags().read_disc(mode, root + NODES.0, 4).map_or(0, |b| u32_of(&b, 0) as usize);
-        if n < first || n + 1 != rest.len() {
-            return Err(format!(
-                "{name} came with the character, or has a bone after it: clips and vertices know a bone by its number, so only the last one added can go"
-            ));
-        }
-        if let Some(b) = rest.iter().find(|b| usize::try_from(b.parent) == Ok(n)) {
-            return Err(format!("{} is under {name}", b.name.as_deref().unwrap_or("a bone")));
-        }
         let on = |m: &Marker| usize::from(m.bone) == n;
         let mut held: Vec<String> = self.model_markers(mode)?.into_iter().filter(on).map(|m| m.name).collect();
         held.dedup();
@@ -769,10 +851,51 @@ impl App {
     /// The models that change with this one's bones, by name: those that
     /// share its body or clips.
     pub fn bone_sharers(&self, mode: TagId) -> Result<Vec<String>, String> {
-        let kin = self.bone_kin(mode, self.rest_bones(mode)?.len())?;
-        let models: BTreeSet<TagId> = kin.iter().filter(|(_, l)| **l == &HLMT).map(|(&t, _)| t).collect();
+        Ok(self.models_of(&self.bone_kin(mode, self.rest_bones(mode)?.len())?))
+    }
+
+    fn models_of(&self, kin: &Kin) -> Vec<String> {
         let doc = self.shown_tags();
-        Ok(models.iter().filter_map(|&t| doc.tag(t)).map(|t| t.name.clone()).collect())
+        let models = kin.iter().filter(|(_, l)| **l == &HLMT);
+        models.filter_map(|(&t, _)| doc.tag(t)).map(|t| t.name.clone()).collect()
+    }
+
+    /// What the Rig screen's Bones show of the render model `mode`.
+    pub fn bone_facts(&self, mode: TagId) -> Result<BoneFacts, String> {
+        let rest = self.rest_bones(mode)?;
+        let kin = self.bone_kin(mode, rest.len())?;
+        Ok(BoneFacts {
+            own: self.own_bones(mode)?,
+            room: self.bone_room(mode, &kin, rest.len()),
+            models: self.models_of(&kin),
+            parts: self.whole_parts(mode)?,
+            rest,
+        })
+    }
+
+    /// The parts that follow one bone whole, named by the first region and
+    /// version that wears them, the finest first.
+    fn whole_parts(&self, mode: TagId) -> Result<Vec<WholePart>, String> {
+        let root = self.model_root(mode)?;
+        let mut names = BTreeMap::new();
+        let string = |b: &[u8]| self.shown_tags().string(u32_of(b, 0)).unwrap_or("part").to_owned();
+        for (at, region) in self.entries(mode, root + REGIONS.0, REGIONS.1)? {
+            for (_, version) in self.entries(mode, at + PERMUTATIONS.0, PERMUTATIONS.1)? {
+                let sections = DETAILS.map(|at| usize::try_from(half(&version, at)).ok());
+                let finest = sections.iter().flatten().next().copied();
+                for section in sections.into_iter().flatten() {
+                    let far = if Some(section) == finest { "" } else { ", from afar" };
+                    names.entry(section).or_insert_with(|| format!("{}, {}{far}", string(&region), string(&version)));
+                }
+            }
+        }
+        let parts = self.entries(mode, root + SECTIONS.0, SECTIONS.1)?;
+        let whole = parts.iter().enumerate().filter_map(|(section, (_, b))| {
+            let bone = usize::try_from(half(b, 0x2c)).ok()?;
+            let name = names.remove(&section).unwrap_or_else(|| format!("part {section}"));
+            Some(WholePart { section, name, bone })
+        });
+        Ok(whole.collect())
     }
 
     /// The way back from where each of `mode`'s bones rests, in order.

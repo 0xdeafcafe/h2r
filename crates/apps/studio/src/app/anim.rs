@@ -42,7 +42,7 @@ use scenario_edit::native_view::{SkeletonNode, posed_nodes};
 use scenario_edit::native_view::preview::{self, Matrix, Piece};
 use tags::anim::AnimationGraph;
 use tags::anim_keys::{self, Keys, Tolerance};
-use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, Pose};
+use tags::anim_sample::{AnimationClip, Codec, Mat4, NodeDefault, NodeTransform, Pose};
 use tags::object::Context;
 use tags::sound::ResourceReader;
 
@@ -335,14 +335,17 @@ struct Loaded {
     /// Frame zero of the referenced parent overlay in this skeleton's order.
     inherited_talk: Option<Result<(Pose, AnimSummary), AnimError>>,
     /// The models that use the graph, each with the piece to pose.
-    models: Vec<(ModelUser, Result<Arc<Piece>, String>)>,
-    /// Each render model's bones as its file has them.
-    filed: HashMap<TagId, Vec<SkeletonNode>>,
+    models: Vec<Posed>,
+    /// The same with the bones their files have.
+    filed: Vec<Posed>,
     /// Which draft of those bones the pieces have ([`App::bones_mark`]),
     /// and whether it differs from the file.
     bones: u64,
     rebuilt: bool,
 }
+
+/// A model of a graph, with its piece or why it has none.
+type Posed = (ModelUser, Result<Arc<Piece>, String>);
 
 impl Loaded {
     /// The render models its pieces draw.
@@ -433,6 +436,35 @@ impl Loaded {
         &self,
         summary: AnimSummary,
         frame: f32,
+        pose: Pose,
+        overlay: Option<(&Pose, f32)>,
+        model: Option<&str>,
+    ) -> Result<PoseAnswer, AnimError> {
+        self.pose_on(&self.models, summary, frame, pose, overlay, model)
+    }
+
+    /// The model `object` at rest on the bones it has by now. Where a bone
+    /// rests moves no vertex, so the picture is the file's.
+    fn at_rest(&self, summary: AnimSummary, object: TagId) -> Result<PoseAnswer, AnimError> {
+        let who = id_text(object);
+        let on = |models: &[Posed]| {
+            let piece = models.iter().find(|(user, _)| user.object == object).and_then(|(_, p)| p.as_ref().ok());
+            let bones = piece.map_or(self.graph.nodes.len(), |p| p.skeleton.len());
+            let still = Pose { nodes: vec![NodeTransform::default(); bones] };
+            self.pose_on(models, summary.clone(), 0.0, still, None, Some(&who))
+        };
+        let mut now = on(&self.models)?;
+        if self.rebuilt {
+            now.model = on(&self.filed)?.model;
+        }
+        Ok(now)
+    }
+
+    fn pose_on(
+        &self,
+        models: &[Posed],
+        summary: AnimSummary,
+        frame: f32,
         mut pose: Pose,
         overlay: Option<(&Pose, f32)>,
         model: Option<&str>,
@@ -462,7 +494,7 @@ impl Loaded {
             Ok(Some(base_nodes))
         };
 
-        let Some(picked) = self.pick_model(model)? else {
+        let Some(picked) = pick_model(models, model)? else {
             let parents: Vec<_> = self.graph.nodes.iter().map(|n| n.parent).collect();
             let base_nodes = apply_overlay(&mut pose, &parents)?;
             return Ok(PoseAnswer {
@@ -477,7 +509,7 @@ impl Loaded {
                 ],
             });
         };
-        let (user, piece) = &self.models[picked];
+        let (user, piece) = &models[picked];
         let piece = piece
             .clone()
             .map_err(|e| AnimError::Refused(format!("{}: {e}", user.name)))?;
@@ -856,18 +888,24 @@ impl App {
                 modes.iter().filter_map(|&m| Some((m, self.bones_undone(m).ok()?))).collect();
             let loaded = self.anim.loaded.as_mut().expect("read");
             loaded.rebuilt = false;
-            for (_, piece) in &mut loaded.models {
-                let Ok(p) = piece else { continue };
-                let Some((rest, back)) = rests.get(&p.mode) else { continue };
-                let mut now = Piece::clone(&**p);
-                now.skeleton = rest
+            for ((_, piece), (_, filed)) in loaded.models.iter_mut().zip(&loaded.filed) {
+                let (Ok(piece), Ok(filed)) = (piece, filed) else { continue };
+                let Some((rest, back)) = rests.get(&filed.mode) else { continue };
+                let skeleton: Vec<_> = rest
                     .iter()
                     .map(|b| SkeletonNode { parent: b.parent, translation: b.at, rotation: b.turn, scale: 1.0 })
                     .collect();
-                now.node_names = rest.iter().map(|b| b.name.clone()).collect();
+                let names = || rest.iter().map(|b| b.name.clone());
+                if skeleton == filed.skeleton && names().eq(filed.node_names.iter().cloned()) {
+                    piece.clone_from(filed);
+                    continue;
+                }
+                loaded.rebuilt |= skeleton != filed.skeleton;
+                let mut now = Piece::clone(filed);
+                now.node_names = names().collect();
+                now.skeleton = skeleton;
                 now.model.model.inverse_binds.clone_from(back);
-                loaded.rebuilt |= loaded.filed.get(&p.mode) != Some(&now.skeleton);
-                *p = Arc::new(now);
+                *piece = Arc::new(now);
             }
             loaded.bones = mark;
         }
@@ -1120,11 +1158,7 @@ impl App {
             })
             .collect();
         loaded.portrait = portrait;
-        loaded.filed = models
-            .iter()
-            .filter_map(|(_, p)| p.as_ref().ok())
-            .map(|p| (p.mode, p.skeleton.clone()))
-            .collect();
+        loaded.filed.clone_from(&models);
         loaded.models = models;
         self.anim.loaded = Some(loaded);
         Ok(true)
@@ -1204,7 +1238,7 @@ fn graph_in(space: &DraftSpace, key: GraphKey, graph_name: String, address: u32)
         portrait: None,
         inherited_talk: None,
         models: Vec::new(),
-        filed: HashMap::new(),
+        filed: Vec::new(),
         bones: 0,
         rebuilt: false,
     })

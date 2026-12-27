@@ -255,3 +255,35 @@ fn an_open_character_and_clip_have_the_new_bone_and_lose_it_again() {
     let got = call(&mut api, &mut app, m::POSE_GET, json!({}));
     assert_eq!((got["bones"].as_array().unwrap().len(), &got["selected"]), (2, &Value::Null), "{got}");
 }
+
+#[test]
+fn he_stands_at_rest_as_his_file_draws_him_while_his_bones_are_changed() {
+    const BIPED: &str = r"bipd:invented\stickman";
+    let t = Temp::new("bones-bench");
+    let (mut app, mut api) = open(&t);
+    call(&mut api, &mut app, m::POSE_OPEN, json!({"character": BIPED}));
+    call(&mut api, &mut app, m::POSE_SET, json!({"node": "arm", "angles": [90.0, 0.0, 0.0]}));
+    let panel = call(&mut api, &mut app, m::POSE_PANEL, json!({"bench": "bones"}));
+    assert_eq!(panel["bench"], "bones");
+    let edits = json!([
+        {"do": "add", "name": "hand", "parent": "arm", "at": [0.5, 0, 0]},
+        {"do": "move", "bone": "arm", "at": [2, 0, 0]},
+    ]);
+    call(&mut api, &mut app, m::RIG_BONES, json!({"tag": BIPED, "edits": edits}));
+    let drawn = app.pose_drawn().unwrap().pose;
+    let at = |n: usize| drawn.nodes[n].world.map(|w| [w[3][0], w[3][1], w[3][2]]);
+    assert_eq!((at(1), at(2)), (Some([2.0, 0.0, 0.0]), Some([2.5, 0.0, 0.0])), "at rest, on the new bones");
+    let model = drawn.model.unwrap();
+    assert_eq!((model.nodes.len(), model.nodes[1].position), (2, [1.0, 0.0, 0.0]), "the picture is the file's");
+
+    // Undo there is the map's, and in Pose the pose's.
+    call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(app.pose_drawn().unwrap().pose.nodes.len(), 2);
+    call(&mut api, &mut app, m::POSE_PANEL, json!({"bench": "pose"}));
+    let arm = |api: &mut Api, app: &mut App| call(api, app, m::POSE_GET, json!({}))["bones"][1]["posed"]["rotation"].clone();
+    assert_eq!(arm(&mut api, &mut app), true);
+    call(&mut api, &mut app, m::DOC_UNDO, json!({}));
+    assert_eq!(arm(&mut api, &mut app), false);
+    let e = api.call(&mut app, m::POSE_PANEL, json!({"bench": "match"})).unwrap_err();
+    assert_eq!(e.code, code::INVALID_PARAMS, "{e}");
+}

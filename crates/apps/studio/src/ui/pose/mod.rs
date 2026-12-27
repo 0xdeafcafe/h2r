@@ -55,6 +55,7 @@ struct PictureKey {
     revision: u64,
     /// Which draft of his bones ([`App::bones_mark`]).
     bones: u64,
+    bench: pose::RigBench,
     weight: u32,
 }
 
