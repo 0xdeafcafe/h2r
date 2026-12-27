@@ -61,22 +61,34 @@ jobs:
     if: needs.changes.outputs.run == 'true'
     uses: ./.github/workflows/preflight.yml
 
-  # Live selects this exact job even if documentation fails on a push.
+  # These two push jobs are Live's inputs even on a docs failure.
+  # Start them as soon as the path selection is known.
   linux:
     name: Linux
-    needs: [changes, repo]
-    if: "!cancelled() && (github.event_name == 'push' || (github.event_name != 'schedule' && needs.repo.result == 'success'))"
+    needs: changes
+    if: github.event_name == 'push'
     uses: ./.github/workflows/linux.yml
-    with:
+    with: &caller
       preflight: true
 
   pages:
     name: Pages
-    needs: [changes, repo]
-    if: "!cancelled() && needs.changes.outputs.pages == 'true' && (github.event_name == 'push' || needs.repo.result == 'success')"
+    needs: changes
+    if: github.event_name == 'push' && needs.changes.outputs.pages == 'true'
     uses: ./.github/workflows/pages.yml
-    with:
-      preflight: true
+    with: *caller
+
+  linux-check:
+    needs: repo
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/linux.yml
+    with: *caller
+
+  pages-check:
+    needs: [changes, repo]
+    if: github.event_name == 'pull_request' && needs.changes.outputs.pages == 'true'
+    uses: ./.github/workflows/pages.yml
+    with: *caller
 
   types:
     needs: repo
@@ -133,8 +145,7 @@ jobs:
     needs: [changes, repo]
     if: github.event_name == 'push' && needs.changes.outputs.studio == 'true'
     uses: ./.github/workflows/studio.yml
-    with:
-      preflight: true
+    with: *caller
 
   # Each suite starts its parts as soon as its own build succeeds.
   # A red part must never cancel tests on this or another system.
@@ -158,8 +169,7 @@ jobs:
   buck:
     needs: repo
     uses: ./.github/workflows/buck.yml
-    with:
-      preflight: true
+    with: *caller
 
   windows:
     needs: [changes, repo]
@@ -173,12 +183,10 @@ jobs:
     needs: repo
     if: github.event_name != 'push'
     uses: ./.github/workflows/ios.yml
-    with:
-      preflight: true
+    with: *caller
 
   xbox:
     needs: repo
     if: github.event_name != 'push'
     uses: ./.github/workflows/xbox.yml
-    with:
-      preflight: true
+    with: *caller
