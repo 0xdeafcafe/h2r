@@ -20,18 +20,13 @@ fn hill() -> Recipe {
 fn plainly(recipe: &Recipe) -> Ready {
     let mut ready = shaped(recipe).expect("a ground");
     let shows = |k: usize| ready.pairs.iter().any(|p| p.contains(&k));
-    let cloth = |k: usize| Cloth {
-        picture: Arc::new(Picture {
-            name: format!("plain_{k}"),
-            image: Image { width: 8, height: 8, pixels: [k as u8, 0, 0, 255].repeat(64) },
-            cut_out: false,
-        }),
-        across: 16.0,
-        made_of: "hard_terrain_stone",
+    let cloth = |k: usize| {
+        let image = Image { width: 8, height: 8, pixels: [if k == 0 { 60 } else { 200 }, 90, 60, 255].repeat(64) };
+        woven(format!("plain_{k}"), image, 16.0, "hard_terrain_stone").expect("a cloth")
     };
     let count = ready.ground.paint().materials.len();
     let cloths = (0..count).map(|k| shows(k).then(|| cloth(k))).collect();
-    ready.cloths = cloths;
+    ready.wear(cloths);
     ready
 }
 
@@ -47,6 +42,18 @@ fn the_ground_builds_to_faces_lit_as_one_and_a_solid_block() {
     b.check().expect("the kit takes it");
     assert_eq!(b.materials.len(), ready.pairs.len());
     assert!(b.materials.iter().all(|m| matches!(m, Material::Blend(b) if b.times == [[2, 2]; 2])));
+    // One relief for all of it, and the colour of a place in every picture
+    // that lies over it: only which two show there differs.
+    let blends: Vec<&Blend> =
+        b.materials.iter().filter_map(|m| if let Material::Blend(b) = m { Some(b) } else { None }).collect();
+    let relief = |b: &Blend| b.relief.clone().map(|r| (r.picture.name.clone(), r.times));
+    assert!(blends.iter().all(|b| relief(b) == Some(("ground_relief".into(), [2, 2]))));
+    let colour = |b: &Blend| b.over.pixels.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect::<Vec<_>>();
+    assert!(blends.iter().all(|b| colour(b) == colour(blends[0])));
+    // The hill's sides are redder than the grass round it.
+    let red = |x: usize, y: usize| blends[0].over.pixels[(y * 8 * 256 + x * 8) * 4];
+    let steepest = (4..28).map(|x| red(x, 16)).max().expect("a row");
+    assert!(steepest > red(1, 1) + 20, "{steepest} {}", red(1, 1));
     let chart = b.chart.as_ref().expect("its light");
     assert_eq!(chart.faces.len(), b.mesh.faces.len(), "nothing but ground stands here");
     assert_eq!((chart.from, chart.size, chart.columns), ([0.0; 2], [32.0; 2], 249));

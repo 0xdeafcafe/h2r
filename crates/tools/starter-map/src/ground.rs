@@ -5,7 +5,7 @@
 //! ```text
 //! terrain.json ─► Recipe ─► Ground ─┬─► triangles, a pair of materials each ─► a scene, built
 //!                                   │                                          with what else stands
-//! the level that has each material ─┴─► its square of ground ─────► dressed ◄─┘
+//! the level that has each material ─┴─► its square: colour, grain ─► dressed ◄─┘
 //!                                       the sun's way ─► what each place sees ─► its chart
 //! ```
 //!
@@ -22,9 +22,9 @@ use assets::ResourceFiles;
 use blockout_build::Starter;
 use blockout_build::ground::{self as disc_ground, Found, Part};
 use blockout_build::materials::Resolved;
-use content_kit::stage::brushed::{Blend, Brushed, Chart, ChartPoint, Lighting, Material, Picture};
+use content_kit::stage::brushed::{Blend, Brushed, Chart, ChartPoint, Lighting, Material, Picture, Relief};
 use content_kit::stage::texture::{self, Image};
-use ground_edit::blend::{Pair, settle};
+use ground_edit::blend::{Pair, Tones, settle};
 use ground_edit::{Budget, Ground, Kind, Look};
 use map::{Map, ResourceFile, TagId};
 use serde::{Deserialize, Serialize};
@@ -119,10 +119,12 @@ pub(crate) fn keep_built(sources: &Path, recipe: Option<&Recipe>) -> std::io::Re
     write(&sources.join(BUILT_FILE), recipe)
 }
 
-/// One material of the ground: a picture that repeats.
+/// One material of the ground: its grain, a picture that repeats, and its
+/// colour, which the picture laid once over the ground has.
 #[derive(Clone, Debug, PartialEq)]
 struct Cloth {
     picture: Arc<Picture>,
+    tones: Tones,
     /// World units one repeat of it is across.
     across: f32,
     /// The global material it is made of.
@@ -138,6 +140,9 @@ pub struct Ready {
     pairs: Vec<Pair>,
     /// By the material's place in the paint; `None` for one no triangle has.
     cloths: Vec<Option<Cloth>>,
+    /// The ground's bumps, and how many world units one repeat of them is
+    /// across.
+    relief: Option<(Arc<Picture>, f32)>,
     /// How far the furthest place is from the triangle over it.
     worst: f32,
     /// There are no sides to it: it is not the block of earth ([`gone`]).
@@ -156,13 +161,13 @@ pub fn ready(recipe: &Recipe, base: &str, disc: &Disc) -> Result<Ready> {
     let mut ready = shaped(recipe)?;
     let names: Vec<String> = ready.ground.paint().materials.iter().map(|m| m.name.clone()).collect();
     let shows = |k: usize| ready.pairs.iter().any(|p| p.contains(&k));
-    let mut shared = None;
+    let mut read = Read::default();
     let cloths = names.iter().enumerate().map(|(k, name)| match shows(k) {
-        true => cloth(name, base, disc, &mut shared).map(Some),
+        true => cloth(name, base, disc, &mut read).map(Some),
         false => Ok(None),
     });
     let cloths = cloths.collect::<Result<Vec<_>>>()?;
-    ready.cloths = cloths;
+    ready.wear(cloths);
     Ok(ready)
 }
 
@@ -234,7 +239,7 @@ fn shaped(recipe: &Recipe) -> Result<Ready> {
     }
     let (pairs, of) = settle(&pairs);
     let faces = faces.into_iter().zip(of).collect();
-    Ok(Ready { ground, faces, pairs, cloths: Vec::new(), worst: built.worst, alone: false })
+    Ok(Ready { ground, faces, pairs, cloths: Vec::new(), relief: None, worst: built.worst, alone: false })
 }
 
 /// A level's own file and the shared ones, for its faces.
@@ -259,17 +264,29 @@ fn known<T>(with: impl FnOnce(&mut Known) -> T) -> T {
     with(KNOWN.lock().unwrap_or_else(PoisonError::into_inner).get_or_insert_with(Known::new))
 }
 
-type SharedBytes = Vec<(ResourceFile, Arc<[u8]>)>;
+/// The maps of the disc that are read for one ground: each once, however many
+/// of its materials are of the same level.
+#[derive(Default)]
+struct Read {
+    levels: HashMap<String, Arc<[u8]>>,
+    shared: Option<Vec<(ResourceFile, Arc<[u8]>)>>,
+}
+
+/// `image`, a square of ground, as the cloth of `name`.
+fn woven(name: String, image: Image, across: f32, made_of: &'static str) -> Result<Cloth> {
+    let square = disc_ground::Picture { width: image.width, height: image.height, rgba: image.pixels };
+    let grain = disc_ground::grain(&square).ok_or_else(|| fail(format!("{name}: its picture is not its size")))?;
+    let image = Image { width: grain.picture.width, height: grain.picture.height, pixels: grain.picture.rgba };
+    let picture = Arc::new(Picture { name, image, cut_out: false });
+    Ok(Cloth { picture, tones: Tones(grain.tones), across, made_of })
+}
 
 /// The material `name`, from the level that has it.
-fn cloth(name: &str, base: &str, disc: &Disc, shared: &mut Option<SharedBytes>) -> Result<Cloth> {
+fn cloth(name: &str, base: &str, disc: &Disc, read: &mut Read) -> Result<Cloth> {
     let starter = Starter::builtin().map_err(fail)?;
     let shader = match starter.resolve(name).map_err(fail)? {
         Resolved::Base(shader) => shader,
-        Resolved::Dev => {
-            let picture = Picture { name: "ground_dev".into(), image: texture::ruler(), cut_out: false };
-            return Ok(Cloth { picture: Arc::new(picture), across: 1.0, made_of: made_of(None) });
-        }
+        Resolved::Dev => return woven("ground_dev".into(), texture::ruler(), 1.0, made_of(None)),
     };
     let listed = disc_ground::source(name);
     let (level, part) = match listed {
@@ -277,13 +294,20 @@ fn cloth(name: &str, base: &str, disc: &Disc, shared: &mut Option<SharedBytes>) 
         None => (starter.map_of_path(&shader).unwrap_or(base), Part::Whole),
     };
     let why = |e: &dyn std::fmt::Display| fail(format!("{name}, which {level} has: {e}"));
-    let bytes: Arc<[u8]> = disc(level).map_err(|e| why(&e))?.into();
+    let bytes = match read.levels.get(level) {
+        Some(bytes) => bytes.clone(),
+        None => {
+            let bytes: Arc<[u8]> = disc(level).map_err(|e| why(&e))?.into();
+            read.levels.insert(level.to_owned(), bytes.clone());
+            bytes
+        }
+    };
     let key = (tags::repo::sha256(&bytes[..bytes.len().min(2_048)]), name.to_owned());
     if let Some(cloth) = known(|all| all.get(&key).cloned()) {
         return Ok(cloth);
     }
     // A folder of maps may have no shared ones. What needs one says so.
-    let shared = shared.get_or_insert_with(|| {
+    let shared = read.shared.get_or_insert_with(|| {
         let read = |(stem, file): (&str, ResourceFile)| Some((file, Arc::<[u8]>::from(disc(stem).ok()?)));
         SHARED.into_iter().filter_map(read).collect()
     });
@@ -304,11 +328,8 @@ fn cloth(name: &str, base: &str, disc: &Disc, shared: &mut Option<SharedBytes>) 
     };
     let tile = found.tile(&laid, &mut decode).ok_or_else(|| why(&"a picture of it does not read"))?;
     let image = Image { width: tile.width, height: tile.height, pixels: tile.rgba };
-    let cloth = Cloth {
-        picture: Arc::new(Picture { name: format!("ground_{}", plain(name)), image, cut_out: false }),
-        across: disc_ground::TILE,
-        made_of: made_of(listed.map(|s| s.kind)),
-    };
+    let made_of = made_of(listed.map(|s| s.kind));
+    let cloth = woven(format!("ground_{}", plain(name)), image, disc_ground::TILE, made_of)?;
     known(|all| {
         if all.len() >= REMEMBERED {
             all.clear();
@@ -337,6 +358,25 @@ fn made_of(kind: Option<Kind>) -> &'static str {
 }
 
 impl Ready {
+    /// Takes `cloths` as its materials, by their places in the paint, and has
+    /// the bumps of all that repeat as the most of them do.
+    fn wear(&mut self, cloths: Vec<Option<Cloth>>) {
+        let across = cloths.iter().flatten().map(|c| c.across).fold(0.0, f32::max);
+        let alike = cloths.iter().flatten().filter(|c| c.across == across);
+        let pictures: Vec<disc_ground::Picture> = alike
+            .map(|c| {
+                let Image { width, height, pixels } = c.picture.image.clone();
+                disc_ground::Picture { width, height, rgba: pixels }
+            })
+            .collect();
+        let relief = disc_ground::relief(&pictures.iter().collect::<Vec<_>>());
+        self.relief = relief.map(|p| {
+            let image = Image { width: p.width, height: p.height, pixels: p.rgba };
+            (Arc::new(Picture { name: "ground_relief".into(), image, cut_out: false }), across)
+        });
+        self.cloths = cloths;
+    }
+
     /// `at`, whose z is its height over the ground there, in the world. A
     /// place with no ground under it stays as it is.
     pub(crate) fn over(&self, at: [f32; 3]) -> [f32; 3] {
@@ -426,18 +466,22 @@ impl Ready {
     /// `to_sun` is the unit way to the sun the map is lit by.
     pub(crate) fn dress(&self, brushed: &mut Brushed, to_sun: [f32; 3]) -> Result<()> {
         let mut ours = vec![false; brushed.materials.len()];
-        for pair in &self.pairs {
+        let tones: Vec<Option<Tones>> = self.cloths.iter().map(|c| c.as_ref().map(|c| c.tones)).collect();
+        for (pair, over) in self.pairs.iter().zip(self.ground.overs(&self.pairs, &tones)) {
             let name = over_name(*pair);
             let at = brushed.materials.iter().position(|m| matches!(m, Material::Picture(p) if p.name == name));
             let at = at.ok_or_else(|| fail(format!("the structure came back without {name}")))?;
             let [a, b] = pair.map(|k| self.cloths.get(k).and_then(Option::as_ref));
             let (Some(a), Some(b)) = (a, b) else { return Err(fail(format!("{name} has no picture"))) };
-            let over = self.ground.over(*pair);
             brushed.materials[at] = Material::Blend(Blend {
                 name,
                 over: Image { width: over.width, height: over.height, pixels: over.rgba },
                 pictures: [a.picture.clone(), b.picture.clone()],
                 times: [self.ground.repeats(a.across), self.ground.repeats(b.across)],
+                relief: self.relief.as_ref().map(|(picture, across)| Relief {
+                    picture: picture.clone(),
+                    times: self.ground.repeats(*across),
+                }),
                 made_of: a.made_of.into(),
             });
             ours[at] = true;

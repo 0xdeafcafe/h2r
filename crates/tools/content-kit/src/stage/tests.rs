@@ -1505,14 +1505,16 @@ mod brushed_parts {
 
     /// The stage's floor as open ground: two blends that share a picture.
     fn ground() -> Brushed {
-        use crate::stage::brushed::Blend;
+        use crate::stage::brushed::{Blend, Relief};
         let share = std::sync::Arc::new(picture("grass", 8));
+        let bumps = std::sync::Arc::new(picture("bumps", 8));
         let blend = |name: &str, other: &str| {
             Material::Blend(Blend {
                 name: name.into(),
                 over: picture(name, 16).image,
                 pictures: [share.clone(), std::sync::Arc::new(picture(other, 8))],
                 times: [[8, 8], [8, 4]],
+                relief: Some(Relief { picture: bumps.clone(), times: [8, 8] }),
                 made_of: "hard_metal_thin".into(),
             })
         };
@@ -1530,7 +1532,7 @@ mod brushed_parts {
         b.check().unwrap();
         let keys = Keys::new(r"scenarios\multi\stage\stage");
         let made: Vec<String> = b.made_keys(&keys).iter().map(|k| k.path.rsplit('\\').next().unwrap().to_owned()).collect();
-        assert_eq!(made, ["over_a", "over_a", "grass", "dirt", "over_b", "over_b", "rock"]);
+        assert_eq!(made, ["over_a", "over_a", "grass", "dirt", "bumps", "over_b", "over_b", "rock"]);
 
         let (mut src, mut base) = super::base::make();
         let key = TagKey::new(crate::stage::kit::STEM, h1_convert::shad::TEX_BUMP_DETAIL_BLEND_DETAIL.stem);
@@ -1540,7 +1542,7 @@ mod brushed_parts {
         base.keys.push(key);
         let r = built_on((src, base), b).unwrap();
         let bitmaps = r.timings.iter().find(|t| t.stage == "bitmaps").unwrap();
-        assert_eq!(bitmaps.count, 4 + 5, "two laid once and three that repeat, beside the stage's own");
+        assert_eq!(bitmaps.count, 4 + 6, "two laid once and four that repeat, beside the stage's own");
     }
 
     #[test]

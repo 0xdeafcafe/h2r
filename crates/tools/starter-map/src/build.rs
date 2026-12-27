@@ -274,10 +274,15 @@ pub fn build_with(
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
-    let (mut template, sky) = template.prepared(req.kind, disc)?;
-    template.cut_sky(req.kind, &req.name, disc)?;
+    let mut rows = Vec::new();
+    let (template, sky) = timing::timed(&mut rows, "prepare", || {
+        let (mut template, sky) = template.prepared(req.kind, disc)?;
+        template.cut_sky(req.kind, &req.name, disc)?;
+        Ok::<_, Error>((template, sky))
+    })?;
     let (template, sky) = (&template, &sky);
     let common = template.common(req.kind);
+    let reading = timeline::host_clock::Instant::now();
     let base_bytes = disc(common.base)
         .map_err(|e| Error::Base(format!("the base map {}: {e}", common.base)))?;
     let schema = Schema::builtin();
@@ -293,11 +298,13 @@ pub fn build_with(
     let base = Base::from_map(&mut src, common.base)?;
     let memo = content_kit::stage::memo::memo_for(id);
     let mut kept = content_kit::stage::memo::Memoised::new(&mut src, memo);
+    timing::add(&mut rows, "base", reading.elapsed().as_secs_f32(), 1);
     let mut built = build_over_with(template, req, &mut kept, &base, mesh)?;
     built.sky.clone_from(sky);
-    // The base map's read and parse are in the total, in no stage.
     let prelude = started.elapsed().as_secs_f32() - timing::sum(&built.report.timings, &["total"]);
     timing::add(&mut built.report.timings, "total", prelude.max(0.0), 0);
+    rows.append(&mut built.report.timings);
+    built.report.timings = rows;
     Ok(built)
 }
 
@@ -408,6 +415,7 @@ pub fn build_over_with(
     mesh: Option<&Mesh>,
 ) -> Result<Built> {
     let started = timeline::host_clock::Instant::now();
+    let mut rows = Vec::new();
     let kind = req.kind;
     let common = template.common(kind);
     if map_name(&req.name)? != req.name {
@@ -481,7 +489,8 @@ pub fn build_over_with(
     };
     let brushed = match (brushed, ground) {
         (Some(mut brushed), Some(ground)) => {
-            ground.dress(&mut brushed, template.to_sun()?)?;
+            let to_sun = template.to_sun()?;
+            timing::timed(&mut rows, "dress", || ground.dress(&mut brushed, to_sun))?;
             mesh_notes.push(ground.note());
             Some(brushed)
         }
@@ -642,7 +651,7 @@ pub fn build_over_with(
         Kind::Multiplayer => template.multiplayer.modes.clone(),
         Kind::Campaign => Vec::new(),
     };
-    let timings = run_timings(imported.as_ref(), &floor.report, started);
+    let timings = run_timings(rows, imported.as_ref(), &floor.report, started);
     let report = Report {
         key,
         version: crate::VERSION,
@@ -778,10 +787,18 @@ pub fn recipe(template: &Template, req: &Request) -> Result<Recipe> {
     Ok(r)
 }
 
-/// The spawn pass needs a matching starting-equipment entry before it
-/// consults the variant. Leave all five collections and the reserved sixth
-/// reference null (scnr.txt, starting_equipment).
-fn variant_loadout() -> Vec<u8> {
+/// The starting-equipment entry a multiplayer map of `template` has, for
+/// every game type: the collections it starts a player with, by their ids in
+/// the map `sc` is of, or none of them when the game type's own loadout is
+/// used (the spawn pass needs a matching entry before it looks at that).
+/// `None` when the template asks for neither. The references it does not use
+/// are null, the reserved sixth too (scnr.txt, starting_equipment).
+fn starting_equipment(template: &Template, sc: &scenario_edit::Scenario) -> Result<Option<Vec<u8>>> {
+    let mp = &template.multiplayer;
+    let starts = mp.starts()?;
+    if starts.is_empty() && !mp.variant_loadout {
+        return Ok(None);
+    }
     let def = map::scenario_layout::block(scenario_edit::BlockKind::StartingEquipment);
     let mut row = vec![0; def.stride as usize];
     for slot in 0..game_types::SLOT_COUNT {
@@ -789,7 +806,19 @@ fn variant_loadout() -> Vec<u8> {
         row[at..at + 2].copy_from_slice(&game_types::ALL.to_le_bytes());
     }
     row[0x3c..0x6c].fill(0xff);
-    row
+    for (k, key) in starts.iter().enumerate() {
+        let id = sc
+            .tags
+            .iter()
+            .filter(|(_, t)| t.group == key.group && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(&key.path)))
+            .map(|(id, _)| id.0)
+            .min()
+            .ok_or_else(|| Error::Place(format!("the built map has no itmc:{}", key.path)))?;
+        let at = 0x3c + 8 * k;
+        row[at..at + 4].copy_from_slice(&u32::from_be_bytes(key.group.0).to_le_bytes());
+        row[at + 4..at + 8].copy_from_slice(&id.to_le_bytes());
+    }
+    Ok(Some(row))
 }
 
 /// Opens `bytes` (the floor with its pieces) as a new map and places the
@@ -838,13 +867,20 @@ pub fn place(template: &Template, req: &Request, bytes: Vec<u8>) -> Result<(Sess
     }
     let r = recipe(template, req)?;
     let mut placed = recipe::build(&mut s, &r).map_err(|e| Error::Place(e.to_string()))?;
-    if req.kind == Kind::Multiplayer && template.multiplayer.variant_loadout {
+    let start = match (req.kind, s.scenario()) {
+        (Kind::Multiplayer, Some(sc)) => starting_equipment(template, sc)?,
+        _ => None,
+    };
+    if let Some(row) = start {
         // The recipe clears the base map's entries. Add our own after it.
         let kind = scenario_edit::BlockKind::StartingEquipment;
-        s.apply(scenario_edit::Command::add(kind, variant_loadout()))
+        s.apply(scenario_edit::Command::add(kind, row))
             .map_err(|e| Error::Place(format!("starting equipment: {e}")))?;
         placed.counts.insert(kind.name().into(), 1);
-        placed.done.push("starting equipment from the game variant".into());
+        placed.done.push(match template.multiplayer.starts_with.as_slice() {
+            [] => "starting equipment from the game variant".into(),
+            with => format!("starting equipment: {}", with.join(", ")),
+        });
     }
     let sc = s
         .scenario()
@@ -869,11 +905,11 @@ pub fn check(template: &Template, kind: Kind, sc: &scenario_edit::Scenario) -> R
     match kind {
         Kind::Multiplayer => {
             let mp = &template.multiplayer;
-            if mp.variant_loadout {
+            if let Some(row) = starting_equipment(template, sc)? {
                 let block = sc.block(BlockKind::StartingEquipment);
-                if block.len() != 1 || block.entry(0) != Some(variant_loadout().as_slice()) {
+                if block.len() != 1 || block.entry(0) != Some(row.as_slice()) {
                     return Err(Error::Coverage(
-                        "expected one starting-equipment entry for the game variant".into(),
+                        "expected one starting-equipment entry, as the template starts its players".into(),
                     ));
                 }
             }
@@ -1202,6 +1238,8 @@ fn rebuild(
     let (mut template, _) = template.with_sky(worn).prepared(kind, disc)?;
     template.fog = crate::fog::read(&package.dir.join("sources").join(name))?;
     template.cut_sky(kind, name, disc)?;
+    let mut rows = Vec::new();
+    timing::add(&mut rows, "prepare", started.elapsed().as_secs_f32(), 1);
     let ground = template.ground_ready()?;
 
     let had = load_placed(&package.dir, name)?;
@@ -1213,6 +1251,7 @@ fn rebuild(
     };
     let own = own_structure(change.mesh.or(loaded.as_ref()), &template)?;
 
+    let reading = timeline::host_clock::Instant::now();
     // The package's map as the user left it: the derived map's layers need
     // no disc map.
     let mut none: &[u8] = &[];
@@ -1257,6 +1296,7 @@ fn rebuild(
     let map = Map::from_reader(Cursor::new(bytes)).map_err(|e| pkg(&e))?;
     let mut src = MapSource::new(schema, map, &mut shared).map_err(base_err)?;
     let base = Base::from_map(&mut src, name)?;
+    timing::add(&mut rows, "base", reading.elapsed().as_secs_f32(), 1);
     let keys = Keys::new(&base.scenario.path);
     // A material named for a shader of the last import (an exported level
     // names them so) takes the file's picture: that shader goes with the
@@ -1297,7 +1337,8 @@ fn rebuild(
         (None, Own::Mesh(_) | Own::Ground) => unreachable!("a mesh and a ground have their scenes"),
     };
     if let Some(ground) = ground {
-        ground.dress(&mut brushed, template.to_sun()?)?;
+        let to_sun = template.to_sun()?;
+        timing::timed(&mut rows, "dress", || ground.dress(&mut brushed, to_sun))?;
     }
     let facts = Facts::read_for(&mut src, &base.globals, template.common(kind).biped)?;
     let layout = template.lit_layout(facts.player)?;
@@ -1321,7 +1362,7 @@ fn rebuild(
             sky: None,
         },
     )?;
-    let timings = run_timings(imported.as_ref(), &floor.report, started);
+    let timings = run_timings(rows, imported.as_ref(), &floor.report, started);
 
     let mesh_is = matches!(&own, Own::Mesh(mesh) if mesh.of_the_disc);
     let of_the_disc = !structures.is_empty() || template.land.is_some() || mesh_is;
@@ -1430,14 +1471,16 @@ fn own_structure(mesh: Option<&Mesh>, template: &Template) -> Result<Own> {
     Ok(Own::Brushes(Box::new(built)))
 }
 
-/// The rows of a build's `timings`: the import's, the stage's, then `total`,
-/// the wall time since `started`.
+/// The rows of a build's `timings`: its own, the import's, the stage's, then
+/// `total`, the wall time since `started`.
 fn run_timings(
+    own: Vec<Timing>,
     imported: Option<&structure_import::Report>,
     stage: &StageReport,
     started: timeline::host_clock::Instant,
 ) -> Vec<Timing> {
-    let mut rows: Vec<Timing> = imported.map(|r| r.timings.clone()).unwrap_or_default();
+    let mut rows = own;
+    rows.extend(imported.into_iter().flat_map(|r| r.timings.iter().cloned()));
     rows.extend(stage.timings.iter().cloned());
     timing::add(&mut rows, "total", started.elapsed().as_secs_f32(), 1);
     rows

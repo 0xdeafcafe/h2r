@@ -260,6 +260,11 @@ fn invented(t: &Template) -> Vec<u8> {
         set.add_tag(FourCC(g), path, TagPayload::Built(Block::zeroed(0x10)))
             .unwrap();
     }
+    for key in t.multiplayer.starts().unwrap() {
+        set.add_group(key.group, None, None);
+        set.add_tag(key.group, &key.path, TagPayload::Built(Block::zeroed(0x10)))
+            .unwrap();
+    }
     let base = set.build().unwrap().0;
     let defs = t.defs();
     if defs.is_empty() {
@@ -306,7 +311,16 @@ fn the_multiplayer_placements_start_every_mode() {
     assert_eq!(sc.block(BlockKind::StartingLocations).len(), 16);
     assert_eq!(sc.block(BlockKind::NetgameFlags).len(), t.multiplayer.flags.len());
     assert_eq!(sc.block(BlockKind::NetgameEquipment).len(), 2);
-    assert_eq!(sc.block(BlockKind::StartingEquipment).len(), 0);
+    // One start for every game type: the template's collection, as a retail
+    // map has it, or no one spawns with a gun.
+    assert_eq!(sc.block(BlockKind::StartingEquipment).len(), 1);
+    let row = sc.block(BlockKind::StartingEquipment).entry(0).unwrap();
+    assert_eq!(&row[4..12], &[12, 0, 12, 0, 12, 0, 12, 0]);
+    let gun = t.multiplayer.starts().unwrap();
+    let (id, _) = sc.tags.iter().find(|(_, tag)| tag.name.as_deref() == Some(gun[0].path.as_str())).unwrap();
+    assert_eq!(&row[0x3c..0x40], b"cmti");
+    assert_eq!(&row[0x40..0x44], &id.0.to_le_bytes());
+    assert!(row[0x44..0x6c].iter().all(|b| *b == 0xff), "the other references are null");
     Census::read(sc).unwrap().covers(&Mode::ALL).unwrap();
     // Each crate is its piece's definition, at its corner.
     let crates = placed.placed.iter().filter(|p| p.block == "crates");
@@ -319,6 +333,24 @@ fn the_multiplayer_placements_start_every_mode() {
         let team = sc.get(BlockKind::StartingLocations, i, "team").unwrap().as_int();
         assert_eq!(team, sp.team, "spawn {i}");
     }
+}
+
+/// Every multiplayer starter arms its players: from the map, as the retail
+/// ones do, or from the game type.
+#[test]
+fn every_starter_s_players_have_something_to_start_with() {
+    for (name, _) in crate::TEMPLATES {
+        let mp = Template::named(name).unwrap().multiplayer;
+        assert_ne!(mp.variant_loadout, !mp.starts().unwrap().is_empty(), "{name}");
+    }
+    let mut t = template();
+    t.multiplayer.starts_with = vec![r"a\b".into(); 2];
+    assert!(t.multiplayer.starts().is_err(), "one twice");
+    t.multiplayer.starts_with = (0..6).map(|i| format!(r"a\{i}")).collect();
+    assert!(t.multiplayer.starts().is_err(), "more than an entry holds");
+    t.multiplayer.starts_with.truncate(1);
+    t.multiplayer.variant_loadout = true;
+    assert!(t.multiplayer.starts().is_err(), "the game type's and the map's");
 }
 
 #[test]
