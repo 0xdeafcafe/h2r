@@ -73,8 +73,8 @@ A paste without readable plain text leaves the selection alone.
 `crates/apps/studio/src/web/run/events.rs` captures the three shortcuts
 before winit can cancel them. Only the trusted clipboard event runs the
 command. It finishes pending input and runs the control in an input frame
-while the browser still grants access to `clipboardData`. `web/editor.rs`
-collects Studio’s outgoing text in that frame. `web/clipboard.rs` isolates
+while the browser still grants access to `clipboardData`. `crates/apps/studio/src/web/editor.rs`
+collects Studio’s outgoing text in that frame. `crates/apps/studio/src/web/clipboard.rs` isolates
 the result so a declined copy or cut cannot publish an earlier selection.
 Buttons that only set the local clipboard stay within the page.
 
@@ -437,7 +437,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 ## Reloading the workspace
 
 Studio checkpoints the workspace in the browser's IndexedDB file store
-(`web/restart.rs`) and keeps the latest sample for a reload in the same tab.
+(`crates/apps/studio/src/web/restart.rs`) and keeps the latest sample for a reload in the same tab.
 It reuses the saved level, ordered pages, front page, pane and preview state
 when the document still matches the source. Placement keys are resolved
 against the opened level. The console records a missing document or an

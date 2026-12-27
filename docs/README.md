@@ -614,6 +614,7 @@ Dated reviews record the findings. The design pages describe how the code addres
 - [2026-11-20-architecture.md](reviews/2026-11-20-architecture.md): a read of the whole repository (recompiler, runtime, hooks, renderers, crate structure) and an ordered list of ten changes
 - [2026-11-20-vibey-lighting.md](reviews/2026-11-20-vibey-lighting.md): the Vibey lighting design against the public record of the 2003 renderer and against FrameScene: what holds, what is stale, what was missing
 - [2026-11-20-sim.md](reviews/2026-11-20-sim.md): how the Halo 2 sim works, why it is slow, and a critique of the rewrite plan
+- [2026-12-27-studio-structure.md](reviews/2026-12-27-studio-structure.md): what makes a change to ick slow to see, measured, and the order in which to split its code
 
 ## About these docs (`meta/`)
 
