@@ -684,7 +684,7 @@ impl PlayUi {
             let what = report["what"].as_str().unwrap_or("Preview");
             ui.text(format!("{what} · {state}"));
             if let Some(why) = report["why"].as_str() {
-                ui.text_wrapped(why);
+                ui.text_wrapped(crate::plain::shown(why));
             }
             if let Some(warnings) = report["warnings"].as_array() {
                 for warning in warnings.iter().filter_map(serde_json::Value::as_str) {
@@ -784,7 +784,7 @@ impl PlayUi {
                     ui.text(format!("{fps:.0} Hz · {ms:.0} ms delay{counts}"));
                 }
                 if let Some(error) = stream.error() {
-                    ui.text_colored(theme::WARN, error);
+                    ui.text_colored(theme::WARN, crate::plain::shown(&error));
                 } else if !view.paused && app.pairing.shown.as_ref().is_some_and(|s| s.stale) {
                     ui.text_disabled("Waiting for live frames");
                 }
@@ -797,7 +797,8 @@ impl PlayUi {
             }
             tips::told(ui, theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
             if !p.reload.is_empty() {
-                ui.text_colored(theme::WARN, format!("Needs Play again: {:?}", p.reload));
+                let blocks: Vec<_> = p.reload.iter().map(|kind| scenario_edit::layout::block(*kind).label.to_lowercase()).collect();
+                ui.text_colored(theme::WARN, format!("Needs Play again: {}", blocks.join(", ")));
             }
             self.grip(ui, app);
         }
@@ -852,10 +853,10 @@ impl PlayUi {
             }
         }
         match self.play.grip.outcome() {
-            Outcome::Local(why) => ui.text_disabled(format!("Not sent: {why}")),
+            Outcome::Local(why) => ui.text_disabled(format!("Not sent: {}", crate::plain::said(why))),
             Outcome::Sent => ui.text_disabled("Sent"),
             Outcome::Applied(generation) => ui.text(format!("In the game: generation {generation}")),
-            Outcome::Refused(why) => ui.text_colored(theme::WARN, why),
+            Outcome::Refused(why) => ui.text_colored(theme::WARN, crate::plain::shown(why)),
         }
     }
 

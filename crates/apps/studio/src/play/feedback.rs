@@ -50,7 +50,7 @@ impl Feedback {
     }
 
     pub(super) fn problem(&mut self, app: &mut App, why: String) {
-        self.toast(why.clone(), true, Instant::now());
+        self.toast(crate::plain::reason(&why), true, Instant::now());
         app.error(why);
     }
 

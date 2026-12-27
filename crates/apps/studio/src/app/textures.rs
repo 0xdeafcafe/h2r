@@ -1640,8 +1640,7 @@ impl App {
             .ok_or_else(|| format!("image {from} has no record"))?;
         if src.kind != tags::TextureKind::D2 {
             return Err(format!(
-                "image {from} is a {:?} image: a new image copies a 2D one",
-                src.kind
+                "image {from} is not a flat picture: a new image copies one that is"
             ));
         }
         if src.lods[0].is_none() {

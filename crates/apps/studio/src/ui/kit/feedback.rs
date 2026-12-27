@@ -8,6 +8,7 @@ use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{aside, end_at, fill, label, line, mid, text, touch};
+use crate::plain;
 use crate::theme;
 
 /// A line of progress, `width` wide: how far, or with `None` that
@@ -67,6 +68,8 @@ impl Level {
 
 /// A message in the page: its icon and one line.
 pub(crate) fn message(ui: &Ui, level: Level, words: &str, width: f32) {
+    let shown = plain::shown(words);
+    let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     icon::draw(ui, level.icon(), [x, y + 1.0]);
     let at = x + size::ICON + space::ICON;
@@ -111,6 +114,8 @@ pub(crate) enum ToastHit {
 /// is to do about it ("" for none).
 pub(crate) fn toast(ui: &Ui, id: &str, level: Level, words: &str, act: &str, does: &str) -> Option<ToastHit> {
     const H: f32 = 30.0;
+    let shown = plain::shown(words);
+    let words = &*shown;
     let [x, y] = ui.cursor_screen_pos();
     let act_id = format!("{id}-act");
     let button = Button::new(&act_id, act, does).tone(Tone::Link);
@@ -151,6 +156,8 @@ pub(crate) fn empty(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act:
 
 /// [`empty`] whose button a key presses too.
 pub(crate) fn empty_keyed(ui: &Ui, id: &str, icon: Icon, words: &str, hint: &str, act: Option<(&str, &str, Bound)>, area: [f32; 2]) -> bool {
+    let (words, hint) = (plain::shown(words), plain::shown(hint));
+    let (words, hint) = (&*words, &*hint);
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     let tall = 24.0 + space::WORD + 2.0 * size::ROW + if act.is_some() { size::BUTTON + space::WORD } else { 0.0 };

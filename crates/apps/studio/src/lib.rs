@@ -55,6 +55,7 @@ tag_defs_data::install_for_tests!(crate::install_for_tests);
 tag_defs_data::install_for_tests!();
 
 pub mod brand;
+pub mod plain;
 
 #[cfg(feature = "native")]
 pub mod ai;

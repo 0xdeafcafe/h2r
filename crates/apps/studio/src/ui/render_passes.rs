@@ -36,7 +36,7 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
     }
     if let Some(why) = play.render_passes.refusal.clone() {
         let _c = ui.push_style_color(StyleColor::Text, theme::WARN);
-        ui.text_wrapped(&why);
+        ui.text_wrapped(crate::plain::shown(&why));
     }
     let Some(answer) = play.render_passes.answer.clone() else {
         ui.text_disabled(play.render_passes.note.as_deref().unwrap_or("Waiting for the game's next frame"));

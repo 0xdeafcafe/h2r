@@ -132,9 +132,16 @@ pub struct Failed {
     pub code: Option<i64>,
     /// `method: why`.
     pub message: String,
+    /// The game took longer over it than a call waits: it is busy.
+    pub late: bool,
 }
 
 impl Failed {
+    /// Nothing is wrong: the game loads a level, and answers once it is done.
+    pub fn loading(&self) -> bool {
+        self.late || self.code == Some(agent_proto::code::LOADING)
+    }
+
     /// The game does not offer the method (another host, an older build).
     pub fn absent(&self) -> bool {
         self.code == Some(agent_proto::code::METHOD_NOT_FOUND)
@@ -418,6 +425,8 @@ pub struct SessionView {
     pub windowed: Option<bool>,
     pub footprint: Option<u64>,
     pub uptime_ms: Option<u64>,
+    /// The game has said how its code was built.
+    pub code_read: bool,
     /// `game.code`: the tier (`clang`, `fast`, `bridge`) and its build stamp.
     pub tier: Option<String>,
     pub build: Option<String>,
@@ -427,8 +436,56 @@ pub struct SessionView {
     pub players: Option<Vec<String>>,
 }
 
-/// The Session page's read.
-pub fn session_view(answers: &[Answer]) -> SessionView {
+/// The Session page's read over the last one: a call that gave nothing
+/// leaves its part as it was.
+pub fn session_view(answers: &[Answer], last: Option<SessionView>) -> SessionView {
+    let read = |method: &str| answer(answers, method).is_some();
+    let new = session_read(answers);
+    let mut view = last.unwrap_or_default();
+    let was = view.map.clone();
+    if read("session.status") {
+        view = SessionView {
+            map: new.map,
+            mode: new.mode,
+            phase: new.phase,
+            paused: new.paused,
+            tick: new.tick,
+            map_ticks: new.map_ticks,
+            present: new.present,
+            fps: new.fps,
+            protocol: new.protocol,
+            load: new.load,
+            ..view
+        };
+    } else if read("load.progress") {
+        view.load = new.load;
+    }
+    if read("load.progress") {
+        view.loads = new.loads;
+    }
+    if read("session.takeover_info") {
+        view.pid = new.pid;
+        view.windowed = new.windowed;
+    }
+    if new.footprint.is_some() {
+        view.footprint = new.footprint;
+        view.uptime_ms = new.uptime_ms;
+    }
+    if read("game.code") {
+        view.code_read = true;
+        view.tier = new.tier;
+        view.build = new.build;
+        view.background = new.background;
+    }
+    // The players of another level are not this one's.
+    if new.players.is_some() || view.load.is_some() || view.map != was {
+        view.players = new.players;
+    }
+    view
+}
+
+/// What one read of the Session page gave.
+fn session_read(answers: &[Answer]) -> SessionView {
     let text = |v: &Value| v.as_str().map(str::to_owned);
     let status = answer(answers, "session.status");
     let at = status.map(|s| &s["at"]);
@@ -460,6 +517,7 @@ pub fn session_view(answers: &[Answer]) -> SessionView {
         windowed: takeover.and_then(|t| t["window"].as_bool()),
         footprint: memory.as_ref().map(|m| m.footprint),
         uptime_ms: memory.as_ref().and_then(|m| m.uptime_ms),
+        code_read: code.is_some(),
         tier: code.and_then(|c| text(&c["tier"])),
         build: code.and_then(|c| c["stamp"].as_str().and_then(|s| s.lines().next()).map(str::to_owned)),
         background: code.and_then(|c| text(&c["background"]["state"])).filter(|s| s != "none"),
@@ -544,11 +602,19 @@ pub struct Gate {
     pub dirty: bool,
     /// When the last read with an answer came back.
     pub answered: Option<Instant>,
-    /// The calls of the last read that failed, as lines.
+    /// When the last read came back with nothing left out for a load.
+    pub whole: Option<Instant>,
+    /// The game was too busy with a level for the last read, or for a part
+    /// of it: what is shown is as it was, and nothing is wrong.
+    pub loading: bool,
+    /// The calls of the last read that gave nothing, as lines, those left
+    /// out for a load too.
     pub failures: Vec<String>,
+    /// The lines of `failures` that a load does not account for.
+    pub refused: Vec<String>,
     /// The methods the game does not offer.
     pub absent: Vec<&'static str>,
-    /// Why the last read gave nothing at all.
+    /// Why the last read gave nothing at all, unless the game was loading.
     pub failed: Option<String>,
     in_flight: Option<u64>,
     asked: Option<Instant>,
@@ -617,10 +683,10 @@ impl Conn {
     /// refusal) sets `broken`, and the next read connects again.
     pub(in crate::play) fn call(&mut self, method: &str, params: Value, broken: &mut bool) -> Result<Value, Failed> {
         self.client.call(method, params).map_err(|e| match e {
-            CallError::Rpc(e) => Failed { code: Some(e.code), message: format!("{method}: {}", e.message) },
+            CallError::Rpc(e) => Failed { code: Some(e.code), message: format!("{method}: {}", e.message), late: false },
             e => {
                 *broken = true;
-                Failed { code: None, message: format!("{method}: {e}") }
+                Failed { code: None, message: format!("{method}: {e}"), late: e.is_timeout() }
             }
         })
     }
@@ -635,7 +701,7 @@ fn serve(nonce: u64, endpoint: &Endpoint, jobs: Receiver<(u64, Job)>, done: Send
             match Conn::open(endpoint) {
                 Ok(c) => conn = Some(c),
                 Err(e) => {
-                    let answers = vec![Answer { method: "connect", result: Err(Failed { code: None, message: e }) }];
+                    let answers = vec![Answer { method: "connect", result: Err(Failed { code: None, message: e, late: false }) }];
                     if done.send(Done { nonce, id, job, answers }).is_err() {
                         return;
                     }
@@ -853,13 +919,11 @@ impl Live {
             return;
         }
         gate.in_flight = None;
-        gate.failures = done
-            .answers
-            .iter()
-            .filter_map(|a| a.result.as_ref().err())
-            .filter(|f| !f.absent() && !f.gone())
-            .map(|f| f.message.clone())
-            .collect();
+        let failures: Vec<&Failed> =
+            done.answers.iter().filter_map(|a| a.result.as_ref().err()).filter(|f| !f.absent() && !f.gone()).collect();
+        gate.loading = failures.iter().any(|f| f.loading());
+        gate.refused = failures.iter().filter(|f| !f.loading()).map(|f| f.message.clone()).collect();
+        gate.failures = failures.iter().map(|f| f.message.clone()).collect();
         gate.absent = done
             .answers
             .iter()
@@ -870,18 +934,23 @@ impl Live {
         // failed read.
         let answered = done.answers.iter().any(|a| a.result.as_ref().map_or_else(Failed::gone, |_| true));
         if !answered {
-            gate.failed = Some(if gate.failures.is_empty() {
-                format!("the game offers none of {}", gate.absent.join(", "))
+            gate.failed = if !gate.refused.is_empty() {
+                Some(gate.refused.join("; "))
+            } else if gate.loading {
+                None
             } else {
-                gate.failures.join("; ")
-            });
+                Some(format!("the game offers none of {}", gate.absent.join(", ")))
+            };
             return;
         }
         gate.failed = None;
         gate.since = None;
         gate.answered = Some(now);
+        if !gate.loading {
+            gate.whole = Some(now);
+        }
         match done.job {
-            Job::Session => self.session = Some(session_view(&done.answers)),
+            Job::Session => self.session = Some(session_view(&done.answers, self.session.take())),
             Job::Rendering => {
                 self.rendering = Some(answer(&done.answers, "host.memory.gpu").map(gpu_census).unwrap_or_default())
             }
@@ -921,6 +990,7 @@ impl Live {
             "state": self.state(which).name(),
             "age_ms": age(gate.answered),
             "in_flight": gate.in_flight(),
+            "loading": gate.loading,
             "failures": gate.failures,
             "absent": gate.absent,
             "error": gate.failed,

@@ -1160,7 +1160,7 @@ impl App {
         }
         let n = ops.len();
         let label = if n == 1 {
-            format!("paste {:?}", objects[0].block)
+            format!("paste {}", objects[0].block.noun())
         } else {
             format!("paste {n} placements")
         };
@@ -1610,10 +1610,10 @@ impl App {
             ops.push(Op::Add { block: kind, entry });
         }
         self.session
-            .apply(Command { label: format!("move {kind:?} {from} to {to}"), ops, merge: None })
+            .apply(Command { label: format!("move {} {from} to {to}", kind.noun()), ops, merge: None })
             .map_err(|e| e.to_string())?;
         self.session.select(Some((kind, to)));
-        Ok(format!("moved {kind:?} {from} to {to}"))
+        Ok(format!("moved {} {from} to {to}", kind.noun()))
     }
 
     /// Element `from` of the list at `list` takes slot `to`: one undo
@@ -1933,8 +1933,8 @@ impl App {
                 #[cfg(feature = "native")]
                 self.palette_placed(&[asset.strip_prefix("tag:").unwrap_or(asset).to_owned()]);
                 Ok(format!(
-                    "placed {name} as {kind:?} {index} at {:.2}, {:.2}, {:.2}",
-                    at[0], at[1], at[2]
+                    "placed {name} as {} {index} at {:.2}, {:.2}, {:.2}",
+                    kind.noun(), at[0], at[1], at[2]
                 ))
             }
             #[cfg(feature = "native")]

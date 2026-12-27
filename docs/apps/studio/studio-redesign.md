@@ -603,7 +603,7 @@ the end of the frame.
 
 | Rule | Where |
 |---|---|
-| An error's reason is one cleaned line of at most 160 characters; the full text stays in the Log, and the banner's fix can open it | `panel_state::plain`, `Failure::new` |
+| An error's reason is one cleaned line of at most 160 characters; the full text stays in the Log, and the banner's fix can open it. No label, status line or pane shows a system error, a debug print or the name of a call to the game: `plain` puts them in plain words and hands the raw text to the Log, and the kit's messages go through it | `plain.rs`, `panel_state::plain`, `Failure::new` |
 | A command that stops the window (open a source, open a Halo 1 source, check for problems) is held one frame behind a notice naming its step, then runs; picking a map is held the same frame, then reads on a worker while the notice shows its stage, a bar and **Cancel** ([loading.md](loading.md)) | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
 | A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
 | Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |

@@ -134,7 +134,7 @@ impl Physics {
         if !lab.live() {
             land::say(ui, Level::Info, "Play the level to see what moves in it");
         } else if let Some(note) = &lab.note {
-            land::say(ui, Level::Warning, note);
+            land::say(ui, Level::Warning, &crate::plain::told(note));
         }
     }
 

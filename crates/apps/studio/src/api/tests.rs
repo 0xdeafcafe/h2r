@@ -4974,7 +4974,7 @@ fn a_window_answers_between_frames() {
     );
     assert_eq!(
         app.log().last().unwrap().status.text(),
-        "moved NetgameFlags 0"
+        "moved netgame flag 0"
     );
 }
 

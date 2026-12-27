@@ -176,7 +176,7 @@ impl ViewportView {
             return Some("Click the level to place it · Esc cancels".into());
         }
         match (self.placing, self.placing_label) {
-            (Some((kind, _)), _) => Some(format!("Click the level to place {kind:?} · Esc cancels")),
+            (Some((kind, _)), _) => Some(format!("Click the level to place {} · Esc cancels", scenario_edit::layout::block(kind).label.to_lowercase())),
             (None, Some(label)) => Some(format!("Click the level to place {} · Esc cancels", label.text())),
             (None, None) => None,
         }

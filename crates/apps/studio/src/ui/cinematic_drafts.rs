@@ -30,7 +30,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     }
                 }
             }
-            Err(why) => ui.text_wrapped(why.to_string()),
+            Err(why) => ui.text_wrapped(crate::plain::said(&why.to_string())),
         }
     }
     if let Some(draft) = open {
@@ -66,7 +66,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                 }
             }
         }
-        Err(why) => ui.text_wrapped(why),
+        Err(why) => ui.text_wrapped(crate::plain::shown(&why)),
     }
     if let Some(span) = pick {
         let _ = app.cinematic_cue_pick(span);
@@ -104,7 +104,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
             let _ = app.cinematic_draft_compile();
         }
         if let Err(why) = &fit {
-            ui.text_colored(theme::WARN, why);
+            ui.text_colored(theme::WARN, crate::plain::shown(why));
         }
     } else {
         ui.text_disabled(
@@ -118,7 +118,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
 fn said(ui: &Ui, app: &App) {
     match &app.cinematic_drafts.said {
         Some(Ok(line)) => ui.text_disabled(line),
-        Some(Err(why)) => ui.text_colored(theme::WARN, why),
+        Some(Err(why)) => ui.text_colored(theme::WARN, crate::plain::shown(why)),
         None => {}
     }
     if let Some(why) = &app.cinematic_drafts.issue {

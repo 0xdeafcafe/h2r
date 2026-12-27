@@ -474,6 +474,7 @@ pub fn plain_failure(said: &str) -> String {
     } else if said.is_empty() {
         "The run stopped. Press Run to try again.".into()
     } else {
+        let said = crate::plain::said(said);
         let end = if said.ends_with(['.', '!', '?']) {
             ""
         } else {

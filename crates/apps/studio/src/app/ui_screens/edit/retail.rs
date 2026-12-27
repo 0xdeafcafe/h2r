@@ -119,7 +119,7 @@ impl App {
                 write.merge = merge.then(|| merge_key(tag, &w.id));
                 self.tags.write(write)?;
             }
-            other => return Err(format!("{}: not a field write ({other:?})", field.path())),
+            _ => return Err(format!("{}: not a field write", field.path())),
         }
         self.push_tag_patches();
         self.ui_retail_refresh(tag);
@@ -205,7 +205,7 @@ impl App {
         let field = retail_field(PANE, wid)?;
         match tag_api::set_field(&self.tags, tag_id, field.path(), &field.value(w.rect))? {
             TagAction::Write(w) => self.tags.write(w),
-            other => Err(format!("{}: not a field write ({other:?})", field.path())),
+            _ => Err(format!("{}: not a field write", field.path())),
         }
     }
 
