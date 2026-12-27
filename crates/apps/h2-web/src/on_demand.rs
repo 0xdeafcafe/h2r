@@ -44,6 +44,11 @@ const ROUNDS: u32 = 32;
 /// thread, and a list of thumbnails would stop it.
 const RUNS: u32 = 2;
 
+/// Turns ([`DiscBytes::take_asks`]) after which a read that nobody asked
+/// for again gives its parts up: the screen it was for is gone. It asks for
+/// them anew when somebody does.
+const LEFT: u64 = 30;
+
 /// A part of a file: the file's number, and the part's.
 type Part = (u32, u64);
 
@@ -76,6 +81,8 @@ struct Need {
     /// Whether they were asked for. They are not while other reads' take
     /// the room.
     asked: bool,
+    /// The turn it was last asked for in.
+    turn: u64,
     rounds: u32,
     /// Why they are not coming.
     failed: Option<String>,
@@ -106,6 +113,7 @@ struct State {
     queue: BTreeSet<Part>,
     flying: BTreeMap<u32, BTreeSet<Part>>,
     runs: u32,
+    turn: u64,
     /// The last number given to a read that waits, and to an ask.
     waits: u64,
 }
@@ -185,6 +193,7 @@ impl DiscBytes {
             queue: BTreeSet::new(),
             flying: BTreeMap::new(),
             runs: 0,
+            turn: 0,
             waits: 0,
         }));
         let files = (0u32..)
@@ -269,7 +278,7 @@ impl DiscBytes {
             wait.0 = None;
             return Some(Err(why));
         }
-        let need = Need { parts, asked: false, rounds: rounds + 1, failed: None };
+        let need = Need { parts, asked: false, turn: state.turn, rounds: rounds + 1, failed: None };
         let id = match &wait.0 {
             Some(pin) => pin.id,
             None => {
@@ -290,6 +299,11 @@ impl DiscBytes {
     pub fn take_asks(&self) -> Vec<Ask> {
         let mut state = lock(&self.state);
         state.runs = 0;
+        state.turn += 1;
+        let turn = state.turn;
+        for need in state.needs.values_mut() {
+            need.asked &= need.turn + LEFT >= turn;
+        }
         let mut out = Vec::new();
         while !state.queue.is_empty() {
             let mut parts = BTreeSet::new();
@@ -367,7 +381,9 @@ impl State {
     }
 
     fn standing(&mut self, id: u64) -> Standing {
-        let Some(need) = self.needs.get(&id) else { return Standing::Here(0) };
+        let turn = self.turn;
+        let Some(need) = self.needs.get_mut(&id) else { return Standing::Here(0) };
+        need.turn = turn;
         if let Some(why) = &need.failed {
             return Standing::Failed(why.clone());
         }

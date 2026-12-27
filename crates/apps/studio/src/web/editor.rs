@@ -230,6 +230,7 @@ impl Editor {
 
     /// One frame over the window from `pos`, `size` big.
     pub fn frame(&mut self, ui: &Ui, gpu: &mut Gpu<'_>, pos: [f32; 2], size: [f32; 2]) {
+        self.app.read_tables();
         if !self.app.session.is_open() {
             // What the picture of a level held goes with it.
             self.studio.picture.close(gpu);

@@ -249,7 +249,9 @@ impl WebStudio {
         self.read();
         self.switch_to = None;
         self.say(Tone::Info, format!("Opened {}: {} maps", disc.name, disc.maps.len()));
-        self.editor.start_mut().disc = Some(disc);
+        let start = self.editor.start_mut();
+        start.disc = Some(disc);
+        start.discs += 1;
         self.editor.show_home();
     }
 

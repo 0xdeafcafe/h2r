@@ -162,6 +162,28 @@ fn the_oldest_parts_go_and_none_that_is_waited_for() {
 }
 
 #[test]
+fn a_read_nobody_asks_for_any_more_leaves_its_room_and_can_come_back() {
+    let (worker, disc) = disc(8 * MIB, 16, 4 * PART);
+    let fs = fs(&disc);
+    let read = |wait: &mut Wait, at: u64| disc.read(wait, || part(&fs, "own.map", at * PART, 3 * PART as usize).unwrap());
+    let (mut left, mut next) = (Wait::default(), Wait::default());
+    assert_eq!(read(&mut left, 1), None);
+    assert_eq!(worker.serve(&disc), 1);
+    // Its screen is gone, and its place is not.
+    assert_eq!(read(&mut next, 10), None);
+    for _ in 0..LEFT {
+        assert_eq!(read(&mut next, 10), None, "the first may still be wanted");
+        worker.serve(&disc);
+    }
+    assert_eq!(read(&mut next, 10), None, "there is room, and it asks");
+    assert_eq!(worker.serve(&disc), 1);
+    assert!(matches!(read(&mut next, 10), Some(Ok(_))));
+    assert_eq!(read(&mut left, 1), None, "it asks anew");
+    assert_eq!(worker.serve(&disc), 1);
+    assert_eq!(read(&mut left, 1), Some(Ok(bytes(8 * MIB)[PART as usize..][..3 * PART as usize].to_vec())));
+}
+
+#[test]
 fn what_cannot_come_says_why() {
     let (_, disc) = disc(8 * MIB, 16, MIB);
     let fs = fs(&disc);

@@ -128,11 +128,14 @@ sequenceDiagram
 | one read's place in the queue | `h2_web::on_demand::Wait`, kept by who reads; dropping it gives its bytes up |
 | the worker's half | `h2w_files_read` (`h2_web::on_demand::read_parts`) |
 
-- The files are the map's and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`. A loose `.map` opened alone has none beside it, and a picture in one of them says so.
+- The files are the map's, the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and its `default.xbe`. A loose `.map` opened alone has none beside it, and a picture in one of them says so.
+- A screen calls the native build's own reads (`app::art_reads`): `App::art_image`, `art_mesh`, `art_look`. What runs them differs, on a worker natively and inside `DiscBytes::read` here (`app/browser/disc_reads.rs`). `App::shown_map` opens the map and its shared maps.
+- The game's own tables, which its materials and objects are drawn with, are read once from `default.xbe` (`app/browser/tables.rs`). A folder without one draws materials without them, the Log says so, and an object is drawn by Studio alone.
 - The first run goes on past the zeroes, so it finds nearly all its bytes at once. A reader whose second place is written at its first asks twice.
 - Outside `DiscBytes::read` such a read is an error that names the offset.
 - Bytes come in parts of 64 KiB and are kept up to `max_kept_bytes` (32 MiB in the 512 MiB module). The ones used longest ago go first. A read that needs more than that says so.
 - Two reads run in a frame at most, so a list of thumbnails fills in while the page answers.
+- A read that nobody asks for during 30 frames gives its bytes up, and asks for them again when somebody does.
 
 ## Saving
 
@@ -189,10 +192,9 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | The level's art | the worker's read leaves out the models, textures and light; the sky and the lit objects draw through the game's renderer ([viewport-desk.md](viewport-desk.md#the-picture)) | the level's shape in grey, with its placements, volumes and gizmo |
 | Block-out, cinematics, encounters and lighting in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Water, sky, ground, paint, building and geometry in a level | each works on the level's art or on files beside the map | the World's Select, Move, Rotate, Size, Place and Volume |
-| Pictures and sounds of a tag | the page is not sent the raw data they are made of ([viewport-desk.md](viewport-desk.md#what-the-page-is-sent)) | the form, the bytes and what uses the tag |
-| A material of the disc drawn on something | its pictures and the models are not sent | its form, nodes and code; a material of your own is drawn, its pictures grey |
-| HUD editor | its picture needs the game's textures, which the page is not sent; `hud-edit` itself builds for wasm32 | the HUD's tags |
-| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and the open map's file has only the bytes the tag and scenario documents read ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)) | their tags |
+| A picture, a model and a sound on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag |
+| HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
+| Scripts, Variants, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools | their panels are native, and some keep their work in files | their tags |
 | Game types | the script editor reads and watches files ([game-types.md](../studio/design/game-types.md)) | `h2 rules`, the VS Code extension |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
 | Packages and projects | the page has no way to put a package folder in its files | the disc's maps |

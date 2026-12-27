@@ -55,8 +55,12 @@ mod map_undo;
 pub mod material;
 pub mod mesh_tool;
 pub mod navigation;
+pub(crate) mod object_light;
+pub(crate) mod object_picture;
 pub mod package_journal;
 pub mod panes;
+pub mod pose_backdrop_gpu;
+pub mod pose_background;
 pub mod props;
 pub mod shader;
 pub mod shader_edit;
@@ -98,18 +102,20 @@ pub mod shell {
 pub(crate) mod art;
 #[path = "browser/disc.rs"]
 pub mod disc;
+#[path = "browser/disc_reads.rs"]
+pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
 #[path = "browser/links.rs"]
 pub mod links;
 #[path = "browser/materials.rs"]
 mod materials;
-#[path = "browser/object_picture.rs"]
-pub(crate) mod object_picture;
 #[path = "browser/pages.rs"]
 mod pages;
 #[path = "browser/patch_lines.rs"]
 mod patch_lines;
+#[path = "browser/tables.rs"]
+mod tables;
 
 /// What a picture for the GPU is made of.
 pub mod map_pack {
@@ -249,6 +255,8 @@ pub struct App {
     /// The materials of our own that are open.
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     pub(crate) art_reads: art_reads::ArtReads,
+    /// The game's own tables, of the open disc.
+    tables: tables::Tables,
     tag_homes: std::cell::RefCell<Option<(map::TagId, u64, Option<String>, Option<String>)>>,
     pub nav: NavHistory,
     doc_trail: navigation::DocTrail,
@@ -284,6 +292,7 @@ impl App {
             tag_run: None,
             shader_graphs: Default::default(),
             art_reads: Default::default(),
+            tables: Default::default(),
             tag_homes: Default::default(),
             nav: Default::default(),
             doc_trail: Default::default(),

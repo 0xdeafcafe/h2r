@@ -1,56 +1,65 @@
-//! What the art screens (Material, Model) read of the open map in the
-//! browser, under the names of the native build's (`app::art_reads`,
-//! `app::tag_browse`). The page has the map's tags, so what they say is read
-//! as the native build reads it; pictures and models are not sent, so each
-//! read of one says so. The page has no workers of its own: a read runs in
-//! the frame that asks for it.
+//! The open map as the page reads it for what a screen draws, under the
+//! names of the native build's (`app::tag_browse`): its own file and the
+//! disc's shared caches, with the unsaved edits of its tags laid over it. A
+//! read of them runs inside `app::art_reads`', which waits for the bytes the
+//! page has not got yet (`h2_web::on_demand`).
 
 use std::path::PathBuf;
 
 use h2_web::scenario::maps_path;
-use map::TagId;
-use native_render::gpu::Image;
+use map::{Map, MapReader, NativeMap, ResourceFile};
+use scenario_edit::geometry::SHARED_CACHES;
 
 use super::App;
-use super::art_reads::{DiscLook, Got, LookKey, MapKey};
-use super::edited_map::{AnyMap, Reader, open_edited};
-use super::graph_picture::Mesh;
-
-/// Said where a picture or a model of the disc would show.
-pub(crate) const NO_PICTURES: &str = "Not in the browser: the page has no pictures";
-pub(crate) const NO_MODELS: &str = "Not in the browser: the page has no models";
-/// Said of a material of the disc drawn on a shape.
-pub(crate) const NO_LOOK: &str = "The page is sent a map's tags without the pictures a material is drawn with";
+use super::art_reads::MapKey;
+use super::edited_map::{AnyMap, Reader, edited_reader, open_reader};
 
 /// The open map as it is now, to be opened.
 pub(crate) struct ShownMap {
     path: PathBuf,
+    /// The files its raw pointers select.
+    files: Vec<(ResourceFile, PathBuf)>,
     patches: Vec<(u32, Vec<u8>)>,
 }
 
 impl ShownMap {
-    /// The map with its tags' edits laid over it, and the files its raw
-    /// pointers select: none.
+    /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
-        let Self { path, patches } = self;
-        let name = path.display().to_string();
-        let reader = || -> Result<Reader, String> {
-            let file = hostfs::portable::File::open(&path).map_err(|e| format!("{name}: {e}"))?;
-            Ok((Box::new(file), None, name.clone()))
-        };
-        Ok((open_edited(reader, patches)?, assets::ResourceFiles::new()))
+        let ((r, region, name), files) = self.reader()?;
+        Ok((open_reader(r, region, &name)?, files))
+    }
+
+    /// The same, for the game's own loader.
+    pub(crate) fn open_native(self) -> Result<(NativeMap, assets::ResourceFiles), String> {
+        let ((r, _, name), files) = self.reader()?;
+        let r: Box<dyn MapReader> = Box::new(r);
+        Ok((Map::from_reader(r).map_err(|e| format!("{name}: {e}"))?, files))
+    }
+
+    fn reader(self) -> Result<(Reader, assets::ResourceFiles), String> {
+        let name = self.path.display().to_string();
+        let open = |path: &PathBuf| hostfs::portable::File::open(path).map_err(|e| format!("{}: {e}", path.display()));
+        let mut files = assets::ResourceFiles::new();
+        for (which, path) in &self.files {
+            let file = open(path)?;
+            let len = file.metadata().map_err(|e| format!("{}: {e}", path.display()))?.len();
+            files.set_reader(*which, file, 0, len);
+        }
+        let reader = || -> Result<Reader, String> { Ok((Box::new(open(&self.path)?), None, name.clone())) };
+        Ok((edited_reader(reader, self.patches)?, files))
     }
 }
 
 impl App {
-    /// Reads run in the frame that asks for them.
-    pub(super) fn aside(&self) -> bool {
-        false
-    }
-
     pub(crate) fn shown_map(&self) -> Result<ShownMap, String> {
         let file = self.start.file.as_deref().ok_or("no map is open")?;
-        Ok(ShownMap { path: maps_path(file), patches: self.tags.patches() })
+        let path = maps_path(file);
+        let mut files = vec![(ResourceFile::Local, path.clone())];
+        if let Some(disc) = &self.start.bytes {
+            let shared = SHARED_CACHES.iter().map(|(which, name)| (*which, format!("{name}.map")));
+            files.extend(shared.filter(|(_, name)| disc.has(name)).map(|(which, name)| (which, maps_path(&name))));
+        }
+        Ok(ShownMap { path, files, patches: self.tags.patches() })
     }
 
     pub fn open_shown_map_edited(&self) -> Result<AnyMap, String> {
@@ -61,18 +70,5 @@ impl App {
     /// the start, so it is the number of the level.
     pub(crate) fn art_map(&self) -> MapKey {
         (self.level, None)
-    }
-
-    pub(crate) fn art_image(&mut self, _path: &str) -> Option<Got<Image>> {
-        Some(Err(NO_PICTURES.to_owned()))
-    }
-
-    pub(crate) fn art_mesh(&mut self, _object: TagId) -> Option<Got<Mesh>> {
-        Some(Err(NO_MODELS.to_owned()))
-    }
-
-    /// What the tag of a material says, and that it is not drawn.
-    pub(crate) fn art_look(&mut self, &(shader, ..): &LookKey) -> Option<Got<DiscLook>> {
-        Some(Ok(DiscLook { drawn: Err(NO_LOOK.to_owned()), read: self.shader_read(shader) }))
     }
 }

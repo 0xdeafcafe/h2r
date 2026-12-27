@@ -36,6 +36,8 @@ pub enum Ask {
 #[derive(Debug, Default)]
 pub struct Start {
     pub disc: Option<Disc>,
+    /// How many were opened, so what is kept of one is not another's.
+    pub discs: u32,
     /// The disc or folder the site remembers.
     pub remembered: Option<String>,
     /// What is being read or written: its name.

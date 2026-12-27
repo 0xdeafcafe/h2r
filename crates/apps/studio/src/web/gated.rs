@@ -29,8 +29,8 @@ pub const GATED: &[Gated] = &[
         instead: "the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "Pictures and sounds of a tag",
-        why: "the page reads the map's tags, not the texture, model and sound data beside them",
+        name: "A picture, a model and a sound on their own pages",
+        why: "their editors are not built for the page yet",
         instead: "the tag's form, its bytes and what uses it",
     },
     Gated {
@@ -44,18 +44,13 @@ pub const GATED: &[Gated] = &[
         instead: "the World's Select, Move, Rotate, Size, Place and Volume",
     },
     Gated {
-        name: "A material of the disc drawn on something",
-        why: "the page has neither its pictures nor the models it is on",
-        instead: "its form, its nodes and its code; a material of your own is drawn, its pictures grey",
-    },
-    Gated {
         name: "HUD editor",
-        why: "it draws the HUD with the game's textures, which the page does not read",
+        why: "its page is not built for the browser yet",
         instead: "the HUD's tags open from the Library",
     },
     Gated {
         name: TOOLS_ROW,
-        why: "each reads the map's textures, models, animation or sound, or files on the computer, and the page has only the map's tags",
+        why: "each keeps its work in files on the computer, or its page is not built for the browser yet",
         instead: "their tags open from the Library",
     },
     Gated {
