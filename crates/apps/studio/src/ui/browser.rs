@@ -255,6 +255,16 @@ impl Studio {
                     if ended {
                         continue;
                     }
+                    // Building: an opening being added first, then the work that runs.
+                    if app.world_tool() == WorldTool::Building {
+                        if app.building.adding().is_some() {
+                            app.building.add_next(None);
+                            continue;
+                        }
+                        if app.building_stop() {
+                            continue;
+                        }
+                    }
                     if app.desk().encounter_in_hand().is_some() {
                         actions.push(Action::Encounter(EncounterAction::Select(None)));
                     } else if !app.world_tool().arranges() {

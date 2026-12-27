@@ -122,6 +122,8 @@ fn map_entries<'a>(
     entries
 }
 
+pub use super::flat_picture::picture;
+
 /// Cards by key (a map file stem, or a package directory), any case.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Cards(HashMap<String, Card>);
@@ -140,18 +142,6 @@ impl Cards {
     fn add(&mut self, key: &str, card: Card) {
         self.0.entry(key.to_ascii_lowercase()).or_insert(card);
     }
-}
-
-/// A picture from RGBA rows, `None` when empty or not `width` x `height`.
-pub fn picture(width: u32, height: u32, rgba: Vec<u8>) -> Option<Arc<Picture>> {
-    let ok = width > 0 && height > 0 && rgba.len() == (width * height * 4) as usize;
-    ok.then(|| {
-        Arc::new(Picture {
-            width,
-            height,
-            rgba,
-        })
-    })
 }
 
 /// The cards the main menu's lists give: the campaign levels, then the

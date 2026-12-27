@@ -19,13 +19,14 @@ use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans,
-    building::BuildingTool, cinematics::CinematicsTool, creatures::CreaturesTool, game_setup::GameSetup,
+    cinematics::CinematicsTool, creatures::CreaturesTool, game_setup::GameSetup,
     map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
 use crate::app::bsp_areas::BspAreas;
 use crate::app::bsp_edit::BspEdit;
 use crate::app::bsp_surgery::Surgery;
+use crate::app::building::BuildingTool;
 use crate::app::modeling::Modeling;
 use crate::app::terrain::TerrainTool;
 use crate::app::water::Water;
@@ -72,7 +73,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) water: &'a Water,
     /// Ground and Paint.
     pub(crate) terrain: &'a TerrainTool,
-    #[cfg(feature = "native")]
     pub(crate) building: &'a BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
@@ -229,7 +229,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) water: &'a mut Water,
     /// Ground and Paint.
     pub(crate) terrain: &'a mut TerrainTool,
-    #[cfg(feature = "native")]
     pub(crate) building: &'a mut BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
@@ -294,7 +293,6 @@ impl DeskMut<'_> {
             forge_mode: self.forge_mode,
             water: self.water,
             terrain: self.terrain,
-            #[cfg(feature = "native")]
             building: self.building,
             #[cfg(feature = "native")]
             place_tools: self.place_tools,

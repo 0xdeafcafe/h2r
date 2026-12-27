@@ -19,8 +19,8 @@ use super::terrain_tool::{head, off};
 use super::tools::{Pointer, Press};
 use super::world_marks::{MARK_WIDTH, Marks};
 use super::{ViewportView, snap_to_grid};
-use crate::app::blockout::axis_param;
 use crate::app::building::{BuildingTool, InHand, pulled};
+use crate::app::rays::axis_param;
 use crate::theme;
 use crate::ui::controls;
 

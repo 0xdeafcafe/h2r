@@ -7,6 +7,8 @@ use serde_json::json;
 
 use super::*;
 
+mod cutting;
+
 /// The length of a bay of [`hall`].
 const BAY: f32 = 2.5;
 

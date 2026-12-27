@@ -44,6 +44,7 @@ pub mod bsp_build;
 pub mod bsp_edit;
 pub mod bsp_surgery;
 pub mod bsp_whole;
+pub(crate) mod building;
 pub mod byte_place;
 /// What a cloud cover does to the light.
 pub mod clouds {
@@ -136,6 +137,11 @@ pub mod shared_refs;
 pub mod shortcuts;
 pub mod slug;
 pub mod string_ids;
+/// Why a building's call came to nothing.
+pub mod structure {
+    mod error;
+    pub use error::StructureError;
+}
 pub mod tag_api;
 pub mod tag_changes;
 pub mod tag_doc;
@@ -323,6 +329,8 @@ enum Steps {
     /// The rectangles of `app::water`.
     Water,
     Ground,
+    /// The building in hand.
+    Building,
     /// The level's own sky, light and water.
     Environment,
 }
@@ -347,6 +355,7 @@ pub struct App {
     pub world: world_tool::WorldState,
     /// Ground and Paint.
     pub terrain: terrain::TerrainTool,
+    pub(crate) building: building::BuildingTool,
     /// Water.
     pub water: water::Water,
     /// Light.
@@ -428,6 +437,7 @@ impl App {
             tool_options: ToolOptions::default(),
             world: Default::default(),
             terrain: Default::default(),
+            building: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
             path_tool: Default::default(),
@@ -537,12 +547,16 @@ impl App {
         if self.terrain.takes_undo() {
             chain.push(Steps::Ground);
         }
+        if self.world_tool() == world_tool::WorldTool::Building {
+            chain.push(Steps::Building);
+        }
         if self.environment_takes_undo() {
             chain.push(Steps::Environment);
         }
         chain.into_iter().find(|steps| match steps {
             Steps::Water => if undo { self.water.can_undo() } else { self.water.can_redo() },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
+            Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
             Steps::Environment => self.environment_can_undo(undo),
         })
     }
@@ -553,6 +567,11 @@ impl App {
                 self.desk_mut().water_undo_redo(undo);
             }
             Steps::Ground => self.desk_mut().terrain_undo_redo(undo),
+            Steps::Building => {
+                if let Err(why) = self.building_undo_redo(undo) {
+                    self.error(why.to_string());
+                }
+            }
             Steps::Environment => {
                 self.environment_undo_redo(undo);
             }
@@ -815,6 +834,7 @@ impl App {
             layers: &self.layers,
             filter: &self.filter,
             terrain: &self.terrain,
+            building: &self.building,
             water: &self.water,
             areas: &self.areas,
             bsp: &self.bsp,
@@ -844,6 +864,7 @@ impl App {
             filter: &self.filter,
             loaded_map: self.map.as_deref(),
             terrain: &mut self.terrain,
+            building: &mut self.building,
             water: &mut self.water,
             areas: &mut self.areas,
             bsp: &mut self.bsp,

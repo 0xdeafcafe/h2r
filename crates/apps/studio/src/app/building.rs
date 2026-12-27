@@ -3,10 +3,11 @@
 //! longer or shorter in hand, and stood in the open level.
 //!
 //! What it makes is `building_chunks`'s, off the disc through
-//! `level_read::chunks`. Everything that takes longer than a frame runs on a
-//! thread of its own, one job at a time ([`work`]); the window takes what is
-//! done in with [`App::poll_building`], and `building.*` (`api::building`)
-//! waits for it. Standing one in the level is [`stand`]'s.
+//! `level_read::chunks`. Everything that takes longer than a frame is a job of
+//! one or more steps, one job at a time ([`job`]), run on a thread of its own
+//! or, in the browser, in what a frame has over ([`work`]). The window takes
+//! what is done in with [`App::poll_building`], and `building.*`
+//! (`api::building`) waits for it. Standing one in the level is [`stand`]'s.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -14,31 +15,53 @@ use std::sync::Arc;
 use building_chunks::card::Card;
 use building_chunks::{Check, Fit, Form, Frame, Handle, Held, Kind, Made, Part, Pulls, Puts, Shape, Step, Wish, footing, outline};
 use building_kit::Style;
+use hostfs::PathExt as _;
 use level_read::chunks::Ready;
 use level_read::side_by_side;
 use scenario_edit::geometry::Vec3;
 use structure_pack::Stand;
 
 use super::App;
-use super::map_cards;
+use super::flat_picture;
 use super::map_pack::Picture;
 use super::structure::StructureError::{self, Failed, Invalid, NoDocument, Refused};
 
+/// The levels a style is made of, cut one at a time.
+#[cfg(any(test, not(feature = "native")))]
+pub(crate) mod cuts;
+mod job;
+#[cfg(feature = "native")]
+pub(crate) mod stand;
+#[cfg(not(feature = "native"))]
+#[path = "browser/building_stand.rs"]
 pub(crate) mod stand;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(feature = "native")]
+pub(crate) mod work;
+#[cfg(not(feature = "native"))]
+#[path = "browser/building_work.rs"]
 pub(crate) mod work;
 
+pub(crate) use job::Progress;
+use job::{Done, Ended, Say, Shown};
 use stand::Stood;
-use work::{Done, Progress, Say, Work};
+use work::Work;
 
 /// Buildings offered unless asked otherwise, and at most.
 pub(crate) const COUNT: usize = 12;
 pub(crate) const MOST: usize = 48;
 /// Seeds tried for them, and how many at a time between two looks at whether
 /// to go on.
-const TRIES: usize = if cfg!(test) { 96 } else { 1500 };
-const BATCH: usize = 48;
+///
+/// A page tries them one after the other in what its frames have over, so it
+/// tries fewer.
+const TRIES: usize = match (cfg!(test), cfg!(feature = "native")) {
+    (true, _) => 96,
+    (_, true) => 1500,
+    (_, false) => 480,
+};
+const BATCH: usize = if cfg!(feature = "native") { 48 } else { 1 };
 /// What fits at a handle, at most.
 const FITS: usize = 8;
 /// A card's picture, and the two of what is in hand.
@@ -157,7 +180,10 @@ enum Past {
 
 /// Whose structures a job works with.
 enum Of {
+    /// Those of a style; in the browser as many of its levels as are cut.
     Style(Style),
+    /// All of them.
+    Whole(Style),
     /// The ones a building was made of.
     Ready(Arc<Ready>),
 }
@@ -216,14 +242,17 @@ pub(crate) struct BuildingTool {
     /// The map it was stood in last.
     map: Option<String>,
     placing: Option<stand::Placing>,
+    /// The levels that are being cut for the style.
+    #[cfg(not(feature = "native"))]
+    cuts: cuts::Cuts,
 }
 
-fn picture(size: [usize; 2], pane: &building_kit::picture::Pane) -> Option<Arc<Picture>> {
-    map_cards::picture(size[0] as u32, size[1] as u32, pane.rgba())
+fn picture(size: [usize; 2], pane: &building_kit::picture::Pane) -> Shown {
+    flat_picture::picture(size[0] as u32, size[1] as u32, pane.rgba())
 }
 
 /// A card's picture: as someone who stands before it sees it.
-fn portrait(ready: &Ready, mass: &building_chunks::Mass, base: usize) -> Option<Arc<Picture>> {
+fn portrait(ready: &Ready, mass: &building_chunks::Mass, base: usize) -> Shown {
     let front = ready.styled.sources[base].front;
     picture(CARD, &Card { mass, front, colours: &ready.colours }.standing(CARD))
 }
@@ -251,6 +280,11 @@ impl InHand {
             ready: ready.clone(),
             held,
         }
+    }
+
+    /// The style and the structure it began as.
+    fn began_as(&self) -> [&str; 2] {
+        [&self.ready.style.key, &self.ready.styled.sources[self.held.base].key]
     }
 
     pub(crate) fn form(&self) -> Form {
@@ -367,6 +401,20 @@ fn kept_still(at: Stand, from: &Frame, to: &Frame) -> Stand {
 /// The way `[cos, sin]` points, in degrees.
 fn degrees([c, s]: [f32; 2]) -> f32 {
     s.atan2(c).to_degrees()
+}
+
+/// The best `count` of `made`, each with how far it turns to lie as `shape`,
+/// the building it is to have the shape of.
+fn best_of(ready: &Ready, made: Vec<Made>, shape: Option<&InHand>, count: usize) -> Vec<(Made, f32)> {
+    let Some(hand) = shape else {
+        return ready.styled.best(made, count).into_iter().map(|m| (m, 0.0)).collect();
+    };
+    let near = ready.styled.nearest(made, &Shape::new(&hand.held.mass), count).into_iter();
+    near.map(|(m, by)| {
+        let front = ready.styled.sources[m.base].front;
+        (m, degrees(front) - degrees(hand.frame.front) - degrees(by))
+    })
+    .collect()
 }
 
 /// Asks for one as large as `held`, with as many ways in.
@@ -492,8 +540,7 @@ impl BuildingTool {
     /// Puts `hand` in hand, the ghost of it where the last one was.
     fn show(&mut self, hand: Option<Arc<InHand>>) {
         if let (Some(at), Some(from), Some(to)) = (self.ghost, &self.hand, &hand)
-            && from.held.base == to.held.base
-            && Arc::ptr_eq(&from.ready, &to.ready)
+            && from.began_as() == to.began_as()
         {
             self.ghost = Some(kept_still(at, &from.frame, &to.frame));
         }
@@ -572,6 +619,27 @@ impl BuildingTool {
         }
     }
 
+    /// Another level is about to be shown, `package` when it is one, or the
+    /// same one again: the files and the numbers are the other map's.
+    pub(super) fn left(&mut self, package: Option<&str>) {
+        if package.is_some() && self.map.as_deref() == package {
+            return;
+        }
+        (self.map, self.ghost) = (package.map(str::to_owned), None);
+        (self.stood, self.carried) = (None, true);
+        self.names = Names { name: std::mem::take(&mut self.names.name), ..Names::default() };
+        for list in [&mut self.past, &mut self.undone] {
+            list.retain(|p| matches!(p, Past::Hand { .. }));
+            for past in list {
+                if let Past::Hand { names: Some(names), .. } = past {
+                    for n in names.iter_mut() {
+                        (n.file, n.stands, n.at) = (None, None, None);
+                    }
+                }
+            }
+        }
+    }
+
     fn free(&self) -> Result<(), StructureError> {
         match &self.work {
             Some(work) => Err(Refused(work.progress().said())),
@@ -600,10 +668,7 @@ impl App {
         {
             return Ok(styles.clone());
         }
-        let disc = self
-            .whole_disc()
-            .ok_or_else(|| NoDocument("buildings are made of a Halo 2 disc's own: open one, or its maps folder".into()))?;
-        let styles = level_read::chunks::styles(&disc).map_err(|e| Failed(format!("{e:#}")))?;
+        let styles = self.building_disc_styles()?;
         self.building.styles = Some((sources, styles.clone()));
         Ok(styles)
     }
@@ -633,24 +698,25 @@ impl App {
         doing: &str,
         job: impl FnOnce(&Arc<Ready>, &Say) -> Result<Done, String> + Send + 'static,
     ) -> Result<(), StructureError> {
+        let mut job = Some(job);
+        self.building_steps(of, doing, move |ready, say| job.take().map(|job| job(ready, say)))
+    }
+
+    /// The same, of a job of many steps: `job` takes the next each time it is
+    /// called, and answers what came of it all with the last.
+    fn building_steps(
+        &mut self,
+        of: Of,
+        doing: &str,
+        job: impl FnMut(&Arc<Ready>, &Say) -> Option<Result<Done, String>> + Send + 'static,
+    ) -> Result<(), StructureError> {
         self.building.free()?;
-        let (style, had) = match of {
-            Of::Ready(ready) => (ready.style.clone(), Some(ready)),
-            Of::Style(style) => {
-                let sources = self.halo2_sources();
-                let had = self.building.ready.as_ref();
-                let had = had.filter(|(of, ready)| *of == sources && ready.style.key == style.key);
-                let had = had.map(|(_, ready)| ready.clone());
-                self.building.style = Some(style.key.clone());
-                (style, had)
-            }
-        };
-        let disc = match had {
-            Some(_) => None,
-            None => Some(self.whole_disc().ok_or_else(|| NoDocument("open your Halo 2 disc first".into()))?),
-        };
+        if let Of::Style(style) | Of::Whole(style) = &of {
+            self.building.style = Some(style.key.clone());
+        }
+        let work = self.building_start(of, doing, Box::new(job))?;
         self.building.problem = None;
-        self.building.work = Some(work::start(style, had, disc, doing, job).map_err(Failed)?);
+        self.building.work = Some(work);
         Ok(())
     }
 
@@ -678,16 +744,17 @@ impl App {
             Some((.., ready)) => Of::Ready(ready.clone()),
             None => Of::Style(self.building_style(style)?),
         };
-        self.building_work(of, "Making buildings", move |ready, say| {
-            // The window and the game go on meanwhile.
-            let at_once = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).max(1);
-            let first = ask.seed.wrapping_mul(TRIES as u64).wrapping_add(1);
-            let wish = shape.as_ref().map_or(ask.wish, |hand| as_large(&hand.held));
-            let (mut good, mut tried) = (Vec::new(), 0);
-            while tried < TRIES {
-                if say.stopped() {
-                    return Ok(Done::Stopped);
-                }
+        // The window and the game go on meanwhile.
+        let at_once = std::thread::available_parallelism().map_or(2, |n| n.get() / 2).max(1);
+        let first = ask.seed.wrapping_mul(TRIES as u64).wrapping_add(1);
+        let wish = shape.as_ref().map_or(ask.wish, |hand| as_large(&hand.held));
+        let (mut good, mut tried) = (Vec::new(), 0);
+        let (mut best, mut pictures) = (None::<Vec<(Made, f32)>>, Vec::new());
+        self.building_steps(of, "Making buildings", move |ready, say| {
+            if say.stopped() {
+                return Some(Ok(Done::Stopped));
+            }
+            if tried < TRIES {
                 say.at(tried, TRIES);
                 let (from, count) = (first.wrapping_add(tried as u64), BATCH.min(TRIES - tried));
                 let made = match &like {
@@ -696,21 +763,20 @@ impl App {
                 };
                 good.extend(made.into_iter().filter_map(Result::ok));
                 tried += count;
+                return None;
             }
-            let best: Vec<(Made, f32)> = match &shape {
-                None => ready.styled.best(good, ask.count).into_iter().map(|m| (m, 0.0)).collect(),
-                Some(hand) => {
-                    let near = ready.styled.nearest(good, &Shape::new(&hand.held.mass), ask.count).into_iter();
-                    near.map(|(m, by)| {
-                        let front = ready.styled.sources[m.base].front;
-                        (m, degrees(front) - degrees(hand.frame.front) - degrees(by))
-                    })
-                    .collect()
-                }
-            };
-            let pictures = side_by_side(at_once, best.len(), |i| portrait(ready, &best[i].0.mass, best[i].0.base));
-            let cards = best.into_iter().zip(pictures).map(|((made, turn), picture)| (made, picture, turn)).collect();
-            Ok(Done::Offer { ready: ready.clone(), seed: ask.seed, tried, cards, shape })
+            let best = best.get_or_insert_with(|| best_of(ready, std::mem::take(&mut good), shape.as_deref(), ask.count));
+            if pictures.len() < best.len() {
+                let (from, count) = (pictures.len(), BATCH.min(best.len() - pictures.len()));
+                pictures.extend(side_by_side(at_once, count, |i| {
+                    let (made, _) = &best[from + i];
+                    portrait(ready, &made.mass, made.base)
+                }));
+                return None;
+            }
+            let cards = std::mem::take(best).into_iter().zip(std::mem::take(&mut pictures));
+            let cards = cards.map(|((made, turn), picture)| (made, picture, turn)).collect();
+            Some(Ok(Done::Offer { ready: ready.clone(), seed: ask.seed, tried, cards, shape: shape.clone() }))
         })
     }
 
@@ -748,7 +814,7 @@ impl App {
         let style = self.building_style(Some(&form.style))?;
         let standing = self.building_standing(name, &form);
         let name = name.to_owned();
-        self.building_work(Of::Style(style), "Opening the building", move |ready, _| {
+        self.building_work(Of::Whole(style), "Opening the building", move |ready, _| {
             let held = ready.styled.hold_form(&form).map_err(|e| e.to_string())?;
             Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), file: Some(name.clone()), name, standing })
         })
@@ -867,49 +933,13 @@ impl App {
     }
 
     /// Takes a finished job in, each frame.
-    pub(super) fn poll_building(&mut self) {
+    pub(crate) fn poll_building(&mut self) {
         self.follow_standing();
-        let ended = self.building.work.as_mut().and_then(Work::ended);
+        let ended = self.building_turn();
         self.building_ended(ended);
     }
 
-    /// The building in hand was moved or taken away as a structure is, with
-    /// the arrow tools or `structure.place`: the ghost goes with it, and one
-    /// that is gone is no longer the map's.
-    fn follow_standing(&mut self) {
-        if self.building.is_busy() {
-            return;
-        }
-        let Some(id) = self.building.names.stands else {
-            self.building.seen = None;
-            return;
-        };
-        let now = self.standing.get(id).map(|p| p.stand());
-        let was = self.building.seen.filter(|(of, _)| *of == id).map(|(_, at)| at);
-        self.building.seen = now.map(|at| (id, at));
-        let (Some(was), true) = (was, was != now) else { return };
-        let tool = &mut self.building;
-        match now {
-            Some(at) => {
-                if tool.ghost == Some(was) {
-                    tool.ghost = Some(at);
-                }
-                if let Some((_, stood)) = &mut tool.stood {
-                    *stood = at;
-                }
-            }
-            None => (tool.names.stands, tool.stood) = (None, None),
-        }
-    }
-
-    /// Waits up to `long` for the job that runs. False while it still does.
-    pub(crate) fn wait_building(&mut self, long: std::time::Duration) -> bool {
-        let ended = self.building.work.as_mut().and_then(|w| w.wait(long));
-        self.building_ended(ended);
-        self.building.work.is_none()
-    }
-
-    fn building_ended(&mut self, ended: Option<work::Ended>) {
+    fn building_ended(&mut self, ended: Option<Ended>) {
         let Some((ready, ended)) = ended else { return };
         self.building.work = None;
         if let Some(ready) = ready {
@@ -925,16 +955,27 @@ impl App {
     }
 
     /// The folder of the open package's building files.
+    #[cfg(feature = "native")]
     fn building_dir(&self) -> Result<PathBuf, StructureError> {
         let name = self.opened_package().ok_or_else(|| NoDocument("no package is open to keep a building in".into()))?;
         Ok(self.structure_package_dir(name)?.join("sources").join(name))
     }
 
+    /// The folder of the open map's building files: Unsorted's, beside its
+    /// ground.
+    #[cfg(not(feature = "native"))]
+    fn building_dir(&self) -> Result<PathBuf, StructureError> {
+        use super::{package_doc, patch_store::SCRATCH};
+        let map = self.session.map_name().ok_or_else(|| NoDocument("no level is open to keep a building of".into()))?;
+        let dir = package_doc::local_dir(&self.data_root(), SCRATCH).map_err(|e| NoDocument(e.to_string()))?;
+        Ok(dir.join("sources").join(map))
+    }
+
     /// The buildings the open package has, by name.
     pub(crate) fn building_files(&self) -> Vec<String> {
         let Ok(dir) = self.building_dir() else { return Vec::new() };
-        let read = std::fs::read_dir(dir).into_iter().flatten().flatten();
-        let name = |e: std::fs::DirEntry| Some(e.file_name().to_str()?.strip_suffix(SUFFIX)?.to_owned());
+        let read = hostfs::read_dir(dir).into_iter().flatten().flatten();
+        let name = |e: hostfs::DirEntry| Some(e.file_name().to_str()?.strip_suffix(SUFFIX)?.to_owned());
         let mut out: Vec<String> = read.filter_map(name).collect();
         out.sort_unstable();
         out
@@ -946,20 +987,9 @@ impl App {
             return Err(Invalid(format!("file: {name:?} is not a building's name")));
         }
         let at = self.building_dir()?.join(format!("{name}{SUFFIX}"));
-        let text = std::fs::read_to_string(&at).map_err(|e| NoDocument(format!("{}: {e}", at.display())))?;
+        let text = hostfs::read_to_string(&at).map_err(|e| NoDocument(format!("{}: {e}", at.display())))?;
         let form = Form::parse(&text).map_err(|e| Failed(format!("{}: {e}", at.display())))?;
         Ok((at, form))
-    }
-
-    /// Where the open map has the building of the file `name`, the first of
-    /// them. `form` is what the file says.
-    fn building_standing(&self, name: &str, form: &Form) -> Option<Standing> {
-        let placed = self.structures_placed(self.opened_package()?).ok()?;
-        let file = format!("{name}{SUFFIX}");
-        let is_of = |key: &str| placed.building(key).is_some_and(|b| b.file == file);
-        let one = placed.placed.iter().find(|p| is_of(&p.key))?;
-        let as_is = key_of(name, form).is_ok_and(|key| key == one.key);
-        Some(Standing { id: one.id, at: one.stand(), as_is })
     }
 
     /// A name no building of the open package has.
@@ -984,23 +1014,20 @@ impl App {
         if !is_name(&name) {
             return Err(Invalid(format!("name: small letters, digits and dashes, not {name:?}")));
         }
+        // Unsorted is made by its first file.
+        #[cfg(not(feature = "native"))]
+        self.save_package(None).map_err(Failed)?;
         let dir = self.building_dir()?;
         let at = dir.join(format!("{name}{SUFFIX}"));
-        if at.exists() && !replace && self.building.names.file.as_ref() != Some(&name) {
+        if at.fs_exists() && !replace && self.building.names.file.as_ref() != Some(&name) {
             return Err(Refused(format!("the map has a building {name} already: give another name, or replace it")));
         }
         let text = hand.form().to_yaml().map_err(|e| Failed(e.to_string()))?;
-        std::fs::create_dir_all(&dir)
+        hostfs::create_dir_all(&dir)
             .and_then(|()| content::store::write_atomic(&at, text.as_bytes()))
             .map_err(|e| Failed(format!("{}: {e}", at.display())))?;
         self.building.names.file = Some(name.clone());
         self.building.names.name = name;
         Ok(at)
     }
-}
-
-/// What the geometry of a building is kept under: its name, and what its file
-/// says.
-fn key_of(name: &str, form: &Form) -> Result<String, StructureError> {
-    level_read::cutter::building_key(name, form).map_err(|e| Failed(e.to_string()))
 }
