@@ -1348,6 +1348,7 @@ pub struct App {
     pub(crate) other_games: other_games::OtherGames,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    pub(crate) upscale: crate::upscale::Upscale,
     /// The ready-made structures of the open map, moved by hand.
     pub(crate) standing: standing::Standing,
     /// The open level's picture as the game lists it.
@@ -1799,6 +1800,7 @@ impl App {
             other_games: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
+            upscale: crate::upscale::Upscale::at(content::store::default_data_root()),
             standing: Default::default(),
             map_picture: Default::default(),
             thing_pictures: Default::default(),
@@ -1928,6 +1930,7 @@ impl App {
     /// Packages are saved to and listed from `<root>/maps`, and variants
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
+        self.upscale = crate::upscale::Upscale::at(root.clone());
         self.favourites = favourites::Favourites::at(root.clone());
         self.assistants = assistants::Assistants::at(&root);
         self.palettes = palettes::Palettes::at(&root);

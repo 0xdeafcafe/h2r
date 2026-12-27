@@ -58,6 +58,7 @@ const SCOPES: [(LibraryScope, &str); 3] = [(LibraryScope::Scenario, "This map"),
 
 #[derive(Default)]
 pub(super) struct Library {
+    larger: bool,
     /// Pieces are in front, not the tags.
     #[cfg(feature = "native")]
     pieces: bool,
@@ -93,6 +94,20 @@ impl SharedPane for Library {
         interact::panel(ui, interact::Panel::Library);
         cx.app.frame.library.inside = cx.focused;
         let find = interact::find_asked(interact::Panel::Library);
+        if find || cx.app.frame.library.focus || cx.app.world.pieces_asked { self.larger = false; }
+        let (words, help) = if self.larger { ("Back to Library", "Show the list of tags and pieces") }
+            else { ("Larger pictures", "Make larger textures on this computer") };
+        if crate::ui::kit::button::Button::new("larger-pictures", words, help).width(cx.room[0]).show(ui) {
+            self.larger = !self.larger;
+        }
+        let height = (cx.room[1] - size::BUTTON - space::WORD).max(1.0);
+        if self.larger {
+            crate::ui::kit::touch::scroll(ui, "larger-controls", [cx.room[0], height], || {
+                crate::upscale::panel(ui, cx.app, (cx.room[0] - 2.0 * space::WORD - size::ICON).max(1.0));
+            });
+            return;
+        }
+        let old_height = std::mem::replace(&mut cx.room[1], height);
         #[cfg(feature = "native")]
         self.sides(cx, find);
         // The browser lists no pieces: Place has its new entries, and a tag
@@ -110,6 +125,7 @@ impl SharedPane for Library {
             });
             library::pane(ui, cx.app, &mut cx.studio.library, cx.actions);
         }
+        cx.room[1] = old_height;
     }
 }
 

@@ -819,6 +819,7 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The picture that is painted.
     pub(crate) pixels: pixels::Pixels,
+    pub(crate) upscale: crate::upscale::Upscale,
     pub(crate) picture_material: picture_material::PictureMaterial,
     /// The clips that are open, and what the Clip page shows of them.
     pub(crate) anim: anim::Anim,
@@ -982,6 +983,7 @@ impl App {
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
+            upscale: Default::default(),
             picture_material: Default::default(),
             anim: Default::default(),
             pose: pose::PoseStudio::for_previews(),

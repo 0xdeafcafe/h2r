@@ -55,6 +55,11 @@ tag_defs_data::install_for_tests!(crate::install_for_tests);
 tag_defs_data::install_for_tests!();
 
 pub mod brand;
+#[cfg(feature = "native")]
+mod upscale;
+#[cfg(all(feature = "web", not(any(feature = "native", test))))]
+#[path = "upscale_web.rs"]
+mod upscale;
 pub mod plain;
 
 #[cfg(feature = "native")]
