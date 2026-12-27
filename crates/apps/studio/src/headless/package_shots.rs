@@ -32,7 +32,7 @@ pub(super) fn click(h: &mut Headless, app: &mut App, target: &str) {
 
 /// The fixtures' weapon page in front, with an unsaved change, and three
 /// packages besides Unsorted, `reach-br` the working one.
-fn weapon_app(dir: &std::path::Path) -> App {
+pub(super) fn weapon_app(dir: &std::path::Path) -> App {
     let (app, ..) = crate::app::tag_tests::app(dir);
     let data = app.data_root();
     for (id, name) in [("lockout-night", "Lockout night"), ("ui-tweaks", "UI tweaks"), ("reach-br", "Reach BR")] {
@@ -44,7 +44,7 @@ fn weapon_app(dir: &std::path::Path) -> App {
     app
 }
 
-fn open_weapon(h: &mut Headless, app: &mut App) {
+pub(super) fn open_weapon(h: &mut Headless, app: &mut App) {
     app.frame.world_beside = Some(false);
     let id = crate::app::tag_tests::weap_id();
     let address = app.tag_address(id).expect("the weapon");
@@ -62,7 +62,7 @@ pub(super) fn label_of(h: &Headless, id: &str) -> String {
     h.scene.items.iter().find(|i| i.label.ends_with(id)).map(|i| i.label.clone()).unwrap_or_else(|| panic!("no item {id}"))
 }
 
-fn dirty(app: &mut App) {
+pub(super) fn dirty(app: &mut App) {
     app.dispatch(Action::Tag(TagAction::Write(TagWrite {
         tag: crate::app::tag_tests::weap_id(),
         address: crate::app::tag_tests::WEAP,

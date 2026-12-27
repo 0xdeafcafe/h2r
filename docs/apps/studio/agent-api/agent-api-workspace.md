@@ -720,7 +720,7 @@ changes join (the edit target, else `scratch`). Code: `api/changes.rs`.
 | `change.list` | `{package?, by?, tag?}`: `by` an author, or `agents` for every author but `owner`; `tag` a `<group>:<path>` | `{package, changes: [{id, name, at, by, reverts?, moved_from?, moved_to?, keys, files, count}], total}`, newest first, no rows; none for a package with no journal |
 | `change.read` | `{id, package?}` | `{package, change}`: the list's fields and `rows` |
 | `change.rename` | `{id, name, package?}`: one line, at most 200 characters | `{package, change}` |
-| `change.revert` | `{id, package?}` | `{package, reverted, change}`: the new change, `Reverted "<name>"`, whose `reverts` is `id` |
+| `change.revert` | `{id, package?}`, or `{value, package?}` | `{package, reverted, change}`: the new change, `Reverted "<name>"`, whose `reverts` is `id`. With `value` (`p-0001/0`, from `change.page`) that one value is the game's own again, and the rest of its patch stays |
 
 A row is one of:
 
@@ -739,7 +739,8 @@ first`), or the place no longer holds what the change left. `tag.save`
 answers `change: {package, id, name}` for the change it recorded, null when
 it wrote nothing.
 
-The [Changes page](../design/changes.md) without the window
+A [package's page](../design/package.md) and the
+[Changes page](../design/changes.md) without the window
 (`api/change_rows.rs`, `api/change_page.rs`). A row there is a patch
 (`p-0001`) or an item no patch lowers to (`item:<source>`).
 
@@ -747,7 +748,7 @@ The [Changes page](../design/changes.md) without the window
 |---|---|---|
 | `change.rows` | `{package?}` | `{package, name, tags: [{tag, name, on, rows: [{row, what, reach, on}]}], items: [{row, kind, name, maps}]}`: the working package's rows, else `package`'s |
 | `change.move` | `{from, to?, new_name?, rows}` | `{from, to, rows, patches, left: [{row, why}]}`: the rows leave `from` and join `to`, or a package made from `new_name` (`App::move_rows`); a row that cannot move is left with why, and the rest move. Both packages say the move in the Log |
-| `change.page` | `{package?, view?, find?, by?, pick?, entry?}` | What the page shows, after setting what is given: `view` is `changes`, `history` or `levels`, `by` is `anyone`, `you` or `agents`, `pick` the rows picked and `entry` the save that is open (`""` for none). Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
+| `change.page` | `{package?, view?, list?, find?, by?, pick?, thing?, entry?}` | What the page shows, after setting what is given: `view` is `changes`, `levels`, `history` (the Changes page alone) or `files` (a package's own page alone), `list` rows in place of cards, `by` is `anyone`, `you` or `agents`, `pick` the rows picked, `thing` the card picked and `entry` the save that is open (`""` for none). While a package's own page is in front, that package is the one shown. `things` are the cards: `{thing, name, kind, rows, values: [{value, name, game, package, fixed}], picture}`, where `fixed` says why a value goes only with its change and `picture` is `none`, `coming`, `ready`, `same` or why there is none. Each row has what it `sets` (`{words, path, game, package}`), the packages that set the same field (`over`, `wins`), the levels that skip it with why (`skipped`) and whether it `waits` for a reload; `entries` is the history |
 | `change.disc` | `{package?, level?}` | `{package, tree, off, errors, levels: [{level, fields, others, skipped}]}`: what each level gets of the package and what it skips. Without the tag tree (`tree` false) only the levels that are known are listed |
 
 

@@ -487,7 +487,8 @@ shows the manifest, credit, lock and items. An item opens through the same
 `item:` route as its Browser row. Local packages can be renamed and set as
 the edit target.
 
-[Package](design/package.md) is its page: the items as pictures by kind, its
+[Package](design/package.md) is its page: what it changes in the game, thing
+by thing, before and after, the levels it reaches, what it is made of, its
 picture and words, its marks, **Send to a game**, **Share** and **Export**.
 
 **New package...** in the Packages root or the toolbar's **Saves to** list creates

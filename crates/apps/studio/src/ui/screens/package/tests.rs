@@ -2,6 +2,7 @@
 //! press and a typed word do.
 
 use super::*;
+use crate::app::changes_rows::RowKey;
 use crate::app::package_share::tests::{EDIT_ITEM, package};
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
@@ -18,7 +19,7 @@ fn press(h: &mut Headless, app: &mut App, part: &str, button: Button) {
     frames(h, app, 3);
 }
 
-/// `test` on the page of the package `mine`, which holds one tag's changes.
+/// `test` on what the package `mine` is made of, which is one tag's file.
 fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
@@ -29,7 +30,114 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
     app.set_data_root(data);
     app.dispatch(Action::OpenAsset { asset: "package:mine".into(), map: None });
     frames(&mut h, &mut app, 4);
+    app.changes_page.view = View::Files;
+    frames(&mut h, &mut app, 2);
     test(&mut h, &mut app);
+}
+
+/// `test` on what Unsorted changes: a tag twice, and a script. Saves go to
+/// `br`.
+fn changed(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let t = crate::app::graph::tests::Temp::new(name);
+    let mut app = crate::headless::package_shots::changes_app(&t);
+    app.dispatch(Action::OpenAsset { asset: format!("package:{SCRATCH}"), map: None });
+    frames(&mut h, &mut app, 4);
+    test(&mut h, &mut app);
+}
+
+fn key(h: &mut Headless, app: &mut App, key: Key) {
+    h.step(app, &Step::Key(key, 1)).unwrap();
+    frames(h, app, 3);
+}
+
+/// The card of the thing whose first change is `row`.
+fn card(app: &App, row: &str) -> String {
+    let at = app.past.holds.things().iter().position(|h| h.keys[0] == RowKey::parse(row));
+    format!("changes-cards>###changes-card-{}", at.unwrap_or_else(|| panic!("nothing is changed by {row}")))
+}
+
+#[test]
+fn it_opens_on_what_it_changes_and_a_card_shows_before_and_after() {
+    changed("package-changes", |h, app| {
+        let tag = card(app, "p-0001");
+        let script = card(app, "item:rules/slayer_pro.rules");
+        for part in [
+            "win:pane-package-packages",
+            "win:pane-package-compare",
+            "##changes-view-2",
+            "##changes-past",
+            "pane-package-about>##package-name",
+            &tag,
+            &script,
+        ] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        press(h, app, &tag, Button::Left);
+        let picked: Vec<String> = app.changes_page.picked().iter().map(RowKey::word).collect();
+        assert_eq!(picked, ["p-0001", "p-0002"], "a thing is all that changes it");
+        assert!(h.scene.find("pane-package-compare>###history-value-0").is_ok(), "its values stand under it");
+        assert!(h.scene.find("pane-package-about>##package-name").is_err(), "the pane is of what is picked");
+        press(h, app, &script, Button::Left);
+        assert_eq!(app.changes_page.picked().len(), 1);
+        assert!(h.scene.find("win:history-text").is_ok(), "its lines, though the game has none");
+        key(h, app, Key::Escape);
+        assert!(app.changes_page.picked().is_empty());
+        assert!(h.scene.find("pane-package-about>##package-name").is_ok(), "it is of the package again");
+    });
+}
+
+#[test]
+fn one_value_goes_back_to_the_games_own_and_its_change_with_it() {
+    changed("package-value-back", |h, app| {
+        let tag = card(app, "p-0001");
+        press(h, app, &tag, Button::Left);
+        press(h, app, "pane-package-compare>###history-value-0", Button::Left);
+        let left = app.patches_read(SCRATCH).unwrap();
+        assert_eq!(left.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["p-0002"]);
+        assert_eq!(app.changes_page.picked().len(), 1, "what is left of it is still the one in front");
+    });
+}
+
+#[test]
+fn the_keys_go_from_card_to_card_and_turn_off_move_and_change_the_view() {
+    changed("package-card-keys", |h, app| {
+        let script = card(app, "item:rules/slayer_pro.rules");
+        press(h, app, &script, Button::Left);
+        let first = app.changes_front().expect("the card pressed");
+        key(h, app, Key::DownArrow);
+        assert_ne!(app.changes_front(), Some(first), "the next group's");
+        key(h, app, Key::UpArrow);
+        assert_eq!(app.changes_front(), Some(first));
+        let tag = card(app, "p-0001");
+        press(h, app, &tag, Button::Left);
+        key(h, app, Key::O);
+        assert!(app.patches_read(SCRATCH).unwrap().iter().all(|p| !p.on), "all of it is off");
+        key(h, app, Key::O);
+        key(h, app, Key::M);
+        press(h, app, "##changes-move-to-lockout-night", Button::Left);
+        press(h, app, "##changes-move-ok", Button::Left);
+        assert_eq!(app.patches_read("lockout-night").unwrap().len(), 2);
+        key(h, app, Key::Key4);
+        assert_eq!(app.changes_page.view, View::Files);
+        assert!(h.scene.find("screen-package>###package-item-0").is_ok(), "each item, by its kind");
+        key(h, app, Key::Key1);
+        assert_eq!(app.changes_page.view, View::Changes);
+        press(h, app, "##changes-list", Button::Left);
+        assert!(h.scene.find("changes-table>##changes-row-item:rules/slayer_pro.rules").is_ok(), "rows in place of cards");
+    });
+}
+
+#[test]
+fn another_package_and_its_history_are_a_press_away() {
+    changed("package-to-another", |h, app| {
+        press(h, app, "changes-packs>##changes-pack-br", Button::Left);
+        assert_eq!((app.package_document.id(), app.changes_package().as_str()), (Some("br"), "br"));
+        press(h, app, "##changes-past", Button::Left);
+        assert_eq!(app.front_page(), Page::Link(crate::app::shell::LinkPage::History));
+        assert_eq!(app.past.page.filter.package.as_deref(), Some("Reach BR"));
+    });
 }
 
 #[test]
@@ -122,7 +230,8 @@ fn the_package_saves_go_to_stands_beside_a_document() {
         frames(h, app, 2);
         h.studio.shell.pick("package");
         frames(h, app, 3);
-        assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-package-package")), "its own page has no second one");
+        let second = |name: &str| name.contains("pane-package-package") && !name.contains("pane-package-packages");
+        assert!(!h.scene.windows.iter().any(|w| second(&w.name)), "its own page has no second one");
 
         app.open_page("strings").unwrap();
         frames(h, app, 3);

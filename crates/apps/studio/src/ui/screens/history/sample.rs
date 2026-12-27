@@ -7,7 +7,8 @@ use std::sync::Arc;
 use resvg::{tiny_skia, usvg};
 
 use crate::app::map_pack::Picture;
-use crate::app::past::{Art, Book, Choice, Clash, Detail, Drawing, Entry, Kind, Moved, Past, Sides, Stands, TextRow, Thing, Value, Wave, Who};
+use crate::app::changes_rows::RowKey;
+use crate::app::past::{Art, Book, Choice, Clash, Detail, Drawing, Entry, Hold, Kind, Moved, Past, Sides, Stands, TextRow, Thing, Value, Wave, Who};
 
 const LAND: &str = include_str!("samples/land.svg");
 const RIFLE: &str = include_str!("samples/rifle.svg");
@@ -281,6 +282,31 @@ fn past(entries: Vec<Entry>, details: &[(&str, Detail)], picked: &str) -> Past {
     past.details = details.iter().map(|(key, detail)| ((*key).to_owned(), Arc::new(detail.clone()))).collect();
     past.pick(Some(picked.to_owned()));
     past
+}
+
+/// The item of [`holds`] that is a file.
+pub(crate) const RULES: &str = "rules/slayer_pro.rules";
+
+/// What a package changes of the game: eight things by its patches `p-0001`
+/// to `p-0008`, and a script of its own.
+pub(crate) fn holds() -> Vec<Hold> {
+    let crate_moved = Detail { things: vec![outpost().things.swap_remove(3)], ..Detail::default() };
+    let all = [hill(), night(), crate_moved, rifle(), harder(), bricks(), menu(), sound()];
+    let mut out: Vec<Hold> = Vec::new();
+    for (n, mut detail) in all.into_iter().enumerate() {
+        let key = format!("p-{:04}", n + 1);
+        let mut thing = detail.things.swap_remove(0);
+        for (line, value) in thing.values.iter_mut().enumerate() {
+            value.id = format!("{key}/{line}");
+        }
+        thing.id = format!("invented {n}");
+        thing.note = crate::app::frame::plural(thing.values.len(), "value", "values");
+        out.push(Hold { thing, keys: vec![RowKey::Patch(key)], item: None });
+    }
+    let key = RowKey::Item(RULES.into());
+    let thing = Thing { id: key.word(), ..script().things.swap_remove(0) };
+    out.push(Hold { thing, keys: vec![key], item: Some("rules".into()) });
+    out
 }
 
 /// Nothing was done yet.

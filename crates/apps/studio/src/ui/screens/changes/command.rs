@@ -120,6 +120,11 @@ impl Changes {
         let app = &mut *cx.app;
         let pkg = app.changes_package();
         let done = match ask {
+            // On a package's own page another one has its own page too.
+            Ask::Show(id) if self.own => {
+                cx.actions.push(Action::OpenAsset { asset: format!("package:{id}"), map: None });
+                Ok(())
+            }
             Ask::Show(id) => app.changes_show(&id),
             Ask::Open(key) => {
                 let opens = app.changes_opens(&key);
