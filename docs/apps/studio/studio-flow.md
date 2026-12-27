@@ -482,28 +482,10 @@ shows the manifest, credit, lock and items. An item opens through the same
 `item:` route as its Browser row. Local packages can be renamed and set as
 the edit target.
 
-Its header is the kit's page header (`controls::page_header`): the
-package's name as the one heading, a line with `package`, its id and
-origin, and **Build**, **Play**, **Publish...**, **Export...**, **Set as
-edit target** and **Rename...** in one wrapping group, each greyed with its
-reason. **Rename...** opens with the name selected and taking the keyboard;
-Enter or **Rename** writes it, Escape or **Cancel** leaves it. It changes the
-display name only, and says that the package ID stays. Under it
-the **Map** picker (its label on the picker's centre line), **Enabled**
-and **New package...**, then **Items** as a table of aligned Name and
-Kind columns, at most 760 pt wide (`ui/package.rs`).
+[Package](design/package.md) is its page: the items as pictures by kind, its
+picture and words, its marks, **Send to a game**, **Share** and **Export**.
 
-**Check**, **Build**, **Play** and **Export...** use the corresponding
-`package.*` calls. The page and the status bar say what each did in words
-(`package_doc::receipt`: "Renamed Review to ReviewUX. Package ID stays
-ux-5."); the Log keeps the reply. The toolbar's **Saves to** box names the
-working package by its display name, its tooltip adding the ID. Build takes a map of the open
-source or all applicable maps. Play takes one map and uses the paired
-game. Export creates a folder with the manifest, lock and named files.
-**Publish...** is disabled pending the Live package service (PK14 in
-[studio-redesign.md](studio-redesign.md)).
-
-**New package...** in the Packages root or the package document creates
+**New package...** in the Packages root or the toolbar's **Saves to** list creates
 a local package, makes it the edit target and opens it. Its name field has
 the keyboard and Enter creates; the ID the name makes is checked as it is
 typed (`edit_target::new_package`), and a taken one is named before
@@ -605,7 +587,7 @@ headless. S denotes under 800 lines including tests and M under 2,500.
 | FL7 (built) | **One save**: variants, scripts, playlists, animation clips and spoken lines save as items of the edit target through the header and Cmd/Ctrl+S | M | FL4 | `app/doc_save.rs`, `app/edit_target.rs`, `app/package_doc.rs`, `app/voice_batch.rs`, `ui/doc_header.rs`, `ui/anim.rs` | with a target set, saving an invented variant, script, playlist, animation and voice line each adds or updates one item of the target and writes nothing outside `<data>/packages/`; with none, each goes to Unsorted (`scratch`) and nothing asks |
 | FL8 (built) | **One undo**: the editors' own Undo buttons run `Action::UndoDoc` on the front document; the mouth curve, Modeling, Textures and Animation steps are steps of their tab | S | nothing | `app/shell.rs` (`Stack`, `undo_redo_doc`, `doc_can`), `app/tag_doc.rs` (`next_step`), `app/sound_mouth.rs`, `app/textures.rs`, `app/anim/document.rs`, `ui/sound.rs`, `ui/modeling.rs`, `ui/textures.rs`, `ui/anim/edit.rs`, `ui/inspector.rs`, `ui/scripts.rs`, `crates/tools/anim-edit` (`AnimDoc::share_steps`) | a mouth redraw and a field edit on one invented sound undo in the order made with Cmd+Z; two documents keep two stacks; no `ui/` module holds an undo button that is not `UndoDoc` |
 | FL9 (built) | **One preview**: **In game** in the header and menu, sent to the one session, with the Game panel showing the result | M | FL2 | `ui/preview_switch.rs`, `app/preview_switch.rs`, `api/preview.rs`, `play.rs`, `ui/screens/game_type/game.rs` | the button and API queue the same unsaved variant record, and the launch uses it; the fake own game receives `rules.reload` for the open script; session kinds use the plans from `game.preview {doc}` |
-| FL10 (built) | **The package document**: the manifest, the items, **Check**, **Build**, **Play**, **Publish...**, **Export...**, **Set as edit target**, **New package...**, and **Add to package** from any header | M | FL4 (built) | `ui/package.rs` (new), `app/package_doc.rs`, `ui/browser.rs`, `ui.rs` | local actions show their `package.*` replies; a new package made in the window is the edit target and is listed by `package.list`; Live publishing depends on PK14 |
+| FL10 (built) | **The package document**: the manifest, the items, **Check**, **Build**, **Play**, **Publish...**, **Export...**, **Set as edit target**, **New package...**, and **Add to package** from any header | M | FL4 (built) | `ui/screens/package/`, `app/package_doc.rs`, `ui/browser.rs`, `ui.rs` | local actions show their `package.*` replies; a new package made in the window is the edit target and is listed by `package.list`; Live publishing depends on PK14 |
 | FL11 (built) | **New from this**: **New from this...** on a Browser row and in the header (the window form of `asset.copy`), **Import sound...** (`import.sound`) and **Add model...** (`import.model`), each opening the new document | M | FL10 | `ui/browser.rs`, `ui/doc_header.rs`, `app/assets.rs`, `api/import.rs` | a weapon copied from an invented one opens as a tab marked **new in** the target and holds no bytes of its source; an imported WAV opens in the sound editor |
 | FL12 (built) | **The guide by task**: [editor-guide.md](guide/editor-guide.md) and [editor.md](editor.md) describe the header, links and the four patterns, with the three journeys as walkthroughs | S | FL5 to FL10 | `docs/apps/studio/guide/editor-guide.md`, `docs/apps/studio/editor.md`, `headless.rs` (the screenshots list) | `cargo xtask docs-check docs/editor` is clean; the screenshots regenerate from documents |
 | FL13 (built) | **Where used and Show edits**: the Browser's link views over FL1's table | S | FL1 | `app/assets/browse.rs` (new), `ui/browser.rs`, `ui/doc_header.rs`, `api/assets.rs` | on an invented map and package, `asset.where_used` on a model lists the weapon, and `asset.edits` on an edited tag lists the item and its lines; the Browser draws the same rows and **Clear** brings the list back |

@@ -20,6 +20,8 @@ mod material;
 #[cfg(feature = "native")]
 mod model;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod package;
+#[cfg(feature = "native")]
 mod parts;
 #[cfg(feature = "native")]
 mod pick;
@@ -49,6 +51,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(effect::EffectScreen::default()),
         Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
+        Box::new(package::Package::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
     ]

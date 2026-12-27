@@ -39,6 +39,8 @@ pub enum Context {
     Cinematic,
     /// The Sound screen: a sound's tracks.
     Sound,
+    /// The Package screen: what is in a package, and its words.
+    Package,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -55,7 +57,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 15] = [
+    pub const ALL: [Context; 16] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -66,6 +68,7 @@ impl Context {
         Context::Form,
         Context::Cinematic,
         Context::Sound,
+        Context::Package,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -83,6 +86,7 @@ impl Context {
             | Context::Browser
             | Context::Cinematic
             | Context::Sound
+            | Context::Package
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -124,6 +128,7 @@ impl Context {
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
+            Context::Package => "package",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -145,6 +150,7 @@ impl Context {
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
+            Context::Package => "Package",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -583,6 +589,9 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("I"), X::Sound, "Import a sound"),
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
+    // The Package screen (`ui::screens::package`).
+    over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
+    panel(key("Delete"), X::Package, "Take the item out"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

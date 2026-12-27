@@ -62,7 +62,6 @@ pub(super) struct Keys {
     pub bench: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
-    pub package: WindowKey,
     pub playlists: ToolWindows,
     pub screens: ToolWindows,
     pub hud: ToolWindows,
@@ -77,7 +76,6 @@ impl Keys {
     pub fn new() -> Self {
         Self {
             panels: Scope::ALL.map(Panels::new),
-            package: key("package", icon::PACKAGE, "Package"),
             scripts: key("scripts", icon::FILE, "Scripts"),
             playtest: key("playtest", icon::CROSSHAIR, "Playtests and Simulations"),
             light: key("level-light", icon::EYE, "Environment"),
@@ -138,7 +136,6 @@ mod tests {
             &keys.bench,
             &keys.cinematics,
             &keys.bytes,
-            &keys.package,
         ];
         let tools = tools.into_iter().flat_map(|t| [&t.list, &t.center, &t.inspector]);
         for key in own.into_iter().chain(tools) {

@@ -15,6 +15,7 @@ Switch: none.
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
+| [Package](package.md) | What is in a package, its words, and sharing it |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -171,7 +172,7 @@ and the file of the same name.
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
 | Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
 | Text | `text.rs` |
-| Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |
+| Package | `screens/package/`, `changes_page/*`, `patches.rs`, `history.rs` |
 | Playlists | `playlists.rs`, `playlist_table.rs` |
 | Bots and training | `playtest/*`, `simulation.rs`, `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |

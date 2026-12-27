@@ -83,7 +83,6 @@ mod palette;
 mod menu_commands;
 pub(crate) mod native_menu;
 mod history;
-mod package;
 pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
@@ -290,7 +289,6 @@ pub struct Studio {
     light: light::LightUi,
     /// The Outline lists kinds with no placement too.
     pub(crate) outline_empty: bool,
-    package: package::PackageUi,
     history: history::HistoryUi,
     /// The Problems panel's state.
     pub problems: problems::ProblemsUi,
@@ -489,7 +487,6 @@ impl Studio {
             sidebar_tags: Default::default(),
             light: light::LightUi::default(),
             outline_empty: false,
-            package: package::PackageUi::default(),
             history: history::HistoryUi::default(),
             problems: problems::ProblemsUi::default(),
             review: review::ReviewUi::default(),
@@ -869,6 +866,9 @@ impl Studio {
         }
         if screens::sound::has_keys(app) {
             return Context::Sound;
+        }
+        if screens::package::has_keys(app) {
+            return Context::Package;
         }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
