@@ -517,8 +517,8 @@ pub mod light {
     pub const HANG: f32 = 0.11;
     pub const RAG: f32 = 0.05;
     pub const FRAY: f32 = 0.55;
-    pub const LEAN: f32 = 1.0;
-    pub const CELL_PUSH: f32 = 0.25;
+    pub const LEAN: f32 = 0.5;
+    pub const CELL_PUSH: f32 = 0.18;
     pub const CELL_FINE: f32 = 1.1;
     pub const DECK_BODY: f32 = 0.65;
     /// The sky's own light about a cloud (`sky_light_at`, `ground_light_at`

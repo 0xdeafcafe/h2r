@@ -1,6 +1,6 @@
 # 2026-12-27: the cloud march, a third cheaper
 
-M1 Max, 2560x1440 (history 1280x720), the machine at a load of 64 to 130,
+M1 Max, 2560x1440 (history 1280x720), the machine at a load of 64 to 130 and more,
 `air-view` over a working copy of the shader on top of `09cf0f914d`. The
 march's own GPU milliseconds, least and median over 24 frames; the four
 passes after it take 0.5 least and 0.9 median together
@@ -8,10 +8,10 @@ passes after it take 0.5 least and 0.9 median together
 
 | View | `c98d5d5aa0` | with the changes |
 |---|---|---|
-| overhead, noon | 1.58, 1.68 | 1.09, 1.15 |
-| towards the sun, dusk | 1.61, 1.79 | 1.21, 1.62 |
-| closed deck, noon | 2.58, 2.66 | 1.73, 1.82 |
-| wide, noon | 1.86, 2.14 | 1.39, 1.52 |
+| overhead, noon | 1.58, 1.68 | 1.08, 1.40 |
+| towards the sun, dusk | 1.61, 1.79 | 1.23, 1.31 |
+| closed deck, noon | 2.58, 2.66 | 1.72, 1.81 |
+| wide, noon | 1.86, 2.14 | 1.36, 1.46 |
 
 What changed: fine steps grow by 3.5% of the distance, not 2%
 (`DT_GROWTH`); a marched texel takes 0.18 of its march, not 0.4

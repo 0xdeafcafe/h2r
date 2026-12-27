@@ -932,11 +932,11 @@ const RAG: f32 = 0.05;
 const FRAY: f32 = 0.55;
 const HOLLOW: f32 = 0.5;
 // How far the shape leans a tower's thin rim, so it is no upright wall.
-const LEAN: f32 = 1.0;
+const LEAN: f32 = 0.5;
 // The weather is looked up so far aside (shape tiles), one way and the other,
 // as the shape at CELL_FINE of its scale and level CELL_MIP says, so that no
 // cell of it has a straight side.
-const CELL_PUSH: f32 = 0.25;
+const CELL_PUSH: f32 = 0.18;
 const CELL_FINE: f32 = 1.1;
 const CELL_MIP: f32 = 1.0;
 // The sun's light over the sky's.
