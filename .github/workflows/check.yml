@@ -72,9 +72,18 @@ jobs:
           fi
           [[ $PACKAGES != - || -n $ERRORS || $EXTRA == true ]]
 
-  tests:
+  repo:
     needs: selection
-    if: inputs.packages != '-'
+    uses: ./.github/workflows/preflight.yml
+    with:
+      focused: true
+      commit: ${{ inputs.commit }}
+
+  tests:
+    needs: [repo, errors, wasm32]
+    if: >-
+      !cancelled() && inputs.packages != '-' && needs.repo.result == 'success' &&
+      (!inputs.errors || needs.errors.result == 'success') && (!inputs.wasm || needs.wasm32.result == 'success')
     uses: ./.github/workflows/tests.yml
     with:
       suite: branch
@@ -86,7 +95,7 @@ jobs:
       all: ${{ inputs.all }}
 
   errors:
-    needs: selection
+    needs: repo
     if: inputs.errors != ''
     name: All compile errors
     runs-on: ubuntu-latest
@@ -113,7 +122,7 @@ jobs:
         run: cargo check --locked --keep-going -p studio --no-default-features --features web
 
   wasm32:
-    needs: selection
+    needs: repo
     if: inputs.wasm
     uses: ./.github/workflows/wasm.yml
     with:
