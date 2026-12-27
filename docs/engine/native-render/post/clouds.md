@@ -313,6 +313,8 @@ A map's cloud layer is a tag of our own group `clds`, and its world (what the da
 
 A converted level (from the store) has its own layer: the Halo 1 import writes a `sky-clouds` document (`SkyClouds` as YAML) from the level's sky ([sky.md](../../../games/h1/assets/sky.md), "Clouds"), and the Halo 3 import one from the level's authored `[clouds]` in `content/halo3/levels/<stem>.toml`, its fallback sun the sky's ([scenario.md](../../../games/h3/scenario.md)), to `<data>/tags/<game>/levels/<stem>/clouds.yaml`. The map load takes it when the map is served from a store level's image and has no `clds` tag that reads (`game_core::sandbox::level_clouds`, `sky_tags::level_layer`). Its world is the same: the Halo 1 import writes `world.yaml` from the level's lore (`h1_convert::sky_world::WORLDS`), the Halo 3 import from the level's `[world]`, and the map load takes it when the map has no `wrld` tag that reads (`game_core::sandbox::level_world`, `sky_tags::level_world`; `render.clouds` names it under `world.source`, `level`). A store level's image is built without the content packages, so a `content/sky` tag item never reaches it; the import's files are its layer and its world.
 
+The log names each map's source once a load, at target `clouds`: `tag`, `level` or `none`, with what did not read.
+
 The renderer reads `sky_clouds::get` every frame: the layer in force with the session's `clouds.*` overrides over it.
 
 **The shaders live.** `clouds.wgsl` and `clouds_make.wgsl` saved in the render overrides folder take the build's place in the running game ([hot-iteration.md](../../../platform/hot-render/hot-iteration.md), "Native shader requests").
