@@ -472,13 +472,39 @@ A plot has one scale. Two measures are two plots, or a switch over one.
   or turned, and holds no value of its own. Tab goes to the thing and to a
   knob on each ring, and the arrows do what a drag does; Shift is finer. A
   thing that turns only some ways has only those rings (`Rig::turns`).
-- A controller works in the native build while Studio is the window in front.
-  The kit reads Dear ImGui's gamepad keys, which `src/pads.rs` fills while
-  something asks (`pads::want`). A game reads the controller itself, so while
-  one is being played on this machine the controller is the game's; one at
-  rest or paused leaves it to Studio.
+- Its dialog takes a [controller](#a-controller) from the pictures under it.
 - A changed field has a blue bar at its left and its old value after it. A
   click on the old value puts it back.
+
+### A controller
+
+One part flies every picture (`ui/kit/pad.rs`): the World, Cinematic, the
+Preview, Model, the clip and the rig, Effect, Material, Picture and Lips.
+
+| Input | Does |
+|---|---|
+| Left stick | Ahead, back and to the sides; in a picture that does not slide, nearer and further |
+| Right stick | Looks round |
+| Triggers | Down and up |
+| Bumpers | Slower and faster |
+| A, or Cross | Goes to what is picked, or shows it whole |
+
+- The picture in the part of the window with the keyboard has it, else the
+  one that had it, else the first (`pad::Turns`). None has it while a menu or
+  a dialog is open: **Steer in 3D** reads it for itself.
+- Its buttons are listed at the picture's bottom right while it is used and
+  for 4 seconds after.
+- A stage answers it with the mouse: `StageHit::turn` and `nearer` have both,
+  `slid` and `picked` are the controller's. `Stage::show_as` says what it does
+  to the picture (`pad::Does`), or that it has nothing to do with it.
+- `src/pads.rs` fills Dear ImGui's gamepad keys while something asks
+  (`pad::want`), in the native build with Studio's window in front. A game
+  reads the controller itself, so while one is being played on this machine
+  the controller is the game's; one at rest or paused leaves it to Studio.
+  The browser build has none.
+- A stick sends no window event. One at rest is looked at with the frame that
+  is drawn every 100 ms anyway, and one that is over draws every frame
+  ([redraw](agent-api/agent-api-perf.md#redraw)).
 
 ### Lists of entries
 

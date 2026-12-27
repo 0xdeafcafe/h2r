@@ -29,6 +29,7 @@ use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, Foot};
+use crate::ui::kit::pad::{Has, want};
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::steer::{self, Grip, Lens, Moved, Pad, Rig, Stand};
 use crate::ui::kit::tips::Tip;
@@ -189,34 +190,16 @@ fn body(cx: &mut Cx<'_, '_>, shots: &mut Shots, open: &mut Open) -> bool {
     }
 }
 
-/// Whose the controller is.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Has {
-    Nobody,
-    Dialog,
-    Game,
-}
-
 /// The controller, asked for while the dialog is up.
-#[cfg(feature = "native")]
 fn controller(ui: &Ui) -> (Has, Pad) {
-    match crate::pads::want() {
-        crate::pads::Has::Studio => (Has::Dialog, steer::pad(ui)),
-        crate::pads::Has::Game => (Has::Game, Pad::default()),
-        crate::pads::Has::Nobody => (Has::Nobody, Pad::default()),
-    }
-}
-
-/// The browser build has none.
-#[cfg(not(feature = "native"))]
-fn controller(_: &Ui) -> (Has, Pad) {
-    (Has::Nobody, Pad::default())
+    let has = want();
+    (has, if has == Has::Studio { steer::pad(ui) } else { Pad::default() })
 }
 
 /// What steers it, at the left of the foot.
 fn hint(ui: &Ui, has: Has, open: &Open, room: f32) {
     let words = match (has, open.through) {
-        (Has::Dialog, _) => "Sticks move and turn it, triggers lift it, A keeps, B cancels",
+        (Has::Studio, _) => "Sticks move and turn it, triggers lift it, A keeps, B cancels",
         (Has::Game, _) => "The game has the controller. Drag it here instead",
         (Has::Nobody, true) => "Drag to turn it. W A S D fly it, Q and E down and up",
         (Has::Nobody, false) => "Drag a ring to turn it, or drag the middle to move it",
@@ -306,7 +289,7 @@ fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut 
     ui.set_cursor_screen_pos(min);
     if looks {
         let tip = Tip::new("What it sees", "A drag turns it and the wheel goes ahead; so do the arrows, + and -. W A S D, Q and E fly it. Shift is finer");
-        let hit = Stage { id: "tag-steer-through", tip, picture, icon: Icon::Camera, words, busy: false }.show(ui, size);
+        let hit = Stage { id: "tag-steer-through", tip, picture, icon: Icon::Camera, words, busy: false }.show_as(ui, size, &[], None);
         let [across, down] = hit.turn.map(|v| v * finer(ui));
         // The view follows the drag, as a look with the mouse does.
         asked.extend(open.turned(&stand, [0.0, down, -across]));
@@ -328,7 +311,7 @@ fn scene(cx: &mut Cx<'_, '_>, shots: &mut Shots, posed: &Arc<Posed>, open: &mut 
         };
         let grips = rig.grips(ui);
         let tip = Tip::new("Round it", "A drag looks round and the wheel goes nearer; so do the arrows, + and -");
-        let hit = Stage { id: "tag-steer-round", tip, picture, icon: Icon::Mesh, words, busy: false }.show(ui, size);
+        let hit = Stage { id: "tag-steer-round", tip, picture, icon: Icon::Mesh, words, busy: false }.show_as(ui, size, &[], None);
         asked.extend(rig.show(ui, grips, &hit.touch, &mut open.grip));
         rig.readout(ui, [&stands, &faces]);
         if !open.grip.held() {
