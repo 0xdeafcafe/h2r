@@ -17,7 +17,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, camera_track,
-    cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, mesh_tool, open_sky, palette, path_tool,
+    cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, palette, path_tool,
     picture_marks, place_tools, pool_tool, readiness, sculpt, spots_overlay, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
@@ -267,6 +267,8 @@ impl ViewportView {
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), camera, origin, size, by_game);
         pool_tool::overlay(ui, stage, camera, origin, size);
+        // The Light tool's dots, and how far the picked light reaches.
+        light_tool::overlay(ui, &*stage, camera, origin, size);
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), camera, origin, size, by_game);
         // The Path tool's curves and points, and its piece picker.
@@ -349,6 +351,10 @@ impl ViewportView {
         // (viewport/pool_tool.rs)
         let double = ui.is_mouse_double_clicked(MouseButton::Left);
         if pool_tool::input(ui, stage, pointer, Press { double, ..press }, free, size) {
+            return true;
+        }
+        // (viewport/light_tool.rs)
+        if self.light_input(ui, stage, pointer, press, free, size) {
             return true;
         }
         // Ground and Paint draw on the level's height sheet

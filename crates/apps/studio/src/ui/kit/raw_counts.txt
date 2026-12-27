@@ -59,7 +59,6 @@
 1 ui/light_env.rs
 1 ui/light_env/clusters.rs
 1 ui/light_inspect.rs
-1 ui/lighting.rs
 6 ui/lipsync.rs
 3 ui/lipsync_face.rs
 2 ui/mesh_ask.rs

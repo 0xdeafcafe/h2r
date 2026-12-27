@@ -27,8 +27,8 @@ const LIST: MethodDef = def(
 
 const EDIT: MethodDef = def(
     m::LIGHT_EDIT,
-    "Edit one light (`id` from light.list), as the Lighting tool's selected light does: `colour` [r,g,b] 0 to 1, `intensity`, `radius` (a sphere's, else a cone's reach), `falloff`, `cone` (degrees, a cone only), `gel` (a bitm tag, null to take it off), `flicker: false` (takes the brightness and colour animation off), `bake` (dynamic|both|baked) and `position` (a placement). A light tag's look is its tag's fields (live in the game); a placement's look is its tag's, shared by every placement of that tag (`placed`), and its move, bake and own shape (own_shape) are edits of the open level, one undo step a call; the sun takes colour and intensity on its sky tag. Also `select`, `frame` (the World's camera round to it), `switch` (`solo`: every other light of the game off; `mute`: this one off; `all_on`) and `rebake` (its BSP through the bake queue, a custom map only). REFUSED for an emitter's look, a light the level lacks, and what a kind does not take, each saying why; solo and mute need a paired game",
-    r#"{"id":"string","colour?":"[r,g,b]","intensity?":"number","radius?":"number","falloff?":"number","cone?":"number","gel?":"string|null","flicker?":"false","bake?":"dynamic|both|baked","position?":"[x,y,z]","select?":"boolean","frame?":"boolean","switch?":"solo|mute|all_on","rebake?":"boolean"}"#,
+    "Edit one light (`id` from light.list), as the Lighting tool's selected light does: `colour` [r,g,b] 0 to 1, `intensity`, `radius` (a sphere's, else a cone's reach), `falloff`, `cone` (degrees, a cone only), `gel` (a bitm tag, null to take it off), `flare` (a lens tag, null for none), `flicker: false` (takes the brightness and colour animation off), `bake` (dynamic|both|baked) and `position` (a placement). A light tag's look is its tag's fields (live in the game); a placement's look is its tag's, shared by every placement of that tag (`placed`), and its move, bake and own shape (own_shape) are edits of the open level, one undo step a call; the sun takes colour and intensity on its sky tag. Also `select`, `frame` (the World's camera round to it), `switch` (`solo`: every other light of the game off; `mute`: this one off; `all_on`) and `rebake` (its BSP through the bake queue, a custom map only). REFUSED for an emitter's look, a light the level lacks, and what a kind does not take, each saying why; solo and mute need a paired game",
+    r#"{"id":"string","colour?":"[r,g,b]","intensity?":"number","radius?":"number","falloff?":"number","cone?":"number","gel?":"string|null","flare?":"string|null","flicker?":"false","bake?":"dynamic|both|baked","position?":"[x,y,z]","select?":"boolean","frame?":"boolean","switch?":"solo|mute|all_on","rebake?":"boolean"}"#,
     r#"{"id":"string","wrote":"[{to:tag|level,path,value}]","light":"row|null","tool":"object","rebake?":"string"}"#,
     r#"{"id":"placed:0","intensity":2.5}"#,
 );
@@ -127,12 +127,17 @@ fn colour_of(p: &P) -> Result<Option<[f32; 3]>, agent_proto::RpcError> {
 
 /// The gel given: `Some(None)` takes it off.
 fn gel_of(p: &P) -> Result<Option<Option<String>>, agent_proto::RpcError> {
-    Ok(match p.0.get("gel") {
+    tag_of(p, "gel", "bitm")
+}
+
+/// The tag param `name` gives, one of class `class`: `Some(None)` for none.
+fn tag_of(p: &P, name: &str, class: &str) -> Result<Option<Option<String>>, agent_proto::RpcError> {
+    Ok(match p.0.get(name) {
         None => None,
         Some(Value::Null) => Some(None),
         Some(Value::String(s)) if s.is_empty() => Some(None),
         Some(Value::String(s)) => Some(Some(s.clone())),
-        Some(v) => return Err(err(code::INVALID_PARAMS, format!("gel is a bitm tag or null, not {v}"))),
+        Some(v) => return Err(err(code::INVALID_PARAMS, format!("{name} is a {class} tag or null, not {v}"))),
     })
 }
 
@@ -158,6 +163,7 @@ fn edit_of(p: &P) -> Result<Edit, agent_proto::RpcError> {
         falloff: p.opt_f32("falloff")?,
         cone: p.opt_f32("cone")?,
         gel,
+        flare: tag_of(p, "flare", "lens")?,
         flicker,
         bake,
         position: p.opt_vec3("position")?,
@@ -178,7 +184,7 @@ fn edit(app: &mut App, p: &P) -> Reply {
         wrote = lighting::edit(app, &id, &e, false).map_err(refused)?;
     }
     if select {
-        app.lighting_tool.selected = Some(id.clone());
+        app.light_pick(Some(id.clone()));
     }
     if frame {
         lighting::frame(app, &row).map_err(refused)?;
@@ -339,7 +345,7 @@ fn new(app: &mut App, p: &P) -> Reply {
         beam_like,
     };
     let made = new_light::make(app, &new).map_err(refused)?;
-    app.lighting_tool.selected = made["id"].as_str().map(str::to_owned);
+    app.light_pick(made["id"].as_str().map(str::to_owned));
     Ok(made)
 }
 
@@ -420,7 +426,7 @@ fn place(app: &mut App, p: &P) -> Reply {
         other => return Err(err(code::INVALID_PARAMS, format!("action is add, duplicate, delete or move, not {other:?}"))),
     };
     if let Some(id) = &id {
-        app.lighting_tool.selected = Some(id.clone());
+        app.light_pick(Some(id.clone()));
     }
     Ok(json!({
         "id": id,

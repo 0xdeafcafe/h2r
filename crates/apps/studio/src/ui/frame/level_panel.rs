@@ -104,13 +104,12 @@ impl Studio {
     pub(in crate::ui) fn level_tool_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, tab: LevelTab, actions: &mut Vec<Action>) {
         match tab {
             LevelTab::Environment => super::super::light::draw(ui, app, &mut self.light, gpu, &mut self.tags.clouds),
-            LevelTab::Lighting => super::super::lighting::draw(ui, app),
             LevelTab::Geometry => self.level_bsp(ui, app, gpu, actions),
             LevelTab::Encounters => self.level_encounters(ui, app),
             LevelTab::Firefight => super::super::game_setup::firefight_panel(ui, app, &mut self.game_setup, actions),
             LevelTab::Siege => super::super::game_setup::siege_panel(ui, app, actions),
             LevelTab::Playtest => super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions),
-            LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics => {}
+            LevelTab::Outliner | LevelTab::Lighting | LevelTab::Scripts | LevelTab::Cinematics => {}
         }
     }
 

@@ -40,7 +40,6 @@ mod light_dialog;
 mod rebuild;
 mod light_ab;
 mod light_inspect;
-mod lighting;
 mod world_pick;
 mod physics_lab;
 mod light_env;
