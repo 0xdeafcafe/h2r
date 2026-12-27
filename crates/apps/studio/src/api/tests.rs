@@ -21,6 +21,7 @@ mod blockout_doc_tests;
 mod structure_tests;
 mod building_tests;
 mod blockout_edit_tests;
+mod past_tests;
 mod plan_tests;
 mod plan_draft_tests;
 mod concepts_tests;
