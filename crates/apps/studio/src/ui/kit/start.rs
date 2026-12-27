@@ -199,7 +199,7 @@ fn was_columns(width: f32) -> WasColumns {
 impl Was<'_> {
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [width, WAS], &self.tip));
-        crate::ui::interact::copy_row(ui, &[self.tip.name, self.kind, self.said, self.package, self.when]);
+        crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.kind, self.said, self.package, self.when], Some(self.selected && self.focused));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, super::row::row_fill(&on, self.selected, self.focused));
         let lit = self.selected && self.focused;

@@ -217,7 +217,7 @@ impl Thing<'_> {
         let note = [self.place, self.has, self.state, self.size].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join(". ");
         let tip = self.tip.note(&note).key(Bound::Focused("Return"));
         let on = tight(ui, || touch(ui, &label(self.tip.name, self.id), [body, THING], &tip));
-        crate::ui::interact::copy_row(ui, &[self.tip.name, self.place, self.has, self.state, self.size]);
+        crate::ui::interact::copy_cursor_row(ui, &[self.tip.name, self.place, self.has, self.state, self.size], focused.then_some(selected));
         let dl = theme::paint();
         let (ink, dim, soft) = (t::TEXT, t::DIM, t::LABEL);
         if selected {

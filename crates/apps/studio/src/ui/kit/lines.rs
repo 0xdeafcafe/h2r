@@ -111,7 +111,7 @@ impl Pick {
 }
 
 fn owns_keys(ui: &Ui, focused: bool) -> bool {
-    focused && !ui.io().want_text_input() && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
+    focused && !crate::ui::interact::text_active(ui) && !ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
 }
 
 fn command(ui: &Ui) -> bool {
