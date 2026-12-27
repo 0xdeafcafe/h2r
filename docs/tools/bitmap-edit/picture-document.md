@@ -40,6 +40,11 @@ Layers blend in the encoded values, as Photoshop CS4 does. The Textures
 tool's own `Brush` blends in linear light
 ([modeling.md](../mesh-edit/modeling.md)).
 
+A texture's alpha is often not how clear a pixel is: it holds the shine, or
+where the player's colour goes. `Document::set_apart` keeps such an alpha
+out of the blending. Paint over the image leaves it as it was, and only a
+layer marked `fourth` changes it, by how light its paint is.
+
 An undo step is the state before the edit. Pixels are in tiles of 256 that
 states share, so a step costs only the tiles its edit wrote
 (`Document::history_bytes`). `Document::take_in` puts in what another tool
@@ -135,9 +140,10 @@ to bring back.
 ## Rules and limits
 
 - A picture is at most `MAX_SIZE` pixels on a side.
-- Alpha is coverage. An opaque stroke on a layer over a texture whose alpha
-  is a shader's mask makes that alpha opaque: paint the texture's own layer
-  with `lock_alpha`, or its colour channels alone.
+- Alpha is coverage unless the document keeps it apart: an opaque stroke on
+  a layer then makes the pixel opaque.
+- A clear pixel keeps the colour the image had under it in the PNG a save
+  writes and in `Document::kept_rect`.
 - On a model the brush is round, and the clone stamp and the healing brush
   are refused.
 - A face with no size on the picture, or that lies over more than 16

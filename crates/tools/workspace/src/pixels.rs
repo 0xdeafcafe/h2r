@@ -378,9 +378,10 @@ impl Doc {
 
     // ---- files -------------------------------------------------------------
 
-    /// The composite as a PNG: the `raw` patch's source.
+    /// The composite as a PNG: the `raw` patch's source. A clear pixel keeps
+    /// the colour the image has under it.
     pub fn png(&self) -> Result<Vec<u8>, String> {
-        encode_png(self.width(), self.height(), &self.composite())
+        encode_png(self.width(), self.height(), &self.doc.composite_kept())
     }
 
     /// What a save writes into a package for the document called `name`,
@@ -409,12 +410,14 @@ impl Doc {
                 opacity: l.opacity,
                 blend: l.blend,
                 lock: l.lock_alpha,
+                fourth: l.fourth,
                 mask,
                 text: l.text.clone(),
             });
         }
         let side = Sidecar {
             format: self.format().to_owned(),
+            apart: self.doc.is_apart(),
             layers: rows,
         };
         out.push((
@@ -455,6 +458,7 @@ impl Doc {
                 Change::Opacity(row.opacity),
                 Change::Blend(row.blend),
                 Change::LockAlpha(row.lock),
+                Change::Fourth(row.fourth),
             ];
             for change in changes {
                 d.doc.set(id, change).map_err(text)?;
@@ -476,6 +480,7 @@ impl Doc {
             return Err(format!("{}: no layers", sidecar_path(name)));
         };
         d.doc.open_format(&known_format(&side.format)?);
+        d.doc.open_apart(side.apart);
         // Reading the layers is part of loading the file.
         d.doc.forget_history();
         Ok(Some(d))
@@ -510,6 +515,9 @@ fn sidecar_path(name: &str) -> String {
 #[derive(Serialize, Deserialize)]
 struct Sidecar {
     format: String,
+    /// The alpha is a channel of its own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    apart: bool,
     layers: Vec<SidecarLayer>,
 }
 
@@ -525,6 +533,9 @@ struct SidecarLayer {
     /// Its clear pixels stay clear.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     lock: bool,
+    /// It paints the alpha.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    fourth: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mask: Option<SidecarMask>,
     /// What a layer of text says.
