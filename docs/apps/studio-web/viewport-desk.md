@@ -113,6 +113,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
+| Changes | the native one: the packages in the page's own files, what each changes, its history and the levels it reaches, with the dialogs that make and open one (`app::changes_view`, `app::package_stack`, `ui::package_dialogs`, `app/browser/{packages,pending_edits}.rs`; [web-editor.md](web-editor.md#packages)). **Show its folder** says that a page has none |
 | the Library pane | the native one, over the open map's tags and the changed ones |
 
 What each waits for:
@@ -137,9 +138,10 @@ What each waits for:
 | Light: one with a look of its own, the baked light, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; a running game has the other two. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: the light button, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
-| Sound: its tracks saved, and a sound put into the game | a package to keep them in |
+| Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
 | a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
-| Model: Shape, Bumps, Wrap and Bring clips | a package to keep what they make in |
+| Model: Shape, Bumps, Wrap and Bring clips | the documents they keep in a package, and a package's build, which adds what they make to a level |
+| Tag: its edits as a package's changes, a value for one level alone, its History | `App::save_tags` and `app/level_values.rs`, which are the native build's |
 | Preview: Drive, Fire and Damage | the running game |
 
 ### Geometry in a page

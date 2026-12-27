@@ -145,6 +145,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickPicture => host_request("pickPicture", "", None),
         Request::PickScript => host_request("pickScript", "", None),
         Request::PickSound => host_request("pickSound", "", None),
+        Request::PickPackage => host_request("pickPackage", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
         Request::Keep { path, bytes: None } => host_request("drop", &path, None),

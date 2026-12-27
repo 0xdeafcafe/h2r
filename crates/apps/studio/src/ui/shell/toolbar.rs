@@ -27,7 +27,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
 use crate::ui::play::WalkPick;
-use crate::ui::{Studio, chain_row, package_bar, rebuild};
+use crate::ui::{Studio, chain_row, package_bar, package_dialogs, rebuild};
 use crate::update::Restart;
 use crate::viewport::Gpu;
 
@@ -93,7 +93,7 @@ impl Studio {
             let left = ui.cursor_screen_pos()[0];
             self.right(ui, app, left, x + w - space::EDGE, actions);
             super::account::popup(ui, app, [x + w - space::EDGE, y + h], actions);
-            package_bar::import_dialog(ui, app);
+            package_dialogs::import_dialog(ui, app);
         });
     }
 

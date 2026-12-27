@@ -90,7 +90,7 @@ sequenceDiagram
     H->>H: download <map>.edited.map
 ```
 
-- **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and Home's first command, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`), and WAV and FLAC files open as sounds (`droppedSounds`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
+- **The disc.** File > Open disc image (Ctrl or Cmd O) and Open game folder (Ctrl or Cmd Shift O) are the site's pickers (`remember.ts`, `pickIso` and `pickFolder`: `showOpenFilePicker` and `showDirectoryPicker` where the browser has them, which keep the handle in the site's IndexedDB). The entry is the one the home screen keeps, so a disc opened in Studio is the one the game continues with, and the other way round: File > Continue with *name*, and Home's first command, reopen it (`reopen`, which asks the browser for permission again on that click). Elsewhere they are plain file inputs (`.iso`/`.xiso`, `webkitdirectory`) and nothing is remembered. File > Open map files takes loose `.map` files. A disc image or `.map` files dropped on the canvas open the same way (`model.ts`, `routeDrop`), and WAV and FLAC files open as sounds and `.h2pkg` files as packages (`droppedOwn`); a folder goes through the folder picker. A picker opens on the frame after the menu item or key, inside the browser's user-activation window.
 - **The maps.** `disc.ts`'s `open` lists the disc's maps in the worker; the host hands Studio `{kind: "disc", name, maps}` (`model.ts`, `hostEvents`), and Studio lists them on Home. Studio asks for the map of a disc with one at once.
 - **A map.** The worker loads the map's `WebDoc` over a `Recorder` (`h2_web::ranges::record`), which keeps every byte range the load read: the header, the tag index, the strings and the ordinary metadata, never the map's raw data or BSP regions. `h2w_doc_open` writes them as one buffer (`Ranges::encode`: `"H2RR"`, version 1, the map's base and length in its container, the container's length, then each run), which the worker transfers to the page. `page.rs` checks its size against `MAX_HELD_BYTES` (32 MiB) before copying it into the shared memory, and the shell makes it the file `/maps/<name>.map` (`ranges::SentMap` in `crates/apps/studio/src/web/files.rs`), which `TagDoc::load` opens by its path; a read outside the ranges is an error that names the offset, not a stall. One map is there at a time; closing it removes its file. Nothing of the map is kept in the worker.
 - **A level.** Studio asks the worker for the map's scenario document as soon as its tags are open (`h2w_scenario_open`), and File > Open the level asks again when it could not be read. The worker opens the document over the map and the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and sends the blocks it read of each (`h2_web::scenario`, `"H2RS"`). Studio opens the same document from them ([studio-crates.md](studio-crates.md#opening-a-map-in-a-document)). It comes to the front unless another page was opened meanwhile.
@@ -169,7 +169,7 @@ A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a d
 
 ## What is kept
 
-The World's tools and the game type page write the package files `h2studio` writes, by the same code (`app::desk::HostStore`, `app/package_doc/files.rs`), into a memory file system under `/data` (`crates/apps/studio/src/web/files.rs`). A package is **Unsorted**, made by the first edit. The page keeps those files from one visit to the next:
+The World's tools and the game type page write the package files `h2studio` writes, by the same code (`app::desk::HostStore`, `app/package_doc/files.rs`), into a memory file system under `/data` (`crates/apps/studio/src/web/files.rs`). They go into the package saves go to ([Packages](#packages)), which is **Unsorted**, made by the first edit, until another is picked. The page keeps those files from one visit to the next:
 
 ```text
  tool ─> /data (MemFs) ─> web/kept.rs ─ keep, drop ─> kept.ts ─> IndexedDB "h2studio"
@@ -184,6 +184,8 @@ The World's tools and the game type page write the package files `h2studio` writ
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
 - A browser that cannot keep a file says so in the Log.
 
+Each file of a tool is in its package's folder, here Unsorted's:
+
 | Tool | File |
 |---|---|
 | Ground, Paint | `packages/scratch/sources/<map>/terrain.json` |
@@ -193,11 +195,28 @@ The World's tools and the game type page write the package files `h2studio` writ
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | The time of day | `environment/<map>.json`, written as a drag of the bar or the sun ends |
 
+## Packages
+
+A visitor's packages are folders under `/data/packages`, read and written by the native build's own code (`app/package_doc/`, `app/patch_store.rs`, `app/package_stack.rs`) and kept with the rest of `/data`. Home's **Your packages** and Tools > Changes open the native Changes screen ([changes.md](../studio/design/changes.md)).
+
+| Do | How |
+|---|---|
+| Make one | **New package** on the Changes page: a name, and saves go to it |
+| Say where saves go | the same dialog, or **Save here** on a package |
+| Open one | **Import**, File > Open a package, or a `.h2pkg` dropped on the window. What it holds is shown first, and it is off until it is turned on |
+| Download one | **Export**: the `.h2pkg` that `h2studio` opens (`App::download_h2pkg`) |
+| Undo a save | its **History**, as in `h2studio` |
+
+- A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
+- A tag's edits go into the copy of the map, not into a package. **Not saved yet** on the Changes page lists the open map as one row, and saving it is File > Save patched copy.
+- What a change reaches is counted over the open level and the levels it names: the list of what every map holds is built from the extracted tag library.
+- A package turned on is one that `h2studio` builds. The page builds no level.
+
 ## The window
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, and the game type script, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
@@ -239,19 +258,19 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
-| A model's Shape, Bumps, Wrap and Bring clips | what they make is kept in a package, or its pane is not built for the page yet | the Model page's Looks, Damage and Clips |
+| A model's Shape, Bumps, Wrap and Bring clips | what they make is a new tag, which a package's build adds to a map, or the pane is not built for the page yet | the Model page's Looks, Damage and Clips |
 | HUD editor | its panel is native; `hud-edit` itself builds for wasm32 | the HUD's tags |
 | Scripts, Variants, Playlists, UI Screens, Textures, Modeling and Animation tools | their panels are native, and some keep their work in files | their tags |
 | A game type's presets and map setup | the forms are older panels over the native `App`, and a map's places are saved in a map variant ([game-types.md](../studio/design/game-types.md#in-a-browser)) | the presets as text in the script |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |
-| Packages and projects | the page has no way to put a package folder in its files | the disc's maps |
-| A value for one level alone | it is kept in a package | the edit is the tag's |
+| A package's own page, and projects | the page is not built for the browser yet; a project is a folder | Tools > Changes ([Packages](#packages)) |
+| A value for one level alone | it is kept in a package, and a tag's edits here go into the copy of the map | the edit is the tag's |
 | Saving over the source | a page cannot write the visitor's files | the `<map>.edited.map` download |
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |
 | Every take of a sound, its levels and its lip movements | their page is native (`ui::sound`) | the Preview pane plays the first take, and **Edit on tracks** opens it |
-| A sound put into the game | it is kept in a package | File > Save the sound downloads the finished WAV |
+| A sound put into the game | a package's build does that, and it reads the whole disc | File > Save the sound downloads the finished WAV |
 | Recording a sound | the page has no microphone | Import a WAV or a FLAC |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |

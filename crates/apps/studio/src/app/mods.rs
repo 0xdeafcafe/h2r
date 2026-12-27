@@ -23,7 +23,7 @@ use std::path::Path;
 use ::workspace::edits::scoped_tag;
 use ::workspace::{
     GameSet, Loaded, SetLine, TagEdit, Target, added_tag, build_map_settled, changes_map, painted_tag,
-    edits_text, group_of_source, parse_edits,
+    edits_text, group_of_source,
 };
 use content::package::{Item, Kind, MapScope, Maps};
 use serde_json::{Value, json};
@@ -32,7 +32,7 @@ use tags::repo::TagKey;
 
 use super::App;
 use super::assets::{AssetId, group_ref, tag_id};
-use super::package_doc::{self as doc, BaseMap, Refusal};
+use super::package_doc::{self as doc, BaseMap, Refusal, edits_of};
 
 type Res<T = Value> = Result<T, Refusal>;
 
@@ -61,22 +61,6 @@ pub fn applies(maps: &Maps, map: Option<&str>, scope: Option<MapScope>) -> bool 
         Maps::Scope(s) => scope.is_none_or(|x| x == *s),
         Maps::Names(n) => n.iter().any(|n| n.eq_ignore_ascii_case(map)),
     }
-}
-
-/// The entries of an `edits` item's file.
-pub(super) fn edits_of(loaded: &Loaded, item: &Item) -> Result<Vec<TagEdit>, String> {
-    let source = item
-        .source
-        .as_deref()
-        .ok_or_else(|| "an edits item has no source".to_owned())?;
-    let bytes = loaded
-        .files
-        .get(source)
-        .ok_or_else(|| format!("{source}: not in the package"))?;
-    let text = String::from_utf8_lossy(bytes);
-    parse_edits(&text)
-        .map(|list| list.into_iter().map(|(e, _)| e).collect())
-        .map_err(|f| format!("{source}: {}", f.why))
 }
 
 /// The tag a `tag-delta` item patches: its `tag`, in the group its source

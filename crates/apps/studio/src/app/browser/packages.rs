@@ -1,0 +1,150 @@
+//! Packages in the browser (docs/apps/studio-web/web-editor.md,
+//! "Packages"): the `package.*` calls the screens make, answered from the
+//! page's own files, and where a change or a file of a package opens. The
+//! reads and writes are `app::package_doc`'s, the native build's own. What
+//! needs a whole disc or a game that runs is refused with why.
+
+use content::package::{Item, Kind, MapScope, Maps};
+use serde_json::{Value, json};
+
+use super::App;
+use super::graph::Address;
+use super::package_doc::{self, Refusal, method as m};
+use super::rules_edit::Replacement;
+use super::shell::{Dest, Doc};
+use super::tag_api::find_tag;
+
+/// Why no level is built here.
+pub(crate) const NO_BUILD: &str = "Not in the browser: a level is built where the whole disc can be read. Export the package and open it in h2studio";
+/// Why nothing is played here.
+pub(crate) const NO_PLAY: &str = "Not in the browser: a page cannot start the game or reach one that runs";
+
+fn text<'a>(params: &'a Value, key: &str) -> Result<&'a str, Refusal> {
+    params[key].as_str().ok_or_else(|| Refusal::Params(format!("{key} is a string")))
+}
+
+fn at(params: &Value, key: &str) -> Result<usize, Refusal> {
+    let n = params[key].as_u64().and_then(|n| usize::try_from(n).ok());
+    n.ok_or_else(|| Refusal::Params(format!("{key} is a whole number")))
+}
+
+impl App {
+    /// A `package.*` call, as the agent API's are.
+    pub(in crate::app) fn package_call(&mut self, method: &str, params: &Value) -> Result<Value, String> {
+        let reply = self.package_answer(method, params).map_err(|e| e.to_string())?;
+        self.packages_changed();
+        self.refresh_package_document();
+        Ok(reply)
+    }
+
+    fn package_answer(&mut self, method: &str, params: &Value) -> Result<Value, Refusal> {
+        let data = self.data_root();
+        match method {
+            m::PACKAGE_NEW => package_doc::new(&data, text(params, "id")?, text(params, "name")?),
+            m::PACKAGE_SET => package_doc::set(&data, text(params, "id")?, text(params, "path")?, &params["value"]),
+            m::PACKAGE_ITEM_REMOVE => package_doc::item_remove(&data, text(params, "id")?, at(params, "index")?),
+            m::PACKAGE_TARGET => package_doc::edit_target(&data, params["id"].as_str(), params["clear"] == true),
+            m::PACKAGE_ENABLE => package_doc::enable(&data, text(params, "id")?, params["on"] == true),
+            m::PACKAGE_CHECK => package_doc::check_with(&data, text(params, "id")?, None),
+            m::PACKAGE_EXPORT => {
+                let id = text(params, "id")?;
+                let file = self.download_h2pkg(id).map_err(Refusal::Refused)?;
+                Ok(json!({"id": id, "out": file}))
+            }
+            m::PACKAGE_PICTURE => {
+                let from = params["file"].as_str().map(std::path::Path::new);
+                package_doc::picture(&data, text(params, "id")?, from)
+            }
+            m::PACKAGE_BUILD => Err(Refusal::Refused(NO_BUILD.to_owned())),
+            m::PACKAGE_PLAY => Err(Refusal::Refused(NO_PLAY.to_owned())),
+            _ => Err(Refusal::Refused(format!("Not in the browser: {method}"))),
+        }
+    }
+
+    /// Text for the Log that the status bar does not say.
+    pub(crate) fn log_only(&mut self, msg: impl Into<String>) {
+        self.log_mut().log_only(msg);
+    }
+
+    /// The archive of a package the visitor picked or dropped: read, and
+    /// shown before anything is written (`ui::package_dialogs`).
+    pub(crate) fn package_came(&mut self, name: &str, bytes: &[u8]) {
+        if let Err(why) = self.import_bytes(name.into(), bytes) {
+            self.error(format!("{name}: {why}"));
+        }
+    }
+
+    /// The page's files changed, or those of the last visit came back.
+    pub(crate) fn package_files_changed(&mut self) {
+        self.packages_changed();
+        self.refresh_package_document();
+    }
+
+    /// One hop along the chain, as the native build's.
+    pub(crate) fn hop_to(&mut self, address: Address, lens: &str) {
+        if let Err(why) = self.go(Dest::Hop { address, lens: lens.to_owned() }) {
+            self.error(why);
+        }
+    }
+
+    /// Open what `asset` names where it is edited: a tag, a package or an
+    /// item of one. `map` is the level it is on.
+    pub(super) fn open_asset(&mut self, asset: &str, map: Option<&str>) -> Result<(), String> {
+        if let Some(id) = asset.strip_prefix("package:") {
+            self.open_package_document(id);
+            return Ok(());
+        }
+        if let Some(map) = map.filter(|m| self.loaded_map().is_none_or(|open| !open.eq_ignore_ascii_case(m))) {
+            return Err(format!("That is on {}. Open the level from Home first", self.name_of_map(map)));
+        }
+        if let Some(item) = asset.strip_prefix("item:") {
+            let (package, n) = item.rsplit_once(':').ok_or_else(|| format!("{asset} names no item"))?;
+            let n: usize = n.parse().map_err(|_| format!("{asset} names no item"))?;
+            return self.open_item(package, n);
+        }
+        self.open_tag_named(asset.strip_prefix("tag:").unwrap_or(asset))
+    }
+
+    fn open_tag_named(&mut self, name: &str) -> Result<(), String> {
+        let Some(open) = self.loaded_map().map(str::to_owned) else {
+            return Err("Open a level that has it first: File > Open disc image, then a map".to_owned());
+        };
+        let id = find_tag(&self.tags, name).ok_or_else(|| format!("{} does not have it", self.name_of_map(&open)))?;
+        self.open_doc(Doc::Tag(id));
+        Ok(())
+    }
+
+    /// The item `n` of `package`, in the editor of its kind.
+    fn open_item(&mut self, package: &str, n: usize) -> Result<(), String> {
+        let (loaded, dir) = package_doc::loaded_local(&self.data_root(), package).map_err(|e| e.to_string())?;
+        let item: Item = loaded.package.manifest.items.get(n).cloned().ok_or_else(|| format!("{package} has no item {n}"))?;
+        match (item.kind, &item.source) {
+            (Kind::Rules, Some(file)) => {
+                if self.rules_replace(Replacement::Path(dir.join(file)))? {
+                    self.sync_tool_tabs(true);
+                }
+                Ok(())
+            }
+            (Kind::Edits, _) => {
+                let edits = package_doc::edits_of(&loaded, &item)?;
+                let tag = edits.first().ok_or("It changes no tag")?;
+                self.open_tag_named(&tag.tag)
+            }
+            (Kind::MapPatch | Kind::Level | Kind::Plants | Kind::Water | Kind::SkyLight, _) => {
+                let open = self.loaded_map().ok_or("Open its level from Home first")?;
+                let here = match &item.maps {
+                    Maps::Names(names) => names.iter().any(|m| m.eq_ignore_ascii_case(open)),
+                    Maps::Scope(scope) => *scope == MapScope::All,
+                };
+                if !here {
+                    return Err("Open its level from Home first".to_owned());
+                }
+                self.open_world()
+            }
+            _ => match &item.tag {
+                Some(tag) if find_tag(&self.tags, tag).is_some() => self.open_tag_named(tag),
+                _ => Err("Not in the browser: this kind of file is opened in h2studio, from the package you export".to_owned()),
+            },
+        }
+    }
+}

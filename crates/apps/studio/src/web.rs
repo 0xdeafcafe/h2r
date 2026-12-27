@@ -236,6 +236,15 @@ mod tests {
     }
 
     #[test]
+    fn a_package_that_is_picked_or_dropped_is_no_picture_or_sound() {
+        let mut s = WebStudio::new();
+        s.incoming(Incoming::File { name: "mine.h2pkg".into(), bytes: Vec::new() });
+        s.incoming(Incoming::Dropped { name: "Theirs.H2PKG".into(), bytes: Vec::new() });
+        s.incoming(Incoming::Dropped { name: "beep.wav".into(), bytes: Vec::new() });
+        assert_eq!(s.editor().packages, ["mine.h2pkg", "Theirs.H2PKG"]);
+    }
+
+    #[test]
     fn a_bad_buffer_opens_nothing() {
         let mut s = WebStudio::new();
         s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: b"nope".to_vec(), laid: false });

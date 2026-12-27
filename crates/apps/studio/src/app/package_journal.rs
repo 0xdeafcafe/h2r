@@ -9,21 +9,17 @@
 //! `Api::take` runs a socket call inside [`as_by`] with the caller's name.
 use std::cell::RefCell;
 use std::path::Path;
-#[cfg(feature = "native")]
 use std::path::PathBuf;
 
 use ::workspace::journal::{self, Change, Note, Row};
-#[cfg(feature = "native")]
 use ::workspace::patches::Patch;
+use hostfs::{self as fs, PathExt};
 use serde::Serialize;
 
-#[cfg(feature = "native")]
 use super::package_doc;
-#[cfg(feature = "native")]
 use super::patch_store::SCRATCH;
 #[cfg(feature = "native")]
 use super::tag_changes::SaveReceipt;
-#[cfg(feature = "native")]
 use crate::App;
 
 thread_local! {
@@ -86,11 +82,10 @@ pub(crate) fn record(pkg: &str, dir: &Path, note: Note, rows: Vec<Row>) -> Resul
 
 /// The folder of local package `pkg`; `None` for `scratch` before it is
 /// made.
-#[cfg(feature = "native")]
 pub(crate) fn dir_of(data: &Path, pkg: &str) -> Result<Option<PathBuf>, String> {
     match package_doc::local_dir(data, pkg) {
         Ok(d) => Ok(Some(d)),
-        Err(_) if pkg == SCRATCH && !data.join(::workspace::PACKAGES_DIR).join(SCRATCH).exists() => Ok(None),
+        Err(_) if pkg == SCRATCH && !data.join(::workspace::PACKAGES_DIR).join(SCRATCH).fs_exists() => Ok(None),
         Err(e) => Err(e.to_string()),
     }
 }
@@ -100,7 +95,6 @@ fn plural(n: usize, one: &str) -> String {
     if n == 1 { format!("1 {one}") } else { format!("{n} {one}s") }
 }
 
-#[cfg(feature = "native")]
 impl App {
     /// Package `pkg`'s journal, oldest change first; none for a package
     /// with no journal.
@@ -135,7 +129,7 @@ impl App {
         let dir = dir_of(&data, pkg)?.ok_or_else(|| format!("{pkg} has no change {id:?}"))?;
         let j = journal::read(&dir)?;
         let list = self.patches_read(pkg)?;
-        let sha = |f: &str| std::fs::read(dir.join(f)).ok().map(|b| content_hash::Sha256::of(&b).to_string());
+        let sha = |f: &str| fs::read(dir.join(f)).ok().map(|b| content_hash::Sha256::of(&b).to_string());
         let plan = journal::plan_revert(&j, id, &list, &sha)?;
         // Read and checked before anything is written.
         let manifest = if plan.manifest.is_empty() {
@@ -187,6 +181,7 @@ impl App {
     /// `to`: copied and verified as [`App::copy_changes`] does, then taken
     /// out of `from`. Each package's journal records its side
     /// (`Moved 3 rows from Unsorted`, `Moved 3 rows to reach-br`).
+    #[cfg(feature = "native")]
     pub fn move_changes(&mut self, tag: &str, from: &str, to: &str) -> Result<SaveReceipt, String> {
         let receipt = self.copy_changes_as(tag, from, to, |n| Note {
             name: Some(format!("Moved {} from {}", plural(n, "row"), super::patch_store::package_label(from))),

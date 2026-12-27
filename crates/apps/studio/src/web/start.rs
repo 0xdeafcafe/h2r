@@ -38,6 +38,11 @@ pub enum Ask {
     Script,
     /// The picker for a WAV or a FLAC.
     Sound,
+    /// The picker for the archive of a package (`.h2pkg`).
+    Package,
+    /// A copy of the open map with its edits in it, as File > Save patched
+    /// copy makes.
+    Copy,
     /// The patch from the open map to itself with a level's geometry
     /// `changes` in it. `text` is its description.
     Patch { text: String, changes: Vec<u8> },

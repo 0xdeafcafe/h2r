@@ -1,7 +1,7 @@
 # Editing a render model's mesh
 
 Status: Partly built. One render model section at a time; the game has not loaded a saved patch yet.
-Code: `crates/apps/studio/src/app/model_edit.rs` (`App::find_model`, `App::model_section`, `App::save_mesh_edits`), `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/package_doc.rs` (`put_map_patch`), `crates/apps/studio/src/api/geometry/model_edit.rs` (`mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, `mesh.select`), `crates/tools/mesh-edit/src/modal.rs` (`Modal`), `crates/tools/mesh-edit/src/inspect.rs` (`Mesh::stats`, `Mesh::ids_in_box`).
+Code: `crates/apps/studio/src/app/model_edit.rs` (`App::find_model`, `App::model_section`, `App::save_mesh_edits`), `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/package_doc/map_patch.rs` (`put_map_patch`), `crates/apps/studio/src/api/geometry/model_edit.rs` (`mesh.open`, `mesh.op`, `mesh.stats`, `mesh.save`, `mesh.select`), `crates/tools/mesh-edit/src/modal.rs` (`Modal`), `crates/tools/mesh-edit/src/inspect.rs` (`Mesh::stats`, `Mesh::ids_in_box`).
 Tests: `crates/apps/studio/src/api/tests/model_edit_tests.rs`, the unit tests in `crates/tools/mesh-edit/src/{modal,inspect}.rs` and `app/model_view/shape.rs`.
 Switch: none. The save obeys Edit's **Allow unverified geometry writes**.
 

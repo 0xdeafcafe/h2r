@@ -2,7 +2,7 @@
 
 Status: Built. What is in a package as pictures, its words, and the way it
 gets to a game, to a file and to Xbox Live.
-Code: `crates/apps/studio/src/ui/screens/package/` (`Package`), `crates/apps/studio/src/app/package_doc.rs` (`receipt`, `picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
+Code: `crates/apps/studio/src/ui/screens/package/` (`Package`), `crates/apps/studio/src/app/package_doc/document.rs` (`receipt`), `crates/apps/studio/src/app/package_doc/manifest.rs` (`picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
 Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
 Switch: none.
 

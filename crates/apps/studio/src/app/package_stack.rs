@@ -17,7 +17,9 @@
 //! ([`App::patch_preflight`]); only **Import** writes it, and what it writes
 //! is off until it is ticked.
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
+#[cfg(feature = "native")]
+use std::path::Path;
+use std::path::PathBuf;
 
 use ::workspace::patches::{Patch, Preflight};
 use content::package::{MapScope, Maps};
@@ -261,14 +263,28 @@ impl App {
         Ok(reply)
     }
 
+    /// Hands the visitor package `id` as a `.h2pkg` file. Refused, as
+    /// there, for one with parts made from the disc: it stays in the page.
+    #[cfg(not(feature = "native"))]
+    pub fn download_h2pkg(&mut self, id: &str) -> Result<String, String> {
+        if id == super::patch_store::SCRATCH {
+            return Err(super::patch_store::UNSORTED_OFF.to_owned());
+        }
+        let bytes = archive::pack(&self.data_root(), None, id).map_err(|e| e.to_string())?;
+        let name = format!("{id}.{}", ::workspace::h2pkg::EXT);
+        self.start.ask(crate::web::start::Ask::Download { name: name.clone(), bytes });
+        Ok(name)
+    }
+
     /// Package `id` as a `.h2pkg` file: `out`, else
     /// `<data>/exports/<id>.h2pkg`. Answers the path.
+    #[cfg(feature = "native")]
     pub fn export_h2pkg(&mut self, id: &str, out: Option<&Path>) -> Result<PathBuf, String> {
         if id == super::patch_store::SCRATCH {
             return Err(super::patch_store::UNSORTED_OFF.to_owned());
         }
         let data = self.data_root();
-        let bytes = archive::pack(&data, &self.tags_root(), id).map_err(|e| e.to_string())?;
+        let bytes = archive::pack(&data, Some(&self.tags_root()), id).map_err(|e| e.to_string())?;
         let path = out.map_or_else(
             || data.join("exports").join(format!("{id}.{}", ::workspace::h2pkg::EXT)),
             Path::to_path_buf,
@@ -282,11 +298,13 @@ impl App {
 
     /// Read the archive at `path` and put its patches through the preflight;
     /// it waits for [`Self::import_apply`]. Nothing is written.
+    #[cfg(feature = "native")]
     pub fn import_read(&mut self, path: &Path) -> Result<Value, String> {
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         self.import_bytes(path.to_path_buf(), &bytes)
     }
 
+    /// [`Self::import_read`] of an archive's `bytes`; `path` is its name.
     pub fn import_bytes(&mut self, path: PathBuf, bytes: &[u8]) -> Result<Value, String> {
         let archive = archive::read(&self.data_root(), bytes).map_err(|e| e.to_string())?;
         let (preflight, tree) = if archive.patches.is_empty() {
@@ -332,5 +350,5 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests;

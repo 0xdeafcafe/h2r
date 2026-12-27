@@ -17,7 +17,7 @@ import type { DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, LevelFile, Sc
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
 import { keep, kept as keptFiles } from "./kept";
-import { askedFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
+import { askedFiles, droppedOwn, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent, type MapAsk } from "./model";
 
 let queue: HostEvent[] = [];
 let opened: Opened | null = null;
@@ -208,6 +208,9 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "pickSound":
       for (const file of await input(".wav,.flac", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
+    case "pickPackage":
+      for (const file of (await input(".h2pkg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);
       break;
@@ -228,12 +231,12 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
   }
 }
 
-/** Hand Studio the sounds that were dropped. */
-async function dropSounds(files: File[]) {
+/** Hand Studio the visitor's own files that were dropped. */
+async function dropOwn(files: File[]) {
   for (const file of files) push({ kind: "dropped", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
 }
 
-/** Drops on the window: a disc image, .map files or sounds. */
+/** Drops on the window: a disc image, .map files, sounds or packages. */
 function listenForDrops(target: EventTarget) {
   target.addEventListener("dragover", (e) => {
     e.preventDefault();
@@ -242,9 +245,9 @@ function listenForDrops(target: EventTarget) {
   target.addEventListener("drop", (e) => {
     e.preventDefault();
     const files = [...((e as DragEvent).dataTransfer?.files ?? [])];
-    const sounds = droppedSounds(files);
-    if (sounds.length > 0) {
-      dropSounds(sounds).catch(fail);
+    const own = droppedOwn(files);
+    if (own.length > 0) {
+      dropOwn(own).catch(fail);
       return;
     }
     const r = routeDrop(files);

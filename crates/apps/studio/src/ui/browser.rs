@@ -22,6 +22,7 @@ pub mod kit;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
+mod package_dialogs;
 /// How a level's rows are named, found and picked.
 pub mod outliner {
     mod rows;
@@ -36,6 +37,7 @@ mod string_ids;
 mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
+pub mod toast;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -108,7 +110,10 @@ impl Studio {
         let page = app.front_page();
         self.page_frame(ui, app, gpu, page, r, &mut actions);
         string_ids::draw(ui, app, &mut self.string_ids, &mut actions);
+        package_dialogs::import_dialog(ui, app);
+        package_dialogs::picker_dialog(ui, app, &mut actions);
         self.card.draw(ui, app, gpu, &mut self.map_list);
+        toast::draw(ui);
         shell::doc_tabs::answer(&mut self.shell, app, &mut actions);
         if let Some(address) = shell::tab_menu::take_reveal() {
             self.library.select(&address);
@@ -164,6 +169,8 @@ impl Studio {
             // The Sound screen answers its own keys.
             Page::Doc(Doc::Sound(_)) => Context::Sound,
             Page::Doc(_) => Context::TagData,
+            // The Changes screen answers its own.
+            Page::Link(LinkPage::Packages) => Context::Changes,
             _ => Context::Global,
         };
         interact::set_context(context);
@@ -208,7 +215,7 @@ impl Studio {
                 Command::ReopenClosed => actions.push(Action::ReopenClosed),
                 Command::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 Command::ChainBack | Command::ChainForward => step(app, command == Command::ChainForward, actions),
-                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && context != Context::Sound => {
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate if !world && !matches!(context, Context::Sound | Context::Changes) => {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}

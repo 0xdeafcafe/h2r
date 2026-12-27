@@ -1,7 +1,8 @@
 //! Home in the browser (docs/apps/studio-web/viewport-desk.md, "The
 //! shell"): a disc image or a game folder to open, and the maps of the one
 //! that is open. The native Home lists levels from every source on the
-//! computer, recent work and packages, which a page has none of.
+//! computer and recent work, which a page has none of. The visitor's
+//! packages are on the Changes page, which it opens.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
@@ -112,6 +113,12 @@ fn commands(ui: &Ui, app: &mut App, width: f32) {
     let kept = "Your disc stays on this computer. It is read where it is, a few kilobytes at a time, and nothing is uploaded.";
     paragraph(ui, kept, t::DIM, width);
     ui.dummy([1.0, space::EDGE]);
+    if Link::new("start-packages", Icon::Package, Tip::new("Your packages", "What each one changes, and the order they load in. They stay in this browser")).show(ui, width) {
+        app.open_tool_page(LinkPage::Packages);
+    }
+    if Link::new("start-package", Icon::FolderOpen, Tip::new("Open a package\u{2026}", "A .h2pkg file: what it holds is shown before anything is kept")).show(ui, width) {
+        app.start.ask(Ask::Package);
+    }
     if Link::new("start-keys", Icon::Key, Tip::new("Keyboard shortcuts", "Every key, and where it works").key(Bound::Shell(Command::CheatSheet))).show(ui, width) {
         app.open_tool_page(LinkPage::Shortcuts);
     }

@@ -40,7 +40,7 @@ const fn page_has_none(why: &'static str) -> Option<&'static str> {
     if cfg!(feature = "native") { None } else { Some(why) }
 }
 
-const NO_COPY: Option<&str> = page_has_none("Not in the browser: a copy is kept in a package, and the page has none");
+const NO_COPY: Option<&str> = page_has_none("Not in the browser: a copy is a new tag, which a package's build adds to a level");
 const NO_EXPORT: Option<&str> = page_has_none("Not in the browser: the files a tag is taken out as are written by h2studio");
 const NO_FAVOURITES: Option<&str> = page_has_none("Not in the browser: favourites are kept with the tag library, on this computer");
 

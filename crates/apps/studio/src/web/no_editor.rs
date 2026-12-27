@@ -30,6 +30,8 @@ pub struct Editor {
     /// The geometry that was saved, by its map's file name.
     geometry: std::collections::BTreeMap<String, Lay>,
     pub said: Vec<(Tone, String)>,
+    /// The archives of packages that came, by their files' names.
+    pub packages: Vec<String>,
 }
 
 impl Editor {
@@ -102,6 +104,16 @@ impl Editor {
     }
 
     pub fn files_came_back(&mut self) {}
+
+    pub fn files_changed(&mut self) {}
+
+    pub fn package_came(&mut self, name: &str, _bytes: &[u8]) {
+        self.packages.push(name.to_owned());
+    }
+
+    pub fn show_changes(&mut self) {
+        self.level_front = false;
+    }
 
     pub fn geometry_patched(&mut self, file: &str, got: Result<(String, Vec<u8>), String>) {
         if let Ok((sha256, patch)) = got {
