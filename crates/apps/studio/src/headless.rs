@@ -3051,7 +3051,32 @@ mod tests {
         assert_ne!(app.blockout.selected.as_deref(), Some("a"), "a click off it drops the pick");
     }
 
+    /// Draws until a light is picked, and answers where it is. A second of
+    /// frames without one fails with what the tool holds.
+    #[cfg(unix)]
+    fn picked_light(h: &mut Headless, app: &mut App, when: &str) -> [f32; 3] {
+        for _ in 0..60 {
+            if let Some(at) = app.light_picked().and_then(|r| r.position) {
+                return at;
+            }
+            h.frames(app, 1).unwrap();
+        }
+        let tool = &app.lighting_tool;
+        let lights: Vec<_> = tool.rows.iter().filter(|r| r.placement.is_some()).map(|r| (&r.id, r.position)).collect();
+        panic!(
+            "no light is picked {when}: selected {:?}, the level's {:?}, grab {:?}, said {:?}, tab {:?}, pointer over the World {}, World {:?}, lights {lights:?}",
+            tool.selected,
+            app.session.selected(),
+            tool.grab,
+            tool.said,
+            app.level_tab(),
+            h.studio.viewport.hovered(),
+            h.studio.viewport.shown(),
+        );
+    }
+
     /// A press on the ground puts a light there and a press on it picks it.
+    /// A drag of it moves it once.
     #[cfg(unix)]
     #[test]
     fn a_press_on_the_ground_is_a_light_and_a_drag_of_it_moves_it() {
@@ -3074,18 +3099,26 @@ mod tests {
             h.step(&mut app, &step).unwrap();
         }
         h.frames(&mut app, 3).unwrap();
+        let was = picked_light(&mut h, &mut app, "once it is laid");
         assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:0"));
-        let was = app.light_picked().unwrap().position.unwrap();
         // Let go of, so that its arrows are not over its dot.
         app.light_pick(None);
         h.frames(&mut app, 2).unwrap();
-        for step in [at(0.3, 0.3), Step::Down, at(0.4, 0.4), at(0.6, 0.6), Step::Up] {
+        // Its dot, where the World draws it.
+        let dot = h.overlay.iter().find(|o| o.text == "\u{1}light").expect("the light has a dot").rect;
+        h.step(&mut app, &Step::Move(format!("{},{}", (dot[0] + dot[2]) / 2.0, (dot[1] + dot[3]) / 2.0))).unwrap();
+        h.step(&mut app, &Step::Down).unwrap();
+        assert_eq!(picked_light(&mut h, &mut app, "by a press on its dot"), was, "a press alone moves nothing");
+        for step in [at(0.4, 0.4), at(0.6, 0.6), Step::Up] {
             h.step(&mut app, &step).unwrap();
         }
-        h.frames(&mut app, 3).unwrap();
+        let now = picked_light(&mut h, &mut app, "after the drag");
         assert_eq!(app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), 1, "the drag lays no other");
-        let now = app.light_picked().unwrap().position.unwrap();
         assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1.0 && now[2] == was[2], "{was:?} {now:?}");
+        app.dispatch(Action::Undo);
+        app.light_frame(false);
+        let back = app.lighting_tool.rows.iter().find(|r| r.placement.is_some()).and_then(|r| r.position);
+        assert_eq!(back, Some(was), "the whole drag is one step of Undo");
     }
 
     /// With the Sky tool in hand a drag over the open sky turns what its bar
