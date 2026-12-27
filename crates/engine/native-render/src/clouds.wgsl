@@ -1596,6 +1596,18 @@ fn rgb_of(y: vec3f) -> vec3f {
 // stand: a lone bright texel does not stay.
 const TENT: f32 = 1.0;
 const HELD: f32 = 0.6;
+// Where the cloud stands still on the screen the history gathers many
+// marches: it may stand STILL_ROOM further out of the texels about it (a thin
+// rim one march meets and the next misses keeps its mean, and what came out
+// from behind a tower does not), each march counts for STILL_SHARE of its
+// weight, and the tent is STILL_TENT narrow, so the picture is as sharp as the
+// history. All of it goes as the cloud moves from STILL to MOVING scene pixels
+// a frame.
+const STILL: f32 = 0.5;
+const MOVING: f32 = 2.0;
+const STILL_ROOM: f32 = 0.35;
+const STILL_SHARE: f32 = 0.45;
+const STILL_TENT: f32 = 2.5;
 
 @fragment
 fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
@@ -1606,6 +1618,18 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let s = sparse_of(vec2f(q));
     let m = clamp(vec2i(floor(s)), vec2i(0), last);
     let fresh = all(q == m * 2 + march_phase());
+    // Where this texel's cloud (or, with none, the march's far end) was on
+    // last frame's screen.
+    let mine = vec2f(q * i32(cp.march.x)) + 0.5 * cp.march.x;
+    let d = ray_at(mine);
+    let world = cp.eye.xyz + d * min(textureLoad(dist_tex, m, 0).r, cp.depth.z / length(d));
+    let clip = cp.prev * vec4f(world, 1.0);
+    let ndc = clip.xy / max(clip.w, 1e-4);
+    let px = vec2f(cp.rect.x + (ndc.x * 0.5 + 0.5) * cp.rect.z, cp.rect.y + (0.5 - ndc.y * 0.5) * cp.rect.w);
+    let uv = px / (cp.march.x * cp.sizes.xy);
+    let old = cp.wind.w >= 0.5 && clip.w > 1e-4 && all(uv >= vec2f(0.0)) && all(uv <= vec2f(1.0));
+    let still = select(0.0, 1.0 - smoothstep(STILL, MOVING, length(px - mine)), old);
+    let tent = mix(TENT, STILL_TENT, still);
     // The march about this texel under a tent: its texels start their steps
     // evenly apart (`dither`), so their mean is a march of finer steps.
     var sum = vec4f(0.0);
@@ -1619,38 +1643,24 @@ fn fs_resolve(@builtin(position) pos: vec4f) -> @location(0) vec4f {
             lo = min(lo, y);
             hi = max(hi, y);
             let off = vec2f(m + vec2i(i, j)) - s;
-            let k = exp(-TENT * dot(off, off));
+            let k = exp(-tent * dot(off, off));
             sum += n * k;
             weight += k;
         }
     }
     let current = sum / weight;
-    if cp.wind.w < 0.5 {
+    if !old {
         return current;
     }
     let here = vec4f(ycocg(current.rgb), current.a);
-    // Where this texel's cloud (or, with none, the march's far end) was on
-    // last frame's screen.
-    let d = ray_at(vec2f(q * i32(cp.march.x)) + 0.5 * cp.march.x);
-    let reach = cp.depth.z / length(d);
-    let world = cp.eye.xyz + d * min(textureLoad(dist_tex, m, 0).r, reach);
-    let clip = cp.prev * vec4f(world, 1.0);
-    if clip.w <= 1e-4 {
-        return current;
-    }
-    let ndc = clip.xy / clip.w;
-    let px = vec2f(cp.rect.x + (ndc.x * 0.5 + 0.5) * cp.rect.z, cp.rect.y + (0.5 - ndc.y * 0.5) * cp.rect.w);
-    let uv = px / (cp.march.x * cp.sizes.xy);
-    if any(uv < vec2f(0.0)) || any(uv > vec2f(1.0)) {
-        return current;
-    }
     let h = textureSampleLevel(tex_b, edge_smp, uv, 0.0);
-    let held = clamp(vec4f(ycocg(h.rgb), h.a), mix(here, lo, HELD), mix(here, hi, HELD));
+    let held = clamp(vec4f(ycocg(h.rgb), h.a), mix(here, lo, HELD) - STILL_ROOM * still, mix(here, hi, HELD) + STILL_ROOM * still);
     let previous = vec4f(max(rgb_of(held.xyz), vec3f(0.0)), held.w);
     // A texel marched this frame takes the march at the history weight
     // (`cp.wind.z`); the rest at a quarter of it, so the history follows the
-    // cloud between a texel's marches.
-    return mix(previous, current, select(0.25 * cp.wind.z, cp.wind.z, fresh));
+    // cloud between a texel's marches. Under a still cloud only its own count.
+    let share = cp.wind.z * mix(1.0, STILL_SHARE, still);
+    return mix(previous, current, select(0.25 * share * (1.0 - still), share, fresh));
 }
 
 // ---------------------------------------------------------------- shafts
