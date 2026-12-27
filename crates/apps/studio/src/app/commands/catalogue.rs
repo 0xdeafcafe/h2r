@@ -533,6 +533,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("check", M::Tools, "", i::SHIELD_CHECK, "Check", "Check the open documents for problems", R::Command(MenuCommand::Check)),
     def("device-builds", M::Tools, "", i::MONITOR_SMARTPHONE, "Devices", "Build, install and debug for Apple devices, Quest and Xbox", R::Window(W::DeviceBuilds)),
     def("account", M::Tools, "", i::USERS, "Live account", "Your h2 Live account: sign in to put things in it", R::Methods(&["live.status", "live.sign_in", "live.sign_out"])),
+    def("training", M::Tools, "Bots", i::SWORDS, "Bots and training", "Train bots, play test matches, search for superbounces", R::Page("training")),
     def("kit", M::Tools, "Kit", i::PALETTE, "Component kit", "Every part of the window in every state", R::Page("kit")),
     // Window: the tabs, and the window itself.
     def("next-tab", M::Window, "Tabs", i::SKIP_FORWARD, "Next tab", "The tab to the right of the one in front", R::Act(next_tab)).key(K::NextPage).when(tabs),
@@ -789,7 +790,7 @@ mod tests {
         assert_eq!(ids(Menu::Level)[20..], ["building-tool", "squad-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
-        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);
+        assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "training", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "engine-physics", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);

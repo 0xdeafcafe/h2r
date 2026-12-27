@@ -87,8 +87,6 @@ mod playlists;
 mod cinematic_drafts;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
-pub mod playtest;
-pub mod simulation;
 pub mod render_passes;
 pub mod bench;
 // The Engine pages of the running game: Session, Rendering and Objects
@@ -256,8 +254,6 @@ pub struct Studio {
     films: films::FilmsUi,
     pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
-    /// The HUD and Screen benches' Game, Diff and kit pictures on the GPU.
-    stage_image: frame::stage_lens::StageImage,
     pub textures: textures::TexturesUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
@@ -296,7 +292,6 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
-    playtest_ui: playtest::PlaytestUi,
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
     forge_palette: forge_palette::Palette,
@@ -455,7 +450,6 @@ impl Studio {
             films: films::FilmsUi::default(),
             ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
-            stage_image: Default::default(),
             textures: textures::TexturesUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
@@ -478,7 +472,6 @@ impl Studio {
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
             pose: pose::PoseUi::default(),
-            playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
@@ -563,6 +556,7 @@ impl Studio {
         app.poll_disc_values();
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         app.light_queue_tick();
         app.films_tick();
         app.poll_content();
@@ -618,6 +612,7 @@ impl Studio {
         // reads its progress.
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         app.light_queue_tick();
         // Films & Screenshots: a finished scan, and a camera waiting for
         // the level a screenshot opened.
@@ -630,7 +625,7 @@ impl Studio {
         // game link sends the reload they queue.
         screens::game_type::poll(app);
         self.play.update(app);
-        self.playtest_ui.service(app, api);
+        crate::app::playtest_ask::serve(app, |app, method, params| api.call(app, method, params).map_err(|e| e.message));
         self.play.game_view.retain_feed(app.pairing.picture.as_ref(), gpu);
         self.play.level_view.retain_feed(app.pairing.level_view.picture(), gpu);
         let paired = self.play.play.is_paired();

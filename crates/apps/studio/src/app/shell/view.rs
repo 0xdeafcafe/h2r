@@ -51,6 +51,7 @@ impl LinkPage {
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
+            | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
             LinkPage::Vr
             | LinkPage::Films
@@ -98,6 +99,7 @@ impl Body {
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
+            Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",

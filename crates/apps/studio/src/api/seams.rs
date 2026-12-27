@@ -215,6 +215,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::siege::Siege));
     // Playtest's static checks over the open map (app::playtest_static).
     api.register(Box::new(super::playtest::Playtest::new()));
+    // Training clankers (app::training).
+    api.register(Box::new(super::training::TrainingApi));
     // The Tags tool's browsing (shared caches), resources and tag bundles.
     api.register(Box::new(super::tag_io::TagIo));
     // Sound audition: decode, play and the waveform of a snd! tag.

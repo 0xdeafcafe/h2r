@@ -85,7 +85,7 @@ mod game_type_script;
 mod geometry;
 mod history;
 mod hud;
-mod hud_kit;
+pub(crate) mod hud_kit;
 mod image_gen;
 mod asset_maker;
 mod codex;
@@ -157,6 +157,7 @@ mod tune;
 mod director;
 mod playlists;
 mod playtest;
+mod training;
 pub(crate) mod scenario;
 pub(crate) mod camera_track;
 pub(crate) mod cinematic_authored;
@@ -220,18 +221,8 @@ mod tests;
 
 pub(crate) use history::history_command;
 pub(crate) use siege::map_of as siege_map_of;
-pub(crate) use hud_kit::{draft as kit_draft, kit_file, list as kit_list, read_json as kit_read};
+pub(crate) use hud_kit::list as kit_list;
 
-/// The Diff of a bench's stage (`bench.compare`): the difference picture of
-/// two PNGs, written to `out`, and the counts.
-pub(crate) fn bench_diff(draft: &std::path::Path, game: &std::path::Path, out: &std::path::Path) -> Result<serde_json::Value, String> {
-    let params = serde_json::json!({
-        "draft": draft.display().to_string(),
-        "game": game.display().to_string(),
-        "out": out.display().to_string(),
-    });
-    bench_compare::call(&P(&params)).map_err(|e| e.message)
-}
 pub use params::P;
 pub(crate) use params::block_name;
 pub use seams::Provider;
@@ -1835,6 +1826,7 @@ impl Api {
         // each frame.
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         // Outside editors' saves, as the window polls them each frame.
         app.poll_external(std::time::Instant::now());
         true

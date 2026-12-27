@@ -21,6 +21,8 @@ fn icon(sort: Sort) -> Icon {
         Sort::Text => Icon::Text,
         Sort::Button => Icon::Controller,
         Sort::List => Icon::List,
+        Sort::Message => Icon::Chat,
+        Sort::Mark => Icon::Pin,
     }
 }
 

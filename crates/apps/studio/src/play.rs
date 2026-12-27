@@ -59,6 +59,7 @@ mod warm_copy;
 pub(crate) use warm_copy::Pending as PlayCopy;
 pub mod world_cut;
 mod capabilities;
+mod clankers;
 pub mod notes;
 mod edits;
 mod feedback;
@@ -2145,6 +2146,7 @@ impl Play {
         {
             app.update.set_game_stale(true);
         }
+        app.training.gate = self.training_gate(app);
         self.reap_child(app, now);
         if matches!(self.conn, Conn::Reconnecting { .. } | Conn::Lost(_)) {
             self.look_for_guest_stop(app, now);
@@ -2470,6 +2472,7 @@ impl Play {
                     }
                 }
                 Request::Film(op) => self.film_request(app, op),
+                Request::Seat(params) => self.seat_clankers(&params),
                 Request::PlayerMoveRefused(scope, why) => {
                     if scope == self.move_context(app) {
                         self.game_refusal(app, why);
@@ -2993,6 +2996,7 @@ impl Play {
             (Purpose::Subject(ticket), result) => self.subject_answer(app, ticket, result),
             (Purpose::Grip(id), result) => self.grip_answer(app, id, result),
             (Purpose::Possession(id), result) => self.possession_answer(app, id, result),
+            (Purpose::Seat, result) => self.seat_answer(app, result),
             (Purpose::Try(ticket), result) => self.try_answer(app, ticket, result),
             (Purpose::Vr(what), result) => self.vr_answer(app, what, result),
             (Purpose::Bench(what), result) => self.bench_answer(app, what, result),

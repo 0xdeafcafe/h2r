@@ -72,7 +72,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
 | Package | A package | Contents, Changes, Against disc, History | Package, Changes, History, Patches |
 | Playlists | The playlist file | | Playlists |
-| Bots and training | A run, a playtest | Runs, Playtests, Director | Playtest, Simulations, Director, Incursion |
+| [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing, VR workspace |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
@@ -170,11 +170,11 @@ and the file of the same name.
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
-| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
+| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `font_edit.rs` |
 | Text | `text.rs` |
 | Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |
 | Playlists | `playlists.rs`, `playlist_table.rs` |
-| Bots and training | `playtest/*`, `simulation.rs`, `console/director.rs` |
+| Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
 | Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |
 | Pictures | `films.rs` |

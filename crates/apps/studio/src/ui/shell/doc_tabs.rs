@@ -269,6 +269,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
         LinkPage::History => Icon::Clock,
         LinkPage::Clouds => Icon::Sky,
         LinkPage::Shortcuts => Icon::Key,
+        LinkPage::Training => Icon::Bot,
         LinkPage::Kit => Icon::Building,
         LinkPage::GenerateLightmaps => Icon::Light,
     }
@@ -299,6 +300,7 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::History => "The project's commits, branches and restores",
         LinkPage::Clouds => "The open level's cloud layers",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
+        LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
         LinkPage::Kit => "Every part of the window in every state",
         LinkPage::NewPicture => "Makes a picture with Codex and keeps it in a package",
         LinkPage::GenerateLightmaps => "Bakes levels' light and follows the queue",

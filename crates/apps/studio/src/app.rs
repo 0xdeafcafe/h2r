@@ -62,6 +62,7 @@ pub(crate) mod restore;
 pub mod hud;
 pub mod hud_doc;
 pub mod pieces;
+pub mod package_hud;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
@@ -160,9 +161,11 @@ pub mod modeling;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
+pub mod playtest_ask;
 pub mod playtest_sim;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod playtest_words;
 pub mod map_review;
 pub mod simulation;
 pub mod external;
@@ -263,6 +266,7 @@ pub mod tags_side;
 pub mod terrain;
 pub mod textures;
 pub mod texture_editor;
+pub mod training;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
@@ -840,6 +844,10 @@ pub enum Action {
     HudPut(hud_edit::WidgetKey, Vec<(&'static str, hud_edit::Value)>, String, Option<u64>),
     /// Put a widget back as its map has it.
     HudPutBack(hud_edit::WidgetKey),
+    /// Work on the HUD of a package, by its name.
+    PackageHud(String, package_hud::PackageHudAction),
+    /// Clanker training (`app::training`).
+    Training(Box<training::TrainingAction>),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
     /// Write the map with the HUD edits as a new `.map`.
@@ -1258,15 +1266,19 @@ pub struct App {
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
     pub extract: extract::Extract,
-    /// The playtest result the layers draw and the Playtest panel lists
+    /// The playtest result the layers draw and the pages list
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
+    /// What the next playtest is asked to be (`app::playtest_ask`).
+    pub playtest_ask: playtest_ask::Ask,
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
     pub map_review: map_review::Review,
     /// The superbounce simulation of the same panel (`app::simulation`).
     pub sim: simulation::Sim,
+    /// Clanker training (docs/apps/studio/design/training.md).
+    pub training: training::Training,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1275,6 +1287,8 @@ pub struct App {
     pub bench_stage: bench_stage::BenchStage,
     /// What the picture of the HUD or menu in front shows.
     pub board: pieces::Board,
+    /// The HUDs of packages that were opened.
+    pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
     /// attached game (docs/apps/studio/live-editors.md).
     pub live: live::Fanout,
@@ -1456,12 +1470,15 @@ impl App {
             imports: Default::default(),
             extract: Default::default(),
             playtest: Default::default(),
+            playtest_ask: Default::default(),
             readiness: Default::default(),
             map_review: Default::default(),
             sim: Default::default(),
+            training: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
+            package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
@@ -2488,6 +2505,16 @@ impl App {
             }
             Action::HudPutBack(key) => {
                 if let Err(why) = self.hud_put_back(key) {
+                    self.error(why);
+                }
+            }
+            Action::PackageHud(name, action) => {
+                if let Err(why) = self.package_act(&name, action) {
+                    self.error(why);
+                }
+            }
+            Action::Training(action) => {
+                if let Err(why) = self.training_act(*action) {
                     self.error(why);
                 }
             }

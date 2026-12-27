@@ -19,7 +19,6 @@ pub(crate) mod docking;
 mod sidebar;
 mod level_panel;
 pub(crate) mod rect;
-pub(crate) mod stage_lens;
 mod tag_actions;
 pub(in crate::ui) use tag_actions::{ask_export, ask_keep};
 mod tag_header;
@@ -975,8 +974,6 @@ impl Studio {
                 let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
                 window.build(|| super::pixels::draw(ui, app, gpu, &mut self.pixels, &tag));
             }
-            // A HUD of a package. The game's and the menus are `ui::screens::hud`'s.
-            (Address::Other { kind, .. }, "primary") if kind == "hud" => self.stage_lens(ui, app, gpu, &l.address, r),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, r),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>

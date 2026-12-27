@@ -756,6 +756,21 @@ pub mod method {
     pub const PLAYTEST_RESULT: &str = "playtest.result";
     pub const PLAYTEST_CANCEL: &str = "playtest.cancel";
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
+    // Clanker training (docs/apps/studio/design/training.md; api/training.rs).
+    pub const TRAIN_SETUP: &str = "train.setup";
+    pub const TRAIN_START: &str = "train.start";
+    pub const TRAIN_PAUSE: &str = "train.pause";
+    pub const TRAIN_STOP: &str = "train.stop";
+    pub const TRAIN_RESUME: &str = "train.resume";
+    pub const TRAIN_STATUS: &str = "train.status";
+    pub const TRAIN_STEP: &str = "train.step";
+    pub const TRAIN_RUNS: &str = "train.runs";
+    pub const TRAIN_OPEN: &str = "train.open";
+    pub const TRAIN_WATCH: &str = "train.watch";
+    pub const TRAIN_SAVE: &str = "train.save";
+    pub const TRAIN_MODELS: &str = "train.models";
+    pub const TRAIN_COMPARE: &str = "train.compare";
+    pub const TRAIN_PLAY: &str = "train.play";
 
     pub const PLAYLIST_OPEN: &str = "playlist.open";
     pub const PLAYLIST_LIST: &str = "playlist.list";
@@ -1436,6 +1451,7 @@ pub mod method {
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
     pub const HUD_KIT_READ: &str = "hud.kit.read";
     pub const HUD_KIT_SET: &str = "hud.kit.set";
+    pub const HUD_KIT_REVERT: &str = "hud.kit.revert";
     pub const HUD_KIT_NEW: &str = "hud.kit.new";
     pub const HUD_KIT_RENDER: &str = "hud.kit.render";
     pub const MODEL_LIST: &str = "model.list";

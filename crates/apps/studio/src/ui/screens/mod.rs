@@ -32,6 +32,8 @@ pub(in crate::ui) mod sound;
 mod start;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
+mod training;
+#[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 pub(super) mod world;
 
@@ -55,6 +57,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(clip::Clip::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
+        Box::new(training::Training::default()),
     ]
 }
 

@@ -651,6 +651,9 @@ mod tag_head_shots;
 mod hud_screen_shots;
 
 #[cfg(all(test, unix))]
+mod training_screen_shots;
+
+#[cfg(all(test, unix))]
 mod tag_fixes_shots;
 
 #[cfg(all(test, unix))]
@@ -1573,8 +1576,8 @@ mod tests {
             "##command-pane-fields",
             "##empty-card",
             "##browser-rows",
-            // The Playtest lens's readiness report (`ui/playtest.rs`).
-            "##playtest-readiness",
+            // The World's Playtest pane.
+            "##world-playtest",
             // The foot panes' lists, each its own scroll, and the panes
             // themselves.
             "##pane-problems",

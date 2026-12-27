@@ -74,7 +74,7 @@ cache dir), and skips anything it cannot remove. **Code**
 | --- | --- |
 | Cache: `frames/`, `captures/`, `scenes/`, `pictures/`, `traces/`, `follow/`, `sim-parity/`, `snapshots/`, `inputs/`, `bots/`, `coverage/`, `vr-recordings/`, `a247/`, `studio/cards/`, loose files | not written for 3 days |
 | Cache: every other dir (`collision/`, `film-map-digests/`, `studio/imagegen/`, ...) | not written for 14 days |
-| Cache: `bin/`, `cargo-slots/`, `graph/`, `jobpool/`, `lab/`, `linux-sysroot/`, `test-ledger/` | never |
+| Cache: `bin/`, `cargo-slots/`, `graph/`, `jobpool/`, `lab/`, `linux-sysroot/`, `models/`, `test-ledger/` | never |
 | Cache: a `*.sock` nobody listens on | 10 minutes old |
 | Each data root (`data/`, `data-vr/`, `H2_DATA`): `films/auto-*` | beyond the newest 20 |
 | `lightmaps/<bsp>/<state hash>.*` | beyond the newest 2 states and 7 days old |

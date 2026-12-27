@@ -4,6 +4,7 @@
 use dear_imgui_rs::Ui;
 
 use crate::ui::kit::chart::{Bar, Chart, Rule};
+use crate::ui::kit::plot::{Level, Plot, Point};
 use crate::ui::kit::curve::CurveField;
 use crate::ui::kit::field::Change;
 use crate::ui::kit::easel::{self, Easel, Mark};
@@ -45,6 +46,7 @@ pub(super) struct Boards {
     pixel: Option<[f32; 2]>,
     /// The bar picked in the strip.
     bar: Option<u64>,
+    point: Option<usize>,
     /// A sound: its waveform's columns, where its bar starts, and its look.
     wave: Vec<[f32; 2]>,
     sound_at: f32,
@@ -80,6 +82,7 @@ impl Default for Boards {
             flat: easel::View::default(),
             pixel: None,
             bar: Some(70),
+            point: Some(4),
             wave: (0..400).map(|n| n as f32 / 400.0).map(|t| (1.0 - t) * (0.4 + 0.5 * (t * 40.0).sin().abs())).map(|v| [-v, v]).collect(),
             sound_at: 0.0,
             sound: Span::sweeping(),
@@ -203,6 +206,18 @@ impl Boards {
         self.bar = chart.show(ui, size, self.bar).picked.or(self.bar);
     }
 
+    /// A line on its way up, how far off each point may be, and what else
+    /// was measured beside it.
+    fn plot(&mut self, ui: &Ui, size: [f32; 2]) {
+        let points: Vec<Point> = [-1.8f32, -1.1, -0.4, -0.6, 0.3, 0.9, 1.1, 1.6].iter().enumerate().map(|(i, y)| Point { x: i as f32 + 1.0, y: *y, within: Some(0.5), marked: i == 3 }).collect();
+        let others: Vec<[f32; 2]> = points.iter().flat_map(|p| [-0.7f32, 0.2, 0.8].map(|by| [p.x, p.y + by])).collect();
+        let said = |i: usize| format!("Step {}: {:+.1}, give or take 0.5", i + 1, points[i].y);
+        let level = Some(Level { at: 0.0, name: "Even" });
+        let does = "One point a step. Press one to pick it";
+        let plot = Plot { id: "kit-plot", name: "Reward", does, points: &points, others: &others, level, ends: None, value: &|v| format!("{v:+.1}"), said: &said, feet: ["Step 1", "Step 8"] };
+        self.point = plot.show(ui, size, self.point).picked.or(self.point);
+    }
+
     /// A picture's place, with a brush on it and a part of it selected.
     fn flat(&mut self, ui: &Ui, size: [f32; 2]) {
         let tip = Tip::new("Flat picture", "The wheel zooms on the pointer");
@@ -291,10 +306,14 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     ui.text_colored(t::LABEL, "Sound: drag over a waveform to pick a stretch, drag a name to move a bar");
     b.sound(ui, [900.0, 156.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip: press a bar, or Left and Right. Flat picture: wheel to zoom, Space and drag to move it");
+    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip and plot: press a bar or a point, or Left and Right. Flat picture: wheel to zoom, Space and drag to move it");
     b.stage(ui, [316.0, 180.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
-    ui.group(|| b.curve(ui, [200.0, 90.0]));
+    ui.group(|| {
+        b.curve(ui, [200.0, 90.0]);
+        ui.dummy([1.0, t::space::EDGE]);
+        b.plot(ui, [200.0, 90.0]);
+    });
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     ui.group(|| {
         b.strip(ui, [368.0, 90.0]);

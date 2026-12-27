@@ -41,7 +41,11 @@ mod physics;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod pieces;
 mod place;
+#[cfg(feature = "native")]
+mod playtest;
 mod properties;
+#[cfg(feature = "native")]
+mod round;
 #[cfg(feature = "native")]
 mod sky;
 #[cfg(feature = "native")]

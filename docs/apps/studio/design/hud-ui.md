@@ -1,11 +1,10 @@
 # HUD and menus
 
 Status: Built, in the desktop window. One screen for what is drawn flat over
-the game: a HUD (`nhdt`), one of Halo 2's menus (`wgit`) and one of our own
-screens. The HUDs of packages (`hud:`) keep the page of
-[benches.md](../benches.md#1-hud), opened from this screen's bar.
-Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
-Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`.
+the game: a HUD (`nhdt`), one of a package (`hud:`), one of Halo 2's menus
+(`wgit`) and one of our own screens.
+Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
+Tests: `ui::kit::flat`, `ui::screens::hud`, `app::pieces`, `app::hud_doc`, `app::package_hud`, `headless::hud_screen_shots`, `crates/tools/hud-edit/src/tests.rs`.
 Switch: none.
 
 ```text
@@ -74,6 +73,8 @@ arrow held down.
 | A menu's picture or list | Yes | No: the tag has a point for it |
 | A menu's title | No: the game places it | No |
 | Anything of our own screens | Yes | Yes, but not a row of a list |
+| A text or picture of a package's HUD | Yes, in pixels from its corner, in the shapes it is drawn in | No, as a HUD's |
+| A package's message, prompt, banner or mark | No: the game places it | No |
 
 What can't be done says why in its tooltip and in the status bar.
 
@@ -82,7 +83,7 @@ What can't be done says why in its tooltip and in the status bar.
 | View | Is |
 |---|---|
 | Now | Studio's draw, with the edits |
-| Before | The same draw with none: the map's own HUD, the disc's own menu, or our screen as its file has it |
+| Before | The same draw with none: the map's own HUD, the disc's own menu, our screen as its file has it, or a package's HUD as it was when it was opened |
 | Game | What the paired game shows, taken when it is asked for |
 | Difference | The two over each other, with how many pixels differ |
 
@@ -114,6 +115,35 @@ A HUD's and a menu's fields are those of their tags: the tag's document has
 the edit, its Undo and its save, as in the [Tag screen](tags.md). A piece of a
 screen of ours is written to the screen's file.
 
+## A package's HUD
+
+The fields a package draws over the game's HUD, such as Superbounce's charge or
+a game type's score. **HUDs of packages** in the bar lists them. Each is a file,
+`content/<package>/huds/<name>.hud.yaml`, drawn by the kit's own preview
+([hud-kit.md](../../../tools/hud-kit/hud-kit.md)) over a stand-in of the game's
+HUD, with the disc's fonts while a disc is open.
+
+| Section | Rows |
+|---|---|
+| Place | Its corner, Across and Down for each shape of the screen, and the point of the picture put there. A shape it has no place in has **Draw it here** |
+| Looks | The piece of the game whose picture and material it draws |
+| Text | The widest words it is given, its font and how it lines up |
+| Unlike the game's | Why it is not placed as the piece it copies. The checks ask for a reason |
+
+| State | Is |
+|---|---|
+| Layout | The game whose HUD it is placed round: Halo 1, 2 or 3 |
+| Moment | One of the moments the package names, such as a prompt that is up |
+
+An edit is written to the file as it is made, as every source of a package is, so
+there is nothing to save. A drag is one step. **Undo** puts back the very text the
+file had. A file that something else wrote starts its steps again, so Undo never
+takes that change away. The package's code draws its pieces by their names, so
+none is added or deleted here: `hud.kit.new` adds one from a piece of the game's.
+
+`superbounce-all` is several HUDs drawn together, in full screen. It has no file,
+so it can be looked at and not changed.
+
 ## State
 
 What the picture is drawn at. Nothing here is saved.
@@ -139,13 +169,16 @@ the game's menus has the samples its lists are filled with.
 ## Checks
 
 At the foot: pieces over each other, off the picture or outside the frame, text
-wider than its room. A click picks the pieces it is about.
+wider than its room. A click picks the pieces it is about. For a package's HUD
+they are the pieces unlike the ones they copy with no reason given. The rest of
+its checks draw every moment in every shape: `check.run` with `hud.kit`.
 
 ## States
 
 | State | Shows |
 |---|---|
 | It did not open | Why, and **Open its fields** |
+| A package's file has a mistake | Why, with its line. It is drawn as soon as the file is right |
 | Another HUD was opened by a call | **Show it** draws the one in front again |
 | The HUD globals (`hudg`) | "It has no picture of its own" and **Open its fields** |
 | No disc | A menu can't be drawn without one: why, and nothing to press |

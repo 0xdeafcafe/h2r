@@ -616,7 +616,7 @@ fn launch(app: &mut App, p: &P) -> Reply {
     launch_variant(app, p.opt_str("variant")?)
 }
 
-/// [`launch`] with the variant already read: the Playtests and Simulations
+/// [`launch`] with the variant already read: the World's Playtest
 /// panel's Play buttons call it too.
 pub(crate) fn launch_variant(app: &mut App, variant: Option<&str>) -> Reply {
     use crate::play::mode::Mode;

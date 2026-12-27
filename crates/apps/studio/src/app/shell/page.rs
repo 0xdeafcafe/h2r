@@ -146,6 +146,9 @@ pub enum LinkPage {
     NewPicture,
     /// Generate lightmaps: the bake queue's setup and progress (`tool:generate-lightmaps`).
     GenerateLightmaps,
+    /// Bots and training (`tool:training`;
+    /// docs/apps/studio/design/training.md).
+    Training,
     /// The component kit, every part in every state (`tool:kit`).
     Kit,
 }
@@ -182,6 +185,7 @@ impl LinkPage {
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
+            ("tool", "training") => LinkPage::Training,
             ("tool", "kit") => LinkPage::Kit,
             (k, _) if is_film_kind(k) => LinkPage::Films,
             _ => return None,
@@ -217,11 +221,12 @@ impl LinkPage {
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
+            LinkPage::Training => other("tool", "training"),
             LinkPage::Kit => other("tool", "kit"),
         }
     }
 
-    pub const ALL: [LinkPage; 25] = [
+    pub const ALL: [LinkPage; 26] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -246,6 +251,7 @@ impl LinkPage {
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
+        LinkPage::Training,
         LinkPage::Kit,
     ];
 
@@ -276,6 +282,7 @@ impl LinkPage {
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
+            LinkPage::Training => "training",
             LinkPage::Kit => "kit",
         }
     }
@@ -316,6 +323,7 @@ impl LinkPage {
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",
+            LinkPage::Training => "Bots and training",
             LinkPage::Kit => "Component kit",
         }
     }

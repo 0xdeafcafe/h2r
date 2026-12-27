@@ -376,7 +376,7 @@ Cmd/Ctrl+K or Cmd/Ctrl+P opens the command pane. Its prefixes and keys are in [c
 
 | Method | Input and result |
 |---|---|
-| `shell.dialog {id:"play-setup"}` | Open the current map's [Play setup](../playtest.md#play-setup) in World or Playtest. `game.settings` changes the choices. |
+| `shell.dialog {id:"play-setup"}` | Open the current map's [Play setup](../playtest.md#play-setup) in World. `game.settings` changes the choices. |
 | `shell.dialog {id:"command-bar", fields:{query?,mode?}}` | Opens the command pane on a query. `mode` is `all`, or `agent` as the Chat opens it: the Ask row first. No result runs and nothing is sent. Use `shell.capture` to inspect it and `open:false` to close it. |
 | `shell.command {text}` | The bar's Enter on `text` ([studio-chat.md](../studio-chat.md#one-bar), `api/command.rs` `route`): lists it as the bar does (`command.list`) and runs the first row when it names the text, each word in its label or shortcut, a destination's place (a tag's path) or a field's crumbs and value, or when the text begins with `>` `#` `@` `:` `=` `/` or `?`; answers `{ran, label, kind, result}` (`ran` the row's id, `result` `command.run`'s). Anything else goes to the agent, the Chat's session in the Chat, as the bar's Ask row sends it (`App::send_to_agent`): a session is named first when there is none, the text queued and the Chat opened; answers `{sent: {session, short, new, queued, panel: "agent"}}`. The window's Chat sends it once its session runs and the reply shows in the Chat. A command's description never counts as naming, so a sentence goes to the agent. Empty text is `INVALID_PARAMS`; `REFUSED` with `data.why` `needs_you` while the agent waits on a question in Rush view, and for the Chat's own socket (`owner_bar`). |
 | `command.list` | Pass `query`, optional `in` and `limit` (default 80, max 500). The first character of the query narrows it to one kind, as in the pane. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all that is listed, every one with no text; `INVALID_PARAMS` for a tag the level has not. Each row in `entries` has an `id`, `kind`, `label`, preview `detail`, `shortcut`, `enabled` and argument `fields` with name, shape, required flag and example. With a tag open (the Tags tool or a tag document in front) and a query, the tag's fields come first, at most `limit`, best match first (`tag.find`'s `ranked`): `kind` `field` and a `field` object `{tag, crumbs, value, type, path, on, matched}`. Running one calls `tag.view {tag, field}`; a browsed map's tag opens through the Disc browser. `:` lists only fields (all of them with no text), `=` only fields, by value. A `setting` row carries `on`, which way it stands. Registered API actions are `kind` `method` (`method:<name>` ids), listed with the menus' commands under `>` and in their own last group of the pane. A query of several words lists a row (other than a field or a tag) only when each word starts a word of its label, detail or shortcut; one word matches by letters. The Chat's `command.run` of a row whose method is an owner's verdict is `REFUSED` (`why: owner_only`) as the method itself would be. |
@@ -932,7 +932,8 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   (`ui/screens/clip/`) draws the same poses and edits the same
   `anim-edit::AnimDoc` tracks.
   `api/playtest.rs`: the playtest checks (`app/playtest_static.rs`) and
-  the runner's methods (`app/playtest.rs`). `api/workspace.rs` (with
+  the runner's methods (`app/playtest.rs`). `api/training.rs`: `train.*`
+  over `app/training.rs`, which the Bots and training page draws. `api/workspace.rs` (with
   `app/workspace.rs`: the tree's root, the plan, the extraction thread,
   the sizes and prune; `ui/workspace.rs`: the first start's page and the
   status line's bar): the tag workspace.
@@ -1047,6 +1048,9 @@ system temp directory):
   refusal with no runner (`api::tests::playtest_tests`); the runner
   itself, its stale mark on a new build key and its cache keys
   (`app::playtest::tests`);
+- `train.*` over written rounds: a run set up, started, paused, gone on
+  with, stopped and read; a clanker saved, compared and refused with no
+  game to seat it in; a round watched (`api::tests::training_tests`);
 - `view.stats` of an invented scene reports its BSP's lighting, its
   triangles by blend, its materials and its sky's sun and fog
   (`api::view::tests`);

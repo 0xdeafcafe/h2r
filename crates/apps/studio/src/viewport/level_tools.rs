@@ -18,7 +18,7 @@ use super::world_marks::{Marks, physics_trail};
 use super::{
     GizmoAt, GizmoOp, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
     camera_track, cinematics, daylight, decals, encounters, event_tool, game_setup, ghost, gizmo_look, gizmo_snap, light_tool, mesh_tool, open_sky, palette, path_tool,
-    picture_marks, place_tools, pool_tool, readiness, sculpt, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
+    picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, spots_overlay, structures, terrain_tool, volume_gizmo_operation, water_tool, world_pick,
 };
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::bsp_edit::BspAction;
@@ -92,6 +92,7 @@ impl ToolView {
         camera_track::world(marks);
         decals::world(desk, marks);
         readiness::world(desk, marks);
+        round_marks::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
         self.event.world(desk, marks);
@@ -187,6 +188,7 @@ pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
     camera_track::overlay(ui, camera, rect, by_game);
     decals::overlay(ui, desk, camera, rect, by_game);
     readiness::overlay(ui, desk, camera, rect, by_game);
+    round_marks::overlay(ui, desk, camera, rect, by_game);
     spots_overlay::overlay(ui, desk, camera, rect, by_game);
     encounters::overlay(ui, desk, camera, rect, by_game);
     game_setup::overlay(ui, desk, camera, rect, by_game);

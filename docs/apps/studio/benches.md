@@ -1,6 +1,6 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
-Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). Written, not yet compiled or run: the HUD and Screen benches' frame lens (`ui/frame/stage_lens.rs`: the Draft | Game | Diff strip, Draft by default, and the `nhdt`, `wgit`, `hud:` and `screen:` arms of `link_body` and `sync_bench`); the old HUD and UI screens entries of the View menu are gone; HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: Game and Diff start no job from the strip (`bench.stage` does), `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), generated icons into a sprite (H5), and the old HUD and UI Screens tools' windows, which the benches still use for their pictures and rails
+Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). The HUD and Screen benches are one screen, for `nhdt`, `wgit`, `hud:` and `screen:` alike ([hud-ui.md](design/hud-ui.md)); HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `revert`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), and generated icons into a sprite (H5). The HUD and UI Screens tools' own windows stay for a map that is not the open level
 Code: `crates/apps/studio/src/ui/` (`hud.rs`, `ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 
@@ -71,8 +71,8 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 
 The owner's rule: a HUD element copies Halo 2 exactly, through the
 [HUD kit](../../tools/hud-kit/hud-kit.md). The bench draws retail widgets and kit
-elements in one picture and never offers a blank element. A retail HUD opens on
-the [HUD and menu screen](design/hud-ui.md); this page is a package's.
+elements in one picture and never offers a blank element. Both open on
+the [HUD and menu screen](design/hud-ui.md), which is the page as built.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -101,7 +101,7 @@ the [HUD and menu screen](design/hud-ui.md); this page is a package's.
 | A retail widget | `nhdt` bitmap and text widgets: anchor, offset and registration per screen mode, sequence, bitmap, shader, inputs, the gate's show and hide words, thresholds, justification, font ([hud-editor.md](../../tools/hud-edit/hud-editor.md)) | `set` (`HudSession::write` hands its run to `patches.add`) | Field, next tick |
 | A widget added or removed | the `nhdt` widget blocks | `block` | Shape, reload |
 | Messages, training, waypoints | `hudg` | `set` | Field |
-| An element of ours | `content/<package>/huds/<hud>.yaml`: kind, template, place, states, inputs | the YAML, a source of the write target | Host, `hud.kit.reload` |
+| An element of ours | `content/<package>/huds/<hud>.hud.yaml`: kind, template, place, states, inputs | the YAML, a source of the write target | Host, `hud.kit.reload` |
 | Art | a `bitm` sequence or sprite, in Pixels | `raw` | Raw, next frame at the same size |
 | Text | `unic` | `set`; a new string is Shape | reload |
 
@@ -123,7 +123,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 | API | Methods |
 |---|---|
 | Have | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
-| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
+| Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.revert`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
 | Add to the game | `hud.kit.reload`, `hud.inputs.set` |
 
 | Slice | What | Proof |

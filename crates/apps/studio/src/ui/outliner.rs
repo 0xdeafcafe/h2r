@@ -306,16 +306,6 @@ impl super::Studio {
     }
 }
 
-/// The height of a scrolling table showing a `theme::table_head` head and
-/// `rows` text rows. The head is a `theme::row_h` row, taller than a text
-/// row: sized as a text row, the last row was half hidden and its lower
-/// half took no clicks.
-pub(super) fn table_height(ui: &Ui, rows: usize) -> f32 {
-    let pad = ui.clone_style().cell_padding()[1];
-    let row = ui.text_line_height() + 2.0 * pad;
-    theme::row_h().max(row) + rows as f32 * row + 2.0 * pad
-}
-
 /// Fit the name and its index inside the Name cell. The suffix is painted
 /// over the selectable so it shares the row's click, drag and context menu.
 pub(super) fn instance_row(ui: &Ui, id: &str, name: &str, suffix: Option<&str>, dim: bool, selected: bool) -> bool {
