@@ -7,6 +7,7 @@
 
 pub(crate) mod compare;
 mod edits;
+mod ground;
 pub(super) mod handover;
 
 use std::collections::BTreeMap;
@@ -26,6 +27,7 @@ use serde_json::{Value, json};
 
 use self::compare::Comparison;
 use self::edits::{Edits, Painting};
+use self::ground::Laid;
 use super::camera::{DEFAULT_ASPECT, Pose};
 use super::launch::{self, OwnedChild};
 use super::pair::{GameStart, Request};
@@ -124,6 +126,8 @@ struct Wanted {
     images: BTreeMap<u32, Option<Painting>>,
     /// What the level that opened at this `world_rev` wears.
     dress: Option<(u64, Worn)>,
+    /// The height sheet of the level that opened at this `world_rev`.
+    ground: Option<(u64, Laid)>,
     pose: Option<Value>,
     closed: bool,
 }
@@ -136,7 +140,13 @@ impl Wanted {
     /// Something other than a camera on the move, which the picture itself
     /// answers.
     fn tells(&self) -> bool {
-        self.open.is_some() || self.look.is_some() || self.size.is_some() || self.place.is_some() || self.dress.is_some() || !self.images.is_empty()
+        self.open.is_some()
+            || self.look.is_some()
+            || self.size.is_some()
+            || self.place.is_some()
+            || self.dress.is_some()
+            || self.ground.is_some()
+            || !self.images.is_empty()
     }
 
     /// Takes in `newer`. An open leaves nothing of the level before it,
@@ -144,7 +154,7 @@ impl Wanted {
     fn merge(&mut self, mut newer: Wanted) {
         if let Some(open) = newer.open {
             if !open.1.params.keep {
-                (self.place, self.dress, self.pose) = (None, None, None);
+                (self.place, self.dress, self.ground, self.pose) = (None, None, None, None);
                 self.images.clear();
             }
             self.open = Some(open);
@@ -154,6 +164,13 @@ impl Wanted {
         self.size = newer.size.or(self.size.take());
         self.place = newer.place.or(self.place.take());
         self.dress = newer.dress.or(self.dress.take());
+        self.ground = match (self.ground.take(), newer.ground) {
+            (Some((on, mut waits)), Some((world, laid))) if on == world => {
+                waits.merge(laid);
+                Some((world, waits))
+            }
+            (waits, laid) => laid.or(waits),
+        };
         self.pose = newer.pose.or(self.pose.take());
     }
 }
@@ -309,6 +326,13 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
                     let _ = call(&mut client, control, wire::method::DRESS, json!(params))?;
                 }
                 Err(why) => control.said().refused = Some(why),
+            }
+        }
+        if let Some((world, laid)) = wanted.ground
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            for params in laid.calls(serial) {
+                let _ = call(&mut client, control, wire::method::GROUND, json!(params))?;
             }
         }
         if let Some((_, serial)) = on {
@@ -475,6 +499,8 @@ struct Sent {
     placements: Option<u64>,
     look: Option<LevelLook>,
     dress: Worn,
+    /// It has a height sheet.
+    ground: bool,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
 }
@@ -795,9 +821,10 @@ impl LevelView {
         let mut wanted = Wanted::default();
         if self.sent.world != Some(world) {
             let Some(job) = Job::of(app) else { return };
-            // The open clears the process's camera, placements, images and
-            // what the level wears.
+            // The open clears the process's camera, placements, images,
+            // ground and what the level wears.
             (self.sent.placements, self.sent.pose, self.sent.dress) = (None, None, Worn::default());
+            self.sent.ground = false;
             self.edits = Edits::default();
             self.sent.world = Some(world);
             wanted.open = Some((world, job));
@@ -812,6 +839,7 @@ impl LevelView {
             self.sent.dress = inputs.dressing.clone();
             wanted.dress = Some((world, inputs.dressing));
         }
+        wanted.ground = Laid::of(&mut app.terrain, &mut self.sent.ground).map(|laid| (world, laid));
         let revision = app.session.placement_rev();
         if self.sent.placements != Some(revision) {
             self.sent.placements = Some(revision);

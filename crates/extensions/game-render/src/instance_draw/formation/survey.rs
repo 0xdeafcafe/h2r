@@ -8,7 +8,7 @@ use native_render::bodies::{Body, BodyModel, Formation, InstanceGroup, ModelLigh
 use native_render::model::{Model, ModelInput, ModelPartInput, ModelSectionInput, NodeMatrix};
 use native_render::model_gpu::Lighting;
 
-use crate::terrain_draw::UNITS_PER_REPEAT;
+use level_objects::ground::UNITS_PER_REPEAT;
 
 pub(super) fn grid(generation: u64, elapsed: f32) -> InstanceGroup {
     static GRID: LazyLock<InstanceGroup> = LazyLock::new(build);

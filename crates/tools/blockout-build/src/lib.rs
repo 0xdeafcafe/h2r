@@ -25,8 +25,6 @@ tag_defs_data::install_for_tests!();
 pub mod build;
 pub mod doc;
 pub mod gauges;
-pub mod ground;
-pub mod materials;
 pub mod mood;
 pub mod solid;
 
@@ -35,6 +33,7 @@ pub use doc::{Brush, Document, Form, WATER_ROLE};
 pub use gauges::{Gauges, Measured};
 pub use materials::Starter;
 pub use mood::Mood;
+pub use surface_materials::{ground, starter as materials};
 
 /// What can go wrong.
 #[derive(Debug, thiserror::Error)]
@@ -51,6 +50,15 @@ pub enum Error {
     /// The brushes do not build.
     #[error("block-out build: {0}")]
     Build(String),
+}
+
+impl From<surface_materials::Error> for Error {
+    fn from(e: surface_materials::Error) -> Error {
+        match e {
+            surface_materials::Error::Material(why) => Error::Material(why),
+            surface_materials::Error::Map(why) => Error::Base(why),
+        }
+    }
 }
 
 pub type Result<T> = std::result::Result<T, Error>;

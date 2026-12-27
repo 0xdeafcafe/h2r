@@ -193,7 +193,7 @@ be two or three materials:
 ```
 
 The first picture belongs to where it lies on that one level, so it cannot be
-laid on other ground as it is. `blockout_build::ground` makes a square of
+laid on other ground as it is. `surface_materials::ground` makes a square of
 ground from it, 16 units across, that repeats:
 
 | Step | How |
@@ -203,10 +203,12 @@ ground from it, 16 units across, that repeats:
 | Others in the blend | kept, at three tenths of the square at most |
 | Edges | one end of the stretch runs into the other, and the small pictures repeat a whole number of times, so there is no seam |
 
-The running game does this for a live patch, reading the level the material is
-from and not the one that is running (`game-render` `ground_tile`). As soon as
-one of a set's materials is a level's ground the whole set repeats every 16
-units, and any other material is repeated to fill that (`terrain_draw`).
+The running game does this for a live patch, and the renderer's own process
+for the sheet ([level-view.md](level-view.md#the-ground)), reading the level
+the material is from and not the one that is open
+(`level_objects::ground::picture`). As soon as one of a set's materials is a
+level's ground the whole set repeats every 16 units, and any other material is
+repeated to fill that.
 
 ```sh
 h2 playspace grounds                        # the size of each picture on its own level

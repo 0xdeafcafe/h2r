@@ -1,4 +1,4 @@
-//! What a listed ground material (`ground_edit::materials`) looks like, read
+//! What a listed ground material (`crate::sources`) looks like, read
 //! from the level that has it.
 //!
 //! A level's ground is one picture laid once over all of it, times pictures
@@ -22,7 +22,7 @@
 
 use std::io::{Read, Seek};
 
-pub use ground_edit::materials::{PREFIX, Part, Source, source};
+pub use crate::sources::{PREFIX, Part, Source, source};
 use map::{Map, TagId};
 use tags::geometry::{RawSource, TagView};
 use tags::structure::{StructureRender, scenario_bsp_ids};
@@ -211,9 +211,9 @@ fn mark(uv: &[[f32; 2]; 3], used: &mut [bool]) {
 /// How `map`'s structures lay `shader`. `raw` reads their sections (the map
 /// itself and its shared caches). `None` when no face is drawn with it.
 pub fn laid<R: Read + Seek>(map: &mut Map<R>, raw: &mut dyn RawSource, shader: TagId) -> Result<Option<Laid>> {
-    let base = |e: &dyn std::fmt::Display| Error::Base(format!("the level's faces: {e}"));
+    let base = |e: &dyn std::fmt::Display| Error::Map(format!("the level's faces: {e}"));
     let scenario = map.scenario().map(|s| (s.id, s.location));
-    let Some((id, Some(location))) = scenario else { return Err(Error::Base("the map has no scenario".into())) };
+    let Some((id, Some(location))) = scenario else { return Err(Error::Map("the map has no scenario".into())) };
     let bytes = map.read_tag_bytes(id).map_err(|e| base(&e))?;
     let bsps = scenario_bsp_ids(&TagView::new(&bytes, location.address)).map_err(|e| base(&e))?;
     let mut faces = Vec::new();
@@ -263,7 +263,7 @@ pub struct Found {
 impl Found {
     /// `source` in `map`, the map it is listed for.
     pub fn open<R: Read + Seek>(map: &mut Map<R>, source: &Source) -> Result<Found> {
-        let base = |e: &dyn std::fmt::Display| Error::Base(format!("{}: {e}", source.shader));
+        let base = |e: &dyn std::fmt::Display| Error::Map(format!("{}: {e}", source.shader));
         let tag = map.tag(map::TagQuery::NameInGroup(source.shader, tags::shader::SHAD)).map_err(|e| base(&e))?;
         let shader = tag.id;
         let address = tag.location.ok_or_else(|| base(&"no payload"))?.address;
