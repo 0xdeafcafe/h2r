@@ -16,6 +16,8 @@ pub(crate) use crate::theme::{
 
 /// A field's label, a pane's title at rest: between [`TEXT`] and [`DIM`].
 pub(crate) const LABEL: [f32; 4] = grey(0xd0);
+/// The outer edge of a dialog.
+pub(crate) const DIALOG_LINE: [f32; 4] = crate::theme::RULE_STRONG;
 /// The selected row of a pane that has not got the keyboard.
 pub(crate) const SELECTED_IDLE: [f32; 4] = LINE;
 /// The dots of a pane's grip, and on a focused pane's title.
@@ -198,6 +200,7 @@ pub(crate) mod size {
     /// comes after it) and the marker at its right.
     pub(crate) const PROPERTY: f32 = 22.0;
     pub(crate) const FIELD: f32 = 20.0;
+    pub(crate) const COMBO_MIN: f32 = 96.0;
     pub(crate) const LABEL_W: f32 = 100.0;
     pub(crate) const MARKER: f32 = 8.0;
     /// A section's bar and a table's head, and a tag block's header.
@@ -214,6 +217,11 @@ pub(crate) mod size {
     /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];
+    pub(crate) const DIALOG_TITLE: f32 = crate::theme::PANE_HEAD_H;
+    pub(crate) const DIALOG_TITLE_FONT: f32 = crate::theme::PANE_TITLE_SIZE;
+    pub(crate) const DIALOG_BORDER: f32 = 1.0;
+    pub(crate) const DIALOG_RADIUS: f32 = crate::theme::CONTAINER_R;
+    pub(crate) const DIALOG_BODY_MIN: f32 = 180.0;
     /// The one thing a page is there to do.
     pub(crate) const BIG_BUTTON: f32 = 32.0;
     pub(crate) const TOOL: f32 = 24.0;
@@ -243,4 +251,8 @@ pub(crate) mod space {
     pub(crate) const TAB: f32 = 8.0;
     /// Inside a pane and a card.
     pub(crate) const EDGE: f32 = 8.0;
+    /// A dialog keeps its shadow within the viewport, and its body's
+    /// content inside this inset.
+    pub(crate) const DIALOG_MARGIN: f32 = crate::theme::GROUP_GAP;
+    pub(crate) const DIALOG_INSET: [f32; 2] = crate::theme::WINDOW_PADDING;
 }

@@ -5,7 +5,7 @@
 
 use std::cell::{Cell, RefCell};
 
-use dear_imgui_rs::{ItemFlags, Key, MouseButton, StyleStackToken, StyleVar, Ui, WindowFlags, WindowHoveredFlags, sys};
+use dear_imgui_rs::{ItemFlags, Key, MouseButton, MouseCursor, StyleStackToken, StyleVar, Ui, WindowFlags, WindowHoveredFlags, sys};
 
 use super::tips::{self, Tip};
 use super::tokens as t;
@@ -142,7 +142,7 @@ pub(crate) fn touch(ui: &Ui, label: &str, size: [f32; 2], tip: &Tip<'_>) -> Touc
     if let Some(out) = left_out(ui, size) {
         return out;
     }
-    let (clicked, hovered, held) = theme::press_box(ui, label, size);
+    let (clicked, hovered, held) = press_box(ui, label, size);
     if clicked {
         PARTS.with_borrow_mut(|parts| parts.iter_mut().filter(|p| p.window == ui.window_pos()).for_each(|p| p.hit = true));
     }
@@ -485,5 +485,74 @@ pub(crate) mod roll {
     pub(crate) fn ringed() -> u32 {
         // SAFETY: reads the current context's IO on the test's own thread.
         if unsafe { (*sys::igGetIO_Nil()).NavVisible } { focused() } else { 0 }
+    }
+}
+
+/// The tallest control whose line [`control_baseline`] sets: a control,
+/// not a card or a tile.
+const BASELINE_MAX_H: f32 = theme::CONTROL_H + 2.0;
+
+/// A painted control `h` high gives its line the text baseline a framed
+/// widget gives (its label's [`theme::text_top`]), so plain text after it on the
+/// same line sits on the control's text line instead of at its top
+/// (design-standards.md, "Geometry", Baseline). An invisible button sets
+/// none of its own. Taller items (cards, tiles) leave the line as it is.
+fn control_baseline(ui: &Ui, h: f32) {
+    if h > BASELINE_MAX_H {
+        return;
+    }
+    let offset = ((h - ui.text_line_height()) * 0.5).round().max(0.0);
+    // SAFETY: the current window on the UI thread inside a frame (`ui`
+    // borrows it); null outside a window. Writes the line state the item
+    // just submitted left for a `same_line` after it.
+    unsafe {
+        let window = dear_imgui_rs::sys::igGetCurrentWindow();
+        if !window.is_null() {
+            let dc = &mut (*window).DC;
+            dc.PrevLineTextBaseOffset = dc.PrevLineTextBaseOffset.max(offset);
+        }
+    }
+}
+
+/// A button hit target with no painted face, following the label's Dear ImGui ID rules.
+pub(crate) fn press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
+    press_box_reaching(ui, label, size, 0.0)
+}
+
+/// [`press_box`] for one row of a stack (a tree row, a menu row): its hit
+/// box reaches down over the item spacing to the next row, so rows tile
+/// with no dead pixels and the hover never drops out between them. The
+/// rows keep their pitch (`size[1]` plus the spacing) and their baseline.
+pub(crate) fn row_press_box(ui: &Ui, label: &str, size: [f32; 2]) -> (bool, bool, bool) {
+    // SAFETY: reads the current context's style on the UI thread.
+    let gap = unsafe { (*dear_imgui_rs::sys::igGetStyle()).ItemSpacing.y }.max(0.0);
+    press_box_reaching(ui, label, size, gap)
+}
+
+fn press_box_reaching(ui: &Ui, label: &str, size: [f32; 2], below: f32) -> (bool, bool, bool) {
+    let box_size = [size[0].max(1.0), (size[1] + below).max(1.0)];
+    if below > 0.0 {
+        // SAFETY: reads the current context's style on the UI thread.
+        let x = unsafe { (*dear_imgui_rs::sys::igGetStyle()).ItemSpacing.x };
+        theme::push_padding(dear_imgui_rs::sys::ImGuiStyleVar_ItemSpacing, [x, 0.0]);
+    }
+    let clicked = ui.invisible_button_flags(label, box_size, dear_imgui_rs::ButtonFlags::ENABLE_NAV);
+    if below > 0.0 {
+        theme::pop_vars(1);
+    }
+    #[cfg(feature = "native")]
+    crate::probe::label_last_item(label);
+    control_baseline(ui, size[1]);
+    // Inside an `off` scope the reason is this control's tooltip.
+    crate::ui::kit::tips::drawn(label);
+    theme::off_tip(ui);
+    let hovered = ui.is_item_hovered();
+    // A disabled control is never hovered, so it keeps the arrow.
+    if hovered {
+        ui.set_mouse_cursor(Some(MouseCursor::Hand));
+    }
+    match theme::posed() {
+        None => (clicked, hovered, ui.is_item_active()),
+        Some(p) => (false, matches!(p, theme::Pose::Hovered | theme::Pose::Pressed), p == theme::Pose::Pressed),
     }
 }

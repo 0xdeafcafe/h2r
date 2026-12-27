@@ -1451,9 +1451,9 @@ mod tests {
         assert!(found.is_empty(), "colours outside theme.rs and kit/tokens.rs:\n{}", found.join("\n"));
     }
 
-    /// `theme::fold` is the only caller of `collapsing_header`.
+    /// `kit::disclosure::fold` owns the native header.
     #[test]
-    fn folds_come_from_the_theme() {
+    fn folds_come_from_the_kit() {
         fn check(file: &Path) {
             if file.is_dir() {
                 for entry in file.read_dir().unwrap() {
@@ -1462,14 +1462,14 @@ mod tests {
                 return;
             }
             if file.extension().and_then(|e| e.to_str()) != Some("rs")
-                || file.ends_with("src/theme.rs")
+                || file.ends_with("src/ui/kit/disclosure.rs")
             {
                 return;
             }
             let code = crate::source_scan::code(&std::fs::read_to_string(file).unwrap());
             assert!(
                 !code.contains("collapsing_header"),
-                "{} calls collapsing_header; use theme::fold",
+                "{} calls collapsing_header; use ui::kit::disclosure::fold",
                 file.display()
             );
         }
