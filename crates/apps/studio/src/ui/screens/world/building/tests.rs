@@ -76,6 +76,9 @@ fn an_opening_is_added_with_a_press_and_taken_away_from_its_row() {
     click(&mut h, &mut app, "pane-world-building>###building-add-opening");
     assert_eq!(app.building.adding(), Some(Puts::Opening));
     assert!(hint(&app).starts_with("Press on the wall where the opening goes"));
+    // Pressed again it is not.
+    click(&mut h, &mut app, "pane-world-building>###building-add-opening");
+    assert_eq!(app.building.adding(), None);
 
     h.studio.viewport.tools.building.asked = Some(Asked::Adds(Puts::Opening, front(&app)));
     h.step(&mut app, &Step::Wait(2)).unwrap();

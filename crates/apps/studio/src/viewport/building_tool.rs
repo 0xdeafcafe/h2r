@@ -305,10 +305,6 @@ impl ViewportView {
         }
         let Some(at) = ghost else { return false };
         if let Some(puts) = stage.desk().building.adding() {
-            if press.cancel {
-                stage.desk_mut().building.add_next(None);
-                return true;
-            }
             let there = on_wall(&hand, &at, &pointer.ray).filter(|_| press.pressed);
             if let Some(there) = there {
                 stage.desk_mut().building.add_next(None);
@@ -459,10 +455,6 @@ mod tests {
         // From above it is the roof that is pressed, somewhere on it.
         assert!(there[0].abs() < 4.0 && there[1].abs() < 4.0, "{there:?}");
         assert_eq!(app.building.adding(), None, "one press adds one");
-
-        app.building.add_next(Some(Puts::Stairs));
-        frame(&mut app, &mut view, &at(camera(stand), top), Press { cancel: true, ..Press::default() });
-        assert_eq!((app.building.adding(), view.tools.building.asked.take()), (None, None));
     }
 
     #[test]
