@@ -65,6 +65,8 @@ fn state(name: &str, package: &str, parts: &[&str], also: impl Fn(&mut Headless,
 fn look(h: &mut Headless, app: &mut App, name: &str, parts: &[&str]) {
     let size = h.size;
     checked_to(h, app, &shots().join(format!("page-{name}-{}.png", size[0])), &PAGE, |_| {});
+    // Its check measured words in a frame of their own.
+    h.frames(app, 1).unwrap();
     for part in parts {
         // In a low window the values are under the picture, a scroll away.
         if h.scene.find(part).is_err() {
