@@ -1,0 +1,30 @@
+[package]
+name = "host-shell"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+description = "What the host desktop or browser offers an app, behind one typed interface: the machine's load, memory and power (docs/platform/host-shell/host-shell.md)"
+
+[lints]
+workspace = true
+
+[package.metadata.h2]
+doc = ["platform/host-shell/host-shell.md"]
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# The host's memory pressure and its memory, read once for the workspace.
+mem-watch = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# AppKit and Foundation, reached by name with msg_send!: no framework crate.
+objc2 = "0.6"
+objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = ["Win32_System_Power", "Win32_System_SystemInformation"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+web-sys = { version = "0.3.107", features = ["Navigator", "Window"] }

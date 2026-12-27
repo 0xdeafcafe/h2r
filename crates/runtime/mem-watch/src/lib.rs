@@ -18,7 +18,7 @@ pub use heap::{Scope, TaggedAllocator, scope};
 pub use limits::parse_size;
 #[cfg(target_os = "macos")]
 pub use sample::process_rusage;
-pub use sample::{footprint, pressure};
+pub use sample::{footprint, physical_ram, pressure};
 
 use limits::{History, Limits, SAMPLES, Trigger};
 use serde::{Deserialize, Serialize};

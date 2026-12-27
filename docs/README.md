@@ -174,6 +174,10 @@ Each guide gives its implementation status. Dated notes record tests and measure
 - [steam-controller.md](platform/input/steam-controller.md): Steam Controllers over raw HID, trackpad aim and haptics (`H2_STEAM_*`)
 - [keyboard-charset.md](platform/input/keyboard-charset.md): design for extending the on-screen keyboard's characters (not built)
 
+## The desktop and the browser (`host-shell/`)
+
+- [host-shell.md](platform/host-shell/host-shell.md): what the host desktop or browser offers an app, one typed interface per platform (`crates/platform/host-shell`)
+
 ## Graphics (`graphics/`)
 
 - [graphics.md](platform/gfx/graphics.md) (**start here**): D3D8 state and textures on wgpu (`crates/platform/gfx`): batching, merged passes, the pipeline cache; textures in [graphics-textures.md](platform/gfx/graphics-textures.md) (decode, the Xbox D3DFORMAT to wgpu table)
