@@ -19,7 +19,7 @@
 use std::collections::HashMap;
 
 use h1_convert::clusters::{self, Portal, Visibility};
-use h1_convert::shad::{self, Bound, Fixed, ILLUM, Library, Role, TEX_BUMP, TEX_BUMP_DETAIL_BLEND_DETAIL};
+use h1_convert::shad::{self, Bound, Fixed, Library, ONE_ALPHA_ENV, Role, TEX_BUMP, TEX_BUMP_DETAIL_BLEND_DETAIL};
 use h1_convert::structure::{
     self, COLLISION_MATERIAL, Mesh as Part, Sound, Structure, Templates, Vertex,
 };
@@ -72,13 +72,17 @@ const GLOBAL_MATERIAL: u32 = 0xb4;
 /// `bitm +0x44`: the images; an image's width and height at `+4`, `+6`.
 const BITMAP_IMAGES: u32 = 0x44;
 
-/// The default bitmaps [`TEX_BUMP`] binds where a shader gives none: the
-/// flat bump, the base colour, the detail and the fade ramp.
-pub const FIXED: [Fixed; 4] = [
+/// The default bitmaps a shader binds where it gives none: [`TEX_BUMP`]'s
+/// flat bump, base colour, detail and fade ramp, and what the sky's
+/// [`ONE_ALPHA_ENV`] takes beside its picture.
+pub const FIXED: [Fixed; 7] = [
     Fixed::DefaultVector,
     Fixed::ColorWhite,
     Fixed::DefaultDetail,
     Fixed::CornerFade,
+    Fixed::DefaultCube,
+    Fixed::DefaultMultiplicative,
+    Fixed::DefaultAdditive,
 ];
 
 /// `what` in the folder of `path` (a tag path with `\\` separators).
@@ -133,6 +137,11 @@ impl Keys {
         beside_path(&self.scenario.path, what)
     }
 
+    /// The folder of what a sky with pieces in it is made of.
+    pub fn sky_pieces(&self) -> String {
+        self.beside("sky\\own")
+    }
+
     /// Every key the stage adds, in the order [`install`] adds them, the
     /// scenario, structure and lightmap first.
     pub fn all(&self) -> Vec<TagKey> {
@@ -166,9 +175,9 @@ pub struct Facts {
     pub shaders: HashMap<TagKey, ShaderFacts>,
     /// The opaque stem.
     pub stem: TagKey,
-    /// The self-illuminated stem the sky's dome is drawn with: it takes
-    /// no light from a lightmap.
-    pub illum: TagKey,
+    /// The transparent stem the sky's dome is drawn with: the game draws
+    /// only what has a pass in the sky's layer, as this has.
+    pub sky_stem: TagKey,
     /// The stem two pictures of open ground are blended with
     /// ([`crate::stage::brushed::Blend`]); `None` when the base has none.
     pub blend: Option<TagKey>,
@@ -284,9 +293,9 @@ impl Facts {
         if src.read(&stem)?.is_none() {
             return Err(Error::Base(format!("the base has no {stem}")));
         }
-        let illum = TagKey::new(STEM, ILLUM.stem);
-        if src.read(&illum)?.is_none() {
-            return Err(Error::Base(format!("the base has no {illum}")));
+        let sky_stem = TagKey::new(STEM, ONE_ALPHA_ENV.stem);
+        if src.read(&sky_stem)?.is_none() {
+            return Err(Error::Base(format!("the base has no {sky_stem}")));
         }
         let blend = TagKey::new(STEM, TEX_BUMP_DETAIL_BLEND_DETAIL.stem);
         let blend = src.read(&blend)?.is_some().then_some(blend);
@@ -308,7 +317,7 @@ impl Facts {
             material_names,
             shaders: HashMap::new(),
             stem,
-            illum,
+            sky_stem,
             blend,
             fixed,
         })
@@ -375,11 +384,9 @@ pub struct Installed {
     /// day face ([`light::Baked`]).
     pub lightmap_side: u32,
     pub lightmap_density: f32,
-    /// The sky, its model, picture and shader.
+    /// The sky and its model.
     pub sky: TagId,
     pub sky_model: TagId,
-    pub sky_bitmap: TagId,
-    pub sky_shader: TagId,
     /// Render triangles and vertices, collision surfaces.
     pub triangles: usize,
     pub vertices: usize,
@@ -778,8 +785,8 @@ pub(super) fn install_with_surfaces(
             },
         ));
     }
-    let illum = find(set, &facts.illum)?;
-    let mut stems = vec![(TEX_BUMP.stem, stem), (ILLUM.stem, illum)];
+    let sky_stem = find(set, &facts.sky_stem)?;
+    let mut stems = vec![(TEX_BUMP.stem, stem), (ONE_ALPHA_ENV.stem, sky_stem)];
     if let Some(blend) = &facts.blend {
         stems.push((TEX_BUMP_DETAIL_BLEND_DETAIL.stem, find(set, blend)?));
     }
@@ -887,29 +894,29 @@ pub(super) fn install_with_surfaces(
         .install(set, &keys.lightmap.path)
         .map_err(|e| fail("the lightmap bitmap", e))?;
 
-    // The sky: its picture on a self-illuminated shader, the dome that
-    // draws it, the tag, and the scenario's skies block naming it.
-    let picture = sky::picture(layout);
-    let sky_bitmap = timing::timed(&mut rows, "bitmaps", || colour_bitmap(&picture))?
-        .install(set, &keys.sky_bitmap.path)
-        .map_err(|e| fail("the sky's picture", e))?;
-    let maps = HashMap::from([(
-        Role::Base,
-        Bound {
-            id: sky_bitmap,
-            scale: [1.0, 1.0],
-            lod_offset: shad::lod_offset(picture.width as u16, picture.height as u16),
-        },
-    )]);
-    let tree = library
-        .build(&ILLUM, &maps)
-        .map_err(|e| fail("the sky's shader", e))?;
-    let sky_shader = set
-        .add_tag(SHAD, &keys.sky_shader.path, TagPayload::Built(tree))
-        .map_err(|e| fail("the sky's shader", e))?;
-    let sky_model = sky::convert(sky_shader)?
-        .install(set, &keys.sky_model.path)
-        .map_err(|e| fail("the sky's model", e))?;
+    // The sky: a map's own with pieces in it, or a picture on the dome that
+    // draws it; the tag, and the scenario's skies block naming it.
+    let of_pieces = layout.dome.as_ref().and_then(|d| d.sky.as_deref());
+    let sky_model = match of_pieces {
+        Some(own) => timing::timed(&mut rows, "bitmaps", || own.install(set, skybox::build::PAST_ANY_LEVEL))
+            .map_err(|e| fail("the sky", e))?,
+        None => {
+            let picture = sky::picture(layout);
+            let bitmap = timing::timed(&mut rows, "bitmaps", || colour_bitmap(&picture))?
+                .install(set, &keys.sky_bitmap.path)
+                .map_err(|e| fail("the sky's picture", e))?;
+            let lod_offset = shad::lod_offset(picture.width as u16, picture.height as u16);
+            let maps = HashMap::from([(Role::Base, Bound { id: bitmap, scale: [1.0, 1.0], lod_offset })]);
+            let tree = library.build(&ONE_ALPHA_ENV, &maps).map_err(|e| fail("the sky's shader", e))?;
+            let shader = set
+                .add_tag(SHAD, &keys.sky_shader.path, TagPayload::Built(tree))
+                .map_err(|e| fail("the sky's shader", e))?;
+            let model = sky::convert(shader)?
+                .install(set, &keys.sky_model.path)
+                .map_err(|e| fail("the sky's model", e))?;
+            skybox::Installed { model, scale: 1.0 }
+        }
+    };
     let sky_tag = sky::tag(layout, sky_model)?
         .install(set, &keys.sky.path)
         .map_err(|e| fail("the sky", e))?;
@@ -1055,9 +1062,7 @@ pub(super) fn install_with_surfaces(
         lightmap_side: baked.side(),
         lightmap_density: baked.density,
         sky: sky_tag,
-        sky_model,
-        sky_bitmap,
-        sky_shader,
+        sky_model: sky_model.model,
         triangles: parts.iter().map(|p| p.triangles.len()).sum(),
         vertices: parts.iter().map(|p| p.vertices.len()).sum(),
         surfaces: bsp.surfaces.len(),

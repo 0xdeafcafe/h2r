@@ -60,9 +60,11 @@ workspace_library(
         "//crates/tools/ground-edit:ground-edit",
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/sky-edit:sky-edit",
+        "//crates/tools/skybox:skybox",
         "//crates/tools/starter-templates:starter-templates",
         "//crates/tools/structure-import:structure-import",
         "//crates/tools/structure-pack:structure-pack",
+        "//crates/tools/workspace:workspace",
     ],
 )
 
@@ -106,9 +108,11 @@ workspace_test(
         "//crates/tools/ground-edit:ground-edit",
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/sky-edit:sky-edit",
+        "//crates/tools/skybox:skybox",
         "//crates/tools/starter-templates:starter-templates",
         "//crates/tools/structure-import:structure-import",
         "//crates/tools/structure-pack:structure-pack",
+        "//crates/tools/workspace:workspace",
     ],
 )
 
@@ -152,9 +156,11 @@ workspace_test(
         "//crates/tools/ground-edit:ground-edit",
         "//crates/tools/scenario-edit:scenario-edit",
         "//crates/tools/sky-edit:sky-edit",
+        "//crates/tools/skybox:skybox",
         "//crates/tools/starter-templates:starter-templates",
         "//crates/tools/structure-import:structure-import",
         "//crates/tools/structure-pack:structure-pack",
+        "//crates/tools/workspace:workspace",
         ":starter-map",
     ],
 )

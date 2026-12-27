@@ -127,8 +127,27 @@ picking one up. Finished features are in [features.md](features.md).
 | [Studio agent](apps/studio/studio-agent.md) | grants, the listener, two admitted methods | anything that opens the listener or issues a grant, the Agent panel | M | owner |
 | [Extract](apps/studio/extract.md) | `h2 studio extract` and the page: sounds, models, bitmaps, structures, strings, placements | a structure's lightmap UVs | S | |
 | [Loading](apps/studio/loading.md) | levels, another map's tags, bitmaps, meshes and the open map's saves on a worker | opening a source, the preview of a hovered tag, a check run and a save of several documents at once still block the UI | M | |
+| [Skybox](apps/studio/design/skybox.md) | the document, the pieces, the list, the build into a sky tag, a sky of the game's taken whole or in part | the rows of [the table below](#skybox-what-a-game-cannot-show-yet); no built sky has been seen in a running game | M | game |
 | [Sky library](apps/studio/sky-library.md) | local presets in Studio | the game reading a local preset | M | game |
 | [Agent sweeps](apps/studio/agent-api/agent-api-sweep.md) | `held-weapons` at `draft` | the game tier, the other kinds | M | game |
+
+#### Skybox: what a game cannot show yet
+
+The [Skybox](apps/studio/design/skybox.md) document holds each of these.
+Studio says them beside the layer (`skybox::game::not_done`,
+`sky_edit::game::ROWS`).
+
+| In the document | In a game today | Where | It needs |
+|---|---|---|---|
+| Keys over the day, clouds that drift, a piece on its way | The sky as it is at the hour it was built at | `plan`, `crates/extensions/level-objects/src/sky.rs:583`: each section's pose and nothing more for its parts | A place, a tint and a strength for each part, each frame |
+| A piece held to the level, or that faces one who goes about | All of a sky goes with the eye alike | the sky tag's one `follows`, `crates/tools/workspace/src/skybox_item.rs:261` | A movement for each part |
+| Light of the hour on a piece | Its picture as it was painted | the layer-15 passes, `crates/extensions/level-objects/src/sky.rs:534` | A lit shader for skies |
+| An alpha piece brighter than its picture | Its picture's own brightness | `Dye`, `crates/tools/skybox/src/scene.rs:101`: strength over 1 only brightens what adds light | The same shader |
+| Fog of the document on a level of the disc | The fog of the level | `wear`, `crates/tools/workspace/src/skybox_item.rs:255` | The build writing the sky tag's fog |
+| Shadows that follow the moon on a level of the disc | They lie where they were baked, in the new light's colour | `relight`, `crates/tools/workspace/src/baked_light.rs:49` | A new bake of the level's lightmap |
+| The moon's colour on the ground in Studio's Dynamic view of a level of the disc | The way and the strength of the document, the colour of the level's tag | `settle`, `crates/apps/studio/src/app/environment/level_sky.rs:206` | A colour beside the live sun's angles |
+| A sky for each part of a level that has several | One document, for the first | `crates/apps/studio/src/app/environment/level_docs.rs:410` | A document for each sky tag |
+| A dark gradient with no bands | A compressed picture of 2,048 by 1,024 | `crates/tools/skybox/src/build.rs:531` | A look at one in a game, and an uncompressed picture if it bands |
 
 ### Platforms
 

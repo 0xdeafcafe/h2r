@@ -3066,6 +3066,41 @@ mod tests {
         assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1.0 && now[2] == was[2], "{was:?} {now:?}");
     }
 
+    /// With the Sky tool in hand a drag over the open sky turns what its bar
+    /// says, and Escape puts a drag back.
+    #[cfg(unix)]
+    #[test]
+    fn one_drag_over_the_sky_turns_it_and_escape_puts_it_back() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-sky-drag", None);
+        *app.session.camera_mut() =
+            scenario_edit::geometry::Camera { target: [0.0, 0.0, 40.0], yaw: 0.0, pitch: -0.7, distance: 5.0, ..*app.session.camera() };
+        app.level_sky_start(Some("clear day")).unwrap();
+        app.sky_list.turns = crate::app::sky_list::Turns::Sky;
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * 0.4));
+        let turn = |app: &App| app.level_sky().unwrap().turn;
+        let was = turn(&app);
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert_ne!(turn(&app), was, "it goes with the pointer");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.step(&mut app, &Step::Up).unwrap();
+        assert!((turn(&app) - was).abs() < 0.01 && !app.sky_turning(), "Escape puts it back");
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        let now = turn(&app);
+        assert!((now - was).abs() > 1.0 && !app.sky_turning(), "{was} to {now}");
+        app.dispatch(Action::Undo);
+        assert!((turn(&app) - was).abs() < 0.01, "the whole drag is one step");
+    }
+
     /// "Put down a flat plane of water" is one drag, and its pane is there.
     #[cfg(unix)]
     #[test]

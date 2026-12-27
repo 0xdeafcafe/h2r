@@ -1004,8 +1004,39 @@ pub mod method {
     pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
     pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
     pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    // Its pieces, and the game's own skies (api/skybox.rs;
+    // docs/apps/studio/design/skybox.md).
+    pub const SKYBOX_LIBRARY: &str = "skybox.library";
+    pub const SKYBOX_OPEN: &str = "skybox.open";
+    pub const SKYBOX_PIECES: &str = "skybox.pieces";
+    pub const SKYBOX_ADD: &str = "skybox.add";
+    pub const SKYBOX_SPLIT: &str = "skybox.split";
+    pub const SKYBOX_MESH: &str = "skybox.mesh";
+    pub const SKYBOX_RENDER: &str = "skybox.render";
+    pub const SKYBOX_PICK: &str = "skybox.pick";
+    pub const SKYBOX_CHECK: &str = "skybox.check";
+    // Its list, as the Sky tool has it (app/sky_list.rs).
+    pub const SKYBOX_LIST: &str = "skybox.list";
+    pub const SKYBOX_SELECT: &str = "skybox.select";
+    pub const SKYBOX_ARRANGE: &str = "skybox.arrange";
+    pub const SKYBOX_TURN: &str = "skybox.turn";
+    pub const SKYBOX_COPY: &str = "skybox.copy";
+    pub const SKYBOX_PASTE: &str = "skybox.paste";
+    // One layer by its numbers, and a sky taken whole or in part
+    // (app/sky_place.rs).
+    pub const SKYBOX_LAYER: &str = "skybox.layer";
+    pub const SKYBOX_PUT: &str = "skybox.put";
+    pub const SKYBOX_SIZE: &str = "skybox.size";
+    pub const SKYBOX_FACE: &str = "skybox.face";
+    pub const SKYBOX_TAKE: &str = "skybox.take";
+    pub const SKYBOX_MINE: &str = "skybox.mine";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
+    // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
+    pub const FOG_STATE: &str = "fog.state";
+    pub const FOG_PRESET: &str = "fog.preset";
+    pub const FOG_AIR: &str = "fog.air";
+    pub const FOG_MIST: &str = "fog.mist";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";

@@ -39,6 +39,10 @@ pub trait Assets {
     fn take(&mut self, _set: &mut TagSet, key: &TagKey, from: &str, _map: &str) -> Result<Vec<TagKey>, take::Why> {
         Err(take::Why::Refused(format!("taking {key} from {from}: this build has no tag tree to read it from")))
     }
+    /// The tags of the map `map`, for what is cut out of it: a sky's pieces.
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        Err(format!("this build has no tag tree to read {map} from"))
+    }
     /// The bytes `place` (a file the levels share, where in it, and how
     /// many) that `key` names in the map `map`: a level's own copy of a
     /// picture is made from them ([`crate::colours`]).
@@ -88,6 +92,10 @@ impl Assets for Takes {
 
     fn shared(&mut self, key: &TagKey, map: &str, place: SharedPlace) -> Result<Vec<u8>, String> {
         shared(&self.0, key, map, place)
+    }
+
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        take::another(&self.0, map)
     }
 }
 
@@ -217,6 +225,11 @@ impl Assets for OfMap<'_> {
             Some(tree) => shared(tree, key, map, place),
             None => Err(NO_TREE.into()),
         }
+    }
+
+    fn another(&mut self, map: &str) -> Result<Box<dyn TagSource>, String> {
+        let tree = self.tree.as_ref().ok_or_else(|| format!("this build has no tag tree to read {map} from"))?;
+        take::another(tree, map)
     }
 }
 

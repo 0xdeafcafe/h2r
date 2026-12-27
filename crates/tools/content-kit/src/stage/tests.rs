@@ -367,7 +367,7 @@ mod base {
         tags.push(tag(biped.clone(), Region::Metadata, vec![root]));
 
         // The stems and the default bitmaps, each a 16 by 16 image.
-        for stem in [h1_convert::shad::TEX_BUMP.stem, h1_convert::shad::ILLUM.stem] {
+        for stem in [h1_convert::shad::TEX_BUMP.stem, h1_convert::shad::ONE_ALPHA_ENV.stem] {
             tags.push(tag(
                 TagKey::new(STEM, stem),
                 Region::Metadata,
@@ -944,6 +944,8 @@ fn the_sky_dome_faces_in_and_converts() {
     assert_eq!((az, el), (0.0, 45.0));
     let (x, y) = sky::pixel(az, el);
     assert_eq!((x, y), (sky::sky_data().width as f32 / 2.0, sky::sky_data().height as f32 / 4.0));
+    // The game draws only the transparent parts of a sky.
+    assert!(model.shaders[0].group == h1_map::Group::new(b"schi"));
     // It converts to a `mode` naming the one shader.
     let converted = sky::convert(map::TagId(0xe174_0001)).expect("the dome converts");
     assert_eq!(converted.group, map::FourCC(*b"mode"));
@@ -998,13 +1000,17 @@ fn a_map_s_own_sky_is_on_the_dome_and_in_the_tag() {
     use crate::stage::layout::{Dome, DomeFog};
     use crate::stage::sky;
     let mut l = layout();
-    let plain = sky::tag(&l, map::TagId(0xe174_0001)).expect("a sky");
+    let plain = sky::tag(&l, skybox::Installed { model: map::TagId(0xe174_0001), scale: 1.0 }).expect("a sky");
     let mut own = crate::stage::texture::Image::new(16, 8, [10, 20, 30, 0xff]);
     own.set(3, 2, [200, 100, 50, 0xff]);
     let fog = DomeFog { colour: [0.5, 0.25, 0.125], thickest: 0.75, starts: 12.0, full: 480.0 };
-    l.dome = Some(Dome { picture: std::sync::Arc::new(own.clone()), haze: [0.375, 0.5, 0.625], fog: Some(fog) });
+    let beyond = DomeFog { starts: 96.0, full: 640.0, ..fog };
+    let dome = |beyond| {
+        Some(Dome { picture: std::sync::Arc::new(own.clone()), sky: None, haze: [0.375, 0.5, 0.625], fog: Some(fog), beyond })
+    };
+    l.dome = dome(None);
     assert_eq!(sky::picture(&l), own, "no compass and no disc of the stage's are drawn over it");
-    let tag = sky::tag(&l, map::TagId(0xe174_0001)).expect("a sky");
+    let tag = sky::tag(&l, skybox::Installed { model: map::TagId(0xe174_0001), scale: 1.0 }).expect("a sky");
     // A fog block more than the stage's sky has, with its four numbers.
     let blocks = |r: &::map::build::Block| {
         r.fixups.iter().filter(|f| matches!(f.kind, ::map::build::FixupKind::Block { .. })).count()
@@ -1018,6 +1024,9 @@ fn a_map_s_own_sky_is_on_the_dome_and_in_the_tag() {
     let child = child.expect("the fog's block");
     assert!([0.5, 0.25, 0.125, 0.75, 12.0].into_iter().all(|v| held(child, v)));
     assert!(held(&tag.root, 0.625) && !held(&plain.root, 0.625), "the fallback colour is its haze");
+    l.dome = dome(Some(beyond));
+    let both = sky::tag(&l, skybox::Installed { model: map::TagId(0xe174_0001), scale: 1.0 }).expect("a sky");
+    assert_eq!(blocks(&both.root), blocks(&tag.root) + 1, "the fog further off is a block of its own");
 }
 
 #[test]
@@ -1048,13 +1057,13 @@ fn the_scenario_names_the_sky() {
 }
 
 #[test]
-fn a_base_without_the_self_illuminated_stem_is_refused_by_name() {
+fn a_base_without_the_skys_stem_is_refused_by_name() {
     let (mut src, base) = base::make();
     src.tags.retain(|t| {
-        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1_convert::shad::ILLUM.stem)
+        !(t.key.group == crate::stage::kit::STEM && t.key.path == h1_convert::shad::ONE_ALPHA_ENV.stem)
     });
     match crate::stage::kit::Facts::read(&mut src, &base.globals) {
-        Err(Error::Base(why)) => assert!(why.contains(h1_convert::shad::ILLUM.stem), "{why}"),
+        Err(Error::Base(why)) => assert!(why.contains(h1_convert::shad::ONE_ALPHA_ENV.stem), "{why}"),
         other => panic!("{other:?}"),
     }
 }
@@ -1068,11 +1077,11 @@ mod manifest {
     fn manifest_is_the_retired_constants() {
         let d = data();
         assert_eq!(d.item, "stage");
-        assert_eq!(d.version, 2);
+        assert_eq!(d.version, 3);
         assert_eq!(d.biped, "objects\\characters\\masterchief\\masterchief_mp");
         assert_eq!(d.floor_material, "hard_terrain_stone");
         assert_eq!(d.salt, 0xe174);
-        assert_eq!(crate::stage::version(), 2);
+        assert_eq!(crate::stage::version(), 3);
 
         let s = &d.sky;
         assert_eq!((s.radius, s.segments, s.rings), (1000.0, 48, 24));

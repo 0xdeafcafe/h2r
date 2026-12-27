@@ -14,6 +14,7 @@ use super::lighting::{self, Edit};
 use super::tag_browse::AnyMap;
 use super::{App, Refused, clouds};
 use super::world_pick::{Picked, Source, taken};
+use super::world_tool::WorldTool;
 use crate::play::presence::CameraMode;
 use crate::play::presence::gizmo::GizmoMark;
 use crate::play::presence::placements::Placed;
@@ -81,6 +82,10 @@ impl Stage for App {
 
     fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
         Some(self)
+    }
+
+    fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
+        (self.world_tool() == WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
     }
 
     fn light_position(&mut self, id: &str) -> Option<Vec3> {

@@ -662,3 +662,21 @@ fn steps_hold_until_the_next() {
     let late = r#"[{"at":2,"value":true},{"at":1,"value":false}]"#;
     assert!(serde_json::from_str::<Steps<bool>>(late).is_err());
 }
+
+#[test]
+fn a_day_s_last_key_leads_into_its_first() {
+    let keys = vec![Key::new(6.0, 1.0f32), Key::new(18.0, 0.0)];
+    let day = Keyed::Curve(Curve::new(keys).unwrap());
+    let at = |t: f64| day.at_round(t, 24.0);
+    assert_eq!((at(6.0), at(18.0)), (1.0, 0.0));
+    assert!((at(0.0) - at(24.0)).abs() < 1e-6);
+    assert!((at(0.0) - 0.5).abs() < 1e-3 && at(3.0) > at(0.0));
+    let one = Keyed::Curve(Curve::one(9.0, 0.25f32).unwrap());
+    assert_eq!(
+        (
+            one.at_round(3.0, 24.0),
+            Keyed::Fixed(2.0f32).at_round(1.0, 24.0)
+        ),
+        (0.25, 2.0)
+    );
+}

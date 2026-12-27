@@ -836,6 +836,20 @@ impl Level {
         {
             did.push(Did::Take(WorldTool::Sky));
         }
+        #[cfg(feature = "native")]
+        let (fog, far) = (app.world_tool() == WorldTool::Fog, super::fog::sight_words(app));
+        #[cfg(feature = "native")]
+        if Row::new("level-fog", "Fog and mist")
+            .icon(Icon::Fog)
+            .note(&far)
+            .tree(1, None)
+            .selected(fog, false)
+            .does("How far one sees, and mist on the ground: takes the Fog tool")
+            .show(ui)
+            .clicked
+        {
+            did.push(Did::Take(WorldTool::Fog));
+        }
         let shown = app.layers.visible(LayerId::Structure);
         let faces = format!("{} faces", theme::thousands(app.session.world().0.len()));
         let on = app.world.structure;

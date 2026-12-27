@@ -123,6 +123,7 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+pub mod level_fog;
 mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
@@ -146,6 +147,9 @@ pub mod sky_pick;
 pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
+pub mod sky_list;
+pub mod sky_place;
+pub mod sky_scene;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
@@ -925,6 +929,10 @@ pub enum Action {
     /// A command of the Creature tool: put down, change or take out a flock
     /// (docs/apps/studio/creatures.md).
     Creature(CreatureAction),
+    /// A command of the Sky tool's list: open it, take one of the game's
+    /// skies apart, copy, paste, duplicate, take out
+    /// (docs/apps/studio/design/skybox.md, "The list").
+    Sky(sky_list::SkyAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -1189,6 +1197,8 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
+    /// The Fog tool.
+    pub fog: level_fog::FogTool,
     /// What the open level has from other maps.
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
@@ -1376,6 +1386,12 @@ pub struct App {
     /// The 3D sky's preset library: the drafts `sky.*` edits and the root
     /// its local packages live under (`app::sky_library`).
     pub sky_library: sky_library::SkyLibrary,
+    /// What is in the level's sky as a list, and what of it is picked.
+    pub sky_list: sky_list::State,
+    /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
+    sky_scene: sky_scene::State,
+    /// The skies the maker kept (`app::sky_place`).
+    my_skies: sky_place::Mine,
     /// The New map dialog and the popups agents open (`app::dialogs`).
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -1497,6 +1513,9 @@ impl App {
             lightmaps_view: Default::default(),
             env_tab: Default::default(),
             sky_library: Default::default(),
+            sky_list: Default::default(),
+            my_skies: Default::default(),
+            sky_scene: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),
             window_capture: Default::default(),
@@ -1586,6 +1605,7 @@ impl App {
             layers: Layers::default(),
             tool_options: Default::default(),
             place_tools: Default::default(),
+            fog: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
             piece_models: Default::default(),
@@ -2631,6 +2651,11 @@ impl App {
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
             Action::Creature(a) => self.run_creature(a),
+            Action::Sky(a) => {
+                if let Err(why) = self.sky_act(&a) {
+                    self.error(why);
+                }
+            }
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
@@ -3093,6 +3118,7 @@ impl App {
                 // A level still loading from the source before is dropped.
                 self.loads.supersede("another source was opened");
                 self.source = Some(source);
+                self.forget_skies();
                 self.disc = Default::default();
                 self.disc_index.get_mut().invalidate();
                 // Another source: its maps are not the browsed ones, whose
@@ -3212,9 +3238,9 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`), the plants as theirs (`App::save_plants`) and
-    /// the flocks as theirs (`App::save_creatures`). The
-    /// other edits ([`App::edits_beyond_lines`])
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`), the
+    /// flocks as theirs (`App::save_creatures`) and the fog as its own
+    /// (`App::save_fog`). The other edits ([`App::edits_beyond_lines`])
     /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
@@ -3294,6 +3320,14 @@ impl App {
         } else {
             None
         };
+        let fog = if self.level_goes_to_package() {
+            self.save_fog(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let creatures = if self.level_goes_to_package() {
             self.save_creatures(id).unwrap_or_else(|e| {
                 missed.push(e);
@@ -3310,6 +3344,7 @@ impl App {
         said.extend(brought);
         said.extend(level);
         said.extend(plants);
+        said.extend(fog);
         said.extend(creatures);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {

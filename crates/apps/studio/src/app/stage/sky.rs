@@ -7,6 +7,7 @@ use crate::app::App;
 #[cfg(feature = "native")]
 use crate::app::clouds;
 use crate::app::environment::{self as env, CycleKind, EnvState, SkyPick};
+use crate::app::sky_list::Press;
 use crate::app::sky_pick::{self, Lights};
 use crate::viewport::stage::Sky;
 
@@ -82,6 +83,22 @@ impl Sky for App {
 
     fn pick(&mut self, pick: Option<SkyPick>) {
         self.pairing.environment.picked = pick;
+    }
+
+    fn click(&mut self, way: [f32; 3], more: bool, run: bool) {
+        self.sky_click(way, if more { Press::More } else if run { Press::Run } else { Press::One });
+    }
+
+    fn turn_begin(&mut self, from: [f32; 3]) -> Result<(), String> {
+        self.sky_turn_begin(from)
+    }
+
+    fn turn_to(&mut self, to: [f32; 3], level: bool) -> Result<(), String> {
+        self.sky_turn_to(to, level)
+    }
+
+    fn turn_end(&mut self, put_back: bool) -> Result<(), String> {
+        self.sky_turn_end(put_back)
     }
 
     fn say(&mut self, why: String) {

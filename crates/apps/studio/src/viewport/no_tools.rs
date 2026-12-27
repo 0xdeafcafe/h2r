@@ -12,7 +12,7 @@ use super::desk::Desk;
 use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
-use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, encounters, event_tool, light_tool, path_tool, picture_marks, pool_tool, terrain_tool, water_tool};
+use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, encounters, event_tool, fog_tool, light_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool};
 
 /// What the tools keep between frames.
 #[derive(Default)]
@@ -22,6 +22,8 @@ pub(crate) struct ToolView {
     pub(crate) event: event_tool::EventInput,
     /// The Squad tool's press ([`encounters`]).
     pub(crate) squad: encounters::SquadInput,
+    /// The Sky tool's press ([`sky_tool`]).
+    pub(super) sky: sky_tool::SkyInput,
 }
 
 impl ToolView {
@@ -35,7 +37,7 @@ impl ToolView {
 
     /// A tool drags something, which Escape puts back.
     pub(crate) fn under_way(&self) -> bool {
-        self.event.drawing() || self.squad.dragging()
+        self.event.drawing() || self.squad.dragging() || self.sky.dragging()
     }
 
     /// The tool in hand works on the trigger volumes: none is left out.
@@ -97,6 +99,8 @@ impl ViewportView {
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), over.camera, over.origin, over.size, over.by_game);
         pool_tool::overlay(ui, stage, over.camera, over.origin, over.size);
+        // The Fog tool's ring and arrow.
+        fog_tool::overlay(ui, stage, over.camera, over.origin, over.size);
         // The Light tool's dots, and how far the picked light reaches.
         light_tool::overlay(ui, &*stage, over.camera, over.origin, over.size);
         // Ground's and Paint's ring, and the last hill's arrow.
@@ -134,8 +138,17 @@ impl ViewportView {
         if pool_tool::input(ui, stage, pointer, Press { double, ..press }, free, size) {
             return true;
         }
+        // (viewport/fog_tool.rs)
+        if fog_tool::input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
         // (viewport/light_tool.rs)
         if self.light_input(ui, stage, pointer, press, free, size) {
+            return true;
+        }
+        // (viewport/sky_tool.rs)
+        let open = press.pressed && free && open_sky(&stage.desk(), None, &pointer.ray, &BTreeSet::new(), Some(self.picture_marks.projected()));
+        if !self.tool_armed() && self.tools.sky_input(ui, stage, pointer, press, open, size) {
             return true;
         }
         // Ground and Paint draw on the level's height sheet

@@ -22,6 +22,7 @@ pub(crate) mod flat;
 pub(crate) mod form;
 pub(crate) mod graph;
 pub(crate) mod grid;
+pub(crate) mod haze;
 pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;

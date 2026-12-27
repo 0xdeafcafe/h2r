@@ -443,3 +443,33 @@ pub fn loaded_local(data: &Path, id: &str) -> Res<(Loaded, PathBuf)> {
     let (l, dir) = k.local(id)?;
     Ok((l.clone(), dir))
 }
+
+/// Has the package say `item` for the file `source` of its kind, in place of
+/// what it says of that file already, or say nothing of it; and locks it,
+/// since the file itself may have changed. A tag its item names stays named.
+/// Answers whether anything was written.
+pub(in crate::app) fn keep_item(data: &Path, id: &str, kind: Kind, source: &str, item: Option<Item>) -> Res<bool> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let was = &loaded.package.manifest;
+    let mut manifest = was.clone();
+    let at = manifest.items.iter().position(|i| i.kind == kind && i.source.as_deref() == Some(source));
+    match (at, item) {
+        (Some(at), Some(item)) => {
+            let tag = manifest.items[at].tag.take().or(item.tag);
+            manifest.items[at] = Item { tag, ..item };
+        }
+        (None, Some(item)) => manifest.items.push(item),
+        (Some(at), None) => {
+            manifest.items.remove(at);
+        }
+        (None, None) => {}
+    }
+    let locked = fs::read_to_string(dir.join(LOCK_FILE)).ok();
+    if manifest == *was && locked.as_deref() == Some(&*loaded.package.lock.to_toml()) {
+        return Ok(false);
+    }
+    commit(data, &dir, &manifest)?;
+    Wrote::manifest(was, &manifest).record(id, &dir, Vec::new())?;
+    Ok(true)
+}

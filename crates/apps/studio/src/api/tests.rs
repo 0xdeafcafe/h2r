@@ -116,7 +116,9 @@ mod place_bring_tests;
 mod place_tests;
 mod colour_tests;
 mod level_sky_tests;
+mod fog_tests;
 mod level_water_tests;
+mod skybox_tests;
 mod terrain_tests;
 mod water_tests;
 mod update_tests;
@@ -356,6 +358,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A package for the fog to be kept in (api/tests/fog_tests.rs).
+        n if n.starts_with("fog.") => fog_tests::setup(app),
+        // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
+        n if n.starts_with("skybox.") && n != m::SKYBOX_LIBRARY => skybox_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
@@ -2766,6 +2772,10 @@ fn every_method_in_methods_has_a_test() {
             (None, Err(e))
                 if matches!(d.name, m::TERRAIN_TAKE_PLATE | m::TERRAIN_BUILD)
                     && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
+            // The invented level has no sky tag to open, and its piece is a
+            // mesh of its own (`skybox::edit`'s tests split one of a sky).
+            (None, Err(e))
+                if matches!(d.name, m::SKYBOX_OPEN | m::SKYBOX_SPLIT | m::SKYBOX_TAKE) && e.code == code::REFUSED => {}
             // A mesh file is read from the caller's path, a structure read
             // from the open map (api/structure.rs; `structure_tests`).
             (None, Err(e))

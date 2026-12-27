@@ -75,6 +75,11 @@ pub(crate) trait Stage {
         None
     }
 
+    /// The level's air and mist, while the Fog tool is in hand.
+    fn fogs(&mut self) -> Option<&mut dyn Fogs> {
+        None
+    }
+
     /// Where the light `id` of the Lighting tool's list stands.
     fn light_position(&mut self, _id: &str) -> Option<Vec3> {
         None
@@ -147,6 +152,20 @@ pub(crate) trait Pools {
     fn remove(&mut self);
 }
 
+/// The level's air and mist, by the two handles in the picture. What cannot be
+/// done is said, and changes nothing.
+pub(crate) trait Fogs {
+    /// The height the mist lies to; `None` with none.
+    fn mist_height(&self) -> Option<f32>;
+    fn set_mist_height(&mut self, z: f32);
+    /// How far one sees; `None` in clear air.
+    fn sight(&self) -> Option<f32>;
+    fn set_sight(&mut self, far: f32);
+    fn held(&self) -> Option<super::fog_tool::Drag>;
+    /// Holds a handle, or lets go: the drag is one step of Undo.
+    fn hold(&mut self, drag: Option<super::fog_tool::Drag>);
+}
+
 /// The level's time of day, its sun and its clouds.
 pub(crate) trait Sky {
     /// Reads the open level's; false with none open.
@@ -174,6 +193,15 @@ pub(crate) trait Sky {
 
     /// What of the sky a click picked.
     fn pick(&mut self, pick: Option<SkyPick>);
+    /// The Sky tool pressed the open sky towards `way`, with Command (`more`)
+    /// or with Shift (`run`).
+    fn click(&mut self, way: [f32; 3], more: bool, run: bool);
+    /// A drag over the open sky, which turns what the Sky tool says: it
+    /// begins towards a way, is at another (`level`: it goes round and no
+    /// higher), and is let go of or put back.
+    fn turn_begin(&mut self, from: [f32; 3]) -> Result<(), String>;
+    fn turn_to(&mut self, to: [f32; 3], level: bool) -> Result<(), String>;
+    fn turn_end(&mut self, put_back: bool) -> Result<(), String>;
     /// Shows why a change did nothing.
     fn say(&mut self, why: String);
     fn open_clouds(&mut self);

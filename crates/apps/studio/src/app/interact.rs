@@ -502,6 +502,11 @@ impl Interact {
         *self = Self::default();
     }
 
+    /// Text that is no clip of this clipboard goes to the system's.
+    pub(crate) fn hand_over(&mut self, text: String) {
+        self.outgoing = Some(text);
+    }
+
     /// The text to put on the system clipboard, once.
     pub fn take_outgoing(&mut self) -> Option<String> {
         self.outgoing.take()
@@ -2070,6 +2075,10 @@ impl App {
         }
         if std::mem::take(&mut self.world.structure) {
             return;
+        }
+        // Fog: the handle that is held is let go of.
+        if self.fog.drag.take().is_some() {
+            return self.fog_let_go();
         }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {

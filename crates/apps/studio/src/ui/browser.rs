@@ -212,6 +212,12 @@ impl Studio {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
+                // The Sky tool's keys, on what is picked in the sky.
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
+                    if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
+                {
+                    actions.push(Action::Sky(sky));
+                }
                 Command::NavBack => actions.push(Action::Navigate(NavAction::Back)),
                 Command::NavForward => actions.push(Action::Navigate(NavAction::Forward)),
                 Command::Copy | Command::Cut if !app.session.selection().is_empty() => {

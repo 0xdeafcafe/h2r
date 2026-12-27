@@ -255,6 +255,12 @@ static REGISTRY: &[Builder] = &[
         check: crate::plants_item::check,
     },
     Builder {
+        kind: Kind::Fog,
+        name: "fog",
+        apply: crate::fog_item::apply,
+        check: crate::fog_item::check,
+    },
+    Builder {
         kind: Kind::Creatures,
         name: "creatures",
         apply: crate::creatures_item::apply,
@@ -265,6 +271,12 @@ static REGISTRY: &[Builder] = &[
         name: "colours",
         apply: crate::colours::apply,
         check: crate::colours::check,
+    },
+    Builder {
+        kind: Kind::Skybox,
+        name: "skybox",
+        apply: crate::skybox_item::apply,
+        check: crate::skybox_item::check,
     },
 ];
 

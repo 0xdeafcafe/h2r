@@ -158,6 +158,9 @@ mod level_item;
 mod creatures_item;
 pub mod colours;
 pub mod stored_colours;
+mod fog_item;
+mod baked_light;
+mod skybox_item;
 mod plants_item;
 mod structures;
 pub mod level_sandbox;
@@ -263,6 +266,7 @@ pub use convert::{
 pub use delta::{image, unimage};
 pub use edit::{BlockLine, Op, SetLine, TagEdit, edits_text, hex_bytes, hex_text, parse_edits};
 pub use firefight_sets::sets as wave_sets;
+pub use fog_item::lay_fog;
 pub use game::{
     CACHE_DIR, Entry, GameSet, Listed, LoosePackage, Off, Origin, PACKAGES_DIR, baked, loose,
     read_loose,

@@ -258,9 +258,14 @@ pub(crate) struct State {
     /// The package whose plants document each scenario has
     /// ([`crate::plants_item`]).
     pub(crate) plants: BTreeMap<TagKey, String>,
+    /// The package whose fog document each scenario has
+    /// ([`crate::fog_item`]).
+    pub(crate) fogs: BTreeMap<TagKey, String>,
     /// The package whose creatures document each scenario has
     /// ([`crate::creatures_item`]).
     pub(crate) creatures: BTreeMap<TagKey, String>,
+    /// The package whose sky each `sky ` tag has ([`crate::skybox_item`]).
+    pub(crate) skyboxes: BTreeMap<TagKey, String>,
 }
 
 impl State {
@@ -344,6 +349,15 @@ impl Cx<'_> {
         }
     }
 
+    /// The tags of another of the game's maps, or of this one as the disc
+    /// has it.
+    pub(crate) fn another(&mut self, map: &str) -> Result<Box<dyn tags::repo::TagSource>, String> {
+        match self.assets.as_deref_mut() {
+            Some(assets) => assets.another(map),
+            None => Err(format!("this build has no tag tree to read {map} from")),
+        }
+    }
+
     /// Note a tag this item added by other means (a bitmap's writer).
     pub fn note_added(&mut self, key: &TagKey, id: TagId) {
         let who = self.who();
@@ -366,6 +380,12 @@ impl Cx<'_> {
     /// Note the images a `bitmap-images` item appended.
     pub fn note_images(&mut self, images: Vec<crate::bitmap_images::AddedImage>) {
         self.state.report.images.extend(images);
+    }
+
+    /// Note a tag an item changed with no block of its own written: arrays of
+    /// it patched where they are.
+    pub(crate) fn note_changed(&mut self, key: TagKey) {
+        self.state.report.changed.insert(key);
     }
 
     /// Note an item that did nothing, and why.
@@ -844,13 +864,14 @@ fn run(
         let held = crate::pogo_kit::Held::for_package(set, loaded);
         let mut ran = 0;
         // A level places the tags its package adds, wherever they are in the
-        // manifest: it runs after them, and its plants and its creatures
-        // after it. A level's pictures are recoloured as the package leaves
-        // them. A cinematic is last: it copies sounds, takes poses from
-        // animations and adds to the level's scripts, as the rest left them.
+        // manifest: it runs after them, and its plants, its fog and its
+        // creatures after it. A level's pictures are recoloured as the
+        // package leaves them. A cinematic is last: it copies sounds, takes
+        // poses from animations and adds to the level's scripts, as the rest
+        // left them.
         let order = |(_, item): &(usize, &Item)| match item.kind {
             Kind::Level => 1,
-            Kind::Plants | Kind::Creatures | Kind::Colours => 2,
+            Kind::Plants | Kind::Fog | Kind::Creatures | Kind::Colours => 2,
             Kind::Cinematic => 3,
             _ => 0,
         };

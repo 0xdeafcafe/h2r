@@ -36,6 +36,7 @@ pub enum WorldTool {
     Paint,
     Water,
     Sky,
+    Fog,
     Light,
     Geometry,
     Building,
@@ -50,7 +51,7 @@ pub enum WorldTool {
 
 impl WorldTool {
     /// The strip's order.
-    pub const ALL: [WorldTool; 21] = [
+    pub const ALL: [WorldTool; 22] = [
         WorldTool::Select,
         WorldTool::Move,
         WorldTool::Rotate,
@@ -62,6 +63,7 @@ impl WorldTool {
         WorldTool::Paint,
         WorldTool::Water,
         WorldTool::Sky,
+        WorldTool::Fog,
         WorldTool::Light,
         WorldTool::Geometry,
         WorldTool::Building,
@@ -88,6 +90,7 @@ impl WorldTool {
             WorldTool::Paint => "paint",
             WorldTool::Water => "water",
             WorldTool::Sky => "sky",
+            WorldTool::Fog => "fog",
             WorldTool::Light => "light",
             WorldTool::Geometry => "geometry",
             WorldTool::Building => "building",
@@ -110,7 +113,7 @@ impl WorldTool {
         match self {
             WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale => 0,
             WorldTool::Place | WorldTool::Path | WorldTool::Volume => 1,
-            WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Light => 2,
+            WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Fog | WorldTool::Light => 2,
             WorldTool::Geometry | WorldTool::Building => 3,
             WorldTool::Squad
             | WorldTool::Creature
@@ -225,6 +228,10 @@ impl App {
             WorldTool::Water => self.desk_mut().water_set_tool(false)?,
             WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
             WorldTool::Geometry => self.leave_geometry(),
+            WorldTool::Fog => {
+                self.fog.drag = None;
+                self.fog_let_go();
+            }
             _ => {}
         }
         match tool {
@@ -301,7 +308,7 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Light | WorldTool::Squad | WorldTool::Event => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Fog | WorldTool::Light | WorldTool::Squad | WorldTool::Event => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
             WorldTool::Path => self.desk().path_off().map(str::to_owned),
             WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
@@ -322,6 +329,10 @@ impl App {
             WorldTool::Path => self.desk_mut().path_set_tool(false)?,
             WorldTool::Water => self.desk_mut().water_set_tool(false)?,
             WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
+            WorldTool::Fog => {
+                self.fog.drag = None;
+                self.fog_let_go();
+            }
             _ => {}
         }
         match tool {

@@ -1,0 +1,160 @@
+use scenario_edit::fixture;
+
+use super::super::Action;
+use super::super::level_file::tests::{Temp, said};
+use super::*;
+
+fn open(name: &str) -> (Temp, App) {
+    let t = Temp::with(name, &fixture::fixture_with_spare(*b"DECR"));
+    let app = t.open();
+    (t, app)
+}
+
+fn haze(full: f32) -> Ramps {
+    Ramps { near: Some(Ramp { colour: [0.1, 0.2, 0.3], starts: 5.0, full, thickest: 0.6 }), beyond: None }
+}
+
+fn full(app: &App) -> Option<f32> {
+    app.level_air().ramps.near.map(|r| r.full)
+}
+
+#[test]
+fn a_drag_of_the_air_is_one_step_and_undo_gives_the_level_its_own() {
+    let (_t, mut app) = open("fog-steps");
+    let came = app.level_air();
+    assert_eq!((came.whose, app.level_veils()), (Whose::Level, None), "a level as it came is drawn as it came");
+    for to in [90.0, 80.0, 70.0] {
+        app.set_level_air(haze(to)).unwrap();
+    }
+    app.fog_let_go();
+    app.set_level_air(haze(40.0)).unwrap();
+    assert_eq!((app.level_air().whose, full(&app)), (Whose::Document, Some(40.0)));
+    app.dispatch(Action::Undo);
+    assert_eq!(full(&app), Some(70.0), "the next one is a step of its own");
+    app.dispatch(Action::Undo);
+    assert_eq!(app.level_air(), came, "and the drag was one");
+    app.dispatch(Action::Redo);
+    assert_eq!(full(&app), Some(70.0));
+    app.drop_level_air().unwrap();
+    assert_eq!(app.level_air(), came);
+}
+
+#[test]
+fn air_and_mist_are_saved_in_the_package_and_open_again() {
+    let (t, mut app) = open("fog-round");
+    app.fog_preset("graveyard").unwrap();
+    let laid = app.session.fog().cloned().unwrap();
+    assert!(
+        laid.air.is_some() && laid.mist.as_ref().is_some_and(|m| m.sheets.is_none()),
+        "the level has no sheets of its own"
+    );
+    assert!(app.is_dirty());
+    app.dispatch(Action::Save);
+    assert!(said(&app).contains("fog in mine"), "{}", said(&app));
+    assert!(!app.is_dirty());
+    let file = t.package("mine").join(fog_doc::file("example"));
+    assert!(file.is_file());
+
+    let mut again = t.open();
+    assert_eq!(again.session.fog(), Some(&laid));
+    assert_eq!(again.level_file.fog.package.as_deref(), Some("mine"));
+    assert!(!again.is_dirty(), "what was opened is saved");
+
+    again.drop_level_air().unwrap();
+    again.set_level_mist(None).unwrap();
+    again.dispatch(Action::Save);
+    assert!(!again.is_dirty() && !file.exists(), "{}", said(&again));
+}
+
+#[test]
+fn a_fog_document_that_does_not_open_is_left_alone() {
+    let (t, mut app) = open("fog-unread");
+    app.fog_preset("marsh").unwrap();
+    app.dispatch(Action::Save);
+    let file = t.package("mine").join(fog_doc::file("example"));
+    let newer = std::fs::read_to_string(&file).unwrap().replacen("version = 1", "version = 99", 1);
+    std::fs::write(&file, &newer).unwrap();
+
+    let mut again = t.open();
+    assert_eq!(again.level_air().whose, Whose::Level);
+    assert!(said(&again).contains("version 99"), "{}", said(&again));
+    assert!(again.fog_preset("dust").unwrap_err().contains("did not open"));
+    again.dispatch(Action::Save);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
+}
+
+#[test]
+fn the_handles_move_the_sight_and_the_mist() {
+    let (_t, mut app) = open("fog-handles");
+    assert!(app.set_level_sight(50.0).is_err() || app.level_sight().is_some(), "clear air has no distance to set");
+    app.fog_preset("graveyard").unwrap();
+    let laid = app.session.fog().cloned();
+    app.hold(Some(Drag::Sight { z: 0.0 }));
+    for far in [120.0, 80.0, 50.0] {
+        app.set_sight(far);
+    }
+    app.hold(None);
+    assert!(app.sight().is_some_and(|far| (far - 50.0).abs() < 0.1), "{:?}", app.sight());
+    app.hold(Some(Drag::Height { at: [0.0; 3], grab: 0.0 }));
+    app.set_mist_height(4.0);
+    app.set_mist_height(4.5);
+    app.hold(None);
+    assert_eq!((app.mist_height(), app.held()), (Some(4.5), None));
+    assert!(!app.level_mist().unwrap().height.is_keyed(), "one height is all day's");
+    app.dispatch(Action::Undo);
+    app.dispatch(Action::Undo);
+    assert_eq!(app.session.fog().cloned(), laid, "each drag is one step");
+}
+
+#[test]
+fn the_picture_has_the_air_and_the_mist_of_the_document() {
+    let (_t, mut app) = open("fog-veils");
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let veils = app.level_veils().expect("mist");
+    assert_eq!((veils.mists.len(), veils.airs.len()), (1, usize::from(app.level_air().ramps != Ramps::default())));
+    assert!(veils.air_is_drawn, "the level's own air is the picture's already");
+    app.set_level_air(haze(60.0)).unwrap();
+    let veils = app.level_veils().expect("both");
+    assert!(!veils.air_is_drawn && veils.airs.len() == 1 && veils.check().is_ok());
+    assert!(Arc::ptr_eq(&veils, &app.level_veils().unwrap()), "the same is drawn once");
+}
+
+#[test]
+fn mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it() {
+    let (_t, mut app) = open("fog-keys");
+    app.fog_preset("dawn mist").unwrap();
+    let laid = app.level_mist().cloned().unwrap();
+    assert!(laid.is_keyed() && laid.amount.is_keyed() && laid.colour.is_keyed());
+    // The tags hold no hours: it is as it is when there is most of it.
+    assert_eq!((app.tag_hour(), app.mist_hour()), (6.5, 6.5));
+    let low = app.fog_ground().low;
+    let height = app.mist_height().unwrap();
+    assert!((height - low - 1.8).abs() < 1e-3, "{height} over {low}");
+    assert_eq!(app.level_veils().unwrap().mists.len(), 1);
+    app.set_mist_height(low + 3.0);
+    let now = app.level_mist().unwrap();
+    assert_eq!(now.height.curve().unwrap().keys().len(), laid.height.curve().unwrap().keys().len(), "its key moved");
+    assert!((now.at(6.5).unwrap().height - low - 3.0).abs() < 1e-3);
+    assert_eq!(now.at(19.0), laid.at(19.0));
+
+    app.set_level_mist(Some(LevelMist { hidden: true, ..laid })).unwrap();
+    assert!(app.mist_now().is_none() && app.mist_height().is_none());
+    assert!(app.level_veils().is_none_or(|v| v.mists.is_empty()), "a hidden one is not drawn");
+}
+
+#[test]
+fn a_level_with_a_file_of_its_own_says_why_it_has_no_mist() {
+    let t = Temp::with("fog-nowhere", &fixture::fixture_with_spare(*b"DECR"));
+    let mut app = App::new();
+    app.set_data_root(t.data());
+    assert_eq!(app.fog_refusal().as_deref(), Some(NO_LEVEL));
+    app.dispatch(Action::OpenSource(t.data().parent().unwrap().join("example.map")));
+    assert_eq!(app.set_level_mist(Some(app.usual_mist())), Err(OWN_FILE.into()));
+    assert_eq!(app.fog_preset("dust"), Err(OWN_FILE.into()));
+}
+
+#[test]
+fn what_only_volumes_show_is_offered_where_they_are_drawn() {
+    assert_eq!(no_volumes(Lighting::Dynamic).is_none(), DRAWS_VOLUMES);
+    assert!(no_volumes(Lighting::Retail).is_some(), "Retail has none");
+}

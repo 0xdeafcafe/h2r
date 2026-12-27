@@ -980,7 +980,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 
 | Method | Does |
 |---|---|
-| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`never`, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `dials` lists every number and colour by name |
+| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `dials` lists every number and colour by name |
 | `level_sky.start {preset?}` | gives the level a sky, from a preset or plain |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
@@ -990,6 +990,49 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 | `level_water.do {ops}` | 1 to 64 changes as one undo step. The height of the level is the ground's: `terrain.do` |
 
 No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.
+
+### Fog and mist of a level
+
+The air of the open level and the mist over it ([design/fog.md](../design/fog.md)). Provider `api/fog.rs` (state `app/level_fog.rs`); tests `api/tests/fog_tests.rs`. Colours are 0 to 1 as a screen shows them, distances are world units.
+
+| Method | Does |
+|---|---|
+| `fog.state {}` | `air`: whose it is (`level`, `document` or `sky`), its fogs `near` and `beyond`, and the `sight`; the `mist`, and the `mist_hour` it is shown at; whether it `mist_waits_for_build`; the package it is `kept_in`; `like`, what sheets can look like; the `ground`; `presets`; and why the air, the mist or its `body` cannot be changed (`air_refused`, `mist_refused`, `volumes_refused`) |
+| `fog.preset {name}` | a preset's air and mist, one undo step |
+| `fog.air {near?, beyond?, sight?, as_it_came?}` | changes what is given of either fog, `false` takes one away; `sight` scales both so that one sees so far; `as_it_came` gives the level its own again |
+| `fog.mist {height?, colour?, sight?, amount?, at?, hidden?, deep?, thickest?, sheets?, body?, off?}` | lays mist or changes what is given of it; `off` takes it away. The first four are one value or `{keys: [{at, value}]}`; with `at` a value is a key at that hour |
+
+Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky. No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body` while the game draws no volumes are `REFUSED`.
+
+### Skybox
+
+The pieces of a level's sky, and the game's own skies to take them from ([design/skybox.md](../design/skybox.md)). The document is `level_sky.*`'s: its numbers change with `level_sky.do` and its steps go back with `level_sky.undo`. Providers `api/skybox.rs`, `api/skybox_list.rs` and `api/skybox_place.rs` (state `app/sky_scene.rs`, `app/sky_list.rs` and `app/sky_place.rs`); tests `api/tests/skybox_tests.rs`.
+
+| Method | Does |
+|---|---|
+| `skybox.library {map?, sort?, find?}` | the disc's `maps`; with one, its `skies` and every piece of them as `{cut, name, sort, triangles, bits, size, at, adds, moves, picture}` |
+| `skybox.open {map?, sky?}` | one of the game's skies as a document of pieces, and `notes` of what did not come across; nothing changes |
+| `skybox.take {to, map?, sky?, keep?, light?, fog?, name?}` | that sky, or its layers `keep` with or without its light and its fog, for the `level` in place of its own, `over` what is there, or among `mine` as `name` |
+| `skybox.mine {do?, name?}` | the maker's own skies, for any level: list, keep the level's, wear one, remove one; `files` are what each names |
+| `skybox.pieces {hour?}` | the level's pieces in the order they are drawn: where each is seen, how far off, how wide, how strong, or why it is `missing` |
+| `skybox.add {cut? \| mesh?, azimuth?, up?, distance?, order?, id?}` | puts a piece in, one undo step; answers its `id` |
+| `skybox.split {id}` | makes a piece one for each of its separate bits, one undo step; answers their `ids` |
+| `skybox.mesh {file}` | puts a `.glb` in the package and answers the `name` a piece calls it by |
+| `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
+| `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
+| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Sky tool with the list in view |
+| `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
+| `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
+| `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |
+| `skybox.paste {text}` | puts them in this level's sky, before what is picked |
+| `skybox.layer {id}` | where one layer is seen (`azimuth`, `up`, `away`), how `wide` and `tall`, and in `in_game` what a built sky does not do of it |
+| `skybox.put {id, azimuth?, up?, away?}` | puts it there; what is left out stays |
+| `skybox.size {id, wide?, tall?, times?}` | makes it so large, or so many times as large; with one of `wide` and `tall` it keeps its shape |
+| `skybox.face {id, on}` | has a piece turn to the eye wherever it is put |
+| `skybox.check {}` | whether it `fits` in a sky the game draws, or `refused` and why, and `notes` of what a build leaves out |
+
+No level open is `NO_DOCUMENT`, but for `skybox.library`, which needs a disc and no level. No disc, no sky of the level's own, and a map, a piece or a file that is not there are `REFUSED`.
 
 ### Palettes
 

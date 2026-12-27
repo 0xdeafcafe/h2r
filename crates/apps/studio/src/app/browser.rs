@@ -75,6 +75,7 @@ pub mod graph_picture;
 pub mod index_links;
 pub mod interact;
 pub mod kinds;
+pub mod level_fog;
 pub mod level_tab;
 pub mod level_values {
     mod words;
@@ -108,6 +109,7 @@ pub mod new_light;
 /// The packages the World's tools keep their documents in.
 pub mod package_doc {
     mod files;
+    pub(super) use files::keep_item;
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
 pub(crate) mod object_light;
@@ -151,7 +153,10 @@ pub mod tags_side {
 mod stage {
     mod sky;
 }
+pub mod sky_list;
 pub mod sky_pick;
+pub mod sky_place;
+pub mod sky_scene;
 pub mod terrain;
 pub mod water;
 pub(crate) mod word_match;
@@ -265,6 +270,8 @@ pub enum Action {
     Event(EventAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
+    /// What is done to the level's own sky.
+    Sky(sky_list::SkyAction),
     Mix(mixes::MixAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
@@ -336,6 +343,11 @@ pub struct App {
     pub water: water::Water,
     /// Light.
     pub lighting_tool: lighting::Editor,
+    /// Fog.
+    pub fog: level_fog::FogTool,
+    /// What is in the level's sky, and which of it is picked.
+    pub sky_list: sky_list::State,
+    sky_scene: sky_scene::State,
     /// Path.
     pub path_tool: path_tool::PathTool,
     /// The part of the sky or of the light that is asked for.
@@ -410,6 +422,9 @@ impl App {
             terrain: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
+            fog: Default::default(),
+            sky_list: Default::default(),
+            sky_scene: Default::default(),
             path_tool: Default::default(),
             env_tab: Default::default(),
             encounters: Default::default(),
@@ -706,6 +721,11 @@ impl App {
             Action::Event(action) => self.run_event(action),
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
+            Action::Sky(action) => {
+                if let Err(why) = self.sky_act(&action) {
+                    self.error(why);
+                }
+            }
             Action::Mix(action) => self.run_mix(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
@@ -847,6 +867,10 @@ impl Stage for App {
 
     fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
         Some(self)
+    }
+
+    fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
+        (self.world_tool() == world_tool::WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
     }
 
     fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {

@@ -142,11 +142,11 @@ pub(super) fn draw(glue: &Glue, mem: &dyn GuestMemory, mode: TagId, inputs: fram
             let mut reflected = if live { native_render::frame_graph::sky_stage::reflected(words, &masks) } else { Vec::new() };
             for (n, mut pass) in pass.0.into_iter().enumerate() {
                 let extra = std::mem::take(&mut pass.mirror_extra);
-                pass.draws.extend(extra);
+                pass.extend(extra);
                 // Otherwise the reflection has no bodies: it wears their painted parts.
                 let bodies = std::mem::take(&mut pass.mirror_bodies);
                 if !live {
-                    pass.draws.extend(bodies);
+                    pass.extend(bodies);
                 }
                 let slot = frame_types::SlotAt { slot: frame_types::Slot::AfterLights, view: view.key.view };
                 native_render::stage::frame_builder().push(native_render::stage::FrameOp::Stage { slot, stage: Box::new(MirroredSky { pass, words: *words }) });

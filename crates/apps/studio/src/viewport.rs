@@ -69,6 +69,7 @@ pub(crate) mod creatures;
 mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
+pub(crate) mod fog_tool;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
@@ -95,6 +96,7 @@ mod round_marks;
 pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;
+mod sky_tool;
 #[cfg(feature = "native")]
 mod spots_overlay;
 #[cfg(feature = "native")]

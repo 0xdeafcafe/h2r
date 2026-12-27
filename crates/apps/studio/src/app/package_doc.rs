@@ -32,6 +32,7 @@ use super::assets::read_set;
 
 mod files;
 pub(super) use files::relock;
+pub(super) use files::keep_item;
 pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
 use files::Refusal::{Failed, Params, Refused};
 use files::{Known, Res, Wrote, changed, commit, journal_file, known, new_with_item, ordered, root, safe_path, set_file, write_set_file};
