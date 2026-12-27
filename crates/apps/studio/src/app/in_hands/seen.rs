@@ -420,10 +420,9 @@ mod tests {
         assert!(seen.way(Way::Far).unwrap().is_err());
         assert_eq!(seen.counts(), [1, 1]);
 
-        // Its first-person model stands for it, and with another picture
-        // painted it wears its own.
-        let other = ctx.catalog.tags.values().filter(|t| t.group == FourCC(*b"bitm"));
-        let other = other.filter_map(|t| t.name.clone()).find(|n| n.contains("linear_corner_fade")).unwrap();
+        // Its first-person model stands for it, and with a picture painted
+        // that its material does not name (another look's) it wears its own.
+        let (_, other) = tag(b"bitm", "pogo_forerunner");
         let seen = read(map(), near.mode, &other, Some(9)).unwrap();
         assert_eq!(seen.object, weapon);
         let ground = seen.way(Way::Ground).unwrap().as_ref().unwrap();
