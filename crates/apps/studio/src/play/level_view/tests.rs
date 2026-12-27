@@ -43,17 +43,17 @@ fn the_newest_of_each_thing_waits_and_an_open_drops_the_last_levels() {
 /// files the process reads.
 #[test]
 fn what_the_map_wears_crosses_as_files() {
-    use level_picture::dress::{Dome, Dressing, Haze, Pool};
+    use level_picture::dress::{Dome, Dressing, Pool};
     let t = Temp::new("level-view-dress");
     let pool = Pool { colour: [0.1; 3], clarity: 2.0, ripples: 0.0, shine: 0.0, corners: vec![[0.0; 5]; 3], triangles: vec![[0, 1, 2]] };
     let worn = Dressing {
         sky: Some(Dome { width: 2, height: 1, rgba: vec![7; 8] }),
-        fog: Some(Haze::CLEAR),
+
         water: vec![pool.clone()],
     };
     let worn = Worn(Some(Arc::new(worn)));
     let params = dress(&t.0, 4, &worn).unwrap();
-    assert_eq!((params.serial, params.fog), (4, Some(Haze::CLEAR)));
+    assert_eq!(params.serial, 4);
     assert_eq!(std::fs::read(params.sky.unwrap().file).unwrap(), [7; 8]);
     let water: Vec<Pool> = serde_json::from_slice(&std::fs::read(params.water.unwrap()).unwrap()).unwrap();
     assert_eq!(water, [pool]);
@@ -61,8 +61,13 @@ fn what_the_map_wears_crosses_as_files() {
 
     let mut wanted = Wanted { dress: Some((1, worn)), ..Default::default() };
     assert!(wanted.tells());
+    let mut hazy = Wanted { air: Some((1, Some(Arc::new(Veils::default())))), ..Default::default() };
+    assert!(hazy.tells(), "clear air is not the level's own");
+    hazy.merge(Wanted { air: Some((1, None)), ..Default::default() });
+    assert_eq!(hazy.air, Some((1, None)), "its own again");
+    wanted.merge(hazy);
     wanted.merge(Wanted { open: Some((2, job("lockout"))), ..Default::default() });
-    assert!(wanted.dress.is_none(), "another level wears its own");
+    assert!(wanted.dress.is_none() && wanted.air.is_none(), "another level wears its own");
 }
 
 /// The open level's edited copy leaves what waits for the level.

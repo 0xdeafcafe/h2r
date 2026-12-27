@@ -112,6 +112,7 @@ mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
 mod level_sky_tests;
+mod fog_tests;
 mod level_water_tests;
 mod skybox_tests;
 mod terrain_tests;
@@ -337,6 +338,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A package for the fog to be kept in (api/tests/fog_tests.rs).
+        n if n.starts_with("fog.") => fog_tests::setup(app),
         // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
         n if n.starts_with("skybox.") && n != m::SKYBOX_LIBRARY => skybox_tests::setup(api, app, t),
         // A ground with two layers, and materials to look like something with

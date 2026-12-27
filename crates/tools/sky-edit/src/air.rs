@@ -541,6 +541,63 @@ impl Fog {
     }
 }
 
+impl Fog {
+    /// Its two ramps at an hour, for a panel. What has the sky's colour gets
+    /// `sky`.
+    pub fn ramps_at(&self, hour: f32, sky: Vec3) -> Ramps {
+        let standing = self.standing(hour, sky);
+        Ramps { near: Some(standing.near), beyond: standing.beyond }
+    }
+
+    /// It with other ramps at an hour. A number that is the same stays as it
+    /// is; another gets a key there when it has keys, and is the new one all
+    /// day when it has none.
+    pub fn with_ramps(&self, hour: f32, sky: Vec3, to: &Ramps) -> Result<Fog> {
+        let thin = to.beyond.map(|b| Ramp { thickest: 0.0, ..b });
+        let near = to.near.or(thin).ok_or_else(|| bad(&self.id, "fog takes a ramp"))?;
+        let was = self.ramps_at(hour, sky);
+        let set = |number: &mut Number, was: f32, to: f32| -> Result<()> {
+            if was != to {
+                *number = crate::dial::turned(&self.id, number, hour, to)?;
+            }
+            Ok(())
+        };
+        let paint = |tint: &mut Tint, was: Vec3, to: Vec3| -> Result<()> {
+            if was != to {
+                *tint = Tint::Own(match &*tint {
+                    Tint::Own(colour) => crate::dial::turned(&self.id, colour, hour, to)?,
+                    Tint::Sky => to.into(),
+                });
+            }
+            Ok(())
+        };
+        let mut out = self.clone();
+        let first = was.near.unwrap_or(near);
+        set(&mut out.starts, first.starts, near.starts)?;
+        set(&mut out.full, first.full, near.full)?;
+        set(&mut out.thickest, first.thickest, near.thickest)?;
+        paint(&mut out.colour, first.colour, near.colour)?;
+        out.beyond = match (out.beyond.take(), to.beyond) {
+            (_, None) => None,
+            (None, Some(b)) => Some(Beyond {
+                colour: Tint::Own(b.colour.into()),
+                starts: b.starts.into(),
+                full: b.full.into(),
+                thickest: b.thickest.into(),
+            }),
+            (Some(mut held), Some(b)) => {
+                let first = was.beyond.unwrap_or(b);
+                set(&mut held.starts, first.starts, b.starts)?;
+                set(&mut held.full, first.full, b.full)?;
+                set(&mut held.thickest, first.thickest, b.thickest)?;
+                paint(&mut held.colour, first.colour, b.colour)?;
+                Some(held)
+            }
+        };
+        Ok(out)
+    }
+}
+
 impl From<Ramp> for Sheet {
     fn from(r: Ramp) -> Sheet {
         Sheet { colour: Some(r.colour), starts: r.starts, full: r.full, thickest: r.thickest }
@@ -701,6 +758,31 @@ impl Ramps {
             r.map_or(0.0, |r| r.thickest * ((far - r.starts) / (r.full - r.starts).max(0.01)).clamp(0.0, 1.0))
         };
         1.0 - (1.0 - at(self.near)) * (1.0 - at(self.beyond))
+    }
+
+    /// How far an eye sees; `None` in clear air.
+    pub fn sight(&self) -> Option<Sight> {
+        let standing = Standing::built(*self)?;
+        Air::of(&[standing], [0.0; 3]).sight([0.0; 3])
+    }
+
+    /// The colour they hide things in so far off; `None` where they hide
+    /// nothing.
+    pub fn colour(&self, far: f32) -> Option<Vec3> {
+        let standing = Standing::built(*self)?;
+        let (colour, hides) = Air::of(&[standing], [0.0; 3]).sum([0.0; 3], [far, 0.0, 0.0], |_| [0.0; 3]);
+        (hides > 0.0).then(|| scaled(colour, 1.0 / hides))
+    }
+
+    /// Both with all their distances times `by`.
+    #[must_use]
+    pub fn stretched(&self, by: f32) -> Ramps {
+        let by = if by.is_finite() { by.clamp(1e-3, 1e3) } else { 1.0 };
+        let one = |r: Ramp| {
+            let starts = (r.starts * by).clamp(STARTS[0], STARTS[1]);
+            Ramp { starts, full: (r.full * by).clamp(FULL[0], FULL[1]).max(starts + 0.01), ..r }
+        };
+        Ramps { near: self.near.map(one), beyond: self.beyond.map(one) }
     }
 }
 

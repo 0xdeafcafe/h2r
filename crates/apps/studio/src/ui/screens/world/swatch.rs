@@ -20,7 +20,7 @@ const ACROSS: usize = 3;
 const SIZE: [u32; 2] = [132, 78];
 
 /// A share of linear light as a display shows it, 0 to 1.
-fn coded(v: f32) -> f32 {
+pub(super) fn coded(v: f32) -> f32 {
     let v = v.clamp(0.0, 1.0);
     if v <= 0.003_130_8 { v * 12.92 } else { 1.055 * v.powf(1.0 / 2.4) - 0.055 }
 }

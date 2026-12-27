@@ -35,6 +35,8 @@ pub struct LevelFile {
     pub patches: Vec<(String, BTreeMap<String, String>)>,
     /// Where its plants are kept ([`super::plants`]).
     pub plants: super::plants::PlantsFile,
+    /// Where its fog is kept ([`super::level_fog`]).
+    pub fog: super::level_fog::FogFile,
 }
 
 impl LevelFile {
@@ -120,6 +122,7 @@ impl App {
         self.level_file = LevelFile::default();
         self.lighting_tool.coming.clear();
         self.lighting_tool.in_play = Default::default();
+        self.fog = Default::default();
         self.forget_brought();
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
@@ -132,6 +135,7 @@ impl App {
         }
         self.open_level_item();
         self.open_plants_item();
+        self.open_fog_item();
         let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");
         self.read_level_patches(keep);
     }

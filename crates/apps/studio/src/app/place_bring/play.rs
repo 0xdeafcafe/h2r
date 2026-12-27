@@ -3,11 +3,13 @@
 //! written without those placements: a map cannot name a tag it lacks. A
 //! build over it then lays the tags in from the tag tree, as the package's
 //! own build does, and puts the placements back where they were
-//! (`Scenario::left_out_doc`).
+//! (`Scenario::left_out_doc`). The level's own fog goes in the same way, as
+//! its package's item has it.
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Cursor;
 use std::path::Path;
 
+use ::content::fog_doc::{self, FogDoc};
 use ::content::level_doc;
 use ::content::package::{Header, Item, Kind, Lock, Manifest, Maps, PACKAGE_FORMAT, Package};
 use ::content::store::write_atomic;
@@ -23,6 +25,8 @@ use super::super::App;
 
 /// The package the build over the copy is of. It is written nowhere.
 const PACKAGE: &str = "brought";
+/// The one the level's own fog is of.
+const FOG: &str = "level-fog";
 
 /// `packages` built over the play copy `file` of `map`, other maps' tags
 /// read from `tree`. `strict` are the ones that stop it when they are
@@ -35,6 +39,18 @@ pub(in crate::app) fn build_over(
     strict: &BTreeSet<String>,
     tree: &Path,
 ) -> Result<Report, String> {
+    build_when(file, map, packages, strict, tree, |report| !report.added.is_empty())
+}
+
+/// [`build_over`], where `writes` says whether the copy takes what was built.
+fn build_when(
+    file: &Path,
+    map: &str,
+    packages: &[Loaded],
+    strict: &BTreeSet<String>,
+    tree: &Path,
+    writes: impl FnOnce(&Report) -> bool,
+) -> Result<Report, String> {
     let at = |e: std::io::Error| format!("{}: {e}", file.display());
     let copy = std::fs::read(file).map_err(at)?;
     let tail = tail_len(&mut Cursor::new(&copy), copy.len() as u64) as usize;
@@ -42,7 +58,7 @@ pub(in crate::app) fn build_over(
     let scope = ::workspace::scope_of_bytes(base).ok_or_else(|| format!("{}: the header does not read", file.display()))?;
     let target = Target { name: map, scope };
     let mut built = ::workspace::build_map_settled(base, packages, &target, strict, Some(&mut Takes(tree.to_owned())))?;
-    if !built.report.added.is_empty() {
+    if writes(&built.report) {
         built.bytes.extend_from_slice(areas);
         write_atomic(file, &built.bytes).map_err(at)?;
     }
@@ -52,32 +68,38 @@ pub(in crate::app) fn build_over(
 /// The package that adds `takes`, each a tag's group, its path and the map
 /// it is taken from, and has the level `doc`.
 fn package(map: &str, takes: &[(String, String, String)], doc: String) -> Result<Loaded, String> {
-    let maps = || Maps::Names(vec![map.to_owned()]);
-    let item = |kind: Kind, source: &str, tag: Option<String>| Item {
-        kind,
-        source: Some(source.to_owned()),
-        inputs: Vec::new(),
-        tag,
-        maps: maps(),
-        replaces: None,
-        was: None,
-        like: None,
-        preset: None,
+    let taken = |(n, (group, path, from)): (usize, &(String, String, String))| {
+        (Kind::Tag, format!("{n}/taken.{group}.yaml"), Some(path.clone()), format!("take: '{from}'\n"))
     };
+    let mut items: Vec<Held> = takes.iter().enumerate().map(taken).collect();
+    items.push((Kind::Level, level_doc::file(map), None, doc));
+    of_items(PACKAGE, "What the level has from other maps", map, items)
+}
+
+/// An item: its kind, the file it is of, the tag it names, and the file.
+type Held = (Kind, String, Option<String>, String);
+
+fn of_items(id: &str, name: &str, map: &str, held: Vec<Held>) -> Result<Loaded, String> {
     let mut files = BTreeMap::new();
     let mut items = Vec::new();
-    for (n, (group, path, from)) in takes.iter().enumerate() {
-        let source = format!("{n}/taken.{group}.yaml");
-        items.push(item(Kind::Tag, &source, Some(path.clone())));
-        files.insert(source, format!("take: '{from}'\n").into_bytes());
+    for (kind, source, tag, text) in held {
+        items.push(Item {
+            kind,
+            source: Some(source.clone()),
+            inputs: Vec::new(),
+            tag,
+            maps: Maps::Names(vec![map.to_owned()]),
+            replaces: None,
+            was: None,
+            like: None,
+            preset: None,
+        });
+        files.insert(source, text.into_bytes());
     }
-    let source = level_doc::file(map);
-    items.push(item(Kind::Level, &source, None));
-    files.insert(source, doc.into_bytes());
     let info = Header {
         format: PACKAGE_FORMAT,
-        id: PACKAGE.into(),
-        name: "What the level has from other maps".into(),
+        id: id.into(),
+        name: name.into(),
         description: None,
         image: None,
         requires: Vec::new(),
@@ -108,6 +130,30 @@ impl App {
             Ok(None) => {}
             Err(why) => self.notice(why),
         }
+    }
+
+    /// The level's own fog in the play copy `file` of `map`, as its package's
+    /// build writes it, saved or not. A copy that could not have it plays with
+    /// the fog the level came with.
+    pub(crate) fn fog_to_play(&mut self, file: &Path, map: &str) {
+        let done = self.fog_into(file, map);
+        self.fog.in_play = self.session.fog().cloned();
+        match done {
+            Ok(skipped) => skipped.into_iter().for_each(|why| self.notice(why)),
+            Err(why) => self.notice(format!("the level's fog is not in this play copy: {why}")),
+        }
+    }
+
+    /// Answers what of it the build left out, and why.
+    fn fog_into(&self, file: &Path, map: &str) -> Result<Vec<String>, String> {
+        let doc = self.session.fog_doc().map_err(|e| e.to_string())?;
+        let Some(doc) = doc else { return Ok(Vec::new()) };
+        let doc = FogDoc { map: map.to_owned(), ..doc };
+        let item = (Kind::Fog, fog_doc::file(map), None, doc.to_toml()?);
+        let package = of_items(FOG, "The level's own fog", map, vec![item])?;
+        let strict = BTreeSet::from([FOG.to_owned()]);
+        let writes = |r: &Report| !r.added.is_empty() || !r.changed.is_empty();
+        Ok(build_when(file, map, &[package], &strict, &self.tags_root(), writes)?.skipped)
     }
 
     /// Put what the level has from other maps into the play copy `file` of

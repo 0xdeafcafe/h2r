@@ -21,7 +21,7 @@ use std::time::Duration;
 use content::package::{Item, Kind, Maps};
 use ground_edit::Ground;
 use level_picture::dress::Dressing;
-use sky_edit::Sky;
+use sky_edit::{Sky, Veils};
 use timeline::host_clock::Instant;
 use water_edit::Waters;
 
@@ -229,6 +229,11 @@ impl Own {
     /// What the map wears in Studio's picture.
     pub(crate) fn dressing(&self) -> Worn {
         self.dressing.clone()
+    }
+
+    /// The air a build gives a map made here from its sky.
+    pub(in crate::app) fn built_air(&self) -> Option<&Veils> {
+        self.sky_drawn.made.as_ref()?.air.as_ref()
     }
 
     /// The level's own map, which a build puts under its own sky.
@@ -514,7 +519,7 @@ fn dress(sky: Option<&level_sky::Drawn>, water: Option<&level_water::Drawn>) -> 
     let light = sky.map(|s| s.on_level);
     let dressing = Dressing {
         sky: sky.and_then(|s| s.dome.clone()),
-        fog: sky.and_then(|s| s.fog),
+
         water: water.map(|w| w.pools(light)).unwrap_or_default(),
     };
     Worn((!dressing.is_empty()).then(|| Arc::new(dressing)))

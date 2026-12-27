@@ -260,6 +260,7 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "paint-tool" => Icon::Paint,
         "place-water" => Icon::Water,
         "light-lens" | "sky-tool" => Icon::Sky,
+        "fog-tool" => Icon::Fog,
         "light-tool" => Icon::Light,
         "geometry-tool" => Icon::Mesh,
         "squad-tool" => Icon::Squad,

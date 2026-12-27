@@ -11,8 +11,8 @@ use std::path::Path;
 use std::sync::Arc;
 
 use level_packs::water_sheets::Mirror;
-use level_picture::dress::{Dome, Haze};
-use sky_edit::{Clock, Day, Now, Op, Sky};
+use level_picture::dress::Dome;
+use sky_edit::{Clock, Day, Now, Op, Sky, Veils};
 use skybox::Picture;
 use starter_map::sky as built;
 
@@ -60,7 +60,8 @@ impl Made {
 pub(super) struct Drawn {
     /// Over the level's own sky; only where a build can put it there.
     pub dome: Option<Dome>,
-    pub fog: Option<Haze>,
+    /// The air as a build gives it to a map made here.
+    pub air: Option<Veils>,
     /// What the map would be built under.
     pub key: Option<String>,
     /// The light level ground gets, linear.
@@ -70,7 +71,8 @@ pub(super) struct Drawn {
 }
 
 /// Draws `sky` as it stands when the map starts. `eye` is a map's that was
-/// made here; a level of the disc has none, and keeps its fog. `skies` is what
+/// made here; a level of the disc has none, and its fog document has its air
+/// (`app::level_fog`). `skies` is what
 /// its pieces are cut from, while a disc is open.
 pub(super) fn draw(
     sky: &Sky,
@@ -85,19 +87,14 @@ pub(super) fn draw(
     let mirror = Mirror::new(MIRROR, &faces(MIRROR, |to| now.colour_without_sun(to)), light.casts().map(|l| l.way))?;
     let on_level = light.on([0.0, 0.0, 1.0]);
     let rows = if fine { ROWS_AT_REST } else { ROWS_DRAGGED };
-    let (picture, fog, key, mut notes) = match eye {
+    let (picture, air, key, mut notes) = match eye {
         Some(eye) => {
             let built::Dressed { dome, worn, notes, .. } =
                 built::dress(sky, loaded, eye, rows).map_err(|e| e.to_string())?;
-            let fog = dome.fog.map_or(Haze::CLEAR, |f| Haze {
-                colour: f.colour,
-                starts: f.starts,
-                full: f.full,
-                thickest: f.thickest,
-            });
+
             let picture = Arc::unwrap_or_clone(dome.picture);
             let picture = Picture { width: picture.width, height: picture.height, rgba: picture.pixels };
-            (picture, Some(fog), fine.then_some(worn.key), notes)
+            (picture, Some(now.as_built(eye)), fine.then_some(worn.key), notes)
         }
         None => {
             let round = now.panorama(rows, true).map_err(|e| e.to_string())?;
@@ -119,7 +116,7 @@ pub(super) fn draw(
         }
     };
     let dome = Dome { width: picture.width, height: picture.height, rgba: picture.rgba };
-    Ok(Drawn { dome: Some(dome), fog, key, on_level, mirror, notes })
+    Ok(Drawn { dome: Some(dome), air, key, on_level, mirror, notes })
 }
 
 /// The six faces of a cube, +x -x +y -y +z -z, rows from the top, as the
@@ -333,7 +330,8 @@ fn control(sky: &Sky, op: &Op) -> Option<String> {
 
 fn note(app: &mut App, control: Option<String>) {
     let step = Step::LevelSky(Before::now(app, control));
-    app.pairing.environment.history.note(step, timeline::host_clock::Instant::now());
+    let at = app.session.step_serial();
+    app.pairing.environment.history.note_sky(step, timeline::host_clock::Instant::now(), at);
 }
 
 /// Does `op`, a step of Undo. Answers what the renderer was told.

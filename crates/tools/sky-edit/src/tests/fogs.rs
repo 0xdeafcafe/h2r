@@ -1,9 +1,11 @@
 //! The air's two ramps, mist, and the presets.
 
+use key_curves::{Curve, Key, Keyed};
+
 use super::{keyed, near, plain};
 use crate::fogs::{self, Ground};
 use crate::mist::{Plan, SIDE, STEPS, grain};
-use crate::{Beyond, Fog, Op, Plane, Shape, Sky, Tint, Vec3, Veil, Veils};
+use crate::{Beyond, Fog, Op, Plane, Ramp, Ramps, Shape, Sky, Tint, Vec3, Veil, Veils};
 
 const HOUR: f32 = 12.0;
 
@@ -89,6 +91,37 @@ fn how_far_one_sees_is_dragged_to_a_distance() {
     let thin = sight(&Fog::everywhere("air", 0.0, 100.0, 0.4));
     assert!(thin.far == 100.0 && (thin.hides - 0.4).abs() < 1e-5);
     assert!(plain([0.5; 3]).air(HOUR, [0.0; 3]).sight([0.0; 3]).is_none());
+}
+
+#[test]
+fn a_panel_gives_fog_its_ramps_and_only_what_changed_takes_a_key() {
+    let mut fog = Fog::everywhere("air", 10.0, 100.0, 0.5);
+    fog.full = Keyed::Curve(Curve::new(vec![Key::new(6.0, 40.0), Key::new(18.0, 100.0)]).unwrap());
+    let sky = [0.2, 0.3, 0.4];
+    let was = fog.ramps_at(6.0, sky);
+    assert_eq!(was.near.map(|n| (n.colour, n.full)), Some((sky, 40.0)));
+    assert_eq!(fog.with_ramps(6.0, sky, &was).unwrap(), fog, "nothing changed");
+
+    let near = Ramp { full: 60.0, colour: [0.5; 3], ..was.near.unwrap() };
+    let beyond = Ramp { starts: 90.0, full: 400.0, thickest: 0.9, colour: [0.1; 3] };
+    let next = fog.with_ramps(6.0, sky, &Ramps { near: Some(near), beyond: Some(beyond) }).unwrap();
+    assert_eq!(next.full.curve().unwrap().keys().len(), 2, "the key at that hour");
+    assert_eq!((next.full.at(6.0), next.full.at(18.0)), (60.0, 100.0));
+    assert!(next.starts.curve().is_none() && next.thickest == fog.thickest);
+    assert_eq!(next.ramps_at(6.0, sky), Ramps { near: Some(near), beyond: Some(beyond) });
+    let one = next.with_ramps(12.0, sky, &Ramps { near: next.ramps_at(12.0, sky).near, beyond: None }).unwrap();
+    assert!(one.beyond.is_none());
+    assert!(fog.with_ramps(6.0, sky, &Ramps::default()).is_err());
+}
+
+#[test]
+fn the_two_ramps_say_how_far_one_sees_and_stretch_with_it() {
+    let near = Ramp { colour: [0.5; 3], starts: 0.0, full: 100.0, thickest: 1.0 };
+    let ramps = Ramps { near: Some(near), beyond: None };
+    let was = ramps.sight().unwrap();
+    assert!((was.far - 90.0).abs() < 1e-2);
+    assert!((ramps.stretched(45.0 / was.far).sight().unwrap().far - 45.0).abs() < 0.05);
+    assert!(Ramps::default().sight().is_none());
 }
 
 #[test]

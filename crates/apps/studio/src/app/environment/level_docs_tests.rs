@@ -88,7 +88,7 @@ fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
     draw_all(&mut app);
     let inputs = super::super::level_inputs(&mut app, Instant::now());
     let worn = inputs.dressing.0.expect("Studio's picture has it");
-    assert!(worn.sky.is_some() && worn.fog.is_some());
+    assert!(worn.sky.is_some() && app.pairing.environment.own.built_air().is_some());
     assert_eq!(worn.check(), Ok(()));
 
     // As a build writes it down.

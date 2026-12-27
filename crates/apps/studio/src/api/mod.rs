@@ -122,6 +122,7 @@ mod path;
 mod palettes;
 mod place;
 mod level_sky;
+mod fog;
 mod level_water;
 mod skybox;
 mod terrain;

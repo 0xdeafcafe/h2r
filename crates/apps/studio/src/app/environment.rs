@@ -551,7 +551,8 @@ pub(crate) fn level_inputs(app: &mut App, now: Instant) -> Inputs {
         (sun, 1.0)
     };
     let dressing = app.pairing.environment.own.dressing();
-    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing }
+    let air = app.level_veils();
+    Inputs { sun, sun_scale, tag_sun, clouds, lighting, look: app.lighting, dressing, air }
 }
 
 /// The sun's direction for `at` on `world` with the tag's sun `tag`.

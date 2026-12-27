@@ -15,7 +15,7 @@ use sky_edit::{Backdrop, Day, Gradient, Op, Path, Picture, Sky as Doc};
 use timeline::host_clock::Instant;
 
 use super::hand::Hand;
-use super::land;
+use super::{fog, land};
 use crate::app::App;
 use crate::app::environment::level_sky::Built;
 use crate::app::environment::{self as env, CycleKind, PERIOD_MAX};
@@ -33,7 +33,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::shell::{Cx, Pane, Place, Status};
-use dials::Dials;
+pub(super) use dials::Dials;
 
 const SCRIPTED: &str = "The level's script moves its sun";
 const TIME_W: f32 = 72.0;
@@ -99,7 +99,6 @@ pub(super) struct Sky {
     open: [bool; PARTS],
     skies: skies::Skies,
     layer: Option<String>,
-    fog: Option<String>,
     /// Why the last change was not made.
     refused: Option<String>,
     /// The band that was asked for: it opens, and comes into view.
@@ -116,7 +115,7 @@ impl Default for Sky {
         for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Bodies, Part::Clouds, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
-        Self { open, skies: Default::default(), layer: None, fog: None, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
+        Self { open, skies: Default::default(), layer: None, refused: None, want: None, held: false, own: Default::default(), air: Default::default() }
     }
 }
 
@@ -194,6 +193,25 @@ impl Sky {
         self.keep(cx);
     }
 
+    /// How far one sees through the air, and the way to the tool that has the
+    /// rest of it.
+    fn fog(&mut self, cx: &mut Cx<'_, '_>, sky: Option<&Doc>) {
+        let ui = cx.ui;
+        if !self.band(ui, Part::Fog, "sky-fog", "Fog", &fog::sight_words(cx.app)) {
+            return;
+        }
+        // The fog of a level of the disc is no part of its sky.
+        if let Some(op) = sky.filter(|_| cx.app.fog_in_sky()).and_then(|sky| fog::several(cx, sky, "sky-fog")) {
+            self.edit(cx, &[op]);
+        }
+        let mut go = false;
+        let does = "The Fog tool has all of the air, its colours, and mist on the ground";
+        land::acts(ui, |w| go = Button::new("sky-fog-open", "Open the Fog tool", does).width(w).show(ui));
+        if go && let Err(why) = cx.app.take_world_tool(WorldTool::Fog) {
+            self.told(Err(why));
+        }
+    }
+
     /// The parts of the sky a level was made with, while it has none of its
     /// own.
     fn made_with(&mut self, cx: &mut Cx<'_, '_>) {
@@ -210,6 +228,7 @@ impl Sky {
             let done = self.own.clouds(cx);
             self.heard(done);
         }
+        self.fog(cx, None);
         if self.band(ui, Part::World, "sky-world", "What it stands on", "") {
             let done = self.own.world(cx);
             self.heard(done);
@@ -279,7 +298,7 @@ impl Sky {
         if let Some(name) = self.skies.draw(cx, sky) {
             let done = cx.app.level_sky_start(Some(name));
             self.told(done);
-            (self.layer, self.fog) = (None, None);
+            (self.layer, cx.app.fog.picked) = (None, None);
         }
         if sky.is_none() {
             return;
@@ -380,13 +399,7 @@ impl Sky {
             self.edit(cx, &asked);
 
         }
-        let count = if sky.fog.is_empty() { "none".to_owned() } else { sky.fog.len().to_string() };
-        if self.band(ui, Part::Fog, "sky-fog", "Fog", &count) {
-            let mut fog = self.fog.take();
-            let asked = air::fogs(cx, dials, &mut fog);
-            self.fog = fog;
-            self.edit(cx, &asked);
-        }
+        self.fog(cx, Some(sky));
         if self.band(ui, Part::Weather, "sky-weather", "Weather", "") {
             let asked = air::weather(cx, dials);
             self.edit(cx, &asked);

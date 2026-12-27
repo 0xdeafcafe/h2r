@@ -977,6 +977,11 @@ pub mod method {
     pub const SKYBOX_CHECK: &str = "skybox.check";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
+    // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).
+    pub const FOG_STATE: &str = "fog.state";
+    pub const FOG_PRESET: &str = "fog.preset";
+    pub const FOG_AIR: &str = "fog.air";
+    pub const FOG_MIST: &str = "fog.mist";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).
     pub const TERRAIN_STATE: &str = "terrain.state";
     pub const TERRAIN_AT: &str = "terrain.at";

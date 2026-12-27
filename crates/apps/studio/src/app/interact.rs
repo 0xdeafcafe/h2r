@@ -1999,6 +1999,10 @@ impl App {
         if std::mem::take(&mut self.world.structure) {
             return;
         }
+        // Fog: the handle that is held is let go of.
+        if self.fog.drag.take().is_some() {
+            return self.fog_let_go();
+        }
         // Building: an opening being added first, then the work that runs.
         if self.world_tool() == WorldTool::Building {
             if self.building.adding().is_some() {

@@ -70,7 +70,7 @@ fn a_map_made_here_shows_the_dome_a_build_would_give_it() {
     assert!(drawn.on_level[1] > 0.2, "{:?} at midday", drawn.on_level);
     let disc = draw(&sky, &loaded, None, None, false).expect("it draws");
     assert!(disc.dome.expect("a level of the disc has the paint too").rgba == dome.rgba);
-    assert!(disc.fog.is_none() && disc.key.is_none(), "it keeps its fog, and is not built here");
+    assert!(disc.air.is_none() && disc.key.is_none(), "it keeps its fog, and is not built here");
     assert_eq!(disc.on_level, drawn.on_level);
 }
 

@@ -20,6 +20,7 @@ use timeline::host_clock::Instant;
 
 use super::App;
 use super::environment::{self as env, CycleKind, EnvDoc};
+use super::world_tool::WorldTool;
 
 /// How long a pause ends a drag: changes of one control closer together
 /// than this are one step.
@@ -120,6 +121,8 @@ pub struct History {
     undone: Vec<Step>,
     /// The last of the level's own steps when a dial was last set.
     dial_at: Option<Option<u64>>,
+    /// The same when the level's own sky last changed.
+    sky_at: Option<Option<u64>>,
 }
 
 impl History {
@@ -135,6 +138,13 @@ impl History {
             return;
         }
         self.done.push((step, now));
+    }
+
+    /// [`Self::note`] for a step of the level's own sky, made when `last` was
+    /// the last of the level's own steps.
+    pub fn note_sky(&mut self, step: Step, now: Instant, last: Option<u64>) {
+        self.note(step, now);
+        self.sky_at = Some(last);
     }
 
     pub fn can_undo(&self) -> bool {
@@ -204,14 +214,16 @@ pub fn note_clouds(app: &mut App) {
 impl App {
     /// Whether Undo and Redo are the Sky tool's: it is the level's
     /// tab in front, a pane of the level's own sky or water is
-    /// (`App::level_docs_in_front`), or the Light tool's is and a dial was
-    /// the last thing changed.
+    /// (`App::level_docs_in_front`), the Light tool's is and a dial was the
+    /// last thing changed, or the Fog tool's is and the sky, which has the air
+    /// of a map made here, was.
     pub(super) fn environment_takes_undo(&self) -> bool {
         use super::level_tab::LevelTab;
         let env = &self.pairing.environment;
         match self.level_tab() {
             Some(LevelTab::Environment) => true,
             Some(LevelTab::Lighting) if env.history.dial_at == Some(self.session.step_serial()) => true,
+            _ if self.world_tool() == WorldTool::Fog && env.history.sky_at == Some(self.session.step_serial()) => true,
             _ => env.own.in_front,
         }
     }

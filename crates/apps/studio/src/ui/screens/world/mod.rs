@@ -8,6 +8,7 @@ mod aside;
 mod blockout;
 mod building;
 mod events;
+mod fog;
 mod gauges;
 mod geometry;
 mod ground;

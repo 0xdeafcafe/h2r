@@ -119,6 +119,7 @@ pub mod log;
 pub mod look;
 pub mod inspect;
 pub mod level_file;
+pub mod level_fog;
 mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
@@ -1157,6 +1158,8 @@ pub struct App {
     /// Scatter and the launcher (docs/apps/studio/editor-scenario.md,
     /// "Scatter" and "Launchers").
     pub place_tools: place_tools::PlaceTools,
+    /// The Fog tool.
+    pub fog: level_fog::FogTool,
     /// What the open level has from other maps.
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
@@ -1536,6 +1539,7 @@ impl App {
             layers: Layers::default(),
             tool_options: Default::default(),
             place_tools: Default::default(),
+            fog: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
             piece_models: Default::default(),
@@ -3212,9 +3216,10 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`), the plants as theirs (`App::save_plants`). The
-    /// other edits ([`App::edits_beyond_lines`])
-    /// are none of these, so Save names them as not saved and
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`) and the
+    /// fog as its own (`App::save_fog`). The other edits
+    /// ([`App::edits_beyond_lines`]) are none of these, so Save names them as
+    /// not saved and
     /// asks the window for Export map... The map counts as saved only when
     /// the package holds every edit: the tag edits counted are those the
     /// package's build receipt applies on the map, not the lines asked for;
@@ -3293,6 +3298,14 @@ impl App {
         } else {
             None
         };
+        let fog = if self.level_goes_to_package() {
+            self.save_fog(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
@@ -3301,6 +3314,7 @@ impl App {
         said.extend(brought);
         said.extend(level);
         said.extend(plants);
+        said.extend(fog);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();

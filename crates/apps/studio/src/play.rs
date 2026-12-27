@@ -1215,6 +1215,7 @@ impl Play {
                     // reach it only as the write target package's items.
                     app.sky_takes_for_store(&document)?;
                 }
+                app.fog.in_play = app.session.fog().cloned();
             } else if let Some(document) = app.session.map_name().map(look::bare) {
                 // The copy is exact (the package rewrite leaves it alone), so
                 // the tags a 3D sky pick copied into the map's package (its
@@ -1225,6 +1226,7 @@ impl Play {
                     app.info(said);
                 }
                 app.brought_to_play(&copy, &document);
+                app.fog_to_play(&copy, &document);
             }
             (data, map_dir, level, from_store)
         };

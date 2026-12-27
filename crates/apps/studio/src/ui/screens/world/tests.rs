@@ -8,6 +8,7 @@ use scenario_edit::layers::LayerId;
 use super::*;
 use crate::app::environment::SkyPick;
 use crate::app::game_setup::MapMode;
+use crate::app::level_fog::Whose;
 use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
@@ -353,18 +354,17 @@ fn a_level_gets_a_sky_a_day_and_fog_from_the_pane_and_undo_takes_each_back() {
         for part in ["pane-world-sky>###sky-start-clear-day", "pane-world-sky>##sky-day-line", "pane-world-sky>###sky-at-dusk", "tools-world>##sky-run"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
-        assert!(h.scene.find("pane-world-sky>###sky-fog").is_err(), "a level with no sky of its own has no parts of one");
+        assert!(h.scene.find("pane-world-sky>###sky-layers").is_err(), "a level with no sky of its own has no parts of one");
         press(h, app, "pane-world-sky>###sky-start-golden-evening");
-        let fogs = |app: &App| app.level_sky().map(|s| s.fog.len());
-        assert_eq!(fogs(app), Some(1));
+        let hour = |app: &App| app.level_sky().map(|s| s.day.hour(0.0));
+        let evening = hour(app);
         press(h, app, "pane-world-sky>###sky-at-dawn");
-        assert_eq!(app.level_sky().map(|s| s.day.hour(0.0)), Some(6.5));
-        press(h, app, "pane-world-sky>###sky-fog-add");
-        assert_eq!(fogs(app), Some(2));
-        assert!(h.scene.find("pane-world-sky>###sky-fog-fog-1").is_ok(), "with two there is a list");
+        assert_eq!(hour(app), Some(6.5));
         app.dispatch(Action::Undo);
         frames(h, app, 2);
-        assert_eq!(fogs(app), Some(1), "Undo is the sky's while its tool is in hand");
+        assert_eq!(hour(app), evening, "Undo is the sky's while its tool is in hand");
+        app.dispatch(Action::Redo);
+        frames(h, app, 2);
         press(h, app, "pane-world-sky>###sky-drop");
         assert!(app.level_sky().is_none());
         app.dispatch(Action::Undo);
@@ -381,17 +381,43 @@ fn the_day_is_dragged_and_a_number_takes_keys_over_it() {
         press(h, app, "pane-world-sky>##sky-day-line");
         let hour = |app: &App| app.level_sky().unwrap().day.hour(0.0);
         assert!((hour(app) - 12.0).abs() < 0.2, "{}", hour(app));
-        press(h, app, "pane-world-sky>###sky-fog-add");
-        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
-        let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "fog-1.thickest").unwrap().keys.len();
+        press(h, app, "pane-world-sky>###sky-sun");
+        press(h, app, "pane-world-sky>##sky-sun-glow-key");
+        let keys = |app: &App| app.level_sky().unwrap().dials(0.0).into_iter().find(|d| d.name == "sun.glow").unwrap().keys.len();
         assert_eq!(keys(app), 1);
         press(h, app, "pane-world-sky>###sky-at-night");
-        press(h, app, "pane-world-sky>##sky-fog-1-thickest-key");
+        press(h, app, "pane-world-sky>##sky-sun-glow-key");
         assert_eq!(keys(app), 2, "another hour, another key");
         press(h, app, "tools-world>##sky-run");
         assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Runs { .. }));
         press(h, app, "tools-world>##sky-run");
         assert!(matches!(app.level_sky().unwrap().day.clock, sky_edit::Clock::Still { .. }), "it stops where it is");
+    });
+}
+
+#[test]
+fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
+    world_of([1440.0, 2600.0], "world-fog", |h, app| {
+        // The Sky pane shows the way to it.
+        press(h, app, "strip-world>##sky");
+        press(h, app, "pane-world-sky>###sky-fog-open");
+        assert_eq!(app.world_tool(), WorldTool::Fog);
+        let came = app.level_air();
+        assert_eq!(came.whose, Whose::Level);
+        press(h, app, "pane-world-fog>###fog-start-graveyard");
+        assert_eq!(app.level_air().whose, Whose::Document);
+        let mist = app.level_mist().cloned().expect("a preset has both");
+        for part in ["##fog-curve", "##fog-colours", "###fog-sight", "###fog-near-full", "###fog-height", "###fog-deep", "###fog-lift"] {
+            assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-fog>###fog-glow").is_err(), "the game draws none");
+        app.dispatch(Action::Undo);
+        frames(h, app, 2);
+        assert_eq!((app.level_air(), app.level_mist()), (came, None), "one press is one step");
+        press(h, app, "pane-world-fog>###fog-lay");
+        assert!(app.level_mist().is_some_and(|m| *m != mist));
+        press(h, app, "pane-world-fog>###fog-lift");
+        assert!(app.level_mist().is_none());
     });
 }
 

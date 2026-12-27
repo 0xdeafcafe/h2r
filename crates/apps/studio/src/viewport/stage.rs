@@ -79,6 +79,12 @@ pub(crate) trait Stage {
         None
     }
 
+    /// The level's air and mist, while the Fog tool is in hand.
+    #[cfg(feature = "native")]
+    fn fogs(&mut self) -> Option<&mut dyn Fogs> {
+        None
+    }
+
     /// Where the light `id` of the Lighting tool's list stands.
     fn light_position(&mut self, _id: &str) -> Option<Vec3> {
         None
@@ -152,6 +158,21 @@ pub(crate) trait Pools {
     fn run(&mut self);
     /// Takes the picked corner out, or the picked body.
     fn remove(&mut self);
+}
+
+/// The level's air and mist, by the two handles in the picture. What cannot be
+/// done is said, and changes nothing.
+#[cfg(feature = "native")]
+pub(crate) trait Fogs {
+    /// The height the mist lies to; `None` with none.
+    fn mist_height(&self) -> Option<f32>;
+    fn set_mist_height(&mut self, z: f32);
+    /// How far one sees; `None` in clear air.
+    fn sight(&self) -> Option<f32>;
+    fn set_sight(&mut self, far: f32);
+    fn held(&self) -> Option<super::fog_tool::Drag>;
+    /// Holds a handle, or lets go: the drag is one step of Undo.
+    fn hold(&mut self, drag: Option<super::fog_tool::Drag>);
 }
 
 /// The level's time of day, its sun and its clouds.

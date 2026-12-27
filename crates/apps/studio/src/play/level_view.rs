@@ -20,12 +20,14 @@ use std::time::{Duration, Instant};
 use ::content::plants_doc::PlantRow;
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
-    self, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+    self, AirParams, Bakes, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
 
 use serde_json::{Value, json};
+use sky_edit::Veils;
+
 
 use self::compare::Comparison;
 use self::edits::{Edits, Painting};
@@ -128,6 +130,9 @@ struct Wanted {
     images: BTreeMap<u32, Option<Painting>>,
     /// What the level that opened at this `world_rev` wears.
     dress: Option<(u64, Worn)>,
+    /// The air and mist of the level that opened at this `world_rev`; none
+    /// for its own.
+    air: Option<(u64, Option<Arc<Veils>>)>,
     /// The height sheet of the level that opened at this `world_rev`.
     ground: Option<(u64, Laid)>,
     /// The plants laid on the level that opened at this `world_rev`.
@@ -149,6 +154,7 @@ impl Wanted {
             || self.size.is_some()
             || self.place.is_some()
             || self.dress.is_some()
+            || self.air.is_some()
             || self.ground.is_some()
             || self.plants.is_some()
             || !self.images.is_empty()
@@ -159,7 +165,8 @@ impl Wanted {
     fn merge(&mut self, mut newer: Wanted) {
         if let Some(open) = newer.open {
             if !open.1.params.keep {
-                (self.place, self.dress, self.ground, self.plants, self.pose) = (None, None, None, None, None);
+                (self.place, self.dress, self.air) = (None, None, None);
+                (self.ground, self.plants, self.pose) = (None, None, None);
                 self.images.clear();
             }
             self.open = Some(open);
@@ -169,6 +176,7 @@ impl Wanted {
         self.size = newer.size.or(self.size.take());
         self.place = newer.place.or(self.place.take());
         self.dress = newer.dress.or(self.dress.take());
+        self.air = newer.air.or(self.air.take());
         self.ground = match (self.ground.take(), newer.ground) {
             (Some((on, mut waits)), Some((world, laid))) if on == world => {
                 waits.merge(laid);
@@ -340,6 +348,12 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
                 Err(why) => control.said().refused = Some(why),
             }
         }
+        if let Some((world, air)) = wanted.air
+            && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
+        {
+            let air = air.map(|air| Veils::clone(&air));
+            let _ = call(&mut client, control, wire::method::AIR, json!(AirParams { serial, air }))?;
+        }
         if let Some((world, laid)) = wanted.ground
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
@@ -407,7 +421,7 @@ fn dress(files: &Path, serial: u64, worn: &Worn) -> Result<DressParams, String> 
         [] => None,
         pools => Some(write("water.json", &serde_json::to_vec(pools).map_err(|e| e.to_string())?)?),
     };
-    Ok(DressParams { serial, sky, fog: dressing.fog, water })
+    Ok(DressParams { serial, sky, water })
 }
 
 /// The running process and its picture. Dropping it ends both.
@@ -521,6 +535,7 @@ struct Sent {
     placements: Option<u64>,
     look: Option<LevelLook>,
     dress: Worn,
+    air: Option<Arc<Veils>>,
     /// It has a height sheet.
     ground: bool,
     plants: BTreeMap<(String, bool), Arc<Vec<PlantRow>>>,
@@ -853,6 +868,7 @@ impl LevelView {
             // The open clears the process's camera, placements, images,
             // ground and what the level wears.
             (self.sent.placements, self.sent.pose, self.sent.dress) = (None, None, Worn::default());
+            self.sent.air = None;
             self.sent.ground = false;
             self.sent.plants.clear();
             self.edits = Edits::default();
@@ -869,6 +885,10 @@ impl LevelView {
         if self.sent.dress != inputs.dressing {
             self.sent.dress = inputs.dressing.clone();
             wanted.dress = Some((world, inputs.dressing));
+        }
+        if self.sent.air != inputs.air {
+            self.sent.air = inputs.air.clone();
+            wanted.air = Some((world, inputs.air));
         }
         wanted.ground = Laid::of(&mut app.terrain, &mut self.sent.ground).map(|laid| (world, laid));
         wanted.plants = plants::Laid::of(app, &mut self.sent.plants).map(|laid| (world, laid));

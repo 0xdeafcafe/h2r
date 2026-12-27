@@ -187,6 +187,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::level_sky::LevelSkyApi));
     api.register(Box::new(super::skybox::SkyboxApi));
     api.register(Box::new(super::level_water::LevelWaterApi));
+    // Its air and its mist (app::level_fog).
+    api.register(Box::new(super::fog::FogApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));
     // view.aim: where the owner looks, the Chat's context every turn.

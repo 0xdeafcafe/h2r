@@ -1,0 +1,531 @@
+//! The air and the mist of the open level (docs/apps/studio/design/fog.md):
+//! what the Fog tool, its handles and the `fog.*` calls change, and the fog
+//! document that keeps it in a package
+//! (docs/tools/scenario-edit/fog-document.md).
+//!
+//! ```text
+//!  a level of the disc:  its air and its mist ─► the fog document
+//!  a map made here:      its air ─► its sky document, with keys by the hour
+//!                                          │
+//!            Studio's picture ◄── Veils ◄──┴── either
+//! ```
+//!
+//! An air is two ramps by distance whichever it is kept in ([`Ramps`]), so
+//! one curve and one set of numbers change both.
+use std::sync::Arc;
+
+use ::content::fog_doc::{
+    self, AirFog, Body, DRAWS_VOLUMES, Drift, DriftSheets, FogDoc, LevelAir, LevelFog, LevelMist, Patches,
+};
+use ::content::package::{Kind, Maps};
+use scenario_edit::edit::Op;
+use scenario_edit::{BlockKind, Command};
+use sky_edit::fogs::{self, Ground};
+use sky_edit::{Fog, Op as SkyOp, Plane, Ramp, Ramps, Sheets, Sight, Standing, Veils};
+use timeline::host_clock::Instant;
+
+use super::{App, package_doc, patch_store};
+use crate::play::engine::Lighting;
+use crate::viewport::fog_tool::Drag;
+use crate::viewport::stage::Fogs;
+
+/// Why nothing can be done with no level.
+const NO_LEVEL: &str = "Open a level first";
+/// Why the air of a map made here cannot be changed.
+pub const NO_SKY: &str = "The air of a map made here is part of its sky: give it a sky first, with the Sky tool";
+/// Why a map with a file of its own has no mist.
+pub const OWN_FILE: &str = "Fog over a level is kept in a package, and this map is saved as a file of its own";
+/// The colour air starts in where nothing gives one, in linear light.
+const GREY: [f32; 3] = [0.17, 0.22, 0.27];
+
+/// Where the open level's fog is kept, as [`super::plants::PlantsFile`] has it
+/// for its plants.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct FogFile {
+    pub package: Option<String>,
+    /// Why that document is not what is shown. Save leaves it alone.
+    pub unread: Option<String>,
+}
+
+/// What the Fog tool keeps between frames.
+#[derive(Debug, Default)]
+pub struct FogTool {
+    /// The fog of the sky document whose numbers are shown, of several.
+    pub picked: Option<String>,
+    /// A handle of it is held in the picture.
+    pub(crate) drag: Option<Drag>,
+    /// What is being dragged and the key its steps join by.
+    run: Option<(String, u64)>,
+    /// What Studio's picture draws, kept while it is the same.
+    veils: Option<Arc<Veils>>,
+    /// The fog the game's play copy was made with.
+    pub(crate) in_play: Option<LevelFog>,
+}
+
+/// Whose the air of a level is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    /// As its own tags have it.
+    Level,
+    /// The fog document's.
+    Document,
+    /// The sky document's, of a map made here.
+    Sky,
+}
+
+impl Whose {
+    pub fn id(self) -> &'static str {
+        match self {
+            Whose::Level => "level",
+            Whose::Document => "document",
+            Whose::Sky => "sky",
+        }
+    }
+}
+
+/// The air of a level at the hour it stands at.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Air {
+    pub whose: Whose,
+    /// Its colours are in linear light. With neither the air is clear.
+    pub ramps: Ramps,
+}
+
+/// A linear level as a screen has it, as [`fog_doc`] keeps a colour. The game
+/// has no fog brighter than white.
+pub(crate) fn shown(c: [f32; 3]) -> [f32; 3] {
+    c.map(|v| v.clamp(0.0, 1.0).powf(1.0 / 2.2))
+}
+
+fn kept(ramp: Ramp) -> AirFog {
+    let starts = ramp.starts.max(0.0);
+    AirFog {
+        colour: shown(ramp.colour),
+        starts,
+        full: ramp.full.max(starts + 0.01),
+        thickest: ramp.thickest.clamp(0.0, 1.0),
+    }
+}
+
+fn ramp(fog: &AirFog) -> Ramp {
+    Ramp { colour: fog_doc::linear(fog.colour), starts: fog.starts, full: fog.full, thickest: fog.thickest }
+}
+
+/// The level's mist as a plane of it is drawn.
+fn plane(mist: &LevelMist) -> Plane {
+    let sheets = mist.sheets.as_ref().map(|s| Sheets { amount: s.amount, far: s.far, speed: s.speed });
+    Plane {
+        height: mist.height,
+        colour: fog_doc::linear(mist.colour),
+        thickest: mist.thickest,
+        sight: mist.sight,
+        deep: mist.deep,
+        sheets,
+    }
+}
+
+/// A preset's mist, whose sheets have the look of `like`: one of the map's own
+/// drifting fogs, or there are none.
+fn laid((plane, moves): (Plane, fogs::Moves), like: Option<String>) -> LevelMist {
+    let sheets = plane.sheets.zip(like);
+    LevelMist {
+        height: plane.height,
+        colour: shown(plane.colour),
+        thickest: plane.thickest,
+        sight: plane.sight,
+        deep: plane.deep,
+        sheets: sheets.map(|(s, like)| DriftSheets { like, amount: s.amount, far: s.far, speed: s.speed }),
+        body: Body {
+            glow: moves.glow,
+            shafts: true,
+            patches: Patches { torn: moves.torn, size: moves.size, seed: 0 },
+            drift: Drift { towards: moves.towards, speed: moves.speed },
+        },
+    }
+}
+
+/// Why what only a volume of mist shows is not offered; `None` where it is.
+pub fn no_volumes(lighting: Lighting) -> Option<&'static str> {
+    if !DRAWS_VOLUMES {
+        Some("The game draws no volumes of mist yet")
+    } else if lighting != Lighting::Dynamic {
+        Some("Evolve's lighting shows it, and the level is lit as Retail")
+    } else {
+        None
+    }
+}
+
+impl App {
+    /// The air is the sky document's: the level is a map made here.
+    pub fn fog_in_sky(&self) -> bool {
+        self.pairing.environment.own.made_here()
+    }
+
+    /// Why the level's mist cannot be changed, and its air where that is not
+    /// its sky's.
+    pub fn fog_refusal(&self) -> Option<String> {
+        if !self.session.is_open() {
+            return Some(NO_LEVEL.into());
+        }
+        if !self.kept_in_package() {
+            return Some(OWN_FILE.into());
+        }
+        let file = &self.level_file.fog;
+        let why = file.unread.as_ref()?;
+        Some(format!(
+            "{} has fog for this level that did not open ({why}), and saving would replace it",
+            file.package.as_deref().unwrap_or("a package")
+        ))
+    }
+
+    /// Why the level's air cannot be changed.
+    pub fn air_refusal(&self) -> Option<String> {
+        match self.fog_in_sky() {
+            true if self.level_sky().is_some() => None,
+            true => Some(NO_SKY.into()),
+            false => self.fog_refusal(),
+        }
+    }
+
+    /// The hour the level's sky stands at.
+    pub fn fog_hour(&self) -> f32 {
+        self.pairing.environment.hour_now(Instant::now()).rem_euclid(24.0)
+    }
+
+    /// The colour low over the horizon, which fog of the sky's colour has.
+    fn horizon(&self) -> [f32; 3] {
+        let sky = self.level_sky_now(Some(self.fog_hour())).map(|now| now.light().horizon);
+        let own = || self.tag_air().near.map(|r| r.colour);
+        sky.or_else(own).unwrap_or(GREY)
+    }
+
+    /// The fog of the sky document that is shown: the picked one, or the first.
+    pub fn sky_fog(&self) -> Option<&Fog> {
+        let all = &self.level_sky()?.fog;
+        let picked = self.fog.picked.as_ref().and_then(|id| all.iter().find(|f| &f.id == id));
+        picked.or(all.first())
+    }
+
+    /// The two fogs of the sky tag the level came with.
+    fn tag_air(&self) -> Ramps {
+        let Some(scene) = self.session.scene() else { return Ramps::default() };
+        let one = |f: &scenario_edit::scene::Fog| Ramp {
+            colour: fog_doc::linear(f.color),
+            starts: f.start,
+            full: f.opaque.max(f.start + 0.01),
+            thickest: f.density,
+        };
+        let [near, beyond] = &scene.atmosphere.sky_fog;
+        Ramps { near: near.as_ref().map(one), beyond: beyond.as_ref().map(one) }
+    }
+
+    /// The level's air.
+    pub fn level_air(&self) -> Air {
+        if self.fog_in_sky() && self.level_sky().is_some() {
+            let ramps = self.sky_fog().map(|f| f.ramps_at(self.fog_hour(), self.horizon()));
+            return Air { whose: Whose::Sky, ramps: ramps.unwrap_or_default() };
+        }
+        match self.session.fog().and_then(|f| f.air.as_ref()) {
+            Some(LevelAir { near, beyond, .. }) => {
+                let ramps = Ramps { near: near.as_ref().map(ramp), beyond: beyond.as_ref().map(ramp) };
+                Air { whose: Whose::Document, ramps }
+            }
+            None => Air { whose: Whose::Level, ramps: self.tag_air() },
+        }
+    }
+
+    /// How far one sees through the level's air; `None` when it is clear.
+    pub fn level_sight(&self) -> Option<Sight> {
+        self.level_air().ramps.sight()
+    }
+
+    /// The mist that lies over the whole level.
+    pub fn level_mist(&self) -> Option<&LevelMist> {
+        self.session.fog()?.mist.as_ref()
+    }
+
+    /// The key steps of `what` join by while it is dragged.
+    fn fog_run(&mut self, what: &str) -> u64 {
+        if let Some((held, key)) = &self.fog.run
+            && held == what
+        {
+            return *key;
+        }
+        let key = self.session.new_key();
+        self.fog.run = Some((what.to_owned(), key));
+        key
+    }
+
+    /// Nothing is dragged any more: the next change is a step of its own.
+    pub fn fog_let_go(&mut self) {
+        self.fog.run = None;
+    }
+
+    /// Changes the fog document. Changes of one `what` are one step of Undo
+    /// until [`Self::fog_let_go`].
+    fn fog_edit(&mut self, what: &str, edit: impl FnOnce(&mut LevelFog)) -> Result<(), String> {
+        if let Some(why) = self.fog_refusal() {
+            return Err(why);
+        }
+        let now = self.session.fog().ok_or(NO_LEVEL)?;
+        let mut next = now.clone();
+        edit(&mut next);
+        let next = next.rounded();
+        if next == *now {
+            return Ok(());
+        }
+        let merge = Some(self.fog_run(what));
+        // One undo order with the tags' steps (`app::map_undo`).
+        self.session.share_steps(self.tags.step_clock());
+        let command = Command { label: format!("Change {what}"), ops: vec![Op::Fog(next)], merge };
+        self.session.apply(command).map_err(|e| e.to_string())
+    }
+
+    /// Gives the level this air, in place of its own or of what it has. With
+    /// neither ramp it is clear.
+    pub fn set_level_air(&mut self, to: Ramps) -> Result<(), String> {
+        if let Some(why) = self.air_refusal() {
+            return Err(why);
+        }
+        if !self.fog_in_sky() {
+            return self.fog_edit("the air", |fog| {
+                let shafts = fog.air.as_ref().is_some_and(|a| a.shafts);
+                fog.air = Some(LevelAir { near: to.near.map(kept), beyond: to.beyond.map(kept), shafts });
+            });
+        }
+        let clear = to.near.is_none() && to.beyond.is_none();
+        let (hour, horizon) = (self.fog_hour(), self.horizon());
+        let op = match self.sky_fog() {
+            None if clear => return Ok(()),
+            Some(fog) if clear => SkyOp::Remove { id: fog.id.clone() },
+            Some(fog) => {
+                let fog = fog.with_ramps(hour, horizon, &to).map_err(|e| e.to_string())?;
+                SkyOp::PutFog { fog, at: None }
+            }
+            None => {
+                let id = self.level_sky().ok_or(NO_SKY)?.new_id("fog");
+                let fog = Fog::everywhere(id, 40.0, 700.0, 0.5);
+                let fog = fog.with_ramps(hour, horizon, &to).map_err(|e| e.to_string())?;
+                SkyOp::PutFog { fog, at: Some(0) }
+            }
+        };
+        self.level_sky_edit(&op)
+    }
+
+    /// Air to start from: thin near one, and half of what is far off.
+    pub fn usual_air(&self) -> Ramps {
+        let near = Ramp { colour: self.horizon(), starts: 40.0, full: 700.0, thickest: 0.55 };
+        Ramps { near: Some(near), beyond: None }
+    }
+
+    /// The level has the air it came with again.
+    pub fn drop_level_air(&mut self) -> Result<(), String> {
+        if self.fog_in_sky() {
+            return Err("The air of a map made here is its sky's: take the fog out of it".into());
+        }
+        self.fog_edit("the air", |fog| fog.air = None)
+    }
+
+    /// Puts the air's distances where one sees `far` world units.
+    pub fn set_level_sight(&mut self, far: f32) -> Result<(), String> {
+        let ramps = self.level_air().ramps;
+        let was = ramps.sight().ok_or("The air is clear: give the level some first")?;
+        if !far.is_finite() || far <= 0.0 {
+            return Err(format!("{far} is no distance"));
+        }
+        self.set_level_air(ramps.stretched(far / was.far))
+    }
+
+    /// Lays this mist over the level, or takes what there is away.
+    pub fn set_level_mist(&mut self, to: Option<LevelMist>) -> Result<(), String> {
+        self.fog_edit("the mist", |fog| fog.mist = to)
+    }
+
+    /// Mist to start from, on this level's ground.
+    pub fn usual_mist(&self) -> LevelMist {
+        let still = fogs::Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0 };
+        laid((Plane::over(self.fog_ground().low), still), None)
+    }
+
+    /// The look of the sheets that can drift in the mist here: the map's own.
+    pub fn drifting_fogs(&self) -> Vec<String> {
+        self.session.scenario().map_or_else(Vec::new, |s| s.drifting_fogs())
+    }
+
+    /// How low and how high the ground is that people stand on: where players
+    /// start, or where anything is.
+    pub fn fog_ground(&self) -> Ground {
+        let range = |only: Option<BlockKind>| {
+            let marks = self.session.markers().iter().filter(|m| only.is_none_or(|kind| m.block == kind));
+            marks.map(|m| m.position[2]).filter(|z| z.is_finite()).fold(None, |ends: Option<Ground>, z| {
+                let was = ends.unwrap_or(Ground { low: z, high: z });
+                Some(Ground { low: was.low.min(z), high: was.high.max(z) })
+            })
+        };
+        range(Some(BlockKind::StartingLocations)).or_else(|| range(None)).unwrap_or_else(|| {
+            let z = self.session.camera().target[2];
+            Ground { low: z, high: z }
+        })
+    }
+
+    /// Gives the level a preset's air and mist ([`fogs::NAMES`]), as one step
+    /// of Undo. A map made here takes its air alone.
+    pub fn fog_preset(&mut self, name: &str) -> Result<(), String> {
+        if let Some(why) = self.air_refusal() {
+            return Err(why);
+        }
+        self.fog_let_go();
+        if self.fog_in_sky() {
+            let ops = fogs::give(self.level_sky().ok_or(NO_SKY)?, name).map_err(|e| e.to_string())?;
+            return self.level_sky_edit_all(&ops);
+        }
+        let air = fogs::air(name).map_err(|e| e.to_string())?.ramps_at(self.fog_hour(), self.horizon());
+        let mist = fogs::plane(name, &self.fog_ground()).map_err(|e| e.to_string())?;
+        let mist = laid(mist, self.drifting_fogs().into_iter().next());
+        let done = self.fog_edit("the fog", |fog| {
+            let shafts = fog.air.as_ref().is_some_and(|a| a.shafts);
+            fog.air = Some(LevelAir { near: air.near.map(kept), beyond: air.beyond.map(kept), shafts });
+            fog.mist = Some(mist);
+        });
+        self.fog_let_go();
+        done
+    }
+
+    /// What Studio's picture draws in place of the level's own air, and the
+    /// mist over it; `None` for a level as it came.
+    pub(crate) fn level_veils(&mut self) -> Option<Arc<Veils>> {
+        let now = self.veils_now();
+        if self.fog.veils.as_deref() != now.as_ref() {
+            self.fog.veils = now.map(Arc::new);
+        }
+        self.fog.veils.clone()
+    }
+
+    fn veils_now(&self) -> Option<Veils> {
+        let mists: Vec<_> = self.level_mist().map(|m| plane(m).veil()).into_iter().collect();
+        if let Some(built) = self.pairing.environment.own.built_air().filter(|_| self.fog_in_sky()) {
+            return Some(Veils { mists, ..built.clone() });
+        }
+        let Air { whose, ramps } = self.level_air();
+        let own = whose != Whose::Document;
+        if own && mists.is_empty() {
+            return None;
+        }
+        Some(Veils { airs: Standing::built(ramps).into_iter().collect(), mists, by_depth: true, air_is_drawn: own })
+    }
+
+    /// Whether the fog is another than the game's play copy has.
+    pub fn fog_changed_in_play(&self) -> bool {
+        self.fog.in_play.as_ref().is_some_and(|had| self.session.fog().is_some_and(|now| now != had))
+    }
+
+    /// Gives the map just opened the fog the enabled packages have for it.
+    pub(super) fn open_fog_item(&mut self) {
+        let Some(map) = self.session.map_name().map(str::to_owned) else { return };
+        let mut docs = self.level_items(&map, Kind::Fog).into_iter();
+        let Some((pkg, text)) = docs.next() else { return };
+        let read =
+            text.and_then(|t| FogDoc::parse(&t)).and_then(|d| self.session.open_fog(&d).map_err(|e| e.to_string()));
+        match &read {
+            Ok(()) => self.info(format!("{map}: the fog saved in {pkg}")),
+            Err(why) => {
+                self.notice(format!("{map}: the fog saved in {pkg} is not shown ({why}). Save leaves it as it is"))
+            }
+        }
+        self.level_file.fog = FogFile { package: Some(pkg.clone()), unread: read.err() };
+        for (other, _) in docs {
+            self.notice(format!("{map}: {other} also has fog for it. A map takes one document, so {pkg}'s is used"));
+        }
+    }
+
+    /// Save the open level's fog: in the package that has it, else in
+    /// `target`. Answers what to say of it; none when there was nothing to
+    /// write.
+    pub(super) fn save_fog(&mut self, target: &str) -> Result<Option<String>, String> {
+        let map = self.session.map_name().ok_or("no map is open")?.to_owned();
+        let doc = self.session.fog_doc().map_err(|e| format!("the fog ({e})"))?;
+        let home = self.level_file.fog.package.clone();
+        if home.is_none() {
+            if doc.is_none() {
+                return Ok(None);
+            }
+            if let Some((other, _)) = self.level_items(&map, Kind::Fog).first() {
+                return Err(format!(
+                    "the fog: {other} already has some for {map}, which is not what is shown. Open {map} again to change it"
+                ));
+            }
+        }
+        if self.level_file.fog.unread.is_some() {
+            // Nothing could be changed over a document that did not open.
+            return Ok(None);
+        }
+        let pkg = home.unwrap_or_else(|| target.to_owned());
+        let some = doc.is_some();
+        let text = doc.map(|d| d.to_toml()).transpose()?.unwrap_or_default();
+        let data = self.data_root();
+        if pkg == patch_store::SCRATCH {
+            package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
+        }
+        let maps = Maps::Names(vec![map.clone()]);
+        let changed = package_doc::put_item_file(&data, &pkg, Kind::Fog, &fog_doc::file(&map), maps, &text)
+            .map_err(|e| format!("the fog ({e})"))?;
+        self.level_file.fog.package = some.then(|| pkg.clone());
+        if !changed {
+            return Ok(None);
+        }
+        self.packages_changed();
+        Ok(Some(if some { format!("saved {map}'s fog in {pkg}") } else { format!("took {map}'s fog out of {pkg}") }))
+    }
+}
+
+/// The two handles in the picture ([`crate::viewport::fog_tool`]).
+impl Fogs for App {
+    fn mist_height(&self) -> Option<f32> {
+        self.level_mist().map(|m| m.height)
+    }
+
+    fn set_mist_height(&mut self, z: f32) {
+        if let Some(mist) = self.level_mist().cloned() {
+            let done = self.set_level_mist(Some(LevelMist { height: z, ..mist }));
+            self.fog_said(done);
+        }
+    }
+
+    fn sight(&self) -> Option<f32> {
+        self.level_sight().map(|s| s.far)
+    }
+
+    fn set_sight(&mut self, far: f32) {
+        let done = self.set_level_sight(far);
+        self.fog_said(done);
+    }
+
+    fn held(&self) -> Option<Drag> {
+        self.fog.drag
+    }
+
+    fn hold(&mut self, drag: Option<Drag>) {
+        self.fog_let_go();
+        let why = match drag {
+            Some(Drag::Height { .. }) => self.fog_refusal(),
+            Some(Drag::Sight { .. }) => self.air_refusal(),
+            None => None,
+        };
+        self.fog.drag = drag.filter(|_| why.is_none());
+        self.fog_said(why.map_or(Ok(()), Err));
+    }
+}
+
+impl App {
+    /// Says why a handle did nothing, and lets go of it.
+    fn fog_said(&mut self, done: Result<(), String>) {
+        if let Err(why) = done {
+            self.fog.drag = None;
+            self.error(why);
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "level_fog_tests.rs"]
+mod tests;

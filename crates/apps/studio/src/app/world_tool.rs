@@ -37,6 +37,7 @@ pub enum WorldTool {
     Paint,
     Water,
     Sky,
+    Fog,
     Light,
     Geometry,
     Building,
@@ -50,7 +51,7 @@ pub enum WorldTool {
 
 impl WorldTool {
     /// The strip's order.
-    pub const ALL: [WorldTool; 20] = [
+    pub const ALL: [WorldTool; 21] = [
         WorldTool::Select,
         WorldTool::Move,
         WorldTool::Rotate,
@@ -62,6 +63,7 @@ impl WorldTool {
         WorldTool::Paint,
         WorldTool::Water,
         WorldTool::Sky,
+        WorldTool::Fog,
         WorldTool::Light,
         WorldTool::Geometry,
         WorldTool::Building,
@@ -87,6 +89,7 @@ impl WorldTool {
             WorldTool::Paint => "paint",
             WorldTool::Water => "water",
             WorldTool::Sky => "sky",
+            WorldTool::Fog => "fog",
             WorldTool::Light => "light",
             WorldTool::Geometry => "geometry",
             WorldTool::Building => "building",
@@ -108,7 +111,7 @@ impl WorldTool {
         match self {
             WorldTool::Select | WorldTool::Move | WorldTool::Rotate | WorldTool::Scale => 0,
             WorldTool::Place | WorldTool::Path | WorldTool::Volume => 1,
-            WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Light => 2,
+            WorldTool::Ground | WorldTool::Paint | WorldTool::Water | WorldTool::Sky | WorldTool::Fog | WorldTool::Light => 2,
             WorldTool::Geometry | WorldTool::Building => 3,
             WorldTool::Squad | WorldTool::Event | WorldTool::Sound | WorldTool::Decal | WorldTool::Camera | WorldTool::Measure => 4,
         }
@@ -216,6 +219,10 @@ impl App {
             WorldTool::Water => self.desk_mut().water_set_tool(false)?,
             WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
             WorldTool::Geometry => self.leave_geometry(),
+            WorldTool::Fog => {
+                self.fog.drag = None;
+                self.fog_let_go();
+            }
             _ => {}
         }
         match tool {

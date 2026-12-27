@@ -75,6 +75,10 @@ fn words(part: &str, field: &str) -> Option<Words> {
         ("fog", "full") => ("Full at", "How far off it is at its thickest", 1_000.0),
         ("fog", "thickest") => ("Hides", "How much of what is there it hides at its thickest", 1.0),
         ("fog", "colour") => ("Colour", "The fog's own colour", 0.0),
+        ("fog", "beyond_starts") => ("Starts", "How far off the second fog begins", 500.0),
+        ("fog", "beyond_full") => ("Full at", "How far off the second fog is at its thickest", 1_000.0),
+        ("fog", "beyond_thickest") => ("Hides", "How much of what the first leaves it hides at its thickest", 1.0),
+        ("fog", "beyond_colour") => ("Colour", "The second fog's own colour", 0.0),
         ("clouds", "strength") => ("Shows", "How much of them is seen", 1.0),
         (_, "strength") => ("Strength", "How bright it is", 4.0),
         (_, "tint") => ("Tint", "A colour over it", 0.0),
@@ -116,7 +120,7 @@ fn unit(unit: &'static str) -> (&'static str, f32, usize) {
 }
 
 /// Every dial of a sky as it is at an hour.
-pub(super) struct Dials<'a> {
+pub(in crate::ui::screens::world) struct Dials<'a> {
     pub sky: &'a Sky,
     pub hour: f32,
     /// The hour is on its way: a key would be put at another each frame.
@@ -125,7 +129,7 @@ pub(super) struct Dials<'a> {
 }
 
 impl<'a> Dials<'a> {
-    pub(super) fn new(sky: &'a Sky, hour: f32, runs: bool) -> Self {
+    pub(in crate::ui::screens::world) fn new(sky: &'a Sky, hour: f32, runs: bool) -> Self {
         Self { sky, hour, runs, all: sky.dials(hour) }
     }
 
@@ -139,7 +143,7 @@ impl<'a> Dials<'a> {
 
     /// The rows of `part`, all of them or those named in `only`. What a press
     /// or a drag asked for.
-    pub(super) fn show(&self, cx: &Cx<'_, '_>, part: &str, only: &[&str]) -> Option<Op> {
+    pub(in crate::ui::screens::world) fn show(&self, cx: &Cx<'_, '_>, part: &str, only: &[&str]) -> Option<Op> {
         let mut asked = None;
         for dial in &self.all {
             let Some((of, field)) = dial.name.rsplit_once('.') else { continue };
