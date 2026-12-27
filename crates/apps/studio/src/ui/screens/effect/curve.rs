@@ -199,7 +199,7 @@ impl Curves {
         for (n, name) in names.into_iter().enumerate() {
             let Some(value) = &mut both[n] else { continue };
             let id = format!("{}-stops-{n}", of.id);
-            let tip = Tip::new(name, "The colour from start to end. Double click the bar to add a stop");
+            let tip = Tip::new(name, "The colour from start to end. Press it to change its stops");
             row(ui, of.wide, &Property { id: &id, tip, off: of.off, ..Property::default() }, |w| {
                 let one = Gradient { off: of.off, ..Gradient::new(&format!("{id}-bar"), tip, w.min(WIDE)) }.show(ui, value);
                 hit = kit::Hit { changed: hit.changed || one.changed, done: hit.done || one.done };

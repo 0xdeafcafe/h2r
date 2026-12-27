@@ -810,7 +810,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
         let w = if n == 0 { s.split } else { 520.0 - s.split };
         ui.set_cursor_screen_pos([left, py]);
         let (id, words) = if focused { ("kit-pane-a", "Level Explorer") } else { ("kit-pane-b", "Properties") };
-        Title { id, words, focused, pinned: true, closes: true, moves: true, fills: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
+        Title { id, words, focused, pin: pane::Pin::Hide, menu: true, closes: true, moves: true, fills: true, key: Bound::Own(if focused { "Alt+1" } else { "Alt+2" }) }.show(ui, w);
         pane::ground(ui, [w, 100.0], false);
         pane::dock_guide(ui, [left, py + size::PANE_TITLE], [left + w, py + size::PANE_TITLE + 100.0], "dock", |_| true);
     }

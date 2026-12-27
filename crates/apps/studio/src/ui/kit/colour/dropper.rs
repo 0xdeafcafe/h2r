@@ -29,7 +29,7 @@ pub(crate) const KEY: Bound = Bound::Panel(KEYS);
 /// How old a picture of the window can be before another is taken.
 const FRESH: f64 = 0.3;
 /// The loupe: this many points across, each this big.
-const ACROSS: i32 = 11;
+const ACROSS: i32 = 13;
 const EACH: f32 = 9.0;
 
 /// The window as it was drawn.

@@ -424,9 +424,9 @@ impl LibraryUi {
         if now == self.placed_seen {
             return;
         }
-        let of = now.last().and_then(|last| {
-            let placed = crate::app::map_tags::placed(app.session.scenario()?, std::slice::from_ref(last));
-            app.tags.tag(placed.into_iter().next()?)
+        let of = now.last().and_then(|&(kind, n)| {
+            let placed = app.session.scenario()?.object_tag(kind, n).filter(|r| !r.is_none())?;
+            app.tags.tag(placed.id)
         });
         if let Some(tag) = of {
             let address = address_of(tag);

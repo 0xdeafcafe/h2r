@@ -17,12 +17,13 @@
 use std::rc::Rc;
 use std::time::Duration;
 
+use key_curves::Ease;
 use reference_kit::sample::{Rect, Rgba};
 use timeline::host_clock::Instant;
 
 use super::App;
 use crate::fields::colour as form;
-use crate::ui::kit::colour::Colour;
+use crate::ui::kit::colour::{Clip, ClipStop, Colour, Kept};
 use crate::ui::kit::colour::swatches::{self, Ask, Set, Source, Swatch};
 
 pub(crate) mod compare;
@@ -120,8 +121,9 @@ pub(crate) fn serve(app: &mut App) {
     }
     app.colours_follow_many();
     app.pictures_follow();
-    if swatches::wanted().is_some() {
+    if swatches::wanted() {
         let sets = app.colour_sets();
+        swatches::put_gradients(Rc::new(app.own_gradients()));
         swatches::busy(app.colours.game.said());
         swatches::put(Rc::new(sets));
     }
@@ -167,18 +169,17 @@ impl App {
                 form::remember(&mut self.tag_fields.recent_colours, &form::to_remember(c));
                 Ok(())
             }
+            Ask::Keep(colour) => self.colours_keep(colour),
+            Ask::KeepGradient(clip) => self.gradient_keep("Gradient", &clip).map(drop),
+            Ask::RenameGradient { key, name } => self.gradient_rename(&key, &name),
+            Ask::DropGradient { key } => self.gradient_drop(&key),
+            Ask::GradientPicture => pick_picture().map_or(Ok(()), |file| self.gradient_from_picture(&file).map(drop)),
             Ask::Make(swatches) => self.colours_make("Colours", &swatches).map(drop),
             Ask::Put { set, colour } => self.colours_put(&set, &Swatch { colour, name: String::new() }),
             Ask::Take { set, n } => self.colours_take(&set, n),
             Ask::Rename { set, name } => self.colours_rename(&set, &name),
             Ask::Remove { set } => self.colours_remove(&set),
-            Ask::Picture => {
-                let picked = crate::ui::file_dialog::FileDialog::new()
-                    .set_title("Choose a picture to take colours from")
-                    .add_filter("Picture", &["png", "jpg", "jpeg"])
-                    .pick_file();
-                picked.map_or(Ok(()), |file| self.colours_from_picture(&file).map(drop))
-            }
+            Ask::Picture => pick_picture().map_or(Ok(()), |file| self.colours_from_picture(&file).map(drop)),
             Ask::Read => self.game_colours_read(),
             Ask::Many(source) => self.colours_many(source),
         }
@@ -187,16 +188,49 @@ impl App {
     /// Makes a set of a picture's colours, in the open package. Answers its
     /// id.
     pub(crate) fn colours_from_picture(&mut self, file: &std::path::Path) -> Result<String, String> {
-        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-        let picture = image::load_from_memory(&bytes).map_err(|e| format!("{}: {e}", file.display()))?.to_rgba8();
-        let swatches = of_picture(picture.width(), picture.height(), picture.as_raw());
-        if swatches.is_empty() {
-            return Err(format!("{} has nothing in it to see", file.display()));
-        }
-        let name = file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().replace(['_', '-'], " ");
+        let (name, swatches) = read_picture(file)?;
         self.colours_make(&name, &swatches)
     }
 
+    /// Keeps a gradient of a picture's colours from dark to light. Answers
+    /// its id.
+    pub(crate) fn gradient_from_picture(&mut self, file: &std::path::Path) -> Result<String, String> {
+        let (name, swatches) = read_picture(file)?;
+        self.gradient_keep(&name, &dark_to_light(&swatches))
+    }
+}
+
+fn pick_picture() -> Option<std::path::PathBuf> {
+    crate::ui::file_dialog::FileDialog::new()
+        .set_title("Choose a picture to take colours from")
+        .add_filter("Picture", &["png", "jpg", "jpeg"])
+        .pick_file()
+}
+
+/// A picture's name in words, and its colours.
+fn read_picture(file: &std::path::Path) -> Result<(String, Vec<Swatch>), String> {
+    let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let picture = image::load_from_memory(&bytes).map_err(|e| format!("{}: {e}", file.display()))?.to_rgba8();
+    let swatches = of_picture(picture.width(), picture.height(), picture.as_raw());
+    if swatches.is_empty() {
+        return Err(format!("{} has nothing in it to see", file.display()));
+    }
+    Ok((file.file_stem().and_then(|s| s.to_str()).unwrap_or_default().replace(['_', '-'], " "), swatches))
+}
+
+/// The colours that are most of a picture, from its darkest at the start to
+/// its lightest at the end, the same way apart.
+fn dark_to_light(swatches: &[Swatch]) -> Clip {
+    const STOPS: usize = 5;
+    let light = |c: Colour| 0.299 * c.shown[0] + 0.587 * c.shown[1] + 0.114 * c.shown[2];
+    let mut all: Vec<Colour> = swatches.iter().take(STOPS).map(|s| s.colour).collect();
+    all.sort_by(|a, b| light(*a).total_cmp(&light(*b)));
+    if let [one] = all[..] {
+        all.push(one);
+    }
+    let last = all.len().saturating_sub(1).max(1) as f64;
+    let stop = |(n, c): (usize, &Colour)| ClipStop { at: n as f64 / last, colour: Kept::Screen.write(*c), ease: Ease::Linear, half: None };
+    Clip { kept: Kept::Screen, stops: all.iter().enumerate().map(stop).collect() }
 }
 
 /// The colours of a picture, the most of it first.
@@ -224,6 +258,14 @@ mod tests {
         let near = |s: &Swatch, to: [u8; 3]| s.colour.bytes().iter().zip(to).all(|(a, b)| a.abs_diff(b) < 12);
         assert!(near(&found[0], [20, 40, 200]) && near(&found[1], [250, 120, 10]), "{found:?}");
         assert_eq!(found[0].name, "75% of the picture");
+    }
+
+    #[test]
+    fn a_picture_s_gradient_goes_from_its_dark_to_its_light() {
+        let of = |v: f32| Swatch { colour: Colour::plain([v; 3]), name: String::new() };
+        let clip = dark_to_light(&[of(0.5), of(1.0), of(0.0)]);
+        assert_eq!(clip.stops.iter().map(|s| (s.at, s.colour[0])).collect::<Vec<_>>(), [(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)]);
+        assert_eq!(dark_to_light(&[of(0.5)]).stops.len(), 2, "one colour is one from end to end");
     }
 
     #[test]
