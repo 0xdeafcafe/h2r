@@ -762,6 +762,15 @@ impl Renderer {
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("clouds sky") });
         cube.give(device, queue, &mut encoder, faces);
         queue.submit([encoder.finish()]);
+        self.clouds_start_over();
+    }
+
+    /// The clouds of the next picture have nothing of the last ones'
+    /// ([`crate::clouds::Clouds::start_over`]).
+    pub fn clouds_start_over(&mut self) {
+        if let Some(targets) = &mut self.hosted {
+            targets.clouds(&self.ctx.device).start_over();
+        }
     }
 
     /// [`Self::capture`] drawn with `options`.

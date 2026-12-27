@@ -23,9 +23,10 @@ use sky_clouds::SkyClouds;
 
 use crate::dress::{Dome, Dressing};
 
-/// The pictures of one place before the clouds are still: each marches a
-/// quarter of them, and takes the rest from the ones before it.
-const SETTLE: u32 = 12;
+/// The pictures of one place before the clouds are still. Each marches a quarter
+/// of them and takes the rest from the ones before it, from a start with
+/// none of them they are still after this many.
+const SETTLE: u32 = 48;
 /// Places a face's texel is read at, each way: it is as wide as many pixels
 /// of the sky's picture.
 const READS: u32 = 4;
@@ -65,6 +66,7 @@ impl CloudLayer {
             return 0;
         }
         let now = Some((*camera, *layer, sun, on.size));
+        let other = self.last.is_some_and(|last| last.1 != *layer);
         self.alike = if self.last == now { self.alike.saturating_add(1) } else { 0 };
         self.last = now;
         let gpu = self.gpu.get_or_insert_with(|| Gpu {
@@ -74,7 +76,12 @@ impl CloudLayer {
             frame: 0,
             sky: None,
         });
-        gpu.follow(on, encoder, under.filter(|d| d.sky.is_some()));
+        if gpu.follow(on, encoder, under.filter(|d| d.sky.is_some())) {
+            self.alike = 0;
+            gpu.clouds.start_over();
+        } else if other {
+            gpu.clouds.start_over();
+        }
         gpu.frame = gpu.frame.wrapping_add(1);
         let arena = gpu.uploads.begin();
         let mut uploads = EncoderUploads { arena: &arena, device: &on.device, queue: &on.queue, encoder: &mut *encoder };
@@ -89,18 +96,20 @@ impl CloudLayer {
 impl Gpu {
     /// Has the clouds take their light from the sky of `under`. With none they
     /// have their own (`SkyClouds::ambient`), as in the game under no sky.
-    fn follow(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, under: Option<&Arc<Dressing>>) {
+    /// Answers whether it is another sky than before.
+    fn follow(&mut self, on: &Attached, encoder: &mut wgpu::CommandEncoder, under: Option<&Arc<Dressing>>) -> bool {
         let same = match (&self.sky, under) {
             (Some(had), Some(now)) => Arc::ptr_eq(had, now),
             (None, None) => true,
             _ => false,
         };
         if same {
-            return;
+            return false;
         }
         self.sky = under.cloned();
         let dome = under.and_then(|d| d.sky.as_ref());
         self.clouds.sky_cube(&on.device).give(&on.device, &on.queue, encoder, &faces(dome));
+        true
     }
 }
 
