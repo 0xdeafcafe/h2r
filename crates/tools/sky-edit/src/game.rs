@@ -34,13 +34,8 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
     Row { part, shows, how, needs }
 }
 
-/// Whether the game draws [`crate::Veils`]: mist with sides, air by height,
-/// air inside an area and either by the hour. Until it does, the Fog tool
-/// offers none of them.
-pub const DRAWS_VEILS: bool = false;
-
 /// Every part of a sky and what the game does with it.
-pub const ROWS: [Row; 20] = [
+pub const ROWS: [Row; 19] = [
     row(
         "day",
         Shows::Partly,
@@ -93,13 +88,7 @@ pub const ROWS: [Row; 20] = [
         "fog",
         Shows::Partly,
         "the air at a player's start, both of its ramps, over all of a map made here",
-        "the view's fog set each frame from where the eye is, how high it is and the hour (Now::veils)",
-    ),
-    row(
-        "mist",
-        Shows::No,
-        "none with sides. The level mist is its own document, and is drawn",
-        "a pass that draws each mist in its shape, after the sky and the water (Now::veils)",
+        "the view's fog set each frame from where the eye is, how high it is and the hour",
     ),
     row(
         "rain",
@@ -217,7 +206,6 @@ impl Sky {
             "picture" => matches!(self.backdrop, Backdrop::Picture(_)),
             "plain" => matches!(self.backdrop, Backdrop::Plain(_)),
             "fog" => self.fog.iter().any(|f| !f.hidden),
-            "mist" => self.mist.iter().any(|m| !m.hidden),
             "rain" => falls(&self.weather.rain.amount),
             "snow" => falls(&self.weather.snow.amount),
             "lightning" => falls(&self.weather.lightning.often),

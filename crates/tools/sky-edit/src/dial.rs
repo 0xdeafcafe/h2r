@@ -2,7 +2,7 @@
 //!
 //! A name is the part and the field: `sun.strength`, `sky.top`,
 //! `clouds.cover` for the layer called `clouds`, `mist.starts` for the fog
-//! called `mist`, `lake.ceiling` for the mist called `lake`.
+//! called `mist`.
 
 use key_curves::Keyed;
 use serde::Serialize;
@@ -36,8 +36,6 @@ pub struct Dial {
 
 /// The brightest a strength may be.
 const BRIGHT: f32 = 64.0;
-/// Where a floor or a ceiling may be.
-const HEIGHTS: [f32; 2] = [-1e5, 1e5];
 
 /// All of them, in the order a panel shows them.
 fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
@@ -121,16 +119,6 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
             if let Tint::Own(value) = &mut beyond.colour {
                 out.extend(colour(id, "beyond_colour", value));
             }
-        }
-    }
-    for mist in &mut sky.mist {
-        let id = &*mist.id;
-        out.extend(number(id, "amount", &mut mist.amount, share, ""));
-        out.extend(number(id, "sight", &mut mist.sight, [0.1, 10_000.0], "units"));
-        out.extend(number(id, "floor", &mut mist.floor, HEIGHTS, "units"));
-        out.extend(number(id, "ceiling", &mut mist.ceiling, HEIGHTS, "units"));
-        if let Tint::Own(value) = &mut mist.colour {
-            out.extend(colour(id, "colour", value));
         }
     }
     let weather = &mut sky.weather;

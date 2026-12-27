@@ -1,5 +1,5 @@
-use sky_edit::mist::STEPS;
-use sky_edit::{Area, Beyond, Dab, Drift, Fog, Low, Mist, Patches, Plans, Shape, Sky, Tint, Volume};
+use sky_edit::mist::{Plan, STEPS};
+use sky_edit::{Area, Beyond, Fog, Low, Plane, Shape, Sky, Tint, Veil, Volume};
 use wgpu::naga;
 
 use super::*;
@@ -34,8 +34,7 @@ fn camera(position: [f32; 3], forward: [f32; 3], up: [f32; 3]) -> RenderCamera {
     }
 }
 
-/// Fog with every part of its own, one area inside another, and three mists:
-/// even, torn and blown, and brushed.
+/// Fog with every part of its own, one area inside another.
 fn sky() -> Sky {
     let mut sky = Sky::default();
     let fog = Fog { colour: Tint::Own([0.6, 0.2, 0.1].into()), ..Fog::everywhere("near", 5.0, 90.0, 0.7) };
@@ -58,21 +57,38 @@ fn sky() -> Sky {
         ..Fog::everywhere("whole", 0.0, 120.0, 0.5)
     };
     sky.fog = vec![Fog { area: inside, soft: 30.0, ..fog }, whole];
-    let round = Shape::Round { at: [40.0, 5.0], size: [50.0, 24.0], turn: 35.0 };
-    let square = Shape::Rectangle { at: [12.0, -8.0], size: [30.0, 40.0], turn: -15.0 };
-    let outline = Shape::Outline { points: vec![[20.0, 10.0], [90.0, 0.0], [70.0, 60.0], [30.0, 50.0]] };
-    let torn = Mist {
-        patches: Patches { torn: 0.8, size: 9.0, seed: 4 },
-        drift: Drift::Own { towards: 70.0, speed: 2.0 },
-        colour: Tint::Own([0.2, 0.7, 0.3].into()),
-        ..Mist::new("torn", square, 0.0, 6.0)
-    };
-    let even = Patches { torn: 0.0, ..Patches::default() };
-    let round = Mist { patches: even, colour: Tint::Own([0.9; 3].into()), ..Mist::new("round", round, -1.0, 4.0) };
-    let brushed = Mist { patches: even, ..Mist::new("brushed", outline, 0.0, 9.0) };
-    let brushed = brushed.dabbed(&[Dab { at: [50.0, 25.0], radius: 14.0, by: -1.0 }]);
-    sky.mist = vec![torn, round, brushed];
     sky
+}
+
+/// It with four mists: one torn and blown, one round and even, one thin in its
+/// middle, and the level's own.
+fn veils() -> Veils {
+    let veil = |at: [f32; 2], size: [f32; 2], turn: f32, [floor, ceiling]: [f32; 2]| Veil {
+        at,
+        size,
+        turn: [turn.to_radians().cos(), turn.to_radians().sin()],
+        floor,
+        ceiling,
+        top: 0.6,
+        most: 1.0,
+        ..Plane { sight: 18.0, ..Plane::over(0.0) }.veil()
+    };
+    let out = |share: [f32; 2]| 2.0 * (share[0] - 0.5).hypot(share[1] - 0.5);
+    let torn = Veil {
+        torn: 0.8,
+        repeats: [36.0, 13.5],
+        begins: [0.2, 0.6, 0.4],
+        blown: [0.7, 1.9],
+        colour: [0.2, 0.7, 0.3],
+        ..veil([12.0, -8.0], [30.0, 40.0], -15.0, [0.0, 6.0])
+    };
+    let round = Plan::of(|s| 4.0 * (1.0 - out(s)).max(0.0));
+    let round = Veil { colour: [0.9; 3], plan: round, ..veil([40.0, 5.0], [50.0, 24.0], 35.0, [-1.0, 4.0]) };
+    let thin = Veil { plan: Plan::of(out), ..veil([55.0, 30.0], [70.0, 60.0], 0.0, [0.0, 9.0]) };
+    let whole = Plane { colour: [0.1, 0.4, 0.05], sight: 30.0, ..Plane::over(-1.0) }.veil();
+    let mut veils = sky().at(9.0, 0.0, None).expect("a sky").veils();
+    veils.mists = vec![torn, round, thin, whole];
+    veils
 }
 
 fn heights_of(stops: &[(f64, [f32; 4])]) -> key_curves::Keyed<[f32; 4]> {
@@ -120,8 +136,7 @@ fn a_pixel_has_what_the_sums_say() {
         let frame = frame.draw(&mut renderer, (size.0 as u32, size.1 as u32), 1);
         gfx::readback::read_texture(&read, &frame.colour, wgpu::TextureAspect::All, 4, frame.size)
     };
-    let (sky, mut plans) = (sky(), Plans::default());
-    let veils = Arc::new(sky.at(9.0, 0.0, None).expect("a sky").veils(&mut plans));
+    let veils = Arc::new(veils());
     let clear = Arc::new(Veils::default());
     let (down, seconds) = (0.6f32, 7.0);
     for eye in [[-30.0, -4.0, 14.0], [14.0, -6.0, 3.0]] {
@@ -153,8 +168,7 @@ fn a_pixel_has_what_the_sums_say() {
 
 #[test]
 fn a_part_no_eye_is_in_is_left_out() {
-    let sky = sky();
-    let veils = sky.at(9.0, 0.0, None).expect("a sky").veils(&mut Plans::default());
+    let veils = veils();
     let count = |at: [f32; 3]| uniform(&veils, 0.0, &camera(at, [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]))[16];
     assert_eq!((count([0.0, 0.0, 10.0]), count([500.0, 0.0, 10.0])), (1.0, 1.0));
     assert_eq!(count([42.0, 14.0, 10.0]), 2.0, "in the soft edge of one, both are seen");

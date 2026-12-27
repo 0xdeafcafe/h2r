@@ -5,7 +5,6 @@ use serde::{Deserialize, Serialize};
 use crate::air::{Fog, Weather, Wind};
 use crate::day::Day;
 use crate::dial::{self, Slot};
-use crate::mist::{MAX_MISTS, Mist};
 use crate::piece::{MAX_PIECES, Piece};
 use crate::{Colour, Number, Result, bad, within};
 
@@ -13,7 +12,7 @@ use crate::{Colour, Number, Result, bad, within};
 pub const MAX_LAYERS: usize = 32 + MAX_PIECES;
 /// The most fog areas a map has.
 pub const MAX_FOGS: usize = 64;
-/// Names the parts of a sky have, so no layer, no fog and no mist may.
+/// Names the parts of a sky have, so no layer and no fog may.
 pub(crate) const PARTS: [&str; 9] = ["day", "sun", "sky", "light", "rain", "snow", "lightning", "wind", "weather"];
 
 /// A map's sky and air.
@@ -40,8 +39,6 @@ pub struct Sky {
     /// Where two overlap, the first leads by its share and the others fill
     /// what is left.
     pub fog: Vec<Fog>,
-    /// Fog that stands somewhere.
-    pub mist: Vec<Mist>,
     pub weather: Weather,
     pub wind: Wind,
 }
@@ -341,7 +338,6 @@ impl Default for Sky {
             ],
             light: Lit::default(),
             fog: Vec::new(),
-            mist: Vec::new(),
             weather: Weather::default(),
             wind: Wind::default(),
         }
@@ -391,16 +387,11 @@ pub enum Op {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         at: Option<usize>,
     },
-    PutMist {
-        mist: Mist,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        at: Option<usize>,
-    },
-    /// Takes a layer, a fog or a mist away.
+    /// Takes a layer or a fog away.
     Remove {
         id: String,
     },
-    /// Moves a layer, a fog or a mist to a place in its list.
+    /// Moves a layer or a fog to a place in its list.
     Order {
         id: String,
         to: usize,
@@ -437,7 +428,6 @@ fn order<T>(all: &mut Vec<T>, from: usize, to: usize) {
 enum Found {
     Layer(usize),
     Fog(usize),
-    Mist(usize),
 }
 
 impl Sky {
@@ -453,11 +443,7 @@ impl Sky {
     fn find(&self, id: &str) -> Result<Found> {
         let layer = self.layers.iter().position(|l| l.id == id).map(Found::Layer);
         let fog = || self.fog.iter().position(|f| f.id == id).map(Found::Fog);
-        let mist = || self.mist.iter().position(|m| m.id == id).map(Found::Mist);
-        layer
-            .or_else(fog)
-            .or_else(mist)
-            .ok_or_else(|| bad("sky", format!("it has no layer, fog or mist called {id:?}")))
+        layer.or_else(fog).ok_or_else(|| bad("sky", format!("it has no layer or fog called {id:?}")))
     }
 
     /// Does `op` and gives the op that undoes it.
@@ -488,17 +474,9 @@ impl Sky {
                     (_, None) => Op::Remove { id },
                 }
             }
-            Op::PutMist { mist, at } => {
-                let id = mist.id.clone();
-                match put(&mut next.mist, mist, at, |m| m.id == id) {
-                    (i, Some(was)) => Op::PutMist { mist: was, at: Some(i) },
-                    (_, None) => Op::Remove { id },
-                }
-            }
             Op::Remove { id } => match next.find(&id)? {
                 Found::Layer(i) => Op::PutLayer { layer: next.layers.remove(i), at: Some(i) },
                 Found::Fog(i) => Op::PutFog { fog: next.fog.remove(i), at: Some(i) },
-                Found::Mist(i) => Op::PutMist { mist: next.mist.remove(i), at: Some(i) },
             },
             Op::Order { id, to } => {
                 let from = match next.find(&id)? {
@@ -508,10 +486,6 @@ impl Sky {
                     }
                     Found::Fog(i) => {
                         order(&mut next.fog, i, to);
-                        i
-                    }
-                    Found::Mist(i) => {
-                        order(&mut next.mist, i, to);
                         i
                     }
                 };
@@ -543,11 +517,8 @@ impl Sky {
         if self.fog.len() > MAX_FOGS {
             return Err(bad("fog", format!("{} areas; a map holds {MAX_FOGS}", self.fog.len())));
         }
-        if self.mist.len() > MAX_MISTS {
-            return Err(bad("mist", format!("{} mists; a map holds {MAX_MISTS}", self.mist.len())));
-        }
         let layers = self.layers.iter().map(|l| &*l.id);
-        let airs = self.fog.iter().map(|f| &*f.id).chain(self.mist.iter().map(|m| &*m.id));
+        let airs = self.fog.iter().map(|f| &*f.id);
         let ids: Vec<&str> = layers.chain(airs).collect();
         for (i, id) in ids.iter().enumerate() {
             let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
@@ -555,7 +526,7 @@ impl Sky {
                 return Err(bad(
                     "sky",
                     format!(
-                        "{id:?} cannot name a layer, a fog or a mist: 1 to 64 letters, digits, '-' and '_', and none of the sky's own parts"
+                        "{id:?} cannot name a layer or a fog: 1 to 64 letters, digits, '-' and '_', and none of the sky's own parts"
                     ),
                 ));
             }
@@ -574,7 +545,6 @@ impl Sky {
             layer.check()?;
         }
         self.fog.iter().try_for_each(Fog::check)?;
-        self.mist.iter().try_for_each(Mist::check)?;
         self.weather.check()
     }
 }

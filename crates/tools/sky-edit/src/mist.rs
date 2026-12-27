@@ -1,9 +1,9 @@
-//! Mist that stands somewhere (docs/apps/studio/design/fog.md, "Mist"): the
-//! document's part, and what an eye sees of it.
+//! What an eye sees of fog and mist (docs/apps/studio/design/fog.md, "The
+//! picture").
 //!
 //! ```text
-//!  Mist ─┬─ Plan    its shape, edge and brush as one picture from above
-//!        └─ Veil ── its numbers at a moment ─► Veils::between(eye, place)
+//!  Sky::fog ── Now::as_built ─┐
+//!  Plane    ── Plane::veil ───┴─ Veils ─► Veils::between(eye, place)
 //! ```
 //!
 //! A view sums the same [`Veil`]s for each pixel
@@ -13,21 +13,20 @@
 use std::sync::{Arc, OnceLock};
 
 use forge_shapes::noise::{hash, unit as part};
-use ground_edit::stamp::turned;
 use serde::{Deserialize, Serialize};
 
-use crate::air::{Air, Frame, Shape, Standing, Tint};
-use crate::{Now, Number, Result, Sky, Vec3, bad, day, mix, scaled, smooth, way, within};
+use crate::air::{Air, Standing};
+use crate::{Now, Result, Vec3, mix, scaled, smooth, within};
 
-/// The most mists a map has.
+/// The most mists a view draws.
 pub const MAX_MISTS: usize = 32;
-/// Cells a side of a brush's amounts and of a [`Plan`].
+/// Cells a side of a [`Plan`].
 pub const SIDE: usize = 64;
 /// Steps a line of sight through one mist is summed in.
 pub const STEPS: usize = 24;
 /// Texels a side of [`grain`].
 pub const GRAIN: usize = 32;
-/// A brushed amount of 1.
+/// The byte of a [`Plan`] that is all of a mist.
 const PLAIN: u8 = 128;
 /// Mist hides 19 parts in 20 of what is `sight` off: `exp(-3)` is left.
 const GONE: f32 = 3.0;
@@ -37,48 +36,7 @@ const REPEAT: [f32; 2] = [4.0, 1.5];
 /// show that it repeats: its scale, how fast it goes, and its share.
 const FINER: [f32; 3] = [2.7, 0.55, 0.4];
 
-/// How torn a mist is.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Patches {
-    /// 0 is even, 1 patches with clear air between them.
-    pub torn: f32,
-    /// How large a patch is, in world units.
-    pub size: f32,
-    #[serde(default)]
-    pub seed: u32,
-}
-
-impl Default for Patches {
-    fn default() -> Patches {
-        Patches { torn: 0.35, size: 8.0, seed: 0 }
-    }
-}
-
-/// How a mist's patches move. The mist stays in its shape.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Drift {
-    /// With so much of the map's wind.
-    Wind(f32),
-    /// An azimuth, and world units a second.
-    Own { towards: f32, speed: f32 },
-}
-
-/// What a brush did to a mist: [`SIDE`] rows of as many cells over the box
-/// round its shape, south to north and west to east before its turn. The box
-/// goes with the shape, and what is brushed with the box.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(try_from = "String", into = "String")]
-pub struct Brushed(Arc<Vec<u8>>);
-
-impl Default for Brushed {
-    fn default() -> Brushed {
-        Brushed(Arc::new(vec![PLAIN; SIDE * SIDE]))
-    }
-}
-
-pub(crate) fn hex(bytes: &[u8]) -> String {
+fn hex(bytes: &[u8]) -> String {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     bytes.iter().flat_map(|b| [b >> 4, b & 15]).map(|d| DIGITS[usize::from(d)] as char).collect()
 }
@@ -90,167 +48,8 @@ fn unhex(text: &str) -> std::result::Result<Arc<Vec<u8>>, String> {
     Ok(Arc::new(digits.chunks_exact(2).map(|d| d[0] << 4 | d[1]).collect()))
 }
 
-impl TryFrom<String> for Brushed {
-    type Error = String;
-
-    fn try_from(text: String) -> std::result::Result<Brushed, String> {
-        unhex(&text).map(Brushed)
-    }
-}
-
-impl From<Brushed> for String {
-    fn from(brushed: Brushed) -> String {
-        hex(&brushed.0)
-    }
-}
-
-impl Brushed {
-    /// How much there is of the mist in a cell, 0 to 2.
-    pub fn at(&self, x: usize, y: usize) -> f32 {
-        f32::from(self.0[y * SIDE + x]) / f32::from(PLAIN)
-    }
-
-    /// Nothing was brushed, or all of it was brushed back.
-    pub fn is_plain(&self) -> bool {
-        self.0.iter().all(|v| *v == PLAIN)
-    }
-}
-
-/// One dab of a brush.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Dab {
-    pub at: [f32; 2],
-    /// World units.
-    pub radius: f32,
-    /// How much more there is in its middle, of the mist's own amount; below
-    /// 0 is less.
-    pub by: f32,
-}
-
-/// Fog that stands somewhere. An eye sees it from outside, and in it.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Mist {
-    pub id: String,
-    #[serde(default)]
-    pub hidden: bool,
-    pub shape: Shape,
-    pub floor: Number,
-    pub ceiling: Number,
-    /// It comes in over this many world units inside its sides.
-    pub edge: f32,
-    /// It thins out over this share of its height, from the ceiling down.
-    pub top: f32,
-    /// How far one sees in it, in world units: 19 parts in 20 are hidden
-    /// there.
-    pub sight: Number,
-    /// 0 is none of it, 1 all of it.
-    pub amount: Number,
-    pub colour: Tint,
-    pub patches: Patches,
-    pub drift: Drift,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub brushed: Option<Brushed>,
-}
-
-impl Mist {
-    /// Mist in the sky's colour, from a floor up to a ceiling.
-    pub fn new(id: impl Into<String>, shape: Shape, floor: f32, ceiling: f32) -> Mist {
-        let size = shape.frame().size;
-        Mist {
-            id: id.into(),
-            hidden: false,
-            shape,
-            floor: floor.into(),
-            ceiling: ceiling.into(),
-            edge: (size[0].min(size[1]) * 0.2).clamp(0.0, 8.0),
-            top: 0.6,
-            sight: 18.0.into(),
-            amount: 1.0.into(),
-            colour: Tint::Sky,
-            patches: Patches::default(),
-            drift: Drift::Wind(0.25),
-            brushed: None,
-        }
-    }
-
-    pub(crate) fn check(&self) -> Result<()> {
-        let part = |what: &str, v: f32, lo: f32, hi: f32| within(&format!("{}'s {what}", self.id), v, lo, hi);
-        self.shape.check(&self.id)?;
-        part("soft edge", self.edge, 0.0, 10_000.0)?;
-        part("thin top", self.top, 0.0, 1.0)?;
-        part("patches", self.patches.torn, 0.0, 1.0)?;
-        part("size of a patch", self.patches.size, 0.1, 10_000.0)?;
-        match self.drift {
-            Drift::Wind(by) => part("share of the wind", by, 0.0, 10.0),
-            Drift::Own { towards, speed } => {
-                part("way", towards, -360.0, 360.0)?;
-                part("speed", speed, 0.0, 1_000.0)
-            }
-        }
-    }
-
-    /// Its floor and its ceiling at an hour. Keys that cross leave it a
-    /// sliver.
-    pub fn heights(&self, hour: f32) -> [f32; 2] {
-        let floor = day::at(&self.floor, hour);
-        [floor, day::at(&self.ceiling, hour).max(floor + 0.01)]
-    }
-
-    /// The mist with a brush gone over it. One brushed back to what it was
-    /// keeps no brush.
-    pub fn dabbed(&self, dabs: &[Dab]) -> Mist {
-        let frame = self.shape.frame();
-        let mut brushed = self.brushed.clone().unwrap_or_default();
-        let cells = Arc::make_mut(&mut brushed.0);
-        for dab in dabs.iter().filter(|d| d.radius > 0.0 && d.by.is_finite()) {
-            for (i, cell) in cells.iter_mut().enumerate() {
-                let [x, y] = frame.place(middle_of(i));
-                let far = (x - dab.at[0]).hypot(y - dab.at[1]) / dab.radius;
-                let to = f32::from(*cell) + dab.by * f32::from(PLAIN) * smooth(1.0 - far);
-                *cell = to.round().clamp(0.0, 255.0) as u8;
-            }
-        }
-        Mist { brushed: (!brushed.is_plain()).then_some(brushed), ..self.clone() }
-    }
-
-    /// Its [`Plan`]. It costs a walk round the shape for each cell, so one
-    /// who draws keeps it ([`Plans`]).
-    pub fn plan(&self) -> Plan {
-        let (frame, outline) = (self.shape.frame(), self.shape.outline());
-        let cell = |i: usize| {
-            let depth = outline.depth(frame.place(middle_of(i)).map(f64::from)) as f32;
-            let inside = if self.edge > 0.0 { smooth(depth / self.edge) } else { f32::from(u8::from(depth >= 0.0)) };
-            let amount = self.brushed.as_ref().map_or(1.0, |b| b.at(i % SIDE, i / SIDE));
-            (inside * amount * f32::from(PLAIN)).round().clamp(0.0, 255.0) as u8
-        };
-        Plan(Arc::new((0..SIDE * SIDE).map(cell).collect()))
-    }
-
-    /// The way its patches go, in world units a second north and west. The
-    /// wind is the hour's the map starts at, without its gusts: with another
-    /// speed each moment the patches would jump.
-    fn blown(&self, sky: &Sky) -> [f32; 2] {
-        let (towards, speed) = match self.drift {
-            Drift::Own { towards, speed } => (towards, speed),
-            Drift::Wind(by) => {
-                let hour = sky.day.hour(0.0);
-                (day::at(&sky.wind.towards, hour), day::at(&sky.wind.speed, hour) * by)
-            }
-        };
-        let [x, y, _] = way(towards, 0.0);
-        [x * speed, y * speed]
-    }
-}
-
-/// The middle of a cell, in the box round a shape.
-fn middle_of(i: usize) -> [f32; 2] {
-    [i % SIDE, i / SIDE].map(|k| (k as f32 + 0.5) / SIDE as f32)
-}
-
-/// A mist seen from above: how much of it there is in each cell of the box
-/// round its shape, 0 to 2, with its soft edge and its brush.
+/// A mist seen from above: how much of it there is in each cell of its box,
+/// 0 to 2.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "String", into = "String")]
 pub struct Plan(Arc<Vec<u8>>);
@@ -275,6 +74,15 @@ impl Plan {
         Plan(Arc::new(vec![PLAIN; SIDE * SIDE]))
     }
 
+    /// So much of it at each cell's middle, which is a share of the box.
+    pub fn of(amount: impl Fn([f32; 2]) -> f32) -> Plan {
+        let cell = |i: usize| {
+            let share = [i % SIDE, i / SIDE].map(|k| (k as f32 + 0.5) / SIDE as f32);
+            (amount(share) * f32::from(PLAIN)).round().clamp(0.0, 255.0) as u8
+        };
+        Plan(Arc::new((0..SIDE * SIDE).map(cell).collect()))
+    }
+
     /// [`SIDE`] rows of as many bytes, 128 for all of the mist.
     pub fn bytes(&self) -> &[u8] {
         &self.0
@@ -290,31 +98,6 @@ impl Plan {
         let (i, j) = (x.floor() as i64, y.floor() as i64);
         let (s, t) = (x - x.floor(), y - y.floor());
         mix(mix(cell(i, j), cell(i + 1, j), s), mix(cell(i, j + 1), cell(i + 1, j + 1), s), t)
-    }
-}
-
-/// Plans by what they were made of, for one who asks for a sky's veils again
-/// and again.
-#[derive(Clone, Debug, Default)]
-pub struct Plans(Vec<(Shape, u32, Option<Brushed>, Plan)>);
-
-impl Plans {
-    fn of(&mut self, mist: &Mist) -> Plan {
-        let same = |p: &(Shape, u32, Option<Brushed>, Plan)| {
-            p.0 == mist.shape && p.1 == mist.edge.to_bits() && p.2 == mist.brushed
-        };
-        if let Some(i) = self.0.iter().position(same) {
-            let kept = self.0.remove(i);
-            let plan = kept.3.clone();
-            self.0.push(kept);
-            return plan;
-        }
-        let plan = mist.plan();
-        if self.0.len() >= 2 * MAX_MISTS {
-            self.0.remove(0);
-        }
-        self.0.push((mist.shape.clone(), mist.edge.to_bits(), mist.brushed.clone(), plan.clone()));
-        plan
     }
 }
 
@@ -413,7 +196,7 @@ impl Veil {
         if !(0.0..=1.0).contains(&up) || !uv.iter().all(|v| (0.0..=1.0).contains(v)) {
             return 0.0;
         }
-        let top = if self.top > 0.0 { 1.0 - smooth((up - (1.0 - self.top)) / self.top) } else { 1.0 };
+        let top = if self.top > 0.0 { ((1.0 - up) / self.top).min(1.0) } else { 1.0 };
         let mut out = self.thick * self.plan.at(uv) * top;
         if self.torn > 0.0 && out > 0.0 {
             out *= mix(1.0, 2.0 * smooth((self.noise(p, seconds) - 0.38) / 0.24), self.torn);
@@ -561,45 +344,12 @@ impl Veils {
 }
 
 impl Now<'_> {
-    /// The sky's fog and mist at its hour. What has the sky's colour has the
-    /// mean of it over the horizon.
-    pub fn veils(&self, plans: &mut Plans) -> Veils {
-        let sky = self.sky;
+    /// The sky's fog at its hour. What has the sky's colour has the mean of
+    /// it over the horizon.
+    pub fn veils(&self) -> Veils {
         let low = self.light().horizon;
-        let airs = sky.fog.iter().filter(|f| !f.hidden).map(|f| f.standing(self.hour, low)).collect();
-        let mists = sky.mist.iter().filter(|m| !m.hidden).filter_map(|m| self.veil(m, low, plans)).collect();
-        Veils { airs, mists, ..Veils::default() }
-    }
-
-    fn veil(&self, mist: &Mist, low: Vec3, plans: &mut Plans) -> Option<Veil> {
-        let hour = self.hour;
-        let thick = GONE / day::at(&mist.sight, hour).max(0.01) * day::at(&mist.amount, hour);
-        if thick <= 0.0 {
-            return None;
-        }
-        let Frame { at, size, turn } = mist.shape.frame();
-        let (c, s) = turned(f64::from(turn));
-        let [floor, ceiling] = mist.heights(hour);
-        let seed = |a: i32| part(hash(mist.patches.seed, a, 0, 0));
-        Some(Veil {
-            at,
-            size,
-            turn: [c as f32, s as f32],
-            floor,
-            ceiling,
-            top: mist.top,
-            thick,
-            most: 1.0,
-            colour: match &mist.colour {
-                Tint::Sky => low,
-                Tint::Own(c) => day::at(c, hour),
-            },
-            torn: mist.patches.torn,
-            repeats: REPEAT.map(|by| by * mist.patches.size),
-            begins: [seed(1), seed(2), seed(3)],
-            blown: mist.blown(self.sky),
-            plan: plans.of(mist),
-        })
+        let airs = self.sky.fog.iter().filter(|f| !f.hidden).map(|f| f.standing(self.hour, low)).collect();
+        Veils { airs, ..Veils::default() }
     }
 }
 
@@ -694,17 +444,4 @@ impl Now<'_> {
         let ramps = self.sky.air(self.hour, eye).ramps(eye, self);
         Veils { airs: Standing::built(ramps).into_iter().collect(), by_depth: true, ..Veils::default() }
     }
-}
-
-/// A shape the ground gave: its corners, and how high it may be filled.
-/// `Err` says why there is none.
-pub fn hollow(corners: Vec<[f32; 2]>, id: impl Into<String>, floor: f32, brim: f32) -> Result<Mist> {
-    let id = id.into();
-    if corners.len() < 3 {
-        return Err(bad(id, "the ground there holds nothing"));
-    }
-    let mut mist = Mist::new(id, Shape::Outline { points: corners }, floor, brim);
-    mist.check()?;
-    mist.top = 0.35;
-    Ok(mist)
 }

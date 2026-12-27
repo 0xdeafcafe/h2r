@@ -2,30 +2,34 @@
 
 use super::{keyed, near, plain};
 use crate::fogs::{self, Ground};
-use crate::mist::{SIDE, STEPS, grain};
-use crate::{Beyond, Dab, Drift, Fog, Mist, Op, Patches, Plane, Plans, Shape, Shows, Sky, Tint, Vec3, Veils, Worth};
+use crate::mist::{Plan, SIDE, STEPS, grain};
+use crate::{Beyond, Fog, Op, Plane, Shape, Sky, Tint, Vec3, Veil, Veils};
 
 const HOUR: f32 = 12.0;
 
 /// A mist 20 across round the middle of the map, whole and still.
-fn mist(id: &str) -> Mist {
-    let shape = Shape::Rectangle { at: [0.0; 2], size: [20.0; 2], turn: 0.0 };
-    Mist {
-        edge: 0.0,
+fn mist() -> Veil {
+    Veil {
+        size: [20.0; 2],
+        floor: 0.0,
+        ceiling: 4.0,
         top: 0.0,
-        sight: 10.0.into(),
-        patches: Patches { torn: 0.0, size: 4.0, seed: 3 },
-        drift: Drift::Own { towards: 0.0, speed: 0.0 },
-        ..Mist::new(id, shape, 0.0, 4.0)
+        colour: [0.5; 3],
+        most: 1.0,
+        ..Plane { sight: 10.0, ..Plane::over(0.0) }.veil()
     }
 }
 
-fn misty(mist: Vec<Mist>) -> Sky {
-    Sky { mist, ..plain([0.5; 3]) }
+fn over(mist: Veil) -> Veils {
+    Veils { mists: vec![mist], ..Veils::default() }
+}
+
+fn torn(size: f32, speed: f32) -> Veil {
+    Veil { torn: 1.0, repeats: [4.0 * size, 1.5 * size], begins: [0.3, 0.7, 0.1], blown: [speed, 0.0], ..mist() }
 }
 
 fn veils(sky: &Sky, hour: f32) -> Veils {
-    sky.at(hour, 0.0, None).expect("a sky").veils(&mut Plans::default())
+    sky.at(hour, 0.0, None).expect("a sky").veils()
 }
 
 #[test]
@@ -89,8 +93,7 @@ fn how_far_one_sees_is_dragged_to_a_distance() {
 
 #[test]
 fn mist_hides_what_is_behind_it_and_nothing_beside_it() {
-    let sky = misty(vec![mist("m")]);
-    let veils = veils(&sky, HOUR);
+    let veils = over(mist());
     let hides = |a: Vec3, b: Vec3| veils.between(a, b, 0.0).1;
     // Through ten units of it, one sees one part in 20.
     assert!((hides([0.0, 0.0, 2.0], [10.0, 0.0, 2.0]) - 0.9502).abs() < 1e-3);
@@ -99,64 +102,26 @@ fn mist_hides_what_is_behind_it_and_nothing_beside_it() {
     assert!((across - (1.0 - (-6.0f32).exp())).abs() < 1e-3, "{across}");
     assert_eq!(hides([-60.0, 0.0, 5.0], [60.0, 0.0, 5.0]), 0.0);
     assert_eq!(hides([-60.0, 11.0, 2.0], [60.0, 11.0, 2.0]), 0.0);
-    // It has the sky's colour until it has its own.
     assert!(near(veils.between([0.0, 0.0, 2.0], [9.0, 0.0, 2.0], 0.0).0, [0.5; 3], 1e-3));
 }
 
 #[test]
 fn mist_thins_out_at_its_sides_and_its_top() {
-    let soft = Mist { edge: 5.0, top: 1.0, ..mist("m") };
-    let veils = veils(&misty(vec![soft]), HOUR);
-    let at = |x: f32, z: f32| veils.mists[0].thick_at([x, 0.0, z], 0.0);
+    // It comes in over a quarter of its box.
+    let plan = Plan::of(|share| share.iter().map(|s| (0.5 - (s - 0.5).abs()) * 4.0).fold(1.0, f32::min));
+    let soft = Veil { top: 1.0, plan, ..mist() };
+    let at = |x: f32, z: f32| soft.thick_at([x, 0.0, z], 0.0);
     let whole = at(0.0, 0.01);
     assert!((whole - 0.3).abs() < 1e-3);
     assert!((at(7.5, 0.01) / whole - 0.5).abs() < 0.06, "half of it halfway in: {}", at(7.5, 0.01));
     assert!((at(0.0, 2.0) / whole - 0.5).abs() < 1e-2);
-    assert!(at(9.9, 0.01) < 0.02 && at(0.0, 3.9) < 0.01);
-}
-
-#[test]
-fn mist_lies_at_dawn_and_is_gone_by_noon() {
-    let sky = misty(vec![Mist {
-        amount: keyed(&[(5.0, 1.0), (11.0, 0.0)]),
-        ceiling: keyed(&[(5.0, 2.0), (9.0, 6.0)]),
-        ..mist("m")
-    }]);
-    assert_eq!(veils(&sky, 5.0).mists[0].ceiling, 2.0);
-    let later = veils(&sky, 8.0);
-    assert!((later.mists[0].thick - 0.15).abs() < 1e-4 && (later.mists[0].ceiling - 5.0).abs() < 1e-3);
-    assert!(veils(&sky, 11.0).mists.is_empty());
-}
-
-#[test]
-fn a_brush_thins_and_thickens_where_it_went() {
-    let one = mist("m");
-    let thin = one.dabbed(&[Dab { at: [5.0, 5.0], radius: 4.0, by: -1.0 }]);
-    let at = |m: &Mist, p: [f32; 2]| veils(&misty(vec![m.clone()]), HOUR).mists[0].thick_at([p[0], p[1], 1.0], 0.0);
-    assert!(at(&thin, [5.0, 5.0]) < 0.02 && (at(&thin, [-5.0, 5.0]) - at(&one, [-5.0, 5.0])).abs() < 1e-4);
-    let thick = one.dabbed(&[Dab { at: [5.0, 5.0], radius: 4.0, by: 1.0 }]);
-    assert!(at(&thick, [5.0, 5.0]) > 1.9 * at(&one, [5.0, 5.0]));
-    // Its brush turns and moves with it.
-    let mut moved = thin.clone();
-    moved.shape = Shape::Rectangle { at: [100.0, 0.0], size: [20.0; 2], turn: 90.0 };
-    assert!(at(&moved, [95.0, 5.0]) < 0.02 && at(&moved, [105.0, 5.0]) > 0.25);
-    // Brushed back it has none, and a brushed one survives its file.
-    let back = thin.dabbed(&[Dab { at: [5.0, 5.0], radius: 1e6, by: 2.0 }]);
-    assert!(back.brushed.is_some());
-    let text = serde_json::to_string(&thin).expect("a file");
-    assert_eq!(serde_json::from_str::<Mist>(&text).expect("read"), thin);
-    assert!(serde_json::from_str::<Mist>(&text.replace("8080", "80")).is_err());
+    assert!(at(9.9, 0.01) < 0.03 && at(0.0, 3.9) < 0.01);
+    assert_eq!(Plan::of(|_| 1.0), Plan::whole());
 }
 
 #[test]
 fn patches_leave_gaps_drift_and_keep_their_mean() {
-    let torn = Mist {
-        patches: Patches { torn: 1.0, size: 3.0, seed: 3 },
-        drift: Drift::Own { towards: 0.0, speed: 2.0 },
-        ..mist("m")
-    };
-    let veils = veils(&misty(vec![torn]), HOUR);
-    let one = &veils.mists[0];
+    let one = torn(3.0, 2.0);
     let places: Vec<Vec3> =
         (0..4_000).map(|k| [(k % 100) as f32 * 0.19 - 9.4, (k / 100) as f32 * 0.45 - 9.0, 1.7]).collect();
     let thick: Vec<f32> = places.iter().map(|p| one.thick_at(*p, 0.0) / one.thick).collect();
@@ -187,35 +152,6 @@ fn the_noise_repeats_with_no_seam() {
 }
 
 #[test]
-fn a_mist_is_put_changed_moved_and_taken_away_again() {
-    let mut sky = misty(Vec::new());
-    let was = sky.clone();
-    let ops = [
-        Op::PutMist { mist: mist("a"), at: None },
-        Op::PutMist { mist: mist("b"), at: Some(0) },
-        Op::Order { id: "a".into(), to: 0 },
-        Op::Number { name: "a.ceiling".into(), value: 9.0.into() },
-        sky_dial(&mist("a"), "a.amount", 0.25),
-        Op::PutMist { mist: Mist { hidden: true, ..mist("b") }, at: None },
-        Op::Remove { id: "a".into() },
-    ];
-    let undo: Vec<Op> = ops.iter().map(|op| sky.apply(op).unwrap_or_else(|e| panic!("{op:?}: {e}"))).collect();
-    assert_eq!(sky.mist.iter().map(|m| (&*m.id, m.hidden)).collect::<Vec<_>>(), [("b", true)]);
-    undo.iter().rev().for_each(|op| drop(sky.apply(op).expect("undo")));
-    assert_eq!(sky, was);
-    // An id is one thing's, and what is no shape is refused.
-    sky.apply(&Op::PutFog { fog: Fog::everywhere("a", 0.0, 1.0, 1.0), at: None }).expect("a fog");
-    assert!(sky.apply(&Op::PutMist { mist: mist("a"), at: None }).is_err());
-    let line = Shape::Outline { points: vec![[0.0, 0.0], [1.0, 1.0]] };
-    assert!(sky.apply(&Op::PutMist { mist: Mist { shape: line, ..mist("c") }, at: None }).is_err());
-}
-
-fn sky_dial(mist: &Mist, name: &str, to: f32) -> Op {
-    let sky = misty(vec![mist.clone()]);
-    sky.turn_dial(name, HOUR, Worth::Number { value: to, range: [0.0, 1.0], unit: "" }).expect("a dial")
-}
-
-#[test]
 fn a_round_is_inside_its_box() {
     let round = Shape::Round { at: [10.0, 0.0], size: [8.0, 4.0], turn: 90.0 };
     assert!(round.depth([10.0, 3.5]) > 0.0 && round.depth([13.5, 0.0]) < 0.0);
@@ -226,13 +162,10 @@ fn a_round_is_inside_its_box() {
 }
 
 #[test]
-fn a_map_is_built_with_the_air_of_its_start_and_no_shaped_mist() {
-    let mut sky = misty(vec![mist("lake")]);
-    sky.fog = vec![Fog::everywhere("air", 10.0, 90.0, 0.7)];
+fn a_map_is_built_with_the_air_of_its_start() {
+    let sky = Sky { fog: vec![Fog::everywhere("air", 10.0, 90.0, 0.7)], ..plain([0.5; 3]) };
     let built = sky.at(HOUR, 0.0, None).expect("a sky").as_built([0.0, 0.0, 6.0]);
     assert!(built.by_depth && built.airs.len() == 1 && built.mists.is_empty());
-    let rows = sky.shows();
-    assert!(rows.iter().any(|r| r.part == "mist" && r.shows == Shows::No));
 }
 
 /// The look of `ref-moonlit-graveyard`: nothing over its height, whole on the
@@ -267,33 +200,22 @@ fn air_that_is_drawn_already_is_not_drawn_twice() {
 
 #[test]
 fn every_preset_gives_air_and_mist_and_leaves_the_sky() {
-    let ground = Ground { at: [5.0, 5.0], size: [80.0, 60.0], low: -3.0, high: 9.0 };
+    let ground = Ground { low: -3.0, high: 9.0 };
     for name in fogs::NAMES {
-        let mut sky =
-            Sky { fog: vec![Fog::everywhere("old", 1.0, 2.0, 1.0)], mist: vec![mist("older")], ..Sky::default() };
+        let mut sky = Sky { fog: vec![Fog::everywhere("old", 1.0, 2.0, 1.0)], ..Sky::default() };
         let was = sky.clone();
-        let undo: Vec<Op> = fogs::give(&sky, name, &ground, true)
-            .expect(name)
-            .iter()
-            .map(|op| sky.apply(op).unwrap_or_else(|e| panic!("{name}: {e}")))
-            .collect();
-        assert_eq!((sky.fog.len(), sky.mist.len()), (1, 1), "{name}");
+        let ops = fogs::give(&sky, name).expect(name);
+        let undo: Vec<Op> = ops.iter().map(|op| sky.apply(op).unwrap_or_else(|e| panic!("{name}: {e}"))).collect();
+        assert_eq!(sky.fog, [fogs::air(name).expect(name)], "{name}");
         assert_eq!((&sky.layers, &sky.sun, &sky.weather), (&was.layers, &was.sun, &was.weather), "{name}");
         veils(&sky, 6.5).check().expect(name);
         undo.iter().rev().for_each(|op| drop(sky.apply(op).expect("undo")));
         assert_eq!(sky, was, "{name}");
+        let (plane, _) = fogs::plane(name, &ground).expect(name);
+        plane.check().expect(name);
+        assert!(plane.height > ground.low && plane.thickest > 0.5, "{name} is there at its best hour");
     }
-    assert!(fogs::give(&Sky::default(), "soup", &ground, true).is_err());
-    // Without its shaped mist, one's own mists stay.
-    let mut sky = Sky { mist: vec![mist("mine")], ..Sky::default() };
-    for op in fogs::give(&sky, "marsh", &ground, false).expect("a preset") {
-        sky.apply(&op).expect("an op");
-    }
-    assert_eq!((sky.fog.len(), &*sky.mist[0].id), (1, "mine"));
-    for name in fogs::NAMES {
-        fogs::plane(name, &ground, 6.5).expect(name).check().expect(name);
-    }
-    assert_eq!(fogs::plane("dawn mist", &ground, 12.0).expect("a preset").thickest, 0.0, "gone by noon");
+    assert!(fogs::give(&Sky::default(), "soup").is_err());
 }
 
 #[test]
@@ -312,12 +234,7 @@ fn presets_have_pictures_that_differ() {
 /// hour of drift loses nothing, and the patches do not jump as it comes round.
 #[test]
 fn patches_go_by_without_a_jump() {
-    let torn = Mist {
-        patches: Patches { torn: 1.0, size: 4.0, seed: 3 },
-        drift: Drift::Own { towards: 0.0, speed: 2.0 },
-        ..mist("m")
-    };
-    let veils = veils(&misty(vec![torn]), HOUR);
+    let veils = over(torn(4.0, 2.0));
     assert!(veils.moves() && !Veils::default().moves());
     let m = &veils.mists[0];
     let mut last = m.begun(0.0);

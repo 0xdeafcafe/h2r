@@ -138,7 +138,7 @@ fn thick_at(i: u32, p: vec3<f32>) -> f32 {
     var out = body.x * plan;
     if body.z > 0.0 {
         let up = (p.z - stands.z) / (stands.w - stands.z);
-        out = out * (1.0 - smoothstep(0.0, 1.0, (up - 1.0 + body.z) / body.z));
+        out = out * min((1.0 - up) / body.z, 1.0);
     }
     if body.w > 0.0 && out > 0.0 {
         let noise = view.mists[i].noise;

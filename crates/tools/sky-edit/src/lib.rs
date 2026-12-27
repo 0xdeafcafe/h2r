@@ -15,8 +15,8 @@
 //!   painted on, or drawn from layers.
 //! - [`light`]: the light a sky gives the map, so the two match.
 //! - [`air`]: the fog of the air, rain, snow and wind.
-//! - [`mist`]: fog that stands somewhere, and all of a sky's fog as an eye
-//!   sees it ([`Veils`]).
+//! - [`mist`]: mist over a level, and all of its fog as an eye sees it
+//!   ([`Veils`]).
 //! - [`fogs`]: air and mist to start from.
 //! - [`presets`]: skies to start from.
 //! - [`game`]: what of it a running game takes today, and what it cannot
@@ -52,7 +52,7 @@ pub use dial::{Dial, Worth};
 pub use doc::{Backdrop, Clouds, Far, Gradient, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun};
 pub use game::{Row, Shows, Today};
 pub use light::{Lamp, Light};
-pub use mist::{Dab, Drift, Mist, Patches, Plane, Plans, Sheets, Veil, Veils};
+pub use mist::{Plane, Sheets, Veil, Veils};
 pub use now::Now;
 pub use panorama::{Found, Panorama, Patch, Stroke};
 pub use piece::{Cut, GameCut, Piece, Stands};

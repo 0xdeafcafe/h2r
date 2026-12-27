@@ -1,17 +1,42 @@
 //! Air and mist to start from (docs/apps/studio/design/fog.md, "By the
 //! hour"), and each as a picture. Their numbers are chosen.
 
-use crate::air::{Beyond, Shape, Tint};
-use crate::mist::{Drift, Mist, Patches, Plane, Plans, Sheets, Veils};
+use crate::air::{Beyond, Tint};
+use crate::mist::{Plane, Sheets, Veils};
 use crate::presets::{coloured, keyed};
 use crate::{Colour, Fog, Number, Op, Pictures, Result, Sky, Vec3, bad, day, mix, mix3, scaled, smooth, unit};
+
+/// A preset's mist: it lies over all of a level.
+struct Lies {
+    /// Up to here.
+    up: Number,
+    /// 0 is none of it, 1 all of it.
+    amount: Number,
+    sight: Number,
+    colour: Colour,
+    /// It thins out over this share of its height.
+    soft: f32,
+    moves: Moves,
+}
+
+/// How a preset's mist goes by, and the light it gives by itself: what a fog
+/// volume draws and the game's own tags do not hold.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Moves {
+    /// 0 is even, 1 patches with clear air between them.
+    pub torn: f32,
+    /// How large a patch is, in world units.
+    pub size: f32,
+    /// Degrees.
+    pub towards: f32,
+    /// World units a second.
+    pub speed: f32,
+    pub glow: f32,
+}
 
 /// The ground a mist lies on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ground {
-    /// Its middle and its size, seen from above.
-    pub at: [f32; 2],
-    pub size: [f32; 2],
     /// Its lowest and its highest place.
     pub low: f32,
     pub high: f32,
@@ -21,16 +46,18 @@ pub struct Ground {
 pub const NAMES: [&str; 7] = ["dawn mist", "marsh", "graveyard", "blizzard", "dust", "Flood spores", "deep blue"];
 
 /// A preset's air and its mist, over a ground.
-fn made(name: &str, on: &Ground) -> Option<(Fog, Mist)> {
+fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
     let own = |c: Vec3| Tint::Own(c.into());
     let air = |starts: f32, full: f32, thickest: f32| Fog::everywhere("air", starts, full, thickest);
-    // Its floor is under all of the ground, so none of it hangs.
-    let lies = |up: f32| {
-        let shape = Shape::Rectangle { at: on.at, size: on.size.map(|v| v.max(1.0)), turn: 0.0 };
-        Mist::new("mist", shape, on.low - 2.0, on.low + up)
+    let lies = |up: f32, colour: Vec3| Lies {
+        up: (on.low + up).into(),
+        amount: 1.0.into(),
+        sight: 12.0.into(),
+        colour: colour.into(),
+        soft: 0.6,
+        moves: Moves { torn: 0.35, size: 8.0, towards: 0.0, speed: 0.25, glow: 0.0 },
     };
-    let own_way = |towards: f32, speed: f32| Drift::Own { towards, speed };
-    let patches = |torn: f32, size: f32| Patches { torn, size, seed: 1 };
+    let moves = |torn: f32, size: f32, towards: f32, speed: f32| Moves { torn, size, towards, speed, glow: 0.0 };
     let over = |keys: &[(f64, f32)]| -> Number { keyed(&keys.iter().map(|k| (k.0, on.low + k.1)).collect::<Vec<_>>()) };
     Some(match name {
         "dawn mist" => {
@@ -41,8 +68,8 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Mist)> {
                 (19.0, [0.30, 0.28, 0.34]),
                 (22.0, [0.05, 0.07, 0.12]),
             ]);
-            let mist = Mist {
-                ceiling: over(&[(4.5, 1.4), (6.5, 1.8), (9.5, 3.6), (11.0, 5.0), (19.0, 1.0)]),
+            let mist = Lies {
+                up: over(&[(4.5, 1.4), (6.5, 1.8), (9.5, 3.6), (11.0, 5.0), (19.0, 1.0)]),
                 amount: keyed(&[
                     (1.0, 0.5),
                     (5.0, 0.85),
@@ -53,80 +80,60 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Mist)> {
                     (22.0, 0.35),
                 ]),
                 sight: 14.0.into(),
-                colour: Tint::Own(colour),
-                patches: patches(0.5, 10.0),
-                drift: Drift::Wind(0.15),
-                ..lies(1.8)
+                colour,
+                moves: moves(0.5, 10.0, 40.0, 0.4),
+                ..lies(1.8, [0.5; 3])
             };
             (air(15.0, 260.0, 0.4), mist)
         }
         "marsh" => {
-            let mist = Mist {
+            let mist = Lies {
                 amount: keyed(&[(4.0, 1.0), (8.0, 0.55), (17.0, 0.55), (21.0, 1.0)]),
                 sight: 10.0.into(),
-                colour: own([0.21, 0.25, 0.15]),
-                patches: patches(0.75, 5.0),
-                drift: own_way(40.0, 0.2),
-                ..lies(1.1)
+                moves: moves(0.75, 5.0, 40.0, 0.2),
+                ..lies(1.1, [0.21, 0.25, 0.15])
             };
             (Fog { colour: own([0.13, 0.16, 0.09]), ..air(4.0, 95.0, 0.78) }, mist)
         }
         // A brown haze over what is far, and green mist that is brightest on
         // the ground.
         "graveyard" => {
-            let mist = Mist {
+            let mist = Lies {
                 sight: 9.0.into(),
-                colour: own([0.13, 0.30, 0.07]),
-                top: 0.65,
-                patches: patches(0.3, 9.0),
-                drift: own_way(20.0, 0.25),
-                ..lies(3.2)
+                moves: Moves { glow: 0.6, ..moves(0.3, 9.0, 20.0, 0.25) },
+                soft: 0.65,
+                ..lies(3.2, [0.13, 0.30, 0.07])
             };
             (Fog { colour: own([0.10, 0.045, 0.04]), ..air(12.0, 190.0, 0.82) }, mist)
         }
         "blizzard" => {
-            let mist = Mist {
-                ceiling: (on.high + 14.0).into(),
-                top: 0.2,
+            let mist = Lies {
+                up: (on.high + 14.0).into(),
+                soft: 0.2,
                 sight: 42.0.into(),
-                colour: own([0.72, 0.77, 0.83]),
-                patches: patches(0.85, 7.0),
-                drift: own_way(120.0, 9.0),
-                ..lies(14.0)
+                moves: moves(0.85, 7.0, 120.0, 9.0),
+                ..lies(14.0, [0.72, 0.77, 0.83])
             };
             (Fog { colour: own([0.60, 0.66, 0.73]), ..air(0.0, 28.0, 0.95) }, mist)
         }
         "dust" => {
-            let mist = Mist {
-                ceiling: over(&[(7.0, 3.0), (13.0, 8.0), (19.0, 3.0)]),
+            let mist = Lies {
+                up: over(&[(7.0, 3.0), (13.0, 8.0), (19.0, 3.0)]),
                 amount: keyed(&[(6.0, 0.25), (13.0, 1.0), (19.0, 0.3)]),
                 sight: 34.0.into(),
-                colour: own([0.58, 0.41, 0.23]),
-                patches: patches(0.8, 20.0),
-                drift: own_way(75.0, 3.2),
-                ..lies(6.0)
+                moves: moves(0.8, 20.0, 75.0, 3.2),
+                ..lies(6.0, [0.58, 0.41, 0.23])
             };
             let thickest = keyed(&[(6.0, 0.5), (13.0, 0.85), (19.0, 0.55)]);
             (Fog { colour: own([0.52, 0.36, 0.20]), thickest, ..air(6.0, 170.0, 0.8) }, mist)
         }
         "Flood spores" => {
-            let mist = Mist {
-                sight: 5.0.into(),
-                colour: own([0.30, 0.29, 0.09]),
-                patches: patches(0.85, 2.6),
-                drift: own_way(-60.0, 0.12),
-                ..lies(0.6)
-            };
+            let mist =
+                Lies { sight: 5.0.into(), moves: moves(0.85, 2.6, -60.0, 0.12), ..lies(0.6, [0.30, 0.29, 0.09]) };
             (Fog { colour: own([0.15, 0.16, 0.05]), ..air(3.0, 70.0, 0.86) }, mist)
         }
         "deep blue" => {
-            let mist = Mist {
-                sight: 12.0.into(),
-                colour: own([0.10, 0.19, 0.38]),
-                patches: patches(0.2, 14.0),
-                drift: own_way(0.0, 0.05),
-                ..lies(1.0)
-            };
+            let mist = Lies { sight: 12.0.into(), moves: moves(0.2, 14.0, 0.0, 0.05), ..lies(1.0, [0.10, 0.19, 0.38]) };
             let beyond = Beyond {
                 colour: own([0.012, 0.035, 0.11]),
                 starts: 90.0.into(),
@@ -139,46 +146,46 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Mist)> {
     })
 }
 
-/// A preset's mist over a whole level, as it is at an hour. One that is gone
-/// by then hides nothing.
-pub fn plane(name: &str, on: &Ground, hour: f32) -> Result<Plane> {
+/// A preset's mist over a whole level, as it is at the hour there is most of
+/// it: a level's mist is the same all day.
+pub fn plane(name: &str, on: &Ground) -> Result<(Plane, Moves)> {
     let (_, mist) = made(name, on).ok_or_else(|| unknown(name))?;
-    let [floor, height] = mist.heights(hour);
-    let amount = day::at(&mist.amount, hour).clamp(0.0, 1.0);
-    let Patches { torn, size, .. } = mist.patches;
-    let speed = match mist.drift {
-        Drift::Wind(by) => by * 4.0,
-        Drift::Own { speed, .. } => speed,
-    };
-    let Tint::Own(colour) = &mist.colour else { return Err(bad("fog", format!("{name:?} has no colour of its own"))) };
-    Ok(Plane {
+    let hour = mist.amount.curve().map_or(12.0, |c| {
+        let most = c.keys().iter().max_by(|a, b| a.value.total_cmp(&b.value));
+        most.map_or(12.0, |k| k.at as f32)
+    });
+    let height = day::at(&mist.up, hour);
+    let Moves { torn, size, speed, .. } = mist.moves;
+    let plane = Plane {
         height,
-        colour: day::at(colour, hour),
-        thickest: 0.95 * amount,
+        colour: day::at(&mist.colour, hour),
+        thickest: 0.95 * day::at(&mist.amount, hour).clamp(0.0, 1.0),
         sight: day::at(&mist.sight, hour),
-        deep: (mist.top * (height - floor)).max(0.2),
+        // It is whole some way under the lowest ground.
+        deep: (mist.soft * (height - on.low + 2.0)).max(0.2),
         sheets: (torn >= 0.5).then_some(Sheets { amount: 0.6 * torn, far: 2.0 * size, speed }),
-    })
+    };
+    Ok((plane, mist.moves))
+}
+
+/// A preset's air.
+pub fn air(name: &str) -> Result<Fog> {
+    let ground = Ground { low: 0.0, high: 0.0 };
+    made(name, &ground).map(|(air, _)| air).ok_or_else(|| unknown(name))
 }
 
 fn unknown(name: &str) -> crate::Error {
     bad("fog", format!("there is no preset {name:?}: {}", NAMES.join(", ")))
 }
 
-/// The ops that give `sky` a preset's air in place of all its fog, and with
-/// `shaped` its mist as one with sides in place of its others. The rest of
-/// the sky stays.
-pub fn give(sky: &Sky, name: &str, on: &Ground, shaped: bool) -> Result<Vec<Op>> {
-    let (air, mist) = made(name, on).ok_or_else(|| unknown(name))?;
-    let mists = sky.mist.iter().filter(|_| shaped).map(|m| &m.id);
-    let ids = sky.fog.iter().map(|f| &f.id).chain(mists);
-    let mut out: Vec<Op> = ids.map(|id| Op::Remove { id: id.clone() }).collect();
+/// The ops that give `sky` a preset's air in place of all its fog. The rest
+/// of the sky stays.
+pub fn give(sky: &Sky, name: &str) -> Result<Vec<Op>> {
+    let air = air(name)?;
+    let mut out: Vec<Op> = sky.fog.iter().map(|f| Op::Remove { id: f.id.clone() }).collect();
     // A layer may have the name.
-    let id = |id: String| if sky.layer(&id).is_some() { format!("{id}-1") } else { id };
-    out.push(Op::PutFog { fog: Fog { id: id(air.id.clone()), ..air }, at: None });
-    if shaped {
-        out.push(Op::PutMist { mist: Mist { id: id(mist.id.clone()), ..mist }, at: None });
-    }
+    let id = if sky.layer(&air.id).is_some() { format!("{}-1", air.id) } else { air.id.clone() };
+    out.push(Op::PutFog { fog: Fog { id, ..air }, at: None });
     Ok(out)
 }
 
@@ -191,23 +198,23 @@ fn valley(x: f32, y: f32) -> f32 {
     sides + knolls * smooth(across.abs() / 14.0) + back
 }
 
-const VALLEY: Ground = Ground { at: [30.0, 0.0], size: [190.0, 130.0], low: 0.0, high: 16.0 };
+const VALLEY: Ground = Ground { low: 0.0, high: 16.0 };
 
 /// A preset's air and level mist at an hour, seen over a small valley, four
 /// bytes a pixel from the top left.
 pub fn picture(name: &str, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
     let mut sky = Sky { layers: Vec::new(), ..Sky::default() };
-    for op in give(&sky, name, &VALLEY, false)? {
+    for op in give(&sky, name)? {
         sky.apply(&op)?;
     }
-    shown(&sky, &plane(name, &VALLEY, hour)?, hour, width, height)
+    shown(&sky, &plane(name, &VALLEY)?.0, hour, width, height)
 }
 
 /// The valley under a sky's own fog and a level mist.
 fn shown(sky: &Sky, mist: &Plane, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
     let now = sky.drawn(hour, 0.0, Pictures::default())?;
     let light = now.light();
-    let veils = Veils { mists: vec![mist.veil()], ..now.veils(&mut Plans::default()) };
+    let veils = Veils { mists: vec![mist.veil()], ..now.veils() };
     // The air ends at the sky; mist stands before it.
     let before_sky = Veils { airs: Vec::new(), ..veils.clone() };
     let eye = [-34.0, 2.0, 5.2];
