@@ -50,7 +50,7 @@ fn every_terrain_method_has_a_short_one_line_help() {
     let mut api = Api::new();
     let brief = call(&mut api, &mut app, m::METHODS, json!({"prefix": "terrain.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 12, "{brief:?}");
+    assert_eq!(brief.len(), 14, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
