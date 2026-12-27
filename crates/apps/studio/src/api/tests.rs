@@ -1296,6 +1296,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
         m::UI_HIDE
+        | m::MENUS_TRACK
         | m::UI_DUPLICATE
         | m::UI_SET_STRING
         | m::UI_SET_SKIN
@@ -2860,6 +2861,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 if matches!(
                     d.name,
                     m::UI_HIDE
+                        | m::MENUS_TRACK
                         | m::UI_DUPLICATE
                         | m::UI_SET_STRING
                         | m::UI_SET_SKIN
