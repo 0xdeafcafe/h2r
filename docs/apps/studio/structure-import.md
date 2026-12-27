@@ -243,6 +243,9 @@ The build reports how long each stage took, wall time in seconds, so its speed c
 | Stage | From | What it covers |
 |---|---|---|
 | `read` | Studio | The mesh file read to a scene (`structure_import::read`) |
+| `prepare` | `starter_map` | The template made ready: its sky drawn and its ground cut and its materials read. A build into a map made before has the check of its package here too |
+| `base` | the same | The base map, or the package's own with its edits, and the shared caches read and parsed |
+| `dress` | the same | The pictures laid once over the ground (`Ground::overs`) |
 | `gather` | `structure_import::build` | The scene to triangles and materials |
 | `faces` | the same | Triangles to drawn faces |
 | `collision` | the same | The collider's set-up (`Collider::new`) |
@@ -250,7 +253,7 @@ The build reports how long each stage took, wall time in seconds, so its speed c
 | `place` | the same | Faces into rooms (`place`, `rooms`, `join_rooms`), summed over the rounds, `count` the rounds; `by_name` once for rooms by name; 0 for a level of one room |
 | `finish` | the same | The collision finished, then the report and the structure checked |
 | `light` | `kit::install_with` | `light::bake` |
-| `bitmaps` | the same | Every bitmap converted, the lightmap page and the sky's picture included, `count` the conversions |
+| `bitmaps` | the same | Every bitmap converted, the lightmap page and the sky's picture included, `count` the bitmaps. One this process packed before is taken as it was (`content_kit::stage::bitmaps`) |
 | `render` | the same | The render parts of the faces |
 | `structure` | the same | `Structure::write` |
 | `closure` | `map::lay_out` | `tags::repo::closure` over the base |

@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use content_kit::stage::layout::{Dome, DomeFog, Lights, Sun};
 use content_kit::stage::texture::Image;
@@ -232,7 +232,42 @@ pub fn lamp(sky: &Sky, hour: f32, pictures: Pictures<'_>) -> Result<(Lamp, Vec<S
 /// `sky` for a build, with the pictures it names. `eye` is where the fog is
 /// taken: a player's eye where they start. The dome's picture has so many
 /// rows, a power of two ([`ROWS`] for a map).
+///
+/// One for a map without pictures of its own is drawn once and kept: every
+/// build of a map draws its sky, and few of them change it.
 pub fn dress(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<Dressed> {
+    let make = || drawn(sky, loaded, eye, rows);
+    if rows != ROWS || loaded.backdrop.is_some() || !loaded.art.is_empty() || !loaded.missing.is_empty() {
+        return make();
+    }
+    kept(sky, eye, make)
+}
+
+/// A sky by its document's hash and the eye.
+type Key = ([u8; 32], [u32; 3]);
+
+/// The skies drawn last, and how many: 8 megabytes each.
+static DRAWN: Mutex<Vec<(Key, Dressed)>> = Mutex::new(Vec::new());
+const KEPT: usize = 4;
+
+/// `sky` seen from `eye` as it was drawn before, or drawn by `make`.
+fn kept(sky: &Sky, eye: [f32; 3], make: impl FnOnce() -> Result<Dressed>) -> Result<Dressed> {
+    let text = serde_json::to_vec(sky).map_err(|e| Error::Sky(e.to_string()))?;
+    let key = (tags::repo::sha256(&text), eye.map(f32::to_bits));
+    let all = || DRAWN.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some((_, had)) = all().iter().find(|(k, _)| *k == key) {
+        return Ok(had.clone());
+    }
+    let made = make()?;
+    let mut all = all();
+    if all.len() >= KEPT {
+        all.remove(0);
+    }
+    all.push((key, made.clone()));
+    Ok(made)
+}
+
+fn drawn(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<Dressed> {
     let fail = |e: sky_edit::Error| Error::Sky(e.to_string());
     let hour = sky.day.hour(0.0);
     let (lamp, mut notes) = lamp(sky, hour, loaded.pictures())?;
