@@ -2,8 +2,8 @@
 
 use map::FourCC;
 use shader_edit::instance::{
-    Driver, Edit, GlowEdit, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag, Slot,
-    SlotKind, SlotValue, Swing, Template, Wire, choices,
+    Driver, Edit, GlowEdit, GlowPart, NodeId, Part, PassAt, Plain, SHAD, SPAS, STEM, ShaderTag,
+    Slot, SlotKind, SlotValue, Swing, Template, Wire, choices,
 };
 use tags::defs::{self, Defs, Record, Str, StructDef, Target, Val};
 use tags::effects::function::{Function, FunctionType};
@@ -944,6 +944,55 @@ fn a_glow_begins_to_swing_changes_and_stays_again() {
     assert_eq!((still.curve, still.colours), (None, vec![0xffff_a63c]));
 }
 
+/// Puts `part` of the glow back to what it was in `was`.
+fn goes_back(s: &mut ShaderTag, was: &ShaderTag, part: GlowPart) {
+    for edit in s.glow_back(was, part).expect("edits") {
+        s.apply(&edit).expect("an edit");
+    }
+    let (now, then) = (s.glow().expect("a glow"), was.glow().expect("a glow"));
+    assert!(!now.differs(&then, part), "{part:?}");
+}
+
+#[test]
+fn each_part_of_a_glow_goes_back_by_itself() {
+    let first = GlowPart::Colour(0);
+    let still = glowing();
+    let mut s = still.clone();
+    assert!(s.glow_back(&still, GlowPart::Swing).unwrap().is_empty());
+    glows(&mut s, GlowEdit::Swing(Swing::Gently));
+    let swung = s.clone();
+    let of = |s: &ShaderTag| s.glow().expect("a glow");
+    assert!(of(&s).differs(&of(&still), GlowPart::Swing));
+    assert!(
+        !of(&s).differs(&of(&still), first),
+        "a colour more comes with the swing"
+    );
+
+    glows(
+        &mut s,
+        GlowEdit::Colour {
+            n: 0,
+            rgb: 0x0a_0b0c,
+        },
+    );
+    glows(&mut s, GlowEdit::Seconds(9.0));
+    glows(&mut s, GlowEdit::Swing(Swing::Jumps));
+    goes_back(&mut s, &swung, GlowPart::Swing);
+    let now = of(&s);
+    assert_eq!((now.colours[0], now.seconds), (0xff0a_0b0c, Some(9.0)));
+    goes_back(&mut s, &swung, first);
+    assert_eq!(of(&s).seconds, Some(9.0));
+    goes_back(&mut s, &swung, GlowPart::Seconds);
+    assert_eq!(of(&s), of(&swung));
+
+    // One that was stopped has the curve it had.
+    glows(&mut s, GlowEdit::Swing(Swing::Still));
+    goes_back(&mut s, &swung, GlowPart::Swing);
+    assert_eq!(of(&s), of(&swung));
+    goes_back(&mut s, &still, GlowPart::Swing);
+    assert_eq!(of(&s).curve, None);
+}
+
 /// One the object moves says so, and is timed once it swings by itself.
 #[test]
 fn a_glow_the_object_moves_is_not_timed() {
@@ -958,6 +1007,7 @@ fn a_glow_the_object_moves_is_not_timed() {
         function: colours(),
     })
     .expect("an edit");
+    let moved = s.clone();
     let glow = s.glow().expect("a glow");
     assert_eq!(
         (glow.seconds, glow.by.as_deref(), glow.swing),
@@ -971,6 +1021,8 @@ fn a_glow_the_object_moves_is_not_timed() {
         (Some(4.0), None, Swing::Evenly)
     );
     assert_eq!(now.colours, glow.colours);
+    goes_back(&mut s, &moved, GlowPart::Swing);
+    assert_eq!(s.glow(), Some(glow));
 }
 
 #[test]

@@ -9,7 +9,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use bitmap_edit::carry::{Holds, Moved, carry};
-use bitmap_edit::LayerId;
+use bitmap_edit::{Document, LayerId};
 use geometry_edit::mesh_edit::{FaceId, Mesh};
 use geometry_edit::{GeometrySession, Target as MeshTarget, TargetKind};
 use map::TagId;
@@ -20,6 +20,7 @@ use super::wrap_edit::{Change, Key};
 use crate::app::App;
 use crate::app::bitmap_preview::{NormalAxes, Role, role_of};
 use crate::app::frame::plural;
+use crate::app::pixels::tag_text;
 
 /// The most rings of pixels round what moved.
 pub(crate) const MOST_ROOM: u32 = 16;
@@ -41,8 +42,16 @@ impl Default for Paint {
     }
 }
 
+/// A picture as it is once its paint went along.
+pub(in crate::app) enum Repainted {
+    /// The pixels of one that has no layers.
+    Flat(Vec<u8>),
+    /// One that is painted in layers, each of which went along.
+    Layers(Box<Document>),
+}
+
 /// Pictures to repaint, whole.
-pub(super) type Repaint = Vec<(TagId, LayerId, Vec<u8>)>;
+pub(in crate::app) type Repaint = Vec<(TagId, LayerId, Repainted)>;
 
 type Lies = [[f32; 2]; 3];
 
@@ -174,16 +183,25 @@ impl App {
                 let name = self.shown_tags().tag(want.bitmap).map_or(want.name.as_str(), |t| t.name.rsplit('\\').next().unwrap_or(&t.name));
                 said.push(format!("{} of {name} kept their paint, as other faces of the model show them", plural(kept, "dot", "dots")));
             }
-            out.push((want.bitmap, LayerId::new(want.image as u32, 0, 0), picture));
+            let at = LayerId::new(want.image as u32, 0, 0);
+            if matches!(picture, Repainted::Layers(_)) {
+                let text = tag_text(&self.textures.open[&want.bitmap].name);
+                let small = self.copies_with_paint(&text, at);
+                if small > 0 {
+                    let name = text.rsplit('\\').next().unwrap_or(&text);
+                    said.push(format!("{} of {name} have paint of their own, which stays where it is", plural(small, "smaller copy", "smaller copies")));
+                }
+            }
+            out.push((want.bitmap, at, picture));
         }
         Ok((out, said))
     }
 
     /// `want`'s picture repainted, and how many of its pixels were others'.
-    fn carried(&mut self, want: &Want, room: u32) -> Result<(Vec<u8>, usize), String> {
+    fn carried(&mut self, want: &Want, room: u32) -> Result<(Repainted, usize), String> {
         self.ensure_bitmap(want.bitmap)?;
         let open = &self.textures.open[&want.bitmap];
-        let name = open.name.rsplit('\\').next().unwrap_or(&open.name);
+        let name = open.name.rsplit('\\').next().unwrap_or(&open.name).to_owned();
         let fail = |why: &str| format!("{name} can't be repainted: {why}. Have the paint stay to move the faces alone");
         if self.textures.stroke == Some(want.bitmap) {
             return Err(fail("something is being drawn on it"));
@@ -200,13 +218,21 @@ impl App {
         } else {
             holds(&want.name, &role_of(open.usage, &open.name)).map_err(fail)?
         };
-        let layer = open.bitmap.layer(LayerId::new(want.image as u32, 0, 0)).ok_or_else(|| fail("its pixels are not there"))?;
+        let at = LayerId::new(want.image as u32, 0, 0);
+        let layer = open.bitmap.layer(at).ok_or_else(|| fail("its pixels are not there"))?;
         let (w, h) = (layer.canvas.width(), layer.canvas.height());
         if (w, h) != (info.width, info.height) {
             return Err(fail("this level has a smaller copy of it alone"));
         }
+        let tag = tag_text(&open.name);
+        if self.picture_has_layers(&tag, at) {
+            let carry = |d: &mut Document| d.carry(&want.moved, &want.stay, room, holds);
+            let (made, kept) = self.picture_as_if(&tag, at, carry).map_err(|e| fail(&e))?;
+            return Ok((Repainted::Layers(Box::new(made)), kept));
+        }
+        let layer = self.textures.open[&want.bitmap].bitmap.layer(at).ok_or_else(|| fail("its pixels are not there"))?;
         let done = carry(w, h, &layer.canvas.to_rgba(), &want.moved, &want.stay, room, holds).map_err(|e| fail(&e.to_string()))?;
-        Ok((done.rgba, done.kept))
+        Ok((Repainted::Flat(done.rgba), done.kept))
     }
 
     /// Reads what else of `tag`'s model wears its pictures, once for what is

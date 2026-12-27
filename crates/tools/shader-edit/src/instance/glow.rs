@@ -100,6 +100,31 @@ impl Glow {
         let bright = all.rev().max_by_key(|(_, l)| *l).map_or(0.0, first);
         [dark, bright]
     }
+
+    /// Whether `part` of it is another than it `was`. The colours of a glow
+    /// that has more or fewer of them now are other ones by how it swings.
+    pub fn differs(&self, was: &Glow, part: GlowPart) -> bool {
+        match part {
+            GlowPart::Colour(n) => {
+                let of = |g: &Glow| g.colours.get(n).map(|c| c & 0x00ff_ffff);
+                self.colours.len() == was.colours.len() && of(self) != of(was)
+            }
+            GlowPart::Swing => (self.swing, &self.by) != (was.swing, &was.by),
+            GlowPart::Seconds => match (self.seconds, was.seconds) {
+                (Some(now), Some(was)) => (now - was).abs() > 5e-4,
+                _ => false,
+            },
+        }
+    }
+}
+
+/// A part of how a material glows that is put back by itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum GlowPart {
+    /// One of [`Glow::colours`].
+    Colour(usize),
+    Swing,
+    Seconds,
 }
 
 /// One change of how a material glows.
@@ -183,6 +208,45 @@ impl ShaderTag {
             };
             let f = self.curve(n).ok()?;
             (!f.colour_stops().1.is_empty()).then_some((n, f))
+        })
+    }
+
+    /// The edits that put `part` of its glow back to what it `was`, to be
+    /// made as one; none when it is that. A swing that is another wave keeps
+    /// the colours and the time there are now. One that had stopped, or was a
+    /// curve of its own, comes back whole.
+    pub fn glow_back(&self, was: &ShaderTag, part: GlowPart) -> Result<Vec<Edit>> {
+        let (Some(now), Some(then)) = (self.glow(), was.glow()) else {
+            return refuse("this material had no colour of its own for a glow");
+        };
+        if !now.differs(&then, part) {
+            return Ok(Vec::new());
+        }
+        let at = match (part, then.curve) {
+            (GlowPart::Colour(n), _) => {
+                let rgb = then.colours[n] & 0x00ff_ffff;
+                return self.glow_edits(&GlowEdit::Colour { n, rgb });
+            }
+            (GlowPart::Seconds, _) => {
+                let to = then.seconds.map(GlowEdit::Seconds);
+                return to.map_or(Ok(Vec::new()), |to| self.glow_edits(&to));
+            }
+            (GlowPart::Swing, None) => return self.glow_edits(&GlowEdit::Swing(Swing::Still)),
+            (GlowPart::Swing, Some(at)) => at,
+        };
+        let waves = then.swing != Swing::Own && then.by.is_none();
+        if waves && now.colours.len() > 1 {
+            return self.glow_edits(&GlowEdit::Swing(then.swing));
+        }
+        let (function, by) = (was.curve(at)?.to_bytes(), was.driver(at)?);
+        Ok(match now.curve {
+            Some(curve) => vec![Edit::Curve { curve, function }, Edit::Drive { curve, by }],
+            None => vec![Edit::Animate {
+                slot: Slot::new(SlotKind::Colour, now.slot),
+                part: Part::Colour,
+                by,
+                function,
+            }],
         })
     }
 

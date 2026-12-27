@@ -6,13 +6,13 @@
 //! document of its own ([`super::pixels::Pixels::copy`]) whose lowest layer
 //! is what is made. That layer stays, and follows the full size: it is made
 //! again when the copy is opened and when the picture is saved. No open map
-//! shows a copy's paint. The build puts it there.
+//! shows a copy's paint. A paired game is sent it (`play::raw_sync`), and the
+//! build puts it in the level.
 //!
 //! A save of a picture writes the copies that have paint with it
 //! (`workspace::stored_picture`).
 
-use std::path::{Path, PathBuf};
-
+use ::workspace::picture_names::{COPIES as MOST, layer_files};
 use ::workspace::picture_output::smaller;
 use ::workspace::pixels::Doc;
 use ::workspace::stored_picture::{
@@ -25,13 +25,12 @@ use super::App;
 use super::into_package::package_dir;
 use super::new_asset::keep_words;
 use super::own_picture::OwnPicture;
-use super::pixels::{Draft, OnMap, file_name, kept, kind_words, tag_text};
+use super::picture_home::{Flat, PictureHome};
+use super::pixels::{Draft, OnMap, kept, kind_words, tag_text};
 
 /// Why a change to the lowest layer of a copy is not made.
 pub(super) const STAYS: &str =
     "what is made from the full size stays as it is: paint on a layer over it";
-/// The most smaller copies a picture has.
-const MOST: u32 = 12;
 
 /// The picture that the copy in front is made from.
 #[derive(Clone, Copy, Debug)]
@@ -56,15 +55,9 @@ impl Own {
     }
 }
 
-/// The name that the layers of copy `copy` of image `image` are kept under.
-fn copy_name(tag: &str, image: u32, copy: u32) -> String {
-    format!("{}.copy{copy}", file_name(tag, image))
-}
-
-/// Has the lowest layer of copy `doc` be `made`. Whether it was not. What was
-/// done before cannot be undone then, for its steps go back to another
-/// picture.
-fn follow(doc: &mut Doc, (w, h, rgba): &(u32, u32, Vec<u8>)) -> Result<bool, String> {
+/// Has the lowest layer of copy `doc` be `made`, now and in each of its
+/// steps: they are what was painted, whatever it is over. Whether it was not.
+fn follow(doc: &mut Doc, (w, h, rgba): &Flat) -> Result<bool, String> {
     let base = doc.layers().first().ok_or("the copy has no layers")?;
     let same = base
         .canvas()
@@ -72,16 +65,21 @@ fn follow(doc: &mut Doc, (w, h, rgba): &(u32, u32, Vec<u8>)) -> Result<bool, Str
     if same {
         return Ok(false);
     }
-    let (id, edited) = (base.id, doc.is_edited());
+    let id = base.id;
     let picture = doc.picture_mut();
     picture
-        .replace_and_resize(id, *w, *h, rgba)
+        .put_under(id, *w, *h, rgba)
         .map_err(|e| e.to_string())?;
-    picture.forget_history();
-    if edited {
-        picture.mark_unsaved();
-    }
     Ok(true)
+}
+
+/// A smaller copy with paint on it, as the running game is to have it.
+#[cfg(feature = "native")]
+pub(crate) struct PaintedCopy {
+    pub image: u32,
+    pub copy: u32,
+    pub size: [u32; 2],
+    pub rgba: Vec<u8>,
 }
 
 /// Whether the lowest layer of a copy is what it `was`, after an edit, and
@@ -107,19 +105,6 @@ pub(super) fn follows(was: &Doc, now: &Doc) -> bool {
 fn has_paint(doc: &Doc) -> bool {
     let layers = doc.layers();
     layers.len() > 1 || layers.iter().any(|n| n.mask.is_some() || !n.visible)
-}
-
-/// The files under `sources/` that `name`'s layers are in.
-fn layer_files(dir: &Path, name: &str) -> Vec<String> {
-    let Ok(all) = hostfs::read_dir(dir.join("sources")) else {
-        return Vec::new();
-    };
-    let names = all.filter_map(|f| f.ok()?.file_name().into_string().ok());
-    let own = names.filter(|f| {
-        f.strip_prefix(name)
-            .is_some_and(|rest| rest.starts_with('.'))
-    });
-    own.map(|f| format!("sources/{f}")).collect()
 }
 
 impl App {
@@ -166,6 +151,81 @@ impl App {
     /// `id`: its steps are its own.
     pub(super) fn copy_of_bitmap(&self, id: TagId) -> bool {
         self.pixels.copy > 0 && self.picture_on_map() == Some(id)
+    }
+
+    /// The smaller copies that are open and were worked on, with what they
+    /// are copies of.
+    #[cfg(feature = "native")]
+    fn copies_open(&self) -> impl Iterator<Item = (&str, LayerId, u32, &Doc)> {
+        let px = &self.pixels;
+        let front = px.tag.as_deref().zip(px.doc.as_ref());
+        let front = front.map(|(tag, doc)| (tag, px.at, px.copy, doc));
+        let others = px.drafts.iter();
+        let others = others.map(|((tag, at, copy), d)| (tag.as_str(), *at, *copy, &d.doc));
+        let copies = front.into_iter().chain(others);
+        copies.filter(|(_, at, copy, doc)| {
+            let worked_on = doc.is_edited() || doc.undo_len() + doc.redo_len() > 0;
+            *copy > 0 && (at.face, at.slice) == (0, 0) && worked_on
+        })
+    }
+
+    /// What tells [`App::painted_copies`] to be asked for again, beside the
+    /// open bitmaps.
+    #[cfg(feature = "native")]
+    pub(crate) fn copies_rev(&self) -> Vec<(&str, u32, u32, [u64; 3])> {
+        let each = self.copies_open().map(|(tag, at, copy, doc)| {
+            let steps = [doc.undo_len() as u64, doc.redo_len() as u64];
+            let made = doc.picture().steps_made();
+            (tag, at.image, copy, [made, steps[0], steps[1]])
+        });
+        let mut all: Vec<_> = each.collect();
+        all.sort_unstable();
+        all
+    }
+
+    /// The smaller copies of bitmap `id`'s pictures that are painted, over
+    /// what the open map's copy of each makes now. A stroke in progress is
+    /// not in them.
+    #[cfg(feature = "native")]
+    pub(crate) fn painted_copies(&self, id: TagId) -> Vec<PaintedCopy> {
+        let Some(open) = self.textures.open.get(&id) else {
+            return Vec::new();
+        };
+        let name = tag_text(&open.name);
+        let ours = self.copies_open().filter(|(tag, ..)| *tag == name);
+        let each = ours.filter_map(|(_, at, copy, doc)| {
+            let made = smaller(&open.bitmap.layer(at)?.canvas, copy);
+            let mut doc = doc.clone();
+            doc.picture_mut().cancel_stroke();
+            follow(&mut doc, &made).ok()?;
+            let rgba = doc.picture().composite_kept();
+            (rgba != made.2).then_some(PaintedCopy {
+                image: at.image,
+                copy,
+                size: [made.0, made.1],
+                rgba,
+            })
+        });
+        each.collect()
+    }
+
+    /// How many smaller copies of picture `at` of `tag` have paint of their
+    /// own, open or in the package it is kept in.
+    pub(super) fn copies_with_paint(&mut self, tag: &str, at: LayerId) -> usize {
+        let home = self.picture_home_of(tag, at);
+        let mut painted = 0;
+        for copy in 1..=MOST {
+            let has = match (self.pixels.find(tag, at, copy), &home) {
+                (Some((doc, _)), _) => has_paint(doc),
+                (None, Some(home)) => {
+                    let kept = home.copy(copy, None).ok().flatten();
+                    kept.is_some_and(|doc| has_paint(&doc))
+                }
+                (None, None) => false,
+            };
+            painted += usize::from(has);
+        }
+        painted
     }
 
     /// The full size of the picture in front.
@@ -264,7 +324,8 @@ impl App {
             return Err("a stroke is being painted: finish it first".into());
         }
         if now > 0 {
-            self.picture_open(&tag, at, None)?;
+            let from = self.picture_package(&tag, at);
+            self.picture_open(&tag, at, from.as_deref())?;
         }
         if copy == 0 {
             return Ok(());
@@ -300,7 +361,11 @@ impl App {
             follow(&mut d.doc, &made)?;
             None
         } else {
-            let doc = match self.copy_saved(&tag, at, copy)? {
+            let saved = match self.picture_home_of(&tag, at) {
+                Some(home) => home.copy(copy, Some(&made))?,
+                None => None,
+            };
+            let doc = match saved {
                 Some(mut doc) => {
                     // The package has it over another picture.
                     if follow(&mut doc, &made)? && !edited {
@@ -336,66 +401,55 @@ impl App {
         Ok(())
     }
 
-    /// Copy `copy` of picture `at` of `tag` as a package has it.
-    fn copy_saved(&self, tag: &str, at: LayerId, copy: u32) -> Result<Option<Doc>, String> {
-        if (at.face, at.slice) != (0, 0) {
-            return Ok(None);
-        }
-        let own = self
-            .pixels
-            .own
-            .as_ref()
-            .and_then(|_| self.own_picture_of(tag));
-        let package = own.map(|own| own.package).or_else(|| self.edit_target());
-        let Some(dir) = package.and_then(|p| package_dir(&self.data_root(), &p).ok()) else {
-            return Ok(None);
-        };
-        let read = |p: &str| hostfs::read(dir.join(p)).ok();
-        Doc::load(&copy_name(tag, at.image, copy), &read)
-    }
-
     /// The files of the smaller copies of `flat`, which is picture `at` of
-    /// `tag` and is written to `png`: its copies up to `all` that have paint
-    /// are what the game is built from too. `dir` is the package they go to
-    /// and are read from.
+    /// `tag` and goes `to` a package: its copies up to `all` that have paint
+    /// are what the game is built from too. One that is not open is as the
+    /// first of `from` that has it does.
     fn copy_files(
         &mut self,
         tag: &str,
         at: LayerId,
-        dir: Option<&Path>,
-        png: &str,
+        from: &[PictureHome],
+        to: &PictureHome,
         flat: &Canvas,
         all: u32,
     ) -> Result<Files, String> {
         let mut out = Files::default();
-        let read = |p: &str| hostfs::read(dir?.join(p)).ok();
+        let moves = from.iter().any(|f| !f.is_at(to));
+        let is_new = !from.iter().any(|f| f.is_at(to));
         for copy in 1..=MOST {
-            let name = copy_name(tag, at.image, copy);
-            let open = self.pixels.find(tag, at, copy).map(|(d, _)| d.clone());
+            let name = format!("{}.copy{copy}", to.home.name);
+            let mut doc = self.pixels.find(tag, at, copy).map(|(d, _)| d.clone());
             let built = copy < all;
-            let file = copy_file(png, copy);
-            let doc = match open {
-                Some(doc) => Some(doc),
-                None if built => Doc::load(&name, &read)?,
-                None => None,
-            };
+            let made = built.then(|| smaller(flat, copy));
+            let file = copy_file(&to.home.png, copy);
+            if doc.is_none() && (built || moves) {
+                for home in from {
+                    doc = home.copy(copy, made.as_ref())?;
+                    if doc.is_some() {
+                        break;
+                    }
+                }
+            }
             let Some(mut doc) = doc else {
+                if is_new {
+                    out.gone.push(file);
+                    out.gone.extend(layer_files(&to.dir, &name));
+                }
                 continue;
             };
             let mut painted = false;
-            if built {
-                let made = smaller(flat, copy);
-                follow(&mut doc, &made)?;
+            if let Some(made) = &made {
+                follow(&mut doc, made)?;
                 painted = doc.picture().composite_kept() != made.2;
             }
             if !has_paint(&doc) {
                 out.gone.push(file);
-                out.gone
-                    .extend(dir.map(|d| layer_files(d, &name)).unwrap_or_default());
+                out.gone.extend(layer_files(&to.dir, &name));
                 continue;
             }
             // The PNG is the first, and the layers are after it.
-            let files = doc.files(&name)?.into_iter();
+            let files = doc.files_of(&name, tag)?.into_iter();
             if painted {
                 out.write.extend(
                     files
@@ -420,19 +474,17 @@ impl App {
         }
     }
 
-    /// What goes beside `png`, the picture `at` of a level's bitmap `tag` as
-    /// `flat` is, in `package` (the write target by default): its painted
-    /// copies, and the format that was asked for.
+    /// What goes beside picture `at` of a level's bitmap `tag` as `flat` is,
+    /// where it goes `to`: its painted copies, and the format that was asked
+    /// for. What is not open is as it is in `from`.
     pub(super) fn patch_files(
         &mut self,
-        package: Option<&str>,
         tag: &str,
         at: LayerId,
-        png: &str,
+        from: &[PictureHome],
+        to: &PictureHome,
         flat: &Canvas,
     ) -> Result<Files, String> {
-        let dir: Option<PathBuf> =
-            package_dir(&self.data_root(), &self.patch_package(package)).ok();
         let open = self
             .textures
             .open
@@ -447,9 +499,18 @@ impl App {
         // Asked for and taken back, it is as it was.
         let back = id.is_some_and(|id| self.textures.asked.contains(&(id, at.image as usize)));
         let all = self.copies_of(id, None, at, (flat.width(), flat.height()));
-        let mut files = self.copy_files(tag, at, dir.as_deref(), png, flat, all)?;
-        let settings = settings_file(png);
+        let mut files = self.copy_files(tag, at, from, to, flat, all)?;
+        let settings = settings_file(&to.home.png);
+        // Kept where it goes the way it was kept where it was.
+        let first = from.first().filter(|f| !f.item && !f.is_at(to) && !back);
+        let kept = first.and_then(|f| hostfs::read(f.dir.join(settings_file(&f.home.png))).ok());
         match asked {
+            None if kept.is_some() => {
+                files
+                    .write
+                    .extend(kept.map(|text| (settings.clone(), text)));
+                files.inputs.insert(0, settings);
+            }
             Some(format) if Some(format) != was => {
                 let stored = Stored {
                     format: Some(format),
@@ -562,7 +623,15 @@ impl App {
         let dir = package_dir(&self.data_root(), &own.package).map_err(|e| keep_words(&e))?;
         let flat = Canvas::from_rgba(w, h, &rgba).map_err(|e| e.to_string())?;
         let all = self.copies_of(None, Some(now), at, (w, h));
-        let mut files = self.copy_files(&own.tag, at, Some(&dir), &own.source, &flat, all)?;
+        let to = self.own_picture_goes(&own)?;
+        let from: Vec<PictureHome> = self.picture_home_of(&own.tag, at).into_iter().collect();
+        let mut files = self.copy_files(&own.tag, at, &from, &to, &flat, all)?;
+        if !from.iter().any(|f| f.home.ours) && !files.write.is_empty() {
+            // The copies' layers are found by the picture's own.
+            let doc = Doc::new(w, h, rgba)?;
+            let layers = doc.files_of(&to.home.name, &own.tag)?;
+            files.write.extend(layers.into_iter().skip(1));
+        }
         let settings = settings_file(&own.source);
         match said {
             Some(said) => {
@@ -574,6 +643,7 @@ impl App {
             None => files.gone.push(settings),
         }
         keep(&dir, own.index()?, files).map_err(|e| e.to_string())?;
+        self.pixels.homes.insert((own.tag.clone(), at), to);
         self.pixels.own = Some(Own::new(Ok(said)));
         self.packages_changed();
         self.refresh_package_document();
@@ -585,11 +655,11 @@ impl App {
     }
 
     /// What a save of picture `own`, which is `flat` now, writes beside its
-    /// own files.
+    /// own files, which go `to` its package.
     pub(super) fn own_files(
         &mut self,
         own: &OwnPicture,
-        dir: &Path,
+        to: &PictureHome,
         flat: &Canvas,
     ) -> Result<Files, String> {
         let size = [flat.width(), flat.height()];
@@ -599,7 +669,8 @@ impl App {
         stored.suits(size)?;
         let at = LayerId::default();
         let all = self.copies_of(None, Some(stored), at, (size[0], size[1]));
-        let mut files = self.copy_files(&own.tag, at, Some(dir), &own.source, flat, all)?;
+        let from: Vec<PictureHome> = self.picture_home_of(&own.tag, at).into_iter().collect();
+        let mut files = self.copy_files(&own.tag, at, &from, to, flat, all)?;
         if said.is_some() {
             files.inputs.insert(0, settings_file(&own.source));
         }

@@ -190,7 +190,7 @@ was opened from, or the first of what is shown.
 | Paint on | **Colour**, **Glow** or **Bumps**: those the material has, when it has more than one. ⇧C, ⇧G and ⇧B. The other picture comes in the same tab, on the same thing, seen from the same place; what is painted on each stays, and Undo is each picture's own |
 | Over the colour | A glow picture is only grey: white glows, black does not. **See** starts on it in the glow's own colour at its brightest, over the colour picture, dimmed. The colour that is picked up and painted is the grey one |
 | Into the bumps | Paint on a picture of bumps is how far a place stands out: white stands out, black sinks in, and grey and even paint leave the bumps as they are. Its layers say **Pressed in**, and a layer's menu turns that off for one that holds directions of its own. What the copy brush and Smooth put down is always that. It is the same with the bumps opened alone |
-| Press into Bumps too | In the brush's options while its colour or glow is painted. What a stroke covers sinks in on a layer **Pressed in** of the bumps when it ends, as deep as the stroke is strong (`app/picture_press.rs`). Undo takes both off, unless more was done to the bumps since. Bumps that repeat another number of times over the thing can't take it, and it says so |
+| Press into Bumps too | In the brush's options while its colour or glow is painted. What a stroke covers sinks in on a layer **Pressed in** of the bumps when it ends, as deep as the stroke is strong (`app/picture_press.rs`). Undo takes both off, unless more was done to the bumps since. Bumps that repeat another number of times over the thing can't take it, and it says so. On a page with no room for its words it is a tool beside **Size**, as **The piece** is |
 | The colours in hand | White and black for a glow and for bumps, and the two that were chosen for what has colour |
 | In the status bar | "1 layer of yours on Glow, 3 on Colour" |
 
@@ -208,6 +208,14 @@ Two bands under the layers have the rest of it (`glows.rs`).
 These are the material's own, a step each in its Undo, and everything with the
 material has them. A glow whose material has no colour for it glows in the
 picture's own colours, and says so.
+
+The square at the end of a row here and in **Under it** is filled when the
+value is not what it was: as the material is saved, or as the disc has it where
+a package changes it (`App::shader_before`). It is gold for a value the open
+level alone has. A press on it puts that one value back, as a step, and it can
+be dragged to another row. **Swings** put back to another wave keeps the
+colours and the time there are now; a glow that was stopped gets its whole
+curve back (`ShaderTag::glow_back`).
 
 **Under it** has the material's other pictures, by what each is to it:
 Colour, Glow, Bumps, Detail, Shine. Open has one that can be painted in front
@@ -331,9 +339,9 @@ full size  ── made ──▶  copy 2  ── what is painted on it goes over
 | | |
 |---|---|
 | As it is made | The lowest layer of a copy. Nothing paints it, and it is made again when the full size changes |
-| Undo | A copy's steps are its own. They are gone once the full size was changed, for they were over another picture |
-| Save | Writes the picture and every copy that has paint, whichever is in front |
-| In the game | A copy's paint is there once the level is built. The running game shows the full size's alone |
+| Undo | A copy's steps are its own, and stay when the full size changes: each is what was painted, over the picture as it is made now |
+| Save | Writes the picture and every copy that has paint, whichever is in front. Into another package, the ones that were never opened go along |
+| In the game | The running game has a copy's paint as it has the full size's, where the level's picture has that copy. The level in Studio shows the full size alone |
 | Written out | What is in front, a copy as it is painted |
 
 A picture that a package adds says how it is kept, in the Picture band:

@@ -65,14 +65,43 @@ fn id_of(doc: &TagDoc, target: &Target) -> Result<u32, String> {
         .ok_or_else(|| format!("this map has no {name}: bring the tag into the map first"))
 }
 
+/// Which state of a tag is read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum State {
+    /// With the draft's edits.
+    Now,
+    /// As it is saved.
+    Saved,
+    /// As the disc has it, under what the packages change.
+    Disc,
+}
+
+impl State {
+    fn read(self, doc: &TagDoc, tag: TagId, address: u32, len: u32) -> Option<Vec<u8>> {
+        match self {
+            Self::Now => doc.read(tag, address, len),
+            Self::Saved => doc.read_source(tag, address, len).map(<[u8]>::to_vec),
+            Self::Disc => doc.read_disc(tag, address, len),
+        }
+    }
+}
+
 /// The tag `tag` through its definition, with the draft's edits. Names and
 /// references read as text, as a loose tag has them.
 fn record(doc: &TagDoc, tag: TagId) -> Result<(&'static StructDef, Record), String> {
+    record_in(doc, tag, State::Now)
+}
+
+fn record_in(
+    doc: &TagDoc,
+    tag: TagId,
+    state: State,
+) -> Result<(&'static StructDef, Record), String> {
     let entry = doc.tag(tag).ok_or("no such tag")?;
     let def = definition(entry.group)?;
     let len = def.root_len(entry.format);
-    let bytes = doc
-        .read(tag, entry.address, len)
+    let bytes = state
+        .read(doc, tag, entry.address, len)
         .filter(|_| entry.address != 0)
         .ok_or_else(|| {
             format!(
@@ -81,7 +110,7 @@ fn record(doc: &TagDoc, tag: TagId) -> Result<(&'static StructDef, Record), Stri
             )
         })?;
     let mut rec = defs::from_built(def, &Block::new(bytes)).map_err(|e| e.to_string())?;
-    fill(doc, tag, def, &mut rec, "")?;
+    fill(doc, tag, state, def, &mut rec, "")?;
     Ok((def, rec))
 }
 
@@ -90,6 +119,7 @@ fn record(doc: &TagDoc, tag: TagId) -> Result<(&'static StructDef, Record), Stri
 fn fill(
     doc: &TagDoc,
     tag: TagId,
+    state: State,
     def: &StructDef,
     rec: &mut Record,
     path: &str,
@@ -97,25 +127,25 @@ fn fill(
     for (f, (name, v)) in def.fields.iter().zip(&mut rec.fields) {
         let here = || join(path, name);
         match (&f.kind, &mut *v) {
-            (Kind::Struct(s), Val::Struct(r)) => fill(doc, tag, s, r, &here())?,
+            (Kind::Struct(s), Val::Struct(r)) => fill(doc, tag, state, s, r, &here())?,
             (Kind::Block(child), Val::Unresolved { count, address }) => {
                 let len = count.checked_mul(child.size);
                 if *address == 0 {
                     // A count of nothing, which some tags have: it stays.
                     continue;
                 }
-                let Some(bytes) = len.and_then(|len| doc.read(tag, *address, len)) else {
+                let Some(bytes) = len.and_then(|len| state.read(doc, tag, *address, len)) else {
                     return Err(format!("{}: the list is outside the tag's data", here()));
                 };
                 let mut rows = defs::from_built_array(child, &Block::new(bytes), *count)
                     .map_err(|e| e.to_string())?;
                 for (i, r) in rows.iter_mut().enumerate() {
-                    fill(doc, tag, child, r, &format!("{}[{i}]", here()))?;
+                    fill(doc, tag, state, child, r, &format!("{}[{i}]", here()))?;
                 }
                 *v = Val::Block(rows);
             }
             (Kind::Data { .. }, Val::Unresolved { count, address }) => {
-                let bytes = doc.read(tag, *address, *count);
+                let bytes = state.read(doc, tag, *address, *count);
                 *v =
                     Val::Data(bytes.ok_or_else(|| {
                         format!("{}: the data is outside the tag's data", here())
@@ -169,7 +199,12 @@ fn join(path: &str, name: &str) -> String {
 
 /// The tag as the draft has it, as a loose tag.
 pub(crate) fn loose(doc: &TagDoc, tag: TagId) -> Result<LooseTag, String> {
-    let (def, rec) = record(doc, tag)?;
+    loose_in(doc, tag, State::Now)
+}
+
+/// The tag as it is in `state`, as a loose tag.
+pub(crate) fn loose_in(doc: &TagDoc, tag: TagId, state: State) -> Result<LooseTag, String> {
+    let (def, rec) = record_in(doc, tag, state)?;
     let entry = doc.tag(tag).ok_or("no such tag")?;
     let key = TagKey::new(entry.group, entry.name.clone());
     defs::encode_as(def, key, &rec, Region::Metadata, entry.format).map_err(|e| e.to_string())
@@ -418,7 +453,7 @@ fn list(
             Some(i) => &have[*i],
             None => {
                 let mut r = defs::from_built_array(child, &blank, 1).map_err(|e| e.to_string())?;
-                fill(doc, tag, child, &mut r[0], &here)?;
+                fill(doc, tag, State::Now, child, &mut r[0], &here)?;
                 made = r;
                 &made[0]
             }

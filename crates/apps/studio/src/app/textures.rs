@@ -37,7 +37,7 @@ use assets::encode::{Dirty, PixelRect, Planes, Span};
 use assets::write::{Class, Edit, Reshape, plan_image};
 use bitmap_edit::{
     Applied, Bitmap, BitmapOp, Brush, Canvas, Channels, LayerId, Rect, decode_png,
-    encode_png, place, resample,
+    encode_png, place, resample, resample_part,
 };
 use map::TagId;
 use scenario_edit::{GeometryChanges, MapSource as EditSource, MovedRaw, RawAppend, RawPatch, TagMove};
@@ -45,6 +45,7 @@ use tags::bitmap_grow::{self, IMAGE_LEN, Parts, Sequence, SpriteView};
 use tags::{PixelFormat, TagData};
 
 use super::{App, tag_api};
+use super::model_view::wrap_paint::{Repaint, Repainted};
 use super::modeling::ModelAction;
 use super::side_reads::{Kind, Then, Want};
 use super::texture_editor::Clip;
@@ -1123,10 +1124,9 @@ impl App {
                 continue;
             }
             for info in &open.images {
-                let reshape = self.textures.wanted(tag, info.index);
-                let full = self.textures.at_its_size(tag, info.index);
+                let how = self.as_asked(open, info.index);
                 let image_at = open.images_at + IMAGE_LEN as u32 * info.index as u32;
-                match plan_for(open, info, full, reshape, image_at, table.as_ref(), &mut files) {
+                match plan_for(open, info, how, image_at, table.as_ref(), &mut files) {
                     Ok(None) => {}
                     Ok(Some(plan)) => {
                         c.raw_patches.extend(plan.raw.into_iter().map(|w| RawPatch {
@@ -1193,6 +1193,15 @@ impl App {
         out
     }
 
+    /// How the save is to write image `image` of `open`.
+    fn as_asked<'a>(&'a self, open: &OpenBitmap, image: usize) -> AsAsked<'a> {
+        AsAsked {
+            full: self.textures.at_its_size(open.tag, image),
+            reshape: self.textures.wanted(open.tag, image),
+            apart: self.alpha_apart(&open.name, open.tag, image),
+        }
+    }
+
     /// The write of a bitmap that gained images or sequences: the whole
     /// tag laid out again (`tags::bitmap_grow`) with every image's record
     /// writes made in the copy and its new pixel blocks pointed from it,
@@ -1215,10 +1224,9 @@ impl App {
         let mut raw = Vec::new();
         let mut patches = Vec::new();
         for info in &open.images {
-            let reshape = self.textures.wanted(open.tag, info.index);
-            let full = self.textures.at_its_size(open.tag, info.index);
+            let how = self.as_asked(open, info.index);
             let image_at = layout.images_at + IMAGE_LEN as u32 * info.index as u32;
-            let Some(plan) = plan_for(open, info, full, reshape, image_at, table, files)? else {
+            let Some(plan) = plan_for(open, info, how, image_at, table, files)? else {
                 continue;
             };
             patches.extend(plan.raw.into_iter().map(|w| RawPatch {
@@ -1280,7 +1288,7 @@ impl App {
             ));
         }
         let src = info.source.as_ref().ok_or("the image has no record")?;
-        let (data, depth) = plane_data(open, info, None, None)?;
+        let (data, depth) = plane_data(open, info, AsAsked::default())?;
         let refs: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
         let planes = Planes {
             width: u32::from(src.dimensions[0]),
@@ -1335,8 +1343,8 @@ impl App {
             height: h,
             format: current,
         };
-        let full = self.textures.at_its_size(tag, image);
-        let (data, depth) = plane_data(open, info, full, Some(to))?;
+        let how = AsAsked { reshape: Some(to), ..self.as_asked(open, image) };
+        let (data, depth) = plane_data(open, info, how)?;
         let refs: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
         Ok(assets::write::suggest_format(
             &Planes {
@@ -1459,19 +1467,33 @@ impl App {
 
     /// Puts pictures repainted with step `serial` of a model's meshes into
     /// their bitmaps, which are open: a part of that step.
-    pub(super) fn repaint_with(&mut self, serial: u64, pictures: Vec<(TagId, LayerId, Vec<u8>)>) -> Result<(), String> {
-        for (tag, layer, rgba) in pictures {
-            let applied = self.open_mut(tag)?.bitmap.repaint(layer, &rgba).map_err(|e| e.to_string())?;
-            if !applied.dirty.is_empty() {
-                self.textures.history.push(Step { serial, kind: EditKind::Pixels(tag) });
-                self.textures.redo.clear();
-                let with = self.textures.carried.entry(serial).or_default();
-                if !with.contains(&tag) {
-                    with.push(tag);
+    pub(super) fn repaint_with(&mut self, serial: u64, pictures: Repaint) -> Result<(), String> {
+        for (tag, layer, made) in pictures {
+            let from = self.textures.history.len();
+            match made {
+                Repainted::Flat(rgba) => {
+                    let applied = self.open_mut(tag)?.bitmap.repaint(layer, &rgba).map_err(|e| e.to_string())?;
+                    if !applied.dirty.is_empty() {
+                        self.textures.history.push(Step { serial, kind: EditKind::Pixels(tag) });
+                        self.textures.redo.clear();
+                        self.textures.last = Some((tag, applied));
+                    }
                 }
-                self.textures.last = Some((tag, applied));
-                self.textures.preview.take_if(|(t, _)| *t == tag);
+                Repainted::Layers(made) => {
+                    let name = super::pixels::tag_text(&self.open_mut(tag)?.name);
+                    self.picture_become(&name, layer, *made)?;
+                }
             }
+            let steps = self.textures.history.get_mut(from..).unwrap_or_default();
+            if steps.is_empty() {
+                continue;
+            }
+            steps.iter_mut().for_each(|s| s.serial = serial);
+            let with = self.textures.carried.entry(serial).or_default();
+            if !with.contains(&tag) {
+                with.push(tag);
+            }
+            self.textures.preview.take_if(|(t, _)| *t == tag);
         }
         Ok(())
     }
@@ -2437,15 +2459,26 @@ pub(crate) fn tight_changes(l: &bitmap_edit::Layer) -> Vec<Rect> {
     out
 }
 
+/// How an image is written.
+#[derive(Clone, Copy, Default)]
+pub(super) struct AsAsked<'a> {
+    /// A flat image as it is painted, at a size of its own.
+    full: Option<&'a bitmap_edit::Canvas>,
+    /// Another size or format than the stored ones.
+    reshape: Option<Reshape>,
+    /// Its alpha is a channel of its own, which weighs no colour when the
+    /// size is another ([`App::alpha_apart`]).
+    apart: bool,
+}
+
 /// An image's layers as RGBA planes in `(face, slice)` order, resampled to
-/// the new size when `reshape` has one, and the volume depth. `full` is a
-/// flat image as it is painted, at a size of its own.
+/// the new size when `how` has one, and the volume depth.
 pub(super) fn plane_data(
     open: &OpenBitmap,
     info: &ImageInfo,
-    full: Option<&bitmap_edit::Canvas>,
-    reshape: Option<Reshape>,
+    how: AsAsked<'_>,
 ) -> Result<(Vec<Vec<u8>>, u32), String> {
+    let AsAsked { full, reshape, apart } = how;
     let src = info.source.as_ref().ok_or("the image has no record")?;
     let mut layers: Vec<&bitmap_edit::Layer> = info
         .layers
@@ -2462,13 +2495,12 @@ pub(super) fn plane_data(
     let full = full.filter(|_| reshape.is_some() && layers.len() == 1);
     for l in layers {
         let canvas = full.unwrap_or(&l.canvas);
-        let (lw, lh) = (canvas.width(), canvas.height());
-        let rgba = canvas.to_rgba();
         data.push(match reshape {
-            Some(r) if (r.width, r.height) != (lw, lh) => {
-                resample(&rgba, lw, lh, r.width, r.height).map_err(|e| e.to_string())?
+            Some(r) => {
+                let made = resample_part(canvas, canvas.bounds(), (r.width, r.height), apart);
+                made.map_err(|e| e.to_string())?.1
             }
-            _ => rgba,
+            None => canvas.to_rgba(),
         });
     }
     Ok((data, depth))
@@ -2481,8 +2513,7 @@ pub(super) fn plane_data(
 fn plan_for(
     open: &OpenBitmap,
     info: &ImageInfo,
-    full: Option<&bitmap_edit::Canvas>,
-    reshape: Option<Reshape>,
+    how: AsAsked<'_>,
     image_at: u32,
     table: Option<&BumpTable>,
     files: &mut assets::ResourceFiles,
@@ -2493,7 +2524,7 @@ fn plan_for(
         .filter_map(|id| open.bitmap.layer(*id))
         .collect();
     let src = info.source.as_ref().ok_or("the image has no record")?;
-    let reshape = match (reshape, &info.added) {
+    let reshape = match (how.reshape, &info.added) {
         (None, Some(_)) => Some(Reshape {
             width: u32::from(src.dimensions[0]),
             height: u32::from(src.dimensions[1]),
@@ -2507,7 +2538,7 @@ fn plan_for(
     if let Some(why) = info.locked.as_ref().or(info.error.as_ref()) {
         return Err(format!("image {}: not written: {why}", info.index));
     }
-    let (data, depth) = plane_data(open, info, full, reshape)?;
+    let (data, depth) = plane_data(open, info, AsAsked { reshape, ..how })?;
     let refs: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
     let (width, height) = reshape.map_or(
         (u32::from(src.dimensions[0]), u32::from(src.dimensions[1])),

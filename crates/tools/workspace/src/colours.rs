@@ -19,6 +19,7 @@ use crate::assets::NO_TREE;
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::edits::parse_key;
+use crate::far_copies::{self, Far};
 use crate::stored_colours;
 
 /// What a colours document's file name ends in.
@@ -31,12 +32,7 @@ const BITM: FourCC = FourCC(*b"bitm");
 const IMAGES: u32 = 0x44;
 const IMAGE_LEN: usize = 0x74;
 const LOD_POINTERS: usize = 0x1c;
-/// An image's place in the map's region of small far copies, and its length.
-const FAR: usize = 0x60;
-/// Every copy in that region is at a multiple of this.
-const FAR_ALIGN: usize = 0x80;
-/// A map's header: where that region is, and its length.
-const FAR_REGION: usize = 0x158;
+
 
 /// The package path of the colours of `map`.
 pub fn file(map: &str) -> String {
@@ -201,56 +197,6 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
     Ok(())
 }
 
-/// The map's region of small copies for far away, once it is read. A new
-/// copy goes after the ones there: two pictures may share one.
-#[derive(Default)]
-struct Far {
-    bytes: Option<Vec<u8>>,
-    changed: bool,
-}
-
-impl Far {
-    /// The copy of `len` bytes at `from`.
-    fn copy(&mut self, cx: &Cx<'_>, from: u32, len: u32) -> Result<Vec<u8>, String> {
-        if self.bytes.is_none() {
-            self.bytes = Some(match (cx.set.low_detail, &cx.set.pinned) {
-                (Some(id), _) => cx.set.raw.get(id.0).ok_or("the map's far copies are gone")?.bytes.clone(),
-                (None, Some(pin)) => {
-                    let place: Vec<u32> = pin.header[FAR_REGION..FAR_REGION + 8]
-                        .chunks_exact(4)
-                        .map(|b| u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-                        .collect();
-                    cx.read_prefix(u64::from(place[0]), place[1] as usize)?
-                }
-                (None, None) => Vec::new(),
-            });
-        }
-        let range = from as usize..from as usize + len as usize;
-        let bytes = self.bytes.as_ref().and_then(|b| b.get(range));
-        bytes.map(<[u8]>::to_vec).ok_or_else(|| "its copy for far away is not in the map".to_owned())
-    }
-
-    /// Lays `copy` after the others and answers where.
-    fn lay(&mut self, copy: &[u8]) -> u32 {
-        let all = self.bytes.get_or_insert_default();
-        all.resize(all.len().next_multiple_of(FAR_ALIGN), 0);
-        let at = all.len() as u32;
-        all.extend_from_slice(copy);
-        self.changed = true;
-        at
-    }
-
-    fn put_back(self, cx: &mut Cx<'_>) {
-        let Some(bytes) = self.bytes.filter(|_| self.changed) else {
-            return;
-        };
-        match cx.set.low_detail.and_then(|id| cx.set.raw.get_mut(id.0)) {
-            Some(raw) => raw.bytes = bytes,
-            None => cx.set.low_detail = Some(cx.set.add_raw(bytes, tag_repo_build::build::RAW_ALIGN)),
-        }
-    }
-}
-
 /// Recolour every image of the picture `id`, each size as it is kept.
 fn picture(cx: &mut Cx<'_>, id: TagId, key: &TagKey, how: &Recolour, far: &mut Far) -> Result<(), String> {
     cx.touch(id)?;
@@ -265,13 +211,12 @@ fn picture(cx: &mut Cx<'_>, id: TagId, key: &TagKey, how: &Recolour, far: &mut F
     });
     let images = images.ok_or("it has no images")?;
     images.share = None;
-    let word = |b: &[u8], at: usize| u32::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3]]);
     let mut made: Vec<(RawRef, u32, RawRef)> = Vec::new();
     for n in 0..images.bytes.len() / IMAGE_LEN {
         let from = n * IMAGE_LEN;
         let record = &images.bytes[from..from + IMAGE_LEN];
         let (image, sizes) = crate::bitmap_images::image_of(record)?;
-        let (far_at, far_len) = (word(record, FAR), word(record, FAR + 4));
+        let small = far_copies::place(record);
         if let Some(why) = stored_colours::refusal(image.format) {
             return Err(why.to_owned());
         }
@@ -295,11 +240,12 @@ fn picture(cx: &mut Cx<'_>, id: TagId, key: &TagKey, how: &Recolour, far: &mut F
             };
             set_raw(images, at, new);
         }
-        if far_len > 0 {
-            let mut copy = far.copy(cx, far_at, far_len)?;
+        if let Some((at, len)) = small {
+            let mut copy = far.copy(cx, at, len)?;
             stored_colours::recolour(image.format, &mut copy, how)?;
-            let at = far.lay(&copy);
-            images.bytes[from + FAR..from + FAR + 4].copy_from_slice(&at.to_le_bytes());
+            let at = far.lay(cx, &copy)?;
+            let place = from + far_copies::RECORD.start;
+            images.bytes[place..place + 4].copy_from_slice(&at.to_le_bytes());
         }
     }
     if made.is_empty() {

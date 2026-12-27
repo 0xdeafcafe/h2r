@@ -77,6 +77,23 @@ fn a_tag_written_as_it_was_changes_nothing() {
     assert_eq!((app.tags.undo_len(), app.tags.patches()), (0, Vec::new()));
 }
 
+/// What a tag was is read whole, its lists where they were.
+#[test]
+fn a_tag_is_read_as_it_was_saved_beside_what_it_is() {
+    let t = Temp::new("before");
+    let mut app = open(&t.0);
+    let tag = find(&app, r"effe:invented\burst");
+    let was = app.loose_tag(tag).unwrap();
+    edit(&mut app, tag, &[Edit::MoveEvent { event: 0, to: 1 }]);
+    let def = definition(was.key.group).unwrap();
+    let same = |a: &LooseTag, b: &LooseTag| defs::diff(def, &decoded(a), &decoded(b)).is_empty();
+    assert!(!same(&was, &app.loose_tag(tag).unwrap()));
+    for state in [State::Saved, State::Disc] {
+        let before = loose_in(&app.tags, tag, state).unwrap();
+        assert!(same(&was, &before), "{state:?}");
+    }
+}
+
 /// The game has tags no longer than their root: they are edited as any other,
 /// and have none of what only a tag from another game has.
 #[test]

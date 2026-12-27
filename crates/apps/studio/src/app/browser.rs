@@ -171,6 +171,7 @@ pub mod path_tool;
 pub mod patch_store;
 pub mod picture_copies;
 pub mod picture_files;
+mod picture_home;
 pub mod picture_lacks;
 pub mod picture_levels;
 pub(crate) mod picture_material;

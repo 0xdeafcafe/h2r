@@ -387,8 +387,11 @@ fn replaces_and_was_are_refused_by_kind_and_shape() {
             "{kind:?}"
         );
     }
-    // `was` on anything but a delta.
-    for kind in [Kind::Tag, Kind::Edits, Kind::Model] {
+    // `was` on anything but a delta and a picture over the map's.
+    let mut m = invention();
+    (m.items[2].kind, m.items[2].like) = (Kind::Bitmap, Some(0));
+    assert_eq!(m.validate(), Ok(()));
+    for kind in [Kind::Tag, Kind::Edits, Kind::Model, Kind::Bitmap] {
         assert_eq!(
             err(&|m| m.items[2].kind = kind),
             ManifestError::Was { index: 2, kind },

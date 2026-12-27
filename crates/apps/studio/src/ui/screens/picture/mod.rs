@@ -828,15 +828,17 @@ impl Screen for Picture {
         let two = open && self.view != View::Make;
         let sides = if two { tabs::switch_width(ui, &SIDES) + bar::GAP } else { 0.0 };
         let right = see + bar::GAP + sides + tabs::switch_width(ui, views);
-        bar::tools(ui, "picture-more", cx.room[0], right, |end, _| match end {
+        bar::tools(ui, "picture-more", cx.room[0], right, |end, room| match end {
             bar::End::Left => {
+                let from = ui.cursor_screen_pos()[0];
                 if two && let Some(made) = &self.made {
                     self.turn = tools::paint_on(ui, made).or(self.turn);
                 }
                 let off = self.holds().map(str::to_owned);
                 let press = self.made.as_deref().and_then(Material::presses).map(Result::err);
                 let press = press.filter(|_| cx.app.pixels.copy == 0);
-                tools::options(ui, cx.app, &mut self.hand, press, off.as_deref());
+                let room = room - (ui.cursor_screen_pos()[0] - from);
+                tools::options(ui, cx.app, &mut self.hand, press, off.as_deref(), room);
             }
             bar::End::Right => {
                 if open {

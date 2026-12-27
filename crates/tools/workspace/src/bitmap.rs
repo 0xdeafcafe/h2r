@@ -12,7 +12,8 @@
 //! patch ([`crate::patches`]). It takes the place of that image of the tag,
 //! in the image's own format while that holds what was painted, at the
 //! picture's size and with the mips the image had. The small picture the map
-//! may keep of it for far away is the old one's, so the image has none after.
+//! may keep of it for far away is made from the new one
+//! ([`crate::far_copies`]).
 use std::io::Cursor;
 
 use map::build::{Block, FixupKind, RawRef};
@@ -24,16 +25,16 @@ use tags::rgba_bitmap::{FORMAT_ARGB8888, HEADER_LEN, IMAGE_LEN, Template, instal
 use crate::build::{Cx, Failure};
 use crate::builders::Job;
 use crate::colours::set_raw;
+use crate::far_copies::Small;
 use crate::picture_output::{Output, Painted, write_flat};
 use crate::stored_picture::{SUFFIX, Stored, copy_of, shape, with_planes};
 
 const BITM: FourCC = FourCC(*b"bitm");
 /// The images block of the header; where an image's pixels are and how many
-/// bytes, a word for each of three sizes; and its small picture for far away.
+/// bytes, a word for each of three sizes.
 const IMAGES: u32 = 0x44;
 const LOD_POINTERS: usize = 0x1c;
 const LOD_SIZES: usize = 0x34;
-const LOW_DETAIL: std::ops::Range<usize> = tags::bitmap_grow::at::LOW_DETAIL;
 
 /// A PNG as 8-bit RGBA.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -157,23 +158,33 @@ impl Given {
         Ok(given)
     }
 
-    /// Its pixels, in place of `image` or as it.
-    fn write(self, image: &tags::Image, format: Option<PixelFormat>) -> Result<Output, String> {
-        let painted: Vec<Painted> = self
-            .copies
-            .iter()
+    fn size(&self) -> (u32, u32) {
+        let p = &self.picture;
+        (u32::from(p.width), u32::from(p.height))
+    }
+
+    fn painted(&self) -> Vec<Painted<'_>> {
+        let copies = self.copies.iter();
+        copies
             .map(|(level, p)| Painted {
                 level: *level,
                 width: u32::from(p.width),
                 height: u32::from(p.height),
                 rgba: &p.rgba,
             })
-            .collect();
-        let size = (
-            u32::from(self.picture.width),
-            u32::from(self.picture.height),
-        );
-        write_flat(image, size, self.picture.rgba, format, &painted)
+            .collect()
+    }
+
+    /// The small copy for far away that takes the place of the one the
+    /// image of `record` has.
+    fn small(&self, record: &[u8]) -> Option<Small> {
+        Small::of(record, self.size(), &self.picture.rgba, &self.painted())
+    }
+
+    /// Its pixels, in place of `image` or as it.
+    fn write(mut self, image: &tags::Image, format: Option<PixelFormat>) -> Result<Output, String> {
+        let rgba = std::mem::take(&mut self.picture.rgba);
+        write_flat(image, self.size(), rgba, format, &self.painted())
     }
 }
 
@@ -201,6 +212,10 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
                 ))
                 .into());
         };
+        let was = job.item.was.as_deref();
+        if was.is_some() {
+            cx.check_base(&key, id, was)?;
+        }
         let given = Given::read(job)?;
         return match replace(cx, id, &key, image, given) {
             Ok(()) => Ok(()),
@@ -275,12 +290,15 @@ fn replace(cx: &mut Cx<'_>, id: TagId, key: &TagKey, n: u32, given: Given) -> Re
         return Err("only a smaller copy of it is stored".into());
     }
     let format = given.stored.and_then(|s| s.format);
+    let small = given.small(record);
     let out = given.write(&image, format)?;
     for (at, bytes) in &out.record {
         let at = from + *at as usize;
         images.bytes[at..at + bytes.len()].copy_from_slice(bytes);
     }
-    images.bytes[from + LOW_DETAIL.start..from + LOW_DETAIL.end].fill(0);
+    if let Some(small) = small {
+        small.keep(cx, &out.image, &mut images.bytes[from..from + IMAGE_LEN])?;
+    }
     let mut lods = out.lods.into_iter().peekable();
     for (lod, was) in sizes.into_iter().enumerate() {
         let at = from + LOD_POINTERS + 4 * lod;

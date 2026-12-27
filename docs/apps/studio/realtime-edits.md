@@ -761,7 +761,7 @@ reads the new bytes and writes its own copy at the same boundary.
   word back and evicts again.
 - Raw requests go when no field batch is waiting, one at a time, on the
   frame the documents change. During a stroke only mip 0's bytes go; the other levels
-  go at the stroke's end. A plan larger than 256 KiB of raw bytes goes as
+  go at the stroke's end, one with paint of its own as that and not as it is made. A plan larger than 256 KiB of raw bytes goes as
   several batches, the tag writes and evictions with the last.
 - A refusal or `MISMATCH` holds every geometry and pixel row in Pending
   (a mismatch marked `conflict`, a refusal **After reload** with the

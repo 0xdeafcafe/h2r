@@ -39,7 +39,7 @@ pub struct Pixels;
 
 const IMPORT: MethodDef = def(
     m::PIXELS_IMPORT,
-    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size). `copy` 1 and up opens a smaller copy, which the game draws from farther away: `copies` says how many there are, itself the first. A copy is a document of its own: its layer 0 is made from the full size and is not painted, a stroke without a layer goes into one over it, and a `file` goes on a `layer`. No game shows it before the build. A save of the picture saves its copies",
+    "Open a bitmap tag in the Pixels bench, or put a PNG into it. Without `file` the bitmap opens as the package's saved layers, else as image 0 of the open map's copy; with `file` (a PNG, or anything the PNG reader takes) it becomes the image at its own size (the paint layers are resampled to it), or with `layer` a new paint layer of that name, resampled to the document. Answers the document's shape; `live` says whether strokes reach the paired game (the tag is in the open map at the document's size). `copy` 1 and up opens a smaller copy, which the game draws from farther away: `copies` says how many there are, itself the first. A copy is a document of its own: its layer 0 is made from the full size and is not painted, a stroke without a layer goes into one over it, and a `file` goes on a `layer`. The paired game shows its paint and the open map does not (`live` is false). A save of the picture saves its copies",
     r#"{"tag":"string (bitm:<path> or the path)","copy?":"integer (0, the full size)","file?":"string (a PNG)","layer?":"string (a new paint layer's name)","package?":"string (where saved layers are read from)"}"#,
     r#"{"tag":"string","copy":"integer","copies":"integer","width":"integer","height":"integer","format":"string","layer":"integer","layers":"[{index,name,visible}]","live":"boolean","history":"{undo,redo}"}"#,
     r#"{"tag":"bitm:ui\\test\\pixels","file":"$OUT/pixels.png"}"#,
@@ -67,7 +67,7 @@ const MIPS: MethodDef = def(
 );
 const SAVE: MethodDef = def(
     m::PIXELS_SAVE,
-    "Save the document into a local package: the flattened PNG as `sources/<name>.png`, the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. Its smaller copies that have paint are saved with it (`<name>.copy<n>.png`), whichever is in front. `effect` is live when nothing but texels changed, else reload",
+    "Save the document into a local package: the flattened PNG as `sources/<name>.png` (`<name>` is the last part of the tag, with `-2` and on after it where another picture of the package has that), the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. Its smaller copies that have paint are saved with it (`<name>.copy<n>.png`), whichever is in front. `effect` is live when nothing but texels changed, else reload",
     r#"{"package?":"string (the write target by default)","maps?":"all|multiplayer|campaign|[map]"}"#,
     r#"{"package":"string","patch":"string|null (null when the package adds the bitmap itself: its own PNG is written)","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the FNV-1a hash of the PNG of what is in front)"}"#,
     r#"{"package":"mine"}"#,
@@ -619,9 +619,8 @@ fn save(app: &mut App, p: &P) -> Reply {
         .pixels_save(p.opt_str("package")?, maps)
         .map_err(|e| err(code::REFUSED, e))?;
     let tag = app.pixels.tag.clone().unwrap_or_default();
-    let name = ::workspace::pixels::name_of(&tag);
     let own = app.own_picture_saved(&tag, &id);
-    let source = own.clone().unwrap_or_else(|| ::workspace::pixels::source_path(&name));
+    let (source, layers) = app.picture_files().ok_or_else(|| err(code::REFUSED, "the save did not say where it went"))?;
     let live = argb && app.pixels.live.is_some_and(|(_, s)| s == sized);
     Ok(json!({
         "package": pkg,
@@ -630,7 +629,7 @@ fn save(app: &mut App, p: &P) -> Reply {
         "source": source,
         "files": [
             source,
-            format!("sources/{name}.pixels.json"),
+            layers,
         ],
         "effect": if live { "live" } else { "reload" },
         "sha": fnv(&png),

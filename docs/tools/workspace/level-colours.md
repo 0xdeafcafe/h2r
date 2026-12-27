@@ -84,5 +84,5 @@ A normal map kept in a colour format is refused by what the picture is for
 ## Not verified
 
 - A built level with recoloured pictures in the running game.
-- That a small copy for far away has its picture's format. The build takes
-  it that it has.
+- That a small copy for far away on the disc has its picture's format. The
+  build takes it that it has.

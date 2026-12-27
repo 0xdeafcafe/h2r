@@ -197,8 +197,16 @@ the picture.
 | the old place | nothing |
 
 `Holds` says what the numbers are. `Bumps` turn with the face.
-`Bitmap::repaint` puts the result in as one step, in a layer that can't be
-painted too.
+
+| The picture | Goes along by |
+|---|---|
+| pixels alone | `Bitmap::repaint` puts the result in as one step, in a layer that can't be painted too |
+| a document | `Document::carry` takes each layer and mask along by itself, as one step, at the size it is painted. What a clear pixel would give of its colour is left out |
+
+A text or a stripe that goes along is pixels from then on. Relief and the
+layers that paint the alpha do not turn. `Document::become_as` makes a changed
+copy of a document one step of it: the change is worked out, and refused if it
+must be, before anything else is done.
 
 ## Recolouring
 

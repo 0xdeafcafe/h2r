@@ -305,7 +305,7 @@ impl App {
     }
 
     /// Where the open level's picture is kept, or why it has none.
-    fn picture_home(&mut self) -> Result<Home, String> {
+    fn map_picture_home(&mut self) -> Result<Home, String> {
         self.follow_picture();
         if let Some(why) = self.picture_off() {
             return Err(why.to_owned());
@@ -507,7 +507,7 @@ impl App {
 
     /// Makes one change of what is kept: one step of the map's Undo.
     fn change_picture(&mut self, label: &str, edit: impl FnOnce(&mut App, &Home, &mut Kept) -> Result<(), String>) -> Result<(), String> {
-        let home = self.picture_home()?;
+        let home = self.map_picture_home()?;
         let before = self.picture_kept(&home)?;
         let mut after = before.clone();
         edit(self, &home, &mut after)?;
@@ -567,7 +567,7 @@ impl App {
     pub(crate) fn show_picture(&mut self, on: bool) -> Result<(), String> {
         self.follow_picture();
         if on {
-            let home = self.picture_home()?;
+            let home = self.map_picture_home()?;
             // A picture that is not to be changed still shows what it is.
             if self.picture_fixed(&home).is_none() {
                 self.frame_picture(true)?;
@@ -587,7 +587,7 @@ impl App {
 
     /// Puts the frame up over the World, or takes it down.
     pub(crate) fn frame_picture(&mut self, on: bool) -> Result<(), String> {
-        let home = self.picture_home()?;
+        let home = self.map_picture_home()?;
         if on && let Some(why) = self.picture_fixed(&home) {
             return Err(why);
         }
@@ -705,7 +705,7 @@ impl App {
 
     /// The picture the level had before the first change here.
     pub(crate) fn picture_put_back(&mut self) -> Result<(), String> {
-        let home = self.picture_home()?;
+        let home = self.map_picture_home()?;
         let older = self.map_picture.first.as_ref().filter(|(at, _)| *at == home).map(|(_, p)| p.clone());
         let older = older.ok_or("The level has the picture it was opened with")?;
         self.change_picture("put the level's old picture back", |_, _, kept| {
@@ -761,7 +761,7 @@ impl App {
 
     /// What there is to say of the open level's picture.
     pub(crate) fn picture_facts(&mut self) -> Result<Facts, String> {
-        let home = self.picture_home()?;
+        let home = self.map_picture_home()?;
         let kept = self.picture_kept(&home)?;
         let older = self.map_picture.first.as_ref().is_some_and(|(at, p)| *at == home && *p != kept.picture);
         let fixed = self.picture_fixed(&home);
@@ -796,7 +796,7 @@ impl App {
 
     /// The level's picture as it is kept: the disc's own under no edit.
     pub(crate) fn picture_now(&mut self) -> Option<Arc<Picture>> {
-        let home = self.picture_home().ok()?;
+        let home = self.map_picture_home().ok()?;
         if let Some(bytes) = self.picture_kept(&home).ok()?.picture {
             let (w, h, rgba) = map_list::decode_image(&bytes).ok()?;
             return map_cards::picture(w as u32, h as u32, rgba);
@@ -809,7 +809,7 @@ impl App {
     /// The level as the game's screens show it: with the frame up, with
     /// what is in it.
     fn picture_level(&mut self, facts: &Facts) -> Result<Level, String> {
-        let home = self.picture_home()?;
+        let home = self.map_picture_home()?;
         let border = self.picture_border();
         let (w, h) = (map_list::PREVIEW_W, map_list::PREVIEW_H);
         let rgba = if self.map_picture.framing() {

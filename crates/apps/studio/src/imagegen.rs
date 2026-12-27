@@ -191,6 +191,9 @@ pub struct Slot {
     pub width: u32,
     pub height: u32,
     pub format: PixelFormat,
+    /// Its pixels are directions, not colours: a picture for it is one of
+    /// heights, which they are made of.
+    pub bumps: bool,
 }
 
 impl Slot {
@@ -202,6 +205,7 @@ impl Slot {
             "width": self.width,
             "height": self.height,
             "format": format!("{:?}", self.format),
+            "bumps": self.bumps,
         })
     }
 }
@@ -267,6 +271,11 @@ impl Spec {
             .map(|s| (s.width, s.height))
             .or(self.size)
     }
+
+    /// Whether it is for a slot of bumps.
+    fn bumps(&self) -> bool {
+        self.slot.as_ref().is_some_and(|s| s.bumps)
+    }
 }
 
 /// The prompt a source is given: the user's words, then what the slot
@@ -276,6 +285,9 @@ pub fn compose_prompt(spec: &Spec) -> String {
     let mut out = spec.prompt.trim().to_owned();
     if spec.edit.is_some() {
         out.push_str("\n\nEdit the first image in place. Keep its framing, scale and alpha. Use additional reference pictures only for style.");
+        if spec.bumps() {
+            out.push_str(" It is a tangent space normal map, red along it, green down it and blue out of it: the edit is one too.");
+        }
         return out;
     }
     match spec.references.len() {
@@ -291,6 +303,12 @@ pub fn compose_prompt(spec: &Spec) -> String {
         out.push_str(&format!(
             "\n\nIt is shown at {w} by {h} pixels: keep the shapes bold and readable at that size, centred, filling the frame with a small margin."
         ));
+    }
+    if spec.bumps() {
+        out.push_str(
+            "\n\nIt is a height map, not a picture of the thing: shades of grey alone, white where it stands out, black where it sinks in and mid grey where it is level. No light, no shadow and no colour.",
+        );
+        return out;
     }
     let alpha = spec.slot.as_ref().is_none_or(|s| fit::has_alpha(s.format));
     if alpha && spec.alpha != Alpha::Opaque {
@@ -683,6 +701,7 @@ impl ImageGen {
 /// size with `alpha`, and composited into the original for an edit.
 fn fit_picture(spec: &Spec, sw: u32, sh: u32, rgba: Vec<u8>, alpha: Alpha) -> Result<fit::Fitted, GenError> {
     let mut fitted = match spec.target() {
+        Some(size) if spec.bumps() => fit_bumps(spec, (sw, sh), &rgba, size).map_err(GenError::Failed)?,
         Some((w, h)) => fit::fit(
             &rgba,
             sw,
@@ -704,6 +723,27 @@ fn fit_picture(spec: &Spec, sw: u32, sh: u32, rgba: Vec<u8>, alpha: Alpha) -> Re
         edit::composite(&mut fitted, files, spec.tile).map_err(GenError::Failed)?;
     }
     Ok(fitted)
+}
+
+/// The generator's picture as bumps: the directions its heights make, or for
+/// an edit its own, each one long again.
+fn fit_bumps(spec: &Spec, (sw, sh): (u32, u32), rgba: &[u8], (w, h): (u32, u32)) -> Result<fit::Fitted, String> {
+    let mut made = fit::fit(rgba, sw, sh, w, h, None, Alpha::Image)?;
+    if spec.edit.is_none() {
+        made.rgba = bitmap_edit::bumps_of(w, h, &made.rgba).map_err(|e| e.to_string())?;
+        return Ok(made);
+    }
+    for p in made.rgba.chunks_exact_mut(4) {
+        let way = [p[0], p[1], p[2]].map(|v| f32::from(v) / 127.5 - 1.0);
+        let long = way.iter().map(|v| v * v).sum::<f32>().sqrt();
+        // One that says nothing is level.
+        let way = if p[3] == 0 || long < 0.1 { [0.0, 0.0, 1.0] } else { way.map(|v| v / long) };
+        for (p, v) in p.iter_mut().zip(way) {
+            *p = (v * 127.5 + 128.0) as u8;
+        }
+        p[3] = 255;
+    }
+    Ok(made)
 }
 
 /// One job's work: generate, keep the picture, fit it, write it.
