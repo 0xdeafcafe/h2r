@@ -430,7 +430,7 @@ impl App {
     /// The pictures of `shader` that lie on what wears it. One whose
     /// template does not read still has the pictures it names, with nothing
     /// known of how they repeat.
-    fn shader_sheets(&self, shader: TagId) -> Vec<Sheet> {
+    pub(super) fn shader_sheets(&self, shader: TagId) -> Vec<Sheet> {
         let find = |path: &str| tag_api::lookup(self.shown_tags(), &serde_json::json!(format!("bitm:{path}"))).ok();
         if let Ok(open) = self.shader_doc(shader) {
             let sheets = named_sheets(&open.shader, find);

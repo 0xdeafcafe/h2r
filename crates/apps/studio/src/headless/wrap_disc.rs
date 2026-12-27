@@ -27,6 +27,8 @@ fn what_is_wrong_with_the_hammers_wrap_is_found() -> Result<()> {
     eprintln!("the hammer's wrap: {lies}");
     assert_eq!((&lies["faces"], &lies["size"]), (&json!(1169), &json!([256, 256])));
     let check = &lies["check"];
+    let worn = crate::api::Api::new().call(&mut app, "model.wrap.read", json!({ "tag": tag.0, "worn": true })).map_err(|e| anyhow!("{e}"))?;
+    eprintln!("the hammer's pictures are also worn by: {}", worn["worn"]);
     let count = |of: &str| check[of].as_array().map(Vec::len);
     assert_eq!((count("far"), count("nowhere"), count("over")), (Some(163), Some(13), Some(1)), "{check}");
     let dots = check["over"][0]["pixels"].as_f64().unwrap_or(0.0);

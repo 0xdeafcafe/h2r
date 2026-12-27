@@ -26,8 +26,11 @@ use crate::app::map_pack::Picture;
 use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::{Laid, Made, Sheet, Shown, Skinned, Survey, Tile};
+use crate::app::model_view::wearers::Wearers;
 use crate::app::model_view::wrap_edit::{Done, Named, WrapOp};
 use crate::app::model_view::wrap_paint::Paint;
+use crate::app::art_reads::{Got, MapKey};
+use crate::app::shader_users::Graph;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::kit::bar;
@@ -248,6 +251,11 @@ pub(super) struct Lay {
     why: Option<String>,
     /// What becomes of the paint of what is moved.
     paint: Paint,
+    /// Which material names which picture, of the map that is shown.
+    graph: Option<(MapKey, Got<Graph>)>,
+    /// Who else wears the pictures of a material, with the tags as they
+    /// were.
+    also: Option<((TagId, u16, u64), Wearers)>,
     /// The piece that is picked, or all that is, to take hold of, and
     /// whether there is room for it somewhere else.
     held: Option<Held>,
@@ -292,6 +300,8 @@ impl Default for Lay {
             off: None,
             why: None,
             paint: Paint::default(),
+            graph: None,
+            also: None,
             held: None,
             own: OnceCell::new(),
             press: None,
@@ -448,6 +458,27 @@ impl Lay {
     fn let_go(&mut self) {
         (self.of, self.marks) = ([None; 3], [None, None, None]);
         (self.held, self.press, self.drag) = (None, None, None);
+    }
+
+    /// Who else wears the pictures of the material that shows, once that is
+    /// read.
+    fn others(&mut self, app: &mut App) -> Option<Result<&Wearers, &str>> {
+        let map = app.art_map();
+        if self.graph.as_ref().is_none_or(|(of, _)| *of != map) {
+            self.also = None;
+            self.graph = app.art_users().map(|got| (map, got));
+        }
+        let graph = match &self.graph.as_ref()?.1 {
+            Ok(graph) => graph,
+            Err(why) => return Some(Err(why.as_str())),
+        };
+        let read = self.read.as_ref()?;
+        let made = read.made.iter().find(|m| Some(m.material) == self.material)?;
+        let key = (read.piece.mode, made.material, read.tags);
+        if self.also.as_ref().is_none_or(|(of, _)| *of != key) {
+            self.also = Some((key, app.also_worn(graph, key.0, made)));
+        }
+        self.also.as_ref().map(|(_, also)| Ok(also))
     }
 
     /// What the line at the foot of the window says.

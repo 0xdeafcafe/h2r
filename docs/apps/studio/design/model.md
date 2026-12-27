@@ -180,13 +180,17 @@ picked or under the pointer in one of the three views is lit in all of them.
   [picture-document.md](../../../tools/bitmap-edit/picture-document.md#taking-pixels-along)).
   **Room round it** is how many rings of its colours go round it, 2 to begin
   with. **Stays** leaves the pictures as they are.
+- **Also worn by** says first, before anything is moved, how many other models
+  wear the pictures that would be painted, and whether the level itself does;
+  their names are in its tip (`app/model_view/wearers.rs`). **Pack**'s tip says
+  it too. They show what is painted for this one. It is not said with
+  **Stays**, which paints nothing.
 - What other faces show is never painted over, those of versions that are not
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the
   model is no piece's own and is not painted.
 - A picture that can't be painted refuses the move before anything is
-  changed, and says to have the paint stay. A bitmap other models wear is
-  repainted for them too.
+  changed, and says to have the paint stay.
 - What is painted on a picture since goes back before the move does.
 - The model and the flat picture show what is painted on the level's
   pictures, saved or not (`app/model_view/worn.rs`). Bumps kept as numbers

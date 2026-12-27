@@ -29,6 +29,7 @@ use crate::ui::shell::Cx;
 const APART: f32 = 6.0;
 /// The rows of cards that show until all of them are asked for.
 const ROWS: usize = 3;
+const PACK: &str = "Puts every piece on the picture beside the others. Those that share a place still do";
 /// What becomes of the paint, as the switch has it.
 const PAINT: [(&str, &str); 2] = [
     ("Moves with it", "What it shows is painted where it goes, on every picture of the material, so it looks as it did"),
@@ -148,7 +149,7 @@ impl Lay {
         }
         self.refresh();
         self.place(cx, bands);
-        self.after(ui, bands);
+        self.after(cx, bands);
         self.piece(ui, bands);
         self.worn(cx, bands);
         self.check(ui, bands);
@@ -163,6 +164,8 @@ impl Lay {
             return;
         }
         let off = self.off.as_deref();
+        let others = self.also.as_ref().and_then(|(_, a)| a.many()).filter(|_| self.paint != Paint::Stays);
+        let pack = format!("{PACK}{}", others.map_or_else(String::new, |many| format!(". Its pictures are painted anew, and {many} wear them too")));
         let size = shows.laid.size.map(|v| v.max(1) as f32);
         let mut asked = None;
         for (i, id, name, does) in [
@@ -192,7 +195,7 @@ impl Lay {
             &[
                 ("lay-mirror", "Mirror", "Turns it over, left to right", None, WrapOp::Mirror),
                 ("lay-straighten", "Straighten", "The least turn that lines its longest side up with the picture", None, WrapOp::Straighten),
-                ("lay-pack", "Pack", "Puts every piece on the picture beside the others. Those that share a place still do", Some("P"), WrapOp::Pack),
+                ("lay-pack", "Pack", &pack, Some("P"), WrapOp::Pack),
             ],
             &[("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend", Some("U"), WrapOp::Flat)],
         ];
@@ -219,9 +222,22 @@ impl Lay {
     }
 
     /// What becomes of the paint when something is moved.
-    fn after(&mut self, ui: &Ui, bands: &mut Side) {
+    fn after(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
+        let ui = cx.ui;
         if !bands.band(ui, "lay-after", "After a move", "", true) {
             return;
+        }
+        if self.off.is_none() && self.paint != Paint::Stays {
+            match self.others(cx.app) {
+                Some(Ok(also)) => {
+                    if let Some(many) = also.many() {
+                        fact(ui, "lay-also", "Also worn by", &also.names(), &many);
+                        words_in(ui, "What is painted for this one shows there too. With Stays, its pictures are left as they are.");
+                    }
+                }
+                Some(Err(why)) => words_in(ui, &format!("Who else wears its pictures can't be read: {why}.")),
+                None => words_in(ui, "Finding who else wears its pictures."),
+            }
         }
         let off = self.off.as_deref();
         let stays = self.paint == Paint::Stays;

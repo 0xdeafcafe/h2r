@@ -71,6 +71,8 @@ pub mod pick;
 pub mod raster;
 pub(crate) mod shape;
 pub mod users;
+#[cfg(feature = "native")]
+pub(crate) mod wearers;
 mod worn;
 #[cfg(feature = "native")]
 pub(crate) mod wrap_edit;

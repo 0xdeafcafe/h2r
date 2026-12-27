@@ -541,7 +541,7 @@ Code: `api/anim/player.rs`.
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
-| `model.wrap.read` | `{tag, material?, picture?, at?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}}` |
+| `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, op, by?, paint?, room?}` | `{faces, said}` |
 | `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
@@ -559,7 +559,11 @@ Code: `api/anim/player.rs`.
   `nowhere`, faces with no room on the picture; `over`, pieces a little past
   its edge, `[{faces, pixels}]`; `around`, faces of pieces that go round the
   picture, which is no fault; `places`, how many places the pieces lie on.
-  Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`.
+  `worn: true` adds `worn: {models, level}`: who else wears the pictures that
+  `model.wrap.set` paints for the material, by name, and whether surfaces of
+  the level do.
+  Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
+  `app/model_view/wearers.rs`.
 - `model.wrap.set`: changes how the pictures of a material lie, as one step
   of Undo. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
   piece one of them is in. `op` is `move`, `turn`, `size`, `mirror`,
