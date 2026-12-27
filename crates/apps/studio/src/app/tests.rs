@@ -24,6 +24,18 @@ impl Drop for Temp {
     }
 }
 
+/// An `App` is moved by value from the function that opens a level to the one
+/// that asked, and so is a test's headless window. An unoptimised build has
+/// two or three copies of each in every function on the way, on a stack of
+/// 2 MB. A field that takes one over its limit is boxed where it is declared.
+#[test]
+fn an_app_is_small_enough_to_hand_on() {
+    let app = std::mem::size_of::<App>();
+    assert!(app <= 80 * 1024, "an App is {app} bytes: box a large field of it");
+    let window = std::mem::size_of::<crate::headless::Headless>();
+    assert!(window <= 32 * 1024, "a headless window is {window} bytes: box a large field of it");
+}
+
 fn app_with(t: &Temp) -> App {
     let mut app = App::new();
     app.set_data_root(t.0.join("data"));

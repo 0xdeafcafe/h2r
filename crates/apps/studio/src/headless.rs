@@ -23,7 +23,7 @@ pub struct Headless {
     device: wgpu::Device,
     queue: wgpu::Queue,
     renderer: WgpuRenderer,
-    pub studio: Studio,
+    pub studio: Box<Studio>,
     api: crate::api::Api,
     /// Logical size in points and the framebuffer scale (2 for a Retina
     /// look).
@@ -92,7 +92,7 @@ impl Headless {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
             view_formats: &[],
         });
-        let mut studio = Studio::new(fonts);
+        let mut studio = Box::new(Studio::new(fonts));
         studio.can_read_picture();
         studio.dialogs = false;
         studio.play.dialogs = false;
