@@ -1,23 +1,23 @@
-//! The Clouds editor's styles (docs/apps/studio/clouds-editor.md,
-//! "Styles"): the cloud genera as sets of `clds` field values, each a tile
-//! along the editor's top and `clouds.style {name}`.
+//! The Clouds pane's ready-made skies (docs/apps/studio/clouds-editor.md,
+//! "Ready-made"): the kinds of cloud as sets of `clds` field values, each a
+//! card of the pane and `clouds.style {name}`.
 //!
-//! A style sets the layer's shape: its cover, height, depth, cloud type,
-//! billows or wisps, towers or decks, stretch, softness and its noise
-//! tiles, every one of [`SHAPE`] in every style, so a style replaces the
-//! last one whole. It keeps the layer's light (the sun's tint and
+//! A style sets the layer's shape: its cover, height, depth, kind, billows
+//! or wisps, towers or decks, stretch, edges and its noise tiles, every one
+//! of [`SHAPE`] in every style, so a style replaces the last one whole. It
+//! places the clouds itself, so the painted sky no longer does
+//! (`paint_shape` 0). It keeps the layer's light (the sun's tint and
 //! strength, the sky's light, the painted tones), its wind, its offset
 //! and its reach: those are the map's, not the cloud's. Lengths are world
-//! units at the scale of the shipped maps' layers
-//! (`content/sky/tags/*.clds.yaml`). **Clear** sets the cover and the
-//! cirrus to none and keeps the rest.
+//! units. **Clear** sets the cover and the cirrus to none and keeps the
+//! rest.
 use sky_clouds::SkyClouds;
 
 use crate::app::App;
 use crate::app::clouds::{self, Wrote};
 
 /// The fields a style sets, in this order in [`Style::values`].
-pub const SHAPE: [&str; 17] = [
+pub const SHAPE: [&str; 24] = [
     "coverage",
     "altitude",
     "thickness",
@@ -32,67 +32,144 @@ pub const SHAPE: [&str; 17] = [
     "softness",
     "shape_size",
     "detail_size",
+    "weather_size",
+    "edge",
+    "edge_size",
+    "streak",
+    "thin",
     "cirrus",
     "cirrus_altitude",
+    "cirrus_size",
     "cirrus_stretch",
+    PAINTED,
 ];
 
-/// One style: its `clouds.style` name, the tile's words, and the values
+/// Whether the painted sky places the clouds.
+const PAINTED: &str = "paint_shape";
+
+/// One style: its `clouds.style` name, the card's words, and the values
 /// of [`SHAPE`] (`None` for Clear: only the cover and the cirrus).
 #[derive(Clone, Copy, Debug)]
 pub struct Style {
     pub name: &'static str,
     pub label: &'static str,
+    /// What it looks like, in a word or two under its name.
+    pub looks: &'static str,
     pub about: &'static str,
-    pub values: Option<[f32; 17]>,
+    pub values: Option<[f32; 24]>,
 }
 
-/// The styles, in tile order.
-pub const STYLES: [Style; 8] = [
+/// The styles, in the cards' order: three across.
+pub const STYLES: [Style; 9] = [
     Style {
         name: "cumulus",
         label: "Cumulus",
-        about: "Fair-weather heaps: separate billowed towers with clear sky between",
-        //            cover  alt     thick   dens  opac type  style deck  strch curl det   soft  shape   detail cirr alt     strch
-        values: Some([0.4, 900.0, 1400.0, 0.04, 0.0, 0.55, 0.15, 0.1, 1.2, 0.4, 0.8, 0.4, 3000.0, 450.0, 0.0, 6000.0, 6.0]),
+        looks: "Fair weather",
+        about: "Separate heaps with clear sky between them",
+        #[rustfmt::skip]
+        values: Some([
+            // cover, height, depth, density, opacity, kind, wisps, deck
+            0.55, 1400.0, 1000.0, 0.04, 0.0, 0.5, 0.2, 0.1,
+            // stretch, curl, detail, softness, size, detail's size, weather's size
+            1.1, 0.6, 0.7, 0.45, 1800.0, 300.0, 12000.0,
+            // edge, its size, streak, thin
+            0.5, 0.35, 1.5, 0.4,
+            // cirrus, its height, size and stretch; painted
+            0.0, 6000.0, 14000.0, 6.0, 0.0,
+        ]),
     },
     Style {
         name: "cumulonimbus",
         label: "Nimbus",
-        about: "Cumulonimbus: tall, dense storm towers, dark bases, an anvil's veil of cirrus above",
-        values: Some([0.5, 600.0, 3600.0, 0.06, 0.0, 1.0, 0.05, 0.0, 1.0, 0.3, 0.9, 0.3, 4000.0, 500.0, 0.2, 6000.0, 4.0]),
+        looks: "Storm towers",
+        about: "Tall and dark underneath, with a thin veil high over them",
+        #[rustfmt::skip]
+        values: Some([
+            0.5, 600.0, 3600.0, 0.06, 0.0, 1.0, 0.05, 0.0,
+            1.0, 0.3, 0.9, 0.3, 4000.0, 500.0, 20000.0,
+            0.4, 0.35, 1.5, 0.4,
+            0.2, 6000.0, 14000.0, 4.0, 0.0,
+        ]),
     },
     Style {
-        name: "stratus",
-        label: "Stratus",
-        about: "A low, flat, grey sheet drawn out along the wind",
-        values: Some([0.9, 500.0, 500.0, 0.03, 0.0, 0.0, 0.3, 1.0, 3.0, 0.2, 0.4, 0.8, 6000.0, 800.0, 0.0, 6000.0, 6.0]),
+        name: "torn",
+        label: "Torn",
+        looks: "Wisps on the wind",
+        about: "Thin rags pulled out along the wind. They take a low sun or a moon well",
+        #[rustfmt::skip]
+        values: Some([
+            0.5, 1200.0, 450.0, 0.018, 0.0, 0.3, 0.9, 0.4,
+            2.5, 1.5, 0.95, 0.7, 1700.0, 320.0, 20000.0,
+            0.7, 0.35, 3.0, 0.4,
+            0.35, 6000.0, 14000.0, 6.0, 0.0,
+        ]),
     },
     Style {
         name: "stratocumulus",
         label: "Stratocumulus",
-        about: "Low rolls and patches in a broken deck",
-        values: Some([0.65, 800.0, 900.0, 0.035, 0.0, 0.3, 0.2, 0.7, 1.8, 0.4, 0.7, 0.5, 4000.0, 600.0, 0.0, 6000.0, 6.0]),
+        looks: "Broken rolls",
+        about: "Low rolls and patches with some sky between them",
+        #[rustfmt::skip]
+        values: Some([
+            0.65, 800.0, 900.0, 0.035, 0.0, 0.3, 0.2, 0.7,
+            1.8, 0.4, 0.7, 0.5, 4000.0, 600.0, 20000.0,
+            0.4, 0.35, 1.5, 0.4,
+            0.0, 6000.0, 14000.0, 6.0, 0.0,
+        ]),
     },
     Style {
         name: "altocumulus",
         label: "Altocumulus",
-        about: "Small high puffs in rows, a mackerel sky",
-        values: Some([0.55, 3000.0, 600.0, 0.03, 0.0, 0.35, 0.3, 0.5, 1.3, 0.5, 0.8, 0.45, 1500.0, 250.0, 0.0, 6000.0, 6.0]),
+        looks: "Small and high",
+        about: "Small puffs in rows, high up: a mackerel sky",
+        #[rustfmt::skip]
+        values: Some([
+            0.72, 2600.0, 450.0, 0.03, 0.0, 0.4, 0.15, 0.4,
+            1.4, 0.4, 0.7, 0.5, 1000.0, 200.0, 16000.0,
+            0.4, 0.35, 1.5, 0.4,
+            0.0, 6000.0, 14000.0, 6.0, 0.0,
+        ]),
     },
     Style {
         name: "cirrus",
         label: "Cirrus",
-        about: "High, thin, wispy streaks; little body below",
-        values: Some([0.1, 5000.0, 400.0, 0.01, 0.0, 0.1, 1.0, 0.2, 6.0, 1.2, 1.0, 0.9, 6000.0, 800.0, 0.8, 6500.0, 10.0]),
+        looks: "High streaks",
+        about: "Thin streaks, high up, that hide no sun",
+        #[rustfmt::skip]
+        values: Some([
+            0.6, 3000.0, 500.0, 0.01, 0.0, 0.2, 1.0, 0.5,
+            4.0, 2.0, 0.9, 1.0, 2400.0, 500.0, 20000.0,
+            1.0, 0.35, 5.0, 0.4,
+            0.7, 6500.0, 24000.0, 3.0, 0.0,
+        ]),
+    },
+    Style {
+        name: "stratus",
+        label: "Stratus",
+        looks: "A pale sheet",
+        about: "Low and flat over most of the sky, drawn out along the wind",
+        #[rustfmt::skip]
+        values: Some([
+            0.9, 500.0, 500.0, 0.03, 0.0, 0.0, 0.3, 1.0,
+            3.0, 0.2, 0.4, 0.8, 6000.0, 800.0, 20000.0,
+            0.4, 0.35, 1.5, 0.4,
+            0.0, 6000.0, 14000.0, 6.0, 0.0,
+        ]),
     },
     Style {
         name: "overcast",
         label: "Overcast",
-        about: "The whole sky one thick deck",
-        values: Some([1.0, 600.0, 1800.0, 0.05, 0.0, 0.45, 0.1, 1.0, 1.5, 0.3, 0.6, 0.5, 5000.0, 700.0, 0.0, 6000.0, 6.0]),
+        looks: "All grey",
+        about: "One thick deck over the whole sky",
+        #[rustfmt::skip]
+        values: Some([
+            1.0, 700.0, 1500.0, 0.03, 0.0, 0.45, 0.2, 1.0,
+            1.5, 0.5, 0.8, 0.6, 3200.0, 550.0, 20000.0,
+            0.4, 0.35, 1.5, 0.4,
+            0.0, 6000.0, 14000.0, 6.0, 0.0,
+        ]),
     },
-    Style { name: "clear", label: "Clear", about: "No cloud: the cover and the cirrus at none, the rest kept", values: None },
+    Style { name: "clear", label: "Clear", looks: "No cloud", about: "No cloud at all. The rest of their numbers are kept", values: None },
 ];
 
 /// The style `name` names.
@@ -117,6 +194,8 @@ pub fn styled(base: &SkyClouds, s: &Style) -> SkyClouds {
         None => {
             out.coverage = 0.0;
             out.cirrus = 0.0;
+            // The painted sky would place them whatever the cover.
+            out.paint_shape = 0.0;
         }
     }
     out
@@ -124,15 +203,8 @@ pub fn styled(base: &SkyClouds, s: &Style) -> SkyClouds {
 
 /// The style `base` is in, if its shape is one's exactly.
 pub fn matching(base: &SkyClouds) -> Option<&'static str> {
-    STYLES
-        .iter()
-        .find(|s| match &s.values {
-            Some(values) => SHAPE.iter().zip(values).all(|(f, v)| base.field(f) == Some(*v)),
-            None => base.coverage == 0.0 && base.cirrus == 0.0,
-        })
-        .map(|s| s.name)
+    STYLES.iter().find(|s| styled(base, s) == *base).map(|s| s.name)
 }
-
 /// Puts style `name` on the map's layer as one undo step
 /// (`clouds::set_layer`): in the tag, live on a paired game, saved with
 /// the rest.
@@ -161,7 +233,11 @@ mod tests {
                 }
             }
         }
-        assert!(style("nimbus").is_none(), "the tile reads Nimbus; the name is cumulonimbus");
+        let painted = SkyClouds { paint_shape: 1.0, ..SkyClouds::default() };
+        for s in &STYLES {
+            assert_eq!(styled(&painted, s).paint_shape, 0.0, "{} places its own clouds, and Clear has none", s.name);
+        }
+        assert!(style("nimbus").is_none(), "the card reads Nimbus; the name is cumulonimbus");
         assert!(style("cumulonimbus").is_some());
     }
 
