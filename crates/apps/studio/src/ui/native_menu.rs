@@ -287,69 +287,23 @@ pub(super) fn bound(d: &Def) -> Bound {
     }
 }
 
-/// A command's picture in its menu and in the command pane: only where a
-/// toolbar or a page shows the same one, so a menu's icons teach the
-/// tools.
+/// A command's one icon, shared by its menu and the command pane.
 pub(super) fn picture(id: &str) -> Option<Icon> {
-    Some(match id {
-        "new-map" => Icon::New,
-        "open-source" => Icon::Disc,
-        "open-folder" => Icon::FolderOpen,
-        "open-package" => Icon::Package,
-        "save" => Icon::Save,
-        "save-all" => Icon::SaveAll,
-        "undo" => Icon::Undo,
-        "redo" => Icon::Redo,
-        "copy" => Icon::Copy,
-        "paste" => Icon::Paste,
-        "duplicate" => Icon::Duplicate,
-        "delete" => Icon::Delete,
-        "command-bar" => Icon::Search,
-        "back" => Icon::Back,
-        "forward" => Icon::Forward,
-        "home" => Icon::Home,
-        "world" | "maps" => Icon::Level,
-        "scripts" => Icon::Script,
-        "cinematics" => Icon::Film,
-        "forge" => Icon::Rules,
-        "select-tool" => Icon::Select,
-        "move-gizmo" => Icon::Move,
-        "rotate-gizmo" => Icon::Rotate,
-        "scale-gizmo" => Icon::Scale,
-        "local-axes" => Icon::Axes,
-        "place-tool" => Icon::Crate,
-        "path-tool" => Icon::Path,
-        "volume-tool" => Icon::Volume,
-        "sound-tool" => Icon::Sound,
-        "decal-tool" => Icon::Decal,
-        "camera-tool" => Icon::Camera,
-        "measure-tool" => Icon::Measure,
-        "ground-tool" => Icon::Ground,
-        "paint-tool" => Icon::Paint,
-        "place-water" => Icon::Water,
-        "light-lens" | "sky-tool" | "skybox" => Icon::Sky,
-        "fog-tool" => Icon::Fog,
-        "light-tool" => Icon::Light,
-        "geometry-tool" => Icon::Mesh,
-        "squad-tool" => Icon::Squad,
-        "creature-tool" => Icon::Creature,
-        "event-tool" => Icon::Event,
-        "lightmaps" => Icon::Sun,
-        "level-colours" => Icon::Colour,
-        "level-picture" => Icon::Picture,
-        "text" => Icon::Text,
-        "play" => Icon::Play,
-        "pause" => Icon::Pause,
-        "stop" => Icon::Stop,
-        "rebuild-game" => Icon::Refresh,
-        "pose" => Icon::Players,
-        "new-cinematic" => Icon::Film,
-        "device-builds" => Icon::Device,
-        "history" => Icon::Clock,
-        "git" => Icon::Folder,
-        "settings" => Icon::Settings,
-        "guide" => Icon::Help,
-        "cheat-sheet" => Icon::Key,
+    catalogue::find(id).and_then(|d| d.icon)
+}
+
+/// Pictures for group rows in the window's menus.
+fn group_icon(title: &str) -> Option<Icon> {
+    Some(match title {
+        "New" => Icon::New,
+        "Open" => Icon::Open,
+        "Import" => Icon::Download,
+        "Export" => Icon::Upload,
+        "Snapping" => Icon::Snap,
+        "Layout" | "Panels" => Icon::Split,
+        "Game types" => Icon::Rules,
+        "Start the game" => Icon::Play,
+        "Inspect" => Icon::Profile,
         _ => return None,
     })
 }
@@ -732,7 +686,9 @@ impl Studio {
                 Row::Separator => kit::menu::rule(ui),
                 Row::Submenu(title, rows) => {
                     let id = format!("group-{}", title.to_lowercase().replace(' ', "-"));
-                    kit::menu::sub(ui, &id, title, "Opens its menu", None, || self.draw_rows(ui, app, rows, actions));
+                    kit::menu::sub_with_icon(ui, &id, title, "Opens its menu", None, group_icon(title), || {
+                        self.draw_rows(ui, app, rows, actions);
+                    });
                 }
                 Row::Item(item) => {
                     let state = self.native_state(app, item.entry);
@@ -874,6 +830,17 @@ mod tests {
         for m in &menus {
             assert!(!matches!(m.rows.first(), None | Some(Row::Separator)), "{}", m.title);
             assert!(!matches!(m.rows.last(), Some(Row::Separator)), "{}", m.title);
+        }
+    }
+
+    #[test]
+    fn submenu_rows_and_commands_use_the_kit_icons() {
+        for &(_, title) in SUBMENUS {
+            assert!(group_icon(title).is_some(), "{title}");
+        }
+        assert_eq!(group_icon("Panels"), Some(Icon::Split));
+        for d in catalogue::CATALOGUE {
+            assert_eq!(picture(d.id), d.icon, "{}", d.id);
         }
     }
 
