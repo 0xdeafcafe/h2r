@@ -12,6 +12,7 @@ use super::Facts;
 use super::parts::{Names, Picking, find, tools, words_in};
 use crate::app::App;
 use crate::app::anim::port::PortRequest;
+use crate::app::art_reads::is_reading;
 use crate::app::frame;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
@@ -48,6 +49,8 @@ struct Form {
     /// this model's.
     bones: Option<(Vec<Pair>, Vec<String>)>,
     said: Option<Result<String, String>>,
+    /// What was asked for while the clips are on their way from the disc.
+    waits: Option<Ask>,
 }
 
 impl Form {
@@ -80,7 +83,7 @@ pub(super) struct Ports {
 }
 
 /// What a button of the pane asks for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Ask {
     Match,
     Bring,
@@ -135,11 +138,19 @@ impl Ports {
             return;
         };
         if form.clips.is_none() {
-            let clips = cx.app.anim_info(from).map(|info| info.animations.into_iter().map(|a| a.name).collect());
-            form.clips = Some(clips.map_err(|e| e.to_string()));
+            let clips = cx.app.anim_info(from).map(|info| info.animations.into_iter().map(|a| a.name).collect()).map_err(|e| e.to_string());
+            if let Err(why) = &clips
+                && is_reading(why)
+            {
+                feedback::empty(ui, "model-port-reading", Icon::Film, "Reading its clips", why, None, [room[0], room[1] - size::PANE_TOOLS]);
+                return;
+            }
+            form.clips = Some(clips);
         }
-        if let Some(ask) = ask {
-            form.said = Some(run(cx.app, from, to, form, ask));
+        if let Some(ask) = ask.or(form.waits.take()) {
+            let done = run(cx.app, from, to, form, ask);
+            form.waits = done.as_ref().is_err_and(|why| is_reading(why)).then_some(ask);
+            form.said = Some(done);
         }
         let said = if form.said.is_some() { 2.0 * size::ROW } else { 0.0 };
         if let Some(said) = &form.said {
@@ -288,7 +299,8 @@ fn run(app: &mut App, from: TagId, to: TagId, form: &mut Form, ask: Ask) -> Resu
     let mut said = match &package {
         _ if ask == Ask::Match => format!("{matched} of {} bones match", made.source.len()),
         Some(package) => format!("{clips} made, and kept in {package}"),
-        None => format!("{clips} made. They last until you quit: Bring and keep puts them in a package"),
+        None if cfg!(feature = "native") => format!("{clips} made. They last until you quit: Bring and keep puts them in a package"),
+        None => format!("{clips} made. Save puts them in the package saves go to"),
     };
     for note in &port.notes {
         said.push_str(". ");

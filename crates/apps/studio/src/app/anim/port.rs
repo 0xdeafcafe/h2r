@@ -11,9 +11,8 @@
 use anim_edit::NodeMapping;
 use map::TagId;
 
-use super::player::Chain;
-use super::{AnimError, AnimationPlacement, App, RetargetOptions};
-use crate::app::assets::CopyRefusal;
+use super::{AnimError, App, DraftPlacement, RetargetOptions};
+use crate::app::into_package::CopyRefusal;
 
 /// `anim.port`'s request (docs/apps/studio/model-tab.md, "Porting").
 pub struct PortRequest<'a> {
@@ -88,6 +87,20 @@ impl App {
             return Err(AnimError::Refused("name at least one animation to port".to_owned()));
         }
         let source = self.anim_info(req.from)?;
+        // The source clips' own documents (the Clip screen's, with any
+        // session edits) are what is retargeted; opening them adds no row to
+        // the source graph's documents. They are opened while their graph is
+        // the one loaded, so a page that waits for bytes of either graph
+        // makes nothing before both are here.
+        let mut opened = Vec::new();
+        for want in req.animations.iter().take(if req.preview { 1 } else { usize::MAX }) {
+            let index = source
+                .animations
+                .iter()
+                .position(|a| &a.name == want)
+                .ok_or_else(|| AnimError::Refused(format!("the source graph has no animation {want:?}")))?;
+            opened.push(self.anim_open(req.from, index)?);
+        }
         let target = self.anim_info(req.to)?;
         let pick = |users: &[super::ModelUser], named: Option<&str>| -> Option<String> {
             named.map(str::to_owned).or_else(|| users.first().map(|u| u.name.clone()))
@@ -102,8 +115,8 @@ impl App {
             notes.push(format!("{} models use the target graph: its rest pose is {}'s", target.users.len(), to_model.as_deref().unwrap_or("?")));
         }
         if req.package.is_some() && !req.preview {
-            let chain = Chain::read(self, req.to)?;
-            if chain.inherits() {
+            let graph = self.anim.loaded.as_ref().map(|l| &l.graph);
+            if graph.is_some_and(|g| g.parent.id != TagId::NULL || !g.inheritance.is_empty()) {
                 return Err(AnimError::Refused(
                     "the target graph inherits from a parent graph: the package builder writes no clip into it".to_owned(),
                 ));
@@ -111,12 +124,7 @@ impl App {
         }
         let mut first: Option<super::Transfer> = None;
         let mut clips = Vec::new();
-        for want in req.animations {
-            let index = source
-                .animations
-                .iter()
-                .position(|a| &a.name == want)
-                .ok_or_else(|| AnimError::Refused(format!("the source graph has no animation {want:?}")))?;
+        for (want, source_doc) in req.animations.iter().zip(opened) {
             let name = req
                 .labels
                 .iter()
@@ -132,10 +140,6 @@ impl App {
                 to_model: to_model.as_deref(),
                 preview: req.preview,
             };
-            // The source clip's own document (the Clip screen's, with
-            // any session edits) is what is retargeted; opening it adds no
-            // row to the source graph's documents.
-            let source_doc = self.anim_open(req.from, index)?;
             let transfer = self.anim_retarget(source_doc, req.to, options)?;
             if req.preview {
                 first.get_or_insert(transfer);
@@ -151,6 +155,10 @@ impl App {
             }
             let doc = transfer.doc.expect("a retarget that is not a preview opens a document");
             let replaced = target.animations.iter().position(|a| a.name == name);
+            if replaced.is_none() {
+                let (mode, class, weapon_type, action) = placement_of(&name);
+                self.clip_plays(doc, DraftPlacement { mode, class, weapon_type, action });
+            }
             let (saved, item) = match req.package {
                 None => {
                     if replaced.is_some() {
@@ -166,17 +174,8 @@ impl App {
                     if let Some(at) = replaced {
                         self.anim_doc_replaces(doc, at)?;
                     }
-                    let (mode, class, weapon_type, action) = placement_of(&name);
-                    let placement = if replaced.is_some() {
-                        AnimationPlacement::default()
-                    } else {
-                        AnimationPlacement {
-                            mode: Some(&mode),
-                            class: Some(&class),
-                            weapon_type: Some(&weapon_type),
-                            action: Some(&action),
-                        }
-                    };
+                    let plays = replaced.is_none().then(|| self.clip_placement(doc));
+                    let placement = plays.as_ref().map(DraftPlacement::as_placement).unwrap_or_default();
                     let saved = self.anim_save(doc, package, placement).map_err(refusal)?;
                     (Some(saved.source), Some(saved.item))
                 }

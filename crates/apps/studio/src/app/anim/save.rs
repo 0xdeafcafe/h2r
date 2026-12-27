@@ -1,7 +1,6 @@
 //! Save an animation document as source for the package animation builder.
 //! See docs/apps/studio/studio-redesign.md, "The animation editor".
 
-use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 
@@ -9,9 +8,11 @@ use anim_edit::{ClipKind, Operation, Source};
 use content_hash::Sha256;
 use content::package::{Item, Kind, LOCK_FILE, MANIFEST_FILE, Maps, Package};
 use content::store::write_atomic;
+use hostfs as fs;
 
 use super::{AnimError, App};
-use crate::app::assets::{CopyRefusal, read_set};
+use crate::app::into_package::CopyRefusal;
+use crate::app::package_set::read_set;
 use ::workspace::{Job, Loaded, builder};
 
 /// Action placement for a new or duplicated clip. A retail clip's own
@@ -117,6 +118,8 @@ impl App {
                 revision,
             },
         );
+        #[cfg(not(feature = "native"))]
+        self.clip_plays_kept(doc);
         Ok(saved)
     }
 }

@@ -128,6 +128,19 @@ Keys are the clip's document and moments are the graph's, so a clip with
 both changed is saved twice: Save takes the keys, and with none changed the
 graph (`App::clip_hold`).
 
+## In a browser
+
+The browser's Studio has this screen, by the same code.
+
+| Part | In a page |
+|---|---|
+| A clip's keys | read off the disc when the clip is first shown, so another one shows after a moment |
+| Save | writes the clip into the package saves go to, which the page keeps. It is an `animation` item, as here |
+| A clip the packages have | opens over the graph's own the first time the graph is shown (`App::clips_come_back` in `crates/apps/studio/src/app/anim/kept.rs`), and is played from there on a model too. Only `h2studio` builds it into the game |
+| A clip that is not saved | is lost with the page or its map. The page says so before the map is left |
+| Bringing a file in | the page's own picker, or a GLB or glTF dropped on it. A glTF whose data is in other files is not read |
+| A sound of the clip | stands where it starts, with no length |
+
 ## Check
 
 `app::anim::find` looks each time an edit ends. A press goes to the frame

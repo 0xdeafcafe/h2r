@@ -255,7 +255,8 @@ It picks a source graph and its clips, and
    `mode:class:type:action` (`placement_of`).
 
 **See the match** answers the bones alone. **Bring them** makes documents and
-plays the first on the model. One picked clip can take a new name (the
+plays the first on the model. In a browser neither builds the game: Save puts
+them in the package saves go to. One picked clip can take a new name (the
 label rename).
 
 ## Interfaces

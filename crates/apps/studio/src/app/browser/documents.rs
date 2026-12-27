@@ -14,6 +14,7 @@ use crate::app::graph::Index;
 use crate::app::edit_target::{DraftNotes, EditState};
 use crate::app::tag_doc::TagDoc;
 use crate::app::tag_run::TagsOf;
+use crate::web::shell::Unsaved;
 use crate::web::start::Ask;
 
 /// How many tags the picker offers as opened of late.
@@ -46,7 +47,7 @@ impl App {
     }
 
     /// Save what is edited of the open map into the package saves go to: its
-    /// tags and pictures, and what is placed on its level and changed of the
+    /// tags, pictures and clips, and what is placed on its level and changed of the
     /// meshes once that is open.
     pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
         if !self.session.is_open() {
@@ -90,10 +91,20 @@ impl App {
         self.creatures.on = on;
     }
 
-    /// Whether a tag or a bitmap's pixels has edits that no package has. A
-    /// mesh's are the level's ([`App::map_edited`]).
+    /// Whether a tag, a bitmap's pixels or a clip has edits that no package
+    /// has. A mesh's are the level's ([`App::map_edited`]).
     pub(crate) fn tags_unsaved(&self) -> bool {
-        self.tags.has_edits() || self.pictures_edited()
+        self.tags.has_edits() || self.pictures_edited() || !self.clips_unsaved().is_empty()
+    }
+
+    /// What the open map has that is saved nowhere, by kind.
+    pub(crate) fn unsaved(&self) -> Unsaved {
+        Unsaved {
+            placed: self.placed_edited(),
+            shapes: self.meshes_unsaved(),
+            clips: !self.clips_unsaved().is_empty(),
+            tags: self.tags.has_edits() || self.pictures_edited(),
+        }
     }
 
     /// Whether the tags differ from the disc's, saved or not.
@@ -108,11 +119,11 @@ impl App {
             || self.pictures_changed()
     }
 
-    /// Save what is changed of the tags and what is painted into the package
-    /// saves go to.
+    /// Save what is changed of the tags and the clips and what is painted
+    /// into the package saves go to.
     pub(crate) fn save_map_tags(&mut self) -> Result<(), String> {
         if !self.tags_unsaved() {
-            self.info("No tag is changed");
+            self.info("No tag and no clip is changed");
             return Ok(());
         }
         let package = self.save_package(None)?;
@@ -120,6 +131,7 @@ impl App {
         if self.pictures_edited() {
             left.extend(self.keep_pictures(&package));
         }
+        left.extend(self.save_clips(&package));
         if self.tags.has_edits() {
             let receipt = self.save_tags(TagsOf::Open, &package, None, None)?;
             let line = receipt.line_to(&self.package_name(&package));
@@ -226,6 +238,7 @@ impl App {
         self.audition.close_map();
         self.mixes.wait_for_none();
         self.model_view = Default::default();
+        self.anim = Default::default();
         self.close_tabs();
     }
 

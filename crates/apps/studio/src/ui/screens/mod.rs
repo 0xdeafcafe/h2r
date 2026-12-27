@@ -11,7 +11,6 @@ pub(crate) mod camera_track;
 /// The browser build has no cinematics of a package.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod clip;
 /// The browser build has no builds for other devices.
 #[cfg(feature = "native")]
@@ -150,6 +149,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(sound::Sound::default()),
+        Box::new(clip::Clip::default()),
         Box::new(package::Package::default()),
         Box::new(changes::Changes::default()),
         Box::new(tag::Tag::default()),

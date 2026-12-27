@@ -25,16 +25,8 @@ use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::placing::ToolOptions;
 use crate::viewport::stage::Stage;
 
-/// The clips a model plays. The Clip screen's documents are h2studio's.
-pub mod anim {
-    mod loaded;
-    pub mod player;
-    mod transport;
-    pub(crate) mod tree;
-    pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
-    pub use loaded::{AnimError, AnimSummary, ModelUser};
-    pub use transport::{HZ, Transport};
-}
+pub mod anim;
+pub mod anim_graph;
 pub(crate) mod art_reads;
 pub(crate) mod attach;
 pub mod audition;
@@ -187,6 +179,12 @@ pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub use anim_edit::ik as pose_ik;
+/// How a posed character is looked at. The Rig screen's own pose is
+/// h2studio's.
+pub mod pose {
+    mod seen;
+    pub use seen::{Angle, Character, View};
+}
 pub mod props;
 pub mod rays;
 pub mod rig;
@@ -292,8 +290,6 @@ pub mod pending_edits;
 mod pictures;
 #[path = "browser/game_type.rs"]
 mod script_page;
-#[path = "browser/played.rs"]
-mod played;
 #[path = "browser/side_reads.rs"]
 pub mod side_reads;
 #[path = "browser/structures.rs"]
@@ -556,7 +552,6 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The picture that is painted.
     pub(crate) pixels: pixels::Pixels,
-    pub(crate) picture_material: picture_material::PictureMaterial,
     /// What is changed of the open map's bitmaps.
     pub(crate) textures: textures::Textures,
     /// What a painted picture is shown on.
@@ -674,7 +669,6 @@ impl App {
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
-            picture_material: Default::default(),
             textures: Default::default(),
             bitmap_preview: Default::default(),
             source_assets: Vec::new(),
@@ -741,6 +735,9 @@ impl App {
         if let Some(doc) = self.picture_in_front() {
             return self.picture_can(doc);
         }
+        if let Some(id) = self.graph_in_front() {
+            return (self.graph_next(id, true).is_some(), self.graph_next(id, false).is_some());
+        }
         if self.model_in_front() {
             return self.model_can();
         }
@@ -749,6 +746,42 @@ impl App {
         }
         let (undo, redo) = self.map_can();
         (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// The animation graph in front.
+    fn graph_in_front(&self) -> Option<map::TagId> {
+        self.front_tag_doc().filter(|&id| self.is_graph(id))
+    }
+
+    fn is_graph(&self, id: map::TagId) -> bool {
+        self.tags.tag(id).is_some_and(|t| t.group.0 == *b"jmad")
+    }
+
+    /// The step Undo (`undo`) or Redo of graph `id` takes next, the tag's or
+    /// one of its clips' (`true`), as their steps were made.
+    fn graph_next(&self, id: map::TagId, undo: bool) -> Option<(u64, bool)> {
+        let top = self.tags.step_serial(id).map(|n| (n, false)).into_iter().chain(self.anim_step_serial(id).map(|n| (n, true))).max();
+        if undo {
+            return top;
+        }
+        let floor = top.map_or(0, |(n, _)| n);
+        let tag = self.tags.redo_serial(id).filter(|n| *n > floor).map(|n| (n, false));
+        tag.into_iter().chain(self.anim_redo_serial(id, floor).map(|n| (n, true))).min()
+    }
+
+    /// Take it, when it is a clip's. Whether it was.
+    fn step_clip(&mut self, id: map::TagId, undo: bool) -> bool {
+        if !self.graph_next(id, undo).is_some_and(|(_, clip)| clip) {
+            return false;
+        }
+        let floor = self.graph_next(id, true).map_or(0, |(n, _)| n);
+        let done = if undo { self.anim_undo_in(id) } else { self.anim_redo_in(id, floor) };
+        if done {
+            self.info(format!("{} the animation in {}", if undo { "undid" } else { "redid" }, self.doc_title(Doc::Tag(id))));
+        } else {
+            self.edit_nothing(undo);
+        }
+        true
     }
 
     /// A model is in front: a change to it can be in any of its tags, and in
@@ -909,6 +942,11 @@ impl App {
             Action::Undo | Action::Redo if self.picture_in_front().is_some() => {
                 if let Some(doc) = self.picture_in_front() {
                     self.step_picture(doc, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.graph_in_front().is_some() => {
+                if let Some(id) = self.graph_in_front() {
+                    self.step_doc(Doc::Tag(id), action == Action::Undo);
                 }
             }
             Action::Undo | Action::Redo if self.model_in_front() => {
@@ -1079,6 +1117,9 @@ impl App {
         let Doc::Tag(id) = doc else {
             return self.dispatch(if undo { Action::Undo } else { Action::Redo });
         };
+        if self.is_graph(id) && self.step_clip(id, undo) {
+            return;
+        }
         let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
         self.push_tag_patches();
         match step {

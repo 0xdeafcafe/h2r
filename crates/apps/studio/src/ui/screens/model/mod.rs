@@ -25,7 +25,6 @@ mod lay;
 mod looks;
 pub(super) mod parts;
 mod picture;
-#[cfg(feature = "native")]
 mod port;
 mod shape;
 mod side;
@@ -38,7 +37,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 #[cfg(not(feature = "native"))]
-use self::browser::{bring, build, port};
+use self::browser::{bring, build};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;

@@ -181,6 +181,8 @@ pub enum Request {
     PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
+    /// Show the picker for a clip's file (`.glb`, `.gltf`).
+    PickClip,
     /// Show the picker for the archive of a package (`.h2pkg`).
     PickPackage,
     /// Cut the buildings out of this level of the disc, unless the browser
@@ -264,6 +266,12 @@ fn is_sound(name: &str) -> bool {
     ["wav", "flac"].iter().any(|s| end.eq_ignore_ascii_case(s))
 }
 
+/// Whether the file `name` can have an animation in it.
+fn is_clip(name: &str) -> bool {
+    let end = name.rsplit_once('.').map_or("", |(_, end)| end);
+    ["glb", "gltf"].iter().any(|s| end.eq_ignore_ascii_case(s))
+}
+
 /// Whether the file `name` is the archive of a package.
 fn is_package(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".h2pkg")
@@ -338,6 +346,7 @@ impl WebStudio {
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_clip(&name) => self.editor.clip_came(&name, &bytes),
             Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
             Incoming::Dropped { name, bytes } if Editor::takes_picture(&name) => self.editor.picture_dropped(&name, &bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
@@ -527,7 +536,7 @@ impl WebStudio {
             return self.say(Tone::Info, format!("{name} is being read: open {path} after it"));
         }
         if let Some(file) = self.file()
-            && let Some(why) = left_behind(file, path, self.editor.placed_edited(), self.editor.tags_edited(), self.editor.meshes_edited())
+            && let Some(why) = left_behind(file, path, self.editor.unsaved())
             && self.switch_to.as_deref() != Some(path)
         {
             self.say(Tone::Bad, why);
@@ -644,6 +653,7 @@ impl WebStudio {
                 Ask::Picture => self.requests.push(Request::PickPicture),
                 Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
+                Ask::Clip => self.requests.push(Request::PickClip),
                 Ask::Package => self.requests.push(Request::PickPackage),
                 Ask::Copy => self.save(),
                 Ask::Patch { text, changes } => self.requests.push(Request::Patch { text, changes }),
@@ -822,18 +832,31 @@ impl WebStudio {
     }
 }
 
+/// What the open map has that is saved nowhere.
+#[derive(Default, Clone, Copy)]
+pub struct Unsaved {
+    pub placed: bool,
+    pub shapes: bool,
+    pub clips: bool,
+    pub tags: bool,
+}
+
 /// What is not saved of the open map `file` when the map at `path` takes its
-/// place, or nothing. The tags' edits are kept as a draft.
-pub fn left_behind(file: &str, path: &str, level: bool, tags: bool, meshes: bool) -> Option<String> {
-    let what = match (level, meshes, tags) {
-        (true, true, _) => "What you placed and the shapes you changed are not saved, and are lost. Changes to its tags are offered when it opens again",
-        (true, false, true) => "Things you placed and changes to its tags are not saved. The tags' changes are offered when it opens again, and what you placed is lost",
-        (true, false, false) => "What you placed is not saved, and is lost",
-        (false, true, _) => "Shapes you changed are not saved, and are lost. Changes to its tags are offered when it opens again",
-        (false, false, true) => "Changes to its tags are not saved, and are offered when it opens again",
-        (false, false, false) => return None,
-    };
-    Some(format!("{file}: {what}. Save from the File menu, or open {path} again to go on"))
+/// place, or nothing. The tags' edits are kept as a draft; the rest goes.
+pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
+    let lost = [(unsaved.placed, "what you placed"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed")];
+    let lost: Vec<&str> = lost.into_iter().filter(|(is, _)| *is).map(|(_, what)| what).collect();
+    let mut said = Vec::new();
+    if !lost.is_empty() {
+        said.push(format!("not saved, and lost: {}", lost.join(", ")));
+    }
+    if unsaved.tags {
+        said.push("changes to its tags are not saved, and are offered when it opens again".to_owned());
+    }
+    if said.is_empty() {
+        return None;
+    }
+    Some(format!("{file}: {}. Save from the File menu, or open {path} again to go on", said.join("; ")))
 }
 
 /// A menu item for a part the browser leaves out: greyed, with why.

@@ -98,6 +98,18 @@ impl App {
             }
             missed.extend(not);
         }
+        // The desktop's Clip page saves a clip itself.
+        #[cfg(not(feature = "native"))]
+        {
+            let clips = self.clips_unsaved().len();
+            let not = self.save_clips(id);
+            match clips - not.len() {
+                0 => {}
+                1 => held.push("a clip".to_owned()),
+                many => held.push(format!("{many} clips")),
+            }
+            missed.extend(not);
+        }
         self.settle_level_home();
         // What the level places of other maps goes in before the level,
         // which names it.

@@ -161,6 +161,7 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::PickPicture => host_request("pickPicture", "", None),
         Request::PickScript => host_request("pickScript", "", None),
         Request::PickSound => host_request("pickSound", "", None),
+        Request::PickClip => host_request("pickClip", "", None),
         Request::PickPackage => host_request("pickPackage", "", None),
         Request::Cut(level) => host_request("cut", &level, None),
         Request::StopCut => host_request("stopCut", "", None),

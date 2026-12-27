@@ -30,7 +30,7 @@
 //! The window and the API read the map the Tags tool shows
 //! ([`App::open_shown_map`]), never writing it.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use map::TagId;
@@ -46,6 +46,7 @@ use super::App;
 
 pub mod bench;
 mod document;
+#[cfg(feature = "native")]
 pub(crate) mod face;
 pub mod find;
 pub(crate) mod grab;
@@ -58,8 +59,10 @@ mod transport;
 pub(crate) mod tree;
 pub mod view;
 pub use document::save::{AnimationPlacement, SavedAnimation};
+#[cfg(feature = "native")]
 pub use face::{Drive, FacePose, FaceWeight, mouth_weight};
 pub use document::transfer::{RetargetOptions, Transfer};
+#[cfg(feature = "native")]
 pub use document::mouth::{MouthShapes, ShapeFrom, ShapeRow, shape_action};
 pub(crate) use loaded::{BACKGROUND, GraphKey, sphere_of};
 pub use loaded::{AnimError, AnimSummary, ModelUser};
@@ -69,6 +72,12 @@ pub use document::rig::{
     DocStatus, KeyedPose, NodeFilter, branch, RangeEdit, SavedMark, SkeletonRow, ValueFrom, channel_value,
     copy_pose, edit_range, key_values, node_label, parent_of, pose_values, skeleton_rows, tracks, tree_order,
 };
+
+/// The most the pictures of a graph's models take of a page, which the
+/// models past it do without.
+const MODELS: u64 = if cfg!(feature = "native") { 1 << 40 } else { 96 << 20 };
+
+const NO_ROOM: &str = "the page keeps 96 MiB of a graph's models, and the ones before it take that. h2studio shows it";
 
 /// The orbit a posed model is framed at: the ground view's angles.
 const YAW: f32 = 0.8;
@@ -422,6 +431,9 @@ pub struct Anim {
     posing: std::collections::HashSet<u64>,
     /// What the Clip screen shows ([`bench`]).
     pub(crate) bench: bench::Bench,
+    /// What a page has of the clips in its packages.
+    #[cfg(not(feature = "native"))]
+    kept: document::kept::Kept,
 }
 
 fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {
@@ -435,6 +447,10 @@ fn model_defaults(piece: &Piece) -> Vec<NodeDefault> {
             scale: n.scale,
         })
         .collect()
+}
+
+fn pictures_of(piece: &Piece) -> u64 {
+    piece.model.base_materials().filter_map(|m| piece.model.base_map(m)).map(|image| image.rgba.len() as u64).sum()
 }
 
 /// The map's objects whose `hlmt` names `graph`, by name then datum.
@@ -461,6 +477,7 @@ fn users_of(ctx: &Context, graph: TagId) -> Vec<ModelUser> {
 }
 
 /// The pose's picture as RGBA bytes, for `anim.pose` to write to a PNG.
+#[cfg(feature = "native")]
 pub(crate) fn draw(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
@@ -583,6 +600,14 @@ impl App {
         if loaded.portrait.is_none() {
             self.anim.graph_rests.insert(place.clone(), GraphRest::of(loaded));
         }
+        #[cfg(feature = "native")]
+        self.pose_follow(&place);
+    }
+
+    /// The character on the Rig screen has the bones of the model just read.
+    #[cfg(feature = "native")]
+    fn pose_follow(&mut self, place: &GraphKey) {
+        let Some(loaded) = self.anim.loaded.as_ref() else { return };
         let Some(c) = self.pose.character.as_mut().filter(|c| c.graph == place.tag && c.map == place.map) else {
             return;
         };
@@ -626,6 +651,8 @@ impl App {
     /// is the one loaded: its animations and the models that use it.
     pub fn anim_info(&mut self, id: TagId) -> Result<AnimInfo, AnimError> {
         self.ensure_anim(id)?;
+        let of = self.anim.loaded.as_ref().map_or(0, |l| l.graph.animations.len());
+        self.clips_here(0..of)?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
@@ -640,11 +667,10 @@ impl App {
             .map(|i| loaded.summary(i))
             .collect();
         let users = loaded.models.iter().map(|(u, _)| u.clone()).collect();
-        Ok(AnimInfo {
-            nodes: loaded.graph.nodes.len(),
-            animations,
-            users,
-        })
+        let nodes = loaded.graph.nodes.len();
+        #[cfg(not(feature = "native"))]
+        self.clips_come_back(id);
+        Ok(AnimInfo { nodes, animations, users })
     }
 
     /// Animation `animation` of the graph `id` as the timeline shows it:
@@ -659,6 +685,7 @@ impl App {
         tolerance: Tolerance,
     ) -> Result<AnimRead, AnimError> {
         self.ensure_anim(id)?;
+        self.clips_here([animation])?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
@@ -729,6 +756,7 @@ impl App {
     /// plays it, a frame at a time; empty when it stays in place.
     pub fn anim_movement(&mut self, id: TagId, animation: usize) -> Result<Vec<Step>, AnimError> {
         self.ensure_anim(id)?;
+        self.clips_here([animation])?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
@@ -765,6 +793,7 @@ impl App {
         model: Option<&str>,
     ) -> Result<PoseAnswer, AnimError> {
         self.ensure_anim(id)?;
+        self.clips_here([animation].into_iter().chain(overlay.map(|(index, _)| index)))?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
@@ -786,6 +815,34 @@ impl App {
         )
     }
 
+    /// The resources of the loaded graph's clips `wanted`, in from the disc.
+    /// A page has only what it asked for, and [`AnimError`] says so while
+    /// they are on their way. One that does not read is said when its clip
+    /// is built.
+    fn clips_here(&mut self, wanted: impl IntoIterator<Item = usize>) -> Result<(), AnimError> {
+        let Some(loaded) = self.anim.loaded.as_ref() else { return Ok(()) };
+        let lacks: BTreeSet<u32> = wanted
+            .into_iter()
+            .filter(|i| !matches!(loaded.clips.get(i), Some(Err(_))))
+            .filter_map(|i| loaded.graph.animations.get(i))
+            .filter(|a| a.in_resource() && !loaded.resources.contains_key(&a.resource_index))
+            .map(|a| a.resource_index)
+            .collect();
+        let Some(first) = lacks.first() else { return Ok(()) };
+        let what = (u64::from(loaded.key.tag.0) << 32) | (u64::from(*first) << 12) | lacks.len() as u64;
+        let read = self.disc().read(("clips", what), || {
+            let mut files = self.shown_raw_files().map_err(|e| format!("the map's resource files: {e}"))?;
+            let mut reader = Raw(&mut files);
+            let one = |&index: &u32| Some((index, loaded.graph.read_resource(index as usize, &mut reader).ok()?));
+            Ok(lacks.iter().filter_map(one).collect::<Vec<_>>())
+        });
+        let read = read.map_err(AnimError::Failed)?;
+        if let Some(loaded) = self.anim.loaded.as_mut() {
+            loaded.resources.extend(read);
+        }
+        Ok(())
+    }
+
     fn ensure_anim(&mut self, id: TagId) -> Result<(), AnimError> {
         self.ensure_anim_view(id, None)
     }
@@ -805,6 +862,13 @@ impl App {
         if portrait.is_none() && self.anim_reread(&key)? {
             return Ok(true);
         }
+        let what = u64::from(id.0) | (u64::from(portrait.is_some()) << 32);
+        let read = self.disc().read(("graph", what), || Ok(self.read_loaded(id, &key, portrait)));
+        self.anim.loaded = Some(read.map_err(AnimError::Failed)??);
+        Ok(true)
+    }
+
+    fn read_loaded(&self, id: TagId, key: &GraphKey, portrait: Option<TagId>) -> Result<Loaded, AnimError> {
         let mut map = self
             .open_shown_map()
             .map_err(|e| AnimError::Failed(format!("the map: {e}")))?;
@@ -818,6 +882,7 @@ impl App {
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;
+        #[cfg(feature = "native")]
         if portrait.is_some()
             && let Some(talk) = face::find(&loaded.tree, face::LOOKUP, face::TALK, true)
             && talk.graph_index >= 0
@@ -835,22 +900,25 @@ impl App {
                 Ok((sample, source.summary(index)))
             })());
         }
+        let mut held = 0;
         let models: Vec<_> = users
             .iter()
             .filter(|u| portrait.is_none_or(|actor| actor == u.object))
             .map(|u| {
-                let piece = if portrait.is_some() {
+                let piece = if held > MODELS {
+                    Err(NO_ROOM.to_owned())
+                } else if portrait.is_some() {
                     preview::portrait(&mut map, &ctx, &mut files, u.object)
                 } else {
                     preview::object(&mut map, &ctx, &mut files, u.object, None)
                 }.map(Arc::new);
+                held += piece.as_ref().map_or(0, |p| pictures_of(p));
                 (u.clone(), piece)
             })
             .collect();
         loaded.portrait = portrait;
         loaded.filed.clone_from(&models);
         loaded.models = models;
-        self.anim.loaded = Some(loaded);
-        Ok(true)
+        Ok(loaded)
     }
 }
