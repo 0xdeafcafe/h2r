@@ -307,6 +307,7 @@ pub mod problems;
 pub mod reference;
 pub mod review;
 pub(crate) mod change_sets;
+pub(crate) mod assistant_notes;
 pub(crate) mod assistants;
 pub mod agent_edit;
 pub mod rush_session;

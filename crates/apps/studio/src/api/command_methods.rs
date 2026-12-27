@@ -9,8 +9,9 @@ use super::MethodDef;
 /// bar to take. Match their full names: e.g. `hud.read` also opens a HUD,
 /// `tag.uses` can highlight placements, and a provider can add its own verbs.
 pub(crate) fn is_action(method: &MethodDef) -> bool {
-    // A copy is an assistant's, and `h2studio mcp` works it.
-    if method.planned.is_some() || method.name.starts_with("command.") || method.name.starts_with("copy.") {
+    // A copy is an assistant's, and `h2studio mcp` works it; so are the
+    // notes written this way.
+    if method.planned.is_some() || ["command.", "copy.", "notes."].iter().any(|area| method.name.starts_with(area)) {
         return false;
     }
     !matches!(

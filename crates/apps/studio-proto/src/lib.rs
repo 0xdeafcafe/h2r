@@ -14,6 +14,7 @@ pub mod extract;
 pub mod library;
 pub mod mcp;
 mod short;
+pub mod tasks;
 pub mod tools;
 
 pub use short::{parse_call, split};
@@ -1701,6 +1702,8 @@ pub mod method {
     pub const COPY_SET: &str = "copy.set";
     pub const COPY_READ: &str = "copy.read";
     pub const COPY_TAKE: &str = "copy.take";
+    pub const NOTES_READ: &str = "notes.read";
+    pub const NOTES_WRITE: &str = "notes.write";
 }
 
 #[cfg(test)]

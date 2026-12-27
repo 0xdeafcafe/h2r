@@ -56,8 +56,16 @@ fn is_owners(asked: &Value) -> bool {
         "context" => true,
         "picture" => given["of"] == "window",
         "call" => given["method"].as_str().is_some_and(tools::is_owners),
+        "read" => is_note(&given["id"]),
+        "change" => given["edits"].as_array().is_some_and(|edits| !edits.is_empty() && edits.iter().all(|edit| is_note(&edit["id"]))),
         _ => false,
     }
+}
+
+/// Whether `id` is of the notes on the package: there is one set of them,
+/// and it is in the owner's Studio.
+fn is_note(id: &Value) -> bool {
+    id.as_str().map(str::trim).is_some_and(|id| id == "notes" || id.starts_with("note:"))
 }
 
 fn is_offer(asked: &Value) -> bool {
@@ -316,6 +324,8 @@ mod tests {
         assert_eq!(text(&desk, "picture", json!({"of": "level"})), "The copy's.");
         assert_eq!(text(&desk, "call", json!({"method": "review.wait"})), "Theirs.");
         assert_eq!(text(&desk, "call", json!({"method": "sky.set"})), "The copy's.");
+        // There is one set of notes.
+        assert_eq!(text(&desk, "read", json!({"id": "notes"})), "Theirs.");
     }
 
     #[test]
