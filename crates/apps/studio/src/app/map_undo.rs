@@ -14,6 +14,7 @@
 //! with the meshes' steps in their place in it ([`App::model_step`]): the
 //! geometry session numbers its steps on the same counter.
 use super::App;
+#[cfg(feature = "native")]
 use super::modeling::ModelAction;
 
 /// Which stack a step of the map is on.
@@ -75,6 +76,7 @@ impl App {
 
     /// The step Undo (`undo`) or Redo takes next on a model's page: a
     /// mesh's (`None`), or one of the map's.
+    #[cfg(feature = "native")]
     fn model_next(&self, undo: bool) -> Option<Option<(Stack, u64)>> {
         let mesh = &self.modeling.session;
         let (top, mesh_top) = (self.map_top(), mesh.step_serial());
@@ -93,12 +95,14 @@ impl App {
     }
 
     /// Whether a model's page can undo, and redo.
+    #[cfg(feature = "native")]
     pub(super) fn model_can(&self) -> (bool, bool) {
         (self.model_next(true).is_some(), self.model_next(false).is_some())
     }
 
     /// One step of the model in front back (`undo`) or again: the newest of
     /// the map's and the open meshes'. `false` with none to take.
+    #[cfg(feature = "native")]
     pub(super) fn model_step(&mut self, undo: bool) -> bool {
         self.sync_tags();
         match self.model_next(undo) {
