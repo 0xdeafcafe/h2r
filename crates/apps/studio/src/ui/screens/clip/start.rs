@@ -49,21 +49,26 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, s: &Showing, clips: &mut Clips) {
     let tall = size::ROW + space::WORD + step * cards.len() as f32;
     let left = (x + (w - wide) * 0.5).round();
     let mut at = (y + ((h - tall) * 0.5).max(space::WORD)).round();
-    ui.set_cursor_screen_pos([left - space::WORD, at - space::WORD]);
-    bar::glass(ui, [wide + 2.0 * space::WORD, tall + 2.0 * space::WORD]);
-    let head = "Nothing moves yet";
-    let head_w = ui.calc_text_size(head)[0];
-    touch::text(ui, &theme::paint(), (left + (wide - head_w) * 0.5).round(), at, size::ROW, wide, t::TEXT, head);
-    at += size::ROW + space::WORD;
     let mut pressed = None;
-    for (id, from, icon, name, note, does, off) in cards {
-        ui.set_cursor_screen_pos([left, at]);
-        let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected: false, off };
-        if card.row(ui, wide).clicked {
-            pressed = Some(from);
+    let glass = [wide + 2.0 * space::WORD, tall + 2.0 * space::WORD];
+    ui.set_cursor_screen_pos([left - space::WORD, at - space::WORD]);
+    // The picture under them is one item as big as the room, which would
+    // have the pointer first in the same window.
+    touch::still(ui, "##clip-start-cards", glass, || {
+        bar::glass(ui, glass);
+        let head = "Nothing moves yet";
+        let head_w = ui.calc_text_size(head)[0];
+        touch::text(ui, &theme::paint(), (left + (wide - head_w) * 0.5).round(), at, size::ROW, wide, t::TEXT, head);
+        at += size::ROW + space::WORD;
+        for (id, from, icon, name, note, does, off) in cards {
+            ui.set_cursor_screen_pos([left, at]);
+            let card = Card { id, tip: Tip::new(name, does), note, picture: None, icon, selected: false, off };
+            if card.row(ui, wide).clicked {
+                pressed = Some(from);
+            }
+            at += step;
         }
-        at += step;
-    }
+    });
     match pressed {
         Some(From::Poses) => cx.app.anim.bench.begun.extend(s.doc),
         Some(From::Another) => {
