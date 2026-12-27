@@ -205,6 +205,22 @@ A flag field's value is a list of its bits by name; a bit the definition
 leaves unnamed is `bit<N>`, the form Studio shows, so a `from` of
 `[bit2]` guards a field holding 4 (`edit::to_val`).
 
+#### A structure's references
+
+A level's structure (`sbsp`) stays where it is in the map's file, so a
+build cannot lay it out anew. Which tag an entry of one of its own lists
+names can change, by a `set` line in the package's entry for it:
+
+```yaml
+- tag: sbsp:scenarios\multi\example\example
+  set:
+    - {path: "materials[12].shader", from: 'shad:a\wall', value: 'shad:a\wall__example'}
+```
+
+`workspace/src/structure_edit.rs` checks `from`, then writes the eight
+bytes of the reference over. A number, a list's length, an entry of a
+list inside a list and `was` are refused by name.
+
 What stops a build, each with the file, the entry's line and the tag
 (`edits::Problem`):
 

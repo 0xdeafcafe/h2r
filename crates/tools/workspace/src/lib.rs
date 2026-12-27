@@ -169,6 +169,7 @@ mod baked_light;
 mod skybox_item;
 pub mod stored_picture;
 mod plants_item;
+mod structure_edit;
 mod structures;
 pub mod level_sandbox;
 pub mod level_recordings;
