@@ -9,7 +9,7 @@ use dear_imgui_rs::{Key, ListClipper, Ui};
 use map::TagId;
 
 use crate::app::tag_doc::TagDoc;
-use crate::app::{Action, App, NavAction, kinds, tag_api};
+use crate::app::{Action, App, kinds, tag_api};
 use crate::fields::row;
 use crate::ui::controls::popup_anchor;
 use crate::ui::kit::field::search;
@@ -19,7 +19,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as k, size};
 use crate::ui::kit::touch::scroll;
-use crate::ui::tags::{TagsUi, class, go_to, outline};
+use crate::ui::tags::{TagsUi, class, go_to, go_to_tag, outline};
 
 const PICK_LIST: &str = "##tag-path-picker";
 /// The rows a list shows before it scrolls and can be searched.
@@ -275,10 +275,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, room: f32
     let Some(crumb) = list.get(st.beside.step) else { return };
     let Some(go) = pick(ui, app.shown_tags(), id, crumb, &mut st.beside) else { return };
     match (go, &crumb.kind) {
-        (Go::Tag(tag), _) => match app.browsing().map(str::to_owned) {
-            Some(map) => actions.push(Action::Disc(crate::app::disc::DiscAction::Open { map, tag, field: None })),
-            None => actions.push(Action::Navigate(NavAction::Go { tag, path: None, element: None })),
-        },
+        (Go::Tag(tag), _) => go_to_tag(app, tag, actions),
         (Go::Path(path), _) => go_to(app, id, &path, actions),
         (Go::Entry(index), CrumbKind::Element { list, .. }) => show_entry(app, st, id, list, index, actions),
         (Go::Entry(_), _) => {}

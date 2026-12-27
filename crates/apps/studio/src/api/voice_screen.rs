@@ -103,7 +103,7 @@ const CAST_ADD: MethodDef = def(
 );
 const CAST_REMOVE: MethodDef = def(
     m::VOICE_CAST_REMOVE,
-    "Take a voice of your own off the list. The lines it read, learnt and made stay in `dir`. The game's voices cannot be removed",
+    "Take a voice of your own off the list. The lines it read, learnt and made stay in `dir`. The game's voices cannot be removed, nor one while a step of its set-up runs",
     r#"{"voice":"string"}"#,
     r#"{"removed":"boolean","dir":"string"}"#,
     r#"{"voice":"lake_guide"}"#,

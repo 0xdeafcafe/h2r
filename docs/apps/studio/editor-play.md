@@ -343,7 +343,7 @@ pause. See `play/step.rs` and [Stepping a game at rest](../../extensions/agent/a
 
 ## Sandbox
 
-**Setup** in World and Playtest selects the sandbox and, on multiplayer
+[Play setup](playtest.md#play-setup) selects the sandbox and, on multiplayer
 maps, the starting loadout for this level. **Map native** is the default.
 Applying changes ends this level's editor game. Live World prepares the
 new game in the background. Another person's game stays connected and

@@ -81,8 +81,13 @@ fn a_tool_pressed_is_in_hand_with_its_handles_and_escape_puts_place_away() {
         press(h, app, "strip-world>##place");
         assert_eq!(h.studio.viewport.placing, Some((BlockKind::Weapons, None)));
         assert!(h.scene.find("tools-world>##place-drop").is_ok(), "the bar is Place's");
-        h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
-        frames(h, app, 2);
+        // Place has the keyboard in the search for a piece: the first Escape
+        // leaves that, and the next, over the picture, is the tool's.
+        h.step(app, &Step::Move("win:screen-world".into())).unwrap();
+        for _ in 0..2 {
+            h.step(app, &Step::Key(Key::Escape, 1)).unwrap();
+            frames(h, app, 2);
+        }
         assert_eq!(app.world_tool(), WorldTool::Select);
         assert!(!h.studio.viewport.tool_armed());
         assert_eq!(h.studio.viewport.op, GizmoOp::Translate);
@@ -158,7 +163,7 @@ fn block_out_has_a_pane_while_it_is_on() {
         press(h, app, "pane-world-blockout>##blockout-cut");
         assert!(app.blockout.new_cut);
         press(h, app, "pane-world-blockout>###blockout-shape");
-        press(h, app, "###blockout-shape-2");
+        press(h, app, "###menu-blockout-shape-2");
         assert_eq!(app.blockout.tool, "wall");
         assert!(h.scene.find("pane-world-blockout>###brush-form").is_err(), "none is picked");
         app.blockout.selected = Some("ramp".into());
@@ -209,13 +214,13 @@ fn the_bar_changes_the_snap_the_light_and_what_is_shown() {
         let snap = h.studio.viewport.snap;
         assert!(snap.grid && snap.angle);
         press(h, app, "tools-world>###world-grid");
-        press(h, app, "###world-grid-3");
+        press(h, app, "###menu-world-grid-3");
         assert_eq!(h.studio.viewport.snap.grid_step, 1.0);
         let lit = app.lighting;
         press(h, app, "tools-world>##world-light");
         assert_ne!(app.lighting, lit);
         press(h, app, "tools-world>###world-show");
-        press(h, app, "###show-often-0");
+        press(h, app, "###menu-show-often-0");
         assert!(app.layers.marked(LayerId::SpawnPoints), "Player starts");
     });
 }
@@ -481,7 +486,9 @@ fn a_placement_shows_its_own_rows_and_its_mark_puts_a_value_back() {
         for part in ["###placed", "###placed-type", "###placed-team", "###placed-position", "###placed-facing", "###placed-go", "##placed-next"] {
             assert!(h.scene.find(&format!("{PROPERTIES}>{part}")).is_ok(), "{part}");
         }
-        assert!(h.scene.find("win:##world-properties").is_err(), "the old inspector is not for a placement");
+        // Its window is a child, `.../##world-properties_<id>`.
+        let old = h.scene.windows.iter().any(|w| w.name.contains("##world-properties_"));
+        assert!(!old, "the old inspector is not for a placement");
         let was = position(app, BlockKind::NetgameFlags, 0);
         type_in(h, app, "##placed-position-2", "7.5");
         assert_eq!(position(app, BlockKind::NetgameFlags, 0), [was[0], was[1], 7.5]);
@@ -511,6 +518,11 @@ fn several_say_where_they_differ_and_a_typed_value_goes_to_them_all() {
 #[test]
 fn a_volume_is_worked_on_in_the_same_pane() {
     world("world-volume", |h, app| {
+        let map = app.data_root().join("volumes.map");
+        std::fs::create_dir_all(app.data_root()).unwrap();
+        std::fs::write(&map, scenario_edit::fixture::fixture_with_volumes_at_end()).unwrap();
+        app.dispatch(Action::OpenSource(map));
+        frames(h, app, 4);
         app.dispatch(Action::SelectVolume(Some(0)));
         frames(h, app, 3);
         assert_eq!(app.session.selected_volume(), Some(0));

@@ -343,7 +343,9 @@ impl Properties {
     /// The level itself.
     fn level(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Some(map) = cx.app.loaded_map().map(str::to_owned) else {
+        // A map file opened by itself is no map of the source.
+        let named = cx.app.loaded_map().or_else(|| cx.app.session.map_name().filter(|_| cx.app.session.source().is_some()));
+        let Some(map) = named.map(str::to_owned) else {
             land::say(ui, Level::Info, "This level has no map file yet");
             return;
         };
