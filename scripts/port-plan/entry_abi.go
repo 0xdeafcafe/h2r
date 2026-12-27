@@ -58,7 +58,7 @@ func laneIndex(loc string) (int, bool) {
 
 // Locations, never parameter spellings, determine guest inputs. Take one
 // snapshot before borrowing the bridge. Commit outputs only after success.
-func entryInvocation(r []string, pop uint64) (string, error) {
+func entryInvocation(r []string, pop uint64, hostMask uint32) (string, error) {
 	if r[13] != strconv.FormatUint(pop, 10) || (pop == 0 && r[5] != "cdecl") || (pop != 0 && r[5] != "stdcall") {
 		return "", fmt.Errorf("entry cleanup mismatch or unknown")
 	}
@@ -134,6 +134,16 @@ func entryInvocation(r []string, pop uint64) (string, error) {
 	if fmt.Sprintf("%08x", in) != r[9] || fmt.Sprintf("%08x", out) != r[10] {
 		return "", fmt.Errorf("entry lane mask mismatch")
 	}
+	if hostMask != 0 {
+		switch r[4] {
+		case "host", "host_wide_memory", "word_host", "word_host_wide_memory":
+		default:
+			return "", fmt.Errorf("invalid host lane contract")
+		}
+		if r[1] != "bridged" || r[15] != "yes" || out&hostMask != 0 {
+			return "", fmt.Errorf("invalid host lane contract")
+		}
+	}
 	call := "oxidised::" + r[3] + "(" + strings.Join(args, ",") + ")"
 	if r[16] == "yes" {
 		call += "?"
@@ -148,9 +158,13 @@ func entryInvocation(r []string, pop uint64) (string, error) {
 		call = "let " + lhs + " = " + call + ";"
 	}
 	if r[1] == "bridged" {
-		// Nested host calls share h.cpu. Only publish the outer result tuple
-		// on success, never the last nested call's scratch lanes or GPRs.
-		call += " h.cpu.xmm = input.xmm; "
+		// Nested calls share h.cpu. A host-owned lane already has its
+		// final value, even on a path that skipped dispatch altogether.
+		if hostMask == 0 {
+			call += " h.cpu.xmm = input.xmm; "
+		} else if restore := ^(hostMask | out); restore != 0 {
+			call += fmt.Sprintf(" restore_input_lanes(h.cpu,&input,0x%08x); ", restore)
+		}
 		for _, reg := range []string{"ecx", "edx", "ebx", "esi", "edi", "ebp"} {
 			if !seen[reg] {
 				call += "h.cpu." + reg + " = input." + reg + "; "

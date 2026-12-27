@@ -351,9 +351,12 @@ uses the explicit post-return value instead. An `unproven` ESP keeps the
 body lifted and cannot appear as a returned register.
 
 Structured entries transfer XMM words as little-endian bits. A full
-CPU callback can return lanes when every lane is returned or unchanged.
-After a successful nested call the wrapper restores the entry state
-before publishing its result tuple. A generated host target can receive
+CPU callback can return lanes when each lane is returned, unchanged or
+owned by the host. For a bridged entry callable by address, a `host`
+row in `results-xmm.tsv` keeps the lane left in the CPU by dispatch.
+On success the wrapper restores unchanged inputs and applies explicit
+tuple results. An unproven lane still blocks installation.
+A generated host target can receive
 only seven words, so it must need no XMM inputs and leave all 32 lanes
 unchanged. Legacy callbacks also require all lanes unchanged.
 The installer checks one row per lane in register order

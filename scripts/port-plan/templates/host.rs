@@ -246,6 +246,15 @@ fn output_lane(cpu: &mut CpuAbi, lane: usize, bits: u32) {
     cpu.xmm[lane / 4][start..start + 4].copy_from_slice(&bits.to_le_bytes());
 }
 
+#[allow(dead_code)]
+fn restore_input_lanes(cpu: &mut CpuAbi, input: &CpuAbi, mut mask: u32) {
+    while mask != 0 {
+        let lane = mask.trailing_zeros() as usize;
+        output_lane(cpu, lane, input_lane(input, lane));
+        mask &= mask - 1;
+    }
+}
+
 fn run(pc: u32, cpu: &mut CpuAbi, ram: &mut Guest) -> Result<TransferAbi, GuestFault> {
     if cpu.eflags & 0x400 != 0 {
         return Ok(X87_UNMODELLED);
@@ -376,6 +385,17 @@ mod tests {
         assert_eq!(&answer[..7], &[1, 2, 3, 4, 5, 6, 7]);
         args[15 + 14] = 0xffc0_1234;
         assert_eq!(&answer[7..], &args[15..]);
+        // Lane 14 belongs to the host, 31 is explicitly returned.
+        restore_input_lanes(h.cpu, &before, !((1 << 14) | (1 << 31)));
+        output_lane(h.cpu, 31, 0x8000_0000);
+        for lane in 0..32 {
+            let expected = match lane {
+                14 => 0xffc0_1234,
+                31 => 0x8000_0000,
+                _ => input_lane(&before, lane),
+            };
+            assert_eq!(input_lane(h.cpu, lane), expected);
+        }
     }
 
     #[test]

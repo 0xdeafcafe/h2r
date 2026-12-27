@@ -100,7 +100,7 @@ func coverageRetainedReason(reason string) string {
 		"entry cleanup mismatch or unknown", "entry lane mask mismatch", "unsupported argument location",
 		"unsupported context position", "unsupported result location", "unsupported argument type",
 		"unsupported result type or order", "unsupported context-free result", "unknown entry contract",
-		"unsupported error bound":
+		"unsupported error bound", "host lanes require structured ABI", "invalid host lane contract":
 		return strings.ReplaceAll(reason, " ", "_")
 	case "outside host-free subset", "missing or inconsistent index", "no isolated return contract", "unresolved host call",
 		"incomplete callback results", "stack delta mismatch", "unproven stack delta",

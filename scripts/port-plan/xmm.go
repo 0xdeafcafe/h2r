@@ -37,7 +37,8 @@ func laneWrites(export string) (map[string]uint32, error) {
 type xmmProof struct {
 	unchanged bool
 	unproven  bool
-	// Every lane is either explicit in the tuple or proved untouched.
+	hostMask  uint32
+	// Every lane is explicit, left by the host or proved untouched.
 	cpuComplete bool
 }
 
@@ -94,6 +95,11 @@ func readXMMResults(export string, entries map[string][]string) (map[string]xmmP
 				}
 				continue
 			case "returned":
+			case "host":
+				if entry[1] != "bridged" {
+					return nil, fmt.Errorf("results-xmm.tsv:%d: host lane without bridge", line)
+				}
+				proof.hostMask |= 1 << bit
 			case "restored":
 				proof.cpuComplete = false
 			case "unproven":

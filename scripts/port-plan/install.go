@@ -161,6 +161,10 @@ func screenInstall(discovery, export, tree, out string, subset bool) error {
 			retained[va] = "unproven XMM result"
 			continue
 		}
+		if lanes[va].hostMask != 0 && abi == nil {
+			retained[va] = "host lanes require structured ABI"
+			continue
+		}
 		// A stored callback gets the whole CpuAbi. A generated host target
 		// can also be called with just seven words and no incoming lanes.
 		callbackSafe = callbackSafe && lanes[va].unchanged && (abi == nil || abi[va][9] == "00000000")
@@ -192,7 +196,7 @@ func screenInstall(discovery, export, tree, out string, subset bool) error {
 		}
 		var call string
 		if abi != nil {
-			call, err = entryInvocation(abi[va], pop)
+			call, err = entryInvocation(abi[va], pop, lanes[va].hostMask)
 		} else {
 			call, err = invocation(idx[1], row[7], declarations[va])
 		}

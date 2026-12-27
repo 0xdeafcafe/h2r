@@ -13,16 +13,27 @@ func TestEntryABILocations(t *testing.T) {
 		6: "renamed:ecx:u32,stack:esp:u32,other:xmm7_3:u32", 8: "eax:u32,xmm0_0:u32",
 		9: "80000000", 10: "00000001", 11: "0", 12: "0", 13: "8", 14: "forward", 15: "no", 16: "yes", 17: "DivideError", 18: "3",
 	}), "\t")
-	got, err := entryInvocation(r, 8)
+	got, err := entryInvocation(r, 8, 0)
 	if err != nil || !strings.Contains(got, "render::lookup(input.ecx,input.esp,input_lane(&input,31),&mut *h)?;") || !strings.Contains(got, "output_lane(h.cpu,0,xmm0_0);") {
 		t.Fatal(got, err)
 	}
 	for k, v := range map[int]string{4: "memory+machine", 6: "a:unknown:u32", 8: "eax:u16", 9: "00000001", 10: "ffffffff", 11: "1", 12: "1", 13: "4", 14: "unknown", 16: "no", 17: "unknown", 18: "2"} {
 		changed := append([]string(nil), r...)
 		changed[k] = v
-		if _, err := entryInvocation(changed, 8); err == nil {
+		if _, err := entryInvocation(changed, 8, 0); err == nil {
 			t.Errorf("accepted column %d = %s", k, v)
 		}
+	}
+	if _, err := entryInvocation(r, 8, 2); err == nil {
+		t.Fatal("accepted host lane on memory-only entry")
+	}
+	r[1], r[4] = "bridged", "word_host"
+	if _, err := entryInvocation(r, 8, 2); err == nil {
+		t.Fatal("accepted host lane on direct-only entry")
+	}
+	r[15] = "yes"
+	if _, err := entryInvocation(r, 8, 1); err == nil {
+		t.Fatal("accepted overlapping host and returned lanes")
 	}
 }
 func TestEntryABIMustMatchExport(t *testing.T) {
@@ -60,6 +71,16 @@ func TestStructuredCallbackReturnsExplicitLane(t *testing.T) {
 	code := coverageRead(t, filepath.Join(tree, "crates/apps/boot/src/oxidised_boundary.rs"))
 	if !strings.Contains(code, "game::lookup(input_lane(&input,31),&mut *h)?; h.cpu.xmm = input.xmm;") || !strings.Contains(code, "output_lane(h.cpu,0,xmm0_0);") {
 		t.Fatal("missing callback lane transfer")
+	}
+	c.replace(t, c.export, "results-xmm.tsv", "xmm7_3\tunchanged\t", "xmm7_3\thost\t")
+	discovery, export, tree, out = c.write(t)
+	if err := generate(discovery, export, tree, out); err != nil {
+		t.Fatal(err)
+	}
+	code = coverageRead(t, filepath.Join(tree, "crates/apps/boot/src/oxidised_boundary.rs"))
+	if !strings.Contains(code, "restore_input_lanes(h.cpu,&input,0x7ffffffe);") ||
+		!strings.Contains(code, "output_lane(h.cpu,0,xmm0_0);") || strings.Contains(code, "h.cpu.xmm = input.xmm;") {
+		t.Fatal("expected host lane 31 preserved, lane 0 returned and lanes 1..30 restored")
 	}
 	for _, status := range []string{"restored\t", "dropped_all_callers_known\t1"} {
 		changed := *c
