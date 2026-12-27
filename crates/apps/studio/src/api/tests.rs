@@ -360,6 +360,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A sky of the level's own, and a picture to give it
         // (api/tests/level_sky_tests.rs).
         m::LEVEL_SKY_DO | m::LEVEL_SKY_DROP | m::LEVEL_SKY_UNDO | m::LEVEL_SKY_PICTURE => level_sky_tests::setup(api, app, t),
+        // A mist to put in order.
+        m::FOG_ORDER => {
+            fog_tests::setup(app);
+            let shape = json!({"rectangle": {"at": [0, 0], "size": [4, 4]}});
+            call(api, app, m::FOG_PLACE, json!({"name": "mist-1", "shape": shape}));
+        }
         // A package for the fog to be kept in (api/tests/fog_tests.rs).
         n if n.starts_with("fog.") => fog_tests::setup(app),
         // A sky with a piece in it, and the mesh it is (api/tests/skybox_tests.rs).
@@ -1282,9 +1288,11 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
-        // The invented floor that glows.
+        // The invented floor that glows. A swing is a new function, which the
+        // full blocks of the map have no room for.
         m::PIXELS_MATERIAL => {
             super::models::tests::open_court(app, &t.path("glow.map"), &scenario_edit::fixture::fixture_with_glow());
+            app.dispatch(Action::SetAllowGrowth(true));
         }
         // The sweep's invented kit (a biped, four weapons), as court.map;
         // the result's example reads sweep 1.

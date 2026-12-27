@@ -86,6 +86,8 @@ fn the_air_of_a_map_made_here_has_its_keys_in_the_day() {
     made(&t, &mut app, "mine");
     tick(&mut app, Instant::now());
     app.level_sky_start(Some("clear day")).unwrap();
+    // Undo is the air's while its tool is in hand.
+    app.take_world_tool(crate::app::world_tool::WorldTool::Fog).unwrap();
     app.fog_preset("marsh").unwrap();
     app.day_key(&Line::Air.into(), 6.0).unwrap();
     app.day_key(&Line::Air.into(), 18.0).unwrap();

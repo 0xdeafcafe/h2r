@@ -205,7 +205,7 @@ fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
         open.repaint(layer, &[9; 8]).unwrap();
         open
     };
-    let fill = BitmapOp::Fill { layer, at: None, rect: None, color: [5; 4], tolerance: 0.0, channels: Default::default() };
+    let fill = BitmapOp::Fill { layer, at: Some([0, 0]), rect: None, color: [5; 4], tolerance: 1.0, channels: Default::default() };
     app.dispatch(Action::Bitmap(BitmapAction::Apply { tag, op: fill }));
     assert_eq!(pixels(&app), [5; 8]);
     app.dispatch(Action::Model(ModelAction::Undo));
@@ -316,7 +316,7 @@ fn images_that_were_added_with_a_tags_step_go_with_it() {
     assert!(app.textures_undo_in(floor, false));
     assert_eq!(state(&app), (3, json!(3.0)));
 
-    let fill = BitmapOp::Fill { layer: LayerId::new(1, 0, 0), at: None, rect: None, color: [5; 4], tolerance: 0.0, channels: Default::default() };
+    let fill = BitmapOp::Fill { layer: LayerId::new(1, 0, 0), at: Some([0, 0]), rect: None, color: [5; 4], tolerance: 1.0, channels: Default::default() };
     app.dispatch(Action::Bitmap(BitmapAction::Apply { tag: floor, op: fill }));
     assert!(app.map_tags_step(app.tags.newest_step().unwrap(), true));
     assert_eq!(state(&app), (3, json!(3.0)), "it was painted since");
