@@ -84,6 +84,12 @@ column. A view chooses the skin; no screen does.
 Left out, `rows` is as many as fit over what is under them. A table starts
 16 under the last bar or the description, its values in the right two fifths.
 
+A picture or a frame borrowed from one of the game's screens with a list
+goes only with a list in that screen's place. So `picture: map` is the level
+select's block at `left` and the lobby's, the same size, at `right`; and a
+list as wide as the page has the Controls screen's frame, but none under
+tabs, which move it down.
+
 Two columns are the level select's column twice, at the page's left and
 right, level: the rows run on from the foot of the first, and left and right
 cross between them (`Placed::across`). Tabs are a line of names over the
@@ -96,6 +102,13 @@ first row, which moves down 32 for them.
  | ...          |  | Row 11       |  | Row 2                        |
  the focused row's help              the focused row's help
 ```
+
+## Where a detail puts things
+
+The action, the words on the lobby's panel and the picture under it share
+the left edge. The facts are beside the panel. The ticks are under the facts
+and never higher than the panel's foot, so they start at `column_right` and
+two of the longest fit side by side.
 
 ## Dialogs
 

@@ -942,9 +942,14 @@ fn place_list(
     let strip = if tabs > 0 { g.line + g.medium } else { 0 };
     let at = |visible: i16| match place.as_str() {
         "full" | "top" if two => ListLayout { visible, bitmaps_left_of: i16::MIN, ..column },
-        "full" | "top" => {
-            ListLayout { skin: 2, anchor: [WIDE_ANCHOR[0], WIDE_ANCHOR[1] - strip], bitmaps_left_of: i16::MAX, visible }
-        }
+        // The Controls screen's frame art frames its list where that screen
+        // has it: one that tabs move down has none.
+        "full" | "top" => ListLayout {
+            skin: 2,
+            anchor: [WIDE_ANCHOR[0], WIDE_ANCHOR[1] - strip],
+            bitmaps_left_of: if strip > 0 { i16::MIN } else { i16::MAX },
+            visible,
+        },
         "right" => ListLayout { anchor: [column.anchor[0] + to_right, column.anchor[1]], visible, ..column },
         _ => ListLayout { visible, ..column },
     };
@@ -1009,7 +1014,8 @@ fn place_list(
     if picture != "none" {
         let id = if place == "left" { "art.1" } else { "art.0" };
         let w = if picture == "map" {
-            art([side_left, g.top], MAP)
+            // The level select's picture belongs with its list, on the left.
+            art([side_left, g.top], if place == "left" { MAP } else { LOBBY_MAP })
         } else {
             art([side_left + SKULL_FROM_BOX[0], g.top + SKULL_FROM_BOX[1]], SKULL)
         };
@@ -1052,8 +1058,10 @@ fn place_list(
 }
 
 /// A detail page: its action where the lobby's buttons are, its words on
-/// the lobby's panel, the picture under them, and the facts and ticks down
-/// the right column. Everything starts at the action's label.
+/// the lobby's panel, the picture under them, and the facts beside the
+/// panel. Everything starts at the action's label. The ticks are under the
+/// facts and clear of the panel, so they have the whole right column: two of
+/// the longest side by side.
 fn place_detail(g: &Grid, facts: i16, checks: i16, widgets: &mut IndexMap<String, WidgetDoc>) -> ListLayout {
     let l = ListLayout { skin: 0, anchor: DETAIL_ANCHOR, bitmaps_left_of: i16::MIN, visible: 1 };
     let left = rows_of(l).label;
@@ -1076,13 +1084,13 @@ fn place_detail(g: &Grid, facts: i16, checks: i16, widgets: &mut IndexMap<String
         }
     }
     if checks > 0 {
-        let top = g.top - g.pitch * facts - g.small;
+        let top = (g.top - g.pitch * facts).min(ink_bottom) - g.small;
         let id = "page.check.heading";
-        widgets.insert(id.into(), text("text.emphasis", [top, facts_left, top - g.line, facts_right], Some(id)));
-        let half = (facts_right - facts_left - g.tight) / 2;
+        widgets.insert(id.into(), text("text.emphasis", [top, g.column, top - g.line, facts_right], Some(id)));
+        let half = (facts_right - g.column - g.tight) / 2;
         for row in 0..checks {
             let top = top - g.pitch * (row + 1);
-            for (column, l) in [(0, facts_left), (1, facts_right - half)] {
+            for (column, l) in [(0, g.column), (1, facts_right - half)] {
                 let id = format!("page.check.{row}.{column}");
                 widgets.insert(id.clone(), text("text.label", [top, l, top - g.line, l + half], Some(&id)));
             }
@@ -1770,7 +1778,7 @@ pub fn sample(name: &str, options: &Options) -> Result<ScreenSpec, String> {
     d.options = options.clone();
     let placed = place(name, &d.counted(name)?, &design).map_err(|(_, what)| what)?;
     // As many rows as the options ask for, and only the words they place.
-    if matches!(name, "message" | "progress" | "form" | "scoreboard") {
+    if matches!(name, "message" | "progress" | "form" | "scoreboard") || options.contains_key("rows") {
         let shown = placed.shown().unwrap_or(0);
         // A form's last row sends it, so what goes is before it.
         while d.rows.len() > shown {
