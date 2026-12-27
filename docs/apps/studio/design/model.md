@@ -230,6 +230,7 @@ of Undo.
 | `[` and `]` | The look before and after |
 | H, ⌥H | Hides the part, shows them all |
 | F | Fits the part |
+| Z | The game's light, or plain colours |
 
 In Shape:
 
