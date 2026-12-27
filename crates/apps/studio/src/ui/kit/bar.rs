@@ -4,13 +4,13 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use dear_imgui_rs::{DrawListMut, StyleVar, Ui};
+use dear_imgui_rs::{StyleVar, Ui};
 
 use super::button::{Tool, fly_out};
 use super::icon::{self, Icon};
 use super::tips::Tip;
 use super::tokens::{self as t, size, space};
-use super::touch::{Room, Touch, end_at, fill, follows, label, line, mid, parts, text, tight, touch, wash, within};
+use super::touch::{Room, Touch, end_at, fill, follows, glass as glass_fill, label, line, mid, parts, text, tight, touch, wash, within};
 use crate::theme;
 
 /// The ground of a bar `width` wide and `height` tall, with a line under
@@ -245,52 +245,47 @@ pub(crate) fn find(ui: &Ui, id: &str, hint: &str, tip: &Tip<'_>, width: f32, ope
 /// through, with light along its top edge. The cursor stays.
 pub(crate) fn glass(ui: &Ui, size: [f32; 2]) {
     let a = ui.cursor_screen_pos();
-    glass_face(ui, a, [a[0] + size[0], a[1] + size[1]]);
+    glass_face(&theme::paint(), a, [a[0] + size[0], a[1] + size[1]]);
 }
 
 /// The kit's glass surface, including the edge, inset light and exterior shadow.
-pub(super) fn glass_face(ui: &Ui, a: [f32; 2], b: [f32; 2]) {
-    let [x, y] = a;
-    let dl = theme::paint();
-    let top = theme::faded(theme::rgb(0x3c, 0x3c, 0x42), 200.0 / 255.0);
-    let bottom = theme::faded(theme::rgb(0x28, 0x28, 0x2c), 192.0 / 255.0);
-    drop_shadow(&ui.get_window_draw_list(), a, b, 2.0, 8.0, 0.4);
-    dl.add_rect_down(a, b, theme::ink(top), theme::ink(bottom));
-    line(&dl, a, b, [1.0, 1.0, 1.0, 38.0 / 255.0]);
-    fill(&dl, [x + 1.0, y + 1.0], [b[0] - 1.0, y + 2.0], [1.0, 1.0, 1.0, 20.0 / 255.0]);
+pub(super) fn glass_face(dl: &theme::Paint, a: [f32; 2], b: [f32; 2]) {
+    let (a, b) = (a.map(f32::round), b.map(f32::round));
+    drop_shadow(a, b, 2.0, 8.0, 0.4, |a, b, ink| fill(dl, a, b, ink));
+    glass_fill(dl, a, b);
 }
 
-/// Shadow of the current popup, painted on its list so it fades with the window.
-pub(super) fn window_shadow(ui: &Ui, offset: f32, blur: f32, opacity: f32) {
-    let a = ui.window_pos();
-    let [w, h] = ui.window_size();
-    let dl = ui.get_window_draw_list();
-    let _clip = dl.push_clip_rect_full_screen();
-    drop_shadow(&dl, a, [a[0] + w, a[1] + h], offset, blur, opacity);
+/// Paint a specimen's face behind its contents, sized to the group it wraps.
+pub(super) fn surface_sample(ui: &Ui, inset: f32, body: impl FnOnce(), face: impl FnOnce([f32; 2], [f32; 2])) {
+    let [x, y] = ui.cursor_screen_pos();
+    let layers = theme::Layers::split();
+    ui.set_cursor_screen_pos([x + inset, y + inset]);
+    ui.group(body);
+    let [r, b] = ui.item_rect_max();
+    layers.fills();
+    face([x, y], [r + inset, b + inset]);
+    drop(layers);
+    ui.set_cursor_screen_pos([x, y]);
+    ui.dummy([r - x + inset, b - y + inset]);
 }
 
-/// Approximate a blurred box shadow with feathered bands outside the face.
+/// Approximate a blurred box shadow with layers outside the face.
 /// The cut-out keeps the shadow from darkening translucent faces.
-pub(super) fn drop_shadow(dl: &DrawListMut<'_>, [x, y]: [f32; 2], [r, b]: [f32; 2], offset: f32, blur: f32, opacity: f32) {
-    let left = x - blur;
-    let right = r + blur;
-    let top = y + offset - blur;
-    let bottom = b + offset + blur;
-    let strips = [
-        ([left, top], [right, y]),
-        ([left, y], [x, b]),
-        ([r, y], [right, b]),
-        ([left, b], [right, bottom]),
-    ];
-    for (clip_min, clip_max) in strips {
-        let _clip = dl.push_clip_rect(clip_min, clip_max, true);
-        for (reach, shade) in [(1.0, 0.06), (0.72, 0.12), (0.48, 0.21), (0.24, 0.36)] {
-            let spread = blur * reach;
-            dl.add_rect([x - spread, y + offset - spread], [r + spread, b + offset + spread], [0.0, 0.0, 0.0, opacity * shade])
-                .rounding(spread)
-                .filled(true)
-                .build();
+pub(super) fn drop_shadow(
+    [x, y]: [f32; 2], [r, b]: [f32; 2], offset: f32, blur: f32, opacity: f32,
+    mut fill: impl FnMut([f32; 2], [f32; 2], [f32; 4]),
+) {
+    for (reach, shade) in [(1.0, 0.06), (0.72, 0.12), (0.48, 0.21), (0.24, 0.36)] {
+        let spread = (blur * reach).round();
+        let top = y + offset - spread;
+        let bottom = b + offset + spread;
+        let ink = [0.0, 0.0, 0.0, opacity * shade];
+        fill([x - spread, top], [x, bottom], ink);
+        fill([r, top], [r + spread, bottom], ink);
+        if top < y {
+            fill([x, top], [r, y], ink);
         }
+        fill([x, b.max(top)], [r, bottom], ink);
     }
 }
 

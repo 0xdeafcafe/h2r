@@ -314,7 +314,9 @@ pub(super) fn draw(ui: &Ui) {
     for l in labels.iter().enumerate().filter(|(n, _)| !covered(*n)).map(|(_, l)| l) {
         let w = ui.calc_text_size(&l.chord)[0].ceil();
         let (a, b) = place(l.min, l.max, [w + 2.0 * PAD, HEIGHT], screen, &placed);
-        bar::drop_shadow(&dl, a, b, 1.0, 3.0, 0.6);
+        bar::drop_shadow(a, b, 1.0, 3.0, 0.6, |a, b, ink| {
+            dl.add_rect(a, b, ink).filled(true).build();
+        });
         dl.add_rect(a, b, t::TEXT).filled(true).build();
         dl.add_text([a[0] + PAD, theme::text_top(ui, a[1], HEIGHT)], t::ON_LIGHT, &l.chord);
         placed.push((a, b));

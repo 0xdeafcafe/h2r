@@ -6,10 +6,12 @@
 
 use std::cell::RefCell;
 
-use dear_imgui_rs::{ItemHoveredFlags, MouseButton, TextureId, Ui, sys};
+use dear_imgui_rs::{ItemHoveredFlags, MouseButton, StyleColor, StyleVar, TextureId, Ui, sys};
 use host_shell::words::say;
 
+use super::bar;
 use super::tokens as t;
+use super::touch::{fill, line, mid};
 use crate::app::shortcuts::{self, Command};
 use crate::theme;
 
@@ -90,9 +92,9 @@ impl<'a> Tip<'a> {
         Self { screen: true, ..self.picture(picture) }
     }
 
-    /// Its picture, and how high it is shown.
-    fn shown(&self) -> Option<(TextureId, f32)> {
-        self.picture.map(|p| (p, if self.screen { WIDTH * 0.75 } else { 170.0 }))
+    /// Its picture and whether it is a whole screen.
+    fn shown(&self) -> Option<(TextureId, bool)> {
+        self.picture.map(|picture| (picture, self.screen))
     }
 }
 
@@ -101,9 +103,11 @@ struct Asked {
     id: u32,
     name: String,
     does: String,
-    foot: String,
-    /// The picture, and how high it is shown.
-    picture: Option<(TextureId, f32)>,
+    note: String,
+    why: String,
+    key: String,
+    /// The picture and whether it is a whole screen.
+    picture: Option<(TextureId, bool)>,
     /// The sides of the window the part is in, and the part's top.
     beside: Option<([f32; 2], f32)>,
 }
@@ -309,8 +313,8 @@ pub(crate) fn off(ui: &Ui, why: &str) -> bool {
         old.name.clone()
     });
     let why = say(why).into_owned();
-    let (name, foot) = if name.is_empty() { (why, String::new()) } else { (name, why) };
-    let asked = Asked { id, name, does: String::new(), foot, picture: None, beside: None };
+    let (name, why) = if name.is_empty() { (why, String::new()) } else { (name, why) };
+    let asked = Asked { id, name, does: String::new(), note: String::new(), why, key: String::new(), picture: None, beside: None };
     if !ui.is_mouse_down(MouseButton::Left) {
         TIPS.with(|s| s.borrow_mut().asked = Some(asked));
     }
@@ -354,7 +358,6 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     }
     let ended = || TIPS.with(|s| Some(s.borrow().old.why.clone()).filter(|_| s.borrow().old.id == id));
     let why = theme::off_now().or_else(ended).unwrap_or_default();
-    let foot = [&*say(tip.note), &tip.key.chord(), &*say(&why)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
     let beside = tip.beside.then(|| {
         // SAFETY: reads the window being drawn on the UI thread's context.
         let (x, w) = unsafe {
@@ -364,7 +367,16 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
         };
         ([x, x + w], min[1])
     });
-    let asked = Asked { id, name: say(tip.name).into_owned(), does: say(tip.does).into_owned(), foot, picture: tip.shown(), beside };
+    let asked = Asked {
+        id,
+        name: say(tip.name).into_owned(),
+        does: say(tip.does).into_owned(),
+        note: say(tip.note).into_owned(),
+        why: say(&why).into_owned(),
+        key: tip.key.chord(),
+        picture: tip.shown(),
+        beside,
+    };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
 }
 
@@ -415,47 +427,114 @@ pub(super) fn draw(ui: &Ui) {
         Some(tip)
     });
     let Some(tip) = asked else { return };
-    let style = theme::popup_style(ui);
+    let _pad = ui.push_style_var(StyleVar::WindowPadding([INSET; 2]));
+    let _round = ui.push_style_var(StyleVar::WindowRounding(0.0));
+    let _border = ui.push_style_var(StyleVar::PopupBorderSize(1.0));
+    let _edge = ui.push_style_color(StyleColor::Border, [0.0; 4]);
+    let _fill = ui.push_style_color(StyleColor::PopupBg, [0.0; 4]);
     let mut wide = WIDTH;
     if let Some(([left, right], y)) = tip.beside {
         const GAP: f32 = 4.0;
         const NARROW: f32 = 228.0;
-        wide = NARROW - 2.0 * theme::POPUP_PADDING[0];
+        wide = NARROW - 2.0 * INSET;
         let (x, pivot) = if left >= NARROW + GAP { (left - GAP, 1.0) } else { (right + GAP, 0.0) };
         // SAFETY: sets the next window's place on the UI thread's context.
         unsafe { sys::igSetNextWindowPos(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot, y: 0.0 }) };
     }
-    ui.tooltip(|| face(ui, &tip.name, &tip.does, &tip.foot, tip.picture, wide));
-    drop(style);
+    ui.tooltip(|| {
+        let a = ui.window_pos();
+        let [w, h] = ui.window_size();
+        {
+            let dl = ui.get_window_draw_list();
+            let _clip = dl.push_clip_rect_full_screen();
+            surface(a, [a[0] + w, a[1] + h]);
+        }
+        face(ui, &tip.name, &tip.key, &tip.does, &tip.note, &tip.why, tip.picture, wide);
+    });
 }
 
-/// How wide a tip's lines run.
-const WIDTH: f32 = 288.0;
+const PADDING: f32 = 8.0;
+const INSET: f32 = PADDING + 1.0;
+const WIDTH: f32 = 320.0 - 2.0 * INSET;
+const ROW: f32 = 16.0;
+const GAP: f32 = 8.0;
+
+fn surface(a: [f32; 2], b: [f32; 2]) {
+    let top = theme::faded(theme::rgb(0x42, 0x42, 0x48), 242.0 / 255.0);
+    let bottom = theme::faded(theme::rgb(0x2c, 0x2c, 0x30), 242.0 / 255.0);
+    theme::paint().add_rect_down(a, b, top, bottom);
+}
 
 /// A tip's lines, `width` across from the cursor.
-fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<(TextureId, f32)>, width: f32) {
-    if let Some((picture, high)) = picture {
-        let [x, y] = ui.cursor_screen_pos();
-        ui.get_window_draw_list().add_image(picture, [x, y], [x + WIDTH, y + high], [0.0; 2], [1.0; 2], [1.0; 4]);
-        ui.dummy([WIDTH, high]);
-    }
-    let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 2.0]));
-    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
-    {
-        let _bold = theme::push_bold(ui);
-        ui.text_colored(t::TEXT, name);
-    }
-    for (words, ink) in [(does, t::LABEL), (foot, t::DIM)] {
-        if !words.is_empty() {
-            ui.text_colored(ink, words);
+#[allow(clippy::too_many_arguments)]
+fn face(ui: &Ui, name: &str, key: &str, does: &str, note: &str, why: &str, picture: Option<(TextureId, bool)>, mut width: f32) {
+    let _spacing = ui.push_style_var(StyleVar::ItemSpacing([GAP, 4.0]));
+    let _body = ui.push_font_with_size(None, 12.0);
+    if let Some((picture, screen)) = picture {
+        let [w, h] = if screen { [width, width * 0.75] } else { [104.0, 66.0] };
+        let a = ui.cursor_screen_pos();
+        let b = [a[0] + w, a[1] + h];
+        ui.get_window_draw_list().add_image(picture, a, b, [0.0; 2], [1.0; 2], [1.0; 4]);
+        line(&theme::paint(), a, b, t::LINE);
+        ui.dummy([w, h]);
+        if !screen {
+            width -= w + GAP;
+            ui.same_line_with_spacing(0.0, GAP);
         }
     }
+    ui.group(|| {
+        let key_w = if key.is_empty() {
+            0.0
+        } else {
+            let _size = ui.push_font_with_size(None, 11.0);
+            (ui.calc_text_size(key)[0].ceil() + 10.0).min(width * 0.5)
+        };
+        {
+            let _bold = theme::push_bold(ui);
+            let _size = ui.push_font_with_size(None, 12.0);
+            let room = if key_w == 0.0 { width } else { width - key_w - GAP };
+            words_row(ui, name, t::TEXT, room);
+        }
+        if key_w > 0.0 {
+            ui.same_line_with_spacing(0.0, GAP);
+            key_plate(ui, key, key_w);
+        }
+        for (words, ink) in [(does, theme::rgb(0xc4, 0xc4, 0xc4)), (note, t::DIM), (why, t::WARN)] {
+            if !words.is_empty() {
+                words_row(ui, words, ink, width);
+            }
+        }
+    });
+}
+
+fn words_row(ui: &Ui, words: &str, colour: [f32; 4], width: f32) {
+    let [x, y] = ui.cursor_screen_pos();
+    let [w, h] = ui.calc_text_size_with_opts(words, false, width);
+    let at = [x, mid(y, ROW, ui.text_line_height())];
+    ui.get_window_draw_list().add_text_with_font(ui.current_font(), ui.current_font_size(), at, colour, words, width, None);
+    ui.dummy([w, h + (ROW - ui.text_line_height()).max(0.0)]);
+}
+
+fn key_plate(ui: &Ui, key: &str, width: f32) {
+    const PAD: f32 = 5.0;
+    let _size = ui.push_font_with_size(None, 11.0);
+    let a = ui.cursor_screen_pos();
+    let b = [a[0] + width, a[1] + ROW];
+    let dl = theme::paint();
+    fill(&dl, a, b, t::POPUP);
+    line(&dl, a, b, t::BUTTON_LINE);
+    super::touch::text(ui, &dl, a[0] + PAD, a[1], ROW, width - 2.0 * PAD, t::LABEL, key);
+    ui.dummy([width, ROW]);
 }
 
 /// A tip drawn in place, for the kit's page.
 pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
-    let foot = [tip.note, &tip.key.chord(), why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
-    super::menu::popup_face(ui, || face(ui, tip.name, tip.does, &foot, tip.shown(), WIDTH));
+    bar::surface_sample(ui, INSET, || face(ui, tip.name, &tip.key.chord(), tip.does, tip.note, why, tip.shown(), WIDTH), |a, b| {
+        let dl = theme::paint();
+        bar::drop_shadow(a, b, 4.0, 12.0, 8.0 / 15.0, |a, b, ink| fill(&dl, a, b, ink));
+        surface(a, b);
+        line(&dl, a, b, theme::rgb(0x5a, 0x5a, 0x60));
+    });
 }
 
 #[cfg(test)]
