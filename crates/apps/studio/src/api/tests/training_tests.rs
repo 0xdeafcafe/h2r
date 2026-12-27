@@ -11,7 +11,7 @@ use crate::app::training::{Dirs, Gate, State, Training};
 /// saved from it, and the map its rounds were on, by name.
 pub(super) fn example(name: &str, app: &mut App, t: &Temp) {
     let dirs = Dirs { runs: t.path("training"), models: t.path("models") };
-    app.training = Training::with(dirs, Box::new(Fake::new().0));
+    *app.training = Training::with(dirs, Box::new(Fake::new().0));
     app.training.form = form();
     if name == m::TRAIN_START {
         return;

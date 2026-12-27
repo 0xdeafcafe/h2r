@@ -98,7 +98,7 @@ pub(crate) fn form() -> Setup {
 pub(crate) fn app(dir: &Path, fake: Fake) -> App {
     let mut app = App::new();
     let dirs = Dirs { runs: dir.join("runs"), models: dir.join("models") };
-    app.training = Training::with(dirs, Box::new(fake));
+    *app.training = Training::with(dirs, Box::new(fake));
     app.training.form = form();
     app
 }
