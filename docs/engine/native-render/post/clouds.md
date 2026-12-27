@@ -19,7 +19,7 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`, Off or On) defa
                    when due        per game view, after its last op
 ```
 
-`cloud_anchors` places clouds before each view's sorted transparents, or at its last stage if no earlier stage exists. `Walk::clouds` reads scene depth so objects and terrain cover the clouds. Particles, transparents, screen effects, Edge and Glamour draw over the result. The sky cube replays the view's sky stages. The GPU profiler lists `clouds` and `clouds sky`.
+`cloud_anchors` places clouds before each view's sorted transparents, or at its last stage if no earlier stage exists. The sky's own stages at that op (the sun's disc) draw ahead of them (`sky_first`), so a cloud hides the sun. `Walk::clouds` reads scene depth so objects and terrain cover the clouds. Particles, transparents, screen effects, Edge and Glamour draw over the result. The sky cube replays the view's sky stages. The GPU profiler lists `clouds` and `clouds sky`.
 
 ## How it works
 

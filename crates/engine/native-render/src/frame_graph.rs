@@ -326,6 +326,12 @@ pub(crate) fn cloud_anchors(ops: &[FrameOp]) -> Vec<(usize, u8)> {
         .collect()
 }
 
+/// `stages` as those of the sky's own (`name` is [`sky_stage::NAME`] or
+/// [`sky_stage::REPLAY_NAME`]) and the rest, each in the order they came.
+fn sky_first<T>(stages: Vec<T>, name: impl Fn(&T) -> &'static str) -> (Vec<T>, Vec<T>) {
+    stages.into_iter().partition(|s| [sky_stage::NAME, sky_stage::REPLAY_NAME].contains(&name(s)))
+}
+
 /// The graph's own stages, by the index of the op they follow, in the
 /// order they draw there.
 fn graph_stages(
@@ -2076,10 +2082,20 @@ impl<'a, 'g> Stepped<'a, 'g> {
         for p in &probes {
             self.walk.probe(ops, p, self.lake_clear, view);
         }
-        // The clouds draw first among the graph's stages here: ahead of the
-        // air (`sky_stage`), the particles and every transparent, which lie
-        // over them, and ahead of the guest's screen effects, the cinematic
-        // grade, bloom and Glamour, which grade the sky and the clouds alike.
+        let mut stages = self.extra.remove(&i).unwrap_or_default();
+        // Where clouds draw, the sky's own stages here (the sun's disc among
+        // them) go first: the disc is behind the clouds, not on them.
+        if self.cloud_views.iter().any(|(at, _)| *at == i) {
+            let (sky, rest) = sky_first(stages, |(_, s)| s.name());
+            for (slot, mut stage) in sky {
+                self.walk.stage(slot, &mut *stage, view);
+            }
+            stages = rest;
+        }
+        // Then the clouds, ahead of the particles and every transparent,
+        // which lie over them, and ahead of the guest's screen effects, the
+        // cinematic grade, bloom and Glamour, which grade the sky and the
+        // clouds alike.
         if let Some(look) = &self.clouds {
             let slot = match &ops[i] {
                 FrameOp::Stage { slot, .. } => slot.slot.name(),
@@ -2098,7 +2114,7 @@ impl<'a, 'g> Stepped<'a, 'g> {
                 }
             }
         }
-        for (slot, mut stage) in self.extra.remove(&i).unwrap_or_default() {
+        for (slot, mut stage) in stages {
             if self.contact_view == Some(slot.view)
                 && stage.pass() == Some(crate::passes::Pass::Particles)
                 && crate::passes::drawn(crate::passes::Pass::Particles)
@@ -2254,6 +2270,16 @@ mod tests {
         }
         assert_eq!(view_window(&halves, at(Slot::Transparents, 2), size), None);
         assert_eq!(view_window(&[(0, (0, 0, 640, 480))], at(Slot::Transparents, 0), size), None);
+    }
+
+    /// The sun's disc is a stage of the sky's at the clouds' own op, and is
+    /// behind them.
+    #[test]
+    fn the_skys_stages_go_ahead_of_the_clouds_and_the_rest_keep_their_order() {
+        let stages = vec!["reflection copy", sky_stage::NAME, "particles", sky_stage::REPLAY_NAME, "markers"];
+        let (sky, rest) = sky_first(stages, |s| *s);
+        assert_eq!(sky, [sky_stage::NAME, sky_stage::REPLAY_NAME]);
+        assert_eq!(rest, ["reflection copy", "particles", "markers"]);
     }
 
     /// The clouds follow a view's last stage before its transparents, so
