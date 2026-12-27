@@ -129,7 +129,7 @@ sequenceDiagram
 | one read's place in the queue | `h2_web::on_demand::Wait`, kept by who reads; dropping it gives its bytes up |
 | the worker's half | `h2w_files_read` (`h2_web::on_demand::read_parts`) |
 
-- The files are the map's, the disc's `mainmenu.map`, `shared.map` and `single_player_shared.map`, and its `default.xbe`. A loose `.map` opened alone has none beside it, and a picture in one of them says so.
+- The files are the map's, every other map of its disc and its `default.xbe` (`WebStudio::disc_bytes`, `discFiles` in `web/src/halo2/studio/model.ts`). A document reads the shared maps among them; a sky reads any ([skybox.md](../studio/design/skybox.md#in-the-browser)). A loose `.map` opened alone has none beside it, and a picture in one of them says so.
 - A screen calls the native build's own reads (`app::art_reads`): `App::art_image`, `art_mesh`, `art_look`. What runs them differs, on a worker natively and inside `DiscBytes::read` here (`app/browser/disc_reads.rs`). `App::shown_map` opens the map and its shared maps.
 - A read that fills what the app keeps goes through `App::disc().read(what, job)` in the frame that asks. Natively it runs `job`. Here it answers `Err(art_reads::READING)` until the bytes are in: the caller keeps nothing of that answer, drops what `job` filled, and asks again the next frame. `app::model_view` and `ui::tags::preview` read so.
 - The game's own tables, which its materials and objects are drawn with, are read once from `default.xbe` (`app/browser/tables.rs`). A folder without one draws materials without them, the Log says so, and an object is drawn by Studio alone.
@@ -237,7 +237,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A building in a level | it is made of pieces of every level on the disc | the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad, Geometry and Event |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
-| The pieces of the game's skies, and the clouds with depth | a piece is cut from a level of the disc, which the page is never sent whole, and the clouds are a tag that `h2studio` puts in the map | the Skybox has what is painted in a sky, its colours, its moons, its clouds and its day, and the pieces that are meshes of your own |
+| The clouds with depth, and a sky put in a map | the clouds are a tag that `h2studio` puts in the map, as the sky itself is | the Skybox has all else of a sky, the pieces of every level's sky on your disc among it, and keeps it for `h2studio` to build |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
 | A model's Shape, Bumps, Wrap and Bring clips | what they make is kept in a package, or its pane is not built for the page yet | the Model page's Looks, Damage and Clips |

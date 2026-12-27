@@ -112,7 +112,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Model | the native one: the picture with its parts picked in it, Looks, Damage, and the clips it plays, all from the disc's own files (`app::model_view`). Shape, Bumps, Wrap and Bring clips say "Not in the browser" (`ui/screens/model/browser.rs`) |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
-| Skybox | the native one, a tab of the level after its own: the painted layers, the colours, the moons, the painted clouds, the day, and pieces that are meshes of the open package ([skybox.md](../studio/design/skybox.md#in-the-browser)). `page_picture` in `ui/screens/world/mod.rs` draws the level for it and for the World |
+| Skybox | the native one, a tab of the level after its own: all of it but the clouds with depth, bringing a mesh in and building ([skybox.md](../studio/design/skybox.md#in-the-browser)). `page_picture` in `ui/screens/world/mod.rs` draws the level for it and for the World |
 | the Library pane | the native one, over the open map's tags and the changed ones |
 
 What each waits for:
@@ -134,7 +134,6 @@ What each waits for:
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
-| Skybox: the pieces of the game's skies, opening one of them, the sky the level was made with | the models and textures they are cut from, which the worker does not send |
 | Skybox: **Add a mesh**, **Build** | the check a mesh is brought in by, and a build of a map |
 | Skybox and Sky: the clouds with depth | `sky-clouds` in the page, a kept item for the cloud's tag, and the page's picture drawing them |
 | Light: one with a look of its own, the baked light, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; a running game has the other two. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |

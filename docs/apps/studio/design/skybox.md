@@ -1,11 +1,11 @@
 # Skybox
 
 Status: Partly built. The document, the pieces, the build, the list, the calls
-and the screen are written. The browser has the screen without the game's own
-pieces ([In the browser](#in-the-browser)), and
+and the screen are written. The browser has the screen without the clouds with
+depth ([In the browser](#in-the-browser)), and
 [what the screen lacks](#what-the-screen-lacks) is listed.
 Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`; the list `crates/tools/sky-edit/src/arrange.rs` and `turn.rs`, `crates/apps/studio/src/app/sky_list.rs`, `crates/apps/studio/src/ui/screens/world/sky/layers.rs`, `crates/apps/studio/src/viewport/sky_tool.rs`, `crates/apps/studio/src/api/skybox_list.rs`; one layer by its numbers and a sky taken in part `crates/tools/skybox/src/take.rs`, `haze.rs` and `game.rs`, `crates/apps/studio/src/app/sky_place.rs`, `crates/apps/studio/src/api/skybox_place.rs`; the screen `crates/apps/studio/src/ui/screens/skybox/`, `crates/apps/studio/src/app/sky_screen.rs`, `sky_outside.rs` and `sky_shelf.rs`.
-Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`, `crates/apps/studio/src/ui/screens/skybox/tests.rs`, `crates/apps/studio/src/app/sky_screen_tests.rs`.
+Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/app/browser/sky_parts_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`, `crates/apps/studio/src/ui/screens/skybox/tests.rs`, `crates/apps/studio/src/app/sky_screen_tests.rs`.
 Switch: none.
 
 ```text
@@ -42,8 +42,9 @@ and its hour are the same ones: a layer added there is in the list here.
 | In this sky: the list, and the colours behind it all | `left.rs` |
 | Picked and Sky: the numbers | `side.rs` |
 | The day | `day.rs` |
-| Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs`; the thread that reads them `app/sky_shelf/read.rs`, native only |
-| The window that opens a sky | `open.rs`; in the browser `no_open.rs`, which says why there is none |
+| Pieces of the game's skies | `library.rs`, over `app/sky_shelf.rs`; what reads them `app/sky_shelf/read.rs`, on a thread natively and a thing a frame in the browser |
+| The window that opens a sky | `open.rs`, over `App::sky_places` |
+| What is done to the sky with a piece of the disc | `Deed` in `app/sky_scene.rs` |
 
 | Size | Points |
 |---|---|
@@ -359,13 +360,24 @@ closing the tab loses nothing ([viewport-desk.md](../../studio-web/viewport-desk
 |---|---|
 | Colours, stars, moons, planets, hills and painted clouds, the day and its keys, the list, the numbers, the marks | As in the native window |
 | A piece that is a mesh of the open package | Drawn. **Add a mesh** is off: h2studio checks one as it comes in |
-| A piece cut from the game's skies | Its row stays, with **left out** and why: the page is never sent a level of the disc whole |
-| The pieces of the game's skies, the window that opens one | Off, with the same reason. **Mine** works |
-| A level with no sky document | Its own sky is not drawn, which the picture says. The painted skies to start from are in the left pane |
+| A piece cut from the game's skies | As in the native window. Its row says **being read** until the level it is from is in |
+| The pieces of the game's skies, the window that opens one, the maker's own skies | As in the native window. The levels go by their names on the disc and have no pictures |
+| A level with no sky document | Its own sky is not drawn, which the picture says. **Change this sky** takes it apart, and then it is |
 | **Standing at** | The level's starts |
 | The level in the picture | The page's grey one |
 | The clouds with depth | None: **Clouds** is off and says so |
 | **Build** | Off: h2studio builds the package |
+
+The disc's worker sends the page the parts of a level that a sky needs
+([Bytes read on demand](../../studio-web/web-editor.md#bytes-read-on-demand)).
+
+| What | How |
+|---|---|
+| Reading a level | `app/browser/sky_parts.rs` (`Parts`), under the same `Skies` as natively. The work is done with no level open, then with each level it asked for open alone. What was cut stays in the `Cutter`, so a sky with pieces of many levels waits for one at a time |
+| A piece whose level is on its way | In `Shown::reading`, and in no list of what is wrong. `Skies::landed` goes up as a level comes in, and the pictures are drawn again |
+| Something done with it | `App::sky_do` keeps a `Deed` that has to read first, and does it once the level is in. It is one step of Undo, and one of a level that was closed is dropped |
+| The shelf | One thing a frame while this page is in front, and what somebody waits for first |
+| A level that does not open, or needs more than the page keeps | The piece is **left out**, with why. Opening the window of the game's skies tries its levels again |
 
 ## What the screen lacks
 
@@ -377,7 +389,6 @@ closing the tab loses nothing ([viewport-desk.md](../../studio-web/viewport-desk
 | A list of the steps of Undo | The World's Sky tool and this screen share one history, and it has no names to show |
 | Pictures that turn in the Library | Each is drawn once, when its sky is read |
 | A picture of a sky of the maker's own in the window that opens one | Its pieces are listed by name |
-| The game's pieces in the browser | The worker sends no sky's models ([what each waits for](../../studio-web/viewport-desk.md#the-shell)) |
 
 ## Not verified
 
