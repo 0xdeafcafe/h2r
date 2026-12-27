@@ -497,7 +497,7 @@ pub fn selected(
             if revert {
                 actions.push(Action::UiEdit(EditAction::Revert(Some(w.id.clone()))));
             }
-            // A picture: the Generate window on the bitmap image it draws.
+            // A picture: Make on the page of the bitmap it draws.
             if matches!(w.kind, Kind::Art { .. })
                 && let Some((bitmap, image)) = app.ui_screens.widget_bitmap(&w.id)
             {

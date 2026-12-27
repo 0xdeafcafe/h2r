@@ -213,12 +213,7 @@ pub(crate) fn reference_display(
     kind: &Kind,
     bytes: &[u8],
 ) -> Option<(String, Option<Reference>)> {
-    let datum = match kind {
-        Kind::TagRef { .. } => bytes.get(4..8)?,
-        Kind::Datum { .. } => bytes.get(..4)?,
-        _ => return None,
-    };
-    let id = map::TagId(u32::from_le_bytes(datum.try_into().ok()?));
+    let id = tag_api::reference_target(kind, bytes)?;
     let target = doc.tag(id).map(|t| Reference {
         tag: t.id.0,
         group: super::kinds::group_id(t.group),

@@ -85,7 +85,7 @@ mod game_type_script;
 mod geometry;
 mod history;
 mod hud;
-mod hud_kit;
+pub(crate) mod hud_kit;
 mod image_gen;
 mod asset_maker;
 mod codex;
@@ -130,6 +130,7 @@ mod world_pick;
 pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as blockout_load};
 mod mirror;
 mod model_damage;
+mod model_looks;
 mod try_it;
 pub(crate) mod models;
 mod names;
@@ -157,12 +158,14 @@ mod tune;
 mod director;
 mod playlists;
 mod playtest;
+mod training;
 pub(crate) mod scenario;
 pub(crate) mod camera_track;
 pub(crate) mod cinematic_authored;
 pub(crate) mod cinematic_marks;
 pub(crate) mod cinematic_curves;
 pub(crate) mod cinematics;
+pub(crate) mod creatures;
 pub(crate) mod encounters;
 pub(crate) mod events;
 mod mix;
@@ -221,18 +224,8 @@ mod tests;
 
 pub(crate) use history::history_command;
 pub(crate) use siege::map_of as siege_map_of;
-pub(crate) use hud_kit::{draft as kit_draft, kit_file, list as kit_list, read_json as kit_read};
+pub(crate) use hud_kit::list as kit_list;
 
-/// The Diff of a bench's stage (`bench.compare`): the difference picture of
-/// two PNGs, written to `out`, and the counts.
-pub(crate) fn bench_diff(draft: &std::path::Path, game: &std::path::Path, out: &std::path::Path) -> Result<serde_json::Value, String> {
-    let params = serde_json::json!({
-        "draft": draft.display().to_string(),
-        "game": game.display().to_string(),
-        "out": out.display().to_string(),
-    });
-    bench_compare::call(&P(&params)).map_err(|e| e.message)
-}
 pub use params::P;
 pub(crate) use params::block_name;
 pub use seams::Provider;
@@ -363,7 +356,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SESSION_SAFE_START,
-        "Answer the safe start ick offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        "Answer the safe start ick offers after a run that did not end, as the Start page's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
         r#"{"choice":"safe|restore"}"#,
         r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
         r#"{"choice":"safe"}"#,
@@ -377,7 +370,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GET_STARTED_CONTINUE,
-        "Home's Continue: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "The Start page's Carry on: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
         "{}",
         r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
         "{}",
@@ -612,6 +605,34 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"id":"string","out":"string"}"#,
         r#"{"id":"string","out":"string","files":"integer","bytes?":"integer"}"#,
         r#"{"id":"export-example","out":"$OUT/export-example"}"#,
+    ),
+    def(
+        m::PACKAGE_PICTURE,
+        "Give a local package its picture: the PNG or JPEG at `file` (at most 512 KB), copied into the package, or with `view: true` what the open map's view shows. `clear: true` takes the picture off. REFUSED in words for a file that is not a picture or is over the size",
+        r#"{"id":"string","file?":"string","view?":"boolean","clear?":"boolean"}"#,
+        r#"{"id":"string","package_id":"string","items":"integer","image?":"string"}"#,
+        r#"{"id":"mine","file":"$OUT/picture.png"}"#,
+    ),
+    def(
+        m::PACKAGE_SHARE_CHECK,
+        "Whether a package can be shared through Live, sending nothing. `said` is everything found, in words: one with `stops` keeps it here (Unsorted, nothing in it, built from the player's own disc, one of the game's own files, a file no package may hold, an item that does not build, signed out), one without is worth knowing (edits not saved yet, no picture, no description, models need an admin's approval, packages it needs). `fix` is what puts it right and `item` the item it is about. `form` is `files`, or `recipe` when what goes is how others build it from their own disc. What only Live knows (its retail list, what an admin took down, who may share models) is said by package.share",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","name":"string","ready":"boolean","form":"files|recipe","package_id":"string|null","files":"integer","bytes":"integer","gamertag":"string|null","said":"[{stops,words,fix:sign_in|save|item|words|null,item}]"}"#,
+        r#"{"id":"mine"}"#,
+    ),
+    def(
+        m::PACKAGE_SHARE,
+        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again answers `created: false`; a changed one goes beside the older one",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","package_id":"string","name":"string","created":"boolean"}"#,
+        r#"{"id":"mine"}"#,
+    ),
+    def(
+        m::PACKAGE_SHARED,
+        "What Live has of a package the signed-in account shared: `nothing`, the `same` as here since `at`, or only `older` ones (`count`, the last at `at`). Reads Live's list. REFUSED when signed out or Live is unreachable",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","package_id":"string|null","on_live":"nothing|same|older","at?":"string","count?":"integer","words":"string"}"#,
+        r#"{"id":"mine"}"#,
     ),
     def(
         m::PACKAGE_STACK,
@@ -1119,38 +1140,66 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PLAYLIST_LIST,
-        "The open playlist file's 16 playlists, its path and its errors",
+        "The open playlist file's 16 playlists, its path and its errors, and what an entry can be given: `maps` (the levels), `game_types` (what playlist.entry_variant takes as `variant`) and `presets` (what playlist.set takes as `preset`)",
         "{}",
-        r#"{"path":"string|null","dirty":"boolean","playlists":"[{playlist,title,type,entries}]","errors":"[string]"}"#,
+        r#"{"path":"string|null","dirty":"boolean","playlists":"[{playlist,title,type,sort,players,entries}]","maps":"[{map,name,file}]","game_types":"[{variant,from,usable}]","presets":"[{preset,label,era}]","errors":"[string]"}"#,
         "null",
     ),
     def(
         m::PLAYLIST_GET,
-        "One playlist (0..15): its text and entries. `map_variant` is the Forge map variant an entry plays its map as ({id, name, asset}, the last two null for one this Studio does not have), null for the map plain",
+        "One playlist (0..15): its text, how many play it (`players`: {teams, fewest, most, words}, the sizes a team's when it has teams) and its entries. The game draws an entry at random by weight, `chance`; players don't vote. `map_variant` is the Forge map variant an entry plays its map as ({id, name, asset}, the last two null for one this Studio does not have), null for the map plain",
         r#"{"playlist":"integer"}"#,
-        r#"{"playlist":"integer","title":"string","description":"string","entries":"[{entry,map,weight,chance,variant,map_variant}]"}"#,
+        r#"{"playlist":"integer","title":"string","description":"string","sort":"string","players":"object|null","entries":"[{entry,map,level,weight,chance,variant,map_variant}]"}"#,
         r#"{"playlist":0}"#,
     ),
     def(
         m::PLAYLIST_SET,
-        "Set a playlist's title or description (REFUSED, whole, for text past the file's room in UTF-8 bytes: 15 for a title, 127 for a description; never cut short), `template` (make the slot a playlist of that kind), `clear: true` (remove it when the file is saved) or `restore: true` (take back a clear before Save: the playlist as it was). One undo step each",
-        r#"{"playlist":"integer","title?":"string","description?":"string","template?":"integer","clear?":"bool","restore?":"bool"}"#,
-        r#"{"playlist":"integer"}"#,
+        "Set a playlist's title or description (REFUSED, whole, for text past the file's room in UTF-8 bytes: 15 for a title, 127 for a description; never cut short), `players` (how many play it: {fewest, most} for a free for all, with `teams` the sizes of each team; the waits and party sizes follow), `preset` (fill it from a playlist.list preset, alone), `template` (make the slot a playlist of that kind), `clear: true` (remove it when the file is saved) or `restore: true` (take back a clear before Save: the playlist as it was). One undo step each",
+        r#"{"playlist":"integer","title?":"string","description?":"string","players?":"{teams?,fewest,most}","preset?":"string","template?":"integer","clear?":"bool","restore?":"bool"}"#,
+        r#"{"playlist":"integer","title":"string","description":"string","players":"object|null"}"#,
         r#"{"playlist":0,"title":"Agent Playlist"}"#,
     ),
     def(
         m::PLAYLIST_ENTRY,
-        "Edit a playlist's entries: add, duplicate, remove, move (to), weight (1..1000) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
-        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map_variant?":"string"}"#,
+        "Edit a playlist's entries: add (the last entry's game type, on `map` when given), duplicate, remove, move (to), weight (1..1000), map (the level it is played on: a map id, a name or a file) or map_variant (the Forge map variant the entry plays its map as: `map_variant` an asset forge.variant.list lists or the map id playlist.get answers, and none for the map plain; a variant of another map is refused by name). One undo step",
+        r#"{"playlist":"integer","op":"add|duplicate|remove|move|weight|map|map_variant","entry?":"integer","to?":"integer","weight?":"integer","map?":"integer|string","map_variant?":"string"}"#,
         r#"{"entries":"integer"}"#,
         r#"{"playlist":0,"op":"weight","entry":0,"weight":7}"#,
     ),
     def(
         m::PLAYLIST_ENTRY_VARIANT,
-        "Give an entry a game type script: the one open in the script editor (`open`), or a starter by name; the entry gets the script's variant record",
-        r#"{"playlist":"integer","entry":"integer","script":"string"}"#,
+        "Give an entry a game type: `variant`, one of playlist.list's game_types, or `script`, the one open in the script editor (`open`) or a starter by name, whose variant record the entry gets",
+        r#"{"playlist":"integer","entry":"integer","variant?":"string","script?":"string"}"#,
         r#"{"variant":"string"}"#,
         r#"{"playlist":0,"entry":0,"script":"open"}"#,
+    ),
+    def(
+        m::PLAYLIST_LIVE_OPEN,
+        "Open the playlists Live serves, Forge maps and all. REFUSED over unsaved playlists",
+        "{}",
+        r#"{"seen":"string","changes":"[{playlist,title,words}]","errors":"[string]","can_put_back":"boolean","words":"string"}"#,
+        "null",
+    ),
+    def(
+        m::PLAYLIST_LIVE_CHANGES,
+        "Read what Live serves and say what the open playlists would change for everyone, playlist by playlist in words. Changes nothing. `seen` names what was read, for playlist.live.publish",
+        "{}",
+        r#"{"seen":"string","changes":"[{playlist,title,words}]","errors":"[string]","can_put_back":"boolean","words":"string"}"#,
+        "null",
+    ),
+    def(
+        m::PLAYLIST_LIVE_PUBLISH,
+        "Serve the open playlists to everyone on Live. `seen` is what playlist.live.changes answered last; REFUSED when Live serves others by now, and for what the game would not take. What it replaces is kept for playlist.live.restore. The owner's: never the Chat's",
+        r#"{"seen":"string"}"#,
+        r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
+        r#"{"seen":"$SEEN"}"#,
+    ),
+    def(
+        m::PLAYLIST_LIVE_RESTORE,
+        "Serve the playlists the last publish from this Mac replaced. What this replaces is kept in their place, so a second call undoes it. The owner's: never the Chat's",
+        "{}",
+        r#"{"seen":"string","changes":"[{playlist,title,words}]","can_put_back":"boolean","words":"string"}"#,
+        "null",
     ),
     def(
         m::COMMAND_LIST,
@@ -1203,7 +1252,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOG,
-        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, image-editor, model-editor, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
+        "Open (`open` true, the default) or close a dialog by `id` (shell.dialogs lists them), as its menu item and its Cancel do. A tool's id (make, history, clouds, shortcuts) opens or closes its page of the strip, one tab each. A dialog whose state ick holds switches at once; the window's own popups (Scenarios, Open package, About) are queued for its next frame (`open` then says what was asked) and REFUSED without a window. `fields` presets the New scenario dialog: `name`, `kind` (multiplayer or campaign) and `starter` (a map.templates name). Press its Build with map.new",
         r#"{"id":"string (play-setup, command-bar, new-map, new-asset, lightmaps, imports, new-tag, scenarios, open-package or about)","open?":"boolean (default true)","fields?":"{name?,kind?,starter?} for new-map or {query?,mode?:all|agent} for command-bar"}"#,
         r#"{"id":"string","open":"boolean","queued":"string"}"#,
         r#"{"id":"new-map","fields":{"name":"Hill","starter":"empty"}}"#,
@@ -1836,6 +1885,7 @@ impl Api {
         // each frame.
         app.poll_workspace();
         app.poll_jobs();
+        app.training_tick();
         // Outside editors' saves, as the window polls them each frame.
         app.poll_external(std::time::Instant::now());
         true
@@ -2104,8 +2154,8 @@ impl Api {
     }
 }
 
-/// `get_started.read` and `get_started.continue`: Home's state and
-/// its Continue (`ui/workspace/get_started.rs`, `app/restore.rs`).
+/// `get_started.read` and `get_started.continue`: the Start Page's state and
+/// its Carry on (`ui/screens/start/`, `app/restore.rs`).
 fn get_started(app: &mut App, method: &str) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
@@ -2126,7 +2176,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
     }
 }
 
-/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
+/// `session.safe_start`: The Start Page's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;

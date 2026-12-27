@@ -1,0 +1,254 @@
+//! The open map's tags in the browser, under the names the native build's
+//! `App` gives them. One map is open and its edits go into the copy the page
+//! downloads: there is no browsed map, no package and no game, so each of
+//! those answers that there is none.
+
+use std::sync::Arc;
+
+use map::{Map, TagId};
+
+use super::App;
+use crate::app::frame::LibraryScope;
+use crate::app::graph::Index;
+use crate::app::level_values::{FieldValues, Reach, Stamp};
+use crate::app::tag_changes::{Record, SaveReceipt, State};
+use crate::app::tag_doc::TagDoc;
+use crate::app::tag_run::TagsOf;
+use crate::app::tag_shared::SharedAsk;
+use crate::app::edit_lines;
+
+/// How many tags the picker offers as opened of late.
+const RECENT: usize = 12;
+
+/// What the last edits left to say.
+#[derive(Default)]
+pub struct Edits {
+    /// The question a refused write into shared data asks the tab.
+    pub(in crate::app) shared_ask: Option<SharedAsk>,
+    /// Why the last edit to a tag was refused.
+    pub(in crate::app) refused: Option<(TagId, String)>,
+}
+
+/// Said of every value a level could have of its own.
+const NO_PACKAGES: &str = "Not in the browser: a value for one level alone is kept in a package, and the page has none";
+
+impl App {
+    /// Read the tags of `map`, in place of the open one's, which stay when
+    /// these cannot be read.
+    pub(crate) fn load_tags<R: std::io::Read + std::io::Seek>(&mut self, name: &str, map: &mut Map<R>) -> Result<(), String> {
+        let mut tags = TagDoc::new(tags::registry::Registry::builtin());
+        tags.load(map).map_err(|e| e.to_string())?;
+        self.close_map();
+        if let Some(read) = tags.into_read() {
+            self.tags.adopt(read);
+        }
+        self.map = Some(name.to_owned());
+        Ok(())
+    }
+
+    /// Show the level `session` has open beside the tags already read, with
+    /// what was edited of them.
+    pub(crate) fn open_level(&mut self, session: scenario_edit::Session) {
+        self.session = session;
+        self.level = super::next_level();
+        self.highlighted.clear();
+        self.sync_tags();
+        self.push_tag_patches();
+        self.hold_level();
+    }
+
+    /// Close the level. The tags stay open, with their edits.
+    pub(crate) fn close_level(&mut self) {
+        self.session = scenario_edit::Session::new();
+        self.level = super::next_level();
+        self.highlighted.clear();
+        self.sync_tags();
+        self.drop_level();
+    }
+
+    /// What a copy of the open level named `name` writes, its tags' edits
+    /// among them (`App::save_as`'s part of it).
+    pub(crate) fn level_copy(&mut self, name: &str) -> Result<scenario_edit::SaveJob, String> {
+        self.push_tag_patches();
+        self.session.file_save(name).map_err(|e| e.to_string())
+    }
+
+    /// Close the map: its tags, its level and their tabs.
+    pub(crate) fn close_map(&mut self) {
+        self.tags.close();
+        self.session = scenario_edit::Session::new();
+        self.level = super::next_level();
+        self.map = None;
+        self.highlighted.clear();
+        self.recent.clear();
+        self.edits = Edits::default();
+        self.nav = Default::default();
+        self.doc_trail = Default::default();
+        self.tag_views = Default::default();
+        self.tag_run = None;
+        self.close_tabs();
+    }
+
+    /// Placements and tags number their steps together (`app::map_undo`).
+    /// The tags are read when the map is opened, not here.
+    pub fn sync_tags(&mut self) {
+        // What a longer list needs is written with the level.
+        self.tags.allow_growth = self.session.is_open() && self.session.allow_growth();
+        self.session.share_steps(self.tags.step_clock());
+    }
+
+    pub fn shown_tags(&self) -> &TagDoc {
+        &self.tags
+    }
+
+    pub fn shown_tags_mut(&mut self) -> &mut TagDoc {
+        &mut self.tags
+    }
+
+    /// The Library lists the open map's tags, or those changed.
+    pub fn library_scope(&self) -> LibraryScope {
+        match self.frame.library.scope {
+            LibraryScope::Changed => LibraryScope::Changed,
+            _ => LibraryScope::Scenario,
+        }
+    }
+
+    pub fn set_library_scope(&mut self, scope: LibraryScope) {
+        self.frame.library.scope = scope;
+    }
+
+    /// No second map is browsed beside the open one.
+    pub fn browsing(&self) -> Option<&str> {
+        None
+    }
+
+    pub fn shown_map_name(&self) -> Option<&str> {
+        self.map.as_deref()
+    }
+
+    /// The map whose level is open.
+    pub fn loaded_map(&self) -> Option<&str> {
+        self.map.as_deref()
+    }
+
+    pub(crate) fn shown_of(&self) -> TagsOf {
+        TagsOf::Open
+    }
+
+    pub(crate) fn tags_of(&self, _of: TagsOf) -> &TagDoc {
+        &self.tags
+    }
+
+    pub(crate) fn tags_of_mut(&mut self, _of: TagsOf) -> &mut TagDoc {
+        &mut self.tags
+    }
+
+    pub(crate) fn map_of(&self, _of: TagsOf) -> Option<String> {
+        self.map.clone()
+    }
+
+    /// What to call map `name`: the page reads no level cards.
+    pub(crate) fn name_of_map(&self, name: &str) -> String {
+        name.to_owned()
+    }
+
+    /// The tags opened of late, the latest first. The browser keeps no
+    /// favourites.
+    pub(crate) fn saved_tags(&self, recent: bool) -> Vec<TagId> {
+        if recent { self.recent.clone() } else { Vec::new() }
+    }
+
+    pub(in crate::app) fn remember_tag(&mut self, id: TagId, _browsed: bool) {
+        self.recent.retain(|&t| t != id);
+        self.recent.insert(0, id);
+        self.recent.truncate(RECENT);
+    }
+
+    /// The Index of what every map holds is built from the extracted tag
+    /// library, which the page has none of.
+    pub fn index_now(&self) -> Option<Arc<Index>> {
+        None
+    }
+
+    pub fn sharing_text(&self, _key: &tags::repo::TagKey, _map: Option<&str>) -> Option<String> {
+        None
+    }
+
+    /// The package Save writes to: none.
+    pub fn write_target_name(&self) -> String {
+        "a package".to_owned()
+    }
+
+    pub fn package_name(&self, id: &str) -> String {
+        id.to_owned()
+    }
+
+    pub(crate) fn put_refusal(&self, _tag: TagId) -> Option<&'static str> {
+        Some("Not in the browser: the page has no packages. Save the map to keep every change")
+    }
+
+    pub(crate) fn put_in_package(&mut self, _tag: TagId) {}
+
+    pub(crate) fn reach_in_force(&self, _of: TagsOf, _tag: &str) -> Reach {
+        Reach::Everywhere
+    }
+
+    pub(crate) fn set_reach(&mut self, _reach: Reach) -> Result<(), String> {
+        Err(NO_PACKAGES.to_owned())
+    }
+
+    // ---- the changes of the tags -------------------------------------------
+
+    /// What the open map's edits changed of tag `only`, or of every tag:
+    /// each field's value on the disc and in the draft. All are unsaved
+    /// until the page downloads the patched copy.
+    pub fn tag_records(&mut self, only: Option<TagId>, _saved: bool) -> Vec<Record> {
+        let lines = match only {
+            Some(id) => edit_lines::of_one(&self.tags, id),
+            None => edit_lines::of_doc(&self.tags),
+        };
+        lines.items.into_iter().map(|item| self.record(item)).collect()
+    }
+
+    fn record(&self, item: edit_lines::Item) -> Record {
+        Record {
+            owners: self.tags.owners(item.addr.tag, item.addr.at, item.addr.len).tags,
+            addr: item.addr,
+            disc: item.disc,
+            saved: item.saved,
+            draft: item.draft,
+            // The download holds every changed byte, whether a line says it
+            // or not.
+            state: State::Unsaved,
+            package: None,
+            patch: None,
+            reach: None,
+        }
+    }
+
+    /// No package takes a save here.
+    pub fn save_receipt(&self) -> Option<&SaveReceipt> {
+        None
+    }
+
+    pub(crate) fn level_stamp(&self) -> Stamp {
+        Stamp::of_map(self.map.clone(), self.level)
+    }
+
+    pub(crate) fn level_values(&mut self, _only: Option<TagId>) -> Result<Vec<FieldValues>, String> {
+        Ok(Vec::new())
+    }
+
+    pub(crate) fn level_clear(&mut self, _tag: TagId, _path: &str) -> Result<FieldValues, String> {
+        Err(NO_PACKAGES.to_owned())
+    }
+
+    pub(crate) fn level_move(&mut self, _tag: TagId, _path: &str, _to: Reach) -> Result<FieldValues, String> {
+        Err(NO_PACKAGES.to_owned())
+    }
+
+    /// Said when Undo or Redo has no step to take.
+    pub(in crate::app) fn edit_nothing(&mut self, undo: bool) {
+        self.info(if undo { "nothing to undo" } else { "nothing to redo" });
+    }
+}

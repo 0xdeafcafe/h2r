@@ -144,7 +144,7 @@ impl Lines {
                         let icon = if open { Icon::FolderOpen } else { Icon::Folder };
                         let (id, note) = (format!("lines-of-{name}"), lines.to_string());
                         let hit = Row::new(&id, name).icon(icon).note(&note).tree(0, Some(open)).does("Folds its lines away, or shows them").show(ui);
-                        if hit.clicked || hit.fold {
+                        if hit.clicked || hit.fold.is_some() {
                             folds = Some(name.clone());
                         }
                     }

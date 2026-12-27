@@ -205,7 +205,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     }
     ui.set_item_tooltip("How the World draws the level: the game's look, or one of its debug views");
 
-    // Lighting and the bake are the Environment tool's alone.
+    // Lighting and the bake are the Light tool's alone.
     theme::menu_group(ui, "Presets", width);
     let left = ui.cursor_screen_pos()[0];
     for (i, preset) in Preset::ALL.into_iter().enumerate() {

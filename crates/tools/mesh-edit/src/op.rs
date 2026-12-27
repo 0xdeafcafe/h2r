@@ -207,6 +207,13 @@ pub enum MeshOp {
     /// Orients the selected faces' components alike and outward, then
     /// recomputes every smooth fan.
     RecalcNormals,
+    /// The selected faces shaded round where two of them meet at no more
+    /// than `angle` degrees, and sharp at every other edge
+    /// (`ops/shade.rs`). Moves nothing.
+    SmoothNormals {
+        #[serde(default = "sharp_angle")]
+        angle: f32,
+    },
     /// The selected faces into triangles.
     Triangulate,
     /// Pairs of selected triangles that are flat to within `angle` degrees
@@ -424,6 +431,7 @@ impl Mesh {
             MeshOp::Bridge { a, b } => self.bridge(*a, *b)?,
             MeshOp::Flip => self.flip()?,
             MeshOp::RecalcNormals => self.recalc_normals()?,
+            MeshOp::SmoothNormals { angle } => self.smooth_normals(*angle)?,
             MeshOp::Triangulate => self.triangulate_faces()?,
             MeshOp::TrisToQuads { angle } => self.tris_to_quads(*angle)?,
             MeshOp::Inset { thickness, depth, individual } => self.inset(*thickness, *depth, *individual)?,

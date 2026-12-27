@@ -25,7 +25,7 @@
 //! [`App::playtest_static`] builds the layout from the open map's
 //! scenario as edited (saved or not), its collision and the bots' mesh
 //! (`app::bot_nav`), and runs the check. [`Readiness`] runs it again
-//! after each edit for the Playtest panel, which shows each problem's
+//! after each edit for the World's Playtest pane, which shows each problem's
 //! and need's plain words ([`Problem::plain`], [`Need`]) and puts right
 //! a need with its [`Fix`] (docs/apps/studio/playtest.md, "Level
 //! readiness").

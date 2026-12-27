@@ -16,6 +16,7 @@
 use ::workspace::patches::{self, Patch, RawOp};
 use ::workspace::pixels::{self as px, Brush, Doc, Tool};
 use std::collections::BTreeMap;
+use std::path::PathBuf;
 
 use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, encode_png, resample};
 use content::package::Maps;
@@ -90,7 +91,7 @@ impl Alpha {
 
 /// A picture as its layers show it, and as the open map's copy has it.
 #[derive(Clone, Default)]
-struct OnMap {
+pub(super) struct OnMap {
     /// What the layers show.
     shown: Option<Canvas>,
     /// The map's copy as it was last written or read.
@@ -153,6 +154,16 @@ struct Draft {
     map: OnMap,
 }
 
+/// What a new picture is to be made from.
+#[derive(Clone, Debug, Default)]
+pub struct MakeFrom {
+    pub words: String,
+    /// An art brief's sha256.
+    pub brief: Option<String>,
+    /// Which of the bitmap's pictures, when one was asked for.
+    pub at: Option<LayerId>,
+}
+
 /// The pictures being painted.
 pub struct Pixels {
     /// The tag being painted as `bitm:<path>`.
@@ -183,21 +194,17 @@ pub struct Pixels {
     pub tolerance: u8,
     /// The layer strokes go to.
     pub active: usize,
-    pub zoom: f32,
-    pub mip: usize,
-    pub show_wires: bool,
-    /// The UV edges of the model open in edit mode, as (u0, v0, u1, v1).
-    pub wires: Vec<[f32; 4]>,
-    /// The typed import path, resize fields and format of the panel.
-    pub path: String,
-    pub size: [i32; 2],
     /// What the last action said.
     pub status: String,
-    /// The points of the drag in progress, in pixels; the stroke is made
-    /// when the button is released.
-    pub drag: Vec<[f32; 2]>,
-    /// The composite the canvas shows, with the revision it was made at.
-    pub shown: Option<(u64, Vec<u8>)>,
+    /// Files dropped on the picture in front, for its page to put on.
+    pub dropped: Vec<PathBuf>,
+    /// The picture in front is to be made: its page shows Make, and takes
+    /// this.
+    pub make_from: Option<MakeFrom>,
+    /// Whether a picture is in front in this frame, and was in the last.
+    takes: [bool; 2],
+    /// The system pasteboard's count after the last copy made here.
+    pub(super) pasteboard: Option<isize>,
 }
 
 impl Default for Pixels {
@@ -218,20 +225,31 @@ impl Default for Pixels {
             brush: Brush::default(),
             tolerance: 0,
             active: 0,
-            zoom: 4.0,
-            mip: 0,
-            show_wires: true,
-            wires: Vec::new(),
-            path: String::new(),
-            size: [0, 0],
             status: String::new(),
-            drag: Vec::new(),
-            shown: None,
+            dropped: Vec::new(),
+            make_from: None,
+            takes: [false; 2],
+            pasteboard: None,
         }
     }
 }
 
 impl Pixels {
+    /// A frame begins: the page that drew a picture in the last one is what a
+    /// dropped file goes to.
+    pub fn begin_frame(&mut self) {
+        self.takes = [false, self.takes[0]];
+    }
+
+    /// The page in front has a picture that files can go on.
+    pub fn take_files(&mut self) {
+        self.takes[0] = true;
+    }
+
+    pub fn takes_files(&self) -> bool {
+        self.takes[1]
+    }
+
     /// The bitmaps with edits no package has, each once, the one in front
     /// first.
     pub(crate) fn unsaved(&self) -> impl Iterator<Item = &str> {
@@ -243,7 +261,7 @@ impl Pixels {
     }
 
     /// The document of `tag`'s picture `at`, in front or not.
-    fn find(&mut self, tag: &str, at: LayerId) -> Option<(&mut Doc, &mut OnMap)> {
+    pub(super) fn find(&mut self, tag: &str, at: LayerId) -> Option<(&mut Doc, &mut OnMap)> {
         if self.tag.as_deref() == Some(tag) && self.at == at {
             return self.doc.as_mut().map(|d| (d, &mut self.map));
         }
@@ -325,8 +343,8 @@ impl App {
     /// Make picture `at` of `tag` the one being painted. The document is the
     /// open map's copy of it when there is one (its pixels as the disc has
     /// them, and what was done to them since); the package's saved layers,
-    /// when `package` has them; otherwise there is none until a PNG is
-    /// imported.
+    /// when `package` has them; the PNG of the package that adds the tag;
+    /// otherwise there is none until a PNG is imported.
     pub fn picture_open(&mut self, tag: &str, at: LayerId, package: Option<&str>) -> Result<(), String> {
         let mut tag = tag_text(tag);
         self.pixels_world();
@@ -379,6 +397,13 @@ impl App {
                     next = Some(saved);
                 }
             }
+            if next.is_none()
+                && at == LayerId::default()
+                && let Some((w, h, rgba)) = self.own_pixels(&tag)?
+            {
+                next = Some(Doc::new(w, h, rgba)?);
+                alpha = Alpha::Clear;
+            }
         }
         let mut map = next.as_ref().map(|d| OnMap::new(d, flat.clone())).unwrap_or_default();
         let px = &mut self.pixels;
@@ -404,11 +429,7 @@ impl App {
         px.live = live;
         px.looked = None;
         px.run = None;
-        px.shown = None;
-        px.mip = 0;
-        px.drag.clear();
         px.status.clear();
-        self.pixels_sync_size();
         self.pixels_follow();
         Ok(())
     }
@@ -556,31 +577,6 @@ impl App {
         px.active = px.active.min(doc.layers().len() - 1);
     }
 
-    /// Read the UV edges of the model open in the Modeling tool's edit mode
-    /// into `pixels.wires` (none when no model is in edit mode).
-    pub fn pixels_wires(&mut self) {
-        self.pixels.wires.clear();
-        let g = &self.modeling.session;
-        let Some(t) = g.active else {
-            return;
-        };
-        let Some(mesh) = g.mesh(t) else {
-            return;
-        };
-        for f in mesh.face_ids() {
-            for l in mesh.face_loops(f) {
-                let (a, b) = (mesh.corner(l).uv, mesh.corner(mesh.loop_next(l)).uv);
-                self.pixels.wires.push([a[0], a[1], b[0], b[1]]);
-            }
-        }
-    }
-
-    fn pixels_sync_size(&mut self) {
-        if let Some(d) = &self.pixels.doc {
-            self.pixels.size = [d.width() as i32, d.height() as i32];
-        }
-    }
-
     /// Start a document from a PNG (the image), or add it as a layer.
     /// Answers the layer it went to.
     pub fn pixels_import(
@@ -607,7 +603,6 @@ impl App {
             }
         };
         self.pixels.active = layer;
-        self.pixels_sync_size();
         Ok(layer)
     }
 
@@ -818,7 +813,7 @@ impl App {
         Ok(())
     }
 
-    /// One pointer action of the bench's pen over `points` of the active
+    /// One pointer action of the pen over `points` of the active
     /// layer. Answers the pixels changed (the picker answers 0 and sets the
     /// brush colour).
     pub fn pixels_pen(&mut self, pen: Pen, points: &[[f32; 2]]) -> Result<usize, String> {
@@ -868,7 +863,6 @@ impl App {
         let n = self.pixels.doc.as_ref().map_or(1, |d| d.layers().len());
         self.pixels.active = self.pixels.active.min(n - 1);
         self.pixels.run = None;
-        self.pixels_sync_size();
     }
 
     /// Take a step back (or again) in the document of picture `at` of bitmap
@@ -906,7 +900,9 @@ impl App {
 
     /// Save the picture in front into `package` (the write target by
     /// default), with one `raw` patch for the tag in `maps` (the edit
-    /// strip's scope by default). Answers the package and the patch's id.
+    /// strip's scope by default). Answers the package and the patch's id. A
+    /// picture that a package adds is written to its item, whose id is
+    /// answered in place of the patch's.
     pub fn pixels_save(&mut self, package: Option<&str>, maps: Option<Maps>) -> Result<(String, String), String> {
         let tag = self.pixels.tag.clone().ok_or("no bitmap is open in Pixels")?;
         self.save_picture(&tag, self.pixels.at, package, maps)
@@ -920,6 +916,13 @@ impl App {
         }
         if let Some(kind) = self.not_flat(tag, at.image) {
             return Err(format!("{tag} is {kind}: a package holds flat pictures only, so save the whole map instead"));
+        }
+        // A package's own picture is its item, not a patch on another's.
+        if at == LayerId::default()
+            && let Some(own) = self.own_picture_of(tag).filter(|own| package.is_none_or(|p| p == own.package))
+        {
+            self.write_own_picture(&own)?;
+            return Ok((own.package, own.item));
         }
         let size = self.asked_size(tag, at.image);
         let (doc, _) = self.pixels.find(tag, at).ok_or("no picture is open")?;
@@ -970,13 +973,7 @@ impl App {
             super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
         let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
-        for (rel, bytes) in files {
-            let path = dir.join(rel);
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-            }
-            content::store::write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
-        }
+        write_files(&dir, files)?;
         let maps = maps.unwrap_or_else(|| self.default_maps(tag));
         let name = px::name_of(tag);
         let label = if image == 0 { format!("{name} painted") } else { format!("{name} image {image} painted") };
@@ -1093,6 +1090,18 @@ impl App {
         held.dedup();
         (held, missed)
     }
+}
+
+/// Writes `files`, each at its path under `dir`.
+pub(super) fn write_files(dir: &std::path::Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+    for (rel, bytes) in files {
+        let path = dir.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+        }
+        content::store::write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(())
 }
 
 /// The layer another tool's paint goes into when there are layers already.

@@ -48,8 +48,8 @@ Keep Simulation open to retain the sample history.
 | Place objects or change starts | **World → Outliner**. Select a placement in the tree or the picture. [Scenario](../editor-scenario.md) |
 | Edit a mesh or its UVs | Expand **Modeling** in the Outliner inspector for a model section or level cluster. Use **Geometry** for a whole structure. [Modeling](../../../tools/mesh-edit/modeling.md) |
 | Arrange squads and starting locations | The **Squad** tool in the World. [Squads](../encounters.md) |
-| Adjust sunlight, sky, night or exposure | **World → Environment**. Compare Retail and Evolve in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
-| Edit the sky or a water surface | The level's **Environment** tool: its **Sky** section, or **Place water** in its **World** section. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
+| Adjust sunlight, sky, night or exposure | The World's **Sky** tool. Compare Retail and Evolve in the game. See [time of day](../time-of-day.md), [local lighting](../cluster-light.md) and [clouds](../clouds-editor.md). |
+| Edit the sky or a water surface | The World's **Sky** tool, or its **Water** tool. Pick water to choose Original or a Halo 1, 2 or 3 style. [Water](../water.md) |
 | Inspect or bake lighting | **Level → Lightmaps**. Offline baking is for custom maps. Shipped levels use their original lightmaps. [Baking](../light-bake-background.md) |
 | Check the map before a long test | **Playtest → Map Review** on the open level. Inspect reported starts, geometry, navigation and dark areas. Check what the scan skipped. [Map Review](../playtest.md#map-review) |
 
@@ -64,7 +64,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 |---|---|
 | Change values or copy a group of fields | [Tag data](../editor-tags.md). Select rows, copy, then review the changes on a tag of the same type. Use the block toolbar to insert or move list items. |
 | Find an ID or edit displayed text | Use [String ID suggestions](../string-ids.md) in a field. Use **Tag → Strings** for player-facing text and **Tag → Fonts** for [glyphs](../fonts.md). |
-| Inspect a model or change its mesh | Open a model or render model. Use the [Model tab](../model-tab.md) for a preview and the [mesh editor](../model-editor.md) for geometry. |
+| Inspect a model or change its mesh | Open a model or render model. Its [Shape bench](../design/model.md#shape) changes the mesh. |
 | Paint a texture or check a material | Open a bitmap (`bitm`) for [Pixels](../pixels.md), or a shader (`shad`) to see its [material on a model](../rich-editors.md#shaders). |
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Play it, drag its bars, and press a curve to open it. [Effect](../design/effect.md) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
@@ -82,7 +82,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Place objects in a map variant | **Level → Forge**. Check the active variant before saving or playing. [Forge](../studio-flow.md) |
 | Organise games | **Game → Game types → Skulls** or **Campaigns** for modifiers or mission order; a Live admin has **Game → Game types → Playlists** for rotations. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |
-| Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
+| Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities, **Physics** for what moves and what it touches, and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
 | Inspect a headset or a recording | **Game → VR** for [poses and replay](../vr-editor.md). **Animate → Captures** for [recorded games](../films.md). |
 | Branch, stage or commit project files | In a tag inspector, expand **History → Open project history**. Save the drafts you want included before staging. [Project history](../project-history.md) |
 

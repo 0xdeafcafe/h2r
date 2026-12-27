@@ -14,7 +14,7 @@ use tags::object::Context;
 
 use super::App;
 use super::art_reads::ArtReads;
-use super::tag_browse::AnyMap;
+use super::edited_map::AnyMap;
 
 /// The most users listed.
 pub const MAX_USERS: usize = 64;

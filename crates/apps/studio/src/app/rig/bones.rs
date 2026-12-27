@@ -838,7 +838,7 @@ impl App {
         }
         let mut map = self.open_shown_map()?;
         let ctx = tags::object::Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        Ok(super::super::model_view::resolve(&ctx, tag)?.mode)
+        Ok(super::super::model_view::resolve_in(self.shown_tags(), &ctx, tag)?.mode)
     }
 
     /// The weights' tool sees the bones as they are by now.

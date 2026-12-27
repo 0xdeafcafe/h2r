@@ -30,8 +30,8 @@ use super::{App, Doc, ToolKind};
 /// One edit stack Undo and Redo can take a step from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditOwner {
-    /// A document's own stack (a tag tab in front, the bitmap on the
-    /// Textures canvas).
+    /// A document's own stack (a tag tab in front, the picture that was
+    /// last chosen).
     Doc(Doc),
     /// The Water tool's.
     Water,
@@ -54,6 +54,8 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
+    /// The file of the package's HUD in front (`app::package_hud`).
+    PackageHud,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or the map's timeline in that order (the
     /// one `App::undo_redo` runs). The timeline is the placements' and the
@@ -82,9 +84,6 @@ impl App {
                 RigBench::Match => Vec::new(),
             };
         }
-        if self.textures_in_front() {
-            return self.textures.selected.map(|id| EditOwner::Doc(Doc::Tag(id))).into_iter().collect();
-        }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step
         // from it reveals it first ([`Self::edit_run`]).
@@ -96,6 +95,9 @@ impl App {
         // forward and named, never silently to the session behind the page.
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
+        }
+        if self.package_hud_front().is_some() {
+            return vec![EditOwner::PackageHud];
         }
         // A document in front claims the key outright.
         if let Some(doc) = self.undo_target() {
@@ -158,6 +160,7 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
+            EditOwner::PackageHud => self.package_hud_front().map_or((false, false), |name| self.package_huds.can(&name)),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -246,6 +249,14 @@ impl App {
             && self.pose.bench == bench
     }
 
+    /// The package's HUD in front, by its name.
+    fn package_hud_front(&self) -> Option<String> {
+        match self.flat_front() {
+            Some(super::pieces::Front::Package(name)) => Some(name),
+            _ => None,
+        }
+    }
+
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
     /// the owner it names.
     pub fn can_undo(&self) -> bool {
@@ -271,6 +282,7 @@ impl App {
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
+            EditOwner::PackageHud => self.package_hud_front().unwrap_or_else(|| "HUD".to_owned()),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
@@ -307,6 +319,13 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
+            Some(EditOwner::PackageHud) => {
+                if let Some(name) = self.package_hud_front()
+                    && let Err(why) = self.package_step(&name, undo)
+                {
+                    self.error(why);
+                }
+            }
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -330,6 +349,8 @@ impl App {
                     self.error(why);
                 }
             }
+            // It owns a step only while it is in front.
+            EditOwner::PackageHud => {}
             EditOwner::Tool(tool) => self.bring_tool_forward(tool),
         }
         // A link page or Home in front still hides it: the one resolver

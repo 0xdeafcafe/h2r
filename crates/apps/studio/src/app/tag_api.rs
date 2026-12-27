@@ -18,7 +18,8 @@ use tags::registry::{Field, Kind, Layout};
 use super::tag_doc::{Access, BlockOp, TagAction, TagDoc, TagWrite};
 
 mod names;
-pub use names::{display_name, element_name, path_leaf, path_name, placement_label, placement_name};
+pub(crate) use names::reference_target;
+pub use names::{block_name, display_name, element_name, path_leaf, path_name, placement_label, placement_name};
 
 mod chain;
 pub use chain::{Chain, DEFAULT_DEPTH, MAX_DEPTH, Node, chain, placement_root};
@@ -664,6 +665,9 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
                     let (g, id) = lookup(s)?;
                     if !doc.fits(g, groups) {
                         return Err(format!("{}: {s} is not of an allowed group", f.name));
+                    }
+                    if let Some(why) = doc.naming_refusal(tag, TagId(id)) {
+                        return Err(format!("{}: {why}", f.name));
                     }
                     (Some(g), id)
                 }

@@ -444,8 +444,11 @@ pub(crate) fn edited_game_type() -> Option<variants::GameType> {
 /// Build the captions from the same logical objects as the batches. A hull
 /// has one caption at its centre, even when a different corner is selected.
 pub(crate) fn label_sources(desk: &Desk<'_>, index: &[Annotation]) -> Vec<Label> {
-    let [r, g, b, _] = theme::TEXT;
-    let colour = [r, g, b].map(|c| (c * 255.0).round() as u8);
+    #[cfg(feature = "native")]
+    let colour = {
+        let [r, g, b, _] = theme::TEXT;
+        [r, g, b].map(|c| (c * 255.0).round() as u8)
+    };
     #[cfg(not(feature = "native"))]
     let mut labels: Vec<Label> = Vec::new();
     #[cfg(feature = "native")]

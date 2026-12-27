@@ -490,7 +490,7 @@ fn the_viewport_draws_the_layer_the_panel_names_and_remove_clears_every_source()
     sky_clouds::set(None);
 }
 
-/// Cmd+Z in the Environment tool takes back its own last edit, whatever
+/// Cmd+Z in the Sky tool takes back its own last edit, whatever
 /// kind and however it was made (a value typed into a dial commits as one
 /// change, so it is a step the moment it lands), and Cmd+Shift+Z puts it
 /// back. Nothing waits for a game or for a field to let go.
@@ -832,8 +832,8 @@ fn tuned_bodies_keep_their_widths_and_roles_and_an_empty_sky_does_not_save() {
     sky_bodies::set_bodies(&[]);
 }
 
-/// `env.tab` shows a section of the Environment tool by id, reads it back
-/// and refuses a name it has not; Content > Sky asks for Sky.
+/// `env.tab` shows a section of the Sky or the Light tool by id, reads it
+/// back and refuses a name neither has; Content > Sky asks for Sky.
 #[test]
 fn env_tab_picks_the_section() {
     let t = Temp::new("env-tab");
@@ -845,6 +845,9 @@ fn env_tab_picks_the_section() {
     let v = call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "Sky"}));
     assert_eq!(v["tab"], "sky");
     assert_eq!(app.env_tab.want, Some("sky"));
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Environment));
+    call(&mut api, &mut app, m::ENV_TAB, json!({"tab": "more"}));
+    assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Lighting), "the Light tool has the rest");
     assert_eq!(code_of(api.call(&mut app, m::ENV_TAB, json!({"tab": "nope"}))), code::INVALID_PARAMS);
     app.env_tab.now = "world";
     app.dispatch(crate::app::Action::OpenSky);

@@ -1,4 +1,4 @@
-//! The model editor on the app (docs/apps/studio/model-editor.md): find a
+//! A render model's mesh on the app (docs/apps/studio/model-editor.md): find a
 //! render model by name or id, pick the section it opens in edit mode, and
 //! save the geometry session's edits into the edit target.
 //!

@@ -1,0 +1,267 @@
+//! A package (docs/apps/studio/design/package.md): what is in it as
+//! pictures by kind ([`items`]), and at the right its words and marks
+//! ([`about`]) and what sharing it takes ([`share`]). Its changes have a
+//! page of their own, which the About pane opens.
+//!
+//! Everything it does to the package is a `package.*` call, as the agent
+//! API's are.
+
+mod about;
+mod items;
+mod send;
+mod share;
+
+use dear_imgui_rs::{FocusedFlags, Key};
+use serde_json::{Value, json};
+use studio_proto::method as m;
+
+use crate::app::package_share::Check;
+use crate::app::patch_store::{SCRATCH, UNSORTED_OFF};
+use crate::app::shell::{Doc, Page};
+use crate::app::{Action, App};
+use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::search;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::kit::bar;
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+const EXPORT: &str = "##package-export-list";
+const MORE: &str = "##package-more-list";
+const FIND_W: f32 = 200.0;
+/// How many of its problems the page lists.
+const PROBLEMS: usize = 6;
+
+/// Run `method` after the frame, as the agent API would.
+fn command(cx: &mut Cx<'_, '_>, method: &'static str, params: Value) {
+    cx.actions.push(Action::PackageCommand { method, params });
+}
+
+/// Whether the keyboard is the Package's.
+pub(in crate::ui) fn has_keys(app: &App) -> bool {
+    app.front_page() == Page::Doc(Doc::Package) && app.package_document.read.is_some()
+}
+
+/// The package open in `app`.
+fn read(app: &App) -> Option<Value> {
+    app.package_document.read.clone()
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Package {
+    cards: items::Cards,
+    about: about::About,
+    send: send::Send,
+    /// What the last frame found of sharing it.
+    check: Option<Check>,
+}
+
+impl Package {
+    fn keys(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
+        let ui = cx.ui;
+        let io = ui.io();
+        let ours = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
+        if ours && (io.key_super() || io.key_ctrl()) && !io.key_shift() && ui.is_key_pressed_with_repeat(Key::Enter, false) {
+            self.send.go(cx, read);
+        }
+    }
+
+    fn verbs(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
+        let (ui, id) = (cx.ui, read["id"].clone());
+        let local = read["editable"] == true;
+        let unsorted = id == SCRATCH;
+        let built_in = (!local).then_some("It comes with the game");
+        let saved = (cx.app.unsaved_count() == 0).then_some("Everything is saved");
+        if Tool::new("package-save", Icon::Save, "Save", "Saves every open edit into the package you are working on").off(saved).show(ui) {
+            cx.actions.push(Action::SaveAll);
+        }
+        bar::next(ui);
+        let target = read["target"] == true;
+        let work = Tool::new("package-target", Icon::Pin, "Work on it", "What you save from here on goes in this package");
+        if work.on(target).off(built_in).show(ui) && !target {
+            command(cx, m::PACKAGE_TARGET, json!({"id": id}));
+        }
+        bar::next(ui);
+        let on = read["on"] == true;
+        let switch = Tool::new("package-on", Icon::Show, if on { "On" } else { "Off" }, "Whether the game and the World have it");
+        if switch.switch(on).off(built_in).show(ui) {
+            command(cx, m::PACKAGE_ENABLE, json!({"id": id, "on": !on}));
+        }
+        bar::gap(ui);
+        let send = Tool::new("package-send", Icon::Play, "Send to a game", "Builds it on a level and plays it, in Studio's own game or the one it is paired with");
+        if send.key(Bound::Panel("Send the package to a game")).more().off(send::Send::off(cx.app, read)).show(ui) {
+            menu::open_below(ui, send::LIST, false);
+        }
+        self.send.list(cx, ui, read);
+        bar::next(ui);
+        if Tool::new("package-share-open", Icon::Upload, "Share", "Shows what goes to Live and what keeps it here").off(built_in).show(ui) {
+            cx.show_pane("sharing");
+        }
+        bar::next(ui);
+        let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
+        let off = built_in.or(unsorted.then_some(UNSORTED_OFF)).or(no_dialogs);
+        if Tool::new("package-export", Icon::Download, "Export", "Writes it to a file to hand on").more().off(off).show(ui) {
+            menu::open_below(ui, EXPORT, false);
+        }
+        self.export(cx, read);
+        bar::gap(ui);
+        if Tool::new("package-more", Icon::More, "More", "Checks it and builds it").more().show(ui) {
+            menu::open_below(ui, MORE, false);
+        }
+        if let Some(_list) = menu::popup(ui, MORE) {
+            if MenuRow::new("package-check", "Check it").icon(Icon::Done).does("Looks for anything in it that would not build").show(ui) {
+                command(cx, m::PACKAGE_CHECK, json!({"id": id}));
+            }
+            let no_source = cx.app.source().is_none().then_some("Open your disc or a folder of levels first");
+            let build = MenuRow::new("package-build", "Build every level").icon(Icon::Building).does("Builds every level it changes, and says which would not");
+            if build.off(no_source).show(ui) {
+                command(cx, m::PACKAGE_BUILD, json!({"id": id}));
+            }
+        }
+    }
+
+    fn export(&mut self, cx: &mut Cx<'_, '_>, read: &Value) {
+        let ui = cx.ui;
+        let Some(_list) = menu::popup(ui, EXPORT) else { return };
+        let id = read["id"].as_str().unwrap_or_default();
+        let mut to = None;
+        if MenuRow::new("package-export-file", "As one file\u{2026}").icon(Icon::Package).does("A .h2pkg that Import package takes").show(ui) {
+            let asked = FileDialog::new().set_title("Export the package").add_filter("Package", &[::workspace::h2pkg::EXT]);
+            to = asked.set_file_name(format!("{id}.{}", ::workspace::h2pkg::EXT)).save_file();
+        }
+        if MenuRow::new("package-export-folder", "As a folder\u{2026}").icon(Icon::Folder).does("Its files as they are, in a new folder").show(ui) {
+            to = FileDialog::new().set_title("Where the package's folder goes").pick_folder().map(|dir| dir.join(id));
+        }
+        if let Some(out) = to {
+            command(cx, m::PACKAGE_EXPORT, json!({"id": id, "out": out}));
+        }
+    }
+}
+
+/// What is wrong with it, over its cards.
+fn problems(cx: &Cx<'_, '_>, read: &Value) {
+    let ui = cx.ui;
+    let all: Vec<&str> = read["problems"].as_array().into_iter().flatten().filter_map(|p| p["message"].as_str()).collect();
+    if all.is_empty() {
+        return;
+    }
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+    let mut at = y + space::EDGE;
+    let more = all.len().saturating_sub(PROBLEMS);
+    let rest = format!("and {more} more. Check it lists every one");
+    for words in all.iter().take(PROBLEMS).copied().chain((more > 0).then_some(rest.as_str())) {
+        ui.set_cursor_screen_pos([x + space::EDGE, at]);
+        feedback::explain(ui, Level::Warning, words, w);
+        at = ui.cursor_screen_pos()[1] + space::ICON;
+    }
+    end_at(ui, [x, at + space::ICON]);
+}
+
+impl Screen for Package {
+    fn id(&self) -> &'static str {
+        "package"
+    }
+
+    fn shows(&self, _app: &App, page: Page) -> bool {
+        page == Page::Doc(Doc::Package)
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(read) = read(cx.app) else {
+            self.check = None;
+            feedback::empty(ui, "package-closed", Icon::Package, "No package is open", "Changes lists every package you have", None, cx.room);
+            return;
+        };
+        let id = read["id"].as_str().unwrap_or_default();
+        self.keys(cx, &read);
+        self.check = (read["editable"] == true).then(|| cx.app.share_shown(id));
+        self.cards.pictures.turn(cx, id);
+        let room = cx.room;
+        scroll(ui, "##package-items", room, || {
+            problems(cx, &read);
+            self.cards.draw(cx, &read);
+        });
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        if app.package_document.read.is_none() {
+            return Vec::new();
+        }
+        let mut panes = vec![Pane::new("about", "About", Icon::Info, Place::Right)];
+        if app.package_document.read.as_ref().is_some_and(|r| r["editable"] == true) {
+            panes.push(Pane::new("sharing", "Sharing", Icon::Upload, Place::Right));
+        }
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        (place == Place::Right).then_some("about")
+    }
+
+    fn note(&self, _app: &App, id: &str) -> Option<String> {
+        let stops = share::count(self.check.as_ref().filter(|_| id == "sharing")?);
+        (stops > 0).then(|| format!("{stops} to put right"))
+    }
+
+    fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        let Some(read) = read(cx.app) else { return };
+        self.keys(cx, &read);
+        match id {
+            "about" => self.about.draw(cx, &mut self.cards.pictures, &read),
+            "sharing" => {
+                if let Some(check) = &self.check {
+                    share::draw(cx, check);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    fn bars(&self, app: &App) -> Bars {
+        Bars { tools: app.package_document.read.is_some(), strip: false }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some(read) = read(cx.app) else { return };
+        let ui = cx.ui;
+        bar::ends(ui, cx.room[0], FIND_W, |end| match end {
+            bar::End::Left => self.verbs(cx, &read),
+            bar::End::Right => {
+                bar::centred(ui, size::SEARCH, || {
+                    let tip = Tip::new("Find in the package", "Shows only what has these words, by name, kind or tag");
+                    search(ui, "package-find", tip, "Find in the package", &mut self.cards.find, FIND_W);
+                });
+            }
+        });
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let Some(read) = &app.package_document.read else { return Status::default() };
+        let id = read["id"].as_str().unwrap_or_default();
+        let place = if read["editable"] == true { read["dir"].as_str().unwrap_or(id) } else { "Comes with the game" };
+        let mut cells = vec![Cell { id: "place", words: place.to_owned(), does: "Where the package is", acts: false }];
+        if let Some(check) = &self.check {
+            cells.insert(0, Cell { id: "size", words: share::goes(check), does: "What goes when it is shared", acts: true });
+        }
+        // What the last thing done here did, or why it was refused.
+        let refused = app.package_document.result.as_ref().and_then(|(_, r)| r.as_ref().err());
+        let hint = refused.or(app.package_document.receipt.as_ref());
+        Status { hint: hint.cloned().unwrap_or_default(), cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        if id == "size" {
+            cx.show_pane("sharing");
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -20,6 +20,7 @@ use crate::builders::Job;
 
 mod install;
 mod mixes;
+pub(crate) mod subtitle;
 mod walks;
 
 #[cfg(test)]

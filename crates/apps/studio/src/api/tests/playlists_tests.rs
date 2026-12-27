@@ -4,12 +4,16 @@
 use super::*;
 use crate::app::live_account::tests::{account, admin};
 
-const ALL: [&str; 5] = [
+const ALL: [&str; 9] = [
     m::PLAYLIST_LIST,
     m::PLAYLIST_GET,
     m::PLAYLIST_SET,
     m::PLAYLIST_ENTRY,
     m::PLAYLIST_ENTRY_VARIANT,
+    m::PLAYLIST_LIVE_OPEN,
+    m::PLAYLIST_LIVE_CHANGES,
+    m::PLAYLIST_LIVE_PUBLISH,
+    m::PLAYLIST_LIVE_RESTORE,
 ];
 
 /// An app with a playlist file open, opened as an admin and then signed
@@ -68,7 +72,8 @@ fn playlists_answer_a_live_admin() {
 /// Params each method takes, so the call reaches the admin check.
 fn params(method: &str) -> Value {
     match method {
-        m::PLAYLIST_LIST => json!({}),
+        m::PLAYLIST_LIST | m::PLAYLIST_LIVE_OPEN | m::PLAYLIST_LIVE_CHANGES | m::PLAYLIST_LIVE_RESTORE => json!({}),
+        m::PLAYLIST_LIVE_PUBLISH => json!({"seen": "none"}),
         m::PLAYLIST_ENTRY => json!({"playlist": 0, "op": "weight", "entry": 0, "weight": 7}),
         m::PLAYLIST_ENTRY_VARIANT => json!({"playlist": 0, "entry": 0, "script": "open"}),
         _ => json!({"playlist": 0}),
@@ -271,4 +276,66 @@ fn an_entry_round_trips_with_its_map_variant() {
     // And off again.
     call(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": playlist, "op": "map_variant", "entry": entry}));
     assert_eq!(read(&mut api, &mut app), Value::Null);
+}
+
+/// Levels, sizes, a game type and a preset, each by call, and a refusal
+/// that leaves the playlist as it was.
+#[test]
+fn a_playlist_is_made_whole_by_calls() {
+    use live_proto::hopper::defaults;
+    let (_t, mut app, mut api) = with_playlists("playlists-form");
+    app.live_account = admin();
+    call(&mut api, &mut app, m::DOC_OPEN, json!({"playlists": "default"}));
+    let get = |api: &mut Api, app: &mut App| call(api, app, m::PLAYLIST_GET, json!({"playlist": 0}));
+    let was = get(&mut api, &mut app);
+    let n = was["entries"].as_array().unwrap().len();
+
+    // By name, by file and by id.
+    call(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": 0, "op": "add", "map": "Midship"}));
+    call(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": 0, "op": "map", "entry": 0, "map": "lockout"}));
+    call(&mut api, &mut app, m::PLAYLIST_SET, json!({"playlist": 0, "players": {"fewest": 3, "most": 6}}));
+    let now = get(&mut api, &mut app);
+    assert_eq!(now["entries"][n]["map"], defaults::MIDSHIP);
+    assert_eq!(now["entries"][0]["level"], "Lockout");
+    assert_eq!(now["players"]["words"], "3 to 6 players");
+
+    let refused = |api: &mut Api, app: &mut App, method: &str, p: Value| api.call(app, method, p).unwrap_err().message;
+    let why = refused(&mut api, &mut app, m::PLAYLIST_SET, json!({"playlist": 0, "title": "Half", "players": {"fewest": 1, "most": 40}}));
+    assert_eq!(why, "A match holds 16 players, not 40");
+    let why = refused(&mut api, &mut app, m::PLAYLIST_ENTRY, json!({"playlist": 0, "op": "map", "entry": 0, "map": "Delta Halo"}));
+    assert!(why.contains("no multiplayer level"), "{why}");
+    assert_eq!(get(&mut api, &mut app), now, "a refusal changes nothing");
+
+    let list = call(&mut api, &mut app, m::PLAYLIST_LIST, json!({}));
+    assert_eq!(list["maps"].as_array().unwrap().len(), defaults::retail_map_ids().len());
+    let game = list["game_types"][0]["variant"].as_str().expect("the built-in game types").to_owned();
+    call(&mut api, &mut app, m::PLAYLIST_ENTRY_VARIANT, json!({"playlist": 0, "entry": 0, "variant": game}));
+    let key = list["presets"][0]["preset"].clone();
+    // With no disc its levels are not known, and it says so.
+    let why = refused(&mut api, &mut app, m::PLAYLIST_SET, json!({"playlist": 0, "preset": key}));
+    assert!(why.contains("can be used here"), "{why}");
+}
+
+/// Publishing takes the playlists that were read, and none by an older
+/// name.
+#[test]
+fn live_playlists_are_published_by_what_was_seen() {
+    let (_t, mut app, mut api) = with_playlists("playlists-live");
+    let (live, fake) = crate::app::live_account::tests::serving();
+    app.live_account = live;
+    let open = call(&mut api, &mut app, m::PLAYLIST_LIVE_OPEN, json!({}));
+    assert_eq!((open["changes"].as_array().map(Vec::len), &open["can_put_back"]), (Some(0), &json!(false)));
+    call(&mut api, &mut app, m::PLAYLIST_SET, json!({"playlist": 0, "title": "Renamed"}));
+    // Opening them again would lose that.
+    assert!(api.call(&mut app, m::PLAYLIST_LIVE_OPEN, json!({})).is_err());
+    let changes = call(&mut api, &mut app, m::PLAYLIST_LIVE_CHANGES, json!({}));
+    assert_eq!(changes["changes"][0]["words"][0], "Called Renamed, was Rumble Pit");
+    let e = api.call(&mut app, m::PLAYLIST_LIVE_PUBLISH, json!({"seen": "older"})).unwrap_err();
+    assert_eq!(e.code, code::REFUSED);
+    let before = fake.playlists.lock().unwrap().clone();
+    let done = call(&mut api, &mut app, m::PLAYLIST_LIVE_PUBLISH, json!({"seen": changes["seen"]}));
+    assert_eq!(done["can_put_back"], true);
+    assert_ne!(fake.playlists.lock().unwrap().bytes, before.bytes);
+    call(&mut api, &mut app, m::PLAYLIST_LIVE_RESTORE, json!({}));
+    assert_eq!(*fake.playlists.lock().unwrap(), before);
 }

@@ -78,11 +78,12 @@ impl Portrait {
         self.shot(app, gpu, actor, of)
     }
 
-    /// `actor`'s face from the front with its mouth shut, for a square
-    /// picture `side` points large: the picture and its size in pixels.
-    pub(in crate::ui) fn shut(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, side: f32, scale: f32) -> Result<(TextureId, [u32; 2]), String> {
-        let of = Of { actor: app.anim_graph_key(actor), byte: 0, view: FaceView::default(), size: pixels([side; 2], scale), lit: app.lit() };
-        let size = of.size;
+    /// `actor`'s head from the front with its mouth shut, `side` points
+    /// large on a display of `scale`: the picture and its size in pixels, or
+    /// why it does not draw.
+    pub(in crate::ui) fn front(&mut self, app: &mut App, gpu: &mut Gpu<'_>, actor: TagId, side: f32, scale: f32) -> Result<(TextureId, [u32; 2]), String> {
+        let size = pixels([side; 2], scale);
+        let of = Of { actor: app.anim_graph_key(actor), byte: 0, view: FaceView::default(), size, lit: app.lit() };
         self.shot(app, gpu, actor, of).map(|shot| (shot.picture, size))
     }
 

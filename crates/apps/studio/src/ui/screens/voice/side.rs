@@ -158,7 +158,7 @@ impl Side {
         }
         let Some(actor) = self.face.as_ref().and_then(|f| f.actor) else { return };
         let scale = ui.io().display_framebuffer_scale()[0];
-        let (picture, pixels) = match cx.studio.lips_face.shut(cx.app, cx.gpu, actor, FACE_H, scale) {
+        let (picture, pixels) = match cx.studio.lips_face.front(cx.app, cx.gpu, actor, FACE_H, scale) {
             Ok(drawn) => drawn,
             Err(why) => {
                 words_in(ui, &why);
@@ -229,7 +229,7 @@ impl Side {
             }
         });
 
-        let tip = Tip::new("Shown as words", "Keeps the words with it as its subtitle, for when subtitles are on");
+        let tip = Tip::new("Shown as words", "Its words are on the screen while a script of the map plays it, when subtitles are on");
         property(ui, "voice-shown-row", tip, "", None, |_| {
             check(ui, "voice-shown", &Tip { name: "When subtitles are on", ..tip }, &mut to.words, false, None);
         });

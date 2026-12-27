@@ -290,7 +290,7 @@ does not have", from the [Voice screen](design/voice.md) or from the Chat
    `<folder>\<character>_new_<first words>_<4 hex of the text>`, or
    `sound\dialog\<character>`), the tag the draft was given, or the tag of
    the sound it is heard in place of (`voice_takes::Becomes`). The sound's
-   settings beside it hold its class and its lip movement, heard from the take
+   settings beside it hold its class, its subtitle and its lip movement, heard from the take
    ([sound-editor.md](../../tools/sound-edit/sound-editor.md)). The line is an
    entry `{tag, character, text, subtitle, beside, made: {by, voice}}` of the
    package's data item `dialogue/new-lines.json`: `made` marks it as made,
@@ -299,8 +299,29 @@ does not have", from the [Voice screen](design/voice.md) or from the Chat
 5. **A batch** (`voice.newline.batch`, the screen's **Lines from a file**):
    lines pasted or a CSV (`new_line::parse_csv`) become one draft each.
 
-The subtitle record is data: no build reads it yet, so the game does not
-show the subtitle (see Not verified).
+### Words on the screen
+
+A kept line's subtitle is the `subtitle:` of the sound's settings
+(`<file>.sound.yaml`), and the build puts it in every map the sound goes in
+(`workspace::cinematic::subtitle::show`). The game shows a subtitle only when
+a script says so, `(cinematic_subtitle NAME SECONDS)`, with the words in the
+scenario's list of subtitles, and names it after the last part of the sound's
+path. So for a line the build:
+
+| The map's scripts | What the build does |
+|---|---|
+| show a subtitle of that name | changes its words, and its time to the length of the new sound |
+| play the sound by its path (`sound_impulse_start`, `sound_impulse_start_effect`) | puts the subtitle just before the call |
+| play it by its name in the mission's dialogue (`ai_play_line`, `ai_play_line_at_player`, `ai_play_line_on_object`, `cs_play_line`) | the same, when that name is this sound and no other |
+| play it by a name that is this sound or another, one of which is picked | nothing, and the build's notes say so |
+| don't play it | nothing, and the build's notes say so |
+
+The words are the same in every language the map has text in. A line is heard
+whether its words could be shown or not. A cinematic made here shows its own
+subtitles ([cinematics.md](cinematics.md#in-a-built-map)). The lines people
+say in a fight are picked by the game with no script, so it has no place to
+show words for them: that needs the engine, where a sound of the combat
+dialogue is started.
 
 ### A step's numbers
 
@@ -374,7 +395,7 @@ traceback is cut to its last line, and the whole text stays in the API's
 ## Not verified
 
 - New lines on a real disc: the setup chain's four steps in a row, the three takes' sound, the Chat's reply through a real Rush session.
-- That the game shows a kept line's subtitle: nothing reads `dialogue/new-lines.json` yet, and a `strings` override can only change a string the map has.
+- That the game draws a kept line's subtitle outside a cutscene, and in a mission that was changed this way: the build is tested on invented maps only.
 - The folders and speaker codes of `CHARACTERS` against a disc.
 - That subtitle string ids are named as their sounds, and how many lines
   pair that way. `voice.inventory` on a disc answers it; not run on one yet.

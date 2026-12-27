@@ -39,14 +39,18 @@ pub enum Context {
     Cinematic,
     /// The Sound screen: a sound's tracks.
     Sound,
+    /// The Package screen: what is in a package, and its words.
+    Package,
+    /// The Playlists screen: what Xbox Live's playlists play.
+    Playlists,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
     Clip,
     /// The Lips screen: a line, its words and the mouth that says them.
     Lips,
-    /// The Textures canvas.
-    Textures,
+    /// A picture.
+    Picture,
     /// The UI Screens canvas.
     UiScreens,
     /// The game type script's text.
@@ -61,7 +65,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 18] = [
+    pub const ALL: [Context; 20] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -72,10 +76,12 @@ impl Context {
         Context::Form,
         Context::Cinematic,
         Context::Sound,
+        Context::Package,
+        Context::Playlists,
         Context::Voice,
         Context::Clip,
         Context::Lips,
-        Context::Textures,
+        Context::Picture,
         Context::UiScreens,
         Context::Script,
         Context::Console,
@@ -92,10 +98,12 @@ impl Context {
             | Context::Browser
             | Context::Cinematic
             | Context::Sound
+            | Context::Package
+            | Context::Playlists
             | Context::Voice
             | Context::Clip
             | Context::Lips
-            | Context::Textures
+            | Context::Picture
             | Context::UiScreens
             | Context::Script
             | Context::Console
@@ -136,10 +144,12 @@ impl Context {
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
+            Context::Package => "package",
+            Context::Playlists => "playlists",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
-            Context::Textures => "textures",
+            Context::Picture => "picture",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Console => "console",
@@ -160,10 +170,12 @@ impl Context {
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
+            Context::Package => "Package",
+            Context::Playlists => "Playlists",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
-            Context::Textures => "Textures",
+            Context::Picture => "Picture",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
             Context::Console => "Terminal",
@@ -305,7 +317,7 @@ pub enum Command {
     CloseOthers,
     ReopenClosed,
     PreviewInGame,
-    /// The open level's Environment tool (View > Environment).
+    /// The World's Sky tool (View > Sky and air).
     LightLens,
     /// Put the panes beside a tag away, or show them again
     /// (`App::frame.aside_folded`, the user's setting).
@@ -373,7 +385,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel, else the page"),
-    shell(cmd("1"), X::Global, C::Home, "Home"),
+    shell(cmd("1"), X::Global, C::Home, "Start page"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
     shell(cmd("["), X::Global, C::ChainBack, "Back to what the editor showed before"),
@@ -440,6 +452,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(key("Tab"), X::Scene, C::Take(T::Geometry), "Geometry: the level's own surface"),
     shell(key("H"), X::Scene, C::Take(T::Building), "Building: whole buildings, made and pulled into shape"),
     shell(key("N"), X::Scene, C::Take(T::Squad), "Squad"),
+    shell(key("E"), X::Scene, C::Take(T::Creature), "Creature: flocks and herds, and how they go about"),
     shell(key("J"), X::Scene, C::Take(T::Event), "Event"),
     shell(key("X"), X::Scene, C::Along(0), "After G, R or S: along X"),
     shell(key("Y"), X::Scene, C::Along(1), "After G, R or S: along Y"),
@@ -468,7 +481,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
     shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
     shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
-    shell(shift_cmd("L"), X::Scene, C::LightLens, "The Environment tool"),
+    shell(shift_cmd("L"), X::Scene, C::LightLens, "The Sky tool"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
     // `ui::play`).
     panel(key("Left"), X::Viewport, "Nudge left"),
@@ -603,6 +616,17 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("I"), X::Sound, "Import a sound"),
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
+    // The Package screen (`ui::screens::package`).
+    over(panel(cmd("Enter"), X::Package, "Send the package to a game")),
+    panel(key("Delete"), X::Package, "Take the item out"),
+    // The Playlists screen (`ui::screens::playlists`).
+    panel(key("N"), X::Playlists, "Add a map"),
+    panel(key("L"), X::Playlists, "Another level for the map picked"),
+    panel(key("G"), X::Playlists, "Another game type for the map picked"),
+    panel(cmd("D"), X::Playlists, "Copy the map after itself"),
+    panel(alt("Up"), X::Playlists, "Move the map up"),
+    panel(alt("Down"), X::Playlists, "Move the map down"),
+    panel(key("Delete"), X::Playlists, "Take the map out"),
     over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
     panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
     over(panel(cmd("Enter"), X::Voice, "Say the line")),
@@ -673,15 +697,31 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("F"), X::Lips, "Show all of it"),
     panel(key("Delete"), X::Lips, "Take away the keys picked"),
     panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
-    // The Textures canvas (`ui::textures`).
-    panel(key("B"), X::Textures, "Brush"),
-    panel(key("E"), X::Textures, "Eraser"),
-    panel(key("S"), X::Textures, "Clone"),
-    panel(key("G"), X::Textures, "Fill"),
-    panel(key("I"), X::Textures, "Eyedropper"),
-    panel(key("X"), X::Textures, "Swap the two colours"),
-    panel(key("["), X::Textures, "A smaller brush"),
-    panel(key("]"), X::Textures, "A larger brush"),
+    // A picture (`ui::screens::picture`).
+    panel(key("V"), X::Picture, "Move the layer, or what is selected"),
+    panel(key("M"), X::Picture, "Select a box"),
+    panel(key("L"), X::Picture, "Select what you draw round"),
+    panel(key("I"), X::Picture, "Pick a colour"),
+    panel(key("B"), X::Picture, "Brush"),
+    panel(key("E"), X::Picture, "Eraser"),
+    panel(key("S"), X::Picture, "Copy brush"),
+    panel(key("G"), X::Picture, "Fill"),
+    panel(key("R"), X::Picture, "Smooth"),
+    panel(key("D"), X::Picture, "Put a mark on"),
+    panel(key("T"), X::Picture, "Write"),
+    panel(key("P"), X::Picture, "A straight line"),
+    panel(key("X"), X::Picture, "Swap the two colours"),
+    panel(key("["), X::Picture, "A smaller brush"),
+    panel(key("]"), X::Picture, "A larger brush"),
+    panel(shift("["), X::Picture, "A harder edge"),
+    panel(shift("]"), X::Picture, "A softer edge"),
+    panel(cmd("A"), X::Picture, "Select everything"),
+    panel(cmd("C"), X::Picture, "Copy what is selected of the layer"),
+    panel(cmd("X"), X::Picture, "Cut what is selected of the layer"),
+    panel(cmd("V"), X::Picture, "Put what was copied on as a layer"),
+    panel(key("Enter"), X::Picture, "Put down what was put on"),
+    panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
+    panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
     // The UI Screens canvas (`ui::ui_screens::edit`).
     panel(key("Left"), X::UiScreens, "Move the widget left"),
     panel(key("Right"), X::UiScreens, "Move the widget right"),
@@ -969,7 +1009,7 @@ mod tests {
         // context with no row of its own falls to no one.
         assert_eq!(resolve(X::Viewport, cmd("C")), Some(C::Copy));
         assert_eq!(resolve(X::TagData, cmd("C")), Some(C::Copy));
-        assert_eq!(resolve(X::Textures, cmd("C")), None);
+        assert_eq!(resolve(X::Picture, cmd("C")), None);
         // Global rows reach every context.
         assert_eq!(resolve(X::Outliner, cmd("Z")), Some(C::Undo));
         assert_eq!(resolve(X::Browser, shift_cmd("Z")), Some(C::Redo));
@@ -1080,7 +1120,7 @@ mod tests {
         assert_eq!(panel_text("No such row"), "");
         assert_eq!(label_in(X::TagData, C::Copy).map(|l| l.starts_with("Copy the selected field")), Some(true));
         assert_eq!(label_in(X::Viewport, C::Copy), Some("Copy the selected placements"));
-        assert_eq!(label_in(X::Textures, C::Copy), None);
+        assert_eq!(label_in(X::Picture, C::Copy), None);
     }
 
     /// Pause is the key F6 in every context, with no other row on it.

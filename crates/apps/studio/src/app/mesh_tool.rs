@@ -110,12 +110,12 @@ pub struct MeshTool {
     pub draft: Option<MeshOp>,
 }
 
-/// Whether the redo panel offers `ops` again: its last op has parameters
+/// Whether the redo panel offers `ops` again: one of them has parameters
 /// to change.
 pub fn redoable(ops: &[MeshOp]) -> bool {
-    matches!(
-        ops.last(),
-        Some(
+    ops.iter().any(|op| {
+        matches!(
+            op,
             MeshOp::ExtrudeFaces { .. }
                 | MeshOp::ExtrudeEdges { .. }
                 | MeshOp::Duplicate { .. }
@@ -130,8 +130,9 @@ pub fn redoable(ops: &[MeshOp]) -> bool {
                 | MeshOp::Remesh { .. }
                 | MeshOp::Simplify { .. }
                 | MeshOp::UvUnwrap { .. }
+                | MeshOp::SmoothNormals { .. }
         )
-    )
+    })
 }
 
 /// One command of edit mode: a key of the keymap or a button of the tool

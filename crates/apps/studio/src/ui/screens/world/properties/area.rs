@@ -10,7 +10,6 @@ use scenario_edit::marker_view::game_markers::{Area, Shape};
 
 use super::shown;
 use crate::app::Action;
-use crate::ui::inspector::area_merge_key;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{Change, Combo, Number, Vector};
 use crate::ui::kit::form;
@@ -19,6 +18,12 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::screens::world::land;
 use crate::ui::shell::Cx;
+
+/// Changes to the area of flag `index` with this key are one step to undo: a
+/// drag is one.
+fn area_merge_key(index: usize) -> u64 {
+    0xa7ea_0000_0000 | index as u64
+}
 
 fn shape_words(k: ShapeKind) -> &'static str {
     match k {

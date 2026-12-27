@@ -1,14 +1,13 @@
-//! The Modeling section of the map inspector (docs/tools/mesh-edit/modeling.md):
-//! pick a cluster or instanced definition, open it in edit mode, and add
-//! a collision box to its structure's level collision. In edit mode it is
-//! the tool panel (`tools`): the selection mode and the geometry's kind,
+//! A piece of the open geometry in edit mode (docs/tools/mesh-edit/modeling.md),
+//! in the level dock: a collision box added to its structure's level
+//! collision, and the tool panel (`tools`): the selection mode and the geometry's kind,
 //! every op as an icon, the overlays, and the last op's card of visual
 //! controls. A tool applies what its key does in the viewport
 //! (`app::mesh_tool::key_ops`). The controls share Modeling and
 //! tag commands with the agent API. Undo and Redo use the map document.
 
 use dear_imgui_rs::Ui;
-use geometry_edit::{Target, TargetInfo, TargetKind};
+use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{Brush, Falloff};
 
 use super::controls::{self, Mark, ToolItem};
@@ -16,10 +15,8 @@ use crate::App;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
 use crate::app::Action;
-use crate::app::Doc;
 use crate::app::modeling::{BrushSettings, ModelAction};
 
-pub(super) mod physics;
 pub(super) mod tools;
 
 pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport::ViewportView, actions: &mut Vec<Action>) {
@@ -39,140 +36,13 @@ pub(super) fn viewport_tools(ui: &Ui, app: &App, viewport: &mut crate::viewport:
 /// What the section keeps between frames.
 #[derive(Default)]
 pub struct ModelingPanel {
-    /// The open map's targets (`World rev`, list), read when the section
-    /// first opens on a map.
-    targets: Option<(u64, Vec<TargetInfo>)>,
-    picked: usize,
-    model: Option<map::TagId>,
-    physics: physics::Panel,
     uv: super::uv::Panel,
     collision_source: Option<Target>,
-    /// The model editor window (`ui::model_edit`), open while a model
-    /// section is in edit mode.
-    pub(super) model_edit: super::model_edit::ModelEditor,
 }
 
-/// The section, under the inspector's fields.
-pub fn section(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    if !app.session.is_open() {
-        return;
-    }
-    if !theme::fold(ui, "Modeling##modeling", false) {
-        return;
-    }
-    super::areas::picker(ui, app, "inspector", actions);
-    let rev = app.session.world_rev();
-    if st.targets.as_ref().is_some_and(|(r, _)| *r != rev) {
-        st.targets = None;
-        st.model = None;
-    }
-    let label = st.model.and_then(|id| app.tags.tag(id)).map_or("Level geometry", |tag| tag.name.as_str());
-    ui.text("Geometry source");
-    ui.same_line();
-    if let Some(_combo) = theme::combo(ui, "##geometry-source", label, 160.0) {
-        if crate::ui::controls::option_row(ui, "Level geometry", st.model.is_none()) {
-            st.model = None;
-            st.targets = None;
-        }
-        for tag in app.tags.tags().iter().filter(|tag| tag.group.0 == *b"mode") {
-            if crate::ui::controls::option_row(ui, &tag.name, st.model == Some(tag.id)) {
-                st.model = Some(tag.id);
-                st.targets = None;
-            }
-        }
-    }
-    target_picker(ui, app, st, gpu, pictures, actions);
-    st.physics.draw(ui, app, actions);
-}
-
-/// Render-model sections drawn beneath a model in the level dock.
-pub(super) fn model_sections(ui: &Ui, app: &mut App, st: &mut ModelingPanel, model: map::TagId, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    if st.model != Some(model) || st.targets.as_ref().is_some_and(|(rev, _)| *rev != app.session.world_rev()) {
-        st.model = Some(model);
-        st.targets = None;
-    }
-    target_picker(ui, app, st, gpu, pictures, actions);
-}
-
-fn target_picker(ui: &Ui, app: &mut App, st: &mut ModelingPanel, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    let rev = app.session.world_rev();
-    if st.targets.is_none() {
-        let list = app.modeling_targets(st.model).unwrap_or_default();
-        st.targets = Some((rev, list));
-        st.picked = 0;
-        st.collision_source = None;
-    }
-    let Some((_, targets)) = &st.targets else {
-        return;
-    };
-    if targets.is_empty() {
-        ui.text_disabled("This scenario has no editable geometry.");
-        return;
-    }
-    let label = |t: &TargetInfo| {
-        format!(
-            "{} {} of {} ({} vertices)",
-            t.target.kind.label(),
-            t.target.index,
-            t.tag_name,
-            t.vertices
-        )
-    };
-    let picked = st.picked.min(targets.len() - 1);
-    // A picker, not arrows: the list opens on top.
-    ui.text("Target");
-    ui.same_line();
-    if let Some(_c) = theme::combo(ui, "##modeling-target", &label(&targets[picked]), 160.0) {
-        for (i, t) in targets.iter().enumerate() {
-            if crate::ui::controls::option_row(ui, label(t), i == picked) {
-                st.picked = i;
-            }
-        }
-    }
-    let info = &targets[st.picked.min(targets.len() - 1)];
-    let (target, local) = (info.target, info.local);
-    edit_target(ui, app, st, target, local, gpu, pictures, actions);
-}
-
-/// The controls for a target chosen from the source picker or the docked BSP tree.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, local: bool, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
-    let kind = app.desk().geometry_kind(t);
-    let (can_undo, can_redo) = app.doc_can(Doc::Map);
-    let g = &app.modeling.session;
-    let editing = g.active == Some(t);
-    if !editing {
-        if controls::action(ui, "Edit mode", "modeling-open") {
-            actions.push(Action::Model(ModelAction::Open(t)));
-        }
-        ui.same_line();
-        tools::kind_badge(ui, kind);
-        if !local {
-            controls::readout(ui, "In a shared cache: shown, not saved", None);
-        }
-        return;
-    }
-    // The map document's own stack, as Cmd+Z takes it in edit mode: every
-    // editor's steps are steps of its document (docs/apps/studio/studio-flow.md,
-    // "Shared patterns").
-    let leave = [ToolItem::new(Mark::Font(theme::icon::CHECK), "modeling-close", controls::tip_with_key("Done editing", Some("Tab")))];
-    let history = [
-        ToolItem::new(Mark::Font(theme::icon::UNDO), "modeling-undo", "Undo").off((!can_undo).then_some("Nothing to undo")),
-        ToolItem::new(Mark::Font(theme::icon::REDO), "modeling-redo", "Redo").off((!can_redo).then_some("Nothing to redo")),
-    ];
-    match controls::icon_toolbar(ui, &[leave.as_slice(), history.as_slice()]) {
-        Some((0, _)) => actions.push(Action::Model(ModelAction::Close(t))),
-        Some((_, 0)) => actions.push(Action::UndoDoc(Doc::Map)),
-        Some(_) => actions.push(Action::RedoDoc(Doc::Map)),
-        None => {}
-    }
-    edit_body(ui, app, st, t, gpu, pictures, actions);
-}
-
-/// The tools of the target in edit mode, under its strip (this section's
-/// Leave, Undo and Redo): what
-/// its kind adds, the tool panel, the collision box, then the UV layout
-/// and the sculpt brush, each closed until it is used.
+/// The tools of the target in edit mode: what its kind adds, the tool
+/// panel, the collision box, then the UV layout and the sculpt brush, each
+/// closed until it is used.
 pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {
     let kind = app.desk().geometry_kind(t);
     let now = ui.frame_count();
