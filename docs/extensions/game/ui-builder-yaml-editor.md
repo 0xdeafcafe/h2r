@@ -578,6 +578,15 @@ images 0 to 7, so the tag alone draws nothing there. The tag preloads
 panel's picture per focused row is not read, so the sample's `level`
 stands in for it.
 
+### Screens about one level
+
+`Disc::render_level` (`ui_kit::preview::level_preview`) draws Select Map or Select
+Level, and the lobby, with a level that is not on the disc: its name, its
+description, its picture as the slot holds it, and the list it stands in. It
+takes 4:3 or 16:9, where `ui_kit::preview::wide` puts the pieces at the edges as
+the renderer does. Studio shows a [level's picture](../../apps/studio/design/level-picture.md#in-the-game)
+with it.
+
 ## The fidelity loop
 
 Status: Design. `h2 ui compare` and the agent API's `ui.screenshot` are not built.

@@ -147,12 +147,13 @@ Edits from the inspector are the Tags tool's `TagAction`s and the
 Scenario tool's commands, and save as those do.
 
 - **One undo timeline for the map.** The scenario session, the tag
-  document, the level's events ([events.md](events.md), "Undo") and the moves
-  of its ready-made structures ([structure-pack.md](structure-pack.md#moved-by-hand)) number
+  document, the level's events ([events.md](events.md), "Undo"), the moves
+  of its ready-made structures ([structure-pack.md](structure-pack.md#moved-by-hand)) and
+  the changes of its [picture and words](design/level-picture.md) number
   their steps on one counter (`TagDoc::step_clock`,
   `Session::share_steps`), and the numbers are the order. Cmd+Z in the
   Scenario or Tags tool undoes the last thing done to the map, in
-  whichever of the four it was; redo takes the oldest undone step, unless a
+  whichever of the five it was; redo takes the oldest undone step, unless a
   newer one was made after it was undone. A drag stays one step until
   another document of the map takes one. `doc.undo {"doc": "map"}` and
   `{"doc": "tags"}` name the same timeline. A tag's tab steps that tag's

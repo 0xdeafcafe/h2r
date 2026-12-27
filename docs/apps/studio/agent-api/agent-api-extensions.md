@@ -1002,6 +1002,18 @@ What the other games have to place, off the owner's own discs ([other-games.md](
 | `other_games.take {game, id}` | `took`: `in_hand`, `brought` (a character, into the package) or `converting` (its source first, then in hand) |
 | `other_games.physics {id, set?}` | whose physics a Halo 1 vehicle runs, `own` or `halo2`, and `as`, the Halo 2 vehicle it runs as. `REFUSED` for a thing with one physics |
 
+### A level's picture
+
+The picture, the name and the description the game lists the open level by ([level-picture.md](../design/level-picture.md)). Provider `api/level_picture.rs` (state `app/map_picture.rs`); tests `api/tests/level_picture_tests.rs`. All but `render` answer what `get` does.
+
+| Method | Answers |
+|---|---|
+| `level.picture.get {}` | `name`, `description`, whether the picture is its `own`, its `size`, the `package` changes go in, whether there is an `older` one to put back, why it is `fixed`, and the `frame` |
+| `level.picture.frame {on?, at?, tall?}` | the frame over the World, put up, placed or put away. `frame.wait` is null once `set {view: true}` can take what is in it |
+| `level.picture.set {view? \| file? \| back? \| clear?}` | the picture from the frame, from a file, the older one, or none. One undo step |
+| `level.picture.words {name?, description?}` | the words, `REFUSED` over 31 and 127 characters. One undo step |
+| `level.picture.render {shape?, out?}` | the game's `select` and `lobby` screens with the level on them, as PNGs. `REFUSED` with no disc image open |
+
 ### Plan
 
 A block-out's plan, `sources/<map>/plan.yaml`, the Plan bench's draft (a calibrated sketch and marks staged over it, [concepts.md](../concepts.md#flow-1-sketch-to-block-out)), and the proposals the generator makes of either ([blockout.md](../blockout.md#the-first-cut)). Provider `api/plan.rs` (state `app/blockout_plan.rs` and `app/plan_draft.rs`, generator and calibration `plan_gen`); tests `api/tests/plan_tests.rs` and `api/tests/plan_draft_tests.rs`.

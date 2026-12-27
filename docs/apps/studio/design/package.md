@@ -56,7 +56,7 @@ What stops it from building stands above the cards, each with its reason.
 
 | Part | Holds |
 |---|---|
-| Picture | A PNG or JPEG of at most 512 KB, or what the World's view shows. Kept in the package as `picture.png` or `picture.jpg` |
+| Picture | A PNG or JPEG of at most 512 KB, or what the World's view shows. Kept in the package as `picture.png` or `picture.jpg`. Its menu also leads to the [open level's own picture](level-picture.md) |
 | Marks | Built from your disc, comes with the game, what you save goes in it, off and why |
 | Words | Name, description, and the ID that never changes |
 | Who made it | Makers, release, day, page, notes |
