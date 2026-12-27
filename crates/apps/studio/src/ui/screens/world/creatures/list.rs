@@ -4,10 +4,10 @@
 use ::content::creatures_doc::Flock;
 use dear_imgui_rs::Key;
 
-use super::form::thing_menu;
+use super::form::{rename_flock, thing_menu};
 use super::species::called;
 use super::{count, title};
-use crate::app::creatures::{Change, Pick};
+use crate::app::creatures::Pick;
 use crate::app::{Action, CreatureAction as Do};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field;
@@ -75,11 +75,8 @@ pub(super) fn show(cx: &mut Cx<'_, '_>, typed: &mut String, naming: &mut Option<
             for f in found {
                 let (flock, mine) = (&flocks[f], Pick::Flock(f));
                 if let Some(draft) = naming.as_mut().filter(|draft| draft.of.0 == f && draft.of.1 == flock.name) {
-                    if let Some(name) = draft.row(ui, "flocks-row-name", size::ROW) {
+                    if draft.row_checked(ui, "flocks-row-name", size::ROW, |name| rename_flock(cx.app, f, name)).is_some() {
                         *naming = None;
-                        if let Some(name) = name {
-                            acts.push(Do::Change { flock: f, change: Change::Name(name), drag: false });
-                        }
                     }
                     continue;
                 }

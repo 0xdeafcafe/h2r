@@ -24,7 +24,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::rename::{self, Draft};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -234,12 +234,11 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>, naming: &mut Option<D
             placed = top + size::ROW;
         }
         if let Some(draft) = naming.as_mut().filter(|draft| id.as_ref() == Some(&draft.of)) {
-            if let Some(name) = draft.row(ui, "fog-place-rename", size::ROW) {
+            if draft.row_checked(ui, "fog-place-rename", size::ROW, |name| {
+                cx.app.fog.placing.pick(id.clone());
+                cx.app.mist_rename(name)
+            }).is_some() {
                 *naming = None;
-                if let Some(name) = name {
-                    cx.app.fog.placing.pick(id.clone());
-                    done = done.and(cx.app.mist_rename(&name));
-                }
             }
             continue;
         }
@@ -346,7 +345,7 @@ fn row_menu(ui: &Ui, app: &App, placed: bool, hidden: bool, off: Option<&str>) -
 
 /// The picked one's name as it is typed, and the picture of its paint.
 pub(super) struct Picked {
-    typed: Option<(String, String)>,
+    typed: Option<Draft<String>>,
     paint: swatch::Made<Plan>,
 }
 
@@ -373,10 +372,9 @@ impl Picked {
         let ground = was.ground.is_some();
         let (mut on, mut remove) = (ground, false);
         if open {
-            let named = self.name(cx, &was.id);
-            if named != Ok(false) {
+            if self.name(cx, &was.id) {
                 // Its numbers are under its other name from the next frame.
-                return named.map(drop);
+                return Ok(());
             }
             shape(ui, was, &mut now);
             land::tick(ui, "fog-ground", "Lies", "On the ground", "It goes up and down with the ground, and its floor and ceiling are over it", &mut on);
@@ -457,23 +455,23 @@ impl Picked {
     }
 
     /// What it is called, which Return keeps. Whether it has another name.
-    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) -> Result<bool, String> {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) -> bool {
         let ui = cx.ui;
-        let mut text = self.typed.take().filter(|(of, _)| of == id).map_or_else(|| words(id), |(_, text)| text);
+        if self.typed.as_ref().is_none_or(|draft| draft.of != id) {
+            self.typed = Some(Draft::new(id.to_owned(), &words(id)).unfocused());
+        }
         let tip = Tip::new("Name", "What it is called here and in the fog's file");
-        let mut asked = None;
+        let mut finished = None;
         land::property(ui, "fog-name", tip, None, |w| {
-            TextField::new("fog-name", tip, "", w).show(ui, &mut text);
-            if ui.is_item_active() {
-                self.typed = Some((id.to_owned(), text.clone()));
-            } else if rename::finish(ui, true) == Some(true) {
-                asked = Some(text);
+            if let Some(draft) = &mut self.typed {
+                let field = TextField::new("fog-name", tip, "", w);
+                finished = draft.show_checked(ui, field, |name| cx.app.mist_rename(name));
             }
         });
-        match asked {
-            Some(name) => cx.app.mist_rename(&name).map(|()| true),
-            None => Ok(false),
+        if finished.is_some() {
+            self.typed = None;
         }
+        matches!(finished, Some(Some(_)))
     }
 }
 

@@ -51,22 +51,13 @@ enum Named {
 }
 
 impl Named {
-    fn draft(self, name: &str) -> Draft<Self> {
-        let draft = Draft::new(self, name);
+    fn set(self, name: String) -> Action {
         match self {
-            Self::Object((BlockKind::DeviceGroups, _)) | Self::Squad(_) => draft,
-            _ => draft.allows_empty(),
-        }
-    }
-
-    fn set(self, words: String) -> Action {
-        let name = (!words.is_empty()).then_some(words);
-        match self {
-            Self::Object((block, index)) => Action::NameObject { block, index, name },
-            Self::Volume(index) => Action::NameVolume { index, name },
+            Self::Object((block, index)) => Action::NameObject { block, index, name: Some(name) },
+            Self::Volume(index) => Action::NameVolume { index, name: Some(name) },
             Self::Squad(index) => Action::Encounter(EncounterAction::Set {
                 target: SquadTarget::Squad(index),
-                fields: vec![("name".into(), scenario_edit::encounters::Val::Text(name.unwrap_or_default()))],
+                fields: vec![("name".into(), scenario_edit::encounters::Val::Text(name))],
             }),
         }
     }
@@ -226,6 +217,7 @@ struct Tree<'a> {
     swept: bool,
     box_rect: Option<Bounds>,
     inside: BTreeSet<Entry>,
+    renamed: Option<(Named, String)>,
 }
 
 impl Tree<'_> {
@@ -400,7 +392,7 @@ impl Tree<'_> {
         let named = Named::Object(entry);
         let editable = kind == BlockKind::DeviceGroups || scenario_edit::layout::block(kind).field("name index").is_some();
         let own = || app.session.scenario().and_then(|s| tag_api::placement_name(s, kind, i)).unwrap_or_default();
-        if editable && self.name_row(named, &id, actions) {
+        if editable && self.name_row(named, &id) {
             return;
         }
         let (name, what) = parts::called(app, kind, i);
@@ -414,7 +406,7 @@ impl Tree<'_> {
             return;
         }
         if editable && hit.rename {
-            self.level.naming = Some(named.draft(own()));
+            self.level.naming = Some(Draft::new(named, own()));
         }
         if hit.opened {
             if !selected {
@@ -445,19 +437,18 @@ impl Tree<'_> {
         }
         if let Some(_menu) = menu::context(ui, &id, &hit.at) {
             if editable && rename_menu(ui, "entry-rename", "Changes the name scripts call it") {
-                self.level.naming = Some(named.draft(own()));
+                self.level.naming = Some(Draft::new(named, own()));
             }
             self.entry_rows(app, actions, entry);
         }
     }
 
-    fn name_row(&mut self, named: Named, id: &str, actions: &mut Vec<Action>) -> bool {
+    fn name_row(&mut self, named: Named, id: &str) -> bool {
         let Some(draft) = self.level.naming.as_mut().filter(|draft| draft.of == named) else { return false };
-        if let Some(answer) = draft.row(self.ui, &format!("{id}-rename"), size::ROW) {
-            self.level.naming = None;
-            if let Some(words) = answer {
-                actions.push(named.set(words));
-            }
+        match draft.row(self.ui, &format!("{id}-rename"), size::ROW) {
+            Some(Some(name)) => self.renamed = Some((named, name)),
+            Some(None) => self.level.naming = None,
+            None => {}
         }
         true
     }
@@ -569,7 +560,7 @@ impl Tree<'_> {
         for &i in self.few("volumes", &found) {
             let id = format!("volume-{i}");
             let named = Named::Volume(i);
-            if self.name_row(named, &id, actions) {
+            if self.name_row(named, &id) {
                 continue;
             }
             let hit = Row::new(&id, &volumes.caption(i)).icon(Icon::Volume).tree(2, None).selected(picked == Some(i), self.focused).does("Trigger volume").show(ui);
@@ -585,7 +576,7 @@ impl Tree<'_> {
                 rename |= rename_menu(ui, "volume-rename", "Changes the name scripts call it");
             }
             if rename {
-                self.level.naming = Some(named.draft(volumes.triggers[i].name.as_deref().unwrap_or_default()));
+                self.level.naming = Some(Draft::new(named, volumes.triggers[i].name.as_deref().unwrap_or_default()));
             }
         }
         self.rest("volumes", found.len());
@@ -664,7 +655,7 @@ impl Tree<'_> {
         }
     }
 
-    fn squads(&mut self, app: &App, actions: &mut Vec<Action>) {
+    fn squads(&mut self, app: &App) {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
         let names: Vec<String> = state.now.squads.iter().map(|s| s.name()).collect();
@@ -677,7 +668,7 @@ impl Tree<'_> {
             let starts = state.now.squads[i].starts.len();
             let id = format!("squad-{i}");
             let named = Named::Squad(i);
-            if self.name_row(named, &id, actions) {
+            if self.name_row(named, &id) {
                 continue;
             }
             let hit = Row::new(&id, &names[i])
@@ -695,7 +686,7 @@ impl Tree<'_> {
                 rename |= rename_menu(ui, "squad-rename", "Changes the name scripts call the squad");
             }
             if rename {
-                self.level.naming = Some(named.draft(&names[i]));
+                self.level.naming = Some(Draft::new(named, &names[i]));
             }
         }
         self.rest("squads", found.len());
@@ -1053,6 +1044,7 @@ impl Level {
             swept,
             box_rect,
             inside: BTreeSet::new(),
+            renamed: None,
         };
         if let Some((sweep, Follow::Waiting)) = &sweep {
             tree.level.sweep = Some(sweep.clone());
@@ -1066,12 +1058,13 @@ impl Level {
             tree.placements(app, cx.actions, kind);
         }
         tree.volumes(app, cx.actions);
-        tree.squads(app, cx.actions);
+        tree.squads(app);
         tree.brushes(app);
         tree.goals(app, cx.actions);
         let any = tree.any;
         did.append(&mut tree.did);
         let inside = std::mem::take(&mut tree.inside);
+        let renamed = tree.renamed.take();
         drop(tree);
         if selection::pressed(ui, [[origin[0], ui.cursor_screen_pos()[1]], view[1]]) {
             let point = ui.io().mouse_pos();
@@ -1099,6 +1092,18 @@ impl Level {
                 self.seen = self.anchor;
                 cx.actions.push(Action::SelectMany(all));
                 crate::perf::keep_drawing("Level selection");
+            }
+        }
+        // The row draws from the old document. Apply its rename after the
+        // tree has finished reading that document, and keep a refused draft.
+        if let Some((named, name)) = renamed {
+            match cx.app.perform(named.set(name), false) {
+                Ok(_) => self.naming = None,
+                Err(why) => {
+                    if let Some(draft) = self.naming.as_mut() {
+                        draft.refuse(why.to_string());
+                    }
+                }
             }
         }
         // A row that is not drawn cannot be brought into view.

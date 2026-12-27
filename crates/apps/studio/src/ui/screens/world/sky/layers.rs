@@ -19,7 +19,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, TextField};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
-use crate::ui::kit::rename::{self, Draft};
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -85,7 +85,7 @@ enum Do {
 #[derive(Default)]
 pub(in crate::ui::screens) struct List {
     /// The name being typed, and whose it is.
-    typed: Option<(String, String)>,
+    typed: Option<Draft<String>>,
     naming: Option<Draft<String>>,
 }
 
@@ -131,20 +131,21 @@ impl List {
         if count > 1 {
             land::say(ui, Level::Info, &format!("{count} are picked. The numbers are those of {}", pools::words(id)));
         }
-        let mut text = self.typed.take().filter(|(of, _)| of == id).map_or_else(|| pools::words(id), |(_, text)| text);
+        if self.typed.as_ref().is_none_or(|draft| draft.of != id) {
+            self.typed = Some(Draft::new(id.to_owned(), &pools::words(id)).unfocused());
+        }
         let tip = Tip::new("Name", "What it is called here and in the sky's file");
-        let mut asked = None;
+        let mut finished = None;
         land::property(ui, "sky-layer-name", tip, None, |w| {
-            TextField::new("sky-layer-name", tip, "", w).show(ui, &mut text);
-            if ui.is_item_active() {
-                self.typed = Some((id.to_owned(), text.clone()));
-            } else if rename::finish(ui, true) == Some(true) {
-                asked = Some(text);
+            if let Some(draft) = &mut self.typed {
+                let field = TextField::new("sky-layer-name", tip, "", w);
+                finished = draft.show_checked(ui, field, |name| rename_layer(cx.app, &Item::Layer(id.to_owned()), name));
             }
         });
-        let Some(name) = asked else { return Ok(()) };
-        cx.app.sky_pick(vec![Item::Layer(id.to_owned())]);
-        cx.app.sky_arrange(&Arrange::Rename(name))
+        if finished.is_some() {
+            self.typed = None;
+        }
+        Ok(())
     }
 }
 
@@ -176,6 +177,16 @@ fn says(kind: &Kind, hour: f32) -> String {
     }
 }
 
+fn rename_layer(app: &mut App, item: &Item, name: &str) -> Result<(), String> {
+    let before = app.sky_picked().all().to_vec();
+    app.sky_pick(vec![item.clone()]);
+    let result = app.sky_arrange(&Arrange::Rename(name.to_owned()));
+    if result.is_err() && app.sky_picked().all() != before.as_slice() {
+        app.sky_pick(before);
+    }
+    result
+}
+
 fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming: &mut Option<Draft<String>>) -> Result<(), String> {
     let ui = cx.ui;
     let find = find.trim().to_lowercase();
@@ -185,7 +196,6 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
     let [x, top] = ui.cursor_screen_pos();
     let w = ui.content_region_avail()[0];
     let mut act = None;
-    let mut named = Ok(());
     for row in &rows {
         let on = picked.has(&row.item);
         let name = row.name();
@@ -193,12 +203,8 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
             continue;
         }
         if let Some(draft) = naming.as_mut().filter(|draft| row.item.layer() == Some(draft.of.as_str())) {
-            if let Some(name) = draft.row(ui, "sky-layer-rename", size::ROW) {
+            if draft.row_checked(ui, "sky-layer-rename", size::ROW, |name| rename_layer(cx.app, &row.item, name)).is_some() {
                 *naming = None;
-                if let Some(name) = name {
-                    cx.app.sky_pick(vec![row.item.clone()]);
-                    named = cx.app.sky_arrange(&Arrange::Rename(name));
-                }
             }
             continue;
         }
@@ -280,7 +286,7 @@ fn rows(cx: &mut Cx<'_, '_>, hour: f32, find: &str, asked: &mut Vec<Op>, naming:
     }
     drag::scroll_near_edge(ui);
     cx.app.sky_over_row(over);
-    named.and(done(cx.app, act))
+    done(cx.app, act)
 }
 
 fn done(app: &mut App, act: Option<Do>) -> Result<(), String> {

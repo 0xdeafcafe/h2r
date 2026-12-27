@@ -75,6 +75,41 @@ fn a_name_typed_under_the_list_is_an_event_and_a_press_picks_its_row() {
 }
 
 #[test]
+fn a_refused_event_rename_keeps_the_draft_for_correction() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let t = Temp::new("event-hand-rename");
+    let mut app = level(&t);
+    app.event_apply(EventAction::Start).unwrap();
+    for name in ["ambush", "reward"] {
+        app.event_apply(EventAction::Add { name: None, event: Some(Box::new(says(name, "hi"))) }).unwrap();
+    }
+    let mut h = window(&mut app, WorldTool::Event);
+    click(&mut h, &mut app, "pane-world-events>###event-0");
+    let draft = "pane-world-events>##event-rename-field";
+    for step in [
+        Step::Key(Key::F2, 1),
+        Step::Wait(2),
+        Step::Key(Key::End, 1),
+        Step::Key(Key::Backspace, "ambush".len()),
+        Step::Key(Key::Enter, 1),
+    ] {
+        h.step(&mut app, &step).unwrap();
+    }
+    assert_eq!(events(&mut app)[0].name, "ambush");
+    assert!(h.scene.find(draft).is_ok(), "blank names leave the editor open");
+    for step in [Step::Type("reward".into()), Step::Key(Key::Enter, 1)] {
+        h.step(&mut app, &step).unwrap();
+    }
+    assert_eq!(events(&mut app)[0].name, "ambush");
+    assert!(h.scene.find(draft).is_ok(), "taken names leave the editor open");
+    for step in [Step::Key(Key::End, 1), Step::Type("s".into()), Step::Key(Key::Enter, 1)] {
+        h.step(&mut app, &step).unwrap();
+    }
+    assert_eq!(events(&mut app)[0].name, "rewards");
+    assert_eq!(events(&mut app)[1].name, "reward");
+}
+
+#[test]
 fn what_it_does_is_picked_added_and_taken_out() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let t = Temp::new("event-hand-do");

@@ -9,7 +9,7 @@ use super::behaviour::{self, Sheet};
 use super::species::{Picker, called};
 use crate::app::CreatureAction as Do;
 use crate::app::creatures::{Change, Pick, Put};
-use crate::app::Action;
+use crate::app::{Action, App};
 use crate::ui::kit::button::{self, Button, Tool};
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::feedback::Level;
@@ -17,6 +17,7 @@ use crate::ui::kit::field::{Combo, Number, TextField, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::rename::{self, Draft};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -29,12 +30,21 @@ pub(super) struct Form {
     /// The bands that are folded, by their id.
     folded: Vec<&'static str>,
     /// The name being typed, and whose.
-    typed: Option<(usize, String)>,
+    typed: Option<Draft<(usize, String)>>,
     picker: Picker,
 }
 
 fn act(cx: &mut Cx<'_, '_>, action: Do) {
     cx.actions.push(Action::Creature(action));
+}
+
+/// A script refers to a flock by name, so two flocks cannot share it.
+pub(super) fn rename_flock(app: &mut App, flock: usize, name: &str) -> Result<(), String> {
+    let others = app.session.flocks().iter().enumerate().filter(|(i, _)| *i != flock).map(|(_, f)| f.name.as_str());
+    rename::unique(name, others)?;
+    app.creature_apply(Do::Change { flock, change: Change::Name(name.to_owned()), drag: false })
+        .map(drop)
+        .map_err(|why| why.message().to_owned())
 }
 
 /// A number of `is`'s kind, as the pane shows it.
@@ -143,9 +153,7 @@ impl Form {
             for fault in cx.app.flock_faults(f) {
                 land::say(ui, Level::Warning, fault);
             }
-            if let Some(name) = self.name(ui, f, &flock.name) {
-                act(cx, set(Change::Name(name)));
-            }
+            self.name(cx, f, &flock.name);
             if let Some(id) = self.creature(cx, &flock.creature) {
                 act(cx, set(Change::Creature(id)));
             }
@@ -173,21 +181,23 @@ impl Form {
         });
     }
 
-    /// Its name, taken when the field is left or Return is pressed.
-    fn name(&mut self, ui: &Ui, f: usize, name: &str) -> Option<String> {
+    /// Its name, kept with Return.
+    fn name(&mut self, cx: &mut Cx<'_, '_>, f: usize, name: &str) {
+        let ui = cx.ui;
+        if self.typed.as_ref().is_none_or(|draft| draft.of.0 != f || draft.of.1 != name) {
+            self.typed = Some(Draft::new((f, name.to_owned()), name).unfocused());
+        }
         let tip = Tip::new("Name", "What scripts call it, to start it and stop it");
-        let mut set = None;
+        let mut finished = None;
         land::property(ui, "flock-name", tip, None, |w| {
-            let typing = self.typed.take().filter(|(of, _)| *of == f);
-            let mut text = typing.map_or_else(|| name.to_owned(), |(_, text)| text);
-            TextField::new("flock-name", tip, "", w).show(ui, &mut text);
-            if ui.is_item_active() {
-                self.typed = Some((f, text));
-            } else if crate::ui::kit::rename::finish(ui, true) == Some(true) && text != name {
-                set = Some(text);
+            if let Some(draft) = &mut self.typed {
+                let field = TextField::new("flock-name", tip, "", w);
+                finished = draft.show_checked(ui, field, |name| rename_flock(cx.app, f, name));
             }
         });
-        set
+        if finished.is_some() {
+            self.typed = None;
+        }
     }
 
     fn sources(&mut self, cx: &mut Cx<'_, '_>, f: usize, flock: &Flock, pick: Pick, drag: &dyn Fn(Change) -> Do) {

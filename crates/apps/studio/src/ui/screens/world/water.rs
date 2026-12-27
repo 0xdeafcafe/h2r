@@ -254,13 +254,11 @@ impl Water {
         let bodies = cx.app.level_water().map_or_else(Vec::new, |w| w.bodies.clone());
         for body in &bodies {
             if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of == body.id) {
-                if let Some(name) = draft.row(ui, "water-row-name", size::ROW) {
+                if draft.row_checked(ui, "water-row-name", size::ROW, |name| {
+                    cx.app.pool_pick(Some(body.id.clone()));
+                    cx.app.pool_rename(name)
+                }).is_some() {
                     self.naming = None;
-                    if let Some(name) = name {
-                        cx.app.pool_pick(Some(body.id.clone()));
-                        let done = cx.app.pool_rename(&name);
-                        told(cx.app, done);
-                    }
                 }
                 continue;
             }

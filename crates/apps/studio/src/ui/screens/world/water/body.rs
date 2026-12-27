@@ -9,6 +9,7 @@ use crate::app::shortcuts::Command;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::TextField;
+use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::space;
 use crate::ui::screens::world::properties::shown;
@@ -31,7 +32,7 @@ struct Found {
 #[derive(Default)]
 pub(super) struct Picked {
     /// A name being typed, and whose it is.
-    typed: Option<(String, String)>,
+    typed: Option<Draft<String>>,
     /// The height of the low ground's water, on its way to the ground.
     level: land::Draft<Option<f32>>,
     /// The way still water would go.
@@ -49,7 +50,9 @@ impl Picked {
     /// Where `body` lies and how large it is, over its buttons.
     pub(super) fn place(&mut self, cx: &mut Cx<'_, '_>, body: &Body) {
         let ui = cx.ui;
-        self.name(cx, &body.id);
+        if self.name(cx, &body.id) {
+            return;
+        }
         let mut next = body.clone();
         let mut changed = false;
         if let Some(mut z) = body.shape.z() {
@@ -121,23 +124,23 @@ impl Picked {
         });
     }
 
-    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) {
+    fn name(&mut self, cx: &mut Cx<'_, '_>, id: &str) -> bool {
         let ui = cx.ui;
-        let mut text = self.typed.take().filter(|(of, _)| of == id).map_or_else(|| pools::words(id), |(_, text)| text);
+        if self.typed.as_ref().is_none_or(|draft| draft.of != id) {
+            self.typed = Some(Draft::new(id.to_owned(), &pools::words(id)).unfocused());
+        }
         let tip = Tip::new("Name", "What it is called here and in the level's list");
-        let mut asked = None;
+        let mut finished = None;
         land::property(ui, "water-name", tip, None, |w| {
-            TextField::new("water-name", tip, "", w).show(ui, &mut text);
-            if ui.is_item_active() {
-                self.typed = Some((id.to_owned(), text.clone()));
-            } else if crate::ui::kit::rename::finish(ui, true) == Some(true) {
-                asked = Some(text);
+            if let Some(draft) = &mut self.typed {
+                let field = TextField::new("water-name", tip, "", w);
+                finished = draft.show_checked(ui, field, |name| cx.app.pool_rename(name));
             }
         });
-        if let Some(words) = asked {
-            let done = cx.app.pool_rename(&words);
-            super::told(cx.app, done);
+        if finished.is_some() {
+            self.typed = None;
         }
+        matches!(finished, Some(Some(_)))
     }
 
     /// The water all low ground is under. Its height is the ground's.

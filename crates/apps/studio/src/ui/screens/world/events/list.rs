@@ -2,10 +2,11 @@
 //! are written in. Both are one text (docs/apps/studio/events.md).
 
 use dear_imgui_rs::{Key, Ui};
+use ::rules::events::Event;
 
 use super::{ask, no_list, try_tools};
 use crate::app::events::{EventAction, EventsNow, EventsView, Reading, make, words};
-use crate::app::{Action, Doc};
+use crate::app::{Action, App, Doc};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::{self, TextField};
 use crate::ui::kit::icon::Icon;
@@ -22,6 +23,15 @@ use crate::ui::shell::Cx;
 const VIEWS: [(&str, &str); 2] = [("List", "Every event as a row"), ("Script", "The same events as text. An edit in either shows in the other")];
 
 const SEARCH_W: f32 = 180.0;
+
+/// The same edit as Properties, including renaming references in the script.
+pub(super) fn rename_event(app: &mut App, index: usize, event: &Event, name: &str) -> Result<(), String> {
+    let mut to = event.clone();
+    to.name = name.to_owned();
+    app.event_apply(EventAction::Set { event: index, to: Box::new(to) })
+        .map(drop)
+        .map_err(|why| why.message().to_owned())
+}
 
 #[derive(Default)]
 pub(super) struct List {
@@ -123,13 +133,8 @@ impl List {
             for i in found {
                 let event = &now.list.events[i];
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of.0 == i && draft.of.1 == event.name) {
-                    if let Some(name) = draft.row(ui, "event-rename-field", size::ROW) {
+                    if draft.row_checked(ui, "event-rename-field", size::ROW, |name| rename_event(cx.app, i, event, name)).is_some() {
                         self.naming = None;
-                        if let Some(name) = name {
-                            let mut to = event.clone();
-                            to.name = name;
-                            acts.push(EventAction::Set { event: i, to: Box::new(to) });
-                        }
                     }
                     continue;
                 }
