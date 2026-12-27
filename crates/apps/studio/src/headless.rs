@@ -412,6 +412,13 @@ impl Headless {
         self.ctx.io_mut().add_key_event(key, down);
     }
 
+    /// Holds a controller's key `over` its way, 0 to 1, for the frames
+    /// after, as `pads::Pads::feed` would.
+    #[cfg(test)]
+    pub(crate) fn stick(&mut self, key: dear_imgui_rs::Key, over: f32) {
+        self.ctx.io_mut().add_key_analog_event(key, over >= 0.5, over);
+    }
+
     pub(crate) fn step(&mut self, app: &mut App, step: &Step) -> Result<()> {
         use dear_imgui_rs::MouseButton as M;
         match step {

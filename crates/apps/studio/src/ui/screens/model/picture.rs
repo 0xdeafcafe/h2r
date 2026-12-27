@@ -24,6 +24,7 @@ use crate::ui::kit::feedback;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::{Health, Over};
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::pad::Does;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::touch::end_at;
@@ -258,17 +259,21 @@ impl View {
             _ => "Click a part to pick it. Drag to turn it, scroll to go nearer",
         };
         let tip = Tip::new("The model", does);
-        let hit = Stage { id: "model-picture", tip, picture, icon: Icon::Volume, words: &why, busy: false }.show(ui, room);
-        if hit.moved() {
-            let orbit = &mut cx.app.model_view.state.orbit;
+        let stage = Stage { id: "model-picture", tip, picture, icon: Icon::Volume, words: &why, busy: false };
+        let hit = stage.show_as(ui, room, &[], Some(Does { slides: true, picked: Some("Goes to what is picked") }));
+        if hit.moved()
+            && let Ok(drawn) = drawn
+        {
             // A drag is the tool's while there is one in hand.
-            if !shaping || shape.turns() {
-                orbit.yaw -= hit.turn[0];
-                orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
-            }
-            orbit.zoom = (orbit.zoom / hit.nearer).clamp(0.05, 20.0);
+            let turn = if !shaping || shape.turns() { hit.turn } else { hit.flown };
+            let orbit = &mut cx.app.model_view.state.orbit;
+            orbit.slide(drawn.posed.bounds, room, hit.slid);
+            orbit.turn(turn, hit.nearer);
         }
         self.dropped(cx, f, desk, corner);
+        if hit.picked {
+            self.frame(cx, f, desk.part.clone().as_deref(), desk.point.clone().as_deref());
+        }
         let Some(Ok(drawn)) = &mut self.drawn else { return end_at(ui, [corner[0], corner[1] + room[1]]) };
 
         // A turn or a walk through the keys leaves what the pointer is over.

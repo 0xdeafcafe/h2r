@@ -9,6 +9,8 @@
 //!   surface under the cursor when nothing is selected.
 //! - **Pan** on middle drag, **dolly** on the wheel (through the focus
 //!   point when it gets close, rather than stopping at it).
+//! - A **controller** flies and looks round with no button held; its
+//!   bumpers change the speed.
 //! - **Frame** ([`frame_sphere`]) and **focus** ([`focus_point`]) give a
 //!   camera to go to; the controller glides there over [`GLIDE`] seconds.
 use scenario_edit::geometry::{Camera, Vec3, add, cross, dot, normalize, scale, sub};
@@ -31,6 +33,9 @@ pub const GLIDE: f32 = 0.25;
 pub const LOOK: f32 = 0.006;
 /// The share of the distance to the focus one wheel notch dollies.
 pub const DOLLY_STEP: f32 = 0.15;
+/// The notches a second a controller's stick, full over, dollies a camera
+/// that follows a player.
+const PAD_DOLLY: f32 = 8.0;
 /// Nearer than this, dollying pushes the focus point ahead instead.
 pub const MIN_DISTANCE: f32 = 1.0;
 
@@ -147,8 +152,27 @@ pub struct Input {
     pub keys: [f32; 3],
     /// Shift is held.
     pub fast: bool,
+    /// A controller's sticks and triggers: right, up and ahead, -1 to 1
+    /// each.
+    pub pad_go: Vec3,
+    /// Looked right and down with it, in radians.
+    pub pad_look: [f32; 2],
+    /// Steps faster its bumpers ask for; below none, slower.
+    pub pad_faster: i32,
     /// The viewport's height in points (for panning).
     pub height: f32,
+}
+
+impl Input {
+    /// The user moves the camera with it, whatever they do it with.
+    pub(crate) fn moves(&self) -> bool {
+        self.fly || self.orbit || self.pan || self.wheel != 0.0 || self.keys.iter().any(|&k| k != 0.0) || self.pad()
+    }
+
+    /// A controller's stick or trigger is over.
+    fn pad(&self) -> bool {
+        self.pad_go != [0.0; 3] || self.pad_look != [0.0; 2]
+    }
 }
 
 /// The camera's state between frames.
@@ -245,8 +269,12 @@ impl Controller {
             if input.orbit {
                 cam.orbit(-input.mouse[0] * LOOK, input.mouse[1] * LOOK);
             }
-            if input.wheel != 0.0 {
-                cam.zoom((1.0 - DOLLY_STEP).powf(input.wheel));
+            if input.pad_look != [0.0; 2] {
+                cam.orbit(-input.pad_look[0], input.pad_look[1]);
+            }
+            let nearer = input.wheel + input.pad_go[2] * input.dt.clamp(0.0, 0.25) * PAD_DOLLY;
+            if nearer != 0.0 {
+                cam.zoom((1.0 - DOLLY_STEP).powf(nearer));
             }
         }
     }
@@ -264,12 +292,7 @@ impl Controller {
             self.go_to(cam, to);
         }
         // Any input of the user's own ends a glide where it is.
-        let user = input.fly
-            || input.orbit
-            || input.pan
-            || input.wheel != 0.0
-            || input.keys.iter().any(|&k| k != 0.0);
-        if user {
+        if input.moves() {
             self.glide = None;
             // Free controls take over from an authored opening pose.
             cam.exact = None;
@@ -291,6 +314,12 @@ impl Controller {
         } else if input.wheel != 0.0 {
             dolly(cam, input.wheel);
         }
+        if input.pad_look != [0.0; 2] {
+            look(cam, -input.pad_look[0], input.pad_look[1]);
+        }
+        if input.pad_faster != 0 {
+            self.speed = (self.speed * SPEED_STEP.powi(input.pad_faster)).clamp(MIN_SPEED, MAX_SPEED);
+        }
         if input.orbit {
             if let Some(p) = self.pivot {
                 orbit_about(cam, p, -input.mouse[0] * LOOK, input.mouse[1] * LOOK);
@@ -302,12 +331,10 @@ impl Controller {
             cam.pan(input.mouse[0], input.mouse[1], input.height);
         }
 
-        // Fly velocity eases toward the keys' target, frame-rate free.
-        let goal = if input.fly {
-            scale(input.keys, self.effective_speed(input.fast))
-        } else {
-            [0.0; 3]
-        };
+        // Fly velocity eases toward the keys' target, or the sticks',
+        // frame-rate free.
+        let keys = if input.fly { input.keys } else { [0.0; 3] };
+        let goal = scale(add(keys, input.pad_go), self.effective_speed(input.fast));
         let k = 1.0 - (-dt / EASE).exp();
         self.velocity = add(self.velocity, scale(sub(goal, self.velocity), k));
         if self.velocity.iter().all(|v| v.abs() < 1e-3) && goal == [0.0; 3] {
@@ -606,6 +633,36 @@ mod tests {
         );
         // The first frame does not jump to full speed.
         assert!(slow_first < DEFAULT_SPEED / 30.0 * 0.9, "{slow_first}");
+    }
+
+    #[test]
+    fn a_controller_flies_with_no_button_held() {
+        let mut c = cam();
+        let mut ctl = Controller::new();
+        let still = Input { dt: 1.0 / 60.0, ..Input::default() };
+        ctl.update(&mut c, &still);
+        let far = Camera { distance: c.distance * 4.0, ..c };
+        ctl.go_to(&mut c, far);
+        // Half over is half as fast, and it takes the camera from a glide.
+        let (eye, ahead) = (c.eye(), c.forward());
+        let half = Input { pad_go: [0.0, 0.0, 0.5], ..still };
+        for _ in 0..60 {
+            ctl.update(&mut c, &half);
+        }
+        let went = dot(sub(c.eye(), eye), ahead);
+        assert!(went > DEFAULT_SPEED * 0.4 && went < DEFAULT_SPEED * 0.5, "{went}");
+
+        // Looking turns from where the eye is, to the right and down.
+        let (eye, ahead) = (c.eye(), c.forward());
+        let mut ctl = Controller::new();
+        ctl.update(&mut c, &Input { pad_look: [0.2, 0.1], ..still });
+        assert!(close(c.eye(), eye, 1e-3));
+        assert!(dot(c.forward(), cross(ahead, [0.0, 0.0, 1.0])) > 0.1 && c.forward()[2] < ahead[2]);
+
+        ctl.update(&mut c, &Input { pad_faster: 2, ..still });
+        assert!((ctl.speed - DEFAULT_SPEED * SPEED_STEP * SPEED_STEP).abs() < 1e-3);
+        ctl.update(&mut c, &Input { pad_faster: -100, ..still });
+        assert_eq!(ctl.speed, MIN_SPEED);
     }
 
     #[test]

@@ -89,6 +89,19 @@ Moving around the viewport:
 | Cmd/Ctrl + left-click | Add it to the selection, or take it out |
 | Drag the gizmo | Move, rotate or scale the selection |
 
+With a controller plugged in, and no game being played on it:
+
+| Controller | Action |
+|---|---|
+| Left stick | Fly forward, back, left, right |
+| Right stick | Look around |
+| Left and right trigger | Fly down, up |
+| Left and right bumper | Fly slower, faster |
+| A, or Cross | Frame the selection |
+
+The same sticks turn and move the picture of a model, a character, an
+animation or an effect.
+
 The camera eases in and out rather than jumping, at the same speed
 whatever the frame rate. With **Grid** on, moves snap to the grid step;
 with **°** on, turns snap to the angle step. Hold Ctrl or Cmd while

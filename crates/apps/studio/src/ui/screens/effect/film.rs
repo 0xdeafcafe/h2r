@@ -25,6 +25,7 @@ use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::pad::Does;
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
@@ -92,6 +93,8 @@ pub(super) struct Film {
     turn: [f32; 2],
     /// None fits all of it.
     away: Option<f32>,
+    /// What it is looked round: a controller slides it.
+    centre: [f32; 3],
     light: bool,
     show: u32,
     /// The object it is fired from.
@@ -119,6 +122,7 @@ impl Default for Film {
             speed: 3,
             turn: TURN,
             away: None,
+            centre: [0.0; 3],
             light: false,
             show: GROUND,
             from: None,
@@ -186,7 +190,8 @@ impl Film {
         }
         self.of = Some(now);
         self.first = read.and_then(picture::first_burst);
-        (self.time, self.playing, self.away, self.turn) = (self.first.unwrap_or(0.0), false, None, TURN);
+        (self.time, self.playing) = (self.first.unwrap_or(0.0), false);
+        self.fit();
     }
 
     /// The effect changed, so the first of it may be seen at another time.
@@ -203,7 +208,7 @@ impl Film {
 
     /// Looks at all of it again.
     pub(super) fn fit(&mut self) {
-        (self.away, self.turn) = (None, TURN);
+        (self.away, self.turn, self.centre) = (None, TURN, [0.0; 3]);
     }
 
     pub(super) fn again(&mut self) {
@@ -396,8 +401,9 @@ impl Film {
             _ => picture::DISTANCE,
         };
         self.away = Some(away);
-        let view = View { turn: self.turn, away, aspect };
+        let view = View { turn: self.turn, centre: self.centre, away, aspect };
         let mut camera = render::orbit_camera(self.turn[0], self.turn[1], away, size);
+        camera.position = [0, 1, 2].map(|i| camera.position[i] + self.centre[i]);
         self.count = 0;
         if let Some((read, muted)) = read {
             let mut some = dots(read, self.time, muted);
@@ -457,10 +463,16 @@ impl Film {
         let tip = Tip::new("The effect", "Drag to turn it, wheel to go nearer").key(Bound::Own("F"));
         let picture = self.face.as_ref().map(|f| f.id.texture_id());
         let stage = Stage { id: "effect-stage", tip, picture, icon: Icon::Effect, words: "", busy };
-        let hit = stage.show_with(ui, room, &faces);
+        // A particle alone and a flare are seen from one side.
+        let flies = !matches!(of, Of::Particle(..) | Of::Lens(_));
+        let hit = stage.show_as(ui, room, &faces, flies.then_some(Does { slides: true, picked: Some("Shows it whole") }));
         if hit.moved() {
+            self.centre = view.slid(hit.slid.map(|v| v / room[1].max(1.0)));
             self.turn = [self.turn[0] - hit.turn[0], (self.turn[1] + hit.turn[1]).clamp(-STEEP, STEEP)];
             self.away = Some((away / hit.nearer).clamp(AWAY[0], AWAY[1]));
+        }
+        if hit.picked {
+            self.fit();
         }
         self.keys(ui, length);
         ui.set_cursor_screen_pos(corner);

@@ -18,6 +18,7 @@ use crate::App;
 use crate::app::Action;
 use crate::app::map_pack::Picture;
 use crate::app::model_view::{self, Posed, Shading};
+use crate::ui::kit::stage::StageHit;
 use crate::ui::map_list::MapListUi;
 use crate::viewport::Gpu;
 
@@ -37,6 +38,8 @@ enum Texture {
 struct Drawn {
     texture: Texture,
     triangles: usize,
+    /// The model at rest.
+    bounds: ([f32; 3], [f32; 3]),
 }
 
 /// The picture last drawn, and what it was drawn of.
@@ -165,6 +168,7 @@ fn uploaded(drawn: &Drawn, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, name: &s
 pub(crate) struct Look {
     pub(crate) picture: TextureId,
     pub(crate) triangles: usize,
+    pub(crate) bounds: ([f32; 3], [f32; 3]),
 }
 
 /// The picture of `tag`'s model in the pose and the variant picked for it,
@@ -176,16 +180,19 @@ pub(crate) fn look(
     match &st.shown {
         Some((_, Ok(drawn))) => {
             let picture = uploaded(drawn, gpu, pictures, "model-view").ok_or("The picture did not upload")?;
-            Ok(Look { picture, triangles: drawn.triangles })
+            Ok(Look { picture, triangles: drawn.triangles, bounds: drawn.bounds })
         }
         Some((_, Err(why))) => Err(why.clone()),
         None => Err("There is no picture of it".to_owned()),
     }
 }
 
-/// Look at the model from `by` further round and up, `nearer` times as near.
-pub(crate) fn turn(app: &mut App, by: [f32; 2], nearer: f32) {
-    app.model_view.state.orbit.turn(by, nearer);
+/// Look at the model, `bounds` big in a picture `view` points wide and high,
+/// from where the stage says.
+pub(crate) fn turn(app: &mut App, bounds: ([f32; 3], [f32; 3]), view: [f32; 2], hit: &StageHit) {
+    let orbit = &mut app.model_view.state.orbit;
+    orbit.slide(bounds, view, hit.slid);
+    orbit.turn(hit.turn, hit.nearer);
 }
 
 /// The posed model drawn for the well: Textured on the GPU, Shaded and
@@ -204,7 +211,7 @@ fn render(gpu: &mut Gpu<'_>, posed: &Posed, shading: Shading, camera: &Camera, s
         Shading::Shaded => cpu(model_view::shaded(posed, camera, size, false)),
         Shading::Wireframe => cpu(model_view::shaded(posed, camera, size, true)),
     };
-    Drawn { texture, triangles: posed.piece.triangles() }
+    Drawn { texture, triangles: posed.piece.triangles(), bounds: posed.bounds }
 }
 
 fn cpu(canvas: model_view::raster::Canvas) -> Texture {

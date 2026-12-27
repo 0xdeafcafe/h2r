@@ -566,6 +566,79 @@ fn a_string_opens_what_uses_it() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A controller's sticks fly the Preview's picture, its buttons are shown
+/// while they do, and it flies nothing while a game has it. In Steer in 3D
+/// the same sticks move the marker.
+#[test]
+fn a_controller_flies_the_preview() {
+    use dear_imgui_rs::Key;
+
+    use crate::ui::kit::pad::{Has, give};
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else {
+        return;
+    };
+    let dir = temp("pad");
+    let map = crate::api::anim::tests::anim_map_parts(true, true, &["gun"], &|_, _| ());
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, map, tags::registry::Registry::builtin());
+    let (mode, name) = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"mode").map(|t| (t.id, t.name.clone())).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    open_tag(&mut h, &mut app, *b"mode", &name, mode);
+    let was = app.model_view.state.orbit;
+
+    // A game has it: the sticks do nothing here.
+    give(Has::Game);
+    h.stick(Key::GamepadRStickRight, 1.0);
+    h.frames(&mut app, 6).unwrap();
+    assert_eq!(app.model_view.state.orbit, was);
+
+    give(Has::Studio);
+    h.stick(Key::GamepadLStickUp, 1.0);
+    h.stick(Key::GamepadR2, 1.0);
+    h.frames(&mut app, 6).unwrap();
+    let now = app.model_view.state.orbit;
+    assert!(now.yaw < was.yaw, "the right stick looks to the right");
+    assert!(now.zoom < was.zoom, "the left goes nearer");
+    assert!(now.on.is_some_and(|(lo, hi)| lo[2] < hi[2]), "a trigger slides it");
+    let shots = super::frame_shots::out_dir();
+    let _ = std::fs::create_dir_all(&shots);
+    h.screenshot(&mut app, 4, &shots.join("tag-preview-controller.png")).unwrap();
+
+    // Let go of, it stays where it is; A shows it whole.
+    for key in [Key::GamepadRStickRight, Key::GamepadLStickUp, Key::GamepadR2] {
+        h.stick(key, 0.0);
+    }
+    h.frames(&mut app, 3).unwrap();
+    let rests = app.model_view.state.orbit;
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(app.model_view.state.orbit, rests);
+    h.stick(Key::GamepadFaceDown, 1.0);
+    h.frames(&mut app, 2).unwrap();
+    h.stick(Key::GamepadFaceDown, 0.0);
+    h.frames(&mut app, 2).unwrap();
+    assert_eq!(app.model_view.state.orbit, was);
+
+    // The dialog takes it, and the picture under it stays put.
+    const FIELD: &str = "marker_groups[0].markers[0].translation";
+    let place = app.steer_place(mode, FIELD).unwrap();
+    let stood = app.steer_read(&place).unwrap();
+    h.studio.tags.panel.steer = Some((mode, FIELD.to_owned()));
+    h.frames(&mut app, 5).unwrap();
+    h.stick(Key::GamepadLStickUp, 1.0);
+    h.frames(&mut app, 6).unwrap();
+    h.stick(Key::GamepadLStickUp, 0.0);
+    h.frames(&mut app, 2).unwrap();
+    assert_eq!(app.model_view.state.orbit, was);
+    h.stick(Key::GamepadFaceDown, 1.0);
+    h.frames(&mut app, 3).unwrap();
+    h.stick(Key::GamepadFaceDown, 0.0);
+    h.frames(&mut app, 3).unwrap();
+    assert!(h.scene.find("###tag-steer-ok").is_err(), "A keeps it");
+    assert!(app.steer_read(&place).unwrap().at != stood.at, "the left stick moved it");
+    give(Has::Nobody);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// **Steer in 3D**: a marker is dragged over its model, put back, looked
 /// through and kept. Keep is one undo step and Escape writes nothing.
 #[test]

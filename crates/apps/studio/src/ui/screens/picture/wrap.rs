@@ -124,6 +124,9 @@ impl Wrap {
             orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
         }
         orbit.zoom = (orbit.zoom / hit.nearer.max(0.01)).clamp(FAR[0], FAR[1]);
+        if hit.picked {
+            *orbit = Default::default();
+        }
     }
 }
 
