@@ -462,7 +462,8 @@ fn test_pose(cx: &mut Cx<'_, '_>) {
     set(row("vr-pose-up", "Head height", "Above the floor", "m", [0.2, 2.2], 2, home.head[1]).show(ui, pose.head[1]), &mut pose.head[1]);
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y]);
-    toggle(ui, "vr-pose-hands", &Tip::new("Hands", "Sends two hands with the head"), &mut pose.hands, pose.hands != home.hands, None);
+    let changed = pose.hands != home.hands;
+    toggle(ui, "vr-pose-hands", &Tip::new("Hands", "Sends two hands with the head"), &mut pose.hands, changed, None);
     touch::end_at(ui, [x, ui.item_rect_max()[1]]);
     cx.studio.play.play.vr.pose = pose;
     let what = Request::Vr(VrOp::Pose { yaw_deg: pose.yaw_deg, pitch_deg: pose.pitch_deg, head: pose.head, hands: pose.hands });

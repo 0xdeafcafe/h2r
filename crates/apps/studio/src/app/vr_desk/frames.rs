@@ -282,7 +282,10 @@ impl Frames {
     pub fn told_of(&mut self, what: &Shown) -> Result<Told, String> {
         match what {
             Shown::Live => Ok(Told::of(&self.live)),
-            Shown::Kept(id) => Ok(Told::of(&self.runs.get(id)?)),
+            Shown::Kept(id) => {
+                let run = self.runs.get(id)?;
+                Ok(Told::of(&run))
+            }
         }
     }
 
