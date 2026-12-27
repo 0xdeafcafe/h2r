@@ -125,6 +125,9 @@ pub struct CreaturesTool {
     /// The preview moves while the tool is in hand. Else it stands.
     pub moving: bool,
     pub life: life::Life,
+    /// The picture draws the creatures: a mark stands only for one whose
+    /// model the open map has not got.
+    pub drawn: bool,
     /// The flocks the last play copy was made with.
     copied: Option<Vec<Flock>>,
     /// The merge key of the drag in progress.
@@ -143,6 +146,7 @@ impl Default for CreaturesTool {
             on: false,
             moving: true,
             life: life::Life::default(),
+            drawn: false,
             copied: None,
             gesture: None,
             world: None,

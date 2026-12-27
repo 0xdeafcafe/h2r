@@ -126,14 +126,25 @@ fn plants(file: &Path) -> Result<Vec<Plant>, String> {
 fn dressing(params: &DressParams) -> Result<Dressing, String> {
     let water = match &params.water {
         Some(file) => {
-            let text = std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
+            let text =
+                std::fs::read(file).map_err(|e| format!("reading {}: {e}", file.display()))?;
             serde_json::from_slice(&text).map_err(|e| format!("{}: {e}", file.display()))?
         }
         None => Vec::new(),
     };
     let sky = params.sky.as_ref().map(Image::read).transpose()?;
     let dressing = Dressing {
-        sky: sky.map(|Image { width, height, rgba }| Dome { width, height, rgba }),
+        sky: sky.map(
+            |Image {
+                 width,
+                 height,
+                 rgba,
+             }| Dome {
+                width,
+                height,
+                rgba,
+            },
+        ),
         fog: params.fog,
         water,
     };
@@ -172,6 +183,11 @@ pub type Capture = mpsc::Sender<Result<CaptureReply, RpcError>>;
 
 struct Inner {
     wanted: Wanted,
+    /// What `level.place` and `level.life` last gave, which
+    /// `wanted.placements` is both of. No creatures are drawn before the
+    /// level has its placements.
+    placed: Option<Vec<Marker>>,
+    life: Vec<Marker>,
     captures: Vec<Capture>,
     status: Status,
     /// When the open level was asked for.
@@ -205,6 +221,8 @@ impl Default for Shared {
                     size: DEFAULT_SIZE,
                     rev: 0,
                 },
+                placed: None,
+                life: Vec::new(),
                 captures: Vec::new(),
                 status: Status {
                     size: [DEFAULT_SIZE.0, DEFAULT_SIZE.1],
@@ -217,6 +235,34 @@ impl Default for Shared {
             changed: Condvar::new(),
         }
     }
+}
+
+impl Inner {
+    /// The placements and the creatures as one list, newly made: the draw
+    /// loop goes by which list it is.
+    fn lay(&mut self) {
+        let life = &self.life;
+        let both = |own: &Vec<Marker>| Arc::new(own.iter().chain(life).copied().collect());
+        self.wanted.placements = self.placed.as_ref().map(both);
+        self.wanted.rev += 1;
+    }
+
+    /// Refuses `params` of an open that is not the level's.
+    fn is_of(&self, serial: u64, what: &str) -> Result<(), RpcError> {
+        if serial == self.wanted.serial {
+            return Ok(());
+        }
+        Err(invalid(format!(
+            "the {what} are of open {serial}, and open {} is the level",
+            self.wanted.serial
+        )))
+    }
+}
+
+/// The markers `params` gives.
+fn markers(params: &PlaceParams) -> Result<Vec<Marker>, RpcError> {
+    let read = params.placements.iter().map(|p| p.marker());
+    read.collect::<Result<_, _>>().map_err(invalid)
 }
 
 /// What woke the draw loop.
@@ -255,7 +301,11 @@ impl Shared {
         }
         let mut inner = self.lock();
         let Inner {
-            wanted: w, status, ..
+            wanted: w,
+            status,
+            placed,
+            life,
+            ..
         } = &mut *inner;
         if params.keep {
             if w.open.as_ref().is_none_or(|open| open.name != params.name) {
@@ -272,6 +322,8 @@ impl Shared {
             w.serial += 1;
             w.base = w.serial;
             w.placements = None;
+            *placed = None;
+            life.clear();
             w.images = Arc::default();
             w.dressing = None;
             w.ground = None;
@@ -412,22 +464,26 @@ impl Shared {
     /// `level.place`: refused for a level that is not the open one, whose
     /// blocks are another map's.
     pub fn place(&self, params: PlaceParams) -> Result<usize, RpcError> {
-        let markers = params
-            .placements
-            .iter()
-            .map(|p| p.marker())
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(invalid)?;
+        let markers = markers(&params)?;
         let count = markers.len();
         let mut inner = self.lock();
-        if params.serial != inner.wanted.serial {
-            return Err(invalid(format!(
-                "the placements are of open {}, and open {} is the level",
-                params.serial, inner.wanted.serial
-            )));
-        }
-        inner.wanted.placements = Some(Arc::new(markers));
-        inner.wanted.rev += 1;
+        inner.is_of(params.serial, "placements")?;
+        inner.placed = Some(markers);
+        inner.lay();
+        drop(inner);
+        self.changed.notify_all();
+        Ok(count)
+    }
+
+    /// `level.life`: the creatures, in place of the ones before. Refused, as
+    /// the placements are, for another open.
+    pub fn life(&self, params: &PlaceParams) -> Result<usize, RpcError> {
+        let markers = markers(params)?;
+        let count = markers.len();
+        let mut inner = self.lock();
+        inner.is_of(params.serial, "creatures")?;
+        inner.life = markers;
+        inner.lay();
         drop(inner);
         self.changed.notify_all();
         Ok(count)
@@ -655,7 +711,11 @@ mod tests {
             std::env::temp_dir().join(format!("level-view-plants-{}.f32", std::process::id()));
         let row = |x: f32| [x, 2.0, 3.0, 0.0, 0.0, 1.0, 0.5, 0.25, 0.75];
         let write = |rows: &[[f32; 9]]| {
-            let bytes: Vec<u8> = rows.iter().flatten().flat_map(|v| v.to_le_bytes()).collect();
+            let bytes: Vec<u8> = rows
+                .iter()
+                .flatten()
+                .flat_map(|v| v.to_le_bytes())
+                .collect();
             std::fs::write(&file, bytes).unwrap();
         };
         let set = |serial, tag: &str, held, there: bool| PlantsParams {
@@ -672,7 +732,10 @@ mod tests {
         assert_eq!(s.plants(&set(1, "reeds", true, true)), Ok(3));
         let laid = s.wait(0, None).wanted.plants;
         let first = laid[&("reeds".to_owned(), false)][0];
-        assert_eq!((first.position, first.up), ([1.0, 2.0, 3.0], [0.0, 0.0, 1.0]));
+        assert_eq!(
+            (first.position, first.up),
+            ([1.0, 2.0, 3.0], [0.0, 0.0, 1.0])
+        );
         assert_eq!((first.turn, first.size, first.tint), (0.5, 0.25, 0.75));
         assert_eq!(laid[&("reeds".to_owned(), true)][0].position[0], 9.0);
 
@@ -689,7 +752,11 @@ mod tests {
         assert!(s.plants(&set(7, "reeds", false, false)).is_err());
         std::fs::remove_file(&file).unwrap();
         assert!(s.plants(&set(1, "reeds", false, true)).is_err(), "no file");
-        assert_eq!(s.wait(0, None).wanted.plants, after, "refused, nothing changes");
+        assert_eq!(
+            s.wait(0, None).wanted.plants,
+            after,
+            "refused, nothing changes"
+        );
 
         s.open(OpenParams {
             keep: true,
@@ -711,16 +778,25 @@ mod tests {
         let (sky, water) = (own("rgba"), own("json"));
         std::fs::write(&sky, [9; 8]).unwrap();
         let pool = |corner| {
-            format!(r#"[{{"colour":[0.1,0.2,0.3],"clarity":2,"ripples":0.5,"shine":0.02,"corners":[[0,0,1,2,0]],"triangles":[[0,0,{corner}]]}}]"#)
+            format!(
+                r#"[{{"colour":[0.1,0.2,0.3],"clarity":2,"ripples":0.5,"shine":0.02,"corners":[[0,0,1,2,0]],"triangles":[[0,0,{corner}]]}}]"#
+            )
         };
         let params = |serial, height| DressParams {
             serial,
-            sky: Some(Pixels { width: 2, height, file: sky.clone() }),
+            sky: Some(Pixels {
+                width: 2,
+                height,
+                file: sky.clone(),
+            }),
             fog: None,
             water: Some(water.clone()),
         };
         std::fs::write(&water, pool(1)).unwrap();
-        assert!(s.dress(&params(1, 1)).is_err(), "a corner that is not there");
+        assert!(
+            s.dress(&params(1, 1)).is_err(),
+            "a corner that is not there"
+        );
         std::fs::write(&water, pool(0)).unwrap();
         assert!(s.dress(&params(1, 2)).is_err(), "a square sky");
         assert!(s.dress(&params(2, 1)).is_err(), "another open");
@@ -730,9 +806,20 @@ mod tests {
         std::fs::remove_file(&sky).unwrap();
         std::fs::remove_file(&water).unwrap();
 
-        s.open(OpenParams { keep: true, ..open("first") }).unwrap();
-        assert!(s.wait(0, None).wanted.dressing.is_some(), "its edited copy wears it too");
-        s.dress(&DressParams { serial: 2, ..Default::default() }).unwrap();
+        s.open(OpenParams {
+            keep: true,
+            ..open("first")
+        })
+        .unwrap();
+        assert!(
+            s.wait(0, None).wanted.dressing.is_some(),
+            "its edited copy wears it too"
+        );
+        s.dress(&DressParams {
+            serial: 2,
+            ..Default::default()
+        })
+        .unwrap();
         assert!(s.wait(0, None).wanted.dressing.is_none());
     }
 
@@ -814,6 +901,52 @@ mod tests {
         s.say(1, |st| st.state = State::Failed);
         assert_eq!(s.status().state, State::Opening);
         assert!(s.is_current(2) && !s.is_current(1));
+    }
+
+    #[test]
+    fn creatures_are_drawn_beside_the_placements() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let some = |block: &str, xs: &[f32]| PlaceParams {
+            serial: 1,
+            placements: xs
+                .iter()
+                .enumerate()
+                .map(|(index, x)| super::super::wire::Placement {
+                    block: block.into(),
+                    index,
+                    position: [*x, 0.0, 0.0],
+                    axes: [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]],
+                    scale: 1.0,
+                    object: 7,
+                })
+                .collect(),
+        };
+        let scenery = scenario_edit::BlockKind::Scenery.name();
+        let creatures = scenario_edit::BlockKind::Creatures.name();
+        let at = || {
+            let placed = s.wait(0, None).wanted.placements;
+            placed.map(|p| p.iter().map(|m| m.position[0]).collect::<Vec<_>>())
+        };
+        assert_eq!(s.life(&some(creatures, &[5.0])), Ok(1));
+        assert_eq!(
+            at(),
+            None,
+            "the map's own placements stand until others are given"
+        );
+        s.place(some(scenery, &[1.0, 2.0])).unwrap();
+        assert_eq!(at(), Some(vec![1.0, 2.0, 5.0]));
+        s.life(&some(creatures, &[6.0, 7.0])).unwrap();
+        assert_eq!(at(), Some(vec![1.0, 2.0, 6.0, 7.0]));
+        s.place(some(scenery, &[1.0])).unwrap();
+        assert_eq!(at(), Some(vec![1.0, 6.0, 7.0]));
+        let late = PlaceParams {
+            serial: 9,
+            ..some(creatures, &[])
+        };
+        assert!(s.life(&late).is_err(), "of an open that is not the level's");
+        s.open(open("second")).unwrap();
+        assert_eq!(at(), None);
     }
 
     #[test]

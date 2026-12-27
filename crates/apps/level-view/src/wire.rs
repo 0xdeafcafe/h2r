@@ -17,6 +17,9 @@ pub mod method {
     pub const LOOK: &str = "level.look";
     /// The placements to draw, all of them.
     pub const PLACE: &str = "level.place";
+    /// The creatures that go about the level, all of them: drawn beside the
+    /// placements, which stay as they are.
+    pub const LIFE: &str = "level.life";
     /// A bitmap's pixels as they are being painted, or none any more.
     pub const IMAGE: &str = "level.image";
     /// What the map wears over its own picture: a sky, a fog and water, all
@@ -33,6 +36,7 @@ pub mod method {
         STATUS,
         LOOK,
         PLACE,
+        LIFE,
         IMAGE,
         DRESS,
         GROUND,
@@ -178,7 +182,7 @@ pub struct Placement {
     pub object: u32,
 }
 
-/// `level.place`'s params.
+/// `level.place`'s and `level.life`'s params.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct PlaceParams {
