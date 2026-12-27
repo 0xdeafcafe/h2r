@@ -78,7 +78,10 @@ The job builds the converter before h2, then runs
 The generated Rust workspace and its boot registrations exist only in
 the runner checkout. The job builds the game with those registrations
 and compares a second discovery against the bindings ledger before
-running the boot and simulation bridge differential suites. A separate
+booting that same converted executable with the clang tier to 2,000
+presents without a DVD. The boot and simulation bridge differential
+suites run after graph verification even if this smoke check fails.
+Either failure fails the job. A separate
 comparison runs generated integer returns against the original image
 and fails if no matching entry runs. This job requires the R2 secrets.
 
@@ -106,8 +109,9 @@ pinned export supplies integer results only in its proof table, so
 indirect bindings stay disabled.
 The list follows the build’s remaining functions as typed ports land.
 
-The dispatch input `job` defaults to `all`. Both export modes skip the clang
-boot job when selected individually.
+The dispatch input `job` defaults to `all`. Both export modes skip the
+separate unmodified boot job when selected individually. Each checks
+its own converted image. A no-DVD boot does not exercise level play.
 
 ```sh
 gh workflow run xbe.yml --ref port/zero -f job=oxidise

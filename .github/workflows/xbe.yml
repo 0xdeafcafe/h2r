@@ -204,7 +204,7 @@ jobs:
         run: |
           if test -s "$RUNNER_TEMP/install.log"; then
             echo "### Installation decisions before compilation" >> "$GITHUB_STEP_SUMMARY"
-            awk '/^coverage / {print "    " $0}' "$RUNNER_TEMP/install.log" >> "$GITHUB_STEP_SUMMARY"
+            awk '/^coverage / {print "    " $0}' "$RUNNER_TEMP/install.log" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: Build h2 with the exported functions
         run: |
@@ -212,11 +212,24 @@ jobs:
           echo 'CARGO_BUILD_JOBS=2' >> "$GITHUB_ENV"
           cargo build -j 2 -p cli --bin h2
       - name: Confirm installed entries leave the lifted image
+        id: verified
         run: |
           target/debug/h2 graph discover disc/default.xbe "$RUNNER_TEMP/converted"
           go -C scripts/port-plan run . -baseline "$RUNNER_TEMP/discovery" -discover "$RUNNER_TEMP/converted" -verify-bindings "$RUNNER_TEMP/bindings/bindings.tsv" > "$RUNNER_TEMP/verified.log"
           tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/verified.log"
+      - name: Boot the converted clang image without a DVD
+        timeout-minutes: 90
+        env:
+          CC: clang
+          CXX: clang++
+        run: |
+          if ! scripts/ci/xbe-boot.sh target/debug/h2 disc/default.xbe "$RUNNER_TEMP/converted-boot" > "$RUNNER_TEMP/converted-boot.log" 2>&1; then
+            echo "::error::Converted clang boot failed before the present limit"
+            exit 1
+          fi
+          grep '^xbe-boot: booted to present ' "$RUNNER_TEMP/converted-boot.log"
       - name: Exercise boot registration and image differentials
+        if: ${{ !cancelled() && steps.verified.outcome == 'success' }}
         env:
           H2_CENSUS_OUT: ${{ runner.temp }}/census.tsv
           H2_DECLARED_OUT: ${{ runner.temp }}/declared.tsv
