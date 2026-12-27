@@ -1638,7 +1638,7 @@ pub fn editor_launches_at(
 pub fn editor_launches_here_at(file: &Path, at: Option<At>, only: Option<&str>) -> Vec<Launch> {
     let dirs = program_dirs(std::env::var("PATH").ok().as_deref());
     let home = std::env::var_os("HOME").map(PathBuf::from);
-    let macos = cfg!(target_os = "macos");
+    let macos = host_shell::host() == host_shell::Host::Mac;
     editor_launches_at(
         file,
         at,
@@ -1689,7 +1689,7 @@ pub fn extension_installed_here(editor: &str) -> bool {
             })
             .unwrap_or_default()
     };
-    extension_installed(editor, &home, cfg!(target_os = "macos"), |p| p.exists(), list_dir)
+    extension_installed(editor, &home, host_shell::host() == host_shell::Host::Mac, |p| p.exists(), list_dir)
 }
 
 /// What to do with a started editor.

@@ -45,11 +45,7 @@ impl Rounds for SimRounds {
         cmd.args(["sim", "batch"]).arg(dir.join("batch.json"));
         cmd.arg("--disc").arg(&self.disc).arg("--data").arg(&self.data).arg("--parallel").arg(parallel.to_string());
         cmd.stdin(Stdio::null()).stdout(out).stderr(err);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
+        host_shell::process::own_group(&mut cmd);
         let child = cmd.spawn().map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
         self.child = Some((child, log));
         Ok(())
@@ -70,13 +66,7 @@ impl Rounds for SimRounds {
 
     fn stop(&mut self) {
         let Some((mut child, _)) = self.child.take() else { return };
-        #[cfg(unix)]
-        {
-            // SAFETY: a signal to the process group `start` made.
-            unsafe {
-                libc::kill(-(child.id() as i32), libc::SIGTERM);
-            }
-        }
+        let _ = host_shell::process::end(&mut child, host_shell::process::End::Ask);
         let _ = child.kill();
         let _ = child.wait();
     }

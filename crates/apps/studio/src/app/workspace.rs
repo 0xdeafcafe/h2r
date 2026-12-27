@@ -128,6 +128,11 @@ impl Workspace {
         Some((s.done, s.total, s.last.clone()))
     }
 
+    /// Whether the last extraction wrote what it planned.
+    pub(super) fn extracted_well(&self) -> Option<bool> {
+        self.last.as_ref().map(Result::is_ok)
+    }
+
     /// An extraction has begun this session (running or finished).
     fn begun(&self) -> bool {
         self.job.is_some() || self.last.is_some()

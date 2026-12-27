@@ -253,6 +253,18 @@ impl App {
             .collect()
     }
 
+    /// Goes to where the work `lead` shows itself.
+    pub(crate) fn show_work(&mut self, lead: &Task) {
+        if self.imports_task(lead) {
+            self.imports_show(true, None);
+        } else if lead.key == "extract" {
+            self.extract_show();
+        } else {
+            self.frame.drawer = Some(super::frame::Drawer::Jobs);
+            self.jobs.focus = Some(lead.key.clone());
+        }
+    }
+
     /// `job.list`'s `activity`.
     pub fn activity_json(&self) -> Value {
         Value::Array(self.activity().iter().map(Task::json).collect())

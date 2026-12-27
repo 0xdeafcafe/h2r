@@ -175,6 +175,8 @@ pub enum LinkPage {
     /// Bots and training (`tool:training`;
     /// docs/apps/studio/design/training.md).
     Training,
+    /// What is the person's own to choose (`tool:settings`).
+    Settings,
     /// The component kit, every part in every state (`tool:kit`).
     Kit,
 }
@@ -209,6 +211,7 @@ impl LinkPage {
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
             ("tool", "training") => LinkPage::Training,
+            ("tool", "settings") => LinkPage::Settings,
             ("tool", "kit") => LinkPage::Kit,
             (k, _) if is_film_kind(k) => LinkPage::Films,
             _ => return None,
@@ -241,11 +244,12 @@ impl LinkPage {
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
             LinkPage::Training => other("tool", "training"),
+            LinkPage::Settings => other("tool", "settings"),
             LinkPage::Kit => other("tool", "kit"),
         }
     }
 
-    pub const ALL: [LinkPage; 22] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Guide,
         LinkPage::Vr,
@@ -267,6 +271,7 @@ impl LinkPage {
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
         LinkPage::Training,
+        LinkPage::Settings,
         LinkPage::Kit,
     ];
 
@@ -307,6 +312,7 @@ impl LinkPage {
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
             LinkPage::Training => "training",
+            LinkPage::Settings => "settings",
             LinkPage::Kit => "kit",
         }
     }
@@ -344,6 +350,7 @@ impl LinkPage {
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",
             LinkPage::Training => "Bots and training",
+            LinkPage::Settings => "Settings",
             LinkPage::Kit => "Component kit",
         }
     }

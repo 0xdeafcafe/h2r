@@ -119,7 +119,7 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Pane | Tools | Body |
 |---|---|---|
 | Console | the views **Log**, **Terminal** and **Director**; for the Log, **Debug** and one Copy at the right | the app log's lines, a terminal, or the [Director](director.md)'s run |
-| Problems | errors, warnings and notes as switches with their counts, the source, a search, **Check** | findings as rows, a repeated one folded under one row with its occurrences; what a row is about at its end as a link, **Copy**, **Copy path** and **Reveal in Finder** in its menu |
+| Problems | errors, warnings and notes as switches with their counts, the source, a search, **Check** | findings as rows, a repeated one folded under one row with its occurrences; what a row is about at its end as a link, **Copy**, **Copy path** and **Show in Finder** in its menu |
 | Output | **Run a job…**, and for the picked job **Stop**, one Copy and **Log file** | the work running in Studio under **Running in ick**, then the jobs; the picked one's output beside them |
 | Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](design/changes.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
 | Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |

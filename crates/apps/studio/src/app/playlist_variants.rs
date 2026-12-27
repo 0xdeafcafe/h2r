@@ -79,7 +79,7 @@ pub fn label(choices: &[MapVariantChoice], id: Option<MapId>) -> String {
         None => "No map variant".to_owned(),
         Some(id) => match choices.iter().find(|c| c.id == id) {
             Some(c) => c.name.clone(),
-            None => format!("Map variant {:.8} (not on this Mac)", id.to_string()),
+            None => format!("Map variant {:.8} (not on {})", id.to_string(), host_shell::words::this_computer()),
         },
     }
 }

@@ -319,7 +319,7 @@ impl Side {
             tell(cx.app, done);
             self.set = None;
         }
-        if self.open(ui, 3, "Kept on this Mac") {
+        if self.open(ui, 3, host_shell::words::fixed("Kept on this Mac")) {
             stays(cx, voice, their);
         }
     }
@@ -497,7 +497,7 @@ fn stays(cx: &mut Cx<'_, '_>, voice: &str, their: &str) {
     let off = (!dir.is_dir()).then_some("There is nothing yet");
     let [x, y] = ui.cursor_screen_pos();
     ui.set_cursor_screen_pos([x + space::EDGE, y + space::WORD]);
-    if Button::new("voice-finder", "Show in Finder", "Shows its folder").off(off).show(ui) {
+    if Button::new("voice-finder", host_shell::words::show_in_manager(), "Shows its folder").off(off).show(ui) {
         cx.actions.push(Action::RevealPath(dir.display().to_string()));
     }
     end_at(ui, [x, y + space::WORD + size::BUTTON + MARGIN]);

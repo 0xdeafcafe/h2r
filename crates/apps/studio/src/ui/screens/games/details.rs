@@ -5,7 +5,7 @@ use std::path::Path;
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::list::{AGAIN, DELETE, OFF, REVEAL, converting};
+use super::list::{AGAIN, DELETE, OFF, converting, show_in_manager};
 use super::{Ask, Games, Keep, evolved, levels};
 use crate::app::App;
 use crate::app::films::size_line;
@@ -278,7 +278,7 @@ impl Games {
             fact(ui, "games-size", "Size", "The room it takes on the disk", &size_line(row.bytes));
         }
         let gone = (row.state == State::Gone).then_some("It is not there");
-        buttons(ui, &[Button::new("games-reveal-it", REVEAL, "Shows it outside ick").off(gone)]).map(|_| Ask::Reveal(row.path.clone()))
+        buttons(ui, &[Button::new("games-reveal-it", show_in_manager(), "Shows it outside ick").off(gone)]).map(|_| Ask::Reveal(row.path.clone()))
     }
 
     /// The folder the converted levels are in, and the way to another.
@@ -299,7 +299,7 @@ impl Games {
         .off(off.or(no_window));
         let home = Button::new("games-keep-home", "Keep them with ick again", "Moves them back to ick's own folder").off(off);
         let gone = (!place.there).then_some("It is not there");
-        let reveal = Button::new("games-kept-reveal", REVEAL, "Shows it outside ick").off(gone);
+        let reveal = Button::new("games-kept-reveal", show_in_manager(), "Shows it outside ick").off(gone);
         let all = [reveal, choose, home];
         buttons(ui, if place.elsewhere { &all } else { &all[..2] }).map(|n| match n {
             0 => Ask::Reveal(place.path.clone()),

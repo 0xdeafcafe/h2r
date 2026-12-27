@@ -241,7 +241,7 @@ fn under(ui: &Ui, on: &Touch, share: Option<f32>) {
 
 /// What can be done with a log file.
 pub(super) fn file_rows(ui: &Ui, app: &mut App, path: &str) {
-    if MenuRow::new("output-reveal", "Reveal in Finder").does("Shows the log file in the Finder").icon(Icon::FolderOpen).show(ui) {
+    if MenuRow::new("output-reveal", host_shell::words::show_in_manager()).does("Shows the log file in the Finder").icon(Icon::FolderOpen).show(ui) {
         app.dispatch(Action::RevealPath(path.to_owned()));
     }
     if MenuRow::new("output-path", "Copy path").does("Copies the path of the log file").icon(Icon::Copy).show(ui) {

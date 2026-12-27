@@ -349,7 +349,7 @@ impl Gallery {
                     let (id, name, count) = (format!("captures-folder-{n}"), leaf(root), count.to_string());
                     let path = root.display().to_string();
                     let row = Row::new(&id, &name).icon(Icon::Folder).note(&count).does(&path).selected(on, cx.focused);
-                    let hit = row.trail_on_hover(Icon::FolderOpen, "Show its files", "Opens the folder outside Studio").show(ui);
+                    let hit = row.trail_on_hover(Icon::FolderOpen, host_shell::words::show_in_manager(), "Opens the folder outside Studio").show(ui);
                     if hit.clicked {
                         cx.app.films.only.root = (!on).then(|| root.clone());
                     }

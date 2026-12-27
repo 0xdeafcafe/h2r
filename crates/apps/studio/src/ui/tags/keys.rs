@@ -65,8 +65,6 @@ pub const TAG_PAGE: &[Key] = &[
     k("play", "Toggle switch or play sound", "Space"),
 ];
 
-/// The modifiers' glyphs in the Mac's order, and their words elsewhere.
-const MODS: [(&str, &str); 4] = [("\u{2303}", "Ctrl+"), ("\u{2325}", "Alt+"), ("\u{21e7}", "Shift+"), ("\u{2318}", "Ctrl+")];
 
 /// The keys of `id` as this platform writes them; empty for an unknown id.
 pub fn keys(id: &str) -> String {
@@ -95,33 +93,7 @@ pub fn tip(words: &str, id: &str) -> String {
 
 /// `keys` (the Mac's glyphs) as this platform writes them.
 pub fn platform(keys: &str) -> String {
-    if cfg!(target_os = "macos") { keys.to_owned() } else { words(keys) }
-}
-
-/// The Mac's glyphs as words: `⇧⌘Z` is `Shift+Ctrl+Z`.
-fn words(keys: &str) -> String {
-    let mut out = String::new();
-    let mut rest = keys;
-    'outer: while !rest.is_empty() {
-        for (glyph, word) in MODS {
-            if let Some(r) = rest.strip_prefix(glyph) {
-                out.push_str(word);
-                rest = r;
-                continue 'outer;
-            }
-        }
-        for (glyph, word) in [("\u{23ce}", "Enter"), ("\u{232b}", "Backspace"), ("\u{238b}", "Esc")] {
-            if let Some(r) = rest.strip_prefix(glyph) {
-                out.push_str(word);
-                rest = r;
-                continue 'outer;
-            }
-        }
-        let c = rest.chars().next().unwrap_or_default();
-        out.push(c);
-        rest = &rest[c.len_utf8()..];
-    }
-    out
+    host_shell::words::keys(keys)
 }
 
 /// A shell chord in the Mac's glyphs: `Shift+Cmd+Z` is `⇧⌘Z`.
@@ -220,8 +192,7 @@ mod tests {
         for (i, a) in TAG_PAGE.iter().enumerate() {
             assert!(TAG_PAGE[i + 1..].iter().all(|b| b.id != a.id), "{}", a.id);
         }
-        assert_eq!(words("\u{21e7}\u{2318}Z"), "Shift+Ctrl+Z");
-        assert_eq!(words("\u{2325}\u{2318}\u{232b}"), "Alt+Ctrl+Backspace");
+
         assert_eq!(tip("Save", "save"), format!("Save  {}", platform("\u{2318}S")));
         assert_eq!(tip("Nothing", "nope"), "Nothing");
     }

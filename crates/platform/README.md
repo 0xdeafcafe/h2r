@@ -20,7 +20,7 @@ can be reused by a port. See
 | [dsound](dsound/) | Guest-facing DirectSound on top of `audio` |
 | [frame-types](frame-types/) | The carried part, render camera and view keys `d3d` and `frame-scene` share |
 | [gfx](gfx/) | Xbox-flavoured Direct3D 8 data model and renderer on wgpu |
-| [host-shell](host-shell/) | What the desktop or the browser offers an app: machine load, memory and power |
+| [host-shell](host-shell/) | What the desktop or the browser offers an app: notifications, progress, files, the clipboard, the keyboard's words, the machine |
 | [hot-render](hot-render/) | WGSL overrides, tunables and toggles for live renderer iteration |
 | [input](input/) | Xbox gamepad model, 4-port device model and host backends |
 | [mem-watch](mem-watch/) | Host process footprint sampling, memory limits and reports |

@@ -40,7 +40,6 @@ pub const SERVICE: &str = "h2-studio-live";
 
 /// [`App::playlists_refusal`]'s words.
 pub const PLAYLISTS_NOT_ADMIN: &str = "Playlists are a Live admin's tool: sign in to Live as an admin (the Live menu)";
-#[cfg(target_os = "macos")]
 const ACCOUNT: &str = "sign-in";
 /// How long one request may take.
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -117,85 +116,19 @@ pub trait Vault: Send + Sync {
 
 // ---------- the Keychain ----------
 
-/// The login Keychain, through `/usr/bin/security`. A value never goes on
-/// the command line (a process list would show it): `security -i` reads
-/// its command from stdin.
+/// The system's own store of secrets: the login Keychain on a Mac. Elsewhere
+/// there is none, and [`Vault::set`] says so.
 pub struct Keychain;
 
-#[cfg(target_os = "macos")]
 impl Vault for Keychain {
     fn get(&self) -> Option<String> {
-        use std::process::{Command, Stdio};
-        let out = Command::new("/usr/bin/security")
-            .args(["find-generic-password", "-s", SERVICE, "-a", ACCOUNT, "-w"])
-            .stdin(Stdio::null())
-            .stderr(Stdio::null())
-            .output()
-            .ok()?;
-        let text = std::str::from_utf8(&out.stdout).ok()?.trim();
-        (out.status.success() && !text.is_empty() && text.bytes().all(|b| b.is_ascii_graphic()))
-            .then(|| text.to_owned())
+        host_shell::vault::read(SERVICE, ACCOUNT)
     }
-
     fn set(&self, value: &str) -> Result<(), String> {
-        use std::io::Write;
-        use std::process::{Command, Stdio};
-        // The value is base64url, which needs no quoting.
-        if !value.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_') {
-            return Err("the sign-in is not a value the Keychain keeps".into());
-        }
-        let keychain = || "Could not keep the sign-in in the Keychain".to_owned();
-        let mut child = Command::new("/usr/bin/security")
-            .arg("-i")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-            .map_err(|_| keychain())?;
-        let sent = child.stdin.take().is_some_and(|mut stdin| {
-            writeln!(
-                stdin,
-                "add-generic-password -U -s {SERVICE} -a {ACCOUNT} -w {value}"
-            )
-            .is_ok()
-        });
-        let done = child.wait().is_ok();
-        // The command's own status says nothing in interactive mode: read it back.
-        if sent && done && self.get().as_deref() == Some(value) {
-            Ok(())
-        } else {
-            Err(keychain())
-        }
-    }
-
-    fn clear(&self) -> Result<(), String> {
-        use std::process::{Command, Stdio};
-        let status = Command::new("/usr/bin/security")
-            .args(["delete-generic-password", "-s", SERVICE, "-a", ACCOUNT])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .map_err(|_| "Could not reach the Keychain".to_owned())?;
-        // Nothing to delete is as good as deleted.
-        if status.success() || self.get().is_none() {
-            Ok(())
-        } else {
-            Err("Could not remove the sign-in from the Keychain".into())
-        }
-    }
-}
-
-#[cfg(not(target_os = "macos"))]
-impl Vault for Keychain {
-    fn get(&self) -> Option<String> {
-        None
-    }
-    fn set(&self, _: &str) -> Result<(), String> {
-        Err("The sign-in is kept in the macOS Keychain, which this machine lacks".into())
+        host_shell::vault::keep(SERVICE, ACCOUNT, value)
     }
     fn clear(&self) -> Result<(), String> {
-        Ok(())
+        host_shell::vault::forget(SERVICE, ACCOUNT)
     }
 }
 

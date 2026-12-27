@@ -21,6 +21,7 @@ mod tests;
 use std::collections::HashSet;
 
 use dear_imgui_rs::{Key, Ui};
+use host_shell::words::fixed;
 
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
@@ -254,7 +255,7 @@ impl Screen for Devices {
     fn panes(&self, app: &App) -> Vec<Pane> {
         let mut panes = vec![Pane::new("devices", "Devices", Icon::Device, Place::Left).size(RAIL_W)];
         if self.with.target().takes_iso(device_build::Action::Build) {
-            panes.push(Pane::new("found", "On this Mac", Icon::Disc, Place::Right));
+            panes.push(Pane::new("found", fixed("On this Mac"), Icon::Disc, Place::Right));
         }
         if app.device_build.state != State::Idle {
             panes.push(Pane::new("log", "Job log", Icon::Console, Place::Foot));

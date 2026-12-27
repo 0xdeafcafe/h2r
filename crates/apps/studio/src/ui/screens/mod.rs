@@ -57,6 +57,7 @@ mod rig;
 #[cfg(feature = "native")]
 mod running;
 mod script;
+mod settings;
 pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod skybox;
@@ -90,6 +91,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(games::Games::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
+        Box::new(settings::Settings::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
@@ -137,6 +139,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(home::Home::default()),
         Box::new(guide::Guide::default()),
         Box::new(games::Games::default()),
+        Box::new(settings::Settings::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),

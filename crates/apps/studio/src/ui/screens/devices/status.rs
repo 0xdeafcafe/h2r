@@ -83,7 +83,7 @@ impl Probe {
 /// Full Xcode, not only the command line tools: what `xcode-select -p`
 /// points at.
 fn xcode() -> Prereq {
-    if !cfg!(target_os = "macos") {
+    if host_shell::host() != host_shell::Host::Mac {
         return Prereq::Unknown;
     }
     let out = std::process::Command::new("xcode-select").arg("-p").output();

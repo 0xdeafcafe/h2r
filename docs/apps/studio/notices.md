@@ -1,0 +1,53 @@
+# Notices of long jobs
+
+Status: Built.
+Code: `crates/apps/studio/src/app/notices.rs` (`Notices`, `Reach`), `app/notices/work.rs` (what is a long job, and how it ended), `app/browser/notices_work.rs` (the browser's), `ui/screens/settings.rs` (Settings). Tests: `app/notices_tests.rs`, `app::notices::work::tests`, `ui::screens::settings::tests`.
+Switch: **Tools > Settings**.
+
+Somebody who starts a bake and goes to another window is told when it ends.
+What the system can show is asked of
+[host-shell](../../platform/host-shell/host-shell.md).
+
+| While | What is seen |
+|---|---|
+| A job has run 2 seconds | How far it is, on the Dock icon, the taskbar or the browser tab. With several, the one that has run longest |
+| Light is baked | The machine does not go to sleep |
+| A job of 10 seconds or more ends, and no window of ick's is in front | A notification. Where none can be had, the Dock icon jumps or the taskbar button flashes |
+| Its notification is pressed | ick comes to the front, on the job: its log, the Games page, Extract or the voice |
+| Somebody comes back to the window | A note at its foot for 8 seconds: `The light is done`, or how many ended and how many failed |
+
+A job somebody stopped is not told of. A notification holds no name and no
+path.
+
+## The kinds
+
+| Kind | Jobs | In the browser |
+|---|---|---|
+| Builds | `build-*` jobs, a building, a rebuild of the game, a device build | a building |
+| Light | `bake-lightmaps` | |
+| Exports | Extract, `extract-disc` | |
+| Imports | `import-*`, `install-content`, `convert-halo1`, `open-geometry`, Campaign Evolved | |
+| Sharing | a map being shared | |
+| Voices | a voice's jobs, a batch of lines | |
+| Reading every map | the disc read, the tag library, the palettes | the lists of every map |
+
+A new job of the Jobs catalogue is given a kind, or listed as one nobody waits
+for: `every_job_that_makes_something_is_of_a_kind` fails until it is.
+
+`Notices` only decides, from the keys of [`App::activity`](activity.md) and
+the voices' jobs, looked at twice a second. `Reach` belongs to the window
+(`main.rs`, `web/run.rs`) and calls the system, so a headless Studio and a test
+show nothing.
+
+A browser stops drawing a tab that is hidden, and the page's own work waits
+with it. Its notices are for a window in view behind another.
+
+## Settings
+
+**Tools > Settings** (Cmd+,), a [tool page](frame.md#tool-pages) with the key
+`settings`. It has a switch per kind, all on to begin with, and says whether
+notifications can be seen here. Where the browser or the system has not been
+asked, **Allow notifications** asks: nothing else does in a browser.
+
+The kinds that are off are kept in `studio/notices.json` under the data root
+(`app/kept.rs`), for every window. A kind that is new is on.

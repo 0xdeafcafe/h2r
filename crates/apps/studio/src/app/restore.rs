@@ -200,24 +200,6 @@ impl ContinuePlan {
     }
 }
 
-/// A process with this id is running.
-fn process_alive(pid: u32) -> bool {
-    // Process 0 and negative ids name groups: never signal them.
-    if pid == 0 || pid > i32::MAX as u32 {
-        return false;
-    }
-    #[cfg(unix)]
-    {
-        // SAFETY: signal 0 sends nothing; it only checks the process.
-        let alive = unsafe { libc::kill(pid as libc::pid_t, 0) } == 0;
-        alive || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = pid;
-        false
-    }
-}
 
 impl App {
     /// The source, level and chain, as a restart keeps them.
@@ -522,7 +504,7 @@ impl App {
     pub fn begin_run(&mut self, offer: bool) {
         let path = self.session_dir().join(RUNNING);
         let left = std::fs::read_to_string(&path).ok().map(|t| t.trim().parse::<u32>().ok());
-        let other_alive = matches!(left, Some(Some(pid)) if pid != std::process::id() && process_alive(pid));
+        let other_alive = matches!(left, Some(Some(pid)) if pid != std::process::id() && host_shell::process::alive(pid));
         if left.is_some() && !other_alive && offer {
             self.frame.safe_start = Some(SafeStart::default());
         }

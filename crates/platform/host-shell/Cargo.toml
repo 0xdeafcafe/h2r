@@ -3,7 +3,11 @@ name = "host-shell"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
-description = "What the host desktop or browser offers an app, behind one typed interface: the machine's load, memory and power (docs/platform/host-shell/host-shell.md)"
+description = "What the host desktop or browser offers an app, behind one typed interface: notifications, progress, files, the clipboard, the keyboard's words, the machine (docs/platform/host-shell/host-shell.md)"
+
+[features]
+# Open and save dialogs (src/dialog.rs), for an app with a window.
+dialogs = ["dep:rfd"]
 
 [lints]
 workspace = true
@@ -11,20 +15,44 @@ workspace = true
 [package.metadata.h2]
 doc = ["platform/host-shell/host-shell.md"]
 
+[dependencies]
+# The host clock: std's `Instant::now` panics in the browser.
+timeline = { path = "../../runtime/timeline" }
+
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # The host's memory pressure and its memory, read once for the workspace.
 mem-watch = { workspace = true }
+# Every desktop's own dialogs (MIT).
+rfd = { version = "0.18", optional = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-# AppKit and Foundation, reached by name with msg_send!: no framework crate.
+# AppKit, Foundation and UserNotifications, reached by name with msg_send!: no
+# framework crate. block2 is for UserNotifications' completion handlers.
 objc2 = "0.6"
+block2 = "0.6"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSObject", "NSString"] }
 
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.62", features = ["Win32_System_Power", "Win32_System_SystemInformation"] }
+windows = { version = "0.62", features = [
+    "Data_Xml_Dom",
+    "Foundation",
+    "UI",
+    "UI_Notifications",
+    "UI_ViewManagement",
+    "Win32_Foundation",
+    "Win32_System_Com",
+    "Win32_System_Power",
+    "Win32_System_Registry",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-web-sys = { version = "0.3.107", features = ["Navigator", "Window"] }
+wasm-bindgen = "0.2.130"
+js-sys = "0.3.107"
+web-sys = { version = "0.3.107", features = ["MediaQueryList", "Navigator", "Notification", "NotificationOptions", "NotificationPermission", "Window"] }

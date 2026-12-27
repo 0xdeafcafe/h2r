@@ -715,7 +715,7 @@ fn offers(cx: &mut Cx<'_, '_>, id: &str, on: &Touch, item: &Item, read: &Levels)
         asked = Some(Asked::Changes(package.to_owned()));
     }
     let file = file(cx.app, item, read);
-    let words = if cfg!(target_os = "macos") { "Show in Finder" } else { "Show its files" };
+    let words = host_shell::words::show_in_manager();
     let off = file.is_none().then_some("It is not a file of its own");
     if MenuRow::new("home-menu-files", words).does("Shows the disc or the folder it is in").icon(Icon::Folder).off(off).show(ui)
         && let Some(file) = file

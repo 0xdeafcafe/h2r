@@ -100,12 +100,8 @@ impl ChildJob {
         cmd.stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped());
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // A build owns its linker/workers; Stop applies to all of them.
-            cmd.process_group(0);
-        }
+        // A build owns its linker/workers; Stop applies to all of them.
+        host_shell::process::own_group(&mut cmd);
         let mut child = cmd
             .spawn()
             .map_err(|e| format!("{}: {e}", cmd.get_program().to_string_lossy()))?;
@@ -126,23 +122,9 @@ impl ChildJob {
     }
 
     fn kill_group(&mut self) -> io::Result<()> {
-        #[cfg(unix)]
-        {
-            // The group leader stays unreaped until both pipes close. Its
-            // PID therefore cannot have been reused for another job.
-            let result = unsafe { libc::killpg(self.child.id() as libc::pid_t, libc::SIGKILL) };
-            if result == -1 {
-                let e = io::Error::last_os_error();
-                if e.raw_os_error() != Some(libc::ESRCH) {
-                    return Err(e);
-                }
-            }
-            Ok(())
-        }
-        #[cfg(not(unix))]
-        {
-            self.child.kill()
-        }
+        // The group leader stays unreaped until both pipes close. Its
+        // PID therefore cannot have been reused for another job.
+        host_shell::process::end(&mut self.child, host_shell::process::End::Kill)
     }
 
     /// The log's line for the worker's start, apart from its first output

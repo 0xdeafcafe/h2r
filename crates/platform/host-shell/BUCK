@@ -32,19 +32,24 @@ workspace_library(
     name = "host-shell",
     crate = "host_shell",
     crate_root = "crates/platform/host-shell/src/lib.rs",
-    description = "What the host desktop or browser offers an app, behind one typed interface: the machine's load, memory and power (docs/platform/host-shell/host-shell.md)",
-    features = [],
+    description = "What the host desktop or browser offers an app, behind one typed interface: notifications, progress, files, the clipboard, the keyboard's words, the machine (docs/platform/host-shell/host-shell.md)",
+    features = [
+        "dialogs",
+    ],
     manifest = "crates/platform/host-shell",
     package = "host-shell",
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:rfd",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
         ],
         "config//os:macos": [
+            "//build/third-party/rust:block2",
             "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",
@@ -60,19 +65,24 @@ workspace_test(
     name = "unit-tests",
     crate = "host_shell",
     crate_root = "crates/platform/host-shell/src/lib.rs",
-    description = "What the host desktop or browser offers an app, behind one typed interface: the machine's load, memory and power (docs/platform/host-shell/host-shell.md)",
-    features = [],
+    description = "What the host desktop or browser offers an app, behind one typed interface: notifications, progress, files, the clipboard, the keyboard's words, the machine (docs/platform/host-shell/host-shell.md)",
+    features = [
+        "dialogs",
+    ],
     manifest = "crates/platform/host-shell",
     package = "host-shell",
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:rfd",
         "//crates/runtime/mem-watch:mem-watch",
+        "//crates/runtime/timeline:timeline",
     ] + select({
         "config//os:linux": [
             "//build/third-party/rust:libc",
         ],
         "config//os:macos": [
+            "//build/third-party/rust:block2",
             "//build/third-party/rust:libc",
             "//build/third-party/rust:objc2",
             "//build/third-party/rust:objc2-foundation",

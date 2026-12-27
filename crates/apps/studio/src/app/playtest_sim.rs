@@ -93,14 +93,8 @@ impl Drop for SimSource {
 
 /// Ends the child and the matches it started.
 fn kill_group(child: &mut Child) {
-    #[cfg(unix)]
-    {
-        // The child leads its own process group (`start`).
-        // SAFETY: a signal to a process group this source made.
-        unsafe {
-            libc::kill(-(child.id() as i32), libc::SIGTERM);
-        }
-    }
+    // The child leads its own process group (`start`).
+    let _ = host_shell::process::end(child, host_shell::process::End::Ask);
     let _ = child.kill();
 }
 
@@ -264,11 +258,7 @@ impl Source for SimSource {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            cmd.process_group(0);
-        }
+        host_shell::process::own_group(&mut cmd);
         let child = cmd
             .spawn()
             .map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
