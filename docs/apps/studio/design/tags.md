@@ -125,19 +125,21 @@ The **Backdrop** choice is shared by the offline asset previews. **Grid** is
 the default, with blue lines every world unit, stronger lines every ten
 units and a soft shadow at the model's foot. **Plain** uses an even dark
 background. **Level** draws the open level behind the object. **Lit from**
-sets the light independently. Studio remembers the choice between sessions.
+offers Studio, Daylight and the open level's spots. Grid and Plain default to
+Studio. Level defaults to a light from the level. **Brightness** goes from
+25% to 400%. Double-click it to restore 100%. The bulb switches to plain
+colours. Studio remembers the backdrop, light and brightness.
 
 The preview fits the visible model to the area left by the bars and labels.
 Drag to orbit around the model and scroll towards the pointer. Resizing the
 pane or changing a variant refits the view until you move the camera. Press
 **F** or **See it whole** to frame the model again.
 
-**Turret** and the like stand over the preview when the model takes parts, and
-**Lit from** under them: the spot of the open level the model is lit from
-([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). A model
-whose materials move has **Run** and the time to drag under that
-([level-lights.md](../level-lights.md#what-moves-in-it)). The card
-over a tag shows its model in the same light at the same time.
+The settings above the picture use one aligned column for their names
+and one for their controls. **Parts** sits beside **Variant** when there are
+parts to choose. If the materials move, **Time** and the run button appear.
+The tag's hover card shows its framed model in Studio light at 100%.
+[Preview lighting](../level-lights.md#the-light-of-an-objects-picture)
 
 **Levels it is for** gives a saved change to the open level, every level with
 the tag, the multiplayer or campaign ones, or those ticked in a list with a
