@@ -14,6 +14,10 @@
 //! window with the keyboard, else the one that had it, else the first. None
 //! has it while a menu or a dialog is open: the dialog may take it
 //! ([`super::steer`]).
+//!
+//! Over a game that is played it goes to and fro between the picture and
+//! the game ([`share`]): the card then always says which of the two has it,
+//! and that Start hands it over.
 
 use std::cell::{Cell, RefCell};
 
@@ -38,6 +42,7 @@ pub enum Has {
 thread_local! {
     static WANTED: Cell<bool> = const { Cell::new(false) };
     static HAS: Cell<Has> = const { Cell::new(Has::Nobody) };
+    static SHARED: Cell<bool> = const { Cell::new(false) };
     static TURNS: RefCell<Turns> = RefCell::default();
 }
 
@@ -58,6 +63,17 @@ pub fn wanted() -> bool {
 /// Whose it is, for the frame about to be drawn.
 pub fn give(has: Has) {
     HAS.with(|h| h.set(has));
+}
+
+/// Whose it is in this frame.
+pub fn has() -> Has {
+    HAS.with(Cell::get)
+}
+
+/// Whether it can be handed to the game, or back from it, in the frame about
+/// to be drawn.
+pub fn share(shared: bool) {
+    SHARED.with(|s| s.set(shared));
 }
 
 /// How far a stick or a trigger is over before it counts.
@@ -174,7 +190,14 @@ pub(crate) fn fly(ui: &Ui, id: &str, [min, max]: [[f32; 2]; 2], does: Does) -> F
     let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
     let mine = TURNS.with_borrow_mut(|turns| turns.turn(ui.frame_count(), id, focused));
     let has = want();
-    if ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) || has != Has::Studio || !mine {
+    let shared = SHARED.with(Cell::get);
+    if ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP) || !mine {
+        return Fly::default();
+    }
+    if has != Has::Studio {
+        if shared && has == Has::Game {
+            card(ui, min, max, &[("Controller", "Plays the game"), (HANDS_OVER, "Flies the camera")]);
+        }
         return Fly::default();
     }
     let mut fly = Fly::read(ui, 0.0);
@@ -191,23 +214,30 @@ pub(crate) fn fly(ui: &Ui, id: &str, [min, max]: [[f32; 2]; 2], does: Does) -> F
         }
         turns.used.is_some_and(|at| now - at < SHOWN)
     });
-    if shown {
-        card(ui, min, max, does);
+    let rows: Vec<_> = [
+        ("Controller", shared.then_some("Flies the camera")),
+        ("Left stick", shown.then_some(if does.slides { "Moves" } else { "Nearer and further" })),
+        ("Right stick", shown.then_some("Looks round")),
+        ("Triggers", (shown && does.slides).then_some("Down and up")),
+        ("Bumpers", shown.then_some("Slower and faster")),
+        ("A or Cross", does.picked.filter(|_| shown)),
+        (HANDS_OVER, shared.then_some("Plays the game")),
+    ]
+    .into_iter()
+    .filter_map(|(name, does)| Some((name, does?)))
+    .collect();
+    if !rows.is_empty() {
+        card(ui, min, max, &rows);
     }
     fly
 }
 
-/// The buttons, on glass at the picture's bottom right, over the line of
-/// facts there. A picture too small for them goes without.
-fn card(ui: &Ui, min: [f32; 2], max: [f32; 2], does: Does) {
-    let all = [
-        ("Left stick", Some(if does.slides { "Moves" } else { "Nearer and further" })),
-        ("Right stick", Some("Looks round")),
-        ("Triggers", does.slides.then_some("Down and up")),
-        ("Bumpers", Some("Slower and faster")),
-        ("A or Cross", does.picked),
-    ];
-    let rows: Vec<_> = all.into_iter().filter_map(|(name, does)| Some((name, does?))).collect();
+/// Start, by the names controllers give it.
+const HANDS_OVER: &str = "Menu or Options";
+
+/// The buttons and what each does, on glass at the picture's bottom right,
+/// over the line of facts there. A picture too small for them goes without.
+fn card(ui: &Ui, min: [f32; 2], max: [f32; 2], rows: &[(&str, &str)]) {
     let wide = |words: &str| ui.calc_text_size(words)[0].ceil();
     let left = rows.iter().map(|(name, _)| wide(name)).fold(0.0, f32::max);
     let w = left + rows.iter().map(|(_, does)| wide(does)).fold(0.0, f32::max) + 3.0 * space::WORD;

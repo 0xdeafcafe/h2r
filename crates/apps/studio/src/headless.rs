@@ -2941,6 +2941,34 @@ mod tests {
         give(Has::Nobody);
     }
 
+    /// Over a game that is played the card says who has the controller: the
+    /// sticks fly the camera only while it is the camera's.
+    #[cfg(unix)]
+    #[test]
+    fn the_world_says_who_has_the_controller() {
+        use crate::ui::kit::pad::{Has, give, share};
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-controller", None);
+        let shots = frame_shots::out_dir();
+        let _ = std::fs::create_dir_all(&shots);
+        let stood = app.session.camera().eye();
+        share(true);
+        give(Has::Game);
+        h.stick(Key::GamepadLStickUp, 1.0);
+        h.frames(&mut app, 6).unwrap();
+        assert_eq!(app.session.camera().eye(), stood, "the game has it");
+        h.screenshot(&mut app, 2, &shots.join("world-controller-game.png")).unwrap();
+        give(Has::Studio);
+        h.frames(&mut app, 6).unwrap();
+        assert_ne!(app.session.camera().eye(), stood, "the camera has it");
+        h.screenshot(&mut app, 2, &shots.join("world-controller-camera.png")).unwrap();
+        h.stick(Key::GamepadLStickUp, 0.0);
+        h.frames(&mut app, 2).unwrap();
+        share(false);
+        give(Has::Nobody);
+    }
+
     /// Shift+A opens the Add menu and a middle click the pie at the cursor over the
     /// game's picture; Esc closes them.
     #[cfg(unix)]

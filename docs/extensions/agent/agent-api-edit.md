@@ -846,6 +846,7 @@ instead ([debug-menu.md](../debug-menu/debug-menu.md#layout)).
 | `editor.link` | read | `{editor, mode, text?, ttl_ms?}` or `{clear: true}` | `{shown, why?, expires_ms}` |
 | `editor.focus` | act | none | `{focused, why?}` |
 | `editor.pause_menu` | act | none | `{asked}` |
+| `editor.controller` | act | `{editor: true}` or `{editor: false}` | `{editor}` |
 | `editor.marks` | read | `{marks, ttl_ms?}` | `{held, drawn, why?, refused}` |
 
 `editor` is a string. `mode` is `view`, `edit` or `blocked`. Each call
@@ -870,6 +871,15 @@ by accident; this request holds Start down on the first pad for three polls
 the game sees one press. The answer is `{asked: true}` at once; the menu opens on
 the next game tick. It does nothing in a game that is not editor-mode (its Start
 already reaches the guest) and while the game is held at rest.
+
+`editor.controller {editor: true}` takes this machine's controllers from an
+editor-mode game, for the editor's camera to fly with: the pad gate
+(`EditorFlies`, `crates/apps/cli/src/play_cmd/editor.rs`) gives the guest every
+pad at rest, so a stick that was held is let go. It lapses after 3 s
+(`agent_proto::editor::controller::LAPSE`) unless it is asked again, so an
+editor that is gone leaves the game its controller. `{editor: false}` gives
+them back, and a pad counts again once all of it was let go. `input.pad` is not
+a pad of the machine and works all along.
 
 `editor.marks` replaces the mark set for 500 to 10000 ms (default 3000).
 An empty set clears it. Each of the up to 256 entries contains exactly

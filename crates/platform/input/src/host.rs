@@ -238,7 +238,38 @@ fn trigger_to_u8(v: f32, deadzone: f32) -> u8 {
 /// trigger threshold).
 pub const ANALOG_PRESSED: u8 = 30;
 
+/// A controller that goes to and fro between two who read it. To the one it
+/// went to nothing counts until all of it was let go once: the button that
+/// handed it over is no press there, and a stick still over goes nowhere.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct LetGo {
+    waits: bool,
+}
+
+impl LetGo {
+    /// What the one of the two that asks makes of `state`; `mine`: it has the
+    /// controller. All at rest while the other one has it.
+    pub fn pass(&mut self, mine: bool, state: HostPadState) -> HostPadState {
+        self.waits = !mine || self.waits && !state.at_rest();
+        if self.waits { HostPadState::default() } else { state }
+    }
+}
+
 impl HostPadState {
+    /// How far a stick or a trigger nobody touches may be over: a worn one
+    /// does not come back to the middle.
+    const REST: f32 = 0.25;
+
+    /// Nothing on it is pressed or held over.
+    pub fn at_rest(&self) -> bool {
+        let over = |(x, y): (f32, f32)| x.hypot(y) > Self::REST;
+        self.buttons == HostButtons::default()
+            && !over(self.left_stick)
+            && !over(self.right_stick)
+            && self.left_trigger <= Self::REST
+            && self.right_trigger <= Self::REST
+    }
+
     /// An already calibrated Xbox report, for virtual/composite backends.
     /// Round-trips the full signed axis range without a second deadzone.
     pub fn from_gamepad(g: Gamepad) -> Self {

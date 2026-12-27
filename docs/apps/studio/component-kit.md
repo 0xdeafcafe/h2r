@@ -503,6 +503,11 @@ Preview, Model, the clip and the rig, Effect, Material, Picture and Lips.
   reads the controller itself, so while one is being played on this machine
   the controller is the game's; one at rest or paused leaves it to Studio.
   The browser build has none.
+- While a game is played in Studio's window with the Free cam, the controller
+  flies the camera until it is handed over, by Menu (Options, Start), by the
+  View list over the picture or by the command pane
+  ([Input](game-view.md#input)). The card then always shows who has it and
+  which button hands it over (`pad::share`).
 - A stick sends no window event. One at rest is looked at with the frame that
   is drawn every 100 ms anyway, and one that is over draws every frame
   ([redraw](agent-api/agent-api-perf.md#redraw)).
