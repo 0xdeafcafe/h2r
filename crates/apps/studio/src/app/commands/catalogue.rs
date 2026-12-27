@@ -17,12 +17,14 @@ use super::menu_bar::WindowItem;
 use crate::app::asset_maker::New;
 use crate::app::game_setup::{MapMode, SetupAction};
 use crate::app::own_tags::{self, OwnAction};
+use crate::app::picture_actions::Subject;
 use crate::app::shell::Page;
 use crate::app::shortcuts::{self, Command as K};
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, Doc};
 use crate::ui::content_rows::Row;
 use crate::ui::kit::icon::Icon;
+use crate::ui::picture_actions;
 
 /// The menus, in the order the menu bar draws them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -377,6 +379,18 @@ fn new_like(_: &App) -> Action {
     Action::New(New::Like)
 }
 
+fn new_picture_references(_: &App) -> Action {
+    Action::OpenPictureMaker { subject: Subject::Blank, update: false }
+}
+
+fn picture_based_on(_: &App) -> Action {
+    Action::OpenPictureMaker { subject: Subject::Picked, update: false }
+}
+
+fn update_picture(_: &App) -> Action {
+    Action::OpenPictureMaker { subject: Subject::Picked, update: true }
+}
+
 fn new_from_code(_: &App) -> Action {
     Action::New(New::Code)
 }
@@ -512,6 +526,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("import-mesh", M::File, "New", Some(Icon::Mesh), "New scenario from mesh...", "Build a scenario around a GLB, glTF or OBJ mesh", R::Window(W::ImportMesh)),
     def("new-asset", M::File, "New", Some(Icon::Picture), "New picture...", "Create a texture, icon, decal or sprite", R::Window(W::NewAsset)),
     def("new-like", M::File, "New", Some(Icon::Picture), "New picture like another...", "Three to pick from, in the style of one of the game's", R::Act(new_like)),
+    def("new-picture-references", M::File, "New", Some(Icon::Star), picture_actions::NEW, picture_actions::NEW_DOES, R::Act(new_picture_references)),
     def("new-code", M::File, "New", Some(Icon::Script), "New picture or sound from code...", "A script makes it, with a slider for each of its values", R::Act(new_from_code)),
     def("new-material", M::File, "New", Some(Icon::Material), "New material", "Build a material by joining parts", R::Act(new_material)),
     def("new-sound", M::File, "New", Some(Icon::Sound), "New sound", "Cut and mix a sound on tracks", R::Act(new_sound)),
@@ -553,6 +568,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("delete", M::Edit, "Selection", Some(Icon::Delete), "Delete", "Delete the selected placements", R::Command(MenuCommand::Delete)).key(K::Delete),
     def("snap-to-ground", M::Edit, "Selection", Some(Icon::Drop), "Snap to ground", "Put the selection on the surface below it", R::Command(MenuCommand::SnapToGround)).key(K::SnapToGround),
     def("command-bar", M::Edit, "Find", Some(Icon::Search), "Command pane...", "Go to anything, run any command", R::Window(W::CommandBar)).key(K::CommandBar),
+    def("picture-based-on", M::Edit, "Picture", Some(Icon::Star), picture_actions::BASED_ON, picture_actions::BASED_ON_DOES, R::Act(picture_based_on)).when(App::picture_maker_pick_off),
+    def("update-picture", M::Edit, "Picture", Some(Icon::Picture), picture_actions::UPDATE, picture_actions::UPDATE_DOES, R::Act(update_picture)).when(App::picture_maker_pick_off),
     def("allow-growth", M::Edit, "Write rules", None, "Allow growing full blocks", "Let a full block grow past what the map had", R::Command(MenuCommand::AllowGrowth)),
     def("allow-unverified-geometry", M::Edit, "Write rules", Some(Icon::Warning), "Allow unverified geometry writes", "Write geometry no check has passed yet", R::Command(MenuCommand::AllowUnverifiedGeometry)),
     // View: where it looks, and what it shows.
@@ -984,7 +1001,7 @@ mod tests {
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games"]);
         // Every kind `make.kinds` lists is made from New.
         let new = group(Menu::File, "New").unwrap();
-        for id in ["new-like", "new-code", "new-sound-file", "new-model-file", "new-effect", "new-tag", "blockout-materials", "concept-look"] {
+        for id in ["new-like", "new-picture-references", "new-code", "new-sound-file", "new-model-file", "new-effect", "new-tag", "blockout-materials", "concept-look"] {
             assert!(new.contains(&id), "{id}");
         }
         assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "level-colours", "level-picture", "forge", "block-out"]);
@@ -1012,6 +1029,20 @@ mod tests {
             let letter = marked.split_once('&').and_then(|(_, rest)| rest.chars().next()).unwrap().to_ascii_lowercase();
             assert!(letters.insert(letter), "{letter} opens two menus");
         }
+    }
+
+    #[test]
+    fn picture_commands_follow_the_pick() {
+        let mut app = App::new();
+        let new = get("new-picture-references");
+        let based_on = get("picture-based-on");
+        let update = get("update-picture");
+        assert_eq!(action(&app, new), Some(Action::OpenPictureMaker { subject: Subject::Blank, update: false }));
+        assert_eq!(off(&app, based_on).as_deref(), Some("Pick a picture or material first"));
+        assert!(action(&app, update).is_none());
+        app.dispatch(new_material(&app));
+        assert_eq!(action(&app, based_on), Some(Action::OpenPictureMaker { subject: Subject::Picked, update: false }));
+        assert_eq!(action(&app, update), Some(Action::OpenPictureMaker { subject: Subject::Picked, update: true }));
     }
 
     #[test]

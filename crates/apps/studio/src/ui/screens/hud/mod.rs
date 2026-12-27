@@ -385,6 +385,9 @@ impl Hud {
         if Tool::new("hud-delete", Icon::Delete, "Delete", DELETES).key(Bound::Own("Delete")).off(f.fixed()).show(ui) {
             self.desk.copy(cx, f, true);
         }
+        if let Some(piece) = f.piece() {
+            picture::maker(cx, &f.front, piece, false);
+        }
         #[cfg(not(feature = "native"))]
         if matches!(f.front, Front::Package(_)) {
             bar::gap(ui);

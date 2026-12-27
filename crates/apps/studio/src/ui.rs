@@ -11,6 +11,7 @@ pub(crate) mod kit;
 /// guide.
 mod guide;
 mod screens;
+pub(crate) mod picture_actions;
 /// An invented history, for the tests that draw it.
 #[cfg(test)]
 pub(crate) use screens::history::sample as past_sample;
@@ -700,7 +701,7 @@ impl Studio {
             let _t = span("ui.menu");
             self.native_menu_frame(ui, app, &mut actions);
         }
-        interact::files_overlay(ui, app.frame.assistant.keys);
+        interact::files_overlay(ui, app.frame.assistant.keys, screens::maker::takes_references(app));
         // The game asked to the front: Here shows the game's picture.
         if std::mem::take(&mut app.preview.focus_game) {
             self.play.focus_level_game(app);
