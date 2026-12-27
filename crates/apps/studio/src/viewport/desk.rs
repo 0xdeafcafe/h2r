@@ -13,12 +13,13 @@ use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
 use crate::app::level_tab::LevelTab;
+use crate::app::encounters::EncountersTool;
 use crate::app::lighting::Editor;
 use crate::app::log::Log;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
-    building::BuildingTool, cinematics::CinematicsTool, encounters::EncountersTool, game_setup::GameSetup,
+    building::BuildingTool, cinematics::CinematicsTool, game_setup::GameSetup,
     map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures,
 };
@@ -84,7 +85,6 @@ pub(crate) struct Desk<'a> {
     /// BSP surgery's settings and its picked instance.
     #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
-    #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
@@ -242,7 +242,6 @@ pub(crate) struct DeskMut<'a> {
     /// BSP surgery's settings and its picked instance.
     #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
-    #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
@@ -305,7 +304,6 @@ impl DeskMut<'_> {
             modeling: self.modeling,
             #[cfg(feature = "native")]
             surgery: self.surgery,
-            #[cfg(feature = "native")]
             encounters: self.encounters,
             #[cfg(feature = "native")]
             cinematics: self.cinematics,

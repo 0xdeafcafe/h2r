@@ -4,7 +4,9 @@
 //!
 //! To add one, implement [`Hand`], add it to [`all`] and give it a key in
 //! `app::shortcuts::TABLE` with `Command::Take`. The strip shows the tools
-//! of [`all`] alone, so one that is not written is not a dead button.
+//! of [`all`] alone, so one that is not written is not a dead button. In the
+//! browser [`Away`] stands in for each that is native alone: it is off, and
+//! `App::world_tool_off` says why.
 
 use crate::app::App;
 use crate::app::world_tool::WorldTool;
@@ -87,7 +89,7 @@ pub(crate) trait Hand {
 pub(super) fn all() -> Vec<Box<dyn Hand>> {
     use super::{arrange, place};
     #[cfg(feature = "native")]
-    use super::{building, events, squads};
+    use super::{building, events};
     let mut all: Vec<Box<dyn Hand>> = Vec::new();
     for tool in arrange::all() {
         all.push(Box::new(tool));
@@ -101,13 +103,64 @@ pub(super) fn all() -> Vec<Box<dyn Hand>> {
     all.push(Box::new(super::water::Water::default()));
     all.push(Box::new(super::sky::Sky::default()));
     all.push(Box::new(super::light::Light::default()));
-    // The rest work on what the browser does not have.
+    all.push(Box::new(super::squads::Squads::default()));
     #[cfg(feature = "native")]
     {
         all.push(Box::new(building::Building::default()));
         all.push(Box::new(super::geometry::Geometry::default()));
-        all.push(Box::new(squads::Squads::default()));
         all.push(Box::new(events::Events::default()));
     }
+    #[cfg(not(feature = "native"))]
+    for away in AWAY {
+        all.push(Box::new(away));
+    }
     all
+}
+
+/// A tool the browser does not have, as its button says it.
+#[cfg(any(test, not(feature = "native")))]
+#[derive(Clone, Copy)]
+pub(super) struct Away {
+    tool: WorldTool,
+    icon: Icon,
+    name: &'static str,
+    does: &'static str,
+}
+
+/// The words are the native tools' own (`tests::the_browser_names_the_tools_it_lacks`).
+#[cfg(any(test, not(feature = "native")))]
+pub(super) const AWAY: [Away; 4] = [
+    Away { tool: WorldTool::Path, icon: Icon::Path, name: "Path", does: "Lays things out along a line you draw on the ground" },
+    Away { tool: WorldTool::Geometry, icon: Icon::Mesh, name: "Geometry", does: "Reshapes the level's own surface, and what players walk into with it" },
+    Away { tool: WorldTool::Building, icon: Icon::Building, name: "Building", does: "Makes whole buildings, pulls them into shape and stands them in the level" },
+    Away {
+        tool: WorldTool::Event,
+        icon: Icon::Event,
+        name: "Event",
+        does: "Makes something happen in a match: when a player enters an area, a squad spawns",
+    },
+];
+
+#[cfg(any(test, not(feature = "native")))]
+impl Hand for Away {
+    fn tool(&self) -> WorldTool {
+        self.tool
+    }
+
+    fn icon(&self) -> Icon {
+        self.icon
+    }
+
+    fn name(&self) -> &'static str {
+        self.name
+    }
+
+    fn does(&self) -> &'static str {
+        self.does
+    }
+
+    /// It is never in hand.
+    fn status(&self, _app: &App) -> Status {
+        Status { hint: format!("{} is not in the browser.", self.name), cells: Vec::new() }
+    }
 }

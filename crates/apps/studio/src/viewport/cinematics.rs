@@ -19,6 +19,8 @@ use dear_imgui_rs::{MouseButton, Ui};
 use hs::cinematic::Timeline;
 use hs::cinematic::level::CameraPoint;
 use scenario_edit::geometry::{self, Camera, Vec3};
+
+pub use super::gizmo_look::matrix;
 use ::workspace::cinematic::Cinematic;
 
 use super::desk::Desk;
@@ -33,16 +35,6 @@ use crate::theme;
 
 /// How far a point's look line reaches, world units.
 pub const LOOK: f32 = 0.6;
-
-/// A column-major model matrix whose columns are the point's forward,
-/// left and up axes, then its position: the gizmo's view of it.
-pub fn matrix(position: Vec3, orientation: Vec3) -> [f32; 16] {
-    let [f, l, u] = geometry::rotation(orientation);
-    let p = position;
-    [
-        f[0], f[1], f[2], 0.0, l[0], l[1], l[2], 0.0, u[0], u[1], u[2], 0.0, p[0], p[1], p[2], 1.0,
-    ]
-}
 
 /// The point the gizmo's matrix gives one that was at `position` and
 /// `orientation`: a turn changes only the orientation, anything else only

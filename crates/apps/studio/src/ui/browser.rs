@@ -12,7 +12,7 @@ use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::shell::{CloseBatch, LinkPage, Page};
 use crate::app::shortcuts::{self, Command, Context};
 use crate::app::world_tool::WorldTool;
-use crate::app::{Action, App, NavAction};
+use crate::app::{Action, App, EncounterAction, NavAction};
 use crate::theme;
 use crate::viewport::edit_picture::EditPicture;
 use crate::viewport::modal::{Axis, Kind};
@@ -248,7 +248,9 @@ impl Studio {
                     if ended {
                         continue;
                     }
-                    if !app.world_tool().arranges() {
+                    if app.desk().encounter_in_hand().is_some() {
+                        actions.push(Action::Encounter(EncounterAction::Select(None)));
+                    } else if !app.world_tool().arranges() {
                         let _ = app.take_world_tool(WorldTool::Select);
                     } else {
                         actions.push(Action::Select(None));
@@ -258,7 +260,10 @@ impl Studio {
                 Command::Frame => actions.push(Action::FocusSelected),
                 Command::FrameAll => actions.push(Action::FrameAll),
                 Command::Duplicate if app.session.selected().is_some() => actions.push(Action::Duplicate),
-                Command::Delete => actions.push(Action::Delete),
+                Command::Delete => actions.push(match app.desk().encounter_in_hand() {
+                    Some(target) => Action::Encounter(EncounterAction::Remove(target)),
+                    None => Action::Delete,
+                }),
                 Command::SnapToGround => actions.push(snap_to_ground_action(app)),
                 _ => {}
             }
@@ -266,10 +271,14 @@ impl Studio {
     }
 }
 
-/// What End and the bar's Drop do: the native window's also rest a squad's
-/// place on the ground, which the browser does not have.
-pub(crate) fn snap_to_ground_action(_app: &App) -> Action {
-    Action::SnapToGround { align: None }
+/// What End and the bar's Drop do: the picked member or firing point of the
+/// Squad tool rests on the ground, else the selected placements do.
+pub(crate) fn snap_to_ground_action(app: &App) -> Action {
+    use scenario_edit::encounters::Target;
+    match app.desk().encounter_in_hand() {
+        Some(target @ (Target::Start(..) | Target::Position(..))) => Action::Encounter(EncounterAction::Ground(target)),
+        _ => Action::SnapToGround { align: None },
+    }
 }
 
 /// Back or forward along the chain: its links, else the tags walked.

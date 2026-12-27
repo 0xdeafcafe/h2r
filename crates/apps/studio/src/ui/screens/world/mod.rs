@@ -33,7 +33,6 @@ pub(in crate::ui) mod pieces;
 mod place;
 mod properties;
 mod sky;
-#[cfg(feature = "native")]
 mod squads;
 #[cfg(feature = "native")]
 mod structures;

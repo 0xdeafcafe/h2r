@@ -38,6 +38,8 @@ mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
+pub mod encounters;
+pub mod encounters_live;
 pub mod environment;
 pub mod environment_undo;
 pub mod field_addr;
@@ -157,6 +159,7 @@ pub mod map_pack {
     }
 }
 
+pub use encounters::{EncounterAction, EncountersTool};
 use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
@@ -211,6 +214,7 @@ pub enum Action {
     Structure(tag_structure::Command),
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
+    Encounter(EncounterAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
     Navigate(NavAction),
@@ -279,6 +283,8 @@ pub struct App {
     pub water: water::Water,
     /// Light.
     pub lighting_tool: lighting::Editor,
+    /// Squad.
+    pub encounters: EncountersTool,
     /// The level's light, air and water of its own.
     pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
@@ -329,6 +335,7 @@ impl App {
             terrain: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
+            encounters: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
@@ -583,6 +590,7 @@ impl App {
                 }
             }
             Action::Material(action) => self.run_material(action),
+            Action::Encounter(action) => self.run_encounter(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
@@ -647,6 +655,7 @@ impl App {
             terrain: &self.terrain,
             water: &self.water,
             lighting_tool: &self.lighting_tool,
+            encounters: &self.encounters,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
         }
@@ -670,6 +679,7 @@ impl App {
             terrain: &mut self.terrain,
             water: &mut self.water,
             lighting_tool: &mut self.lighting_tool,
+            encounters: &self.encounters,
             tool_options: &mut self.tool_options,
             level_tab,
             store: Box::new(store),

@@ -285,9 +285,13 @@ impl App {
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Light => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Light | WorldTool::Squad => (!self.session.is_open()).then(|| "Open a level first".into()),
             WorldTool::Water => self.water_off(),
-            _ => Some("This tool is not in the browser yet".into()),
+            WorldTool::Path => Some("Not in the browser yet".into()),
+            WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
+            WorldTool::Geometry => Some("Not in the browser: the page reads the shape of the level's surface, not the data an edit of it writes".into()),
+            WorldTool::Event => Some("Not in the browser: an event is a line of a game type's script, which the page does not open".into()),
+            _ => Some("Not in the browser".into()),
         }
     }
 

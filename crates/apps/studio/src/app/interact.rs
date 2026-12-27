@@ -1711,11 +1711,6 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
-                #[cfg(not(feature = "native"))]
-                if &t.group.0 == b"char" {
-                    return Err("squads are placed in h2studio".into());
-                }
-                #[cfg(feature = "native")]
                 if &t.group.0 == b"char" {
                     if let Some(why) = self.squad_growth_off() {
                         return Err(why);
@@ -1832,7 +1827,6 @@ impl App {
                 let t = asset_tag(&self.tags, asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
-                #[cfg(feature = "native")]
                 if &group.0 == b"char" {
                     let character = Some(t.name.clone());
                     // It faces the camera.

@@ -12,12 +12,14 @@ use super::desk::Desk;
 use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
-use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, light_tool, picture_marks, pool_tool, terrain_tool, water_tool};
+use super::{GizmoAt, GizmoSurface, Gpu, Over, Snap, StageAction, ViewportView, daylight, encounters, light_tool, picture_marks, pool_tool, terrain_tool, water_tool};
 
 /// What the tools keep between frames.
 #[derive(Default)]
 pub(crate) struct ToolView {
     daylight: daylight::Daylight,
+    /// The Squad tool's press ([`encounters`]).
+    pub(crate) squad: encounters::SquadInput,
 }
 
 impl ToolView {
@@ -37,6 +39,7 @@ impl ToolView {
     pub(super) fn world(&self, desk: &Desk<'_>, _frame: usize, marks: &mut Marks) {
         water_tool::world(desk, marks);
         terrain_tool::world(desk, marks);
+        encounters::world(desk, marks);
     }
 }
 
@@ -56,7 +59,9 @@ pub(super) fn focus(_desk: &Desk<'_>, _focus: &mut picture_marks::Focus) {}
 
 pub(super) fn begin(_ui: &Ui, _stage: &dyn Stage, _over: &Over<'_>, _actions: &mut Vec<StageAction>) {}
 
-pub(super) fn under(_ui: &Ui, _desk: &Desk<'_>, _over: &Over<'_>) {}
+pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
+    encounters::overlay(ui, desk, over.camera, over.rect(), over.by_game);
+}
 
 pub(super) fn setup_pick(_ui: &Ui, _desk: &Desk<'_>, _over: &Over<'_>, _live: bool, _actions: &mut Vec<StageAction>) -> bool {
     false
@@ -119,7 +124,16 @@ impl ViewportView {
         }
         // Ground and Paint draw on the level's height sheet
         // (viewport/terrain_tool.rs).
-        terrain_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size)
+        if terrain_tool::input(ui, &mut stage.desk_mut(), pointer, press, free, size) {
+            return true;
+        }
+        // The Squad tool (viewport/encounters.rs).
+        let on = !self.tool_armed() && stage.desk().encounters_open();
+        if !on {
+            self.tools.squad.put_away();
+            return false;
+        }
+        encounters::input(&mut self.tools.squad, stage, pointer, Press { double, ..press }, free, size)
     }
 
     pub(super) fn geometry_takes(
@@ -145,7 +159,10 @@ impl ViewportView {
         proj: &[f32; 16],
     ) -> Option<(bool, bool)> {
         // The Light tool's placement.
-        self.lighting_gizmo(ui, stage, origin, size, view, proj)
+        if let Some(used) = self.lighting_gizmo(ui, stage, origin, size, view, proj) {
+            return Some(used);
+        }
+        self.encounter_gizmo(ui, stage, origin, size, view, proj)
     }
 
     #[allow(clippy::too_many_arguments)]

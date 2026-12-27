@@ -9,10 +9,10 @@ use scenario_edit::nav_view::NavPick;
 use scenario_edit::session::{SlideOffsets, SlideOpts};
 use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 
-use crate::app::{Action, App, Refused};
+use crate::app::{Action, App, EncounterAction, Refused};
 #[cfg(feature = "native")]
 use crate::app::{
-    CinematicAction, EncounterAction, EventAction,
+    CinematicAction, EventAction,
     bsp_areas::AreaAction,
     bsp_edit::BspAction,
     interact::{Payload, Target},
@@ -65,7 +65,6 @@ pub enum StageAction {
     LeaveGeometry,
 
     // The tools with documents of their own.
-    #[cfg(feature = "native")]
     Encounter(EncounterAction),
     #[cfg(feature = "native")]
     Event(EventAction),
@@ -109,7 +108,6 @@ impl From<StageAction> for Action {
             S::Area(action) => Self::Area(action),
             #[cfg(feature = "native")]
             S::LeaveGeometry => Self::LeaveGeometry,
-            #[cfg(feature = "native")]
             S::Encounter(action) => Self::Encounter(action),
             #[cfg(feature = "native")]
             S::Event(action) => Self::Event(action),

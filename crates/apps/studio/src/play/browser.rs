@@ -38,7 +38,7 @@ pub mod light_tools {
 #[derive(Debug, Default)]
 pub struct Bridge {
     /// The game that is paired: none.
-    pub published: Option<()>,
+    pub published: Option<serde_json::Value>,
     pub light_tools: light_tools::LightTools,
     pub engine: engine::Engine,
     pub environment: crate::app::environment::EnvState,

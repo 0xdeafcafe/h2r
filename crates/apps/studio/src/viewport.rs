@@ -48,7 +48,6 @@ mod level_tools;
 pub(crate) mod blockout;
 #[cfg(feature = "native")]
 pub(crate) mod blockout_textured;
-#[cfg(feature = "native")]
 pub(crate) mod brush;
 #[cfg(feature = "native")]
 pub(crate) mod bsp_area;
@@ -66,7 +65,6 @@ pub(crate) mod camera_track;
 pub(crate) mod cinematics;
 #[cfg(feature = "native")]
 mod decals;
-#[cfg(feature = "native")]
 pub(crate) mod encounters;
 #[cfg(feature = "native")]
 pub(crate) mod event_tool;
@@ -94,7 +92,6 @@ pub(crate) mod place_tools;
 pub(crate) mod playtest;
 #[cfg(feature = "native")]
 pub(crate) mod readiness;
-#[cfg(feature = "native")]
 pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;

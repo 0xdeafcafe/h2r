@@ -62,6 +62,7 @@ impl App {
         self.level = super::next_level();
         self.highlighted.clear();
         self.lighting_tool = Default::default();
+        self.encounters = Default::default();
         self.sync_tags();
         self.push_tag_patches();
         self.hold_level();
@@ -74,6 +75,7 @@ impl App {
         self.level = super::next_level();
         self.highlighted.clear();
         self.lighting_tool = Default::default();
+        self.encounters = Default::default();
         self.sync_tags();
         self.drop_level();
     }
@@ -103,6 +105,7 @@ impl App {
         self.map = None;
         self.highlighted.clear();
         self.lighting_tool = Default::default();
+        self.encounters = Default::default();
         self.recent.clear();
         self.edits = Edits::default();
         self.nav = Default::default();

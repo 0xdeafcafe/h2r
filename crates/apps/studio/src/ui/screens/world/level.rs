@@ -5,7 +5,6 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
-#[cfg(feature = "native")]
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
@@ -23,9 +22,7 @@ use crate::app::shortcuts::Command;
 #[cfg(feature = "native")]
 use crate::app::standing::{Stage, StandAction};
 use crate::app::world_tool::{self, WorldTool};
-#[cfg(feature = "native")]
-use crate::app::EncounterAction;
-use crate::app::{Action, App, tag_api};
+use crate::app::{Action, App, EncounterAction, tag_api};
 use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
@@ -108,7 +105,6 @@ enum Did {
     Water(String),
     BuiltIn(String),
     Take(WorldTool),
-    #[cfg(feature = "native")]
     Squad(usize),
     #[cfg(feature = "native")]
     Brush(String),
@@ -514,7 +510,6 @@ impl Tree<'_> {
         }
     }
 
-    #[cfg(feature = "native")]
     fn squads(&mut self, app: &App) {
         let ui = self.ui;
         let Some(state) = app.session.encounters() else { return };
@@ -613,8 +608,8 @@ impl Tree<'_> {
         if self.finding() {
             return;
         }
-        let does = "Not in the browser: the tools that read and change them need files the page has not got";
-        Row::new("level-left-out", "Squads and block-outs").icon(Icon::Info).note("not in the browser").tree(1, None).dim(true).does(does).show(self.ui);
+        let does = "Not in the browser: a block-out is made of files in a package, which the page does not open";
+        Row::new("level-left-out", "Block-outs").icon(Icon::Info).note("not in the browser").tree(1, None).dim(true).does(does).show(self.ui);
     }
 
     /// What the bots' ground is built from, and the build of it.
@@ -869,11 +864,9 @@ impl Level {
             tree.placements(app, cx.actions, kind);
         }
         tree.volumes(app, cx.actions);
+        tree.squads(app);
         #[cfg(feature = "native")]
-        {
-            tree.squads(app);
-            tree.brushes(app);
-        }
+        tree.brushes(app);
         tree.goals(app, cx.actions);
         #[cfg(not(feature = "native"))]
         tree.left_out();
@@ -936,7 +929,6 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
         Did::Take(tool) => {
             take(app, tool);
         }
-        #[cfg(feature = "native")]
         Did::Squad(i) => {
             if take(app, WorldTool::Squad) {
                 cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));
