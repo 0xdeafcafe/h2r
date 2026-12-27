@@ -1,15 +1,18 @@
 //! Every HUD there is to look at: those of the map shown, by who uses them,
 //! then the other maps and the packages, whose HUDs the page opens beside the
-//! level (docs/apps/studio/design/hud-ui.md, "Which HUD").
+//! level (docs/apps/studio/design/hud-ui.md, "Which HUD"). The browser has
+//! one map open, and lists its HUDs.
 
 use std::collections::BTreeMap;
 
 use dear_imgui_rs::{StyleVar, Ui};
+#[cfg(feature = "native")]
 use editor_core::map_groups::MapGroup;
 use map::{FourCC, TagId};
 
+#[cfg(feature = "native")]
 use crate::app::assets::NewTagScope;
-use crate::app::{Action, App, Doc};
+use crate::app::{Action, App};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback;
 use crate::ui::kit::field::search;
@@ -37,6 +40,7 @@ struct Entry {
 }
 
 /// What a press on a map or a package opens.
+#[cfg(feature = "native")]
 struct Other {
     id: String,
     words: String,
@@ -80,6 +84,7 @@ fn entries(app: &App) -> Vec<Entry> {
 }
 
 /// The maps of the disc and the packages, but for the level that is open.
+#[cfg(feature = "native")]
 fn others(app: &App) -> Vec<Other> {
     let own = app.hud.own().and(app.hud.opened.as_deref());
     let level = app.loaded_map();
@@ -145,9 +150,11 @@ impl Huds {
             }
             let area = [room[0], 5.0 * size::ROW];
             if self.typed.trim().is_empty() {
-                feedback::empty(ui, "huds-none", Icon::Picture, "There is no HUD to show", "Open a level, a disc or a folder of maps", None, area);
+                let hint = if cfg!(feature = "native") { "Open a level, a disc or a folder of maps" } else { "Open a map on Home. A HUD of a package needs none" };
+                feedback::empty(ui, "huds-none", Icon::Picture, "There is no HUD to show", hint, None, area);
             } else {
-                feedback::empty(ui, "huds-find-none", Icon::Search, "Nothing by that name", "Search for part of the name of a HUD, a map or a package", None, area);
+                let hint = if cfg!(feature = "native") { "Search for part of the name of a HUD, a map or a package" } else { "Search for part of the name of a HUD" };
+                feedback::empty(ui, "huds-find-none", Icon::Search, "Nothing by that name", hint, None, area);
             }
         });
     }
@@ -184,6 +191,7 @@ impl Huds {
 
     /// The other maps and the packages, `first` when there is no HUD to list
     /// before them. How many are listed.
+    #[cfg(feature = "native")]
     fn elsewhere(&mut self, cx: &mut Cx<'_, '_>, first: bool) -> usize {
         let ui = cx.ui;
         let mut shown = 0;
@@ -193,7 +201,7 @@ impl Huds {
             shown += 1;
             let does = "Closes the map shown here, and shows the HUD of the level that is open";
             if Row::new("huds-level", &format!("Back to {level}")).icon(Icon::Back).tree(0, None).does(does).show(ui).clicked {
-                cx.actions.extend([Action::CloseDoc(Doc::Hud), Action::OpenPage("hud".into())]);
+                super::to_level(cx);
             }
         }
         let all = others(cx.app);
@@ -216,7 +224,20 @@ impl Huds {
     }
 }
 
+/// Copies the HUD shown to a tag of the visitor's own.
+#[cfg(not(feature = "native"))]
+fn new_tag(cx: &mut Cx<'_, '_>) {
+    let shown = cx.app.hud.follows.as_ref().map(|f| f.name.clone());
+    let off = shown.is_none().then_some("Pick a HUD first: a new one starts as a copy of it");
+    if Tool::new("huds-new", Icon::Add, "New HUD tag", "Copies the HUD shown to a name of your own, in the package saves go to").off(off).show(cx.ui)
+        && let Some(name) = shown
+    {
+        crate::ui::bring::open(cx.app, &format!("nhdt:{name}"), true);
+    }
+}
+
 /// Starts a HUD tag of the user's own for the map shown.
+#[cfg(feature = "native")]
 fn new_tag(cx: &mut Cx<'_, '_>) {
     let own = cx.app.hud.own().is_some();
     let of_own = cx.app.hud.session.as_mut().filter(|_| own).map(|s| s.map_mut().header().name.clone());
@@ -226,6 +247,17 @@ fn new_tag(cx: &mut Cx<'_, '_>) {
         && let Some(map) = map
     {
         crate::ui::new_tag::open(cx.app, NewTagScope::Hud(map));
+    }
+}
+
+/// Another map is opened in place of this one, not beside it.
+#[cfg(not(feature = "native"))]
+impl Huds {
+    fn elsewhere(&mut self, cx: &mut Cx<'_, '_>, none: bool) -> usize {
+        if !none && self.typed.trim().is_empty() {
+            crate::ui::screens::parts::words_in(cx.ui, "The HUDs of another map show once it is open");
+        }
+        0
     }
 }
 

@@ -270,7 +270,19 @@ pub mod sky_shelf;
 pub mod terrain;
 pub mod texture_editor;
 pub mod textures;
-/// The game's menus and ours.
+/// The game's menus and ours, its HUDs and those packages draw.
+#[cfg(feature = "web-screens")]
+pub mod hud;
+#[cfg(feature = "web-screens")]
+pub mod hud_doc;
+#[cfg(feature = "web-screens")]
+pub mod hud_kit;
+#[cfg(feature = "web-screens")]
+pub mod package_hud;
+#[cfg(feature = "web-screens")]
+pub mod pieces;
+#[cfg(feature = "web-screens")]
+pub mod shapes;
 #[cfg(feature = "web-screens")]
 pub mod ui_screens;
 pub mod water;
@@ -368,6 +380,8 @@ pub(crate) use navigation::SelectionRevision;
 pub use scripts::{ScriptAction, ScriptsTool};
 pub use shell::Doc;
 pub use tag_doc::{BlockEdit, BlockOp, TagAction, TagDoc, TagWrite};
+#[cfg(feature = "web-screens")]
+pub use hud::HudTool;
 #[cfg(feature = "web-screens")]
 pub use ui_screens::Pick;
 pub use working_package::EditChoice;
@@ -479,6 +493,27 @@ pub enum Action {
     /// Select or edit a piece of the screen shown, revert, save.
     #[cfg(feature = "web-screens")]
     UiEdit(ui_screens::edit::EditAction),
+    /// Show and edit a HUD of the open map.
+    #[cfg(feature = "web-screens")]
+    HudPick(map::TagId),
+    /// Draw a HUD with the one edited, or stop.
+    #[cfg(feature = "web-screens")]
+    HudWith(map::TagId, bool),
+    #[cfg(feature = "web-screens")]
+    HudSelect(Option<hud_edit::WidgetKey>),
+    /// Set fields of a widget as one step, by its label. Steps with the same
+    /// number are one.
+    #[cfg(feature = "web-screens")]
+    HudPut(hud_edit::WidgetKey, Vec<(&'static str, hud_edit::Value)>, String, Option<u64>),
+    /// Put a widget back as its map has it.
+    #[cfg(feature = "web-screens")]
+    HudPutBack(hud_edit::WidgetKey),
+    /// Change the HUD of a package.
+    #[cfg(feature = "web-screens")]
+    PackageHud(String, package_hud::PackageHudAction),
+    /// What the HUD is drawn at.
+    #[cfg(feature = "web-screens")]
+    HudState(Box<hud_edit::HudState>),
     /// Save what is changed of the tags into the package saves go to.
     Save,
     /// Save every open edit.
@@ -593,6 +628,20 @@ pub struct App {
     pub game_setup: game_setup::GameSetup,
     #[cfg(feature = "web-screens")]
     pub ui_screens: ui_screens::UiScreens,
+    #[cfg(feature = "web-screens")]
+    pub hud: HudTool,
+    /// The picture of the HUD or the menu in front.
+    #[cfg(feature = "web-screens")]
+    pub board: pieces::Board,
+    #[cfg(feature = "web-screens")]
+    pub shapes: shapes::Shapes,
+    #[cfg(feature = "web-screens")]
+    pub package_huds: package_hud::PackageHuds,
+    #[cfg(feature = "web-screens")]
+    kit_fonts: hud_kit::KitFonts,
+    /// What of them was in front in the last frame.
+    #[cfg(feature = "web-screens")]
+    flat_seen: Option<pieces::Front>,
     /// The level's light, air and water of its own.
     pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
@@ -773,6 +822,18 @@ impl App {
             tables: Default::default(),
             #[cfg(feature = "web-screens")]
             ui_screens: Default::default(),
+            #[cfg(feature = "web-screens")]
+            hud: Default::default(),
+            #[cfg(feature = "web-screens")]
+            board: Default::default(),
+            #[cfg(feature = "web-screens")]
+            shapes: Default::default(),
+            #[cfg(feature = "web-screens")]
+            package_huds: Default::default(),
+            #[cfg(feature = "web-screens")]
+            kit_fonts: Default::default(),
+            #[cfg(feature = "web-screens")]
+            flat_seen: None,
             tag_homes: Default::default(),
             nav: Default::default(),
             doc_trail: Default::default(),
@@ -835,6 +896,9 @@ impl App {
         }
         if self.screens_in_front() {
             return self.screens_can();
+        }
+        if self.front_page() == shell::Page::Doc(Doc::Hud) {
+            return self.hud_steps();
         }
         if let Some(doc) = self.picture_in_front() {
             return self.picture_can(doc);
@@ -1049,6 +1113,7 @@ impl App {
             }
             Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
             Action::Undo | Action::Redo if self.screens_in_front() => self.step_screens(action == Action::Undo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Doc(Doc::Hud) => self.step_hud(action == Action::Undo),
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
                 self.run_cinematic(CinematicAction::Undo { redo: action == Action::Redo });
             }
@@ -1202,6 +1267,8 @@ impl App {
             Action::Save if self.screens_save() => self.save_shown_screen(),
             #[cfg(feature = "web-screens")]
             Action::UiPick(_) | Action::UiBrowse(_) | Action::UiPress(_) | Action::UiExport | Action::UiEdit(_) => self.run_screens(action),
+            #[cfg(feature = "web-screens")]
+            Action::HudPick(_) | Action::HudWith(..) | Action::HudSelect(_) | Action::HudPut(..) | Action::HudPutBack(_) | Action::PackageHud(..) | Action::HudState(_) => self.run_hud(action),
             Action::Save => {
                 if let Err(why) = self.save_open_map() {
                     self.error(why);
@@ -1238,6 +1305,9 @@ impl App {
         }
         if doc == Doc::Ui {
             return self.step_screens(undo);
+        }
+        if doc == Doc::Hud {
+            return self.step_hud(undo);
         }
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);

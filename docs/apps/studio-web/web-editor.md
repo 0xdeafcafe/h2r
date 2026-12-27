@@ -163,8 +163,8 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 
 | Part | Where |
 |---|---|
-| the switch: feature `web-screens` of `studio`, which `studio-web`'s `screens` turns on by default | `crates/apps/studio/Cargo.toml`. Without it the page builds, and the menu item says why it is off (`App::screens_off`) |
-| the crates it adds | `game-core`, and `game-forge` and `game-theater` for the screens they register. Not `boot`, and not the crate `game` |
+| the switch: feature `web-screens` of `studio`, which `studio-web`'s `screens` turns on by default | `crates/apps/studio/Cargo.toml`. Without it the page builds, and the menu items of the screens and the HUDs say why they are off (`App::screens_off`) |
+| the crates it adds | `game-core`, `game-forge` and `game-theater` for the screens they register, and `hud-edit` and `hud-kit` for the HUDs. Not `boot`, and not the crate `game` |
 | the kit and the disc, by the native names | `app/browser/screen_kit.rs` for `app/screen_kit.rs`. Every call into the kit goes through these two |
 | `design.yaml`, the screens' and settings' files, and our pictures | in the module (`crates/apps/studio-web/build.rs`, `studio::web::bring_ui`). The pictures lie at `/ui/art` of the page's files, which is not kept |
 | the game's fonts and maps | read on demand (`ui_kit::preview::Files`, by `OnPage`) |
@@ -174,6 +174,25 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 - With no map open, ours are drawn with the kit's stand-ins and the game's are not listed.
 - A changed screen of ours is kept at `/data/ui/content/ui/screens/<name>.yaml`, and Export downloads that file beside the picture, for a checkout.
 - 128 small pictures are kept, about 40 MiB.
+
+## HUDs
+
+**Tools > HUD** is the native page ([hud-ui.md](../studio/design/hud-ui.md)): the open map's HUDs, the packages' HUDs, and the pieces of a menu, picked and moved on the picture.
+
+| What | Its edits |
+|---|---|
+| a HUD of the open map (`nhdt`), and one of the game's screens (`wgit`) | the tag's own: its tab, Undo and Save are those of any tag ([Saving](#saving)) |
+| a HUD of a package ick comes with | kept at `/data/ui/content/<package>/huds/<name>.hud.yaml` as it is made. **Download** gives that file, for a checkout. One put back as ick has it is not kept |
+| a screen of ours | kept as [UI screens](#ui-screens) says |
+
+| Part | Where |
+|---|---|
+| the packages' HUD files | `crates/apps/studio/src/app/hud_kit.rs`: `hud_kit::data::BUILTIN` with the kept files over it |
+| the fonts | `HudSession::open_with` takes them (`hud_edit::render::Fonts::from_files`), read on demand |
+| pictures of a map's HUD | read on demand through `HudTool::read`. The picture of before stays until the bytes are there, and what was made of missing ones is let go (`HudSession::forget_read`) |
+| the page's own commands | `crates/apps/studio/src/app/browser/ui_page.rs` |
+
+A HUD of another map is shown once that map is the open one. The page has no map of its own beside it (`crates/apps/studio/src/app/hud_own.rs` is native).
 
 ## Saving
 
@@ -326,8 +345,8 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A sky and its clouds put in a map, and other clouds for a level the game gives some | both are tags that `h2studio` puts in the map as it builds one | the Skybox makes the sky, with pieces of every level's sky on your disc, and gives a level clouds with depth. This browser keeps them for `h2studio` to build |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
-| HUD editor | its page, which moves the pieces of a menu too, is native; `hud-edit` itself builds for wasm32 | the HUD's tags, and one of the game's screens as its tag |
 | The scene behind a menu, new screen tags and the sheet of every screen | the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map | [UI Screens](#ui-screens) shows each screen as it moves, and Export downloads the one that is picked |
+| A HUD beside the game's own picture of it | the picture and the state come from a game `h2studio` is paired with | [the HUD page](#huds) draws it at any state that is set, and Before shows it without the edits |
 | Playlists and Modeling tools | their panels are native, and some keep their work in files | their tags |
 | Skulls and Campaigns | their pages are native ([game-setup.md](../studio/game-setup.md)) | none |
 | Every map's tags at once | the Index is built from the extracted tag library | the open map's tags |

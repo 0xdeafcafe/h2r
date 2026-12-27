@@ -7,21 +7,20 @@
 
 use std::sync::Arc;
 
-use boot::ui_kit::preview::{RetailField, retail_field};
-use boot::ui_kit::view::{Kind as Drawn, View, Widget};
 use hud_edit::layout::offset_keys;
 use hud_edit::render::Picture as HudPicture;
 use hud_edit::shapes::Anchor;
 use hud_edit::{Hud, Value, WidgetKey, WidgetKind};
-use serde_json::{Value as Json, json};
 
-use super::bench_stage::StageView;
 use super::graph::Address;
 use super::map_pack::Picture;
+use super::package_hud::PackageHudAction;
+use super::screen_kit::ui_kit::preview::{RetailField, retail_field};
+use super::screen_kit::ui_kit::view::{Kind as Drawn, View, Widget};
+use super::shell::Doc;
 use super::ui_screens::edit::EditAction;
 use super::ui_screens::edit::retail::PANE;
-use super::package_hud::PackageHudAction;
-use super::{Action, App, Pick};
+use super::{Action, App, Pick, frame};
 
 /// The size both are laid out at.
 pub const SIZE: [f32; 2] = [640.0, 480.0];
@@ -323,6 +322,16 @@ impl App {
         }
     }
 
+    /// `front` is not drawn as it is now yet: it is read from the disc.
+    pub fn flat_reads(&self, front: &Front) -> bool {
+        match front {
+            Front::Hud(_) => self.hud.reading(),
+            Front::Menu(_) => self.ui_screens.waiting() || self.ui_screens.reading(),
+            Front::Ours(_) => self.ui_screens.waiting(),
+            Front::Package(_) | Front::Parts => false,
+        }
+    }
+
     /// What `front` is made of, the last on top. Nothing while it is not
     /// drawn.
     pub fn pieces(&mut self, front: &Front) -> Option<Arc<Vec<Piece>>> {
@@ -346,6 +355,10 @@ impl App {
 
     fn hud_pieces(&mut self) -> Option<Vec<Piece>> {
         let was = self.hud.was().cloned();
+        // What is changed is not known yet.
+        if self.hud.reading() {
+            return None;
+        }
         let now = self.hud.session.as_ref()?.hud()?.clone();
         Some(of_hud(&self.hud.shot()?.picture, &now, was.as_ref()))
     }
@@ -432,69 +445,24 @@ impl App {
         self.ui_screens.shot().map(|s| s.findings.iter().map(found).collect()).unwrap_or_default()
     }
 
-    /// Ask the game for another picture.
-    pub fn board_again(&mut self) {
-        self.board.taken = None;
-        self.bench_stage.stale();
-    }
-
-    /// Ask the game for the picture the board shows, until it is there.
-    /// Once a frame.
-    pub(crate) fn board_service(&mut self, api: &mut crate::api::Api) {
-        let view = match self.board.show {
-            Show::Game => StageView::Game,
-            Show::Difference => StageView::Diff,
-            _ => return,
+    /// A screen's link in front gives way to the page of all of them,
+    /// unless it is `but`'s: what is picked there is what the link shows.
+    pub(crate) fn leave_screen(&mut self, but: Option<&Pick>) {
+        let Some(link) = self.frame.chain.current().filter(|link| frame::brought_by(link, Doc::Ui)) else { return };
+        let same = match (&link.address, but) {
+            (Address::Tag { key, .. }, Some(Pick::Retail { tag, .. })) => key.path == *tag,
+            (Address::Other { rest, .. }, Some(Pick::Native { screen, .. })) => rest.rsplit('/').next() == Some(screen.as_str()),
+            _ => false,
         };
-        let preview = match self.flat_front() {
-            Some(Front::Hud(_) | Front::Package(_)) => json!({"what": "hud"}),
-            Some(Front::Menu(tag)) => json!({"what": "ui", "target": tag.rsplit('\\').next()}),
-            Some(Front::Ours(screen)) => json!({"what": "ui", "target": screen}),
-            _ => return,
-        };
-        let ask = format!("{} {preview}", view.id());
-        if self.board.taken.as_ref().is_some_and(|(asked, _)| *asked == ask) {
-            return;
+        if !same {
+            self.frame.chain.restore(None);
         }
-        let taken = self.board_ask(api, view, &preview);
-        if let Some(taken) = taken.transpose() {
-            self.board.count += 1;
-            self.board.taken = Some((ask, taken));
-        } else {
-            crate::perf::keep_drawing("the game's picture");
-        }
-    }
-
-    fn board_ask(&mut self, api: &mut crate::api::Api, view: StageView, preview: &Json) -> Result<Option<Taken>, String> {
-        let front = self.flat_front().ok_or("nothing is in front")?;
-        let rev = self.flat_rev(&front).ok_or("it is not drawn")?;
-        let mut params = json!({"view": view.id(), "preview": preview});
-        let dir = studio_proto::output_dir().join("bench");
-        if view == StageView::Diff && self.bench_stage.capture.is_some() {
-            std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-            let (draft, out) = (dir.join("flat-now.png"), dir.join("flat-difference.png"));
-            let written = match front {
-                Front::Hud(_) => self.hud.shot().map(|s| s.picture.canvas.write_png(&draft)),
-                Front::Package(_) => self.package_huds.drawn(false).and_then(Result::ok).map(|d| d.shot.canvas.write_png(&draft).map_err(Into::into)),
-                _ => self.ui_screens.shot().map(|s| s.canvas.write_png(&draft).map_err(Into::into)),
-            };
-            written.ok_or("it is not drawn")?.map_err(|e| format!("{e:#}"))?;
-            params["draft"] = json!(draft);
-            params["compare"] = json!({ "out": out });
-        }
-        let answer = api.call(self, studio_proto::method::BENCH_STAGE, params).map_err(|e| e.message)?;
-        if answer["state"] == "failed" {
-            return Err(answer["why"].as_str().unwrap_or("the game took no picture").to_owned());
-        }
-        let path = if view == StageView::Diff { &answer["diff"]["out"] } else { &answer["capture"] };
-        let Some(path) = path.as_str() else { return Ok(None) };
-        let bytes = std::fs::read(path).map_err(|e| format!("{path}: {e}"))?;
-        let (width, height, rgba) = bitmap_edit::decode_png(&bytes).map_err(|e| format!("{path}: {e}"))?;
-        let all = u64::from(width) * u64::from(height);
-        let differs = answer["diff"]["differing"].as_u64().map(|n| (n, all));
-        Ok(Some(Taken { picture: Arc::new(Picture { width, height, rgba }), differs, rev }))
     }
 }
+
+#[cfg(feature = "native")]
+#[path = "pieces_game.rs"]
+mod game;
 
 #[cfg(test)]
 mod tests {

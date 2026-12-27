@@ -46,8 +46,9 @@ a loose derived map replaces the visible source, including the startup
     their metadata addresses).
   - `render`: the preview canvas from the map's bitmaps (`tags` decode,
     `assets::decode_image`) and the disc's fonts (`font`: `Fonts`, by
-    table line, found with `find` in a disc image or a folder or taken
-    with `served` as a running game serves them), and where each
+    table line, found with `find` in a disc image or a folder, read through a
+    call with `from_files`, or taken with `served` as a running game
+    serves them), and where each
     widget landed (`Placed`: point, rectangle, shown, covered pixels).
     `draw_answered` takes `Answers` in place of a widget's gate, fill,
     text, colour, turn, a bitmap's look (`Look`: alpha scaled,
@@ -76,7 +77,9 @@ a loose derived map replaces the visible source, including the startup
   - `session`: `HudSession`: the open map, edits by field key, by offset
     (`move_to`) or by address and bytes (`write`, for the field panel),
     undo and redo (a drag is one step), and `save_as` through
-    `map::writer::MapEditor`.
+    `map::writer::MapEditor`. `open_with` takes the fonts, and
+    `forget_read` lets go of what was made of a map whose bytes had not
+    all come.
   - `fixture` (feature `fixture`): an invented map for tests, built with
     `map::build` (its bitmap through `h1bitmaps`).
 - `crates/apps/studio`: `ui/screens/hud/`
@@ -86,7 +89,8 @@ a loose derived map replaces the visible source, including the startup
   `HudSession::adopt`). `app/hud.rs` (`HudTool`) has the session, the
   state, the selection, the picture and findings, and the `Hud*` actions.
   For a map nothing else has open it also has the edits, their history and
-  the save (`HudTool::own`); the page then has that map to itself.
+  the save (`HudTool::own`, `app/hud_own.rs`, native only); the page then
+  has that map to itself.
 
 ## Placement
 

@@ -12,6 +12,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+#[cfg(feature = "native")]
 use std::time::{Duration, Instant, SystemTime};
 
 use hud_edit::Mode;
@@ -23,8 +24,7 @@ use hud_kit::{data, pieces, views};
 use serde_json::{Value as Json, json};
 
 use super::pieces::{Check, Front, Piece, SIZE, Sort};
-use super::{App, shapes};
-use crate::api::hud_kit as kit;
+use super::{App, hud_kit as kit, shapes};
 
 /// The layouts a HUD can be placed by, as the files name them.
 pub const LAYOUTS: [&str; 3] = ["halo1", "halo2", "halo3"];
@@ -41,6 +41,7 @@ const ANCHORS: [(Anchor, &str); 5] = [
 /// Steps kept for a HUD.
 const STEPS: usize = 200;
 /// How long a file that could not be found is left before another look.
+#[cfg(feature = "native")]
 const AGAIN: Duration = Duration::from_secs(1);
 /// Why the one that puts several together can't be changed.
 const TOGETHER: &str = "It puts several HUDs together and has no file of its own";
@@ -85,8 +86,10 @@ pub enum PackageHudAction {
 }
 
 /// A file as it was last read.
+#[cfg(feature = "native")]
 type Stamp = Option<(u64, Option<SystemTime>)>;
 
+#[cfg(feature = "native")]
 fn stamp(path: &Path) -> Stamp {
     std::fs::metadata(path).ok().map(|m| (m.len(), m.modified().ok()))
 }
@@ -127,12 +130,31 @@ struct Open {
     name: String,
     /// The one put together from others has no file.
     path: Option<PathBuf>,
+    #[cfg(feature = "native")]
     stamp: Stamp,
     text: String,
     read: Result<Read, String>,
     /// A new number each time the text is another.
     rev: u64,
+    #[cfg(feature = "native")]
     looked: Instant,
+}
+
+impl Open {
+    /// The file is as it was read.
+    #[cfg(feature = "native")]
+    fn same(&self) -> bool {
+        match &self.path {
+            Some(path) => self.stamp.is_some() && stamp(path) == self.stamp,
+            None => self.read.is_ok() || self.looked.elapsed() < AGAIN,
+        }
+    }
+
+    /// Nothing but this page writes the files it keeps.
+    #[cfg(not(feature = "native"))]
+    fn same(&self) -> bool {
+        true
+    }
 }
 
 /// What a drawing is of.
@@ -268,6 +290,11 @@ impl PackageHuds {
         }
     }
 
+    /// Lets go of the one that is open, whose file may be another now.
+    pub(super) fn forget(&mut self) {
+        self.open = None;
+    }
+
     /// What the last call of [`App::package_draw`] drew.
     pub fn drawn(&self, before: bool) -> Option<Result<&Drawn, &str>> {
         let shown = if before { &self.before } else { &self.shown };
@@ -291,8 +318,17 @@ impl PackageHuds {
 
     fn hold(&mut self, name: &str, path: Option<PathBuf>, text: String, read: Result<Read, String>) {
         self.count += 1;
-        let stamp = path.as_deref().and_then(stamp);
-        self.open = Some(Open { name: name.to_owned(), path, stamp, text, read, rev: self.count, looked: Instant::now() });
+        self.open = Some(Open {
+            name: name.to_owned(),
+            #[cfg(feature = "native")]
+            stamp: path.as_deref().and_then(stamp),
+            path,
+            text,
+            read,
+            rev: self.count,
+            #[cfg(feature = "native")]
+            looked: Instant::now(),
+        });
         let states = self.read(name).map(|r| r.states.clone()).unwrap_or_default();
         if !states.contains(&self.state) {
             self.state = states.into_iter().next().unwrap_or_default();
@@ -394,11 +430,7 @@ impl App {
     /// Has the HUD `name` in hand as its file is now.
     pub fn package_follow(&mut self, name: &str) -> Result<(), String> {
         if let Some(open) = self.package_huds.open.as_ref().filter(|o| o.name == name) {
-            let same = match &open.path {
-                Some(path) => open.stamp.is_some() && stamp(path) == open.stamp,
-                None => open.read.is_ok() || open.looked.elapsed() < AGAIN,
-            };
-            if same {
+            if open.same() {
                 return open.read.as_ref().map(drop).map_err(Clone::clone);
             }
         } else {
@@ -449,7 +481,7 @@ impl App {
             layout: huds.layout.min(LAYOUTS.len() - 1),
             state: huds.state.clone(),
             mode: self.package_mode(name),
-            fonts: self.source().is_some(),
+            fonts: self.kit_fonts(),
         };
         let kept = if before { &huds.before } else { &huds.shown };
         let fresh = kept.as_ref().is_some_and(|(of, _)| *of == asked);
@@ -459,7 +491,7 @@ impl App {
             let state = (!asked.state.is_empty()).then_some(asked.state.as_str());
             let drawing = Profile::named(LAYOUTS[asked.layout])
                 .ok_or_else(|| "There is no such layout".to_owned())
-                .and_then(|profile| kit::shoot(self, &read.hud, profile, asked.mode, state).map_err(|e| e.message));
+                .and_then(|profile| kit::shoot(self, &read.hud, profile, asked.mode, state).map_err(kit::Why::words));
             let huds = &mut self.package_huds;
             huds.count += 1;
             let rev = huds.count;
@@ -650,7 +682,7 @@ impl App {
             NewPiece::Plain(word) => *word,
             NewPiece::Like { widget, .. } => widget.as_str(),
         };
-        let piece = kit::piece_of(what, &format!("{stem}.{word}")).map_err(|e| e.message)?;
+        let piece = kit::piece_of(what, &format!("{stem}.{word}")).map_err(kit::Why::words)?;
         let ids = self.package_insert(name, at, &[piece])?;
         ids.into_iter().next().ok_or_else(|| "It was not made".into())
     }
@@ -697,7 +729,7 @@ impl App {
         }
         let read = Read::of(&text)?;
         let path = open.path.clone().ok_or(TOGETHER)?;
-        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        kit::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
         if let Some(history) = self.package_huds.histories.get_mut(name) {
             history.add(&text, run);
         }
@@ -715,7 +747,7 @@ impl App {
         let Some(step) = (if undo { history.past.last() } else { history.future.last() }) else { return Ok(false) };
         let text = if undo { step.from.clone() } else { step.to.clone() };
         let read = Read::of(&text)?;
-        std::fs::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+        kit::write(&path, &text).map_err(|e| format!("{}: {e}", path.display()))?;
         history.now = text.clone();
         if undo {
             history.future.extend(history.past.pop());

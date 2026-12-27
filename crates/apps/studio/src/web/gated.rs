@@ -20,8 +20,7 @@ pub const TOOLS: [&str; 2] = ["Playlists", "Modeling"];
 /// The row of [`GATED`] that [`TOOLS`] point at.
 pub const TOOLS_ROW: &str = "Playlists and Modeling tools";
 
-/// The HUD editor and every other part the web build leaves out. The order
-/// is the pane's.
+/// Every part the web build leaves out. The order is the pane's.
 pub const GATED: &[Gated] = &[
     Gated {
         name: "The level's art as the game draws it",
@@ -64,14 +63,14 @@ pub const GATED: &[Gated] = &[
         instead: "Place puts down what is in the level, and Ground saves its land as a file for h2studio",
     },
     Gated {
-        name: "HUD editor",
-        why: "its page, which moves the pieces of a menu too, is not built for the browser yet",
-        instead: "the HUD's tags open from the Library, and one of the game's screens opens as its tag",
-    },
-    Gated {
         name: "The scene behind a menu, new screen tags and the sheet of every screen",
         why: "the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map",
         instead: "UI Screens shows each screen as it moves, and Export downloads the one that is picked",
+    },
+    Gated {
+        name: "A HUD beside the game's own picture of it",
+        why: "both the picture and the state are taken from a game that h2studio is paired with",
+        instead: "the HUD page draws it at any state you set, and Before shows it without the edits",
     },
     Gated {
         name: TOOLS_ROW,

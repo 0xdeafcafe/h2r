@@ -8,7 +8,9 @@ use dear_imgui_rs::TextureId;
 use hud_edit::place::Frame;
 
 use super::{COPIES, DELETES, Desk, Facts, shape};
+#[cfg(feature = "native")]
 use crate::app::image_gen::ImageAction;
+use crate::app::art_reads::READING;
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
 use crate::app::shapes::Sheet;
@@ -214,7 +216,8 @@ impl Canvas {
     fn drawn(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, show: Show) -> Drawn {
         if !show.of_game() {
             let picture = self.ours(cx, f, show);
-            return Drawn { picture, why: "It could not be drawn".into(), size: SIZE };
+            let why = if cx.app.flat_reads(&f.front) { READING } else { "It could not be drawn" };
+            return Drawn { picture, why: why.into(), size: SIZE };
         }
         match cx.app.board.taken() {
             None => Drawn { picture: None, why: "The game is taking its picture".into(), size: SIZE },
@@ -358,6 +361,7 @@ impl Canvas {
         } else if MenuRow::new("hud-menu-back", "Put it back").does("Makes the piece as it was before any edit").icon(Icon::Undo).off(off).show(ui) {
             cx.actions.extend(App::piece_put_back(&f.front, p));
         }
+        #[cfg(feature = "native")]
         if let Some((bitmap, image)) = image_of(cx.app, &f.front, p) {
             menu::rule(ui);
             let does = "Opens the bitmap at the picture it draws, to have another made there";
@@ -387,10 +391,12 @@ impl Canvas {
             }
             Show::Now => {
                 let no_fonts = if matches!(f.front, Front::Package(_)) {
-                    cx.app.source().is_none()
+                    !cx.app.kit_fonts()
                 } else if hud { cx.app.hud.shot().is_some_and(|s| !s.picture.fonts_found) } else { cx.app.ui_screens.shot().is_some_and(|s| !s.from_disc) };
                 if self.waits {
                     say(None, "Its 3D scene is loading");
+                } else if cx.app.flat_reads(&f.front) {
+                    say(None, READING);
                 } else if no_fonts {
                     say(Some(Level::Warning), if hud { "The disc's fonts were not found: texts are boxes" } else { "Drawn without the disc: its pictures and fonts are stand-ins" });
                 }
@@ -437,7 +443,7 @@ pub(super) fn states(app: &App) -> (Option<String>, Vec<String>) {
             (Some(state.clone()), all.map(|(_, states)| states).unwrap_or_default())
         }
         Some(Pick::Retail { tag, sample }) => {
-            let samples = boot::ui_kit::preview::retail_sample::variants(tag).unwrap_or_default();
+            let samples = crate::app::screen_kit::ui_kit::preview::retail_sample::variants(tag).unwrap_or_default();
             (sample.clone(), samples.into_iter().map(str::to_owned).collect())
         }
         None => (None, Vec::new()),

@@ -378,7 +378,7 @@ the window and the API stay one path.
   reads or sets the state the picture draws at, with no map open. String
   IDs are the Tags tool's to edit (`REFUSED`).
 - **The HUD bench's kit elements (benches.md, "1. HUD").** `api/hud_kit.rs`
-  registers `HudKit` over the checkout's `content/<package>/huds/*.hud.yaml`:
+  registers `HudKit`, by `app/hud_kit.rs`, over the checkout's `content/<package>/huds/*.hud.yaml`:
   `hud.kit.list` (name, package, file, elements, a file's reading error),
   `hud.kit.read {hud}` (each element's place, art, `why` and `differs`, the
   fields that depart from the retail widget its art copies: anchor and

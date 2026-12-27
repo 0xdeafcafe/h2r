@@ -14,6 +14,7 @@ use serde_json::json;
 
 use super::picture::bitmap_of;
 use super::{Desk, Facts, block_of};
+use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, Piece, Sort, key_of};
 use crate::app::string_ids::{Ask, Field};
@@ -100,6 +101,7 @@ fn doc<'a>(app: &'a App, of: &Of<'_>) -> &'a TagDoc {
 /// Sends a write to the document `of` is in, as one step.
 fn send(cx: &mut Cx<'_, '_>, of: &Of<'_>, action: Action) {
     match action {
+        #[cfg(feature = "native")]
         Action::Tag(TagAction::Write(write)) if of.own => cx.actions.push(Action::HudWrite(write)),
         action => cx.actions.extend([action, Action::Tag(TagAction::Seal)]),
     }
@@ -492,7 +494,12 @@ impl Values {
     fn thumb(&mut self, cx: &mut Cx<'_, '_>, path: &str) -> Option<dear_imgui_rs::TextureId> {
         if self.thumb.as_ref().is_none_or(|(of, _)| of != path) {
             let id = tag_api::find_tag(cx.app.shown_tags(), &format!("bitm:{path}"));
-            let picture = id.and_then(|id| cx.app.bitmap_picture(id, 0).ok()).map(Arc::new);
+            let read = id.map(|id| cx.app.disc().read(("hud picture", u64::from(id.0)), || cx.app.bitmap_picture(id, 0)));
+            // It is asked for again until it is here.
+            if matches!(&read, Some(Err(why)) if is_reading(why)) {
+                return None;
+            }
+            let picture = read.and_then(Result::ok).map(Arc::new);
             self.thumb = Some((path.to_owned(), picture));
         }
         let picture = self.thumb.as_ref()?.1.as_ref()?;
@@ -558,13 +565,13 @@ impl Values {
         };
         let Some(tag) = crate::ui::screens::tag::entry(cx.app).map(|t| t.id) else { return };
         let of = Of { tag, base: String::new(), off: f.off(), own: false };
-        if let Ok(path) = boot::ui_kit::preview::retail_string_field(0, &piece.id)
+        if let Ok(path) = crate::app::screen_kit::ui_kit::preview::retail_string_field(0, &piece.id)
             && self.band(ui, "Text", false)
         {
             self.string(cx, desk, &of, &path, "The words it writes, by the name the level has for them");
         }
         if piece.sort == Sort::Picture
-            && let Ok((list, index)) = boot::ui_kit::preview::retail_block(0, &piece.id)
+            && let Ok((list, index)) = crate::app::screen_kit::ui_kit::preview::retail_block(0, &piece.id)
             && self.band(ui, "Looks", false)
         {
             let of = Of { tag, base: format!("{list}[{index}]"), off: f.off(), own: false };

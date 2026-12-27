@@ -185,6 +185,12 @@ impl Art {
         }
     }
 
+    /// Lets go of what was read. It is read again when it is next drawn.
+    pub fn forget(&mut self) {
+        self.bitmaps.clear();
+        self.images.clear();
+    }
+
     fn bitmap<R: Read + Seek>(&mut self, map: &mut Map<R>, id: TagId) -> Option<&tags::Bitmap> {
         self.bitmaps
             .entry(id)
@@ -302,28 +308,25 @@ impl Fonts {
         if in_image {
             let mut x = xiso::Xiso::open(BufReader::new(hostfs::File::open(map_path).ok()?)).ok()?;
             let entries = x.entries().ok()?;
-            let mut read = |p: &str| {
-                let e = entries.iter().find(|e| e.path.eq_ignore_ascii_case(p))?.clone();
+            return Self::from_files(|name| {
+                let path = format!("/maps/fonts/{name}");
+                let e = entries.iter().find(|e| e.path.eq_ignore_ascii_case(&path))?.clone();
                 x.read(&e).ok()
-            };
-            let table = Self::table(&read("/maps/fonts/font_table.txt")?);
-            let mut files = HashMap::new();
-            for n in &table {
-                if let Some(b) = read(&format!("/maps/fonts/{n}")) {
-                    files.insert(n.clone(), Self::as_served(n, b));
-                }
-            }
-            return Some(Fonts { table, files });
+            });
         }
         let dir = map_path.parent()?.join("fonts");
-        let table = Self::table(&hostfs::read(dir.join("font_table.txt")).ok()?);
-        let files = table
-            .iter()
-            .filter_map(|n| {
-                let b = hostfs::read(dir.join(n)).ok()?;
-                Some((n.clone(), Self::as_served(n, b)))
-            })
-            .collect();
+        Self::from_files(|name| hostfs::read(dir.join(name)).ok())
+    }
+    /// From the files `read` has, by their names in the disc's `fonts`
+    /// folder.
+    pub fn from_files(mut read: impl FnMut(&str) -> Option<Vec<u8>>) -> Option<Fonts> {
+        let table = Self::table(&read("font_table.txt")?);
+        let mut files = HashMap::new();
+        for name in &table {
+            if let Some(bytes) = read(name) {
+                files.insert(name.clone(), Self::as_served(name, bytes));
+            }
+        }
         Some(Fonts { table, files })
     }
     /// The fonts as a running game serves them: `table` is

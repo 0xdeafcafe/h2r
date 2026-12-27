@@ -8,9 +8,9 @@ Studio's native build links 219 crates of this workspace. This page says which o
 
 | State | Crates | Meaning |
 |---|---|---|
-| required | 160 | in the graph of a CI step that must pass |
+| required | 161 | in the graph of a CI step that must pass |
 | advisory | 22 | in the browser game's graph (`web-runtime --features draw`), whose step may fail |
-| none | 30 | no check compiles it for wasm32, and no dependency is known to stop it |
+| none | 29 | no check compiles it for wasm32, and no dependency is known to stop it |
 | blocked | 8 | a dependency does not build for wasm32 |
 
 The required check also names `building-chunks` and `building-kit` by themselves.
@@ -102,7 +102,6 @@ The map packages under `<data>/maps` (`content::Library`, and the `vfs` readers 
 | `games/h3-sim` | none |
 | `crates/platform/voice` | threads 1 |
 | `runtime/lifted` | files 1 |
-| `tools/hud-kit` | files 3 |
 | `tools/light-bake` | files 8, clock 87, threads 8 |
 | `tools/reference-kit` | files 8 |
 
@@ -170,6 +169,7 @@ Files, sockets, threads and processes here belong to the game's or the lifter's 
 | `runtime/timeline` | required | files 4, clock 4, process id 1 |
 | `runtime/vfs` | required | files 115, clock 4, threads 5, mmap 8 |
 | `tools/content-kit` | required | files 9, process 2 |
+| `tools/hud-kit` | required | files 3 |
 | `tools/level-sources` | required | files 5 |
 | `tools/workspace` | required | process 1 |
 
@@ -314,7 +314,7 @@ A level's decoded textures pass through it on the way to the GPU. `NativeLoad::r
 
 | Batch | Crates | Work |
 |---|---|---|
-| imports | `hud-kit`, `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
+| imports | `reference-kit`, `h1-view`, `campaign-evolved-*`, `vista-mcc-map` | their files through `hostfs` |
 | the viewport's crates | `level-frame`, `scenario-edit` with `native-preview`, `game-render` | "The viewport" |
 
 ## Not verified

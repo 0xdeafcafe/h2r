@@ -9,7 +9,8 @@
 //!
 //! A HUD of the open level, or of a map that is looked in, is on its tag's
 //! own tab. The HUD tab of itself has a map opened for this page alone,
-//! whose changes go to another map file.
+//! whose changes go to another map file. The browser shows the HUDs of the
+//! map that is open, and has no game to compare them with.
 //!
 //! What is drawn, picked and changed is the app's (`app::pieces`), which
 //! `hud.*` and `ui.*` work on too.
@@ -31,8 +32,11 @@ use hud_edit::{Mode, WidgetKind};
 
 use super::parts::Run;
 use super::{model, tag};
+use crate::app::art_reads::{READING, is_reading};
 use crate::app::package_hud::PackageHudAction;
 use crate::app::pieces::{Check, Front, Piece, Show, Sort, key_of};
+#[cfg(not(feature = "native"))]
+use crate::app::shell::Dest;
 use crate::app::shell::{Doc, Page};
 use crate::app::ui_screens::browse::{Browse, Root};
 use crate::app::ui_screens::edit::EditAction;
@@ -78,6 +82,11 @@ const SHOWS: [(&str, &str); 4] = [
     ("Game", "What the paired game shows"),
     ("Difference", "The drawing over the game's picture, where they differ"),
 ];
+
+/// The ones there are here: the last two need a game that runs.
+fn shows() -> &'static [(&'static str, &'static str)] {
+    if cfg!(feature = "native") { &SHOWS } else { &SHOWS[..2] }
+}
 
 /// What is in front, as it is this frame.
 struct Facts {
@@ -143,12 +152,24 @@ impl Default for Desk {
 
 /// Back to the screens this one was opened from, ours or the game's.
 fn all_screens(cx: &mut Cx<'_, '_>, front: &Front) {
-    cx.app.frame.chain.restore(None);
-    if let Err(why) = cx.app.open_page("ui") {
-        return cx.app.error(why);
+    #[cfg(feature = "native")]
+    {
+        cx.app.frame.chain.restore(None);
+        if let Err(why) = cx.app.open_page("ui") {
+            return cx.app.error(why);
+        }
     }
     let root = if matches!(front, Front::Ours(_)) { Root::Ours } else { Root::Retail };
     cx.actions.push(Action::UiBrowse(Some(Browse::root(root))));
+}
+
+/// Goes to the HUD of the level that is open, in place of the page's own tab.
+fn to_level(cx: &mut Cx<'_, '_>) {
+    #[cfg(feature = "native")]
+    let go = Action::OpenPage("hud".into());
+    #[cfg(not(feature = "native"))]
+    let go = Action::Go(Dest::Key("hud".into()));
+    cx.actions.extend([Action::CloseDoc(Doc::Hud), go]);
 }
 
 impl Desk {
@@ -274,6 +295,7 @@ impl Hud {
             cx.app.hud_show_tag(name);
         }
         self.follow_menu(cx.app, &front);
+        #[cfg(feature = "native")]
         self.state.follow(cx, &front);
         let facts = Rc::new(self.read(cx.app, front));
         self.facts = Some((frame, facts.clone()));
@@ -390,10 +412,18 @@ impl Hud {
             }
             bar::gap(ui);
             packages(cx);
+            #[cfg(not(feature = "native"))]
+            if matches!(f.front, Front::Package(_)) {
+                bar::next(ui);
+                if Tool::new("hud-download", Icon::Save, "Download", "Downloads the file of this HUD, with your changes").show(ui) {
+                    cx.app.download_hud();
+                }
+            }
         }
     }
 
     /// Writes the changes of a map of the page's own to another file.
+    #[cfg(feature = "native")]
     fn save_tool(cx: &mut Cx<'_, '_>) {
         let changed = cx.app.hud.own().is_some_and(|s| !s.edited().is_empty());
         let off = (!changed).then_some("Nothing of it is changed");
@@ -406,20 +436,26 @@ impl Hud {
         bar::gap(cx.ui);
     }
 
+    /// Show the picture `to` in place of the one there is.
+    fn show(cx: &mut Cx<'_, '_>, to: Show) {
+        #[cfg(feature = "native")]
+        if to.of_game() {
+            if !cx.studio.play.play.is_paired() {
+                return cx.app.error("No game is paired. Play the level, then ask for its picture");
+            }
+            // The one it was at is asked for again.
+            if to == cx.app.board.show {
+                cx.app.board_again();
+            }
+        }
+        cx.app.board.show = to;
+    }
+
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let on = cx.app.board.show;
-        if let Some(n) = tabs::switch(ui, "hud-show", &SHOWS, on as usize) {
-            let to = Show::ALL[n];
-            if to.of_game() && !cx.studio.play.play.is_paired() {
-                cx.app.error("No game is paired. Play the level, then ask for its picture");
-            } else {
-                // The one it was at is asked for again.
-                if to == on && to.of_game() {
-                    cx.app.board_again();
-                }
-                cx.app.board.show = to;
-            }
+        if let Some(n) = tabs::switch(ui, "hud-show", shows(), on as usize) {
+            Self::show(cx, Show::ALL[n]);
         }
         bar::gap(ui);
         if Tool::new("hud-fit", Icon::Fit, "Fit", "Shows the whole picture").key(Bound::Own("F")).show(ui) {
@@ -473,6 +509,10 @@ impl Hud {
             }
             return;
         }
+        if is_reading(why) {
+            feedback::empty(ui, "hud-reading", Icon::Disc, "It is on its way", why, None, cx.room);
+            return;
+        }
         // A map opened for the page itself has the drawing.
         if matches!(&front, Front::Hud(_)) && cx.app.hud.own().is_some() && !alone(cx.app, cx.page) {
             let act = Some(("Show this HUD", "Draws the HUD of this tab again. Changes to the other map must be saved first"));
@@ -505,12 +545,12 @@ impl Hud {
         }
         let (words, hint, act) = match (has, cx.app.loaded_map().is_some()) {
             (true, _) => ("No HUD is shown", "The open level has one", ("Show the level's HUD", "Goes to the HUD of the open level")),
-            (false, true) => ("This level has no HUD", "The list at the left has those of the other maps", ("Show the list", "Goes to the list of every HUD")),
-            _ => ("No HUD is shown", "Open a level, or pick a map in the list at the left", ("Show the list", "Goes to the list of every HUD")),
+            (false, true) => ("This level has no HUD", if cfg!(feature = "native") { "The list at the left has those of the other maps" } else { "Open another map on Home to see its HUDs" }, ("Show the list", "Goes to the list of every HUD")),
+            _ => ("No HUD is shown", if cfg!(feature = "native") { "Open a level, or pick a map in the list at the left" } else { "Open a map on Home to see its HUDs" }, ("Show the list", "Goes to the list of every HUD")),
         };
         let pressed = feedback::empty(cx.ui, "hud-nothing", Icon::Picture, words, hint, Some(act), cx.room);
         if has && (first || pressed) {
-            cx.actions.extend([Action::CloseDoc(Doc::Hud), Action::OpenPage("hud".into())]);
+            to_level(cx);
         } else if pressed {
             cx.show_pane("huds");
         }
@@ -519,6 +559,9 @@ impl Hud {
 
 /// Why `front` is not drawn.
 fn unread(app: &App, front: &Front) -> String {
+    if app.flat_reads(front) {
+        return READING.to_owned();
+    }
     let said = match front {
         Front::Hud(_) => app.hud.why.as_deref(),
         Front::Package(_) => app.package_why(),
@@ -547,14 +590,16 @@ fn packages(cx: &mut Cx<'_, '_>) {
         menu::open_below(ui, "##hud-packages-list", false);
     }
     let Some(_list) = menu::popup(ui, "##hud-packages-list") else { return };
-    let list = crate::api::kit_list(cx.app).unwrap_or_default();
-    let mut rows = list["huds"].as_array().cloned().unwrap_or_default();
-    rows.push(serde_json::json!({"name": hud_kit::views::superbounce_all::NAME, "package": "superbounce"}));
-    for row in rows {
-        let (Some(name), Some(package)) = (row["name"].as_str(), row["package"].as_str()) else { continue };
+    let mut rows = crate::app::hud_kit::names(cx.app);
+    rows.push(("superbounce".to_owned(), hud_kit::views::superbounce_all::NAME));
+    for (package, name) in rows {
         let on = matches!(cx.app.flat_front(), Some(Front::Package(front)) if front == name);
-        if MenuRow::new(&format!("hud-package-{package}-{name}"), name).does(package).radio(on).show(ui) {
-            crate::ui::frame::hop(cx.app, crate::app::graph::Address::Other { kind: "hud".into(), rest: format!("{package}/{name}") });
+        if MenuRow::new(&format!("hud-package-{package}-{name}"), name).does(&package).radio(on).show(ui) {
+            let address = crate::app::graph::Address::Other { kind: "hud".into(), rest: format!("{package}/{name}") };
+            #[cfg(feature = "native")]
+            crate::ui::frame::hop(cx.app, address);
+            #[cfg(not(feature = "native"))]
+            cx.actions.push(Action::Go(Dest::Key(address.to_string())));
         }
     }
 }
@@ -640,10 +685,11 @@ impl Screen for Hud {
         let ui = cx.ui;
         let room = cx.room[0];
         let save = if f.own { SAVE_W } else { 0.0 };
-        let right = save + tabs::switch_width(ui, &SHOWS) + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
+        let right = save + tabs::switch_width(ui, shows()) + bar::GAP + size::TOOL + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => self.piece_tools(cx, f),
             bar::End::Right => {
+                #[cfg(feature = "native")]
                 if f.own {
                     Self::save_tool(cx);
                 }

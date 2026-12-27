@@ -220,6 +220,8 @@ impl Editor {
 
     pub fn show_screens(&mut self) {}
 
+    pub fn show_hud(&mut self) {}
+
     pub fn screens_off(&self) -> Option<&'static str> {
         None
     }

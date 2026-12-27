@@ -13,7 +13,7 @@ use std::collections::VecDeque;
 use serde_json::{Value, json};
 
 use super::{Doc, NO_PLAYLIST_FILE, Surface};
-use crate::app::frame::sync::brought_by;
+use crate::app::frame::brought_by;
 use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
 use crate::app::level_tab::LevelTab;

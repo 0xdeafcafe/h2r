@@ -1,6 +1,6 @@
 # HUD and menus
 
-Status: Built, in the desktop window. One screen for what is drawn flat over
+Status: Built, in the desktop window and, but for what [In the browser](#in-the-browser) lists, in the browser. One screen for what is drawn flat over
 the game: a HUD (`nhdt`), one of a package (`hud:`), one of Halo 2's menus
 (`wgit`) and one of our own screens.
 Code: `crates/apps/studio/src/ui/screens/hud/` (`Hud`), `crates/apps/studio/src/ui/kit/flat.rs` (`Flat`), `crates/apps/studio/src/app/pieces.rs` (`Piece`, `Board`), `crates/apps/studio/src/app/shapes.rs` (`Shapes`, `Sheet`), `crates/apps/studio/src/app/hud.rs` (`HudTool`), `crates/apps/studio/src/app/hud_doc.rs` (`App::hud_follow`), `crates/apps/studio/src/app/package_hud.rs` (`PackageHuds`), `crates/tools/hud-edit/src/session.rs` (`HudSession`).
@@ -310,6 +310,19 @@ string in another language, or the blips of the radar: see
 [hud-editor.md](../../../tools/hud-edit/hud-editor.md#not-modelled). Rounds and
 grenades can't be read from the game, only held in it. A HUD has nothing for a
 team: the colours a team gives it are worked out by its material.
+
+## In the browser
+
+**Tools > HUD** opens it ([web-editor.md](../../studio-web/web-editor.md#huds)). It is this page, with these differences:
+
+| Part | There |
+|---|---|
+| HUDs | Those of the open map and of the packages ick comes with. The other maps' are shown once their map is open, so there is no **Save map as** |
+| New HUD tag | A copy of the HUD that is shown, in a package |
+| Now, Before | As here. Game and Difference are not there |
+| From the game, Follow, Hold it in the game | Not there |
+| A package's HUD | Its file is kept in the browser. **Download** in the bar gives it |
+| While the disc is read | The picture of before stays, or it says that it is on its way |
 
 ## Keyboard
 

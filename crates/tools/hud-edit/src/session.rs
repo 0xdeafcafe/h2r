@@ -77,9 +77,6 @@ impl Answers for Added<'_> {
 impl HudSession {
     /// Opens the map `source` (named `name`) and lists its HUDs.
     pub fn open(source: MapSource, name: &str) -> Result<Self> {
-        let mut map = source.open().with_context(|| format!("open {name}"))?;
-        let huds = model::list(&mut map)?;
-        let files = scenario_edit::scene::resource_files(&source);
         let fonts = Fonts::find(&source.path, source.region.is_some()).or_else(|| {
             let shared = source.shared.as_ref()?;
             if shared.fs_is_dir() {
@@ -90,6 +87,14 @@ impl HudSession {
                 Fonts::find(shared, true)
             }
         });
+        Self::open_with(source, name, fonts)
+    }
+
+    /// [`HudSession::open`] with the fonts of its texts.
+    pub fn open_with(source: MapSource, name: &str, fonts: Option<Fonts>) -> Result<Self> {
+        let mut map = source.open().with_context(|| format!("open {name}"))?;
+        let huds = model::list(&mut map)?;
+        let files = scenario_edit::scene::resource_files(&source);
         Ok(HudSession {
             name: name.to_owned(),
             map,
@@ -111,6 +116,18 @@ impl HudSession {
 
     pub fn fonts_found(&self) -> bool {
         self.fonts.is_some()
+    }
+
+    /// Lets go of what a read made that lacked bytes of the disc: the
+    /// pictures drawn with, and HUD `id`.
+    pub fn forget_read(&mut self, id: Option<TagId>) {
+        self.art.forget();
+        let Some(id) = id else { return };
+        self.open.remove(&id.0);
+        self.with.retain(|with| *with != id);
+        if self.current == Some(id) {
+            self.current = None;
+        }
     }
 
     fn load(&mut self, id: TagId) -> Result<()> {

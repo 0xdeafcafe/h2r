@@ -336,7 +336,14 @@ impl Editor {
         }
     }
 
-    /// Why they cannot be shown, if they cannot.
+    /// The HUDs, in front: the open map's own, or the packages'.
+    pub fn show_hud(&mut self) {
+        if let Err(why) = self.app.open_page("hud") {
+            self.app.error(why);
+        }
+    }
+
+    /// Why they and the HUDs cannot be shown, if they cannot.
     pub fn screens_off(&self) -> Option<&'static str> {
         self.app.screens_off()
     }

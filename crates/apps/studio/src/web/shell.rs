@@ -831,7 +831,9 @@ impl WebStudio {
             self.editor.window_menu(ui);
         }
         if let Some(_m) = ui.begin_menu("Tools") {
-            gated_item(ui, "HUD", "HUD editor");
+            if theme::menu_item(ui, "HUD", None, false, self.editor.screens_off()) {
+                self.editor.show_hud();
+            }
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
             }

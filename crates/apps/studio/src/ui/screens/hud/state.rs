@@ -4,17 +4,20 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use boot::ui_kit::input::Input;
 use dear_imgui_rs::{StyleVar, Ui};
 use hud_edit::state::{Grenade, Source};
 use hud_edit::{Hud, HudState};
+#[cfg(feature = "native")]
 use serde_json::{Value as Json, json};
 
 use super::Facts;
 use super::picture::states;
 use super::values::{conditions, read_name};
 use crate::app::pieces::Front;
-use crate::app::{Action, App, Pick};
+use crate::app::screen_kit::ui_kit::input::Input;
+#[cfg(feature = "native")]
+use crate::app::App;
+use crate::app::{Action, Pick};
 use crate::ui::kit::button::{self, Button, Flag, flags};
 use crate::ui::kit::field::{Change, Combo, Number};
 use crate::ui::kit::form::Property;
@@ -39,8 +42,10 @@ const GRENADES: [(&str, &str); 2] = [("Frag", "Frag grenades are in the hand"), 
 #[derive(Default)]
 pub(super) struct State {
     /// The shield and the health go with the player's.
+    #[cfg(feature = "native")]
     follows: bool,
     /// The state the game's HUD is held at.
+    #[cfg(feature = "native")]
     held: Option<HudState>,
     /// The bands that are open, by their words. All start folded.
     open: BTreeMap<&'static str, bool>,
@@ -60,6 +65,7 @@ fn read_by(hud: &Hud) -> Vec<u8> {
 }
 
 /// The state as the game takes it, by the names of its inputs.
+#[cfg(feature = "native")]
 fn inputs(state: &HudState) -> Json {
     json!({
         "shield": state.shield,
@@ -73,6 +79,7 @@ fn inputs(state: &HudState) -> Json {
 }
 
 /// The state with the shield and the health of the player in the game.
+#[cfg(feature = "native")]
 fn of_player(app: &App, state: &HudState) -> Option<HudState> {
     let (_, object) = app.pairing.player()?;
     let whole = |v: f32| (v.clamp(0.0, 1.0) * 1000.0).round() / 1000.0;
@@ -122,6 +129,7 @@ fn tick(ui: &Ui, id: &str, name: &str, does: &str, on: &mut bool, off: Option<&s
 
 impl State {
     /// What goes with the game, once a frame whether the pane shows or not.
+    #[cfg(feature = "native")]
     pub(super) fn follow(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
         let paired = cx.studio.play.play.is_paired();
         self.follows &= paired;
@@ -158,6 +166,7 @@ impl State {
 
     fn hud(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        #[cfg(feature = "native")]
         self.game(cx);
         let now = cx.app.hud.state.clone();
         let mut to = now.clone();
@@ -200,7 +209,10 @@ impl State {
         }
         if to != now {
             // What is set by hand stays: the player's would take it back.
-            self.follows &= to.shield == now.shield && to.body == now.body;
+            #[cfg(feature = "native")]
+            {
+                self.follows &= to.shield == now.shield && to.body == now.body;
+            }
             cx.actions.push(Action::HudState(Box::new(to)));
         }
     }
@@ -210,6 +222,7 @@ impl State {
     }
 
     /// Between the state and the paired game's.
+    #[cfg(feature = "native")]
     fn game(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let player = of_player(cx.app, &cx.app.hud.state);

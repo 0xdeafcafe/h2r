@@ -4,19 +4,21 @@
 //! checks' findings. Edits, undo and the save live in
 //! [`hud_edit::HudSession`]; docs/tools/hud-edit/hud-editor.md.
 
-use std::path::Path;
-use std::sync::Arc;
-
-use anyhow::{Context as _, Result};
-use editor_core::packages;
+use anyhow::{Context as _, Result, anyhow};
 use hud_edit::checks::{self, Finding};
 use hud_edit::render::Picture;
-use hud_edit::{HudSession, HudState, Mode, Value, WidgetKey, WidgetKind};
+use hud_edit::{HudSession, HudState, WidgetKey};
 use map::TagId;
-use scenario_edit::MapSource as EditSource;
 
+use super::TagDoc;
+use super::art_reads::{Disc, Got, is_reading};
 use super::hud_doc::Follow;
-use super::{App, TagDoc};
+
+#[cfg(feature = "native")]
+#[path = "hud_own.rs"]
+mod own;
+#[cfg(feature = "native")]
+pub(crate) use own::hud_lines;
 
 /// The picture of the HUD shown and its findings.
 pub struct Shot {
@@ -44,7 +46,15 @@ pub struct HudTool {
     pub why: Option<String>,
     /// The level whose HUD was last shown, and which of its HUDs.
     pub(super) last: Option<(String, String)>,
+    /// The files of the map that is open, when it is read as it is needed.
+    disc: Option<Disc>,
+    /// Why the last read of them gave nothing.
+    pub(super) unread: Option<String>,
     shot: Option<Shot>,
+    /// The picture before the last change, shown while its own is read.
+    stale: Option<Shot>,
+    /// HUDs to draw with the one shown that are not read yet.
+    waits: Vec<TagId>,
     pub(super) was: Option<hud_edit::model::Hud>,
     pub(super) before: Option<(HudState, Shot)>,
     pub(super) rev: u64,
@@ -62,7 +72,11 @@ impl Default for HudTool {
             follows: None,
             why: None,
             last: None,
+            disc: None,
+            unread: None,
             shot: None,
+            stale: None,
+            waits: Vec::new(),
             was: None,
             before: None,
             rev: 0,
@@ -89,17 +103,43 @@ impl HudTool {
     /// Forget the picture (drawn again when next shown) and show the
     /// session's widget bytes in the field panel's document.
     pub fn redraw(&mut self) {
-        self.shot = None;
-        if let Some(s) = &self.session {
+        self.stale = self.shot.take().or(self.stale.take());
+        // Only a map of the tool's own has a document here.
+        if cfg!(feature = "native") && let Some(s) = &self.session {
             for (address, bytes) in s.widget_bytes() {
                 self.fields.mirror(address, bytes);
             }
         }
     }
-    /// The HUD shown's picture, drawn when anything changed.
+    /// What `job` makes of the session. Where the map's bytes come as they
+    /// are needed it can say [`super::art_reads::READING`] instead, and what
+    /// it filled is let go of. Ask again a frame later.
+    pub(super) fn read<T>(&mut self, what: &'static str, job: impl FnOnce(&mut HudSession) -> Got<T>) -> Got<T> {
+        let session = self.session.as_mut().ok_or("no HUD is open")?;
+        let got = match &self.disc {
+            Some(disc) => disc.read((what, 0), || job(&mut *session)),
+            None => job(&mut *session),
+        };
+        if got.is_err() {
+            session.forget_read(None);
+        }
+        self.unread = got.as_ref().err().cloned();
+        got
+    }
+
+    /// The last read's bytes are on their way.
+    pub(super) fn reading(&self) -> bool {
+        self.unread.as_deref().is_some_and(is_reading)
+    }
+
+    /// The HUD shown's picture, drawn when anything changed. The one before
+    /// it while its bytes are on their way.
     pub fn shot(&mut self) -> Option<&Shot> {
         if self.shot.is_none() {
-            let picture = self.session.as_mut()?.draw(&self.state)?;
+            let state = self.state.clone();
+            let drawn = self.read("a HUD", |s| s.draw(&state).ok_or_else(|| "It has nothing to draw".to_owned()));
+            let Ok(picture) = drawn else { return self.stale.as_ref().filter(|_| self.reading()) };
+            self.stale = None;
             self.rev += 1;
             let findings = checks::check(&picture);
             self.shot = Some(Shot {
@@ -127,332 +167,91 @@ impl HudTool {
         let s = self.session.as_ref()?;
         Some(s.hud()?.widget(key)?.offset(self.state.mode))
     }
-    pub(super) fn open(&mut self, source: EditSource, name: &str) -> Result<usize> {
-        let mut s = HudSession::open(source, name)?;
-        self.follows = None;
+    /// Opens the map `make` reads, and shows its HUD `on`, else its first.
+    pub(super) fn open(&mut self, name: &str, on: Option<&str>, disc: Option<Disc>, make: impl FnOnce() -> Result<HudSession>) -> Result<usize> {
+        let job = || -> Got<HudSession> {
+            let mut s = make().map_err(|e| format!("{e:#}"))?;
+            let first = match on {
+                Some(on) => s.huds.iter().find(|h| h.name == on),
+                None => s.huds.first(),
+            };
+            if let Some(id) = first.map(|h| h.id) {
+                s.select(id).map_err(|e| format!("{e:#}"))?;
+            }
+            Ok(s)
+        };
+        let opened = match &disc {
+            Some(disc) => disc.read(("a map's HUDs", 0), job),
+            None => job(),
+        };
+        self.unread = opened.as_ref().err().cloned();
+        let mut s = opened.map_err(anyhow::Error::msg)?;
         let n = s.huds.len();
         self.fields = TagDoc::default();
-        if let Err(e) = self.fields.load(s.map_mut()) {
+        if cfg!(feature = "native") && let Err(e) = self.fields.load(s.map_mut()) {
             self.fields.error = Some(format!("{e}"));
         }
-        let first = s.huds.first().map(|e| e.id);
         self.session = Some(s);
+        self.disc = disc;
         self.opened = Some(name.to_owned());
-        self.selected = None;
-        self.redraw();
-        if let Some(id) = first {
-            self.pick(id)?;
-        }
+        self.waits.clear();
+        self.picked();
         Ok(n)
     }
+
     pub fn pick(&mut self, id: TagId) -> Result<()> {
-        let s = self.session.as_mut().context("open a scenario first")?;
-        s.select(id)?;
-        (self.selected, self.follows, self.was, self.before) = (None, None, None, None);
-        self.redraw();
+        let s = self.session.as_ref().context("open a scenario first")?;
+        let (was, new) = (s.current, s.hud_by(id).is_none());
+        let picked = if new {
+            self.read("a HUD's pieces", |s| s.select(id).map_err(|e| format!("{e:#}"))).map_err(anyhow::Error::msg)
+        } else {
+            self.session.as_mut().map_or(Ok(()), |s| s.select(id))
+        };
+        if picked.is_err() && let Some(s) = self.session.as_mut() {
+            if new {
+                s.forget_read(Some(id));
+            }
+            s.current = was;
+        }
+        picked?;
+        self.picked();
         Ok(())
     }
-}
 
-impl App {
-    /// Keep a loose/generated map's local reader and save path while supplying
-    /// the same Halo 2 shared-cache fallback that scenario previews use.
-    pub(super) fn hud_source(&self, source: EditSource) -> EditSource {
-        if source.shared.is_some()
-            || source.region.is_some()
-            || super::halo2_disc::has_shared_beside(&source.path)
-        {
-            return source;
-        }
-        let shared = self
-            .shared_caches()
-            .filter(|place| {
-                place.is_file()
-                    || ["shared", "single_player_shared", "mainmenu"]
-                        .iter()
-                        .any(|name| place.join(format!("{name}.map")).is_file())
-            })
-            .or_else(|| self.halo2_fallback.as_deref().and_then(super::halo2_disc::shared));
-        source.with_shared(shared)
+    /// Another HUD is shown: nothing is left of the last one.
+    fn picked(&mut self) {
+        (self.selected, self.follows, self.was, self.before) = (None, None, None, None);
+        self.redraw();
+        self.stale = None;
     }
 
-    /// Opens a map of the source in the HUD tool.
-    pub(super) fn hud_open_map(&mut self, name: &str) {
-        let Some(source) = self.map_location(name) else {
-            self.error("open a disc, map or folder first");
-            return;
-        };
-        let r = source
-            .map_err(|e| anyhow::anyhow!("{e}"))
-            .and_then(|s| {
-                let source = self.hud_source(s);
-                self.hud.open(source, name)
-            });
-        match r {
-            Ok(n) => self.log_debug(format!("{name}: {n} HUDs")),
-            Err(e) => self.error(format!("{name}: {e:#}")),
+    /// Draws HUD `id` with the one shown, or no more.
+    pub(super) fn with(&mut self, id: TagId, on: bool) -> Result<()> {
+        self.waits.retain(|w| *w != id);
+        let s = self.session.as_mut().ok_or_else(|| anyhow!("no HUD open"))?;
+        if !on || s.hud_by(id).is_some() {
+            return s.set_with(id, on);
         }
+        let read = self.read("a HUD drawn with another", |s| s.set_with(id, true).map_err(|e| format!("{e:#}")));
+        if read.is_err() && let Some(s) = self.session.as_mut() {
+            s.forget_read(Some(id));
+        }
+        if self.reading() {
+            self.waits.push(id);
+            return Ok(());
+        }
+        read.map_err(anyhow::Error::msg)
     }
 
-    /// Opens a package from the Maps list (a converted Halo 1 map) in the
-    /// HUD tool: its bytes, with the shared caches from the open disc.
-    pub(super) fn hud_open_package(&mut self, key: &str) {
-        let Some(entry) = self.packages.iter().find(|e| e.key() == key).cloned() else {
-            self.error(format!("no package {key}"));
-            return;
-        };
-        let maps = self.session.maps_dir();
-        let r = packages::read_map(&maps, &entry, None).and_then(|bytes| {
-            let anchor = self
-                .source
-                .as_ref()
-                .and_then(|s| s.location("shared").ok())
-                .map(|(path, region)| EditSource::region(path, region))
-                .unwrap_or_else(|| EditSource::file(maps.join(&entry.dir).join("package.map")));
-            let source = EditSource {
-                bytes: Some(Arc::from(bytes)),
-                ..anchor
-            };
-            let source = self.hud_source(source);
-            self.hud.open(source, &entry.label())
-        });
-        match r {
-            Ok(n) => self.log_debug(format!("{}: {n} HUDs", entry.label())),
-            Err(e) => self.error(format!("{}: {e:#}", entry.label())),
-        }
+    /// Asks again for the HUDs drawn with the one shown that were not read:
+    /// whether there is another now.
+    pub(super) fn with_late(&mut self) -> bool {
+        let Some(&id) = self.waits.first() else { return false };
+        let waits = self.waits.len();
+        // Why it does not read is said when it is asked for.
+        let _ = self.with(id, true);
+        self.waits.len() < waits
     }
-
-    pub(super) fn hud_result(&mut self, r: Result<()>) {
-        match r {
-            Ok(()) => self.hud.redraw(),
-            Err(e) => self.error(format!("{e:#}")),
-        }
-    }
-
-    pub(super) fn hud_set(&mut self, key: WidgetKey, field: &str, v: Value, merge: bool) {
-        if self.hud_put_followed(key, &[(field, v)], field, merge) {
-            return;
-        }
-        let r = match self.hud.session.as_mut() {
-            Some(s) => s.set(key, field, v, merge),
-            None => Err(anyhow::anyhow!("no HUD open")),
-        };
-        self.hud_result(r);
-        if !merge {
-            self.hud_sync_patches();
-        }
-    }
-
-    pub(super) fn hud_move(&mut self, key: WidgetKey, mode: Mode, to: (i16, i16), merge: bool) {
-        let (across, down) = hud_edit::layout::offset_keys(mode);
-        let place = [(across, Value::Int(to.0.into())), (down, Value::Int(to.1.into()))];
-        if self.hud_put_followed(key, &place, "place", merge) {
-            return;
-        }
-        let r = match self.hud.session.as_mut() {
-            Some(s) => s.move_to(key, mode, to, merge),
-            None => Err(anyhow::anyhow!("no HUD open")),
-        };
-        self.hud_result(r);
-        if !merge {
-            self.hud_sync_patches();
-        }
-    }
-
-    /// Keeps the HUD shown as patches of the write target: one `set` for
-    /// each field that differs from the map, with the map's value as its
-    /// `from`, over the tag's default maps ([`hud_lines`]). A step that
-    /// merges (a drag in progress) waits for the step that ends it, so a
-    /// drag is one write. Undo and redo run it too: a field back at the
-    /// map's value has no patch.
-    pub fn hud_sync_patches(&mut self) {
-        // The tag document sends its own.
-        if self.hud.follows.is_some() {
-            return;
-        }
-        let Some(hud) = self.hud.session.as_ref().and_then(|s| s.hud()) else {
-            return;
-        };
-        let tag = format!("nhdt:{}", hud.name);
-        let lines = hud_lines(hud);
-        let result = self.patch_sets_replace(&tag, is_hud_patch, lines, "HUD");
-        if let Err(e) = result {
-            self.error(format!("HUD edits as patches: {e}"));
-        }
-    }
-
-    pub(super) fn hud_save_as(&mut self, path: &Path) {
-        let Some(s) = self.hud.session.as_mut() else {
-            self.error("no HUD open");
-            return;
-        };
-        match s.save_as(path) {
-            Ok(n) => self.info(format!("saved {} ({n} bytes)", path.display())),
-            Err(e) => self.error(format!("{}: {e:#}", path.display())),
-        }
-    }
-
-    pub(super) fn hud_undo_redo(&mut self, undo: bool) -> bool {
-        // The steps of a HUD of the level are its tag document's.
-        if self.hud.follows.is_some() {
-            return match self.hud_doc_step(undo) {
-                Ok(Some(label)) => {
-                    self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
-                    true
-                }
-                Ok(None) => false,
-                Err(why) => {
-                    self.error(why);
-                    false
-                }
-            };
-        }
-        let Some(s) = self.hud.session.as_mut() else {
-            return false;
-        };
-        let on = s.current;
-        let done = if undo { s.undo() } else { s.redo() };
-        // The step may be of another HUD, which is then the one shown.
-        if s.current != on {
-            (self.hud.was, self.hud.before) = (None, None);
-        }
-        match done {
-            Some(label) => {
-                self.hud.redraw();
-                self.hud_sync_patches();
-                self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
-                true
-            }
-            None => false,
-        }
-    }
-}
-
-/// The tag path a HUD tool field is written to, from the layout the HUD
-/// tool edits to the `nhdt` definition's (`defs/nhdt.txt`): `(path, None)`
-/// for a field of one value, `(path, Some(i))` for the `i`th of a pair.
-fn tag_field(kind: WidgetKind, key: &str) -> Option<(String, Option<usize>)> {
-    let mode = |n: char| match n {
-        '0' => Some("full"),
-        '1' => Some("half"),
-        '2' => Some("quarter"),
-        _ => None,
-    };
-    let whole = |p: &str| Some((p.to_owned(), None));
-    match key {
-        "anchor" | "flags" | "special" => return whole(key),
-        "justify" if kind == WidgetKind::Text => return whole("justification"),
-        _ => {}
-    }
-    if let Some(n) = key.strip_prefix("in")
-        && let Ok(i) = n.parse::<usize>()
-        && i < 4
-    {
-        return whole(&format!("input_{}", i + 1));
-    }
-    if let Some(w) = key.strip_prefix("show_") {
-        return whole(&format!("show_when_{w}"));
-    }
-    if let Some(w) = key.strip_prefix("hide_") {
-        return whole(&format!("hide_when_{w}"));
-    }
-    let last = key.chars().last()?;
-    let m = mode(last)?;
-    let head = &key[..key.len() - 1];
-    match (kind, head) {
-        (WidgetKind::Bitmap, "seq") => whole(&format!("sequence_{m}")),
-        (WidgetKind::Text, "font") => whole(&format!("font_{m}")),
-        (_, "x") => Some((format!("offset_{m}"), Some(0))),
-        (_, "y") => Some((format!("offset_{m}"), Some(1))),
-        (WidgetKind::Bitmap, "rx") => Some((format!("registration_{m}"), Some(0))),
-        (WidgetKind::Bitmap, "ry") => Some((format!("registration_{m}"), Some(1))),
-        _ => None,
-    }
-}
-
-const ANCHORS: [&str; 5] = ["top_right", "top_left", "bottom_left", "bottom_right", "centre"];
-const JUSTIFICATIONS: [&str; 3] = ["start", "centre", "end"];
-
-/// One field's value as the patch's JSON (`None`: a tag reference or a
-/// string ID, which the Tags bench edits).
-fn field_json(path: &str, v: Value) -> Option<serde_json::Value> {
-    use serde_json::json;
-    match v {
-        Value::Int(i) => Some(match path {
-            "anchor" => usize::try_from(i).ok().and_then(|n| ANCHORS.get(n)).map_or(json!(i), |n| json!(n)),
-            "justification" => usize::try_from(i).ok().and_then(|n| JUSTIFICATIONS.get(n)).map_or(json!(i), |n| json!(n)),
-            _ => json!(i),
-        }),
-        Value::Float(f) => Some(json!(f)),
-        Value::Tag(_) | Value::String(_) => None,
-    }
-}
-
-/// The `set` lines of the HUD shown: `(path, value, from)` for each field
-/// of an edited widget that differs from the map, a pair (an offset, a
-/// registration) as one line of both its numbers.
-pub(crate) fn hud_lines(
-    hud: &hud_edit::model::Hud,
-) -> Vec<(String, serde_json::Value, Option<serde_json::Value>)> {
-    use std::collections::BTreeSet;
-
-    use serde_json::json;
-    let mut out = Vec::new();
-    for w in hud.widgets.iter().filter(|w| w.is_dirty()) {
-        let mut was = w.clone();
-        was.bytes = was.original.clone();
-        let block = match w.key.kind {
-            WidgetKind::Bitmap => "bitmap_widgets",
-            WidgetKind::Text => "text_widgets",
-        };
-        let fields = w.key.kind.fields();
-        let mut pairs = BTreeSet::new();
-        for f in fields {
-            let Some((path, part)) = tag_field(w.key.kind, f.key) else {
-                continue;
-            };
-            let (now, before) = (w.get_field(f), was.get_field(f));
-            if now == before {
-                continue;
-            }
-            match part {
-                None => {
-                    if let (Some(v), Some(from)) = (field_json(&path, now), field_json(&path, before)) {
-                        out.push((format!("{block}[{}].{path}", w.key.index), v, Some(from)));
-                    }
-                }
-                Some(_) => {
-                    pairs.insert(path);
-                }
-            }
-        }
-        for path in pairs {
-            let pair = |of: &hud_edit::model::Widget| -> Vec<serde_json::Value> {
-                let mut v = vec![json!(0); 2];
-                for f in fields {
-                    if let Some((p, Some(i))) = tag_field(w.key.kind, f.key)
-                        && p == path
-                        && let Some(x) = field_json(&p, of.get_field(f))
-                    {
-                        v[i] = x;
-                    }
-                }
-                v
-            };
-            out.push((format!("{block}[{}].{path}", w.key.index), json!(pair(w)), Some(json!(pair(&was)))));
-        }
-    }
-    out
-}
-
-/// A patch the HUD tool made: one `set` of a widget's field.
-fn is_hud_patch(p: &::workspace::patches::Patch) -> bool {
-    p.label.as_deref() == Some("HUD")
-        && p.block.is_empty()
-        && p.raw.is_none()
-        && p.new.is_none()
-        && p.take.is_none()
-        && p.set.len() == 1
 }
 
 #[cfg(test)]

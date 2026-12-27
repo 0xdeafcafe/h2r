@@ -601,3 +601,25 @@ fn a_string_the_map_has_not_got_is_drawn_by_its_name() {
     let said = p.placed.iter().find(|w| w.key == TEXT0).unwrap().text.clone();
     assert_eq!(said.as_deref(), Some("<mine>"));
 }
+
+#[test]
+fn what_a_read_made_is_let_go_and_made_again() {
+    let (_temp, _path, mut s, player, _) = open();
+    s.select(player).unwrap();
+    let state = HudState::default();
+    let first = s.draw(&state).unwrap().canvas.rgba;
+    s.forget_read(None);
+    assert_eq!(s.draw(&state).unwrap().canvas.rgba, first);
+    s.forget_read(Some(player));
+    assert!(s.current.is_none() && s.hud_by(player).is_none());
+    s.select(player).unwrap();
+    assert_eq!(s.draw(&state).unwrap().canvas.rgba, first);
+}
+
+#[test]
+fn fonts_are_the_files_their_table_names() {
+    let read = |name: &str| (name == "font_table.txt").then(|| b"one.font\r\ntwo.font\n".to_vec());
+    let fonts = crate::render::Fonts::from_files(read).unwrap();
+    assert_eq!(fonts.table, ["one.font", "two.font"]);
+    assert!(crate::render::Fonts::from_files(|_| None).is_none());
+}

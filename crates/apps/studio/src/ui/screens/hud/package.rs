@@ -204,7 +204,7 @@ impl Values {
             return words_in(ui, &format!("{}. Its kind of picture is set in its file", art_words(art)));
         };
         if self.arts.as_ref().is_none_or(|(at, _)| at != hud) {
-            self.arts = Some((hud.clone(), crate::api::hud_kit::widgets_of(hud)));
+            self.arts = Some((hud.clone(), crate::app::hud_kit::widgets_of(hud)));
         }
         let names: Vec<&str> = self.arts.iter().flat_map(|(_, names)| names).map(String::as_str).collect();
         let on = names.iter().position(|n| n == name);

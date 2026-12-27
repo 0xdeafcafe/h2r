@@ -68,6 +68,7 @@ pub mod history;
 pub(crate) mod restore;
 pub mod hud;
 pub mod hud_doc;
+pub mod hud_kit;
 pub mod pieces;
 pub mod package_hud;
 pub mod shapes;
@@ -2262,7 +2263,7 @@ impl App {
             self.leave_home();
             // As `sync_bench` does once the frame sees it: a document with
             // no address shows at Here, unless the link in front brought it.
-            if !self.frame.chain.current().is_some_and(|link| frame::sync::brought_by(link, front)) {
+            if !self.frame.chain.current().is_some_and(|link| frame::brought_by(link, front)) {
                 self.frame.chain.restore(None);
             }
         }
@@ -2766,59 +2767,23 @@ impl App {
             },
             Action::HudOpenMap(name) => self.hud_open_map(&name),
             Action::HudOpenPackage(key) => self.hud_open_package(&key),
-            Action::HudPick(id) => self.hud_pick(id),
-            Action::HudWith(id, on) => {
-                let r = match self.hud.session.as_mut() {
-                    Some(s) => s.set_with(id, on),
-                    None => Err(anyhow::anyhow!("no HUD open")),
-                };
-                self.hud_result(r);
-            }
-            Action::HudSelect(key) => self.hud.selected = key,
+            a @ (Action::HudPick(_) | Action::HudWith(..) | Action::HudSelect(_) | Action::HudPut(..) | Action::HudPutBack(_) | Action::PackageHud(..) | Action::HudState(_)) => self.run_hud(a),
             Action::HudSet(key, field, v, merge) => self.hud_set(key, &field, v, merge),
             Action::HudMove(key, to, merge) => {
                 let mode = self.hud.state.mode;
                 self.hud_move(key, mode, to, merge);
-            }
-            Action::HudPut(key, fields, label, run) => {
-                if let Err(why) = self.hud_put(key, &fields, &label, run) {
-                    self.error(why);
-                }
-            }
-            Action::HudPutBack(key) => {
-                if let Err(why) = self.hud_put_back(key) {
-                    self.error(why);
-                }
-            }
-            Action::PackageHud(name, action) => {
-                if let Err(why) = self.package_act(&name, action) {
-                    self.error(why);
-                }
             }
             Action::Training(action) => {
                 if let Err(why) = self.training_act(*action) {
                     self.error(why);
                 }
             }
-            Action::HudState(st) => {
-                self.hud.state = *st;
-                self.hud.redraw();
-            }
             Action::HudSaveAs(path) => self.hud_save_as(&path),
             Action::HudWrite(w) if self.hud.follows.is_some() => {
                 self.run_tag(TagAction::Write(w));
                 self.hud_follow();
             }
-            Action::HudWrite(w) => {
-                let r = match self.hud.session.as_mut() {
-                    Some(s) => s.write(w.address, &w.bytes, &w.label, w.merge).map(drop),
-                    None => Err(anyhow::anyhow!("no HUD open")),
-                };
-                self.hud_result(r);
-                if w.merge.is_none() {
-                    self.hud_sync_patches();
-                }
-            }
+            Action::HudWrite(w) => self.hud_write_own(&w),
             Action::HudRefused(why) => self.error(why),
             Action::Tag(a) => self.run_tag(a),
             Action::Structure(c) => self.run_structure(c),

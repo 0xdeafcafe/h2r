@@ -245,7 +245,6 @@ mod workspace;
 mod tests;
 
 pub(crate) use history::history_command;
-pub(crate) use hud_kit::list as kit_list;
 
 pub use params::P;
 pub(crate) use params::block_name;

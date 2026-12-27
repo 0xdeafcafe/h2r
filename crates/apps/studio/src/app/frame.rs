@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use tags::defs::fourcc_text;
 
 use super::graph::{Address, Index};
+use super::shell::Doc;
 
 /// What a node is, for the chip's mark and colour and the bench it opens in
 /// (the concept's "Types and destinations").
@@ -1308,6 +1309,18 @@ impl super::App {
 mod gameplay;
 #[cfg(feature = "native")]
 pub mod sync;
+
+/// The tool document `doc` is the one the bench of `link` opened: the HUD
+/// page for a package's HUD (`hud:`), whose tag's own tab has every other,
+/// UI Screens' for a screen (`wgit`, `screen:`, ...). It coming to the front
+/// keeps the chain.
+pub fn brought_by(link: &Link, doc: Doc) -> bool {
+    match doc {
+        Doc::Hud => matches!(&link.address, Address::Other { kind, .. } if kind == "hud"),
+        Doc::Ui => NodeType::of(&link.address) == NodeType::SCREEN,
+        _ => false,
+    }
+}
 
 #[cfg(test)]
 mod tests;

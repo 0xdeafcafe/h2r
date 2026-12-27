@@ -85,7 +85,7 @@ At the foot, **1 screen changed** picks the first one that is not saved, and
 
 | Part | There |
 |---|---|
-| Open | One of the game's opens as its tag, while its map is the one that is open. One of ours is off, with the reason |
+| Open | On the [HUD page](hud-ui.md), as here. One of the game's needs its map to be the one that is open |
 | New screen tag | Off: a new screen is built into the main menu's map |
 | 3D scene | Says why it is not drawn |
 | Export | Downloads the picture, the pieces as JSON, and the file of a screen of ours that is changed |

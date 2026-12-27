@@ -158,7 +158,12 @@ impl App {
         }
         let pinned = !self.shapes.centred;
         let (sheet, pieces, safe) = match front {
-            Front::Hud(_) => self.hud_sheet(pinned).map(|(sheet, pieces)| (sheet, pieces, None))?,
+            Front::Hud(_) => match self.hud_sheet(pinned) {
+                Some((sheet, pieces)) => (sheet, pieces, None),
+                // The last one stays while this one is read.
+                None if self.hud.reading() => return self.shapes.kept.as_ref().filter(|((of, ..), _)| of == front).map(|(_, sheet)| sheet.clone()),
+                None => return None,
+            },
             Front::Package(name) => self.package_sheet(name, pinned).map(|(sheet, pieces)| (sheet, pieces, None))?,
             Front::Menu(_) | Front::Ours(_) => {
                 let pieces = self.pieces(front)?.to_vec();
@@ -192,17 +197,23 @@ impl App {
     /// each.
     pub(crate) fn hud_sheet(&mut self, pinned: bool) -> Option<(shape::Sheet, Vec<(Mode, Vec<Piece>)>)> {
         let was = self.hud.was().cloned();
-        let mut sheet = shape::Sheet::new(&Mode::ALL, pinned);
-        let mut pieces = Vec::new();
-        for mode in Mode::ALL {
-            let state = HudState { mode, ..self.hud.state.clone() };
-            let session = self.hud.session.as_mut()?;
-            let picture = session.draw(&state)?;
-            let held: Vec<Held<'_>> = picture.placed.iter().map(Held::from).collect();
-            sheet.put(mode, &picture.canvas, &held, Anchor::Centre);
-            pieces.push((mode, super::pieces::of_hud(&picture, session.hud()?, was.as_ref())));
+        if self.hud.reading() {
+            return None;
         }
-        Some((sheet, pieces))
+        let state = self.hud.state.clone();
+        let drawn = self.hud.read("a HUD in every shape", |session| {
+            let mut sheet = shape::Sheet::new(&Mode::ALL, pinned);
+            let mut pieces = Vec::new();
+            for mode in Mode::ALL {
+                let nothing = || "It has nothing to draw".to_owned();
+                let picture = session.draw(&HudState { mode, ..state.clone() }).ok_or_else(nothing)?;
+                let held: Vec<Held<'_>> = picture.placed.iter().map(Held::from).collect();
+                sheet.put(mode, &picture.canvas, &held, Anchor::Centre);
+                pieces.push((mode, super::pieces::of_hud(&picture, session.hud().ok_or_else(nothing)?, was.as_ref())));
+            }
+            Ok((sheet, pieces))
+        });
+        drawn.ok()
     }
 }
 

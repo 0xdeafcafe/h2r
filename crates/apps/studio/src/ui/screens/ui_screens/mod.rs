@@ -83,12 +83,12 @@ fn same(a: &Pick, b: &Pick) -> bool {
     }
 }
 
-/// Why `pick` does not open, if it does not. The browser build has no screen
-/// that moves the pieces of a menu: one of the game's opens as its tag.
+/// Why `pick` does not open, if it does not. The browser has one map open, and
+/// changes the game's screens in that one.
 #[cfg(not(feature = "native"))]
 fn open_off(app: &mut App, pick: &Pick) -> Option<&'static str> {
     let Pick::Retail { tag, .. } = pick else {
-        return Some("Moving the pieces of a screen of ours is not in the browser: open it in h2studio");
+        return None;
     };
     let map = app.ui_screens.map_of(tag);
     let here = app.loaded_map().is_some_and(|open| open.eq_ignore_ascii_case(&map));
@@ -101,14 +101,8 @@ fn open_off(_app: &mut App, _pick: &Pick) -> Option<&'static str> {
 }
 
 /// Whether one of them is open on the screen that changes it.
-#[cfg(feature = "native")]
 fn one_open(app: &App) -> bool {
     app.flat_front().is_some()
-}
-
-#[cfg(not(feature = "native"))]
-fn one_open(_app: &App) -> bool {
-    false
 }
 
 /// Go to `pick` on the screen that changes it.
