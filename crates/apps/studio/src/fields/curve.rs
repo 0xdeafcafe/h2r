@@ -29,6 +29,7 @@ use crate::theme;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::Shown;
+use crate::ui::kit::plot::{Canvas, Stroke};
 use crate::ui::kit::row::Row as ChoiceRow;
 use crate::ui::kit::tips::{self, Bound, Tip};
 
@@ -133,85 +134,27 @@ pub fn row_json(doc: &TagDoc, tag: TagId, address: u32) -> Value {
     }
 }
 
-/// Screen coordinates shared by function and animation curves.
-#[derive(Clone, Copy)]
-pub(crate) struct Plot {
-    pub origin: [f32; 2],
-    pub size: [f32; 2],
-    pub x: [f32; 2],
-    pub y: [f32; 2],
-}
-
-impl Plot {
-    pub(crate) fn point(self, x: f32, y: f32) -> [f32; 2] {
-        let fraction = |v: f32, [lo, hi]: [f32; 2]| {
-            let (v, lo, hi) = (f64::from(v), f64::from(lo), f64::from(hi));
-            ((v - lo) / (hi - lo)).clamp(0.0, 1.0) as f32
-        };
-        let u = fraction(x, self.x);
-        let v = fraction(y, self.y);
-        [
-            self.origin[0] + self.size[0] * u,
-            self.origin[1] + self.size[1] * (1.0 - v),
-        ]
-    }
-
-    pub(crate) fn delta_y(self, pixels_up: f32) -> f32 {
-        let [lo, hi] = self.y.map(f64::from);
-        (f64::from(pixels_up / self.size[1]) * (hi - lo)) as f32
-    }
-
-    pub(crate) fn background(self, ui: &Ui) {
-        ui.get_window_draw_list()
-            .add_rect(
-                self.origin,
-                [self.origin[0] + self.size[0], self.origin[1] + self.size[1]],
-                theme::RAISED,
-            )
-            .filled(true)
-            .build();
-    }
-
-    pub(crate) fn line(
-        self,
-        ui: &Ui,
-        values: impl IntoIterator<Item = [f32; 2]>,
-        colour: [f32; 4],
-    ) {
-        let dl = ui.get_window_draw_list();
-        let mut last = None;
-        for [x, y] in values {
-            let point = (x.is_finite() && y.is_finite()).then(|| self.point(x, y));
-            if let (Some(a), Some(b)) = (last, point) {
-                dl.add_line(a, b, colour).thickness(1.5).build();
-            }
-            last = point;
-        }
-    }
-}
-
 /// The curve of `f` over the input's `[0, 1]` at the range input `r`,
 /// with the two sets faint when the function is ranged. A NaN output
 /// (which the engine passes through) leaves a gap.
-fn plot(ui: &Ui, origin: [f32; 2], size: [f32; 2], f: &Function, r: f32, columns: usize, background: bool) {
-    let plot = Plot {
-        origin,
-        size,
-        x: [0.0, 1.0],
-        y: [0.0, 1.0],
-    };
+fn plot(origin: [f32; 2], size: [f32; 2], f: &Function, r: f32, columns: usize, background: bool) {
+    let canvas = Canvas { origin, size };
+    let dl = theme::paint();
     if background {
-        plot.background(ui);
+        canvas.ground(&dl, theme::RAISED);
     }
     let curve = |blend, colour| {
-        plot.line(
-            ui,
-            (0..columns).map(|i| {
-                let t = i as f32 / (columns as f32 - 1.0);
-                [t, f.evaluate(t, blend)]
-            }),
-            colour,
-        );
+        let points: Vec<_> = (0..columns)
+            .map(|column| {
+                let t = column as f32 / (columns as f32 - 1.0);
+                let value = f.evaluate(t, blend);
+                if !value.is_finite() {
+                    return [t, value];
+                }
+                canvas.point([t, value.clamp(0.0, 1.0)])
+            })
+            .collect();
+        Stroke::Segments.draw(&dl, &points, colour, 1.5);
     };
     if f.is_ranged() {
         curve(0.0, theme::DIM);
@@ -382,7 +325,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, at: u32, layout: &Arc<Layout>, r: &Row, f
     let origin = on.min.map(|v| v + 2.0);
     let size = [(preview - 4.0).max(1.0), on.max[1] - on.min[1] - 4.0];
     let blend = if f.is_ranged() { 0.5 } else { 0.0 };
-    plot(ui, origin, size, &f, blend, ROW_COLUMNS, false);
+    plot(origin, size, &f, blend, ROW_COLUMNS, false);
     if on.clicked || (cx.form && cx.st.cursor.entering(r.address)) {
         let element = cx.prefix.trim_end_matches('.');
         let title = if element.is_empty() { r.label.clone() } else { format!("{element} › {}", r.label) };
@@ -504,7 +447,7 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
     let origin = ui.cursor_screen_pos();
     ui.dummy(size);
     let hovered = ui.is_item_hovered();
-    plot(ui, origin, size, &f, open.blend, PLOT_COLUMNS, true);
+    plot(origin, size, &f, open.blend, PLOT_COLUMNS, true);
     let line = ui.text_line_height();
     let right = origin[0] + size[0] + 6.0;
     dl.add_text([right, origin[1]], theme::DIM, &top);

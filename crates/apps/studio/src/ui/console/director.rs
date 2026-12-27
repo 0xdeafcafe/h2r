@@ -19,10 +19,11 @@ use crate::theme;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Combo;
+use crate::ui::kit::plot::{Canvas, Stroke};
 use crate::ui::kit::row::{self, Column};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{end_at, fill, scroll, tight};
+use crate::ui::kit::touch::{end_at, scroll, tight};
 use crate::ui::kit::words::paragraph;
 use crate::ui::kit::{form, pane};
 
@@ -958,20 +959,22 @@ fn pace_line(ui: &Ui, points: &[[f32; 3]], width: f32) {
     let [x, y] = ui.cursor_screen_pos();
     ui.dummy([width, height]);
     let dl = theme::paint();
-    fill(&dl, [x, y], [x + width, y + height], t::DOCUMENT);
+    Canvas { origin: [x, y], size: [width, height] }.ground(&dl, theme::ink(t::DOCUMENT));
     let (Some(first), Some(last)) = (points.first(), points.last()) else {
         return;
     };
     let top = points.iter().fold(1.0_f32, |m, p| m.max(p[1]).max(p[2]));
     let end = last[0].max(first[0] + 1.0);
-    let at = |t: f32, v: f32| {
-        [
-            x + width * ((t - (end - PACE_SPAN)) / PACE_SPAN).clamp(0.0, 1.0),
-            y + height - 3.0 - (height - 6.0) * (v / top),
-        ]
-    };
+    let trace = Canvas { origin: [x, y + 3.0], size: [width, height - 6.0] };
     for (n, ink, thick) in [(2, t::DIM, 1.0), (1, t::ACCENT, 1.5)] {
-        dl.add_polyline(points.iter().map(|p| at(p[0], p[n])).collect(), theme::ink(ink)).thickness(thick).build();
+        let samples: Vec<_> = points
+            .iter()
+            .map(|p| {
+                let t = ((p[0] - (end - PACE_SPAN)) / PACE_SPAN).clamp(0.0, 1.0);
+                trace.point([t, p[n] / top])
+            })
+            .collect();
+        Stroke::Joined.draw(&dl, &samples, theme::ink(ink), thick);
     }
 }
 

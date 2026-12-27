@@ -48,7 +48,7 @@ use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
 #[cfg(feature = "native")]
 use crate::app::Doc;
-use crate::ui::kit::{row::Table, tips::{self, Bound, Tip}, touch};
+use crate::ui::kit::{row::Table, tips::{self, Bound, Tip}, touch, waveform::{self, Band}};
 #[cfg(feature = "native")]
 use tags::repo::TagKey;
 use crate::theme::{self, icon};
@@ -281,9 +281,7 @@ fn reading(ui: &Ui, map: &str, ms: u64) {
     ui.text_disabled("[0.0]  …");
     theme::section_gap(ui);
     let width = ui.content_region_avail()[0].max(64.0);
-    let origin = ui.cursor_screen_pos();
-    ui.dummy([width, WAVE_HEIGHT]);
-    draw_waveform(ui, origin, width, &[]);
+    Band::Editor.show(ui, &[], [width, WAVE_HEIGHT]);
 }
 
 /// A sound no shown map holds (no map is open, or the open one does not
@@ -354,10 +352,8 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
                     clip.channels,
                     if clip.channels == 1 { "" } else { "s" }
                 ));
-                let origin = ui.cursor_screen_pos();
-                ui.dummy([width, WAVE_HEIGHT]);
                 let peaks = st.held_peaks.as_ref().and_then(|(_, _, p)| p.get(i)).map_or(&[][..], Vec::as_slice);
-                draw_waveform(ui, origin, width, peaks);
+                Band::Editor.show(ui, peaks, [width, WAVE_HEIGHT]);
             }
             Err(why) => {
                 ui.text_colored(theme::WARN, format!("{} {head}  {why}", icon::ALERT));
@@ -366,34 +362,6 @@ fn held(ui: &Ui, app: &mut App, st: &mut SoundUi, key: &TagKey) {
     }
     if let Some(p) = &st.problem {
         super::states::failed(ui, "The sound did not play", p);
-    }
-}
-
-fn draw_waveform(ui: &Ui, origin: [f32; 2], width: f32, peaks: &[[i16; 2]]) {
-    let dl = ui.get_window_draw_list();
-    dl.add_rect(
-        origin,
-        [origin[0] + width, origin[1] + WAVE_HEIGHT],
-        theme::BG,
-    )
-    .rounding(theme::CONTAINER_R)
-    .filled(true)
-    .build();
-    let mid = origin[1] + WAVE_HEIGHT * 0.5;
-    // The centre line under the bars, 1 pt, the rule colour.
-    dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::RULE).build();
-    let column = width / peaks.len().max(1) as f32;
-    for (i, [low, high]) in peaks.iter().enumerate() {
-        let x = origin[0] + i as f32 * column;
-        let top = mid - f32::from(*high) / 32768.0 * WAVE_HEIGHT * 0.5;
-        let bottom = mid - f32::from(*low) / 32768.0 * WAVE_HEIGHT * 0.5;
-        // A silent column draws nothing: the rule line shows through.
-        if bottom - top < 2.0 {
-            continue;
-        }
-        dl.add_rect([x, top], [x + column, bottom], theme::DIM)
-            .filled(true)
-            .build();
     }
 }
 
@@ -409,9 +377,7 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     let index = asset.id.rsplit(':').next().and_then(|s| s.parse::<usize>().ok());
     ui.text(format!("{} Hz · {} channels · {}", clip.rate, clip.channels, clock(clip.duration_ms())));
     let width = ui.content_region_avail()[0].max(1.0);
-    let origin = ui.cursor_screen_pos();
-    ui.dummy([width, WAVE_HEIGHT]);
-    draw_waveform(ui, origin, width, peaks);
+    Band::Editor.show(ui, peaks, [width, WAVE_HEIGHT]);
     ui.text_disabled("Source waveform · playback includes saved edits");
     let (play, looping, stop, tracks) = crate::ui::kit::bar::action_group(ui, |row| {
         let play = tips::told(row.ui(), row.primary_action_off("Play draft", "draft-play", None), "Plays the sound as it is with your edits, from its start");
@@ -822,8 +788,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
             .key(Bound::Focused("Return"));
         let wave = touch::touch(ui, "##sound-wave", [width, WAVE_HEIGHT], &tip);
         let peaks = st.peaks.as_ref().map_or(&[][..], |(_, peaks)| peaks.as_slice());
-        draw_waveform(ui, origin, width, peaks);
-        let dl = ui.get_window_draw_list();
+        Band::Editor.paint(ui, peaks, origin, [width, WAVE_HEIGHT], 1.0);
         // A press plays from there; a drag selects a part.
         let mx = ui.io().mouse_pos()[0];
         let ms_at = |x: f32| (((x - origin[0]) / width).clamp(0.0, 1.0) as f64 * duration as f64) as u64;
@@ -841,28 +806,14 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
             let start = st.selection.map_or(0, |(start, _)| start);
             play_from(app, st, id, start, duration);
         }
-        if let Some((a, b)) = st.selection
-            && duration > 0
-        {
-            let x = |ms: u64| origin[0] + ms.min(duration) as f32 / duration as f32 * width;
-            let mut fill = theme::ACCENT;
-            fill[3] = 0.22;
-            dl.add_rect([x(a), origin[1]], [x(b).max(x(a) + 1.0), origin[1] + WAVE_HEIGHT], fill)
-                .filled(true)
-                .build();
-        }
-        if here && duration > 0 {
-            let at = origin[0] + (state.position_ms.min(duration) as f32 / duration as f32) * width;
-            dl.add_rect(
-                [at, origin[1]],
-                [at + 1.0, origin[1] + WAVE_HEIGHT],
-                theme::ACCENT,
-            )
-            .filled(true)
-            .build();
-        }
-
-        drop(dl);
+        waveform::playback(
+            ui,
+            origin,
+            [width, WAVE_HEIGHT],
+            duration,
+            st.selection,
+            here.then_some(state.position_ms),
+        );
         wave.ring(ui, &theme::paint(), false);
         if heard {
             if tips::told(ui, crate::ui::kit::button::action(ui, "Stop", "sound-stop"), "Stops the sound") {

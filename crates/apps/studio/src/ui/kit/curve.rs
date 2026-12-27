@@ -5,6 +5,7 @@
 use dear_imgui_rs::{Key, MouseButton, MouseCursor, Ui};
 
 use super::field::Change;
+use super::plot::{Canvas, Stroke};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, space};
 use super::touch::{fill, finish, label, line, text, tight, touch};
@@ -96,7 +97,8 @@ impl CurveField<'_> {
         fill(&dl, a, end, if lit { t::FIELD_HOVER } else { t::FIELD });
         let (left, wide) = (a[0] + 2.0, line_end[0] - a[0] - 4.0);
         let (top, high) = (a[1] + 3.0, line_end[1] - a[1] - 6.0);
-        let place = |p: &[f32; 2]| [left + p[0].clamp(0.0, 1.0) * wide, top + (1.0 - p[1].clamp(0.0, 1.0)) * high];
+        let canvas = Canvas { origin: [left, top], size: [wide, high] };
+        let place = |p: &[f32; 2]| canvas.point(p.map(|v| v.clamp(0.0, 1.0)));
         for (n, pair) in self.strip.windows(2).enumerate() {
             let part = wide / (self.strip.len() - 1) as f32;
             let from = left + n as f32 * part;
@@ -112,7 +114,8 @@ impl CurveField<'_> {
             }
         }
         for l in self.lines {
-            dl.add_polyline(l.iter().map(place).collect(), theme::ink(t::LINK)).thickness(1.5).build();
+            let points: Vec<_> = l.iter().map(place).collect();
+            Stroke::Joined.draw(&dl, &points, theme::ink(t::LINK), 1.5);
         }
         let room = end[0] - line_end[0] - space::FIELD;
         let words = theme::fit(ui, self.shown, room);

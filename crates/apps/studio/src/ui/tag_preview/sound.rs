@@ -9,6 +9,7 @@ use crate::app::art_reads::is_reading;
 use crate::app::audition::SoundRead;
 use crate::app::tag_api;
 use crate::theme;
+use crate::ui::kit::waveform::Band;
 
 /// What the maps are read from: a path natively, and in the browser how many
 /// discs were opened before it.
@@ -122,7 +123,7 @@ impl Sound {
     /// The waveform of the sound held.
     pub(crate) fn wave(&self, ui: &Ui, [w, h]: [f32; 2]) {
         if let Some((_, Ok(audio))) = &self.current {
-            waveform(ui, &audio.waveform, w, h);
+            Band::Preview.show(ui, &audio.waveform, [w, h]);
         }
     }
 
@@ -172,7 +173,7 @@ impl Sound {
         ui.same_line();
         ui.align_text_to_frame_padding();
         ui.text_disabled(seconds(audio.duration));
-        waveform(ui, &audio.waveform, ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0);
+        Band::Preview.show(ui, &audio.waveform, [ui.content_region_avail()[0].clamp(1.0, 480.0), 96.0]);
     }
 
     /// The waveform and length with no button: the hover card takes no
@@ -183,13 +184,8 @@ impl Sound {
         let read = !self.is_cold(app, id);
         let current = self.current.as_ref().map(|(_, value)| value).filter(|_| read);
         theme::preview_slot(ui, "##peek-wave", [width, WAVE_H], glyph, current.is_some(), |a, b, alpha| match current {
-            Some(Ok(audio)) => wave_at(&ui.get_window_draw_list(), &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
-            Some(Err(message)) => {
-                let dl = ui.get_window_draw_list();
-                dl.add_rect(a, b, theme::faded(theme::WELL, alpha)).rounding(theme::CONTAINER_R).filled(true).build();
-                let ty = ((a[1] + b[1] - ui.text_line_height()) * 0.5).round();
-                dl.add_text([a[0] + 8.0, ty], theme::faded(theme::DIM, alpha), theme::fit(ui, message, width - 16.0));
-            }
+            Some(Ok(audio)) => Band::Preview.paint(ui, &audio.waveform, a, [b[0] - a[0], b[1] - a[1]], alpha),
+            Some(Err(message)) => Band::unavailable(ui, a, b, alpha, message),
             None => {}
         });
         let state = if ui.io().want_text_input() {
@@ -205,31 +201,6 @@ impl Sound {
 
 fn seconds(ms: u64) -> String {
     format!("{:.2} s", ms as f64 / 1000.0)
-}
-
-fn waveform(ui: &Ui, peaks: &[[i16; 2]], width: f32, height: f32) {
-    let origin = ui.cursor_screen_pos();
-    ui.dummy([width, height]);
-    wave_at(&ui.get_window_draw_list(), peaks, origin, [width, height], 1.0);
-}
-
-/// A waveform's band at `origin`, `width` by `height`, at `alpha`.
-fn wave_at(dl: &dear_imgui_rs::DrawListMut<'_>, peaks: &[[i16; 2]], origin: [f32; 2], [width, height]: [f32; 2], alpha: f32) {
-    let mid = origin[1] + height * 0.5;
-    let step = width / peaks.len().max(1) as f32;
-    dl.add_rect(origin, [origin[0] + width, origin[1] + height], theme::faded(theme::WELL, alpha))
-        .rounding(theme::CONTAINER_R)
-        .filled(true)
-        .build();
-    dl.add_line([origin[0], mid.round() + 0.5], [origin[0] + width, mid.round() + 0.5], theme::faded(theme::RULE, alpha)).build();
-    for (i, [lo, hi]) in peaks.iter().enumerate() {
-        let x = origin[0] + i as f32 * step;
-        let top = mid - f32::from(*hi) / 32768.0 * height * 0.5;
-        let bottom = mid - f32::from(*lo) / 32768.0 * height * 0.5;
-        dl.add_rect([x, top], [x + step, bottom.max(top + 1.0)], theme::faded(theme::DIM, alpha))
-            .filled(true)
-            .build();
-    }
 }
 
 fn audio(app: &mut App, id: TagId, looping: bool) -> Result<Audio, String> {

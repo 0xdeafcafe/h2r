@@ -10,7 +10,7 @@ use super::chart::Step;
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, space};
 use super::touch::{Touch, fill, line, text, touch};
-use crate::theme;
+use crate::theme::{self, Paint};
 
 /// The room of the values at the left.
 const VALUES: f32 = 52.0;
@@ -26,6 +26,49 @@ const DOT: f32 = 4.0;
 const SMALL: f32 = 2.0;
 /// Points nearer to each other than this have no dot of their own.
 const APART: f32 = 14.0;
+
+/// The drawing area of a plot. Sample coordinates run from 0 to 1 from
+/// left to right and bottom to top.
+#[derive(Clone, Copy)]
+pub(crate) struct Canvas {
+    pub origin: [f32; 2],
+    pub size: [f32; 2],
+}
+
+impl Canvas {
+    pub(crate) fn point(self, [x, y]: [f32; 2]) -> [f32; 2] {
+        [self.origin[0] + self.size[0] * x, self.origin[1] + self.size[1] * (1.0 - y)]
+    }
+
+    pub(crate) fn ground(self, dl: &Paint, colour: [f32; 4]) {
+        let [x, y] = self.origin;
+        let [w, h] = self.size;
+        dl.add_rect([x, y], [x + w, y + h], colour).filled(true).build();
+    }
+}
+
+/// How consecutive samples meet. A gap breaks either kind of trace.
+#[derive(Clone, Copy)]
+pub(crate) enum Stroke {
+    Joined,
+    Segments,
+}
+
+impl Stroke {
+    /// Paint samples already projected into the current window.
+    pub(crate) fn draw(self, dl: &Paint, points: &[[f32; 2]], colour: [f32; 4], thickness: f32) {
+        for run in points.split(|[x, y]| !x.is_finite() || !y.is_finite()).filter(|run| run.len() > 1) {
+            match self {
+                Self::Joined => dl.add_polyline(run.to_vec(), colour).thickness(thickness).build(),
+                Self::Segments => {
+                    for pair in run.windows(2) {
+                        dl.add_line(pair[0], pair[1], colour).thickness(thickness).build();
+                    }
+                }
+            }
+        }
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Point {
@@ -196,9 +239,7 @@ impl Plot<'_> {
         for o in self.others {
             dl.add_circle(scale.at(o[0], o[1]), SMALL, theme::faded(t::DIM, 0.8)).filled(true).build();
         }
-        for pair in ats.windows(2) {
-            dl.add_line(pair[0], pair[1], t::ACCENT).thickness(THICK).build();
-        }
+        Stroke::Segments.draw(&dl, &ats, t::ACCENT, THICK);
         let roomy = ats.len() < 2 || (right - left) / (ats.len() - 1) as f32 >= APART;
         for (i, at) in ats.iter().enumerate() {
             let point = &self.points[i];

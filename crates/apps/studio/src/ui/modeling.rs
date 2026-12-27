@@ -10,6 +10,7 @@ use dear_imgui_rs::Ui;
 use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{Brush, Falloff};
 
+use crate::ui::kit::plot::{Canvas, Stroke};
 use crate::ui::kit::tools::Mark;
 use crate::ui::kit::tools::ToolItem;
 use crate::App;
@@ -269,14 +270,16 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
         .collect();
     let now = Falloff::ALL.iter().position(|f| *f == b.falloff);
     let picked = crate::ui::kit::tile::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
-        dl.add_rect(a, c, theme::WELL).filled(true).build();
-        let points: Vec<[f32; 2]> = (0..=16)
+        let size = [c[0] - a[0], c[1] - a[1]];
+        Canvas { origin: a, size }.ground(dl, theme::WELL);
+        let trace = Canvas { origin: [a[0] + 4.0, a[1] + 4.0], size: size.map(|n| n - 8.0) };
+        let points: Vec<_> = (0..=16)
             .map(|k| {
                 let x = k as f32 / 16.0;
-                [a[0] + 4.0 + (c[0] - a[0] - 8.0) * x, c[1] - 4.0 - (c[1] - a[1] - 8.0) * falloff_curve(Falloff::ALL[i], x)]
+                trace.point([x, falloff_curve(Falloff::ALL[i], x)])
             })
             .collect();
-        dl.add_polyline(points, theme::DIM).thickness(1.5).build();
+        Stroke::Joined.draw(dl, &points, theme::DIM, 1.5);
     });
     if let Some(i) = picked {
         b.falloff = Falloff::ALL[i];

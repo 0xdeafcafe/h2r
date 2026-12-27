@@ -85,6 +85,7 @@ pub(crate) mod tools;
 pub(crate) mod touch;
 pub(crate) mod unwrap;
 pub(crate) mod view_head;
+pub(crate) mod waveform;
 pub(crate) mod when;
 pub(crate) mod words;
 pub(crate) mod works;
