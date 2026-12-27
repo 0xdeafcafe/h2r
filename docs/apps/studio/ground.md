@@ -438,6 +438,7 @@ The renderer's own process does the same without being told the parts
 | Pull up | up, or down to push in | |
 | Slice | a line: the ground on its left moves | |
 | Mirror | a line: what is on its left is copied over the rest | |
+| Water | sets the ground's water level: at the ground one presses, then up and down with the drag. In the water it goes on from the height it has | Ctrl takes the water away |
 | Lock | keeps ground as it is | Ctrl lets it go |
 
 `[` and `]` change the brush's size, with Shift its strength. Shift held in
@@ -464,6 +465,7 @@ it is still one step of Undo, and Escape puts it back.
 | Mirror | the ends of the line | |
 | Pull up | where it is | how far it is pulled |
 | Copy | where it is; the blue one on its rim turns it | |
+| Water | | how high it stands |
 
 What it comes to stands beside the handle: a ramp's angle and rise, a line's
 length and way, a turn. Shift turns and lays lines by 15 degrees. What stands

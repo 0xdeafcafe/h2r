@@ -54,6 +54,7 @@ const fn icon(tool: ShapeTool) -> Icon {
         ShapeTool::PullUp => Icon::Extrude,
         ShapeTool::Slice => Icon::Slice,
         ShapeTool::Mirror => Icon::Mirror,
+        ShapeTool::Water => Icon::Water,
         ShapeTool::Lock => Icon::Lock,
     }
 }
@@ -73,6 +74,7 @@ const fn does(tool: ShapeTool) -> &'static str {
         ShapeTool::PullUp => "Pulls a piece of ground straight up, or pushes it in",
         ShapeTool::Slice => "Cuts the ground along a line and moves one side of the cut",
         ShapeTool::Mirror => "Copies one half of the map onto the other",
+        ShapeTool::Water => "Fills all low ground with still water, as high as you drag it",
         ShapeTool::Lock => "Keeps ground as it is, whatever the other tools do",
     }
 }
@@ -96,6 +98,10 @@ fn hint(tool: &TerrainTool) -> String {
         ShapeTool::PullUp => format!("Press on the ground and drag up, or down to push it in. {SIZE}"),
         ShapeTool::Slice => "Drag a line. The ground on its left moves.".into(),
         ShapeTool::Mirror => "Drag a line through the middle. What is on its left is copied over the rest.".into(),
+        ShapeTool::Water if tool.sheet().is_some_and(|s| s.ground().water().is_some()) => {
+            "Press anywhere and drag up or down to raise or lower the water. Hold Ctrl and press to take it away.".into()
+        }
+        ShapeTool::Water => "Press where the shore should be. Drag up or down to change how high the water is.".into(),
         ShapeTool::Lock => format!("Drag over ground to keep. Hold Ctrl to let it go again. {SIZE}"),
     }
 }
@@ -213,9 +219,10 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
             let tip = Tip::new("Taller", "How many times as high. Below 0 a hill lands as a hollow");
             land::optional(ui, "ground-taller", tip, "As it is larger", 1.0, &mut w.taller, |n| n.step(0.02, 2).ends([-4.0, 4.0]).unit("x"));
         }
+        ShapeTool::Water => land::say(ui, Level::Info, "The ground at the shore turns to sand by itself, where the ground has a look"),
         ShapeTool::Smooth | ShapeTool::Lock => {}
     }
-    if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode) {
+    if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode | ShapeTool::Water) {
         let tip = Tip::new("Mirror as I go", "Does the same on the other side of the map");
         one(ui, "ground-halves", tip, &HALVES, &mut w.halves);
     }
@@ -436,7 +443,7 @@ impl Hand for Ground {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let tool = cx.app.terrain.tool;
-        if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror) {
+        if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water) {
             return;
         }
         let strength = (tool.brushes() || tool == ShapeTool::Erode).then_some("Strength");

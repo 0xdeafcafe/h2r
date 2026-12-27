@@ -151,6 +151,11 @@ pub(super) fn straight(from: [f32; 2], to: [f32; 2], snap: bool) -> [f32; 2] {
     [from[0] + way.cos() * long, from[1] + way.sin() * long]
 }
 
+/// A height a person would write down: whole twentieths.
+pub(super) fn even(z: f32) -> f32 {
+    (z * 20.0).round() / 20.0
+}
+
 fn notched(degrees: f32) -> f32 {
     (degrees / NOTCH).round() * NOTCH
 }
@@ -198,6 +203,7 @@ pub(super) fn moved(op: &Op, which: Which, from: Vec3, to: Vec3, snap: bool) -> 
             s.turn = half_turns(if snap { notched(turn) } else { turn });
         }
         Op::Stamp(s) => s.to = slid(s.to),
+        Op::Water { level: Some(z) } => *z = even(*z + up),
         Op::Stroke(s) => {
             let from_middle = s.path[0];
             if let Brush::Flatten { lean, .. } = &mut s.brush {
@@ -237,6 +243,7 @@ fn words(op: &Op, which: Which) -> Option<String> {
         Op::Extrude(e) if which == Which::Up => Some(format!("{:+.1}", e.by)),
         Op::Stamp(s) if which == Which::Turn => Some(format!("Turned {:.0}\u{b0}", s.turn)),
         Op::Stroke(Stroke { brush: Brush::Flatten { lean, .. }, .. }) => Some(format!("{:.0}\u{b0} steep", angle_of(*lean).0)),
+        Op::Water { level: Some(z) } => Some(format!("Water at {z:.2}")),
         _ => None,
     }
 }
@@ -259,6 +266,7 @@ impl TerrainTool {
                 | (ShapeTool::Mirror, Op::Mirror(_))
                 | (ShapeTool::PullUp, Op::Extrude(_))
                 | (ShapeTool::Copy, Op::Stamp(_))
+                | (ShapeTool::Water, Op::Water { level: Some(_) })
                 | (ShapeTool::Flatten, Op::Stroke(Stroke { brush: Brush::Flatten { .. }, .. }))
         );
         // With another half that goes by another rule there is no telling what
@@ -279,6 +287,10 @@ impl TerrainTool {
     pub fn grips(&self) -> Vec<Grip> {
         let held = matches!(&self.gesture, None | Some(Gesture::Trial { grip: Some(_), .. }));
         let (Some(op), Some(sheet)) = (self.marked().filter(|_| held), &self.sheet) else { return Vec::new() };
+        // Water is everywhere: its arrow is where it was pressed.
+        if let (Op::Water { level: Some(z) }, Some(([x, y], _))) = (op, self.pressed) {
+            return vec![Grip { which: Which::Up, at: [x, y, *z] }];
+        }
         of(op, sheet.ground())
     }
 
@@ -324,7 +336,7 @@ impl DeskMut<'_> {
         let Some(grip) = self.terrain.grips().into_iter().find(|g| g.which == which) else {
             let have: Vec<&str> = self.terrain.grips().iter().map(|g| g.which.id()).collect();
             return Err(match &have[..] {
-                [] => "the last step has no handles: it takes one of flatten, ramp, slice, mirror, pull_up or copy, with that tool in hand".to_owned(),
+                [] => "the last step has no handles: it takes one of flatten, ramp, slice, mirror, pull_up, copy or water, with that tool in hand".to_owned(),
                 _ => format!("the last step has no {} handle: it has {}", which.id(), have.join(", ")),
             });
         };

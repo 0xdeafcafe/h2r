@@ -179,8 +179,8 @@ picture does not have its model, so the ghost shows it where it stands.
 
 ### Ground
 
-Fourteen tools: raise, dig, cut out, cliff, smooth, flatten, ramp, roughen, erode, copy, pull
-up, slice, mirror, lock. Size, strength and soft edge are in the options bar;
+Fifteen tools: raise, dig, cut out, cliff, smooth, flatten, ramp, roughen, erode, copy, pull
+up, slice, mirror, water, lock. Size, strength and soft edge are in the options bar;
 `[` and `]` change the size, with ⇧ the strength. ⌃ digs and ⇧ smooths while
 held.
 

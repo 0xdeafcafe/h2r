@@ -69,11 +69,12 @@ pub enum ShapeTool {
     PullUp,
     Slice,
     Mirror,
+    Water,
     Lock,
 }
 
 impl ShapeTool {
-    pub const ALL: [ShapeTool; 14] = [
+    pub const ALL: [ShapeTool; 15] = [
         ShapeTool::Raise,
         ShapeTool::Dig,
         ShapeTool::CutOut,
@@ -87,6 +88,7 @@ impl ShapeTool {
         ShapeTool::PullUp,
         ShapeTool::Slice,
         ShapeTool::Mirror,
+        ShapeTool::Water,
         ShapeTool::Lock,
     ];
 
@@ -105,6 +107,7 @@ impl ShapeTool {
             ShapeTool::PullUp => "pull_up",
             ShapeTool::Slice => "slice",
             ShapeTool::Mirror => "mirror",
+            ShapeTool::Water => "water",
             ShapeTool::Lock => "lock",
         }
     }
@@ -128,6 +131,7 @@ impl ShapeTool {
             ShapeTool::PullUp => "Pull up",
             ShapeTool::Slice => "Slice",
             ShapeTool::Mirror => "Mirror",
+            ShapeTool::Water => "Water",
             ShapeTool::Lock => "Lock",
         }
     }
@@ -449,6 +453,9 @@ pub struct TerrainTool {
     pub layer: usize,
     /// Where Copy copies from.
     pub source: Option<[f32; 2]>,
+    /// Where Water was pressed last, and how high it stood then: the ground
+    /// there where it was dry.
+    pub(super) pressed: Option<([f32; 2], f32)>,
     /// Where the pointer meets the ground.
     pub cursor: Option<Vec3>,
     /// The keys held, for what shows before a press.
@@ -506,6 +513,7 @@ impl Default for TerrainTool {
             ways: Ways::default(),
             layer: 0,
             source: None,
+            pressed: None,
             cursor: None,
             held: Held::default(),
             outbox: BTreeSet::new(),
@@ -591,7 +599,7 @@ impl TerrainTool {
         match self.gesture.as_ref()? {
             Gesture::Lift { drag, from, .. } => drag.stroke().path.last().map(|p| [p[0], p[1], *from]),
             Gesture::Trial { from, grip: Some((which, _)), .. } => which.upright().then_some(*from),
-            Gesture::Trial { from, .. } if self.tool == ShapeTool::PullUp => Some(*from),
+            Gesture::Trial { from, .. } if matches!(self.tool, ShapeTool::PullUp | ShapeTool::Water) => Some(*from),
             _ => None,
         }
     }
@@ -636,7 +644,7 @@ impl TerrainTool {
     pub fn rings(&self) -> bool {
         match self.holding {
             Holding::Nothing => false,
-            Holding::Shape => !matches!(self.tool, ShapeTool::Slice | ShapeTool::Mirror),
+            Holding::Shape => !matches!(self.tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water),
             Holding::Coat => matches!(self.coat, CoatTool::Brush | CoatTool::Eraser),
         }
     }
@@ -800,6 +808,10 @@ impl TerrainTool {
             }
             ShapeTool::Slice if far => Op::Slice(Slice { line, by: w.shift, wall: w.wall, reach: w.reach }),
             ShapeTool::Mirror if far => Op::Mirror(Mirror { line, symmetry: w.symmetry, seam: w.seam }),
+            ShapeTool::Water => {
+                let base = self.pressed.map_or(from[2], |(_, z)| z);
+                Op::Water { level: Some(grips::even(base + to[2] - from[2])) }
+            }
             ShapeTool::PullUp if (to[2] - from[2]).abs() >= 0.05 => {
                 let by = (to[2] - from[2]).clamp(-MAX_BY, MAX_BY);
                 Op::Extrude(Extrude { outline: round(line[0], b.size), by, wall: w.wall, flat: w.flat })
@@ -1341,7 +1353,19 @@ impl DeskMut<'_> {
                     g.gesture = Some(Gesture::Lock { on: !held.other, last: [f32::INFINITY; 2], ops: Vec::new(), edit: Edit::default() });
                     return self.terrain_drag(at);
                 }
-                ShapeTool::Ramp | ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::PullUp | ShapeTool::Copy => {
+                ShapeTool::Water if held.other => {
+                    if sheet.ground().water().is_some()
+                        && let Err(why) = self.terrain_do("Take the water away", vec![Op::Water { level: None }])
+                    {
+                        self.error(why);
+                    }
+                    return;
+                }
+                ShapeTool::Ramp | ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::PullUp | ShapeTool::Copy | ShapeTool::Water => {
+                    // In the water it goes on from the height it has.
+                    if g.tool == ShapeTool::Water {
+                        g.pressed = Some((place, sheet.ground().water().map_or(at[2], |level| level.max(at[2]))));
+                    }
                     g.gesture = Some(Gesture::Trial { from: at, grip: None, ops: Vec::new(), edit: Edit::default() });
                     return self.terrain_drag(at);
                 }

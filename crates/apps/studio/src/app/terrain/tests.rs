@@ -146,6 +146,43 @@ fn flatten_takes_a_slope_and_its_arrow_makes_it_steeper() {
 }
 
 #[test]
+fn water_rises_under_a_drag_and_is_one_step_with_a_beach() {
+    let t = Temp::new("terrain-water");
+    let mut app = level_app(&t.0);
+    let bare = Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() };
+    app.desk_mut().terrain_lay(bare.dressed(Look::FIRST).unwrap()).unwrap();
+    opened(&mut app);
+    hill(&mut app, -6.0);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Water;
+    let level = |app: &App| app.terrain.sheet().unwrap().ground().water();
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    let bottom = height(&app, [0.0, 0.0]);
+    app.desk_mut().terrain_down([0.0, 0.0, bottom], NONE);
+    assert_eq!(app.terrain.upright(), Some([0.0, 0.0, bottom]), "the drag is up and down");
+    app.desk_mut().terrain_drag([0.0, 0.0, bottom + 2.0]);
+    let first = level(&app).unwrap();
+    assert!((first - bottom - 2.0).abs() < 0.03, "{first}");
+    app.desk_mut().terrain_drag([0.0, 0.0, bottom + 4.0]);
+    app.desk_mut().terrain_up();
+    assert_eq!(steps(&app).iter().filter(|s| *s == "Water").count(), 1);
+    let ground = app.terrain.sheet().unwrap().ground();
+    let sand = ground.block_ids().filter(|&b| ground.patch(b) != was.patch(b)).count();
+    assert!(sand > 0, "its shore is painted");
+
+    // Its arrow, and a press in the water, go on from where it stands.
+    let stood = level(&app).unwrap();
+    app.desk_mut().terrain_adjust(grips::Which::Up, [0.0, 0.0, stood + 0.5]).unwrap();
+    assert!((level(&app).unwrap() - stood - 0.5).abs() < 0.03);
+    drag(&mut app, &[[0.0, 0.0, bottom], [0.0, 0.0, bottom - 1.0]], NONE);
+    assert!((level(&app).unwrap() - stood + 0.5).abs() < 0.06, "{:?}", level(&app));
+    drag(&mut app, &[[0.0, 0.0, bottom]], Held { other: true, ..NONE });
+    assert_eq!(level(&app), None);
+    app.dispatch(Action::Undo);
+    assert!(level(&app).is_some());
+}
+
+#[test]
 fn a_map_made_here_keeps_its_ground_where_a_build_reads_it() {
     let t = Temp::new("terrain-home");
     let mut app = level_app(&t.0);

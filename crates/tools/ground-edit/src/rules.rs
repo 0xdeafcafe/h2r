@@ -333,8 +333,8 @@ pub(crate) struct Stale {
     all: bool,
     marked: Bits,
     cells: Vec<u32>,
-    /// With rules that look for water: the cells whose ground moves, and
-    /// whether each was wet.
+    /// With rules that look for water: the cells whose ground moves, or all
+    /// of them when the water does, and whether each was wet.
     wet: Vec<([usize; 2], bool)>,
 }
 
@@ -348,7 +348,10 @@ impl Stale {
     pub fn before(g: &Ground, edit: &Edit) -> Stale {
         let paint = g.paint();
         let reach = paint.water_reach();
-        if edit.paint.is_some() || (edit.water.is_some() && reach.is_some()) {
+        // Where there was no water, or is none after, every rule that looks
+        // for it changes.
+        let begins = edit.water.is_some_and(|(before, after)| before.is_none() || after.is_none());
+        if edit.paint.is_some() || (begins && reach.is_some()) {
             return Stale::all();
         }
         let mut out = Stale { all: false, marked: Bits::new(g.coat().mix.len()), cells: Vec::new(), wet: Vec::new() };
@@ -372,7 +375,12 @@ impl Stale {
                 }
             }
             if let (Some(level), Some(_)) = (g.water_units(), reach) {
-                out.wet = moved.into_iter().map(|cell| (cell, wet(g, cell, level))).collect();
+                let was = |cell| (cell, wet(g, cell, level));
+                out.wet = match edit.water {
+                    // The water rises or falls: any cell may turn.
+                    Some(_) => (0..g.coat().mix.len()).map(|i| was([i % wide, i / wide])).collect(),
+                    None => moved.into_iter().map(was).collect(),
+                };
             }
         }
         for h in &edit.hand {
