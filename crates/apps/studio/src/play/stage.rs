@@ -582,6 +582,8 @@ impl Play {
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         })
     }
 }

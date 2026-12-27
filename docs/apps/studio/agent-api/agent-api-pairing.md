@@ -1005,6 +1005,14 @@ document form maps a kind to its explicit call:
 The variant and script forms answer `{requested: true}`. The Game
 panel, `game.status` and `rules.get` show the launch or reload outcome.
 
+`game.preview {as, screen?}` is the World's **Preview as** switch, and takes
+no `doc` or `what`: `as: "xbox"` makes the open level's file for the original
+Xbox and plays that file with what is ours off, `as: "this"` ends it, and
+`screen` draws it at 640 by 480
+([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)). Answers
+`{as, screen, requested}`. `game.status`' `plays_as.runs` is true once the
+game plays the file.
+
 ```sh
 h2 studio game.preview '{}'
 ```

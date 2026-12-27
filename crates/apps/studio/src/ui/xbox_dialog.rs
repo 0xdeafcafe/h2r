@@ -6,13 +6,13 @@ use dear_imgui_rs::{ChildFlags, Key, Ui, WindowFlags};
 
 use super::kit::button::Button;
 use super::kit::feedback::{self, Level};
-use super::kit::menu::{self, Foot};
+use super::kit::menu::{self, Foot, MenuRow};
 use super::kit::words;
 use super::problems::ProblemsUi;
 use super::{controls, file_dialog, states};
 use crate::app::App;
 use crate::app::frame::Drawer;
-use crate::app::xbox::{AREA, State};
+use crate::app::xbox::{AREA, PlayAs, State};
 use crate::theme;
 use crate::ui::kit::tokens as t;
 use ::workspace::xbox::{Check, Fate};
@@ -27,6 +27,28 @@ fn level(fate: Fate) -> Level {
         Fate::Stops => Level::Error,
         Fate::LeftOut => Level::Warning,
         Fate::Turned | Fate::Kept => Level::Info,
+    }
+}
+
+/// The rows that pick which game Play plays the level in: the World's switch
+/// and the list beside Play.
+pub(in crate::ui) fn play_as_rows(ui: &Ui, app: &mut App) {
+    let (now, off) = (app.plays_as(), app.xbox_export_off());
+    for to in PlayAs::ALL {
+        let off = off.filter(|_| to == PlayAs::Xbox);
+        let row = MenuRow::new(&format!("play-as-{}", to.id()), to.label()).does(to.does()).radio(to == now).off(off).show(ui);
+        if row
+            && to != now
+            && let Err(why) = app.set_plays_as(to)
+        {
+            app.error(why);
+        }
+    }
+    menu::rule(ui);
+    let screen = app.xbox_screen();
+    let does = "The size and shape of the original's own picture, with bars round it";
+    if MenuRow::new("play-as-screen", "640 by 480, 4:3").does(does).check(screen).off(off).show(ui) {
+        app.set_xbox_screen(!screen);
     }
 }
 

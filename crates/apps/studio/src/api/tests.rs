@@ -108,6 +108,7 @@ mod reference_articles_tests;
 mod siege_tests;
 mod game_setup_tests;
 mod new_map_tests;
+mod xbox_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
@@ -308,6 +309,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // The invented map with its index laid out as retail's.
+        m::MAP_CHECK => {
+            let map = t.path("retail/example.map");
+            std::fs::create_dir_all(t.path("retail")).unwrap();
+            std::fs::write(&map, scenario_edit::fixture::fixture_retail()).unwrap();
+            app.dispatch(Action::OpenSource(map));
+        }
         // A built-in has scenarios of its own.
         m::RULES_SCENARIOS_RUN => app.rules.open_starter("Slayer").unwrap(),
         // A script's scenarios are kept beside its file.

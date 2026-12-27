@@ -13,6 +13,7 @@
 //! teleport moves. The UI (`ui::play`) only draws it and
 //! calls its methods; tests drive it against the agent crate's server.
 
+mod as_xbox;
 pub mod auto;
 mod blockout_live;
 pub mod camera;
@@ -489,6 +490,9 @@ pub struct Play {
     retrying: Option<(String, Instant)>,
     /// Keeps the built package override available while its child runs.
     package_preview: Option<launch::PackageMap>,
+    /// The level whose file for the original Xbox the own game plays
+    /// ([`as_xbox`]): nothing of the open level is sent to it.
+    original: Option<String>,
     script_preview: Option<ScriptPreview>,
     /// Identity of the editor's launch copy, including when it pairs again.
     launched_copy: Option<(Endpoint, u64, u32)>,
@@ -628,6 +632,7 @@ impl Play {
             retrying: None,
             own_forge: false,
             package_preview: None,
+            original: None,
             script_preview: None,
             launched_copy: None,
             own_copy: None,
@@ -1290,6 +1295,8 @@ impl Play {
             mission_file: None,
             audio: app.pairing.game_audio,
             film: None,
+            original: false,
+            stock_variant: None,
         })
     }
 
@@ -1973,7 +1980,12 @@ impl Play {
     /// way, or the setting off, ends it. One that does not come up, is lost
     /// or is about to start again is ended for good ([`Play::stop_world`]):
     /// Shift+F5 and the status screen's Stop are this one request.
+    /// A game on the file for the original Xbox ends: it is no game to keep
+    /// for the next Play.
     fn stop_request(&mut self, app: &mut App) {
+        if self.original.is_some() {
+            return self.leave_original(app);
+        }
         if Self::stop_ends(app) {
             self.stop_world(app);
             return;
@@ -2186,6 +2198,8 @@ impl Play {
         app.pairing.sim_speed = 1;
         self.own_forge = false;
         self.package_preview = None;
+        self.original = None;
+        app.xbox_ended();
         app.forge_variants.live = Default::default();
         if let Some(ep) = self.child_endpoint.take() {
             self.finder.forget(&ep);
@@ -2254,6 +2268,7 @@ impl Play {
         self.mirror_died(app);
         self.announce_own_game(app);
         self.follow_document(app);
+        self.follow_original(app);
         self.warm_upkeep(app, now);
         self.reconnect(app, now);
         let events = self.link.as_ref().map(Link::drain).unwrap_or_default();
@@ -2298,16 +2313,24 @@ impl Play {
         self.poll_rest_copy(app);
         self.drive_package(app);
         self.poll_vr_scene(app);
-        self.send_rules_reload(app);
+        // The original's file is played as it was written.
+        let ours = self.original.is_none();
+        if ours {
+            self.send_rules_reload(app);
+        }
         self.ask_rules_state(app, now);
         app.light_bake_auto_tick(crate::app::light_bake_auto::now_ms());
-        self.send_lighting_reload(app);
-        self.send_water(app);
-        self.send_terrain(app, now);
+        if ours {
+            self.send_lighting_reload(app);
+            self.send_water(app);
+            self.send_terrain(app, now);
+        }
         self.pump_rendered_bsp(app, now);
         self.send_maps_rescan(app);
-        self.send_script_preview(app, now);
-        self.send_shader_overrides(app);
+        if ours {
+            self.send_script_preview(app, now);
+            self.send_shader_overrides(app);
+        }
         // Resolve a stale Player selection before recording the displayed eye.
         // Otherwise the next frame flies out of a view the held game never showed.
         if app.pairing.held && !app.pairing.input.captured() {
@@ -2317,9 +2340,11 @@ impl Play {
         app.apply_camera_lens();
         self.drive_rest(app, now);
         self.drive_camera(app);
-        self.drive_blockout(app);
-        self.shading_pump(app);
-        self.env_pump(app);
+        if ours {
+            self.drive_blockout(app);
+            self.shading_pump(app);
+            self.env_pump(app);
+        }
         self.drive_overlays(app);
         self.drive_pane_size(app);
         self.drive_level_view(app, now);
@@ -2390,7 +2415,7 @@ impl Play {
                 || reqs.iter().any(|r| matches!(r, Request::Stop | Request::EndGame | Request::Mode { .. }
                     | Request::Play | Request::WalkHere(_) | Request::Launch(_) | Request::SetupChanged(_)
                     | Request::Unpair | Request::Simulate | Request::PlayHere | Request::Pause
-                    | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_)
+                    | Request::Pair(_) | Request::PairSocket(_) | Request::StartOwn | Request::StartPackage(_) | Request::StartXbox(_)
                     | Request::StartOwnVariant(_) | Request::StartMission(_) | Request::GameAudio(_) | Request::Edit(_)))
             {
                 self.edits.opening_walk = None;
@@ -2410,6 +2435,7 @@ impl Play {
         for r in reqs {
             let mut link = self.link_view(app);
             link.start_due |= start_due;
+            let Some(r) = self.play_as_xbox(app, r, &link) else { continue };
             // A game on its way for something serves a read of it too.
             if matches!(r, Request::Need(_)) && app.pairing.play_due.is_some() {
                 continue;
@@ -2433,7 +2459,7 @@ impl Play {
                 if matches!(r, Request::Stop) {
                     Self::back_to_map(app);
                 }
-                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::Launch(_) | Request::LaunchSimulation { .. }) {
+                if matches!(r, Request::StartOwn | Request::StartWalkthrough | Request::StartMission(_) | Request::StartOwnForge | Request::StartXbox(_) | Request::Launch(_) | Request::LaunchSimulation { .. }) {
                     app.pairing.start_failure = Some(why.to_owned());
                 }
                 if matches!(r, Request::LaunchSimulation { .. }) {
@@ -2465,6 +2491,7 @@ impl Play {
                     }
                 }
                 Request::Stop => self.stop_request(app),
+                Request::EndGame if self.original.is_some() => self.leave_original(app),
                 Request::EndGame => {
                     // Recheck lifecycle rights after queueing: a foreign
                     // connection established meanwhile is not ours to stop.
@@ -2482,6 +2509,12 @@ impl Play {
                     let launch = self.prepare_launch(app, None, Some(&preview));
                     if let Err(why) = launch.and_then(|launch| self.run_preview(app, launch, Some(preview))) {
                         app.error(format!("Package preview: {why}"));
+                    }
+                }
+                Request::StartXbox(map) => {
+                    if let Err(why) = self.start_original(app, map) {
+                        app.error(format!("Original Xbox: {why}"));
+                        app.pairing.start_failure = Some(why);
                     }
                 }
                 Request::StartAtRest => self.begin_rest_copy(app),

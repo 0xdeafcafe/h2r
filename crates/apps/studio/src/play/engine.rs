@@ -478,8 +478,9 @@ impl Play {
         crate::app::environment::sync_world(app);
         self.live_pump(app);
         self.fill_pump(app);
-        if !self.engine_offered() {
-            // A lighting choice is Studio's, kept for the next game.
+        if !self.engine_offered() || self.original.is_some() {
+            // A lighting choice is Studio's, kept for the next game. The
+            // original's file is lit as the original lights it.
             app.pairing.engine.asks.clear();
             return;
         }
@@ -518,7 +519,7 @@ impl Play {
     /// stay in this process and the next game takes them.
     fn live_pump(&mut self, app: &mut App) {
         let own = self.child.is_some() && self.is_paired() && self.endpoint() == self.child_endpoint.as_ref();
-        if !own || !self.has_method(method::RENDER_PARAM) || self.game_load().is_some() {
+        if !own || self.original.is_some() || !self.has_method(method::RENDER_PARAM) || self.game_load().is_some() {
             app.pairing.engine.game_out.clear();
             return;
         }

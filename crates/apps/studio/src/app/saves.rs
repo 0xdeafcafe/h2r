@@ -148,6 +148,22 @@ impl App {
         self.start_save(job, Kind::Export(path.to_owned()));
     }
 
+    /// [`Self::export_map`] for a caller that needs the file (`map.export`):
+    /// it is written on return, and its bytes are counted.
+    pub(crate) fn export_map_now(&mut self, path: &Path) -> Result<u64, String> {
+        self.wait_saves();
+        self.push_bitmap_changes();
+        if let Some(why) = self.save_refusal(path).or_else(|| self.open_map_stays(Way::Export)) {
+            return Err(why);
+        }
+        let job = self.session.file_save(path).map_err(|e| e.to_string())?.with_mouths(self.mouths_exported());
+        let paths = self.paths_now();
+        let saved = job.write().map_err(|e| e.to_string())?;
+        let bytes = saved.bytes();
+        self.land_save(&job, Kind::Export(path.to_owned()), &paths, Ok(saved));
+        Ok(bytes)
+    }
+
     fn start_save(&mut self, job: scenario_edit::Result<SaveJob>, kind: Kind) {
         let job = match job {
             Ok(job) => job,

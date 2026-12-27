@@ -136,6 +136,7 @@ window. Until then its place in the list is grey and says so.
 | Games | Your discs | Adding, converting, what was left out, fixing one that failed | [games.md](games.md) |
 | Playing and trying | From ick to the game | Play, bots, changes while it runs, on another machine | [editor-play.md](../editor-play.md) |
 | Consoles, phones and headsets | Putting it on one | An Xbox, a phone, a headset, how long each takes | [vr-editor.md](../vr-editor.md) |
+| For the original Xbox | Halo 2 from 2004, on a console | What the file leaves out, the two files, the two ways the game finds a map, what only a console can show | [xbox-export.md](../xbox-export.md) |
 | Chat and review | Having an agent do some of it | Signing in, asking, looking at what it made, deciding | [studio-chat.md](../studio-chat.md) |
 | **At the end** | | | |
 | Every key | One list to print | By editor, with a search | The key table ick reads |

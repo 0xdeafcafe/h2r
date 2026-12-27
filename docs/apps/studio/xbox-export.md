@@ -1,8 +1,8 @@
 # One project, two games: the original Xbox
 
-Status: Partly built. The export, the check in Problems and the window are written and have tests on an invented map. No exported file has been played by anything yet, and playing one from Studio is not built.
-Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `crates/apps/studio/src/app/xbox_tests.rs`.
-Switch: the Original Xbox switch in Problems.
+Status: Partly built. The export, the check in Problems, the window and the preview are written and have tests on an invented map. No exported file has been played by a console.
+Code: `crates/tools/workspace/src/xbox.rs` (what the file is), `xbox/kinds.rs` (each kind of thing), `xbox/pictures.rs`, `crates/apps/studio/src/app/xbox.rs` (the work in Studio), `crates/apps/studio/src/ui/xbox_dialog.rs` (the window), `crates/apps/studio/src/play/as_xbox.rs` (playing the file), `crates/apps/studio/src/api/xbox.rs` (the agent API). Tests: `crates/tools/workspace/src/xbox_tests.rs`, `crates/apps/studio/src/app/xbox_tests.rs`, `crates/apps/studio/src/api/tests/xbox_tests.rs`, the tests in `as_xbox.rs`.
+Switch: the Original Xbox switch in Problems, and **Preview as** in the World's bar.
 
 A level made in Studio is one project with two outputs: a map for this build
 of the game, and a map for Halo 2 on the original Xbox (2004). Save keeps
@@ -31,7 +31,8 @@ the level as it is open, unsaved edits too
 |---|---|
 | File > Export > **Export map for this game...** | the whole map for this build ([editor-scenario.md](editor-scenario.md)) |
 | File > Export > **Export map for the original Xbox (2004)...** | makes the file, lists what it leaves out and what it does another way, a line each, then asks where it goes |
-| The menu beside Play | the same two |
+| The menu beside Play | the same two, and **Play it as**: the World's switch |
+| The World's bar > **Preview as** | **This game** or **Original Xbox** ([Play it as the original has it](#play-it-as-the-original-has-it)) |
 | Problems > **Original Xbox** | keeps the check on: it runs again when the level has been left alone for 2 seconds |
 
 The window writes nothing until **Choose where to save...**. With something
@@ -85,6 +86,64 @@ export takes out of a map is on
 A sky changed after the level was built with it is not the one in the map, so
 its clouds cannot be painted there: the check says to build the level again.
 
+## Play it as the original has it
+
+With the switch on **Original Xbox**, Play (F5) makes the file the export
+would write and plays that file, so what is seen is what is exported. A level
+that something stops is not played: the export's window opens with what has
+to change.
+
+It is this build of the original's code, not the console itself: the switch
+says so. What only a console can show is in
+[unfinished.md](../../unfinished.md#a-level-on-an-original-xbox).
+
+```text
+Play ─► the file (App::begin_xbox) ─► a folder of its own ─► h2 play --editor
+                                                               │ settings for this run only
+                                                               └ our features off
+```
+
+| Off, or as the original has it | How |
+|---|---|
+| Lighting, picture quality, clouds, drawing distance, HUD place | `--set graphics.*`: Retail lighting and preset, no clouds of ours |
+| Field of view 70, 30 frames a second, the original's own sandbox | `--set graphics.fov`, `graphics.fps`, `game.sandbox` |
+| Rules scripts, game type variants, Pogo Stick, Superbounce, the match's time of day, the medal announcer | `H2_FEATURES` ([switches](../../runtime/switches.md)) |
+| Edits, light, sun, sky, water, ground, shaders and scripts of the open level | nothing is sent to the game: it plays the file as it was written |
+| Live's games and bots | the game is Studio's own, with one player |
+
+- **The game type** is the one picked beside Play. One of the disc's own
+  plays as the disc has it, and a person's variant of one without the
+  options that are ours. A built-in script that stands for a type of the disc
+  plays as that type. Any other script plays as Slayer, and Studio says so.
+- **The picture** is as large as the World. **640 by 480, 4:3** under the
+  switch draws it at the size and shape of the original's own picture, with
+  bars round it.
+- **A change to the level** is not in the file that is playing. Play makes
+  the file again when the level has changed, and comes back to the running
+  game when it has not.
+- Stop ends the game. **This game** puts Play back as it was.
+- The room the original has is held by the check: this build has larger pools
+  than the console, so a level over a bound would play here. The export
+  refuses it before that.
+
+There is no view of both at once. The World draws one camera at a time: this
+game's picture and the preview's come from two processes, each with a level
+of its own loaded, and one of them would have to draw to a second pane and
+follow the first one's camera.
+
+## From the agent API
+
+| Call | Does |
+|---|---|
+| `map.check {target?}` | makes the file, writes nothing, and answers what the check says: `fits`, `rows`, `gauges`, `of_disc` |
+| `map.export {target, path}` | `this` or `xbox`: writes the map, and for the Xbox the words beside it |
+| `game.preview {as, screen?}` | the World's switch, and the 640 by 480 picture |
+
+`game.play` follows the switch and answers `step: "xbox"`. `game.status` has
+the switch as `plays_as`. Without Studio, `h2 cache export MAP --target xbox`
+writes a map as it is, with none of the project's own things turned into
+something else ([cache-targets.md](../../formats/map/cache-targets.md)).
+
 ## The words beside the file
 
 An export writes two files: `<name>.map`, and `<name>.map.txt` with the room
@@ -94,6 +153,18 @@ goes to its maker's own Xbox and nowhere else. The mark is in the project and
 in the words beside the file. It is not in the file's own bytes, since only
 what the original reads goes there. The words are written first, so a marked
 file is never without them.
+
+## Onto a console
+
+The guide's page **For the original Xbox**
+([its words](../../../crates/apps/studio/assets/guide/original-xbox.md)) says
+this to a person. What it stands on:
+
+| The game's own way | From | What ick does |
+|---|---|---|
+| A map of the disc is opened as `d:\maps\<name>.map`, by its file's name | [map-pack-playing.md](../../formats/content/map-pack-playing.md), 8.1 | writes a file; which map it stands in for is its name |
+| A map in an installed package is opened from the package, and listed from the package's `patch.lvl`, one map to a package | the same | nothing for a console. `h2 maps install` writes such packages for this build ([maps-new-maps.md](../../formats/content/maps-new-maps.md)) |
+| A package's `ContentMeta.xbx` is signed with the console's own hard disk key | the same, 7 | holds no console's key and asks for none, so a package made here is refused by a console |
 
 ## Rules and limits
 
@@ -108,7 +179,9 @@ file is never without them.
 
 ## Not verified
 
-- No console has played an exported file, nor has this build of the game.
+- No console has played an exported file.
+- The preview has tests on an invented map alone: the disc's levels and new
+  maps are to be played in it.
 - The largest picture on the disc is 1,398,144 bytes. That the original takes
   no larger one is read from the disc, not from its code.
 - How a half-size picture's level-of-detail offsets are read by the

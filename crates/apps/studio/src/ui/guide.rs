@@ -35,6 +35,7 @@ pub(super) fn icon(id: &str) -> Icon {
         "games" => Icon::Disc,
         "playing" => Icon::Play,
         "devices" => Icon::Device,
+        "original-xbox" => Icon::Save,
         "settings" => Icon::Settings,
         "chat" => Icon::Chat,
         _ => Icon::Help,
