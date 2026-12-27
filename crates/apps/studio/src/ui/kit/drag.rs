@@ -124,8 +124,8 @@ pub(super) fn begin(ui: &Ui) {
             sys::igClearDragDrop();
         }
         sys::igClearActiveID();
-        sys::igSetKeyOwner(Key::Escape as sys::ImGuiKey, 1, sys::ImGuiInputFlags_LockUntilRelease as sys::ImGuiInputFlags);
     }
+    crate::ui::interact::consume_escape();
 }
 
 fn say(said: Result<String, String>) {
