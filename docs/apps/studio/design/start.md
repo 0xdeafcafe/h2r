@@ -3,7 +3,7 @@
 Status: Built. The page ick opens on: carry on with the last level, open or
 make something, and what needs doing. Drawn in two states, in use and before a
 disc is chosen.
-Code: `crates/apps/studio/src/ui/screens/start/` (`side.rs` the left column, `levels.rs`, `waits.rs` what needs an answer, `disc.rs` the question where the disc is, `learn.rs` Learn and What's new), `crates/apps/studio/src/ui/kit/start.rs` (its parts), `crates/apps/studio/src/app/home_attention.rs`, `crates/apps/studio/src/app/restore.rs`. Tests: `ui/screens/start/tests.rs`, `headless/frame_sidebar_shots.rs`.
+Code: `crates/apps/studio/src/ui/screens/start/` (`side.rs` the left column, `levels.rs`, `waits.rs` what needs an answer, `disc.rs` the question where the disc is, `learn.rs` Learn and What's new), `crates/apps/studio/src/ui/kit/start.rs` (its parts), `crates/apps/studio/src/app/home_attention.rs`, `crates/apps/studio/src/app/restore.rs`; the splash: `crates/apps/studio/src/splash_window.rs`, `ui/splash.rs`, `ui/kit/splash.rs`. Tests: `ui/screens/start/tests.rs`, `headless/frame_sidebar_shots.rs`.
 Switch: none.
 
 ```text
@@ -61,6 +61,23 @@ Tab goes down the left column, then the level, the pictures and Needs you.
 | The last level's disc is gone | Why, **Carry on** off, and **Find it** |
 | Text was left unsaved | Each string in Needs you with **Put back**, and one row for all of them |
 | Nothing needs you | The column has only Running now; with neither the levels take its room |
+
+## The splash
+
+A window with no frame, 620 by 330, in the middle of the screen: Cortana
+before the ring, the name, what is being read, the version and a bar at its
+foot. It shows for a plain start while the disc is opened and the disc folder
+is looked at, in the place of the main window, which comes up when it goes.
+
+| | |
+|---|---|
+| Goes | when the first look is in, after 0.7 s at least and 8 s at most; at once on any key or click |
+| Shows | the file being opened, then the first thing under way (`App::activity`) with how far it is |
+| Is not shown | by a start that names what to open (`--map`, `--tool`, ...), by `--serve` and `--screenshot` |
+| If it cannot open | the main window shows at once, and the reason is printed |
+
+An agent that attaches while it shows can call and capture as usual: the main
+window is there, only hidden.
 
 ## Calls
 

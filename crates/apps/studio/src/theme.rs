@@ -266,6 +266,12 @@ pub fn load_body_font(ctx: &mut Context) -> FontId {
     ctx.font_atlas().add_font(&text_font(SELAWIK, FONT_SIZE))
 }
 
+/// The light face alone, for the name on the splash, whose context is its
+/// own as well.
+pub fn load_light_font(ctx: &mut Context) -> FontId {
+    ctx.font_atlas().add_font(&text_font(SELAWIK_SEMILIGHT, HERO_SIZE))
+}
+
 /// Add the fonts to the context's atlas. The first is the default.
 pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let atlas = ctx.font_atlas();
