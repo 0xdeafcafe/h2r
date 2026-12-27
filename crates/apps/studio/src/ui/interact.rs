@@ -121,7 +121,7 @@ struct State {
     popup_held_keys: bool,
     tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
-    page: Option<crate::app::shell::Page>,
+    page: Option<(crate::app::shell::Page, u64)>,
     /// The rows picked in a field panel ([`RowPick`]).
     rows: RowPick,
     /// The field group the clipboard holds, for the row menu's Paste.
@@ -277,12 +277,22 @@ pub(crate) fn cancelled_edit(ui: &Ui) -> bool {
 
 /// A document's last field cannot own keys on the page just opened.
 /// The Library is shared and stays in place while it previews a tag.
-pub(crate) fn enter_page(page: crate::app::shell::Page) {
+pub(crate) fn enter_page(page: crate::app::shell::Page, level: u64) {
     with(|s| {
-        if s.page.replace(page).is_some_and(|old| old != page) {
-            if s.focused != Some(Panel::Library) {
+        let Some(old) = s.page.replace((page, level)) else { return };
+        if old != (page, level) {
+            if old.1 != level || s.focused != Some(Panel::Library) {
                 s.focused = None;
             }
+            // A tag index, pending review and drag payload all refer to
+            // the source level. Only the clipboard travels between levels.
+            if old.1 != level {
+                s.drag = None;
+                s.dragging = false;
+                s.tab = None;
+            }
+            s.review = None;
+            s.documented = false;
             s.field = None;
             s.rows = RowPick::default();
             s.elements = ElementPick::default();

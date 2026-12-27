@@ -682,7 +682,7 @@ impl Studio {
         interact::begin_frame(
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
-        interact::enter_page(app.front_page());
+        interact::enter_page(app.front_page(), app.session.world_rev());
         let docked = matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs));
         if !docked && !["console", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
             self.console.hidden();

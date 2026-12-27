@@ -154,7 +154,7 @@ impl Studio {
             interact::set_system_text(ui, &text);
         }
         interact::begin_frame(popup);
-        interact::enter_page(app.front_page());
+        interact::enter_page(app.front_page(), app.level);
         // A popup can have closed on Escape before the frame starts.
         self.tags.panel.block_keys = std::mem::replace(&mut self.popup, popup) || self.viewport.modal_active();
         let mut actions = Vec::from_iter(shaped);

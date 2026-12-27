@@ -151,9 +151,13 @@ mod tests {
         for page in pages() {
             for (panel, context) in [(Panel::Library, Context::Browser), (Panel::TagData, Context::TagData)] {
                 assert_eq!(pane_context(page, Some(panel)), Some(context), "{page:?}");
-                for (key, command) in [("C", Command::Copy), ("X", Command::Cut), ("V", Command::Paste), ("D", Command::Duplicate)] {
-                    let chord = Chord { key, cmd: true, ctrl: false, alt: false, shift: false };
-                    let allowed = panel == Panel::TagData || command == Command::Copy;
+                for (key, shift, command) in [
+                    ("C", false, Command::Copy), ("X", false, Command::Cut),
+                    ("V", false, Command::Paste), ("D", false, Command::Duplicate),
+                    ("Z", false, Command::Undo), ("Z", true, Command::Redo), ("Y", false, Command::Redo),
+                ] {
+                    let chord = Chord { key, cmd: true, ctrl: false, alt: false, shift };
+                    let allowed = panel == Panel::TagData || matches!(command, Command::Copy | Command::Undo | Command::Redo);
                     assert_eq!(resolve(context, chord), allowed.then_some(command), "{page:?} {panel:?} {key}");
                 }
             }
@@ -165,7 +169,7 @@ mod tests {
     fn a_popup_keeps_its_page_context_and_owns_the_closing_press() {
         use super::super::{begin_frame, enter_page, focused, with};
         for page in pages() {
-            enter_page(page);
+            enter_page(page, 1);
             with(|s| s.focus = Some(Panel::Library));
             begin_frame(false);
             begin_frame(true);
@@ -181,15 +185,37 @@ mod tests {
     fn changing_pages_cannot_paste_into_the_previous_document() {
         for page in pages() {
             let other = if page == Page::World { Page::Scripts } else { Page::World };
-            super::super::enter_page(other);
+            super::super::enter_page(other, 1);
             super::super::pick_field(map::TagId(1), "health", false);
             super::super::with(|s| s.focused = Some(Panel::TagData));
-            super::super::enter_page(page);
+            super::super::enter_page(page, 1);
             assert_eq!(super::super::focused(), None, "{page:?}");
             assert_eq!(super::super::picked_field(), None, "{page:?}");
             super::super::with(|s| s.focused = Some(Panel::Library));
-            super::super::enter_page(other);
+            super::super::enter_page(other, 1);
             assert_eq!(super::super::focused(), Some(Panel::Library), "{page:?}");
+        }
+    }
+
+    #[test]
+    fn replacing_the_level_on_the_same_page_keeps_only_the_copy() {
+        use super::super::{enter_page, focused, pick_field, picked_elements, picked_field, set_elements, with};
+        for page in pages() {
+            let tag = map::TagId(7);
+            enter_page(page, 1);
+            pick_field(tag, "objects", true);
+            set_elements(tag, "objects", vec![3, 1]);
+            with(|s| {
+                s.focused = Some(Panel::Library);
+                s.value_clip = true;
+            });
+            enter_page(page, 1);
+            assert_eq!(picked_elements(tag, "objects"), [1, 3], "{page:?}");
+            enter_page(page, 2);
+            assert_eq!(focused(), None, "{page:?}");
+            assert_eq!(picked_field(), None, "{page:?}");
+            assert!(picked_elements(tag, "objects").is_empty(), "{page:?}");
+            assert!(with(|s| s.value_clip), "{page:?}");
         }
     }
 
