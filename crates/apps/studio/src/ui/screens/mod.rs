@@ -8,6 +8,9 @@ mod browser_world;
 pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
 mod effect;
+/// The HUD tool and the screens of ours are not in the browser's build.
+#[cfg(feature = "native")]
+mod hud;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
 #[cfg(feature = "native")]
@@ -44,6 +47,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(model::Model::default()),
         Box::new(rig::Rig::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),

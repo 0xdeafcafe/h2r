@@ -59,6 +59,8 @@ pub mod structure;
 pub mod history;
 mod restore;
 pub mod hud;
+pub mod hud_doc;
+pub mod pieces;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
@@ -835,6 +837,11 @@ pub enum Action {
     HudSet(hud_edit::WidgetKey, String, hud_edit::Value, bool),
     /// Move a widget in the screen mode shown (a drag merges its moves).
     HudMove(hud_edit::WidgetKey, (i16, i16), bool),
+    /// Set several fields of a widget as one step, by their keys. Steps
+    /// with the same number are one.
+    HudPut(hud_edit::WidgetKey, Vec<(&'static str, hud_edit::Value)>, String, Option<u64>),
+    /// Put a widget back as its map has it.
+    HudPutBack(hud_edit::WidgetKey),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
     /// Write the map with the HUD edits as a new `.map`.
@@ -1265,6 +1272,8 @@ pub struct App {
     /// The Bench stage's Draft, Game and Diff switch and the one capture
     /// behind Game and Diff (`app::bench_stage`).
     pub bench_stage: bench_stage::BenchStage,
+    /// What the picture of the HUD or menu in front shows.
+    pub board: pieces::Board,
     /// The fan-out of every write to the Preview, the own game and an
     /// attached game (docs/apps/studio/live-editors.md).
     pub live: live::Fanout,
@@ -1450,6 +1459,7 @@ impl App {
             sim: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
+            board: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
@@ -2467,11 +2477,25 @@ impl App {
                 let mode = self.hud.state.mode;
                 self.hud_move(key, mode, to, merge);
             }
+            Action::HudPut(key, fields, label, run) => {
+                if let Err(why) = self.hud_put(key, &fields, &label, run) {
+                    self.error(why);
+                }
+            }
+            Action::HudPutBack(key) => {
+                if let Err(why) = self.hud_put_back(key) {
+                    self.error(why);
+                }
+            }
             Action::HudState(st) => {
                 self.hud.state = *st;
                 self.hud.redraw();
             }
             Action::HudSaveAs(path) => self.hud_save_as(&path),
+            Action::HudWrite(w) if self.hud.follows.is_some() => {
+                self.run_tag(TagAction::Write(w));
+                self.hud_follow();
+            }
             Action::HudWrite(w) => {
                 let r = match self.hud.session.as_mut() {
                     Some(s) => s.write(w.address, &w.bytes, &w.label, w.merge).map(drop),

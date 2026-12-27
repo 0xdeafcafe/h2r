@@ -1241,8 +1241,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_RENDER,
-        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout)",
-        r#"{"out?":"string"}"#,
+        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits",
+        r#"{"out?":"string","before?":"boolean"}"#,
         r#"{"path":"string","width":"integer","height":"integer","findings":"integer"}"#,
         r#"{"out":"$OUT/screen.png"}"#,
     ),

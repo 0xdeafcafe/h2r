@@ -14,6 +14,7 @@ Switch: none.
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
+| [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -168,7 +169,7 @@ and the file of the same name.
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
-| Screen | `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
+| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
 | Text | `text.rs` |
 | Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |
 | Playlists | `playlists.rs`, `playlist_table.rs` |

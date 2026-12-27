@@ -84,6 +84,7 @@ pub mod stage;
 pub mod stage_act;
 mod subject;
 mod sim_pause;
+mod hud_hold;
 pub mod step;
 pub mod mode_switch;
 mod light_reload;

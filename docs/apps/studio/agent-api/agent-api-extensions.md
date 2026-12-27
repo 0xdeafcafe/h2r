@@ -347,10 +347,16 @@ the window and the API stay one path.
   `hud_edit::layout`'s tables, and where each lands at the HUD state;
   `hud.set` and `hud.move` are `Action::HudSet` and `Action::HudMove`
   (one undo step; `merge` joins a drag), a `mode` first setting the
-  state's screen mode; `hud.render` and `hud.check` draw at a `state`
+  state's screen mode; `hud.anchor` holds a widget to another corner and
+  leaves it where it is, `hud.revert` puts it back as its map has it and
+  `hud.select` picks it on the
+  [HUD and menu screen](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings. An edit is a patch of the write target: after
+  the checks' findings, `hud.render` with `before` without the edits.
+  While that screen shows a HUD of the open document, an edit is the
+  document's, with its undo and its patches. Any other HUD's is a patch
+  of the write target: after
   `hud.set`, `hud.move`, a field panel write, an undo or a redo,
   `App::hud_sync_patches` makes the `set` patches (label `HUD`, over the
   tag's default maps, `from` the map's value) for each field that differs
