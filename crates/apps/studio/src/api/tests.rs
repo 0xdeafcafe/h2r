@@ -288,6 +288,19 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // A built-in has scenarios of its own.
+        m::RULES_SCENARIOS_RUN => app.rules.open_starter("Slayer").unwrap(),
+        // A script's scenarios are kept beside its file.
+        m::RULES_SCENARIOS_KEEP => {
+            app.rules.open_starter("Slayer").unwrap();
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            app.rules.save(Some(&t.path("out/slayer.rules"))).unwrap();
+        }
+        // The name on line 8 is misspelt.
+        m::RULES_FIX => {
+            let text = app.rules.text.replace("score(killer, kill_points)", "score(killer, kill_point)");
+            app.rules.set_text(text);
+        }
         // A run's trace to make the page from (`director::replay::tests`).
         m::DIRECTOR_REPLAY => {
             std::fs::create_dir_all(t.path("out")).unwrap();
@@ -2624,6 +2637,12 @@ fn every_method_in_methods_has_a_test() {
                         | m::LIVE_SIGN_IN
                         | m::FORGE_UPLOAD
                 ) && e.code == code::REFUSED => {}
+            // So the set-up's own run was refused, and there is none to keep.
+            (None, Err(e))
+                if d.name == m::MAKE_CODE_KEEP
+                    && e.code == code::INVALID_PARAMS
+                    && e.message == "no run 1"
+                    && app.make_code_report(None).is_err() => {}
             // The invented map has no locale table to name a string of
             // (api/strings.rs tests the write over a package).
             (None, Err(e)) if d.name == m::STRINGS_SET && e.code == code::REFUSED => {}

@@ -172,9 +172,12 @@ fn the_process_opens_a_level_and_publishes_its_picture() {
         (320, 200, Some(serial))
     );
     assert_eq!(frame.camera.unwrap().near, level_view::level::NEAR);
+    let clear = |p: &&[u8]| p[3] != 255;
     assert!(
         pixels.chunks_exact(4).all(|p| p[3] == 255),
-        "the picture is opaque"
+        "the picture is opaque: {} pixels are not, the first {:?}",
+        pixels.chunks_exact(4).filter(clear).count(),
+        pixels.chunks_exact(4).find(clear)
     );
     let colours: std::collections::HashSet<_> =
         pixels.chunks_exact(4).map(|p| [p[0], p[1], p[2]]).collect();

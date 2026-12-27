@@ -58,7 +58,8 @@ pub(super) struct Say {
 fn over(ui: &Ui, words: &str, w: f32) {
     let [x, y] = ui.cursor_screen_pos();
     text(ui, &theme::paint(), x, y, size::ROW, w, t::LABEL, words);
-    end_at(ui, [x, y + size::ROW]);
+    // The field is the next item, so the cursor stays at the words' own left.
+    ui.set_cursor_screen_pos([x, y + size::ROW]);
 }
 
 /// A line of text has no line of its own inside.

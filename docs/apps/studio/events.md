@@ -46,6 +46,9 @@ rule that must hold: the list and the script never say two things.
 - A new row is filled in with what the level has (`make::trigger`,
   `condition`, `action`). A kind the level has nothing for says what is
   missing.
+- A list of names, and the name a new row starts with, has the things
+  somebody named first and the netgame flags' labels after them
+  (`EventsNow::names`).
 
 ### From the level
 
