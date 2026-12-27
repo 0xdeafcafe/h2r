@@ -722,6 +722,16 @@ fn the_levels_scripts_are_compiled_into_the_built_map() {
     let again = crate::build_map(&original, std::slice::from_ref(&package), &target()).unwrap().0;
     assert!(built == again, "built twice, the same");
 
+    // Nothing in it is a line of the map's. With one, the package and the map
+    // built with it are the disc's in part.
+    let marked = |bytes: &[u8]| content::disc_mark::holds(bytes);
+    assert!(!marked(&built));
+    let mut lined = doc.clone();
+    lined.scripts.as_mut().unwrap().defines[0].kept = 1;
+    let lined = of(&lined);
+    assert!(lined.files.values().any(|bytes| marked(bytes)));
+    assert!(marked(&crate::build_map(&original, &[lined], &target()).unwrap().0));
+
     // Without its new name the script says nothing the level has.
     let mut unnamed = doc.clone();
     (unnamed.names, unnamed.names_hash, unnamed.named) = (None, None, Vec::new());

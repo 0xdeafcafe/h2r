@@ -149,6 +149,9 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
         )),
         Err(why) => return Err(cx.refuse(why).into()),
     }
+    if doc.of_the_disc() {
+        crate::take::mark(cx.set);
+    }
     cx.write_block(id, &key, block)?;
     cx.lay_tail(Laid { from: moved_rows(&now), areas });
     let package = cx.package.to_owned();

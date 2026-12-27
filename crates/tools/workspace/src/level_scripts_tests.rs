@@ -77,6 +77,23 @@ fn the_changed_scripts_are_said_and_made_again() {
     assert_eq!((again, tables.table_bytes()), (Some(doc), made.table_bytes()));
 }
 
+/// What the author left of the map's own script is counted, and only that
+/// makes the document the disc's in part.
+#[test]
+fn a_changed_script_says_how_much_of_the_maps_is_in_it() {
+    let was = with(&empty(), "(script static void opening (begin (sleep 30) (print \"here\")))", &nothing);
+    let of = |source: &str| {
+        let now = with(&was, source, &nothing);
+        said(&was, &now, &functions(&now), &nothing).unwrap().0.unwrap()
+    };
+    let changed = of("(script static void opening (begin (sleep 30) (print \"there\")))");
+    assert_eq!((changed.defines[0].kept, changed.of_the_disc()), (1, true));
+    let copied = of("(script static void again (begin (sleep 30) (print \"here\")))");
+    assert_eq!((copied.defines[0].kept, copied.of_the_disc()), (2, true));
+    let over = of("(script static void opening (begin (sleep 5) (print \"there\")))");
+    assert_eq!((over.defines[0].kept, over.of_the_disc()), (0, false));
+}
+
 #[test]
 fn a_script_that_does_not_compile_says_which_and_why() {
     let was = map();

@@ -12,7 +12,7 @@
 //! error where it is made.
 use std::io::{Read, Seek};
 
-use content::level_doc::scripts::{CallDoc, DefineDoc, GLOBAL, SCRIPT, ScriptsDoc, source_hash};
+use content::level_doc::scripts::{CallDoc, DefineDoc, GLOBAL, SCRIPT, ScriptsDoc, kept_lines, source_hash};
 pub use hs::table_writes::Writes;
 use hs::table_writes::writes;
 use hs::{Catalog, Datum, Item, ItemSource, Options, Scenario, Signature};
@@ -84,6 +84,7 @@ pub fn said(
     find: Find<'_>,
 ) -> Result<(Option<ScriptsDoc>, Scenario), String> {
     let own = definitions(was, catalog)?;
+    let sources: Vec<&str> = own.iter().map(|d| d.source.as_str()).collect();
     let differs = |a: Datum, b: Datum| {
         hs::first_difference(was, a, now, b).map(|d| d.is_some()).map_err(|e| e.to_string())
     };
@@ -104,6 +105,7 @@ pub fn said(
             kind: kind(d.item).to_owned(),
             name: d.name,
             was: before.map(|b| source_hash(&b.source)),
+            kept: kept_lines(&d.source, before.map(|b| b.source.as_str()), &sources),
             source: d.source,
         });
     }

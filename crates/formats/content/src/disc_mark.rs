@@ -8,6 +8,9 @@
 //! file carries [`MARK`] in its own bytes. [`Scanner`] finds it wherever it
 //! is, so a map or a patch that holds a marked file is found too.
 //!
+//! A document of text has the mark as [`WORDS`], in a line its readers skip
+//! ([`seal_toml`]).
+//!
 //! It stops accidents and normal use. It does not stop someone who edits
 //! the bytes on purpose.
 
@@ -18,6 +21,10 @@ use crate::package::Manifest;
 /// Bytes no other file has: 16 of no meaning, then words for whoever finds
 /// them in a file.
 pub const MARK: [u8; 48] = *b"\xf7\x1c\x92\xe5\x0b\xd8\x43\xae\x9f\x26\xc1\x74\xfa\x3d\x88\x57H2: BUILT FROM YOUR DISC. KEEP.\n";
+
+/// The mark in text, where [`MARK`] can't be. Its first character is written
+/// as a number here, so this file does not hold it.
+pub const WORDS: &str = "\x7ef71c92e50bd843ae9f26c174fa3d8857 H2: BUILT FROM YOUR DISC. KEEP.";
 
 /// The chunk that holds the mark in a PNG or a glTF binary. In a PNG, lower
 /// case first says a reader may skip it, and the second that it is ours.
@@ -92,6 +99,11 @@ pub fn open(file: &[u8]) -> Result<&[u8], Unmarked> {
     file.strip_prefix(&MARK).ok_or(Unmarked)
 }
 
+/// A TOML document with the mark in a comment before it.
+pub fn seal_toml(text: &str) -> String {
+    format!("# {WORDS}\n{text}")
+}
+
 /// A PNG with the mark in a chunk of its own, which every reader skips: a
 /// picture made from the disc still opens as one. `None` when `png` is not a
 /// PNG.
@@ -164,7 +176,7 @@ impl Window {
         if self.found || bytes.is_empty() {
             return;
         }
-        let keep = MARK.len() - 1;
+        let keep = MARK.len().max(WORDS.len()) - 1;
         // A mark across the two is within this much of where they meet.
         self.tail.extend_from_slice(&bytes[..bytes.len().min(keep)]);
         self.found = search(&self.tail) || search(bytes);
@@ -324,10 +336,11 @@ pub fn holds(bytes: &[u8]) -> bool {
 }
 
 fn search(bytes: &[u8]) -> bool {
+    let words = WORDS.as_bytes();
     let mut rest = bytes;
-    while let Some(at) = rest.iter().position(|b| *b == MARK[0]) {
+    while let Some(at) = rest.iter().position(|b| *b == MARK[0] || *b == words[0]) {
         rest = &rest[at..];
-        if rest.starts_with(&MARK) {
+        if rest.starts_with(&MARK) || rest.starts_with(words) {
             return true;
         }
         rest = &rest[1..];
@@ -418,6 +431,22 @@ mod tests {
         assert_eq!(seal_glb(b"walls"), None);
         plain.push(0);
         assert_eq!(seal_glb(&plain), None, "its header is wrong about its length");
+    }
+
+    #[test]
+    fn a_marked_document_reads_as_it_did() {
+        let plain = "name = \"walls\"\n";
+        let marked = seal_toml(plain);
+        assert!(!holds(plain.as_bytes()) && holds(marked.as_bytes()));
+        let read = |text: &str| toml::from_str::<toml::Table>(text).unwrap();
+        assert_eq!(read(&marked), read(plain));
+        for size in [1, 47, 48, 63, 64, 65] {
+            let mut scanner = Scanner::default();
+            marked.as_bytes().chunks(size).for_each(|part| scanner.update(part));
+            assert!(scanner.found(), "in parts of {size}");
+        }
+        assert!(!holds(&WORDS.as_bytes()[1..]));
+        assert!(!holds(include_bytes!("disc_mark.rs")), "a repository with this file is not marked");
     }
 
     #[test]

@@ -6,6 +6,7 @@
 //! kind = "script"
 //! name = "opening"
 //! was = "0f1e2d3c4b5a6978"      # the map's own source of it, hashed
+//! kept = 2                      # the lines that are the map's own still
 //! source = """
 //! (script startup opening
 //!   (sleep 30))
@@ -18,7 +19,9 @@
 //! takes = ["short", "short"]
 //! ```
 //!
-//! A definition with no `was` is new. The build compiles the source into the
+//! A definition with no `was` is new. A document with lines of the map's own
+//! scripts in it is the disc's in part, and is marked so
+//! ([`ScriptsDoc::of_the_disc`]). The build compiles the source into the
 //! map's tables (`workspace::level_scripts`), so a document that does not
 //! compile builds nothing. The build has no executable, whose table says how
 //! each function is called, so the document says it of those the map's own
@@ -51,7 +54,14 @@ pub struct DefineDoc {
     /// [`source_hash`] of the map's own; none for one the map does not have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub was: Option<String>,
+    /// How many lines of the map's own scripts are in it ([`kept_lines`]).
+    #[serde(default, skip_serializing_if = "is_none")]
+    pub kept: u32,
     pub source: String,
+}
+
+fn is_none(lines: &u32) -> bool {
+    *lines == 0
 }
 
 /// How one of the game's script functions is called.
@@ -73,7 +83,51 @@ pub fn source_hash(source: &str) -> String {
     short_hash(source.as_bytes())
 }
 
+/// How many of the map's own lines in a row a new definition has before they
+/// are taken for a copy: one call alone may be what any author writes.
+const COPIED: usize = 2;
+
+/// The lines of a definition that say something, as `hs` writes them: a call
+/// with what it is given, up to where it ends. The first names the
+/// definition, and a word alone is `(begin` or a call that is given nothing.
+fn lines(source: &str) -> Vec<&str> {
+    let said = source.lines().skip(1).filter_map(|l| l.trim().split(')').next());
+    said.filter(|l| l.split_whitespace().nth(1).is_some()).collect()
+}
+
+/// The most lines in a row that `a` and `b` both have.
+fn in_a_row(a: &[&str], b: &[&str]) -> usize {
+    let mut most = 0;
+    // The run that ends at each line of `b`, for the line of `a` before.
+    let mut runs = vec![0; b.len() + 1];
+    for line in a {
+        for i in (0..b.len()).rev() {
+            runs[i + 1] = if b[i] == *line { runs[i] + 1 } else { 0 };
+            most = most.max(runs[i + 1]);
+        }
+    }
+    most
+}
+
+/// How many lines of the map's own definitions `own` are in `source`: any of
+/// `was`, the one it is a change of, or [`COPIED`] and more of another.
+pub fn kept_lines(source: &str, was: Option<&str>, own: &[&str]) -> u32 {
+    let now = lines(source);
+    let before = was.map(lines).unwrap_or_default();
+    let same = now.iter().filter(|l| before.contains(l)).count();
+    let copied = own.iter().map(|o| in_a_row(&now, &lines(o))).max();
+    same.max(copied.filter(|n| *n >= COPIED).unwrap_or(0)) as u32
+}
+
 impl ScriptsDoc {
+    /// Whether they are the disc's in part, so that a package with them is
+    /// marked as built from it (docs/apps/studio/structure-pack.md, "Built
+    /// from your disc"). Nothing else decides it: `false` lets a package
+    /// with the map's own lines be handed on.
+    pub fn of_the_disc(&self) -> bool {
+        self.defines.iter().any(|d| d.kept > 0)
+    }
+
     /// Every definition, one after the other.
     pub fn source(&self) -> String {
         self.defines.iter().map(|d| Self::part(&d.source)).collect()
@@ -123,6 +177,7 @@ mod tests {
             kind: SCRIPT.into(),
             name: name.into(),
             was: None,
+            kept: 0,
             source: source.into(),
         }
     }
@@ -141,6 +196,37 @@ mod tests {
         assert_eq!(at(2), Some(("one", "(sleep 1))")));
         assert_eq!(at(4), Some(("two", "(sleep 2))")));
         assert_eq!((at(0), at(5)), (None, None));
+    }
+
+    #[test]
+    fn the_lines_that_are_the_maps_own_are_counted() {
+        let own = "(script static void one\n  (begin\n    (sleep 30)\n    (invented_wave 1 door)\n    (invented_rest)))\n";
+        let other = "(script static void two\n  (sleep 7))\n";
+        let kept = |source: &str, was| kept_lines(source, was, &[own, other]);
+        // A change of one line leaves the other.
+        let changed = "(script static void one\n  (invented_all\n    (sleep 30) 5\n    (invented_wave 2 door)))\n";
+        assert_eq!(kept(changed, Some(own)), 1);
+        // Written over from end to end: only words any script has are left.
+        let over = "(script static void one\n  (begin\n    (sleep 5)\n    (invented_rest)))\n";
+        assert_eq!(kept(over, Some(own)), 0);
+        // A new one that sleeps as long as one of the map's is no copy of it.
+        assert_eq!(kept("(script static void three\n  (sleep 7))\n", None), 0);
+        let copy = "(script static void three\n  (begin\n    (sleep 30)\n    (invented_wave 1 door)))\n";
+        assert_eq!(kept(copy, None), 2);
+    }
+
+    /// The one place that says which scripts are the disc's in part, and the
+    /// mark that follows from it.
+    #[test]
+    fn a_document_with_the_maps_own_lines_is_marked() {
+        let mut doc = LevelDoc::blank("example", "scnr:scenarios\\example", 0);
+        let own = define("one", "(script static void one\n  (sleep 1))\n");
+        doc.scripts = Some(ScriptsDoc { defines: vec![own], calls: Vec::new() });
+        let marked = |doc: &LevelDoc| crate::disc_mark::holds(doc.to_toml().unwrap().as_bytes());
+        assert!(!marked(&doc), "a script that is all the author's");
+        doc.scripts.as_mut().unwrap().defines[0].kept = 1;
+        assert!(marked(&doc));
+        assert_eq!(LevelDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
     }
 
     #[test]

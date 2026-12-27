@@ -252,7 +252,7 @@ impl About {
 /// What is always so of the package, each on a line of its own.
 fn marks(ui: &Ui, read: &Value) {
     let mut said: Vec<(Level, String)> = Vec::new();
-    if read["package"]["built_from_disc"] == true {
+    if read["from_disc"] == true {
         let here = if cfg!(feature = "native") { "on this Mac" } else { "in this browser" };
         said.push((Level::Info, format!("Built from your disc. It stays {here}")));
     }

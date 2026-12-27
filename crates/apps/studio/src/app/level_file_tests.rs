@@ -446,6 +446,30 @@ fn a_changed_recording_is_kept_moved_and_taken_out() {
     assert_eq!(rows(&mut t.open()), was);
 }
 
+/// Lines of the map's own script stay on this machine, as its geometry does.
+#[test]
+fn a_package_with_lines_of_the_maps_own_script_is_built_from_the_disc() {
+    use crate::app::package_doc;
+    use crate::app::script_edit::tests::NAMING;
+    use content::disc_mark;
+    let t = Temp::new("scripts-disc");
+    crate::app::scripts::tests::scripted_source(&t.0, true);
+    let mut app = t.open();
+    let mut save = |source: &str| {
+        app.script_compile(source, None, true).unwrap();
+        app.dispatch(Action::Save);
+        let data = app.data_root();
+        let read = package_doc::read(&data, "mine").unwrap()["from_disc"].clone();
+        let marked = disc_mark::holds(&std::fs::read(t.level("mine")).unwrap());
+        assert_eq!(read, marked);
+        package_doc::archive::exportable(&data, None, "mine").err().map(|why| why.to_string())
+    };
+    assert_eq!(save("(global short more 4)"), None, "all of it is the author's");
+    // `helper` still picks the door, as the map's does.
+    let why = save(NAMING).expect("the package stays here");
+    assert!(why.contains("built from your own disc, so it can't be exported"), "{why}");
+}
+
 /// A level whose script no longer compiles is not saved, nor half of it.
 #[test]
 fn a_script_that_names_what_the_level_lost_stops_the_save() {

@@ -171,8 +171,17 @@ takes = ["short", "short"]
 |---|---|
 | `kind`, `name` | the definition: a `script` or a `global` |
 | `was` | the map's own source of it, hashed. Left out for a new one |
+| `kept` | how many lines of the map's own scripts are in it. Left out when there are none |
 | `source` | HaloScript, as `Scenario::decompile_each` prints it |
 | `call` | how a function of the game is called, where the map's own scripts do not show it. A build has no executable, whose table says it ([haloscript.md](../../formats/hs/haloscript.md#compiling-source), "Without the executable") |
+
+A document with a `kept` line is
+[built from your disc](../../apps/studio/structure-pack.md#built-from-your-disc)
+(`ScriptsDoc::of_the_disc`): its first line says so, and its package is not
+shared or exported. A line counts when it is a call with what it is given
+(`kept_lines`): any line of the script it is a change of, or two and more in a
+row of another. `(begin` and a call that is given nothing are in every script.
+A script written over from end to end, or a new one, has none.
 
 ```
  Studio, at a compile              the build, and opening the map

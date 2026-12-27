@@ -1231,8 +1231,17 @@ impl LevelDoc {
         Ok(doc)
     }
 
+    /// The document as text. One with something of the disc's in it says so
+    /// ([`crate::disc_mark`]), and so does the package it is in.
     pub fn to_toml(&self) -> Result<String, String> {
-        toml::to_string(self).map_err(|e| e.to_string())
+        let text = toml::to_string(self).map_err(|e| e.to_string())?;
+        Ok(if self.of_the_disc() { crate::disc_mark::seal_toml(&text) } else { text })
+    }
+
+    /// Whether what it says is more than its author's own work: scripts that
+    /// are the disc's in part ([`ScriptsDoc::of_the_disc`]).
+    pub fn of_the_disc(&self) -> bool {
+        self.scripts.as_ref().is_some_and(ScriptsDoc::of_the_disc)
     }
 }
 

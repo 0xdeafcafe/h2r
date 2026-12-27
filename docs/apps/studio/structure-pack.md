@@ -552,6 +552,12 @@ so does one built with ground: its pictures are made from the levels' own
 ([ground.md](ground.md#in-the-built-map)). So does one with a thing taken
 from a converted Halo 1 or Halo 3 level ([other-games.md](other-games.md)).
 
+A level's document with lines of a map's own script in it is the disc's in part
+([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)).
+It is text, so it has the mark as words in a comment on its first line
+(`disc_mark::WORDS`), and the map built with it has the mark as other maps do.
+Which scripts count is said in one place, `ScriptsDoc::of_the_disc`.
+
 A `.glb` that Studio writes of a level or a model of the disc
 (`structure.export`, Extract) has the mark in a chunk of its own at the end,
 which other programs skip (`disc_mark::seal_glb`). It is written as ever, and

@@ -377,7 +377,7 @@ fn the_scripts_go_with_the_level_as_they_are_said() {
     s.set_script_changes(vec![(s.address, vec![1])], Vec::new()).unwrap();
     assert!(!s.scripts_said());
     assert_eq!(s.level_doc("example").unwrap(), None, "bytes nobody said are in no document");
-    let define = DefineDoc { kind: SCRIPT.into(), name: "opening".into(), was: None, source: "(script startup opening (sleep 1))".into() };
+    let define = DefineDoc { kind: SCRIPT.into(), name: "opening".into(), was: None, kept: 0, source: "(script startup opening (sleep 1))".into() };
     let said = ScriptsDoc { defines: vec![define], calls: Vec::new() };
     s.keep_scripts(Some(said.clone()));
     assert!(s.scripts_said());
