@@ -1,6 +1,6 @@
 //! A model (`mode`, `hlmt`, or an object naming one) as glTF 2.0 (`.glb`),
 //! with OBJ beside it when asked. The render model is read as the Model
-//! tab reads it ([`model_view::resolve`], `RenderModelGeometry`), cut into
+//! tab reads it ([`model_view::resolve_in`], `RenderModelGeometry`), cut into
 //! drawn pieces and written by Live's glb writer
 //! (`cmd_live::live_models::{pieces, pose_mesh, write_glb}`), so a glb
 //! here is built as Live's models are.
@@ -61,7 +61,10 @@ impl Read {
         let mut map = app.open_shown_map()?;
         let mut files = app.shown_raw_files()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let target = model_view::resolve(&ctx, tag)?;
+        // A copy a package adds is not in the map: it has the shape of the
+        // model it names.
+        let doc = app.shown_tags();
+        let target = model_view::resolve_in(doc, &ctx, tag)?;
         let geo = RenderModelGeometry::read(&mut map, target.mode, &mut live::Res(&mut files))
             .map_err(|e| format!("the render model: {e}"))?;
         let bones = geo
@@ -81,11 +84,11 @@ impl Read {
             .collect();
         let (variants, collision, physics) = match target.hlmt {
             Some(hlmt) => {
-                let variants = match app.shown_tags().tag(hlmt) {
-                    Some(_) => model_view::read_variants(app.shown_tags(), hlmt)?.0,
+                let variants = match doc.tag(hlmt) {
+                    Some(_) => model_view::read_variants(doc, hlmt)?.0,
                     None => Vec::new(),
                 };
-                let r = ctx.resolve_model(hlmt, tags::StringId(0)).map_err(|e| e.to_string())?;
+                let r = ctx.resolve_model(doc.root_like(hlmt), tags::StringId(0)).map_err(|e| e.to_string())?;
                 (variants, r.collision_model.map(|l| l.id), r.physics_model.map(|l| l.id))
             }
             None => (Vec::new(), None, None),
