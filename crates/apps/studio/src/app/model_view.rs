@@ -66,6 +66,7 @@ pub(crate) mod shape;
 pub mod users;
 mod worn;
 pub(crate) mod wrap_edit;
+mod wrap_far;
 pub(crate) mod wrap_paint;
 
 /// The groups the Model tab is a view of.

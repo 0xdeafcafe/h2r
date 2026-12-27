@@ -549,11 +549,13 @@ Code: `api/anim/player.rs`.
   share, in the same step, with `room` rings of pixels round it (0 to 16,
   default 2). `false` leaves the pictures. The result has the numbers of the
   faces after it, and `said` is what there is to know of the pictures: one
-  that repeats is not painted, and pixels other faces show are left. Refused
+  that repeats is not painted, and pixels other faces show are left. The
+  copies of the parts that are drawn from further away go along, and `said`
+  names those that could not. Refused
   with the reason for a shape in a file every level shares, with no level
   open to edit, and for a picture that can't be painted.
   Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`,
-  `app/model_view/wrap_paint.rs`.
+  `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`.
 - `model.view`: what the Model page is set up for. `bench` is its tab
   (`looks`, `damage`, `shape`, `wrap`, `bumps`; `benches` lists the model's,
   and a render model by itself has `looks`, `shape` and `wrap`). `wrap` is

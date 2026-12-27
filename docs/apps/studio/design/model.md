@@ -187,8 +187,12 @@ picked or under the pointer in one of the three views is lit in all of them.
 - The model and the flat picture show what is painted on the level's
   pictures, saved or not (`app/model_view/worn.rs`). Bumps kept as numbers
   are shown as the directions they stand for.
-- The nearest copy of each part is changed. Those that are drawn from further
-  away keep theirs.
+- The copies of a part that are drawn from further away go along, in the same
+  step (`app/model_view/wrap_far.rs`). A face of one goes with the piece its
+  middle lies on, and where several lie there with the nearest on the model.
+  A copy another version of the part shows too, and one in a file every level
+  shares, stay as they are, and the pane says so. So it does of faces that lie
+  where the near copy has none, when other paint has come there.
 - A shape in a file every level shares can be looked at. The pane says why
   before anything is dragged, and the same with no level open to edit.
 

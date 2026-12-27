@@ -7,7 +7,7 @@
 //! shown, by where their corners are and lie, and each change is one step of
 //! Undo over all of those.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, SelectHow, SelectMode};
@@ -31,6 +31,8 @@ const BENDS: f32 = 66.0;
 /// How much of a square pieces that were laid flat fill, as a rule.
 const FILLS: f32 = 0.7;
 
+/// A mesh as it is, and as it will be when it is changed.
+pub(super) type Change = (MeshTarget, Arc<Mesh>, Option<Mesh>);
 /// A face in the mesh it is changed in.
 pub(crate) type Named = (MeshTarget, FaceId);
 
@@ -57,6 +59,8 @@ pub(crate) enum WrapOp {
 #[derive(Default)]
 pub(crate) struct Wraps {
     at: Option<(Key, Result<Vec<MeshTarget>, String>)>,
+    /// The sections of it that are in a file every level shares.
+    pub(super) shared: BTreeSet<usize>,
     /// What of the model is not shown.
     pub(super) rest: Rest,
 }
@@ -206,13 +210,14 @@ impl App {
 
     fn read_wrap_targets(&mut self, mode: TagId, shown: &[(String, Option<String>)]) -> Result<Vec<MeshTarget>, String> {
         let copies = self.model_copies(mode)?;
-        let local: BTreeMap<u32, bool> = self.modeling_targets(Some(mode))?.iter().map(|t| (t.target.index, t.local)).collect();
+        // One that is not listed is not called shared.
+        let shared: BTreeSet<usize> = self.modeling_targets(Some(mode))?.iter().filter(|t| !t.local).map(|t| t.target.index as usize).collect();
+        self.model_view.wraps.shared = shared.clone();
         let mut out = Vec::new();
         for (part, version) in shown {
             let of = copies.iter().find(|c| c.part == *part && Some(&c.version) == version.as_ref());
             let Some(section) = of.and_then(|c| c.sections.first()).and_then(|s| u32::try_from(*s).ok()) else { continue };
-            // One that is not listed is not called shared.
-            if local.get(&section) == Some(&false) {
+            if shared.contains(&(section as usize)) {
                 return Err(SHARED.to_owned());
             }
             let target = MeshTarget::new(TargetKind::ModeSection, mode, section);
@@ -228,19 +233,47 @@ impl App {
     pub(crate) fn wrap_meshes(&mut self, tag: TagId) -> Result<Vec<(MeshTarget, Arc<Mesh>)>, String> {
         let targets = self.wrap_targets(tag)?;
         self.sync_modeling();
-        let closed: Vec<MeshTarget> = targets.iter().copied().filter(|t| !self.modeling.session.is_open(*t)).collect();
-        if !closed.is_empty() {
-            let source = self.session.source().cloned().ok_or(NO_LEVEL)?;
-            let mut map = source.open().map_err(|e| e.to_string())?;
-            let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-            let session = &mut self.modeling.session;
-            let active = session.active;
-            let read: Result<Vec<_>, _> = closed.into_iter().map(|t| session.open(&mut map, &mut raw, t)).collect();
-            session.active = active;
-            read.map_err(|e| e.to_string())?;
+        let unread = self.open_meshes(&targets)?;
+        if let Some(why) = unread.into_iter().next() {
+            return Err(why);
         }
         let session = &self.modeling.session;
         Ok(targets.into_iter().filter_map(|t| Some((t, session.mesh(t)?.clone()))).collect())
+    }
+
+    /// Reads those of `targets` that are not in hand yet: why each that
+    /// can't be read can't.
+    pub(crate) fn open_meshes(&mut self, targets: &[MeshTarget]) -> Result<Vec<String>, String> {
+        let closed: Vec<MeshTarget> = targets.iter().copied().filter(|t| !self.modeling.session.is_open(*t)).collect();
+        if closed.is_empty() {
+            return Ok(Vec::new());
+        }
+        let source = self.session.source().cloned().ok_or(NO_LEVEL)?;
+        let mut map = source.open().map_err(|e| e.to_string())?;
+        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+        let session = &mut self.modeling.session;
+        let active = session.active;
+        let unread = closed.into_iter().filter_map(|t| session.open(&mut map, &mut raw, t).err()).map(|e| e.to_string()).collect();
+        session.active = active;
+        Ok(unread)
+    }
+
+    /// The meshes of the parts that are shown as they are, and as `steps`
+    /// leave them.
+    fn wrap_changes(&mut self, tag: TagId, steps: &[(MeshTarget, Vec<MeshOp>)]) -> Result<Vec<Change>, String> {
+        let mut out = Vec::new();
+        for (target, was) in self.wrap_meshes(tag)? {
+            let mut now = None;
+            if let Some((_, ops)) = steps.iter().find(|(t, _)| *t == target) {
+                let mut mesh = Mesh::clone(&was);
+                for op in ops {
+                    mesh.apply(op).map_err(|e| e.to_string())?;
+                }
+                now = Some(mesh);
+            }
+            out.push((target, was, now));
+        }
+        Ok(out)
     }
 
     fn wrap_names(&mut self, tag: TagId) -> Result<Names, String> {
@@ -256,7 +289,8 @@ impl App {
     }
 
     /// Does `op` to `faces` of one material of the model `tag` shows, as one
-    /// step of Undo with what `paint` says becomes of its pictures.
+    /// step of Undo with what `paint` says becomes of its pictures, and with
+    /// the copies of its parts that are drawn from further away.
     pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
         let names = self.wrap_names(tag)?;
         let mut steps: Vec<(MeshTarget, Vec<MeshOp>)> = Vec::new();
@@ -286,7 +320,11 @@ impl App {
             }
         }
         self.modeling.session.seal();
-        let (pictures, said) = self.paint_along(tag, &steps, paint)?;
+        let changes = self.wrap_changes(tag, &steps)?;
+        let (copies, mut said) = self.wrap_far(tag, &changes)?;
+        let (pictures, painted) = self.paint_along(tag, &changes, paint)?;
+        steps.extend(copies);
+        said.extend(painted);
         let session = &mut self.modeling.session;
         session.apply_many(&steps, None).map_err(|e| e.to_string())?;
         if let Some(serial) = session.step_serial() {
