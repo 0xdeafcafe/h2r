@@ -334,6 +334,8 @@ mod tests {
                 mode: TagId(2),
                 graph: None,
                 default_variant: None,
+                other: None,
+                hands: false,
             },
             variants: vec![
                 look("new_look", &[], &[("turret", "vehi:a"), ("seat", "scen:b")]),

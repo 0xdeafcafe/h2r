@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 
 use super::tagdata_1::{disc_map, find_tag};
 use crate::app::modeling::ModelAction;
+use crate::app::model_view::bench::Bench;
 use crate::app::model_view::laid::{Laid, Made};
 use crate::app::model_view::wrap_edit::WrapOp;
 use crate::app::model_view::wrap_paint::Paint;
@@ -163,5 +164,59 @@ fn a_material_gets_a_picture_of_its_own() -> Result<()> {
     app.dispatch(Action::UndoIn(ToolKind::Tags));
     assert_eq!(now(&mut app)?.sheets, made.sheets);
     assert!(!app.textures.is_edited());
+    Ok(())
+}
+
+/// The launcher in the player's hands is packed with its paint, and the one
+/// everybody else sees shows another picture there until it is matched. One
+/// Undo has it as it was.
+#[test]
+#[ignore = "needs disc/halo2.iso (or $H2_DISC)"]
+fn the_held_launcher_is_matched_with_the_one_in_the_hands() -> Result<()> {
+    let iso = super::cine_shots::disc().ok_or_else(|| anyhow!("missing disc/halo2.iso or H2_DISC"))?;
+    let (_temp, mut app) = disc_map(&iso, "ascension");
+    let tag = find_tag(&app, *b"weap", "rocket_launcher").ok_or_else(|| anyhow!("the level has no launcher"))?;
+    let why = |e: String| anyhow!(e);
+    let show = |app: &mut App, hands: bool| {
+        let state = app.model_view.state_for(tag);
+        state.set_bench(Bench::Wrap);
+        state.show_hands(hands);
+    };
+    let first = |app: &mut App| -> Result<(Made, Laid)> {
+        let piece = app.model_view_pose(tag).map_err(why)?.piece;
+        let made = app.model_materials(&piece).into_iter().find(|m| !m.sheets.is_empty()).ok_or_else(|| anyhow!("no material has a picture"))?;
+        let size = app.worn_picture(made.sheets[0].bitmap, made.sheets[0].image).map_err(why)?;
+        let laid = Laid::new(&piece, made.material, made.sheets[0].tile.unwrap_or_default(), [size.width, size.height]);
+        Ok((made, laid))
+    };
+    show(&mut app, false);
+    let (held, lies) = first(&mut app)?;
+    let (near, _) = copies(&mut app, tag).map_err(why)?;
+    let before = shown(&mut app, &near, &held).map_err(why)?;
+
+    show(&mut app, true);
+    let (hands, laid) = first(&mut app)?;
+    let two = {
+        let target = app.model_setup(tag).map_err(why)?.target;
+        app.wrap_two(&target).ok_or_else(|| anyhow!("the launcher has one model"))?
+    };
+    assert!(two.hands && two.same, "both wear one picture");
+    app.wrap_edit(tag, &laid, &[], WrapOp::Pack, Paint::default()).map_err(why)?;
+    let off = |app: &mut App| -> Result<usize> {
+        let (near, _) = copies(app, tag).map_err(why)?;
+        let now = shown(app, &near, &held).map_err(why)?;
+        assert_eq!(now.len(), before.len());
+        Ok(before.iter().zip(&now).filter(|(a, b)| a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 40)).count())
+    };
+    show(&mut app, false);
+    let unmatched = off(&mut app)?;
+    show(&mut app, true);
+    let said = app.wrap_match(tag).map_err(why)?;
+    show(&mut app, false);
+    let matched = off(&mut app)?;
+    eprintln!("the launcher: {} faces in the hands, {} held, both of {}; packed in the hands, {unmatched} of {} held middles show another colour, and {matched} once matched; said {said:?}", laid.faces(), lies.faces(), hands.shader, before.len());
+    assert!(matched < unmatched, "{matched} of {unmatched}");
+    app.dispatch(Action::Model(ModelAction::Undo));
+    assert_eq!(off(&mut app)?, unmatched, "the match alone is taken back");
     Ok(())
 }

@@ -929,11 +929,19 @@ impl Lay {
                 (self.picked, self.lit, self.next, self.shows) = (None, None, None, None);
                 self.again = self.kept.is_some();
             }
+            // Of a weapon's two models the other's faces go by other names,
+            // and its materials by other numbers.
+            let shader = self.read.as_ref().filter(|r| r.piece.mode != piece.mode).map(|r| r.made.iter().find(|m| Some(m.material) == self.material).map(|m| m.shader.clone()));
             // The same model lies as it did, but its pictures are read anew.
             if let Some(shows) = &mut self.shows {
                 (shows.flat.bitmap, shows.under) = (None, None);
             }
-            self.read = Some(Read { piece: piece.clone(), tags, made: cx.app.model_materials(piece) });
+            let made = cx.app.model_materials(piece);
+            if let Some(shader) = shader {
+                self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
+                (self.kept, self.again) = (None, false);
+            }
+            self.read = Some(Read { piece: piece.clone(), tags, made });
         }
         if self.part != desk.part {
             self.part.clone_from(&desk.part);

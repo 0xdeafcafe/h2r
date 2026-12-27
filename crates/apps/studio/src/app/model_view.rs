@@ -82,6 +82,8 @@ pub(crate) mod wrap_edit;
 #[cfg(feature = "native")]
 mod wrap_far;
 #[cfg(feature = "native")]
+pub(crate) mod wrap_held;
+#[cfg(feature = "native")]
 mod wrap_own;
 #[cfg(feature = "native")]
 pub(crate) mod wrap_paint;
@@ -293,6 +295,9 @@ pub struct ViewState {
     pub shape: bool,
     /// How its pictures lie on it is looked at ([`laid`]).
     pub wrap: bool,
+    /// Of a weapon, there, the model it has in the player's hands
+    /// ([`ViewState::in_hands`]).
+    pub hands: bool,
     /// What it bumps into things with is worked on ([`bumps`]): it stands
     /// at rest.
     pub bumps: bool,
@@ -324,6 +329,7 @@ impl Default for ViewState {
             trying: None,
             shape: false,
             wrap: false,
+            hands: false,
             bumps: false,
             far: None,
         }
@@ -341,6 +347,33 @@ pub struct Target {
     /// The variant the game starts the object with (an object's
     /// `default_variant`; 0 for an `hlmt`).
     pub default_variant: Option<usize>,
+    /// The other render model of a weapon that has two: one in the player's
+    /// hands, and one that everybody else sees.
+    pub other: Option<TagId>,
+    /// `mode` is the one in the player's hands. It has no looks, and stands
+    /// at rest.
+    pub hands: bool,
+}
+
+impl Target {
+    /// It is a render model by itself, and no thing's.
+    pub fn alone(&self) -> bool {
+        self.hlmt.is_none() && !self.hands
+    }
+
+    /// The tag whose model is drawn.
+    pub fn drawn(&self) -> TagId {
+        if self.hands { self.mode } else { self.tag }
+    }
+
+    /// The same weapon, with the model that `named` says it has in the
+    /// player's hands; that is what it shows when it `shows` that.
+    fn with_hands(self, named: Option<TagId>, shows: bool) -> Self {
+        match named.filter(|m| *m != self.mode) {
+            Some(mode) if shows => Self { mode, other: Some(self.mode), hands: true, hlmt: None, graph: None, default_variant: None, ..self },
+            other => Self { other, ..self },
+        }
+    }
 }
 
 /// One permutation a variant region lists.
@@ -550,6 +583,9 @@ pub struct Posed {
 /// What was read for the tag, kept between frames.
 struct Source {
     key: GraphKey,
+    /// The model the weapon names for the player's hands, and whether that
+    /// was asked for.
+    hands: (Option<TagId>, bool),
     target: Target,
     pickable: Pickable,
     regions: Vec<ModelRegion>,
@@ -605,6 +641,9 @@ pub struct ModelView {
     source: Option<Source>,
     /// [`App::edits_now`] of the tags, by the map and its document's count.
     edits: Option<((u64, Option<String>), u64)>,
+    /// The render model a weapon names for the player's hands, with the tags
+    /// as they were.
+    hands: Option<((GraphKey, u64), Option<TagId>)>,
     setup: Option<((GraphKey, u64, Option<usize>), Result<Setup, String>)>,
     /// The damage of the variant shown, as the document holds it.
     plan: Option<((TagId, u64, Option<usize>), Result<Arc<Plan>, String>)>,
@@ -705,6 +744,8 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
             mode,
             graph: r.animation.map(|a| a.id),
             default_variant: default_variant.or(r.variant.index()),
+            other: None,
+            hands: false,
         })
     };
     match &group.0 {
@@ -727,6 +768,8 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
                 mode: tag,
                 graph: user.and_then(|u| u.2),
                 default_variant: None,
+                other: None,
+                hands: false,
             })
         }
         _ => {
@@ -735,6 +778,15 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
             from_hlmt(model.id, model.variant.index())
         }
     }
+}
+
+/// The render model weapon `tag` has in the player's hands: the first that
+/// its players' entries name.
+fn in_hands(doc: &TagDoc, tag: TagId) -> Option<TagId> {
+    doc.tag(tag).filter(|t| t.group.0 == *b"weap")?;
+    let read = tag_api::read_tag(doc, tag).ok()?;
+    let each = read["fields"]["first_person"].as_array()?;
+    each.iter().find_map(|e| tag_api::find_tag(doc, e["model"].as_str()?))
 }
 
 /// The tag the reference at `path` of `tag` names.
@@ -815,21 +867,24 @@ impl App {
     /// markers.
     fn model_view_source(&mut self, tag: TagId) -> Result<(), String> {
         let key = self.anim_graph_key(tag);
-        if self.model_view.source.as_ref().is_some_and(|s| s.key == key) {
+        let shows = self.model_view.state.tag == Some(tag) && self.model_view.state.in_hands();
+        let hands = (self.model_in_hands(&key, tag), shows);
+        if self.model_view.source.as_ref().is_some_and(|s| s.key == key && s.hands == hands) {
             return Ok(());
         }
-        self.model_view.source = None;
+        (self.model_view.source, self.model_view.setup) = (None, None);
         let shown = self.painted_shown_map()?;
         let (target, pickable, markers) = self.disc().read(("model", u64::from(tag.0)), || {
             let (mut map, mut files) = shown.open()?;
             let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-            let target = resolve_in(self.shown_tags(), &ctx, tag)?;
+            let target = resolve_in(self.shown_tags(), &ctx, tag)?.with_hands(hands.0, hands.1);
             let pickable = Pickable::read(&mut map, &mut files, target.mode)?;
             let markers = preview::markers(&ctx, target.mode).unwrap_or_default();
             Ok((target, pickable, markers))
         })?;
         self.model_view.source = Some(Source {
             key,
+            hands,
             target,
             regions: pickable.regions(),
             pickable,
@@ -841,6 +896,17 @@ impl App {
             hung: HashMap::new(),
         });
         Ok(())
+    }
+
+    /// The render model `tag`, which `key` is of, has in the player's hands.
+    fn model_in_hands(&mut self, key: &GraphKey, tag: TagId) -> Option<TagId> {
+        let now = (key.clone(), self.shown_tags().rev());
+        if let Some((_, mode)) = self.model_view.hands.as_ref().filter(|(at, _)| *at == now) {
+            return *mode;
+        }
+        let mode = in_hands(self.shown_tags(), tag);
+        self.model_view.hands = Some((now, mode));
+        mode
     }
 
     /// A number that changes when what is edited in the shown map's
@@ -873,10 +939,12 @@ impl App {
             return 0;
         };
         let mix = |h: u64, v: u64| h.wrapping_mul(1_000_003).wrapping_add(v);
+        // The two models of a weapon can have parts of one name.
+        let of = if source.target.hands { u64::from(source.target.mode.0) } else { 0 };
         let meshes = self
             .model_section_meshes(source.target.mode, source.pickable.sections())
             .iter()
-            .fold(0u64, |h, (i, m)| mix(h, mix(*i as u64, Arc::as_ptr(m) as u64)));
+            .fold(of, |h, (i, m)| mix(h, mix(*i as u64, Arc::as_ptr(m) as u64)));
         let Some(graph) = source.target.graph else {
             return meshes;
         };
@@ -908,7 +976,7 @@ impl App {
     /// the picture shows and the version tried on.
     pub fn model_setup(&mut self, tag: TagId) -> Result<Setup, String> {
         let mut setup = self.model_setup_saved(tag)?;
-        if self.model_view.state.show_damage && !self.model_view.state.blows.is_empty() {
+        if self.model_view.state.show_damage && !setup.target.hands && !self.model_view.state.blows.is_empty() {
             let (plan, hurt) = self.model_hurt_of(&setup)?;
             for row in &mut setup.regions {
                 let state = hurt.state(&row.name);
@@ -991,7 +1059,11 @@ impl App {
         // The overrides change every click; they are laid over the read.
         let state = &self.model_view.state;
         for row in &mut setup.regions {
-            if let Some(o) = state.overrides.get(&row.name) {
+            // One of the model in the player's hands can be called as a part
+            // of the other is, and come in other versions.
+            if let Some(o) = state.overrides.get(&row.name)
+                && o.as_ref().is_none_or(|o| row.permutations.contains(o))
+            {
                 row.picked = o.clone();
                 row.overridden = true;
             }
@@ -1212,7 +1284,7 @@ impl App {
         let setup = self.model_setup(tag)?;
         let piece = self.model_view_piece(&setup.picks())?;
         let mut state = self.model_view.state.clone();
-        if state.shape || state.bumps {
+        if state.shape || state.bumps || setup.target.hands {
             // Its points are where they are at rest.
             (state.animation, state.overlay) = (None, None);
         }
@@ -1942,6 +2014,22 @@ pub fn setup_json(app: &App, setup: &Setup) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_weapon_shows_the_one_of_its_models_that_is_asked_for() {
+        let [tag, hlmt, mode, fp] = [1, 2, 3, 4].map(TagId);
+        let held = Target { tag, group: FourCC(*b"weap"), hlmt: Some(hlmt), mode, graph: Some(TagId(5)), default_variant: Some(1), other: None, hands: false };
+        let both = held.clone().with_hands(Some(fp), false);
+        assert_eq!((both.other, both.mode, both.hands, both.drawn(), both.alone()), (Some(fp), mode, false, tag, false));
+        assert_eq!(Target { other: None, ..both }, held, "nothing else of it is another");
+        let hands = held.clone().with_hands(Some(fp), true);
+        assert_eq!((hands.other, hands.mode, hands.hands, hands.drawn(), hands.alone()), (Some(mode), fp, true, fp, false));
+        assert_eq!((hands.hlmt, hands.graph, hands.default_variant), (None, None, None));
+        for named in [None, Some(mode)] {
+            assert_eq!(held.clone().with_hands(named, true), held, "it has one model alone");
+        }
+        assert!(Target { hlmt: None, ..held }.alone());
+    }
 
     #[test]
     fn an_edit_is_of_a_tag_it_meets() {

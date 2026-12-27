@@ -98,6 +98,9 @@ pub(crate) struct Wraps {
     /// Where it is cut and pinned, with the meshes, the model as it is drawn
     /// and the parts that was found for.
     cuts: Option<(u64, Arc<Piece>, Vec<MeshTarget>, [Cuts; 2])>,
+    /// Whether two models wear one picture, with the level and the tags as
+    /// they were.
+    pub(super) two: Option<((u64, u64, TagId, TagId), bool)>,
 }
 
 impl Wraps {

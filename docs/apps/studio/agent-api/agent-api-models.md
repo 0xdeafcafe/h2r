@@ -541,9 +541,9 @@ Code: `api/anim/player.rs`.
 | `model.damage.hit` | `{tag}` and one of `damage`, `with` (with `part?` or `section?`, `times?`), `mend`, `left` | `{tag, damage, whole, parts, came}` |
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
-| `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?}` |
+| `model.wrap.read` | `{tag, material?, picture?, at?, worn?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}, worn?, two}` |
 | `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, corners?, op, by?, paint?, room?}` | `{faces, said}` |
-| `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
+| `model.view` | `{tag, bench?, wrap?, brighter?, shows?}` | `{tag, bench, benches, wrap, brighter, shows}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
@@ -563,7 +563,11 @@ Code: `api/anim/player.rs`.
   pictures that `model.wrap.set` paints for the material, by name, whether
   surfaces of the level do, and why the material can't be given its own.
   `corners`, some of the faces, adds `lies.corners`, where the
-  three corners of each lie, in pixels.
+  three corners of each lie, in pixels. `two`, for a weapon with one model in
+  the player's hands and one everybody else sees, is `{shows, other,
+  same_picture, match_off}`: which one this is about (`hands` or `held`, set
+  by `model.view`), the other, whether they wear a picture in the same way,
+  and why the other can't be matched. It is `null` for a thing with one model.
   Code: `api/model_wrap.rs`, `app/model_view/laid/pieces.rs`,
   `app/model_view/wearers.rs`.
 - `model.wrap.set`: changes how the pictures of a material lie, as one step
@@ -582,7 +586,10 @@ Code: `api/anim/player.rs`.
   goes round a tin. `picture` takes only `material`: it gives the material a
   copy of each picture that lies on it once and that others wear, as it is
   painted, and is refused while the material is on another model or on the
-  level. Every picture of the material lies the same way. `paint` (default
+  level. `match` takes only `tag`: the other of a weapon's two models is laid
+  as the one that shows is, where that was moved since the level was opened,
+  and the pictures stay.
+  Every picture of the material lies the same way. `paint` (default
   `true`) paints what the faces showed where they go, on every picture they
   share, in the same step, with `room` rings of pixels round it (0 to 16,
   default 2). `false` leaves the pictures. The result has the numbers of the
@@ -594,7 +601,7 @@ Code: `api/anim/player.rs`.
   open to edit, and for a picture that can't be painted.
   Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`,
   `app/model_view/wrap_paint.rs`, `app/model_view/wrap_far.rs`,
-  `app/model_view/wrap_own.rs`.
+  `app/model_view/wrap_own.rs`, `app/model_view/wrap_held.rs`.
 - `model.view`: what the Model page is set up for. `bench` is its tab
   (`looks`, `damage`, `shape`, `wrap`, `bumps`; `benches` lists the model's,
   and a render model by itself has `looks`, `shape` and `wrap`). `wrap` is
@@ -602,7 +609,10 @@ Code: `api/anim/player.rs`.
   `picture`, `squares` or `stretch`; said with no `bench` it brings the wrap
   bench. `brighter`, 1 to 4,
   is how much brighter the flat picture is shown, and `null` goes by the
-  picture. It is never saved. `tag` comes to the front. `mesh.open` brings
+  picture. It is never saved. `shows` is which of a weapon's two models the
+  wrap bench is about, `hands` or `held`. Said with no `bench` it brings that
+  bench. On the others it is `held`, for a thing with one model `null`.
+  `tag` comes to the front. `mesh.open` brings
   the page to Shape on that mesh, open before or not.
   Code: `api/model_bench.rs`, `app/model_view/bench.rs`.
 - `model.setup.read`: `variants` is `[{index, name, regions: [{region,

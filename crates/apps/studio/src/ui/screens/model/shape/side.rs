@@ -285,6 +285,8 @@ impl Shape {
         if open {
             self.opens = of.flatten();
             cx.app.model_view.state.set_bench(Bench::Wrap);
+            // The material is one of the model this bench is about.
+            cx.app.model_view.state.show_hands(false);
         }
     }
 

@@ -1060,6 +1060,11 @@ impl GeometrySession {
         }
     }
 
+    /// The mesh of an open target as it was opened.
+    pub fn original(&self, t: Target) -> Option<&Arc<Mesh>> {
+        self.find(t).map(|o| &o.original)
+    }
+
     /// The op log: every `MeshOp` applied since the target was opened.
     /// Replaying it on the imported mesh gives the current one.
     pub fn ops(&self, t: Target) -> &[MeshOp] {
