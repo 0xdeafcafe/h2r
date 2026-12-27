@@ -114,6 +114,21 @@ The thick layers cost the same with and without it. The shipped tags at 14:
 Coagulation 1.63, Zanzibar 1.58, Containment 1.53, Headlong 1.65, Burial Mounds
 1.64, Delta Halo 1.52, Outskirts 1.76.
 
+## Light through towers
+
+Over `027c4f6cf6`, the least of three runs, ms. The towers' own light costs 0.09
+on the a3 view; `DT_GROWTH` from 0.045 to 0.048 pays for it, with no grain that
+shows.
+
+| View | `027c4f6cf6` | the light | and steps growing by 4.8% |
+|---|---|---|---|
+| Coagulation, away from the sun (a3) | 2.03 | 2.12 | 2.03 |
+| Coagulation, dusk (b3) | 1.46 | 1.50 | 1.43 |
+| Coagulation, overhead | 1.38 | 1.44 | 1.37 |
+| Closed deck | 1.68 | 1.69 | 1.64 |
+
+Working the towers' constants out once a ray, not at each step, gains nothing.
+
 ## Tried and left out
 
 | Idea | Why |

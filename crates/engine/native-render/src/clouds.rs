@@ -436,6 +436,8 @@ pub mod light {
     /// (`DEEP_SHARE`, `DEEP_LOSS`).
     pub const DEEP_SHARE: f32 = 2.6;
     pub const DEEP_LOSS: f32 = 0.16;
+    /// [`DEEP_LOSS`] in a layer of towers ([`towering`]).
+    pub const TOWER_LOSS: f32 = 0.09;
     /// The phase's lobes' eccentricities (`G_FORWARD`, `G_BACK`); the
     /// forward one's weight is the item's `silver`.
     pub const G_FORWARD: f32 = 0.85;
@@ -528,6 +530,11 @@ pub mod light {
     pub const SKY_ATTEN: f32 = 0.22;
     pub const SKY_FLOOR: f32 = 0.18;
     pub const OWN_BASE: f32 = 0.6;
+    /// `SKY_ATTEN`, `SKY_FLOOR` and `OWN_BASE` in a layer of towers
+    /// ([`towering`]), which have open sky beside them.
+    pub const TOWER_ATTEN: f32 = 0.12;
+    pub const TOWER_FLOOR: f32 = 0.35;
+    pub const TOWER_BASE: f32 = 0.75;
     /// A closed deck's least cover, and how far the broad field gathers the
     /// towers (`DECK_THIN`, `GATHER`).
     pub const DECK_THIN: f32 = 0.64;
@@ -762,11 +769,13 @@ pub mod light {
     /// each going further, dimmer (by `multi`, the item's) and more evenly
     /// spread, the last falling as spread light does (`DEEP_SHARE`,
     /// `DEEP_LOSS`); `forward` is the forward lobe's weight and `single` scales
-    /// the first octave alone (the powder, [`powder_dim`]).
-    pub fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32) -> f32 {
+    /// the first octave alone (the powder, [`powder_dim`]); `tower` is how
+    /// much of a tower the layer is ([`towering`]).
+    pub fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32, tower: f32) -> f32 {
+        let loss = mix(DEEP_LOSS, TOWER_LOSS, tower);
         let (mut sum, mut a, mut b, mut k) = (0.0, 1.0, 1.0, 1.0);
         for i in 0..MS_OCTAVES {
-            let through = if i == MS_OCTAVES - 1 { DEEP_SHARE / (1.0 + DEEP_LOSS * d) } else { beer(a * d) };
+            let through = if i == MS_OCTAVES - 1 { DEEP_SHARE / (1.0 + loss * d) } else { beer(a * d) };
             sum += b * through * phase_k(cos_sun, k, forward) * if i == 0 { single } else { 1.0 };
             a *= MS_ATTEN;
             b *= multi;
@@ -805,9 +814,9 @@ pub mod light {
 
     /// The share of the item's `ambient` at a point: `bottom` at the layer's
     /// base rising to 1 at its top (`hl`), times `OWN_BASE` at a cloud's
-    /// own base rising to 1 at its top (`hn`).
-    pub fn ambient_share(hl: f32, hn: f32, bottom: f32) -> f32 {
-        mix(bottom, 1.0, hl.clamp(0.0, 1.0)) * mix(OWN_BASE, 1.0, hn.clamp(0.0, 1.0))
+    /// own base rising to 1 at its top (`hn`); `TOWER_BASE` in towers.
+    pub fn ambient_share(hl: f32, hn: f32, bottom: f32, tower: f32) -> f32 {
+        mix(bottom, 1.0, hl.clamp(0.0, 1.0)) * mix(mix(OWN_BASE, TOWER_BASE, tower), 1.0, hn.clamp(0.0, 1.0))
     }
 
     /// The ground's and the lower sky's bounce at layer height `hl` over
@@ -818,9 +827,9 @@ pub mod light {
     }
 
     /// The share of the sky's light left under optical depth `d` of cloud:
-    /// `e^(-SKY_ATTEN d)`, falling to `SKY_FLOOR`.
-    pub fn sky_occlusion(d: f32) -> f32 {
-        mix(SKY_FLOOR, 1.0, (-SKY_ATTEN * d).exp())
+    /// `e^(-SKY_ATTEN d)`, falling to `SKY_FLOOR`, or the towers' two.
+    pub fn sky_occlusion(d: f32, tower: f32) -> f32 {
+        mix(mix(SKY_FLOOR, TOWER_FLOOR, tower), 1.0, (-mix(SKY_ATTEN, TOWER_ATTEN, tower) * d).exp())
     }
 
     /// Light to the stored colour: `1 - e^(-EXPOSURE x)`.
@@ -2988,6 +2997,7 @@ mod tests {
             ("MS_ECC", MS_ECC),
             ("DEEP_SHARE", DEEP_SHARE),
             ("DEEP_LOSS", DEEP_LOSS),
+            ("TOWER_LOSS", TOWER_LOSS),
             ("DECK_THIN", DECK_THIN),
             ("GATHER", GATHER),
             ("BASES", BASES),
@@ -3038,6 +3048,9 @@ mod tests {
             ("SKY_ATTEN", SKY_ATTEN),
             ("SKY_FLOOR", SKY_FLOOR),
             ("OWN_BASE", OWN_BASE),
+            ("TOWER_ATTEN", TOWER_ATTEN),
+            ("TOWER_FLOOR", TOWER_FLOOR),
+            ("TOWER_BASE", TOWER_BASE),
             ("LOCAL_LEVEL", LOCAL_LEVEL),
             ("LOCAL_SKY", LOCAL_SKY),
             ("LOCAL_UP", LOCAL_UP),
@@ -3194,7 +3207,7 @@ mod tests {
     #[test]
     fn the_sun_scatters_in_octaves_and_a_deep_cloud_is_dark_not_black() {
         let d0 = SkyClouds::default();
-        let scatter = |d: f32, cos: f32| sun_scatter(d, cos, d0.multi, d0.silver, 1.0);
+        let scatter = |d: f32, cos: f32| sun_scatter(d, cos, d0.multi, d0.silver, 1.0, 0.0);
         for cos in [-1.0, -0.3, 0.0, 0.6, 1.0] {
             let mut last = f32::MAX;
             for d in [0.0, 0.1, 0.5, 1.0, 3.0, 10.0, 40.0] {
@@ -3210,10 +3223,10 @@ mod tests {
         assert!(scatter(8.0, 0.0) > 20.0 * beer(8.0) * phase_k(0.0, 1.0, d0.silver));
         assert!(scatter(0.0, 1.0) > 10.0 * scatter(0.0, 0.0), "the silver lining");
         // More multiple scattering lifts a thick cloud's body.
-        assert!(sun_scatter(6.0, -0.3, 0.8, 0.5, 1.0) > sun_scatter(6.0, -0.3, 0.5, 0.5, 1.0));
+        assert!(sun_scatter(6.0, -0.3, 0.8, 0.5, 1.0, 0.0) > sun_scatter(6.0, -0.3, 0.5, 0.5, 1.0, 0.0));
         // The powder scales the single scattering alone: a sunlit edge keeps
         // the multiply scattered light.
-        let bare = sun_scatter(0.0, -1.0, d0.multi, d0.silver, 0.0);
+        let bare = sun_scatter(0.0, -1.0, d0.multi, d0.silver, 0.0, 0.0);
         assert!(bare > 0.5 * scatter(0.0, -1.0), "{bare}");
         assert!(bare < scatter(0.0, -1.0));
     }
@@ -3301,7 +3314,7 @@ mod tests {
         let white = white_of(1.0, sky, multi);
         for cap in [1.0, 0.55, 0.4] {
             let stored = |d: f32| {
-                let l = tone(sun_scatter(d, cos, multi, silver, 1.0) + sky * sky_occlusion(d));
+                let l = tone(sun_scatter(d, cos, multi, silver, 1.0, 0.0) + sky * sky_occlusion(d, 0.0));
                 toned_luma(l, cap, white)
             };
             let [face, four, twelve, forty] = [0.0, 4.0, 12.0, 40.0].map(stored);
@@ -3309,6 +3322,21 @@ mod tests {
             assert!(four < 0.95 * face && twelve < 0.8 * four && forty < 0.8 * twelve, "{cap}: {face} {four} {twelve} {forty}");
             assert!(forty < 0.6 * face && forty > 0.15 * face, "{cap}: {forty} of {face}");
         }
+    }
+
+    /// A heap at noon is one lit body: its middle keeps over three quarters
+    /// of its lit face's stored luma and its base is a mid grey, brighter
+    /// than the same depth of a bank, but still darker than its face.
+    #[test]
+    fn a_tower_is_lit_through_with_a_mid_grey_base() {
+        let stored = |d: f32, tower: f32| tone(sun_scatter(d, -0.3, 0.7, 0.4, 1.0, tower) + 0.5 * sky_occlusion(d, tower));
+        assert_eq!(stored(0.0, 1.0), stored(0.0, 0.0), "the lit face is the same");
+        for d in [4.0, 12.0, 40.0] {
+            assert!(stored(d, 1.0) > stored(d, 0.0), "{d}");
+        }
+        let (face, middle, base) = (stored(0.0, 1.0), stored(6.0, 1.0), stored(20.0, 1.0));
+        assert!(middle > 0.75 * face && base > 0.5 * face && base < 0.8 * middle, "{face} {middle} {base}");
+        assert!(ambient_share(0.0, 0.0, 0.6, 1.0) > ambient_share(0.0, 0.0, 0.6, 0.0));
     }
 
     #[test]
@@ -3354,8 +3382,8 @@ mod tests {
         assert_eq!(large_scale([0.0; 4]), LARGE_LOW);
         assert_eq!(large_scale([1.0; 4]), LARGE_HIGH);
         assert!(large_scale([0.6; 4]) < large_scale([0.8; 4]));
-        assert_eq!(sky_occlusion(0.0), 1.0);
-        assert!(sky_occlusion(8.0) < 0.5 && sky_occlusion(4.0) > sky_occlusion(8.0));
+        assert_eq!(sky_occlusion(0.0, 0.0), 1.0);
+        assert!(sky_occlusion(8.0, 0.0) < 0.5 && sky_occlusion(4.0, 0.0) > sky_occlusion(8.0, 0.0));
         assert_eq!((bounce(0.0, 0.35), bounce(1.0, 0.35)), (0.35, 0.0));
         assert!(bounce(0.2, 0.35) > bounce(0.8, 0.35));
     }
@@ -3441,10 +3469,10 @@ mod tests {
         let decked = [0.6, 0.5, 0.4, 0.0, 1.0, 0.5, 0.3];
         assert!(cloud(sheet_only, s, big, Some(d), decked, 0.15).0 > 0.0);
         // The sky's light: dimmer low in the layer and at a cloud's base.
-        assert!(ambient_share(0.05, 0.05, 0.4) < 0.5 * ambient_share(0.9, 0.9, 0.4), "a base is dark");
-        assert!((ambient_share(1.0, 1.0, 0.4) - 1.0).abs() < 1e-6);
+        assert!(ambient_share(0.05, 0.05, 0.4, 0.0) < 0.5 * ambient_share(0.9, 0.9, 0.4, 0.0), "a base is dark");
+        assert!((ambient_share(1.0, 1.0, 0.4, 0.0) - 1.0).abs() < 1e-6);
         for (hl, hn) in [(0.0, 0.0), (1.0, 1.0), (0.5, 0.3), (-1.0, 2.0)] {
-            assert!((0.0..=1.0).contains(&ambient_share(hl, hn, 0.4)));
+            assert!((0.0..=1.0).contains(&ambient_share(hl, hn, 0.4, 0.0)));
         }
     }
 
@@ -3457,17 +3485,17 @@ mod tests {
     #[test]
     fn a_belly_is_a_soft_grey_not_heavy() {
         let delta = sky_clouds::tag::read_source(include_str!("../../../../content/sky/tags/delta.clds.yaml")).unwrap().0;
-        let belly = ambient_share(0.0, 0.0, delta.ambient_bottom);
+        let belly = ambient_share(0.0, 0.0, delta.ambient_bottom, 0.0);
         assert!((0.25..=0.5).contains(&belly), "{belly}");
         assert!(bounce(0.0, delta.bounce) > 0.2 && bounce(1.0, delta.bounce) == 0.0);
         // Under a thin cloud most of the sky's light is left; under a full
         // one most of it is gone, never all.
-        assert!(sky_occlusion(1.2) > 0.75, "{}", sky_occlusion(1.2));
+        assert!(sky_occlusion(1.2, 0.0) > 0.75, "{}", sky_occlusion(1.2, 0.0));
         let full = density_of(&delta) * delta.thickness * FULL_COLUMN;
-        assert!(sky_occlusion(full) < 0.3, "{full}: {}", sky_occlusion(full));
-        assert!(sky_occlusion(20.0) < 0.25 && sky_occlusion(1e3) >= SKY_FLOOR);
-        assert_eq!(sky_occlusion(0.0), 1.0);
-        let top = ambient_share(1.0, 1.0, delta.ambient_bottom);
+        assert!(sky_occlusion(full, 0.0) < 0.3, "{full}: {}", sky_occlusion(full, 0.0));
+        assert!(sky_occlusion(20.0, 0.0) < 0.25 && sky_occlusion(1e3, 0.0) >= SKY_FLOOR);
+        assert_eq!(sky_occlusion(0.0, 0.0), 1.0);
+        let top = ambient_share(1.0, 1.0, delta.ambient_bottom, 0.0);
         assert!(top > 2.0 * belly && top < 4.0 * belly, "{top} {belly}");
     }
 
