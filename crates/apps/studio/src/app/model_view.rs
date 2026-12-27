@@ -73,6 +73,8 @@ pub(crate) mod shape;
 pub mod users;
 #[cfg(feature = "native")]
 pub(crate) mod wearers;
+/// The browser paints no pictures (`app::browser::art`).
+#[cfg(feature = "native")]
 mod worn;
 #[cfg(feature = "native")]
 pub(crate) mod wrap_edit;
@@ -995,7 +997,7 @@ impl App {
     /// one of those changes. A stroke shows once it ends.
     fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {
         let painted = self.painted_now();
-        let drawing = self.textures.stroke.is_some();
+        let drawing = self.is_painting();
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
         let repainted = !drawing && source.painted != painted;
         let meshes = self.model_section_meshes(source.target.mode, source.pickable.sections());
