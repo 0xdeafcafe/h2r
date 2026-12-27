@@ -14,6 +14,7 @@ use crate::app::pixels::{Sides, View};
 use crate::theme;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Button;
+use crate::ui::kit::card::cover;
 use crate::ui::kit::field::Combo;
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -126,7 +127,11 @@ impl Card<'_> {
         fill(&dl, on.min, foot, t::WELL);
         let wide = room[0] - 2.0 * space::ICON;
         match self.picture {
-            Some(picture) => ui.get_window_draw_list().add_image(picture, on.min, foot, [0.0; 2], [1.0; 2], theme::ink([1.0; 4])),
+            Some(picture) => {
+                // It was drawn for this room.
+                let size = [0, 1].map(|i| (foot[i] - on.min[i]).round() as u32);
+                cover(ui, (picture, size), on.min, foot, [0.5; 2]);
+            }
             None => {
                 let words = theme::fit(ui, if self.sight.is_ok() { "Being drawn" } else { "Not seen this way" }, wide);
                 let x = on.min[0] + ((room[0] - ui.calc_text_size(&words)[0]) * 0.5).floor();

@@ -106,7 +106,7 @@ impl Studio {
             // asked about first.
             CloseScenario => actions.push(Action::CloseDoc(Doc::Map)),
             OpenPackage => self.show_open_package = true,
-            DeviceBuilds => self.workspace.device_builds(app),
+            DeviceBuilds => screens::devices::open(app),
             ExportHud => actions.extend(hud::save_dialog(self.dialogs, app).map(Action::HudSaveAs)),
             ImportMesh | ReplaceStructure | ExportStructure => structure_command(app, self.dialogs, item),
             ImportPng => screens::picture::bring_in(app),

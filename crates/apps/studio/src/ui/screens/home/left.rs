@@ -177,7 +177,7 @@ fn go(cx: &mut Cx<'_, '_>, goes: Goes, new: &mut New) {
                 cx.app.take_file(path);
             }
         }
-        Goes::Device => cx.studio.workspace.device_builds(cx.app),
+        Goes::Device => super::super::devices::open(cx.app),
         Goes::Guide => guide::read(ui, guide::GUIDE),
     }
 }

@@ -210,6 +210,20 @@ impl Card<'_> {
         on
     }
 
+    /// A [`Self::choice`] with a drawing where its icon would be, `art` wide:
+    /// `draw` is given the middle of the room it has, and how big that is.
+    pub(crate) fn drawn(&self, ui: &Ui, width: f32, art: f32, draw: impl FnOnce([f32; 2], [f32; 2])) -> Touch {
+        let off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &self.tip.key(Bound::Focused("Return")));
+        self.ground(&on, on.max[0]);
+        let room = [art, CHOICE - 2.0 * space::EDGE];
+        draw([on.min[0] + space::EDGE + art * 0.5, (on.min[1] + on.max[1]) * 0.5], room);
+        self.lines(ui, &on, on.min[0] + art + 2.0 * space::EDGE);
+        on.ring(ui, &theme::paint(), false);
+        drop(off);
+        on
+    }
+
     /// One of the things a set can have, `width` wide, laid out as a
     /// [`Self::choice`]. The box at its right says whether the set has it
     /// (`has`) and has a tip of its own; its picture is faint while it has
@@ -232,13 +246,22 @@ impl Card<'_> {
 
     /// The face of a [`Self::choice`] and its words, as far as `end`.
     fn words(&self, ui: &Ui, on: &Touch, end: f32, bright: f32) {
+        self.ground(on, end);
+        let x = on.min[0] + CHOICE_ICON[0];
+        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], bright);
+        self.lines(ui, on, x + CHOICE_ICON[1] + space::EDGE);
+    }
+
+    fn ground(&self, on: &Touch, end: f32) {
         let dl = theme::paint();
         let b = [end, on.max[1]];
         fill(&dl, on.min, b, if self.selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) });
         line(&dl, on.min, b, if self.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
-        let x = on.min[0] + CHOICE_ICON[0];
-        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], bright);
-        let x = x + CHOICE_ICON[1] + space::EDGE;
+    }
+
+    /// Its name and its note, one over the other, from `x`.
+    fn lines(&self, ui: &Ui, on: &Touch, x: f32) {
+        let dl = theme::paint();
         let room = on.max[0] - x - space::WORD;
         let y = mid(on.min[1], CHOICE, 2.0 * size::ROW - CHOICE_TIGHT);
         text(ui, &dl, x, y, size::ROW, room, t::TEXT, self.tip.name);

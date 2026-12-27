@@ -1,16 +1,50 @@
-//! Device portraits for the build picker. Coordinates are in a 130 × 75
-//! design space, including the contact shadow. The card supplies its own fill.
+//! The hardware the game is built for, drawn: a phone with a tablet, an Apple TV,
+//! a headset alone and beside a Mac, and a console, with the mark of who
+//! makes each. Coordinates are in a 130 × 75 design space, including the
+//! contact shadow. What it stands on has a fill of its own.
+
 use dear_imgui_rs::{DrawListMut, DrawSegmentCount, Ui};
 
-use crate::device_build::Target;
-use crate::theme::{self, illustration_ink as ink};
+use super::tips::Tip;
+use super::tokens::{self as t, size, space};
+use super::touch::{aside, end_at, mid, text, touch};
+use crate::theme::{self, DeviceMark, Fonts, illustration_ink as ink};
+
+/// A piece of hardware.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Portrait {
+    Mobile,
+    Television,
+    Headset,
+    /// A headset that shows what a Mac sends it.
+    Viewer,
+    Console,
+}
+
+impl Portrait {
+    pub(crate) const ALL: [Portrait; 5] = [Portrait::Mobile, Portrait::Television, Portrait::Headset, Portrait::Viewer, Portrait::Console];
+}
+
+/// The head over a maker's hardware: its mark and its name. The tooltip
+/// says whose mark it is (THIRD_PARTIES.md, "Studio device marks").
+pub(crate) fn maker(ui: &Ui, fonts: &Fonts, mark: DeviceMark, words: &str, owner: &str) {
+    const MARK: f32 = 18.0;
+    let [x, y] = ui.cursor_screen_pos();
+    let does = format!("The mark is a trademark of {owner}, from Simple Icons. It implies no endorsement");
+    aside(ui, || touch(ui, &format!("##maker-{words}"), [ui.content_region_avail()[0].max(1.0), size::BAND], &Tip::new(words, &does)));
+    mark.draw(ui, fonts, [x + space::EDGE, mid(y, size::BAND, MARK)]);
+    let at = x + space::EDGE + MARK + space::ICON;
+    text(ui, &theme::paint(), at, y, size::BAND, f32::MAX, t::DIM, words);
+    end_at(ui, [x, y + size::BAND]);
+}
 
 type Point = [f32; 2];
 const INK: u32 = 0x07101c;
 const WHITE: u32 = 0xf5fbff;
 const STEEL: u32 = 0x8ca5b9;
 
-pub(super) fn draw(ui: &Ui, target: Target, center: Point, size: Point, selected: bool) {
+/// Draw it in the middle of `size` about `center`, as large as it fits.
+pub(crate) fn draw(ui: &Ui, portrait: Portrait, center: Point, size: Point, selected: bool) {
     let scale = (size[0] / 130.).min(size[1] / 75.);
     if scale <= 0. {
         return;
@@ -23,12 +57,12 @@ pub(super) fn draw(ui: &Ui, target: Target, center: Point, size: Point, selected
         light: if selected { 0x78ffda } else { 0x75cee6 },
         rim: if selected { 0xc3ffed } else { 0xb9ccd9 },
     };
-    match target {
-        Target::Ios => art.mobile(),
-        Target::Tvos => art.tv(),
-        Target::Quest => art.headset(),
-        Target::QuestViewer => art.viewer(),
-        Target::Xbox => art.xbox(),
+    match portrait {
+        Portrait::Mobile => art.mobile(),
+        Portrait::Television => art.tv(),
+        Portrait::Headset => art.headset(),
+        Portrait::Viewer => art.viewer(),
+        Portrait::Console => art.xbox(),
     }
 }
 
