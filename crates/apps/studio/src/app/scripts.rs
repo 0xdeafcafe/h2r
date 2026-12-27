@@ -645,14 +645,12 @@ impl super::App {
         let source = self.session.source().ok_or("no scenario is open")?;
         let mut map = source.open().map_err(|e| e.to_string())?;
         #[cfg(feature = "native")]
-        let game = self.source();
-        // The page has the game's own file beside the map.
-        #[cfg(not(feature = "native"))]
-        let game = Some(source);
-        let executable = match game {
+        let executable = match self.source() {
             Some(s) => s.executable().map_err(|e| format!("{e:#}")),
             None => Err("no disc image or folder of maps is open".to_owned()),
         };
+        #[cfg(not(feature = "native"))]
+        let executable = self.game_file();
         let mut read = Loaded::read(
             &name,
             &mut map,

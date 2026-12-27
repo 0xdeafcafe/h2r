@@ -37,6 +37,17 @@ impl App {
         self.start.bytes.as_ref().is_some_and(|disc| disc.has(EXECUTABLE))
     }
 
+    /// The game's own file, beside the open map: where it is, and its bytes.
+    /// Read inside [`super::art_reads::Disc::read`], which has them come.
+    pub(super) fn game_file(&self) -> Result<(String, Vec<u8>), String> {
+        if !self.has_executable() {
+            return Err("the open disc or folder has no default.xbe".to_owned());
+        }
+        let path = Path::new(h2_web::scenario::MAPS).join(EXECUTABLE);
+        let bytes = hostfs::portable::read(&path).map_err(|e| e.to_string())?;
+        Ok((EXECUTABLE.to_owned(), bytes))
+    }
+
     /// Nothing runs that a script could be put in.
     pub fn can_apply_script_to_test(&self) -> Result<(), &'static str> {
         Err(super::packages::NO_PLAY)
