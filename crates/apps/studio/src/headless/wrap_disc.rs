@@ -31,9 +31,13 @@ fn what_is_wrong_with_the_hammers_wrap_is_found() -> Result<()> {
     let worn = crate::api::Api::new().call(&mut app, "model.wrap.read", json!({ "tag": tag.0, "worn": true })).map_err(|e| anyhow!("{e}"))?;
     eprintln!("the hammer's pictures are also worn by: {}", worn["worn"]);
     let count = |of: &str| check[of].as_array().map(Vec::len);
-    assert_eq!((count("far"), count("nowhere"), count("over")), (Some(163), Some(13), Some(1)), "{check}");
-    let dots = check["over"][0]["pixels"].as_f64().unwrap_or(0.0);
-    assert!((dots - 1.5).abs() < 0.1, "{dots}");
+    assert_eq!((count("far"), count("nowhere"), count("over")), (Some(163), Some(13), Some(4)), "{check}");
+    // They are alike, and each is as far over: one shape, four times.
+    for piece in check["over"].as_array().into_iter().flatten() {
+        let dots = piece["pixels"].as_f64().unwrap_or(0.0);
+        assert!((dots - 1.5).abs() < 0.1, "{dots}");
+        assert_eq!(piece["faces"].as_array().map(Vec::len), Some(30), "{piece}");
+    }
     assert_eq!(check["around"], Value::Array(Vec::new()), "nothing goes round");
     assert_eq!(lies["pieces"], json!(21));
     assert!(check["places"].as_u64().is_some_and(|n| n < 21), "{check}");
