@@ -460,6 +460,12 @@ another says which to take.
 A HUD names a sequence of its bitmap and not an image, so an icon that is in none of
 the sequences can't be put on one.
 
+The menu on a bitmap icon or picture piece offers **Make a new one based on
+this...** and **Update this one...**. The chosen icon or HUD image opens in
+the [Make page](../asset-makers.md#the-make-page). For a HUD, Studio follows
+the sequence for the window's shape to its image. **Update this one...** fits
+the preview to that sprite's rectangle and replaces those pixels in the atlas.
+
 ## Properties
 
 | Section | Rows |
@@ -581,6 +587,7 @@ team: the colours a team gives it are worked out by its material.
 | From the game, Follow, Hold it in the game | Not there |
 | Play | With the keys |
 | A package's HUD | Its file is kept in the browser. **Download** in the bar gives it |
+| Make | Its menu says that picture sources need the desktop app |
 | Parts of a HUD | Those ick comes with. None is made |
 | While the disc is read | The picture of before stays, or it says that it is on its way |
 

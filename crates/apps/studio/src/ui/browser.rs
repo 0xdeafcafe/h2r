@@ -51,6 +51,7 @@ pub mod outliner {
     pub use rows::{Click, click, folds};
 }
 pub(crate) mod screens;
+pub(crate) mod picture_actions;
 /// The menu over a camera point or a mark of a cinematic in the picture.
 pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub(crate) mod shell;

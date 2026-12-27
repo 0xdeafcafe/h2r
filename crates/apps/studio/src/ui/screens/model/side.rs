@@ -21,13 +21,14 @@ use crate::ui::kit::button::{Button, check};
 use crate::ui::kit::card::{Card, SMALL};
 use crate::ui::kit::drag::{self, Cargo, Carried};
 use crate::ui::kit::field::{Combo, TextField};
-use crate::ui::kit::form::band;
+use crate::ui::kit::form::{Property, band};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
+use crate::ui::picture_actions;
 use crate::ui::shell::Cx;
 
 /// Pictures of versions in a row.
@@ -296,7 +297,23 @@ impl Side {
         for (n, (at, shader)) in list.iter().enumerate() {
             let words = if list.len() == 1 { "Material".to_owned() } else { format!("Material {}", n + 1) };
             let tip = Tip::new(&words, "What this much of the part is drawn with. Other parts with the same one change too");
-            let to = names_tag(cx, desk, &format!("made-of-{at}"), tip, &SHADERS, Some(shader), off);
+            let id = format!("made-of-{at}");
+            let target = picture_actions::material(shader.clone());
+            let mut to = None;
+            let mut picked = false;
+            Property { id: &id, tip, off, ..Property::default() }.show(ui, |w, name| {
+                let names = Names { id: &id, tip, now: shader, takes: &SHADERS, off };
+                let show_maker = !shader.is_empty();
+                let room = if show_maker { (w - size::FIELD - space::FIELD).max(1.0) } else { w };
+                let [x, y] = ui.cursor_screen_pos();
+                to = desk.picking.field(cx, names, room);
+                if show_maker {
+                    ui.set_cursor_screen_pos([x + room + space::FIELD, y]);
+                    picked = picture_actions::tool(ui, &format!("{id}-maker"), size::FIELD, &target, cx.actions)
+                        || name.clicked || name.focused;
+                }
+            });
+            picture_actions::remember(cx.app, target, picked);
             if let Some(Some(shader)) = to
                 && let Err(why) = cx.app.model_part_shader(f.setup.target.mode, *at, &shader)
             {

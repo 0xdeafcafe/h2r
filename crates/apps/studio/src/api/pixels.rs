@@ -594,7 +594,8 @@ fn keep(app: &mut App, p: &P) -> Reply {
             Some("auto") => None,
             Some(name) => Some(format_named(name).ok_or_else(|| bad(format!("format {name:?} is not one a picture is written in")))?),
         };
-        Some(Stored { format, copies: copies.unwrap_or(now.copies) })
+        let mip_count = if copies.is_some() { None } else { now.mip_count };
+        Some(Stored { format, copies: copies.unwrap_or(now.copies), mip_count, ..now })
     };
     let kept = if usual || format.is_some() || copies.is_some() { app.own_picture_keep(&tag, to) } else { app.own_kept() };
     let kept = kept.map_err(refused)?;

@@ -6,8 +6,6 @@ use map::FourCC;
 
 use super::{name, open, open_off};
 use crate::ui::screens::ui_flow;
-#[cfg(feature = "native")]
-use crate::app::image_gen::ImageAction;
 use crate::app::menus::MenusAction;
 use crate::app::menus::places::{Place, name_of};
 use crate::app::pieces::Front;
@@ -24,6 +22,8 @@ use crate::ui::kit::field::Number;
 use crate::ui::kit::findings::Finding;
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::{self as icons, Icon};
+use crate::ui::kit::menu;
+use crate::ui::picture_actions;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
@@ -315,18 +315,26 @@ impl About {
             return;
         }
         for (path, image) in all {
+            let Ok(image) = usize::try_from(*image) else { continue };
             let id = format!("ui-draws-{path}-{image}");
+            let list = format!("##{id}-make");
             let does = format!("{path}, image {image}");
             let note = image.to_string();
-            let row = Row::new(&id, leaf(path)).list().icon(Icon::Picture).note(&note).does(&does);
-            // A bitmap gains an image as the game is built.
-            #[cfg(feature = "native")]
-            let row = row.trail_on_hover(Icon::New, "Add one like it", "Adds an image of its size and format to the bitmap, and goes to make it");
-            let hit = row.show(ui);
-            #[cfg(feature = "native")]
+            let hit = Row::new(&id, leaf(path)).list().icon(Icon::Picture).note(&note).does(&does)
+                .trail_on_hover(Icon::Star, "Make", "Make a new one or update this one").show(ui);
             if hit.trail {
-                cx.actions.push(Action::Image(ImageAction::NewSlot { bitmap: path.clone(), like: usize::try_from(*image).unwrap_or(0) }));
+                menu::open_below(ui, &list, false);
             }
+            let context = menu::context(ui, &id, &hit.at);
+            let _list = context.or_else(|| menu::popup(ui, &list));
+            if _list.is_some() || hit.clicked || hit.at.focused {
+                let target = picture_actions::bitmap_for(cx.app, path, image);
+                if _list.is_some() && let Some(update) = picture_actions::choices(ui, None) {
+                    picture_actions::start(cx.actions, target.clone(), update);
+                }
+                picture_actions::remember(cx.app, target, hit.clicked || hit.at.focused);
+            }
+            drop(_list);
             if hit.opened {
                 open_tag(cx.app, FourCC(*b"bitm"), path, cx.actions);
             }

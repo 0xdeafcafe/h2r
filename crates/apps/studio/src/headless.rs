@@ -675,6 +675,9 @@ mod hud_screen_shots;
 mod font_screen_shots;
 
 #[cfg(all(test, unix))]
+mod maker_shots;
+
+#[cfg(all(test, unix))]
 mod training_screen_shots;
 
 #[cfg(all(test, unix))]

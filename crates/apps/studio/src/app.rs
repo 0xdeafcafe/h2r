@@ -84,6 +84,7 @@ pub mod live;
 pub mod live_account;
 pub mod image_gen;
 pub mod asset_maker;
+pub(crate) mod picture_actions;
 pub mod dialogs;
 pub mod new_asset;
 mod own_picture;
@@ -781,6 +782,8 @@ pub enum Action {
     Bitmap(textures::BitmapAction),
     /// Have a picture made on its own page (`app::image_gen`).
     Image(image_gen::ImageAction),
+    /// Open the Make page with the picked picture or material.
+    OpenPictureMaker { subject: picture_actions::Subject, update: bool },
     /// A Review panel command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
     Review(review::ReviewAction),
@@ -1418,6 +1421,7 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    picture_maker_row: picture_actions::RowPick,
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
     /// The Lips screen's line and what is in hand on it.
@@ -1835,6 +1839,7 @@ impl App {
             effect_clip: None,
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            picture_maker_row: Default::default(),
             mixes: mixes::Mixes::default(),
             lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
@@ -2729,6 +2734,7 @@ impl App {
             Action::Bsp(a) => self.run_bsp(a),
             Action::Bitmap(a) => self.run_bitmap(a),
             Action::Image(a) => self.run_image(a),
+            Action::OpenPictureMaker { subject, update } => self.open_picture_maker(subject, update),
             Action::Review(a) => self.run_review(a),
             Action::Concept(a) => self.run_concept(a),
             Action::Look(a) => self.run_look(a),
@@ -2824,6 +2830,7 @@ impl App {
                 // typed on, made an edit there before another shows; the
                 // last refusal was about that screen too.
                 if self.ui_screens.pick.as_ref() != Some(&pick) {
+                    self.clear_picture_maker_row();
                     self.ui_settle_text();
                     self.ui_screens.edit.last_error = None;
                 }
@@ -2855,7 +2862,12 @@ impl App {
                     self.info(line);
                 }
             }
-            Action::UiEdit(a) => self.run_ui_edit(a),
+            Action::UiEdit(a) => {
+                if matches!(&a, ui_screens::edit::EditAction::Select(_)) {
+                    self.clear_picture_maker_row();
+                }
+                self.run_ui_edit(a);
+            }
             Action::UiExport(dir) => match self.ui_screens.export(&dir) {
                 Ok(files) => self.info(format!("wrote {} files to {}", files.len(), dir.display())),
                 Err(e) => self.error(format!("{e:#}")),

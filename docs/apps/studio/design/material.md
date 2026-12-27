@@ -23,6 +23,12 @@ Switch: none.
 match. **Edits apply to** is on a disc material only: one of our own has one
 place to go.
 
+**Make a new one based on this...** and **Update this one...** open the
+[Make page](../asset-makers.md#the-make-page) for the material. The material's
+bar and the model's **Made of** rows have these actions, as do the Library
+and command pane. In a material's form, a picture row's **Make** menu acts
+on that bitmap image.
+
 | In the form | Is |
 |---|---|
 | Pictures | One row each: the picture, small, with the large one in its tooltip; the tag it is; its image and its softness |

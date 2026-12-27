@@ -288,6 +288,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, n
     if let Front::Own(n) = at {
         name_row(ui, cx.app, Doc::SourceAsset(n), named);
     }
+    if let Some(bitmap) = cx.app.pixels.tag.as_deref() {
+        let owner = match at {
+            Front::Own(n) => cx.app.own_picture(Doc::SourceAsset(n)).map(|own| own.package),
+            _ => None,
+        };
+        if cx.app.picture_made_from_halo(bitmap, cx.app.pixels.at.image, owner.as_deref()) {
+            words_in(ui, "Made from a Halo picture");
+        }
+    }
     match tag.and_then(|tag| Is::of(cx.app, tag)) {
         None if tag.is_none() => own(ui, cx.app, off),
         Some(is) => {
@@ -395,7 +404,7 @@ fn own_kept(ui: &Ui, app: &mut App, size: [u32; 2], off: Option<&str>) {
     Property { id: "picture-copies", tip, value: &count, off, ..Property::default() }.show(ui, |_, _| {
         let mut on = now.copies;
         if button::toggle(ui, "picture-copies-on", &Tip::new(&count, COPIES_DOES), &mut on, false, off) {
-            to = Some(Some(Stored { copies: on, ..now }));
+            to = Some(Some(Stored { copies: on, mip_count: None, ..now }));
         }
     });
     match is {

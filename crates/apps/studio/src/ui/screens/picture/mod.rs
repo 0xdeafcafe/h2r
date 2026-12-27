@@ -56,6 +56,7 @@ use super::tag;
 pub(super) use self::make::sign_in;
 pub(in crate::ui) use self::start::NewPicture;
 use crate::app::bitmap_preview::things;
+use crate::ui::picture_actions;
 use crate::app::picture_material::{Material, PaintOn};
 use crate::app::pixels::{Sides, View, tag_text};
 use crate::app::shell::Page;
@@ -845,6 +846,13 @@ impl Screen for Picture {
         let Some(at) = self.ready(cx).filter(|at| at.is_there()) else { return };
         // Only a level's tag has fields to show.
         let views = &VIEWS[..if at.tag().is_some() { VIEWS.len() } else { View::ALL.len() }];
+        let target = match at {
+            Front::Picture(id) => cx.app.shown_tags().tag(id).map(|t| picture_actions::bitmap(&t.name, self.at.image as usize, None)),
+            Front::Own(n) => cx.app.own_picture(Doc::SourceAsset(n)).map(|own| {
+                picture_actions::bitmap(own.tag.trim_start_matches("bitm:"), 0, Some(&own.package))
+            }),
+            Front::Missing => None,
+        };
         let ui = cx.ui;
         let see = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON + tools::SEE_W + bar::NEXT + size::TOOL;
         let open = self.state == State::Open;
@@ -858,6 +866,10 @@ impl Screen for Picture {
                     return self.upscale.tools(cx, model, line);
                 }
                 let from = ui.cursor_screen_pos()[0];
+                if let Some(target) = &target {
+                    picture_actions::tool(ui, "picture-maker", size::TOOL, target, cx.actions);
+                    bar::gap(ui);
+                }
                 if two && let Some(made) = &self.made {
                     self.turn = tools::paint_on(ui, made).or(self.turn);
                 }

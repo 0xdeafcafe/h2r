@@ -825,7 +825,7 @@ impl App {
     /// Home's answer while it asks for one, and one more game while Games
     /// is in front. A film opens in the
     /// player and a screenshot in the viewer (docs/apps/studio/films.md); a
-    /// picture goes on the one in front as a layer
+    /// picture becomes a reference on Make or a layer of the picture in front
     /// (docs/apps/studio/design/picture.md); a sound goes on a track of the
     /// one in front, a clip into the graph in front, a camera animation into
     /// the cinematic in front. Any
@@ -846,6 +846,9 @@ impl App {
         // With Games in front it is one more for the list.
         if self.front_page() == super::shell::Page::Link(super::shell::LinkPage::Games) && (is_source(&path) || path.extension().is_some_and(|e| e.eq_ignore_ascii_case("utoc"))) {
             return self.games_add(&path);
+        }
+        if self.make_picture_drop(&path) {
+            return;
         }
         if let Some(action) = super::films::opens(&path) {
             self.dispatch(action);

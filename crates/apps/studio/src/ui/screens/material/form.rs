@@ -21,6 +21,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
+use crate::ui::picture_actions;
 use crate::ui::screens::parts::{named as named_field, row, thumbnail};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
@@ -467,8 +468,18 @@ impl Form {
         let (mut other, mut softer) = (false, false);
         let hit = row(ui, of.wide, &Property { id: at, tip, change, was, value: now, off: of.off, ..Property::default() }, |w| {
             let [x, y] = ui.cursor_screen_pos();
-            let side = if of.wide { THUMB } else { [w, THUMB[1]] };
+            let mut side = if of.wide { THUMB } else { [w, THUMB[1]] };
+            let make = side[0] >= 2.0 * size::TOOL && !now.is_empty() && image >= 0;
+            if make {
+                side[0] -= size::TOOL + space::FIELD;
+            }
             let pressed = thumbnail(ui, &format!("{at}-thumb"), &tip, small, preview::SMALL, side);
+            if make {
+                let target = picture_actions::bitmap_for(cx.app, now, image as usize);
+                ui.set_cursor_screen_pos([x + side[0] + space::FIELD, y]);
+                let focused = picture_actions::tool(ui, &format!("{at}-maker"), size::TOOL, &target, cx.actions);
+                picture_actions::remember(cx.app, target, focused);
+            }
             // Beside it where there is room, else under it.
             let (left, top) = if of.wide { (x + THUMB[0] + space::WORD, y) } else { (x, y + THUMB[1] + space::ICON) };
             let w = x + w - left;

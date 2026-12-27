@@ -90,7 +90,7 @@ fn a_job_is_made_read_accepted_and_traced() {
 }
 
 #[test]
-fn disc_audio_and_a_cloned_voice_never_go_to_a_cloud_provider() {
+fn automation_refuses_disc_files_and_cloud_voice_clones() {
     let t = Temp::new("ai-policy");
     let mut app = app(&t);
     let mut api = Api::new();
@@ -107,9 +107,10 @@ fn disc_audio_and_a_cloned_voice_never_go_to_a_cloud_provider() {
     };
     let r = api.call(&mut app, "ai.generate", with("cloud", &wav, "audio"));
     assert_eq!(error_name(r), (code::REFUSED, "ai.disc_upload".to_owned()));
-    // Disc pixels may go; the same audio stays local.
-    call(&mut api, &mut app, "ai.generate", with("cloud", &png, "pixels"));
-    call(&mut api, &mut app, "ai.generate", with("local", &wav, "audio"));
+    for (provider, path, media) in [("cloud", &png, "pixels"), ("local", &wav, "audio")] {
+        let r = api.call(&mut app, "ai.generate", with(provider, path, media));
+        assert_eq!(error_name(r), (code::REFUSED, "ai.disc_upload".to_owned()));
+    }
     let voice = json!({"kind": "speech", "provider": "cloud", "prompt": "x", "voice_clone": true});
     let mut confirmed = voice.clone();
     confirmed["confirm"] = json!(true);

@@ -235,6 +235,7 @@ fn a_compressed_picture_takes_no_paint_under_one_block() {
     let whole = Stored {
         format: Some(PixelFormat::Argb8888),
         copies: true,
+        ..Stored::WHOLE
     };
     app.own_picture_keep(MOSS, Some(whole)).unwrap();
     assert_eq!((app.picture_copies(), app.picture_copies_kept()), (4, 4));
@@ -296,6 +297,7 @@ fn a_picture_is_kept_another_way_and_the_usual_way_again() {
     let way = Stored {
         format: Some(PixelFormat::Argb8888),
         copies: false,
+        ..Stored::WHOLE
     };
     let kept = app.own_picture_keep(MOSS, Some(way)).unwrap();
     assert_eq!(
@@ -319,6 +321,7 @@ fn bumps_are_kept_by_the_games_list_or_whole() {
     let numbers = Stored {
         format: Some(PixelFormat::P8Bump),
         copies: true,
+        ..Stored::WHOLE
     };
     let (_t, mut app, _) = moss("no-bumps", (8, 8));
     let why = app.own_picture_keep(MOSS, Some(numbers)).unwrap_err();
@@ -380,6 +383,7 @@ fn a_side_that_is_no_power_of_two_is_kept_whole() {
     let way = Stored {
         format: Some(PixelFormat::Dxt1),
         copies: false,
+        ..Stored::WHOLE
     };
     let why = app.own_picture_keep(MOSS, Some(way)).unwrap_err();
     assert!(why.contains("cannot be compressed"), "{why}");

@@ -1,7 +1,6 @@
-//! `make.*`: "make one like this" and "make with code"
+//! `make.*`: pictures from references, "make one like this" and "make with code"
 //! (docs/apps/studio/asset-makers.md, docs/apps/studio/agent-api/agent-api-media.md,
-//! "Asset makers"). The assistant drives both to a preview; `make.like.keep`
-//! and `make.code.keep` are the owner's (`scope::OWNER_ONLY`).
+//! "Asset makers"). Keep belongs to the owner (`scope::OWNER_ONLY`).
 
 use std::path::PathBuf;
 
@@ -11,9 +10,12 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::asset_maker::LikeRequest;
+use crate::asset_maker::references::{Draft, Role, Target};
 
 /// The `make.*` provider.
 pub struct AssetMaker;
+
+const PICTURE_DRAFT: &str = r#"{"target":"bitmap|material|null","update":"bool","notes":"string","tag":"string","package":"string","map_only":"bool","rect":"[x,y,w,h]|null","size":"[w,h]|null","run":"integer|null","references":"[{index,name,role,thumbnail,protected,send_pixels}]"}"#;
 
 const METHODS: &[MethodDef] = &[
     def(
@@ -22,6 +24,62 @@ const METHODS: &[MethodDef] = &[
         r#"{"kind?":"bitmap|sound|model|shader|material|effect"}"#,
         r#"{"kinds":"[{kind, label, classic: cell, ai: cell}]","source":"string"}"#,
         r#"{"kind":"bitmap"}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_OPEN,
+        "Open the Make page and prepare a draft. With a target, take its picture or material as the starting point. With update, prepare to replace that target in place. Makes nothing",
+        r#"{"target?":"{kind:bitmap,bitmap,image?,package?}|{kind:material,material}","update?":"bool","rect?":"[x,y,w,h]"}"#,
+        PICTURE_DRAFT,
+        r#"{"target":{"kind":"bitmap","bitmap":"floor"}}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_DRAFT,
+        "Read or change the Make page's words, size and destination. An empty package uses the current edit target. Map only keeps the result in the open map. A picked target fixes size and an update keeps its destination",
+        r#"{"notes?":"string","size?":"[w,h]|null (clear with null)","tag?":"string","package?":"string","map_only?":"bool"}"#,
+        PICTURE_DRAFT,
+        r#"{"notes":"A round blue badge","package":"mine","tag":"ui\\icons\\badge"}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_REFERENCE_ADD,
+        "Add one reference by tag or local file. Role says what to draw from it. Files whose origin requires a person are marked in the draft",
+        r#"{"target?":"{kind:bitmap,bitmap,image?,package?}|{kind:material,material}","file?":"path","role?":"style|shape|colours"}"#,
+        PICTURE_DRAFT,
+        r#"{"target":{"kind":"bitmap","bitmap":"floor"},"role":"shape"}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_REFERENCE_SET,
+        "Change a reference's role or pixel setting, or remove it. Select a reference by its index. send_pixels: false uses its measured words",
+        r#"{"index":"integer","role?":"style|shape|colours","send_pixels?":"bool","remove?":"bool"}"#,
+        PICTURE_DRAFT,
+        r#"{"index":0,"role":"colours"}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_QUOTE,
+        "Read the source, image count, size, source limits and use count before starting generation. Makes nothing",
+        "{}",
+        r#"{"source":"string","account":"string","count":"integer","size":"[w,h]","used_by":"integer|null","cost":"number (USD)|null","map_available":"bool","limitation":"string|null"}"#,
+        "{}",
+    ),
+    def(
+        m::MAKE_PICTURE_START,
+        "Generate the pictures in the current draft. Read make.picture.quote first. The API refuses to send protected pixels with ai.disc_upload. Use words_only for measurements of protected references, or have the person press Make in Studio",
+        r#"{"words_only?":"bool (use words for protected references)"}"#,
+        r#"{"id":"integer","state":"running"}"#,
+        r#"{"words_only":true}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_RESULT,
+        "Read a run by id, or the current draft's run. When it finishes, see the fitted pictures and the material preview before Keep",
+        r#"{"id?":"integer"}"#,
+        r#"{"id":"integer","state":"running|done|failed","outputs":"[{role,path?,state}]","preview":"path|null","why":"string|null","kept":"object|null"}"#,
+        r#"{"id":1}"#,
+    ),
+    def(
+        m::MAKE_PICTURE_KEEP,
+        "The owner's Keep. Import the previewed result into its destination, with provenance, or replace its target in place. Confirm the use count when asked by passing accept_used_by",
+        r#"{"id?":"integer","accept_used_by?":"integer"}"#,
+        r#"{"package":"string","map":"string|null","pictures":"[{role,tag,item,source,image,size,format,mips,usage}]","material":"path|null","provenance":"path|null","provenance_files":"[path]","change":"object","reload":"bool"}"#,
+        r#"{"id":1}"#,
     ),
     def(
         m::MAKE_LIKE,
@@ -90,6 +148,14 @@ impl Provider for AssetMaker {
         let p = P(params);
         Some(match method {
             m::MAKE_KINDS => kinds(app, &p),
+            m::MAKE_PICTURE_OPEN => picture_open(app, &p),
+            m::MAKE_PICTURE_DRAFT => picture_draft(app, &p),
+            m::MAKE_PICTURE_REFERENCE_ADD => picture_reference_add(app, &p),
+            m::MAKE_PICTURE_REFERENCE_SET => picture_reference_set(app, &p),
+            m::MAKE_PICTURE_QUOTE => app.make_picture_quote().map_err(picture_refusal),
+            m::MAKE_PICTURE_START => picture_start(app, &p),
+            m::MAKE_PICTURE_RESULT => picture_result(app, &p),
+            m::MAKE_PICTURE_KEEP => picture_keep(app, &p),
             m::MAKE_LIKE => like(app, &p),
             m::MAKE_LIKE_RESULT => like_result(app, &p),
             m::MAKE_LIKE_KEEP => like_keep(app, &p),
@@ -115,6 +181,184 @@ fn refused(e: String) -> agent_proto::RpcError {
     } else {
         err(code::REFUSED, e)
     }
+}
+
+fn picture_refusal(why: String) -> agent_proto::RpcError {
+    if why.starts_with("ai.disc_upload") {
+        let mut e = err(code::REFUSED, why);
+        e.data = Some(json!({"error": "ai.disc_upload"}));
+        e
+    } else {
+        refused(why)
+    }
+}
+
+fn draft(app: &App) -> Result<&Draft, agent_proto::RpcError> {
+    app.maker.ui.picture.as_ref().ok_or_else(|| err(code::REFUSED, "Open a draft with make.picture.open first"))
+}
+
+fn draft_json(d: &Draft) -> Value {
+    let references: Vec<_> = d.references.iter().enumerate().map(|(index, r)| {
+        json!({
+            "index": index,
+            "name": r.name,
+            "role": r.role,
+            "thumbnail": r.path,
+            "protected": r.words_only,
+            "send_pixels": r.send_pixels,
+        })
+    }).collect();
+    json!({
+        "target": d.target,
+        "update": d.update,
+        "notes": d.notes,
+        "tag": d.tag,
+        "package": d.package,
+        "map_only": d.map_only,
+        "size": d.size,
+        "rect": d.rect,
+        "run": d.run,
+        "references": references,
+    })
+}
+
+fn target_param(p: &P) -> Result<Option<Target>, agent_proto::RpcError> {
+    p.get("target")
+        .map(|v| serde_json::from_value(v.clone()).map_err(|why| bad(format!("target: {why}"))))
+        .transpose()
+}
+
+fn role_param(p: &P) -> Result<Option<Role>, agent_proto::RpcError> {
+    match p.opt_str("role")? {
+        Some("style") => Ok(Some(Role::Style)),
+        Some("shape") => Ok(Some(Role::Shape)),
+        Some("colours") => Ok(Some(Role::Colours)),
+        Some(_) => Err(bad("role: style, shape or colours")),
+        None => Ok(None),
+    }
+}
+
+fn picture_open(app: &mut App, p: &P) -> Reply {
+    let target = target_param(p)?;
+    let update = p.bool("update")?;
+    if update && target.is_none() {
+        return Err(bad("update needs a target"));
+    }
+    let rect = p.get("rect")
+        .map(|value| serde_json::from_value::<[u32; 4]>(value.clone()).map_err(|_| bad("rect: [x,y,w,h] in pixels")))
+        .transpose()?;
+    app.make_picture_open_rect(target, update, rect).map_err(picture_refusal)?;
+    Ok(draft_json(draft(app)?))
+}
+
+fn picture_draft(app: &mut App, p: &P) -> Reply {
+    let notes = p.opt_str("notes")?;
+    let tag = p.opt_str("tag")?;
+    let package = p.opt_str("package")?;
+    let map_only = p.get("map_only").map(|_| p.bool("map_only")).transpose()?;
+    let size = p.get("size")
+        .map(|v| {
+            let invalid = || bad("size: two whole numbers from 1 to 4096");
+            let [w, h] = serde_json::from_value::<[u32; 2]>(v.clone()).map_err(|_| invalid())?;
+            if !(1..=4096).contains(&w) || !(1..=4096).contains(&h) {
+                return Err(invalid());
+            }
+            Ok((w, h))
+        })
+        .transpose()?;
+    let size_set = p.0.get("size").is_some();
+    let d = draft_mut(app)?;
+    if size_set && d.target.is_some() {
+        return Err(bad("The target fixes the picture's size"));
+    }
+    if let Some(notes) = notes.filter(|notes| *notes != d.notes.as_str()) {
+        d.notes = notes.to_owned();
+        d.run = None;
+    }
+    if size_set && d.size != size {
+        d.size = size;
+        d.run = None;
+    }
+    if let Some(tag) = tag {
+        d.tag = tag.to_owned();
+    }
+    if let Some(package) = package {
+        d.package = package.to_owned();
+    }
+    if let Some(map_only) = map_only {
+        d.map_only = map_only;
+    }
+    Ok(draft_json(d))
+}
+
+fn draft_mut(app: &mut App) -> Result<&mut Draft, agent_proto::RpcError> {
+    app.maker.ui.picture.as_mut().ok_or_else(|| err(code::REFUSED, "Open a draft with make.picture.open first"))
+}
+
+fn picture_reference_add(app: &mut App, p: &P) -> Reply {
+    let role = role_param(p)?.unwrap_or(Role::Style);
+    draft(app)?;
+    match (target_param(p)?, p.opt_str("file")?) {
+        (Some(target), None) => app.make_picture_add(target, role),
+        (None, Some(file)) => app.make_picture_add_file(std::path::Path::new(file), role),
+        _ => return Err(bad("Give one reference: target or file")),
+    }.map_err(picture_refusal)?;
+    let d = draft_mut(app)?;
+    d.run = None;
+    Ok(draft_json(d))
+}
+
+fn picture_reference_set(app: &mut App, p: &P) -> Reply {
+    let index = usize::try_from(p.u64("index")?).map_err(|_| bad("index is too large"))?;
+    let remove = p.bool("remove")?;
+    let role = role_param(p)?;
+    let send_pixels = p.get("send_pixels").map(|_| p.bool("send_pixels")).transpose()?;
+    if remove == (role.is_some() || send_pixels.is_some()) {
+        return Err(bad("Change the role or pixels, or remove the reference"));
+    }
+    let d = draft_mut(app)?;
+    let r = d.references.get_mut(index).ok_or_else(|| bad(format!("no reference at index {index}")))?;
+    if remove {
+        d.references.remove(index);
+    } else {
+        if let Some(role) = role {
+            r.role = role;
+        }
+        if let Some(send_pixels) = send_pixels {
+            r.send_pixels = send_pixels;
+        }
+    }
+    d.run = None;
+    Ok(draft_json(d))
+}
+
+fn picture_start(app: &mut App, p: &P) -> Reply {
+    let id = if p.bool("words_only")? {
+        app.make_picture_start_words()
+    } else {
+        app.make_picture_start()
+    }.map_err(picture_refusal)?;
+    Ok(json!({"id": id, "state": "running"}))
+}
+
+fn picture_run(app: &App, p: &P) -> Result<u64, agent_proto::RpcError> {
+    if let Some(id) = p.opt_u64("id")? {
+        return Ok(id);
+    }
+    draft(app)?.run.ok_or_else(|| err(code::REFUSED, "The draft has no run yet"))
+}
+
+fn picture_result(app: &mut App, p: &P) -> Reply {
+    let id = picture_run(app, p)?;
+    app.make_picture_result(id).map_err(picture_refusal)
+}
+
+fn picture_keep(app: &mut App, p: &P) -> Reply {
+    let id = picture_run(app, p)?;
+    let accepted = p.opt_u64("accept_used_by")?
+        .map(|n| usize::try_from(n).map_err(|_| bad("accept_used_by is too large")))
+        .transpose()?;
+    app.make_picture_keep(id, accepted).map_err(picture_refusal)
 }
 
 fn game_param(p: &P, name: &str) -> Result<String, agent_proto::RpcError> {

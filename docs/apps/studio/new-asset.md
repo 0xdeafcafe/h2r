@@ -65,7 +65,7 @@ selects it for this draft. The workspace edit target stays unchanged.
 
 | Rule | Detail |
 |---|---|
-| No retail pictures | No reference goes with the job; nothing of the disc reaches the generator. A picture meant to look like Halo 2 takes a brief first (the page's Art brief field) ([art bible skill](../../../.claude/skills/h2-art-bible/SKILL.md)) |
+| References | Have one made takes words and an art brief. **New picture from references...** opens [Make](asset-makers.md#the-make-page). Agents never send disc pictures by themselves. A person who picks one in Studio can send it by pressing Make. |
 | Owner's Keep | `asset.new.keep` is `scope::OWNER_ONLY`. The assistant makes and previews; the owner keeps |
 | Storage | As `import.bitmap` writes: compressed with its mips, or whole at one size for an icon ([picture.md](design/picture.md#how-it-is-kept)). A new tag is a Shape change: a game takes it by a build and a load |
 | One at a time | One image job runs at a time; a second `asset.new` while one runs is refused until it finishes |

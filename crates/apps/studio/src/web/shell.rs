@@ -1090,6 +1090,13 @@ impl WebStudio {
             if theme::MenuEntry::new("New picture").icon(icon::IMAGE).show(ui) {
                 self.editor.new_picture();
             }
+            #[cfg(all(feature = "web", any(feature = "native", not(test))))]
+            {
+                use crate::ui::kit::{icon::Icon, menu::MenuRow};
+                use crate::ui::picture_actions::{BROWSER_OFF, NEW, NEW_DOES};
+                MenuRow::new("web-new-picture-references", NEW)
+                    .icon(Icon::Star).does(NEW_DOES).off(Some(BROWSER_OFF)).show(ui);
+            }
             if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
                 self.editor.new_sound();
             }
