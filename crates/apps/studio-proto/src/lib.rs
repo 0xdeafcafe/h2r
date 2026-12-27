@@ -964,6 +964,17 @@ pub mod method {
     pub const LEVEL_SKY_DROP: &str = "level_sky.drop";
     pub const LEVEL_SKY_PICTURE: &str = "level_sky.picture";
     pub const LEVEL_SKY_UNDO: &str = "level_sky.undo";
+    // Its pieces, and the game's own skies (api/skybox.rs;
+    // docs/apps/studio/design/skybox.md).
+    pub const SKYBOX_LIBRARY: &str = "skybox.library";
+    pub const SKYBOX_OPEN: &str = "skybox.open";
+    pub const SKYBOX_PIECES: &str = "skybox.pieces";
+    pub const SKYBOX_ADD: &str = "skybox.add";
+    pub const SKYBOX_SPLIT: &str = "skybox.split";
+    pub const SKYBOX_MESH: &str = "skybox.mesh";
+    pub const SKYBOX_RENDER: &str = "skybox.render";
+    pub const SKYBOX_PICK: &str = "skybox.pick";
+    pub const SKYBOX_CHECK: &str = "skybox.check";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).

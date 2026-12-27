@@ -1,3 +1,4 @@
+| `skybox` | one level's 3D sky, `sources/<map>/sky.json` (`sky_edit::Sky`), with the pictures and meshes it names in `inputs`; `tag` says which sky of a level with several; `maps` names its map ([design/skybox.md](design/skybox.md), "In a game") | the level's `sky ` tag, drawing a model built from the document; its light is the document's and the level's baked light is taken to it, unless `light.keeps_level`; its fog stays the level's (built: `workspace::skybox_item`); one for a sky | client |
 # Studio, redesigned: one tag tree, packages, and the animation and sound editors
 
 Status: Design. Nothing on this page is built except what "What exists" names and the slices marked built; the slices at the end are the order to build it in.

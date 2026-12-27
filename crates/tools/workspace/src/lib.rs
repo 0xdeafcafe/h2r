@@ -156,6 +156,8 @@ pub mod sandbox_source;
 mod level_item;
 mod creatures_item;
 mod fog_item;
+mod baked_light;
+mod skybox_item;
 mod plants_item;
 mod structures;
 pub mod level_sandbox;

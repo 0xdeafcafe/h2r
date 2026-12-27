@@ -131,11 +131,9 @@ fn a_body_and_a_ring_wear_their_pictures() {
     let mut sky = plain([0.0; 3]);
     sky.sun.size = 0.0.into();
     let face = Orb {
-        place: Place::At { azimuth: 0.0.into(), up: 40.0.into() },
-        size: 20.0.into(),
-        roll: 0.0.into(),
         lit: false,
         art: Some("face".into()),
+        ..Orb::new(Place::At { azimuth: 0.0.into(), up: 40.0.into() }, 20.0)
     };
     let band = Ring { azimuth: 90.0, tilt: 0.0, width: 10.0, art: Some("band".into()) };
     sky.layers = vec![Layer::new("moon", Kind::Planet(face)), Layer::new("ring", Kind::Ring(band))];

@@ -82,6 +82,21 @@ fn a_piece_without_a_name_or_a_size_is_refused() {
 }
 
 #[test]
+fn a_piece_is_called_what_its_shader_is_when_that_is_free() {
+    let mut sky = Sky::default();
+    assert_eq!(sky.free_id("coag_ring"), "coag_ring");
+    assert_eq!(sky.free_id("clouds"), "clouds-1", "a layer is called that");
+    assert_eq!(sky.free_id("sun"), "sun-1", "a part of the sky is");
+    assert_eq!(sky.free_id("far off (2)"), "far-off--2-");
+    assert_eq!(sky.free_id(" "), "piece");
+    let long = "m".repeat(200);
+    let id = sky.free_id(&long);
+    let ship = Piece::new(Cut::Own { mesh: "ship".into() }, [10.0, 0.0, 0.0]);
+    sky.apply(&Op::PutLayer { layer: Layer::new(id.clone(), Kind::Piece(ship)), at: None }).expect("a long name");
+    assert_ne!(sky.free_id(&long), id);
+}
+
+#[test]
 fn only_a_sky_with_paint_in_it_needs_a_dome() {
     let piece = |id: &str| Layer::new(id, Kind::Piece(Piece::new(cut(None), [10.0, 0.0, 0.0])));
     let mut sky = Sky {

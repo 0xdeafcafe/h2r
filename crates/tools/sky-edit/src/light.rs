@@ -37,8 +37,14 @@ pub struct Light {
 const WAYS: usize = 192;
 /// How much of its light ground gives back.
 const GROUND: f32 = 0.18;
-/// Moonlight is bluer than the moon looks, as the game's night is.
+/// The light of a white moon is bluer than it looks, as the game's night is.
+/// A coloured one gives its own.
 const MOONLIGHT: Vec3 = [0.62, 0.78, 1.0];
+
+fn moonlight(tint: Vec3) -> Vec3 {
+    let (low, high) = (tint.into_iter().fold(f32::MAX, f32::min), tint.into_iter().fold(0.0, f32::max));
+    if high > 0.0 { times(tint, mix3([1.0; 3], MOONLIGHT, low / high)) } else { tint }
+}
 
 fn bright(c: Vec3) -> f32 {
     dot(c, [0.2126, 0.7152, 0.0722])
@@ -65,7 +71,7 @@ impl Light {
 
 impl Now<'_> {
     pub fn light(&self) -> Light {
-        let Lit { strength, above, below, moon } = &self.sky.light;
+        let Lit { strength, above, below, moon, moon_colour, .. } = &self.sky.light;
         let of = |n: &Number| day::at(n, self.hour);
         let lamp = |to: Vec3, colour: Vec3| (bright(colour) > 1e-5).then_some(Lamp { way: to, colour });
         let sun = lamp(self.sun, scaled(self.sunlight, self.through_clouds));
@@ -73,7 +79,8 @@ impl Now<'_> {
             // It comes up over a few degrees, as the sun does.
             let risen = if self.sky.horizon { (disc.way[2] * 12.0).min(1.0) } else { 1.0 };
             let much = of(moon) * disc.full(self.sun) * (1.0 - self.day) * risen * self.through_clouds;
-            lamp(disc.way, scaled(times(tint, MOONLIGHT), much))
+            let colour = moon_colour.as_ref().map_or_else(|| moonlight(tint), |c| day::at(c, self.hour));
+            lamp(disc.way, scaled(colour, much))
         });
         // An even spiral from straight up to straight down.
         let (mut up, mut down, mut weight) = ([0.0; 3], [0.0; 3], [0.0f32; 2]);

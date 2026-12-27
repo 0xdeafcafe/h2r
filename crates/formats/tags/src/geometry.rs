@@ -945,6 +945,10 @@ impl Section {
     pub fn position_stream(&self) -> Option<&VertexBuffer> {
         self.vertex_buffers.iter().find(|v| v.kind.is_position())
     }
+    /// Where a stream is in the whole raw block, its header counted.
+    pub fn place(&self, v: &VertexBuffer) -> Range<usize> {
+        v.range.clone()
+    }
     /// A stream's raw bytes.
     pub fn data(&self, v: &VertexBuffer) -> &[u8] {
         &self.block.bytes[v.range.clone()]

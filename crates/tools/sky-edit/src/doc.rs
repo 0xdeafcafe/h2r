@@ -86,8 +86,11 @@ pub enum Backdrop {
 #[serde(default, deny_unknown_fields)]
 pub struct Gradient {
     pub top: Colour,
-    /// A third of the way up.
+    /// Part of the way up.
     pub middle: Colour,
+    /// How far up that is, in degrees. A low one keeps the horizon's colour
+    /// in a narrow band.
+    pub middle_up: Number,
     pub horizon: Colour,
     /// Under the horizon.
     pub below: Colour,
@@ -102,6 +105,7 @@ impl Default for Gradient {
         Gradient {
             top: [0.05, 0.14, 0.4].into(),
             middle: [0.16, 0.32, 0.62].into(),
+            middle_up: 30.0.into(),
             horizon: [0.5, 0.6, 0.72].into(),
             below: [0.12, 0.11, 0.1].into(),
             strength: 1.0.into(),
@@ -226,6 +230,36 @@ pub struct Orb {
     /// A picture of the game's or the map's own; plain when there is none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub art: Option<String>,
+    /// The light round it.
+    #[serde(default)]
+    pub halo: Halo,
+}
+
+impl Orb {
+    /// A plain body with the sun's light on it and none round it.
+    pub fn new(place: Place, size: f32) -> Orb {
+        Orb { place, size: size.into(), roll: 0.0.into(), lit: true, art: None, halo: Halo::default() }
+    }
+}
+
+/// Light in the air round a moon or a planet. It goes over the horizon and
+/// what is hazed into it, and shows as much as the body is lit.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Halo {
+    /// How bright it is at the edge of the body, of the body itself.
+    pub strength: Number,
+    /// Degrees out from the edge at which it is all but gone.
+    pub reach: Number,
+    /// The body's own colour when it has none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub colour: Option<Colour>,
+}
+
+impl Default for Halo {
+    fn default() -> Halo {
+        Halo { strength: 0.0.into(), reach: 24.0.into(), colour: None }
+    }
 }
 
 pub(crate) fn yes() -> bool {
@@ -267,12 +301,33 @@ pub struct Clouds {
     pub size: f32,
     /// How ragged they are, 0 to 1.
     pub ragged: f32,
+    /// How many times longer than wide they are drawn out: 1 is heaps, 6
+    /// long streaks.
+    pub stretch: f32,
+    /// The azimuth streaks lie along. It is no matter which way the wind is.
+    pub along: f32,
+    /// How torn and curled, 0 to 1.
+    pub wisps: f32,
+    /// How much of a moon's light they take on the side to it, of what the
+    /// moon itself has.
+    pub moonlit: Number,
     pub seed: u32,
 }
 
 impl Default for Clouds {
     fn default() -> Clouds {
-        Clouds { cover: 0.35.into(), height: 240.0.into(), drift: 1.2.into(), size: 260.0, ragged: 0.6, seed: 0 }
+        Clouds {
+            cover: 0.35.into(),
+            height: 240.0.into(),
+            drift: 1.2.into(),
+            size: 260.0,
+            ragged: 0.6,
+            stretch: 1.0,
+            along: 0.0,
+            wisps: 0.0,
+            moonlit: 0.2.into(),
+            seed: 0,
+        }
     }
 }
 
@@ -308,11 +363,17 @@ pub struct Lit {
     pub below: Option<Colour>,
     /// How strong moonlight is, of full daylight, with a full moon.
     pub moon: Number,
+    /// The colour of moonlight, in place of the moon's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub moon_colour: Option<Colour>,
+    /// A level of the disc keeps the light it was made with under this sky,
+    /// and does not take this one's.
+    pub keeps_level: bool,
 }
 
 impl Default for Lit {
     fn default() -> Lit {
-        Lit { strength: one(), above: None, below: None, moon: 0.04.into() }
+        Lit { strength: one(), above: None, below: None, moon: 0.04.into(), moon_colour: None, keeps_level: false }
     }
 }
 
@@ -438,6 +499,17 @@ impl Sky {
     /// `kind-1`, `kind-2` and so on: the first that nothing has.
     pub fn new_id(&self, kind: &str) -> String {
         (1..).map(|k| format!("{kind}-{k}")).find(|id| self.find(id).is_err()).unwrap_or_default()
+    }
+
+    /// `like` as a layer may be called: itself when it is free, and with a
+    /// number after it when not.
+    pub fn free_id(&self, like: &str) -> String {
+        let plain = |c: char| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' };
+        let mut name: String = like.trim().chars().map(plain).take(56).collect();
+        if name.is_empty() {
+            name = "piece".into();
+        }
+        if PARTS.contains(&&*name) || self.find(&name).is_ok() { self.new_id(&name) } else { name }
     }
 
     fn find(&self, id: &str) -> Result<Found> {
@@ -573,7 +645,10 @@ impl Layer {
             }
             Kind::Clouds(clouds) => {
                 part("size", clouds.size, 1.0, 100_000.0)?;
-                part("raggedness", clouds.ragged, 0.0, 1.0)
+                part("raggedness", clouds.ragged, 0.0, 1.0)?;
+                part("stretch", clouds.stretch, 1.0, 20.0)?;
+                part("streaks' way", clouds.along, -360.0, 360.0)?;
+                part("wisps", clouds.wisps, 0.0, 1.0)
             }
             Kind::Far(far) => part("width", far.wide, 1.0, 180.0),
             Kind::Piece(piece) => piece.check(&self.id),

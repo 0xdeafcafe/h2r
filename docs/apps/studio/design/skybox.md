@@ -1,9 +1,10 @@
 # Skybox
 
-Status: In progress. The document, the pieces and the build are written; the
-screen waits for its drawing.
-Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`), `crates/tools/workspace/src/skybox_item.rs`.
-Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests/`, `crates/tools/workspace/src/skybox_item_tests.rs`.
+Status: In progress. The document, the pieces, the build, Studio's picture of
+the sky in the level and the calls are written; the screen waits for its
+drawing.
+Code: `crates/tools/sky-edit/src/doc.rs` (`Piece`, `Cut`), `crates/tools/skybox/src/` (`Shape`, `Opened`, `Scene`, `edit`), `crates/tools/workspace/src/skybox_item.rs`, `crates/apps/studio/src/app/sky_scene.rs`, `crates/apps/studio/src/api/skybox.rs`.
+Tests: `crates/tools/sky-edit/src/tests/pieces.rs`, `crates/tools/skybox/src/tests.rs`, `crates/tools/workspace/src/skybox_item_tests.rs`, `crates/apps/studio/src/app/sky_scene_tests.rs`, `crates/apps/studio/src/api/tests/skybox_tests.rs`.
 Switch: none.
 
 ```text
@@ -70,7 +71,7 @@ hides what, and a sheet of cloud over a hill has to be above it in the list.
 ## The Library
 
 Pieces cut from the game's own skies, shown by their pictures: All, Hills,
-Clouds, Bodies, Ring, Ships, Glows, Domes, Mine. Search takes the level, the
+Clouds, Bodies, Ring, Built, Glows, Domes, Mine. Search takes the level, the
 shader and the kind. **Mine** has the meshes brought in and an **Add a mesh**
 tile, which takes a `.glb`.
 
@@ -158,7 +159,25 @@ only a sky's transparent parts whose shader has a sky pass
 | A piece that goes slower than the eye while others go with it | A movement for each part; the tag has one for the whole sky |
 | Light on a piece from the sun of the hour | A lit sky shader. The game's have their light painted in |
 | A brighter alpha piece than its picture | The same: strength over 1 only brightens a glow |
-| The light on a level of the disc | A bake of its lightmap. The level keeps its own light and fog |
+| Where shadows baked for a level of the disc lie | A bake of its lightmap ("The level's light") |
+| The hour's light, once built | The renderer reading the document each frame |
+| The light's colour in Studio's own picture of a level of the disc: it has the document's way and strength in the colour of the level's tag. The built sky has the colour | The live sun taking a colour beside its angles |
+
+## The level's light
+
+A level of the disc takes the light of its sky: way, colour and strength go
+into the sky tag, which is what **Dynamic** lighting lights the level by. What
+**Retail** lighting draws was baked long ago, so the build multiplies the
+baked colours by the new light over the old one, part by part, where they lie
+in the map's file (`tags::relight`, `workspace::baked_light`): the pictures'
+palettes, the corners' colours and the probes that things and people are lit
+by. Shadows stay where they lie, and lamps on walls change with the rest.
+
+**The level keeps its own light** leaves all of that as it is. The build says
+so when it cannot change the baked light: a lightmap that is baked for the
+level by its author, or a tag tree without the level in it.
+
+A level made here is baked under its own sky and needs none of this.
 
 ## States
 
@@ -173,10 +192,14 @@ only a sky's transparent parts whose shader has a sky pass
 
 ## Calls
 
-`skybox.library`, `skybox.open`, `skybox.read`, `skybox.pieces`,
-`skybox.add`, `skybox.split`, `skybox.check`, and `sky.do` for each edit.
+`skybox.library`, `skybox.open`, `skybox.pieces`, `skybox.add`,
+`skybox.split`, `skybox.mesh`, `skybox.render`, `skybox.pick` and
+`skybox.check` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
+and `level_sky.do` for each edit.
 
 ## Not verified
 
-How any built sky looks in a running game. The library's kinds are guessed
-from the names of shaders and the shape of a piece.
+Any of it on a real disc: how a built sky looks in a running game, and a disc level's baked light once
+changed. The painted dome is a compressed picture of 2,048 by 1,024, so a dark
+gradient may show bands. The library's kinds are guessed from the names of
+shaders and the shape of a piece.

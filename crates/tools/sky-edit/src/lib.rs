@@ -49,7 +49,9 @@ pub use air::{
 pub use art::{Art, Pictures, Wants};
 pub use day::{Clock, Day, Path};
 pub use dial::{Dial, Worth};
-pub use doc::{Backdrop, Clouds, Far, Gradient, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun};
+pub use doc::{
+    Backdrop, Clouds, Far, Gradient, Halo, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun,
+};
 pub use game::{Row, Shows, Today};
 pub use light::{Lamp, Light};
 pub use mist::{Plane, Sheets, Veil, Veils};
