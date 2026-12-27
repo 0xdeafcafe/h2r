@@ -290,6 +290,24 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
+## A flat picture
+
+`Flat` (`crates/apps/studio/src/ui/kit/flat.rs`) is a picture with parts that
+are taken hold of: a HUD, a menu. The page describes the parts (a box in the
+picture's pixels, a name, why it can't move or be sized), keeps a `View` (the
+zoom, the pan, whether it snaps) and does what each `Hit` asks.
+
+| Hit | From |
+|---|---|
+| `Pick` | A press, Tab, Escape. Again on the same place picks the part beneath |
+| `Put` | A drag of the part or of a grip: whole boxes as it goes, `done` with the last |
+| `Nudge` | An arrow, with Shift by ten; with Option it sizes. `again` while the key is held |
+| `Open`, `Menu` | A double click or Return; a right press |
+
+A drag snaps to the edges and middles of the other parts, of the frames and of
+the picture. The wheel and a pinch zoom, a middle drag or Space pans, F fits
+and 0 shows its own size.
+
 ## The timeline
 
 One part, in Effect, Clip, Lips, Cinematic and Sound. A screen gives it tracks and
