@@ -98,6 +98,7 @@ impl Job {
                 discs: app.halo2_sources(),
                 bakes: app.bake_roots().map(|r| Bakes { checkout: r.checkout, data: r.data }),
                 custom: app.session.is_custom(),
+                objects: Vec::new(),
                 keep: false,
             },
             bytes,
