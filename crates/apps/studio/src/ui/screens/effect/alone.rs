@@ -380,15 +380,10 @@ fn used_by(app: &App, particle: TagId) -> Vec<(TagId, String)> {
     out
 }
 
-/// The kinds of tag that open alone, and the lens their screen is.
-pub(super) fn lens_of(group: FourCC) -> Option<&'static str> {
-    Some(match &group.0 {
-        b"prt3" => "particle",
-        b"deca" => "decal",
-        b"lens" => "flare",
-        b"ligh" => "light",
-        _ => return None,
-    })
+/// Whether a tag of `group` opens alone: a particle, a decal, a flare or a
+/// light.
+pub(super) fn opens_alone(group: FourCC) -> bool {
+    matches!(&group.0, b"prt3" | b"deca" | b"lens" | b"ligh")
 }
 
 #[cfg(test)]

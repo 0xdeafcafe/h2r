@@ -101,7 +101,11 @@ pub(super) fn about(app: &App) -> About {
     }
     let at = app.nav_location().selection();
     #[cfg(feature = "native")]
-    let tag = if let Some(Selection::Tag(tag)) = at { Some(tag) } else { None };
+    let tag = match at {
+        // Opening a level goes to its scenario's tag, which is the level.
+        Some(Selection::Tag(tag)) if app.tags.tag(tag).is_none_or(|t| t.group.0 != *b"scnr") => Some(tag),
+        _ => None,
+    };
     match at {
         Some(Selection::Placement(..)) if !session.selection().is_empty() => About::Placed,
         #[cfg(feature = "native")]
