@@ -1,6 +1,6 @@
 # Larger pictures in the game
 
-Status: Partly built. The opaque world, light passes and menu and HUD overlays read the pack. Other material passes need the renderer hook below.
+Status: Partly built. The opaque world, light passes and menu and HUD overlays read the pack. Other material passes need the renderer hook.
 Code: `crates/extensions/game-render/src/upscale.rs` (`picture`, `cube`, `stages`, `overlay`), `crates/platform/texture-pack/src/lib.rs` (`Pack::lookup_checked`).
 Tests: `game_render::upscale::tests`, `texture_pack::tests`.
 Switch: none.
@@ -48,93 +48,7 @@ A signed-channel edit (`program::bias_signed`) drops the blocks. The CPU
 holds RGBA8 and eligible blocks until upload, and `release_decoded` frees
 the world's copies. Cubes carry all six faces at each level.
 
-## Patch for the remaining draws
-
-**Design.** The object, first-person, decorator, cutout and transparent
-loaders share `native_render::stage_images`. A pass that loads its own
-image outside the opaque walk still sees the original. The two callbacks
-below are defined in `game_render::upscale`. The renderer only knows
-function pointers. It has no dependency on Studio, the pack format or Burn.
-
-1. In `crates/engine/native-render/src/stage_images.rs`, add this registry
-   beside `StageImages`. Use the source tag's image index before
-   `palette_variant` encodes a stage in the key.
-
-```rust
-pub struct DisplayPictures {
-    pub flat: fn(&str, &str, u32, &Image) -> Option<Image>,
-    pub cube: fn(&str, &str, u32, &crate::light_gpu::LayeredImage)
-        -> Option<crate::light_gpu::LayeredImage>,
-}
-pub static DISPLAY_PICTURES: std::sync::OnceLock<DisplayPictures> =
-    std::sync::OnceLock::new();
-
-pub(crate) fn display_image<R: std::io::Read + std::io::Seek>(
-    map: &Map<R>, id: TagId, index: usize, base: Image,
-) -> Image {
-    let pick = || {
-        let path = map.tag(id).ok()?.name.as_deref()?;
-        (DISPLAY_PICTURES.get()?.flat)(&map.header().name, path, index.try_into().ok()?, &base)
-    };
-    pick().unwrap_or(base)
-}
-```
-
-2. End `decode_stage` with the following expression. This runs inside
-   `SharedDecodes` and applies equally to `decode_stages` on a live edit.
-   The original linear-layout check and palette tracking still apply.
-
-```rust
-Ok((display_image(map, id, index, with_blocks(image, blocks)), palettized, layout))
-```
-
-3. In the `layered_dimension_in` decode closure, keep its validation.
-   Replace the final call to `layered` with the following. The check stays
-   inside the decode cache and never turns a volume into a cube.
-
-```rust
-let base = crate::light_gpu::layered(decoded.levels, dim)
-    .ok_or_else(|| "incomplete layered bitmap".to_owned())?;
-if dim == crate::light_gpu::TextureDim::Cube
-    && let Some(provider) = DISPLAY_PICTURES.get()
-    && let Some(path) = map.tag(bitmap).ok().and_then(|t| t.name.as_deref())
-    && let Some(big) = (provider.cube)(&map.header().name, path, index, &base)
-{
-    return Ok(big);
-}
-Ok(base)
-```
-
-4. In `crates/engine/native-render/src/load.rs::decode_image`, append
-   `.map(|base| crate::stage_images::display_image(map, id, index, base))`
-   to the final `Image::from_levels(...)` for the effects that read a
-   2D image directly. Leave `decode_lightmap`, `level_world::materials::mean`,
-   the GPU's render targets and the guest texture cache alone.
-5. In `crates/apps/boot/src/lib.rs`, in the GPU window arm immediately
-   before `render_glue::install_game`, register once. `game` re-exports
-   `game_render` with the GPU feature. Hosts with no renderer register
-   nothing.
-
-```rust
-#[cfg(not(target_arch = "wasm32"))]
-{
-    use native_render::stage_images::{DISPLAY_PICTURES, DisplayPictures};
-    let _ = DISPLAY_PICTURES.set(DisplayPictures {
-        flat: game::upscale::picture,
-        cube: game::upscale::cube,
-    });
-}
-```
-
-6. With the callbacks installed, remove the `upscale::stages` call at
-   the end of `material_programs` and its helper to avoid a second lookup.
-   Keep the independent `light_image` and overlay calls. A live edit
-   can switch back to the original size. The object and first-person
-   `rewrite_image` sites keep the old upload on refusal until a map
-   reload. For immediate refresh, route `ImageRefusal::Size` through the
-   existing model reloads (`native_objects_glue::refresh_models` and
-   `native_first_person_glue::refresh_edits`), and the decorator through
-   `native_map_work::reload_bsp_swap`.
+See the [patch for the remaining draws](upscale.md#patch-for-the-remaining-draws) for object, first-person, decorator, cutout and transparent passes.
 
 ## Space and memory
 
@@ -152,7 +66,7 @@ unique blobs plus the index, marks, selection, model if chosen and any
 older cached blobs. A colouring or channel treatment that prevents sharing
 can add another blob.
 
-**S, capacity example.** The [memory notes](../../app/notes/play-memory-cpu.md)
+**Capacity example.** The [memory notes](../../app/notes/play-memory-cpu.md)
 record 440 MiB of decoded CPU copies in a growing campaign run and 130 MiB
 in Lockout. Use these as *assumed RGBA8 chain sizes* for a large level and
 a smaller cache. They include neither an inventory of eligible textures
@@ -206,6 +120,7 @@ Keep all frames local.
 ```sh
 h2 agent game.load '{"scenario":"03a_oldmombasa","difficulty":"heroic"}'
 h2 agent host.memory '{}'
+h2 agent host.memory.gpu '{}'
 h2 agent render.capture '{}'
 ```
 

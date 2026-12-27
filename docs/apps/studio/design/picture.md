@@ -8,7 +8,7 @@ Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view
 Switch: none.
 
 ```text
- Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Flat|Both|Model] | [Paint|Wrap|Make|Form]
+ Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Flat|Both|Model] | [Paint|Wrap|Make|Upscale|Form]
 +--+------------------------------------------------------------+  +---------------+
 |  |                                                            |  | Preview       |
 |to|                 the picture                                |  | on the model  |
@@ -23,6 +23,7 @@ Switch: none.
 | Paint | The picture, what wears it, or both, to paint on either |
 | Wrap | How what wears it lies on it: each side with the other's faces |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
+| Upscale | [Compare a built picture](upscale.md) flat or on a model. Drag the divider or focus it and use Left and Right. Leave out keeps this path at its original size across levels. |
 | Form | Every field of the tag, by its name |
 
 **Paint on**, first in the options bar, has another picture of the same
