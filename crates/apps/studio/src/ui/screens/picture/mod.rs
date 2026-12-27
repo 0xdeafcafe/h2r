@@ -1,0 +1,330 @@
+//! A picture (docs/apps/studio/design/picture.md): painted in layers over
+//! the disc's own ([`sheet`], [`layers`]), with the tool in hand
+//! ([`hand`], [`tools`]).
+
+mod hand;
+mod inter;
+mod layers;
+mod see;
+mod sheet;
+mod tools;
+
+use bitmap_edit::LayerId;
+use map::{FourCC, TagId};
+
+use self::hand::Hand;
+use self::layers::{Layers, is_disc};
+use self::see::See;
+use self::sheet::{How, Sheet};
+use self::tools::Said;
+use super::parts::Run;
+use super::tag;
+use crate::app::pixels::tag_text;
+use crate::app::shell::Page;
+use crate::app::{App, Doc, frame};
+use crate::ui::interact;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::feedback;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::Bound;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::scroll;
+use crate::ui::kit::{bar, tabs};
+use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
+
+const BITM: FourCC = FourCC(*b"bitm");
+/// The Preview's height to start.
+const PREVIEW_H: f32 = 252.0;
+
+/// What is in front.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Front {
+    Picture(TagId),
+    /// A tag this level has not got.
+    Missing,
+}
+
+impl Front {
+    fn tag(self) -> Option<TagId> {
+        match self {
+            Self::Picture(tag) => Some(tag),
+            Self::Missing => None,
+        }
+    }
+}
+
+fn front(app: &App, page: Page) -> Option<Front> {
+    if matches!(page, Page::Doc(Doc::Material(_) | Doc::Sound(_)) | Page::Link(_) | Page::Scripts | Page::Cinematics) {
+        return None;
+    }
+    let (link, key) = tag::front(app).filter(|_| !app.textures_in_front())?;
+    let its_own = key.group == BITM && frame::tab_of(&link.address, &link.lens) == "bitmap";
+    its_own.then(|| tag::entry(app).map_or(Front::Missing, |t| Front::Picture(t.id)))
+}
+
+/// Whether the picture can be worked on.
+#[derive(Clone, Debug, Default, PartialEq)]
+enum State {
+    #[default]
+    Loading,
+    Open,
+    /// It does not open, and why.
+    Shut(String),
+}
+
+#[derive(Default)]
+pub(in crate::ui) struct Picture {
+    hand: Hand,
+    sheet: Sheet,
+    layers: Layers,
+    said: Said,
+    run: Run,
+    see: See,
+    /// Which of its copies is shown: 0 is the picture.
+    copy: u32,
+    grid: bool,
+    /// The tag in front, and which of its pictures.
+    of: Option<(TagId, u64)>,
+    at: LayerId,
+    /// The picture `see` was chosen for.
+    seen: Option<(TagId, LayerId)>,
+    state: State,
+    /// Why it cannot be painted.
+    off: Option<String>,
+    /// Its changes, its links and its history, as every tag has them.
+    beside: tag::side::Panes,
+    ready: Option<(usize, Front)>,
+}
+
+impl Picture {
+    /// What is in front, made ready once a frame before any part draws.
+    fn ready(&mut self, cx: &mut Cx<'_, '_>) -> Option<Front> {
+        let at = front(cx.app, cx.page)?;
+        let frame = cx.ui.frame_count();
+        if self.ready == Some((frame, at)) {
+            return Some(at);
+        }
+        self.ready = Some((frame, at));
+        let Some(tag) = at.tag() else { return Some(at) };
+        if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
+            cx.studio.tags.begin(cx.app, &entry);
+            cx.studio.tags.panel.follow_level(cx.app, tag);
+            self.beside.sync(cx, &entry);
+        }
+        let of = (tag, cx.app.session.world_rev());
+        if self.of != Some(of) {
+            self.of = Some(of);
+            self.at = LayerId::default();
+        }
+        self.state = self.open(cx.app, tag);
+        if self.state == State::Open && self.seen != Some((tag, self.at)) {
+            self.seen = Some((tag, self.at));
+            self.sheet.other(cx.app);
+            self.layers.other();
+            Layers::forget(cx);
+            (self.see, self.copy) = (tools::first_see(cx.app), 0);
+        }
+        self.off = self.why_not(cx.app, tag);
+        self.run.settle(cx.ui);
+        if self.state == State::Open {
+            tools::follow_words(cx.app, &mut self.hand, &mut self.said, &mut self.run);
+        }
+        Some(at)
+    }
+
+    /// Has the picture's document in front.
+    fn open(&self, app: &mut App, tag: TagId) -> State {
+        if app.browsing().is_some() {
+            return State::Shut("Open its level to work on its pictures.".to_owned());
+        }
+        if app.picture_waits(tag) {
+            return State::Loading;
+        }
+        let Some(name) = app.shown_tags().tag(tag).map(|t| tag_text(&t.name)) else { return State::Loading };
+        if app.picture_show(tag, &name, self.at) {
+            return State::Open;
+        }
+        State::Shut(app.pixels.refusal(tag).unwrap_or("It did not read.").to_owned())
+    }
+
+    /// What holds the tools back.
+    fn why_not(&self, app: &App, tag: TagId) -> Option<String> {
+        if self.state != State::Open {
+            return Some("There is no picture to work on yet".to_owned());
+        }
+        let image = app.textures.open.get(&tag).and_then(|o| o.images.get(self.at.image as usize));
+        if let Some(why) = image.and_then(|i| i.locked.clone()) {
+            return Some(why);
+        }
+        (self.copy > 0).then(|| "This is a smaller copy. Paint on the full size".to_owned())
+    }
+
+    /// The picture over the page, with the tool in hand at work on it.
+    fn paint(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        let how = How {
+            see: self.see,
+            copy: self.copy,
+            around: self.hand.across.repeat,
+            grid: self.grid,
+            mask: self.layers.mask,
+            disc: is_disc(cx.app),
+            off: self.off.as_deref(),
+        };
+        if !self.sheet.busy() {
+            tools::keys(cx, &mut self.hand, &how, &mut self.run);
+        }
+        let hit = self.sheet.draw(cx, &mut self.hand, &how, &mut self.run);
+        if hit.touch.asks_menu(ui) && how.off.is_none() {
+            tools::ask_menu(ui);
+        }
+        tools::at_pointer(ui, cx.app, &mut self.hand);
+        self.sheet.glass(ui, cx.app, [x, y + cx.room[1]]);
+        ui.set_cursor_screen_pos([x, y + cx.room[1]]);
+    }
+}
+
+impl Screen for Picture {
+    fn id(&self) -> &'static str {
+        "picture"
+    }
+
+    fn shows(&self, app: &App, page: Page) -> bool {
+        front(app, page).is_some()
+    }
+
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        if front(app, app.front_page()).and_then(Front::tag).is_none() {
+            return Vec::new();
+        }
+        let mut panes = vec![Pane::new("layers", "Layers", Icon::Layers, Place::Below)];
+        for pane in tag::side::panes(BITM, false) {
+            if pane.id == "preview" {
+                panes.insert(0, Pane { size: PREVIEW_H, ..pane });
+            } else {
+                panes.push(pane);
+            }
+        }
+        panes
+    }
+
+    fn starts_on(&self, place: Place) -> Option<&'static str> {
+        match place {
+            Place::Right => Some("preview"),
+            Place::Below => Some("layers"),
+            _ => None,
+        }
+    }
+
+    fn note(&self, _app: &App, id: &str) -> Option<String> {
+        self.beside.note(id)
+    }
+
+    fn pane(&mut self, pane: &str, cx: &mut Cx<'_, '_>) {
+        let Some(tag) = self.ready(cx).and_then(Front::tag) else { return };
+        match pane {
+            "layers" if self.state == State::Open => {
+                let off = self.off.clone();
+                let room = cx.room;
+                scroll(cx.ui, "##picture-layers", room, || self.layers.draw(cx, &mut self.run, off.as_deref()));
+            }
+            "layers" => super::parts::words_in(cx.ui, "There is no picture yet"),
+            _ => {
+                if let Some(entry) = cx.app.shown_tags().tag(tag).cloned() {
+                    self.beside.draw(pane, cx, &entry);
+                }
+            }
+        }
+    }
+
+    fn bars(&self, app: &App) -> Bars {
+        let some = front(app, app.front_page()).and_then(Front::tag).is_some();
+        Bars { tools: some, strip: some }
+    }
+
+    fn tools(&mut self, cx: &mut Cx<'_, '_>) {
+        const VIEWS: [(&str, &str); 2] = [("Paint", "The picture, flat"), ("Form", "Every field of the tag, by its name")];
+        if self.ready(cx).and_then(Front::tag).is_none() {
+            return;
+        }
+        let ui = cx.ui;
+        let see = ui.calc_text_size("See")[0].ceil() + 2.0 * space::ICON + tools::SEE_W + bar::NEXT + size::TOOL;
+        let right = see + bar::GAP + tabs::switch_width(ui, &VIEWS);
+        let open = self.state == State::Open;
+        bar::ends(ui, cx.room[0], right, |end| match end {
+            bar::End::Left => tools::options(ui, cx.app, &mut self.hand, self.off.as_deref()),
+            bar::End::Right => {
+                if open {
+                    bar::word(ui, "See");
+                    tools::sees(ui, cx.app, &mut self.see, &mut self.copy);
+                    bar::next(ui);
+                    let grid = Tool::new("picture-grid", Icon::Grid, "Grid", "Lines every 32 pixels. From 800% on each pixel has its own").key(Bound::None);
+                    if grid.switch(self.grid).show(ui) {
+                        self.grid ^= true;
+                    }
+                    bar::gap(ui);
+                }
+                if tabs::switch(ui, "picture-view", &VIEWS, 0) == Some(1) {
+                    tag::show(cx.app, "data");
+                }
+            }
+        });
+    }
+
+    fn strip(&mut self, cx: &mut Cx<'_, '_>) {
+        if self.ready(cx).and_then(Front::tag).is_some() {
+            tools::strip(cx.ui, &mut self.hand, self.off.as_deref());
+        }
+    }
+
+    fn document(&mut self, cx: &mut Cx<'_, '_>) {
+        // The keys of a tag's form are for its own fields, not for these.
+        interact::panel(cx.ui, interact::Panel::Page);
+        let Some(at) = self.ready(cx) else { return };
+        if at == Front::Missing {
+            return tag::missing(cx);
+        }
+        match self.state.clone() {
+            State::Open => self.paint(cx),
+            State::Loading => {
+                feedback::empty(cx.ui, "picture-loading", Icon::Picture, "Reading the picture", "", None, cx.room);
+                crate::perf::keep_drawing("picture");
+            }
+            State::Shut(why) => {
+                let act = Some(("Open its fields", "Shows every field of the tag by its name"));
+                if feedback::empty(cx.ui, "picture-shut", Icon::Warning, "This picture does not open here", &why, act, cx.room) {
+                    tag::show(cx.app, "data");
+                }
+            }
+        }
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let Some(tag) = front(app, app.front_page()).and_then(Front::tag) else { return Status::default() };
+        let mut cells = tag::cells(app, tag);
+        if self.state != State::Open {
+            return Status { hint: String::new(), cells };
+        }
+        if let Some(d) = &app.pixels.doc {
+            let words = format!("{} \u{d7} {}", d.width(), d.height());
+            cells.insert(0, Cell { id: "size", words, does: "How large the picture is, in pixels", acts: false });
+        }
+        let hint = match &self.off {
+            Some(why) => format!("{why}."),
+            None => self.hand.hold.face().hint.to_owned(),
+        };
+        Status { hint, cells }
+    }
+
+    fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        match id {
+            "problems" => cx.app.frame.drawer = Some(frame::Drawer::Problems),
+            "live" => tag::show(cx.app, "live"),
+            _ => {}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
