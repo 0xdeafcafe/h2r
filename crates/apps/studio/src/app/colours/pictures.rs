@@ -21,13 +21,13 @@ use std::time::Duration;
 
 use bitmap_edit::{Ramp, Recolour};
 use map::TagId;
-use scenario_edit::{MapSource, scene};
+use scenario_edit::scene;
 use timeline::host_clock::Instant;
 
 use crate::app::map_pack::Picture;
-use crate::app::tag_browse::bitmap_picture;
 use crate::app::App;
 
+mod original;
 mod read;
 pub(crate) mod stored;
 
@@ -179,15 +179,16 @@ fn changes(was: &Recipes, now: &Recipes) -> Vec<(u32, Recolour)> {
 }
 
 impl Painter {
-    fn start(source: MapSource) -> Result<Self, String> {
+    fn start(from: original::Origin) -> Result<Self, String> {
         let (ask, asks) = channel::<(u32, Recolour, u64)>();
         let (send, made) = channel();
         std::thread::Builder::new()
             .name("studio-recolour".into())
             .spawn(move || {
                 let mut map = None;
-                let mut files = scene::resource_files(&source);
-                // As they are on the disc, of those recoloured so far.
+                let mut files = scene::resource_files(&from.open);
+                let mut disc = None;
+                // As they were before, of those recoloured so far.
                 let mut whole: BTreeMap<u32, Option<Arc<Picture>>> = BTreeMap::new();
                 while let Ok(first) = asks.recv() {
                     let mut newest = BTreeMap::from([(first.0, (first.1, first.2))]);
@@ -197,10 +198,11 @@ impl Painter {
                     newest.sort_by_key(|(serial, ..)| *serial);
                     for (serial, tag, how) in newest {
                         if map.is_none() {
-                            map = source.open().ok();
+                            map = from.open.open().ok();
+                            disc = from.disc();
                         }
                         let Some(map) = &mut map else { return };
-                        let as_it_was = whole.entry(tag).or_insert_with(|| bitmap_picture(map, &mut files, TagId(tag), 0).ok().map(Arc::new));
+                        let as_it_was = whole.entry(tag).or_insert_with(|| original::original(map, &mut files, disc.as_mut(), TagId(tag)).ok().map(Arc::new));
                         let painted = as_it_was.as_ref().map(|was| {
                             let mut picture = (**was).clone();
                             how.picture(&mut picture.rgba);
@@ -230,11 +232,10 @@ impl App {
 
     /// Reads which pictures the level has, once: for a pane that shows them.
     pub(crate) fn pictures_wanted(&mut self) {
-        let p = &mut self.colours.pictures;
-        if p.stage != Stage::Unread {
+        if self.colours.pictures.stage != Stage::Unread {
             return;
         }
-        let Some(source) = self.session.source().cloned() else { return };
+        let Some(from) = self.pictures_from() else { return };
         let mut stands = read::Stands::new();
         for m in self.session.markers() {
             if let Some(object) = m.object {
@@ -245,8 +246,9 @@ impl App {
         let stop = Arc::new(AtomicBool::new(false));
         let stopped = stop.clone();
         let thread = std::thread::Builder::new().name("studio-worn-pictures".into()).spawn(move || {
-            let _ = send.send(read::read(&source, &stands, &stopped));
+            let _ = send.send(read::read(&from, &stands, &stopped));
         });
+        let p = &mut self.colours.pictures;
         match thread {
             Ok(_) => (p.stage, p.reading) = (Stage::Reading, Some(Reading { answer, stop })),
             Err(e) => p.stage = Stage::Failed(format!("the level's pictures cannot be read in the background: {e}")),
@@ -278,7 +280,8 @@ impl App {
 
     /// Has the World wear what is kept, with the draft over it.
     fn pictures_paint(&mut self) {
-        let kept = self.recolours_kept();
+        // A map that is a file of its own has no package to keep them in.
+        let kept = if self.kept_in_package() { self.recolours_kept() } else { Vec::new() };
         let p = &mut self.colours.pictures;
         loop {
             match p.painter.as_ref().map(|w| w.made.try_recv()) {
@@ -307,17 +310,18 @@ impl App {
         if now == p.asked {
             return;
         }
-        if p.painter.is_none() {
-            let Some(source) = self.session.source().cloned() else { return };
-            match Painter::start(source) {
-                Ok(painter) => p.painter = Some(painter),
+        if self.colours.pictures.painter.is_none() {
+            let Some(from) = self.pictures_from() else { return };
+            match Painter::start(from) {
+                Ok(painter) => self.colours.pictures.painter = Some(painter),
                 Err(why) => {
-                    p.asked = now;
+                    self.colours.pictures.asked = now;
                     self.error(why);
                     return;
                 }
             }
         }
+        let p = &mut self.colours.pictures;
         for (tag, how) in changes(&p.asked, &now) {
             p.serial += 1;
             if let Some(painter) = &p.painter

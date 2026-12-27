@@ -15,11 +15,11 @@ use content_kit::blockout::palette::collision_surfaces;
 use level_read::palettes::decorator_shaders;
 use map::TagId;
 use scenario_edit::native_view::preview;
-use scenario_edit::{MapSource, geometry, scene};
+use scenario_edit::{geometry, scene};
 use tags::object::Context;
 
+use super::original::{Origin, original};
 use crate::app::map_pack::Picture;
-use crate::app::tag_browse::bitmap_picture;
 
 /// The sheet's pictures are no larger than this a side.
 const SMALL: u32 = 96;
@@ -147,10 +147,11 @@ fn is_seen(path: &str) -> bool {
     !PLAIN.iter().any(|p| path.contains(p)) && !leaf.split('_').any(hidden)
 }
 
-/// Every picture of the level at `source`, the one that covers most first.
+/// Every picture of the level at `from`, the one that covers most first.
 /// `stop` ends it early, with nothing.
-pub(super) fn read(source: &MapSource, stands: &Stands, stop: &AtomicBool) -> Result<Vec<Worn>, String> {
+pub(super) fn read(from: &Origin, stands: &Stands, stop: &AtomicBool) -> Result<Vec<Worn>, String> {
     let go_on = || if stop.load(Ordering::Relaxed) { Err("another level was opened".to_owned()) } else { Ok(()) };
+    let source = &from.open;
     let mut map = source.open().map_err(|e| format!("the level did not open: {e}"))?;
     let mut raw = geometry::RawFiles::open(source).map_err(|e| format!("the level's files did not open: {e}"))?;
     let mut files = scene::resource_files(source);
@@ -215,13 +216,14 @@ pub(super) fn read(source: &MapSource, stands: &Stands, stop: &AtomicBool) -> Re
         }
     }
 
+    let mut disc = from.disc();
     let mut out = Vec::with_capacity(sums.len());
     for (id, mut sum) in sums {
         go_on()?;
         let tag = TagId(id);
         let Some(path) = map.tag(tag).ok().and_then(|t| t.name.clone()) else { continue };
         // One that does not decode cannot be recoloured either.
-        let Ok(picture) = bitmap_picture(&mut map, &mut files, tag, 0) else { continue };
+        let Ok(picture) = original(&mut map, &mut files, disc.as_mut(), tag) else { continue };
         let Some(colour) = mean_colour(&picture.rgba) else { continue };
         sum.on.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
         let kind = sum.kinds.iter().max_by(|a, b| a.1.total_cmp(b.1)).map_or(Kind::Built, |(kind, _)| *kind);
