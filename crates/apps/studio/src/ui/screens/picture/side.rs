@@ -402,11 +402,19 @@ fn own_kept(ui: &Ui, app: &mut App, size: [u32; 2], off: Option<&str>) {
         Ok(is) => shown(ui, "picture-takes", Tip::new("Takes", TAKES_DOES), &bytes(is.bytes)),
         Err(why) => words_in(ui, &why),
     }
+    unseen(ui, app);
     if let Some(stored) = to
         && let Some(tag) = app.pixels.tag.clone()
         && let Err(why) = app.own_picture_keep(&tag, stored)
     {
         app.info(why);
+    }
+}
+
+/// Paint that the game never shows.
+fn unseen(ui: &Ui, app: &App) {
+    if let Some(why) = app.picture_unseen_paint() {
+        words_in(ui, &why);
     }
 }
 
@@ -468,6 +476,7 @@ fn takes(ui: &Ui, app: &mut App, is: &Is) {
         }
         Err(why) => words_in(ui, &why),
     }
+    unseen(ui, app);
 }
 
 #[cfg(test)]

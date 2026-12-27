@@ -286,6 +286,8 @@ paint.
 | Paint on its way to a paired game | "Sending 300 KB to the game" in the status bar, in the place of how the game takes edits |
 | A smaller copy in front | "Copy 3 of 10" in the status bar. Its lowest layer is **As it is made**, and paint goes over it |
 | A smaller copy of a cube, or of a picture that was added | "The smaller copies of a cube of six sides are made from it. Paint on the full size". The tools are grey |
+| A smaller copy of a compressed picture, under 4 by 4 pixels | Grey in the list: "A compressed picture has no copies under one block of 4 by 4 pixels in the game" |
+| Paint on such a copy | Said when the picture opens and under **Smaller copies**. It stays in the package, and is in the game again when the picture is kept whole |
 | Not a size the game takes | The size is red: "The game needs 256, 512 or 1024" and **Fit it** |
 | The model can't be drawn, or nothing wears it | It is on a flat sheet, repeated |
 | Making | Each of the four has its own bar, and Stop. What failed says why and **Try again** |
@@ -342,6 +344,7 @@ full size  ── made ──▶  copy 2  ── what is painted on it goes over
 | Undo | A copy's steps are its own, and stay when the full size changes: each is what was painted, over the picture as it is made now |
 | Save | Writes the picture and every copy that has paint, whichever is in front. Into another package, the ones that were never opened go along |
 | In the game | The running game has a copy's paint as it has the full size's, where the level's picture has that copy. The level in Studio shows the full size alone |
+| The smallest ones | The game keeps a compressed picture down to the first copy that fits one block of 4 by 4 pixels (`assets::bitmap::stored_dxt_levels`). The ones after that it only counts, so nothing is painted on them |
 | Far away | The game draws a smaller one yet, until the picture itself is read. It is made again of what is painted, at the end of a stroke, in a saved level and in a package's build ([the build's low-detail region](../../../formats/tags/low-detail-region.md)) |
 | Written out | What is in front, a copy as it is painted |
 

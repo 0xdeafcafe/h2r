@@ -29,7 +29,7 @@ use content::package::Maps;
 use map::TagId;
 
 use super::bitmap_preview::{NormalAxes, Role, role_of};
-use super::picture_copies::{Own, Whole};
+use super::picture_copies::{BesideSeen, Own, Whole};
 use super::into_package::package_dir;
 use super::picture_home::{KeptSeen, PictureHome};
 use super::side_reads::Want;
@@ -310,6 +310,7 @@ pub struct Pixels {
     /// read from there.
     pub(super) homes: BTreeMap<(String, LayerId), PictureHome>,
     pub(super) kept_seen: RefCell<Option<KeptSeen>>,
+    pub(super) beside_seen: RefCell<Option<BesideSeen>>,
     pub(super) map: OnMap,
     /// The map's copy of the picture at the last look for another tool's
     /// paint: its bitmap's revision.
@@ -363,6 +364,7 @@ impl Default for Pixels {
             drafts: BTreeMap::new(),
             homes: BTreeMap::new(),
             kept_seen: RefCell::default(),
+            beside_seen: RefCell::default(),
             map: OnMap::default(),
             looked: None,
             world: None,
@@ -826,7 +828,7 @@ impl App {
             // One that is gone from here has nothing in front.
             if cfg!(feature = "native") {
                 let from = self.picture_package(&tag, at);
-                let _ = self.picture_open_copy(&tag, at, copy, from.as_deref());
+                let _ = self.picture_put_back((&tag, at, copy), from.as_deref());
             }
             return;
         }
@@ -907,6 +909,9 @@ impl App {
         // A smaller copy is made from the picture, so that takes the PNG.
         if self.pixels.tag.as_deref() != Some(&tag) || (self.pixels.copy > 0 && as_layer.is_none()) {
             self.pixels_open(&tag, None)?;
+        }
+        if let Some(why) = self.picture_copy_why(self.pixels.copy) {
+            return Err(why.to_owned());
         }
         let layer = match (self.pixels.doc.as_mut(), as_layer) {
             (None, _) => {
@@ -1022,6 +1027,9 @@ impl App {
         f: impl FnOnce(&mut Document) -> Result<T, bitmap_edit::Error>,
     ) -> Result<T, String> {
         self.pixels_doc()?;
+        if let Some(why) = self.picture_copy_why(self.pixels.copy) {
+            return Err(why.to_owned());
+        }
         if self.textures.stroke.is_some() {
             return Err("a stroke is being painted: finish it first".into());
         }
@@ -1195,7 +1203,7 @@ impl App {
         let done = f(self);
         if let Some((tag, at, copy)) = front.filter(|_| !there) {
             let from = self.picture_package(&tag, at);
-            self.picture_open_copy(&tag, at, copy, from.as_deref())?;
+            self.picture_put_back((&tag, at, copy), from.as_deref())?;
             self.pixels.active = active;
         }
         done
@@ -1273,6 +1281,11 @@ impl App {
     /// [`App::pixels_pen`], a stroke of which stays inside `within`.
     pub fn pixels_pen_in(&mut self, pen: Pen, points: &[[f32; 2]], within: Option<Mask>) -> Result<usize, String> {
         self.pixels_follow();
+        if pen != Pen::Picker
+            && let Some(why) = self.picture_copy_why(self.pixels.copy)
+        {
+            return Err(why.to_owned());
+        }
         let (active, brush, tol) = (self.pixels.active, self.pixels.brush, self.pixels.tolerance);
         let of_copy = self.pixels.copy > 0;
         let sinks = pen == Pen::Brush && self.picture_sinks();
@@ -1411,7 +1424,7 @@ impl App {
         let back = match front {
             Some(f) if self.pixels.front().as_ref() != Some(&f) => {
                 let from = self.picture_package(&f.0, f.1);
-                self.picture_open_copy(&f.0, f.1, f.2, from.as_deref())
+                self.picture_put_back((&f.0, f.1, f.2), from.as_deref())
             }
             _ => Ok(()),
         };
