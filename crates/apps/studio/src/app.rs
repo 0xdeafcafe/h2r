@@ -453,15 +453,15 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Level > Lightmaps: the World's Environment tool on its Bake
-    /// section, each BSP's lightmap and the shading views
+    /// Level > Lightmaps: the World's Light tool on its baked light,
+    /// each BSP's lightmap among it
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
-    /// Content > Sky: the open level's Environment tool, where its 3D sky
+    /// Content > Sky: the open level's Sky tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
     OpenSky,
-    /// Environment > World > Place water: the Water tool in hand on the open level
+    /// Level > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
     /// The Path tool in hand or away, on the open level (`path.tool {on}`;
@@ -1258,7 +1258,7 @@ pub struct App {
     pub jobs: jobs::Jobs,
     /// The disc folder's sources for Home (`content_sources`).
     content: content_sources::ContentSources,
-    /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
+    /// The Light tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
     /// The Lighting tool: its selection, filters, solo and mute (`lighting`).
     pub lighting_tool: lighting::Editor,
@@ -1321,9 +1321,10 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
-    /// The BSPs' atlas thumbnails in the Bake section (`app::lightmaps_view`).
+    /// The BSPs' atlas thumbnails in the Light tool (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
-    /// The Environment tool's section (`env.tab`, Content > Sky).
+    /// The section of the Sky or the Light tool that is asked for
+    /// (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
     /// The 3D sky's preset library: the drafts `sky.*` edits and the root
     /// its local packages live under (`app::sky_library`).
@@ -2146,10 +2147,10 @@ impl App {
                 }
             }
             Action::OpenSky => {
-                if self.choose_level_tab(level_tab::LevelTab::Environment) {
+                if self.level_tab().is_some() {
                     let _ = self.env_tab_show("sky");
                 } else {
-                    self.error("Open a level first: its 3D sky is the level's own skybox".to_owned());
+                    self.error("Open a level first: its sky is its own".to_owned());
                 }
             }
             Action::PlaceWater => {

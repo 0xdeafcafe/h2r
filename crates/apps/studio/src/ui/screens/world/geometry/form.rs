@@ -887,7 +887,9 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
         land::say(ui, Level::Warning, &format!("{} new light", count(s.lightmap_stale, "face needs", "faces need")));
         land::acts(ui, |room| {
             if Button::new("geometry-bake", "Go to Bake", "Brings the tool that bakes the level's light").width(room).show(ui) {
-                cx.app.choose_level_tab(LevelTab::Environment);
+                if let Err(why) = cx.app.show_lightmaps() {
+                    cx.app.error(why);
+                }
             }
         });
     }

@@ -906,7 +906,7 @@ impl App {
                 }
             }
             PendingEdit::Environment { .. } | PendingEdit::Clouds { .. } | PendingEdit::World { .. } => {
-                if !self.choose_level_tab(super::level_tab::LevelTab::Environment) {
+                if self.level_tab().is_none() {
                     return Err("no level is open: the environment is edited in its World".into());
                 }
                 // The section that edits the row's draft, in front.

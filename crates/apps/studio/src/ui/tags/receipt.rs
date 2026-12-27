@@ -98,6 +98,9 @@ pub fn bands(ui: &Ui, app: &mut App, st: &mut super::TagsUi, t: &TagEntry, actio
     }
     recovered(ui, app, &mut st.bands);
     shared(ui, app, t, actions);
+    if let Some(why) = app.tag_refusal(t.id) {
+        band(ui, || crate::ui::states::failed(ui, "The edit was not made", why));
+    }
     receipt(ui, app, st);
 }
 

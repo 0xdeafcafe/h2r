@@ -22,7 +22,7 @@ pub enum Row {
     All,
     /// Scenario tags: the open scenario's tags.
     MapTags,
-    /// Level > Lightmaps: the World's Environment tool on its Bake section.
+    /// Level > Lightmaps: the World's Light tool on its Bake section.
     Lightmaps,
     /// The .rules script editor: the `rules` page ([`App::open_page`]).
     RulesScript,

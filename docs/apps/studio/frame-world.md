@@ -37,7 +37,7 @@ frame from) it draws every overlay and runs every tool on it:
 | Place, label, map text and volume tools; Encounters; Scatter and launchers | `viewport/tools.rs`, `viewport/encounters.rs`, `viewport/place_tools.rs` |
 | Block-out: grid, built edges, gauges, picked brush and its tools | `viewport/blockout.rs` |
 | BSP areas, edit mode, sculpt, the whole BSP | `viewport/bsp_area.rs`, `viewport/mesh_tool.rs`, `viewport/sculpt.rs`, `viewport/bsp_whole.rs` |
-| Time-of-day bar and the sun's handle, with the Lighting and Environment tools | `viewport/daylight.rs` |
+| Time-of-day bar and the sun's handle, with the Light and Sky tools | `viewport/daylight.rs` |
 | The editing mode's palette with Done / Esc | `viewport/palette.rs` |
 | Layer overlays: live players, cinematics, decals, readiness, spots, encounters, game setup | `viewport/{mirror,cinematics,decals,readiness,spots_overlay,encounters,game_setup}.rs` |
 
@@ -118,7 +118,7 @@ Properties heading when the window allows it (`ui/frame/docking.rs`).
 
 **The foot of the picture** is one stack with no overlap
 (`viewport/status_rows.rs`): the time-of-day bar lowest while the
-Lighting or Environment tool shows it, the status line (the BSP editor's
+Light or Sky tool shows it, the status line (the BSP editor's
 "Editing BSP: ..." or the selection) above it, or at the foot without it. Each is
 one row; text that does not fit is cut with an ellipsis and whole in its
 tooltip.
@@ -149,7 +149,8 @@ move it: after Stop the World is where the camera was before Play.
 | Control | Its one home |
 |---|---|
 | Shading (Game, Flat, Lightmap, Collision), Presets, layers | **View** |
-| Bake, Lightmaps..., Lighting (Retail, Evolve) and the sun | the **Environment** tool (`ui::light`, `ui::light_bake`, `ui::light_env`) |
+| Bake and the lightmaps | the **Light** tool (`ui::screens::world::light`) |
+| The sun and the day | the **Sky** tool (`ui::screens::world::sky`) |
 | Framing, fly speed, lens; in Play, Spartan or Free cam | **Camera** (`ui::toolbar::camera_body`) |
 | Start mode, the game's own overlays, session, bots, player, VR bench | the Changes pane's **Game** fold (`PlayUi::game_details`) |
 | Taking control of the Spartan | a click on his picture; Escape gives it back |
@@ -267,7 +268,7 @@ the day's path), read each frame, so dragging the sun or the time of day
 moves the light, the sky and the clouds on the next frame. The clouds are
 the layer in force (`sky_clouds::get`), the Lighting the paired game's
 choice (the game's own, Retail, until one is chosen: `Engine::lighting_shown`), the fog the sky tag's. The map's sky
-choice (**Original sky** or **3D sky**, the Environment tool) is in force in
+choice (**Original sky** or **3D sky**, the Sky tool) is in force in
 the same process (`app::sky3d::put`), so the 3D sky's ring, planet and moon
 draw in this frame under Dynamic, lit by the live sun, at the authored sun
 as well as a moved one, and a sun behind the arch dims the level's direct

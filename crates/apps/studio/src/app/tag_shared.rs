@@ -2,11 +2,10 @@
 //! document"): a write into a block or data the map stores once for
 //! several tags is refused (`tag_doc::SHARED_PREFIX`) until the tab
 //! answers **Edit both**, once. The refused edit is held here with the
-//! other tags' names, so the page can ask (`ui/tags/receipt.rs`), or the
-//! side panel's inspector beside the World (`ui/inspector.rs`), and run
-//! it on the answer; the refusal is still logged, so an API call that
+//! other tags' names, so the page can ask (`ui/tags/receipt.rs`) and run it
+//! on the answer; the refusal is still logged, so an API call that
 //! meets it is refused as before. Any other refusal of an edit is kept by
-//! the tag it named ([`App::tag_refusal`]) for the inspector to say inline.
+//! the tag it named ([`App::tag_refusal`]) for its page to say.
 use map::TagId;
 
 use super::tag_doc::{SHARED_PREFIX, TagAction};

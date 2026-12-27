@@ -165,8 +165,8 @@ compiler refuses undoes the drag and the reason is the error line.
 
 `lightmap_stale` counts faces with the `LIGHTMAP_STALE` flag, faces with
 no source face (new) and faces with a corner whose position changed. The
-tool says "Needs rebake: N faces" with **Bake in Environment**, which opens the
-Scenario home's Environment tool ([light-lens.md](light-lens.md)).
+tool says "Needs rebake: N faces" with **Go to Bake**, which takes the World's
+Light tool on its baked light ([light-lens.md](light-lens.md#bake)).
 
 ### Saving
 
@@ -485,7 +485,7 @@ time on a full map is not measured.
 
 Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`; a painted bitmap
 is saved by `bitmap.save`. Lightmaps: an edited face is counted in
-`lightmap_stale` (**Needs rebake**); the bake runs in the Environment
+`lightmap_stale` (**Needs rebake**); the bake runs in the Light
 tool. Tests: `api/tests/bsp_whole_tests.rs`,
 `geometry-edit/src/whole_tests.rs`, `session_tests.rs`,
 `bsp_step_tests.rs`. Plan and what is not built:

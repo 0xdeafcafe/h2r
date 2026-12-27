@@ -12,7 +12,7 @@ Switch: none.
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
 | 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
-| 7 | [Light](#7-light) | `L`, the Environment tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
+| 7 | [Light](#7-light) | `L`, the Light and the Sky tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
 
 Mockups use invented names, counts and values.
 
@@ -519,7 +519,7 @@ refused `prt3` walk by name ([native-particles.md](../../engine/native-render/ob
 
 | Task | Where | Effect |
 |---|---|---|
-| Set the time and sun | [Environment](light-lens.md) | Preview the light in the World or the paired game |
+| Set the time and sun | [The Sky tool](light-lens.md) | Preview the light in the World or the paired game |
 | Edit cloud cover and layers | [Sky and clouds](light-lens.md#clouds-and-the-world-as-tags) | Save the map’s `clds` and `wrld` tags |
 | Inspect a fixture | [Per-light inspector](light-lens.md#per-light-inspector) | Inspect the selected light and its source |
 | Check the lightmaps | [Lightmaps](light-lens.md#lightmaps) | See each BSP’s bundle and edits awaiting a bake |
@@ -548,7 +548,7 @@ pages when a source moves. The manual job and queue take priority.
 | 1 | Screen | most of it is built; the gap is four methods | `ui.reload`, `ui.open` |
 | 2 | HUD | the tool is built; H1 and H2 are re-homing | `hud.kit.reload` |
 | 3 | Effect | the one kind with no preview at all | `effect.play` |
-| 4 | Light | Environment, lightmaps and background jobs | the GPU lightmap page, the cloud experiment |
+| 4 | Light | the Sky and the Light tool, lightmaps and background jobs | the GPU lightmap page, the cloud experiment |
 | 5 | Motion | Animate is built; Grip serves the VR work, so M4 can go first | nothing |
 | 6 | Lip sync | small, and Cutscene's dialogue track needs it | Motion's face, voice cloning |
 | 7 | Cutscene | uses Motion, Lip sync and Light; C1 and C2 (Plan) need none of them and can start at once | the Scripts compiler for C5 |

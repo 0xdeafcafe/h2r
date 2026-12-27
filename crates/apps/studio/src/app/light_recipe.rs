@@ -1,4 +1,4 @@
-//! The Environment tool's recipe editor (docs/apps/studio/light-lens.md,
+//! The Light tool's recipe editor (docs/apps/studio/light-lens.md,
 //! "Recipe"): a map's lightmap recipe fields (`sun_radius_deg`,
 //! `shade_density`, `sky_gain`) read and written through one
 //! trait, [`RecipeStore`], so where a save lands can be repointed without

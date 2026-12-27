@@ -6301,40 +6301,12 @@ pub mod geo {
     pub const BADGE_INK: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 }
 
-/// The sky over a day, for the time bar and the preset tiles: the zenith
-/// and the horizon at midnight, dawn, noon and dusk.
+/// The light on a ball that shows a direction (`ui::controls::direction_ball`).
 pub mod sky {
-    pub const NIGHT: [[f32; 4]; 2] = [[0.035, 0.05, 0.11, 1.0], [0.07, 0.10, 0.20, 1.0]];
-    pub const DAWN: [[f32; 4]; 2] = [[0.22, 0.30, 0.52, 1.0], [0.96, 0.62, 0.42, 1.0]];
-    pub const NOON: [[f32; 4]; 2] = [[0.20, 0.44, 0.84, 1.0], [0.62, 0.80, 0.96, 1.0]];
-    pub const DUSK: [[f32; 4]; 2] = [[0.20, 0.18, 0.42, 1.0], [0.95, 0.45, 0.30, 1.0]];
     pub const SUN: [f32; 4] = [1.0, 0.86, 0.42, 1.0];
-    pub const MOON: [f32; 4] = [0.82, 0.86, 0.95, 1.0];
-    pub const CLOUD: [f32; 4] = [0.94, 0.95, 0.97, 0.9];
-    pub const GROUND: [f32; 4] = [0.11, 0.12, 0.13, 1.0];
     /// The ball's lit and shaded sides.
     pub const BALL_LIT: [f32; 4] = [0.36, 0.37, 0.39, 1.0];
     pub const BALL_SHADE: [f32; 4] = [0.15, 0.15, 0.16, 1.0];
-
-    fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
-        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
-    }
-
-    /// The sky's zenith and horizon at `time`, a fraction of the day (0
-    /// and 1 midnight, 0.25 dawn, 0.5 noon, 0.75 dusk).
-    pub fn at(time: f32) -> [[f32; 4]; 2] {
-        let t = time.rem_euclid(1.0) * 4.0;
-        let stops = [NIGHT, DAWN, NOON, DUSK, NIGHT];
-        let i = (t.floor() as usize).min(3);
-        let f = t - i as f32;
-        [mix(stops[i][0], stops[i + 1][0], f), mix(stops[i][1], stops[i + 1][1], f)]
-    }
-
-    /// How high the sun stands at `time`: 1 at noon, 0 at dawn and dusk,
-    /// -1 at midnight.
-    pub fn sun_height(time: f32) -> f32 {
-        -(time.rem_euclid(1.0) * std::f32::consts::TAU).cos()
-    }
 }
 
 /// Pops a [`Paint::clip`] on drop.
@@ -6526,34 +6498,6 @@ fn bar_input(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> (
     (changed, typing)
 }
 
-/// A Transform number gets the whole well. Its track runs along the foot,
-/// clear of the digits and of the separate axis gutter.
-pub(crate) fn axis_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, mixed: bool) -> bool {
-    let (changed, typing) = bar_input(ui, id, v, width, bar);
-    if typing {
-        return changed;
-    }
-    let (active, hovered) = (ui.is_item_active(), ui.is_item_hovered());
-    let [x, y] = ui.item_rect_min();
-    let [right, bottom] = ui.item_rect_max();
-    let dl = paint();
-    let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
-    let number = if mixed { "Mixed".into() } else { hint_number(*v, bar.decimals, bar.unit) };
-    let w = ui.calc_text_size(&number)[0];
-    dl.add_text([(x + (right - x - w) * 0.5).round(), text_top(ui, y, bottom - y)], ink(TEXT), number);
-    if !mixed {
-        let end = x + 1.0 + (right - x - 2.0) * bar_fraction(*v, bar.lo, bar.hi);
-        dl.add_rect([x + 1.0, bottom - 3.0], [end, bottom - 1.0], ink(fill)).rounding(pill_r(2.0)).filled(true).build();
-    }
-    if hovered {
-        ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-    }
-    if active {
-        focus_ring(ui);
-    }
-    changed
-}
-
 /// [`value_bar`] whose number is `shown`, for a value the bar moves through
 /// a scale (a distance dragged as its power of ten, shown in km).
 pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
@@ -6721,16 +6665,6 @@ mod visual_tool_tests {
         assert_eq!(value_track_end(0.0, 60.0, 40.0), 30.0);
     }
 
-    #[test]
-    fn the_sky_runs_night_dawn_noon_dusk_night() {
-        assert_eq!(sky::at(0.0), sky::NIGHT);
-        assert_eq!(sky::at(0.25), sky::DAWN);
-        assert_eq!(sky::at(0.5), sky::NOON);
-        assert_eq!(sky::at(0.75), sky::DUSK);
-        assert_eq!(sky::at(1.0), sky::NIGHT);
-        assert!(sky::sun_height(0.5) > 0.99 && sky::sun_height(0.0) < -0.99);
-        assert!(sky::sun_height(0.25).abs() < 1e-3);
-    }
 }
 
 /// A gold skull's tier colour (Game setup's skull cards).
