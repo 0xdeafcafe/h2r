@@ -384,6 +384,27 @@ fn controller_stays(app: &App) -> Option<String> {
     crate::pads::shared(app).is_none().then(|| "Play the level in ick and choose the Free cam first".to_owned())
 }
 
+fn take_over(_: &App) -> Action {
+    Action::TakeOver(None)
+}
+
+/// Why there is nobody to be and nothing to get into.
+fn nobody(app: &App) -> Option<String> {
+    use crate::play::possession::{off, picked};
+    off(app).or_else(|| picked(app).is_none().then(|| "Pick a vehicle or a character, or look at one".to_owned()))
+}
+
+fn give_back(_: &App) -> Action {
+    Action::GiveBack
+}
+
+/// Why there is no way back: the player is themselves, on foot or in what
+/// they got into with the game's own key.
+fn own_body(app: &App) -> Option<String> {
+    let own = || app.pairing.possession.label().is_none().then(|| "You are in your own body".to_owned());
+    crate::play::possession::off(app).or_else(own)
+}
+
 fn rebuild(_: &App) -> Action {
     Action::RebuildGame
 }
@@ -530,6 +551,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("resume", M::Game, "Run", i::PLAY, "Resume", "Let the paused game run again", R::Window(W::Resume)),
     def("step", M::Game, "Run", i::SKIP_FORWARD, "Step", "Run the paused game a few ticks", R::Window(W::Step)),
     def("hand-controller", M::Game, "Run", i::GAMEPAD, "Hand over the controller", "To the game you play, or back to the Free cam", R::Act(hand_over_controller)).when(controller_stays),
+    def("take-over", M::Game, "Run", i::USERS, "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
+    def("give-back", M::Game, "Run", i::UNDO, "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
     def("rebuild-game", M::Game, "Run", i::COG, "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
     def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),

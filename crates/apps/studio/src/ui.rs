@@ -1894,13 +1894,9 @@ impl Studio {
                 let _popups = theme::popup_padding(ui);
                 ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
                 let map_visible = map_is_visible(app);
-                let has_run = app.session.map_name().is_some();
-                self.play.preview_header(ui, app);
-                // The document tab already names the World. Use the space
-                // left by this map's actual run commands, including Setup.
+                self.play.prepare_world(app);
                 let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
-                let end = if has_run { ui.item_rect_max()[0] } else { ui.cursor_screen_pos()[0] };
-                let picker = toolbar::picker_budget(ui, right - end);
+                let picker = toolbar::picker_budget(ui, right - ui.cursor_screen_pos()[0]);
                 let narrow = picker.is_none();
                 if narrow {
                     // What More asked for last frame: its lists open here.
@@ -1922,9 +1918,6 @@ impl Studio {
                 }
                 let maps = app.session.is_open() || app.loaded_halo1().is_some();
                 if let Some(label_width) = picker.filter(|_| maps) {
-                    if has_run {
-                        controls::strip_rule(ui);
-                    }
                     if tips::told_key(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
@@ -1950,7 +1943,7 @@ impl Studio {
                     let _off = theme::off(ui, why);
                     // A very small manual split may need a second line.
                     // Keep its inset and the transform group intact.
-                    if has_run || (maps && !narrow) {
+                    if maps && !narrow {
                         if ui.item_rect_max()[0] + controls::menu_width(ui, "More") <= right {
                             ui.same_line();
                         } else {

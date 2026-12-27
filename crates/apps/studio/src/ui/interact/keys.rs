@@ -63,6 +63,7 @@ pub(crate) fn key_of(name: &str) -> Option<Key> {
         "F2" => Key::F2,
         "F5" => Key::F5,
         "F6" => Key::F6,
+        "F7" => Key::F7,
         "F8" => Key::F8,
         "F9" => Key::F9,
         "F11" => Key::F11,

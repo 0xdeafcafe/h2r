@@ -17,6 +17,7 @@ use crate::app::world::GameAt;
 use crate::app::{Action, App, crumbs, frame as chain, tags_side};
 use crate::play::Play;
 use crate::play::mode::Mode;
+use crate::play::possession::{self, Op};
 use crate::play::{Apply, pair::Request};
 use crate::theme;
 use crate::ui::frame::Rect;
@@ -185,7 +186,8 @@ impl Studio {
     }
 
     /// Play and the other ways to start, what it is played as, then Pause,
-    /// Stop, Restart and the build of the game's own source.
+    /// Stop, Restart, who you are in it and the build of the game's own
+    /// source.
     fn game(&mut self, ui: &Ui, app: &mut App, setup: f32, actions: &mut Vec<Action>) {
         let d = catalogue::get("play");
         let why = catalogue::off(app, d);
@@ -215,6 +217,8 @@ impl Studio {
         if Tool::new("bar-restart", Icon::Repeat, "Restart the game", "Stops the game and starts it again on this level").off(off).show(ui) {
             self.restart_game();
         }
+        bar::next(ui);
+        self.body(ui, app, actions);
         // None where the running game is no build of a source here.
         for offer in rebuild::offers(app) {
             let builds = offer.id == "rebuild-game";
@@ -224,6 +228,29 @@ impl Studio {
                 rebuild::press(app, &mut self.rebuild, offer.id);
             }
         }
+    }
+
+    /// Who you are in the running level: the vehicles and the characters
+    /// near you to get into or take over, what one can do, and the way back.
+    fn body(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
+        let state = &app.pairing.possession;
+        let (seated, name) = (state.seated(), state.label().map(str::to_owned));
+        let words = match &name {
+            None => "Get in or take over".to_owned(),
+            Some(name) if seated => format!("You are in: {name}"),
+            Some(name) => format!("You are: {name}"),
+        };
+        let does = "Lists the vehicles and characters near you, to drive one or be one. Escape gives it back";
+        let off = possession::off(app);
+        let hit = Tool::new("bar-possess", if seated { Icon::Vehicle } else { Icon::Players }, &words, does)
+            .switch(name.is_some())
+            .more()
+            .off(off.as_deref())
+            .answer(ui);
+        if hit.is_some() && !app.pairing.possession.busy() {
+            crate::ui::play::possession::send(app, Op::Refresh);
+        }
+        button::fly_out(ui, "bar-possess", hit.is_some(), || crate::ui::play::possession::rows(ui, app, actions));
     }
 
     /// Beside Play once a sound was saved: the game is silent, and the way

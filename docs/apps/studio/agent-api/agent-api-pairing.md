@@ -161,19 +161,25 @@ One game session per Studio instance, launched or connected locally or through a
   `step` as `action`. Step accepts 1 to 600 `ticks` (default 1).
   It returns `via` as `cinematic.step` in Studio's held game or
   `session.step` for a game paused through the session.
-- **Possession.** `game.possession {"op":"refresh"}` requests the live
+- **Get in or take over**
+  ([editor-play.md](../editor-play.md#get-in-or-take-over)).
+  `game.possession {"op":"refresh"}` requests the live
   actor list from Studio’s own game. `{"op":"status"}` reads the last
   result without contacting the game. Each call returns
-  `{busy, error, snapshot}`. Wait for `busy: false` and check `error`
+  `{busy, error, snapshot, vehicle}`. Wait for `busy: false` and check `error`
   before using the snapshot, which is null before a successful refresh.
+  `vehicle` is the `{unit, name}` of the one the player was put in, or null.
 - The snapshot holds `unit.targets` from the
   [game](../../../extensions/agent/agent-api-input.md#unit-possess-and-capture).
   Each entry in `targets` has an eight-digit hex `unit`, `name`, `team`,
   `distance` in world units and `abilities`. The snapshot’s `possessed`
   names the player and original and current units, or is null.
-- `{"op":"possess","unit":"abcd1234"}` takes a listed actor.
+- `{"op":"possess","unit":"abcd1234"}` takes any live character of the
+  level, and puts the player in the driver's seat of a vehicle. The handle is
+  a listed one, or an object's of the shown level.
   `{"op":"ability","id":"…"}` uses an id from the snapshot’s current
-  `abilities` list. `{"op":"release"}` returns to the original body.
+  `abilities` list. `{"op":"release"}` gets everybody out of the vehicle, or
+  returns to the original body.
   A successful action refreshes the snapshot. Edit permits reads.
   Actions require Play in a writable solo session. Resume with
   `game.mode {"mode":"play"}` before acting.

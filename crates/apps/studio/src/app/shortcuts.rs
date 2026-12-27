@@ -246,7 +246,7 @@ impl Context {
 pub struct Chord {
     /// The key's name: a letter, a digit, `Enter`, `Delete`, `Backspace`,
     /// `Escape`, `Tab`, `Space`, `Home`, `End`, `Left`, `Right`, `Up`, `Down`,
-    /// `PageUp`, `PageDown`, `F2`, `F5`, `F6`, `F11`, `F12`, or one of
+    /// `PageUp`, `PageDown`, `F1`, `F2`, `F5` to `F9`, `F11`, `F12`, or one of
     /// `/ . ; [ ] = -`.
     pub key: &'static str,
     pub cmd: bool,
@@ -969,7 +969,10 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("C"), X::Console, "Copy the selection"),
     panel(cmd("V"), X::Console, "Paste"),
     // The Game panel.
-    panel(key("Escape"), X::Game, "Give the keyboard and mouse back"),
+    panel(key("Escape"), X::Game, "Give back what you got into or took over, then the keyboard and mouse"),
+    panel(key("F7"), X::Game, "What who you took over can do: the first thing"),
+    panel(key("F8"), X::Game, "What who you took over can do: the second"),
+    panel(key("F9"), X::Game, "What who you took over can do: the third"),
 ];
 
 /// A row of [`all`]: the table's, or one of the mesh keymap's.

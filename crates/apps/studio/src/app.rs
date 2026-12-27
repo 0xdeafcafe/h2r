@@ -537,6 +537,12 @@ pub enum Action {
     /// Hand the controller to the game that is played under the Free cam, or
     /// back to the camera (`crate::pads::Hands`).
     HandOverController,
+    /// Get in a live vehicle of the running level, or take a character over
+    /// (`play::possession`): the object handle, or with none what is picked,
+    /// else what the player looks at. It comes with the keys.
+    TakeOver(Option<u32>),
+    /// Out of the vehicle, or back to the player's own body.
+    GiveBack,
     /// File > New scenario: build a starter map of the kind, called `title`,
     /// in the background, and open it (docs/apps/studio/editor.md, "New maps").
     NewMap {
@@ -2416,6 +2422,18 @@ impl App {
                 }
             }
             Action::HandOverController => self.pairing.hands.hand_over(),
+            Action::TakeOver(unit) => {
+                // Its picture is the World's, or the Game window's.
+                let shown = if self.front_page() == shell::Page::World || self.game_window.popped() { Ok(()) } else { self.open_page("world") };
+                if let Err(why) = shown.and_then(|()| crate::play::possession::take_over(self, unit)) {
+                    self.error(why);
+                }
+            }
+            Action::GiveBack => {
+                if let Err(why) = crate::play::possession::request(self, crate::play::possession::Op::Release) {
+                    self.error(why);
+                }
+            }
             Action::RebuildGame => {
                 let done = if self.rebuild.busy() { self.rebuild.cancel() } else { self.start_rebuild(rebuild::Part::Game, None, false, true) };
                 if let Err(why) = done {

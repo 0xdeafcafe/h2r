@@ -982,7 +982,7 @@ flowchart LR
 | Player | controller 0, signed in before Create (`editor_bots::profile`) with the profile UI's own calls: its last profile, else the first saved profile in the data dir, else a new saved profile named "Studio". The session seats it beside the bots, the round starts with one local player and N phantoms, and the Player camera and Studio's input drive it |
 | Later | `bots.add` and `bots.remove` change a running game's bots ([agent-api-sim.md](../../extensions/agent/agent-api-sim.md#seating-bots)) |
 
-The **Launch round** dialog and the Game panel's **Bots** section pick the
+The toolbar's **Played as** list and the Game panel's **Bots** section pick the
 count (None, 1 to 15) and the difficulty, each from a list, and
 `game.start {bots, bot_difficulty}` sets the same choice (`Play::bots`).
 Every later start passes it (`Launch::bots`) until it is changed, a Forge
@@ -1002,7 +1002,7 @@ Forge document edit ──► the document's op ──► forge.propose {op} ─
 
 | Part | What |
 |---|---|
-| Start | **Start in Forge** in the Forge variant window, **Forge** in the Launch round dialog (both `Request::StartOwnForge`) or `game.start {forge: true}`: the own-game launch with `Launch::forge` (`--forge`) |
+| Start | **Start in Forge** in the Forge variant window, **Launch in Forge** in the list of the toolbar's Play (both `Request::StartOwnForge`) or `game.start {forge: true}`: the own-game launch with `Launch::forge` (`--forge`) |
 | Variant | the open Forge document, when its map is the level's, is written as `forge.h2mapvariant` in the launch scratch and passed as `--map-variant`; another map's is left out and the log says so ([forge-editing.md](../../extensions/forge/forge-editing.md#starting-in-forge)) |
 | Edits | **Place** (an add op: palette index and position), **Move** (an entry op setting the position; the position box in the window while the game is in Forge) and **Delete** (an entry op removing the entry) append one op each to the document and send that op as `forge.propose`. A base entry is named with its print, from the document's own entry ops or the game's `forge.things` |
 | List | each `forge.propose` answer, accepted or refused, asks `forge.things` again; the window's line shows its things and how many the session changes (`LiveThings`). A refusal's sentence stays under it |
@@ -1277,7 +1277,10 @@ Input goes to a launched game only, and only while the panel holds it.
 
 - A click on the picture while the camera is Spartan (which has no pose
   to edit from), or **Take control** in the popped-out Game window,
-  captures the keyboard, the mouse and the gamepad. Escape, a lost
+  captures the keyboard, the mouse and the gamepad. So does getting in a
+  vehicle or taking a character over
+  ([editor-play.md](editor-play.md#get-in-or-take-over)): Escape gives that
+  back first. Escape, a lost
   focus, a hidden panel and a lost game release. While captured, Studio's
   shortcuts are off (`Studio::shortcuts` returns at once) and the Camera
   menu's Play row is disabled.
@@ -1324,13 +1327,18 @@ Input goes to a launched game only, and only while the panel holds it.
   is forgotten when the camera changes. The card at the picture's bottom right
   says who has it, and `game.status` reports it as `controller`.
 
+  While the game is played with the input captured there is nobody to hand it
+  to, and Start takes over the vehicle or the character the player looks at,
+  and gives it back
+  ([editor-play.md](editor-play.md#get-in-or-take-over)).
+
   Studio tells the game with `editor.controller`
   ([agent-api-edit.md](../../extensions/agent/agent-api-edit.md#editor-a-paired-editor)),
   once a second while the camera has it (`Play::drive_hands`). Whoever it goes
   to starts with all of it let go (`input::LetGo`): a stick held at the
   hand-over stays held in neither. A game that refuses keeps it.
-- Escape is Studio's: it releases and never reaches the game's pad, where
-  it would be Start.
+- Escape is Studio's: it gives back what was taken over, else releases, and
+  never reaches the game's pad, where it would be Start.
 - A connected game takes no input from Studio. A user who wants to
   drive it uses its window.
 

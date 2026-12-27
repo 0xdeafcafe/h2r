@@ -1,168 +1,133 @@
-//! The World menu and the shortcuts shared by docked and separate game views.
+//! Who you are in the running level: the list behind the Play bar's tool,
+//! and the keys that count while the game has the keyboard
+//! (docs/apps/studio/editor-play.md, "Get in or take over").
 use dear_imgui_rs::{Key, Ui};
 
 use crate::App;
-use crate::play::possession::{Op, request};
-use crate::theme::{self, icon};
-use crate::ui::controls::{self, MenuItem};
-use crate::ui::kit::tips;
+use crate::app::Action;
+use crate::play::possession::{self, Near, Op, request};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::tips::Bound;
 
-const KEYS: [Key; 4] = [Key::F6, Key::F7, Key::F8, Key::F9];
+/// The keys of [`possession::POWERS`], and their rows in the shortcut table.
+const KEYS: [(Key, &str); 3] = [
+    (Key::F7, "What who you took over can do: the first thing"),
+    (Key::F8, "What who you took over can do: the second"),
+    (Key::F9, "What who you took over can do: the third"),
+];
+/// How many of a kind are listed, the nearest first.
+const SHOWN: usize = 8;
+/// Metres to a world unit.
+const METRES: f32 = 3.048;
 
-fn send(app: &mut App, op: Op) {
+pub(in crate::ui) fn send(app: &mut App, op: Op) {
     if let Err(why) = request(app, op) {
         app.error(why);
     }
 }
 
 /// Only called with keyboard capture and focus. The ordinary input map
-/// doesn't send these keys to the game. Escape still frees the mouse.
+/// doesn't send these keys to the game.
 pub(in crate::ui) fn shortcuts(ui: &Ui, app: &mut App) {
     let state = &app.pairing.possession;
-    if state.busy() || state.held().is_none() || ui.io().want_text_input() {
+    if state.busy() || state.seated() || state.held().is_none() || ui.io().want_text_input() {
         return;
     }
-    let pressed = |key| ui.is_key_pressed_with_repeat(key, false);
-    if pressed(Key::F10) {
-        send(app, Op::Release);
-    } else if let Some(snapshot) = &state.snapshot
-        && let Some(i) = KEYS.iter().position(|&key| pressed(key))
-        && let Some(ability) = snapshot.abilities.get(i)
-    {
-        let id = ability.id.clone();
+    let pressed = KEYS.iter().position(|(key, _)| ui.is_key_pressed_with_repeat(*key, false));
+    let ability = pressed.and_then(|i| state.snapshot.as_ref()?.abilities.get(i)).map(|ability| ability.id.clone());
+    if let Some(id) = ability {
         send(app, Op::Ability(id));
     }
 }
 
-pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
+/// The Play bar's list: what you are and can do, and the way back, then the
+/// vehicles and the characters near you.
+pub(in crate::ui) fn rows(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let state = &app.pairing.possession;
-    let label = state
-        .label()
-        .map_or_else(|| "Possess".to_owned(), |name| theme::fit_middle(ui, name, 112.0));
-    ui.same_line();
-    let Some(_popup) = controls::menu(
-        ui,
-        &label,
-        "world-possess",
-        "Control a live actor, use its abilities or return to your body",
-    ) else {
-        return;
-    };
-    if ui.is_window_appearing() && !app.pairing.possession.busy() {
-        send(app, Op::Refresh);
-    }
-    let state = &app.pairing.possession;
-    let width = (ui.main_viewport().work_size()[0] - 56.0).clamp(144.0, 360.0);
-    let busy = state.busy();
-    let off = if busy {
-        Some("Waiting for the game")
-    } else if !playing {
-        Some("Resume Play first (F6)")
-    } else {
-        None
-    };
-    let mut choice = None;
-    if let Some(why) = &state.error {
-        ui.text_colored(theme::WARN, theme::fit_middle(ui, why, width));
-        tips::says(ui, why);
-    }
+    let wait = state.busy().then_some("Asking the game who is near");
+    let mut asked = None;
     if let Some(name) = state.label() {
-        theme::section(ui, theme::fit_middle(ui, &format!("Controlling {name}"), width - 10.0));
-        if let Some(snapshot) = &state.snapshot {
-            for (i, ability) in snapshot.abilities.iter().enumerate() {
-                let shortcut = if i < KEYS.len() {
-                    format!("F{}", i + 6)
-                } else {
-                    String::new()
-                };
-                let item = MenuItem::new((), format!("power-{i}"), icon::ZAP, &ability.label, "")
-                    .shortcut(shortcut)
-                    .off(off);
-                if controls::rich_row(ui, &item, width) {
-                    choice = Some(Op::Ability(ability.id.clone()));
-                }
+        menu::group(ui, &if state.seated() { format!("You are in: {name}") } else { format!("You are: {name}") });
+        let abilities = state.snapshot.iter().flat_map(|s| &s.abilities).filter(|_| !state.seated());
+        for (i, ability) in abilities.enumerate() {
+            let key = KEYS.get(i).map_or(Bound::None, |(_, row)| Bound::Panel(row));
+            let id = format!("power-{}", ability.id);
+            if MenuRow::new(&id, &ability.label).does("Does it now").icon(Icon::Event).key(key).off(wait).show(ui) {
+                asked = Some(Op::Ability(ability.id.clone()));
             }
         }
-        let release = MenuItem::new((), "return-player", icon::UNDO, "Return to player", "")
-            .shortcut("F10")
-            .off(off);
-        if controls::rich_row(ui, &release, width) {
-            choice = Some(Op::Release);
+        let (words, does) = back_words(state.seated());
+        if MenuRow::new("possess-back", words).does(does).icon(Icon::Back).key(Bound::Own("Escape")).off(wait).show(ui) {
+            actions.push(Action::GiveBack);
         }
-        ui.separator();
+        menu::rule(ui);
     }
-    if tips::told(ui, controls::action_off(ui, "Refresh", "refresh-actors", busy.then_some("Reading live actors")), "Reads which units the running game has again") {
-        choice = Some(Op::Refresh);
+    let near = possession::near(app);
+    for (vehicle, words, icon) in [(true, "Get in", Icon::Vehicle), (false, "Take over", Icon::Players)] {
+        let of: Vec<&Near> = near.iter().filter(|n| n.body.vehicle == vehicle).take(SHOWN).collect();
+        menu::group(ui, words);
+        if of.is_empty() {
+            let (none, why) = if vehicle { ("No vehicle is near", "The level has none now") } else { ("Nobody is near", "Nobody else is on foot and alive now") };
+            MenuRow::new(if vehicle { "possess-no-vehicle" } else { "possess-nobody" }, none).off(Some(wait.unwrap_or(why))).show(ui);
+        }
+        for n in of {
+            let id = format!("possess-{:08x}", n.body.unit);
+            if MenuRow::new(&id, &named(n)).does(&does(n)).icon(icon).mark(n.picked).off(wait).show(ui) {
+                actions.push(Action::TakeOver(Some(n.body.unit)));
+            }
+        }
     }
-    ui.same_line();
-    ui.text_disabled(if busy {
-        "Reading live actors…"
-    } else if playing {
-        "Live actors"
-    } else {
-        "Resume Play to take control (F6)"
-    });
-    if let Some(snapshot) = &state.snapshot {
-        let selected = crate::play::select::selected_object(app);
-        let mut rows: Vec<_> = snapshot
-            .targets
-            .iter()
-            .filter(|t| state.held().is_none_or(|held| held.unit != t.unit))
-            .collect();
-        let picked = |unit: &str| selected.is_some() && selected == u32::from_str_radix(unit, 16).ok();
-        if selected.is_some() {
-            rows.sort_by_key(|t| !picked(&t.unit));
-        }
-        if rows.is_empty() && !busy {
-            ui.text_disabled("No other live actors nearby");
-        }
-        theme::bounded_list(
-            ui,
-            "##possess-units",
-            width,
-            theme::MENU_ROW_H,
-            rows.len(),
-            7,
-            || {
-                for t in rows {
-                    let details = t
-                        .abilities
-                        .iter()
-                        .map(|a| a.label.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" · ");
-                    let focus = picked(&t.unit);
-                    let title = if focus {
-                        format!("{} · Selected", t.name)
-                    } else {
-                        t.name.clone()
-                    };
-                    let note = if details.is_empty() {
-                        format!("Team {} · {}", t.team, t.unit)
-                    } else {
-                        format!("Team {} · {details}", t.team)
-                    };
-                    let row = MenuItem::new(
-                        (),
-                        format!("actor-{}", t.unit),
-                        if focus { icon::CROSSHAIR } else { icon::USERS },
-                        title,
-                        note,
-                    )
-                    .shortcut(format!("{:.1} wu", t.distance));
-                    // Keep distance and abilities legible while browsing in Edit.
-                    let _disabled = theme::off(ui, off);
-                    if controls::rich_row(ui, &row, width - 16.0) && off.is_none() {
-                        choice = Some(Op::Possess(t.unit.clone()));
-                    }
-                }
-            },
-        );
-    }
-    if let Some(op) = choice {
-        if op != Op::Refresh {
-            ui.close_current_popup();
-        }
+    if let Some(op) = asked {
         send(app, op);
+    }
+}
+
+/// The way back's words, and what it does.
+pub(in crate::ui) fn back_words(seated: bool) -> (&'static str, &'static str) {
+    if seated {
+        ("Get out", "Everybody in it gets out, and you go on on foot")
+    } else {
+        ("Back to your own body", "You go on where you stood. They go on by themselves")
+    }
+}
+
+/// Its name and how far it is.
+fn named(n: &Near) -> String {
+    format!("{}, {:.0} m", n.body.name, n.away * METRES)
+}
+
+fn does(n: &Near) -> String {
+    match (n.body.vehicle, n.powers.is_empty()) {
+        (true, _) => "Puts you at the wheel of it, wherever it is".to_owned(),
+        (false, true) => "You are them until you press Escape".to_owned(),
+        (false, false) => format!("You are them until you press Escape. They can: {}", n.powers.join(", ")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::app::shortcuts;
+    use crate::play::possession::{Body, POWERS};
+
+    /// Each key is the one the hint under the picture names, and pauses or
+    /// folds nothing.
+    #[test]
+    fn the_keys_are_the_hints_and_nothing_elses() {
+        for ((_, row), key) in KEYS.iter().zip(POWERS) {
+            assert_eq!(Bound::Panel(row).chord(), key);
+            let all = shortcuts::all();
+            let elsewhere = |r: &&shortcuts::Row| r.context == shortcuts::Context::Global && r.chord.label() == key;
+            assert_eq!(all.iter().filter(elsewhere).count(), 0, "{key}");
+        }
+    }
+
+    #[test]
+    fn a_row_says_who_and_how_far() {
+        let body = Body { unit: 1, vehicle: false, name: "Elite".into() };
+        let near = Near { body, away: 10.0, picked: false, powers: vec!["Cloak".into(), "Leap".into()] };
+        assert_eq!(named(&near), "Elite, 30 m");
+        assert_eq!(does(&near), "You are them until you press Escape. They can: Cloak, Leap");
     }
 }

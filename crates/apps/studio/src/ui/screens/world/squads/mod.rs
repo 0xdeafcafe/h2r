@@ -287,6 +287,10 @@ impl Squads {
         let game = live.is_shown().then(|| live.snapshot());
         let mut search = std::mem::take(&mut cx.app.encounters.search);
         let mut acts = Vec::new();
+        #[cfg(feature = "native")]
+        let take_off = crate::play::possession::off(cx.app);
+        #[cfg(feature = "native")]
+        let mut take = None;
         if let Some(state) = readable(cx.app) {
             let mut shown = Shown {
                 ui: cx.ui,
@@ -300,8 +304,20 @@ impl Squads {
                 search: &mut search,
                 focused: cx.focused,
                 acts: &mut acts,
+                #[cfg(feature = "native")]
+                take_off: take_off.as_deref(),
+                #[cfg(feature = "native")]
+                take: None,
             };
             self.list.show(&mut shown, cx.room);
+            #[cfg(feature = "native")]
+            {
+                take = shown.take;
+            }
+        }
+        #[cfg(feature = "native")]
+        if take.is_some() {
+            cx.actions.push(Action::TakeOver(take));
         }
         cx.app.encounters.search = search;
         cx.actions.extend(acts.into_iter().map(Action::Encounter));
