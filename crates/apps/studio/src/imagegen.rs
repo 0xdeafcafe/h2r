@@ -146,6 +146,8 @@ impl Stop {
 pub trait ImageSource: Send + Sync {
     /// The source's short name: `codex`, `fake`.
     fn name(&self) -> &'static str;
+    /// Estimated cost of one request when the source has a price.
+    fn picture_cost(&self) -> Option<f64> { None }
     /// Makes one picture. Blocks for as long as the generator takes; a
     /// job calls it on a thread of its own.
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError>;
@@ -223,13 +225,14 @@ pub struct Reference {
 #[derive(Clone, Debug, PartialEq)]
 pub enum RefOrigin {
     File,
+    Picked,
     Map { bitmap: String, image: usize },
 }
 
 impl Reference {
     pub fn json(&self) -> Value {
         match &self.origin {
-            RefOrigin::File => json!({"path": self.path.display().to_string(), "origin": "file"}),
+            RefOrigin::File | RefOrigin::Picked => json!({"path": self.path.display().to_string(), "origin": "file"}),
             RefOrigin::Map { bitmap, image } => json!({
                 "path": self.path.display().to_string(),
                 "origin": "map",
@@ -290,7 +293,7 @@ pub fn compose_prompt(spec: &Spec) -> String {
         }
         return out;
     }
-    match spec.references.len() {
+    match spec.references.iter().filter(|r| r.origin != RefOrigin::Picked).count() {
         0 => {}
         1 => out.push_str(
             "\n\nThe attached image is a style reference: match its art style, palette, line weight, lighting and framing, so the new image sits beside it as one set. Do not copy its subject.",
@@ -299,7 +302,7 @@ pub fn compose_prompt(spec: &Spec) -> String {
             "\n\nThe {n} attached images are style references: match their art style, palette, line weight, lighting and framing, so the new image sits beside them as one set. Do not copy their subjects."
         )),
     }
-    if let Some((w, h)) = spec.target() {
+    if let Some((w, h)) = spec.target() && !spec.references.iter().any(|r| r.origin == RefOrigin::Picked) {
         out.push_str(&format!(
             "\n\nIt is shown at {w} by {h} pixels: keep the shapes bold and readable at that size, centred, filling the frame with a small margin."
         ));
@@ -540,6 +543,10 @@ impl ImageGen {
 
     pub fn set_root(&mut self, root: PathBuf) {
         self.root = root;
+    }
+
+    pub fn picture_cost(&self) -> Option<f64> {
+        self.source.picture_cost()
     }
 
     pub fn source_name(&self) -> &'static str {

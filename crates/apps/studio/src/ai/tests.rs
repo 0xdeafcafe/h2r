@@ -188,7 +188,7 @@ fn a_failure_is_named_and_leaves_no_entry() {
 }
 
 #[test]
-fn disc_pixels_may_go_to_the_cloud_and_nothing_else_of_the_disc() {
+fn automation_never_sends_disc_inputs() {
     let t = Temp::new("policy");
     let h = hub(&t);
     h.add_provider(Arc::new(FakeProvider::new("cloud", Privacy::Cloud)));
@@ -205,20 +205,14 @@ fn disc_pixels_may_go_to_the_cloud_and_nothing_else_of_the_disc() {
 
     let mut pixels = Request::new(Kind::Image, "cloud", "restyle");
     pixels.inputs.push(input(&png, Media::Pixels));
-    let id = h.submit(pixels, false).unwrap();
-    assert!(h.wait(id, WAIT));
-    let rec = &h.job(id).unwrap().provenance.unwrap()["inputs"][0];
-    assert_eq!(rec["origin"], "disc");
-    assert_eq!(rec["sha256"], cache::sha256_hex(b"png"));
+    assert_eq!(h.submit(pixels, false).unwrap_err().code(), "ai.disc_upload");
 
     let mut audio = Request::new(Kind::Sfx, "cloud", "match");
     audio.inputs.push(input(&wav, Media::Audio));
     let e = h.submit(audio.clone(), false).unwrap_err();
     assert_eq!(e.code(), "ai.disc_upload");
-    // The same request on a local provider is allowed.
     audio.provider = "local".into();
-    let id = h.submit(audio, false).unwrap();
-    assert!(h.wait(id, WAIT));
+    assert_eq!(h.submit(audio, false).unwrap_err().code(), "ai.disc_upload");
 
     // A cloned voice never leaves the machine, whatever its inputs.
     let mut voice = Request::new(Kind::Speech, "cloud", "line");

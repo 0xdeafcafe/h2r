@@ -2354,6 +2354,7 @@ impl App {
             rgba = resample(&rgba, w, h, ow, oh).map_err(|e| e.to_string())?;
         }
         let png = encode_png(ow, oh, &rgba).map_err(|e| e.to_string())?;
+        let png = ::content::disc_mark::seal_png(&png).ok_or("The picture could not be marked")?;
         Ok((png, [ow, oh]))
     }
 

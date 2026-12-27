@@ -1,48 +1,33 @@
-//! The policy gate (decision D4c): disc pixels and renders may go to a
-//! cloud provider; nothing else of the disc may, and a cloned voice never
-//! leaves the machine. A local provider is never refused, except that a
-//! job steered by a reference brief takes no disc input at all, to any
-//! provider (docs/apps/studio/visual-bible.md, "For AI asset tools").
+//! Automation cannot send a protected picture. The Make page handles a
+//! person's explicit send. Cloned voices are local to the machine.
 
 use super::AiError;
 use super::provider::{Media, Origin, Privacy, Request};
+use crate::asset_maker::references::{self, Send};
 
-/// `Err(DiscUpload)` when `req` would send something that must stay here
-/// to a provider of class `privacy`, or names a brief and has an input of
-/// origin disc.
 pub fn check(req: &Request, privacy: Privacy) -> Result<(), AiError> {
-    if req.brief.is_some()
-        && let Some(input) = req.inputs.iter().find(|i| i.origin == Origin::Disc)
-    {
-        return Err(AiError::DiscUpload(format!(
-            "{} is from the disc: a job with a reference brief takes pictures of ours only",
-            input.path.display()
-        )));
-    }
-    if privacy == Privacy::Local {
-        return Ok(());
-    }
-    if req.voice_clone {
+    if privacy == Privacy::Cloud && req.voice_clone {
         return Err(AiError::DiscUpload(format!(
             "a cloned voice stays on this machine: {} is a cloud provider",
             req.provider
         )));
     }
     for input in &req.inputs {
-        if input.origin != Origin::Disc {
-            continue;
-        }
-        match input.media {
-            Media::Pixels => {}
-            Media::Audio | Media::Other => {
-                return Err(AiError::DiscUpload(format!(
-                    "{} is disc {} and stays on this machine: {} is a cloud provider",
-                    input.path.display(),
-                    input.media.name(),
-                    req.provider
-                )));
-            }
-        }
+        let marked = std::fs::File::open(&input.path)
+            .and_then(content::disc_mark::read_holds)
+            .unwrap_or(false);
+        let origin = if input.origin == Origin::Disc || marked {
+            references::Origin::Disc
+        } else {
+            references::Origin::Own
+        };
+        let media = if input.media == Media::Pixels {
+            references::Media::Picture
+        } else {
+            references::Media::Other
+        };
+        references::access(origin, &[], media, Send::Api)
+            .map_err(|why| AiError::DiscUpload(format!("{}: {why}", input.path.display())))?;
     }
     Ok(())
 }

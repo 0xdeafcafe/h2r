@@ -105,6 +105,7 @@ fn thumb(app: &mut App, p: &P) -> Reply {
             std::fs::create_dir_all(dir)
                 .map_err(|e| err(code::FAILED, format!("{}: {e}", dir.display())))?;
         }
+        let bytes = content::disc_mark::seal_png(&bytes).ok_or_else(|| err(code::FAILED, "The picture could not be marked"))?;
         std::fs::write(&out, &bytes)
             .map_err(|e| err(code::FAILED, format!("{}: {e}", out.display())))?;
         return Ok(serde_json::json!({
