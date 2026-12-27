@@ -11,6 +11,7 @@
 //! sources/sounds/<leaf>/<leaf>-0.wav         permutation 0 (the raw patch's source)
 //! sources/sounds/<leaf>/<leaf>-0.sound.yaml  replace: true, edits, mouth, permutations
 //! sources/sounds/<leaf>/<leaf>-<i>.wav       permutation i (data items)
+//! sources/sounds/<leaf>/<leaf>-pitch<n>-<i>.wav  permutation i of the nth pitch range, from the second
 //! ```
 //!
 //! The replaced permutation is the imported file, kept whole, with a trim
@@ -19,8 +20,8 @@
 //! it), with their gain and skip fraction. A permutation with a mouth curve
 //! keeps it, whether the map or the package gave it one; a replaced one gets
 //! a new curve at its new length from `sound_edit::lipsync::auto`, and so
-//! does one that had none when the sound's class moves a mouth. A sound with more than one pitch range
-//! is refused by name: the builder writes one.
+//! does one that had none when the sound's class moves a mouth. Every pitch
+//! range of the sound is written, each with the pitches it plays.
 //!
 //! The replacement plays here at once ([`App::sound_replacement`]); a
 //! paired game hears it after the package builds (`game.preview` with
@@ -45,6 +46,9 @@ pub struct Replaced {
     pub patch: String,
     /// The files written into the package.
     pub files: Vec<String>,
+    /// The new permutation's own.
+    pub file: String,
+    /// Of every pitch range.
     pub permutations: usize,
     /// The new permutation's length, ms, after the trim.
     pub duration_ms: u64,
@@ -86,6 +90,17 @@ pub struct Placing {
     pub pitch_cents: Option<[i16; 2]>,
 }
 
+impl Placing {
+    /// It, with what it leaves out as `said` has it.
+    pub(super) fn over(self, said: Placing) -> Placing {
+        Placing {
+            class: self.class.or(said.class),
+            distance: self.distance.or(said.distance),
+            pitch_cents: self.pitch_cents.or(said.pitch_cents),
+        }
+    }
+}
+
 /// A take to put in a permutation's place.
 pub struct NewTake {
     pub wave: Wave,
@@ -108,13 +123,26 @@ fn stem_of(tag: &str, leaf: &str, patches: &[Patch]) -> String {
     format!("sources/sounds/{name}/{name}")
 }
 
+/// The file permutation `permutation` of pitch range `range` goes in, at
+/// `stem`.
+pub(super) fn take_file(stem: &str, range: usize, permutation: usize) -> String {
+    match range {
+        0 => format!("{stem}-{permutation}.wav"),
+        n => format!("{stem}-pitch{}-{permutation}.wav", n + 1),
+    }
+}
+
 /// The takes an earlier replacement wrote at `stem`, each its file's audio
 /// and its settings, and what it said of the sound; none when there is no
-/// whole one of `count` takes.
-fn written(dir: &Path, stem: &str, count: usize) -> Option<(Vec<(Wave, Permutation)>, Placing)> {
+/// whole one with a take for each of `ranges`, the pitch range of each.
+fn written(dir: &Path, stem: &str, ranges: &[usize]) -> Option<(Vec<(Wave, Permutation)>, Placing)> {
     let first = format!("{stem}-0.wav");
     let text = std::fs::read_to_string(dir.join(::workspace::import::sidecar_path(&first))).ok()?;
-    let doc = SoundDoc::from_yaml(&text).ok().filter(|d| d.replace && d.permutations.len() + 1 == count)?;
+    let doc = SoundDoc::from_yaml(&text).ok().filter(|d| d.replace)?;
+    let has = std::iter::once(0).chain(doc.permutations.iter().map(|p| p.range));
+    if !has.eq(ranges.iter().copied()) {
+        return None;
+    }
     let own = Permutation { edits: doc.edits, mouth: doc.mouth, ..Permutation::new(&first) };
     let takes = std::iter::once(own)
         .chain(doc.permutations)
@@ -171,26 +199,11 @@ impl App {
         end_ms: Option<f64>,
         package: Option<&str>,
     ) -> Result<Replaced, String> {
-        if range != 0 {
-            return Err(format!("range {range}: a replacement writes one pitch range, range 0"));
-        }
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let wave = Wave::from_audio(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
         let edits: Vec<Edit> = trim(start_ms, end_ms, wave.duration_ms() as f64)?.into_iter().collect();
-        self.sound_replace_with(id, permutation, NewTake { wave, edits, placing: None }, package)
+        self.sound_replace_with(id, range, permutation, NewTake { wave, edits, placing: None }, package)
             .map_err(|e| format!("{}: {e}", file.display()))
-    }
-
-    /// Why sound `id` can't be written over, with its takes when it can.
-    pub fn sound_takes(&mut self, id: TagId) -> Result<Vec<super::audition::PermInfo>, String> {
-        let info = self.sound_info(id).map_err(|e| e.to_string())?;
-        match info.ranges.as_slice() {
-            [one] => Ok(one.clone()),
-            more => Err(format!(
-                "this sound has {} pitch ranges: a replacement writes one, so only a sound of one range is replaced",
-                more.len()
-            )),
-        }
     }
 
     /// [`Self::sound_replace`] with audio that is in no file yet: a mix.
@@ -199,14 +212,28 @@ impl App {
     pub fn sound_replace_with(
         &mut self,
         id: TagId,
+        range: usize,
         permutation: usize,
         new: NewTake,
         package: Option<&str>,
     ) -> Result<Replaced, String> {
-        let perms = self.sound_takes(id)?;
-        if permutation >= perms.len() {
-            return Err(format!("permutation {permutation}: the sound has {}", perms.len()));
+        let info = self.sound_info(id).map_err(|e| e.to_string())?;
+        let takes = info.ranges.get(range).map(Vec::len).ok_or_else(|| format!("range {range}: the sound has {} pitch ranges", info.ranges.len()))?;
+        if permutation >= takes {
+            return Err(format!("permutation {permutation}: pitch range {range} of the sound has {takes}"));
         }
+        // Every take, range by range: its range, its place in it and what
+        // the map says of it.
+        let perms: Vec<_> = info
+            .ranges
+            .into_iter()
+            .enumerate()
+            .flat_map(|(r, takes)| takes.into_iter().enumerate().map(move |(i, perm)| (r, i, perm)))
+            .collect();
+        if perms.first().is_none_or(|(r, i, _)| (*r, *i) != (0, 0)) {
+            return Err("the sound's first pitch range has no takes, which a replacement cannot write".into());
+        }
+        let ranges: Vec<usize> = perms.iter().map(|(r, ..)| *r).collect();
         let tag = super::edit_lines::tag_ref(self.shown_tags(), id).ok_or("the sound has no path in this map")?;
         let path = tag.split_once(':').map_or(tag.as_str(), |(_, p)| p).to_owned();
         let leaf = path.rsplit('\\').next().unwrap_or(&path).to_owned();
@@ -219,25 +246,31 @@ impl App {
         .map_err(|e| e.to_string())?;
         let (pkg, dir) = self.package_dir_for(package)?;
         let stem = stem_of(&tag, &leaf, &self.patches_read(&pkg)?);
-        let (earlier, said) = written(&dir, &stem, perms.len()).unzip();
-        let class = new.placing.as_ref().or(said.as_ref()).and_then(|p| p.class.as_deref());
-        let speaks = match class {
+        let (earlier, said) = written(&dir, &stem, &ranges).unzip();
+        // The first take has the say of what the sound is. Another adds to it.
+        let placing = match (new.placing, said) {
+            (Some(new), Some(said)) if (range, permutation) != (0, 0) => new.over(said),
+            (new, said) => new.or(said).unwrap_or_default(),
+        };
+        let speaks = match placing.class.as_deref() {
             Some(class) => self.sound_class_speaks(::workspace::import::class_of(class)?),
             None => self.sound_speaks(id),
         };
         // Every take, the replaced one new.
         let mut takes = Vec::new();
         let mut mouth_ticks_new = None;
-        for (i, perm) in perms.iter().enumerate() {
-            let old_mouth = self.sound_mouth(id, 0, i).map_err(|e| e.to_string())?;
+        for (at, (r, i, perm)) in perms.iter().enumerate() {
+            let (r, i) = (*r, *i);
+            let old_mouth = self.sound_mouth(id, r, i).map_err(|e| e.to_string())?;
             let settings = |edits, mouth: Vec<u8>| Permutation {
                 gain_db: f64::from(perm.gain_db),
                 skip_fraction: f64::from(perm.skip_fraction),
                 edits,
                 mouth: mouth.into(),
-                ..Permutation::new(&format!("{stem}-{i}.wav"))
+                range: r,
+                ..Permutation::new(&take_file(&stem, r, i))
             };
-            takes.push(if i == permutation {
+            takes.push(if (r, i) == (range, permutation) {
                 let curve = match old_mouth.is_some() || speaks {
                     true => {
                         let ticks = mouth_ticks(trimmed.duration_ms()).max(1);
@@ -249,16 +282,15 @@ impl App {
                     false => Vec::new(),
                 };
                 (new.wave.clone(), settings(new.edits.clone(), curve))
-            } else if let Some(take) = earlier.as_ref().and_then(|e: &Vec<(Wave, Permutation)>| e.get(i)) {
+            } else if let Some(take) = earlier.as_ref().and_then(|e: &Vec<(Wave, Permutation)>| e.get(at)) {
                 take.clone()
             } else {
                 let clip = self
-                    .sound_clip(id, 0, i)
-                    .map_err(|e| format!("permutation {i} does not decode, so it cannot be kept: {e}"))?;
+                    .sound_clip(id, r, i)
+                    .map_err(|e| format!("permutation {i} of pitch range {r} does not decode, so it cannot be kept: {e}"))?;
                 (wave_of(&clip), settings(Vec::new(), old_mouth.map(|m| m.to_vec()).unwrap_or_default()))
             });
         }
-        let placing = new.placing.or(said).unwrap_or_default();
         let names: Vec<String> = takes.iter().map(|(_, p)| p.file.clone()).collect();
         let sidecar = ::workspace::import::sidecar_path(&names[0]);
         let own = &takes[0].1;
@@ -322,11 +354,12 @@ impl App {
         self.audition
             .music
             .replaced
-            .insert((key.0, key.1, 0, permutation), Arc::new(trimmed));
+            .insert((key.0, key.1, range, permutation), Arc::new(trimmed));
         Ok(Replaced {
             package: pkg,
             patch: made,
             files,
+            file: take_file(&stem, range, permutation),
             permutations: takes.len(),
             duration_ms,
             mouth_ticks: mouth_ticks_new,

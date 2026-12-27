@@ -195,8 +195,8 @@ Longer or shorter, Backwards and Take out noise go on a clip only.
 |---|---|
 | Sound | The game's sound, or looping sound, this is saved over. Dragged from the Library |
 | New sound | The path of one that is not in the level. With no path, Save calls it what its tab is |
-| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay |
-| Pitch range | Some sounds have other takes for other pitches. A sound with more than one is not saved over, and it says so |
+| Pitch range | Of a sound with other takes for other pitches: the takes that are saved over are of this one. Every range keeps the pitches it plays |
+| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay. A new sound that has been saved has **One more** |
 | Kind | What kind of sound it is, its class. The game sets how loud it is, what it turns down and how many play at once by it |
 | Full to | How near it is at its loudest |
 | Gone by | How far away it is silent |
@@ -223,7 +223,12 @@ A looping sound's parts are each saved so, as the finished takes of their own
 sounds, and its tracks are in `sources/music/<path>/track<n>-<take>.mix.yaml`,
 with `-alternate` after the track for that one.
 
-A new sound has the same three in `sounds/`, named after it. The saved tracks
+A take of a pitch range past the first is `<name>-pitch<n>-<take>`.
+
+A new sound has the same three in `sounds/`, named after it, and
+`<name>-<take>` for each take past its first. Its first take says what kind it
+is and how it is heard: another take adds to that, and changes only what it
+sets. The saved tracks
 open again with the sound. Nothing is saved until **Save**.
 
 ## States

@@ -247,6 +247,18 @@ fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
 }
 
 #[test]
+fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
+    page("sound-takes", |h, app, id| {
+        let take = "pane-sound-properties>###sound-into-take";
+        assert!(h.scene.find(take).is_err());
+        app.mix_save(id, None).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find(take).is_ok());
+        assert_eq!(app.mix_new_takes(id), 1);
+    });
+}
+
+#[test]
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });

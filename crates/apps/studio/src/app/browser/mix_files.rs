@@ -109,8 +109,13 @@ impl App {
     }
 
     /// No package keeps the document a take was made with.
-    pub(super) fn mix_saved(&self, _tag: &str, _permutation: usize) -> Option<PathBuf> {
+    pub(super) fn mix_saved(&self, _tag: &str, _range: usize, _permutation: usize) -> Option<PathBuf> {
         None
+    }
+
+    /// No package has a new sound to have takes.
+    pub fn mix_new_takes(&mut self, _id: u64) -> usize {
+        0
     }
 
     pub(super) fn loop_saved(&self, _target: &Target) -> Option<PathBuf> {

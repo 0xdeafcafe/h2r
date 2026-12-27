@@ -176,6 +176,9 @@ pub struct Mix {
     drawn: bool,
     /// The game's sound it goes into, by the map and path it was read for.
     own: Option<(String, Option<play::Own>)>,
+    /// How many takes the new sound has that it goes into, by the packages'
+    /// revision, the package and the sound's path.
+    takes: Option<((u64, String, String), usize)>,
 
     /// The stretch of time that is picked, on its tracks.
     pub stretch: Option<Selection>,
@@ -223,6 +226,7 @@ impl Mix {
             whole: None,
             drawn: true,
             own: None,
+            takes: None,
             stretch: None,
             picked: Vec::new(),
             lane: None,

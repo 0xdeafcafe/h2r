@@ -339,12 +339,91 @@ fn a_new_sound_is_one_of_the_package_and_a_bad_place_is_refused() {
     assert_eq!(app.doc_title(Doc::Sound(id)), "door-slam");
     let wav = saved.path.to_string_lossy().replace(".mix.yaml", ".wav");
     assert_eq!(Wave::from_wav(&std::fs::read(wav).unwrap()).unwrap().frames(), 2205);
-    // Its second take is nowhere to go, and a game's own sound needs its level.
-    for target in [Target { permutation: 1, ..Target::new(r"sounds\door-slam") }, Target::new(r"sound\weapons\rifle")] {
+    // A third take before the second is nowhere to go, a new sound has one
+    // pitch range, and a game's own sound needs its level.
+    let own = Target::new(r"sounds\door-slam");
+    for target in [Target { permutation: 2, ..own.clone() }, Target { range: 1, ..own }, Target::new(r"sound\weapons\rifle")] {
         edit(&mut app, id, Edit::Target(Some(target)));
         assert!(app.mix_save(id, None).is_err());
         assert!(app.doc_dirty(Doc::Sound(id)));
     }
+}
+
+#[test]
+fn a_new_sound_is_given_more_takes_and_each_is_saved_by_itself() {
+    let t = Temp::new("more-takes");
+    let mut app = app_with(&t);
+    let to = |app: &mut App, permutation: usize, class: Option<&str>, frames: usize| {
+        let path = file(&t, "a.wav", 1000, frames);
+        let id = open(app, &path);
+        let class = class.map(str::to_owned);
+        edit(app, id, Edit::Target(Some(Target { permutation, class, ..Target::new(r"sounds\knock") })));
+        (id, app.mix_save(id, None))
+    };
+    let (id, first) = to(&mut app, 0, Some("ambient_machinery"), 300);
+    let first = first.unwrap().path;
+    assert_eq!(app.mix_new_takes(id), 1);
+    let (other, second) = to(&mut app, 1, None, 500);
+    let second = second.unwrap().path;
+    assert_eq!((app.mix_new_takes(id), app.mix_new_takes(other)), (2, 2), "the first tab knows of it too");
+
+    let wav = |path: &std::path::Path| Wave::from_wav(&std::fs::read(path.to_string_lossy().replace(".mix.yaml", ".wav")).unwrap()).unwrap().frames();
+    let doc = || SoundDoc::from_yaml(&std::fs::read_to_string(first.to_string_lossy().replace(".mix.yaml", ".sound.yaml")).unwrap()).unwrap();
+    assert_eq!((wav(&first), wav(&second)), (300, 500));
+    let stem = first.file_name().unwrap().to_string_lossy().replace(".mix.yaml", "");
+    let files: Vec<String> = doc().permutations.into_iter().map(|p| p.file).collect();
+    assert_eq!(files, [format!("sounds/{stem}-1.wav")]);
+    assert_eq!(doc().class.as_deref(), Some("ambient_machinery"), "the second take left it alone");
+
+    // Each again: the other is as it was, and the document of it opens.
+    assert!(to(&mut app, 1, None, 700).1.is_ok());
+    assert!(to(&mut app, 0, None, 900).1.is_ok());
+    assert_eq!((wav(&first), wav(&second), doc().permutations.len()), (900, 700, 1));
+    assert_eq!(doc().class, None, "the first take says what the sound is");
+    assert!(app.mix_open(&second).is_ok());
+}
+
+/// [`sound_map`] with a second pitch range, of the one take the first has.
+fn two_ranges() -> Vec<u8> {
+    let mut b = sound_map();
+    let g = META_FILE + 0x1200;
+    // Moved to where there is room for two of them, with their count.
+    b.copy_within(g + 0x58..g + 0x64, g + 0x180);
+    b.copy_within(g + 0x58..g + 0x64, g + 0x18c);
+    b[g + 4 * 8] = 2;
+    let at = u32::from_le_bytes(b[g + 4 * 8 + 4..g + 4 * 8 + 8].try_into().unwrap()) + 0x180 - 0x58;
+    b[g + 4 * 8 + 4..g + 4 * 8 + 8].copy_from_slice(&at.to_le_bytes());
+    b[META_FILE + 0x1100 + 0xa] = 2;
+    b
+}
+
+#[test]
+fn a_take_of_another_pitch_range_is_saved_over_and_the_rest_stay() {
+    let t = Temp::new("ranges");
+    let mut app = app_on(&t, two_ranges());
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
+    let save = |app: &mut App, range: usize, frames: u64| {
+        let id = app.mix_open_sound(tag, range, 0).unwrap();
+        app.mix_finish(id).unwrap();
+        let end = mix(app, id).end();
+        stretch(app, id, frames, end);
+        edit(app, id, Edit::Remove { on: None, ripple: Ripple::Tracks });
+        app.mix_save(id, None).unwrap().path
+    };
+    let high = save(&mut app, 1, 700);
+    assert!(high.ends_with("sources/sounds/blaster/blaster-pitch2-0.mix.yaml"), "{}", high.display());
+    let frames = |name: &str| Wave::from_wav(&std::fs::read(high.with_file_name(name)).unwrap()).unwrap().frames();
+    assert_eq!((frames("blaster-0.wav"), frames("blaster-pitch2-0.wav")), (38_400, 700));
+    save(&mut app, 0, 500);
+    assert_eq!((frames("blaster-0.wav"), frames("blaster-pitch2-0.wav")), (500, 700));
+    let doc = std::fs::read_to_string(high.with_file_name("blaster-0.sound.yaml")).unwrap();
+    let doc = SoundDoc::from_yaml(&doc).unwrap();
+    assert_eq!(doc.permutations.iter().map(|p| p.range).collect::<Vec<_>>(), [1]);
+
+    let id = app.mix_open_sound(tag, 0, 0).unwrap();
+    edit(&mut app, id, Edit::Target(Some(Target { range: 2, ..Target::new(SND) })));
+    let why = app.mix_save(id, None).unwrap_err();
+    assert!(why.contains("2 pitch ranges"), "{why}");
 }
 
 #[test]

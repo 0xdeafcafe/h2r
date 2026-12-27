@@ -39,6 +39,9 @@ use crate::ui::shell::Cx;
 /// path of its own, and without one.
 #[cfg(feature = "native")]
 const SAVED: [&str; 2] = ["Saved as a new sound of the package", "Save makes a new sound of it, called what its tab is"];
+/// Said of a new sound that has been saved before: this take is one it has,
+/// or one more.
+const AGAIN: [&str; 2] = ["This take of it is saved over, the others stay", "Saved as one more take of it"];
 #[cfg(not(feature = "native"))]
 const SAVED: [&str; 2] = ["Save downloads it as a WAV. h2studio puts it in the game"; 2];
 
@@ -284,6 +287,45 @@ fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: &SoundInfo) {
     }
 }
 
+/// Which pitch range of the game's sound it goes into, of one that has
+/// several.
+fn pitch(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: &SoundInfo) {
+    let ranges = own.ranges.len();
+    if ranges < 2 {
+        return;
+    }
+    let words: Vec<String> = (0..ranges)
+        .map(|n| match own.range_names.get(n).cloned().flatten() {
+            Some(name) => format!("{} of {ranges}, {name}", n + 1),
+            None => format!("{} of {ranges}", n + 1),
+        })
+        .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let tip = Tip::new("Pitch range", "This sound has other takes for other pitches. The game picks the ones for how high it plays it");
+    if let Some(range) = land::one_of(cx.ui, "sound-into-range", tip, &words, now.range.min(ranges - 1)) {
+        // The other range has its own takes.
+        ask(cx, id, Edit::Target(Some(Target { range, permutation: 0, ..now.clone() })));
+    }
+}
+
+/// Which take of a new sound it is, once the sound has been saved, and one
+/// more. Whether it has been.
+fn new_take(cx: &mut Cx<'_, '_>, id: u64, now: &Target) -> bool {
+    let takes = cx.app.mix_new_takes(id);
+    if takes == 0 {
+        return false;
+    }
+    let mut words: Vec<String> = (1..=takes).map(|n| format!("{n} of {takes}")).collect();
+    words.push("One more".to_owned());
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays");
+    if let Some(permutation) = land::one_of(cx.ui, "sound-into-take", tip, &words, now.permutation.min(takes)) {
+        ask(cx, id, Edit::Target(Some(Target { permutation, ..now.clone() })));
+    }
+    land::say(cx.ui, Level::Info, AGAIN[usize::from(now.permutation >= takes)]);
+    true
+}
+
 /// What the path of a tag dropped on the sound's own is: a sound, or the
 /// first thing that a looping one plays round and round.
 fn dropped(cx: &Cx<'_, '_>, path: &str) -> Target {
@@ -527,22 +569,20 @@ impl Side {
         }
         let Some(own) = own else {
             self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
-            land::say(ui, Level::Info, SAVED[usize::from(now.is_none())]);
+            let again = now.as_ref().is_some_and(|now| new_take(cx, id, now));
+            if !again {
+                land::say(ui, Level::Info, SAVED[usize::from(now.is_none())]);
+            }
             if let Some(now) = &now {
                 self.kind(cx, id, now, None, held);
             }
             return;
         };
         let Some(now) = now else { return };
-        let ranges = own.info.ranges.len();
-        if ranges > 1 {
-            said(ui, "sound-into-range", Tip::new("Pitch range", "Some sounds have other takes for other pitches"), &format!("{} of {ranges}", now.range + 1));
-        }
         if cfg!(not(feature = "native")) {
             land::say(ui, Level::Info, SAVED[0]);
-        } else if ranges > 1 {
-            land::say(ui, Level::Warning, "A sound with more than one pitch range is not saved over");
         }
+        pitch(cx, id, &now, &own.info);
         take(cx, id, &now, &own.info);
         self.kind(cx, id, &now, Some(&own.info), held);
     }

@@ -895,8 +895,9 @@ changes it. After an error the set is partly changed and is dropped.
   the nearest of 22,050, 32,000 and 44,100 Hz that is not below it,
   encoded as Xbox ADPCM (`audio::adpcm::encode`, whole 64-frame blocks, the
   last padded with its final frame), cut into `CHUNK_LEN` chunks that join
-  the map as raw resources, and given one pitch range of one permutation
-  in the map's `ugh!`. The gestalt is read from the set (or started
+  the map as raw resources, and given one pitch range in the map's
+  `ugh!`, of one permutation for the WAV and one for each of the
+  `permutations` of its sidecar. The gestalt is read from the set (or started
   empty), extended and written back in its own slot, so the rows of every
   sound already in it, and the raw its chunks name, stay as they were; the
   report lists it as changed, or as added when the build made it. The

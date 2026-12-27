@@ -126,7 +126,7 @@ impl App {
             self.show_mix(open);
             return Ok(open);
         }
-        if let Some(saved) = self.mix_saved(&whole, permutation) {
+        if let Some(saved) = self.mix_saved(&whole, range, permutation) {
             return self.mix_open(&saved);
         }
         let clip = self.sound_clip(tag, range, permutation).map_err(|e| e.to_string())?;

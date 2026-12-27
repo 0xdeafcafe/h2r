@@ -140,7 +140,7 @@ fn a_target_is_set_a_part_at_a_time_and_the_sound_is_saved_there() {
     let (api, app) = (&mut api, &mut app);
     assert_eq!(code_of(api.call(app, m::MIX_TARGET, json!({"class": "ui"}))), code::INVALID_PARAMS, "it goes into none yet");
     let v = call(api, app, m::MIX_TARGET, json!({"tag": "snd!:sounds\\hum", "distance": [2, 30]}));
-    assert_eq!((&v["in_level"], &v["reach"]), (&json!(false), &json!([2.0, 30.0])));
+    assert_eq!((&v["in_level"], &v["takes"], &v["reach"]), (&json!(false), &json!(0), &json!([2.0, 30.0])));
     let v = call(api, app, m::MIX_TARGET, json!({"class": "ambient_machinery"}));
     assert_eq!((&v["target"]["class"], &v["target"]["distance"]), (&json!("ambient_machinery"), &json!([2.0, 30.0])));
     let v = call(api, app, m::MIX_PLAY, json!({"from": 0, "to": 1000, "away": 16}));

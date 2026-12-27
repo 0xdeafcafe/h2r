@@ -759,7 +759,7 @@ exists.
 | Redraw a curve at its length | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | never by itself: a curve in a shared cache is redrawn as the next row says |
 | Give a curve to a permutation that has none, or redraw one in a shared cache | a `.mouth.yaml` and a `raw` patch in the package that is saved to, on Save; the level's build writes it ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) | the game would not play it, or the build could not write it: [lips.md](lips.md#a-line-without-a-mouth) lists them |
 | Change a curve's length | not written | always: it is as long as its sound |
-| The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | the sound has more than one pitch range; another permutation does not decode here |
+| The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | another permutation does not decode here |
 
 A curve's length follows the sound's length, so a redraw never needs
 another length.
@@ -824,6 +824,7 @@ package
   sources/sounds/<leaf>/<leaf>-0.wav         permutation 0: the raw patch's source
   sources/sounds/<leaf>/<leaf>-0.sound.yaml  replace: true, trim, mouth, permutations (a data item)
   sources/sounds/<leaf>/<leaf>-<i>.wav       permutation i (data items)
+  sources/sounds/<leaf>/<leaf>-pitch<n>-<i>.wav  permutation i of the nth pitch range, from the second
   patches.yaml                               raw: snd!:<path>, source permutation 0
 ```
 
@@ -849,8 +850,11 @@ package
   scale, except what the sidecar's `class:`, `distance:` and `pitch_cents:`
   say. A sound another package already overrides, or a path the map
   does not have, is refused by name.
-- A sound with more than one pitch range is refused: the builder writes
-  one range.
+- Every pitch range is written, each with its permutations (`range:` of a
+  sidecar's permutation) and the name and pitches it had. The sound keeps its
+  promotion and custom playback. A hand-written sidecar that leaves out the
+  last ranges takes them from the sound, and its promotion with them, since a
+  promotion counts the ranges.
 
 Changing takes clears the replacement message and waveform selection.
 **Play replacement** hears the trimmed file here at once (`sound.play`
