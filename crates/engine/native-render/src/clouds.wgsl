@@ -122,8 +122,8 @@ struct PaintStats {
 // cloud takes longer steps. EMPTY_RUN fine steps without cloud go back to
 // coarse ones.
 const COARSE: f32 = 3.0;
-const MAX_STEPS: i32 = 192;
-const DT_GROWTH: f32 = 0.01;
+const MAX_STEPS: i32 = 128;
+const DT_GROWTH: f32 = 0.02;
 const EMPTY_RUN: i32 = 6;
 // A sample's footprint is the march texel's cone at its distance, or
 // FOOT_STEP of the step if that is longer: the volumes' mip levels follow
@@ -137,11 +137,11 @@ const CLEAR_STRIDE: f32 = 2.0;
 // thickness along the sun, whose elevation's sine counts as LIGHT_LOW at
 // least. The first FINE_LIGHT take the detail itself; from OWN_WEATHER on
 // they read the weather where they are, not the point's own.
-const LIGHT_STEPS: i32 = 6;
-const LIGHT_GROWTH: f32 = 1.8;
+const LIGHT_STEPS: i32 = 4;
+const LIGHT_GROWTH: f32 = 2.4;
 const LIGHT_LOW: f32 = 0.35;
-const FINE_LIGHT: i32 = 2;
-const OWN_WEATHER: i32 = 4;
+const FINE_LIGHT: i32 = 1;
+const OWN_WEATHER: i32 = 3;
 // Octaves of the multiple-scattering approximation (Wrenninge; Hillaire,
 // "Physically based sky, atmosphere and cloud rendering in Frostbite"):
 // each octave's extinction and phase eccentricity are the last's times
@@ -150,6 +150,10 @@ const OWN_WEATHER: i32 = 4;
 const MS_OCTAVES: i32 = 4;
 const MS_ATTEN: f32 = 0.4;
 const MS_ECC: f32 = 0.5;
+// The last octave is the light spread out through the body: it falls as
+// 1 / (1 + DEEP_LOSS d), not e^-d, from DEEP_SHARE at the lit face.
+const DEEP_SHARE: f32 = 2.6;
+const DEEP_LOSS: f32 = 0.16;
 // The phase's two Henyey-Greenstein lobes: a narrow forward one (the
 // silver lining and the glow round the sun) of eccentricity G_FORWARD, of
 // the item's `silver` weight (`cp.light2.w`), and a broad back one of
@@ -157,7 +161,7 @@ const MS_ECC: f32 = 0.5;
 const G_FORWARD: f32 = 0.85;
 const G_BACK: f32 = -0.25;
 // The exposure of the cloud's light before it is stored: `1 - e^(-k x)`.
-const EXPOSURE: f32 = 0.9;
+const EXPOSURE: f32 = 1.6;
 // The stored colour's luma is held under a cap: TONE_CAP times the painted
 // sky's luma behind the cloud, or TONE_FLOOR times the sky cube's peak
 // luma if that is more. Where a cloud lit from every side (`white_of`)
@@ -165,14 +169,14 @@ const EXPOSURE: f32 = 0.9;
 // keeps its contrast under a dim sky; what is brighter still (the silver
 // lining) rolls off from TONE_KNEE of the cap. A lit top may stand out of
 // the sky behind it, never glare against it.
-const TONE_CAP: f32 = 2.2;
-const TONE_FLOOR: f32 = 0.8;
-const TONE_KNEE: f32 = 0.75;
+const TONE_CAP: f32 = 3.0;
+const TONE_FLOOR: f32 = 1.0;
+const TONE_KNEE: f32 = 0.85;
 // The most of a far cloud the haze takes, and the share of the march's
 // reach at which it has taken 63% of that: that share of its colour goes
 // to the sky cube's along the ray, and of its cover to the painted sky.
 const HAZE: f32 = 0.9;
-const HAZE_REACH: f32 = 0.6;
+const HAZE_REACH: f32 = 0.4;
 // The coverage ends with distance: full to COVER_FADE_START of the march's
 // reach (world units across the ground from the eye), none from
 // COVER_FADE_END, so a deck breaks up into scattered clouds and stops
@@ -185,6 +189,11 @@ const SKY_LEVEL: f32 = 2.0;
 // The lit share (a point's light over the light it would get with no cloud
 // round it) at which the painted ramp starts up from its shadow tone; a
 // share of 1 is the lit tone.
+// The least cover of a closed deck: where its field has a hole it is thin.
+const DECK_THIN: f32 = 0.64;
+// How far the weather's broad field gathers the towers: lone cells in its
+// clear parts go.
+const GATHER: f32 = 0.6;
 const RAMP_LOW: f32 = 0.35;
 // The detail's erosion at the item's `detail` 1: how far into the cloud
 // the detail's pattern can cut.
@@ -195,7 +204,7 @@ const DETAIL_GAIN: f32 = 1.5;
 // of a tile times the item's `curl`.
 const LARGE: f32 = 0.23;
 const LARGE_OFFSET: vec3f = vec3f(0.37, 0.71, 0.13);
-const LARGE_LOW: f32 = 0.55;
+const LARGE_LOW: f32 = 0.75;
 const LARGE_HIGH: f32 = 1.2;
 const SHAPE_CURL: f32 = 0.1;
 // Beyond DETAIL_REACH of the march's reach the detail is its mean (no
@@ -214,6 +223,11 @@ const AMBIENT_PROBE: f32 = 0.4;
 const SKY_ATTEN: f32 = 0.22;
 const SKY_FLOOR: f32 = 0.18;
 const OWN_BASE: f32 = 0.6;
+// The painted sky as light is bluer than daylight on a cloud: the share of
+// its hue kept where it is cold and where it glows warm, and of its light.
+const SKY_HUE_COLD: f32 = 0.5;
+const SKY_HUE_WARM: f32 = 0.85;
+const SKY_SHARE: f32 = 0.75;
 // The sky's light on a cloud is LOCAL_SKY of the sky cube's own light
 // about the cloud (the cube at LOCAL_LEVEL, 2 texels a face, along the ray
 // lifted LOCAL_UP towards the zenith) and the rest the upper hemisphere's
@@ -315,7 +329,8 @@ fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32) -> f
     var b = 1.0;
     var k = 1.0;
     for (var i = 0; i < MS_OCTAVES; i++) {
-        sum += b * beer(a * d) * phase_k(cos_sun, k, forward) * select(1.0, single, i == 0);
+        let through = select(beer(a * d), DEEP_SHARE / (1.0 + DEEP_LOSS * d), i == MS_OCTAVES - 1);
+        sum += b * through * phase_k(cos_sun, k, forward) * select(1.0, single, i == 0);
         a *= MS_ATTEN;
         b *= multi;
         k *= MS_ECC;
@@ -389,7 +404,7 @@ fn white_of(sun: f32, open_sky: f32, multi: f32) -> f32 {
     var octaves = 0.0;
     var b = 1.0;
     for (var i = 0; i < MS_OCTAVES; i++) {
-        octaves += b;
+        octaves += b * select(1.0, DEEP_SHARE, i == MS_OCTAVES - 1);
         b *= multi;
     }
     return 1.0 - exp(-EXPOSURE * max(sun * octaves + open_sky, 0.0));
@@ -463,13 +478,20 @@ fn local_light(mean: vec3f, near_sky: vec3f, share: f32) -> vec3f {
 // zenith, blurred to LOCAL_LEVEL), the rest the upper hemisphere's mean,
 // so a cloud by the painted glow is lit by the glow and one across the
 // sky by the sky there; the item's `ambient` with no cube.
+// Light `c` with part of its hue gone, its luma kept.
+fn whitened(c: vec3f) -> vec3f {
+    let l = luma_of(c);
+    let warm = smoothstep(0.0, 0.4, (c.r - c.b) / max(l, 1e-4));
+    return mix(vec3f(l), c, mix(SKY_HUE_COLD, SKY_HUE_WARM, warm));
+}
+
 fn sky_light_at(dir: vec3f) -> vec3f {
     if !sky_valid() {
         return cp.ambient.rgb;
     }
     let at = normalize(vec3f(dir.xy, max(dir.z, 0.0) + LOCAL_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), LOCAL_LEVEL).rgb;
-    return local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * cp.light3.x;
+    return whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY)) * cp.light3.x * SKY_SHARE;
 }
 
 // The light from below on a cloud seen along `dir` (the bounce's): the sky
@@ -485,7 +507,7 @@ fn ground_light_at(dir: vec3f) -> vec3f {
     let low = length(dir.xy);
     let at = normalize(vec3f(dir.xy / max(low, 1e-3), GROUND_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), GROUND_LEVEL).rgb;
-    return local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * cp.light3.x;
+    return whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low)) * cp.light3.x * SKY_SHARE;
 }
 
 // The haze's colour along `dir` (a display value): the painted sky there,
@@ -498,7 +520,7 @@ fn haze_colour(dir: vec3f) -> vec3f {
 // `kind` (0 stratus, 0.5 cumulus, 1 cumulonimbus) and the weather map's
 // height `height`.
 fn cloud_top(kind: f32, height: f32) -> f32 {
-    return clamp(mix(0.5, 1.0, kind) * mix(0.7, 1.0, height), 0.1, 1.0);
+    return clamp(mix(0.5, 1.0, kind) * mix(0.4, 0.95, height), 0.1, 1.0);
 }
 
 // A deck's top: 20% of the layer to all of it, by the square of the
@@ -515,26 +537,25 @@ fn cloud_kind(layer: f32, weather: f32) -> f32 {
 
 // The profile at layer height `h` (0 base, 1 top) under a cloud whose top
 // is `top`, by `style` and `flat` (1 in a deck): cumulus (0) is full
-// within 4% of the layer above the base (a flat base), wispy (1) and a
+// within 3% of the layer above the base (a flat base), wispy (1) and a
 // deck fade in over the lower 40% and 30% of their own cloud (a soft
 // base); then `1 - hn²` narrowing to nothing at the top, so above the
 // middle only the shape's billows reach, or for a deck `1 - hn^2.5`, full
 // further up (a sheet with a billowing top).
 fn height_gradient(h: f32, top: f32, style: f32, flat: f32) -> f32 {
     let hn = h / max(top, 1e-3);
-    let base = mix(mix(0.04, 0.4 * top, style), 0.3 * top, flat);
+    let base = mix(mix(0.03, 0.4 * top, style * style), 0.3 * top, flat);
     return smoothstep(0.0, base, h) * clamp(1.0 - pow(hn, mix(2.0, 2.5, flat)), 0.0, 1.0);
 }
 
 // The shape's low-frequency Perlin-Worley remapped by its Worley octaves
 // (weighted 0.45, 0.35, 0.2: the finer billows count), then stretched to
-// 0..1 from 0.65..0.95 for towers, so the billows (the Worley balls) stand
-// out, or from 0.5..0.95 for a deck (`flat` 1), a sheet whose lumps
+// 0..1 from 0.4..1 for towers, so lumps join into one heaped mass, or from 0.5..0.95 for a deck (`flat` 1), a sheet whose lumps
 // still read.
 fn base_shape(s: vec4f, flat: f32) -> f32 {
     let low = s.g * 0.45 + s.b * 0.35 + s.a * 0.2;
     let raw = clamp(remap(s.r, low - 1.0, 1.0, 0.0, 1.0), 0.0, 1.0);
-    return clamp(remap(raw, mix(0.65, 0.5, flat), 0.95, 0.0, 1.0), 0.0, 1.0);
+    return clamp(remap(raw, mix(0.4, 0.5, flat), mix(1.0, 0.95, flat), 0.0, 1.0), 0.0, 1.0);
 }
 
 // The cloud at a point from its shape texel: the coverage times the
@@ -555,16 +576,22 @@ fn large_scale(big: vec4f) -> f32 {
     return mix(LARGE_LOW, LARGE_HIGH, smoothstep(0.5, 0.9, big.r));
 }
 
-// The detail noise eroding a cloud `c` by `strength`, at its edges only
+// The mean of a noise's octaves over its whole range.
+fn stretched(x: f32) -> f32 {
+    return smoothstep(0.3, 0.7, x);
+}
+
+// The detail noise eroding a cloud `c` by `strength`, most at its edges
 // (a core of 1 keeps its shape), by the item's `style`: cumulus (0) by the
 // detail's billows, wispy at the base and billowy above (`hn`, the height in
 // its own cloud); wispy (1) by its fibres. It reaches far into the cloud
-// (`(1 - c)^0.35`), so a solid mass frays into strands at its rim.
+// (`(1 - c)^0.5`, never under 0.45), so a solid mass is heaped all over and
+// frays into strands at its rim.
 fn erode(c: f32, d: vec4f, hn: f32, strength: f32, style: f32) -> f32 {
-    let billow = d.r * 0.625 + d.g * 0.25 + d.b * 0.125;
-    let fibre = d.a * 0.5 + d.g * 0.3 + d.b * 0.2;
+    let billow = stretched(d.r * 0.42 + d.g * 0.34 + d.b * 0.24);
+    let fibre = stretched(d.a * 0.5 + d.g * 0.3 + d.b * 0.2);
     let m = mix(mix(billow, 1.0 - billow, clamp(hn * 4.0, 0.0, 1.0)), fibre, style);
-    let reach = pow(max(1.0 - c, 0.0), 0.35);
+    let reach = mix(0.45, 1.0, pow(max(1.0 - c, 0.0), 0.5));
     return clamp(remap(c, DETAIL_GAIN * m * strength * reach, 1.0, 0.0, 1.0), 0.0, 1.0);
 }
 
@@ -654,8 +681,8 @@ fn volume_share(up: f32) -> f32 {
 // its billows.
 const EDGE_REACH: f32 = 0.5;
 fn edge_erode(c: f32, e: vec4f, hn: f32, strength: f32) -> f32 {
-    let wisps = 1.0 - (e.r * 0.625 + e.g * 0.25 + e.b * 0.125);
-    let fibres = e.a * 0.5 + e.g * 0.3 + e.b * 0.2;
+    let wisps = 1.0 - stretched(e.r * 0.42 + e.g * 0.34 + e.b * 0.24);
+    let fibres = stretched(e.a * 0.5 + e.g * 0.3 + e.b * 0.2);
     let strands = mix(wisps, fibres, 0.4);
     let thin = pow(max(1.0 - c, 0.0), EDGE_REACH);
     let amount = strength * strands * thin * mix(1.0, 0.6, clamp(hn, 0.0, 1.0));
@@ -682,7 +709,8 @@ fn along_wind(xy: vec2f, by: f32) -> vec2f {
 // over `ramp`.
 fn coverage(layer: f32, weather: f32, ramp: f32) -> f32 {
     let lo = 1.0 - layer * 1.15;
-    return smoothstep(lo, lo + ramp, weather);
+    // The low end leaves only specks of the shape: it is clear.
+    return max(smoothstep(lo, lo + ramp, weather) - 0.2, 0.0) / 0.8;
 }
 
 // The decks' coverage, 0 to 1, from the weather's broad field (spread
@@ -705,14 +733,28 @@ fn sheet_coverage(layer: f32, weather: f32) -> f32 {
 // cover stands in for the sheets' broad field and the towers go, so the
 // painting places the cloud and the shape noise is its pattern, as a
 // painted layer's mask and tile.
+// The towers' field of a weather texel: its cells, gathered by the broad
+// field.
+fn gathered(w: vec4f) -> f32 {
+    return w.r + GATHER * (w.a - 0.5) + 0.06;
+}
+
+// How much of a closed, unpainted deck the layer is: an overcast, with a
+// body under its noise and no towers in it. 0 for a veil with gaps and for
+// a painted sky.
+fn closed_deck(layer: f32, deck: f32, k: f32) -> f32 {
+    return deck * smoothstep(0.75, 1.0, layer) * (1.0 - k);
+}
+
 fn masked_weather(layer: f32, deck: f32, kind: f32, w: vec4f, mask: vec2f) -> vec3f {
     let k = clamp(mask.y, 0.0, 1.0);
-    let towers = coverage(layer * (1.0 - 0.5 * deck), w.r, 0.3) * (1.0 - k);
-    let field = sheet_coverage(layer, w.a);
+    let shut = closed_deck(layer, deck, k);
+    let towers = coverage(layer * (1.0 - 0.5 * deck), gathered(w), 0.34) * (1.0 - k) * (1.0 - shut);
+    let field = max(sheet_coverage(layer, w.a), DECK_THIN * shut);
     let sheet = mix(field, mask.x, k);
     let cover = max(towers, mix(field * min(2.0 * deck, 1.0), mask.x, k));
     let flat = deck * (1.0 - smoothstep(-0.2, 0.2, towers - sheet));
-    let top = mix(cloud_top(cloud_kind(kind, w.g), w.b), deck_top(w.b), flat);
+    let top = mix(cloud_top(cloud_kind(kind, w.g), w.b), mix(deck_top(w.b), 0.55 + 0.45 * w.b, shut), flat);
     return vec3f(cover, top, flat);
 }
 
@@ -874,17 +916,72 @@ const FINE: i32 = 2;
 // FINE and the edge noise: the view's own samples.
 const EDGE_FINE: i32 = 3;
 
+// The most a cloud's own base stands over the layer's, a share of the layer.
+const BASES: f32 = 0.22;
+// The light left at a point the detail has cut down to, well inside the
+// uncut lump: a crevice.
+const CREVICE: f32 = 0.62;
+// Below BASE_SHARE of its own height a tower is about its slice there drawn
+// straight down, so the base cuts it wide and not to a point.
+const BASE_SHARE: f32 = 0.14;
+// A base hangs in lumps: HANG is the most the broad ones lift it, RAG the
+// small ones (shares of the cloud's height), FRAY what the detail eats of it.
+// A hollow between lumps keeps HOLLOW of the light.
+const HANG: f32 = 0.11;
+const RAG: f32 = 0.05;
+const FRAY: f32 = 0.55;
+const HOLLOW: f32 = 0.5;
+// How far the shape leans a tower's thin rim, so it is no upright wall.
+const LEAN: f32 = 0.9;
+// The sun's light over the sky's.
+const SUNLIT: f32 = 1.6;
+// A closed deck: its body under the noise, the light under its rolls and its
+// thin places, and how far its light is the sun's hue alone.
+const DECK_BODY: f32 = 0.65;
+const ROLL_DARK: f32 = 0.62;
+const ROLL_LIGHT: f32 = 1.3;
+const DECK_WHITE: f32 = 0.85;
+
+fn footed(hn: f32) -> f32 {
+    let d = hn - BASE_SHARE;
+    return 0.5 * (hn + BASE_SHARE + sqrt(d * d + 0.003));
+}
+
+// How far up its lumps a base is at a larger sample: 0 hangs lowest, 1 is a
+// hollow.
+fn hang(big: vec4f) -> f32 {
+    return smoothstep(0.35, 0.65, big.g * 0.3 + big.b * 0.4 + big.a * 0.3);
+}
+
+// How much of a closed deck this layer is.
+fn closed() -> f32 {
+    return closed_deck(cp.layer.z, cp.march.w, paint_weight());
+}
+
 // The larger sample a coarse step takes in place of a fetch: the most
 // coverage and no curl.
 const NO_LARGE: vec4f = vec4f(1.0, 0.5, 0.5, 0.5);
 
 // The weather at a point: its coverage, the cloud's top and how much of a
 // deck it is (`c`, `masked_weather`), and the density's scale there (`s`:
-// 1, or the painted mask's slant, `paint_slant`).
+// 1, or the painted mask's slant, `paint_slant`), and its own base over the
+// layer's (`base`, a share of the layer).
 struct Weather {
     c: vec3f,
     s: f32,
+    base: f32,
 };
+
+// The share of its top a cloud keeps under coverage `cover`: little cover
+// is a low cloud, not a thin tall one, so its rims round off.
+fn rim_top(cover: f32, flat: f32) -> f32 {
+    return mix(mix(0.3, 1.0, smoothstep(0.3, 1.0, cover)), 1.0, flat);
+}
+
+// How far a cloud's own base stands over the layer's, by the weather's type.
+fn base_of(kind: f32, flat: f32) -> f32 {
+    return BASES * smoothstep(0.35, 0.65, kind) * (1.0 - flat);
+}
 
 // The weather at world point `w` for a footprint of `foot` world units:
 // the procedural weather under the painted mask (`masked_weather`,
@@ -900,13 +997,14 @@ fn weather_at(w: vec3f, foot: f32) -> Weather {
         p = paint_at(w, foot);
     }
     if fade <= 0.0 || (k >= 1.0 && p.x <= 0.0) {
-        return Weather(vec3f(0.0, 1.0, 0.0), 1.0);
+        return Weather(vec3f(0.0, 1.0, 0.0), 1.0, 0.0);
     }
     let weather = textureSampleLevel(weather_tex, tile_smp, along_wind(w.xy + cp.wind.xy, cp.ray0.w) * cp.scale.z, 0.0);
     let c = masked_weather(cp.layer.z, cp.march.w, cp.sun_light.w, weather, vec2f(p.x, k));
-    let top = c.y * mix(1.0, paint_top(p.y, cp.paint_map.w), k);
+    let base = base_of(weather.g, c.z);
+    let top = min(c.y * rim_top(c.x, c.z), 1.0 - base) * mix(1.0, paint_top(p.y, cp.paint_map.w), k);
     let scale = select(1.0, mix(1.0, p.z, k), p.x > 0.0);
-    return Weather(vec3f(c.x * fade, top, c.z), scale);
+    return Weather(vec3f(c.x * fade, top, c.z), scale, base);
 }
 
 // World point `w` in the shape's tiles (in the wind's frame).
@@ -922,38 +1020,55 @@ fn large_at(w: vec3f, foot: f32) -> vec4f {
 }
 
 // The cloud at world point `w` (x) and the point's height in its own cloud
-// (y, 0 base, 1 top), under the weather `wc` (`weather_at`) and the larger
+// (y, 0 base, 1 top), with the uncut lump (z) and how deep in a hollow of
+// its base the point is (w), under the weather `wc` (`weather_at`) and the larger
 // shape sample `big` (`large_at`), built to `detail`, for a footprint of
 // `foot` world units (the volumes' mip levels); `near` is the detail's
 // share (0 beyond DETAIL_REACH of the reach: its mean, no fetch): the
 // shaped cloud (`shaped_cloud`) at the weather's density scale. Zero
 // outside the layer and in clear sky.
-fn cloud_in(w: vec3f, wc: Weather, big: vec4f, detail: i32, foot: f32, near: f32) -> vec2f {
-    let c = shaped_cloud(w, wc.c, big, detail, foot, near);
-    return vec2f(c.x * wc.s, c.y);
+fn cloud_in(w: vec3f, wc: Weather, big: vec4f, detail: i32, foot: f32, near: f32) -> vec4f {
+    let c = shaped_cloud(w - vec3f(0.0, 0.0, wc.base * (cp.layer.y - cp.layer.x)), wc.c, big, detail, foot, near);
+    return vec4f(c.x * wc.s, c.yzw);
 }
 
 // The cloud at world point `w` (`cloud_in`) under the weather `wc`
 // (coverage, top, deck): the shape noise cut by the coverage, eroded by
 // the detail.
-fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f32) -> vec2f {
-    let h = height_of(w.z);
+fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f32) -> vec4f {
+    let whole = height_of(w.z);
     let cover = wc.x;
-    let top = wc.y;
+    let shut_layer = closed();
+    // A veil with gaps keeps its even base.
+    let hangs = 1.0 - wc.z * (1.0 - shut_layer);
+    // A coarse step sees the lowest base there may be.
+    let hung = select(hang(big), 0.0, detail == SHAPE);
+    let lift = HANG * hangs * hung * wc.y;
+    let h = whole - lift;
+    let top = wc.y - lift;
     if cover <= 0.0 || h <= 0.0 || h >= top {
-        return vec2f(0.0);
+        return vec4f(0.0);
     }
     let hn = h / top;
-    let p = shape_pos(w);
+    let own = mix(footed(hn), hn, wc.z);
+    let p = shape_pos(vec3f(w.xy, cp.layer.x + (cp.layer.y - cp.layer.x) * top * own));
     let curl = vec3f(big.g - 0.5, big.b - 0.5, 0.0) * cp.eye.w * SHAPE_CURL;
     let shape_lod = lod_of(foot, cp.scale.x, f32(textureDimensions(shape_tex).x));
     let s = textureSampleLevel(shape_tex, tile_smp, p + curl, shape_lod);
-    let scaled = cover * large_scale(big);
-    let thin = thinned(scaled * height_gradient(h, top, cp.ray_y.w, wc.z), cp.shape2.z);
-    var c = shape_cloud(s, scaled, top, h, cp.ray_y.w, wc.z);
+    let rag = select(stretched(s.b * 0.55 + s.a * 0.45), 0.0, detail == SHAPE);
+    let hb = max(h - RAG * hangs * rag * top * (1.0 - hn), 0.0);
+    let hollow = (0.6 * hung + 0.4 * rag) * mix(1.0 - smoothstep(0.1, 0.5, hn), 1.0, wc.z);
+    let shut = shut_layer * wc.z * smoothstep(0.1, 0.7, cover - 0.45 * stretched(s.g * 0.6 + s.b * 0.4) * (1.0 - cover));
+    let lean = 1.0 - LEAN * stretched(s.g * 0.5 + s.b * 0.5) * (1.0 - cover) * (1.0 - wc.z);
+    let scaled = cover * lean * mix(large_scale(big), 1.0, shut);
+    let veil = mix(1.0, smoothstep(0.0, 0.9, cover) * mix(0.35, 1.0, shut), wc.z * shut_layer);
+    let thin = veil * thinned(scaled * height_gradient(hb, top, cp.ray_y.w, wc.z), cp.shape2.z);
+    var c = shape_cloud(s, scaled, top, hb, cp.ray_y.w, wc.z);
+    c = max(c, shut * DECK_BODY * (0.8 + 0.4 * s.g) * height_gradient(hb, top, cp.ray_y.w, wc.z));
     if detail == SHAPE || c <= 0.0 {
-        return vec2f(soften(c) * thin, hn);
+        return vec4f(soften(c) * thin, hn, c, hollow);
     }
+    let lump = c;
     var d = vec4f(0.5);
     if detail >= FINE && near > 0.0 {
         // The detail, drawn out along the wind by the item's `streak` and
@@ -967,7 +1082,11 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
     // SHADE: the detail's mean in place of its texel, so the light sees the
     // eroded cloud's extent and a rim the detail has thinned is lit through
     // (the silver lining), without a fetch.
-    c = erode(c, d, hn, cp.scale.w, cp.ray_y.w);
+    let fray = stretched(d.r * 0.4 + d.g * 0.35 + d.b * 0.25);
+    let low = 1.0 - smoothstep(0.05, 0.3, hn);
+    c = clamp(remap(c, FRAY * hangs * fray * low * (1.0 - 0.7 * wc.z), 1.0, 0.0, 1.0), 0.0, 1.0);
+    let pit = min(hollow + 0.5 * fray * low, 1.0);
+    c = erode(c, d, hn, cp.scale.w * (1.0 - 0.6 * shut), cp.ray_y.w);
     if detail == EDGE_FINE && near > 0.0 && c > 0.0 && cp.shape2.x > 0.0 {
         // The edge noise: the detail again at `cp.shape2.w` of its size,
         // drawn out and curled as the detail, eating the thin parts.
@@ -975,9 +1094,9 @@ fn shaped_cloud(w: vec3f, wc: vec3f, big: vec4f, detail: i32, foot: f32, near: f
         let pe = vec3f(along_wind(w.xy + cp.wind.xy * 2.0, cp.shape2.y), w.z) * inv + vec3f(d.g - 0.5, d.b - 0.5, 0.0) * 0.3 + EDGE_OFFSET;
         let edge_lod = lod_of(foot, inv, f32(textureDimensions(detail_tex).x));
         let e = mix(vec4f(0.5), textureSampleLevel(detail_tex, tile_smp, pe, edge_lod), near);
-        c = edge_erode(c, e, hn, cp.shape2.x * near);
+        c = edge_erode(c, e, hn, cp.shape2.x * near * (1.0 - 0.6 * shut));
     }
-    return vec2f(soften(c) * thin, hn);
+    return vec4f(soften(c) * thin, hn, lump, pit);
 }
 
 // How far the light march goes: the layer's thickness along a sun of
@@ -1106,6 +1225,8 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
     let open_sun = luma_of(sun_light) * sun_scatter(0.0, cos_sun, cp.light2.y, cp.light2.w, 1.0);
     let open_sky = luma_of(sky_lit);
     let ground_luma = luma_of(ground);
+    let overcast = closed();
+    let sun_hue = sqrt(hue_of(sun_light));
     let detail_reach = DETAIL_REACH * reach;
     var t = r.x + max(dt0, r.x * DT_GROWTH) * COARSE * dither(dir);
     var coarse = true;
@@ -1154,13 +1275,19 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let roof = 0.5 * (c.x + above) * rise * cp.layer.w;
             let lift = bounce(hl, cp.light2.z);
             let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * sky_occlusion(roof) + ground * lift;
-            let s = sun_light * sun + ambient;
+            // Towers are darker in the hollows of their base, a closed
+            // deck under its rolls.
+            let uneven = mix(1.0, HOLLOW, c.w * (1.0 - wc.c.z)) * mix(1.0, mix(ROLL_DARK, ROLL_LIGHT, c.w), overcast * wc.c.z);
+            let open = mix(1.0, CREVICE, smoothstep(0.15, 0.75, c.z) * (1.0 - wc.c.z));
+            let s = (SUNLIT * sun_light * sun + ambient) * open * uneven;
+            // What comes through an overcast is the sun's, spread out.
+            let shown = mix(s, luma_of(s) * sun_hue, DECK_WHITE * overcast * wc.c.z);
             let open_light = open_sun + open_sky + ground_luma * lift;
             // Never below the floor: a wisp stays see-through.
             let tr = max(exp(-sigma * dt * len), cp.march.y / trans);
             // Energy-conserving: what one step scatters, as the step's
             // own extinction lets it (albedo 1).
-            light += trans * s * (1.0 - tr);
+            light += trans * shown * (1.0 - tr);
             lit += trans * clamp(luma_of(s) / max(open_light, 1e-5), 0.0, 1.0) * (1.0 - tr);
             front += t * trans * (1.0 - tr);
             trans *= tr;

@@ -162,10 +162,11 @@ fn both_styles_leave_clear_sky_and_nothing_below_the_base() {
         // Below the base (and above the top) the densest weather, shape and
         // detail make no cloud.
         let layer = light::layer_of(&look);
-        let (w, s, d) = ([1.0, 1.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
-        assert!(light::cloud(w, s, 1.0, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
+        // (A cloud of type 0 stands on the layer's own base.)
+        let (w, s, d) = ([1.0, 0.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]);
+        assert!(light::cloud(w, s, s, Some(d), layer, 0.2).0 > 0.5, "{name}: inside the layer it is dense");
         for h in [-2.0, -0.01, 0.0, 1.0, 1.3] {
-            assert_eq!(light::cloud(w, s, 1.0, Some(d), layer, h).0, 0.0, "{name}: {h}");
+            assert_eq!(light::cloud(w, s, s, Some(d), layer, h).0, 0.0, "{name}: {h}");
         }
     }
 }

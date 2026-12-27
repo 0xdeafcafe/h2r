@@ -413,22 +413,27 @@ pub mod light {
     pub const MS_OCTAVES: u32 = 4;
     pub const MS_ATTEN: f32 = 0.4;
     pub const MS_ECC: f32 = 0.5;
+    /// The last octave, the light spread out through a body: what it is at
+    /// the lit face and how fast it falls, `1 / (1 + DEEP_LOSS d)`
+    /// (`DEEP_SHARE`, `DEEP_LOSS`).
+    pub const DEEP_SHARE: f32 = 2.6;
+    pub const DEEP_LOSS: f32 = 0.16;
     /// The phase's lobes' eccentricities (`G_FORWARD`, `G_BACK`); the
     /// forward one's weight is the item's `silver`.
     pub const G_FORWARD: f32 = 0.85;
     pub const G_BACK: f32 = -0.25;
     /// The exposure of the cloud's light (`EXPOSURE`).
-    pub const EXPOSURE: f32 = 0.9;
+    pub const EXPOSURE: f32 = 1.6;
     /// The stored colour's luma cap over the painted sky's luma behind the
     /// cloud, its least over the sky cube's peak luma, and the share of the
     /// cap it rolls off from (`TONE_CAP`, `TONE_FLOOR`, `TONE_KNEE`).
-    pub const TONE_CAP: f32 = 2.2;
-    pub const TONE_FLOOR: f32 = 0.8;
-    pub const TONE_KNEE: f32 = 0.75;
+    pub const TONE_CAP: f32 = 3.0;
+    pub const TONE_FLOOR: f32 = 1.0;
+    pub const TONE_KNEE: f32 = 0.85;
     /// The haze's most and its reach's share of the march's (`HAZE`,
     /// `HAZE_REACH`).
     pub const HAZE: f32 = 0.9;
-    pub const HAZE_REACH: f32 = 0.6;
+    pub const HAZE_REACH: f32 = 0.4;
     /// The shares of the march's reach, across the ground, from which the
     /// coverage fades and at which it is gone (`COVER_FADE_START`,
     /// `COVER_FADE_END`).
@@ -467,18 +472,18 @@ pub mod light {
     /// the detail itself and the first to read its own weather
     /// (`LIGHT_STEPS`, `LIGHT_GROWTH`, `LIGHT_LOW`, `FINE_LIGHT`,
     /// `OWN_WEATHER`).
-    pub const LIGHT_STEPS: i32 = 6;
-    pub const LIGHT_GROWTH: f32 = 1.8;
+    pub const LIGHT_STEPS: i32 = 4;
+    pub const LIGHT_GROWTH: f32 = 2.4;
     pub const LIGHT_LOW: f32 = 0.35;
-    pub const FINE_LIGHT: i32 = 2;
-    pub const OWN_WEATHER: i32 = 4;
+    pub const FINE_LIGHT: i32 = 1;
+    pub const OWN_WEATHER: i32 = 3;
     /// The larger shape sample: its frequency over the shape's, its offset
     /// in tiles, the coverage scale's range, and how far its Worley
     /// octaves curl the shape's lookup, in tiles at `curl` 1 (`LARGE`,
     /// `LARGE_OFFSET`, `LARGE_LOW`, `LARGE_HIGH`, `SHAPE_CURL`).
     pub const LARGE: f32 = 0.23;
     pub const LARGE_OFFSET: [f32; 3] = [0.37, 0.71, 0.13];
-    pub const LARGE_LOW: f32 = 0.55;
+    pub const LARGE_LOW: f32 = 0.75;
     pub const LARGE_HIGH: f32 = 1.2;
     pub const SHAPE_CURL: f32 = 0.1;
     /// The share of the march's reach past which the detail is its mean
@@ -494,6 +499,23 @@ pub mod light {
     pub const SKY_ATTEN: f32 = 0.22;
     pub const SKY_FLOOR: f32 = 0.18;
     pub const OWN_BASE: f32 = 0.6;
+    /// A closed deck's least cover, and how far the broad field gathers the
+    /// towers (`DECK_THIN`, `GATHER`).
+    pub const DECK_THIN: f32 = 0.64;
+    pub const GATHER: f32 = 0.6;
+    /// The most a cloud's own base stands over the layer's (`BASES`); the
+    /// share of its height below which a tower is its slice there drawn
+    /// down (`BASE_SHARE`); the most a base's broad lumps and its small ones
+    /// lift it and the detail eats of it (`HANG`, `RAG`, `FRAY`); how far
+    /// the shape leans a tower's thin rim (`LEAN`); a closed deck's body
+    /// under its noise (`DECK_BODY`).
+    pub const BASES: f32 = 0.22;
+    pub const BASE_SHARE: f32 = 0.14;
+    pub const HANG: f32 = 0.11;
+    pub const RAG: f32 = 0.05;
+    pub const FRAY: f32 = 0.55;
+    pub const LEAN: f32 = 0.9;
+    pub const DECK_BODY: f32 = 0.65;
     /// The sky's own light about a cloud (`sky_light_at`, `ground_light_at`
     /// in `clouds.wgsl`): `LOCAL_SKY` of the light from above is the sky
     /// cube's at `LOCAL_LEVEL` (2 texels a face) along the ray lifted
@@ -699,12 +721,14 @@ pub mod light {
     /// optical depth `d` towards the sun, at cosine `cos_sun` between the
     /// view and the sun: `MS_OCTAVES` octaves of Beer's law and the phase,
     /// each going further, dimmer (by `multi`, the item's) and more evenly
-    /// spread; `forward` is the forward lobe's weight and `single` scales
+    /// spread, the last falling as spread light does (`DEEP_SHARE`,
+    /// `DEEP_LOSS`); `forward` is the forward lobe's weight and `single` scales
     /// the first octave alone (the powder, [`powder_dim`]).
     pub fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32) -> f32 {
         let (mut sum, mut a, mut b, mut k) = (0.0, 1.0, 1.0, 1.0);
         for i in 0..MS_OCTAVES {
-            sum += b * beer(a * d) * phase_k(cos_sun, k, forward) * if i == 0 { single } else { 1.0 };
+            let through = if i == MS_OCTAVES - 1 { DEEP_SHARE / (1.0 + DEEP_LOSS * d) } else { beer(a * d) };
+            sum += b * through * phase_k(cos_sun, k, forward) * if i == 0 { single } else { 1.0 };
             a *= MS_ATTEN;
             b *= multi;
             k *= MS_ECC;
@@ -801,7 +825,8 @@ pub mod light {
     /// `sun` through no cloud, spread evenly over its octaves, and the
     /// sky's `open_sky`.
     pub fn white_of(sun: f32, open_sky: f32, multi: f32) -> f32 {
-        let octaves: f32 = (0..MS_OCTAVES as i32).map(|i| multi.powi(i)).sum();
+        let last = MS_OCTAVES as i32 - 1;
+        let octaves: f32 = (0..=last).map(|i| multi.powi(i) * if i == last { DEEP_SHARE } else { 1.0 }).sum();
         tone(sun * octaves + open_sky)
     }
 
@@ -938,7 +963,7 @@ pub mod light {
     /// A cloud's top as a share of the layer, from its type `kind` (0
     /// stratus, 0.5 cumulus, 1 cumulonimbus) and the weather's `height`.
     pub fn cloud_top(kind: f32, height: f32) -> f32 {
-        (mix(0.5, 1.0, kind) * mix(0.7, 1.0, height)).clamp(0.1, 1.0)
+        (mix(0.5, 1.0, kind) * mix(0.4, 0.95, height)).clamp(0.1, 1.0)
     }
 
     /// A deck's top as a share of the layer, by the square of the
@@ -959,17 +984,17 @@ pub mod light {
     /// or for a deck a sheet full further up (`1 - hn^2.5`).
     pub fn height_gradient(h: f32, top: f32, style: f32, flat: f32) -> f32 {
         let hn = h / top.max(1e-3);
-        let base = mix(mix(0.04, 0.4 * top, style), 0.3 * top, flat);
+        let base = mix(mix(0.03, 0.4 * top, style * style), 0.3 * top, flat);
         smoothstep(0.0, base, h) * (1.0 - hn.powf(mix(2.0, 2.5, flat))).clamp(0.0, 1.0)
     }
 
     /// The shape's Perlin-Worley remapped by its Worley octaves (weighted
-    /// 0.45, 0.35, 0.2), stretched to 0..1 from 0.65..0.95 for towers and
+    /// 0.45, 0.35, 0.2), stretched to 0..1 from 0.4..1 for towers and
     /// from 0.5..0.95 for a deck (`flat` 1).
     pub fn base_shape(s: [f32; 4], flat: f32) -> f32 {
         let low = s[1] * 0.45 + s[2] * 0.35 + s[3] * 0.2;
         let raw = remap(s[0], low - 1.0, 1.0, 0.0, 1.0).clamp(0.0, 1.0);
-        remap(raw, mix(0.65, 0.5, flat), 0.95, 0.0, 1.0).clamp(0.0, 1.0)
+        remap(raw, mix(0.4, 0.5, flat), mix(1.0, 0.95, flat), 0.0, 1.0).clamp(0.0, 1.0)
     }
 
     /// The coverage's scale from the larger shape sample `big`:
@@ -986,15 +1011,20 @@ pub mod light {
         remap(base_shape(s, flat), 1.0 - kept, 1.0, 0.0, 1.0).clamp(0.0, 1.0) * smoothstep(0.0, 0.3, kept)
     }
 
+    /// The mean of a noise's octaves over its whole range (`stretched`).
+    pub fn stretched(x: f32) -> f32 {
+        smoothstep(0.3, 0.7, x)
+    }
+
     /// A cloud `c` eroded by a detail texel `d` at height `hn` in its own
-    /// cloud, at its edges only (by `(1 - c)^0.35`, reaching far in, so a
-    /// core keeps its shape): by the billows for cumulus (`style` 0), by
+    /// cloud, most at its edges (by `(1 - c)^0.5`, never under 0.45; a core
+    /// of 1 keeps its shape): by the billows for cumulus (`style` 0), by
     /// the fibres for wispy (1).
     pub fn erode(c: f32, d: [f32; 4], hn: f32, strength: f32, style: f32) -> f32 {
-        let billow = d[0] * 0.625 + d[1] * 0.25 + d[2] * 0.125;
-        let fibre = d[3] * 0.5 + d[1] * 0.3 + d[2] * 0.2;
+        let billow = stretched(d[0] * 0.42 + d[1] * 0.34 + d[2] * 0.24);
+        let fibre = stretched(d[3] * 0.5 + d[1] * 0.3 + d[2] * 0.2);
         let m = mix(mix(billow, 1.0 - billow, (hn * 4.0).clamp(0.0, 1.0)), fibre, style);
-        let reach = (1.0 - c).max(0.0).powf(0.35);
+        let reach = mix(0.45, 1.0, (1.0 - c).max(0.0).powf(0.5));
         remap(c, DETAIL_GAIN * m * strength * reach, 1.0, 0.0, 1.0).clamp(0.0, 1.0)
     }
 
@@ -1003,8 +1033,8 @@ pub mod light {
     /// `strength` of a cloud `c` by how thin it is (`(1 - c)^EDGE_REACH`),
     /// more at the base of its own cloud (`hn` 0) than at its top.
     pub fn edge_erode(c: f32, e: [f32; 4], hn: f32, strength: f32) -> f32 {
-        let wisps = 1.0 - (e[0] * 0.625 + e[1] * 0.25 + e[2] * 0.125);
-        let fibres = e[3] * 0.5 + e[1] * 0.3 + e[2] * 0.2;
+        let wisps = 1.0 - stretched(e[0] * 0.42 + e[1] * 0.34 + e[2] * 0.24);
+        let fibres = stretched(e[3] * 0.5 + e[1] * 0.3 + e[2] * 0.2);
         let strands = mix(wisps, fibres, 0.4);
         let thin = (1.0 - c).max(0.0).powf(EDGE_REACH);
         let amount = strength * strands * thin * mix(1.0, 0.6, hn.clamp(0.0, 1.0));
@@ -1105,10 +1135,11 @@ pub mod light {
     }
 
     /// The coverage of one weather field from the layer's: 0 (clear sky)
-    /// below a threshold the layer's sets, rising over `ramp`.
+    /// below a threshold the layer's sets, rising over `ramp`; the low end,
+    /// which leaves only specks of the shape, is clear.
     pub fn coverage(layer: f32, weather: f32, ramp: f32) -> f32 {
         let lo = 1.0 - layer * 1.15;
-        smoothstep(lo, lo + ramp, weather)
+        (smoothstep(lo, lo + ramp, weather) - 0.2).max(0.0) / 0.8
     }
 
     /// The decks' coverage from the layer's and the weather's broad field
@@ -1117,6 +1148,19 @@ pub mod light {
     pub fn sheet_coverage(layer: f32, weather: f32) -> f32 {
         let mid = 0.5 + (0.5 - layer) * 0.5;
         smoothstep(mid - 0.1, mid + 0.1, weather)
+    }
+
+    /// The towers' field of a weather texel: its cells, gathered by the
+    /// broad field (`gathered`).
+    pub fn gathered(w: [f32; 4]) -> f32 {
+        w[0] + GATHER * (w[3] - 0.5) + 0.06
+    }
+
+    /// How much of a closed, unpainted deck a layer is (`closed_deck`), `k`
+    /// the painted mask's weight: an overcast, with a body under its noise
+    /// and no towers. 0 for a veil with gaps and for a painted sky.
+    pub fn closed_deck(layer: f32, deck: f32, k: f32) -> f32 {
+        deck * smoothstep(0.75, 1.0, layer) * (1.0 - k)
     }
 
     /// The weather at a point for a layer of `coverage`, `deck` and cloud
@@ -1132,12 +1176,13 @@ pub mod light {
     /// (`masked_weather`).
     pub fn masked_weather(layer: f32, deck: f32, kind: f32, w: [f32; 4], mask: [f32; 2]) -> [f32; 3] {
         let k = mask[1].clamp(0.0, 1.0);
-        let towers = coverage(layer * (1.0 - 0.5 * deck), w[0], 0.3) * (1.0 - k);
-        let field = sheet_coverage(layer, w[3]);
+        let shut = closed_deck(layer, deck, k);
+        let towers = coverage(layer * (1.0 - 0.5 * deck), gathered(w), 0.34) * (1.0 - k) * (1.0 - shut);
+        let field = sheet_coverage(layer, w[3]).max(DECK_THIN * shut);
         let sheet = mix(field, mask[0], k);
         let cover = towers.max(mix(field * (2.0 * deck).min(1.0), mask[0], k));
         let flat = deck * (1.0 - smoothstep(-0.2, 0.2, towers - sheet));
-        let top = mix(cloud_top(cloud_kind(kind, w[1]), w[2]), deck_top(w[2]), flat);
+        let top = mix(cloud_top(cloud_kind(kind, w[1]), w[2]), mix(deck_top(w[2]), 0.55 + 0.45 * w[2], shut), flat);
         [cover, top, flat]
     }
 
@@ -1153,30 +1198,98 @@ pub mod light {
         [look.coverage, look.cloud_type, look.detail, look.style, look.deck, look.thin, look.softness]
     }
 
-    /// The twin of `cloud_in`: the cloud at layer height `h` (0 base, 1 top;
-    /// outside that, none) from the weather texel `w`, the shape texel `s`
-    /// (looked up where the larger sample's curl puts it), the larger
-    /// sample's coverage scale `large` ([`large_scale`]) and, for a fine
-    /// sample, the detail texel `d`, under the layer's numbers
-    /// ([`layer_of`]); with the height in its own cloud. The edge noise
-    /// (`edge_erode`, the view's samples only) is left out: it only eats
-    /// cloud.
-    pub fn cloud(w: [f32; 4], s: [f32; 4], large: f32, d: Option<[f32; 4]>, layer: [f32; 7], h: f32) -> (f32, f32) {
-        let [layer_coverage, cloud_type, detail, style, deck, thin, softness] = layer;
+    /// The share of its top a cloud keeps under coverage `cover`
+    /// (`rim_top`): little cover is a low cloud, not a thin tall one.
+    pub fn rim_top(cover: f32, flat: f32) -> f32 {
+        mix(mix(0.3, 1.0, smoothstep(0.3, 1.0, cover)), 1.0, flat)
+    }
+
+    /// How far a cloud's own base stands over the layer's, by the weather's
+    /// type (`base_of`).
+    pub fn base_of(kind: f32, flat: f32) -> f32 {
+        BASES * smoothstep(0.35, 0.65, kind) * (1.0 - flat)
+    }
+
+    /// The height in its own cloud a tower's shape is read at (`footed`):
+    /// about [`BASE_SHARE`] below it, so the base is cut wide.
+    pub fn footed(hn: f32) -> f32 {
+        let d = hn - BASE_SHARE;
+        0.5 * (hn + BASE_SHARE + (d * d + 0.003).sqrt())
+    }
+
+    /// How far up its lumps a base is at a larger sample (`hang`).
+    pub fn hang(big: [f32; 4]) -> f32 {
+        smoothstep(0.35, 0.65, big[1] * 0.3 + big[2] * 0.4 + big[3] * 0.3)
+    }
+
+    /// A height of the layer in its own cloud.
+    #[derive(Clone, Copy, Debug)]
+    pub struct Point {
+        pub cover: f32,
+        pub flat: f32,
+        /// The cloud's top over its own base, and the point's height over
+        /// it, shares of the layer; `h / top`.
+        pub top: f32,
+        pub h: f32,
+        pub hn: f32,
+        /// How far the lumps of the base count, 0 in a veil with gaps.
+        pub hangs: f32,
+        /// How much of a closed deck the layer is.
+        pub closed: f32,
+    }
+
+    impl Point {
+        /// The layer height the shape is read at.
+        pub fn read_at(&self) -> f32 {
+            self.top * mix(footed(self.hn), self.hn, self.flat)
+        }
+    }
+
+    /// Where layer height `h` (0 base, 1 top) is in the cloud of the weather
+    /// texel `w` under the larger sample `big`; none outside it.
+    pub fn point_of(w: [f32; 4], big: [f32; 4], layer: [f32; 7], h: f32) -> Option<Point> {
+        let [layer_coverage, cloud_type, _, _, deck, ..] = layer;
         if h <= 0.0 || h >= 1.0 {
-            return (0.0, 0.0);
+            return None;
         }
         let [cover, top, flat] = weather_cloud(layer_coverage, deck, cloud_type, w);
-        if cover <= 0.0 || h >= top {
-            return (0.0, 0.0);
-        }
-        let hn = h / top;
-        let share = thinned(cover * large * height_gradient(h, top, style, flat), thin);
-        let mut c = shape_cloud(s, cover * large, top, h, style, flat);
+        let closed = closed_deck(layer_coverage, deck, 0.0);
+        let base = base_of(w[1], flat);
+        let top = (top * rim_top(cover, flat)).min(1.0 - base);
+        let hangs = 1.0 - flat * (1.0 - closed);
+        let lift = HANG * hangs * hang(big) * top;
+        let (h, top) = (h - base - lift, top - lift);
+        (cover > 0.0 && h > 0.0 && h < top).then(|| Point { cover, flat, top, h, hn: h / top, hangs, closed })
+    }
+
+    /// The twin of `cloud_in`: the cloud at layer height `h` (0 base, 1 top;
+    /// outside that, none) from the weather texel `w`, the shape texel `s`
+    /// (looked up where the larger sample's curl and [`Point::read_at`] put
+    /// it), the larger sample `big` and, for a fine sample, the detail texel
+    /// `d`, under the layer's numbers ([`layer_of`]); with the height in its
+    /// own cloud. The edge noise (`edge_erode`, the view's samples only) is
+    /// left out: it only eats cloud.
+    pub fn cloud(w: [f32; 4], s: [f32; 4], big: [f32; 4], d: Option<[f32; 4]>, layer: [f32; 7], h: f32) -> (f32, f32) {
+        let [_, _, detail, style, _, thin, softness] = layer;
+        let Some(p) = point_of(w, big, layer, h) else { return (0.0, 0.0) };
+        let Point { cover, flat, top, hn, hangs, closed, .. } = p;
+        let rag = stretched(s[2] * 0.55 + s[3] * 0.45);
+        let hb = (p.h - RAG * hangs * rag * top * (1.0 - hn)).max(0.0);
+        let holes = 0.45 * stretched(s[1] * 0.6 + s[2] * 0.4) * (1.0 - cover);
+        let shut = closed * flat * smoothstep(0.1, 0.7, cover - holes);
+        let lean = 1.0 - LEAN * stretched(s[1] * 0.5 + s[2] * 0.5) * (1.0 - cover) * (1.0 - flat);
+        let scaled = cover * lean * mix(large_scale(big), 1.0, shut);
+        let profile = height_gradient(hb, top, style, flat);
+        let veil = mix(1.0, smoothstep(0.0, 0.9, cover) * mix(0.35, 1.0, shut), flat * closed);
+        let share = veil * thinned(scaled * profile, thin);
+        let mut c = shape_cloud(s, scaled, top, hb, style, flat).max(shut * DECK_BODY * (0.8 + 0.4 * s[1]) * profile);
         if let Some(d) = d
             && c > 0.0
         {
-            c = erode(c, d, hn, detail, style);
+            let fray = stretched(d[0] * 0.4 + d[1] * 0.35 + d[2] * 0.25);
+            let low = 1.0 - smoothstep(0.05, 0.3, hn);
+            c = remap(c, FRAY * hangs * fray * low * (1.0 - 0.7 * flat), 1.0, 0.0, 1.0).clamp(0.0, 1.0);
+            c = erode(c, d, hn, detail * (1.0 - 0.6 * shut), style);
         }
         (soften(c, softness) * share, hn)
     }
@@ -1207,17 +1320,18 @@ pub mod light {
         let density = density_of(look);
         for i in 0..heights {
             let h = (i as f32 + 0.5) / heights as f32;
-            let z = look.altitude + h * look.thickness;
-            let p = [along[0], along[1], z].map(|v| v / look.shape_size);
+            let tiled = |h: f32| [along[0], along[1], look.altitude + h * look.thickness].map(|v| v / look.shape_size);
+            let p = tiled(h);
             let big = shape(std::array::from_fn(|k| (p[k] * LARGE + LARGE_OFFSET[k]).rem_euclid(1.0)));
+            let Some(point) = point_of(w, big, layer, h) else { continue };
+            let p = tiled(point.read_at());
             let warp = [(big[1] - 0.5) * look.curl * SHAPE_CURL, (big[2] - 0.5) * look.curl * SHAPE_CURL, 0.0];
             let s = shape(std::array::from_fn(|k| (p[k] + warp[k]).rem_euclid(1.0)));
-            let large = large_scale(big);
-            if cloud(w, s, large, None, layer, h).0 > 0.0 {
+            if cloud(w, s, big, None, layer, h).0 > 0.0 {
                 let curl = [(s[1] - 0.5) * look.curl, (s[2] - 0.5) * look.curl, 0.0];
-                let p = [fine[0], fine[1], z];
+                let p = [fine[0], fine[1], look.altitude + (h - base_of(w[1], point.flat)) * look.thickness];
                 let d = detail(std::array::from_fn(|k| (p[k] / look.detail_size + curl[k]).rem_euclid(1.0)));
-                let c = cloud(w, s, large, Some(d), layer, h).0;
+                let c = cloud(w, s, big, Some(d), layer, h).0;
                 peak = peak.max(c);
                 depth += c * density * look.thickness / heights as f32;
             }
@@ -2740,6 +2854,17 @@ mod tests {
         for (name, v) in [
             ("MS_ATTEN", MS_ATTEN),
             ("MS_ECC", MS_ECC),
+            ("DEEP_SHARE", DEEP_SHARE),
+            ("DEEP_LOSS", DEEP_LOSS),
+            ("DECK_THIN", DECK_THIN),
+            ("GATHER", GATHER),
+            ("BASES", BASES),
+            ("BASE_SHARE", BASE_SHARE),
+            ("HANG", HANG),
+            ("RAG", RAG),
+            ("FRAY", FRAY),
+            ("LEAN", LEAN),
+            ("DECK_BODY", DECK_BODY),
             ("EXPOSURE", EXPOSURE),
             ("G_FORWARD", G_FORWARD),
             ("G_BACK", G_BACK),
@@ -2957,7 +3082,7 @@ mod tests {
                 let samples = light_samples(reach);
                 let total: f32 = samples.iter().map(|s| s.1).sum();
                 assert!((total / reach - 1.0).abs() < 1e-3, "{total} of {reach}");
-                assert!(samples[0].1 < 0.03 * reach, "a short first step: {}", samples[0].1);
+                assert!(samples[0].1 < 0.05 * reach, "a short first step: {}", samples[0].1);
                 assert!(samples.windows(2).all(|w| w[1].0 > w[0].0 && w[1].1 > w[0].1));
             }
         }
@@ -3018,7 +3143,7 @@ mod tests {
     }
 
     /// The sun models a cloud under a bright sky and a dim one alike: from
-    /// its lit face to one optical depth in, to four and to eight, each is
+    /// its lit face to optical depths of four, twelve and forty, each is
     /// plainly darker than the last, and none is black.
     #[test]
     fn a_clouds_shading_survives_the_exposure_and_the_cap() {
@@ -3029,10 +3154,10 @@ mod tests {
                 let l = tone(sun_scatter(d, cos, multi, silver, 1.0) + sky * sky_occlusion(d));
                 toned_luma(l, cap, white)
             };
-            let [face, one, four, eight] = [0.0, 1.0, 4.0, 8.0].map(stored);
+            let [face, four, twelve, forty] = [0.0, 4.0, 12.0, 40.0].map(stored);
             assert!(face <= cap, "{cap}: {face}");
-            assert!(one < 0.95 * face && four < 0.8 * one && eight < 0.8 * four, "{cap}: {face} {one} {four} {eight}");
-            assert!(eight < 0.6 * face && eight > 0.15 * face, "{cap}: {eight} of {face}");
+            assert!(four < 0.95 * face && twelve < 0.8 * four && forty < 0.8 * twelve, "{cap}: {face} {four} {twelve} {forty}");
+            assert!(forty < 0.6 * face && forty > 0.15 * face, "{cap}: {forty} of {face}");
         }
     }
 
@@ -3065,10 +3190,10 @@ mod tests {
         assert!(deck(0.05) < 0.1 && dome(0.1) > 0.95, "a deck fades in from its base: {}", deck(0.05));
         assert!(deck(0.7) > dome(0.7) && deck(0.7) > 0.55, "full further up: {}", deck(0.7));
         assert!(height_gradient(top, top, 0.0, 1.0).abs() < 1e-6);
-        // A middling shape texel: nothing of a tower's billow, some of a deck.
+        // A faint shape texel is neither's; a middling one is some of both.
+        assert_eq!((base_shape([0.0, 0.5, 0.5, 0.5], 0.0), base_shape([0.0, 0.5, 0.5, 0.5], 1.0)), (0.0, 0.0));
         let s = [0.4, 0.5, 0.5, 0.5];
-        assert_eq!(base_shape(s, 0.0), 0.0);
-        assert!(base_shape(s, 1.0) > 0.2, "{}", base_shape(s, 1.0));
+        assert!(base_shape(s, 0.0) > 0.2 && base_shape(s, 1.0) > 0.2, "{} {}", base_shape(s, 0.0), base_shape(s, 1.0));
     }
 
     /// The larger shape sample scales the coverage between `LARGE_LOW` and
@@ -3151,18 +3276,20 @@ mod tests {
     fn the_cloud_is_zero_outside_the_layer_and_dark_at_its_base() {
         let (w, s, d) = ([1.0, 0.5, 1.0, 1.0], [0.8, 0.6, 0.5, 0.4], [0.5, 0.5, 0.5, 1.0]);
         let layer = [0.6, 0.5, 0.4, 0.0, 0.0, 0.5, 0.3];
+        // Larger samples of the most and the least cloud.
+        let (big, small) = ([1.0, 0.5, 0.5, 0.5], [0.0, 0.5, 0.5, 0.5]);
         for h in [-0.5, -1e-3, 0.0, 1.0, 1.5] {
-            assert_eq!(cloud(w, s, 1.0, Some(d), layer, h), (0.0, 0.0), "{h}");
+            assert_eq!(cloud(w, s, big, Some(d), layer, h), (0.0, 0.0), "{h}");
         }
-        let (c, hn) = cloud(w, s, 1.0, Some(d), layer, 0.2);
+        let (c, hn) = cloud(w, s, big, Some(d), layer, 0.3);
         assert!(c > 0.0 && hn > 0.0 && hn < 1.0, "{c} {hn}");
-        assert!(cloud(w, s, LARGE_LOW, Some(d), layer, 0.2).0 < c, "the larger sample thins it");
-        assert_eq!(cloud([0.0, 0.5, 1.0, 1.0], s, 1.0, Some(d), layer, 0.2).0, 0.0, "clear weather");
+        assert!(cloud(w, s, small, Some(d), layer, 0.3).0 < c, "the larger sample thins it");
+        assert_eq!(cloud([0.0, 0.5, 1.0, 1.0], s, big, Some(d), layer, 0.3).0, 0.0, "clear weather");
         // A deck's weather: its broad field (a) is cloud though the cells
         // (r) are clear; with no deck the same weather is clear sky.
         let sheet_only = [0.0, 0.5, 1.0, 1.0];
         let decked = [0.6, 0.5, 0.4, 0.0, 1.0, 0.5, 0.3];
-        assert!(cloud(sheet_only, s, 1.0, Some(d), decked, 0.15).0 > 0.0);
+        assert!(cloud(sheet_only, s, big, Some(d), decked, 0.15).0 > 0.0);
         // The sky's light: dimmer low in the layer and at a cloud's base.
         assert!(ambient_share(0.05, 0.05, 0.4) < 0.5 * ambient_share(0.9, 0.9, 0.4), "a base is dark");
         assert!((ambient_share(1.0, 1.0, 0.4) - 1.0).abs() < 1e-6);
@@ -3621,9 +3748,9 @@ mod tests {
         assert!(low.sun[2] >= SUN_LOW - 1e-6, "{:?}", low.sun);
     }
 
-    /// The tone cap holds a cloud under 2.2 times the painted sky behind it
-    /// (at least 0.8 of the cube's peak) and leaves a dim one alone, rolling
-    /// off only from 0.75 of the cap; the coverage ends before the reach.
+    /// The tone cap holds a cloud under 3 times the painted sky behind it
+    /// (at least the cube's peak) and leaves a dim one alone, rolling
+    /// off only from 0.85 of the cap; the coverage ends before the reach.
     #[test]
     fn the_painted_sky_caps_and_ends_the_clouds() {
         let cap = 0.5;
@@ -3632,10 +3759,10 @@ mod tests {
         assert!(capped_luma(10.0, cap) <= cap && capped_luma(10.0, cap) > 0.95 * cap);
         assert!(capped_luma(0.45, cap) > capped_luma(0.4, cap), "rising past the knee");
         // Delta's sky: 0.19 to 0.31 behind, a peak about 0.4. A lit top
-        // against the dome may reach about twice the sky; against the
+        // against the dome may reach three times the sky; against the
         // darkest the peak's floor holds.
-        assert!((tone_cap(0.24, 0.4) - 0.528).abs() < 1e-5);
-        assert!((tone_cap(0.05, 0.4) - 0.32).abs() < 1e-5);
+        assert!((tone_cap(0.24, 0.4) - 0.72).abs() < 1e-5);
+        assert!((tone_cap(0.05, 0.4) - 0.4).abs() < 1e-5);
         assert!(capped_luma(0.33, tone_cap(0.24, 0.4)) == 0.33, "a lit belly is not dimmed by the cap");
         assert_eq!(distance_cover(0.0, 24000.0), 1.0);
         assert_eq!(distance_cover(COVER_FADE_START * 24000.0, 24000.0), 1.0);
