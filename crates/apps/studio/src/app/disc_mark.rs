@@ -8,7 +8,7 @@ use std::sync::Mutex;
 
 use agent_proto::Endpoint;
 use content::disc_mark::{self, Refused, Way};
-use content::patch::Patch;
+use content::patch::{Bps, Known, Patch, PatchError, write};
 use geometry_edit::held::{Held, held};
 use scenario_edit::GeometryChanges;
 use scenario_edit::geometry::RawFiles;
@@ -108,10 +108,12 @@ pub(crate) struct GeometryPatch {
 
 impl App {
     /// The patch `write` makes from the disc's map to `changes` over it as
-    /// `edit` lays them, with the mark when the patch holds the disc's own
-    /// geometry: the patch is read, whatever kind of edit it came from. One
-    /// that can't be read has the mark, and says why. So does one with
-    /// collision compiled again, whatever is read in it.
+    /// `edit` lays them. What it gives of the disc's own geometry is copied
+    /// from the player's map where that has it ([`Self::copied_short`]), and
+    /// it has the mark when it holds some even so: the finished patch is read,
+    /// whatever kind of edit it came from. One that can't be read has the
+    /// mark, and says why. So does one with collision compiled again, whatever
+    /// is read in it. One with the mark is as `write` makes it.
     pub(crate) fn geometry_patch(
         &self,
         source: &MapSource,
@@ -125,14 +127,36 @@ impl App {
             Ok::<_, String>((write(&edited), edited))
         };
         let (bytes, edited) = with(false)?;
-        let marked = match self.held_of_the_disc(source, base, &edited, &bytes) {
-            Ok(held) if held.is_the_discs() => Some(held.to_string()),
-            Ok(held) if self.modeling.session.compiles_collision() => Some(format!("it has collision compiled again ({held})")),
-            Ok(_) => None,
-            Err(why) => Some(format!("whether it holds the disc's geometry can't be told: {why}")),
+        let marked = match self.copied_short(source, base, &edited, bytes) {
+            Ok((_, held)) if held.is_the_discs() => held.to_string(),
+            Ok((_, held)) if self.modeling.session.compiles_collision() => format!("it has collision compiled again ({held})"),
+            Ok((bytes, _)) => return Ok(GeometryPatch { bytes, edited_len: edited.len(), marked: None }),
+            Err(why) => format!("whether it holds the disc's geometry can't be told: {why}"),
         };
-        let (bytes, edited) = if marked.is_some() { with(true)? } else { (bytes, edited) };
-        Ok(GeometryPatch { bytes, edited_len: edited.len(), marked })
+        let (bytes, edited) = with(true)?;
+        Ok(GeometryPatch { bytes, edited_len: edited.len(), marked: Some(marked) })
+    }
+
+    /// `patch`, from the disc's `base` to `edited`, with each corner, plane
+    /// and face it gives that `base` has byte for byte copied from there, and
+    /// what it holds of the disc's geometry then. One that holds no more than
+    /// matches by chance is left as it is.
+    pub(crate) fn copied_short(&self, source: &MapSource, base: &[u8], edited: &[u8], patch: Vec<u8>) -> Result<(Vec<u8>, Held), String> {
+        let held = self.held_of_the_disc(source, base, edited, &patch)?;
+        if !held.is_the_discs() || held.known.is_empty() {
+            return Ok((patch, held));
+        }
+        let fail = |e: PatchError| e.to_string();
+        // Only a BPS patch copies.
+        let long = match Patch::parse(&patch).map_err(fail)? {
+            Patch::Bps(bps) => bps,
+            Patch::Ppf(_) | Patch::Ips(_) => Bps::parse(&write::bps(base, edited)).map_err(fail)?,
+        };
+        let known: Vec<_> = held.known.into_iter().map(|k| Known { at: k.at, from: k.from }).collect();
+        let short = long.copying(base, &known).map_err(fail)?;
+        // Read again as it is now, not taken from what was asked of it.
+        let held = self.held_of_the_disc(source, base, edited, &short)?;
+        Ok((short, held))
     }
 
     /// What `patch`, from the disc's `base` to `edited`, holds of the disc's

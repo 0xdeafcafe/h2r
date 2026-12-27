@@ -1,6 +1,7 @@
 //! How much of the disc's geometry a saved patch gives, by the kind of edit
-//! (`geometry_edit::held`): the figures are printed, and the mark follows
-//! them.
+//! (`geometry_edit::held`), as it is first written and with short copies: the
+//! figures are printed with the patch's size and how long it took, and the
+//! mark follows them.
 
 use std::time::Instant;
 
@@ -21,7 +22,7 @@ fn level() -> Result<(crate::app::shell_tests::Temp, App)> {
     Ok((temp, app))
 }
 
-/// What the patch of the edits holds, as `what`.
+/// What the patch of the edits holds once it is finished, as `what`.
 fn figures(app: &App, what: &str) -> Result<Held> {
     let why = |e: String| anyhow!("{what}: {e}");
     let source = app.session.source().cloned().ok_or_else(|| anyhow!("no level is open"))?;
@@ -31,11 +32,31 @@ fn figures(app: &App, what: &str) -> Result<Held> {
     }
     let base = source.read_base()?;
     let edited = geometry_map(&source, &changes).map_err(why)?;
+    let started = Instant::now();
     let patch = content::patch::diff(&base, &edited, what).bytes;
+    let (size, wrote) = (patch.len(), started.elapsed());
     let started = Instant::now();
     let held = app.held_of_the_disc(&source, &base, &edited, &patch).map_err(why)?;
-    eprintln!("{what}: a patch of {} bytes; {held}; read in {:?}", patch.len(), started.elapsed());
-    Ok(held)
+    eprintln!("{what}: a patch of {size} bytes, written in {wrote:?}; {held}; read in {:?}", started.elapsed());
+
+    // As a save finishes it: read, written with the copies, read again.
+    let started = Instant::now();
+    let (short, left) = app.copied_short(&source, &base, &edited, patch).map_err(why)?;
+    let took = started.elapsed();
+    eprintln!(
+        "{what}, with short copies: a patch of {} bytes, {took:?} more; {left}; {} of the disc's rows were found byte for byte, {} still are",
+        short.len(),
+        held.known.len(),
+        left.known.len()
+    );
+    // The map it makes is the edited one, by the reader every device has.
+    let made = scenario_edit::save::carry::lay_patch(base.clone(), content_hash::Sha256::of(&base), &short)?;
+    assert!(made == edited, "{what}: the patch with short copies makes another map");
+    assert!(left.bytes() <= held.bytes(), "{what}: {left}, and {held} before");
+    if held.is_the_discs() {
+        assert!(left.known.is_empty(), "{what}: {} rows the disc has are still given", left.known.len());
+    }
+    Ok(left)
 }
 
 /// Saves the edits: whether the patch has the mark.

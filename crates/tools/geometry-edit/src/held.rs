@@ -13,6 +13,11 @@
 //! caller names: the ones the edits read. A shape that came from a tag nobody
 //! named is not found. Visibility code (MOPP) and the BSPs' trees are not
 //! counted.
+//!
+//! What is counted and is in the disc's map byte for byte is in
+//! [`Held::known`], with where: a patch can copy it instead
+//! (`content::patch::Bps::copying`). What only a file the map shares has, or
+//! what was packed again in another box, is not.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt;
@@ -59,8 +64,17 @@ pub struct Tally {
     pub bytes: u64,
 }
 
+/// Bytes of the edited map that the disc's map has too.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Known {
+    /// Where they are in the edited map.
+    pub at: Range<u64>,
+    /// Where they start in the disc's.
+    pub from: u64,
+}
+
 /// What a patch holds of the disc's geometry.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Held {
     pub vertices: Tally,
     pub planes: Tally,
@@ -68,6 +82,9 @@ pub struct Held {
     pub faces: Tally,
     /// Bytes of geometry the patch gives in all, the disc's or not.
     pub given: u64,
+    /// Where the disc's map has what was counted, of what it has byte for
+    /// byte: rows and corners by where they are in the edited map.
+    pub known: Vec<Known>,
 }
 
 impl Held {
@@ -85,7 +102,7 @@ impl Held {
 
 impl fmt::Display for Held {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Held { vertices: v, planes: p, faces: s, given } = self;
+        let Held { vertices: v, planes: p, faces: s, given, .. } = self;
         write!(
             f,
             "{} of its {given} bytes of geometry are the disc's own: {} corners ({} bytes), {} planes ({}), {} faces ({})",
@@ -422,6 +439,27 @@ fn pair(a: u32, b: u32) -> [u32; 2] {
     [a.min(b), a.max(b)]
 }
 
+/// Where `base` has the bytes of `edited` in each of `ranges`: one of the
+/// `rows` of its geometry, whichever kind of row that is.
+fn known<'a>(base: &'a [u8], edited: &'a [u8], rows: impl Iterator<Item = &'a Range<u64>>, mut ranges: Vec<Range<u64>>) -> Vec<Known> {
+    fn bytes<'a>(map: &'a [u8], r: &Range<u64>) -> Option<&'a [u8]> {
+        map.get(usize::try_from(r.start).ok()?..usize::try_from(r.end).ok()?)
+    }
+    if ranges.is_empty() {
+        return Vec::new();
+    }
+    let mut places: HashMap<&[u8], u64> = HashMap::new();
+    for r in rows {
+        if let Some(b) = bytes(base, r) {
+            places.entry(b).or_insert(r.start);
+        }
+    }
+    ranges.sort_unstable_by_key(|r| (r.start, r.end));
+    ranges.dedup();
+    let place = |r: &Range<u64>| places.get(bytes(edited, r)?).copied();
+    ranges.into_iter().filter_map(|at| Some(Known { from: place(&at)?, at })).collect()
+}
+
 /// How much of the disc's geometry a patch from `base` to `edited` gives
 /// itself, `literal` being the ranges of `edited` it gives. `away` reads the
 /// files the map shares. `also` are more tags of the disc's to look in: the
@@ -460,13 +498,13 @@ pub fn held(
     }
 
     let mut was = Map::from_reader(Cursor::new(base))?;
-    let mut disc = Vec::new();
+    let mut had = Vec::new();
     for t in was.tags().to_vec().iter().filter(|t| t.location.is_some() && from.contains(&t.id)) {
-        disc.extend(pieces(&mut was, &mut Raw { map: base, away: &mut *away }, t)?);
+        had.extend(pieces(&mut was, &mut Raw { map: base, away: &mut *away }, t)?);
     }
     // Each is up to half a step from what it was packed from.
     let step = |of: &[Piece]| of.iter().map(|p| p.step).fold(0.0, f32::max);
-    let disc = Disc::new(&disc, NEAR.max(step(&disc) + step(&given)));
+    let disc = Disc::new(&had, NEAR.max(step(&had) + step(&given)));
 
     let mut out = Held { given: literal.of(given.iter().flat_map(Piece::ranges).cloned().collect()), ..Held::default() };
     let (mut vertices, mut planes, mut faces, mut sides) = (Vec::new(), Vec::new(), Vec::new(), Vec::new());
@@ -479,6 +517,8 @@ pub fn held(
         let is_side = |ends: &[usize; 2]| named(ends, &ids).is_some_and(|c| disc.sides.contains(&pair(c[0], c[1])));
         sides.extend(piece.sides.iter().filter(|s| literal.hits(&s.1) && is_side(&s.0)).map(|s| s.1.clone()));
     }
+    let counted = [&vertices, &planes, &faces, &sides].into_iter().flatten().cloned().collect();
+    out.known = known(base, edited, had.iter().filter(|p| p.here).flat_map(Piece::ranges), counted);
     out.vertices = Tally { count: vertices.len(), bytes: literal.of(vertices) };
     out.planes = Tally { count: planes.len(), bytes: literal.of(planes) };
     out.faces = Tally { count: faces.len(), bytes: literal.of([faces, sides].concat()) };

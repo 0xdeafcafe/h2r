@@ -325,8 +325,13 @@ only (above). Rewriting bucket streams is deferred.
   | A face: its indices, or its surface and edges | The disc has a face with the same corners |
 
   The disc's side is every tag the patch writes to and every one whose meshes
-  are open. Visibility code and the BSPs' trees are not counted. Over 128
-  bytes (`held::LIMIT`, some ten corners) the save is marked
+  are open. Visibility code and the BSPs' trees are not counted. What the
+  disc's map has byte for byte is then copied from the player's own
+  (`App::copied_short`, `content::patch::Bps::copying`): a patch can copy a
+  few bytes from anywhere in the map, and every reader of patches does. A
+  row that is numbered another way, values packed again in another box and
+  what only `shared.map` has stay in it. The finished patch is read again:
+  over 128 bytes (`held::LIMIT`, some ten corners) the save is marked
   ([built from your disc](../../apps/studio/structure-pack.md#built-from-your-disc)),
   and so is one that can't be read (`App::geometry_patch` in
   `studio/src/app/disc_mark.rs`). Collision compiled again is marked whatever

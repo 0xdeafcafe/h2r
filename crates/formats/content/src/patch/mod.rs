@@ -23,7 +23,7 @@ mod overlay;
 pub(crate) mod ppf;
 pub mod write;
 
-pub use bps::{Bps, crc32};
+pub use bps::{Bps, Known, crc32};
 pub use ips::parse_ips;
 pub use overlay::{MAX_LEN, OffsetPatch, Overlay, OverlayView, Reader, Run};
 pub use ppf::{BlockCheck, Ppf};
