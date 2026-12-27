@@ -120,6 +120,10 @@ pub(super) fn left_out(cx: &mut Cx<'_, '_>, id: &str, corner: [f32; 2], room: [f
         on.ring(ui, &dl, false);
         pressed = on.clicked;
     });
+    // A page has no Problems, and nothing of its pictures is said to lack.
+    #[cfg(not(feature = "native"))]
+    let _ = (cx, pressed);
+    #[cfg(feature = "native")]
     if pressed {
         cx.studio.problems.only(crate::app::problems::source_of("pictures"), "In the picture of");
         cx.app.frame.drawer = Some(crate::app::frame::Drawer::Problems);

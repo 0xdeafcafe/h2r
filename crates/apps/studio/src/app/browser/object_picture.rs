@@ -362,7 +362,7 @@ impl ObjectPicture {
     }
 
     /// The same, as its renderer tells it.
-    pub(crate) fn left_out(&self) -> &[Lack] {
+    pub(crate) fn lacked(&self) -> &[Lack] {
         &self.left_out
     }
 

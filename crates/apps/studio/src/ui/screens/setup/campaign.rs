@@ -283,7 +283,11 @@ impl Campaigns {
 /// open, says and does.
 fn play_words(app: &App, map: &str) -> (&'static str, String) {
     if app.campaign_mission_open(map) {
-        let does = app.devices.target_name().map_or_else(|| "Starts this editor's game on it".to_owned(), |on| format!("Plays it on {on}"));
+        #[cfg(feature = "native")]
+        let on = app.devices.target_name();
+        #[cfg(not(feature = "native"))]
+        let on: Option<&str> = None;
+        let does = on.map_or_else(|| "Starts this editor's game on it".to_owned(), |on| format!("Plays it on {on}"));
         ("Start the mission", format!("{does}. {MISSION_SETTINGS_SENT}"))
     } else if app.campaign_start_off().is_some() {
         ("Open its level", "Opens the level it is played in".to_owned())

@@ -865,7 +865,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     let from = ui.cursor_screen_pos();
     bar::ground(ui, 200.0, size::TOOLBAR);
     bar::word(ui, "Holding");
-    bar::said(ui, "kit-holding", &Tip::new("Holding", "The weapon in his hand"), "Nothing");
+    bar::stated(ui, "kit-holding", &Tip::new("Holding", "The weapon in his hand"), "Nothing");
     end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();

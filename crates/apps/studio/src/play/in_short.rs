@@ -5,7 +5,7 @@
 
 use super::mode_switch::Rest;
 use super::{LinkState, LinkTone, LinkView};
-use agent_proto::sim::Phase;
+use agent_proto::Phase;
 
 pub(super) const STARTING: &str = "Starting the game";
 const CONNECTING: &str = "Connecting to the game";

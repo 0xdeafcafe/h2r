@@ -264,7 +264,7 @@ pub(crate) fn word(ui: &Ui, words: &str) {
 
 /// What a [`word`] on a bar says when nothing changes it: plain words, with
 /// no box. What comes next goes beside it.
-pub(crate) fn said(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
+pub(crate) fn stated(ui: &Ui, id: &str, tip: &Tip<'_>, words: &str) {
     let w = ui.calc_text_size(words)[0].ceil();
     let on = touch(ui, &label(words, id), [w + 2.0 * space::ICON, size::TOOL], tip);
     let dl = theme::paint();

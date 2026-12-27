@@ -418,7 +418,7 @@ impl Clip {
             }
         } else {
             bar::word(ui, "Holding");
-            bar::said(ui, "clip-holding", &Tip::new("Holding", "The weapon in his hand").note("A weapon is not drawn in his hand here yet"), "Nothing");
+            bar::stated(ui, "clip-holding", &Tip::new("Holding", "The weapon in his hand").note("A weapon is not drawn in his hand here yet"), "Nothing");
         }
     }
 
