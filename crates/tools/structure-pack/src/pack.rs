@@ -23,6 +23,12 @@ pub const FOLDER: &str = "packages/disc-structures";
 /// The file that lists what is in it.
 pub const INDEX: &str = "structures.h2s";
 /// What the version of a structure's file and of the list is.
+///
+/// A change to this crate, or to what `[[level]]` rows mean, that makes the
+/// same recipe cut or close differently leaves it as it is and raises
+/// `starter_map::VERSION` and `building_chunks::stock::CUTTER` instead: a
+/// shared map is cut again by who receives it. A corrected cut in the recipe
+/// file raises neither, since a shared map carries its own.
 pub const FORMAT: u32 = 1;
 const START: [u8; 4] = *b"H2ST";
 

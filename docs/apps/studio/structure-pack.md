@@ -274,9 +274,22 @@ each flat side of the cut by itself:
 | A flat side of the level, laid as often as it takes and cropped to the section | The nearest in size, of the material most of the opening's edges have |
 | The flat side at `with` | The recipe's `close` names it |
 
-A section that does not close into an outline with something solid in it is
-not covered. Any hole that is left is listed, with what was there and why
-nothing fits.
+Outlines that run off at another side of the cut, at the ground or over half
+a unit are closed there. One that still does not close is left out, and the
+rest of the section is covered without it. Where it is over half a unit both
+ways it may be a corridor, so what is solid round it stays open too.
+
+A hole beside something left behind, and not beside the cut, is covered the
+same way when it lies in one upright or level plane.
+
+Any hole that is left is listed, with what was there and why:
+
+| `holes.txt` says | What helps |
+|---|---|
+| No piece fits, or those that fit leave as much open | A cut along a corner or a doorway |
+| Its outline does not close: it ends so far from the next | The cut moved off the thin or half-hidden face there |
+| Its outlines run through each other | The cut moved off two walls that overlap |
+| No flat side of the level can be laid over it | `close` with a place on a larger flat side |
 
 ## Joints
 
@@ -580,6 +593,9 @@ mesh with no mark is taken as the player's own: that it is, is their word.
   own `to` height or a `leave` volume.
 - A mass is parted as seen from above, so two floors of one building are one
   part. A person cuts those by hand in the file.
+- A change that makes the same recipe cut or close differently raises
+  `starter_map::VERSION` and `building_chunks::stock::CUTTER`: a shared map is
+  cut again by who receives it. A corrected cut in the recipe file does not.
 - An object of the level comes whole or not at all, so a beam that runs
   through two structures goes with the one it is mostly in.
 - A material whose name says nothing is taken as built. The level's `ground`

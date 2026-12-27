@@ -786,8 +786,7 @@ impl Styled {
                 let is_twin = kept.iter().any(|k| off(k) < TWINS)
                     || self.used(&m).into_iter().any(|s| {
                         let theirs = own.entry(s);
-                        let theirs =
-                            theirs.or_insert_with(|| Shape::new(&self.sources[s].mass));
+                        let theirs = theirs.or_insert_with(|| Shape::new(&self.sources[s].mass));
                         off(&*theirs) < OWN
                     });
                 if is_twin {
