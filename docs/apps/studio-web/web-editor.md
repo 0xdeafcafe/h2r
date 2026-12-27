@@ -197,8 +197,8 @@ The World's tools and the game type page write the package files `h2studio` writ
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
-| Tabs | Home, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, and the game type script, with the native tabs' menu |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the script, Save patched copy, Close map, Open package or project (gated), Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Skybox, and each gated tool, with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Tabs | Home, the level, its Skybox, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, and the game type script, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home and Keyboard shortcuts |
 | A tag | the native tag screen ([tag-editing.md](../studio/tag-editing.md)). A map opens on its scenario's tag until the level is read |
@@ -237,6 +237,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | A building in a level | it is made of pieces of every level on the disc | the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad, Geometry and Event |
 | Painting a texture on the level, and a part's own tool panel | a texture is painted in the Picture editor's documents, and the panel is `h2studio`'s older one | Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
+| The pieces of the game's skies, and the clouds with depth | a piece is cut from a level of the disc, which the page is never sent whole, and the clouds are a tag that `h2studio` puts in the map | the Skybox has what is painted in a sky, its colours, its moons, its clouds and its day, and the pieces that are meshes of your own |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture and an animation on their own pages | their editors are native; what they read can come ("Bytes read on demand") | the form, the bytes and what uses the tag, with a picture in its Preview pane |
 | A model's Shape, Bumps, Wrap and Bring clips | what they make is kept in a package, or its pane is not built for the page yet | the Model page's Looks, Damage and Clips |
