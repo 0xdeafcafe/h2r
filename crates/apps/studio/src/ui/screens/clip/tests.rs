@@ -76,7 +76,8 @@ fn a_new_clip_asks_how_it_starts_until_he_is_keyed() {
         frames(h, app, 3);
         let card = "screen-clip>##clip-start-pose";
         assert!(h.scene.find(card).is_ok(), "the cards are up");
-        assert!(nothing_keyed(app, &showing(app)));
+        let s = showing(app);
+        assert!(nothing_keyed(app, &s));
         press(h, app, card);
         assert!(h.scene.find(card).is_err(), "and go, to pose him");
         key(h, app, Key::K);

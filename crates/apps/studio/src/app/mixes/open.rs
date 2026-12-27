@@ -67,7 +67,8 @@ impl Mix {
         // so a sound of the game's is not converted there and back.
         let fresh = self.project().tracks.is_empty() && self.can() == (false, false) && self.arriving.is_empty();
         if fresh && self.path.is_none() && wave.rate != self.rate() && sound_edit::mixdown::GAME_RATES.contains(&wave.rate) {
-            let empty = Project { target: self.project().target.clone(), ..Project::new(wave.rate) };
+            let mut empty = Project::new(wave.rate);
+            empty.target = self.project().target.clone();
             self.saved = empty.clone();
             self.history = sound_edit::History::new(empty);
             self.mixer = None;
