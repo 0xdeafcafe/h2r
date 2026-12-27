@@ -1,16 +1,16 @@
 # New picture: one entry for making a picture
 
-Status: Built (headless and API; the page's painting in a windowed Studio is not verified). Code: `crates/apps/studio/src/app/new_asset.rs`, `src/api/new_asset.rs`, `src/ui/new_asset.rs`. Tests: `src/api/tests/new_asset_tests.rs`. Switch: none.
+Status: Built, in the desktop window. Code: `crates/apps/studio/src/ui/screens/picture/start.rs` (`NewPicture`), `src/app/own_picture.rs`, `src/app/new_asset.rs`, `src/api/new_asset.rs`. Tests: `ui::screens::picture`, `app::own_picture`, `src/api/tests/new_asset_tests.rs`. Switch: none.
 
 ```mermaid
 flowchart LR
-  E[File > New picture..., command pane] --> K[pick a kind]
-  K --> P[say what it shows]
-  P --> Z[size, art brief, package]
-  Z -->|Make picture| G[image job at the size, Codex by default]
-  G --> V[preview: a texture tiled 2 x 2]
-  V -->|owner Keep| I[(package bitmap item + provenance)]
-  V -->|Try again, words edited| P
+  E[File > New picture..., command pane] --> K[name, use, size, package]
+  K --> P[Paint it]
+  K --> G[Start from one in the game: its size and use]
+  K --> F[Bring one in: a file]
+  K --> M[Have one made: words]
+  P & G & F & M --> D[(the package's own picture, open to paint)]
+  M --> V[Make: four to choose from]
 ```
 
 | Kind | Size | Background | Tag folder |
@@ -24,27 +24,20 @@ A model is not made here: Codex draws pictures, not meshes. `asset.kinds` says s
 
 ## The page
 
-Choose **Codex** for image generation or **Claude · vector** for a drawing
-from text. Claude Code reads the prompt on stdin in print mode with tools
-disabled. Studio validates the SVG shapes and renders them locally at the
-chosen dimensions (`imagegen/claude.rs`). Edits and reference pictures
-require a provider that accepts images.
-
-The choice applies to this picture. It leaves other image jobs and the
-Live account alone. Each result retains the provider that made it.
+One page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)).
 
 | Part | Does |
 |---|---|
-| What to make | Texture, Icon, Decal or Sprite, with a line on what it is for |
-| What it shows | the words, and an optional name (made from the first words) |
-| Size | Small (half), Normal (the kind's size) or Large (double), each side 64 to 2048; the pixels are written under it |
-| Art brief | none, or one `reference.brief` cut (a searchable picker of the briefs on this machine and the checked-in ones); it opens the prompt and its stamp goes in the provenance |
-| Destination | choose a local package or create one inline. With no package selected, you can still generate and preview a picture. **Keep** requires a destination. |
-| Output | under the package, the tag and source file Keep writes, checked before the picture is made: a package that adds the tag already, or holds a file of that name, turns Make picture off with the reason |
-| Make picture | starts the image job and shows the provider and elapsed seconds |
-| The picture | a texture is shown twice over each way, so a seam shows; **Keep**, **Try again** (a new picture from the words as edited) and **Open the picture**. A failure is said in words with its fix. Keep takes the name in the name field, so a name in use is changed there without drawing again. Once kept: the tag, the package, that a build and a load show it, and **Show the package folder** |
+| Paint it | an empty picture of the size, open on [Picture](design/picture.md) |
+| Start from one in the game | the size and the use of a picture you pick. None of its pixels go into the package |
+| Bring one in | a file, at its own size. A file dropped on the page does the same |
+| Have one made | what it is, in words, and an art brief. The picture opens at **Make**, with the words in it |
+| Name, Used as, Kept in | the tag's name and folder, what it is for (texture, icon, decal, sprite) and a local package or a new one. What is wrong with one stands under it, and the ways are off until it is put right |
+| Picture | its size, and what a package keeps: one plain picture with no smaller copies |
+| Made for you | what `asset.new` made and nobody has kept: a press keeps it and opens it |
 
-The tool is a page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)); on a narrow window the fields and the preview shrink. `asset.new.open` shows it (with fields filled), `asset.new.close` closes it; a picture being made goes on.
+`asset.new.open` shows the page with **Have one made** and its fields filled;
+`asset.new.close` closes it, and a picture being made goes on.
 
 ## How it works
 
@@ -52,24 +45,21 @@ The tool is a page of the strip (`new-asset`, [frame.md](frame.md#tool-pages)); 
 |---|---|
 | Ask | `App::new_asset_start`: the kind's preface, then the user's words, as an ordinary image job (`app::image_gen`) made to a size with no slot and no reference. `brief` (a `reference.brief` sha256) opens the prompt and goes in the provenance, as for `image.generate` |
 | Check Codex first | When the source is Codex, a missing or signed-out CLI is refused with the fix before a job starts ([codex-link.md](codex-link.md)) |
-| Preview | `App::new_asset_report`: state, the fitted PNG's path and size, or why it failed and what to do. The page draws the picture |
+| Preview | `App::new_asset_report`: state, the fitted PNG's path and size, or why it failed and what to do. The page lists it under **Made for you** |
 | Check | `check_target`: the tag path, the package, an item that adds the tag and a source file already there, writing nothing. `asset.new.result` reports it as `conflict` |
 | Keep | `App::new_asset_keep`: `import.bitmap` of the fitted picture into a local package (`<folder>\<name>` unless `tag`), then `<name>.provenance.json` beside the item's source: prompt, prompt as sent and as revised, generator, brief |
 
 The name is the first four words of the prompt (lowercase, `_`), or the one given. The package is the one given, else the edit target; `asset.new.keep` without `package` keeps into that package, else the edit target as it is then.
 
-The **Destination** panel in New picture, New tag and Make
-(`src/ui/new_asset/destination.rs`) starts with the draft’s local package
-or the active edit target. Otherwise, choose a package from the list.
-Long lists have a search field. If the chosen package disappears, Studio
-asks for a destination again and keeps the draft.
+The **Destination** panel in New tag and Make (`src/ui/destination.rs`)
+starts with the draft’s local package or the active edit target. Otherwise,
+choose a package from the list. Long lists have a search field. If the chosen
+package disappears, Studio asks for a destination again and keeps the draft.
 
 **New package** reveals the name field. It opens automatically when there
 are no local packages. **Create package** creates an empty package and
 selects it for this draft. The workspace edit target stays unchanged.
-**Make picture** and **Try again** need a selected package before they
-can start a generation. **Keep** or **Create tag** writes the asset in a
-separate step.
+**Keep** or **Create tag** writes the asset in a separate step.
 
 ## Rules
 

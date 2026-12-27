@@ -59,7 +59,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Model | `hlmt`, `mode`, `coll`, `phmo` | Look, Damage, Mesh, UV, Physics | Model tab, model editor, Modeling, UV, physics shapes |
 | Material | `shad` and our own shaders | Graph, Form | Shader editor, material look |
 | Effect | `effe`, `PRTM`, `cont`, `deca`, `lens` | Timeline, Form | Effect editor |
-| Picture | `bitm`, a new picture | Paint, Wrap, Make | Bitmaps, Pixels, New picture, image editor |
+| Picture | `bitm`, a new picture, a package's own | Paint, Wrap, Make, Form | Bitmaps, Pixels, New picture, image editor |
 | Rig | A character's or a weapon's bones | Bones, Weights, Pose, Grip | Pose, skeleton, VR grip |
 | Animation graph | `jmad` | Graph, List | Animation's graph |
 | Clip | One animation | Timeline, Check | camera track |
@@ -179,7 +179,7 @@ and the file of the same name.
 | Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `physics_lab.rs`, `bench.rs` |
 | Pictures | `films.rs` |
 | Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
-| Settings | `codex_menu.rs`, `tool_pages.rs` |
+| Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |
 | Problems, Output, Review, Console, Chat | `problems.rs`, `console/*`, `review.rs`, `concepts.rs`, `look.rs` |
 | Dialogs | `new_map_dialog.rs`, `new_tag.rs`, `pending_edits.rs`, `mesh_ask.rs`, `file_dialog.rs`, `about.rs` |
