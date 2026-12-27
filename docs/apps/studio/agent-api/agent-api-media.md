@@ -901,7 +901,7 @@ window shows.
 | `voice.made.remove {voice, id}` | Deletes a made line from this Mac. The copy in a package stays |
 | `voice.cast.set {voice, name?, ends?, folders?, language?}` | What is set about a voice: how the names of its lines end, folders besides, the language it is listened to in. An empty one is the game's own again |
 | `voice.cast.add {name, ends?, folders?, language?}` | A voice of the user's own |
-| `voice.cast.remove {voice}` | Takes it off the list. Its files stay in `dir` |
+| `voice.cast.remove {voice}` | Takes it off the list. Its files stay in `dir`. Refused while a step of its set-up runs |
 | `voice.view {voice?, pane?, shown?, find?, all?, kind?, id?, draft?}` | What the window shows, changed first by what is given |
 
 ## Look

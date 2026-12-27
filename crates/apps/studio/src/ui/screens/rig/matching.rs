@@ -499,6 +499,8 @@ mod tests {
         let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
         let (mut app, ..) = tag_tests::app_with_registry(&t.0, crate::api::anim::tests::anim_map(true), tag_tests::registry());
         let stickman = app.shown_tags().tags().iter().find(|t| t.group.0 == *b"bipd").unwrap().id;
+        // The level comes forward as it opens, before the page is asked for.
+        frames(&mut h, &mut app);
         app.pose_open(stickman).unwrap();
         app.open_link_page(LinkPage::Pose);
         frames(&mut h, &mut app);
