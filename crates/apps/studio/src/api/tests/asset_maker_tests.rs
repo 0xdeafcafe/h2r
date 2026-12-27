@@ -358,7 +358,7 @@ fn new_opens_the_page_on_the_maker_that_was_asked_for_and_makes_nothing() {
         app.maker.ui.tag = "ui\\last".into();
         app.maker.ui.said = Some(Err("the last one's".into()));
         app.make_new(what);
-        assert_eq!(app.front_page().key(), "make", "{what:?}");
+        assert_eq!(app.page_key(app.front_page()), "make", "{what:?}");
         assert_eq!(app.maker.ui.view, view);
         // The other maker starts clean.
         assert!(app.maker.ui.tag.is_empty() && app.maker.ui.said.is_none(), "{what:?}");

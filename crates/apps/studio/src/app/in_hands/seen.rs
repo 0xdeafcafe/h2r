@@ -438,7 +438,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("h2s-seen-bare-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("court.map");
-        std::fs::write(&path, super::super::tests::with_a_holder()).unwrap();
+        std::fs::write(&path, crate::api::models::tests::with_a_holder()).unwrap();
         let map = || ShownMap::of(MapSource::file(&path));
         let ctx = Context::read(&mut map().open().unwrap().0).unwrap();
         let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
