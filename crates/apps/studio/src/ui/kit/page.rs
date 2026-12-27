@@ -41,6 +41,8 @@ pub(super) mod cells;
 mod choices;
 mod colours;
 mod live;
+#[cfg(all(feature = "native", debug_assertions))]
+mod live_values;
 mod past;
 mod speech;
 mod start;
@@ -118,6 +120,10 @@ impl State {
 /// What the parts that can be tried hold.
 struct Sample {
     part: usize,
+    #[cfg(all(feature = "native", debug_assertions))]
+    look_part: usize,
+    #[cfg(all(feature = "native", debug_assertions))]
+    live_values: live_values::Editor,
     ticked: bool,
     switched: bool,
     choice: usize,
@@ -157,6 +163,10 @@ impl Default for Sample {
     fn default() -> Self {
         Self {
             part: 0,
+            #[cfg(all(feature = "native", debug_assertions))]
+            look_part: 0,
+            #[cfg(all(feature = "native", debug_assertions))]
+            live_values: Default::default(),
             ticked: true,
             switched: true,
             choice: 0,
@@ -228,9 +238,21 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
         if let Some(n) = tabs::word_tabs(ui, "kit-parts", &PARTS, s.part) {
             s.part = n;
         }
-        ui.dummy([1.0, space::EDGE]);
+        ui.dummy([1.0, space::edge()]);
         match s.part {
-            0 => look(ui, fonts),
+            0 => {
+                #[cfg(all(feature = "native", debug_assertions))]
+                {
+                    if let Some(n) = tabs::word_tabs(ui, "kit-look", &["Swatches", "Live values"], s.look_part) {
+                        s.look_part = n;
+                    }
+                    if s.look_part == 1 {
+                        s.live_values.draw(ui);
+                        return;
+                    }
+                }
+                look(ui, fonts);
+            }
             1 => buttons(ui, &mut s),
             2 => fields(ui, &mut s),
             3 => tag_form(ui, &mut s),
@@ -282,7 +304,7 @@ fn states(ui: &Ui, id: &str, rows: impl FnOnce(&dyn Fn(&str, &mut dyn FnMut(Stat
 }
 
 fn heading(ui: &Ui, words: &str) {
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     let _bold = theme::push_bold(ui);
     ui.text_colored(t::TEXT, words);
 }
@@ -322,9 +344,9 @@ fn look(ui: &Ui, fonts: &Fonts) {
         let at = [x + (n % 8) as f32 * 150.0, y + (n / 8) as f32 * 44.0];
         fill(&dl, at, [at[0] + 142.0, at[1] + 22.0], *colour);
         line(&dl, at, [at[0] + 142.0, at[1] + 22.0], t::BUTTON_LINE);
-        text(ui, &dl, at[0], at[1] + 22.0, size::ROW, 142.0, t::DIM, name);
+        text(ui, &dl, at[0], at[1] + 22.0, size::row(), 142.0, t::DIM, name);
     }
-    end_at(ui, [x, y + 3.0 * 44.0 + space::EDGE]);
+    end_at(ui, [x, y + 3.0 * 44.0 + space::edge()]);
     heading(ui, "Text");
     for style in Words::ALL {
         style.show(ui, fonts, &format!("{style:?}: The warthog seats three"));
@@ -335,9 +357,9 @@ fn look(ui: &Ui, fonts: &Fonts) {
     for (n, icon) in Icon::ALL.iter().enumerate() {
         let at = [x + (n % 12) as f32 * 104.0, y + (n / 12) as f32 * 24.0];
         icon::draw(ui, *icon, [at[0], at[1] + 1.0]);
-        text(ui, &dl, at[0] + 20.0, at[1], size::ROW, 80.0, t::DIM, &format!("{icon:?}"));
+        text(ui, &dl, at[0] + 20.0, at[1], size::row(), 80.0, t::DIM, &format!("{icon:?}"));
         ui.set_cursor_screen_pos(at);
-        ui.dummy([100.0, size::ROW]);
+        ui.dummy([100.0, size::row()]);
         if ui.is_item_hovered() {
             ui.set_item_tooltip(icon.says());
         }
@@ -774,19 +796,19 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     }
     end_at(ui, [x, y + size::TAB]);
     tabs::doc_line(ui, 700.0, true);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     heading(ui, "Tabs");
     tabs::switch(ui, "kit-switch", &[("Level", "The open level"), ("Tags", "Every tag"), ("Script", "Scripts"), ("Animate", "Films")], 1);
     ui.same_line_with_spacing(0.0, 40.0);
     tabs::strip_tabs(ui, "kit-strip", &[("Drive", "Drives it"), ("Look", "Turns it round"), ("Damage", "Breaks it"), ("Materials", "Its shaders")], 0);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     tabs::scope_tabs(ui, "kit-scope", &[("All tags", None), ("coagulation", None), ("Changed 2", None)], 1, Some(1), 284.0);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     tabs::foot_tabs(ui, "kit-foot", &["Library", "Level", "Package"], 0, 284.0);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "What a search found");
-    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::ROW], || {
+    scroll(ui, "##kit-found", [284.0, size::PANE_TOOLS + 5.0 * size::row()], || {
         row::found(ui, "kit-found-close", "2 fields with", "spread");
         row::group(ui, "Barrels");
         Row::new("kit-found-0", "Minimum error").of("primary").note("0\u{b0}").list().does("Goes to the field").show(ui);
@@ -800,7 +822,7 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
         Column { title: "What is wrong", width: 0.0, right: false },
         Column { title: "Line", width: 60.0, right: true },
     ];
-    scroll(ui, "##kit-table", [700.0, size::BAND + 3.0 * size::ROW + 2.0], || {
+    scroll(ui, "##kit-table", [700.0, size::BAND + 3.0 * size::row() + 2.0], || {
         row::table_head(ui, "kit-table-head", &columns, Some((0, true)));
         for (n, cells) in [["spawns", "Two spawns are inside a wall", "4"], ["warthog", "It hangs over the ground", "12"], ["flag", "It has no base", "31"]].iter().enumerate() {
             row::table_row(ui, &format!("kit-table-{n}"), &columns, cells, n == 1, true, None);
@@ -808,7 +830,7 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     });
     heading(ui, "What is wrong");
     findings::levels(ui, "kit-levels", &[(Level::Error, 1, true), (Level::Warning, 2, true), (Level::Info, 14, false)]);
-    scroll(ui, "##kit-findings", [700.0, size::BAND + 3.0 * size::ROW + 2.0], || {
+    scroll(ui, "##kit-findings", [700.0, size::BAND + 3.0 * size::row() + 2.0], || {
         findings::head(ui, "kit-findings-head", None);
         Finding::new("kit-finding-0", Level::Error, "Player start 14 is inside a wall", "coagulation, red_base").fix("Move it out", "Moves it to the nearest clear ground").selected(true, true).show(ui);
         Finding::new("kit-finding-1", Level::Warning, "warthog is changed and not in a package", "2 places").fold(true).show(ui);
@@ -822,11 +844,11 @@ fn rows(ui: &Ui, fonts: &Fonts, s: &mut Sample) {
     });
     heading(ui, "What the running game has");
     s.game.draw(ui);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     choices::draw(ui);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     cells::draw(ui, &mut s.cells);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     bytes::draw(ui, &mut s.bytes);
 }
 
@@ -834,7 +856,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     let [x, y] = ui.cursor_screen_pos();
     heading(ui, "Toolbar");
     let from = ui.cursor_screen_pos();
-    bar::ground(ui, 900.0, size::TOOLBAR);
+    bar::ground(ui, 900.0, size::toolbar());
     bar::grip(ui);
     for (icon, name, does, key) in [
         (Icon::Undo, "Undo", "Takes back the last change", Bound::Shell(Command::Undo)),
@@ -853,11 +875,11 @@ fn panes(ui: &Ui, s: &mut Sample) {
     if let Some(n) = Combo::new("kit-light", Tip::new("Lighting", "Lights the level as it shipped, or with Evolve"), lights[on], 110.0).bar().icon(Icon::Light).choose(ui, &lights, on) {
         s.choice = n;
     }
-    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    end_at(ui, [from[0], from[1] + size::toolbar() + space::edge()]);
     heading(ui, "Options of the tool in hand");
     let from = ui.cursor_screen_pos();
     // Too narrow for the last of them: the arrow has it.
-    bar::ground(ui, 200.0, size::TOOLBAR);
+    bar::ground(ui, 200.0, size::toolbar());
     bar::tools(ui, "kit-more", 200.0, size::TOOL, |end, _| match end {
         bar::End::Left => {
             bar::word(ui, "Axes");
@@ -869,13 +891,13 @@ fn panes(ui: &Ui, s: &mut Sample) {
             Tool::new("kit-lights", Icon::Light, "Lighting", "The game's light, or none").switch(true).show(ui);
         }
     });
-    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    end_at(ui, [from[0], from[1] + size::toolbar() + space::edge()]);
     heading(ui, "What a bar says and nothing changes");
     let from = ui.cursor_screen_pos();
-    bar::ground(ui, 200.0, size::TOOLBAR);
+    bar::ground(ui, 200.0, size::toolbar());
     bar::word(ui, "Holding");
     bar::stated(ui, "kit-holding", &Tip::new("Holding", "The weapon in his hand"), "Nothing");
-    end_at(ui, [from[0], from[1] + size::TOOLBAR + space::EDGE]);
+    end_at(ui, [from[0], from[1] + size::toolbar() + space::edge()]);
     heading(ui, "Panes and the splitter between them");
     let [px, py] = ui.cursor_screen_pos();
     for (n, focused) in [true, false].into_iter().enumerate() {
@@ -889,7 +911,7 @@ fn panes(ui: &Ui, s: &mut Sample) {
     }
     ui.set_cursor_screen_pos([px + s.split, py]);
     Splitter { id: "kit-splitter", upright: true, length: 100.0 + size::PANE_TITLE, after: false, usual: &[200.0, 260.0], ends: [120.0, 400.0] }.show(ui, &mut s.split);
-    end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::EDGE]);
+    end_at(ui, [px, py + 100.0 + size::PANE_TITLE + space::edge()]);
     heading(ui, "Over the 3D view");
     let [gx, gy] = ui.cursor_screen_pos();
     theme::paint().add_rect_down([gx, gy], [gx + 700.0, gy + 120.0], t::SAMPLE_VIEW[0], t::SAMPLE_VIEW[1]);
@@ -911,11 +933,11 @@ fn panes(ui: &Ui, s: &mut Sample) {
         s.lit = n;
     }
     bar::facts(ui, [gx + 400.0, gy + 108.0], 280.0, "warthog", "4.6 × 2.9 × 2.4 units");
-    end_at(ui, [gx, gy + 120.0 + space::EDGE]);
+    end_at(ui, [gx, gy + 120.0 + space::edge()]);
     heading(ui, "Status bar");
     for (mode, hint) in [(bar::Mode::Playing, "Playing coagulation. Slayer, 4 bots"), (bar::Mode::Nothing, "Nothing open")] {
         bar::status(ui, mode, 900.0, hint, &[Status { id: "kit-game", words: "60 fps", ..Status::default() }]);
-        ui.dummy([1.0, space::ICON]);
+        ui.dummy([1.0, space::icon()]);
     }
     bar::status(
         ui,
@@ -980,9 +1002,9 @@ fn floats(ui: &Ui) {
             }
         });
     });
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     bar::find(ui, "kit-find-box", "Search or run anything", &Tip::new("Search or run anything", "Opens the command pane").key(Bound::Own("Cmd+K")), 292.0, false);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     {
         let _still = passed_by(ui);
         menu::popup_face(ui, || {
@@ -1008,7 +1030,7 @@ fn floats(ui: &Ui) {
     heading(ui, "Dragging");
     let card = Carried { what: Cargo::Tag { path: String::new(), class: String::new() }, name: "warthog".into(), icon: Icon::Vehicle, picture: None, count: 3 };
     drag::specimen(ui, &card, &Ok("Place here".into()), true);
-    ui.dummy([1.0, space::EDGE]);
+    ui.dummy([1.0, space::edge()]);
     drag::specimen(ui, &Carried { count: 1, ..card }, &Err("A light takes no tag".into()), false);
 
     ui.set_cursor_screen_pos([x + 330.0, y]);
@@ -1023,7 +1045,7 @@ fn floats(ui: &Ui) {
         feedback::state(ui, "kit-state-bad", Some(Level::Warning), &Tip::new("Not sent", "The game holds another value."));
         heading(ui, "Progress");
         feedback::progress(ui, 260.0, Some(0.62));
-        ui.dummy([1.0, space::EDGE]);
+        ui.dummy([1.0, space::edge()]);
         feedback::progress(ui, 260.0, None);
         heading(ui, "Toast");
         feedback::toast(ui, "kit-toast", Level::Done, "Saved to My package", "Show", "Shows the file");

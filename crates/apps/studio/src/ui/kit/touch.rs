@@ -246,10 +246,16 @@ pub(crate) fn hair(ui: &Ui) -> f32 {
 
 /// `a`..`b` filled.
 pub(crate) fn fill(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
+    fill_value(dl, a, b, theme::look_colour(colour));
+}
+
+/// A swatch of a colour value shows its own RGBA.
+#[inline]
+pub(crate) fn fill_value(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
     if colour[3] > 0.0 && b[0] > a[0] && b[1] > a[1] {
         let rule = b[0] - a[0] == 1.0 || b[1] - a[1] == 1.0;
         let (a, b) = if rule { (theme::pixel_edge(a), theme::pixel_edge(b)) } else { (a, b) };
-        dl.add_rect(a, b, theme::ink(colour)).filled(true).build();
+        dl.add_rect(a, b, theme::value_ink(colour)).filled(true).build();
     }
 }
 
@@ -368,7 +374,7 @@ fn on_row(ui: &Ui, a: [f32; 2], b: [f32; 2]) -> bool {
 /// end to end while the pointer is on it. A row's height is only known once
 /// it is drawn, so a tall one is lit as tall as [`row_drawn`] last said.
 pub(crate) fn row_light(ui: &Ui, id: u32, a: [f32; 2], right: f32) {
-    let tall = LIT.get().filter(|(lit, _)| *lit == id).map_or(t::size::FORM_ROW, |(_, tall)| tall);
+    let tall = LIT.get().filter(|(lit, _)| *lit == id).map_or(t::size::form_row(), |(_, tall)| tall);
     let b = [right, a[1] + tall];
     if on_row(ui, a, b) {
         fill(&theme::paint(), a, b, t::ROW_LIT);

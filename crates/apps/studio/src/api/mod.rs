@@ -48,6 +48,8 @@ mod blockout_edit;
 mod plan;
 mod concepts;
 mod look;
+#[cfg(all(feature = "native", debug_assertions))]
+mod look_values;
 mod level_values;
 mod own_tags;
 mod light_bake;

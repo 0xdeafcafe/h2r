@@ -488,7 +488,7 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
         };
         (controls::Host::point(at), anchor, [16.0, 16.0])
     } else {
-        (main, controls::Anchor::TopLeft, [10.0, super::shell::chrome::HEIGHT + 6.0])
+        (main, controls::Anchor::TopLeft, [10.0, super::shell::chrome::height() + 6.0])
     };
     controls::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {

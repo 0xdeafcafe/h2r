@@ -433,7 +433,7 @@ impl Shell {
             part(cx, "##edge-row", row, false, None, |cx| {
                 let [x, y] = row.pos;
                 touch::fill(&theme::paint(), row.pos, [x + row.size[0], y + row.size[1]], t::WINDOW);
-                cx.ui.set_cursor_screen_pos([x + space::EDGE, y]);
+                cx.ui.set_cursor_screen_pos([x + space::edge(), y]);
                 picked = tabs::edge_tabs(cx.ui, "edge", &words, on);
             });
         }
@@ -506,7 +506,7 @@ impl Shell {
             });
         }
         if bars.tools {
-            let (tools, rest) = document.cut_top(size::TOOLBAR);
+            let (tools, rest) = document.cut_top(size::toolbar());
             document = rest;
             part(cx, &format!("###tools-{id}{half}"), tools, has, None, |cx| {
                 bar::ground(cx.ui, cx.room[0], cx.room[1]);

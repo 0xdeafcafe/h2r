@@ -32,7 +32,10 @@ pub(crate) use tag_tabs::{live_mark, tabs_json};
 /// between panes (docs/apps/studio/frame.md).
 const PANE_GAP: f32 = theme::PANE_GAP;
 /// The pitch of a head row, points.
-const HEAD_ROW: f32 = theme::STRIP_H;
+#[inline(always)]
+fn head_row() -> f32 {
+    crate::ui::kit::tokens::size::toolbar()
+}
 
 /// Lists and inspectors flanking a work area. Keep the centre on the
 /// canvas and give keyboard focus to the same window as before.
@@ -593,7 +596,7 @@ impl Studio {
             self.bench_body(ui, app, gpu, &bench, r, actions);
             return;
         }
-        let line = ui.frame_height_with_spacing().max(HEAD_ROW);
+        let line = ui.frame_height_with_spacing().max(head_row());
         // A tag's head is its rows and the hairline; the others keep a margin.
         let tight = match &bench {
             Bench::Link(l) => tag_head(l) || scenario_head(l),
@@ -609,7 +612,7 @@ impl Studio {
         // Only the measured lens rows supply their own vertical inset.
         // Never let a header's padding leak into the body window below.
         let mut padding = theme::space().window_padding;
-        padding[1] = if tight { 0.0 } else { theme::STRIP_INSET_Y };
+        padding[1] = if tight { 0.0 } else { theme::strip_inset_y() };
         let pad = ui.push_style_var(StyleVar::WindowPadding(padding));
         let window = pinned(ui.window("##bench-head"), head, WindowFlags::NO_SCROLLBAR);
         window.build(|| {

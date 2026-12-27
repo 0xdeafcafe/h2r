@@ -101,8 +101,8 @@ impl Studio {
             bar::gap(ui);
             self.game(ui, app, if w < NARROW { [PLACE_NARROW, SETUP_NARROW] } else { [PLACE, SETUP] }, actions);
             bar::gap(ui);
-            self.right(ui, app, x + w - space::EDGE, actions);
-            super::account::popup(ui, app, [x + w - space::EDGE, y + h], actions);
+            self.right(ui, app, x + w - space::edge(), actions);
+            super::account::popup(ui, app, [x + w - space::edge(), y + h], actions);
             package_dialogs::import_dialog(ui, app);
         });
     }

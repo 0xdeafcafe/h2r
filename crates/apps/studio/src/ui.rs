@@ -1908,7 +1908,7 @@ impl Studio {
         frame::pinned(ui.window(&key), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE)
             .build(|| {
                 let _popups = theme::popup_padding(ui);
-                ui.set_cursor_pos([theme::STRIP_INSET_X, theme::STRIP_INSET_Y]);
+                ui.set_cursor_pos([theme::STRIP_INSET_X, theme::strip_inset_y()]);
                 let map_visible = map_is_visible(app);
                 self.play.prepare_world(app);
                 let right = r.pos[0] + r.size[0] - theme::STRIP_INSET_X;
@@ -1972,8 +1972,8 @@ impl Studio {
                     }
                 }
                 // The strip ends 4 pt under its row; the picture starts flush.
-                let drawn = ui.cursor_pos()[1] > theme::STRIP_INSET_Y;
-                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::STRIP_INSET_Y } else { 0.0 };
+                let drawn = ui.cursor_pos()[1] > theme::strip_inset_y();
+                let below = if drawn { ui.cursor_pos()[1] - ui.clone_style().item_spacing()[1] + theme::strip_inset_y() } else { 0.0 };
                 ui.set_cursor_pos([0.0, below]);
                 self.draw_world_picture(ui, app, gpu, shown, actions);
                 if map_visible {

@@ -63,7 +63,7 @@ impl<'a> Button<'a> {
 
     /// As tall as the field it stands beside.
     pub(crate) fn beside_field(mut self) -> Self {
-        self.height = Some(size::FIELD);
+        self.height = Some(size::field());
         self
     }
 
@@ -100,12 +100,12 @@ impl<'a> Button<'a> {
         match self.tone {
             Tone::Link => 0.0,
             _ if self.big => BORDER + LARGE_PAD,
-            _ => BORDER + space::WORD,
+            _ => BORDER + space::word(),
         }
     }
 
     fn content(&self, words: f32) -> f32 {
-        words + self.icon.map_or(0.0, |_| BUTTON_ICON + space::ICON)
+        words + self.icon.map_or(0.0, |_| BUTTON_ICON + space::icon())
     }
 
     fn width_for(&self, content: f32) -> f32 {
@@ -122,7 +122,7 @@ impl<'a> Button<'a> {
         let words = ui.calc_text_size(self.words)[0];
         let content = self.content(words);
         let w = self.width.unwrap_or_else(|| self.width_for(content));
-        let h = self.height.unwrap_or(size::BUTTON);
+        let h = self.height.unwrap_or_else(size::button);
         let on = {
             let _off = theme::off(ui, self.off);
             touch(ui, &label(self.words, self.id), [w, h], &Tip::new(self.words, self.does).key(self.key))
@@ -141,7 +141,7 @@ impl<'a> Button<'a> {
         let mut x = on.min[0] + ((w - content) * 0.5).round().max(pad);
         if let Some(icon) = self.icon {
             icon::draw_at(ui, icon, [x, mid(on.min[1], h, BUTTON_ICON)], BUTTON_ICON, if off { TOOL_OFF_ALPHA } else { 1.0 });
-            x += BUTTON_ICON + space::ICON;
+            x += BUTTON_ICON + space::icon();
         }
         let room = on.max[0] - x - pad;
         text(ui, &dl, x, on.min[1], h, room, ink, self.words);
@@ -396,7 +396,7 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     let words = tip.name;
     let h = size::TOOL;
     let pad = space::FIELD;
-    let w = size::ICON + space::ICON + ui.calc_text_size(words)[0] + pad + space::ICON;
+    let w = size::ICON + space::icon() + ui.calc_text_size(words)[0] + pad + space::icon();
     let (main, more) = {
         let _off = theme::off(ui, off);
         let main = touch(ui, &label(words, id), [w.ceil(), h], tip);
@@ -414,7 +414,7 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
     if main.id != 0 {
         fill(&dl, main.min, main.max, face(&main));
         icon::draw_tool(ui, &dl, icon, [main.min[0] + pad, mid(main.min[1], h, size::ICON)], disabled);
-        let x = main.min[0] + pad + size::ICON + space::ICON;
+        let x = main.min[0] + pad + size::ICON + space::icon();
         text(ui, &dl, x, main.min[1], h, main.max[0] - x, if disabled { t::DISABLED } else { t::TEXT }, words);
     }
     if more.id != 0 {
@@ -477,13 +477,14 @@ pub(super) fn tick_face(dl: &Paint, a: [f32; 2], on: bool, edge: [f32; 4]) {
 
 fn boxed(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, changed: bool, off: Option<&str>, mark: Mark) -> bool {
     let box_w = if mark == Mark::Switch { 2.0 * size::CHECK } else { size::CHECK };
-    let w = (box_w + space::TAB + ui.calc_text_size(tip.name)[0]).ceil();
+    let w = (box_w + space::tab() + ui.calc_text_size(tip.name)[0]).ceil();
     let _off = theme::off(ui, off);
-    let at = touch(ui, &label(tip.name, id), [w, size::BUTTON], tip);
+    let height = size::button();
+    let at = touch(ui, &label(tip.name, id), [w, height], tip);
     let dl = theme::paint();
-    let a = [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)];
+    let a = [at.min[0], mid(at.min[1], height, size::CHECK)];
     box_face(&dl, a, mark, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
-    text(ui, &dl, a[0] + box_w + space::TAB, at.min[1], size::BUTTON, f32::MAX, t::TEXT, tip.name);
+    text(ui, &dl, a[0] + box_w + space::tab(), at.min[1], height, f32::MAX, t::TEXT, tip.name);
     at.ring(ui, &dl, false);
     at.clicked
 }
@@ -499,9 +500,10 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
 /// Whether it was flipped.
 pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
     let _off = theme::off(ui, off);
-    let at = touch(ui, &label(tip.name, id), [size::CHECK, size::BUTTON], tip);
+    let height = size::button();
+    let at = touch(ui, &label(tip.name, id), [size::CHECK, height], tip);
     let dl = theme::paint();
-    box_face(&dl, [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
+    box_face(&dl, [at.min[0], mid(at.min[1], height, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
     at.ring(ui, &dl, false);
     *on ^= at.clicked;
     at.clicked
@@ -510,15 +512,15 @@ pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<
 /// What a thing has, in a list of what it could have: its name with a tick,
 /// or dim with none. There is no box round the tick, for no press flips it.
 pub(crate) fn has(ui: &Ui, id: &str, tip: &Tip<'_>, on: bool, w: f32) {
-    let at = touch(ui, &label(tip.name, id), [w, size::ROW], tip);
+    let at = touch(ui, &label(tip.name, id), [w, size::row()], tip);
     let dl = theme::paint();
-    let y = mid(at.min[1], size::ROW, size::CHECK);
+    let y = mid(at.min[1], size::row(), size::CHECK);
     if on {
         let p = |x: f32, down: f32| [at.min[0] + 1.0 + x, y + 1.0 + down];
         dl.add_polyline(vec![p(2.0, 5.5), p(4.5, 8.0), p(9.0, 3.0)], theme::ink(t::LINK)).thickness(1.8).build();
     }
-    let x = at.min[0] + size::CHECK + space::ICON;
-    text(ui, &dl, x, at.min[1], size::ROW, at.max[0] - x, if on { t::TEXT } else { t::DISABLED }, tip.name);
+    let x = at.min[0] + size::CHECK + space::icon();
+    text(ui, &dl, x, at.min[1], size::row(), at.max[0] - x, if on { t::TEXT } else { t::DISABLED }, tip.name);
     at.ring(ui, &dl, false);
 }
 
@@ -555,7 +557,7 @@ thread_local! {
 /// name of `list` fits half of it.
 pub(crate) fn flags_across(ui: &Ui, list: &[Flag<'_>], width: f32) -> usize {
     let widest = list.iter().map(|f| ui.calc_text_size(f.name)[0]).fold(0.0, f32::max);
-    1 + usize::from(widest + 6.0 + size::CHECK + 2.0 * space::TAB <= (width - 2.0) * 0.5)
+    1 + usize::from(widest + 6.0 + size::CHECK + 2.0 * space::tab() <= (width - 2.0) * 0.5)
 }
 
 /// Whether the bits with no name show in the list `id`, and open them.
@@ -605,7 +607,7 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
         let changed = was.is_some_and(|w| (w ^ *value) & mask != 0);
         box_face(&dl, [left + 5.0, mid(top, size::FLAG, size::CHECK)], Mark::Tick, on, changed, at.ease(t::DIM, t::TEXT, t::ACCENT));
-        text(ui, &dl, left + 5.0 + size::CHECK + space::TAB, top, size::FLAG, cell - 30.0, t::TEXT, name);
+        text(ui, &dl, left + 5.0 + size::CHECK + space::tab(), top, size::FLAG, cell - 30.0, t::TEXT, name);
         finish(ui, &dl, at.min, at.max, at.focused || here == Some(flag.bit), false);
         if painted(ui, id, &at, on, off.is_some()) {
             *value ^= mask;
@@ -621,7 +623,7 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         let at = tight(ui, || touch(ui, &label(&words, &format!("{id}-unnamed")), [width - 2.0, size::FLAG], &tip));
         fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));
         icon::draw(ui, if open { Icon::Opened } else { Icon::Closed }, [x + 4.0, mid(top, size::FLAG, size::ICON)]);
-        text(ui, &dl, x + 6.0 + size::CHECK + space::TAB, top, size::FLAG, width - 32.0, t::DIM, &words);
+        text(ui, &dl, x + 6.0 + size::CHECK + space::tab(), top, size::FLAG, width - 32.0, t::DIM, &words);
         at.ring(ui, &dl, false);
         if at.clicked {
             if open {

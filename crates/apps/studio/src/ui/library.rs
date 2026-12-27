@@ -772,7 +772,7 @@ fn list(ui: &Ui, app: &mut App, st: &mut LibraryUi, scope: LibraryScope, actions
     let height = tag_explorer::list_height(ui);
     #[cfg(not(feature = "native"))]
     let (away, height) = match every_map::away(app, st) {
-        Some(levels) if scope == LibraryScope::Everything => (Some(levels), (height - every_map::FOOT).max(size::ROW)),
+        Some(levels) if scope == LibraryScope::Everything => (Some(levels), (height - size::form_row()).max(size::ROW)),
         _ => (None, height),
     };
     let asked = match &st.read {

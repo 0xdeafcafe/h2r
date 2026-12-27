@@ -27,7 +27,44 @@ use dear_imgui_rs::{
 
 #[cfg(any(feature = "native", not(test)))]
 use crate::play::LinkTone;
-use crate::ui::kit::tips;
+use crate::ui::kit::{tips, tokens::size};
+#[cfg(all(feature = "native", debug_assertions))]
+use crate::ui::kit::look_values;
+
+/// Start the developer look file worker before the window opens.
+#[cfg(all(feature = "native", debug_assertions))]
+pub fn start_live_look(root: &std::path::Path, wake: impl Fn() + Send + 'static) -> std::io::Result<()> {
+    look_values::start(root, wake)
+}
+
+/// Take the worker's latest reply on the window thread.
+#[cfg(all(feature = "native", debug_assertions))]
+pub fn poll_live_look() -> bool {
+    look_values::poll()
+}
+
+/// Refresh the ImGui style before opening a frame with changed values.
+#[cfg(all(feature = "native", debug_assertions))]
+pub fn apply_live_look(style: &mut Style) {
+    look_values::poll();
+    if look_values::take_style_change() {
+        apply(style);
+    }
+}
+
+#[inline(always)]
+pub(crate) fn look_colour(built: [f32; 4]) -> [f32; 4] {
+    #[cfg(all(feature = "native", debug_assertions))]
+    let built = look_values::colour(built);
+    built
+}
+
+#[inline(always)]
+pub(crate) fn look_number(_name: &str, built: f32) -> f32 {
+    #[cfg(all(feature = "native", debug_assertions))]
+    let built = look_values::number(_name, built);
+    built
+}
 
 /// Text size in logical points. Dear ImGui 1.92 rasterises at the
 /// framebuffer scale, so this stays crisp on HiDPI displays.
@@ -398,7 +435,7 @@ pub const SIDEBAR: [f32; 4] = PANE;
 /// along its top edge inside the border.
 pub const CARD: [f32; 4] = PANE;
 pub const CARD_HEAD: [f32; 4] = rgb(58, 58, 62);
-pub const CARD_LIGHT: [f32; 4] = rgb(51, 51, 55);
+pub const CARD_LIGHT: [f32; 4] = INPUT;
 /// Where a film or screenshot is shown: near black, as a player's.
 pub const STAGE: [f32; 4] = rgb(10, 10, 10);
 /// White at `alpha`: a mark, a hairline or a wash over a picture.
@@ -416,9 +453,9 @@ pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
 pub const INPUT: [f32; 4] = rgb(51, 51, 55);
 pub const WELL: [f32; 4] = rgb(27, 27, 28);
 /// A well under the pointer.
-pub const WELL_HOVER: [f32; 4] = rgb(63, 63, 70);
+pub const WELL_HOVER: [f32; 4] = RULE;
 /// A secondary button, a combo, a field button: a raised control.
-pub const RAISED: [f32; 4] = rgb(63, 63, 70);
+pub const RAISED: [f32; 4] = RULE;
 pub const RAISED_HOVER: [f32; 4] = rgb(74, 74, 82);
 /// A raised control takes the accent while held.
 pub const RAISED_PRESS: [f32; 4] = PRIMARY;
@@ -427,19 +464,19 @@ pub const CONTROL_HOVER: [f32; 4] = RAISED_HOVER;
 /// The pane's primary verb ([`ButtonKind::Primary`]), a switch or a
 /// checkbox on, a slider's fill: the accent's filled step, its hover and
 /// its press.
-pub const PRIMARY: [f32; 4] = rgb(0, 122, 204);
+pub const PRIMARY: [f32; 4] = ACCENT;
 pub const PRIMARY_HOVER: [f32; 4] = rgb(28, 151, 234);
 pub const PRIMARY_PRESS: [f32; 4] = rgb(0, 97, 163);
 /// A primary button's label: white, 5.6:1 on [`PRIMARY`], 4.8:1 on its hover.
 pub const PRIMARY_INK: [f32; 4] = rgb(255, 255, 255);
 /// Overlays: popups, menu lists, combo lists, tooltips, toasts, the
 /// palette, dialogs; and a row under the pointer on one.
-pub const POPUP: [f32; 4] = rgb(27, 27, 28);
+pub const POPUP: [f32; 4] = WELL;
 pub const OVERLAY: [f32; 4] = POPUP;
 pub const POPUP_HOVER: [f32; 4] = rgb(51, 51, 52);
 /// Row separators, a waveform's centre line, table cell lines. Never on a
 /// card ([`RULE`] there).
-pub const LINE_SOFT: [f32; 4] = rgb(51, 51, 55);
+pub const LINE_SOFT: [f32; 4] = INPUT;
 /// Pane edges, splitters at rest, section rules, the rule under a bar.
 pub const RULE: [f32; 4] = rgb(63, 63, 70);
 pub const LINE: [f32; 4] = RULE;
@@ -457,7 +494,7 @@ pub const LINE_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
 /// A checkbox's or a switch's border under the pointer.
 pub const BOX_HOVER: [f32; 4] = CONTROL_BORDER_HOVER;
 /// The 1 pt border of a control over [`INPUT`] or [`RAISED`].
-pub const CONTROL_BORDER_RAISED: [f32; 4] = rgb(85, 85, 88);
+pub const CONTROL_BORDER_RAISED: [f32; 4] = RULE_STRONG;
 /// What the user reads or edits.
 pub const TEXT: [f32; 4] = rgb(241, 241, 241);
 /// Placeholders, counts, units, meta: the same grey as [`DIM`], so the
@@ -898,6 +935,16 @@ pub const PANE_GAP: f32 = crate::ui::kit::tokens::size::PANE_GAP;
 /// Insets on a one-row viewport strip, in logical points.
 pub const STRIP_INSET_X: f32 = STRIP_EDGE;
 pub const STRIP_INSET_Y: f32 = (STRIP_H - CONTROL_H) * 0.5;
+
+/// Vertical centre of an ordinary control within a toolbar.
+#[inline(always)]
+pub(crate) fn strip_inset_y() -> f32 {
+    #[cfg(all(feature = "native", debug_assertions))]
+    let inset = ((size::toolbar() - size::field()) * 0.5).max(0.0);
+    #[cfg(not(all(feature = "native", debug_assertions)))]
+    let inset = STRIP_INSET_Y;
+    inset
+}
 /// Space between adjacent choices in a segmented control.
 pub const SEGMENT_GAP: f32 = 1.0;
 
@@ -1032,23 +1079,54 @@ pub struct Space {
 
 impl Density {
     pub const fn space(self) -> Space {
-        let (control_h, row_h) = match self {
+        let (control, row) = match self {
             Density::Comfortable => (CONTROL_H, ROW_H),
             Density::Form => (CONTROL_H_COMPACT, CONTROL_H_COMPACT),
             Density::Compact => (CONTROL_H_COMPACT, ROW_H_COMPACT),
         };
+        self.space_with(GAP, TIGHT, WINDOW_PADDING, GROUP_GAP, [control, row, FORM_ROW_H])
+    }
+
+    #[inline(always)]
+    fn draw_space(self) -> Space {
+        #[cfg(not(all(feature = "native", debug_assertions)))]
+        {
+            self.space()
+        }
+        #[cfg(all(feature = "native", debug_assertions))]
+        {
+            let field = size::field();
+            let row = if matches!(self, Density::Form) { field } else { size::row() };
+            self.space_with(
+                look_number("theme.GAP", GAP),
+                look_number("theme.TIGHT", TIGHT),
+                [look_number("theme.EDGE", WINDOW_PADDING[0]), look_number("theme.GAP", WINDOW_PADDING[1])],
+                look_number("theme.GROUP_GAP", GROUP_GAP),
+                [field, row, size::form_row()],
+            )
+        }
+    }
+
+    const fn space_with(
+        self,
+        gap: f32,
+        tight: f32,
+        window_padding: [f32; 2],
+        group_gap: f32,
+        [control_h, row_h, form]: [f32; 3],
+    ) -> Space {
         Space {
             control_h,
             row_h,
-            frame_padding: [GAP, (control_h - FONT_SIZE) * 0.5],
-            item_spacing: [GAP, if matches!(self, Density::Form) { FORM_ROW_H - control_h } else { TIGHT }],
-            item_inner_spacing: [TIGHT; 2],
-            window_padding: WINDOW_PADDING,
-            cell_padding: [GAP, TIGHT],
-            indent_spacing: GROUP_GAP,
-            section_gap: GAP,
-            bar_control_pad: GAP,
-            raised_button_pad: GAP,
+            frame_padding: [gap, (control_h - FONT_SIZE) * 0.5],
+            item_spacing: [gap, if matches!(self, Density::Form) { form - control_h } else { tight }],
+            item_inner_spacing: [tight; 2],
+            window_padding,
+            cell_padding: [gap, tight],
+            indent_spacing: group_gap,
+            section_gap: gap,
+            bar_control_pad: gap,
+            raised_button_pad: gap,
         }
     }
 }
@@ -1065,7 +1143,7 @@ pub fn current_density() -> Density {
 
 /// The current density's spacing.
 pub fn space() -> Space {
-    current_density().space()
+    current_density().draw_space()
 }
 
 /// A control's height in the current density ([`CONTROL_H`] or
@@ -1098,7 +1176,7 @@ impl Drop for DensityGuard {
 pub fn density(ui: &Ui, d: Density) -> DensityGuard {
     let _ = ui;
     use dear_imgui_rs::sys as s;
-    let sp = d.space();
+    let sp = d.draw_space();
     push_padding(s::ImGuiStyleVar_FramePadding, sp.frame_padding);
     push_padding(s::ImGuiStyleVar_ItemSpacing, sp.item_spacing);
     push_padding(s::ImGuiStyleVar_ItemInnerSpacing, sp.item_inner_spacing);
@@ -1351,7 +1429,8 @@ pub fn apply(style: &mut Style) {
     style.set_child_rounding(CONTROL_R);
     style.set_frame_rounding(CONTROL_R);
     style.set_popup_rounding(CONTAINER_R);
-    style.set_scrollbar_rounding(pill_r(SCROLLBAR_W));
+    let scrollbar = look_number("theme.SCROLLBAR_W", SCROLLBAR_W);
+    style.set_scrollbar_rounding(pill_r(scrollbar));
     style.set_grab_rounding(CONTROL_R);
     style.set_tab_rounding(CONTROL_R);
     style.set_selectable_rounding(ROW_R);
@@ -1365,25 +1444,25 @@ pub fn apply(style: &mut Style) {
     style.set_tab_bar_overline_size(TAB_EDGE);
     // The comfortable density; data surfaces push the compact one
     // (`density`). 12 pt text in a 20 pt control.
-    let sp = Density::Comfortable.space();
-    style.set_window_padding(WINDOW_PADDING);
+    let sp = Density::Comfortable.draw_space();
+    style.set_window_padding(sp.window_padding);
     style.set_frame_padding(sp.frame_padding);
     style.set_item_spacing(sp.item_spacing);
     style.set_item_inner_spacing(sp.item_inner_spacing);
     style.set_indent_spacing(sp.indent_spacing);
     style.set_cell_padding(sp.cell_padding);
-    style.set_scrollbar_size(SCROLLBAR_W);
+    style.set_scrollbar_size(scrollbar);
     style.set_scrollbar_padding(2.0);
     style.set_grab_min_size(20.0);
     style.set_window_title_align([0.0, 0.5]);
     style.set_separator_text_border_size(1.0);
     style.set_separator_text_align([0.0, 0.5]);
-    style.set_separator_text_padding([0.0, GAP]);
+    style.set_separator_text_padding([0.0, sp.section_gap]);
     style.set_disabled_alpha(DISABLED_ALPHA);
     style.set_docking_separator_size(1.0);
 
     for (c, v) in style_colours() {
-        style.set_color(c, v);
+        style.set_color(c, look_colour(v));
     }
 }
 
@@ -2025,7 +2104,7 @@ fn popup_shadow(dl: &Paint, [x, y]: [f32; 2], [r, b]: [f32; 2], opacity: f32) {
 
 /// A panel drawn directly into a page, such as a pinned preview.
 pub(crate) fn panel_rect(at: [f32; 2], size: [f32; 2]) {
-    paint().add_rect(at, [at[0] + size[0], at[1] + size[1]], PANE).filled(true).build();
+    paint().add_rect(at, [at[0] + size[0], at[1] + size[1]], look_colour(PANE)).filled(true).build();
 }
 
 /// Native tips read WindowRounding at Begin, after the pane has taken its own radius.
@@ -2053,7 +2132,7 @@ pub(crate) fn panel_face(ui: &Ui) -> PanelFace<'_> {
         let clip = (*window).OuterRectClipped;
         let end = (*window).InnerRect.Max;
         sys::ImDrawList_PushClipRect(dl.0, clip.Min, clip.Max, false);
-        dl.add_rect([x, y], [end.x, end.y], PANE).filled(true).build();
+        dl.add_rect([x, y], [end.x, end.y], look_colour(PANE)).filled(true).build();
         sys::ImDrawList_PopClipRect(dl.0);
     }
     PanelFace { _tips: tip_rounding(ui), _surface: surface(ui, Surface::Sidebar) }
@@ -2291,6 +2370,12 @@ pub const ELLIPSIS: &str = "\u{2026}";
 
 /// `colour` at the style's current alpha (0.45 in a disabled block).
 pub(crate) fn ink(colour: [f32; 4]) -> [f32; 4] {
+    value_ink(look_colour(colour))
+}
+
+/// Content colours keep their own RGBA, with the style opacity applied.
+#[inline]
+pub(crate) fn value_ink(colour: [f32; 4]) -> [f32; 4] {
     faded(colour, style_alpha())
 }
 
@@ -2315,6 +2400,7 @@ pub(crate) fn hidden(id: &str) -> Cow<'_, str> {
 /// primitives use these where the push must outlive a window-like scope
 /// (a combo's popup), which the crate's tokens refuse.
 pub(crate) fn push_colour(c: StyleColor, v: [f32; 4]) {
+    let v = look_colour(v);
     // SAFETY: on the UI thread's context; popped by the caller in the same frame.
     unsafe {
         dear_imgui_rs::sys::igPushStyleColor_Vec4(
@@ -2424,17 +2510,13 @@ fn line_text_offset() -> f32 {
     }
 }
 
-/// The tallest control whose line [`control_baseline`] sets: a control,
-/// not a card or a tile.
-const BASELINE_MAX_H: f32 = CONTROL_H + 2.0;
-
 /// A painted control `h` high gives its line the text baseline a framed
 /// widget gives (its label's [`text_top`]), so plain text after it on the
 /// same line sits on the control's text line instead of at its top
 /// (design-standards.md, "Geometry", Baseline). An invisible button sets
 /// none of its own. Taller items (cards, tiles) leave the line as it is.
 fn control_baseline(ui: &Ui, h: f32) {
-    if h > BASELINE_MAX_H {
+    if h > size::field() + 2.0 {
         return;
     }
     let offset = ((h - ui.text_line_height()) * 0.5).round().max(0.0);
@@ -5200,9 +5282,9 @@ pub(crate) fn dialog_surface<'ui>(
     // for modals. The title uses frame padding and the font at Begin.
     let regular = ui.current_font();
     let _title = ui.push_font_with_size(TITLE_FONT.with(Cell::get), PANE_TITLE_SIZE);
-    let _bar = ui.push_style_color(StyleColor::TitleBg, PANE);
-    let _active = ui.push_style_color(StyleColor::TitleBgActive, PANE);
-    let _edge = ui.push_style_color(StyleColor::Border, RULE_STRONG);
+    let _bar = ui.push_style_color(StyleColor::TitleBg, look_colour(PANE));
+    let _active = ui.push_style_color(StyleColor::TitleBgActive, look_colour(PANE));
+    let _edge = ui.push_style_color(StyleColor::Border, look_colour(RULE_STRONG));
     let _radius = ui.push_style_var(StyleVar::WindowRounding(CONTAINER_R));
     let _border = ui.push_style_var(StyleVar::WindowBorderSize(1.0));
     let (padding, height) = (WINDOW_PADDING, PANE_HEAD_H);
@@ -5224,7 +5306,7 @@ pub(crate) fn dialog_surface<'ui>(
         _body: ui.push_font(regular),
         _density: density(ui, Density::Comfortable),
         _tips: tip_rounding(ui),
-        _controls: ui.push_style_color(StyleColor::Border, CONTROL_BORDER),
+        _controls: ui.push_style_color(StyleColor::Border, look_colour(CONTROL_BORDER)),
         _modal,
         _frame: [_header, _inset, _border, _radius],
         _colours: [_edge, _active, _bar],

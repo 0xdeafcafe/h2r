@@ -8,7 +8,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::Ui;
 
 use crate::theme;
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 
 /// The room left of a label: the bar that marks a changed value.
 pub const LEAD: f32 = crate::ui::kit::form::LEAD;
@@ -25,8 +25,12 @@ pub const VALUE: f32 = size::FORM_W;
 pub const WIDE: f32 = 560.0;
 pub const MENU: f32 = 24.0;
 pub const GAP: f32 = theme::GAP;
-/// Between a label and its field.
-const LABEL_GAP: f32 = crate::ui::kit::tokens::space::EDGE;
+
+/// The width of the outer form's label column, including its gutter.
+#[inline(always)]
+pub(crate) fn label_width() -> f32 {
+    size::form_label_w()
+}
 
 /// Where a row's parts go, from the row's start (x 0).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -57,9 +61,9 @@ impl Grid {
     /// A row `avail` wide that starts `indent` in from the form's edge.
     pub fn inset(avail: f32, indent: f32) -> Self {
         let avail = avail.max(1.0);
-        let control_x = (LABEL - indent).max(LABEL_LEAST);
+        let control_x = (label_width() - indent).max(LABEL_LEAST);
         let stacked = avail - control_x < S;
-        let label_w = if stacked { avail } else { control_x - LABEL_GAP };
+        let label_w = if stacked { avail } else { control_x - space::edge() };
         Self { avail, stacked, label_w, control_x }
     }
 
@@ -290,8 +294,8 @@ mod tests {
     fn a_label_never_overlaps_its_field() {
         for indent in [0.0, 40.0, 120.0, 400.0] {
             let g = Grid::inset(600.0, indent);
-            assert!(g.label_w >= LABEL_LEAST - LABEL_GAP);
-            assert!(g.stacked || g.label_w < g.control_x);
+            assert!(g.label_w >= LABEL_LEAST - space::edge());
+            assert!(g.stacked || g.label_w <= g.control_x);
         }
     }
 

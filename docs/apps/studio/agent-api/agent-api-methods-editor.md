@@ -15,6 +15,7 @@ Switch: `H2_STUDIO` (the socket path).
 | `project` | `list`, `read {project, closure?}`, `build {project}`: projects over the tree ([Projects and edit files](agent-api-workspace.md#projects-and-edit-files)) |
 | `edits` | `list`, `check {project}`, `set {file, tag, path, value, project?}`: edit files over the tree ([Projects and edit files](agent-api-workspace.md#projects-and-edit-files)) |
 | `doc` | `list`, `open {map \| path \| package \| variant \| playlists}` (`variant` is `{builtin}`, `{saved}`, `{new}` or `{script}`), `save {replace_map_variants?}`, `save_as {path, replace_map_variants?}`, `diff`, `undo`, `redo`, `close` (`undo`, `redo` and `close` also take a tag tab's id) |
+| `look` | `values {}`, `set {name, value}`, `reset {name?}` ([Live values](#live-values)) |
 | `profiler` | `status`, `show {recording?, against?, view?, by?, line_fps?, frame?, hitch?, hold?, sample?, page?}`, `watch {seconds}`, `frames`, `frame {frame}`, `costs {by?}`, `hitches`, `drawing {look?}`, `memory`, `record`, `stop`, `keep`, `recordings`, `open {path}`, `compare {recording, against, by?}`, `good`, `rename`, `delete`, `go {object, tag?}`: the running game's frame times and recordings of them ([Profiler](../design/profiler.md)) |
 | `vr` | `status`, `show`, `watch {seconds}`, `frames`, `frame {n}`, `measure`, `keep`, `runs`, `rename`, `delete`, `compare {run, against}`, `pacing {set?, usual?}`, `hold`, `setting {key, value}`, `undo {redo?}`, `save`, `discard`: the headset's eye frames, how weapons are held and the stream's pacing ([VR page](agent-api-pairing.md)) |
 | `shell` | `tabs`, `open {tag?, map?, discard?}`, `focus {doc}`, `close {doc, discard?}`: the document tabs ([Document tabs](agent-api.md#document-tabs)) |
@@ -85,6 +86,25 @@ Notes on some:
   leaves out in play, in one undo step, and answers `{fixed: [index]}`;
   `problems.list` lists them under area `flags`.
   `scenario.add` and `.duplicate` are refused where the block
+
+## Live values
+
+Native debug Studio exposes the [component kit's live values](../component-kit.md#live-values)
+on its ordinary socket. These methods use the Studio data directory and
+work with no level open.
+
+| Method | Params | Result |
+|---|---|---|
+| `look.values` | `{}` | `{file, ready, values: [{name, kind, built, value, overridden, ends}], problems, last_write}`. The current value is in `value`. Numeric `ends` give the inclusive range in points. Colour values carry four channels from 0 to 1 and have null `ends`. `ready` is true after the first read attempt. |
+| `look.set` | `{name, value}`, for example `{"name":"size.BUTTON","value":24}` | `{queued}`, the ID of the queued write. |
+| `look.reset` | `{name?}`. Omit the name to delete the override file. | `{queued}`, the ID of the queued write. |
+
+The worker writes asynchronously. `look.values` reports the latest
+completed write as `last_write: {id, ok, error}`, or null before a write
+finishes. `error` is null on success. Unknown names, wrong types and
+numbers outside the allowed range return `INVALID_PARAMS`. An
+unavailable worker returns `REFUSED`. A malformed file line appears
+with its line number in `problems`.
 
 ## Where the owner looks
 

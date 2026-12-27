@@ -719,17 +719,17 @@ pub(crate) fn dialog_foot_after(ui: &Ui, id: &str, does: &str, danger: bool, off
     let [w, lw] = [go, leave].map(|b| b.natural(ui).max(size::DIALOG_BUTTON[0]));
     let [x, y] = ui.cursor_screen_pos();
     let room = ui.content_region_avail()[0];
-    let from = x + (room - w - lw - space::EDGE).max(0.0);
+    let from = x + (room - w - lw - space::edge()).max(0.0);
     let mut hit = None;
     if let Some(other) = other {
-        ui.set_cursor_screen_pos([from - other.natural(ui) - space::EDGE, y]);
+        ui.set_cursor_screen_pos([from - other.natural(ui) - space::edge(), y]);
         hit = other.show(ui).then_some(Foot::Other);
     }
     ui.set_cursor_screen_pos([from, y]);
     if go.show(ui) {
         hit = Some(Foot::Does);
     }
-    ui.same_line_with_spacing(0.0, space::EDGE);
+    ui.same_line_with_spacing(0.0, space::edge());
     if leave.show(ui) {
         hit = Some(Foot::Leaves);
     }

@@ -39,20 +39,20 @@ pub(super) fn moved(ui: &Ui, id: &str, at: &mut [f32; 2]) -> bool {
 /// `width` of room. What `body` did, what was done to the title, and how
 /// tall it came to.
 pub(super) fn face<T>(ui: &Ui, id: &'static str, words: &str, pin: Pin, at: [f32; 2], width: f32, body: impl FnOnce() -> T) -> (T, Option<PaneHit>, f32) {
-    let wide = width + 2.0 * space::EDGE;
+    let wide = width + 2.0 * space::edge();
     let [x, y] = ui.cursor_screen_pos();
     let pointer = ui.io().mouse_pos();
     let focused = ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
     let title = Title { id, words, focused, pin, menu: false, closes: true, moves: false, fills: false, key: Bound::None };
-    let tools = if pin == Pin::None { 2.0 } else { 3.0 } * size::FIELD;
+    let tools = if pin == Pin::None { 2.0 } else { 3.0 } * size::field();
     let hit = title.show(ui, wide);
     let bar = [x + wide - tools, y + size::PANE_TITLE];
     if theme::posed().is_none() && ui.is_window_hovered() && ui.is_mouse_clicked(MouseButton::Left) && ui.is_mouse_hovering_rect([x, y], bar) {
         MOVE.set(Some((id, [pointer[0] - at[0], pointer[1] - at[1]])));
     }
-    ui.set_cursor_screen_pos([x + space::EDGE, y + size::PANE_TITLE + space::EDGE]);
+    ui.set_cursor_screen_pos([x + space::edge(), y + size::PANE_TITLE + space::edge()]);
     let out = ui.group(body);
-    let foot = ui.item_rect_max()[1] + space::EDGE;
+    let foot = ui.item_rect_max()[1] + space::edge();
     line(&theme::paint(), [x, y], [x + wide, foot], if focused { t::ACCENT } else { t::LINE });
     end_at(ui, [x, foot]);
     (out, hit, foot - y)
@@ -64,7 +64,7 @@ pub(super) fn face<T>(ui: &Ui, id: &'static str, words: &str, pin: Pin, at: [f32
 pub(super) fn floating<T>(ui: &Ui, id: &'static str, words: &str, at: &mut [f32; 2], width: f32, body: impl FnOnce() -> T) -> (Option<T>, bool) {
     moved(ui, id, at);
     // It grows as it is used: its title alone is kept on the screen.
-    *at = inside(*at, [width + 2.0 * space::EDGE, 0.0], ui.io().display_size());
+    *at = inside(*at, [width + 2.0 * space::edge(), 0.0], ui.io().display_size());
     let (mut out, mut shut) = (None, false);
     let style = theme::popup_style(ui);
     let bare = (ui.push_style_var(StyleVar::WindowPadding([0.0; 2])), ui.push_style_var(StyleVar::WindowBorderSize(0.0)));

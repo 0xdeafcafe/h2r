@@ -465,15 +465,15 @@ impl Strip {
             SNAPS.set(!SNAPS.get());
         }
         let Some(at) = stops::place(&self.stops, self.on) else {
-            left += space::EDGE;
+            left += space::edge();
             text(ui, &dl, left, y, size::TOOL, x + width - left, t::DIM, "One colour all along");
             end_at(ui, [x, y + size::TOOL]);
             return;
         };
-        left += space::EDGE;
+        left += space::edge();
         const NUMBER: f32 = 60.0;
-        let top = y + (size::TOOL - size::FIELD) * 0.5;
-        left += text(ui, &dl, left, y, size::TOOL, 48.0, t::DIM, "At") + space::ICON;
+        let top = y + (size::TOOL - size::field()) * 0.5;
+        left += text(ui, &dl, left, y, size::TOOL, 48.0, t::DIM, "At") + space::icon();
         ui.set_cursor_screen_pos([left, top]);
         let said = along.say(at);
         let mut to = at as f32;
@@ -487,15 +487,15 @@ impl Strip {
         {
             self.on = n;
         }
-        left += NUMBER + space::EDGE;
-        left += text(ui, &dl, left, y, size::TOOL, 72.0, t::DIM, "Between") + space::ICON;
+        left += NUMBER + space::edge();
+        left += text(ui, &dl, left, y, size::TOOL, 72.0, t::DIM, "Between") + space::icon();
         let ease = self.stops.curve().and_then(|c| c.keys().get(self.on)).map_or(Ease::Linear, |k| k.ease);
         let last = self.on + 1 >= stops::count(&self.stops);
         let name = if ease == Ease::Free { "Pulled" } else { ease.name() };
         let tip = Tip::new("Between", "How the colour goes on to the next stop. The small diamond is where it is half way");
         let on = EASES.iter().position(|e| *e == ease).unwrap_or(EASES.len());
         ui.set_cursor_screen_pos([left, top]);
-        let combo = Combo::new("colour-stop-ease", tip, name, (x + width - left).max(size::FIELD)).off(last.then_some("It is the last one"));
+        let combo = Combo::new("colour-stop-ease", tip, name, (x + width - left).max(size::field())).off(last.then_some("It is the last one"));
         if let Some(n) = combo.choose(ui, &EASES.map(Ease::name), on) {
             stops::set_ease(&mut self.stops, self.on, EASES[n]);
         }

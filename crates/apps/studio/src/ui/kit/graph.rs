@@ -26,7 +26,10 @@ const DOT: f32 = 5.0;
 const DOT_HIT: f32 = 20.0;
 const NODE_EDGE: [f32; 4] = [70.0 / 255.0, 70.0 / 255.0, 76.0 / 255.0, 1.0];
 const TITLE_TOP: [f32; 4] = [58.0 / 255.0, 58.0 / 255.0, 63.0 / 255.0, 1.0];
-const PORT_INSET: f32 = 1.0 + t::space::EDGE;
+#[inline(always)]
+fn port_inset() -> f32 {
+    1.0 + t::space::edge()
+}
 const VALUE_GAP: f32 = 2.0 * t::space::FIELD;
 const PREVIEW_INSET: f32 = 1.0 + canvas::PICTURE_EDGE;
 /// How near a wire the pointer is on it, on the screen.
@@ -942,7 +945,7 @@ impl Canvas<'_> {
         let _plain = ui.push_font_with_size(None, theme::FONT_SIZE);
         let mut ended = false;
         ui.set_cursor_screen_pos(at);
-        still(ui, &format!("##{}-naming", self.id), [width, t::size::FIELD], || {
+        still(ui, &format!("##{}-naming", self.id), [width, t::size::field()], || {
             if first {
                 ui.set_keyboard_focus_here();
             }
@@ -1073,12 +1076,12 @@ impl Canvas<'_> {
         let words = z >= WORDS;
         if words && named != Some(Naming::Node(n.id)) {
             let side = t::size::ICON * z;
-            let x = head[0] + t::space::ICON * z;
+            let x = head[0] + t::space::icon() * z;
             let y = head[1] + (canvas::TITLE * z - side) * 0.5;
             icon::draw_at(ui, n.icon, [x, y], side, faint);
-            let name = x + side + t::space::ICON * z;
+            let name = x + side + t::space::icon() * z;
             let _title = theme::push_title_at(ui, theme::FONT_SIZE * z);
-            text(ui, dl, name, head[1], canvas::TITLE * z, title[0] - name - t::space::ICON * z, ink(t::TEXT), n.name);
+            text(ui, dl, name, head[1], canvas::TITLE * z, title[0] - name - t::space::icon() * z, ink(t::TEXT), n.name);
         }
         if let Some(picture) = n.picture {
             let (p, q) = picture_at(n, a, z);
@@ -1117,7 +1120,7 @@ impl Canvas<'_> {
             let name = theme::faded(t::LABEL, shade);
             let (left, right, output) = row_text(ui, n, end.row, a[0], b[0], z);
             if end.gives {
-                let edge = b[0] - PORT_INSET * z;
+                let edge = b[0] - port_inset() * z;
                 let mark = theme::fit(ui, dot.name, output);
                 let wide = ui.calc_text_size(&mark)[0];
                 text(ui, dl, edge - wide, top, row, wide + 1.0, name, &mark);
@@ -1195,8 +1198,8 @@ fn ends(n: &Node<'_>) -> impl Iterator<Item = End> {
 
 /// Where the input text starts and ends, and the space for the output name.
 fn row_text(ui: &Ui, n: &Node<'_>, row: usize, left: f32, right: f32, zoom: f32) -> (f32, f32, f32) {
-    let a = left + PORT_INSET * zoom;
-    let b = right - PORT_INSET * zoom;
+    let a = left + port_inset() * zoom;
+    let b = right - port_inset() * zoom;
     let output = n.gives.get(row).map_or(0.0, |dot| ui.calc_text_size(dot.name)[0]);
     let room = if row < n.takes.len() { (b - a) * 0.5 } else { b - a };
     let output = output.min(room);

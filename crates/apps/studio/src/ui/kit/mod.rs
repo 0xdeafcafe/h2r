@@ -31,6 +31,8 @@ pub(crate) mod hex;
 pub(crate) mod icon;
 mod icon_art;
 pub(crate) mod inset;
+#[cfg(all(feature = "native", debug_assertions))]
+pub(crate) mod look_values;
 pub(crate) mod keys;
 pub(crate) mod lines;
 pub(crate) mod list;

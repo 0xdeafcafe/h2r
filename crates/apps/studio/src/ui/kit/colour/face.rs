@@ -26,7 +26,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tabs::switch;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
-use crate::ui::kit::touch::{Touch, end_at, fill, finish, line, text, tight, touch};
+use crate::ui::kit::touch::{Touch, end_at, fill, fill_value, finish, line, text, tight, touch};
 
 /// The room the parts have.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -249,9 +249,9 @@ fn hand_is_a_colour() -> bool {
 /// A line across, with room over and under it.
 fn rule(ui: &Ui, wide: f32) {
     let [x, y] = ui.cursor_screen_pos();
-    let at = y + space::ICON;
-    fill(&theme::paint(), [x - space::EDGE, at], [x + wide + space::EDGE, at + 1.0], t::LINE);
-    end_at(ui, [x, at + 1.0 + space::ICON]);
+    let at = y + space::icon();
+    fill(&theme::paint(), [x - space::edge(), at], [x + wide + space::edge(), at + 1.0], t::LINE);
+    end_at(ui, [x, at + 1.0 + space::icon()]);
 }
 
 /// The wheel or the square, how strong it is, and the tools.
@@ -269,7 +269,7 @@ fn top(ui: &Ui, o: &mut Open, room: Room) {
     upright(ui, o, side);
     ui.set_cursor_screen_pos([left + UPRIGHT_W + APART, y]);
     tools(ui, o);
-    end_at(ui, [x, y + side + space::EDGE]);
+    end_at(ui, [x, y + side + space::edge()]);
 }
 
 fn tools(ui: &Ui, o: &mut Open) {
@@ -277,7 +277,7 @@ fn tools(ui: &Ui, o: &mut Open) {
     let mut at = y;
     let mut tool = |tool: Tool<'_>| {
         ui.set_cursor_screen_pos([x, at]);
-        at += size::TOOL + space::ICON;
+        at += size::TOOL + space::icon();
         tool.show(ui)
     };
     if tool(Tool::new("colour-dropper", Icon::Dropper, "Dropper", "Takes a colour from anything in the window, the level included").key(Bound::Own("E")).on(dropper::on()).off(dropper::why_not())) {
@@ -325,7 +325,7 @@ fn tabs(ui: &Ui) {
     if let Some(n) = switch(ui, "colour-bars", &words, usize::from(look.hue)) {
         LOOK.set(Look { hue: n == 1, ..look });
     }
-    end_at(ui, [x, y + size::TOOL + space::ICON]);
+    end_at(ui, [x, y + size::TOOL + space::icon()]);
 }
 
 /// What was pressed is a part of the colour, not a stop.
@@ -492,7 +492,7 @@ fn upright(ui: &Ui, o: &mut Open, tall: f32) {
     for (v, words) in marks(o.most, tall) {
         let at = y(rung(v, o.most)).clamp(on.min[1], on.max[1] - 1.0).round();
         fill(&dl, [on.max[0], at], [on.max[0] + 4.0, at + 1.0], t::DIM);
-        text(ui, &dl, on.max[0] + 6.0, at - size::ROW * 0.5, size::ROW, UPRIGHT_W - UPRIGHT - 6.0, t::DIM, &words);
+        text(ui, &dl, on.max[0] + 6.0, at - size::row() * 0.5, size::row(), UPRIGHT_W - UPRIGHT - 6.0, t::DIM, &words);
     }
     let at = y(at).round();
     handle(&dl, [on.min[0] - 3.0, at - 3.0], [on.max[0] + 3.0, at + 3.0]);
@@ -530,7 +530,7 @@ fn sides(ui: &Ui, o: &mut Open, wide: f32) {
         if c.alpha < 1.0 {
             squares(&dl, at.min, at.max);
         }
-        fill(&dl, at.min, at.max, [c.shown[0], c.shown[1], c.shown[2], c.alpha]);
+        fill_value(&dl, at.min, at.max, [c.shown[0], c.shown[1], c.shown[2], c.alpha]);
         text(ui, &dl, at.min[0] + space::WORD, at.min[1], SIDES, half - space::WORD, ink_over(c), name);
         at.ring(ui, &dl, false);
     }
@@ -540,7 +540,7 @@ fn sides(ui: &Ui, o: &mut Open, wide: f32) {
     if on.clicked && acts() {
         o.put_back_colour();
     }
-    end_at(ui, [x, y + SIDES + space::ICON]);
+    end_at(ui, [x, y + SIDES + space::icon()]);
 }
 
 /// One bar: its name, its length and its number.
@@ -561,8 +561,8 @@ impl Bar<'_> {
         let dl = theme::paint();
         let name_w = ui.calc_text_size(self.tip.name)[0].min(NAME_W);
         text(ui, &dl, x + NAME_W - name_w, y, ROW, name_w + 1.0, t::LABEL, self.tip.name);
-        let from = x + NAME_W + space::EDGE;
-        let long = (wide - NAME_W - NUMBER_W - 2.0 * space::EDGE).max(1.0);
+        let from = x + NAME_W + space::edge();
+        let long = (wide - NAME_W - NUMBER_W - 2.0 * space::edge()).max(1.0);
         ui.set_cursor_screen_pos([from, y]);
         let tip = self.tip.key(Bound::Own("Left, Right, with Shift further"));
         let on = tight(ui, || touch(ui, &format!("##colour-{}", self.id), [long, ROW], &tip));
@@ -595,7 +595,7 @@ impl Bar<'_> {
         }
         finish(ui, &dl, on.min, on.max, on.focused, false);
         let left = x + wide - NUMBER_W;
-        ui.set_cursor_screen_pos([left, y + (ROW - size::FIELD) * 0.5]);
+        ui.set_cursor_screen_pos([left, y + (ROW - size::field()) * 0.5]);
         let id = format!("colour-{}-number", self.id);
         match to.or(along) {
             Some(v) => {
@@ -690,11 +690,11 @@ fn code(ui: &Ui, o: &mut Open, wide: f32) {
     let [x, y] = ui.cursor_screen_pos();
     let y = y + 2.0;
     let dl = theme::paint();
-    let top = y + (ROW - size::FIELD) * 0.5;
+    let top = y + (ROW - size::field()) * 0.5;
     let name_w = ui.calc_text_size("Code")[0];
     text(ui, &dl, x + NAME_W - name_w, y, ROW, name_w + 1.0, t::LABEL, "Code");
-    let mut left = x + NAME_W + space::EDGE;
-    let strong = if o.most > 1.0 { ui.calc_text_size("Strength")[0].ceil() + space::ICON + STRONG + space::ICON } else { 0.0 };
+    let mut left = x + NAME_W + space::edge();
+    let strong = if o.most > 1.0 { ui.calc_text_size("Strength")[0].ceil() + space::icon() + STRONG + space::icon() } else { 0.0 };
     let width = (x + wide - left - 2.0 * size::TOOL - strong).clamp(1.0, 84.0);
     ui.set_cursor_screen_pos([left, top]);
     let tip = Tip::new("Code", "Type #RRGGBB, or three numbers to 255 or to 1");
@@ -723,7 +723,7 @@ fn code(ui: &Ui, o: &mut Open, wide: f32) {
     if o.most > 1.0 {
         let at = x + wide - STRONG;
         let words = ui.calc_text_size("Strength")[0].ceil();
-        text(ui, &dl, at - space::ICON - words, y, ROW, words + 1.0, t::DIM, "Strength");
+        text(ui, &dl, at - space::icon() - words, y, ROW, words + 1.0, t::DIM, "Strength");
         ui.set_cursor_screen_pos([at, top]);
         let mut to = o.now.strength;
         let tip = Tip::new("Strength", "How many times as strong as white the light is");
