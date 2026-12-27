@@ -3,6 +3,7 @@
 
 use dear_imgui_rs::Ui;
 
+use crate::ui::kit::chart::{Bar, Chart, Rule};
 use crate::ui::kit::curve::CurveField;
 use crate::ui::kit::field::Change;
 use crate::ui::kit::graph::{self, Canvas, Dot, End, Node, Now, View, Wire};
@@ -38,6 +39,8 @@ pub(super) struct Boards {
     size_was: Option<f32>,
     size_open: bool,
     bare: Span,
+    /// The bar picked in the strip.
+    bar: Option<u64>,
 }
 
 const fn end(node: u32, row: usize, gives: bool) -> End {
@@ -66,6 +69,7 @@ impl Default for Boards {
             size_was: None,
             size_open: false,
             bare: Span::bare(),
+            bar: Some(70),
         }
     }
 }
@@ -172,6 +176,20 @@ impl Boards {
         }
     }
 
+    /// Ninety values: one marked, one past the top, and some missing.
+    fn strip(&mut self, ui: &Ui, size: [f32; 2]) {
+        let value = |id: u64| match id {
+            40 => 19.0,
+            70 => 48.0,
+            _ => 7.0 + (id * 7 % 5) as f32 * 0.4,
+        };
+        let bars: Vec<Bar> = (0..90).map(|id| Bar { id, value: value(id), marked: id == 70, gap: id == 55 }).collect();
+        let rules = [Rule { at: 16.7, name: "16.7 ms" }, Rule { at: 8.3, name: "8.3 ms" }];
+        let does = "One bar a frame. Press one to pick it";
+        let chart = Chart { id: "kit-chart", name: "Frames", does, bars: &bars, rules: &rules, top: 25.0, colour: ink::PICTURE, picks: true };
+        self.bar = chart.show(ui, size, self.bar).picked.or(self.bar);
+    }
+
     fn time(&mut self, ui: &Ui, size: [f32; 2]) {
         let clip = |id: u32, name: &'static str, colour| {
             let [from, to] = self.clips.iter().find(|c| c.0 == id).map_or([0.0; 2], |c| c.1);
@@ -225,10 +243,12 @@ pub(super) fn draw(ui: &Ui, b: &mut Boards) {
     ui.text_colored(t::LABEL, "Timeline: drag a bar, its ends or its corners, drag keys, Shift on the ruler sets what repeats");
     b.time(ui, [900.0, 200.0]);
     ui.dummy([1.0, t::space::EDGE]);
-    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it");
+    ui.text_colored(t::LABEL, "Stage: drag to turn, wheel to go nearer, + and - too. Curve: press its line to open it, drag its number to scale it. Strip: press a bar, or Left and Right");
     b.stage(ui, [316.0, 180.0]);
     ui.same_line_with_spacing(0.0, t::space::EDGE);
     ui.group(|| b.curve(ui, [200.0, 90.0]));
+    ui.same_line_with_spacing(0.0, t::space::EDGE);
+    b.strip(ui, [368.0, 90.0]);
 }
 
 #[cfg(test)]
@@ -282,6 +302,17 @@ mod tests {
         assert_eq!(see(ends), [(end(1, 0, true), end(3, 0, false))]);
         drag(&mut h, &mut app, "##kit-graph-in-3-0", "##kit-graph@20,280");
         assert!(see(ends).is_empty());
+    }
+
+    #[test]
+    fn a_bar_of_the_strip_is_pressed() {
+        let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+        let (mut h, mut app) = page();
+        // Ninety bars, 4 points each: the last ends at the strip's right.
+        h.step(&mut app, &Step::Click("##kit-chart@364,60".into(), Button::Left)).unwrap();
+        assert_eq!(see(|b| b.bar), Some(89));
+        h.step(&mut app, &Step::Click("##kit-chart@324,60".into(), Button::Left)).unwrap();
+        assert_eq!(see(|b| b.bar), Some(79));
     }
 
     #[test]

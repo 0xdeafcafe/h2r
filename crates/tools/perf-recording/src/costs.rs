@@ -225,7 +225,7 @@ impl Recording {
     }
 
     fn gpu_stages(&self) -> Vec<Cost> {
-        if self.gpu_frames == 0 {
+        if self.gpu_frames <= 0.0 {
             return Vec::new();
         }
         let row = |s: &crate::Stage| {
@@ -233,7 +233,7 @@ impl Recording {
             let listed = self.gpu.iter().filter_map(|f| f.stages.iter().find(|(p, _)| *p == s.path)).map(|(_, ms)| *ms);
             let worst = listed.max_by(f64::total_cmp);
             let mirrored = if s.path.ends_with(crate::read::MIRRORED) { ", in a mirror" } else { "" };
-            Cost { worst, ..Cost::new(Kind::Stage, &format!("{}{mirrored}", in_words(&s.name)), slot, "A stage of the picture on the GPU", s.total_ms / self.gpu_frames as f64) }
+            Cost { worst, ..Cost::new(Kind::Stage, &format!("{}{mirrored}", in_words(&s.name)), slot, "A stage of the picture on the GPU", s.total_ms / self.gpu_frames) }
         };
         self.stages.iter().map(row).collect()
     }
@@ -335,7 +335,7 @@ mod tests {
     fn a_stage_is_over_every_gpu_frame() {
         let stage = Stage { name: "world".into(), path: "0/main/world".into(), total_ms: 30.0 };
         let gpu = vec![GpuFrame { number: 1, ms: 5.0, stages: vec![("0/main/world".into(), 4.0)] }];
-        let r = Recording { stages: vec![stage], gpu, gpu_frames: 10, ..Recording::default() };
+        let r = Recording { stages: vec![stage], gpu, gpu_frames: 10.0, ..Recording::default() };
         let c = &r.costs(Kind::Stage)[0];
         assert_eq!((c.name.as_str(), c.of.as_str(), c.mean, c.worst), ("World", "main", 3.0, Some(4.0)));
     }

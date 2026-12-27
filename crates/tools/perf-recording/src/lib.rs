@@ -226,7 +226,7 @@ pub struct Recording {
     pub frames: Vec<Frame>,
     pub gpu: Vec<GpuFrame>,
     /// Every GPU frame timed, those trimmed from `gpu` too.
-    pub gpu_frames: u64,
+    pub gpu_frames: f64,
     pub stages: Vec<Stage>,
     /// Why there are no GPU times.
     pub no_gpu: Option<String>,
@@ -380,6 +380,31 @@ impl Recording {
         if self.gpu.len() > most {
             self.gpu.drain(..self.gpu.len() - most);
         }
+        // The totals fade with them: a mean stays, and what is new weighs
+        // as much as it would over as many frames.
+        self.systems.fade(most as f64);
+        self.steps.fade(most as f64);
+        if self.gpu_frames > most as f64 {
+            let by = most as f64 / self.gpu_frames;
+            self.gpu_frames = most as f64;
+            self.stages.iter_mut().for_each(|s| s.total_ms *= by);
+        }
+        let old = self.memory.len().saturating_sub(READINGS);
+        self.memory.drain(..old);
+    }
+}
+
+/// The readings of memory a trim keeps.
+const READINGS: usize = 600;
+
+impl Sums {
+    /// Weigh no more than `most` frames.
+    fn fade(&mut self, most: f64) {
+        if self.frames > most {
+            let by = most / self.frames;
+            self.frames = most;
+            self.rows.iter_mut().for_each(|r| r.total_ms *= by);
+        }
     }
 }
 
@@ -426,7 +451,10 @@ mod tests {
     fn a_trim_keeps_the_last_of_them() {
         let mut r = Recording { frames: (0..100).map(|n| frame(n, 10.0)).collect(), ..Recording::default() };
         r.gpu = (0..100).map(|n| GpuFrame { number: n, ms: 2.0, stages: Vec::new() }).collect();
+        r.gpu_frames = 100.0;
+        r.stages = vec![Stage { name: "world".into(), path: "0/main/world".into(), total_ms: 200.0 }];
         r.trim(100.0);
+        assert_eq!((r.gpu_frames, r.stages[0].total_ms), (10.0, 20.0), "its mean is what it was");
         assert_eq!(r.frames.len(), 10);
         assert_eq!(r.frames[0].number, 90);
         assert_eq!(r.gpu.len(), 10);

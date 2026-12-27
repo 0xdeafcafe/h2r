@@ -249,7 +249,7 @@ impl Recording {
         let added = new.len();
         self.gpu.extend(new);
         let frames = v["frames"].as_u64().unwrap_or(added as u64);
-        self.gpu_frames += frames;
+        self.gpu_frames += frames as f64;
         for s in list(&v["stages"]) {
             let (Some(name), Some(each)) = (text(&s["stage"]), ms(&s["per_frame_us"])) else { continue };
             let mirrored = if s["mirrored"].as_bool() == Some(true) { MIRRORED } else { "" };
@@ -341,7 +341,7 @@ mod tests {
         let mut r = Recording::default();
         r.take_gpu(&answer(20, 2000.0));
         r.take_gpu(&answer(31, 4000.0));
-        assert_eq!((r.gpu.len(), r.gpu_frames), (2, 20));
+        assert_eq!((r.gpu.len(), r.gpu_frames), (2, 20.0));
         assert_eq!(r.stages, [Stage { name: "world".into(), path: "0/main/world".into(), total_ms: 60.0 }]);
         assert_eq!(r.gpu[1].stages, [("0/main/world".to_owned(), 4.0)]);
     }
