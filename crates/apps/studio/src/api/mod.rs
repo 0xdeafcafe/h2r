@@ -981,8 +981,8 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_FOCUS,
-        "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack",
-        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)"}"#,
+        "Bring a tab to the front: its document shows in its editor, and Undo takes its own stack. With `at`, put its tab in that gap of the strip as well, as a drag of it does (shell.tabs `frame.strip`, 0 before the first; Home and World stay first)",
+        r#"{"doc?":"string (a tab id from shell.tabs)","tab?":"string (the same as doc)","at?":"integer"}"#,
         r#"{"tab":"{doc,...}","front":"string|null","log":"[string]"}"#,
         r#"{"doc":"map"}"#,
     ),

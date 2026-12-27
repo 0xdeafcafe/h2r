@@ -324,6 +324,16 @@ pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Opti
     hit
 }
 
+/// Column `by` of a head was pressed: from the top down, then from the
+/// foot up, then the page's own order again.
+pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
+    *sorted = match *sorted {
+        Some((was, true)) if was == by => Some((by, false)),
+        Some((was, false)) if was == by => None,
+        _ => Some((by, true)),
+    };
+}
+
 pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::FIELD;
     let shown = theme::fit(ui, words, room);
@@ -349,26 +359,44 @@ pub(crate) fn table_row_with(
     off: Option<&str>,
 ) -> Touch {
     let _off = theme::off(ui, off);
-    let w = ui.content_region_avail()[0];
     let words = cells.first().copied().unwrap_or("");
-    let on = tight(ui, || touch(ui, &label(words, id), [w, size::ROW], &Tip::new(words, cells.get(1).copied().unwrap_or("")).key(Bound::Focused("Return"))));
+    let tip = Tip::new(words, cells.get(1).copied().unwrap_or(""));
+    drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
+        let lead = match icon.filter(|_| n == 0) {
+            Some(icon) => {
+                icon::draw(ui, icon, [x + space::FIELD, mid(y, size::ROW, size::ICON)]);
+                size::ICON + space::FIELD
+            }
+            None => 0.0,
+        };
+        cell(ui, &columns[n], [x + lead, y], w - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+    })
+}
+
+/// A table's row whose cells the page draws, for one that holds more than
+/// words. `draw` has the column, its top left, its width and the colour of
+/// its words. `tip` names the row.
+pub(crate) fn drawn_row(
+    ui: &Ui,
+    id: &str,
+    tip: &Tip<'_>,
+    columns: &[Column<'_>],
+    selected: bool,
+    focused: bool,
+    mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
+) -> Touch {
+    let w = ui.content_region_avail()[0];
+    let on = tight(ui, || touch(ui, &label(tip.name, id), [w, size::ROW], &tip.key(Bound::Focused("Return"))));
     let dl = theme::paint();
     fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     let lit = selected && focused;
-    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate() {
+    for (n, (cx, cw)) in columns_at(columns, w).into_iter().enumerate() {
         let ink = match (lit, n) {
             (true, _) => t::ON_SELECTED,
             (_, 0) => t::TEXT,
             _ => t::LABEL,
         };
-        let lead = match icon.filter(|_| n == 0) {
-            Some(icon) => {
-                icon::draw(ui, icon, [on.min[0] + cx + space::FIELD, mid(on.min[1], size::ROW, size::ICON)]);
-                size::ICON + space::FIELD
-            }
-            None => 0.0,
-        };
-        cell(ui, c, [on.min[0] + cx + lead, on.min[1]], cw - lead, size::ROW, ink, cells.get(n).copied().unwrap_or(""));
+        draw(n, [on.min[0] + cx, on.min[1]], cw, ink);
     }
     if !lit {
         line(&dl, [on.min[0], on.max[1] - 1.0], on.max, theme::faded(t::LINE, 0.35));

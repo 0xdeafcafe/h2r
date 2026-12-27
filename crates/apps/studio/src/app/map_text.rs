@@ -16,15 +16,25 @@ pub struct Label {
     pub text: String,
 }
 
+/// How many steps Undo keeps.
+const STEPS: usize = 100;
+
 #[derive(Default)]
 pub struct MapText {
     file: Option<PathBuf>,
     world_rev: Option<u64>,
     labels: Vec<Label>,
+    /// One placed on the map that has no words yet.
     pub draft: Option<Label>,
+    /// The page is to show the labels, and the one that is waiting.
     pub reveal: bool,
+    /// The labels are in front on the Strings page, and Undo is theirs.
+    pub front: bool,
     pub error: Option<String>,
     pub rev: u64,
+    /// The labels before each step, with its name.
+    undo: Vec<(String, Vec<Label>)>,
+    redo: Vec<(String, Vec<Label>)>,
 }
 
 impl MapText {
@@ -42,6 +52,7 @@ impl MapText {
         }
         *self = Self {
             file,
+            front: self.front,
             rev: self.rev.wrapping_add(1),
             ..Self::default()
         };
@@ -52,6 +63,8 @@ impl MapText {
         }
     }
 
+    /// Adds the label that waits for its words, or changes the one it was
+    /// copied from.
     pub fn save(&mut self) -> Result<(), String> {
         let Some(mut label) = self.draft.clone() else {
             return Ok(());
@@ -60,6 +73,78 @@ impl MapText {
         if label.text.is_empty() || !label.at.into_iter().all(f32::is_finite) {
             return Err("Enter text for a point on the map".into());
         }
+        let mut labels = self.labels.clone();
+        let name = if label.id == 0 {
+            let last = labels.iter().map(|old| old.id).max().unwrap_or(0);
+            label.id = last.checked_add(1).ok_or("No more map text identifiers")?;
+            labels.push(label);
+            "Add a label"
+        } else {
+            let old = labels.iter_mut().find(|old| old.id == label.id).ok_or("That label no longer exists")?;
+            *old = label;
+            "Edit a label"
+        };
+        self.change(name, labels)?;
+        self.draft = None;
+        Ok(())
+    }
+
+    /// The words of label `id`.
+    pub fn set_text(&mut self, id: u64, text: &str) -> Result<(), String> {
+        let text = text.trim();
+        if text.is_empty() {
+            return Err("A label has words. Delete it to take it off the map".into());
+        }
+        let mut labels = self.labels.clone();
+        let old = labels.iter_mut().find(|old| old.id == id).ok_or("That label no longer exists")?;
+        if old.text == text {
+            return Ok(());
+        }
+        old.text = text.to_owned();
+        self.change("Edit a label", labels)
+    }
+
+    pub fn remove(&mut self, id: u64) -> Result<(), String> {
+        let labels = self.labels.iter().filter(|old| old.id != id).cloned().collect();
+        self.change("Delete a label", labels)
+    }
+
+    /// One undo step.
+    fn change(&mut self, name: &str, labels: Vec<Label>) -> Result<(), String> {
+        let before = self.labels.clone();
+        self.store(labels)?;
+        self.redo.clear();
+        if self.undo.len() == STEPS {
+            self.undo.remove(0);
+        }
+        self.undo.push((name.to_owned(), before));
+        Ok(())
+    }
+
+    pub fn can_step(&self) -> (bool, bool) {
+        (!self.undo.is_empty(), !self.redo.is_empty())
+    }
+
+    /// The names of the steps, the next one to take first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let steps = if undo { &self.undo } else { &self.redo };
+        steps.iter().rev().map(|(name, _)| name.as_str())
+    }
+
+    /// Take one step back, or forward again. Its name.
+    pub fn step(&mut self, undo: bool) -> Result<Option<String>, String> {
+        let steps = if undo { &self.undo } else { &self.redo };
+        let Some((name, labels)) = steps.last().cloned() else { return Ok(None) };
+        let now = self.labels.clone();
+        self.store(labels)?;
+        let (from, to) = if undo { (&mut self.undo, &mut self.redo) } else { (&mut self.redo, &mut self.undo) };
+        from.pop();
+        to.push((name.clone(), now));
+        Ok(Some(name))
+    }
+
+    /// Write `next` in the place of the labels.
+    fn store(&mut self, next: Vec<Label>) -> Result<(), String> {
         let file = self
             .file
             .as_deref()
@@ -76,39 +161,23 @@ impl MapText {
             .map_err(|why| format!("{}: {why}", lock_path.display()))?;
         lock.try_lock()
             .map_err(|why| format!("Could not lock map text: {why}"))?;
-        let mut labels = load(file)?;
+        let labels = load(file)?;
         if labels != self.labels {
             self.labels = labels;
             self.rev = self.rev.wrapping_add(1);
-            return Err(
-                "Map text changed on disk. Review the current labels before saving.".into(),
-            );
+            // What Undo would put back is not what it was taken from.
+            self.undo.clear();
+            self.redo.clear();
+            return Err("Another window changed the labels. They are read again: look at them, then make the change once more".into());
         }
-        if label.id == 0 {
-            label.id = labels
-                .iter()
-                .map(|old| old.id)
-                .max()
-                .unwrap_or(0)
-                .checked_add(1)
-                .ok_or("No more map text identifiers")?;
-            labels.push(label);
-        } else {
-            let old = labels
-                .iter_mut()
-                .find(|old| old.id == label.id)
-                .ok_or("That label no longer exists")?;
-            *old = label;
-        }
-        let rows: Vec<_> = labels
+        let rows: Vec<_> = next
             .iter()
             .map(|l| json!({"id": l.id, "at": l.at, "text": l.text}))
             .collect();
         let bytes = serde_json::to_vec_pretty(&rows).map_err(|why| why.to_string())?;
         content::store::write_atomic(file, &bytes)
             .map_err(|why| format!("{}: {why}", file.display()))?;
-        self.labels = labels;
-        self.draft = None;
+        self.labels = next;
         self.error = None;
         self.rev = self.rev.wrapping_add(1);
         Ok(())
@@ -233,5 +302,31 @@ mod tests {
         reopened.save().unwrap();
         assert_eq!(load(&first).unwrap()[0].text, "West tunnel entrance");
         assert_eq!(load(&second).unwrap()[0].text, "Lookout");
+    }
+
+    #[test]
+    fn a_label_that_was_changed_or_deleted_comes_back() {
+        let t = Temp::new("map-text-undo");
+        let file = t.0.join("studio/map-text/undo.json");
+        let mut text = MapText::default();
+        text.sync(Some(file.clone()));
+        text.draft = Some(Label { id: 0, at: [0.0; 3], text: "Gate".into() });
+        text.save().unwrap();
+        assert!(text.set_text(1, " ").is_err(), "a label has words");
+        text.set_text(1, "East gate").unwrap();
+        text.set_text(1, "East gate").unwrap();
+        text.remove(1).unwrap();
+        assert!(load(&file).unwrap().is_empty());
+        assert_eq!(text.steps(true).collect::<Vec<_>>(), ["Delete a label", "Edit a label", "Add a label"]);
+        text.step(true).unwrap();
+        assert_eq!(load(&file).unwrap()[0].text, "East gate");
+        text.step(true).unwrap();
+        assert_eq!(load(&file).unwrap()[0].text, "Gate");
+        assert_eq!(text.step(false).unwrap().as_deref(), Some("Edit a label"));
+        assert_eq!(text.labels()[0].text, "East gate");
+        // Another window's change is read, and is not undone from here.
+        std::fs::write(&file, r#"[{"id":1,"at":[0.0,0.0,0.0],"text":"West gate"}]"#).unwrap();
+        assert!(text.step(true).is_err());
+        assert_eq!((text.labels()[0].text.as_str(), text.can_step()), ("West gate", (false, false)));
     }
 }

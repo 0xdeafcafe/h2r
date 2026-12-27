@@ -205,6 +205,12 @@ impl Water {
         !self.redo.is_empty()
     }
 
+    /// What each step Undo (`undo`), or Redo, takes did, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        stack.iter().rev().map(|s| s.what.as_str())
+    }
+
     /// The surface the ray meets first, nearest the eye: each surface is a
     /// plane at its height, and the one hit nearest wins.
     pub fn pick(&self, ray: &Ray) -> Option<String> {

@@ -308,6 +308,12 @@ impl Mix {
         self.history.can()
     }
 
+    /// The name of each step Undo (`undo`), or Redo, takes, the next one
+    /// first.
+    pub fn step_names(&self, undo: bool) -> impl Iterator<Item = &str> {
+        self.history.names(undo)
+    }
+
     /// The steps that can be undone, the last one last.
     pub fn steps(&self) -> impl Iterator<Item = &str> {
         self.history.steps()

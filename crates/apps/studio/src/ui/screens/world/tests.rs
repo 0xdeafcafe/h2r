@@ -1022,3 +1022,24 @@ fn a_level_with_nowhere_to_keep_a_picture_says_so() {
         assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.open());
     });
 }
+
+#[test]
+fn a_place_typed_in_the_status_bar_is_gone_to() {
+    world("world-go", |h, app| {
+        let looks = app.session.camera().yaw;
+        press(h, app, "##status-row>###world-at");
+        h.step(app, &Step::Type("12.5, -3, 4".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.session.camera().target, [12.5, -3.0, 4.0]);
+        assert_eq!(app.session.camera().yaw, looks, "the view keeps the way it looks");
+        assert!(h.scene.find("###world-go").is_err(), "the box closes");
+        // Two numbers are no place.
+        press(h, app, "##status-row>###world-at");
+        h.step(app, &Step::Type("1 2".into())).unwrap();
+        h.step(app, &Step::Key(Key::Enter, 1)).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.session.camera().target, [12.5, -3.0, 4.0]);
+        assert!(h.scene.find("###world-go").is_ok(), "it stays until there is a place");
+    });
+}

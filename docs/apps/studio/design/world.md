@@ -96,6 +96,21 @@ another tag. A frame shows through walls and is never too small to see.
 | **Stop outlining in the level** | The same, in the Used by pane |
 | A pick, an edit | They stay, and follow what is added, deleted or undone |
 
+## A place, typed
+
+The status bar's **X Y Z** is where what is selected is, else where the pointer
+meets the level, else where the view looks. A press opens a box on it
+(`ui/screens/world/goto.rs`):
+
+| Part | Does |
+|---|---|
+| The field | Three numbers, set apart by spaces, commas or their letters. Return goes there |
+| **Go** | The same. Off until there are three numbers |
+| **Go to what is selected** | Frames the selection |
+| **Copy this place** | Puts the three numbers on the clipboard |
+
+The view keeps the way it looks.
+
 ## Level pane
 
 | Part | Does |

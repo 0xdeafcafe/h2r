@@ -5,6 +5,7 @@
 use dear_imgui_rs::{Key, MouseButton, Ui};
 
 use super::button::Tool;
+use super::drag::{self, Cargo, Carried};
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
 use super::tips::Tip;
@@ -37,8 +38,13 @@ pub(crate) struct DocTab<'a> {
     /// Whether it is pinned; `None` for one that cannot be.
     pub pinned: Option<bool>,
     pub closes: bool,
+    /// It can be carried by a drag: along the strip, or on to a side.
+    pub moves: bool,
     pub tip: &'a str,
 }
+
+/// What a tab carried is an entry of. Its key is the tab's `id`.
+pub(crate) const TAB: &str = "document-tab";
 
 /// A tab's pin and its cross.
 const TAB_TOOL: f32 = 16.0;
@@ -99,6 +105,19 @@ impl DocTab<'_> {
         }
         if on.asks_menu(ui) {
             hit = Some(TabHit::Menu);
+        }
+        // A thing held over it opens it, so the drop can go inside.
+        if !self.on && !drag::carries(TAB) && drag::sprung(ui, &on) {
+            hit = Some(TabHit::Show);
+        }
+        if self.moves {
+            drag::carry(ui, &on, || Carried {
+                what: Cargo::Entry { of: TAB.into(), key: self.id.to_owned() },
+                name: self.words.to_owned(),
+                icon: self.icon.unwrap_or(Icon::Document),
+                picture: None,
+                count: 1,
+            });
         }
         // The pin and the cross show on the tab in front and under the pointer.
         if self.on || hot {

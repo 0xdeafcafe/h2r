@@ -26,7 +26,7 @@ pub mod variant_sources;
 
 pub use mappack::MapPack;
 pub use source::{Disc, MapSource, Resources, default_disc};
-pub use undo::UndoStack;
+pub use undo::{UndoStack, either_side};
 
 /// A status-line message.
 #[derive(Debug, Clone, PartialEq, Eq)]

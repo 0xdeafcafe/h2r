@@ -20,6 +20,7 @@ mod fog;
 #[cfg(feature = "native")]
 mod gauges;
 mod geometry;
+mod goto;
 mod ground;
 mod hand;
 mod keyed;
@@ -130,6 +131,7 @@ pub(super) struct World {
     /// the pointer.
     carried: Option<String>,
     properties: Properties,
+    go: goto::Go,
     #[cfg(feature = "native")]
     colours: colours::Together,
     /// What the browser's picture lacks of the level.
@@ -157,6 +159,7 @@ impl Default for World {
             framing: None,
             carried: None,
             properties: Properties::default(),
+            go: Default::default(),
             #[cfg(feature = "native")]
             colours: Default::default(),
             #[cfg(not(feature = "native"))]
@@ -459,6 +462,7 @@ impl Screen for World {
             }
             structures::settle(cx);
         }
+        self.go.show(cx);
         theme::settle_cursor(ui);
     }
 
@@ -567,11 +571,7 @@ impl Screen for World {
         if let Some(words) = app.outlined_words() {
             cells.push(Cell { id: "world-uses", words, does: "Each has a frame in the picture. Press to stop, or Escape with nothing picked", acts: true });
         }
-        let at = app.session.selected_transform().map(|t| t.position);
-        if let Some([x, y, z]) = at.or(app.tool_options.pointer) {
-            let does = if at.is_some() { "Where what is selected is, in world units. Press to go to it" } else { "Where the pointer meets the level, in world units" };
-            cells.push(Cell { id: "world-at", words: format!("X {x:.2}   Y {y:.2}   Z {z:.2}"), does, acts: at.is_some() });
-        }
+        cells.extend(goto::cell(app));
         #[cfg(feature = "native")]
         if let Some(fps) = app.picture_fps() {
             cells.push(Cell { id: "world-fps", words: format!("{fps:.0} fps"), does: "How many pictures of the level come in a second", acts: false });
@@ -584,8 +584,8 @@ impl Screen for World {
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
-        if id == "world-at" {
-            cx.actions.push(Action::FocusSelected);
+        if id == goto::ID {
+            self.go.ask(cx.app);
             return;
         }
         if id == "world-uses" {

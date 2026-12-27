@@ -55,7 +55,8 @@ impl LinkPage {
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Strings | LinkPage::Fonts => Body::Bench,
+            LinkPage::Strings => Body::Page(self),
+            LinkPage::Fonts => Body::Bench,
         }
     }
 }
@@ -97,6 +98,7 @@ impl Body {
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
             Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Kit) => "page:kit",
+            Body::Page(LinkPage::Strings) => "page:strings",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
             Body::Page(LinkPage::Pose) => "page:pose",
@@ -380,7 +382,13 @@ impl App {
             pages.push(Page::Tag);
         }
         pages.extend(self.tabs.list().iter().filter(|t| t.doc != Doc::Map).map(|t| Page::Doc(t.doc)));
-        pages
+        super::page::arranged(pages, &self.tabs.order)
+    }
+
+    /// Put `page`'s tab in the gap `slot` of the strip, counted with the
+    /// tab still where it is. Home and the level stay first.
+    pub fn move_tab(&mut self, page: Page, slot: usize) {
+        self.tabs.order = super::page::moved(self.strip_pages(), page, slot);
     }
 
     /// Keep the link pages in step with the chain: a link page's link in
@@ -570,7 +578,10 @@ impl App {
     /// Fonts page (`Action::SaveFont`), and nothing on a page
     /// that edits no document (Home, Tags, Session, Devices, ...).
     pub fn save_action(&self) -> Result<Action, &'static str> {
+        let listed = || self.string_drafts.listed.as_ref().is_some_and(|group| self.string_drafts.count(&group.filter()) > 0);
         match self.front_page() {
+            // A string table's tab lists the same strings.
+            Page::Tag | Page::Doc(_) if self.strings_in_front() && listed() => Ok(Action::SaveStrings),
             Page::Link(LinkPage::Strings) if self.string_drafts.is_empty() => Err("Strings has no unsaved edits"),
             Page::Link(LinkPage::Strings) => match &self.string_drafts.listed {
                 Some(group) if self.string_drafts.count(&group.filter()) > 0 => Ok(Action::SaveStrings),

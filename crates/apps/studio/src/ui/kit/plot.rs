@@ -72,7 +72,7 @@ pub(crate) struct PlotHit {
 }
 
 /// The step between two values that is round, for about `lines` of them.
-fn round_step(span: f32, lines: f32) -> f32 {
+pub(super) fn round_step(span: f32, lines: f32) -> f32 {
     let rough = (span / lines).max(f32::MIN_POSITIVE);
     let ten = 10f32.powf(rough.log10().floor());
     let by = [1.0, 2.0, 5.0].into_iter().find(|b| rough <= b * ten).unwrap_or(10.0);
@@ -130,7 +130,7 @@ impl Scale {
 }
 
 /// Where the keyboard goes from the picked one; with none picked, the last.
-fn stepped(count: usize, picked: Option<usize>, step: Step) -> Option<usize> {
+pub(super) fn stepped(count: usize, picked: Option<usize>, step: Step) -> Option<usize> {
     let last = count.checked_sub(1)?;
     Some(match (step, picked) {
         (Step::First, _) => 0,

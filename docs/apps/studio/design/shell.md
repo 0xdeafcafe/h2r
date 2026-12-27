@@ -99,7 +99,7 @@ wrong with the value under the pointer. The right has facts, each a click:
 
 | Fact | Click |
 |---|---|
-| X, Y, Z | Type a place to go to |
+| X, Y, Z | Type a place to go to ([world.md](world.md#a-place-typed)) |
 | 60 fps | Opens the Profiler |
 | Game running | Its log, its restart, and where it runs |
 | 2 jobs | Opens Output |

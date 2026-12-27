@@ -251,6 +251,7 @@ draw.
 | Graph line | Selects; double click bends it | A bend moves | Delete takes it away |
 | [Timeline](#the-timeline) | Goes there, or picks | Moves, trims, scrubs | Space, K, J, L, `,` and `.` |
 | [Strip of bars](#the-strip-of-bars) | Picks a bar | Picks as it goes | Left and Right a bar, Home, End |
+| [Sweep of places](#the-sweep) | Picks the place | Moves it, and answers the drag as one | Left and Right a place, Home, End |
 | Stage: a picture looked round | Answers where, so a screen can pick what is there | Turns it; the wheel goes nearer | Arrows turn, `+` and `-` go nearer and further |
 | Flat picture (`easel::Easel`): one that is painted on | Answers the pixel, for the tool in hand | The tool's; with Space or the middle button it moves the picture | The wheel zooms on the pointer; `+` and `-` zoom, the arrows move it. A screen with no tool in hand moves it on a drag (`View::slide`). `Mark::Wires` draws lines one pixel wide over it, `Mark::Rim` a line 2 wide or in dashes, `Mark::Wash` faces in one tint, `Mark::Tints` faces in colours, `Mark::Line` the line that is being drawn |
 | [What a picture lies on](#what-a-picture-lies-on) | | | |
@@ -500,6 +501,26 @@ Left, Right, Home and End go along it.
 | A named line | Even, or a goal |
 
 A plot has one scale. Two measures are two plots, or a switch over one.
+
+## The sweep
+
+Places one after another in a plane, each facing a way, seen from the side: what a
+camera passes as the one it follows looks from straight down to straight up. Code:
+`crates/apps/studio/src/ui/kit/sweep.rs`. The page gives the places and keeps which is
+picked; the part keeps only the drag.
+
+| Mark | Means |
+|---|---|
+| A dot with a short line | A place, and the way it faces |
+| White, larger | Picked |
+| Red | Something is wrong with it |
+| Green | Where it is now, between two places |
+| A gold cross | 0, 0, with its name |
+
+A press picks a place and a drag moves it, in the fit of the press until it is let go.
+Left, Right, Home and End go from place to place, Up, Down and the wheel on through
+them, and Shift with an arrow moves the one picked by a tenth of the step between two
+lines.
 
 ## The controllers
 
