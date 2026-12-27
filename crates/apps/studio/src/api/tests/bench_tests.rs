@@ -529,3 +529,19 @@ mod engine_live {
         assert!(v["failures"].as_array().unwrap().is_empty());
     }
 }
+
+#[test]
+fn the_library_arranges_by_thing_and_reads_the_parts_in_one_call() {
+    let t = Temp::new("library-thing");
+    let (mut app, mut api) = ready(&t);
+    let layout = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags":{"group_by":"thing"}}));
+    assert_eq!(layout["tags"]["group_by"], "thing");
+    let thing = call(&mut api, &mut app, m::LIBRARY_THING, json!({"name":"Blaster","scope":"all"}));
+    assert_eq!(thing["address"], BLASTER);
+    assert_eq!(thing["kind"], "Weapons");
+    assert!(thing["parts"].as_array().unwrap().iter().any(|p| {
+        p["tags"].as_array().unwrap().iter().any(|t| t["address"] == PIXELS)
+    }));
+    assert_eq!(thing, call(&mut api, &mut app, m::LIBRARY_THING, json!({"address":BLASTER,"scope":"all"})));
+    assert_eq!(code_of(api.call(&mut app, m::LIBRARY_THING, json!({"address":PIXELS}))), code::INVALID_PARAMS);
+}

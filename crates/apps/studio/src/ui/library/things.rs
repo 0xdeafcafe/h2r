@@ -368,3 +368,40 @@ pub(super) fn draw(ui: &Ui, app: &mut App, st: &mut LibraryUi, height: f32) -> A
     st.thing_cursor = cursor;
     asked
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn coverage_filters_and_reveal_including_shared_and_linked_rows() {
+        let book = crate::app::graph::things::fixture();
+        let tags: Vec<_> = book.addresses.iter().cloned().filter_map(tag_at).collect();
+        let build = |tags, q: &str| Outline::build(&book, tags, q, &HashMap::new());
+        let out = build(tags.clone(), "");
+        let mut shown = out.addresses();
+        shown.sort();
+        let mut every = book.addresses.clone();
+        every.sort();
+        assert_eq!(shown, every);
+        let mut rest = out.under("things:rest").into_iter().map(|(n, ..)| n).collect::<Vec<_>>();
+        rest.sort();
+        assert_eq!(rest, ["globals", "other_hands", "sniper"]);
+        let mut folds = tag_tree::Folds::default();
+        for address in &every {
+            let at = out.reveal(address, &mut folds).unwrap();
+            assert!(out.visible(&folds).contains(&at));
+            assert_ne!(out.rows[at].part, Some(Part::Links));
+        }
+        let spark = tags.iter().find(|t| t.path == "spark").unwrap().clone();
+        let single = build(vec![spark.clone()], "");
+        assert_eq!(single.addresses(), [spark.address]);
+        assert_eq!(single.rows.iter().filter(|r| r.part == Some(Part::Shared)).count(), 2);
+        let search = build(tags, "sniper");
+        let starts = search.visible(&tag_tree::Folds::default());
+        assert_eq!(search.label(starts[0]), "Sniper rifle");
+        assert!(search.rows[starts[0]].branch.is_some());
+        assert_eq!(search.label(starts[1]), "sniper");
+        assert_eq!(search.shown, 2);
+    }
+}

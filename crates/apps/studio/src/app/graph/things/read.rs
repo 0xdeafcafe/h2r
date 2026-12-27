@@ -233,3 +233,38 @@ impl App {
         Ok(if every { self.things.state.all.clone() } else { Some(self.things.state.here.clone()) })
     }
 }
+
+#[cfg(all(test, feature = "native"))]
+#[test]
+fn only_the_worker_reads_links_and_only_the_changed_owner_is_read_again() {
+    use crate::app::{Action, tag_tests};
+    use serde_json::Value;
+
+    let temp = crate::play::testing::Temp::new("thing-worker");
+    let (mut app, ..) = tag_tests::app(&temp.0);
+    app.wait_loads();
+    app.sync_tags();
+    let id = tag_tests::weap_id();
+    let count = app.tags.tags().len();
+    let ui = std::thread::current().id();
+    let parts = |app: &mut App| {
+        let book = app.library_things(None, true).unwrap().unwrap();
+        let weapon = book.things.iter().find(|t| t.kind == Kind::Weapons).unwrap();
+        weapon.parts.values().map(Vec::len).sum::<usize>()
+    };
+    let _ = app.library_things(None, false).unwrap();
+    let before = parts(&mut app);
+    assert!(before > 0);
+    assert_eq!(parts(&mut app), before);
+    assert_eq!(app.things.state.live.reads.len(), count);
+    let change = tag_api::set_field(&app.tags, id, "parts[0].item", &Value::Null).unwrap();
+    app.dispatch(Action::Tag(change));
+    assert!(parts(&mut app) < before);
+    assert_eq!(app.things.state.live.reads.len(), count + 1);
+    app.tags.undo().unwrap();
+    assert_eq!(parts(&mut app), before);
+    let reads = &app.things.state.live.reads;
+    assert_eq!(reads.len(), count + 2);
+    assert!(reads[count..].iter().all(|&(_, tag)| tag == id));
+    assert!(reads.iter().all(|&(thread, _)| thread != ui));
+}

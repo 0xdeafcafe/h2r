@@ -690,6 +690,9 @@ mod past_shots;
 mod tag_types_shots;
 
 #[cfg(all(test, unix))]
+mod things;
+
+#[cfg(all(test, unix))]
 mod tagdata_1;
 
 #[cfg(all(test, unix))]

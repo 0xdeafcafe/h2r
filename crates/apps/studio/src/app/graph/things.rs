@@ -322,3 +322,46 @@ pub(super) fn slots(tag: &tags::repo::LooseTag, uses: &[TagKey]) -> Slots {
         Some((*at / block.size, field, uses.iter().position(|k| k == key)? as u32))
     }).collect()
 }
+
+#[cfg(test)]
+mod tests;
+
+/// One invented level. Paths disagree with ownership on purpose.
+#[cfg(test)]
+pub(crate) fn fixture() -> Book {
+    use crate::app::graph::Gathered;
+    let mut maps = Gathered::default();
+    let rows = [
+        (b"weap", "rifles\\sniper_rifle", vec![3, 5, 6, 8, 9]),
+        (b"weap", "turret", vec![3]),
+        (b"vehi", "buggy", vec![1]),
+        (b"effe", "spark", vec![4]),
+        (b"bitm", "flash", vec![3]),
+        (b"mode", "in_hand", vec![]),
+        (b"jmad", "arms", vec![]),
+        (b"matg", "globals", vec![10, 11]),
+        (b"nhdt", "sight", vec![]),
+        (b"proj", "dart", vec![3, 12]),
+        (b"mode", "hands", vec![]),
+        (b"mode", "other_hands", vec![]),
+        (b"jpt!", "wound", vec![]),
+        (b"bitm", "rifles\\sniper_rifle\\sniper", vec![]),
+        (b"bipd", "elite", vec![15]),
+        (b"hlmt", "armour", vec![16]),
+        (b"effe", "shield", vec![]),
+        (b"char", "major", vec![14]),
+    ];
+    let tags = rows.into_iter().enumerate().map(|(i, (g, name, uses))| {
+        let slots = match i {
+            0 => vec![(0, 0, 1), (0, 8, 2)],
+            7 => vec![(2, 0, 0), (3, 0, 1)],
+            _ => Vec::new(),
+        };
+        (TagKey::new(FourCC(*g), name), uses, slots)
+    }).collect();
+    maps.add_slots("one", None, tags);
+    let index = maps.finish();
+    let kept = Index::read(&index.write("stamp"), "stamp").unwrap();
+    assert_eq!(kept, index);
+    kept.gather(None).finish()
+}
