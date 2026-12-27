@@ -155,6 +155,56 @@ fn the_view_is_picked_by_a_call_as_by_the_bar() {
     assert!(h.scene.find(WORN).is_ok());
 }
 
+/// Paint has the picture alone, with what wears it, or that alone.
+#[test]
+fn paint_has_what_wears_the_picture_beside_it() {
+    use crate::app::pixels::Sides;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("sides");
+    let (mut app, mut h) = opened(&dir);
+    let seen = |h: &Headless| [SHEET, WORN].map(|part| h.scene.find(part).is_ok());
+    assert_eq!(seen(&h), [true, false]);
+    click(&mut h, &mut app, "tools-picture>###picture-sides-1");
+    frames(&mut h, &mut app, 2);
+    assert_eq!(seen(&h), [true, true]);
+    assert!(h.scene.find("screen-picture>##lies-checker").is_err(), "how it lies is Wrap's");
+    let sheet = h.scene.find(SHEET).unwrap().0;
+    let ([a, b, c, d], _) = h.scene.find(WORN).unwrap();
+    assert!(sheet[2] <= a, "the picture is at the left");
+
+    // A stroke on either side goes into the picture, a step each.
+    let painted = |app: &App| (0..16).filter(|n| shown(app, [n % 4, n / 4]) != WAS).count();
+    let on = |x: f32| format!("{},{}", a + (c - a) * x, (b + d) * 0.5);
+    drag(&mut h, &mut app, &on(0.48), &on(0.52));
+    assert!(painted(&app) > 0);
+    assert_eq!(names(&app)[1..], ["Paint"]);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(painted(&app), 0);
+    let mid = [(sheet[0] + sheet[2]) * 0.5, (sheet[1] + sheet[3]) * 0.5];
+    drag(&mut h, &mut app, &format!("{},{}", mid[0] - 10.0, mid[1]), &format!("{},{}", mid[0] + 10.0, mid[1]));
+    assert!(painted(&app) > 0);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(painted(&app), 0);
+
+    // Tab goes round the three while the pointer is on either of them.
+    for next in [Sides::Model, Sides::Flat, Sides::Both] {
+        step(&mut h, &mut app, &Step::Move(if h.scene.find(WORN).is_ok() { WORN } else { SHEET }.into()));
+        step(&mut h, &mut app, &Step::Key(Key::Tab, 1));
+        frames(&mut h, &mut app, 2);
+        assert_eq!(app.pixels.page.sides(), next);
+        assert_eq!(seen(&h), [next != Sides::Model, next != Sides::Flat]);
+    }
+
+    // Wrap has its own.
+    click(&mut h, &mut app, "tools-picture>###picture-view-1");
+    click(&mut h, &mut app, "tools-picture>###picture-sides-0");
+    frames(&mut h, &mut app, 2);
+    assert_eq!(seen(&h), [true, false]);
+    assert!(h.scene.find("screen-picture>##lies-checker").is_ok(), "its lines are over the picture still");
+    click(&mut h, &mut app, "tools-picture>###picture-view-0");
+    assert_eq!(app.pixels.page.sides(), Sides::Both);
+}
+
 #[test]
 fn the_status_says_how_much_paint_the_game_has_still_to_get() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
@@ -242,7 +292,7 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     frames(&mut h, &mut app, 2);
     let stage = "screen-picture>###picture-wrap";
     let ([a, b, c, d], _) = h.scene.find(stage).unwrap();
-    assert!(h.scene.find(SHEET).unwrap().0[0] >= c, "the picture is beside it");
+    assert!(h.scene.find(SHEET).unwrap().0[2] <= a, "the picture is beside it");
     // The level's floor wears it, seen from above.
     let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
     drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));

@@ -98,7 +98,7 @@ pub use foreign::decode_picture;
 pub use gradient::{Gradient, GradientKind, Stop};
 pub use mask::{Combine, MAX_FEATHER, MAX_GROW, Mask};
 pub use masking::MaskStart;
-pub use mesh::{MeshFace, MeshHit, MeshMap, WRAP_DEGREES};
+pub use mesh::{Around, BandLine, Banded, MeshFace, MeshHit, MeshMap, Stripe, WRAP_DEGREES};
 pub use pad::{MAX_PAD, spread_colour};
 pub use painting::{Bucket, CopyFrom, Ink, Paint, Target};
 pub use png_io::{decode_png, encode_png};

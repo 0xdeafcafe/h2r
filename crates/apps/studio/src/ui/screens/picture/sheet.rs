@@ -331,12 +331,18 @@ impl Sheet {
         }
     }
 
-    /// Another picture is in front.
-    pub(super) fn other(&mut self, app: &mut App) {
+    /// It is out of sight: what was under way on it ends.
+    pub(super) fn leave(&mut self, app: &mut App) {
         if mem::take(&mut self.drag) == Drag::Stroke {
             let _ = app.picture_end();
         }
-        (self.last, self.over, self.near, self.laid) = (None, None, None, None);
+        (self.over, self.near) = (None, None);
+    }
+
+    /// Another picture is in front.
+    pub(super) fn other(&mut self, app: &mut App) {
+        self.leave(app);
+        (self.last, self.laid) = (None, None);
         self.view = View::default();
     }
 

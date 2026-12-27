@@ -575,7 +575,7 @@ impl Document {
             return Ok(0);
         }
         if let (Base::Pixels(_), Some(n)) = (&a.base, find_mut(&mut self.state.nodes, a.layer)) {
-            n.text = None;
+            n.is_painted();
         }
         self.push(StepKind::Pixels, a.before);
         Ok(n)
@@ -678,7 +678,9 @@ impl Document {
             .chars()
             .take(40)
             .collect();
-        self.add_with(&name, Content::Pixels(c), Some(text.clone()), place)
+        self.add_with(&name, Content::Pixels(c), place, |n| {
+            n.text = Some(text.clone());
+        })
     }
 
     /// Sets a text layer again.
@@ -765,7 +767,7 @@ impl Document {
         self.edit(StepKind::Pixels, |s| {
             let node = find_mut(&mut s.nodes, id).ok_or(Error::NoNode(id))?;
             node.content = Content::Pixels(out);
-            node.text = None;
+            node.is_painted();
             if let (Some(m), Some(new)) = (&mut node.mask, mask) {
                 m.cover = new;
             }

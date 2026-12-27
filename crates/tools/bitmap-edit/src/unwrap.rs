@@ -266,6 +266,24 @@ impl Unwrap {
         kept.filter_map(|(l, alone)| alone.then_some(l)).collect()
     }
 
+    /// For each triangle the sides, from corner `k` to the next, that no
+    /// other has in the same place of both the model and the picture: where
+    /// its piece ends.
+    pub fn ends(&self) -> Vec<[bool; 3]> {
+        let side = |f: &Face, k: usize| {
+            let end = |i: usize| (key_at(f.at[i]), key_uv(f.uv[i]));
+            (f.material, ordered(end(k), end((k + 1) % 3)))
+        };
+        let mut times: HashMap<_, u32> = HashMap::new();
+        for f in &self.faces {
+            for k in 0..3 {
+                *times.entry(side(f, k)).or_insert(0) += 1;
+            }
+        }
+        let alone = |f: &Face| [0, 1, 2].map(|k| times[&side(f, k)] == 1);
+        self.faces.iter().map(alone).collect()
+    }
+
     /// The lines of `material` on its picture, each once.
     pub fn outline(&self, material: u32, lines: Lines, lay: Lay) -> Vec<Line> {
         let of = (0..self.faces.len()).filter(|n| self.faces[*n].material == material);

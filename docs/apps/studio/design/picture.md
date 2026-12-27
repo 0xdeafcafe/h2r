@@ -7,7 +7,7 @@ Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view
 Switch: none.
 
 ```text
- Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Paint|Wrap|Make|Form]
+ Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Flat|Both|Model] | [Paint|Wrap|Make|Form]
 +--+------------------------------------------------------------+  +---------------+
 |  |                                                            |  | Preview       |
 |to|                 the picture                                |  | on the model  |
@@ -19,8 +19,8 @@ Switch: none.
 
 | View | For |
 |---|---|
-| Paint | The picture flat |
-| Wrap | What wears it beside the picture, each with the other's faces; a stroke on either is on both |
+| Paint | The picture, what wears it, or both, to paint on either |
+| Wrap | How what wears it lies on it: each side with the other's faces |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
 | Form | Every field of the tag, by its name |
 
@@ -69,20 +69,38 @@ every disc picture and can't be painted: **Put back** shows it through.
 the picture over squares. When the fourth channel means something it has that
 name: see-through, shine, or team colour.
 
+## Both sides
+
+```text
+ The picture  512 by 512         ||  The model wearing it  rocket_launcher
++--------------------------------+|+--------------------------------------+
+|                                |||                                      |
+|   the picture                  |||   what wears it                      |
+|                                |||                                      |
++--------------------------------+|+--------------------------------------+
+```
+
+| | |
+|---|---|
+| **Flat**, **Both**, **Model** | The picture, both, or what wears it. Tab goes to the next while the pointer is on either. Paint starts flat and Wrap with both, and each keeps its own |
+| A stroke | On either side, into the same layer. What is under the pointer has its ring on both |
+| The bar between | Gives either side more room. A double click halves them |
+| A mark that is not put down | Is on the picture, so **Model** has both sides until it is |
+
 ## Wrap
 
 ```text
- outline faces | squares stretch | pick piece      look at it
-+-------------------------------+  +--------------------------+
-|                               |  |  the picture, with the   |
-|     what wears it             |  |  lines of its faces      |
-|                               |  |                          |
-+-------------------------------+  |                          |
-| Models   2                    |  |                          |
-|  warthog                Placed|  |                          |
-| The level   1                 |  |                          |
-|  floor                 canyon |  |                          |
-+-------------------------------+  +--------------------------+
+                                    outline faces | squares stretch | pick piece      look at it
++--------------------------+  +-------------------------------+
+|  the picture, with the   |  |                               |
+|  lines of its faces      |  |     what wears it             |
+|                          |  |                               |
+|                          |  +-------------------------------+
+|                          |  | Models   2                    |
+|                          |  |  warthog                Placed|
+|                          |  | The level   1                 |
+|                          |  |  floor                 canyon |
++--------------------------+  +-------------------------------+
 ```
 
 | Does | How |
@@ -122,7 +140,7 @@ paint.
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
-| Which view is in front, and which side of what wears it | `pixels.view`, then `shell.capture` |
+| Which view and which sides are in front, and how what wears it is turned | `pixels.view`, then `shell.capture` |
 | Make | `image.generate`, `image.result`, `image.stop`, `image.accept` |
 | A new one | `asset.new.open`, `import.bitmap`, `pixels.rename`, `pixels.keep` |
 | A smaller copy | `copy` of `pixels.import`, `pixels.stroke` and `pixels.layer` |
