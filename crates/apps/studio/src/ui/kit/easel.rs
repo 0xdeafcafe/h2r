@@ -299,8 +299,8 @@ fn has_samplers() -> bool {
 }
 
 fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
-    let dark = theme::ink([0.0, 0.0, 0.0, 0.8]);
-    let light = theme::ink([1.0; 4]);
+    let dark = theme::ink(t::MARK_EDGE);
+    let light = theme::ink(t::MARK);
     match mark {
         Mark::Ring { at, across, whole } => {
             let p = lies.screen(*at);
@@ -309,7 +309,7 @@ fn paint_mark(ui: &Ui, dl: &Paint, lies: &Lies, on: &Touch, mark: &Mark<'_>) {
             dl.add_circle(p, r, light).build();
             let inside = r * whole;
             if inside > 3.0 && inside < r - 2.0 {
-                dl.add_circle(p, inside, theme::ink([1.0, 1.0, 1.0, 0.6])).build();
+                dl.add_circle(p, inside, theme::ink(t::MARK_PART)).build();
             }
         }
         Mark::Dashes(edges) => {

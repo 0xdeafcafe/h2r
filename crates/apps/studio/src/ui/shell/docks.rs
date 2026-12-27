@@ -231,7 +231,7 @@ impl Shell {
                 self.want = (id != PAGES).then_some((Part::Document, TRIES));
             }
         }
-        if popup {
+        if popup || std::mem::take(&mut self.stepped) {
             return;
         }
         if let Some((to, tries)) = self.want.filter(|(to, _)| *to != Part::Out) {
@@ -451,6 +451,8 @@ impl Shell {
             part(cx, &format!("###tools-{id}"), tools, has, None, |cx| {
                 bar::ground(cx.ui, cx.room[0], cx.room[1]);
                 screen.tools(cx);
+                // A bar that ends on a gap, or has nothing in it, still ends on an item.
+                touch::end_at(cx.ui, tools.pos);
             });
         }
         part(cx, &format!("###screen-{id}"), document, has, None, |cx| {
@@ -504,6 +506,8 @@ impl Shell {
                 _ => {}
             });
             if foot > 0.0 {
+                // At the pane's own foot: the space after the content would push them past it.
+                ui.set_cursor_screen_pos([r.pos[0], r.pos[1] + h - foot]);
                 tabs(ui, w, asks);
             }
         });
@@ -608,6 +612,7 @@ impl Shell {
         let inside = self.has != Part::Document;
         if inside {
             self.go(Go::Document);
+            self.stepped = true;
         }
         inside
     }

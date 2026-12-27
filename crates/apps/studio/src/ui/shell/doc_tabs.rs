@@ -241,6 +241,7 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
         Doc::Rules | Doc::GameContent => Icon::Script,
         Doc::Voice => Icon::Mic,
         Doc::Sound(_) => Icon::Sound,
+        #[cfg(feature = "native")]
         Doc::SourceAsset(_) if app.own_picture(doc).is_some() => Icon::Picture,
         Doc::Forge | Doc::SourceAsset(_) => Icon::Crate,
         Doc::Material(_) => Icon::Paint,

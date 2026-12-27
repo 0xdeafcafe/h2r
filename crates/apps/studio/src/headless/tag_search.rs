@@ -85,7 +85,7 @@ fn the_keys_walk_what_was_found_and_escape_puts_it_away() {
     h.frames(&mut app, 4).unwrap();
     open_weapon(&mut h, &mut app);
     // `e` is in every field's name.
-    h.step(&mut app, &Step::Click("###field-search".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##field-search".into(), Button::Left)).unwrap();
     h.step(&mut app, &Step::Type("e".into())).unwrap();
     h.frames(&mut app, 4).unwrap();
     assert!(rows(&h).len() > 1, "{:?}", rows(&h));
@@ -103,7 +103,7 @@ fn the_keys_walk_what_was_found_and_escape_puts_it_away() {
     assert!(h.studio.tags.panel.cursor_by_keys(), "Return gives the field the keys");
     assert_eq!(app.tag_fields.search, "e", "and the list stays");
 
-    h.step(&mut app, &Step::Click("###field-search".into(), Button::Left)).unwrap();
+    h.step(&mut app, &Step::Click("##field-search".into(), Button::Left)).unwrap();
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert!(app.tag_fields.search.is_empty() && rows(&h).is_empty(), "Escape puts the list away");
