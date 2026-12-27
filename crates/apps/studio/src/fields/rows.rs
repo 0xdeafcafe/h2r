@@ -15,8 +15,8 @@ use crate::app::string_ids::Ask;
 use crate::app::{Action, TagAction, tag_api};
 use crate::play::tag_sync::Effect;
 use crate::theme;
-use crate::ui::controls::sheet;
-use crate::ui::controls::{self, popup_anchor::Rect};
+use crate::ui::kit::form::sheet;
+use crate::ui::kit::popup_anchor::Rect;
 use crate::ui::interact as pick;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
@@ -305,7 +305,7 @@ impl Cx<'_, '_> {
             if over && ui.is_mouse_clicked(MouseButton::Right) {
                 self.select(at, layout, r);
                 let m = ui.io().mouse_pos();
-                controls::open_popup_from(ui, ROW_MENU, Rect { min: m, max: m });
+                crate::ui::kit::popup_anchor::open_popup_from(ui, ROW_MENU, Rect { min: m, max: m });
             }
         }
         if self.form && self.st.cursor.field(r.address) {

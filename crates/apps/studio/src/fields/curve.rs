@@ -15,7 +15,6 @@
 //! ported), sampled over the input's `[0, 1]`; the agent API's
 //! `function.sample` (api/curves.rs) reads the same values.
 
-use crate::ui::controls;
 use std::sync::Arc;
 
 use dear_imgui_rs::{Key, Ui};

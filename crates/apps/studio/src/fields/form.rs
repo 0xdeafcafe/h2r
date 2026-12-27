@@ -19,7 +19,7 @@ use tags::registry::{Kind, Layout};
 use super::{Cx, row};
 use crate::app::{BlockOp, TagAction, TagDoc, TagWrite};
 use crate::theme;
-use crate::ui::controls::sheet;
+use crate::ui::kit::form::sheet;
 use crate::ui::kit::touch;
 use crate::ui::kit::words::paragraph;
 

@@ -98,7 +98,7 @@ impl Cx<'_, '_> {
     /// the operations and Apply.
     fn math_popover(&mut self, a: u32, f: &Field) {
         let ui = self.ui;
-        let Some(_popup) = crate::ui::controls::begin_popup_below(ui, POPOVER) else { return };
+        let Some(_popup) = crate::ui::kit::popup_anchor::begin_popup_below(ui, POPOVER) else { return };
         let Some(mut d) = self.st.math.remove(&(self.tag, a)) else { return };
         let locked = f.reserved || self.doc.refusal(self.tag).is_some();
         let apply;

@@ -533,7 +533,7 @@ impl WholeInput {
             let a = [origin[0] + 8.0, y];
             list.add_rect([a[0] - 5.0, a[1] - 3.0], [a[0] + w + 5.0, a[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
             list.add_text(a, colour, &text);
-            crate::ui::controls::record_overlay(&text, a, [w, h]);
+            crate::ui::kit::overlay::record_overlay(&text, a, [w, h]);
             y += h + 10.0;
         }
     }

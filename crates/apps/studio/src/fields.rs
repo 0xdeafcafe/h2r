@@ -80,7 +80,7 @@ use crate::app::tag_doc::ListChange;
 use crate::app::{Action, BlockOp, NavAction, TagAction, TagDoc, TagWrite};
 use crate::play::issues::IssueIndex;
 use crate::theme;
-use crate::ui::controls::sheet;
+use crate::ui::kit::form::sheet;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips;

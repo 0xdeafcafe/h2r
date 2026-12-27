@@ -495,6 +495,6 @@ impl ViewportView {
             list.add_circle([at[0] + 15.0, at[1] + h * 0.5], 4.0, second).filled(true).build();
         }
         list.add_text([at[0] + lead, at[1]], LABEL_TEXT, &text);
-        crate::ui::controls::record_overlay(&text, [at[0] + lead, at[1]], [w, h]);
+        crate::ui::kit::overlay::record_overlay(&text, [at[0] + lead, at[1]], [w, h]);
     }
 }

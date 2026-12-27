@@ -25,7 +25,6 @@ mod plan;
 pub(crate) use plan::UnderlayTexture;
 
 use super::{Pointer, Press};
-use crate::ui::controls;
 use crate::ui::kit::tokens;
 use crate::app::blockout::{self as bo, Drag};
 use crate::app::blockout_tools::{self as tools, Gesture};
@@ -432,7 +431,7 @@ fn paint_gauges(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, g: &blockout_bu
             list.add_line([anchor[0], anchor[1]], [x, y + line_h * 0.5], *colour).thickness(1.0).build();
         }
         list.add_text([x, y], *colour, text);
-        controls::record_overlay(text, [x, y], [w, ui.calc_text_size("Ag")[1]]);
+        crate::ui::kit::overlay::record_overlay(text, [x, y], [w, ui.calc_text_size("Ag")[1]]);
     }
 }
 
@@ -564,7 +563,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
             if let Some(p) = s.at(h.centre) {
                 let r = handle_rect(p);
                 list.add_rect([r[0], r[1]], [r[2], r[3]], ACCENT).filled(true).build();
-                controls::record_overlay_block("face handle", [r[0], r[1]], [r[2] - r[0], r[3] - r[1]]);
+                crate::ui::kit::overlay::record_overlay_block("face handle", [r[0], r[1]], [r[2] - r[0], r[3] - r[1]]);
             }
         }
     }
@@ -611,12 +610,12 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
     // Chips stack up from above the World's own chip at the picture's foot.
     let room = (size[0] - 30.0).max(40.0);
     let chip = |at: [f32; 2], text: &str| {
-        let shown = controls::fit_text(ui, text, room);
+        let shown = crate::ui::kit::overlay::fit_text(ui, text, room);
         let [w, h] = ui.calc_text_size(&shown);
         let (lo, hi) = ([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0]);
         list.add_rect(lo, hi, CHIP_FILL).filled(true).rounding(4.0).build();
         list.add_text(at, CHIP_TEXT, &shown);
-        controls::record_overlay(&shown, at, [w, h]);
+        crate::ui::kit::overlay::record_overlay(&shown, at, [w, h]);
         let m = ui.io().mouse_pos();
         if shown != text && m[0] >= lo[0] && m[0] <= hi[0] && m[1] >= lo[1] && m[1] <= hi[1] {
             ui.tooltip_text(text);

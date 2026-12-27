@@ -20,7 +20,6 @@ use crate::app::pools::{self, Drag, Way};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::app::water::snap;
 use crate::theme::{ACCENT, faded};
-use crate::ui::controls;
 
 const OUTLINE: [f32; 4] = [0.45, 0.80, 1.0, 0.7];
 const FILL: [f32; 4] = [0.20, 0.55, 0.85, 0.35];
@@ -309,7 +308,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
         let at = [at[0] + 14.0, at[1] - h - 10.0];
         list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], BEHIND).filled(true).rounding(3.0).build();
         list.add_text(at, WORDS, words);
-        controls::record_overlay(words, at, [w, h]);
+        crate::ui::kit::overlay::record_overlay(words, at, [w, h]);
     };
     for body in pools.waters().map_or(&[][..], |w| &w.bodies) {
         let picked = tool.picked.as_deref() == Some(body.id.as_str());
@@ -320,7 +319,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             let Some([x, y]) = s.at(*p) else { continue };
             let half = if tool.corner == Some(n) { 6.0 } else { 4.0 };
             list.add_rect([x - half, y - half], [x + half, y + half], ACCENT).filled(true).build();
-            controls::record_overlay_block("water corner", [x - half, y - half], [2.0 * half; 2]);
+            crate::ui::kit::overlay::record_overlay_block("water corner", [x - half, y - half], [2.0 * half; 2]);
         }
         if let Some(at) = stem(&body.shape)
             && let Some([x, y]) = s.at(at)
@@ -328,7 +327,7 @@ pub(super) fn overlay(ui: &Ui, stage: &mut dyn Stage, camera: &Camera, origin: [
             let tip = y - ARROW;
             list.add_line([x, y], [x, tip + 6.0], ACCENT).thickness(2.0).build();
             list.add_triangle([x, tip - 6.0], [x + 6.0, tip + 6.0], [x - 6.0, tip + 6.0], ACCENT).filled(true).build();
-            controls::record_overlay_block("water height", [x - 7.0, tip - 7.0], [14.0; 2]);
+            crate::ui::kit::overlay::record_overlay_block("water height", [x - 7.0, tip - 7.0], [14.0; 2]);
             if matches!(tool.drag, Some(Drag::Height { .. })) {
                 say([x, tip], &format!("{:.2} high", at[2]));
             }

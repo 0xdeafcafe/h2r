@@ -22,7 +22,6 @@ use super::{ViewportView, snap_to_grid};
 use crate::app::building::{BuildingTool, InHand, pulled};
 use crate::app::rays::axis_param;
 use crate::theme;
-use crate::ui::controls;
 
 const LINES: [f32; 4] = [0.62, 0.84, 1.0, 0.85];
 const WRONG: [f32; 4] = theme::WARN;
@@ -237,7 +236,7 @@ impl BuildingInput {
             for side in head(a, b) {
                 list.add_line(b, side, colour).thickness(3.0).build();
             }
-            controls::record_overlay_block(&format!("building {}", handle.id), [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
+            crate::ui::kit::overlay::record_overlay_block(&format!("building {}", handle.id), [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
             if hot {
                 let name = hand.called(handle);
                 let words = match held {
@@ -252,7 +251,7 @@ impl BuildingInput {
             let [w, h] = ui.calc_text_size(&words);
             list.add_rect([p[0] - 5.0, p[1] - 3.0], [p[0] + w + 5.0, p[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
             list.add_text(p, CHIP_TEXT, &words);
-            controls::record_overlay(&words, p, [w, h]);
+            crate::ui::kit::overlay::record_overlay(&words, p, [w, h]);
         }
     }
 }

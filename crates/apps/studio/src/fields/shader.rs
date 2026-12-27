@@ -22,7 +22,6 @@ use crate::ui::kit::tips;
 use crate::app::{NavAction, shader_override as ovr};
 use crate::theme::{self, icon};
 #[cfg(feature = "native")]
-use crate::ui::controls;
 #[cfg(feature = "native")]
 use crate::ui::kit::button::{Button, Tone};
 #[cfg(feature = "native")]
@@ -137,7 +136,7 @@ fn override_box(
     let Some(_node) = crate::theme::tree_node(ui, &id, "Override (WGSL)", dear_imgui_rs::TreeNodeFlags::empty()) else {
         return;
     };
-    controls::note(ui, "Push writes a renderer override for the paired game. The map stays unchanged.", None);
+    crate::ui::kit::words::note(ui, "Push writes a renderer override for the paired game. The map stays unchanged.", None);
     let draft = app.shader_overrides.draft(&o.key);
     let Some(start) = draft.or(o.linked.as_deref().ok()) else {
         if let Err(why) = o.linked {
@@ -153,7 +152,7 @@ fn override_box(
     }
     let checked = ovr::check(&text);
     if let Err(e) = &checked {
-        controls::note(ui, &ovr::describe(e), Some(theme::WARN));
+        crate::ui::kit::words::note(ui, &ovr::describe(e), Some(theme::WARN));
     }
     ui.text("Game program");
     crate::ui::kit::field::TextField::new(&format!("{id}-program"), crate::ui::kit::tips::Tip::new("Game program", "Which of the game's own programs this one replaces, as 16 hex digits"), "16 hex digits from render.programs", ui.content_region_avail()[0].max(1.0)).show(ui, program);
@@ -171,10 +170,10 @@ fn override_box(
         (!paired).then_some("Connect to the game to remove the override")
     };
     if let Some(why) = push_off && checked.is_ok() {
-        controls::note(ui, why, None);
+        crate::ui::kit::words::note(ui, why, None);
     }
     let confirm = format!("Discard shader edits?###discard-{}-{}", o.key.tag.0, o.key.pass);
-    controls::action_group(ui, |row| {
+    crate::ui::kit::bar::action_group(ui, |row| {
         let push_id = format!("{id}-push");
         let push = Button::new(&push_id, "Push", "Sends this WGSL to the connected game, in place of the pass's own").tone(Tone::Primary).off(push_off);
         if row.item(push.natural(ui), |ui| push.show(ui))
@@ -198,7 +197,7 @@ fn override_box(
         ui.text(format!("Discard the WGSL draft for pass {}?", o.key.pass));
         ui.text_disabled("This cannot be undone. Any override already pushed stays in the game.");
         drop(wrap);
-        let (cancel, discard) = controls::action_group(ui, |row| {
+        let (cancel, discard) = crate::ui::kit::bar::action_group(ui, |row| {
             let cancel = Button::new("shader-discard-cancel", "Cancel", "Keeps the draft").key(Bound::Own("Escape"));
             let discard = Button::new("shader-discard-ok", "Discard draft", "Throws away what was typed for this pass").tone(Tone::Danger);
             (row.item(cancel.natural(ui), |ui| cancel.show(ui)), row.item(discard.natural(ui), |ui| discard.show(ui)))

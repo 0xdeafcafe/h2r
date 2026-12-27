@@ -33,7 +33,7 @@ use super::desk::Desk;
 use super::stage::{Sky, Stage};
 use scenario_edit::geometry::Camera;
 use crate::theme::{self, Face, Paint, Press};
-use crate::ui::controls::CHEVRON;
+use crate::ui::kit::audit::CHEVRON;
 
 /// The bar's height and its inset from the picture's edges, points.
 const HEIGHT: f32 = 30.0;
@@ -385,7 +385,7 @@ impl Daylight {
         // The cycle's speed and type: menus.
         let (clicked, b) = command(ui, &dl, [x, y], &format!("{speed_label} {CHEVRON}"), false, mouse, !scripted);
         if clicked {
-            crate::ui::controls::open_popup_from(ui, "##daylight-speed", crate::ui::controls::popup_anchor::Rect { min: [x, y], max: b });
+            crate::ui::kit::popup_anchor::open_popup_from(ui, "##daylight-speed", crate::ui::kit::popup_anchor::Rect { min: [x, y], max: b });
         }
         if inside(mouse, [x, y], b) {
             ui.tooltip_text("How many real minutes one whole day lasts while it plays");
@@ -393,7 +393,7 @@ impl Daylight {
         x = b[0] + 6.0;
         let (clicked, b) = command(ui, &dl, [x, y], &format!("{} {CHEVRON}", kind.label()), false, mouse, true);
         if clicked {
-            crate::ui::controls::open_popup_from(ui, "##daylight-kind", crate::ui::controls::popup_anchor::Rect { min: [x, y], max: b });
+            crate::ui::kit::popup_anchor::open_popup_from(ui, "##daylight-kind", crate::ui::kit::popup_anchor::Rect { min: [x, y], max: b });
         }
         if inside(mouse, [x, y], b) {
             ui.tooltip_text(kind.blurb());
@@ -443,7 +443,7 @@ impl Daylight {
         dl.add_text([x + COVER_WIDTH + 8.0, y + (CONTROL - ui.text_line_height()) * 0.5], theme::FAINT, label);
 
         // The menus.
-        if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-speed") {
+        if let Some(_p) = crate::ui::kit::popup_anchor::begin_popup_below(ui, "##daylight-speed") {
             for (name, minutes) in speeds {
                 if MenuRow::from_label(name).mark((minutes - period).abs() < 1e-3)
                     .does("How long a day of the sky takes here").show(ui)
@@ -452,7 +452,7 @@ impl Daylight {
                 }
             }
         }
-        if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-kind") {
+        if let Some(_p) = crate::ui::kit::popup_anchor::begin_popup_below(ui, "##daylight-kind") {
             for k in CycleKind::ALL {
                 if MenuRow::from_label(k.label()).mark(k == kind).does(k.blurb()).show(ui) {
                     said = Some(sky.set_kind(k));

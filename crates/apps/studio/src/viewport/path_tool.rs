@@ -15,7 +15,6 @@ use super::{Pointer, Press};
 use crate::app::path_tool::{Drag, Grip, PathDoc, is_smooth};
 use crate::app::rays::{axis_param, ground_hit};
 use crate::theme::{ACCENT, DIM, WARN, faded};
-use crate::ui::controls;
 
 const POINT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
 /// How near a point, a handle or a curve the pointer is to take it, pixels.
@@ -143,7 +142,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     if press.cancel || !hovered || !pointer.uv.iter().all(|c| (0.0..=1.0).contains(c)) {
         return false;
     }
-    if controls::enter_pressed(ui) && desk.path_tool.id.is_none() {
+    if crate::ui::kit::popup_anchor::enter_pressed(ui) && desk.path_tool.id.is_none() {
         if let Err(why) = desk.path_place() {
             desk.error(why);
         }
@@ -272,7 +271,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     for (_, at) in handles(&t.doc, t.point) {
         if let Some(p) = s.at(at) {
             list.add_circle(p, 4.0, ACCENT).filled(true).build();
-            controls::record_overlay_block("path handle", [p[0] - 4.0, p[1] - 4.0], [8.0, 8.0]);
+            crate::ui::kit::overlay::record_overlay_block("path handle", [p[0] - 4.0, p[1] - 4.0], [8.0, 8.0]);
         }
     }
     for (i, point) in t.doc.recipe.points.iter().enumerate() {
@@ -284,7 +283,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
         } else {
             list.add_rect([p[0] - r, p[1] - r], [p[0] + r, p[1] + r], colour).filled(true).build();
         }
-        controls::record_overlay_block("path point", [p[0] - r, p[1] - r], [2.0 * r, 2.0 * r]);
+        crate::ui::kit::overlay::record_overlay_block("path point", [p[0] - r, p[1] - r], [2.0 * r, 2.0 * r]);
     }
 }
 

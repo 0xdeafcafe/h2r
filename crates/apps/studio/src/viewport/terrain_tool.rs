@@ -18,7 +18,6 @@ use crate::app::terrain::edges::{Edge, Ends};
 use crate::app::terrain::grips::{Grip, Which};
 use crate::app::terrain::{Held, Holding, ShapeTool, TerrainTool};
 use crate::theme;
-use crate::ui::controls;
 
 const SHAPE: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 const COAT: [f32; 4] = [1.0, 0.62, 0.20, 0.95];
@@ -424,7 +423,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         for side in head(a, b) {
             list.add_line(b, side, ARROW).thickness(3.0).build();
         }
-        controls::record_overlay_block(name, [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
+        crate::ui::kit::overlay::record_overlay_block(name, [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
     };
     if let Some((top, _)) = tool.hill() {
         raises("hill arrow", arrow(tool, top));
@@ -437,7 +436,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
                 let Some(p) = place(at) else { continue };
                 list.add_circle(p, 6.0, CHIP_FILL).filled(true).build();
                 list.add_circle(p, 4.5, if grip.which == Which::Turn { FROM } else { ARROW }).filled(true).build();
-                controls::record_overlay_block(&name, [p[0] - 8.0, p[1] - 8.0], [16.0, 16.0]);
+                crate::ui::kit::overlay::record_overlay_block(&name, [p[0] - 8.0, p[1] - 8.0], [16.0, 16.0]);
             }
         }
     }
@@ -445,7 +444,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         let [w, h] = ui.calc_text_size(words);
         list.add_rect([p[0] - 5.0, p[1] - 3.0], [p[0] + w + 5.0, p[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
         list.add_text(p, colour, words);
-        controls::record_overlay(words, p, [w, h]);
+        crate::ui::kit::overlay::record_overlay(words, p, [w, h]);
         h + 6.0
     };
     if let Some((grip, words)) = tool.gripped() {

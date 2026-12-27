@@ -41,7 +41,7 @@ pub const LAMP_SCALE: f32 = 0.25;
 pub const AMBIENT_SCALE: f32 = 0.5;
 
 /// One light of the rig: toward it (`yaw` round, `pitch` up, degrees, as
-/// `controls::direction_ball` sets them: yaw 0 from the right, 90 from
+/// `crate::ui::kit::adjust::direction_ball` sets them: yaw 0 from the right, 90 from
 /// behind the character, 180 from the left, 270 from the camera), its
 /// colour and strength.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

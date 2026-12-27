@@ -35,8 +35,7 @@ use crate::app::interact::{Payload, Target, doc_drop_check};
 use crate::app::tag_structure::thousands;
 use crate::app::{Action, TagDoc, tag_api};
 use crate::theme;
-use crate::ui::controls::sheet::{self, GAP};
-use crate::ui::controls;
+use crate::ui::kit::form::sheet::{self, GAP};
 use crate::ui::interact::{self as pick, Pick};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::icon::Icon;
@@ -553,8 +552,8 @@ impl Cx<'_, '_> {
                 };
                 let _dim = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
                 let room = ui.content_region_avail()[0];
-                let words = crate::ui::controls::fit_text(ui, &format!("{label}{arrow}"), room);
-                if controls::list_row(ui, &format!("{words}##head{k}"), false) {
+                let words = crate::ui::kit::overlay::fit_text(ui, &format!("{label}{arrow}"), room);
+                if crate::ui::kit::row::list_row(ui, &format!("{words}##head{k}"), false) {
                     sorted = Some(by.clone());
                 }
                 if ui.is_item_hovered() {
@@ -586,7 +585,7 @@ impl Cx<'_, '_> {
                 table.next_cell();
                 // Level with the row's wells: a selectable alone would sit under them.
                 theme::level_with_cell(ui);
-                let mut selected = controls::list_row(ui, &format!("{i}##row{i}"), on);
+                let mut selected = crate::ui::kit::row::list_row(ui, &format!("{i}##row{i}"), on);
                 if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
                     moved = Some((action, i));
                 }
@@ -595,7 +594,7 @@ impl Cx<'_, '_> {
                     let title = titles::title(&titles, i).map(str::to_owned).unwrap_or_else(|| i.to_string());
                     // Level with the row's wells: a selectable alone would sit under them.
                     theme::level_with_cell(ui);
-                    selected |= controls::list_row(ui, &format!("{title}##title{i}"), on);
+                    selected |= crate::ui::kit::row::list_row(ui, &format!("{title}##title{i}"), on);
                     if ui.is_item_hovered() {
                         tips::says(ui, &title);
                     }
@@ -633,7 +632,7 @@ impl Cx<'_, '_> {
                         let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, ink);
                         // Level with the row's wells: a selectable alone would sit under them.
                         theme::level_with_cell(ui);
-                        selected |= controls::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
+                        selected |= crate::ui::kit::row::list_row(ui, &format!("{text}##read{i}-{}", f.offset), on);
                     }
                 }
                 if selected {
@@ -704,8 +703,10 @@ impl Cx<'_, '_> {
         // The lower edge drags the table taller or shorter.
         if !view.whole {
             let width = ui.content_region_avail()[0];
-            theme::press_box(ui, "##table-edge", [width.max(1.0), 4.0]);
-            tips::last(ui, &Tip::new("The table's edge", "Drag it to show more rows or fewer."));
+            let tip = Tip::new("The table's edge", "Drag it or use Up and Down to change how many rows show");
+            let edge = crate::ui::kit::touch::touch(ui, "##table-edge", [width.max(1.0), 4.0], &tip);
+            let step = i32::from(edge.key(ui, dear_imgui_rs::Key::DownArrow)) - i32::from(edge.key(ui, dear_imgui_rs::Key::UpArrow));
+            view.rows = view.rows.saturating_add_signed(step).max(ROWS_MIN);
             if ui.is_item_hovered() || ui.is_item_active() {
                 ui.set_mouse_cursor(Some(dear_imgui_rs::MouseCursor::ResizeNS));
             }

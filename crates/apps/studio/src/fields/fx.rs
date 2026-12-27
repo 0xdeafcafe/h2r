@@ -218,8 +218,8 @@ pub(super) fn number_row(
     actions: &mut Vec<Action>,
 ) {
     let mut v = value;
-    ui.set_next_item_width(120.0);
-    tips::told(ui, ui.input_float(format!("{label}##{path}"), &mut v), format!("{label}: type a number, then Enter"));
+    let tip = crate::ui::kit::tips::Tip::new(label, "Type a number and press Return");
+    crate::ui::kit::field::input_f32(ui, &format!("{label}##{path}"), tip, &mut v, 120.0);
     if ui.is_item_deactivated_after_edit() && v.is_finite() && v != value {
         write(doc, tag, path, &json!(v), panel, actions);
     }
@@ -270,8 +270,8 @@ impl Canvas {
     pub(super) fn take(ui: &Ui, id: &str, height: f32, does: &str) -> (Canvas, bool, bool) {
         let width = ui.content_region_avail()[0].max(120.0);
         let origin = ui.cursor_screen_pos();
-        tips::told(ui, ui.invisible_button(id, [width, height]), does);
-        let hovered = ui.is_item_hovered();
+        let hit = crate::ui::kit::touch::touch(ui, id, [width, height], &crate::ui::kit::tips::Tip::new("Preview", does));
+        let hovered = hit.hovered;
         let active = ui.is_item_active();
         let c = Canvas {
             origin,

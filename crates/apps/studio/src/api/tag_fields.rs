@@ -317,7 +317,7 @@ fn view(app: &mut App, p: &P) -> Reply {
         true => crate::ui::tags::changes::unsaved(app, &mut Default::default(), tag),
         false => 0,
     };
-    let unsaved = if unsaved == crate::ui::controls::UNCOUNTED { 0 } else { unsaved };
+    let unsaved = if unsaved == crate::ui::kit::view_head::UNCOUNTED { 0 } else { unsaved };
     let live = crate::ui::frame::live_mark(app, Some(tag));
     let tabs = address.as_ref().map_or_else(Vec::new, |a| crate::ui::frame::tabs_json(a, unsaved, live));
     let (shown_tab, shown_view) = app.tag_tab_shown(tag).map_or((None, None), |s| (Some(s.tab), s.view));

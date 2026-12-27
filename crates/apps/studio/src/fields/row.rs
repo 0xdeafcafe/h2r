@@ -17,7 +17,7 @@ use crate::app::tag_doc::STRUCTURAL;
 use crate::play::LinkState;
 use crate::play::issues::IssueIndex;
 use crate::play::tag_sync::{self, Effect};
-use crate::ui::controls::sheet::Mark;
+use crate::ui::kit::form::sheet::Mark;
 
 /// Why a scenario placement list is read-only in the Tags tool.
 pub const EDITED_IN_SCENE: &str = "Edited in Scene.";

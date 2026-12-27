@@ -565,7 +565,7 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4], by
         return;
     }
     // Clear of the card the stage shows over the marks (nothing draws the level).
-    let mut labels = Labels(crate::ui::controls::card_keep_out(ui).into_iter().collect());
+    let mut labels = Labels(crate::ui::kit::overlay::card_keep_out(ui).into_iter().collect());
     actors(ui, desk, cam, rect, by_game, &mut labels);
     if tool.in_shot {
         return;

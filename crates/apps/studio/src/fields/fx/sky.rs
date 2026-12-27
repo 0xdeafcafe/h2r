@@ -15,7 +15,6 @@ use crate::app::{Action, TagDoc};
 use crate::fields::rich::ViewCx;
 use crate::fields::{PanelState, curve};
 use crate::theme::{self, icon};
-use crate::ui::controls;
 use crate::ui::kit::tips;
 
 /// The dome picture's size, in pixels.
@@ -44,8 +43,8 @@ fn angle_row(
 ) {
     let was = radians.to_degrees();
     let mut v = was;
-    ui.set_next_item_width(120.0);
-    tips::told(ui, ui.input_float(format!("{label} (degrees)##{path}"), &mut v), format!("{label}: the angle, in degrees"));
+    let tip = crate::ui::kit::tips::Tip::new(label, "The angle, in degrees");
+    crate::ui::kit::field::input_f32(ui, &format!("{label} (degrees)##{path}"), tip, &mut v, 120.0);
     if ui.is_item_deactivated_after_edit() && v.is_finite() && v != was {
         write(doc, tag, path, &json!(v.to_radians()), panel, actions);
     }
@@ -121,7 +120,7 @@ pub fn draw_sky(ui: &Ui, app: &App, tag: TagId, cx: &mut ViewCx<'_, '_>, actions
     tag_row(ui, doc, "Dome model", s.model, actions);
     for b in &s.bitmaps {
         if let Some(tex) = thumb(app, cx.gpu, cx.pictures, cx.fx, *b) {
-            controls::media_image(ui, tex, [THUMB, THUMB]);
+            crate::ui::kit::tile::media_image(ui, tex, [THUMB, THUMB]);
             ui.same_line();
         }
         tag_row(ui, doc, "Layer bitmap", *b, actions);
@@ -153,7 +152,7 @@ fn dome(ui: &Ui, app: &App, tag: TagId, s: &fx::Sky, cx: &mut ViewCx<'_, '_>) {
     match st.dome.as_ref().map(|(_, d)| d) {
         Some(Ok(d)) => {
             let w = ui.content_region_avail()[0].min(d.size[0] as f32);
-            controls::media_image(ui, d.id.texture_id(), [w, w * d.size[1] as f32 / d.size[0] as f32]);
+            crate::ui::kit::tile::media_image(ui, d.id.texture_id(), [w, w * d.size[1] as f32 / d.size[0] as f32]);
         }
         Some(Err(why)) => ui.text_disabled(format!("No dome picture: {why}")),
         None => {}

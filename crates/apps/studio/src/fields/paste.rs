@@ -150,7 +150,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
     }
     drop(wrap);
     ui.separator();
-    let (cancel, apply) = crate::ui::controls::action_group(ui, |row| {
+    let (cancel, apply) = crate::ui::kit::bar::action_group(ui, |row| {
         let cancel = Button::new("review-cancel", "Cancel", "Pastes nothing").key(Bound::Own("Escape"));
         let cancel = row.item(cancel.natural(ui), |ui| cancel.show(ui)) || ui.is_key_pressed(Key::Escape);
         let apply = count.is_some_and(|k| {

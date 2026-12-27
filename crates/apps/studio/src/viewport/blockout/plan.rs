@@ -222,7 +222,7 @@ fn paint_underlay(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, u: &crate::ap
         let size = ui.calc_text_size(&text);
         list.add_rect(at, [at[0] + size[0] + 6.0, at[1] + size[1] + 2.0], CHIP_FILL).filled(true).build();
         list.add_text([at[0] + 3.0, at[1] + 1.0], CHIP_TEXT, &text);
-        controls::record_overlay(&text, at, size);
+        crate::ui::kit::overlay::record_overlay(&text, at, size);
     }
 }
 
@@ -272,7 +272,7 @@ pub(super) fn paint_plan(ui: &Ui, list: &DrawListMut<'_>, s: &Screen<'_>, desk: 
         if let Some(q) = m.points.first().and_then(|q| s.at(ground(*q))) {
             let at = [q[0] + 4.0, q[1] - 16.0];
             list.add_text(at, colour, &m.label);
-            controls::record_overlay(&m.label, at, ui.calc_text_size(&m.label));
+            crate::ui::kit::overlay::record_overlay(&m.label, at, ui.calc_text_size(&m.label));
         }
     }
     if let Some(r) = ready {

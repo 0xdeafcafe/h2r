@@ -8,7 +8,6 @@
 //!
 //! The lists come from the functions here, which `tag.choices` returns
 //! too, so the agent API sees the dialog's list.
-use crate::ui::controls;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::tips;
 use tips::Bound;
@@ -285,7 +284,7 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, st: &mut PanelState, actions: &mut Vec
             ui.text_disabled("Kept for this field of every tag of the kind.");
             for to in list {
                 let label = format!("{}##pick-{}", to.words(), to.id());
-                if controls::option_row(ui, label, shown == to) {
+                if crate::ui::kit::row::option_row(ui, label, shown == to) {
                     let mut settings = st.settings.clone();
                     settings.show_as.insert(open.key.clone(), to);
                     st.set_settings(settings);
@@ -441,7 +440,7 @@ fn reference(
     ui.align_text_to_frame_padding();
     theme::caption_label(ui, "Now");
     ui.same_line();
-    ui.text(controls::fit_text(ui, &current_name, (width - ui.cursor_pos()[0]).max(40.0)));
+    ui.text(crate::ui::kit::overlay::fit_text(ui, &current_name, (width - ui.cursor_pos()[0]).max(40.0)));
     // The kinds the field takes, in place: tabs while they fit, else a
     // menu; never a second dialog.
     let all = kinds(doc, groups);
@@ -449,7 +448,7 @@ fn reference(
         let words: Vec<String> = all.iter().map(|g| row::kind_words(doc, *g)).collect();
         let options: Vec<&str> = std::iter::once("All kinds").chain(words.iter().map(String::as_str)).collect();
         let selected = open.kind.and_then(|k| all.iter().position(|g| *g == k)).map_or(0, |i| i + 1);
-        if let Some(i) = controls::choice(ui, "Kind", &options, &["Shows every kind the field can hold", "Shows the tags of this kind only"], "pick-kind", selected, width) {
+        if let Some(i) = crate::ui::kit::tabs::choice(ui, "Kind", &options, &["Shows every kind the field can hold", "Shows the tags of this kind only"], "pick-kind", selected, width) {
             open.kind = i.checked_sub(1).map(|i| all[i]);
             open.cursor = None;
         }
@@ -464,7 +463,7 @@ fn reference(
     };
     let mut chosen: Option<(Option<FourCC>, u32)> = None;
     if !recents.is_empty() {
-        controls::action_group(ui, |row| {
+        crate::ui::kit::bar::action_group(ui, |row| {
             row.item(ui.calc_text_size("Recent")[0], |ui| {
                 ui.align_text_to_frame_padding();
                 theme::caption_label(ui, "Recent");
@@ -472,9 +471,9 @@ fn reference(
             for (i, t) in recents.iter().enumerate() {
                 let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or(&t.name);
                 let glyph = theme::type_glyph::tag(t.group);
-                let w = controls::filter_chip_width(ui, Some(glyph.0), leaf);
+                let w = crate::ui::kit::button::filter_chip_width(ui, Some(glyph.0), leaf);
                 let on = t.id.0 == current;
-                if row.item(w, |ui| controls::filter_chip(ui, Some(glyph), leaf, &format!("pick-recent-{i}"), on)) {
+                if row.item(w, |ui| crate::ui::kit::button::filter_chip(ui, Some(glyph), leaf, &format!("pick-recent-{i}"), on)) {
                     chosen = Some((Some(t.group), t.id.0));
                 }
                 if ui.is_item_hovered() {
@@ -496,7 +495,7 @@ fn reference(
         if opening && let Some(at) = list.iter().position(|t| t.id.0 == current) {
             ui.set_scroll_y((((at + 1) as f32) * height - ui.window_size()[1] * 0.4).max(0.0));
         }
-        if controls::list_row(ui, "No tag##pick-none", open.cursor.is_none() && current == u32::MAX) {
+        if crate::ui::kit::row::list_row(ui, "No tag##pick-none", open.cursor.is_none() && current == u32::MAX) {
             chosen = Some((None, u32::MAX));
         }
         for i in ListClipper::new(list.len()).items_height(height).begin(ui).iter() {
@@ -510,7 +509,7 @@ fn reference(
                 let leaf = t.name.rsplit(['\\', '/']).next().unwrap_or_default();
                 format!("{}:{}    {}", ::tags::defs::fourcc_text(t.group), leaf, t.name)
             };
-            if controls::list_row(ui, &format!("{label}##pick-t{i}"), open.cursor.map_or(t.id.0 == current, |at| at == i)) {
+            if crate::ui::kit::row::list_row(ui, &format!("{label}##pick-t{i}"), open.cursor.map_or(t.id.0 == current, |at| at == i)) {
                 chosen = Some((Some(t.group), t.id.0));
             }
             if ui.is_item_hovered() {
