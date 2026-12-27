@@ -320,23 +320,25 @@ impl PlayUi {
                 ui.close_current_popup();
                 return;
             };
-            let (message, yes, no, alternative) = match prompt.ask {
+            let (message, yes, no, alternative, [yes_does, no_does]) = match prompt.ask {
                 play::playtest::Ask::Send => (
                     "Send your edits to the live view?", "Send edits".into(), "Cancel".into(), "cancel",
+                    ["Puts what you changed here into the running game", "Leaves the game as it is. Your edits stay here"],
                 ),
                 play::playtest::Ask::Load => (
                     "The engine is running another map.",
                     format!("Load {} in the live view", app.loaded_map().unwrap_or("map")),
                     format!("Open {} here", self.play.map().unwrap_or("map")),
                     "open",
+                    ["Moves the running game to the map that is open here", "Opens the map the game is on, in place of this one"],
                 ),
             };
             ui.text(message);
-            let choice = if super::controls::primary_action_off(ui, &yes, "play-confirm", None) {
+            let choice = if tips::told(ui, super::controls::primary_action_off(ui, &yes, "play-confirm", None), yes_does) {
                 Some(prompt.ask.name())
             } else {
                 ui.same_line();
-                super::controls::action(ui, &no, "play-other").then_some(alternative)
+                tips::told(ui, super::controls::action(ui, &no, "play-other"), no_does).then_some(alternative)
             };
             if let Some(choice) = choice {
                 self.play.request(Request::PlayAnswer(prompt, choice.into()));
@@ -446,7 +448,7 @@ impl PlayUi {
         }
 
         match &view.state {
-            LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if ButtonKind::Ghost.draw(ui, "Cancel") => {
+            LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. } if tips::told(ui, ButtonKind::Ghost.draw(ui, "Cancel"), "Stops looking for the game") => {
                 self.play.request(Request::Unpair);
                 ui.close_current_popup();
             }
@@ -463,7 +465,7 @@ impl PlayUi {
             if let Some(tip) = &note.tip {
                 tips::says(ui, tip);
             }
-            if note.kind == play::notes::NoteKind::Timeout && ButtonKind::Secondary.draw(ui, "Retry") {
+            if note.kind == play::notes::NoteKind::Timeout && tips::told(ui, ButtonKind::Secondary.draw(ui, "Retry"), "Asks the game again") {
                 self.play.retry_presence();
             }
         }
@@ -889,12 +891,10 @@ impl PlayUi {
         });
         ui.separator();
         ui.set_next_item_width(320.0);
-        ui.input_text("##start-mode-file", &mut self.mode_file)
-            .hint("a .h2variant or .rules file")
-            .build();
+        tips::told(ui, ui.input_text("##start-mode-file", &mut self.mode_file).hint("a .h2variant or .rules file").build(), "Game type file: the path of a .h2variant or .rules file on this Mac");
         let path = self.mode_file.trim();
         let disabled = theme::off_if(ui, path.is_empty(), "Type a .h2variant or .rules file first");
-        if ButtonKind::Primary.draw(ui, "Use file") {
+        if tips::told(ui, ButtonKind::Primary.draw(ui, "Use file"), "Starts the game with this file's rules") {
             chosen = Some(if path.to_ascii_lowercase().ends_with(".rules") {
                 Mode::Script(path.to_owned())
             } else {
@@ -912,7 +912,7 @@ impl PlayUi {
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        if super::controls::ghost(ui, "Director", "session-director-panel") {
+        if tips::told(ui, super::controls::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
             self.director_requested = true;
         }
         if view.paired {
@@ -946,12 +946,12 @@ impl PlayUi {
                 }
             }
             let mut live = app.layers.marked(scenario_edit::layers::LayerId::Live);
-            if theme::checkbox(ui, "Show live objects in the viewport", &mut live) {
+            if tips::told(ui, theme::checkbox(ui, "Show live objects in the viewport", &mut live), "Draws the running game's objects over the World view, where they are now") {
                 let mut layers = app.layers.clone();
                 layers.set_mark(scenario_edit::layers::LayerId::Live, live);
                 app.dispatch(crate::app::Action::SetLayers(layers));
             }
-            theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest);
+            tips::told(ui, theme::checkbox(ui, "Latest (no interpolation)", &mut app.pairing.latest), "Shows the game's last state at once, which is quicker but moves in steps");
             if !p.reload.is_empty() {
                 ui.text_colored(theme::WARN, format!("Needs Play again: {:?}", p.reload));
             }
@@ -971,7 +971,7 @@ impl PlayUi {
         ui.separator();
         ui.text("Grip");
         if !self.play.grip.is_open() {
-            if ButtonKind::Secondary.draw(ui, "Open the shotgun grip") {
+            if tips::told(ui, ButtonKind::Secondary.draw(ui, "Open the shotgun grip"), "Shows the numbers that say where the shotgun sits in a VR hand") {
                 self.play.request(Request::Grip(play::pair::GripOp::Open(None)));
             }
             return;
@@ -981,7 +981,7 @@ impl PlayUi {
         let (mut changed, mut active, mut done) = (false, false, false);
         for (i, axis) in ["Forward", "Left", "Up"].into_iter().enumerate() {
             ui.set_next_item_width(220.0);
-            changed |= ui.slider_config(format!("{axis} (cm)##grip-{i}"), -80.0, 80.0).build(&mut cm[i]);
+            changed |= tips::told(ui, ui.slider_config(format!("{axis} (cm)##grip-{i}"), -80.0, 80.0).build(&mut cm[i]), format!("{axis}: how far the hand sits from the gun's own grip, -80 to 80 cm"));
             active |= ui.is_item_active();
             done |= ui.is_item_deactivated_after_edit();
         }
@@ -996,14 +996,14 @@ impl PlayUi {
         }
         {
             let _disabled = theme::off_if(ui, !self.play.grip.can_undo(), "Nothing to undo");
-            if ButtonKind::Secondary.draw(ui, "Undo##grip") {
+            if tips::told(ui, ButtonKind::Secondary.draw(ui, "Undo##grip"), "Takes back the last change to the grip") {
                 self.play.grip_undo(app);
             }
         }
         ui.same_line();
         {
             let _disabled = theme::off_if(ui, !self.play.grip.dirty(), "No change to save");
-            if ButtonKind::Primary.draw(ui, "Save##grip") {
+            if tips::told(ui, ButtonKind::Primary.draw(ui, "Save##grip"), "Keeps the grip for the next time the game runs") {
                 self.play.request(Request::Grip(play::pair::GripOp::Save));
             }
         }
@@ -1018,7 +1018,7 @@ impl PlayUi {
     fn player(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if view.paired {
             super::controls::action_group(ui, |row| {
-                if row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary) {
+                if tips::told(row.ui(), row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary), "Moves the view to where the player is") {
                     self.play.go_to_player(app);
                 }
                 if row.button(&format!("{} Teleport player here", icon::MOVE), ButtonKind::Secondary) {
@@ -1027,7 +1027,7 @@ impl PlayUi {
                 tips::says(ui, "Move to the ground under the camera focus, or under the cursor (T)");
             });
         }
-        if let Some(_combo) = theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0) {
+        if let Some(_combo) = tips::told(ui, theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0), "Where the player starts when Play begins") {
             for spawn in Spawn::ALL {
                 if ui
                     .selectable_config(spawn.label())
@@ -1065,7 +1065,7 @@ impl PlayUi {
             }
         }
         ui.set_next_item_width(100.0);
-        ui.input_int("Step ticks", &mut self.step_ticks);
+        tips::told(ui, ui.input_int("Step ticks", &mut self.step_ticks), "Step ticks: how far Step moves the game on, 1 to 600 ticks. The game runs 60 a second");
         self.step_ticks = self.step_ticks.clamp(1, 600);
     }
 
@@ -1345,9 +1345,9 @@ fn lighting_chip(ui: &Ui, app: &mut App) {
 fn overlay_menu(ui: &Ui, app: &mut App) {
     let overlays = &mut app.pairing.overlays;
     let count = overlays.on().count() + usize::from(overlays.selection());
-    if let Some(_combo) = theme::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0) {
+    if let Some(_combo) = tips::told(ui, theme::combo(ui, "##Game overlays", &format!("Overlays ({count})"), 124.0), "Overlays: what the running game draws over its picture to show how it works") {
         let mut selection = overlays.selection();
-        if theme::checkbox(ui, "Selection##overlay-selection", &mut selection) {
+        if tips::told(ui, theme::checkbox(ui, "Selection##overlay-selection", &mut selection), "Marks what is picked here in the running game's picture") {
             overlays.set_selection(selection);
         }
         ui.separator();

@@ -63,6 +63,19 @@ pub(super) enum Act {
     LocateH2,
 }
 
+impl Act {
+    /// What it does, a button's tooltip.
+    pub(super) fn does(self) -> &'static str {
+        match self {
+            Self::Retry => "Starts the game again on the level that is open here",
+            Self::Reconnect => "Tries the running game's link at once, without waiting for the next try",
+            Self::Reload => "Ends the game, then starts it again on the open level",
+            Self::Stop => "Ends the game. It stays off until you start it",
+            Self::LocateH2 => "Picks the h2 program on this Mac that runs the game",
+        }
+    }
+}
+
 /// What the screen reads.
 pub(super) struct Screen<'a> {
     pub recovery: &'a Recovery,
@@ -602,11 +615,11 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
     }
     action_group(ui, |g| {
         if let Some(o) = primary(s.recovery, s.phase)
-            && g.primary_action_off(o.label, o.id, offer_off(s, o))
+            && tips::told(g.ui(), g.primary_action_off(o.label, o.id, offer_off(s, o)), o.act.does())
         {
             act = Some(o.act);
         }
-        if phase_off(s.phase, Act::Stop).is_none() && g.action_off("Stop", "world-stop", None) {
+        if phase_off(s.phase, Act::Stop).is_none() && tips::told(g.ui(), g.action_off("Stop", "world-stop", None), Act::Stop.does()) {
             act = Some(Act::Stop);
         }
         more = g.item(controls::menu_width(ui, "More"), |ui| {
@@ -674,7 +687,8 @@ fn open_failed(ui: &Ui, shown: &[Option<&Path>]) {
     }
     crate::ui::message::line(ui, "world-recovery-open-failed", &open_failed_line(&f.path, &f.why), theme::ERROR);
     let (copy, dismiss) = action_group(ui, |g| {
-        (g.action_off("Copy file path", "world-recovery-copy-path", None), g.ghost("Dismiss", "world-recovery-open-dismiss"))
+        (tips::told(g.ui(), g.action_off("Copy file path", "world-recovery-copy-path", None), "Copies where the file is, to open it another way"),
+         tips::told(g.ui(), g.ghost("Dismiss", "world-recovery-open-dismiss"), "Puts this message away"))
     });
     if copy {
         copy_path(ui, &f.path);

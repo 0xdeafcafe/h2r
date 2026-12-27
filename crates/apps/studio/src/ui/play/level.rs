@@ -38,6 +38,15 @@ impl Way {
             Self::CancelPlay => ("Cancel", "world-play-cancel"),
         }
     }
+
+    /// What the button does, its tooltip.
+    fn does(self) -> &'static str {
+        match self {
+            Self::Recover(offer) => offer.act.does(),
+            Self::OpenGameMap => "Opens the map the game is on, in place of this one",
+            Self::CancelPlay => "Drops the Play that is waiting for the level",
+        }
+    }
 }
 
 /// The line under the renderer's picture.
@@ -220,7 +229,7 @@ impl PlayUi {
                 Way::Recover(offer) => self.recover_off(app, link, offer.act),
                 Way::OpenGameMap | Way::CancelPlay => None,
             };
-            if controls::action_off(ui, label, id, off) {
+            if tips::told(ui, controls::action_off(ui, label, id, off), way.does()) {
                 match way {
                     Way::Recover(offer) => self.recover(app, offer.act),
                     Way::OpenGameMap => self.play.open_game_map(app),

@@ -86,7 +86,7 @@ fn row(ui: &Ui, r: &Row) -> Option<(String, &'static str)> {
                     let active = r.requested == mode;
                     // A button of the mode in force releases it.
                     let label = format!("{}{}##{mode}-{}", text, if active { " *" } else { "" }, r.id);
-                    if controls::ghost(ui, &label, &label) {
+                    if tips::told(ui, controls::ghost(ui, &label, &label), if mode == "off" { "Leaves this pass out of the game's picture. Press again to draw it" } else { "Draws this pass alone. Press again to draw them all" }) {
                         pressed = Some((r.id.clone(), if active { "on" } else { mode }));
                     }
                 }

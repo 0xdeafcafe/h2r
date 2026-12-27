@@ -171,7 +171,7 @@ fn put_away(app: &mut App, owner: dear_imgui_rs::Id) {
 /// The Play setup button and its popup.
 pub(super) fn button(ui: &Ui, app: &mut App) {
     let Some(map) = app.session.map_name().map(str::to_owned) else {
-        controls::action_off(ui, "Setup", "play-setup", Some("Open a map first"));
+        tips::told(ui, controls::action_off(ui, "Setup", "play-setup", Some("Open a map first")), "Chooses the sandbox and the weapons a player starts with");
         return;
     };
     let owner = ui.get_id("play-setup");
@@ -308,7 +308,7 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     let unchanged = (draft.staged == draft.saved).then_some("Nothing changed");
     let mut keep = true;
     controls::action_group(ui, |row| {
-        if row.primary_action_off("Apply", "play-setup-apply", unchanged) {
+        if tips::told(row.ui(), row.primary_action_off("Apply", "play-setup-apply", unchanged), "Keeps the setup and starts the game again with it") {
             if same_map(&draft.map, app.session.map_name()) {
                 match setup::set(app, draft.staged.clone()) {
                     Ok(()) => keep = false,
@@ -318,10 +318,10 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
                 keep = false;
             }
         }
-        if row.action_off("Cancel", "play-setup-cancel", None) {
+        if tips::told(row.ui(), row.action_off("Cancel", "play-setup-cancel", None), "Closes this and keeps the setup as it was") {
             keep = false;
         }
-        if row.action_off("Defaults", "play-setup-defaults", None) {
+        if tips::told(row.ui(), row.action_off("Defaults", "play-setup-defaults", None), "Puts every choice back to the game's own") {
             draft.staged = Setup::default();
             draft.error = None;
         }
@@ -331,13 +331,11 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
 
 /// One loadout field's list, in place of the form.
 fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
-    let back = controls::ghost(ui, "Back", "play-setup-back");
+    let back = tips::told(ui, controls::ghost(ui, "Back", "play-setup-back"), "Goes back to the setup without choosing");
     theme::section(ui, FIELDS[field].1);
     if choices.len() > SEARCH_OVER {
         ui.set_next_item_width(ui.content_region_avail()[0]);
-        ui.input_text("##play-setup-search", &mut draft.query)
-            .hint("Search")
-            .build();
+        tips::told(ui, ui.input_text("##play-setup-search", &mut draft.query).hint("Search").build(), "Search: shows only the choices with these letters in their name");
     }
     let current = value(&draft.staged, field).clone();
     let mut picked: Option<Option<String>> = None;

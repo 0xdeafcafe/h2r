@@ -91,7 +91,7 @@ pub(super) fn menu(ui: &Ui, app: &mut App, playing: bool) {
         }
         ui.separator();
     }
-    if controls::action_off(ui, "Refresh", "refresh-actors", busy.then_some("Reading live actors")) {
+    if tips::told(ui, controls::action_off(ui, "Refresh", "refresh-actors", busy.then_some("Reading live actors")), "Reads which units the running game has again") {
         choice = Some(Op::Refresh);
     }
     ui.same_line();
