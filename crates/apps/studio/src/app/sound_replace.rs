@@ -203,13 +203,19 @@ impl App {
     /// once its map is loaded again, and what was made here of a sound is not
     /// what the package has any more.
     pub(super) fn sound_files_back(&mut self, pkg: &str, files: &[String]) -> Result<(), String> {
-        if files.is_empty() {
-            return Ok(());
-        }
-        let list = self.patches_read(pkg)?;
-        self.note_files(pkg, &list, files);
+        self.note_sound_files_back(pkg, files)?;
         if files.iter().any(|file| file.ends_with(".wav") || file.ends_with(".sound.yaml")) {
             self.audition.replaced.clear();
+        }
+        Ok(())
+    }
+
+    /// Marks restored files for a game reload. A mix's own undo also
+    /// restores the audition takes it changed.
+    pub(super) fn note_sound_files_back(&mut self, pkg: &str, files: &[String]) -> Result<(), String> {
+        if !files.is_empty() {
+            let list = self.patches_read(pkg)?;
+            self.note_files(pkg, &list, files);
         }
         Ok(())
     }

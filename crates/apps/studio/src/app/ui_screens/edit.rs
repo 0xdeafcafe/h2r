@@ -423,7 +423,7 @@ impl UiScreens {
         };
         anyhow::ensure!((1..=32).contains(&n), "frames: 1 to 32, not {n}");
         let docs = self.shown_docs();
-        let spec = ours::with_docs(&docs, || self.spec()).context("no page")?;
+        let spec = self.spec().context("no page")?;
         let disc = self.disc();
         let from = match disc {
             Some(d) => preview::From::Disc(d),

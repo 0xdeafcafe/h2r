@@ -1828,10 +1828,17 @@ fn signed_out_the_panel_opens_the_programs_own_sign_in() {
     it.says(&[init("s"), out, json!({"type": "result", "subtype": "success", "is_error": true, "result": "Not signed in"})]);
     assert!(it.has("###assistant-sign-in") && it.has("###assistant-waits-0"));
     it.shot("09-signed-out");
+    it.step(Step::Click("###assistant-sign-in".into(), Button::Left));
+    let dir = it.app.data_root().join("studio").join("assistant");
+    let sign_in = std::fs::read_dir(dir).unwrap().map(|file| file.unwrap().path())
+        .find(|path| path.file_stem().and_then(|stem| stem.to_str()) == Some("sign-in-claude"))
+        .expect("Sign in starts Claude's own sign-in");
+    assert!(std::fs::read_to_string(sign_in).unwrap().contains("auth login"));
     it.step(Step::Click("###assistant-again".into(), Button::Left));
     assert_eq!(it.fake.sent().len(), 2, "Try again sends it again");
-    it.step(Step::Click("###assistant-connect".into(), Button::Left));
+    it.step(Step::Click("##assistant-connect".into(), Button::Left));
     it.frames(4);
+    assert!(it.app.assistant.connect, "Connections opens from the toolbar");
     assert!(it.has("###assistant-claude-key") || it.has("##assistant-claude-key"));
     it.shot("10-connections");
 }

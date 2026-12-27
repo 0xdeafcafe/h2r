@@ -302,7 +302,9 @@ Notes on some:
   path or null) as a tag write with an undo step. It also takes the
   remix: `swap` `{track, piece, file, start_ms?, end_ms?, crossfade_ms?,
   snap?}`, `unswap` `{track, piece}`, `mute` and `solo` (one boolean per
-  track) and `plan`, and answers as `lsnd.read`. `lsnd.play` mixes the
+  track) and `plan`, and answers as `lsnd.read`. Each `swap` reads the
+  file again, including when its path is already in use for the piece.
+  `lsnd.play` mixes the
   plan as the engine sequences it and plays it, answering `output`,
   `rate`, `length_ms`, `sounds` and the `silent` pieces. `lsnd.save`
   writes the remix to a package: `raw` patches of the swapped pieces'

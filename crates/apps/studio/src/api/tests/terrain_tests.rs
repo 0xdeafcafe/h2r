@@ -50,7 +50,7 @@ fn every_terrain_method_has_a_short_one_line_help() {
     let mut api = Api::new();
     let brief = call(&mut api, &mut app, m::METHODS, json!({"prefix": "terrain.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 12, "{brief:?}");
+    assert_eq!(brief.len(), 14, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -166,6 +166,7 @@ fn a_mirror_says_what_it_stood_on_the_other_half() {
 fn a_mirror_takes_water_along_and_volumes_only_with_things() {
     let t = Temp::new("terrain-water-along");
     let (mut api, mut app) = (Api::new(), app(&t));
+    app.dispatch(Action::SetAllowGrowth(true));
     setup(&mut api, &mut app);
     let pond = json!({"id": "pond", "look": "sea", "shape": {"rectangle": {"at": [12, 0], "size": [4, 4], "z": 1.2}}});
     call(&mut api, &mut app, m::LEVEL_WATER_DO, json!({"ops": [{"op": "put", "body": pond}]}));

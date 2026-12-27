@@ -35,7 +35,8 @@ open document stays as it is.
 | Speed | **Measurements**, **Late pictures** |
 
 **Menu and HUD**, **Motion**, **Picture** and **Stream** stand behind them as
-tabs.
+tabs. The toolbar's arrow opens controls that do not fit. In Weapons, Give
+it to the player, Fit in the headset and Fit stay at the right.
 
 ## Look
 

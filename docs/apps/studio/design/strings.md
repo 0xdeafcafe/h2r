@@ -15,6 +15,8 @@ names of things. **Tag > Strings** opens **Strings** at the foot of
 | **This screen** | The texts of the screen or the HUD picked: the string ID, the words in the language of the preview bar, and the piece. A press picks the piece, a double press types over it |
 | **Every string** | Every string of the level, with **String** and **Not saved** as panes beside it |
 
+Picking a screen for the preview keeps Strings in front.
+
 A string table (`unic`) opens as a page with that table's strings alone, and
 **Form** at the right of its bar shows the tag's fields. **Map labels** opens the
 page of your own notes on the level. The page looks like this:

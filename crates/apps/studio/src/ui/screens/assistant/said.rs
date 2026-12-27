@@ -471,7 +471,7 @@ impl Page<'_, '_> {
                     Some(step) if !self.app.can_take_back(step) => Some("Later changes sit on top of it: undo those first"),
                     Some(_) => None,
                 };
-                if acts.next(ui).show_in(&Button::new(&format!("assistant-undo-{id}"), "Undo", "Puts every value back as it was").icon(Icon::Undo).off(off)) {
+                if acts.next(ui).show_in(&Button::new(&format!("assistant-undo-{id}"), "Take back", "Puts every value back as it was").icon(Icon::Undo).off(off)) {
                     todo.push(Do::Undo(id.to_owned()));
                 }
             }

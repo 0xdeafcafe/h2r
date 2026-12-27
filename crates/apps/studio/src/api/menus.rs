@@ -81,7 +81,7 @@ const METHODS: &[MethodDef] = &[
         "The strings the screen or HUD picked draws (`screen` picks one first): the piece, the string ID, its map, its words by language, and with `uses` where else it is drawn. A HUD has to be open. Screens of ours and HUDs of packages have words of their own, and answer none",
         r#"{"screen?":"string","uses?":"boolean"}"#,
         r#"{"screen":"string","texts":"[{piece,id,name,map,words:{code: text},changed,uses:[{screen,piece}]}]"}"#,
-        r#"{"screen":"ours:account"}"#,
+        r#"{"screen":"ours:kit.choices"}"#,
     ),
     def(
         m::MENUS_TYPE,
@@ -95,14 +95,14 @@ const METHODS: &[MethodDef] = &[
         "Draw the screen or HUD picked (`screen` picks one first) as the page shows it, at the size, in the words, for the players and at the moment of menus.set, to a PNG (default: the cache directory's studio/menus/; never into a Git checkout). `windows` says where each window of it is with all_sizes",
         r#"{"screen?":"string","out?":"string"}"#,
         r#"{"screen":"string","path":"string","width":"integer","height":"integer","windows":"[{name,at}]"}"#,
-        r#"{"screen":"ours:account","out":"$OUT/menus.png"}"#,
+        r#"{"screen":"ours:kit.choices","out":"$OUT/menus.png"}"#,
     ),
     def(
         m::MENUS_MOTION,
         "What each piece of the screen or HUD picked does over a moment of it (`moment` as in menus.set, which it sets): when it starts and ends in seconds, its keys (what shows, 0 to 1, and how far right and up it is moved) and the track of the tag it plays. `still` says why nothing moves, `fixed` why nothing of it can be changed. A HUD's are an example: the game's code moves it",
         r#"{"screen?":"string","moment?":"string"}"#,
         r#"{"screen":"string","moment":"string","length":"number","still":"string|null","fixed":"string|null","lines":"[{line,piece,name,does,from,to,keys:[{key,at,shows,right,up}],period_ms,track,shared}]"}"#,
-        r#"{"screen":"ours:account","moment":"open"}"#,
+        r#"{"screen":"ours:kit.choices","moment":"open"}"#,
     ),
     def(
         m::MENUS_TRACK,

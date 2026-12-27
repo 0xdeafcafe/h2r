@@ -132,10 +132,10 @@ fn the_game_that_runs_is_at_the_right_with_its_picture_and_log() {
         assert!(has(h, "###status-device"), "the status bar says which game is edited");
         assert!(has(h, "##device-log-find"));
         h.capture(app, 2).unwrap();
-        h.step(app, &click("###device-pause")).unwrap();
+        h.step(app, &click("##device-pause")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Pause { device: "tv".into() }));
         h.frames(app, 2).unwrap();
-        h.step(app, &click("###device-step")).unwrap();
+        h.step(app, &click("##device-step")).unwrap();
         assert_eq!(asked.borrow().last(), Some(&Ask::Step { device: "tv".into() }));
         h.step(app, &click("###device-log-level-2")).unwrap();
     });
@@ -152,7 +152,7 @@ fn a_device_that_sends_stills_or_no_picture_says_so() {
         };
         state(name, board, |h, app, asked| {
             let before = asked.borrow().len();
-            h.step(app, &click("###device-pause")).unwrap();
+            h.step(app, &click("##device-pause")).unwrap();
             assert_eq!(asked.borrow().len(), before, "off, and it says why");
         });
     }

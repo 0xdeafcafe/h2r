@@ -723,24 +723,12 @@ impl App {
         if piece >= PIECES.len() {
             return Err(format!("piece {piece}: there are {}", PIECES.len()));
         }
-        if !(start_ms.is_finite() && start_ms >= 0.0)
-            || end_ms.is_some_and(|e| !(e.is_finite() && e > start_ms))
-            || !(crossfade_ms.is_finite() && crossfade_ms >= 0.0)
-        {
-            return Err("start_ms of zero or more, end_ms after it, crossfade_ms of zero or more".into());
-        }
-        let (wave, tempo) = match self.lsnd_remix(id).and_then(|r| r.swaps.get(&(track, piece))) {
-            Some(old) if old.file.as_path() == file => (old.wave.clone(), old.tempo),
-            _ => {
-                let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
-                let wave = Wave::from_audio(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
-                let tempo = tempo::detect(&wave);
-                (Arc::new(wave), tempo)
-            }
-        };
+        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let wave = Wave::from_audio(&bytes).map_err(|e| format!("{}: {e}", file.display()))?;
+        let tempo = tempo::detect(&wave);
         let swap = Swap {
             file: file.to_owned(),
-            wave,
+            wave: Arc::new(wave),
             start_ms,
             end_ms,
             crossfade_ms,
@@ -748,10 +736,22 @@ impl App {
             tempo,
             looping: is_loop_piece(piece),
         };
+        self.lsnd_keep_swap(id, track, piece, swap.clone())?;
+        Ok(swap)
+    }
+
+    /// Keep a swap after its settings have been tried on the imported samples.
+    pub(crate) fn lsnd_keep_swap(&mut self, id: TagId, track: usize, piece: usize, swap: Swap) -> Result<(), String> {
+        if !(swap.start_ms.is_finite() && swap.start_ms >= 0.0)
+            || swap.end_ms.is_some_and(|end| !(end.is_finite() && end > swap.start_ms))
+            || !(swap.crossfade_ms.is_finite() && swap.crossfade_ms >= 0.0)
+        {
+            return Err("start_ms of zero or more, end_ms after it, crossfade_ms of zero or more".into());
+        }
         // The edits must render before the swap is kept.
         swap.rendered()?;
-        self.lsnd_remix_mut(id).swaps.insert((track, piece), swap.clone());
-        Ok(swap)
+        self.lsnd_remix_mut(id).swaps.insert((track, piece), swap);
+        Ok(())
     }
 
     /// Take piece `piece` of track `track` back to the map's sound; whether

@@ -26,7 +26,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::size;
+use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::tags::TagsUi;
 
@@ -58,6 +58,14 @@ impl For {
             For::Here => Icon::Pin,
             For::Map => Icon::Level,
             For::Every => Icon::Package,
+        }
+    }
+
+    fn short(self) -> &'static str {
+        match self {
+            For::Here => "Only here",
+            For::Map => "This map",
+            For::Every => "Every map",
         }
     }
 }
@@ -152,9 +160,14 @@ pub(in crate::ui::screens) fn draw(ui: &Ui, app: &mut App, st: &mut TagsUi, id: 
         Access::Edit => None,
     };
     let map = level.as_deref().map(|m| app.name_of_map(m));
-    let tip = Tip::new(WORDS, "What an edit of this tag changes: one thing, all that uses it on this map, or every map. Its list says what uses it").key(key);
+    // Keep room for the scope icon and the list arrow.
+    let text_room = width - space::FIELD - 14.0 - space::ICON - 16.0;
+    let shown = [at.words(), at.short()].into_iter().find(|words| ui.calc_text_size(words)[0] <= text_room).unwrap_or("");
+    let tip = Tip::new(WORDS, "What an edit of this tag changes: one thing, all that uses it on this map, or every map. Its list says what uses it")
+        .note(at.words())
+        .key(key);
     let mut did = None;
-    Combo::new("tag-reach", tip, at.words(), width)
+    Combo::new("tag-reach", tip, shown, width)
         .bar()
         .icon(at.icon())
         .change(if at == For::Every { Change::None } else { Change::Level })

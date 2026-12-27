@@ -9,11 +9,13 @@ use std::collections::BTreeMap;
 use std::path::Path;
 #[cfg(feature = "native")]
 use std::path::PathBuf;
+use std::sync::Arc;
 #[cfg(feature = "native")]
 use std::time::SystemTime;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase};
+use crate::app::screen_kit::ui_kit::data::ScreenDoc;
 use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::screen_kit::ui_kit::layout::Rules;
 use crate::app::screen_kit::ui_kit::page::Live;
@@ -133,6 +135,8 @@ pub struct UiScreens {
     /// consumed by it.
     pub offer: Option<(String, Vec<String>)>,
     live: Option<Box<dyn Live>>,
+    /// The doc the live preview was built from.
+    live_doc: Option<Arc<ScreenDoc>>,
     /// The disc opened of `files`, shared by all preview consumers.
     disc: Option<Disc>,
     package_art: Option<PackageArt>,
@@ -202,6 +206,7 @@ impl Default for UiScreens {
             pick: None,
             offer: None,
             live: None,
+            live_doc: None,
             disc: None,
             package_art: None,
             disc_error: None,
@@ -439,16 +444,27 @@ impl UiScreens {
         match &pick {
             Pick::Native { screen, state } => {
                 let offered = self.offer.take();
-                let mut live = offered
-                    .and_then(|(title, rows)| screens::live_offer(screen, &title, &rows))
-                    .or_else(|| screens::live(screen))
-                    .with_context(|| format!("no screen {screen:?}"))?;
-                if !live.go(state) {
-                    bail!("{screen} has no state {state:?}");
-                }
+                let _ = self.edit.ours.doc(screen);
+                let (live, source) = edit::ours::with_docs(self.edit.ours.kept(), || {
+                    let offered = offered.and_then(|(title, rows)| screens::live_offer(screen, &title, &rows));
+                    let source = if offered.is_some() {
+                        None
+                    } else {
+                        ui_kit::data::screen(screen)
+                    };
+                    let mut live = offered.or_else(|| screens::live(screen)).with_context(|| format!("no screen {screen:?}"))?;
+                    if !live.go(state) {
+                        bail!("{screen} has no state {state:?}");
+                    }
+                    Ok((live, source))
+                })?;
                 self.live = Some(live);
+                self.live_doc = source;
             }
-            Pick::Retail { .. } => self.live = None,
+            Pick::Retail { .. } => {
+                self.live = None;
+                self.live_doc = None;
+            }
         }
         self.pick = Some(pick);
         self.gallery.at = None;
@@ -463,6 +479,10 @@ impl UiScreens {
     /// A pad press on the page shown: what it did. `None` for a retail
     /// screen (nothing to step).
     pub fn press(&mut self, input: Input) -> Option<String> {
+        if let Some((doc, live)) = edit::ours::with_docs(self.edit.ours.kept(), || self.revised_page()) {
+            self.live = Some(live);
+            self.live_doc = Some(doc);
+        }
         let live = self.live.as_mut()?;
         let effect = live.press(input);
         let line = format!("{input:?}: {effect}");
@@ -474,7 +494,7 @@ impl UiScreens {
 
     /// The page's summary line.
     pub fn summary(&self) -> Option<String> {
-        self.live.as_ref().map(|l| l.summary())
+        edit::ours::with_docs(self.edit.ours.kept(), || self.scoped_live(|live| live.summary()))
     }
 
     /// The states the screen shown can be in, and which of them it is in.
@@ -482,7 +502,9 @@ impl UiScreens {
     pub fn states(&self) -> (Vec<Option<String>>, usize) {
         let (all, on): (Vec<Option<String>>, _) = match &self.pick {
             Some(Pick::Native { state, .. }) => {
-                let all = self.live.as_ref().map(|l| l.state_names()).unwrap_or_default();
+                let all = edit::ours::with_docs(self.edit.ours.kept(), || {
+                    self.scoped_live(|live| live.state_names()).unwrap_or_default()
+                });
                 (all.into_iter().map(Some).collect(), Some(state.clone()))
             }
             Some(Pick::Retail { tag, sample }) => {
@@ -504,17 +526,47 @@ impl UiScreens {
         Some(Browse { root, folder: folder? })
     }
 
-    /// The spec shown, for a native screen.
-    /// The page's spec as its screen doc presents it: the doc in scope
-    /// ([`edit::ours::with_docs`]: the edits), else the reloaded or baked
-    /// one, laid over what the Rust builds, so an edit shows on every
-    /// screen of ours, whether its runtime reads the doc yet or not.
+    /// The page's spec with the edits shown.
     pub fn spec(&self) -> Option<ScreenSpec> {
-        let spec = self.live.as_ref()?.spec();
-        let Some(Pick::Native { screen, .. }) = &self.pick else {
+        edit::ours::with_docs(self.edit.ours.kept(), || self.scoped_spec())
+    }
+
+    /// The spec with the doc in scope, laid over what Rust builds.
+    fn scoped_spec(&self) -> Option<ScreenSpec> {
+        let mut spec = self.scoped_live(|live| live.spec())?;
+        let Some(Pick::Native { screen, state }) = &self.pick else {
             return Some(spec);
         };
+        // The single row in a list's loading, empty or failed state is
+        // constructed with the preview. It has its own field in the doc.
+        if let [row] = spec.rows.as_mut_slice()
+            && let Some(base) = self.live_doc.as_ref().and_then(|doc| doc.blank.get(state))
+            && row.label == base.text
+            && let Some(blank) = ui_kit::data::screen(screen).and_then(|doc| doc.blank_row(state))
+        {
+            *row = blank;
+        }
         Some(presented(screen, spec))
+    }
+
+    fn scoped_live<R>(&self, f: impl FnOnce(&dyn Live) -> R) -> Option<R> {
+        let revised = self.revised_page();
+        let live = revised
+            .as_ref()
+            .map(|(_, live)| live.as_ref())
+            .or(self.live.as_deref())?;
+        Some(f(live))
+    }
+
+    /// A preview that builds its own content from the doc in scope, once
+    /// the doc differs from the one it was built from.
+    fn revised_page(&self) -> Option<(Arc<ScreenDoc>, Box<dyn Live>)> {
+        let source = self.live_doc.as_ref()?;
+        let doc = ui_kit::data::screen(&source.screen)?;
+        if *source == doc {
+            return None;
+        }
+        self.live.as_ref()?.with_doc(doc.clone()).map(|live| (doc, live))
     }
 
     pub fn animation(&self) -> Phase {
@@ -656,11 +708,17 @@ impl UiScreens {
                 .map_err(|e| anyhow::anyhow!("{e}"))?;
         }
         let docs = self.shown_docs();
-        edit::ours::with_docs(&docs, || self.draw_native_with(state))
+        edit::ours::with_docs(&docs, || {
+            if let Some((doc, live)) = self.revised_page() {
+                self.live = Some(live);
+                self.live_doc = Some(doc);
+            }
+            self.draw_native_with(state)
+        })
     }
 
     fn draw_native_with(&mut self, state: &str) -> Result<Shot> {
-        let spec = self.spec().context("no page")?;
+        let spec = self.scoped_spec().context("no page")?;
         let (rev, phase, say, poses) = (self.rev, self.animation, self.say, self.poses.clone());
         let disc = self.disc();
         let from = match disc {

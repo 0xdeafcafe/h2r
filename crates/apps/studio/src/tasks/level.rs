@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use map::FourCC;
 use scenario_edit::fixture::{self, INDEX, META, META_FILE, SCNR, SCNR_SIZE, encounters_at, id, put, sfile};
+use tags::localization::Unic;
 use tags::registry::{Layout, Registry};
 use tags::repo::TagFormat;
 
@@ -166,6 +167,7 @@ pub(super) fn bytes() -> Vec<u8> {
     let globals = room.tag(*b"matg");
     let size = (globals.layout.size as usize).max(LOCALES + 9 * LOCALE);
     let globals = if size > globals.layout.size as usize { room.take(size, 4) } else { globals.at };
+    let unic = room.take(Unic::SIZE, 4);
     for (language, texts) in TEXTS {
         let (mut index, mut words) = (Vec::new(), Vec::new());
         for (place, text) in texts.iter().enumerate() {
@@ -180,8 +182,11 @@ pub(super) fn bytes() -> Vec<u8> {
         let of = [texts.len(), words.len(), META_FILE + rows, META_FILE + blob];
         let of: Vec<u8> = of.iter().flat_map(|n| (*n as u32).to_le_bytes()).collect();
         room.write(globals + LOCALES + language * LOCALE + 8, &of);
+        // Each language of the string list spans its whole locale table.
+        room.write(unic + 0x10 + language * 4 + 2, &(texts.len() as i16).to_le_bytes());
     }
     tags.push((*b"matg", r"globals\locale", (globals, size)));
+    tags.push((*b"unic", r"ui\test\words", (unic, Unic::SIZE)));
 
     vehicle(&mut room, &mut tags, r"objects\vehicles\warthog\warthog", [2000.0, 10.0, 90.0]);
     vehicle(&mut room, &mut tags, r"objects\vehicles\ghost\ghost", [800.0, 12.0, 120.0]);
@@ -254,9 +259,13 @@ mod tests {
         for (place, key) in [(1, NAME), (2, PROMPT), (3, WELCOME)] {
             assert_eq!(key, format!("string:{:#010x}", string_id(place)));
         }
+        let unic = map.tags().iter().find(|tag| tag.group == FourCC(*b"unic")).unwrap().id;
         let texts = tags::Localization::read(&mut map).unwrap();
+        let list = texts.unic(&mut map, unic).unwrap();
         for (language, _) in TEXTS {
-            assert_eq!(texts.table(tags::localization::Language::ALL[language]).entries().len(), 3);
+            let language = tags::localization::Language::ALL[language];
+            assert_eq!(texts.table(language).entries().len(), 3);
+            assert_eq!(texts.entries_for(&list, language).unwrap().len(), 3);
         }
         assert_eq!(texts.table(tags::localization::Language::Italian).entries().len(), 0);
     }
