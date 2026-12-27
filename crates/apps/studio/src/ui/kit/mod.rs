@@ -30,6 +30,7 @@ pub(crate) mod inset;
 pub(crate) mod keys;
 pub(crate) mod lines;
 pub(crate) mod list;
+pub(crate) mod live;
 pub(crate) mod marks;
 pub(crate) mod menu;
 pub(crate) mod pad;

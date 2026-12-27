@@ -39,10 +39,15 @@ hand stays.
 | **The game** | **Pause**, **Go on** or **Play**, and **One tick**. Off, each says why. The band says the tick last read |
 | **What moves** | The bodies and shots **Around** the player, the followed one or the whole level, **Within** 1 to 100 units, each with its speed. A press on one follows it |
 | **Followed** | Its speed, a bar a reading; the reading shown, in numbers; what it touches. **Stop following** lets go of it, **Start again** forgets its readings |
-| **What happened** | The events, newest first. It is there once something did |
+| **What happened** | The events of the followed one, newest first |
 | **Shapes it falls by** | A physics model's shapes, to change |
 
 With no game on the level, only the first and the last are there.
+
+The line at the top says what is wrong with the reads, such as a game that did
+not answer, and is empty otherwise. Each list has a height of its own, and a
+value that is not read yet says so, so that no button moves
+([the rule](component-kit.md#what-follows-the-running-game)).
 
 **One tick** goes the way `play::step` routes it: the own game at rest steps
 with `cinematic.step` and needs no pause, a game paused with `session.pause`

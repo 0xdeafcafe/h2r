@@ -26,6 +26,8 @@ Switch: none.
 - Every part has a tooltip. The kit refuses one without a name, so a missing
   tooltip fails a test.
 - One gesture is one undo step: a whole drag, a whole stroke, one typed value.
+- Nothing the running game answers moves a row or a button
+  ([What follows the running game](#what-follows-the-running-game)).
 
 ## Sizes
 
@@ -261,6 +263,7 @@ and shows while Option is held. An empty state's button takes one through
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
+| List of what the running game has (`live::list`), and the place of what it says (`live::note`, `live::above`) | As a list row. The note takes no press; its tooltip has all of it. [Neither moves what is under it](#what-follows-the-running-game) | | |
 | State (`feedback::state`) | How the thing before it stands, in a thin box: **Sent**, **Waiting**. It takes no press and no key; its tooltip says why | | |
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
@@ -559,6 +562,31 @@ One value a frame, the newest at the right, with named lines across. Code:
 With more values than there is room for, a bar is the longest of those it stands for,
 and its tooltip says of how many. Values are in ms (`Chart::show`), or in a unit the
 page names (`Chart::show_in`: the physics pane's speeds).
+
+## What follows the running game
+
+The game answers when it likes, also between the press of a button and its
+release. So what it has now, and what it says, never moves what is under it.
+Code: `crates/apps/studio/src/ui/kit/live.rs`.
+
+| What changes | Rule | Part |
+|---|---|---|
+| How many rows it has | The list has a height of its own and scrolls. With no rows a line in the same room says so | `live::list` |
+| How many rows, with nothing under the list | It has what is left of the pane | `live::list`, `live::rest` |
+| A message: it did not answer, a value is old, a thing has left | One line at the top of the pane, empty when there is nothing to say. Of several it shows the worst, says how many more there are, and has them all in its tooltip | `live::above`, `live::note` |
+| A part that comes and goes: a load, what a thing touches | It has its room all the time | `live::room` |
+| A number not read yet | Its line stands and says so: **Not read**, **not reported** | |
+| A chart with no bars yet | It stands empty | |
+| Fields that differ from thing to thing | They are last, under the buttons | |
+| A word in a bar: **Measuring, 9 s left** | It is last in the bar | |
+
+What you do may move things: a fold, another choice, a thing picked or let go.
+So may a game that starts or stops, and the first answer of a page that said
+there was none.
+
+Tests: `ui::kit::page::live` draws a list with 0, 1 and 30 rows, with and
+without a note, and finds the buttons under it at one place. Each pane that
+follows the game has such a test of its own.
 
 ## The plot
 

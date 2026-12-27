@@ -210,10 +210,10 @@ impl Picture {
                 if let Some(view) = take {
                     cx.studio.play.play.request(Request::Vr(VrOp::Capture(view.into())));
                 }
-                if let Some(shot) = &cx.studio.play.play.vr.shot {
-                    let name = shot.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                    fact(ui, "shot", "Last", &name, &shot.path.display().to_string());
-                }
+                let path = cx.studio.play.play.vr.shot.as_ref().map(|shot| &shot.path);
+                let name = path.and_then(|p| p.file_name()).map_or_else(|| "none yet".to_owned(), |n| n.to_string_lossy().into_owned());
+                let whole = path.map_or_else(|| "The picture saved last".to_owned(), |p| p.display().to_string());
+                fact(ui, "shot", "Last", &name, &whole);
             });
             part(ui, "vr-preview", "In ick", "", preview, || {
                 let fps = Num {

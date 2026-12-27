@@ -831,6 +831,19 @@ impl PhysicsLab {
             contacts: None,
         });
     }
+
+    /// The last reading was against `count` others.
+    pub(crate) fn against(&mut self, count: usize) {
+        let row = |n| ContactRow { partner: format!("crate.{n}"), points: 1, impulse: 0.0, distance: 0.0 };
+        if let Some(sample) = self.samples.back_mut() {
+            sample.contacts = Some((0..count).map(row).collect());
+        }
+    }
+
+    /// `count` things happened to the followed one.
+    pub(crate) fn happened(&mut self, count: usize) {
+        (0..count).for_each(|n| self.push_event(n as u64, "state", format!("event {n}")));
+    }
 }
 
 #[cfg(test)]

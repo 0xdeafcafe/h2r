@@ -205,7 +205,10 @@ impl Frames {
                 self.span.fit();
                 self.span.picked.clear();
             }
-            self.picked = Some(Picked { of: told.clone(), number, laid: r.laid(number) });
+            // One the live frames have run past stays as it was, so that
+            // what is under it does too.
+            let before = self.picked.take().filter(|p| p.number == number).and_then(|p| p.laid);
+            self.picked = Some(Picked { of: told.clone(), number, laid: r.laid(number).or(before) });
         }
     }
 
@@ -240,22 +243,22 @@ impl Frames {
             (None, None) => "No frame has been timed on the GPU yet".to_owned(),
         };
         words_row(ui, &words, t::LABEL, w);
-        if !strip.gpu.is_empty() {
-            let [x, y] = ui.cursor_screen_pos();
-            ui.set_cursor_screen_pos([x + space::EDGE, y]);
-            let chart = Chart {
-                id: "profiler-gpu",
-                name: "GPU frames",
-                does: "How long the GPU took over each picture it timed",
-                bars: &strip.gpu,
-                rules: &rules[..1],
-                top: (told.top as f32).min(told.gpu.map_or(f32::MAX, |s| (s.max * 1.2) as f32)).max(1.0),
-                colour: ink::PARTICLE,
-                picks: false,
-            };
-            chart.show(ui, [w - 2.0 * space::EDGE, GPU_H], None);
-            touch::end_at(ui, [x, y + GPU_H + space::ICON]);
-        }
+        // It stands with nothing in it too: the first frame the GPU times
+        // moves nothing.
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let chart = Chart {
+            id: "profiler-gpu",
+            name: "GPU frames",
+            does: "How long the GPU took over each picture it timed",
+            bars: &strip.gpu,
+            rules: &rules[..1],
+            top: (told.top as f32).min(told.gpu.map_or(f32::MAX, |s| (s.max * 1.2) as f32)).max(1.0),
+            colour: ink::PARTICLE,
+            picks: false,
+        };
+        chart.show(ui, [w - 2.0 * space::EDGE, GPU_H], None);
+        touch::end_at(ui, [x, y + GPU_H + space::ICON]);
     }
 
     /// The picked frame, by thread.

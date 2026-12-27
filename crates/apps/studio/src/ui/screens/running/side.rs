@@ -11,10 +11,11 @@ use crate::play::engine::live::{Live, Selected, State, Which, bytes, span};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::live;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::parts::{button, fact, opens, says, words_in};
+use crate::ui::screens::parts::{button, fact, opens, words_in};
 use crate::ui::shell::Cx;
 
 /// A line the game gave a value for; one it has not is not shown.
@@ -45,14 +46,12 @@ fn along(ui: &Ui, part: f32) {
     end_at(ui, [x, y + 3.0 * space::ICON]);
 }
 
-/// How full something is, with a word on it once there is little room left.
-fn full(ui: &Ui, part: f32) {
-    along(ui, part);
-    if let Some((level, words)) = nearly(part) {
-        says(ui, level, &words);
-    }
-}
+/// What [`along`] takes, in points.
+const ALONG: f32 = 3.0 * space::ICON;
+/// Players a list has room for at the least.
+const PLAYERS: usize = 4;
 
+/// That little of something is left.
 fn nearly(part: f32) -> Option<(Level, String)> {
     let level = match part {
         p if p >= 0.9 => Level::Error,
@@ -60,6 +59,21 @@ fn nearly(part: f32) -> Option<(Level, String)> {
         _ => return None,
     };
     Some((level, format!("{:.0}% of it is in use", part * 100.0)))
+}
+
+/// What there is little left of in the game's memory, and how old that is.
+fn pressing(live: &Live, now: Instant) -> Vec<(Level, String)> {
+    let memory = live.objects.memory.as_ref();
+    let arrays = live.objects.pools.as_ref();
+    let mut parts: Vec<(String, f32)> = Vec::new();
+    // Its own peak is no limit: it is always near that.
+    let limited = memory.and_then(|m| m.value.fraction()).filter(|(_, what)| *what != "peak");
+    parts.extend(limited.map(|(part, _)| ("Memory".to_owned(), part)));
+    parts.extend(arrays.into_iter().flat_map(|p| &p.value).filter_map(|a| Some((words_of(&a.name), a.fraction()?))));
+    let mut out: Vec<_> = parts.into_iter().filter_map(|(name, part)| nearly(part).map(|(level, words)| (level, format!("{name}: {words}")))).collect();
+    let oldest = memory.map(|m| m.at).into_iter().chain(arrays.map(|p| p.at)).min();
+    out.extend(oldest.filter(|_| !live.hold).and_then(|at| old(at, now)).map(|words| (Level::Warning, words)));
+    out
 }
 
 /// One field of an object, on one line.
@@ -124,19 +138,15 @@ impl Side {
             say(ui, "running-no-session", &it, false, cx.room);
             return None;
         }
-        let said = lacks(cx.app, Which::Session, now);
+        let mut said = lacks(cx.app, Which::Session, now);
         let at = cx.app.pairing.resolver.current().map(|s| (s.origin.name(), s.endpoint.to_string()));
         let live = &cx.app.pairing.engine_live;
         let s = live.session.as_ref()?;
-        scroll(ui, "##running-session", cx.room, || {
-            for (level, words) in &said {
-                says(ui, *level, words);
-            }
-            let gate = live.gate(Which::Session);
-            // A load says its own age (`lacks`).
-            if let Some(words) = gate.answered.filter(|_| !gate.loading).and_then(|at| old(at, now)) {
-                says(ui, Level::Warning, &words);
-            }
+        let gate = live.gate(Which::Session);
+        // A load says its own age (`lacks`).
+        said.extend(gate.answered.filter(|_| !gate.loading).and_then(|at| old(at, now)).map(|words| (Level::Warning, words)));
+        let room = live::above(ui, "running-session-said", &said, cx.room);
+        scroll(ui, "##running-session", room, || {
             if opens(ui, "running-level", "Level", s.map.as_deref().unwrap_or(""), &mut self.level) {
                 given(ui, "map", "Level", "The level the game has loaded", s.map.as_deref());
                 given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref());
@@ -144,12 +154,14 @@ impl Side {
                 given(ui, "phase", "Phase", "What the game is doing", phase);
                 given(ui, "tick", "Tick", "Ticks simulated since it started, 30 a second", s.tick);
                 given(ui, "since", "On this level", "How long the level has run", s.map_ticks.map(|t| span(t * 1000 / 30)));
-                if let Some((stage, part)) = &s.load {
-                    let value = format!("{stage}, {:.0}%", part * 100.0);
-                    given(ui, "load", "Loading", "The level that is on its way", Some(value));
-                    along(ui, *part as f32);
-                }
                 given(ui, "loads", "Loads ended", "Levels loaded since it started", s.loads);
+                live::room(ui, "##running-loading", size::PROPERTY + ALONG, || {
+                    if let Some((stage, part)) = &s.load {
+                        let value = format!("{stage}, {:.0}%", part * 100.0);
+                        given(ui, "load", "Loading", "The level that is on its way", Some(value));
+                        along(ui, *part as f32);
+                    }
+                });
             }
             if opens(ui, "running-process", "Process", "", &mut self.process) {
                 if let Some((origin, endpoint)) = &at {
@@ -178,19 +190,17 @@ impl Side {
             }
             let count = s.players.as_ref().map_or_else(String::new, |p| p.len().to_string());
             if opens(ui, "running-players", "Players", &count, &mut self.players) {
-                match &s.players {
-                    None => words_in(ui, "They are read once the level has loaded"),
-                    Some(p) if p.is_empty() => words_in(ui, "No one plays"),
-                    Some(p) => {
-                        for (n, name) in p.iter().enumerate() {
-                            crate::ui::kit::row::Row::new(&format!("running-player-{n}"), name)
-                                .list()
-                                .icon(Icon::Players)
-                                .does("Plays in this game")
-                                .show(ui);
-                        }
+                let none = if s.players.is_some() { "No one plays" } else { "They are read once the level has loaded" };
+                let names = s.players.as_deref().unwrap_or_default();
+                live::list(ui, "##running-players-now", live::rest(ui, PLAYERS), names.len(), none, || {
+                    for (n, name) in names.iter().enumerate() {
+                        crate::ui::kit::row::Row::new(&format!("running-player-{n}"), name)
+                            .list()
+                            .icon(Icon::Players)
+                            .does("Plays in this game")
+                            .show(ui);
                     }
-                }
+                });
             }
         });
         None
@@ -211,14 +221,11 @@ impl Side {
             say(ui, "running-no-memory", &it, false, cx.room);
             return None;
         }
-        let gpu_said = lacks(cx.app, Which::Rendering, now);
+        let mut said = lacks(cx.app, Which::Rendering, now);
         let live = &cx.app.pairing.engine_live;
-        let aged = |at: Instant| {
-            if let Some(words) = old(at, now).filter(|_| !live.hold) {
-                words_in(ui, &words);
-            }
-        };
-        scroll(ui, "##running-memory", cx.room, || {
+        said.extend(pressing(live, now));
+        let room = live::above(ui, "running-memory-said", &said, cx.room);
+        scroll(ui, "##running-memory", room, || {
             let memory = live.objects.memory.as_ref();
             let held = memory.map_or_else(String::new, |m| bytes(m.value.footprint));
             if opens(ui, "running-used", "Process", &held, &mut self.used) {
@@ -237,7 +244,7 @@ impl Side {
                         let value = of.as_ref().map_or_else(|| bytes(v.footprint), |(_, words)| words.clone());
                         fact(ui, "running-held", "In use", "What the whole process holds, and the most it may", &value);
                         if let Some((part, _)) = of {
-                            full(ui, part);
+                            along(ui, part);
                         }
                         fact(ui, "running-peak", "At most", "The most it has held", &bytes(v.peak));
                         if let Some(g) = v.growth_per_min {
@@ -259,7 +266,6 @@ impl Side {
                                 &span(u),
                             );
                         }
-                        aged(m.at);
                     }
                 }
             }
@@ -273,18 +279,14 @@ impl Side {
                             let does = "How many are in use, of the most the game can have";
                             fact(ui, &format!("running-array-{}", pool.name), &words_of(&pool.name), does, &value);
                             if let Some(part) = pool.fraction() {
-                                full(ui, part);
+                                along(ui, part);
                             }
                         }
-                        aged(p.at);
                     }
                 }
             }
             let gpu = live.rendering.as_deref().unwrap_or_default();
             if opens(ui, "running-gpu", "On the GPU", "", &mut self.gpu) {
-                for (level, words) in &gpu_said {
-                    says(ui, *level, words);
-                }
                 if gpu.is_empty() {
                     words_in(ui, "The game named nothing it holds there");
                 }
@@ -322,32 +324,20 @@ impl Side {
             return None;
         };
         let mut asked = None;
-        scroll(ui, "##running-object", cx.room, || {
-            fact(ui, "object-id", "Id", "What the agent API calls it", &id);
-            match live.objects.selected.as_ref() {
-                None => words_in(ui, unread(live)),
-                Some(p) => {
-                    if !live.hold
-                        && let Some(words) = old(p.at, Instant::now())
-                    {
-                        words_in(ui, &words);
-                    }
-                    match &p.value {
-                        Selected::Gone => says(ui, Level::Warning, "It has left the level, or another took its place"),
-                        Selected::Object(object) => {
-                            for (name, value) in
-                                object.as_object().into_iter().flatten().filter(|(k, _)| k.as_str() != "id")
-                            {
-                                let value = field(value);
-                                let does = if value.len() > 24 { value.as_str() } else { "As the game holds it now" };
-                                fact(ui, &format!("object-{name}"), &words_of(name), does, &value);
-                            }
-                        }
-                    }
+        let read = live.objects.selected.as_ref();
+        let mut said = Vec::new();
+        match read {
+            None => said.push((Level::Info, unread(live).to_owned())),
+            Some(p) => {
+                if matches!(p.value, Selected::Gone) {
+                    said.push((Level::Warning, "It has left the level, or another took its place".to_owned()));
                 }
+                said.extend(old(p.at, Instant::now()).filter(|_| !live.hold).map(|words| (Level::Warning, words)));
             }
-            let [x, y] = ui.cursor_screen_pos();
-            end_at(ui, [x, y + size::ROW * 0.5]);
+        }
+        let room = live::above(ui, "running-object-said", &said, cx.room);
+        scroll(ui, "##running-object", room, || {
+            fact(ui, "object-id", "Id", "What the agent API calls it", &id);
             let acts = [
                 Button::new("object-go", "Go to it", GO).icon(Icon::Target).key(Bound::Own("J")),
                 Button::new("object-tag", "Open its tag", TAG).icon(Icon::Crate).key(Bound::Own("T")),
@@ -357,6 +347,17 @@ impl Side {
             for (act, does) in acts.into_iter().zip([Does::Go { tag: false }, Does::Go { tag: true }, Does::Leave]) {
                 if button(ui, act) {
                     asked = Some(does);
+                }
+            }
+            let [x, y] = ui.cursor_screen_pos();
+            end_at(ui, [x, y + size::ROW * 0.5]);
+            // Another kind of object has other fields, so nothing is under
+            // them.
+            if let Some(Selected::Object(object)) = read.map(|p| &p.value) {
+                for (name, value) in object.as_object().into_iter().flatten().filter(|(k, _)| k.as_str() != "id") {
+                    let value = field(value);
+                    let does = if value.len() > 24 { value.as_str() } else { "As the game holds it now" };
+                    fact(ui, &format!("object-{name}"), &words_of(name), does, &value);
                 }
             }
         });

@@ -128,7 +128,7 @@ the thing it drew: a draw has no name.
 | No game | "No game is running" with **Open a recording** |
 | Waiting | "Waiting for the first frames". A held game has none |
 | The game does not say | Its own words |
-| No GPU times | Why, in the place of the GPU's strip |
+| No GPU times | Why, over the GPU's strip, which stands empty |
 | Reading a recording | "Reading the recording" |
 | The game ends | The strip stays, and a recording under way is kept |
 
