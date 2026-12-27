@@ -21,6 +21,8 @@ use crate::patches;
 use crate::pixels::{Doc, name_of, named_tag, sidecar_path, source_path};
 
 const SIDECAR: &str = ".pixels.json";
+/// The most smaller copies a picture has.
+pub const COPIES: u32 = 12;
 
 /// Where a package keeps a picture.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -103,6 +105,16 @@ pub fn layer_files(dir: &Path, name: &str) -> Vec<String> {
         })
     });
     own.map(|f| format!("sources/{f}")).collect()
+}
+
+/// Every file that a picture named `name` has beside its PNG in the package
+/// at `dir`: its layers, and those of its smaller copies.
+pub fn all_layer_files(dir: &Path, name: &str) -> Vec<String> {
+    let mut all = layer_files(dir, name);
+    for copy in 1..=COPIES {
+        all.extend(layer_files(dir, &format!("{name}.copy{copy}")));
+    }
+    all
 }
 
 /// The names of the files in `sources/`.

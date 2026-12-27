@@ -16,13 +16,12 @@ use tags::repo::TagKey;
 
 use crate::importer::{ImportRefusal, clean_tag, file_stem};
 use crate::patches;
-use crate::picture_names::Names;
+use crate::picture_names::{COPIES, Names};
 use crate::pixels::{name_of, sidecar_path};
 
 /// The files that can name a tag.
 const TEXT: [&str; 5] = [".yaml", ".yml", ".json", ".toml", ".rules"];
-/// Most smaller copies of a picture that have layers of their own.
-const COPIES: u32 = 12;
+
 
 /// What a rename did.
 #[derive(Debug, Clone, PartialEq, Eq)]

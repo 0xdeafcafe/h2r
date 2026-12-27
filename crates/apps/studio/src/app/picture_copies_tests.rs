@@ -521,3 +521,72 @@ fn a_picture_saved_flat_opens_as_it_was_saved() {
     app.picture_open(FLOOR, LayerId::default(), None).unwrap();
     assert_eq!((seen(&app, 0, 0), layers(&app)), (RED, 1));
 }
+
+/// The bytes the files of `package` have, those of `mine` in it.
+fn same_files(t: &Temp, package: &str, files: &[&str]) -> bool {
+    let read = |package: &str, file: &str| {
+        std::fs::read(t.0.join("data/packages").join(package).join(file)).ok()
+    };
+    files.iter().all(|f| {
+        let mine = read("mine", f);
+        mine.is_some() && mine == read(package, f)
+    })
+}
+
+/// A picture of the package that takes the edits, with paint on its first
+/// smaller copy, saved and closed.
+fn painted_copy(name: &str) -> (Temp, App) {
+    let (t, mut app) = takes_edits(name);
+    for id in ["other", "third"] {
+        crate::app::package_doc::new(&app.data_root(), id, id).unwrap();
+    }
+    app.packages_changed();
+    let png = bitmap_edit::encode_png(8, 8, &GREY.repeat(64)).unwrap();
+    app.pixels_import(FLOOR, &png, None).unwrap();
+    app.picture_copy_show(1).unwrap();
+    app.pixels.brush = Brush {
+        size: 1.0,
+        hardness: 1.0,
+        color: RED,
+    };
+    app.pixels_pen(Pen::Brush, &[[1.5, 1.5]]).unwrap();
+    app.pixels_save(None, None).unwrap();
+    app.pixels.forget(FLOOR);
+    (t, app)
+}
+
+const COPY: [&str; 3] = [
+    "sources/floor.copy1.png",
+    "sources/floor.copy1.pixels.json",
+    "sources/floor.copy1.layer1.png",
+];
+
+#[test]
+fn a_save_into_another_package_takes_the_copies_that_were_not_opened() {
+    let (t, mut app) = painted_copy("another");
+    app.picture_open(FLOOR, LayerId::default(), None).unwrap();
+    app.pixels_save(Some("other"), None).unwrap();
+    assert!(same_files(&t, "other", &COPY));
+    let list = app.patches_read("other").unwrap();
+    assert_eq!(list[0].raw.as_ref().unwrap().inputs, [COPY[0]]);
+
+    // So it does when a copy was all that was open.
+    app.pixels.forget(FLOOR);
+    app.picture_open_copy(FLOOR, LayerId::default(), 2, None)
+        .unwrap();
+    app.pixels_save(Some("third"), None).unwrap();
+    assert!(same_files(&t, "third", &COPY));
+    assert_eq!(app.pixels.copy, 2);
+}
+
+#[test]
+fn a_change_that_is_moved_takes_its_copies_and_its_layers() {
+    use crate::app::changes_rows::RowKey;
+    let (t, mut app) = painted_copy("moved");
+    let id = app.patches_read("mine").unwrap()[0].id.clone();
+    let row = [RowKey::Patch(id)];
+    let moved = app.move_rows("mine", "other", &row).unwrap();
+    assert_eq!((moved.rows, moved.left.len()), (1, 0), "{moved:?}");
+    assert!(same_files(&t, "other", &COPY));
+    assert!(same_files(&t, "other", &["sources/floor.pixels.json"]));
+}

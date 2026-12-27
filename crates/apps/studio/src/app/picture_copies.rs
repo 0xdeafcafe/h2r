@@ -11,7 +11,7 @@
 //! A save of a picture writes the copies that have paint with it
 //! (`workspace::stored_picture`).
 
-use ::workspace::picture_names::layer_files;
+use ::workspace::picture_names::{COPIES as MOST, layer_files};
 use ::workspace::picture_output::smaller;
 use ::workspace::pixels::Doc;
 use ::workspace::stored_picture::{
@@ -30,8 +30,6 @@ use super::sound_import::package_dir;
 /// Why a change to the lowest layer of a copy is not made.
 pub(super) const STAYS: &str =
     "what is made from the full size stays as it is: paint on a layer over it";
-/// The most smaller copies a picture has.
-const MOST: u32 = 12;
 
 /// The picture that the copy in front is made from.
 #[derive(Clone, Copy, Debug)]

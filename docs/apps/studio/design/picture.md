@@ -331,7 +331,7 @@ full size  ── made ──▶  copy 2  ── what is painted on it goes over
 |---|---|
 | As it is made | The lowest layer of a copy. Nothing paints it, and it is made again when the full size changes |
 | Undo | A copy's steps are its own. They are gone once the full size was changed, for they were over another picture |
-| Save | Writes the picture and every copy that has paint, whichever is in front |
+| Save | Writes the picture and every copy that has paint, whichever is in front. Into another package, the ones that were never opened go along |
 | In the game | A copy's paint is there once the level is built. The running game shows the full size's alone |
 | Written out | What is in front, a copy as it is painted |
 

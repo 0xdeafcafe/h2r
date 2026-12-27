@@ -188,4 +188,18 @@ fn what_is_not_a_picture_s_layers_is_left() {
     let mut own = layer_files(&d.0, "moss");
     own.sort();
     assert_eq!(own, ["sources/moss.layer0.png", "sources/moss.pixels.json"]);
+    let mut all = all_layer_files(&d.0, "moss");
+    all.sort();
+    let copy = [
+        "sources/moss.copy1.layer0.png",
+        "sources/moss.copy1.pixels.json",
+    ];
+    assert_eq!(
+        all,
+        [
+            copy,
+            ["sources/moss.layer0.png", "sources/moss.pixels.json"]
+        ]
+        .concat()
+    );
 }
