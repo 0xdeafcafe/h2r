@@ -28,6 +28,8 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`, Off or On) defa
 | Sky cube | the first frame, a cut, and every 600 frames (`SKY_REFRESH`) | the view's sky stages drawn into six 32² faces, their mips, and one compute invocation for the numbers | `Walk::sky_cube`, `SkyCube::finish`, `clouds_sky.wgsl` |
 | Paint cube | with `paint_shape` over 0: all six faces on the first frame and a cut, then one face a frame in turn (`PAINT_FACES`, `PaintCube::due`) | the sky's painted cloud layers alone drawn over black into the cube's 512² faces, the drawn faces' mips, and one workgroup for the numbers and the painting's 32-bin histogram ([The painted mask](#the-painted-mask)) | `Walk::paint_cube`, `PaintCube::finish`, `clouds_paint.wgsl` |
 | Noise | the first frame a target set draws clouds | five compute passes: shape 128³, detail 64³, weather 256² (`Rgba8Unorm`), then each volume's mip chain, each level the mean of the one above | `Clouds::make_noise`, `clouds_make.wgsl` (`cs_down`) |
+| Shade map | 256 by 256, every frame the level's sun casts | what the clouds let through on the way to the sun from each place on their base ([The shadow](#the-shadow)) | `fs_shade_map`, `clouds::shade` |
+| Shade | full size, scissored to the view, every frame the level's sun casts | the scene times what the shadow leaves of it, before the clouds go over it | `fs_shade` |
 | March | every frame, one texel of each 2x2 of the history (half width by half height, full size with `full_res`) in a Bayer order over four frames (`march_phase`), into a target a quarter of the history's size (`sparse_size`) | each marched texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud, at most 128 samples; 6 towards the sun at a step in cloud; reads the sky cube's numbers and its blurred texel along the ray; then the cirrus behind what the layer lets by. Under a painted mask each weather lookup reads the paint cube twice ([The painted mask](#the-painted-mask)) | `fs_march`, `march`, `march_layer`, `cirrus` |
 | Resolve | the history's size | last frame's result reprojected, clamped to the march's 3x3 neighbourhood in YCoCg; a texel marched this frame blends in its march at `HISTORY_WEIGHT`, the rest the march upsampled at a quarter of it | `fs_resolve`, `sparse_of` |
 | Shaft source | the march's size, into the march's colour (free after the resolve) | each texel's clear sky (the resolved transmittance) by the share of its scene pixels that are sky by the glow round the sun | `fs_shaft_source`, `shaft_line` |
@@ -41,6 +43,8 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`, Off or On) defa
 ```
  pass N    SceneColour SceneDepth   world, objects, ...        the view's opaque stages
  pass N+1  SceneColour None         clouds                     Clouds noise x5 (first frame only)
+                                                               Clouds shade map    256 x 256
+                                                               Clouds shade        the scene's colour
                                                                Clouds march        quarter of the history
                                                                Clouds resolve      the history
                                                                Clouds shaft source quarter of the history
@@ -193,7 +197,31 @@ The sun's shafts are a radial blur (Mitchell, "Volumetric light scattering as a 
 
 The sum's mean times 0.4 (`SHAFT_GAIN`) and the tag's `shafts` is added in the sun's colour over everything in the view, the terrain too. None when the sun is behind the eye (faded in from 84 to 60 degrees off the view's forward) or below the horizon. The first tap is dithered by a fixed hash of the direction, so the rays have no bands and do not flicker.
 
-A top-down map of the optical depth towards the sun would give shafts in true depth, the cloud's shadow on the ground and the lake, and cloud-on-cloud shadow from one fetch; it needs a hook in the scene's lighting for the ground shadow and a channel of its own through the resolve, and is not built.
+The clouds' shadow in the mist gives rays in true depth where a level has mist ([mist.md](mist.md)).
+
+### The shadow
+
+```text
+ sun
+   \    ▒▓▓▒       clouds, base to top
+ ═══\══[ map ]══   what they let through, for each place on the base
+     \
+ ─────x─────────   a place in the level is looked up along its ray
+```
+
+The clouds shade the level as they pass over it (`clouds::shade`, `clouds_shade.wgsl`, `clouds_over.wgsl`). The map covers 8192 units a side of the clouds' base, in the middle of what is seen from the eye along the way to the sun, and goes with the eye by whole texels. Each texel takes 10 steps through the layer towards the sun with the march's own cloud, and keeps `1 / (1 + 0.15 d)` of an optical depth `d`: a thick cloud scatters light on to the ground, so its shadow is not black.
+
+`fs_shade` then multiplies the scene, before the clouds are drawn. A sunlit surface in full shadow keeps half its red and more of its green and blue (`SHADE_LEFT`), as the sky lights it still. The live sun's own shadow map (`xps_sun_shadow_at`) says which surfaces the sun reaches, so the inside of a base does not dim as a cloud goes over.
+
+| Where | Shadow |
+|---|---|
+| Evolve, the level's sun or moon casting (`sun_world::cascades_live`) | yes |
+| Retail, a level with no sun that casts, a picture of the clouds alone (`Clouds::casting` off) | none |
+| A sun lower than about 9 degrees | fades, to none at 2 |
+| A place up in the clouds, or over them | less as it goes up, none over them |
+| Towards the map's edge | fades to none |
+
+It multiplies the finished colour, so a lamp or a lit panel that stands in the sun dims with the ground about it. Past the sun's shadow map, a place inside a building far off dims too.
 
 ### Depth
 
@@ -632,7 +660,7 @@ The sky cube costs six draws of the sky model at 32² and one compute invocation
 - The layer draws over the whole sky model, its mountain cards included: the haze thins far cloud into the painted sky, and the horizon fade keeps the painted horizon. The painted cloud layers a tag lists crossfade with it ([The painted clouds](#the-painted-clouds)); cloud painted into a dome picture stays. Drawing the clouds between the sky's dome and its mountain cards is not built (see below).
 - A painted layer fades from the frame after the first that draws the volumetric layer: the sky records its draws before the frame graph notes the row, so a frame that turns Clouds On draws the painted layer whole once and the volume at every elevation once.
 - The sky fade scales the painted layer's alpha: right for the alpha-blended cloud templates, not for an additive one.
-- The painted mask reads the painting along the direction from the world's origin: a player far from the origin sees the mask off the painting's own place by about the angle the distance makes at the layer's height (about 3 degrees at 150 units under a base of 2600). The cloud shadow map reads it the same way. The mask needs the crossfade: with `clouds.crossfade` off no draw has a fade band, the paint cube holds nothing and the procedural weather places the cloud.
+- The painted mask reads the painting along the direction from the world's origin: a player far from the origin sees the mask off the painting's own place by about the angle the distance makes at the layer's height (about 3 degrees at 150 units under a base of 2600). The shadow map reads it the same way. The mask needs the crossfade: with `clouds.crossfade` off no draw has a fade band, the paint cube holds nothing and the procedural weather places the cloud.
 - The paint cube redraws one face a frame: a face shows the tile's scroll up to five frames late, and the numbers mix faces drawn up to five frames apart.
 - The histogram bins the level-0 painting without the march's `paint_detail` carving, so a value the carving pushes past the painting's own range ranks as clear or as full.
 - The sky cube is the sky model alone: the atmosphere's fog screen pass, which fogs the sky on Halo 2 maps, is not in it, so its colours are the unfogged painted sky's.
@@ -643,7 +671,8 @@ The sky cube costs six draws of the sky model at 32² and one compute invocation
 
 - What the sky model writes into depth on each disc map. The sky draws with depth clamp and, per [retire-d3d-r5.md](../../../graphics/retire-d3d-r5.md), writes no depth, so its pixels keep the clear (1.0) and `sky_depth` (0.999) holds; a sky material that writes depth nearer than the far plane would cut the march short (the `sky_draw_*_zw*` counters in `render.scene` show it).
 - Each map's terrain and tower heights against its `altitude`; tune it live (`render.param` `clouds.*`).
-- The cost of the deeper layer, the larger sample and the shafts: no `profile.gpu` yet.
+- The cost of the deeper layer, the larger sample, the shafts and the shadow's two passes: no `profile.gpu` yet.
+- The shadow on a level: drawn on a flat ground on the bench alone, not in a game.
 - Each tag's style against its retail sky: set from each game's sky data (the styles' tables), not judged on frames.
 - That the Dynamic lighting's sun and each tag's sun agree with each map's sky light. Delta Halo's 285 degrees is read off the in-game frames (the warm band at the horizon just left of a 270 degree view, `2026-12-06-j29`), not from its sky tag's lights; `render.clouds`'s `sky.cube.lobe` and `sky.noted` give the cube's and the tag's headings to check it by.
 - Ascension's layer (`tags/ascension.clds.yaml`) keeps heaped bodies under the spire, judged on the review sheet only ([the note](../notes/2026-12-06-clouds-decks.md)); it is not one of the styles by game.

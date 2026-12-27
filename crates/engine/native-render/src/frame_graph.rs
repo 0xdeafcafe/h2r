@@ -845,7 +845,7 @@ impl<'a, 'g> Walk<'a, 'g> {
             camera,
             level,
             &light,
-            clouds.shape_view(),
+            clouds,
             seconds,
         );
         if let Some(scope) = scope {

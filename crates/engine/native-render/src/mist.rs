@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use bytemuck::{Pod, Zeroable};
 use frame_types::{Mat4, RenderCamera};
 
+use crate::clouds::Clouds;
+use crate::clouds::shade::Shade;
 use crate::frame_graph::targets::COLOUR_FORMAT;
 
 /// The file that takes the place of `mist.wgsl` in the running game
@@ -255,6 +257,7 @@ struct Params {
     sky: [f32; 4],
     ground: [f32; 4],
     prev: Mat4,
+    shade: Shade,
     mists: [MistRow; MISTS],
     lamps: [LampRow; LAMPS],
 }
@@ -304,6 +307,7 @@ struct Seen<'a> {
     seconds: f32,
     prev: Option<Mat4>,
     cascades: bool,
+    shade: Shade,
 }
 
 impl Params {
@@ -337,6 +341,7 @@ impl Params {
             sky: v4(light.sky, near.len() as f32),
             ground: v4(light.ground, if seen.cascades { 1.0 } else { 0.0 }),
             prev: seen.prev.unwrap_or_default(),
+            shade: seen.shade,
             mists,
             lamps,
         }
@@ -354,10 +359,11 @@ pub fn cells_of(size: (u32, u32)) -> (u32, u32, u32) {
 pub const LABELS: [&str; PASSES as usize] = ["Mist sun", "Mist light", "Mist gather", COMPOSITE];
 pub const COMPOSITE: &str = "Mist composite";
 
-/// The module: the shared noise, the sun's lookup, then `text` for
-/// `mist.wgsl`, the build's with none.
+/// The module: the shared noise, the sun's lookup and the clouds' shadow, then
+/// `text` for `mist.wgsl`, the build's with none.
 fn module_of(text: Option<&str>) -> String {
-    format!("{}\n{}\n{}", include_str!("clouds_noise.wgsl"), shaders::psh::SUN_WGSL, text.unwrap_or(include_str!("mist.wgsl")))
+    let own = text.unwrap_or(include_str!("mist.wgsl"));
+    [include_str!("clouds_noise.wgsl"), shaders::psh::SUN_WGSL, include_str!("clouds_over.wgsl"), own].join("\n")
 }
 
 /// The module the build carries.
@@ -417,6 +423,7 @@ impl Layouts {
                     entry(4, c, sampled(D::D3)),
                     entry(6, c, sampled(D::D3)),
                     entry(7, c, into),
+                    entry(8, c, sampled(D::D2)),
                 ],
             ),
             sun: layout("Mist sun", &sun_layout()),
@@ -630,7 +637,7 @@ impl Mists {
     }
 
     /// The cells of game view `view` at `size`, made again when it changes.
-    fn view(&mut self, device: &wgpu::Device, view: u8, size: (u32, u32, u32), tears: &wgpu::TextureView) -> usize {
+    fn view(&mut self, device: &wgpu::Device, view: u8, size: (u32, u32, u32), clouds: &Clouds) -> usize {
         if let Some(at) = self.views.iter().position(|v| v.view == view) {
             if self.views[at].size == size {
                 return at;
@@ -665,9 +672,10 @@ impl Mists {
                     at(1, R::Sampler(&self.edge)),
                     at(2, R::Sampler(&self.tile)),
                     at(3, R::TextureView(plans)),
-                    at(4, R::TextureView(tears)),
+                    at(4, R::TextureView(clouds.shape_view())),
                     at(6, R::TextureView(held)),
                     at(7, R::TextureView(into)),
+                    at(8, R::TextureView(clouds.shade().1)),
                 ],
             })
         };
@@ -692,7 +700,8 @@ impl Mists {
     /// Records the mist over `scene` (the scene's colour, `scene_size`
     /// texels), reading `depth` (its W-buffer depth), for game view `view`'s
     /// `camera` drawing the texels `rect`: `level`'s mists under `light`,
-    /// torn by the clouds' shape volume `tears`, `seconds` into the game.
+    /// torn by the shape volume of `clouds` and in their shadow, `seconds`
+    /// into the game.
     /// Returns the passes recorded.
     #[allow(clippy::too_many_arguments)]
     pub fn apply(
@@ -706,7 +715,7 @@ impl Mists {
         camera: &RenderCamera,
         level: &Level,
         light: &Light,
-        tears: &wgpu::TextureView,
+        clouds: &Clouds,
         seconds: f32,
     ) -> u64 {
         if level.volumes.is_empty() || !depth.format().has_depth_aspect() {
@@ -723,7 +732,7 @@ impl Mists {
         self.reload(device);
         self.plan(device, queue, level);
         let size = cells_of((x1 - x0, y1 - y0));
-        let at = self.view(device, view, size, tears);
+        let at = self.view(device, view, size, clouds);
         self.frame = self.frame.wrapping_add(1);
         let seen = Seen {
             camera,
@@ -732,6 +741,7 @@ impl Mists {
             seconds,
             prev: self.views[at].prev,
             cascades: crate::sun_world::cascades_live(),
+            shade: clouds.shade().0,
         };
         uploads.write(&self.params, 0, bytemuck::bytes_of(&Params::new(level, light, &seen)));
 
@@ -873,7 +883,7 @@ mod tests {
     }
 
     fn seen(camera: &RenderCamera) -> Seen<'_> {
-        Seen { camera, rect: [0.0, 0.0, 640.0, 480.0], frame: 5, seconds: 10.0, prev: None, cascades: false }
+        Seen { camera, rect: [0.0, 0.0, 640.0, 480.0], frame: 5, seconds: 10.0, prev: None, cascades: false, shade: Shade::default() }
     }
 
     #[test]
@@ -898,7 +908,7 @@ mod tests {
     /// The block is the shader's, and its counts the shader's constants.
     #[test]
     fn the_block_is_the_shaders() {
-        assert_eq!(size_of::<Params>(), 16 * (9 + 4 + 7 * MISTS + 3 * LAMPS));
+        assert_eq!(size_of::<Params>(), 16 * (9 + 4 + 2 + 7 * MISTS + 3 * LAMPS));
         let text = include_str!("mist.wgsl");
         assert!(text.contains(&format!("const MISTS: u32 = {MISTS}u;")) && text.contains(&format!("const LAMPS: u32 = {LAMPS}u;")));
         let module = wgpu::naga::front::wgsl::parse_str(&source()).unwrap();

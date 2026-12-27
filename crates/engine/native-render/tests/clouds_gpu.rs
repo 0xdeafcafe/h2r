@@ -206,6 +206,11 @@ fn draw(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, store
 
 /// [`draw`] of the layer `look`.
 fn draw_look(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, stored: f32, look: &SkyClouds) -> Vec<u8> {
+    draw_under(ctx, clouds, camera, stored, look, Sun::Fallback(look.fallback_sun()))
+}
+
+/// [`draw_look`] lit by `sun`.
+fn draw_under(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, stored: f32, look: &SkyClouds, sun: Sun) -> Vec<u8> {
     let texture = |format, usage| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: None,
@@ -248,11 +253,35 @@ fn draw_look(ctx: &gfx::GfxContext, clouds: &mut Clouds, camera: &RenderCamera, 
     let rect = [0.0, 0.0, W as f32, H as f32];
     let arena = gfx::ring::UploadPool::default().begin();
     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
-    let passes = clouds.apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, camera, look, Sun::Fallback(look.fallback_sun()), clock);
+    let passes = clouds.apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, camera, look, sun, clock);
     assert!(passes >= 3);
     arena.flush(&ctx.queue);
     ctx.queue.submit([enc.finish()]);
     read(ctx, &colour)
+}
+
+/// A wall close by, under a full deck and the level's own sun, is darker than
+/// the wall itself, and its blue the least. Clear sky, a sun of the layer's
+/// own and clouds that do not cast leave it as it was.
+#[test]
+fn the_clouds_shade_the_level_under_its_own_sun() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let sun = Sun::Fixed([0.0, 0.0, 1.0]);
+    let wall = |casting: fn() -> bool, look: &SkyClouds, sun: Sun| {
+        draw_under(&ctx, &mut Clouds::new(&ctx.device).casting(casting), &camera(0.0), 0.005, look, sun)
+    };
+    let deck = SkyClouds { coverage: 1.0, deck: 1.0, shafts: 0.0, ..look() };
+    let bare = wall(|| false, &deck, sun);
+    let under = wall(|| true, &deck, sun);
+    let mean = |pixels: &[u8], c: usize| pixels.chunks(4).map(|p| f64::from(p[c])).sum::<f64>() / (pixels.len() / 4) as f64;
+    let kept = [0, 1, 2].map(|c| mean(&under, c) / mean(&bare, c).max(1.0));
+    assert!(kept[2] < 0.9 && kept[0] < kept[2], "{kept:?}");
+    assert_eq!(wall(|| true, &deck, Sun::Fallback([0.0, 0.0, 1.0])), wall(|| false, &deck, Sun::Fallback([0.0, 0.0, 1.0])));
+    let clear = SkyClouds { coverage: 0.0, deck: 0.0, cirrus: 0.0, shafts: 0.0, ..look() };
+    assert!(mean_difference(&wall(|| true, &clear, sun), &wall(|| false, &clear, sun)) < 0.01);
 }
 
 /// The mean distance of `pixels` from the sky's colour, per channel in 0..1.

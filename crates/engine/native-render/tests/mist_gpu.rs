@@ -88,12 +88,11 @@ fn through(ctx: &gfx::GfxContext, level: &Level, distance: f32) -> f32 {
     }));
     let mut clouds = Clouds::new(&ctx.device);
     clouds.make_noise(&mut enc, &ctx.device);
-    let tears = clouds.noise()[0].create_view(&Default::default());
     let arena = gfx::ring::UploadPool::default().begin();
     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
     let rect = [0.0, 0.0, W as f32, H as f32];
     let light = Light { to_light: [0.0, 0.0, 1.0], light: [1.0; 3], sky: [1.0; 3], ground: [1.0; 3] };
-    let passes = Mists::new(&ctx.device).apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, &camera(), level, &light, &tears, 0.0);
+    let passes = Mists::new(&ctx.device).apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, &camera(), level, &light, &clouds, 0.0);
     assert_eq!(passes, native_render::mist::PASSES);
     let row = (W * 4).div_ceil(256) * 256;
     let buffer = ctx.device.create_buffer(&wgpu::BufferDescriptor {

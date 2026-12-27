@@ -21,6 +21,7 @@ and none of this, whatever is in force (`mist::drawn_with`).
 | Keeps others out | a mist with `keeps_out` thins the others where it lies and gives no light: clear air inside a room |
 | Towards the light | `towards` is how much brighter a mist is looking to the sun, 0 the same all round, 0.9 at most |
 | Patches | the clouds' shape volume thins a mist and never thickens it. The patches blow; the plan stands still |
+| The clouds over it | a cell takes the clouds' shadow at its own place (`clouds_share`, [clouds.md](clouds.md#the-shadow)), so the gaps between them are rays in the mist |
 | Shafts | a cell's share of the sun, jittered along the ray and blended with last frame's. Only this has a history, so a moving lamp leaves no trail |
 | Colour | the clouds' exposure (`EXPOSURE`), over the scene's display values, so cloud, haze and mist store one light alike |
 | Place in the frame | after the clouds and before the view's transparents, one set of cells for each game view |

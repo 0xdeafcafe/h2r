@@ -807,14 +807,20 @@ impl Targets {
 
     /// The cloud layer, made at its first use.
     pub(crate) fn clouds(&mut self, device: &wgpu::Device) -> &mut crate::clouds::Clouds {
-        self.clouds.get_or_insert_with(|| crate::clouds::Clouds::new(device))
+        self.clouds.get_or_insert_with(|| Self::new_clouds(device))
+    }
+
+    /// They shade the level where its sun has a shadow map to say what it
+    /// reaches.
+    fn new_clouds(device: &wgpu::Device) -> crate::clouds::Clouds {
+        crate::clouds::Clouds::new(device).casting(crate::sun_world::cascades_live)
     }
 
     /// The mist and the cloud layer, whose shape noise tears it.
     pub(crate) fn mist(&mut self, device: &wgpu::Device) -> (&mut crate::mist::Mists, &mut crate::clouds::Clouds) {
         (
             self.mist.get_or_insert_with(|| crate::mist::Mists::new(device)),
-            self.clouds.get_or_insert_with(|| crate::clouds::Clouds::new(device)),
+            self.clouds.get_or_insert_with(|| Self::new_clouds(device)),
         )
     }
 

@@ -72,6 +72,8 @@ struct Params {
     paint_form: vec4f, // a typical painted cloud's cover, the cover's spread, the paint cube's texel angle at level 0 (radians), the slant (how much the density follows the elevation's sine)
     paint_look: vec4f, // the painted cloud's clear share, its full share, the painting's grain at the composite; unused
     prev: mat4x4f,    // last frame's world-to-clip for this eye
+    shade: vec4f,     // the shadow map (`clouds_over.wgsl`): its middle x, y on the base, its side, the share that falls
+    shade_way: vec4f, // the way to the sun x, y for each unit up; the base, the top
 };
 
 // The sky cube's numbers (`clouds_sky.wgsl`, `clouds::light::sky_stats`):
