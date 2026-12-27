@@ -167,8 +167,10 @@ fn read_geoms(session: &Session) -> Vec<AreaGeom> {
 
 /// What is read from the open map, once a map.
 impl BspAreas {
-    /// Forget the picker's state when another map opens.
-    fn sync(&mut self, session: &Session) {
+    /// Forget the picker's state, its mode too, when another map opens. To
+    /// be called before the mode is set: the first read of a map's areas
+    /// does it otherwise.
+    pub(super) fn sync(&mut self, session: &Session) {
         let rev = Some(session.world_rev());
         if self.rev != rev {
             let rendered = std::mem::take(&mut self.rendered);

@@ -817,7 +817,7 @@ impl App {
     /// keyboard elsewhere, it takes the search. Pressing it again gives
     /// the page its keys back without changing the layout.
     pub fn library_key(&mut self) {
-        if self.frame.library.showing() && self.frame.library.inside {
+        if self.frame.library.inside {
             self.frame.library.inside = false;
             self.frame.library.focus = false;
         } else {

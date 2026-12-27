@@ -382,7 +382,7 @@ fn used_by(app: &App, particle: TagId) -> Vec<(TagId, String)> {
 
 /// Whether a tag of `group` opens alone: a particle, a decal, a flare or a
 /// light.
-pub(super) fn opens(group: FourCC) -> bool {
+pub(super) fn opens_alone(group: FourCC) -> bool {
     matches!(&group.0, b"prt3" | b"deca" | b"lens" | b"ligh")
 }
 

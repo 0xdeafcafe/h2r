@@ -291,6 +291,7 @@ impl App {
             self.modeling.session.close(open);
         }
         self.modeling.session.keep_collision(t.tag, keep);
+        self.areas.sync(&self.session);
         self.areas.mode = AreaMode::Geometry;
         self.areas.selected = Some(t);
         self.areas.hover = None;
