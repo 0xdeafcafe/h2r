@@ -55,6 +55,7 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub(crate) mod share_map;
 pub mod structure;
 pub mod history;
 mod restore;
@@ -1177,6 +1178,7 @@ pub struct App {
     new_map: Option<new_map::Running>,
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
+    sharing: share_map::Sharing,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New scenario, a
@@ -1529,6 +1531,7 @@ impl App {
             new_map: None,
             new_map_error: None,
             new_map_written: None,
+            sharing: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: UiScreens::default(),

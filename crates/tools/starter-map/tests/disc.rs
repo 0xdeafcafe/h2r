@@ -1244,6 +1244,8 @@ fn a_shared_map_is_the_same_for_whoever_builds_it() -> Res<()> {
     assert!(MapRecipe::decode(&recipe)?.level.is_some(), "the start that was moved");
     let map = std::fs::read(sent.dir.join("field.map"))?;
     assert!(content::disc_mark::holds(&map), "the built map still says what it is");
+    let listed = content::Manifest::from_toml(&std::fs::read_to_string(sent.dir.join("manifest.toml"))?)?;
+    assert!(!listed.package.studio_made(), "it is listed as it is for whoever gets it");
 
     let player = tempfile::tempdir()?;
     let theirs = shared::build(&recipe, player.path(), &tools)?;

@@ -2644,6 +2644,10 @@ fn every_method_in_methods_has_a_test() {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // Only a map made by map.new has a recipe
+            // (`map_share_names_why_it_cannot_start`).
+            (None, Err(e))
+                if d.name == m::MAP_SHARE && matches!(e.code, code::REFUSED | code::NO_DOCUMENT) => {}
             (None, Err(e))
                 if d.name == m::SCENERY_PLACE && e.code == code::REFUSED && e.message.contains("mine") => {}
             // The gauges are read from the disc's base map, and a build

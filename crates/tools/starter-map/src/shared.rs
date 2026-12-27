@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 
 use blockout_build::Document;
 use content::level_doc::LevelDoc;
-use content::manifest::{Layer, STUDIO_TOOL};
+use content::manifest::Layer;
 use content::map_recipe::{Builders, MESHES, MapRecipe, TEXTS, is_building, is_building_name};
 use content::{Library, Manifest, disc_mark, store};
 use content_hash::Sha256;
@@ -484,7 +484,9 @@ pub fn share(data_root: &Path, name: &str, tools: &Tools) -> Result<Shared> {
     m.package.name.clone_from(&title);
     m.package.author.clone_from(&working.manifest.package.author);
     m.package.description.clone_from(&working.manifest.package.description);
-    m.package.tool = Some(STUDIO_TOOL.to_owned());
+    // Listed with the maps from others, as on their machines: the working map
+    // is the one under Custom Maps.
+    m.package.tool = None;
     m.list.clone_from(&working.manifest.list);
     let whole = format!("{name}.map");
     m.patches = vec![Layer { file: whole.clone(), sha256: Sha256::of(&map) }];

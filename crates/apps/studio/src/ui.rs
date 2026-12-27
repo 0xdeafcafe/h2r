@@ -577,6 +577,7 @@ impl Studio {
     pub fn service_hidden(&mut self, app: &mut App) {
         app.poll_loads();
         app.poll_new_map();
+        app.poll_sharing();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -629,6 +630,7 @@ impl Studio {
         // A level read on its worker, made the open level once it is in.
         app.poll_loads();
         app.poll_new_map();
+        app.poll_sharing();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
