@@ -113,6 +113,7 @@ pub mod map_cards {
 pub mod map_tags;
 mod map_undo;
 pub mod material;
+pub(crate) mod mesh_model;
 pub mod mesh_tool;
 pub mod mixes;
 pub mod model_damage;

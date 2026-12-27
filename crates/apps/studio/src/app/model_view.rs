@@ -61,7 +61,6 @@ pub mod depth;
 pub mod fitted;
 pub(crate) mod laid;
 pub mod looks;
-#[cfg(feature = "native")]
 pub mod own_health;
 pub mod pick;
 pub mod raster;
@@ -584,8 +583,10 @@ pub struct ModelView {
     wraps: wrap_edit::Wraps,
     /// The mesh file that is looked at, and the thing it is for
     /// (`app::mesh_model`).
-    #[cfg(feature = "native")]
     pub(crate) mesh: Option<(TagId, crate::app::mesh_model::Reading)>,
+    /// The thing the page's picker was opened to find one for.
+    #[cfg(not(feature = "native"))]
+    pub(crate) mesh_for: Option<TagId>,
 }
 
 /// What the picture says while it shows geometry that is not saved.
@@ -701,7 +702,7 @@ pub(crate) fn resolve(ctx: &Context, tag: TagId) -> Result<Target, String> {
 }
 
 /// The tag the reference at `path` of `tag` names.
-fn named(doc: &TagDoc, tag: TagId, path: &str) -> Option<TagId> {
+pub(in crate::app) fn named(doc: &TagDoc, tag: TagId, path: &str) -> Option<TagId> {
     let (at, _, f) = tag_api::resolve(doc, tag, path).ok()?;
     let bytes = doc.read(tag, at + f.offset, f.kind.width())?;
     datum(&f.kind, &bytes).map(TagId).filter(|id| doc.tag(*id).is_some())

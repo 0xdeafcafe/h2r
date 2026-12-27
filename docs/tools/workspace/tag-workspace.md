@@ -309,6 +309,11 @@ Its lines need no `from`: no map holds the tag, so
 there is no value to check them against. Studio's copies for a look with its
 own health are kept so ([model-tab.md](../../apps/studio/model-tab.md#a-look-with-its-own-health)).
 
+In the browser **New from this** copies the open map's tag with its edits, and
+files it in the package at once (`app/browser/new_tag.rs`). There is no tag
+tree to walk: the level it is for has all the tag names. **Bring into** needs
+another level's tags, so it is `h2studio`'s alone.
+
 Before anything is written, `workspace::reach` walks the closure over each
 map the patch applies to, stopping at a tag the map holds: the tags added,
 the bytes of local raw resources copied in, the shared-cache pointers kept,

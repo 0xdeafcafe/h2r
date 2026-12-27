@@ -34,11 +34,6 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
     },
     Gated {
-        name: "A model made of a file",
-        why: "it is a new tag, which a package's build adds to a map",
-        instead: "the Model page's Looks, Damage, Shape, Bumps, Wrap and Clips, and Bring clips from another model",
-    },
-    Gated {
         name: "Block-out, cinematics and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",

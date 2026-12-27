@@ -12,10 +12,7 @@
 //! with no model yet has the ways to start one there ([`blank`]).
 
 mod blank;
-#[cfg(feature = "native")]
 mod bring;
-#[cfg(not(feature = "native"))]
-mod browser;
 mod bumps;
 mod clips;
 mod damage;
@@ -34,8 +31,6 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
-#[cfg(not(feature = "native"))]
-use self::browser::bring;
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;

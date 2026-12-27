@@ -23,7 +23,7 @@ use scenario_edit::edit::Op;
 use serde_json::{Value, json};
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
-use super::into_package::{CopyRefusal, write_tag_item};
+use super::into_package::{CopyRefusal, words, write_tag_item};
 use super::lighting::{self, Bake, SHAPES, TagLook, f32_of, field, tag_id_of};
 use super::{App, package_doc};
 use crate::fields::view_as::WORLD_UNIT_METRES as WORLD_UNIT_M;
@@ -483,12 +483,6 @@ impl Wrote {
             app.packages_changed();
         }
         why
-    }
-}
-
-fn words(e: CopyRefusal) -> String {
-    match e {
-        CopyRefusal::Params(m) | CopyRefusal::Refused(m) | CopyRefusal::Failed(m) => m,
     }
 }
 

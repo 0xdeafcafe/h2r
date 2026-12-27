@@ -236,11 +236,39 @@ impl App {
         }
     }
 
+    /// Shows the picker for a clip's file.
+    pub(crate) fn ask_clip(&mut self) {
+        self.model_view.mesh_for = None;
+        self.start.ask(Ask::Clip);
+    }
+
+    /// Shows the picker for a mesh file, the model of `tag`.
+    pub(crate) fn ask_mesh(&mut self, tag: TagId) {
+        self.model_view.mesh_for = Some(tag);
+        self.start.ask(Ask::Mesh);
+    }
+
+    /// A mesh file came, `asked` for or dropped. It is looked at as the
+    /// model of the thing it was asked for, or of the one in front that has
+    /// none, and else its clip is brought in.
+    pub(crate) fn mesh_came(&mut self, name: &str, bytes: &[u8], asked: bool) {
+        let on = match asked {
+            true => self.model_view.mesh_for.take(),
+            false => self.front_tag_doc().filter(|&id| self.nothing_to_draw(id)),
+        };
+        let Some(tag) = on else { return self.clip_came(name, bytes) };
+        let read = self.picked_file(name, bytes).and_then(|path| self.read_model_file(&path, &Default::default()));
+        match read {
+            Ok(read) => self.model_view.mesh = Some((tag, read)),
+            Err(why) => self.error(format!("{name}: {why}")),
+        }
+    }
+
     /// The file of a clip came: it is a new clip of the graph in front.
-    pub(crate) fn clip_came(&mut self, name: &str, bytes: &[u8]) {
+    fn clip_came(&mut self, name: &str, bytes: &[u8]) {
         match self.picked_file(name, bytes) {
             Ok(path) if self.clip_file_drop(&path) => {}
-            Ok(_) => self.error(format!("{name}: open an animation first, and drop it there")),
+            Ok(_) => self.error(format!("{name}: open an animation, or a thing with no model yet, and drop it there")),
             Err(why) => self.error(why),
         }
     }

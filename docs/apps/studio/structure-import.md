@@ -418,6 +418,7 @@ file -> Reading { glb, take, plan }      looked at, nothing changed
 | Later edits | The model's tags are edited as any others. The picture on the Model page is of the file as it came in |
 | On the level | A placed object draws as what it was copied from until the package is built |
 | File size | 64 MB, a package's limit for one file |
+| In the browser | The page's picker and a drop hand the file over (`App::mesh_came` in `app/browser/pictures.rs`), and the package it is saved in is the page's own. The map with the model built in is looked at by the page, never written: Save patched copy refuses a level with one, and `h2studio` or the game builds it from the package |
 
 ## Package files
 

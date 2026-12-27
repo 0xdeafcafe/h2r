@@ -143,7 +143,7 @@ fn bring(app: &mut App) {
 /// Ask the page for a file, whose clip comes in once it is picked.
 #[cfg(not(feature = "native"))]
 fn bring(app: &mut App) {
-    app.start.ask(crate::web::start::Ask::Clip);
+    app.ask_clip();
 }
 
 /// Whether the keyboard is the Clip's: it is in front, and none of the panes

@@ -58,11 +58,9 @@ use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
-#[cfg(feature = "native")]
 mod brought;
 mod copies;
 pub mod strings;
-#[cfg(feature = "native")]
 pub(crate) use brought::{Brought, BroughtMap};
 
 #[cfg(test)]
@@ -469,7 +467,6 @@ struct Loaded {
     copies: BTreeMap<TagId, copies::Copied>,
     /// The models brought in as mesh files, and the map they are drawn from
     /// ([`brought`]).
-    #[cfg(feature = "native")]
     brought: Option<Arc<BroughtMap>>,
 }
 
@@ -935,7 +932,6 @@ impl TagDoc {
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
             copies: BTreeMap::new(),
-            #[cfg(feature = "native")]
             brought: None,
         });
         self.rev += 1;

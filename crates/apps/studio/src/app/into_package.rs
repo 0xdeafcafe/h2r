@@ -29,6 +29,13 @@ pub enum CopyRefusal {
     Failed(String),
 }
 
+/// Its words alone.
+pub(crate) fn words(e: CopyRefusal) -> String {
+    match e {
+        CopyRefusal::Params(m) | CopyRefusal::Refused(m) | CopyRefusal::Failed(m) => m,
+    }
+}
+
 /// A refusal of the importer as the assets' kind of one.
 pub(crate) fn refusal(e: importer::ImportRefusal) -> CopyRefusal {
     match e {
@@ -180,15 +187,10 @@ pub(super) fn write_tag_item(
 /// The folder of the package `pkg` under the data folder `data`; `scratch`
 /// is made when missing.
 pub(super) fn package_dir_in(data: &Path, pkg: &str) -> Result<PathBuf, String> {
-    let refusal = |e: CopyRefusal| match e {
-        CopyRefusal::Params(m)
-        | CopyRefusal::Refused(m)
-        | CopyRefusal::Failed(m) => m,
-    };
     if pkg == super::patch_store::SCRATCH {
         super::package_doc::ensure_unsorted(data).map_err(|e| e.to_string())?;
     }
-    package_dir(data, pkg).map_err(refusal)
+    package_dir(data, pkg).map_err(words)
 }
 
 impl App {

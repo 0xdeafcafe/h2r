@@ -15,8 +15,9 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::touch::Touch;
 use crate::ui::interact;
+use crate::ui::bring;
 #[cfg(feature = "native")]
-use crate::ui::{bring, frame};
+use crate::ui::frame;
 
 /// What a row was asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -40,7 +41,6 @@ const fn page_has_none(why: &'static str) -> Option<&'static str> {
     if cfg!(feature = "native") { None } else { Some(why) }
 }
 
-const NO_COPY: Option<&str> = page_has_none("Not in the browser: a copy is a new tag, which a package's build adds to a level");
 const NO_EXPORT: Option<&str> = page_has_none("Not in the browser: the files a tag is taken out as are written by h2studio");
 const NO_FAVOURITES: Option<&str> = page_has_none("Not in the browser: favourites are kept with the tag library, on this computer");
 
@@ -60,7 +60,9 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
         asked = Some(Do::Uses);
     }
     menu::rule(ui);
-    if MenuRow::new("library-row-copy", "Make a copy\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).off(NO_COPY).show(ui) {
+    // The page copies the open map's tag, and the native build the tree's.
+    let no_copy = away.filter(|_| cfg!(not(feature = "native")));
+    if MenuRow::new("library-row-copy", "Make a copy\u{2026}").does("Copies the tag to a path of its own").icon(Icon::Duplicate).off(no_copy).show(ui) {
         asked = Some(Do::Copy);
     }
     let words = app.loaded_map().map_or_else(|| "Bring into the level\u{2026}".to_owned(), |m| format!("Bring into {m}\u{2026}"));
@@ -108,7 +110,6 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
             return true;
         }
         Do::Beside(id) => actions.push(Action::OpenTagBeside(id)),
-        #[cfg(feature = "native")]
         Do::Copy => bring::open(app, &::workspace::edits::key_text(&key), true),
         #[cfg(feature = "native")]
         Do::Take => bring::open(app, &::workspace::edits::key_text(&key), false),

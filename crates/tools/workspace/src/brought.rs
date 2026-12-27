@@ -3,6 +3,8 @@
 //! (docs/apps/studio/structure-import.md, "In Studio"). It is the `model`
 //! builder's work ([`crate::model`]) on one map with nothing else: the same
 //! tags, under ids that go by the order the models are given in.
+use std::io::{self, Read, Seek, SeekFrom};
+
 use content::patch::Overlay;
 use map::build::TagSet;
 use map::{FourCC, Map, TagId};
@@ -57,7 +59,37 @@ pub fn plan(base: Base<'_>, mesh: Mesh<'_>) -> Result<Plan, String> {
     Ok(plan)
 }
 
-/// `base` with `meshes` built into it, in order.
+/// What stands for the map where a build sums it: all zeroes. The map is
+/// looked at, and what looks at it checks no sum, so its raw data is not
+/// read for one.
+struct Unread {
+    at: u64,
+    len: u64,
+}
+
+impl Read for Unread {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.len.saturating_sub(self.at).min(buf.len() as u64) as usize;
+        buf[..n].fill(0);
+        self.at += n as u64;
+        Ok(n)
+    }
+}
+
+impl Seek for Unread {
+    fn seek(&mut self, to: SeekFrom) -> io::Result<u64> {
+        let at = match to {
+            SeekFrom::Start(at) => Some(at),
+            SeekFrom::End(by) => self.len.checked_add_signed(by),
+            SeekFrom::Current(by) => self.at.checked_add_signed(by),
+        };
+        self.at = at.ok_or(io::ErrorKind::InvalidInput)?;
+        Ok(self.at)
+    }
+}
+
+/// `base` with `meshes` built into it, in order. Its checksum is not the
+/// file's.
 pub fn build(base: Base<'_>, meshes: &[Mesh<'_>]) -> Result<Built, String> {
     let mut map = Map::from_reader(base.reader()).map_err(|e| format!("not a map: {e}"))?;
     let shading = Shading::read(&mut map).map_err(|e| format!("what the map lends a model: {e:#}"))?;
@@ -83,7 +115,7 @@ pub fn build(base: Base<'_>, meshes: &[Mesh<'_>]) -> Result<Built, String> {
         let (added, _) = content_kit::brought::install(&mut set, &shading, mesh.path, &plan.model, animation).map_err(|e| format!("{}: {e:#}", mesh.path))?;
         models.push(added.tags);
     }
-    let (built, layout) = set.build_streamed(&mut base.reader()).map_err(|e| format!("building the map: {e}"))?;
+    let (built, layout) = set.build_streamed(&mut Unread { at: 0, len: base.len() }).map_err(|e| format!("building the map: {e}"))?;
     Ok(Built { overlay: over(base.len(), built), raw: layout.raw.clone(), set, models })
 }
 

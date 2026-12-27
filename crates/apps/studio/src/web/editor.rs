@@ -159,7 +159,7 @@ impl Editor {
         }
         let tags = &self.app.tags;
         if !tags.copies().is_empty() {
-            return Err("a package that is on adds a tag of its own, and a copy written here can't hold it. Turn the package off, or build it with h2studio".to_owned());
+            return Err("the map has a tag of a package's own open, and a copy written here can't hold one. Turn the package off, or build it with h2studio".to_owned());
         }
         if !self.app.session.is_open() && self.app.pictures_changed() {
             return Err("a picture is painted, and that is written with the level: File > Open the level first".to_owned());
@@ -352,10 +352,10 @@ impl Editor {
         self.app.sound_dropped(name, bytes);
     }
 
-    /// The file of a clip, asked for or dropped: a new clip of the graph in
-    /// front.
-    pub fn clip_came(&mut self, name: &str, bytes: &[u8]) {
-        self.app.clip_came(name, bytes);
+    /// A mesh file, `asked` for or dropped: a model for the thing in front
+    /// that has none, or a new clip of the graph in front.
+    pub fn mesh_came(&mut self, name: &str, bytes: &[u8], asked: bool) {
+        self.app.mesh_came(name, bytes, asked);
     }
 
     /// Save the sound in front. Whether there is one.

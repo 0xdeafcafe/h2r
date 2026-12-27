@@ -163,11 +163,6 @@ impl App {
         if doc.tag(tag).is_none_or(|t| matches!(&t.group.0, b"hlmt" | b"mode")) {
             return Some("Open the vehicle, weapon or character that wears it, and start that from one".into());
         }
-        // The thing of a package takes a copy, which a page has nowhere to keep.
-        #[cfg(not(feature = "native"))]
-        if doc.copied(tag).is_some() {
-            return Some("The copy it takes is a new tag, which a package's build adds to a level".into());
-        }
         tag_api::resolve(doc, tag, "model").is_err().then(|| "It takes no model".into())
     }
 
@@ -189,16 +184,10 @@ impl App {
         let name = |id: TagId| doc.tag(id).map(|t| t.name.rsplit('\\').next().unwrap_or(&t.name).to_owned()).unwrap_or_default();
         let (mine, theirs) = (name(tag), name(from));
         let look = tag_api::read_tag(doc, from).ok().and_then(|t| t["fields"]["default_variant"].as_str().map(str::to_owned)).unwrap_or_default();
-        #[cfg(feature = "native")]
         let copies = doc.copied(tag).is_some() && doc.brought_as(model).is_none();
-        // The thing of a package was refused above.
-        #[cfg(not(feature = "native"))]
-        let copies = false;
         let starts = tag_api::resolve(doc, tag, "default_variant").is_ok();
-        #[cfg_attr(not(feature = "native"), allow(unused_mut))]
         let mut has = model;
         self.tag_step(format!("{mine} starts from {theirs}"), |app| {
-            #[cfg(feature = "native")]
             if copies {
                 has = app.copy_as_it_stands(model, &super::own_health::end_of(&mine))?;
             }

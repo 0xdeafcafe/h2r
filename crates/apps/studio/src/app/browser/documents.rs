@@ -72,6 +72,7 @@ impl App {
     pub(crate) fn unsaved(&self) -> Unsaved {
         Unsaved {
             placed: self.map_edited(),
+            made: self.tags.copies().iter().any(|(_, c)| !c.filed),
             shapes: self.meshes_unsaved(),
             clips: !self.clips_unsaved().is_empty(),
             tags: self.tags.has_edits() || self.pictures_edited(),

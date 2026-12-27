@@ -212,7 +212,7 @@ impl Editor {
 
     pub fn sound_dropped(&mut self, _name: &str, _bytes: &[u8]) {}
 
-    pub fn clip_came(&mut self, _name: &str, _bytes: &[u8]) {}
+    pub fn mesh_came(&mut self, _name: &str, _bytes: &[u8], _asked: bool) {}
 
     pub fn save_sound(&mut self) -> bool {
         false
