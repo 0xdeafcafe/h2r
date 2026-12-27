@@ -619,13 +619,11 @@ pub const BURN_IN_CHIP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 /// A cinematic frame's step-out switch at rest, over the picture.
 pub const OVER_PICTURE_SWITCH: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 pub const HUD_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.45];
-pub const SCREEN_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.55];
 pub const WIDGET_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 pub const WIDGET_ERROR: [f32; 4] = ERROR;
 pub const SAFE_FRAME: [f32; 4] = [0.4, 1.0, 0.45, 0.8];
 pub const HIDDEN_WIDGET: [f32; 4] = [0.6, 0.6, 0.6, 0.5];
 pub const OTHER_HUD: [f32; 4] = [1.0, 0.75, 0.2, 0.5];
-pub const RESERVED_AREA: [f32; 4] = [1.0, 0.75, 0.2, 0.8];
 
 /// The capture callouts' one colour (an orange the theme never uses) and
 /// the ink of their numbers (`headless::draw_callouts`).

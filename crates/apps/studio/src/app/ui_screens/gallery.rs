@@ -61,7 +61,7 @@ pub struct RetailTree {
 
 /// The grid's state.
 pub struct Gallery {
-    /// The grid shown in place of the picture (none: the picture).
+    /// The folder asked for last (none: a screen was picked since).
     pub at: Option<Browse>,
     /// One tile per state of our screens, not just the first.
     pub states: bool,

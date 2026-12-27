@@ -281,7 +281,8 @@ of each page; opening one that is open brings it forward.
 |---|---|---|
 | Game > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game paired: the page says how to start or connect one (`ui::engine_page::offline`) |
 | Game > VR | `vr` | no headset: the VR page's own state |
-| Tag > UI screens, HUD | `ui`, `hud` | no screen or HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
+| Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
+| Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
 | Tools > Devices | `devices` | no device: the Devices panel says what is missing |
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Animate > Pose | `pose` | with no map the page offers **Open the Start page**, with no character the list of them (`ui::screens::rig`) |
@@ -571,13 +572,13 @@ choice uses the normal split and floors.
 
 The World beside a tag keeps its 260 pt minimum when both panes fit.
 
-The standalone Textures, UI Screens, HUD and variant editors and the package
+The standalone Textures, HUD and variant editors and the package
 stack use the full work area. A pane docked at the foot takes its height from them.
 
 | Bench shows | When |
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
-| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
+| an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI screens (`sync::brought_by`). Picking another screen gives the tab back to all of them (`App::leave_screen`) |
 | the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Start in place of the Bench | nothing open |
@@ -792,7 +793,7 @@ a BSP row or a surface to enter geometry editing.
 
 **New tag…** in the tag library creates a tag source scoped to all maps.
 **New scenario tag…** (⇧⌘N) scopes it to the open Halo 2
-map. **New screen tag…** in UI Screens offers screen groups for the main menu.
+map. **New screen tag…** in UI screens offers screen groups for the main menu.
 **New HUD tag…** offers HUD groups for the map open in the HUD editor. All four
 open one New tag flow, prefilled from the page in front ([new-asset.md](new-asset.md#new-tag)). Studio writes a tag source
 with schema defaults into the selected package and opens it through `App::go` (a

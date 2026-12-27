@@ -76,10 +76,6 @@
 10 ui/tag_preview.rs
 18 ui/text.rs
 1 ui/toolbar.rs
-3 ui/ui_screens.rs
-13 ui/ui_screens/edit.rs
-6 ui/ui_screens/gallery.rs
-2 ui/ui_screens/transport.rs
 5 ui/uv.rs
 1 ui/vr_grip.rs
 3 ui/workspace/devices.rs

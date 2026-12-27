@@ -1088,7 +1088,6 @@ impl Studio {
             (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);
             }
-            (_, Surface::UiScreens) => self.ui_screen_windows(ui, app, gpu, three, actions),
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
             _ => {}
         }

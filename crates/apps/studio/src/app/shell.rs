@@ -660,13 +660,15 @@ impl App {
                 || "untitled playlists".to_owned(),
                 |n| n.to_string_lossy().into_owned(),
             ),
-            // The tab's mark is every screen's edits: the title names the
+            // The screen open in it, else the page of all of them. The
+            // tab's mark is every screen's edits: the title names the
             // edited screens other than the one shown.
             Doc::Ui => {
-                let (shown, screen) = match &self.ui_screens.pick {
+                let open = self.front_doc() == Some(doc) && self.frame.chain.current().is_some_and(|link| super::frame::sync::brought_by(link, doc));
+                let (shown, screen) = match self.ui_screens.pick.as_ref().filter(|_| open) {
                     Some(Pick::Native { screen, state }) => (format!("{screen} / {state}"), Some(screen.as_str())),
                     Some(Pick::Retail { tag, .. }) => (tag.clone(), None),
-                    None => ("UI".to_owned(), None),
+                    None => ("UI screens".to_owned(), None),
                 };
                 let others: Vec<String> = self
                     .ui_screens

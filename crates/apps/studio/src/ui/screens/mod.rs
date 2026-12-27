@@ -45,6 +45,10 @@ mod start;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
+/// The screens of ours are drawn by the game's own code, which the
+/// browser's build leaves out.
+#[cfg(feature = "native")]
+mod ui_screens;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 pub(super) mod world;
@@ -66,6 +70,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
+        Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
         Box::new(playlists::Playlists::default()),

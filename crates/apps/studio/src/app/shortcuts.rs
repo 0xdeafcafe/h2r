@@ -721,7 +721,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Picture, "Put down what was put on"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
-    // The UI Screens canvas (`ui::ui_screens::edit`).
+    // The HUD and menu screen, on a menu (`ui::screens::hud`).
     panel(key("Left"), X::UiScreens, "Move the widget left"),
     panel(key("Right"), X::UiScreens, "Move the widget right"),
     panel(key("Up"), X::UiScreens, "Move the widget up"),

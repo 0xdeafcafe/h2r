@@ -105,7 +105,6 @@ pub(crate) mod sky;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
-mod ui_screens;
 mod hud;
 mod small_picture;
 mod asset_maker;
@@ -248,7 +247,6 @@ pub struct Studio {
     article: reference::ArticleUi,
     /// Films & Screenshots' pictures and the viewer's drag (`ui::films`).
     films: films::FilmsUi,
-    pub ui_screens: ui_screens::UiScreensUi,
     pub hud: hud::HudUi,
     modeling: modeling::ModelingPanel,
     /// Play and pair (the Game panel; `crate::play`).
@@ -436,7 +434,6 @@ impl Studio {
             reference: reference::CardUi::default(),
             article: reference::ArticleUi::default(),
             films: films::FilmsUi::default(),
-            ui_screens: ui_screens::UiScreensUi::default(),
             hud: hud::HudUi::default(),
             modeling: modeling::ModelingPanel::default(),
             play: play::PlayUi::default(),
@@ -1339,27 +1336,6 @@ impl Studio {
             Doc::Campaigns => game_setup::campaign_inspector(ui, app, gs, actions),
             _ => game_setup::skulls_inspector(ui, app, actions),
         });
-    }
-
-    fn ui_screen_windows(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        gpu: &mut Gpu<'_>,
-        r: [frame::Rect; 3],
-        actions: &mut Vec<Action>,
-    ) {
-        let fonts = &self.fonts;
-        let st = &mut self.ui_screens;
-        let keys = &self.keys.screens;
-        let window = frame::pinned(ui.window(&keys.list), r[0], WindowFlags::empty());
-        frame::side_panel(ui, window, || ui_screens::tree(ui, app, st, fonts, actions));
-        frame::pinned(ui.window(&keys.center), r[1], WindowFlags::HORIZONTAL_SCROLLBAR)
-            .build(|| {
-                ui_screens::preview(ui, app, st, gpu, actions);
-            });
-        let window = frame::pinned(ui.window(&keys.inspector), r[2], WindowFlags::empty());
-        frame::side_panel(ui, window, || ui_screens::inspector(ui, app, st, fonts, self.dialogs, actions));
     }
 
     fn hud_windows(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, r: [frame::Rect; 3], actions: &mut Vec<Action>) {

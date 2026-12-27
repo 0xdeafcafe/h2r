@@ -2484,6 +2484,7 @@ impl App {
                     self.ui_settle_text();
                     self.ui_screens.edit.last_error = None;
                 }
+                self.leave_screen(Some(&pick));
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
@@ -2495,6 +2496,14 @@ impl App {
             }
             Action::UiBrowse(at) => {
                 self.sync_ui_disc();
+                if at.is_some() {
+                    self.leave_screen(None);
+                    if self.front_doc() != Some(Doc::Ui)
+                        && let Err(why) = self.open_page("ui")
+                    {
+                        self.error(why);
+                    }
+                }
                 self.ui_screens.browse_to(at);
             }
             Action::UiPress(input) => {
