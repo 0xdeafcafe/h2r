@@ -54,6 +54,7 @@ pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
 pub mod placed;
+pub mod shared;
 pub mod sky;
 pub mod template;
 
@@ -111,6 +112,10 @@ pub enum Error {
     /// Whoever asked for the build no longer wants it.
     #[error("the map changed while it was being built")]
     Stopped,
+    /// A map cannot be shared as its recipe, or built from one: said as the
+    /// player reads it.
+    #[error("{0}")]
+    Recipe(String),
     /// Writing the package failed.
     #[error("new map package: {0}")]
     Package(String),

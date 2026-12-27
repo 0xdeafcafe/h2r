@@ -235,6 +235,11 @@ pub enum Kind {
     /// map (docs/tools/scenario-edit/plants-document.md). The build writes
     /// them into the BSPs' decorator caches.
     Plants,
+    /// A level's flocks: a creatures document
+    /// (`levels/<map>.creatures.toml`, [`crate::creatures_doc`]), scoped to
+    /// its map (docs/tools/scenario-edit/creatures-document.md). The build
+    /// writes them into the map's scenario.
+    Creatures,
 }
 
 /// Who needs an item: the builder's choice, not the author's.
@@ -255,7 +260,7 @@ impl Kind {
         use Kind::*;
         match self {
             Tag | Edits | Model | Animation | Rules | Variant | MapVariant | Map | MapPatch
-            | Convert | TagDelta | Sandbox | Cinematic | Level => ItemScope::Sim,
+            | Convert | TagDelta | Sandbox | Cinematic | Level | Creatures => ItemScope::Sim,
             // Nothing in the simulation reads a plant.
             Plants => ItemScope::Client,
             Bitmap | BitmapImages | Sound | Screens | ScreenEdits | Skin | Settings | Hud | Strings | Primitives | VrGrip | VrTuning | SkyLight | MaterialLook | Material | Card | Lightmap | Water | SkyPreset => ItemScope::Client,

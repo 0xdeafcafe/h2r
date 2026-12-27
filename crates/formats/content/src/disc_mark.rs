@@ -19,6 +19,10 @@ use crate::package::Manifest;
 /// them in a file.
 pub const MARK: [u8; 48] = *b"\xf7\x1c\x92\xe5\x0b\xd8\x43\xae\x9f\x26\xc1\x74\xfa\x3d\x88\x57H2: BUILT FROM YOUR DISC. KEEP.\n";
 
+/// The chunk that holds the mark in a PNG or a glTF binary. In a PNG, lower
+/// case first says a reader may skip it, and the second that it is ours.
+const CHUNK: [u8; 4] = *b"hdMk";
+
 /// A way off the player's machine.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum Way {
@@ -98,12 +102,28 @@ pub fn seal_png(png: &[u8]) -> Option<Vec<u8>> {
     if !whole || png.len() < AFTER_HEADER {
         return None;
     }
-    // Lower case first: a reader may skip it. The second: it is ours.
-    let chunk = [&b"hdMk"[..], &MARK].concat();
+    let chunk = [&CHUNK[..], &MARK].concat();
     let (header, rest) = png.split_at(AFTER_HEADER);
     let length = (MARK.len() as u32).to_be_bytes();
     let crc = crate::patch::crc32(&chunk).to_be_bytes();
     Some([header, &length, &chunk, &crc, rest].concat())
+}
+
+/// A glTF binary with the mark in a chunk of its own after the others, which
+/// a reader must skip: a mesh taken from the disc still opens as one, here and
+/// in other programs. One of those that writes the file again leaves the chunk
+/// out. `None` when `glb` is not a whole glTF binary.
+pub fn seal_glb(glb: &[u8]) -> Option<Vec<u8>> {
+    // The name, the version and the length of the whole file.
+    const HEADER: usize = 12;
+    let total = u32::from_le_bytes(glb.get(8..HEADER)?.try_into().ok()?);
+    let whole = glb.starts_with(b"glTF") && total as usize == glb.len() && glb.len().is_multiple_of(4);
+    if !whole {
+        return None;
+    }
+    let length = MARK.len() as u32;
+    let total = total.checked_add(8 + length)?.to_le_bytes();
+    Some([&glb[..8], &total, &glb[HEADER..], &length.to_le_bytes(), &CHUNK, &MARK].concat())
 }
 
 /// Finds the mark in bytes that come a part at a time, and in what a PPF or
@@ -384,6 +404,20 @@ mod tests {
         read.next_frame(&mut pixels).unwrap();
         assert_eq!(pixels, [1, 2, 3, 4, 5, 6]);
         assert_eq!(seal_png(b"walls"), None);
+    }
+
+    #[test]
+    fn a_marked_mesh_is_a_glb_with_one_more_chunk() {
+        let mut plain = b"glTF\x02\0\0\0\x18\0\0\0\x04\0\0\0JSON{}  ".to_vec();
+        let marked = seal_glb(&plain).unwrap();
+        assert!(!holds(&plain) && holds(&marked));
+        assert_eq!(marked[12..24], plain[12..], "what was in it is as it was");
+        let word = |at: usize| u32::from_le_bytes(marked[at..at + 4].try_into().unwrap()) as usize;
+        assert_eq!((word(8), word(24)), (marked.len(), MARK.len()));
+        assert_eq!(marked[32..], MARK);
+        assert_eq!(seal_glb(b"walls"), None);
+        plain.push(0);
+        assert_eq!(seal_glb(&plain), None, "its header is wrong about its length");
     }
 
     #[test]

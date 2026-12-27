@@ -37,11 +37,16 @@ type Shown = Option<Arc<Picture>>;
 /// What a job ends with.
 pub(crate) enum Done {
     Stopped,
-    Offer { ready: Arc<Ready>, seed: u64, tried: usize, cards: Vec<(Made, Shown)> },
+    /// Each card with how far it turns. `shape` is the building they have the
+    /// shape of.
+    Offer { ready: Arc<Ready>, seed: u64, tried: usize, cards: Vec<(Made, Shown, f32)>, shape: Option<Arc<InHand>> },
     /// Another building came in hand.
     Opened { hand: Box<InHand>, name: String, file: Option<String>, standing: Option<Standing> },
     /// The one in hand changed.
     Changed(Box<InHand>),
+    /// Another took its place and name: `by` is how far that turns, and
+    /// `turn` how far from the one whose shape both have.
+    Swapped { hand: Box<InHand>, by: f32, turn: f32 },
     Fits { of: Arc<InHand>, handle: String, list: Vec<(Fit, Shown)> },
 }
 

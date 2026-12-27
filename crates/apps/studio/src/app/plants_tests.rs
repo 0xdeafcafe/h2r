@@ -1,8 +1,7 @@
 use scenario_edit::fixture;
 
 use super::super::Action;
-use super::super::interact::asset_    let id = format!("tag:{REEDS}");
-    assert!(app.palettes.shelf().recent.contains(&id), "it is one of the last things laid: {:?}", app.palettes.shelf().recent);;
+use super::super::interact::asset_tag;
 use super::super::level_file::tests::{Temp, said};
 use super::*;
 use crate::app::terrain::coat::usual_room;

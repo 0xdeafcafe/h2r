@@ -1204,3 +1204,115 @@ async fn what_is_built_from_a_players_disc_is_not_stored() {
     edited[530] ^= 1;
     upload(&h, &u, &content::patch::diff(&base, &edited, "Ours").bytes).await;
 }
+
+/// A map's recipe (docs/apps/studio/shared-recipes.md), of `map`.
+fn recipe(map: &str) -> Vec<u8> {
+    let r = content::map_recipe::MapRecipe {
+        build: content::map_recipe::Builders { starter: 1, stage: 1 },
+        name: map.into(),
+        title: "Field".into(),
+        kind: "multiplayer".into(),
+        template: "ground".into(),
+        discs: BTreeMap::from([("example".into(), Sha256([1; 32]))]),
+        texts: BTreeMap::from([("terrain.json".into(), "{}".into())]),
+        parts: BTreeMap::new(),
+        level: None,
+    };
+    r.encode().unwrap()
+}
+
+/// The package that shares the map `built` as `recipe`.
+fn shared(built: &[u8], recipe: &[u8]) -> Manifest {
+    let mut m = Manifest::retail("field", sha(built));
+    (m.base.sha256, m.base.derived) = (None, true);
+    m.package.name = "Field".into();
+    m.patches = vec![Layer { file: "field.map".into(), sha256: sha(built) }];
+    m.recipe = Some(Layer { file: "field.h2recipe".into(), sha256: sha(recipe) });
+    m
+}
+
+#[tokio::test]
+async fn a_map_is_published_by_its_recipe_without_the_map() {
+    let h = content_harness(Policy::default()).await;
+    let u = h.create("Builder").await;
+    // The built map holds what is on the maker's disc, so it is not stored.
+    let built = [&b"daeh"[..], &live_proto::disc_mark::seal(b"walls")].concat();
+    assert_eq!(put(&h, &u, &sha(&built), &built).await.status, StatusCode::FORBIDDEN);
+
+    let file = recipe("field");
+    let m = shared(&built, &file);
+    let id = MapId::of(&m);
+    // Only the recipe is asked for.
+    let r = publish(&h, &u, &doc(m.clone())).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{}", r.error());
+    let said = r.json()["message"].as_str().unwrap().to_owned();
+    assert!(said.contains("field.h2recipe") && !said.contains("field.map"), "{said}");
+    upload(&h, &u, &file).await;
+    let r = publish(&h, &u, &doc(m.clone())).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+
+    let a = h.get(&format!("/v1/maps/{id}")).await.json();
+    assert_eq!(a["missing"], json!([]), "the map is not missed");
+    let layers = json!([{"sha256": sha(&file), "size": file.len(), "kind": "recipe"}]);
+    assert_eq!(a["map"]["layers"], layers);
+    assert_eq!(a["map"]["size"], file.len());
+    assert_eq!(a["map"]["manifest"]["recipe"]["file"], "field.h2recipe");
+    let read = h.get(&format!("/v1/content/{}", sha(&built))).await;
+    assert_eq!(read.status, StatusCode::NOT_FOUND);
+
+    // Taking the recipe down takes the map down.
+    let r = moderate(&h, "content", &sha(&file).to_string(), "hide").await;
+    assert_eq!(r.status, StatusCode::OK, "{}", r.error());
+    assert_eq!(h.get(&format!("/v1/maps/{id}")).await.status, StatusCode::GONE);
+}
+
+#[tokio::test]
+async fn a_recipe_is_read_before_it_is_published() {
+    let h = content_harness(Policy::default()).await;
+    let u = h.create("Builder").await;
+    for (file, why) in [
+        (b"PATCH not a recipe".to_vec(), "recipe"),
+        (recipe("courtyard"), "courtyard"),
+    ] {
+        upload(&h, &u, &file).await;
+        let r = publish(&h, &u, &doc(shared(b"daeh built", &file))).await;
+        assert_eq!(r.status, StatusCode::BAD_REQUEST, "{}", r.error());
+        let said = r.json()["message"].as_str().unwrap().to_owned();
+        assert!(said.contains(why), "{said}");
+    }
+}
+
+#[tokio::test]
+async fn an_unlisted_map_is_found_by_its_id_only() {
+    let h = content_harness(Policy::default()).await;
+    let u = h.create("Builder").await;
+    let file = recipe("field");
+    upload(&h, &u, &file).await;
+    let m = shared(b"daeh built", &file);
+    let id = MapId::of(&m);
+    let mut d = doc(m);
+    d.unlisted = true;
+    // A member of a pack is listed with it.
+    d.staged_for = Some("fields".into());
+    assert_eq!(publish(&h, &u, &d).await.status, StatusCode::BAD_REQUEST);
+    d.staged_for = None;
+    let r = publish(&h, &u, &d).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+
+    let maps = |list: Value| list["items"].as_array().unwrap().len();
+    let events = format!("/v1/events?stream=package-{id}");
+    assert_eq!(h.get(&format!("/v1/maps/{id}")).await.status, StatusCode::OK);
+    for list in ["/v1/maps", "/v1/mod-packs", events.as_str()] {
+        assert_eq!(maps(h.get(list).await.json()), 0, "{list}");
+    }
+
+    // Its author can list it. Nobody unlists a listed map by publishing it.
+    d.unlisted = false;
+    let r = publish(&h, &u, &d).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{}", r.error());
+    d.unlisted = true;
+    assert_eq!(publish(&h, &u, &d).await.status, StatusCode::OK);
+    for list in ["/v1/maps", "/v1/mod-packs"] {
+        assert_eq!(maps(h.get(list).await.json()), 1, "{list}");
+    }
+}

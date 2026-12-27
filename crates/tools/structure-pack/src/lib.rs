@@ -19,6 +19,7 @@
 //! - [`pieces`]: a structure split into walls, floors and roofs.
 //! - [`pack`]: a structure on its own, as the pack holds it.
 //! - [`placed`]: which structures stand in a level, and where.
+//! - [`cutter`]: what cuts them again for a level that only names them.
 //! - [`sketch`]: a structure as it is shown while it is put somewhere.
 //!
 //! No face is ever made up: a structure is faces of the level, some of them
@@ -29,6 +30,7 @@ pub mod along;
 mod cap;
 pub mod close;
 pub mod collide;
+pub mod cutter;
 pub mod find;
 pub mod foot;
 mod hang;
@@ -55,6 +57,7 @@ mod fixtures;
 pub use along::{Along, Field, Thing, ThingKind, along};
 pub use close::{Closed, Hole, Patch, PatchFace, Unclosed, Was, close};
 pub use collide::{Collided, Collision, Solid, collide};
+pub use cutter::Cutter;
 pub use find::{Backdrop, Found, Proposal, Settings, choose, find, number, stand_alone};
 pub use foot::{Foot, Loose, Rim, foot};
 pub use joint::{Joint, JointKind};

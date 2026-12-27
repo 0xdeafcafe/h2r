@@ -18,9 +18,7 @@ use tags::anim_sample::NodeDefault;
 
 use crate::clip::{Body, ease_over};
 use crate::fit::near;
-use crate::ik::{
-    self, Limb, add, any_normal, arc, cross, dot, len, norm, part, scale, sub,
-};
+use crate::ik::{self, Limb, add, any_normal, arc, cross, dot, len, norm, part, scale, sub};
 use crate::skeleton::parent_of;
 use crate::turn::{IDENTITY, conj, hamilton, rotate, unit};
 use crate::worn::{Local, rekey, worn};
@@ -121,6 +119,45 @@ fn along(nodes: &[Node], rest: &[NodeDefault], bone: usize) -> [f32; 3] {
         .map(|n| rest[n].translation)
         .max_by(|a, b| len(*a).total_cmp(&len(*b)));
     far.and_then(norm).unwrap_or([1.0, 0.0, 0.0])
+}
+
+/// A joint turned further than its limit, at its furthest frame.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Past {
+    pub bone: usize,
+    pub frame: usize,
+    /// How far past, in degrees.
+    pub by: f32,
+}
+
+/// The joints the clip turns past the limits it has, each at the frame
+/// furthest past.
+pub fn past_limits(doc: &AnimDoc, body: &Body) -> Result<Vec<Past>, String> {
+    let limits = doc.limits();
+    if limits.is_empty() {
+        return Ok(Vec::new());
+    }
+    let joints = Joints {
+        nodes: doc.nodes(),
+        rest: body.rest,
+        limits,
+    };
+    let frames = worn(doc, body)?;
+    let one = |&bone: &usize| {
+        let past = |local: &Local| {
+            let turn = local.get(bone)?.0;
+            let off = unit(hamilton(conj(joints.kept(bone, turn)), turn));
+            Some(2.0 * off[3].abs().clamp(0.0, 1.0).acos().to_degrees())
+        };
+        let far = frames
+            .iter()
+            .enumerate()
+            .filter_map(|(f, l)| Some((f, past(l)?)));
+        far.max_by(|a, b| a.1.total_cmp(&b.1))
+            .filter(|(_, by)| *by > 0.5)
+            .map(|(frame, by)| Past { bone, frame, by })
+    };
+    Ok(limits.keys().filter_map(one).collect())
 }
 
 /// A body whose joints turn only so far.

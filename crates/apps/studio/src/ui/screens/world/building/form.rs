@@ -1,10 +1,10 @@
 //! The building in hand, at the right: its picture, what is done with it,
-//! what can be pulled, what else fits, what is right and wrong with it, and
-//! the buildings the map has.
+//! what can be pulled, its storeys, roof, openings and stairs, what else
+//! fits, what is right and wrong with it, and the buildings the map has.
 
 use std::sync::Arc;
 
-use building_chunks::Pulls;
+use building_chunks::{Kind, Pulls, Puts};
 use dear_imgui_rs::Ui;
 
 use super::{OFFER, facts, picture, run, told};
@@ -13,13 +13,14 @@ use crate::app::building::{Ask, COUNT, InHand, Like, Move, is_name, pulled};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::card::{Card, SMALL, SMALL_PICTURE};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::TextField;
+use crate::ui::kit::field::{Number, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::screens::world::structures::METRES;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 use crate::viewport::building_tool::Asked;
@@ -27,18 +28,24 @@ use crate::viewport::building_tool::Asked;
 /// A small card as wide as its picture is not pulled out of shape.
 const FIT_W: f32 = SMALL_PICTURE[1] * 1.6;
 const WAIT: &str = "Wait for the work that runs";
+/// Ends of a storey's height nearer than this are one, in metres.
+const STILL: f32 = 0.1;
 
 pub(super) struct Form {
     /// Which parts are open: what can be pulled, what fits, the checks, how
-    /// it was made, and the map's.
-    open: [bool; 5],
+    /// it was made, the map's, the storeys, and the openings.
+    open: [bool; 7],
     /// Looking at it from higher up.
     above: bool,
+    /// The heights of the storeys on their way to the building.
+    heights: Vec<land::Draft<f32>>,
+    /// What the list of what fits is about: another scrolls into view.
+    fits_for: Option<String>,
 }
 
 impl Default for Form {
     fn default() -> Self {
-        Self { open: [true, true, true, false, true], above: false }
+        Self { open: [true, true, true, false, true, true, true], above: false, heights: Vec::new(), fits_for: None }
     }
 }
 
@@ -85,13 +92,29 @@ impl Form {
         name(ui, cx.app);
         acts(cx);
 
-        form::band(ui, "building-parts", "Parts", "", &mut self.open[0]);
+        self.fits(cx, hand);
+        form::band(ui, "building-parts", "Ends and wings", "", &mut self.open[0]);
         if self.open[0]
             && let Some(asked) = handles(ui, hand, cx.app.building.is_busy())
         {
             run(cx.app, &asked);
         }
-        self.fits(cx, hand);
+        let mut marked = None;
+        form::band(ui, "building-storeys", "Storeys and roof", "", &mut self.open[5]);
+        if self.open[5]
+            && let Some(asked) = self.storeys(ui, hand, cx.app.building.is_busy(), &mut marked)
+        {
+            run(cx.app, &asked);
+        }
+        let holes = hand.parts.iter().filter(|p| matches!(p.kind, Kind::Opening | Kind::Stairs)).count();
+        form::band(ui, "building-openings", "Openings and stairs", &holes.to_string(), &mut self.open[6]);
+        if self.open[6] {
+            add(ui, cx.app);
+            if let Some(asked) = openings(ui, hand, cx.app.building.is_busy(), &mut marked) {
+                run(cx.app, &asked);
+            }
+        }
+        cx.studio.viewport.tools.building.marked = marked;
         let wrong = hand.checks.iter().filter(|c| !c.ok).count();
         let note = if wrong > 0 { format!("{wrong} wrong") } else { String::new() };
         form::band(ui, "building-checks", "Checks", &note, &mut self.open[2]);
@@ -128,19 +151,61 @@ impl Form {
         end_at(ui, [x, y + h + 2.0 * space::ICON]);
     }
 
+    /// A row for each storey with its height, and one for the roof.
+    fn storeys(&mut self, ui: &Ui, hand: &InHand, busy: bool, marked: &mut Option<String>) -> Option<Asked> {
+        let mut asked = None;
+        let storeys = || hand.parts.iter().filter(|p| p.kind == Kind::Storey);
+        self.heights.resize_with(storeys().count(), land::Draft::default);
+        for (part, draft) in storeys().zip(&mut self.heights) {
+            let (name, id) = (hand.called_part(part), format!("building-{}", part.id));
+            let ends = part.ends.map(|high| high * METRES);
+            let now = (part.block.high[2] - part.block.low[2]) * METRES;
+            let off = busy.then_some(WAIT).or((ends[1] - ends[0] < STILL).then_some("Nothing of it repeats on the way up"));
+            let tip = Tip::new(&name, "How high it is, from its floor to the next");
+            mark(ui, &part.id, marked, || {
+                land::property(ui, &id, tip, None, |w| {
+                    let field = format!("{id}-high");
+                    let field = Number::new(&field, tip, w).step(0.05, 1).ends(ends).unit("m").off(off);
+                    if let Some(high) = draft.show(ui, &now, |high| field.show(ui, high)) {
+                        asked = Some(Asked::Height(part.id.clone(), high / METRES));
+                    }
+                });
+            });
+        }
+        for part in hand.parts.iter().filter(|p| p.kind == Kind::Roof) {
+            let tip = Tip::new("Roof", "All that is over the wall of its last storey");
+            mark(ui, &part.id, marked, || {
+                land::property(ui, "building-roof", tip, None, |w| {
+                    if fits_button(ui, &part.id, w, busy) {
+                        asked = Some(Asked::Fits(part.id.clone()));
+                    }
+                });
+            });
+        }
+        asked
+    }
+
     /// What else fits at the handle that was asked for.
     fn fits(&mut self, cx: &mut Cx<'_, '_>, hand: &InHand) {
         let ui = cx.ui;
-        let Some(fitting) = cx.app.building.fitting() else { return };
+        let Some(fitting) = cx.app.building.fitting() else {
+            self.fits_for = None;
+            return;
+        };
         let handle = fitting.handle.clone();
+        if self.fits_for.as_ref() != Some(&handle) {
+            // It was asked for from a row further down.
+            ui.set_scroll_here_y(0.0);
+            self.fits_for = Some(handle.clone());
+        }
         let list: Vec<_> = fitting.list.iter().map(|(fit, shown)| (fit.step.says(), facts(&fit.held.judged), shown.clone())).collect();
-        let at = hand.handles.iter().find(|h| h.id == handle).map(|h| hand.called(h)).unwrap_or_default();
+        let at = hand.called_by(&handle);
         form::band(ui, "building-fits", "What fits", &at, &mut self.open[1]);
         if !self.open[1] {
             return;
         }
         if list.is_empty() {
-            land::say(ui, Level::Info, "Nothing else of this style fits there");
+            land::say(ui, Level::Info, "Nothing else of this style meets it all the way round there");
             return;
         }
         let gap = space::ICON;
@@ -255,6 +320,82 @@ fn acts(cx: &mut Cx<'_, '_>) {
     });
 }
 
+/// Asks what else fits at a handle or for a part, `w` wide.
+fn fits_button(ui: &Ui, id: &str, w: f32, busy: bool) -> bool {
+    let id = format!("building-{id}-fits");
+    let fits = Button::new(&id, "What fits", "Shows what else of the style fits here");
+    fits.width(w.max(1.0)).beside_field().off(busy.then_some(WAIT)).show(ui)
+}
+
+/// Draws the row of the part `id`, which is marked on the picture while the
+/// pointer is on it.
+fn mark(ui: &Ui, id: &str, marked: &mut Option<String>, draw: impl FnOnce()) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0];
+    draw();
+    let foot = ui.cursor_screen_pos()[1];
+    if ui.is_window_hovered() && ui.is_mouse_hovering_rect([x, y], [x + w, foot]) {
+        *marked = Some(id.to_owned());
+    }
+}
+
+/// The two that add one: the next press on a wall of the building says where.
+fn add(ui: &Ui, app: &mut App) {
+    let tool = &mut app.building;
+    let off = if tool.is_busy() {
+        Some(WAIT)
+    } else if tool.is_carried() || tool.ghost().is_none() {
+        Some("Put the building down first")
+    } else {
+        None
+    };
+    pair(ui, |w| {
+        for (puts, id, words, does) in [
+            (Puts::Opening, "building-add-opening", "Add an opening", "Then press a wall: shows the doorways and windows that go in there"),
+            (Puts::Stairs, "building-add-stairs", "Add stairs", "Then press a wall: shows the stairs and ramps that lead up there"),
+        ] {
+            let on = tool.adding() == Some(puts);
+            let (words, tone) = if on { ("Press on a wall", Tone::Primary) } else { (words, Tone::Plain) };
+            if Button::new(id, words, does).tone(tone).width(w).off(off).show(ui) {
+                tool.add_next((!on).then_some(puts));
+            }
+            if puts == Puts::Opening {
+                ui.same_line_with_spacing(0.0, space::WORD);
+            }
+        }
+    });
+}
+
+/// A row for each opening and flight: take it away, and what else fits.
+fn openings(ui: &Ui, hand: &InHand, busy: bool, marked: &mut Option<String>) -> Option<Asked> {
+    let mut asked = None;
+    for part in hand.parts.iter().filter(|p| matches!(p.kind, Kind::Opening | Kind::Stairs)) {
+        let (name, id) = (hand.called_part(part), format!("building-{}", part.id));
+        let size: [f32; 3] = std::array::from_fn(|k| (part.block.high[k] - part.block.low[k]) * METRES);
+        let wide = part.wall.map_or(size[0].max(size[1]), |wall| size[1 - wall.axis.index()]);
+        let does = format!("{wide:.1} m wide and {:.1} m high", size[2]);
+        mark(ui, &part.id, marked, || {
+            land::property(ui, &id, Tip::new(&name, &does), None, |w| {
+                let [x, y] = ui.cursor_screen_pos();
+                let close = format!("{id}-close");
+                let does = "The wall beside it goes on there, as one step of Undo";
+                let tool = Tool::new(&close, Icon::Remove, "Take it away", does).side(size::FIELD).off(busy.then_some(WAIT));
+                if tool.show(ui) {
+                    asked = Some(Asked::Close(part.id.clone()));
+                }
+                if part.kind == Kind::Opening {
+                    let by = size::FIELD + space::ICON;
+                    ui.set_cursor_screen_pos([x + by, y]);
+                    if fits_button(ui, &part.id, w - by, busy) {
+                        asked = Some(Asked::Fits(part.id.clone()));
+                    }
+                }
+            });
+        });
+    }
+    asked
+}
+
 /// A row for each handle: less, more, and what else fits.
 fn handles(ui: &Ui, hand: &InHand, busy: bool) -> Option<Asked> {
     let mut asked = None;
@@ -286,9 +427,7 @@ fn handles(ui: &Ui, hand: &InHand, busy: bool) -> Option<Asked> {
                 }
             }
             ui.set_cursor_screen_pos([from, y]);
-            let part = format!("{id}-fits");
-            let fits = Button::new(&part, "What fits", "Shows what else of the style fits here");
-            if fits.width((x + w - from).max(1.0)).beside_field().off(busy.then_some(WAIT)).show(ui) {
+            if fits_button(ui, &handle.id, x + w - from, busy) {
                 asked = Some(Asked::Fits(handle.id.clone()));
             }
         });

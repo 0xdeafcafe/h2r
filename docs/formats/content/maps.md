@@ -106,7 +106,9 @@ viewer can use the base's.
 
 A user-made map with no retail base has `[base]` naming the map it was
 derived from, if any, with `derived = true`, and the map file itself as
-its one layer.
+its one layer. One whose bytes hold what is on its maker's disc has a
+`[recipe]` (`file`, `sha256`) beside it, from which others build that layer
+([shared-recipes.md](../../apps/studio/shared-recipes.md)).
 
 ### Mode variants
 

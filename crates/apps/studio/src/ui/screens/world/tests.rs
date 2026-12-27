@@ -6,6 +6,7 @@ use scenario_edit::BlockKind;
 use scenario_edit::layers::LayerId;
 
 use super::*;
+use crate::app::game_setup::MapMode;
 use crate::app::world_tool;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::play::testing::Temp;
@@ -126,7 +127,46 @@ fn a_tool_brings_its_pane_and_the_old_tools_bring_theirs() {
         assert_eq!(app.world_tool(), WorldTool::Light);
         app.choose_level_tab(LevelTab::Playtest);
         frames(h, app, 3);
-        assert!(h.scene.find("win:pane-world-tools").is_ok());
+        assert!(h.scene.find("win:pane-world-playtest").is_ok());
+        press(h, app, "pane-world-playtest>##aside-leave");
+        assert_eq!(app.level_tab(), Some(LevelTab::Outliner));
+        assert!(h.scene.find("win:pane-world-playtest").is_err(), "Done puts the pane away");
+    });
+}
+
+#[test]
+fn a_mode_that_the_level_cannot_take_says_why_and_offers_another() {
+    world("world-mode", |h, app| {
+        for (mode, pane) in [(MapMode::Firefight, "firefight"), (MapMode::Siege, "siege")] {
+            app.choose_level_tab(mode.tab());
+            frames(h, app, 3);
+            assert!(h.scene.find(&format!("win:pane-world-{pane}")).is_ok(), "{pane}");
+            let part = if app.map_mode_blocker().is_some() { format!("{pane}-off") } else { format!("{pane}-save") };
+            assert!(h.scene.items.iter().any(|i| i.label.contains(&part)), "{part}");
+        }
+        assert!(h.scene.find("win:pane-world-firefight").is_err(), "one is in front at a time");
+    });
+}
+
+#[test]
+fn block_out_has_a_pane_while_it_is_on() {
+    world("world-blockout", |h, app| {
+        let doc = "map: yard\nbase: coagulation\ngrid: 16\nbrushes:\n  - {id: ramp, kind: ramp, shape: ramp, size: [512, 256, 128], at: [0, 0, 0]}\n";
+        app.blockout.open_in_memory("yard", blockout_build::Document::parse(doc).unwrap(), None);
+        frames(h, app, 4);
+        assert!(app.blockout.on);
+        press(h, app, "pane-world-blockout>##blockout-cut");
+        assert!(app.blockout.new_cut);
+        press(h, app, "pane-world-blockout>###blockout-shape");
+        press(h, app, "###blockout-shape-2");
+        assert_eq!(app.blockout.tool, "wall");
+        assert!(h.scene.find("pane-world-blockout>###brush-form").is_err(), "none is picked");
+        app.blockout.selected = Some("ramp".into());
+        frames(h, app, 4);
+        assert!(h.scene.find("pane-world-blockout>###brush-form").is_ok());
+        press(h, app, "pane-world-blockout>###blockout-leave");
+        assert!(!app.blockout.on);
+        assert!(h.scene.find("win:pane-world-blockout").is_err());
     });
 }
 

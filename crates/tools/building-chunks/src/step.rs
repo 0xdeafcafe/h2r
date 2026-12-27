@@ -9,6 +9,7 @@ use building_kit::geom::{Transform, Vec2, Vec3, add, dot, length, scale, sub};
 use serde::{Deserialize, Serialize};
 
 use crate::mass::{Axis, Mass, Side, far};
+use crate::patch::{Block, swap};
 use crate::source::Source;
 use crate::wing::{Place, Plots};
 use crate::{Error, Result};
@@ -21,6 +22,8 @@ const STEP: f32 = 0.25;
 const FLAT: f32 = 0.11;
 /// How near a cut or a joint two parts may be over the same ground.
 const BESIDE: f32 = 0.5;
+/// A stretch upwards shorter than this is no storey.
+const LOW: f32 = 1.0;
 
 /// One change. A place is along its axis, in units, as the building stands
 /// after the steps before.
@@ -49,6 +52,27 @@ pub enum Step {
         with: String,
         moved: Transform,
     },
+    /// What is in a block of the building is what another structure has
+    /// there once it is moved, or this one where `with` is none.
+    Swap {
+        puts: Puts,
+        block: Block,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        with: Option<String>,
+        moved: Transform,
+    },
+}
+
+/// What a [`Step::Swap`] is for.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Puts {
+    /// A doorway, a window or an arch.
+    Opening,
+    /// A flight or a ramp.
+    Stairs,
+    /// Wall, in the place of one of those.
+    Wall,
 }
 
 /// Where a step put two cuts together.
@@ -58,6 +82,8 @@ pub struct Seam {
     pub at: f32,
     /// The length of the edges there that meet no other.
     pub open: f32,
+    /// It goes round this, and not right across.
+    pub block: Option<Block>,
 }
 
 impl Step {
@@ -76,6 +102,7 @@ impl Step {
         let what = |cut: &Place, to: f32| {
             let long = (to - cut.at).abs();
             match cut.axis {
+                Axis::Z if long < LOW => format!("{long:.1} of the height of {}", of(cut)),
                 Axis::Z => format!("A storey of {long:.1} of {}", of(cut)),
                 axis => format!("{long:.1} of {} {}", of(cut), way(axis)),
             }
@@ -105,6 +132,14 @@ impl Step {
             }
             Step::Attach { with, axis, .. } => {
                 format!("{with} joined on where both are open, {}", way(*axis))
+            }
+            Step::Swap { puts, with, .. } => {
+                let of = with.as_deref().unwrap_or("its own");
+                match puts {
+                    Puts::Opening => format!("An opening of {of} put in"),
+                    Puts::Stairs => format!("Stairs of {of} put in"),
+                    Puts::Wall => "An opening or stairs taken away, the wall carried on".into(),
+                }
             }
         }
     }
@@ -298,6 +333,16 @@ pub fn apply(mass: &Mass, step: &Step, sources: &[Source]) -> Result<(Mass, Vec<
             with,
             moved,
         } => return attach(mass, &named(sources, with)?.mass.moved(moved), *axis, *at),
+        Step::Swap {
+            block, with, moved, ..
+        } => {
+            let other = match with {
+                Some(key) => &named(sources, key)?.mass,
+                None => mass,
+            };
+            let (out, seam) = swap(mass, other, block, moved);
+            return Ok((out, vec![seam]));
+        }
     };
     let seams = places
         .into_iter()
@@ -306,6 +351,7 @@ pub fn apply(mass: &Mass, step: &Step, sources: &[Source]) -> Result<(Mass, Vec<
             axis,
             at,
             open: unmet_between(&[&parts[i], &parts[i + 1]], axis, at),
+            block: None,
         })
         .collect();
     let mut parts = parts.into_iter();
@@ -338,7 +384,13 @@ fn attach(mass: &Mass, other: &Mass, axis: Axis, at: f32) -> Result<(Mass, Vec<S
     let mut out = mass.clone();
     out.add(other.clone());
     out.open = left;
-    Ok((out, vec![Seam { axis, at, open }]))
+    let seam = Seam {
+        axis,
+        at,
+        open,
+        block: None,
+    };
+    Ok((out, vec![seam]))
 }
 
 /// A move along `axis` and in the cut, after `turn`.

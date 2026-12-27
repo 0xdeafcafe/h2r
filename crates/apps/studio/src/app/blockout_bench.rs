@@ -1,7 +1,7 @@
 //! The brush's bench (docs/apps/studio/blockout.md, "The block-out tools"):
 //! `brush:<map>/<id>`, the node a picked brush opens in the Bench. What it
 //! shows and sets is here as plain functions of the document, so the
-//! drawing (`ui/frame/brush_lens.rs`) holds none of it: the form (solid or
+//! drawing (`ui/screens/world/blockout.rs`) holds none of it: the form (solid or
 //! cut), the material, the size on the grid and the gauges' verdicts.
 //!
 //! A pick in the World or the Outline (`Blockout::selected`) is a hop to the

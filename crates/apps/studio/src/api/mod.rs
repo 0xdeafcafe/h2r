@@ -204,7 +204,10 @@ mod view;
 pub(crate) use view::preview_picture;
 mod voice;
 mod voice_clone;
+#[cfg(test)]
+pub(crate) use voice_clone::test_setup as test_voices;
 mod voice_newline;
+mod voice_screen;
 mod voice_inventory;
 mod nodes;
 mod chain;

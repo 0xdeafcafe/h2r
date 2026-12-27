@@ -19,6 +19,7 @@ use level_objects::host::{
     HostObjects, HostPlacement, HostSky, HostStage, ObjectLight, SkyConstants, floor_light,
     sampled_light,
 };
+use level_objects::plants::PlantConstants;
 use map::{MapReader, TagId};
 use native_render::decal_material::OFFSET_CONSTANT_ADDRESS;
 use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
@@ -41,8 +42,8 @@ pub type Light = ([f32; 3], [f32; 3]);
 /// What the executable says of the objects and the sky.
 #[derive(Clone)]
 pub struct Tables {
-    palettes: StagePalettes,
-    formats: Option<StreamFormats>,
+    pub(crate) palettes: StagePalettes,
+    pub(crate) formats: Option<StreamFormats>,
     defaults: Option<frame_scene::Defaults>,
     constants: Result<SkyConstants, String>,
     /// The screen fog's constants.
@@ -50,6 +51,8 @@ pub struct Tables {
     /// How far a decal is lifted off its surface
     /// (`decal_material::OFFSET_CONSTANT_ADDRESS`).
     pub decal_offset: Result<u32, String>,
+    /// The constants a decorator is drawn with.
+    pub plants: Result<PlantConstants, String>,
 }
 
 impl Tables {
@@ -66,6 +69,7 @@ impl Tables {
             constants: native_view::sky_constants(xbe),
             fog: scene_extract::fog_screen::Image::read(file).map(Arc::new),
             decal_offset: offset,
+            plants: PlantConstants::read(|va, len| xbe.bytes_at(va, len).ok().map(<[u8]>::to_vec)),
         }
     }
 
@@ -79,6 +83,7 @@ impl Tables {
             constants: Err(format!("the executable: {why}")),
             fog: Err(format!("the executable: {why}")),
             decal_offset: Err(format!("the executable: {why}")),
+            plants: Err(format!("the executable: {why}")),
         }
     }
 }

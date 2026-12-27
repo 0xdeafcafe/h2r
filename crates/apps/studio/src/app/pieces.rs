@@ -424,7 +424,7 @@ impl App {
             let (draft, out) = (dir.join("flat-now.png"), dir.join("flat-difference.png"));
             let written = match front {
                 Front::Hud(_) => self.hud.shot().map(|s| s.picture.canvas.write_png(&draft)),
-                _ => self.ui_screens.shot().map(|s| s.canvas.write_png(&draft)),
+                _ => self.ui_screens.shot().map(|s| s.canvas.write_png(&draft).map_err(Into::into)),
             };
             written.ok_or("it is not drawn")?.map_err(|e| format!("{e:#}"))?;
             params["draft"] = json!(draft);

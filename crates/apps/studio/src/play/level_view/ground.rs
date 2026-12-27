@@ -19,13 +19,17 @@ pub(super) struct Laid {
 
 impl Laid {
     /// What the process lacks of the sheet, all of it when it has none.
-    /// None when it lacks nothing or the sheet is being made; `there` is
-    /// whether the process has one.
+    /// None when it lacks nothing or the sheet is being made, and none to a
+    /// process that has no sheet while the level it reads was built with
+    /// this one; `there` is whether the process has one.
     pub(super) fn of(terrain: &mut TerrainTool, there: &mut bool) -> Option<Self> {
         if terrain.opening().is_some() {
             return None;
         }
         let changed = std::mem::take(&mut terrain.undrawn);
+        if !*there && terrain.as_built() {
+            return None;
+        }
         let had = std::mem::replace(there, terrain.sheet().is_some());
         let Some(sheet) = terrain.sheet() else { return had.then(Self::default) };
         if had && changed.is_empty() {
@@ -109,6 +113,24 @@ mod tests {
         let some = Laid::of(&mut terrain, &mut there).unwrap();
         assert_eq!(some.blocks.keys().collect::<Vec<_>>(), [&[0, 2]]);
         assert_eq!(some.cells.len(), 20);
+    }
+
+    /// The built ground is drawn as it was built until it is changed here,
+    /// and from then on the sheet is, also once a change is taken back.
+    #[test]
+    fn a_ground_as_it_was_built_is_not_sent() {
+        let mut terrain = TerrainTool::default();
+        let mut there = false;
+        sheet(&mut terrain, [0, 0], [2, 1]);
+        terrain.build_for_test();
+        assert!(Laid::of(&mut terrain, &mut there).is_none() && !there);
+        let built = terrain.sheet().unwrap().recipe().clone();
+        sheet(&mut terrain, [0, 0], [3, 1]);
+        let changed = Laid::of(&mut terrain, &mut there).unwrap();
+        assert_eq!((changed.blocks.len(), there), (3, true), "every block of it");
+        terrain.lay_for_test(built);
+        assert!(terrain.as_built());
+        assert_eq!(Laid::of(&mut terrain, &mut there).unwrap().cells.len(), 2);
     }
 
     #[test]

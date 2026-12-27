@@ -922,7 +922,8 @@ pub fn build(map: &mut NativeMap, library: &ShaderLibrary) -> Result<Placed, Str
         let mut structure = || {
             let address = map.tag(bsp).map_err(text)?.location;
             let address = address.ok_or("it has no payload")?.address;
-            let bytes = map.read_tag_bytes(bsp).map_err(text)?;
+            // With the rows an editor's save moved out of the structure.
+            let bytes = tags::decal_rows::read_structure(map, bsp).map_err(text)?;
             let (mut shots, clusters, without) = shots(&bytes, address, &palette)?;
             unnamed += without;
             shots

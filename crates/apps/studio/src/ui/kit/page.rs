@@ -34,6 +34,7 @@ use crate::ui::controls::popup_anchor;
 mod boards;
 mod bytes;
 pub(super) mod cells;
+mod choices;
 mod start;
 
 /// The page's parts, in the order of its tabs.
@@ -726,6 +727,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
         let (time, words, ink) = log[n];
         lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
     });
+    ui.dummy([1.0, space::EDGE]);
+    choices::draw(ui);
     ui.dummy([1.0, space::EDGE]);
     cells::draw(ui, &mut s.cells);
     ui.dummy([1.0, space::EDGE]);

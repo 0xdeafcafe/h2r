@@ -221,7 +221,7 @@ mod tests {
         for (_, word) in ADDS {
             let kind = new(word);
             let at = place(&sky.layers, &kind);
-            sky.apply(Op::PutLayer { layer: Layer::new(sky.new_id(word), kind), at: Some(at) }).unwrap();
+            sky.apply(&Op::PutLayer { layer: Layer::new(sky.new_id(word), kind), at: Some(at) }).unwrap();
         }
         let names: Vec<&str> = sky.layers.iter().map(|l| l.id.as_str()).collect();
         assert_eq!(names, ["stars-1", "moon-1", "planet-1", "ring-1", "clouds-1", "hills-1"]);

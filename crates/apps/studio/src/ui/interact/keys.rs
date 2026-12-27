@@ -67,6 +67,7 @@ pub(crate) fn key_of(name: &str) -> Option<Key> {
         "F12" => Key::F12,
         "/" => Key::Slash,
         "." => Key::Period,
+        "," => Key::Comma,
         "[" => Key::LeftBracket,
         "]" => Key::RightBracket,
         "=" => Key::Equal,

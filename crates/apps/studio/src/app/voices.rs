@@ -3,7 +3,8 @@
 //! decoder), the clone's install, transcription and training as background
 //! jobs over the sidecar, and the state the voice document and the agent
 //! API's `voice.characters`, `voice.dataset.*` and `voice.clone.*` share.
-//! A voice is a document (`Doc::Voice`): [`App::open_voice`].
+//! A voice is a document (`Doc::Voice`), which the Voice screen shows:
+//! [`App::open_voice`].
 //! Saying a line is `App::voice_say` with `Engine::Clone`
 //! (`app::announcer`). docs/apps/studio/voice-cloning.md.
 //!
@@ -55,9 +56,9 @@ struct Shared {
     stop: Option<crate::voice::sidecar::Stopper>,
 }
 
-/// What a job reports beside its count: the training view's feed
-/// (`ui/voices/training.rs`). Each is a real event of the job, stamped
-/// when it came.
+/// What a job reports beside its count, for the steps of Set up
+/// (`app::voice_setup`). Each is a real event of the job, stamped when it
+/// came.
 #[derive(Clone, Debug, Default)]
 pub struct Feed {
     /// A transcription's clips as the Whisper wrote them out, newest last.
@@ -76,6 +77,8 @@ pub struct Feed {
 #[derive(Clone, Debug)]
 pub struct Heard {
     pub at: Instant,
+    /// The clip: its sound's name.
+    pub name: String,
     /// What the Whisper heard; `None` when it heard nothing.
     pub text: Option<String>,
     pub duration_ms: u64,
@@ -301,8 +304,8 @@ pub enum Pane {
 /// `<data root>/voices`; the announcer's has nothing to set up here.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VoiceStatus {
-    pub id: &'static str,
-    pub name: &'static str,
+    pub id: String,
+    pub name: String,
     /// The dataset is built.
     pub built: bool,
     /// Minutes of speech with text.
@@ -369,18 +372,25 @@ pub struct Voices {
     pub lines: Option<Arc<Mutex<dyn LineSource + Send>>>,
     jobs: Vec<Job>,
     next_job: u64,
-    /// The lines of the Voices window's batch ([`super::voice_batch`]).
+    /// The lines of the batch ([`super::voice_batch`]).
     pub batch: super::voice_batch::Batch,
     /// The voice the voice document shows (`Doc::Voice`): a character id
     /// or [`ANNOUNCER`]. `None` while no voice is open.
     pub doc: Option<String>,
-    pub(crate) announcer_save: Option<(PathBuf, String)>,
-    /// The pane of that document.
+    /// Whether that document shows its lines or its steps.
     pub pane: Pane,
     /// The new lines being made, and the voices' one-time setups.
     pub new_lines: super::new_line::NewLines,
     /// The read-only inventory of the sources (`voice.inventory`).
     pub inventory: super::voice_inventory::Inventories,
+    /// The lines the voices made.
+    pub made: super::voice_made::MadeLines,
+    /// The real lines of the shown level.
+    pub level: super::voice_lines::Level,
+    /// What the Voice screen shows of a voice.
+    pub view: super::voice_lines::View,
+    /// How the voices stand, as last looked at.
+    pub(super) facts: super::voice_setup::FactsKept,
 }
 
 impl Default for Voices {
@@ -410,10 +420,13 @@ impl Voices {
             next_job: 1,
             batch: Default::default(),
             doc: None,
-            announcer_save: None,
             pane: Pane::default(),
             new_lines: Default::default(),
             inventory: Default::default(),
+            made: Default::default(),
+            level: Default::default(),
+            view: Default::default(),
+            facts: Default::default(),
         }
     }
 
@@ -427,6 +440,9 @@ impl Voices {
             batch: std::mem::take(&mut self.batch),
             new_lines: std::mem::take(&mut self.new_lines),
             inventory: std::mem::take(&mut self.inventory),
+            made: std::mem::take(&mut self.made),
+            level: std::mem::take(&mut self.level),
+            view: std::mem::take(&mut self.view),
             ..Voices::with_launcher(launcher)
         };
         self.clone.backend = backend;
@@ -566,7 +582,35 @@ impl Voices {
         true
     }
 
-    /// Job `id` as the training view reads it.
+    /// The job that runs, with whose it is.
+    pub(super) fn running_job(&self) -> Option<(Option<String>, JobView)> {
+        self.busy().map(|j| (j.character.clone(), j.view()))
+    }
+
+    /// Stops the job that runs ([`Voices::cancel_job`]).
+    pub(super) fn stop_running(&mut self) -> bool {
+        let id = self.busy().map(|j| j.id);
+        id.is_some_and(|id| self.cancel_job(id))
+    }
+
+    /// Why each kind of `voice`'s jobs failed, where the last one did.
+    pub(super) fn failures(&self, voice: &str) -> Vec<(&'static str, String)> {
+        let mut last: BTreeMap<&'static str, &Job> = BTreeMap::new();
+        for j in self.jobs.iter().filter(|j| j.character.as_deref() == Some(voice)) {
+            last.insert(j.kind, j);
+        }
+        last.into_iter()
+            .filter_map(|(kind, j)| {
+                let s = j.shared.lock().ok()?;
+                match &s.outcome {
+                    Some(Err(why)) if j.state(&s) == "failed" => Some((kind, why.clone())),
+                    _ => None,
+                }
+            })
+            .collect()
+    }
+
+    /// Job `id` as the steps of a voice read it.
     pub fn job_view(&self, id: u64) -> Option<JobView> {
         self.job(id).map(Job::view)
     }
@@ -897,7 +941,7 @@ impl App {
     /// Starts a new line for the game sound `tag`: the batch gets a row
     /// whose target is it, said by the voice its path maps to, unless a
     /// row already targets it (one row per sound, however often this is
-    /// asked). The sound document's Lines pane shows it. The row's id.
+    /// asked). The row's id.
     pub fn sound_new_line(&mut self, tag: &str) -> u64 {
         let voice = super::links::voice_of(tag);
         let batch = &mut self.voices.batch;
@@ -926,21 +970,21 @@ impl App {
     pub fn voice_status(&self, id: &str) -> Option<VoiceStatus> {
         if id == ANNOUNCER {
             return Some(VoiceStatus {
-                id: ANNOUNCER,
-                name: "Announcer",
+                id: ANNOUNCER.to_owned(),
+                name: "Announcer".to_owned(),
                 built: true,
                 minutes: 0.0,
                 pending: 0,
                 tuned: false,
             });
         }
-        let c = dataset::character(id)?;
-        let dir = self.voices_dir().join(c.id);
+        let name = self.voice_name(id)?;
+        let dir = self.voices_dir().join(id);
         let lines = dataset::read_manifest(&dir.join(dataset::MANIFEST)).ok();
         let s = lines.as_deref().map(dataset::summarize);
         Some(VoiceStatus {
-            id: c.id,
-            name: c.name,
+            id: id.to_owned(),
+            name,
             built: lines.is_some(),
             minutes: s.as_ref().map_or(0.0, |s| s.minutes()),
             pending: s.as_ref().map_or(0, |s| s.pending_asr),
@@ -948,13 +992,15 @@ impl App {
         })
     }
 
-    /// Every voice: each character of the table, then the announcer.
+    /// Every voice: each character of the table, then the announcer, then
+    /// the user's own.
     pub fn voice_statuses(&self) -> Vec<VoiceStatus> {
         CHARACTERS
             .iter()
-            .map(|c| c.id)
-            .chain([ANNOUNCER])
-            .filter_map(|id| self.voice_status(id))
+            .map(|c| c.id.to_owned())
+            .chain([ANNOUNCER.to_owned()])
+            .chain(self.own_voices())
+            .filter_map(|id| self.voice_status(&id))
             .collect()
     }
 
@@ -1017,6 +1063,13 @@ impl App {
         };
         if self.voices.doc.as_deref() != Some(id) {
             self.voices.pane = if status.needs_setup() { Pane::Setup } else { Pane::Lines };
+            self.voices.view = Default::default();
+            // Its own line is the open one: the last that was started.
+            let nl = &mut self.voices.new_lines;
+            let own = |d: &&super::new_line::Draft| d.character.as_deref() == Some(id);
+            if nl.open.and_then(|n| nl.draft(n)).filter(|d| own(d)).is_none() {
+                nl.open = nl.drafts.iter().rev().find(own).map(|d| d.id);
+            }
         }
         if !status.is_announcer() {
             self.voices.batch.default_character = id.to_owned();
@@ -1025,26 +1078,9 @@ impl App {
         self.open_doc(Doc::Voice);
     }
 
-    /// The rules for `character`: the given paths, else the table's.
-    fn voice_rules(character: &str, paths: Option<&[String]>) -> Result<Rules, VoiceError> {
-        dataset::check_id(character)?;
-        match (paths, dataset::character(character)) {
-            (Some(p), _) if !p.is_empty() => Ok(Rules::paths(p)),
-            (_, Some(c)) => Ok(Rules::of(c)),
-            _ => Err(VoiceError::Invalid(format!(
-                "character: {character:?} is not one ick knows ({}); pass paths to name its tags",
-                CHARACTERS
-                    .iter()
-                    .map(|c| c.id)
-                    .collect::<Vec<_>>()
-                    .join(", ")
-            ))),
-        }
-    }
-
     /// Runs `f` over the dataset source: the tests' invented maps, else
     /// the source's maps through the Tags tool.
-    fn with_lines<T>(&mut self, f: impl FnOnce(&mut dyn LineSource) -> T) -> T {
+    pub(super) fn with_lines<T>(&mut self, f: impl FnOnce(&mut dyn LineSource) -> T) -> T {
         if let Some(l) = self.voices.lines.clone() {
             let mut l = l.lock().expect("the line source");
             return f(&mut *l);
@@ -1122,7 +1158,7 @@ impl App {
     /// Builds `p.character`'s dataset, and starts transcribing its clips
     /// without a subtitle when `p.asr`.
     pub fn voice_dataset_build(&mut self, p: BuildParams) -> Result<Value, VoiceError> {
-        let rules = App::voice_rules(&p.character, p.paths.as_deref())?;
+        let rules = self.voice_rules(&p.character, p.paths.as_deref())?;
         if let Some(j) = self.voices.busy() {
             return Err(VoiceError::Busy(format!(
                 "job {} ({}) is still running: build when it is done",
@@ -1169,8 +1205,9 @@ impl App {
     /// progress the maps read of all and the clips kept, cancelled between
     /// maps. `None` when there is no source to read on a worker (a lone
     /// open scenario): [`App::voice_dataset_build`] reads it here instead.
-    pub(crate) fn start_dataset(&mut self, character: &str) -> Result<Option<u64>, VoiceError> {
-        let rules = App::voice_rules(character, None)?;
+    /// `maps` are the maps read; every one when `None`.
+    pub(crate) fn start_dataset(&mut self, character: &str, maps: Option<Vec<String>>) -> Result<Option<u64>, VoiceError> {
+        let rules = self.voice_rules(character, None)?;
         let dir = self.voices_dir().join(character);
         let fake = self.voices.lines.clone();
         let locator = match (&fake, self.source.as_ref()) {
@@ -1184,7 +1221,7 @@ impl App {
         let c = character.to_owned();
         self.voices
             .start("dataset", Some(character), move |on, ctl| {
-                let opts = Options::default();
+                let opts = Options { maps, ..Options::default() };
                 let report = match (fake, locator) {
                     (Some(l), _) => {
                         let mut l = l.lock().map_err(|_| VoiceError::Io("the line source".into()))?;
@@ -1224,6 +1261,7 @@ impl App {
 
     /// Starts the job that transcribes `character`'s clips with no text.
     pub(crate) fn start_asr(&mut self, character: &str) -> Result<u64, VoiceError> {
+        let language = self.voice_language(character);
         let l = self.voices.launcher.clone();
         let b = self.voices.backend();
         let manifest = self.voices_dir().join(character).join(dataset::MANIFEST);
@@ -1248,7 +1286,7 @@ impl App {
                 let done = (n * ASR_BATCH) as u64;
                 let r = side.call(
                     "transcribe",
-                    json!({"files": files, "language": "en"}),
+                    json!({"files": files, "language": language}),
                     &mut |p| {
                         on(&Progress {
                             stage: "transcribe".into(),
@@ -1280,6 +1318,7 @@ impl App {
                     }
                     ctl.heard(Heard {
                         at: Instant::now(),
+                        name: dataset::leaf(&lines[i].source_tag).to_owned(),
                         text: lines[i].text.clone(),
                         duration_ms: lines[i].duration_ms,
                         envelope: envelope_of(&lines[i].path),

@@ -329,6 +329,9 @@ pub struct NativeLoad {
     /// It is drawn by its base maps and pages alone
     /// ([`sketch::Shape::sketch`]).
     sketch: bool,
+    /// Each material's shader, by its tag path; none for a load built from
+    /// images.
+    names: Arc<[String]>,
 }
 
 /// The light on a level's floors ([`NativeLoad::level_light`]), kept
@@ -480,7 +483,7 @@ impl NativeLoad {
         decoded: &sketch::Decoded,
     ) -> Self {
         let game_pages = shape.game_pages();
-        let sketch::Shape { index, loaded, pages, base: mut base_bitmaps, .. } = shape;
+        let sketch::Shape { index, loaded, pages, base: mut base_bitmaps, names, .. } = shape;
         let mut base = HashMap::new();
         base_bitmaps.retain(|&m, &mut bitmap| {
             let image = decoded.base.get(&bitmap).cloned().or_else(|| load::decode_first(map, files, bitmap));
@@ -527,6 +530,7 @@ impl NativeLoad {
         out.checksum = Some(loaded.checksum);
         out.index = Some(index);
         out.lightmap_error = loaded.lightmap_error;
+        out.names = names;
         out
     }
 
@@ -586,6 +590,7 @@ impl NativeLoad {
             checksum: None,
             index: None,
             sketch: false,
+            names: Arc::default(),
         }
     }
 
@@ -1170,6 +1175,35 @@ pub struct NativeWorld {
     /// models ([`Self::set_casters`]): the game's world's sun frame casts
     /// them under Dynamic.
     casters: (u64, Vec<frame_scene::NearbyCaster>),
+    /// Each material's shader, by its tag path.
+    names: Arc<[String]>,
+    /// The clusters some of whose parts are left out, each with where its
+    /// vertices were ([`Self::leave_out`]); `None` with nothing left out.
+    folded: Option<Vec<(Owner, Vec<[f32; 3]>)>>,
+}
+
+/// Where the vertices of cluster `owner` go so that its parts of a material
+/// `gone` takes cover nothing: all of theirs to one point, but those another
+/// part has too. With where they are; `None` when it has no such part.
+fn folded(world: &World, owner: Owner, gone: &dyn Fn(u16) -> bool) -> Option<[Vec<[f32; 3]>; 2]> {
+    let run = world.section(owner)?;
+    let first = run.first_vertex as usize;
+    let were: Vec<[f32; 3]> = world.vertices.get(first..first + run.vertex_count as usize)?.iter().map(|v| v.position).collect();
+    let (mut goes, mut stays) = (vec![false; were.len()], vec![false; were.len()]);
+    let opaque = world.draws.iter().map(|d| (d.owner, d.material, d.first_index, d.index_count));
+    let blended = world.transparents.iter().map(|d| (d.owner, d.material, d.first_index, d.index_count));
+    for (_, material, from, count) in opaque.chain(blended).filter(|d| d.0 == owner) {
+        // A shader level draws its material's own parts.
+        let base = native_render::world::material_level(material).map_or(material, |(base, _)| base);
+        let of = if gone(base) { &mut goes } else { &mut stays };
+        for &i in world.indices.get(from as usize..(from + count) as usize)? {
+            *of.get_mut((i as usize).checked_sub(first)?)? = true;
+        }
+    }
+    let alone = |i: &usize| goes[*i] && !stays[*i];
+    let point = were[(0..were.len()).find(alone)?];
+    let now = were.iter().enumerate().map(|(i, p)| if alone(&i) { point } else { *p }).collect();
+    Some([were, now])
 }
 
 /// Each part's bounds centre, the layered draws' and the transparents',
@@ -1388,6 +1422,8 @@ impl NativeWorld {
             game_parts,
             sketch: load.sketch,
             casters: (0, Vec::new()),
+            names: Arc::clone(&load.names),
+            folded: None,
         }
     }
 
@@ -1420,6 +1456,8 @@ impl NativeWorld {
             game_parts: Some(game.parts.clone()),
             sketch: false,
             casters: (0, Vec::new()),
+            names: Arc::default(),
+            folded: None,
         }
     }
 
@@ -1510,6 +1548,33 @@ impl NativeWorld {
         uvs: Option<&[[f32; 2]]>,
     ) -> bool {
         self.gpu.set_section_vertices(queue, owner, positions, normals, uvs)
+    }
+
+    /// With `out`, the clusters' parts whose shader `with` takes by its tag
+    /// path are drawn no more, in any look, and without it they are again.
+    /// Costs nothing when they are so already.
+    pub fn leave_out(&mut self, queue: &wgpu::Queue, with: &dyn Fn(&str) -> bool, out: bool) {
+        if out == self.folded.is_some() {
+            return;
+        }
+        if let Some(were) = self.folded.take() {
+            for (owner, positions) in were {
+                self.gpu.set_section_vertices(queue, owner, &positions, None, None);
+            }
+            return;
+        }
+        let mut held = Vec::new();
+        if self.names.iter().any(|name| with(name)) {
+            let gone = |material: u16| self.names.get(usize::from(material)).is_some_and(|name| with(name));
+            let world = self.gpu.world();
+            let clusters = world.sections.iter().map(|s| s.owner).filter(|o| matches!(o, Owner::Cluster(_)));
+            let all: Vec<_> = clusters.filter_map(|o| Some((o, folded(world, o, &gone)?))).collect();
+            for (owner, [were, now]) in all {
+                self.gpu.set_section_vertices(queue, owner, &now, None, None);
+                held.push((owner, were));
+            }
+        }
+        self.folded = Some(held);
     }
 
     /// Whether this world drew a section for `owner`.
