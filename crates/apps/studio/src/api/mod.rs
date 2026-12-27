@@ -137,6 +137,7 @@ mod skybox_place;
 mod skybox_view;
 mod terrain;
 pub(crate) mod tools;
+pub(crate) use tools::bring;
 mod water;
 mod inspect;
 mod world_pick;
@@ -769,7 +770,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::PROBLEMS_LIST,
         "The Problems panel's list, read again: every source or one. `check` is check.run's models and sounds, `ui` is ui.check, `hud` is hud.check and the HUD kit's, `package` is the manifest checks over the packages under <data>/packages/, `build` is what the game's package set refuses to load and background job diagnostics (area jobs); the open script's diagnostics are `check` rows of area `scripts`, with their `line` and `col`. `asset` (an asset id) keeps the rows about that asset, as the count on the header's Check is. For a package item it refreshes package checks and open-script diagnostics. Worst first; each row names what opens it (`asset`: a tag, a package or an item; `field`; or the `tool` that holds a screen or a HUD). A check that cannot run is under `skipped`",
-        r#"{"source?":"check|ui|hud|package|build|ground","asset?":"string"}"#,
+        r#"{"source?":"check|ui|hud|package|build|ground|xbox","asset?":"string"}"#,
         r#"{"problems":"[{source,area,code,severity,message,target,path?,asset?,field?,tool?,line?,col?}]","counts":"{error,warning,note,total,by_source:{source:integer}}","ran":"[{source,check,findings}]","skipped":"[{source,check,why}]"}"#,
         r#"{"source":"package"}"#,
     ),
@@ -1564,9 +1565,51 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::TOOLS_CALL,
         "Run one of the tools of tools.list. It is an assistant's call whoever makes it: what is the owner's (verdicts, publishing, what may cost money, saving over a file, deleting) is refused and says which button is theirs. `text` is what the AI reads; what was read from a level, a package or a file is in it between <studio-data> and </studio-data>, and in `data`. A tool that could not do it answers `failed` with why. `refused` is for whoever shows it: `why` is verdict, publishing, paid, saving_over, deleting, window or edit. `conversation` is the one of Studio's own assistant, and its edits are put down to it. In the window a picture of it is answered once the next frame is drawn",
-        r#"{"name":"context|find|read|change|picture|check|simulate|history|help|call","arguments?":"object (as the tool's input_schema)","conversation?":"string"}"#,
+        r#"{"name":"context|find|read|change|picture|check|simulate|history|help|call","arguments?":"object (as the tool's input_schema)","conversation?":"string","set?":"object (history, do offer: copy.set's set)"}"#,
         r#"{"text":"string","data":"any","next?":"[string]","picture?":"{path,width,height}","refused?":"{why,words,owner?:{method,params,words,where}}","failed?":"boolean"}"#,
         r#"{"name":"context"}"#,
+    ),
+    def(
+        m::COPY_SETTING,
+        "Whether assistants work in the open level (live) or in a copy of it whose edits come back as one change set for the owner to accept (copy). `works_in` changes it, which is the owner's to do: Tools > Settings has the same switch",
+        r#"{"works_in?":"live|copy"}"#,
+        r#"{"works_in":"live|copy"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_START,
+        "Write a copy of the open level for an assistant to work in: the level as it is now, unsaved edits and all, the package saves go to and its drafted texts, in a folder of its own. Nothing here changes or counts as saved. Answers `works_in` live with why when there is no copy to make: the setting is live, no level is open, or the owner asked for an edit where they see it. h2studio mcp calls this and opens the copy in a Studio with no window",
+        "{}",
+        r#"{"works_in":"live|copy","why?":"string","id?":"string","dir?":"string","data?":"string (its --data)","shared?":"string|null (its --disc)","level?":"string"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_OPEN,
+        "Open the copy copy.start wrote in `dir`. REFUSED in a Studio with a window or with unsaved edits. What the tool `change` does from then on is the copy's change set",
+        r#"{"dir":"string"}"#,
+        r#"{"id":"string","level":"string"}"#,
+        r#"{"dir":"$OUT/copy"}"#,
+    ),
+    def(
+        m::COPY_SET,
+        "The change set of the copy this Studio holds: every edit `change` made and Undo has not taken back, each with what it was made over. `left_out` counts the steps made another way, which a set does not hold. REFUSED in a Studio that holds no copy",
+        "{}",
+        r#"{"edits":"integer","left_out":"integer","set":"object (tools.call's set)"}"#,
+        "{}",
+    ),
+    def(
+        m::COPY_READ,
+        "A change set that was offered (the history tool, do offer) and how each edit of it stands against the open level: fits, same (the level says that already), clash (the owner has changed that field since, to `owners`), moved (the list it is in has changed) or refused, both with why. Accept makes the ones that fit and the clashes the owner took",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","title":"string","level":"string","package":"string","review":"integer|null","state":"pending|accepted|changes_asked|discarded","comment":"string|null","edits":"integer","left_out":"integer","summary?":"string","rows?":"[{row,id,path,was,now,stands,do?,owners?,why?,take?}]","not_compared?":"string"}"#,
+        r#"{"id":"example"}"#,
+    ),
+    def(
+        m::COPY_TAKE,
+        "The owner's choice on edit `row` of a change set they have changed the same field of: `take` true puts the change over theirs at Accept, false keeps theirs. An assistant is refused it",
+        r#"{"id":"string","row":"integer","take":"boolean"}"#,
+        r#"{"id":"string","summary?":"string","rows?":"[as copy.read]","state":"string"}"#,
+        r#"{"id":"example","row":0,"take":true}"#,
     ),
 ];
 
@@ -1651,6 +1694,8 @@ pub struct Api {
     lent: Option<crate::play::Play>,
     /// The changes the tools made that Undo still has ([`tools`]).
     made: tools::Made,
+    /// The copy of the owner's level this Studio holds for an assistant.
+    copy: Option<tools::copy::Copy>,
     /// This window's agent session grants and journal, shared with its
     /// agent listener ([`scope`]).
     grants: std::sync::Arc<scope::Grants>,
@@ -1686,6 +1731,7 @@ impl Api {
             held: Default::default(),
             lent: None,
             made: Default::default(),
+            copy: None,
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
         };
@@ -1834,6 +1880,7 @@ impl Api {
             "session" => self.session(app, method, &p),
             "get_started" => get_started(app, method, &p),
             "tools" => tools::call(self, app, method, &p),
+            "copy" => tools::copy::call(self, app, method, &p),
             "guide" => guide::call(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),

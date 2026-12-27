@@ -175,7 +175,7 @@ fn a_screen_picked_keeps_its_playback_on_one_row() {
         let mut app = campaigns(&t);
         snap(h, &mut app, found, "campaign-playback");
         let mut row = None;
-        for id in ["##ui-play", "###ui-way-0", "###ui-way-1", "##ui-round", "###ui-speed"] {
+        for id in ["##ui-play", "##ui-rest", "###ui-moment", "##ui-round", "###ui-speed"] {
             let Ok((r, _)) = h.scene.find(id) else {
                 found.0.push(format!("missing {id}"));
                 continue;

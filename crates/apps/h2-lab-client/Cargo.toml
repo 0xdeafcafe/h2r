@@ -1,0 +1,54 @@
+[package]
+name = "h2-lab-client"
+description = "The driver's side of the lab: finds a host, pairs with it, sends it jobs and relays a game's session (docs/apps/cli/lab.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish = false
+
+# Builds on Windows, macOS and Linux: whatever needs Unix belongs to the host,
+# `h2-lab`, which uses this crate for the protocol both ends speak.
+[dependencies]
+# The one help format (docs/apps/cli/help.md).
+cli-help = { path = "../cli-help" }
+anyhow.workspace = true
+# The window title of a lab job's game.
+cli-common = { path = "../cli-common" }
+# Play sessions' summary (`cmd::play_session`).
+cmd = { path = "../cmd", default-features = false }
+# Which method an `h2 agent` call makes (`cmd_dev::agent_cmd`).
+cmd-dev = { path = "../cmd-dev" }
+# The driver's paired hosts live in the config directory.
+host-dirs.workspace = true
+mem-watch.workspace = true
+# The mark on files built from a disc, which no sync sends.
+content.workspace = true
+# The local socket and the cache directory it is in.
+agent-proto = { path = "../../extensions/agent-proto" }
+# The vr.* method names (src/proto.rs).
+agent-proto-vr = { path = "../../extensions/agent-proto-vr" }
+live-proto.workspace = true
+# Sim runs and their cache (`h2 lab sim`).
+bots = { path = "../../live/bots" }
+sim-bench = { path = "../../live/sim-bench" }
+serde.workspace = true
+serde_json.workspace = true
+toml.workspace = true
+# Paired connections (TLS 1.3 and HMAC).
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Storage_FileSystem",
+] }
+
+[lints]
+workspace = true

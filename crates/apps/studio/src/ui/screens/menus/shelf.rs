@@ -8,9 +8,8 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, MouseButton, TextureId};
 
 use super::pictures::{Pictures, Small};
-use super::play::Play;
 use super::preview::say_words;
-use super::{Rows, full_name, no_disc};
+use super::{Rows, full_name, no_disc, walk};
 use crate::app::Action;
 use crate::app::map_pack::Picture;
 use crate::app::menus::MenusAction;
@@ -45,7 +44,6 @@ const GAP: f32 = space::WORD;
 #[derive(Default)]
 pub(super) struct Shelf {
     pub view: View,
-    pub play: Play,
     /// The page of the HUDs was come to with none of them picked: they have it
     /// to themselves until one is.
     hud_list: bool,
@@ -81,7 +79,6 @@ impl Shelf {
         }
         (self.alone, self.picks) = (alone, cx.app.menus.picks);
         if front != self.seen {
-            self.play.rest();
             self.view.fit();
             self.reveal = true;
             self.seen = front;
@@ -129,15 +126,17 @@ impl Shelf {
         end_at(cx.ui, [x, y + room[1]]);
     }
 
-    /// The one picked, and what moves it.
+    /// The one that is open, at the moment it is at: its pieces are taken
+    /// hold of at rest.
+    pub(super) fn moment(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
+        self.hero(cx, front, &[]);
+    }
+
+    /// The one picked.
     fn hero(&mut self, cx: &mut Cx<'_, '_>, front: &Front, others: &[Front]) {
         let (ui, room) = (cx.ui, cx.room);
         let corner = ui.cursor_screen_pos();
-        self.play.advance(ui.io().delta_time());
-        if self.play.playing {
-            crate::perf::keep_drawing("ui-screen");
-        }
-        let ours = matches!(front, Front::Ours(_));
+        let walks = cx.app.menus.walk.on;
         self.step = front.is_menu().then(|| {
             cx.app.sync_ui_level();
             cx.app.menu_scene_step()
@@ -145,11 +144,11 @@ impl Shelf {
         if self.step.is_some_and(|step| step != Step::Done) {
             crate::perf::keep_drawing("menu scene");
         }
-        let foot = if ours { size::PANE_TOOLS + size::FORM_ROW } else { 0.0 };
+        let foot = if walks { size::PANE_TOOLS } else { 0.0 };
         let area = [room[0], (room[1] - foot).max(1.0)];
         let mut why = "Reading it from the disc".to_owned();
         let mut frames = Vec::new();
-        match cx.app.menus_seen(front, self.play.phase()) {
+        match cx.app.menus_seen(front) {
             Some(Ok(seen)) => {
                 frames = seen.frames;
                 self.shown = Some((front.clone(), seen.id, seen.picture));
@@ -163,7 +162,11 @@ impl Shelf {
         }
         let picture: Option<TextureId> = self.shown.as_ref().and_then(|(_, _, picture)| cx.studio.map_list.picture(cx.gpu, KEY, picture));
         let wide = self.shown.as_ref().map_or([640.0, 480.0], |(_, _, p)| [p.width as f32, p.height as f32]);
-        let marked: Vec<flat::Frame<'_>> = frames.iter().filter(|_| cx.app.menus.safe).map(|(name, at)| flat::Frame { name, at: *at }).collect();
+        // The one size whose corner is the menu's own: elsewhere the menu
+        // stands in the middle of a wider window.
+        let lit = cx.app.menus_lit_button(front).filter(|_| wide == [640.0, 480.0]);
+        let mut marked: Vec<flat::Frame<'_>> = frames.iter().filter(|_| cx.app.menus.safe).map(|(name, at)| flat::Frame { name, at: *at }).collect();
+        marked.extend(lit.iter().map(|(name, at)| flat::Frame { name, at: *at }));
         self.view.edge = !cx.app.shapes.on && picture.is_some();
         let flat = Flat { id: "menus-large", picture, words: &why, size: wide, parts: &[], picked: None, frames: &marked, outlines: false, beside: &[], held: None };
         let mut act = None;
@@ -189,7 +192,7 @@ impl Shelf {
         if on_it && ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::CHILD_WINDOWS) && ui.is_mouse_double_clicked(MouseButton::Left) {
             act = Some(MenusAction::Design(front.clone()));
         }
-        if cx.focused && model::free(ui) {
+        if cx.focused && model::free(ui) && !walks {
             if ui.is_key_pressed_with_repeat(Key::Enter, false) {
                 act = Some(MenusAction::Design(front.clone()));
             }
@@ -209,10 +212,14 @@ impl Shelf {
             said.push((window.name, t::LABEL));
         }
         said.push((words, t::LABEL));
+        let moment = cx.app.menus.play.moment(front).filter(|_| cx.app.menus.play.shows);
+        if let Some(moment) = moment {
+            said.push((moment.words().0, t::LABEL));
+        }
         on_glass(ui, "menus-says", corner.map(|v| v + space::ICON), None, &said);
-        if ours {
+        if walks {
             ui.set_cursor_screen_pos([corner[0], corner[1] + area[1]]);
-            still(ui, "##menus-play", [room[0], foot], || self.play.draw(ui));
+            still(ui, "##menus-walking", [room[0], foot], || walk::foot(ui, cx, room[0]));
         }
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }

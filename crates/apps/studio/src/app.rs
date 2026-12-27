@@ -62,8 +62,10 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub(crate) mod replaced_map;
 pub mod notices;
 pub(crate) mod share_map;
+pub mod xbox;
 pub mod structure;
 pub mod history;
 pub(crate) mod restore;
@@ -304,6 +306,8 @@ pub mod preview_switch;
 pub mod problems;
 pub mod reference;
 pub mod review;
+pub(crate) mod change_sets;
+pub(crate) mod assistants;
 pub mod agent_edit;
 pub mod rush_session;
 pub mod rush_bin;
@@ -572,6 +576,8 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        /// In place of the map of its name (`app::replaced_map`).
+        replace: bool,
     },
     Undo,
     Redo,
@@ -1194,6 +1200,10 @@ pub struct App {
     pub(crate) agent_edits: agent_edit::Requests,
     /// Edits that were made together and are one step (`app::together`).
     pub(crate) together: together::Groups,
+    /// How assistants work here (`app::assistants`).
+    pub(crate) assistants: assistants::Assistants,
+    /// How the change set in the Review panel stands (`app::change_sets`).
+    compared: change_sets::Compared,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
     /// run in the background ([`loading`]).
@@ -1244,7 +1254,7 @@ pub struct App {
     /// The packages under the data root.
     packages: Vec<editor_core::packages::PackageEntry>,
     /// The package entry open in the scenario tool.
-    opened_package: Option<String>,
+    pub(crate) opened_package: Option<String>,
     source_assets: Vec<Option<assets::SourceAsset>>,
     /// The Browser's link view: Where used or Show edits
     /// (`app::assets::browse`).
@@ -1350,6 +1360,8 @@ pub struct App {
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
     sharing: share_map::Sharing,
+    /// The level made for the original Xbox.
+    pub(crate) xbox: xbox::Xbox,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New scenario, a
@@ -1702,6 +1714,8 @@ impl App {
             assistant: Default::default(),
             agent_edits: Default::default(),
             together: Default::default(),
+            assistants: Default::default(),
+            compared: Default::default(),
             session: Session::new(),
             loads: Default::default(),
             reads: Default::default(),
@@ -1779,6 +1793,7 @@ impl App {
             new_map_error: None,
             new_map_written: None,
             sharing: Default::default(),
+            xbox: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: Default::default(),
@@ -1890,6 +1905,7 @@ impl App {
     /// to and from the save storage under it.
     pub fn set_data_root(&mut self, root: PathBuf) {
         self.favourites = favourites::Favourites::at(root.clone());
+        self.assistants = assistants::Assistants::at(&root);
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
         self.games = games::Games::at(&root);
@@ -2492,10 +2508,10 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template } => {
+            Action::NewMap { title, kind, template, replace } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
+                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
@@ -3213,6 +3229,10 @@ impl App {
         })
         .map_err(|why| eprintln!("studio: no scene palette: {why}"))
         .ok()
+    }
+
+    pub(crate) fn halo2_fallback(&self) -> Option<&Path> {
+        self.halo2_fallback.as_deref()
     }
 
     /// The Halo 2 disc (an image, an extracted disc folder or its

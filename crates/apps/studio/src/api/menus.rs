@@ -2,7 +2,8 @@
 //! registered in [`super::seams`]): which view is up and what is picked in
 //! it, what everything is drawn at (the size of the window, how many play,
 //! the language, the string IDs in place of the words), every screen and HUD
-//! by where a player meets it, the strings one draws, and its large picture.
+//! by where a player meets it, the strings one draws, how it moves, the walk
+//! through the menus, and its large picture.
 //! Each goes through the window's own `Action::Menus`.
 //! docs/apps/studio/design/hud-ui.md, "Calls".
 
@@ -19,12 +20,14 @@ use super::docs::outside_git;
 use super::scenario::refused;
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
+use crate::app::menus::moments::{Moment, SPEEDS};
 use crate::app::menus::places::Place;
 use crate::app::menus::texts::Text;
 use crate::app::menus::{MenusAction, Size, View};
 use crate::app::pieces::Front;
-use crate::app::screen_kit::ui_kit::animation::Phase;
+use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::ui_screens::edit::EditAction;
+use crate::app::ui_screens::edit::tracks::Part;
 use crate::app::{Action, hud_kit};
 
 #[derive(Default)]
@@ -34,7 +37,7 @@ const fn def(name: &'static str, summary: &'static str, params: &'static str, re
     MethodDef { name, summary, params, result, example, planned: None }
 }
 
-const STATE: &str = r#"{"view":"flow|screens|design","screen":"string|null","open":"boolean","size":"string","window":"[w,h]","own":"integer","players":"integer","centred":"boolean","safe":"boolean","all_sizes":"boolean","language":"string","words":"text|ids"}"#;
+const STATE: &str = r#"{"view":"flow|screens|design","screen":"string|null","open":"boolean","size":"string","window":"[w,h]","own":"integer","players":"integer","centred":"boolean","safe":"boolean","all_sizes":"boolean","language":"string","words":"text|ids","moment":"string|null","at":"number|null","playing":"boolean","loop":"boolean","speed":"number","piece":"string|null","walk":{"on":"boolean","lit":"integer","said":"string","ask":"[{words,screen}]"}}"#;
 
 /// A screen is `menu:<tag>` of the game's, `ours:<name>`, `hud:<tag>` or
 /// `package:<HUD>`, as `menus.list` gives them.
@@ -48,8 +51,8 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MENUS_SET,
-        "Change the page Menus and HUD, which comes in front. `screen` picks one, and `view` puts a view up: design opens the one picked. `size` is 480p, 720p, 1080p, 21:9, phone, browser, headset or own, and `own` how wide that one is for its 480 lines (640 to 1600). `players` 1 to 4 share the screen, `centred` is the game's setting HUD Position. `language` is a code (en, ja, de, fr, es, it, ko, zh, pt), longest (each text in its longest language) or stretched (the English drawn out). `words` ids draws the string IDs in their place",
-        r#"{"screen?":"string","view?":"string","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids"}"#,
+        "Change the page Menus and HUD, which comes in front. `screen` picks one, and `view` puts a view up: design opens the one picked. `size` is 480p, 720p, 1080p, 21:9, phone, browser, headset or own, and `own` how wide that one is for its 480 lines (640 to 1600). `players` 1 to 4 share the screen, `centred` is the game's setting HUD Position. `language` is a code (en, ja, de, fr, es, it, ko, zh, pt), longest (each text in its longest language) or stretched (the English drawn out). `words` ids draws the string IDs in their place. `moment` is one of open, close, picked, pressed, back, waiting of a menu, or shield-down, low-shield, pick-up, reload, damage of a HUD, or rest; `at` holds it that many seconds in, and `playing` plays it. `loop` starts it over, `speed` is 0.25, 0.5, 1 or 2, and `piece` a line of menus.motion that moves alone (null: all of them)",
+        r#"{"screen?":"string","view?":"string","size?":"string","own?":"integer","players?":"integer 1..4","centred?":"boolean","safe?":"boolean","all_sizes?":"boolean","language?":"string","words?":"text|ids","moment?":"string","at?":"number","playing?":"boolean","loop?":"boolean","speed?":"number","piece?":"string|null"}"#,
         STATE,
         r#"{"size":"720p","language":"longest"}"#,
     ),
@@ -76,10 +79,31 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::MENUS_RENDER,
-        "Draw the screen or HUD picked (`screen` picks one first) as the page shows it, at the size, in the words and for the players of menus.set, to a PNG (default: the cache directory's studio/menus/; never into a Git checkout). `windows` says where each window of it is with all_sizes",
+        "Draw the screen or HUD picked (`screen` picks one first) as the page shows it, at the size, in the words, for the players and at the moment of menus.set, to a PNG (default: the cache directory's studio/menus/; never into a Git checkout). `windows` says where each window of it is with all_sizes",
         r#"{"screen?":"string","out?":"string"}"#,
         r#"{"screen":"string","path":"string","width":"integer","height":"integer","windows":"[{name,at}]"}"#,
         r#"{"screen":"ours:account","out":"$OUT/menus.png"}"#,
+    ),
+    def(
+        m::MENUS_MOTION,
+        "What each piece of the screen or HUD picked does over a moment of it (`moment` as in menus.set, which it sets): when it starts and ends in seconds, its keys (what shows, 0 to 1, and how far right and up it is moved) and the track of the tag it plays. `still` says why nothing moves, `fixed` why nothing of it can be changed. A HUD's are an example: the game's code moves it",
+        r#"{"screen?":"string","moment?":"string"}"#,
+        r#"{"screen":"string","moment":"string","length":"number","still":"string|null","fixed":"string|null","lines":"[{line,piece,name,does,from,to,keys:[{key,at,shows,right,up}],period_ms,track,shared}]"}"#,
+        r#"{"screen":"ours:account","moment":"open"}"#,
+    ),
+    def(
+        m::MENUS_TRACK,
+        "Change how a piece of the game's menu picked moves over the moment that is set, by its `line` of menus.motion: `period_ms`, or of its key `key` what `shows` (0 to 1) and how far `right` and `up` it is, in UI units. It is written to the tag that holds the track, so every piece that plays it moves so. Keys are evenly spaced over the period. One undo step",
+        r#"{"line":"integer","period_ms?":"number","key?":"integer","shows?":"number","right?":"number","up?":"number"}"#,
+        r#"{"line":"integer","edits":"integer"}"#,
+        r#"{"line":0,"period_ms":250}"#,
+    ),
+    def(
+        m::MENUS_PRESS,
+        "Go through the menus in the picture as a player does: `press` is up, down, left, right, a, b, x, y, start or back on the screen picked, and the first one starts the walk. Where a press may lead to more than one screen `ask` of the state lists them, and `take` goes on to one. `on` false ends the walk. No game runs. The next screen is there once the page has drawn the one before going",
+        r#"{"press?":"string","take?":"string","on?":"boolean"}"#,
+        STATE,
+        r#"{"on":false}"#,
     ),
 ];
 
@@ -97,6 +121,9 @@ impl Provider for Menus {
             m::MENUS_TEXTS => Some(texts(app, &p)),
             m::MENUS_TYPE => Some(type_over(app, &p)),
             m::MENUS_RENDER => Some(render(app, &p)),
+            m::MENUS_MOTION => Some(motion(app, &p)),
+            m::MENUS_TRACK => Some(track(app, &p)),
+            m::MENUS_PRESS => Some(press(app, &p)),
             _ => None,
         }
     }
@@ -165,6 +192,8 @@ fn say_key(say: Say) -> &'static str {
 
 fn state(app: &App) -> Value {
     let menus = &app.menus;
+    let moment = app.menus_picked().and_then(|front| menus.play.moment(&front)).filter(|_| menus.play.shows);
+    let ask: Vec<Value> = menus.walk.ask.iter().map(|(words, front)| json!({"words": words, "screen": key_of(front)})).collect();
     json!({
         "view": app.menus_view().key(),
         "screen": app.menus_picked().as_ref().map(key_of),
@@ -178,6 +207,13 @@ fn state(app: &App) -> Value {
         "all_sizes": app.shapes_shown(),
         "language": say_key(menus.say),
         "words": if menus.ids { "ids" } else { "text" },
+        "moment": moment.map(Moment::key),
+        "at": moment.map(|_| menus.play.at),
+        "playing": menus.play.on,
+        "loop": menus.play.round,
+        "speed": menus.play.speed,
+        "piece": menus.play.alone,
+        "walk": {"on": menus.walk.on, "lit": menus.walk.lit, "said": menus.walk.said, "ask": ask},
     })
 }
 
@@ -216,6 +252,15 @@ fn set(app: &mut App, p: &P) -> Reply {
     };
     let flag = |key: &str| if p.has(key) { p.bool(key).map(Some) } else { Ok(None) };
     let (centred, safe, all) = (flag("centred")?, flag("safe")?, flag("all_sizes")?);
+    let (plays, round) = (flag("playing")?, flag("loop")?);
+    let (at, speed) = (p.opt_f32("at")?, p.opt_f32("speed")?);
+    // Null is a value of its own: all of them.
+    let alone = p.0.get("piece").map(|_| p.opt_str("piece").map(|id| id.map(str::to_owned))).transpose()?;
+    if speed.is_some_and(|to| SPEEDS.iter().all(|(speed, _)| *speed != to)) {
+        return Err(bad("speed: 0.25, 0.5, 1 or 2".to_owned()));
+    }
+    let of = to.clone().or_else(|| app.menus_picked());
+    let when = p.opt_str("moment")?.map(|key| if key == "rest" { Ok(None) } else { moment(of.as_ref(), key).map(Some) }).transpose()?;
 
     let mut acts = Vec::new();
     acts.extend(to.map(MenusAction::Pick));
@@ -236,6 +281,120 @@ fn set(app: &mut App, p: &P) -> Reply {
     }
     if let Some(centred) = centred {
         app.shapes.centred = centred;
+    }
+    let length = app.menus_picked().and_then(|front| {
+        match when {
+            Some(Some(moment)) => app.menus.play.pick(moment),
+            Some(None) => app.menus.play.rest(),
+            None => {}
+        }
+        app.menus_motion(&front)
+    });
+    let play = &mut app.menus.play;
+    play.round = round.unwrap_or(play.round);
+    play.speed = speed.unwrap_or(play.speed);
+    if let Some(alone) = alone {
+        play.alone = alone;
+    }
+    if let Some(at) = at {
+        play.hold(at);
+    }
+    if let (Some(on), Some(motion)) = (plays, length)
+        && on != play.on
+    {
+        play.toggle(motion.length);
+    }
+    Ok(state(app))
+}
+
+fn moment(front: Option<&Front>, key: &str) -> Result<Moment, RpcError> {
+    let all = front.map_or(&[][..], Moment::of);
+    Moment::from_key(key).filter(|m| all.contains(m)).ok_or_else(|| {
+        let there: Vec<&str> = all.iter().map(|m| m.key()).collect();
+        bad(format!("moment: {key:?} is none of what the one picked has ({})", there.join(", ")))
+    })
+}
+
+fn motion(app: &mut App, p: &P) -> Reply {
+    let front = pick(app, p)?;
+    if let Some(key) = p.opt_str("moment")? {
+        let to = moment(Some(&front), key)?;
+        app.menus.play.pick(to);
+    }
+    let of = app.menus.play.moment(&front).ok_or_else(|| bad("its package names the moments of it (hud.kit.read has them)".to_owned()))?;
+    let motion = app.menus_motion(&front).ok_or_else(|| err(code::FAILED, "it is still being read from the disc"))?;
+    let lines: Vec<Value> = motion
+        .lines
+        .iter()
+        .enumerate()
+        .map(|(n, l)| {
+            let keys: Vec<Value> = l.keys.iter().map(|k| json!({"key": k.n, "at": k.at, "shows": k.alpha, "right": k.shift[0], "up": k.shift[1]})).collect();
+            json!({
+                "line": n, "piece": l.id, "name": l.name, "does": l.does, "from": l.from, "to": l.to, "keys": keys,
+                "period_ms": l.period_ms, "track": l.place.map(|place| format!("{place:?}")), "shared": l.shared,
+            })
+        })
+        .collect();
+    Ok(json!({"screen": key_of(&front), "moment": of.key(), "length": motion.length, "still": motion.still, "fixed": motion.fixed, "lines": lines}))
+}
+
+fn track(app: &mut App, p: &P) -> Reply {
+    let front = pick(app, p)?;
+    let motion = app.menus_motion(&front).ok_or_else(|| bad("nothing of it moves".to_owned()))?;
+    if let Some(why) = &motion.fixed {
+        return Err(err(code::REFUSED, why.clone()));
+    }
+    let n = p.u64("line")?;
+    let line = usize::try_from(n).ok().and_then(|n| motion.lines.get(n)).ok_or_else(|| bad(format!("line: menus.motion has no line {n}")))?;
+    let place = line.place.ok_or_else(|| bad(format!("line: {} plays no track of a tag", line.id)))?;
+    let mut parts: Vec<(Part, f32)> = p.opt_f32("period_ms")?.map(|to| (Part::Period, to)).into_iter().collect();
+    let (shows, right, up) = (p.opt_f32("shows")?, p.opt_f32("right")?, p.opt_f32("up")?);
+    if shows.is_some() || right.is_some() || up.is_some() {
+        let key = usize::try_from(p.u64("key")?).unwrap_or(usize::MAX);
+        if line.keys.iter().all(|k| k.n != key) {
+            return Err(bad(format!("key: {} has {} keys, from 0", line.id, line.keys.len())));
+        }
+        parts.extend(shows.map(|to| (Part::Alpha(key), to)));
+        parts.extend(right.map(|to| (Part::Right(key), to)));
+        parts.extend(up.map(|to| (Part::Up(key), to)));
+    }
+    if parts.is_empty() {
+        return Err(bad("give period_ms, or a key and what it shows or where it is".to_owned()));
+    }
+    let edits = parts.len();
+    for (part, to) in parts {
+        app.perform(Action::UiEdit(EditAction::SetTrack { place, part, to, merge: true }), false).map_err(refused)?;
+    }
+    app.perform(Action::UiEdit(EditAction::Seal), false).map_err(refused)?;
+    Ok(json!({"line": n, "edits": edits}))
+}
+
+fn press(app: &mut App, p: &P) -> Reply {
+    if p.has("on") {
+        act(app, MenusAction::Play(p.bool("on")?))?;
+    }
+    if let Some(key) = p.opt_str("take")? {
+        let to = front(app, key)?;
+        if app.menus.walk.ask.iter().all(|(_, front)| *front != to) {
+            return Err(bad(format!("take: {key:?} is none of what the last press may lead to")));
+        }
+        act(app, MenusAction::Take(to))?;
+    }
+    if let Some(key) = p.opt_str("press")? {
+        let input = match key {
+            "up" => Input::Up,
+            "down" => Input::Down,
+            "left" => Input::Left,
+            "right" => Input::Right,
+            "a" => Input::A,
+            "b" => Input::B,
+            "x" => Input::X,
+            "y" => Input::Y,
+            "start" => Input::Start,
+            "back" => Input::Back,
+            _ => return Err(bad(format!("press: {key:?} is none of up, down, left, right, a, b, x, y, start and back"))),
+        };
+        act(app, MenusAction::Press(input))?;
     }
     Ok(state(app))
 }
@@ -322,7 +481,7 @@ fn render(app: &mut App, p: &P) -> Reply {
     };
     outside_git(&out)?;
     app.menus_follow_words();
-    let seen = match app.menus_seen(&front, Phase::Rest) {
+    let seen = match app.menus_seen(&front) {
         Some(Ok(seen)) => seen,
         Some(Err(why)) => return Err(err(code::FAILED, why)),
         None => return Err(err(code::FAILED, "it is still being read from the disc")),

@@ -13,18 +13,19 @@ use super::super::{P, encounters, err, params, scenario};
 use super::history::What;
 use super::ids::{self, Id};
 use super::read::field;
-use super::{Answer, Desk, cut_text, refused};
+use super::{Answer, Desk, bring, copy, cut_text, refused};
+use crate::app::change_sets::Entry;
 use crate::app::tag_api;
 
 /// Letters of a value in a row.
 const SHOWN: usize = 400;
 
 /// What one edit did, or would do.
-struct Row {
-    id: String,
-    path: String,
-    was: Value,
-    now: Value,
+pub(super) struct Row {
+    pub(super) id: String,
+    pub(super) path: String,
+    pub(super) was: Value,
+    pub(super) now: Value,
     /// Edits past setting a value, and values that were so already.
     does: Option<&'static str>,
 }
@@ -45,6 +46,7 @@ impl Row {
 }
 
 pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
+    copy::may_change(desk)?;
     let edits = p.get("edits").and_then(Value::as_array).cloned().unwrap_or_default();
     let dry = p.bool("dry_run")?;
     let label = label(p.opt_str("label")?, &edits);
@@ -62,7 +64,7 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     }
     let subject = subject(desk, &edits);
     let trial = desk.app.try_edits();
-    let (rows, first) = each(desk, &edits, false);
+    let (rows, _, first) = each(desk, &edits, false);
     desk.app.take_back_edits(trial).map_err(stuck)?;
     if dry || first.is_some() {
         return Ok(told(rows, first, dry, None, &subject, &label));
@@ -73,7 +75,7 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     let mark = desk.app.shown_tags().undo_len();
     let since = desk.app.step_clock_now();
     let trial = desk.app.try_edits();
-    let (rows, first) = each(desk, &edits, true);
+    let (rows, entries, first) = each(desk, &edits, true);
     if first.is_some() {
         // It held when it was tried and does not now: nothing half made.
         desk.app.take_back_edits(trial).map_err(stuck)?;
@@ -86,7 +88,7 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
         desk.app.keep_together(since, label.clone())
     };
     if let Some(step) = step {
-        desk.api.made.add(What::Map(step), label.clone());
+        desk.api.made.add(What::Map(step), label.clone(), entries);
     }
     Ok(told(rows, None, dry, step, &subject, &label))
 }
@@ -122,21 +124,27 @@ fn subject(desk: &mut Desk, edits: &[Value]) -> String {
     }
 }
 
-/// Makes each edit in turn and answers its row; the first refusal of them.
-/// Those after a refused one are still tried, so that one answer names
-/// every row to mend.
-fn each(desk: &mut Desk, edits: &[Value], real: bool) -> (Vec<Value>, Option<RpcError>) {
-    let mut first = None;
-    let rows = edits.iter().map(|edit| match one(desk, &P(edit), real) {
-        Ok(row) => row.json(),
-        Err(e) => {
-            let row = json!({"id": edit["id"], "path": edit["path"], "refused": e.message});
-            first.get_or_insert(e);
-            row
+/// Makes each edit in turn and answers its row; in a copy also what a set
+/// keeps of it; the first refusal of them. Those after a refused one are
+/// still tried, so that one answer names every row to mend.
+fn each(desk: &mut Desk, edits: &[Value], real: bool) -> (Vec<Value>, Vec<Entry>, Option<RpcError>) {
+    let kept = real && desk.api.copy.is_some();
+    let (mut rows, mut entries, mut first) = (Vec::new(), Vec::new(), None);
+    for edit in edits {
+        // What it stands on is only there before it is made.
+        let before = kept.then(|| bring::before(desk, edit)).transpose();
+        match before.and_then(|before| Ok((before, one(desk, &P(edit), real)?))) {
+            Ok((before, row)) => {
+                entries.extend(before.map(|before| bring::entry(edit, before, &row)));
+                rows.push(row.json());
+            }
+            Err(e) => {
+                rows.push(json!({"id": edit["id"], "path": edit["path"], "refused": e.message}));
+                first.get_or_insert(e);
+            }
         }
-    });
-    let rows: Vec<Value> = rows.collect();
-    (rows, first)
+    }
+    (rows, entries, first)
 }
 
 fn told(rows: Vec<Value>, first: Option<RpcError>, dry: bool, step: Option<u64>, subject: &str, label: &str) -> Answer {
@@ -167,7 +175,7 @@ fn told(rows: Vec<Value>, first: Option<RpcError>, dry: bool, step: Option<u64>,
 /// `does` of an edit that changed nothing.
 const SAME: &str = "nothing: it says that already";
 
-fn one(desk: &mut Desk, edit: &P, real: bool) -> Result<Row, RpcError> {
+pub(super) fn one(desk: &mut Desk, edit: &P, real: bool) -> Result<Row, RpcError> {
     let id = ids::parse(desk.app, edit.str("id")?)?;
     let verb = edit.opt_str("do")?.unwrap_or("set");
     match id {
@@ -237,7 +245,7 @@ fn of_tag(desk: &mut Desk, edit: &P, key: String, verb: &str, real: bool) -> Res
         if let Some(reach) = edit.get("for").filter(|_| real) {
             params["for"] = reach.clone();
         }
-        let done = desk.api.gated(desk.app, m::TAG_SET, params, real)?;
+        let done = desk.make(m::TAG_SET, params, real)?;
         let path = done["path"].as_str().unwrap_or(path).to_owned();
         let does = (done["value"] == before["value"]).then_some(SAME);
         return Ok(Row { id: key, path, was: before["value"].clone(), now: done["value"].clone(), does });
@@ -266,7 +274,7 @@ fn of_tag(desk: &mut Desk, edit: &P, key: String, verb: &str, real: bool) -> Res
         "clear" => (m::TAG_BLOCK_CLEAR, with(&[]), "removes all"),
         other => return Err(err(code::INVALID_PARAMS, format!("do {other:?} is not for a tag"))),
     };
-    let done = desk.api.gated(desk.app, method, params, real)?;
+    let done = desk.make(method, params, real)?;
     Ok(Row { id: key, path: path.to_owned(), was: before["count"].clone(), now: done["count"].clone(), does: Some(does) })
 }
 
@@ -295,14 +303,14 @@ fn placed(desk: &mut Desk, edit: &P, kind: BlockKind, index: Option<usize>, verb
             if method == m::SCENARIO_DUPLICATE {
                 params = json!({"block": block, "index": like});
             }
-            let done = desk.api.gated(desk.app, method, params, real)?;
+            let done = desk.make(method, params, real)?;
             let new = done["index"].as_u64().unwrap_or(0) as usize;
             Ok(Row { id: ids::placed(kind, new), path: String::new(), was: Value::Null, now: at(desk, new), does: Some("adds it") })
         }
         "remove" => {
             let index = one()?;
             let was = at(desk, index);
-            desk.api.gated(desk.app, m::SCENARIO_DELETE, json!({"block": block, "index": index}), real)?;
+            desk.make(m::SCENARIO_DELETE, json!({"block": block, "index": index}), real)?;
             // The last of the block takes the place of one that goes.
             Ok(Row { id: ids::placed(kind, index), path: String::new(), was, now: Value::Null, does: Some("removes it; the last one takes its number") })
         }
@@ -314,7 +322,7 @@ fn placed(desk: &mut Desk, edit: &P, kind: BlockKind, index: Option<usize>, verb
                 if edit.has("value") || edit.has("path") {
                     return Err(err(code::INVALID_PARAMS, "position moves a placement: leave out path and value, or set the field in an edit of its own"));
                 }
-                let done = desk.api.gated(desk.app, m::SCENARIO_MOVE, json!({"block": block, "index": index, "position": position}), real)?;
+                let done = desk.make(m::SCENARIO_MOVE, json!({"block": block, "index": index, "position": position}), real)?;
                 return Ok(Row { id, path: "position".into(), was: before["position"].clone(), now: done["position"].clone(), does: None });
             }
             let path = path_of(edit)?;
@@ -323,7 +331,7 @@ fn placed(desk: &mut Desk, edit: &P, kind: BlockKind, index: Option<usize>, verb
                 err(code::INVALID_PARAMS, format!("{id} has no field {path:?}: it has {}", names.join(", ")))
             })?;
             let value = wanted(edit, &was)?;
-            let done = desk.api.gated(desk.app, m::SCENARIO_SET, json!({"block": block, "index": index, "field": path, "value": value}), real)?;
+            let done = desk.make(m::SCENARIO_SET, json!({"block": block, "index": index, "field": path, "value": value}), real)?;
             let does = (done["value"] == was).then_some(SAME);
             Ok(Row { id, path: path.to_owned(), was, now: done["value"].clone(), does })
         }
@@ -332,7 +340,7 @@ fn placed(desk: &mut Desk, edit: &P, kind: BlockKind, index: Option<usize>, verb
 }
 
 /// What squad `index`'s field `path` says.
-fn squad_field(desk: &Desk, index: usize, path: &str) -> Result<Value, RpcError> {
+pub(super) fn squad_field(desk: &Desk, index: usize, path: &str) -> Result<Value, RpcError> {
     let state = desk.app.session.encounters().ok_or_else(|| err(code::NO_DOCUMENT, "no level is open"))?;
     let fields = encounters::fields_json(state, Target::Squad(index));
     let all = fields.as_array().map(Vec::as_slice).unwrap_or_default();
@@ -347,7 +355,7 @@ fn squad(desk: &mut Desk, edit: &P, index: usize, real: bool) -> Result<Row, Rpc
     let was = squad_field(desk, index, path)?;
     let value = wanted(edit, &was)?;
     let params = json!({"op": "set", "target": {"kind": "squad", "index": index}, "fields": {path: value}});
-    desk.api.gated(desk.app, m::ENCOUNTERS_EDIT, params, real)?;
+    desk.make(m::ENCOUNTERS_EDIT, params, real)?;
     let now = squad_field(desk, index, path)?;
     let does = (now == was).then_some(SAME);
     Ok(Row { id: format!("squad[{index}]"), path: path.to_owned(), was, now, does })
@@ -356,10 +364,11 @@ fn squad(desk: &mut Desk, edit: &P, index: usize, real: bool) -> Result<Row, Rpc
 /// Texts of strings: each a draft, all of them one step of the Strings
 /// page's Undo.
 fn strings(desk: &mut Desk, edits: &[Value], dry: bool, label: String) -> Result<Answer, RpcError> {
-    let (mut rows, mut texts, mut first) = (Vec::new(), Vec::new(), None);
+    let (mut rows, mut texts, mut entries, mut first) = (Vec::new(), Vec::new(), Vec::new(), None);
     for edit in edits {
         match text_of(desk, &P(edit)) {
             Ok((row, Draftable { key, .. }, text)) => {
+                entries.push(bring::text_entry(&row));
                 rows.push(row.json());
                 texts.push((key, text));
             }
@@ -374,13 +383,13 @@ fn strings(desk: &mut Desk, edits: &[Value], dry: bool, label: String) -> Result
         // An open Agent request is about something else than the strings.
         desk.app.agent_gate(m::STRINGS_SET, &edits[0])?;
         if desk.app.string_drafts.set_many(texts, label.clone()) > 0 {
-            desk.api.made.add(What::Strings, label.clone());
+            desk.api.made.add(What::Strings, label.clone(), entries);
         }
     }
     Ok(told(rows, first, dry, None, &subject, &label))
 }
 
-fn text_of(desk: &mut Desk, edit: &P) -> Result<(Row, Draftable, String), RpcError> {
+pub(super) fn text_of(desk: &mut Desk, edit: &P) -> Result<(Row, Draftable, String), RpcError> {
     if !matches!(edit.opt_str("do")?, None | Some("set")) {
         return Err(err(code::INVALID_PARAMS, "do: a string's text is only set"));
     }

@@ -769,7 +769,43 @@ fn what_runs_with_no_picture_is_listed_with_what_is_lacking() {
     let of = |id: &str| r["kinds"].as_array().unwrap().iter().find(|k| k["id"] == id).unwrap().clone();
     assert_eq!(of("script")["method"], m::PLAYTEST_RUN);
     assert_eq!(of("campaign")["method"], m::PLAYTEST_LEVEL);
-    assert!(of("squads")["lacks"].as_str().unwrap().contains("can't do that yet"));
+    for id in ["squads", "damage", "physics"] {
+        assert_eq!(of(id)["method"], m::PLAYTEST_LEVEL, "{id}");
+    }
+    for id in ["match_now", "match_pace"] {
+        assert_eq!(of(id)["method"], m::PLAYTEST_WATCH, "{id}");
+    }
+    assert!(of("events")["lacks"].is_string());
+    assert!(of("events")["method"].is_null());
+}
+
+/// A match with a film is watched before it ends. One whose `h2` opened no
+/// socket is not re-paced.
+#[test]
+fn a_match_that_is_played_is_named_and_watched() {
+    let t = Temp::new("playtest-now");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    ready_map(&t, &mut api, &mut app);
+    let (mut p, fake) = provider(&t);
+    let map = app.loaded_map().unwrap().to_owned();
+    fake.w().map = map.clone();
+    let bad = json!({"seeds": 2, "films": "some"});
+    assert_eq!(ask(&mut p, &mut app, m::PLAYTEST_RUN, bad).unwrap_err().code, code::INVALID_PARAMS);
+    ok(&mut p, &mut app, m::PLAYTEST_RUN, json!({"seeds": 2, "films": "all"}));
+    assert_eq!(ok(&mut p, &mut app, m::PLAYTEST_MATCHES, json!({}))["now"], json!([]), "none has begun its film");
+
+    let job = fake.jobs()[1].clone();
+    let files = crate::app::playtest_sim::run_dir(&t.path("playtest").join("r1"), &map, &job);
+    std::fs::create_dir_all(&files).unwrap();
+    std::fs::write(files.join(crate::app::playtest_sim::FILM), b"").unwrap();
+    assert_eq!(ok(&mut p, &mut app, m::PLAYTEST_MATCHES, json!({}))["now"], json!(["slayer-s2"]));
+
+    let w = &ok(&mut p, &mut app, m::PLAYTEST_WATCH, json!({"match": "slayer-s2"}))["watching"];
+    assert_eq!((w["match"].as_str(), w["live"].as_bool()), (Some("slayer-s2"), Some(true)));
+    assert!(w["game"].is_null(), "it answers on nothing: {w}");
+    let no = ask(&mut p, &mut app, m::PLAYTEST_WATCH, json!({"pace": "x4"})).unwrap_err();
+    assert_eq!((no.code, no.message.as_str()), (code::REFUSED, crate::app::sim_work::Lack::Matches.says()));
 }
 
 #[test]
@@ -778,8 +814,21 @@ fn a_level_with_no_picture_says_why_nothing_is_done() {
     let mut app = App::new();
     let level = |api: &mut Api, app: &mut App, p: Value| api.call(app, m::PLAYTEST_LEVEL, p);
     assert_eq!(level(&mut api, &mut app, json!({})).unwrap()["state"], "none");
-    for action in ["start", "look", "stop"] {
-        assert_eq!(code_of(level(&mut api, &mut app, json!({"action": action}))), code::REFUSED, "{action}");
+    let at = json!([0, 0, 0]);
+    for p in [
+        json!({"action": "start"}),
+        json!({"action": "look"}),
+        json!({"action": "stop"}),
+        json!({"action": "follow"}),
+        json!({"action": "squads"}),
+        json!({"action": "place", "squad": 0, "at": at}),
+        json!({"action": "drop", "tag": "vehi:objects/none", "at": at}),
+        json!({"action": "shoot", "projectile": "proj:objects/none", "target": 1, "from": at, "to": [1, 0, 0]}),
+    ] {
+        assert_eq!(code_of(level(&mut api, &mut app, p.clone())), code::REFUSED, "{p}");
+    }
+    for p in [json!({"action": "place", "at": at}), json!({"action": "drop", "at": at}), json!({"action": "shoot", "from": at})] {
+        assert_eq!(code_of(level(&mut api, &mut app, p.clone())), code::INVALID_PARAMS, "{p}");
     }
     assert_eq!(code_of(level(&mut api, &mut app, json!({"action": "pace"}))), code::INVALID_PARAMS, "which pace");
     assert_eq!(code_of(level(&mut api, &mut app, json!({"action": "pace", "pace": "x4"}))), code::REFUSED);

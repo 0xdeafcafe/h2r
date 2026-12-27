@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::super::tool_name;
-use super::{Answer, Desk, RpcError, cut_text, ids};
+use super::{Answer, Desk, RpcError, copy, cut_text, ids};
 use crate::app::shell::Doc;
 use crate::app::string_drafts::DraftFilter;
 use crate::app::{App, Selection, tag_api};
@@ -15,6 +15,7 @@ const MOST_NAMED: usize = 12;
 
 pub(super) fn call(desk: &mut Desk) -> Result<Answer, RpcError> {
     let window = desk.api.window;
+    let works_in_a_copy = copy::copies_here(desk);
     let app = &mut *desk.app;
     if app.browsing().is_none() {
         // Tags of a level opened since: names for the ids below.
@@ -36,6 +37,9 @@ pub(super) fn call(desk: &mut Desk) -> Result<Answer, RpcError> {
     });
     if selected.len() > MOST_NAMED {
         data["selected_in_all"] = json!(selected.len());
+    }
+    if works_in_a_copy {
+        data["works_in"] = json!("copy");
     }
     if let Some(map) = app.browsing() {
         // The Tags page shows another level's tags: ids are of those.

@@ -9,6 +9,7 @@
 use std::borrow::Cow;
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
+use std::iter::Peekable;
 use std::sync::OnceLock;
 
 use building_kit::Material;
@@ -607,8 +608,8 @@ impl Styled {
         let own = ends(cuts);
         let (tops, sides): (Vec<End>, Vec<End>) =
             own.into_iter().partition(|e| e.place.axis == Axis::Z);
-        let (likely_top, tops) = self.joins_from_others(luck, tops, base, whole);
-        let (likely_side, sides) = self.joins_from_others(luck, sides, base, whole);
+        let (likely_top, mut tops) = self.joins_from_others(luck, tops, base, whole);
+        let (likely_side, mut sides) = self.joins_from_others(luck, sides, base, whole);
         let mut kinds = [
             // What is open has to be closed first.
             (12.0, self.attached(joints, base)),
@@ -618,33 +619,44 @@ impl Styled {
             (0.5, longer),
             (1.5, shorter),
             (1.5, mirrors),
-            (likely_side, sides),
-            (likely_top, tops),
         ];
-        let weights = kinds
-            .each_ref()
-            .map(|(w, ways)| if ways.is_empty() { 0.0 } else { *w });
-        let (_, ways) = &mut kinds[luck.weighed(&weights)?];
+        let weight = |likely: f32, is_empty: bool| if is_empty { 0.0 } else { likely };
+        let first = kinds.iter().map(|(w, ways)| weight(*w, ways.is_empty()));
+        let mut weights: Vec<f32> = first.collect();
+        // Whether there is one is enough to tell whether its turn comes. The
+        // rest are laid on the building only once it does.
+        let side = weights.len();
+        weights.push(weight(likely_side, sides.peek().is_none()));
+        weights.push(weight(likely_top, tops.peek().is_none()));
+        let chosen = luck.weighed(&weights)?;
+        let mut ways: Vec<Way> = match kinds.get_mut(chosen) {
+            Some((_, ways)) => std::mem::take(ways),
+            None if chosen == side => sides.collect(),
+            None => tops.collect(),
+        };
         Some(ways.swap_remove(luck.below(ways.len())))
     }
 
     /// [`Styled::joins`] of other structures, or its own ends where no
     /// other's fits, and how likely one is to be taken. Nothing comes off a
     /// structure that is good for nothing.
-    fn joins_from_others(
-        &self,
+    fn joins_from_others<'s>(
+        &'s self,
         luck: &mut Luck,
-        own: Vec<End>,
+        own: Vec<End<'s>>,
         base: usize,
         whole: Option<usize>,
-    ) -> (f32, Vec<Way>) {
+    ) -> (f32, Peekable<impl Iterator<Item = Way> + use<'s>>) {
         let is_other = |_: &Place, s: usize, _: &Place| s != base && self.classes[s].is_ok();
-        let ways = self.joins_of(luck, own.clone(), base, whole, &is_other);
-        if !ways.is_empty() {
+        let mut ways = self
+            .joins_one_by_one(luck, own.clone(), base, whole, &is_other)
+            .peekable();
+        if ways.peek().is_some() {
             return (JOINED[0], ways);
         }
         let is_own = |_: &Place, s: usize, _: &Place| s == base;
-        (JOINED[1], self.joins_of(luck, own, base, whole, &is_own))
+        let ways = self.joins_one_by_one(luck, own, base, whole, &is_own);
+        (JOINED[1], ways.peekable())
     }
 
     /// Ends, wings and tops of the style's structures that are cut the same
@@ -670,6 +682,19 @@ impl Styled {
         whole: Option<usize>,
         may: &dyn Fn(&Place, usize, &Place) -> bool,
     ) -> Vec<Way> {
+        self.joins_one_by_one(luck, own, base, whole, may).collect()
+    }
+
+    /// The same, each laid on the building when it is asked for. Which are
+    /// tried, and in which order, is drawn at once.
+    fn joins_one_by_one<'s>(
+        &'s self,
+        luck: &mut Luck,
+        own: Vec<End<'s>>,
+        base: usize,
+        whole: Option<usize>,
+        may: &dyn Fn(&Place, usize, &Place) -> bool,
+    ) -> impl Iterator<Item = Way> + use<'s> {
         let mut pairs: Vec<(End, usize, Transform, End)> = Vec::new();
         for here in luck.some(own, LOOKED) {
             let long = here.section.long;
@@ -693,21 +718,18 @@ impl Styled {
                 }
             }
         }
-        let mut out = Vec::new();
-        for (here, s, turn, there) in luck.some(pairs, COMPARED) {
+        let laid = move |(here, s, turn, there): (End, usize, Transform, End)| {
             let axis = here.place.axis;
             let laid = there.section.moved(&turn);
             let mut by: Vec2 = [0, 1].map(|k| here.section.low[k] - laid.low[k]);
             if axis != Axis::Z {
                 // Both stand on the ground.
                 if by[1].abs() > 0.02 {
-                    continue;
+                    return None;
                 }
                 by[1] = 0.0;
             }
-            let Some(meeting) = here.section.meets(&laid, by) else {
-                continue;
-            };
+            let meeting = here.section.meets(&laid, by)?;
             let moved = placed(&turn, axis, here.place.at - laid.at, by);
             let itself = whole == Some(s) && turn == Transform::default();
             let changes = if self.sources[base].is_beside(&self.sources[s]) {
@@ -716,9 +738,9 @@ impl Styled {
                 FOREIGN
             };
             if meeting.material > changes || (itself && length(moved.offset) < SIDE) {
-                continue;
+                return None;
             }
-            out.push(Way {
+            Some(Way {
                 step: Step::Join {
                     cut: here.place,
                     with: self.sources[s].key.clone(),
@@ -727,12 +749,10 @@ impl Styled {
                 },
                 texture: meeting.texture + meeting.material,
                 plain: false,
-            });
-            if out.len() == FOUND {
-                break;
-            }
-        }
-        out
+            })
+        };
+        let pairs = luck.some(pairs, COMPARED);
+        pairs.into_iter().filter_map(laid).take(FOUND)
     }
 
     /// Structures of the base's level that are open where this one is, at a
@@ -1255,6 +1275,29 @@ mod tests {
         for way in ways {
             let (_, seams) = apply(&styled.sources[0].mass, &way.step, &styled.sources).unwrap();
             assert!(seams[0].open <= CLOSED, "{:?}", way.step);
+        }
+    }
+
+    #[test]
+    fn ends_laid_one_by_one_are_those_laid_at_once() {
+        let styled = halls();
+        let sides = || {
+            let mut sides = ends(&styled.studies[0].cuts);
+            sides.retain(|e| e.place.axis != Axis::Z);
+            sides
+        };
+        let steps = |ways: Vec<Way>| ways.into_iter().map(|w| w.step).collect::<Vec<_>>();
+        for seed in 0..8 {
+            let (mut luck, mut other) = (Luck::new(seed), Luck::new(seed));
+            let all = steps(styled.joins(&mut luck, sides(), 0, Some(0)));
+            assert!(!all.is_empty() && all.len() <= FOUND);
+            let may = |_: &Place, _: usize, _: &Place| true;
+            let mut ways = styled.joins_one_by_one(&mut other, sides(), 0, Some(0), &may);
+            // What is drawn next is the same, however many were asked for.
+            assert_eq!(luck.below(1000), other.below(1000));
+            let first = ways.next().map(|w| w.step);
+            assert_eq!(first.as_ref(), all.first());
+            assert_eq!(steps(ways.collect()), all[1..]);
         }
     }
 

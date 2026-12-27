@@ -9,8 +9,10 @@
 //! the keyboard shortcuts) is a page, not a dialog: its id opens and closes
 //! its tab ([`App::open_tool_page`]).
 
+use std::path::Path;
+
 use serde_json::{Value, json};
-use starter_map::Kind;
+use starter_map::{Kind, replaced};
 
 use super::App;
 use super::assets::NewTagScope;
@@ -52,13 +54,58 @@ pub struct NewMapForm {
     pub kind: Kind,
     /// A starter's name (`map.templates`).
     pub template: &'static str,
+    /// The new map takes the place of the one of its name.
+    pub replace: bool,
+    /// The map name looked up last, and what is said of the map that has it.
+    pub there: (String, Option<There>),
     /// Build was pressed: the dialog closes when the new map opens.
     pub built: bool,
 }
 
+/// A map that has the name the dialog was given.
+#[derive(Clone, Debug, PartialEq)]
+pub struct There {
+    pub title: String,
+    /// What it has that a new map in its place has not.
+    pub holds: String,
+}
+
+impl NewMapForm {
+    /// The map that is called `name`, looked up when the name is another. The
+    /// yes to replacing was to the last one.
+    pub fn look_up(&mut self, data: &Path, name: &str) -> Option<&There> {
+        if self.there.0 != name {
+            if !self.there.0.is_empty() {
+                self.replace = false;
+            }
+            self.there = (name.to_owned(), There::of(data, name));
+        }
+        self.there.1.as_ref()
+    }
+}
+
+impl There {
+    fn of(data: &Path, name: &str) -> Option<Self> {
+        if name.is_empty() || !content::store::maps_dir(data).join(name).exists() {
+            return None;
+        }
+        let mut holds = vec!["its level".to_owned(), "all that is placed in it".to_owned()];
+        holds.extend(replaced::holds(data, name));
+        let last = holds.pop().unwrap_or_default();
+        Some(There { title: replaced::title(data, name), holds: format!("{} and {last}", holds.join(", ")) })
+    }
+}
+
 impl Default for NewMapForm {
     fn default() -> Self {
-        Self { title: String::new(), kind: Kind::Multiplayer, template: starter_map::FIRST, built: false }
+        Self {
+            title: String::new(),
+            kind: Kind::Multiplayer,
+            template: starter_map::FIRST,
+            replace: false,
+            there: Default::default(),
+            built: false,
+        }
     }
 }
 
@@ -207,15 +254,19 @@ fn tool_page(id: &str) -> Option<super::shell::LinkPage> {
     super::shell::LinkPage::from_key(id).filter(|p| p.is_tool())
 }
 
-/// `name`, `kind` and `starter` of a `shell.dialog {id: "new-map"}`.
+/// `name`, `kind`, `starter` and `replace` of a `shell.dialog {id: "new-map"}`.
 fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogError> {
     let Some(map) = fields.as_object() else {
-        return if fields.is_null() { Ok(()) } else { Err(DialogError::Invalid("fields is an object: name, kind, starter".into())) };
+        return if fields.is_null() { Ok(()) } else { Err(DialogError::Invalid("fields is an object: name, kind, starter, replace".into())) };
     };
     for (key, value) in map {
+        if key == "replace" {
+            form.replace = value.as_bool().ok_or_else(|| DialogError::Invalid("replace is true or false".into()))?;
+            continue;
+        }
         let text = value.as_str().ok_or_else(|| DialogError::Invalid(format!("{key} is a string")))?;
         match key.as_str() {
-            "name" => form.title = text.to_owned(),
+            "name" => (form.title, form.there) = (text.to_owned(), Default::default()),
             "kind" => form.kind = Kind::parse(text).map_err(|e| DialogError::Invalid(e.to_string()))?,
             "starter" => {
                 form.template = starter_map::TEMPLATES
@@ -224,7 +275,7 @@ fn preset_new_map(form: &mut NewMapForm, fields: &Value) -> Result<(), DialogErr
                     .find(|name| *name == text)
                     .ok_or_else(|| DialogError::Invalid(format!("no starter {text:?} (map.templates lists them)")))?;
             }
-            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind and starter, not {other}"))),
+            other => return Err(DialogError::Invalid(format!("the New scenario dialog takes name, kind, starter and replace, not {other}"))),
         }
     }
     Ok(())
@@ -244,6 +295,23 @@ mod tests {
         assert!(app.dialog_open("new-map"));
         app.dialog_set("New scenario", false, &Value::Null, false).ok().unwrap();
         assert!(!app.dialog_open("new-map"));
+    }
+
+    #[test]
+    fn a_name_that_is_taken_says_what_of() {
+        let t = tempfile::tempdir().unwrap();
+        crate::app::light_bake::gate::studio_map(t.path(), "yard");
+        let sources = t.path().join("maps/yard/sources/yard");
+        std::fs::create_dir_all(&sources).unwrap();
+        std::fs::write(sources.join("ruin.building.yaml"), "").unwrap();
+        let mut form = NewMapForm { replace: true, ..NewMapForm::default() };
+        let there = form.look_up(t.path(), "yard").unwrap();
+        assert_eq!((there.title.as_str(), there.holds.as_str()), ("yard", "its level, all that is placed in it and 1 building"));
+        assert!(form.replace, "the fields said so before it was looked up");
+        assert!(form.look_up(t.path(), "hill").is_none());
+        assert!(!form.replace, "that was said of the yard");
+        assert!(preset_new_map(&mut form, &json!({"replace": "yes"})).is_err());
+        assert!(preset_new_map(&mut form, &json!({"replace": true})).is_ok() && form.replace);
     }
 
     #[test]

@@ -112,6 +112,15 @@ impl App {
         self.tags.undo_steps().iter().any(|(_, made)| *made == serial) || self.session.steps(true, 0).any(|(made, _)| made == serial)
     }
 
+    /// How many steps of the map there are beside those that go together
+    /// with one of `made`.
+    pub(crate) fn steps_beside(&self, made: &[u64]) -> usize {
+        let ours = |serial: &u64| made.iter().any(|step| step == serial || self.together.join(*step, *serial));
+        let tags = self.tags.undo_steps().into_iter().map(|(_, serial)| serial);
+        let placed = self.session.steps(true, 0).map(|(serial, _)| serial);
+        tags.chain(placed).filter(|serial| !ours(serial)).count()
+    }
+
     /// The group of the step the map's Undo (`undo`), or Redo, takes next.
     pub(crate) fn next_group(&self, undo: bool) -> Option<&Group> {
         self.together.of(self.map_next_serial(undo)?)

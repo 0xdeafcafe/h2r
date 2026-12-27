@@ -18,6 +18,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{button, fact, opens, words_in};
+use crate::ui::screens::world::TEAMS;
 use crate::ui::shell::Cx;
 
 /// A line the game gave a value for; one it has not is not shown.
@@ -112,9 +113,20 @@ fn took(t: Duration) -> String {
     format!("{:.1} s", t.as_secs_f32())
 }
 
+/// How many characters are put down at once.
+const COUNTS: [u16; 5] = [1, 2, 4, 8, 16];
+
 pub(super) struct Side {
     cost: bool,
     apart: bool,
+    /// What is set up in the mission: folded away or not, the squad's row in
+    /// what the mission named, how many of it, the team, and the projectile's
+    /// row in the level's.
+    setup: bool,
+    squad: usize,
+    count: usize,
+    team: usize,
+    projectile: usize,
     level: bool,
     process: bool,
     code: bool,
@@ -130,6 +142,11 @@ impl Default for Side {
         Self {
             cost: true,
             apart: false,
+            setup: false,
+            squad: 0,
+            count: 2,
+            team: 0,
+            projectile: 0,
             level: true,
             process: true,
             code: true,
@@ -196,9 +213,18 @@ impl Side {
                 op = Some(Op::Pace(PACES[n].0.to_owned()));
             }
             end_at(ui, [x, y + space::ICON + size::FIELD]);
-            if button(ui, Button::new("apart-look", "Look at it", "Marks in the World where everybody is at this moment").icon(Icon::Target)) {
+            if button(ui, Button::new("apart-look", "Look at it", "Shows everything in the World as it is at this moment").icon(Icon::Target)) {
                 op = Some(Op::Look);
             }
+            let (words, does) = if app.apart.follows {
+                ("Leave it at that", "The last look stays in the World")
+            } else {
+                ("Follow it", "Looks again and again while the World shows the level")
+            };
+            if button(ui, Button::new("apart-follow", words, does).icon(Icon::Repeat)) {
+                op = Some(Op::Follow(!app.apart.follows));
+            }
+            op = self.set_up(ui, app, &said).or(op);
             if button(ui, Button::new("apart-stop", "Stop it", "Ends the mission. The last look stays").icon(Icon::Stop)) {
                 op = Some(Op::Stop);
             }
@@ -208,7 +234,7 @@ impl Side {
                 op = Some(Op::Start(None));
             }
         }
-        if app.apart.look.is_some() && button(ui, Button::new("apart-forget", "Put the marks away", "Takes the last look out of the World")) {
+        if app.apart.look.is_some() && button(ui, Button::new("apart-forget", "Put the look away", "The World shows the level as it is placed again")) {
             op = Some(Op::Forget);
         }
         let [x, y] = ui.cursor_screen_pos();
@@ -221,6 +247,68 @@ impl Side {
         {
             app.error(why);
         }
+    }
+
+    /// What can be put into the mission that runs: some of a squad, the
+    /// object that is picked, or a shot. What came of it is seen in a look.
+    fn set_up(&mut self, ui: &Ui, app: &App, said: &crate::play::apart::Said) -> Option<crate::play::apart::Op> {
+        use crate::play::apart::{Op, Set, drop_picked, looked_at, shot_from};
+        if !opens(ui, "running-apart-setup", "Put something in it", "", &mut self.setup) {
+            return None;
+        }
+        let list = |id: &str, tip: Tip<'_>, words: &[&str], on: &mut usize| {
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
+            *on = (*on).min(words.len().saturating_sub(1));
+            if let Some(n) = Combo::new(id, tip, words.get(*on).copied().unwrap_or("None"), room).choose(ui, words, *on) {
+                *on = n;
+            }
+            end_at(ui, [x, y + space::ICON + size::FIELD]);
+        };
+        let mut op = None;
+        if said.squads.is_empty() {
+            if button(ui, Button::new("apart-squads", "Name its squads", "Asks the mission which squads it has").icon(Icon::Squad)) {
+                op = Some(Op::Squads);
+            }
+        } else {
+            let names: Vec<String> = said.squads.iter().map(|s| format!("{}, {}", s.name, s.character.as_deref().unwrap_or("no character"))).collect();
+            let names: Vec<&str> = names.iter().map(String::as_str).collect();
+            list("running-apart-squad", Tip::new("Squad", "Whose characters are put down"), &names, &mut self.squad);
+            let counts = COUNTS.map(|n| crate::app::frame::plural(n.into(), "character", "characters"));
+            list("running-apart-count", Tip::new("How many", "They stand round the place you look at"), &counts.each_ref().map(String::as_str), &mut self.count);
+            let mut teams = TEAMS;
+            teams[0] = "The squad's own team";
+            list("running-apart-team", Tip::new("Team", "Put two squads of two teams near each other to see them fight"), &teams, &mut self.team);
+            if button(ui, Button::new("apart-place", "Put them down", "Where the middle of the World's picture is").icon(Icon::Squad)) {
+                let squad = said.squads[self.squad].index.to_string();
+                let team = u16::try_from(self.team).ok().filter(|t| *t > 0);
+                op = Some(Op::Set(Set::Squad { squad, count: COUNTS[self.count], at: looked_at(app), team }));
+            }
+        }
+        let picked = drop_picked(app);
+        let off = picked.as_ref().err().map(String::as_str);
+        let does = "Lets a copy of it fall where the middle of the World's picture is";
+        if button(ui, Button::new("apart-drop", "Drop the picked object", does).icon(Icon::Drop).off(off)) {
+            op = picked.ok().map(Op::Set);
+        }
+        let shots: Vec<_> = app.tags.tags().iter().filter(|t| &t.group.0 == b"proj").collect();
+        if !shots.is_empty() {
+            let names: Vec<&str> = shots.iter().map(|t| crate::app::tag_tree::leaf(&t.name)).collect();
+            list("running-apart-projectile", Tip::new("Projectile", "What is shot"), &names, &mut self.projectile);
+            let camera = app.session.camera();
+            let tag = format!("{:08x}", shots[self.projectile].id.0);
+            let shot = app.apart.look.as_ref().ok_or_else(|| "Look at it first".to_owned()).and_then(|l| shot_from(l, camera.eye(), camera.forward(), tag));
+            let off = shot.as_ref().err().map(String::as_str);
+            let does = "From where you look, at the character or vehicle in the middle of the picture";
+            if button(ui, Button::new("apart-shoot", "Shoot at it", does).icon(Icon::Target).off(off)) {
+                op = shot.ok().map(Op::Set);
+            }
+        }
+        if let Some(came) = &said.came {
+            words_in(ui, &crate::play::apart::came_to(came));
+        }
+        op
     }
 
     /// The game's level, process, code and players.

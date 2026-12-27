@@ -166,3 +166,18 @@ fn a_sky_s_clouds_with_depth_are_in_what_is_built_and_in_its_key() {
     let t = Template::builtin().expect("the template").with_sky(Some(none));
     assert_eq!(super::lay_clouds(vec![7; 3], &t, "yard").expect("nothing to lay"), [7; 3]);
 }
+
+/// The original Xbox has no clouds with depth, so those they hid are drawn.
+#[test]
+fn the_clouds_that_stand_back_are_painted_for_a_game_without_depth() {
+    let clouds = |id: &str, hidden| sky_edit::Layer { hidden, ..sky_edit::Layer::new(id, Layer::Clouds(Default::default())) };
+    let mut sky = Sky { depth: "fields:\n  coverage: 0.5\n".into(), layers: vec![clouds("high", true)], ..Sky::default() };
+    let whole = super::all_painted(&sky).expect("one stands back");
+    assert!(whole.depth.is_empty() && !whole.layers[0].hidden);
+    assert_ne!(small(&whole).dome.picture, small(&sky).dome.picture);
+    // One that its maker hid, with none in front of it, stays hidden.
+    sky.depth.clear();
+    assert_eq!(super::all_painted(&sky), None);
+    sky = Sky { depth: "fields:\n  coverage: 0.5\n".into(), layers: vec![clouds("high", false)], ..sky };
+    assert_eq!(super::all_painted(&sky), None, "it is painted already");
+}

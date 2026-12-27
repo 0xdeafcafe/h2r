@@ -11,6 +11,7 @@ use dear_imgui_rs::{Key, Ui};
 
 use super::row;
 use crate::app::commands::catalogue;
+use crate::app::commands::menu_bar::WindowItem;
 use crate::app::level_catalog::OpenWith;
 use crate::app::step_names::LISTED;
 use crate::app::world::GameAt;
@@ -199,7 +200,7 @@ impl Studio {
         if hit == Some(Split::Main) {
             self.run_command(ui, app, "play", actions);
         }
-        button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || self.play_rows(ui, app));
+        button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || self.play_rows(ui, app, actions));
         self.silent(ui, app);
         bar::next(ui);
         self.setup(ui, app, setup);
@@ -281,7 +282,7 @@ impl Studio {
         self.play.play.request(Request::StartOwn);
     }
 
-    fn play_rows(&mut self, ui: &Ui, app: &mut App) {
+    fn play_rows(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         if let Some(name) = app.play_package_front().map(|with| with.name.clone()) {
             let with = app.play_with().is_some();
             let does = format!("Starts the level without {name}, from its next start on. Pick it again to play with it");
@@ -320,6 +321,13 @@ impl Studio {
             let words = format!("Launch in {}", crate::play::start::forge_label(app));
             if MenuRow::new("launch-forge", &words).does("Starts the level in Forge, with the map variant that is open").off(why).show(ui) {
                 self.play.launch_forge(app);
+            }
+        }
+        menu::rule(ui);
+        for item in [WindowItem::ExportMap, WindowItem::ExportXbox] {
+            let d = item.def();
+            if MenuRow::new(d.id, d.label).does(d.explain).key(bound(d)).icon(Icon::Save).off(self.item_off(item, app)).show(ui) {
+                self.run_window_item(item, app, actions);
             }
         }
     }

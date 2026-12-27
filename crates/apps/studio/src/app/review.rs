@@ -32,6 +32,11 @@
 //! replaces the key, on the file as it was checked; one that changed
 //! since is refused, and the agent asks again.
 //!
+//! A `change_set` item is what an assistant made in a copy of the level
+//! (`app::change_sets`, `api::tools::copy`). Its Accept in the window makes
+//! those edits here, but for the ones the owner has changed since and did
+//! not take.
+//!
 //! The list is saved on every change as `review.json`: in the edit
 //! target's package (the project), else under `<data>/workspace/`
 //! ([`App::review_file`]). A job's id belongs to its session and is not
@@ -124,10 +129,13 @@ pub enum Kind {
     /// An export or an import of the Android debug key that
     /// `device.signing` put up: only the owner's Accept moves the key.
     DeviceKey,
+    /// What an assistant made in a copy of the level (`app::change_sets`):
+    /// only the owner's Accept makes it in theirs.
+    ChangeSet,
 }
 
 impl Kind {
-    pub const ALL: [Kind; 8] = [
+    pub const ALL: [Kind; 9] = [
         Kind::Image,
         Kind::Screen,
         Kind::Tag,
@@ -136,6 +144,7 @@ impl Kind {
         Kind::ConceptSet,
         Kind::LookProposal,
         Kind::DeviceKey,
+        Kind::ChangeSet,
     ];
 
     pub fn name(self) -> &'static str {
@@ -148,13 +157,14 @@ impl Kind {
             Kind::ConceptSet => "concept_set",
             Kind::LookProposal => "look_proposal",
             Kind::DeviceKey => "device_key",
+            Kind::ChangeSet => "change_set",
         }
     }
 
     /// Whether only the owner, in the window, gives this kind its verdict.
     pub fn owner_only(self) -> bool {
         match self {
-            Kind::PlanRead | Kind::ConceptSet | Kind::LookProposal | Kind::DeviceKey => true,
+            Kind::PlanRead | Kind::ConceptSet | Kind::LookProposal | Kind::DeviceKey | Kind::ChangeSet => true,
             Kind::Image | Kind::Screen | Kind::Tag | Kind::Reference => false,
         }
     }
@@ -174,6 +184,7 @@ impl Kind {
             Kind::ConceptSet => "{concept_set}",
             Kind::LookProposal => "{look_proposal}",
             Kind::DeviceKey => "{device_key, path, fingerprint}",
+            Kind::ChangeSet => "{change_set}",
         }
     }
 }
@@ -204,6 +215,8 @@ pub enum Target {
         path: String,
         fingerprint: String,
     },
+    /// The change set of an assistant's copy, by id.
+    ChangeSet(String),
 }
 
 impl Target {
@@ -217,6 +230,7 @@ impl Target {
             Target::ConceptSet(_) => Kind::ConceptSet,
             Target::LookProposal(_) => Kind::LookProposal,
             Target::DeviceKey { .. } => Kind::DeviceKey,
+            Target::ChangeSet(_) => Kind::ChangeSet,
         }
     }
 
@@ -239,6 +253,7 @@ impl Target {
             Target::DeviceKey { op, path, fingerprint } => {
                 json!({"device_key": op.name(), "path": path, "fingerprint": fingerprint})
             }
+            Target::ChangeSet(id) => json!({"change_set": id}),
         }
     }
 
@@ -314,6 +329,9 @@ impl Target {
         if let Some(id) = text("look_proposal") {
             return Ok(Target::LookProposal(id.to_owned()));
         }
+        if let Some(id) = text("change_set") {
+            return Ok(Target::ChangeSet(id.to_owned()));
+        }
         if let Some(op) = text("device_key") {
             let op = KeyOp::parse(op)
                 .ok_or_else(|| format!("target: device_key is export or import, not {op:?}"))?;
@@ -355,6 +373,8 @@ impl Target {
             Target::ConceptSet(set) => format!("concept set {set}"),
             Target::LookProposal(id) => format!("look {id}"),
             Target::DeviceKey { op, path, .. } => format!("{} debug key: {path}", op.name()),
+            // Its rows say what is in it.
+            Target::ChangeSet(_) => "made in a copy of the level".to_owned(),
         }
     }
 }
@@ -583,6 +603,8 @@ pub enum ReviewAction {
     },
     /// Generate an image item's candidate again from `prompt`.
     Regenerate { id: u64, prompt: String },
+    /// Take edit `row` of change set `set` over the owner's own, or not.
+    Take { set: String, row: usize, take: bool },
 }
 
 fn now() -> u64 {
@@ -753,6 +775,9 @@ impl App {
         {
             return Err(format!("target: no look proposal {id:?} in this session (look.generate answers one)"));
         }
+        if let Some(Target::ChangeSet(id)) = &target {
+            self.change_set(id)?;
+        }
         match &target {
             Some(t) if t.kind() != kind => {
                 return Err(format!(
@@ -786,6 +811,18 @@ impl App {
         });
         self.save_reviews();
         self.info(format!("review {id}: {} waits for a verdict", title.trim()));
+        Ok(id)
+    }
+
+    /// Puts item `id` up again with its work made anew: pending, under
+    /// `title` and `note`. Its id.
+    pub(crate) fn review_again(&mut self, id: u64, title: &str, note: &str) -> Result<u64, String> {
+        let item = self.reviews.get_mut(id).ok_or_else(|| no_item(id))?;
+        item.title = title.trim().to_owned();
+        item.note = note.trim().to_owned();
+        item.state = State::Pending;
+        self.save_reviews();
+        self.info(format!("review {id}: {} waits for a verdict again", title.trim()));
         Ok(id)
     }
 
@@ -921,6 +958,17 @@ impl App {
                     }
                     moved = Some(format!("look {look} is dropped; nothing was written"));
                 }
+                _ => {}
+            }
+        }
+        // A change set is made in the level by the owner's Accept alone.
+        if let Some(Target::ChangeSet(set)) = &item.target {
+            match verdict {
+                State::Accepted if !owner => {
+                    return Err("only the owner accepts a change set: Accept it in the Review panel".to_owned());
+                }
+                State::Accepted => moved = Some(self.change_set_accept(set)?),
+                State::Discarded => moved = Some("your level stays as it is".to_owned()),
                 _ => {}
             }
         }
@@ -1199,6 +1247,8 @@ impl App {
             Some(Target::LookProposal(_)) => {}
             // The panel says what Accept does with the file.
             Some(Target::DeviceKey { .. }) => {}
+            // The panel lists its edits beside what the level says.
+            Some(Target::ChangeSet(_)) => {}
             Some(Target::Tag(text)) => {
                 self.sync_tags();
                 if tag_api::find_tag(&self.tags, text).is_none() {
@@ -1233,6 +1283,7 @@ impl App {
             ReviewAction::Regenerate { id, prompt } => {
                 self.review_regenerate(id, &prompt).map(drop)
             }
+            ReviewAction::Take { set, row, take } => self.change_set_take(&set, row, take),
         };
         if let Err(e) = r {
             self.error(format!("review: {e}"));

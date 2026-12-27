@@ -141,6 +141,26 @@ struct Tally {
 impl Library {
     /// The pieces of `structures`, all of them of the style's levels.
     pub fn read(style: &Style, structures: &[Structure], settings: &Settings) -> Result<Library> {
+        Library::read_with(style, structures, settings, true)
+    }
+
+    /// The same pieces for closing edges with ([`crate::edge`]): what a whole
+    /// building is put together from, [`Library::modules`] with its kinds and
+    /// turns, is left empty.
+    pub fn read_pieces(
+        style: &Style,
+        structures: &[Structure],
+        settings: &Settings,
+    ) -> Result<Library> {
+        Library::read_with(style, structures, settings, false)
+    }
+
+    fn read_with(
+        style: &Style,
+        structures: &[Structure],
+        settings: &Settings,
+        with_modules: bool,
+    ) -> Result<Library> {
         let (mut pieces, mut modules) = (Vec::new(), Vec::new());
         let mut tally = Tally::default();
         for structure in structures {
@@ -164,7 +184,7 @@ impl Library {
                     count,
                 });
             }
-            let (found, whole) = read(structure, style, settings, &mut tally);
+            let (found, whole) = read(structure, style, settings, with_modules, &mut tally);
             modules.extend(whole);
             for piece in found {
                 if style.has_material(&piece.materials[0].name) {
@@ -230,6 +250,7 @@ fn read(
     structure: &Structure,
     style: &Style,
     s: &Settings,
+    with_modules: bool,
     tally: &mut Tally,
 ) -> (Vec<Piece>, Vec<Module>) {
     let soup = Soup::new(structure, &mut tally.skipped);
@@ -283,6 +304,9 @@ fn read(
                 .and_then(|id| stood.get(id))
                 .map(|at| p.placed.seen(at));
         }
+    }
+    if !with_modules {
+        return (out, Vec::new());
     }
     let (modules, grouping) = modules::read(structure, style, &soup, &cut, &ids, &doorways, s);
     tally.grouping.add(&grouping);

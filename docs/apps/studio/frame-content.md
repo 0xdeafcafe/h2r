@@ -123,6 +123,10 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](design/changes.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
 | Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |
 
+**Original Xbox** beside **Check** keeps the check for the original console
+on ([xbox-export.md](xbox-export.md)); its rows are listed whatever the
+switches say while it is the source picked.
+
 Problems groups what repeats by source, check and severity. Expand
 a group to open an individual location. The totals and
 `problems.list` include every occurrence.

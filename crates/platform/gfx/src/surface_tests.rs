@@ -11,13 +11,13 @@ const SIZE: (u32, u32) = (5, 3);
 const ID: &str = "H2_TEST_SHARED_SURFACE";
 
 const SHADER: &str = "
-@group(0) @binding(0) var from: texture_2d<f32>;
+@group(0) @binding(0) var shared_picture: texture_2d<f32>;
 @vertex fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
     let p = array<vec2<f32>, 3>(vec2(-1.0, -1.0), vec2(3.0, -1.0), vec2(-1.0, 3.0));
     return vec4<f32>(p[i], 0.0, 1.0);
 }
 @fragment fn fs(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
-    return textureLoad(from, vec2<i32>(p.xy), 0);
+    return textureLoad(shared_picture, vec2<i32>(p.xy), 0);
 }";
 
 fn pixels() -> Vec<u8> {

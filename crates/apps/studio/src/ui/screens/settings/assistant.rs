@@ -7,7 +7,7 @@ use dear_imgui_rs::Ui;
 use crate::assistant::extras::{Found, OWN, On, Runs, Server, Skill, Test, Turn};
 use crate::ui::controls;
 use crate::ui::file_dialog::FileDialog;
-use crate::ui::kit::button::{Button, Tone, Tool, toggle};
+use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{self, Combo, TextField};
 use crate::ui::kit::form::{self, Property};
@@ -148,6 +148,7 @@ impl Assistant {
                 cx.app.assistant.connect = true;
             }
         });
+        super::in_a_copy(ui, cx.app);
     }
 
     fn skills(&mut self, cx: &mut Cx<'_, '_>) {
@@ -162,13 +163,7 @@ impl Assistant {
         for own in OWN {
             let id = format!("settings-skill-{}", own.id);
             let tip = Tip::new(own.name, own.about).note("Comes with ick");
-            let mut on = !settings.own_off.contains(own.id);
-            let mut to = None;
-            Property { id: &id, tip, ..Property::default() }.form(ui, |_, _| {
-                let words = Tip { name: if on { "On" } else { "Off" }, ..tip };
-                to = toggle(ui, &format!("{id}-on"), &words, &mut on, false, None).then_some(on);
-            });
-            if let Some(on) = to {
+            if let Some(on) = super::switch(ui, &id, tip, !settings.own_off.contains(own.id)) {
                 cx.app.assistant_turn_own(own.id, on);
             }
         }

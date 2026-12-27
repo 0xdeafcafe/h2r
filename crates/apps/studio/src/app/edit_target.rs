@@ -438,6 +438,13 @@ impl App {
         self.edits.armed = true;
     }
 
+    /// Make edits stay in the open map, and what the packages hold stay out
+    /// of the ones opened from here on: an assistant's copy has it already
+    /// (`api::tools::copy`), and a second time would double what it adds.
+    pub(crate) fn edits_stay_here(&mut self) {
+        self.edits.armed = false;
+    }
+
     /// Why an edit cannot be made. An edit with no write target goes to the
     /// local `scratch` package, so there is none.
     pub fn edit_refusal(&self) -> Option<&'static str> {

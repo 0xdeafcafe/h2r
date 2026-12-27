@@ -1,4 +1,5 @@
-//! TLS 1.3 with the host's Ed25519 public key pinned during pairing.
+//! TLS 1.3 with the host's Ed25519 public key pinned during pairing: the
+//! driver's end ([`connect`]) and the host's ([`accept`]).
 
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -24,10 +25,10 @@ use super::{Key, fingerprint};
 const ALPN: &[u8] = b"h2lab/1";
 const AUTH_TIMEOUT: Duration = Duration::from_secs(8);
 
-pub(super) type ServerStream = StreamOwned<ServerConnection, Socket>;
-pub(super) type ClientStream = StreamOwned<ClientConnection, Socket>;
+pub type ServerStream = StreamOwned<ServerConnection, Socket>;
+pub type ClientStream = StreamOwned<ClientConnection, Socket>;
 
-pub(super) fn identity(private_key: Vec<u8>) -> Result<(Key, Arc<ServerConfig>)> {
+pub fn identity(private_key: Vec<u8>) -> Result<(Key, Arc<ServerConfig>)> {
     let provider = Arc::new(default_provider());
     let key = provider
         .key_provider
@@ -45,7 +46,7 @@ pub(super) fn identity(private_key: Vec<u8>) -> Result<(Key, Arc<ServerConfig>)>
     Ok((pin, Arc::new(config)))
 }
 
-pub(super) fn accept(config: Arc<ServerConfig>, socket: TcpStream) -> Result<ServerStream> {
+pub fn accept(config: Arc<ServerConfig>, socket: TcpStream) -> Result<ServerStream> {
     let mut stream = StreamOwned::new(ServerConnection::new(config)?, Socket::new(socket)?);
     stream.conn.complete_io(&mut stream.sock)?;
     ensure!(
@@ -55,7 +56,7 @@ pub(super) fn accept(config: Arc<ServerConfig>, socket: TcpStream) -> Result<Ser
     Ok(stream)
 }
 
-pub(super) fn connect(addr: SocketAddr, pins: Vec<Key>) -> Result<(ClientStream, Key)> {
+pub fn connect(addr: SocketAddr, pins: Vec<Key>) -> Result<(ClientStream, Key)> {
     let mut config = ClientConfig::builder_with_provider(default_provider().into())
         .with_protocol_versions(&[&version::TLS13])?
         .dangerous()
@@ -142,7 +143,7 @@ impl ServerCertVerifier for PinnedKeys {
 
 // Keep the handshake deadline across TLS records and short reads. Lab
 // requests can take as long as the build or game requires after authentication.
-pub(super) struct Socket {
+pub struct Socket {
     tcp: TcpStream,
     deadline: Option<Instant>,
 }
@@ -156,7 +157,7 @@ impl Socket {
         })
     }
 
-    pub(super) fn authenticated(&mut self, idle_timeout: Option<Duration>) -> io::Result<()> {
+    pub fn authenticated(&mut self, idle_timeout: Option<Duration>) -> io::Result<()> {
         self.deadline = None;
         self.tcp.set_read_timeout(idle_timeout)?;
         self.tcp.set_write_timeout(idle_timeout)

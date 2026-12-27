@@ -10,6 +10,9 @@ next: assistant = skills and tools for the assistant; playing = see a change in 
 2. *Allow it*: If there is a button *Allow notifications*, press it. Your browser or your system then asks you once.
 3. *Turn a kind off*: Each kind of job has a switch. All of them are on to begin with.
 
+## Choose where an AI works
+- *Work in a copy*: On, an AI changes a copy of your level, and what it made waits in *Review* until you accept it. Off, it works in the level you have open.
+
 ## When you are told
 - *Long jobs*: One that took 10 seconds or more, when it is done or has failed.
 - *Only when you are away*: Nothing is shown while a window of ick's is in front.
