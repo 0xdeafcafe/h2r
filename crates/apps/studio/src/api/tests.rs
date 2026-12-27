@@ -3474,6 +3474,26 @@ fn view_object_light_lists_the_lights_and_picks_one() {
 }
 
 #[test]
+fn view_object_time_stands_runs_and_reads_the_clock() {
+    let t = Temp::new("view-object-time");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let read = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, Value::Null);
+    assert_eq!(read["running"], true, "it runs by itself: {read}");
+    let stood = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, json!({"seconds": 2.5}));
+    assert_eq!(stood, json!({"seconds": 2.5, "running": false}));
+    for invalid in [json!({"seconds": -1.0}), json!({"seconds": "2"}), json!({"seconds": 1.0, "running": 1})] {
+        let reply = api.call(&mut app, m::VIEW_OBJECT_TIME, invalid);
+        assert_eq!(code_of(reply), code::INVALID_PARAMS);
+    }
+    let still = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, Value::Null);
+    assert_eq!(still, stood, "a refused call changes nothing");
+    let runs = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, json!({"running": true}));
+    assert_eq!(runs["running"], true);
+    assert!(runs["seconds"].as_f64().unwrap() >= 2.5, "{runs}");
+}
+
+#[test]
 fn view_layers_applies_overrides_atomically_and_shares_the_halo1_menu_switch() {
     let t = Temp::new("view-layers");
     let mut app = app(&t);

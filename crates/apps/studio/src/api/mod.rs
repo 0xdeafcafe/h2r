@@ -1401,6 +1401,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"name":"Daylight"}"#,
     ),
     def(
+        m::VIEW_OBJECT_TIME,
+        "The clock of what moves by itself in the pictures of an object (a glow that swings, a texture that slides), one for the Model, Material, Clip and Preview panes and the card over a tag. With nothing it reads. seconds stands it there, stopped; running runs it on from where it is, or stops it, and with both it runs from there. model.render, anim.pose, anim.sample and anim.port take their own seconds and do not go by it",
+        r#"{"seconds?":"number (0 or more)","running?":"bool"}"#,
+        r#"{"seconds":"number","running":"bool"}"#,
+        r#"{"seconds":2.0}"#,
+    ),
+    def(
         m::VIEW_SNAPSHOT,
         "The World's picture as a PNG (default: the cache directory's studio/view/; never into a Git checkout): with no camera of its own and the game's picture on show, the game's frame the pane shows, at the game's size (`source: game`); with a `camera`, an ortho `projection`, or no game picture, the open map drawn offscreen (`source: studio`)",
         r#"{"out?":"string","size?":"[w,h] (default [960,540])","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]"},"projection?":"perspective|ortho (ortho: a measuring picture of the level alone, no labels or players)","axis?":"+x|-x|+y|-y|top (ortho: the direction the camera looks along, default top; top has image up toward +y)","span?":"number (ortho, required: world units across the picture's width)","clip?":{"near?":"number (ortho: world units kept in front of the target plane, default the span)","far?":"number (behind it, default the span)"},"scale_bar?":"boolean|number (ortho: draw a bar bottom left, true for a round length under a quarter of the span, or its length in world units)"}"#,
@@ -1893,6 +1900,7 @@ impl Api {
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
             m::VIEW_OBJECT_LIGHT => view::object_light(app, p),
+            m::VIEW_OBJECT_TIME => view::object_time(app, p),
             m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self

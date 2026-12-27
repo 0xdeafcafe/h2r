@@ -1112,6 +1112,15 @@ mod tests {
         assert!(is_sorted(15) && is_sorted(21) && !is_sorted(7));
     }
 
+    /// A host with no game draws the layers between layer 3 and the lights
+    /// in the game's order.
+    #[test]
+    fn a_host_draws_the_games_layers_over_layer_3() {
+        use level_objects::host::{ONE, OVER, OVERLAY};
+        let between = ITEM_LAYERS.iter().skip_while(|&&l| l != ONE).skip(1).take_while(|&&l| l != OVERLAY);
+        assert!(between.eq(&OVER), "{OVER:?}");
+    }
+
     /// Layer 2 draws after the lights and 17 with the transparents, as
     /// the structure's do.
     #[test]

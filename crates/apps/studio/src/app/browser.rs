@@ -116,6 +116,7 @@ pub mod package_doc {
     pub use map_patch::{kept_map_patch, put_map_patch};
     pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
 }
+pub(crate) mod object_clock;
 pub(crate) mod object_light;
 pub mod package_journal;
 pub mod panes;
@@ -416,6 +417,8 @@ pub struct App {
     /// The sound read last, and what plays.
     pub audition: audition::Audition,
     pub(crate) art_reads: art_reads::ArtReads,
+    /// What moves by itself in the pictures of an object goes by this.
+    pub(crate) object_clock: object_clock::Clock,
     /// The reads of the disc that a screen makes in its own frame.
     disc_waits: disc_reads::Waits,
     /// What the Preview pane and the Model screen show of a model.
@@ -485,6 +488,7 @@ impl App {
             mixes: Default::default(),
             audition: Default::default(),
             art_reads: Default::default(),
+            object_clock: Default::default(),
             disc_waits: Default::default(),
             model_view: Default::default(),
             tables: Default::default(),

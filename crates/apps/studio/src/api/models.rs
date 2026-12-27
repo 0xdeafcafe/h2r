@@ -39,7 +39,7 @@ use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::attach;
 use crate::app::tag_raw::{elements, string_at, tag_data, tag_ref, word};
-use crate::app::object_picture::{ASKED_PLAIN, Floor, Shot, Still, Stood, told};
+use crate::app::object_picture::{ASKED_PLAIN, Asked, Floor, Shot, Still, Stood, told};
 
 /// The `model.*` provider: the map it reads, and a GPU for renders.
 #[derive(Default)]
@@ -166,8 +166,8 @@ fn methods() -> Vec<MethodDef> {
                 def(
                     m::MODEL_RENDER,
                     "Draw an object or standalone render model offscreen by the game's renderer, in the light of view.object_light and with the open map's unsaved edits, to a PNG (default: the cache directory's studio/model/; never into a Git checkout). `view`: ground (the world model, orbited), third_person (on a player biped, at its right-hand marker; pose: hold poses the biped with its idle for the weapon's class and type) or first_person (the weap's first-person model and the player's hands, from the first-person camera; animation and frame sample its weapon graph, camera.yaw or pitch orbits the posed model). A view that cannot be drawn is REFUSED with data.reason (no_first_person, first_person_no_model, no_player_biped, hand_marker_missing, ...)",
-                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours alone, as the 3D views do when they are not lit)","plain?":"boolean (default false: the game's renderer in the light of view.object_light; true: the quick preview, base maps on an even background)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
-                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]","light":"string|null (the light it stands in)","plain":"string|null (why it is the quick preview)","left_out":"[string] (what the game's renderer left out)"}"#,
+                    with_map(r#""tag":"string","view?":"ground|third_person|first_person","variant?":"string","parts?":"{group: option} (ground view: the object with its child objects, each group of model.attachments set as given, e.g. {\"turret\":\"gauss\",\"wheels\":\"off\"}; {} draws the variant's own)","character?":"integer (player representation and first-person entry, default 0)","biped?":"string (third_person: the biped, default the character's)","pose?":"rest|hold (third_person: rest, the default, or the biped at frame 0 of its graph's combat idle for the weapon's class and type, the weapon at the posed hand)","hands?":"boolean (first_person, default true)","hands_model?":"string (override first-person hands with this mode)","animation?":"string (exact first-person base clip name)","frame?":"integer (zero-based clip frame)","size?":"[w,h] (default [640,480])","lit?":"boolean (default true; false draws the base colours, with what shines by itself or reflects, as the owner sees it with the light off)","plain?":"boolean (default false: the game's renderer in the light of view.object_light; true: the quick preview, base maps on an even background)","seconds?":"number (default 0: the time on the clock of what moves in its materials; swing in the answer says how long that takes to come round)","camera?":{"yaw?":"number","pitch?":"number","distance?":"number","target?":"[x,y,z]","node?":"string (orbit centre on a posed first-person node)","fov?":"number (first_person, degrees across)"},"out?":"string""#),
+                    r#"{"path":"string","width":"integer","height":"integer","view":"string","covered":"integer (pixels off the background)","pieces":"[{tag,name,mode,nodes,triangles,untextured,picked,deformation?}]","groups?":"[object] (with parts: as model.attachments, as drawn)","camera":"object","notes":"[string]","light":"string|null (the light it stands in)","plain":"string|null (why it is the quick preview)","left_out":"[string] (what the game's renderer left out)","seconds":"number|null (the time in it)","swing":"number|null (seconds what moves in it takes to come round, null when nothing does)"}"#,
                     r#"{"tag":"pogo_unsc","map":"court","view":"ground","size":[64,48],"out":"$OUT/model.png"}"#,
                 ),
                 def(
@@ -531,9 +531,9 @@ impl Models {
                 format!("view: ground, third_person or first_person, not {view:?}"),
             ));
         }
-        let size = size(p)?;
+        let asked = asked(p)?;
+        let size = asked.size;
         let lit = if p.has("lit") { p.bool("lit")? } else { true };
-        let plain = p.bool("plain")?;
         let o = self.open();
         let object = find_tag(&o.ctx, p.str("tag")?)?;
         let stem = o
@@ -621,7 +621,7 @@ impl Models {
         };
         let rgba = crate::headless::read_texture(&gpu.device, &gpu.queue, &texture)
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
-        let still = if plain { Err(ASKED_PLAIN.to_owned()) } else { self.open().still(app, &scene, view, size, !lit) };
+        let still = if asked.plain { Err(ASKED_PLAIN.to_owned()) } else { self.open().still(app, &scene, view, asked, !lit) };
         let picture = still.as_ref().map_or(&rgba, |still| &still.rgba);
         crate::headless::write_png(&out, picture, texture.width(), texture.height())
             .map_err(|e| err(code::FAILED, format!("{e:#}")))?;
@@ -715,7 +715,7 @@ struct Scene {
 impl Open {
     /// `scene` as the game's renderer draws it. The map the scenario tool
     /// has open is drawn with its unsaved edits, any other as it is.
-    fn still(&self, app: &mut App, scene: &Scene, view: &str, size: [u32; 2], flat: bool) -> Result<Still, String> {
+    fn still(&self, app: &mut App, scene: &Scene, view: &str, asked: Asked, flat: bool) -> Result<Still, String> {
         let stood = |(n, (piece, place)): (usize, &(Piece, Matrix))| {
             let nodes = scene.pose.as_ref().and_then(|poses| poses.get(n)).cloned();
             // A posed piece's nodes are where it is.
@@ -736,7 +736,8 @@ impl Open {
             "first_person" => Floor::None,
             _ => foot().map_or(Floor::Under, Floor::At),
         };
-        let shot = Shot { camera: scene.camera, size, seconds: 0.0, flat, background: BACKGROUND, floor };
+        let Asked { size, seconds, .. } = asked;
+        let shot = Shot { camera: scene.camera, size, seconds: Some(seconds), flat, background: BACKGROUND, floor };
         let as_it_is = self.kit.as_ref().is_none_or(|kit| kit.costs.is_none());
         let open = self.auto && as_it_is && app.browsing().is_none();
         app.object_still((!open).then(|| (self.number, self.source.clone())), &stood, &shot)
@@ -1208,7 +1209,7 @@ fn open_map(_app: &App, name: String, source: EditSource, auto: bool, pogo: bool
 }
 
 /// `size`: `[w, h]` of 1 to 4096, default 640 by 480.
-pub(super) fn size(p: &P) -> Result<[u32; 2], RpcError> {
+fn size(p: &P) -> Result<[u32; 2], RpcError> {
     let Some(v) = p.get("size") else {
         return Ok([640, 480]);
     };
@@ -1221,6 +1222,14 @@ pub(super) fn size(p: &P) -> Result<[u32; 2], RpcError> {
         Some(&[w, h]) if (1..=4096).contains(&w) && (1..=4096).contains(&h) => Ok([w, h]),
         _ => Err(err(code::INVALID_PARAMS, format!("size: [w, h] of 1..4096, not {v}"))),
     }
+}
+
+/// How a call that draws an object asks for its picture: `size`, `plain` and
+/// `seconds`, the time on the clock of what moves in it.
+pub(super) fn asked(p: &P) -> Result<Asked, RpcError> {
+    let seconds = p.get("seconds").map_or(Some(0.0), Value::as_f64).filter(|s| s.is_finite() && *s >= 0.0);
+    let seconds = seconds.ok_or_else(|| err(code::INVALID_PARAMS, "seconds: a number, 0 or more"))?;
+    Ok(Asked { size: size(p)?, plain: p.bool("plain")?, seconds })
 }
 
 /// Applies `yaw`, `pitch` (degrees), `distance` and `target` over `c`.
