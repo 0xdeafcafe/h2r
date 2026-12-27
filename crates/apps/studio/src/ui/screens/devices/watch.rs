@@ -11,7 +11,7 @@ use dear_imgui_rs::Ui;
 use super::{Devices, copied, said};
 use crate::app::device_hub::told;
 use crate::app::map_pack::Picture;
-use crate::devices::{Ask, Device, Level, Live, View};
+use crate::devices::{Ask, Board, Device, Level, Live, View};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::chart::{Bar, Chart, Rule};
@@ -87,10 +87,9 @@ impl Devices {
             feedback::empty(cx.ui, "device-watch-none", Icon::Play, "No device yet", "The game on it shows here: picture, log and times", None, cx.room);
             return;
         };
-        match cx.app.devices.board.live(&device.id).cloned() {
-            Some(live) => self.live(cx, &device, &live),
-            None => self.quiet(cx, &device),
-        }
+        let Some(live) = held(&mut cx.app.devices.board, &device.id) else { return self.quiet(cx, &device) };
+        self.live(cx, &device, &live);
+        give_back(&mut cx.app.devices.board, live);
     }
 
     /// Nothing runs there: what will be here, and how the last game ended.
@@ -267,6 +266,23 @@ impl Devices {
     }
 }
 
+/// The game on `id` to draw from, while the app can still be asked for
+/// things. Its log is thousands of lines, so it is moved out of the board
+/// and not copied; [`give_back`] ends that in the same frame.
+fn held(board: &mut Board, id: &str) -> Option<Live> {
+    let live = board.live.iter_mut().find(|l| l.device == id)?;
+    let log = std::mem::take(&mut live.log);
+    Some(Live { log, ..live.clone() })
+}
+
+fn give_back(board: &mut Board, mut drawn: Live) {
+    // One that was stopped meanwhile takes its log with it.
+    if let Some(live) = board.live.iter_mut().find(|l| l.device == drawn.device) {
+        drawn.log.append(&mut live.log);
+        live.log = drawn.log;
+    }
+}
+
 /// The frame times and the memory of the last two minutes.
 fn times(ui: &Ui, live: &Live, width: f32) {
     let [x, y] = ui.cursor_screen_pos();
@@ -305,6 +321,23 @@ fn times(ui: &Ui, live: &Live, width: f32) {
 mod tests {
     use super::*;
     use crate::app::device_hub::stand_in;
+
+    #[test]
+    fn the_log_is_lent_to_the_page_and_whole_again_after() {
+        let mut board = Board { live: vec![stand_in::live("tv", stand_in::LIVE)], ..Board::default() };
+        let before = board.clone();
+        let drawn = held(&mut board, "tv").unwrap();
+        assert_eq!(drawn, before.live[0]);
+        assert!(board.live[0].log.is_empty(), "moved, not copied");
+        give_back(&mut board, drawn);
+        assert_eq!(board, before);
+
+        let drawn = held(&mut board, "tv").unwrap();
+        board.live.clear();
+        give_back(&mut board, drawn);
+        assert!(board.live.is_empty(), "a game that was stopped stays gone");
+        assert!(held(&mut board, "tv").is_none());
+    }
 
     #[test]
     fn frames_are_said_in_both_ways() {
