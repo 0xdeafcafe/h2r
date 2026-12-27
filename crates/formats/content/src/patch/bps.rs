@@ -7,6 +7,8 @@
 //! source at the output position), TargetRead (bytes from the patch),
 //! SourceCopy and TargetCopy (copy from a signed, relative cursor into the
 //! source or the target so far). Applying needs the whole source.
+use std::ops::Range;
+
 use super::{PatchError, truncated};
 
 const F: &str = "BPS";
@@ -113,6 +115,35 @@ impl Bps {
             source_crc: le32(&bytes[footer..footer + 4]),
             target_crc: le32(&bytes[footer + 4..footer + 8]),
         })
+    }
+
+    /// The ranges of the target whose bytes are in the patch (TargetRead), in
+    /// order. The rest is copied.
+    pub fn literals(&self) -> Result<Vec<Range<u64>>, PatchError> {
+        let (mut out, a): (Vec<Range<u64>>, _) = (Vec::new(), &self.actions);
+        let (mut at, mut to) = (0, 0u64);
+        while at < a.len() {
+            let d = varint(a, &mut at)?;
+            let start = to;
+            to = start.saturating_add((d >> 2) + 1);
+            if to > self.target_size {
+                return Err(PatchError::Malformed { format: F, why: format!("action writes past the target's {} bytes", self.target_size) });
+            }
+            match d & 3 {
+                0 => {}
+                1 => {
+                    at = usize::try_from(to - start).ok().and_then(|n| at.checked_add(n)).filter(|end| *end <= a.len()).ok_or_else(|| truncated(F, "TargetRead data"))?;
+                    match out.last_mut() {
+                        Some(last) if last.end == start => last.end = to,
+                        _ => out.push(start..to),
+                    }
+                }
+                _ => {
+                    varint(a, &mut at)?;
+                }
+            }
+        }
+        Ok(out)
     }
 
     /// The target, from the whole source. Checks the source's size and CRC
@@ -311,6 +342,21 @@ pub(crate) mod tests {
         let bps = Bps::parse(&patch).unwrap();
         assert_eq!(bps.metadata, b"m=1");
         assert_eq!(bps.apply(&source).unwrap(), target);
+    }
+
+    #[test]
+    fn literals_are_what_the_patch_gives_and_nothing_it_copies() {
+        let (_, target, patch) = sample();
+        let given = Bps::parse(&patch).unwrap().literals().unwrap();
+        assert_eq!((given.len(), given.first()), (1, Some(&(4..6))));
+        assert_eq!(&target[4..6], b"XY");
+        // Two in a row are one.
+        let patch = build(b"0123", b"abcd0123", &[Act::TargetRead(b"ab"), Act::TargetRead(b"cd"), Act::SourceCopy(4, 0)]);
+        let given = Bps::parse(&patch).unwrap().literals().unwrap();
+        assert_eq!((given.len(), given.first()), (1, Some(&(0..4))));
+        // One that goes past the target's end is no patch.
+        let patch = build(b"0123", b"ab", &[Act::TargetRead(b"abc")]);
+        assert!(Bps::parse(&patch).unwrap().literals().is_err());
     }
 
     #[test]

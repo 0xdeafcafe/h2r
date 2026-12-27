@@ -314,12 +314,25 @@ only (above). Rewriting bucket streams is deferred.
   `geometry-edit/src/session.rs`). Other maps keep the shared block. It is
   refused, with the reason, where the open map can't take raw data.
 - **The disc's shape in a save.** A patch copies what is as it was from the
-  map, so an edit of a model's part holds the corners that changed and the
-  faces' lists. Two edits hold vertices nobody touched: one of a shared
-  section, and one that grows the model's box or renames its bones, which
-  writes every vertex again. Those are marked
-  ([built from your disc](../../apps/studio/structure-pack.md#built-from-your-disc)):
-  `Patches::from_disc` in `geometry-edit/src/session.rs`.
+  map and gives the rest itself. `geometry_edit::held` reads what a finished
+  patch gives (`content::patch::Patch::literals`) and counts the corners,
+  planes and faces in it that the disc's map has too, wherever it has them:
+
+  | Given in the patch | Counted when |
+  |---|---|
+  | A corner | The disc has one within a ten-thousandth of a unit, or a step of the model's box when that is more |
+  | A collision plane | The disc has its equation, from either side |
+  | A face: its indices, or its surface and edges | The disc has a face with the same corners |
+
+  The disc's side is every tag the patch writes to and every one whose meshes
+  are open. Visibility code and the BSPs' trees are not counted. Over 128
+  bytes (`held::LIMIT`, some ten corners) the save is marked
+  ([built from your disc](../../apps/studio/structure-pack.md#built-from-your-disc)),
+  and so is one that can't be read (`App::geometry_patch` in
+  `studio/src/app/disc_mark.rs`). Collision compiled again is marked whatever
+  the count (`GeometrySession::compiles_collision`). Where there is no patch to
+  read, the kind of edit says it (`Patches::from_disc`): a part of a shared
+  section, a box that grew, bones renamed, collision compiled again.
 - **Bones.** Edited through the tags that keep them (`rig.bones`,
   [the rig](../anim-edit/animation-documents.md#bones)).
 - **Deferred.** New sections, regions and permutations, the second

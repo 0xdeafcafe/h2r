@@ -8,6 +8,11 @@ use std::sync::Mutex;
 
 use agent_proto::Endpoint;
 use content::disc_mark::{self, Refused, Way};
+use content::patch::Patch;
+use geometry_edit::held::{Held, held};
+use scenario_edit::GeometryChanges;
+use scenario_edit::geometry::RawFiles;
+use scenario_edit::save::MapSource;
 
 use super::App;
 use super::extract::{Item, Kind};
@@ -90,6 +95,56 @@ impl App {
             Kind::Model => !item.name.to_ascii_lowercase().starts_with(PIECES),
             _ => false,
         }
+    }
+}
+
+/// A saved patch of the disc's map.
+pub(crate) struct GeometryPatch {
+    pub bytes: Vec<u8>,
+    pub edited_len: usize,
+    /// Why it has the mark, when it does.
+    pub marked: Option<String>,
+}
+
+impl App {
+    /// The patch `write` makes from the disc's map to `changes` over it as
+    /// `edit` lays them, with the mark when the patch holds the disc's own
+    /// geometry: the patch is read, whatever kind of edit it came from. One
+    /// that can't be read has the mark, and says why. So does one with
+    /// collision compiled again, whatever is read in it.
+    pub(crate) fn geometry_patch(
+        &self,
+        source: &MapSource,
+        base: &[u8],
+        changes: &GeometryChanges,
+        edit: impl Fn(GeometryChanges) -> Result<Vec<u8>, String>,
+        write: impl Fn(&[u8]) -> Vec<u8>,
+    ) -> Result<GeometryPatch, String> {
+        let with = |from_disc| {
+            let edited = edit(GeometryChanges { from_disc, ..changes.clone() })?;
+            Ok::<_, String>((write(&edited), edited))
+        };
+        let (bytes, edited) = with(false)?;
+        let marked = match self.held_of_the_disc(source, base, &edited, &bytes) {
+            Ok(held) if held.is_the_discs() => Some(held.to_string()),
+            Ok(held) if self.modeling.session.compiles_collision() => Some(format!("it has collision compiled again ({held})")),
+            Ok(_) => None,
+            Err(why) => Some(format!("whether it holds the disc's geometry can't be told: {why}")),
+        };
+        let (bytes, edited) = if marked.is_some() { with(true)? } else { (bytes, edited) };
+        Ok(GeometryPatch { bytes, edited_len: edited.len(), marked })
+    }
+
+    /// What `patch`, from the disc's `base` to `edited`, holds of the disc's
+    /// geometry. It is looked for in the tags the patch writes to and in every
+    /// one whose meshes are open: what an edit has of the disc came from one.
+    pub(crate) fn held_of_the_disc(&self, source: &MapSource, base: &[u8], edited: &[u8], patch: &[u8]) -> Result<Held, String> {
+        let literal = Patch::parse(patch).and_then(|p| p.literals()).map_err(|e| e.to_string())?;
+        let mut away = RawFiles::open(source).map_err(|e| e.to_string())?;
+        let mut open: Vec<_> = self.modeling.session.open_targets().iter().map(|t| t.tag).collect();
+        open.sort_unstable_by_key(|t| t.0);
+        open.dedup();
+        held(base, edited, &mut away, &literal, &open).map_err(|e| e.to_string())
     }
 }
 

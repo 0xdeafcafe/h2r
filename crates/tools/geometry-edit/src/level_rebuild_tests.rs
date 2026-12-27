@@ -17,7 +17,7 @@ use tags::geometry::RawSource;
 const HEIGHT: f32 = fixture::TEX_LEVEL_HEIGHT;
 const PORTAL_X: f32 = fixture::TEX_PORTAL_X;
 
-struct Local(Vec<u8>);
+pub(crate) struct Local(pub(crate) Vec<u8>);
 impl RawSource for Local {
     fn read_raw(&mut self, p: RawPointer, size: u32) -> tags::Result<Vec<u8>> {
         if p.file != ResourceFile::Local {
@@ -32,7 +32,7 @@ fn structure() -> TagId {
     fixture::id(4)
 }
 
-fn cluster() -> Target {
+pub(crate) fn cluster() -> Target {
     Target::new(TargetKind::Cluster, structure(), 0)
 }
 
@@ -40,7 +40,7 @@ fn portal_points() -> Vec<[f32; 3]> {
     fixture::textured_level_portal()
 }
 
-fn map_bytes() -> Vec<u8> {
+pub(crate) fn map_bytes() -> Vec<u8> {
     fixture::fixture_with_textured_level()
 }
 
@@ -48,19 +48,19 @@ fn open(bytes: &[u8]) -> Map<Cursor<Vec<u8>>> {
     Map::from_reader(Cursor::new(bytes.to_vec())).unwrap()
 }
 
-fn session(bytes: &[u8]) -> GeometrySession {
+pub(crate) fn session(bytes: &[u8]) -> GeometrySession {
     let mut s = GeometrySession::new();
     s.open(&mut open(bytes), &mut Local(bytes.to_vec()), cluster()).unwrap();
     s
 }
 
-fn bump() -> MeshOp {
+pub(crate) fn bump() -> MeshOp {
     MeshOp::Sculpt(Stroke { detail: Some(0.5), ..Stroke::dab(Brush::Raise, [2.0, 2.0, 0.0], 1.5, 0.5) })
 }
 
 /// The map with `p` written as `scenario_edit::save` writes it: patches,
 /// raw patches, appended raw blocks, then grown metadata blocks.
-fn saved(source: &[u8], p: &Patches) -> Vec<u8> {
+pub(crate) fn saved(source: &[u8], p: &Patches) -> Vec<u8> {
     fn patch<R: std::io::Read + std::io::Seek>(
         edit: &mut MapEditor<'_, R>,
         space: Option<map::AddressSpace>,

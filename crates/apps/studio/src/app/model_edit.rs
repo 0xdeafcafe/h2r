@@ -156,14 +156,17 @@ impl App {
         let changes = self.geometry_changes();
         // The disc map with the geometry edits alone: a fresh read of the
         // scenario, so no other tool's edit rides in the patch.
-        let edited = (|| {
+        let edit = |changes| {
             let mut fresh = scenario_edit::scenario::Scenario::read(&mut source.open()?)?;
             fresh.set_geometry_changes(changes)?;
             scenario_edit::package::edited_bytes(&source, &fresh)
-        })()
-        .map_err(|e| Refused(format!("the map does not save with these edits: {e}")))?;
+        };
+        let edit = |changes| edit(changes).map_err(|e| format!("the map does not save with these edits: {e}"));
         let base = source.read_base().map_err(|e| Refused(format!("reading the disc map: {e}")))?;
-        let patch = content::patch::write::bps(&base, &edited);
+        let made = self
+            .geometry_patch(&source, &base, &changes, edit, |edited| content::patch::write::bps(&base, edited))
+            .map_err(Refused)?;
+        let patch = made.bytes;
         let put = package_doc::put_map_patch(&self.data_root(), &package, &map, Sha256::of(&base), &patch)
             .map_err(|e| match e {
                 package_doc::Refusal::Params(m) | package_doc::Refusal::Refused(m) | package_doc::Refusal::Failed(m) => {
@@ -175,6 +178,9 @@ impl App {
             put.patch,
             patch.len()
         ));
+        if let Some(why) = &made.marked {
+            self.info(format!("{package} is built from your disc and stays on your devices: {why}"));
+        }
         Ok(MeshSaved {
             package,
             map,
@@ -183,7 +189,7 @@ impl App {
             base: put.base,
             bytes: patch.len(),
             base_len: base.len(),
-            edited_len: edited.len(),
+            edited_len: made.edited_len,
             changed: put.changed,
         })
     }

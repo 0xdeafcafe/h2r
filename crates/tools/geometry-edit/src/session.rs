@@ -40,10 +40,10 @@ pub const RAW_ALIGN: u32 = 0x200;
 /// Offset of the block info in a structure record (after the 0x28-byte
 /// section info) and in a model section record.
 const STRUCTURE_BLOCK_INFO: usize = 0x28;
-const MODEL_BLOCK_INFO: usize = 0x38;
+pub(crate) const MODEL_BLOCK_INFO: usize = 0x38;
 /// Model section record stride, and a permutation's (`ModePermutation`,
 /// LOD section indices at `+4`).
-const MODEL_SECTION_RECORD: usize = 0x5c;
+pub(crate) const MODEL_SECTION_RECORD: usize = 0x5c;
 const PERMUTATION_RECORD: usize = 0x10;
 /// The sky tag's render model reference datum (`sky +0x4`).
 const SKY_MODEL_DATUM: usize = 0x4;
@@ -194,12 +194,15 @@ pub struct Patches {
     /// structure whose portals or level grew, or the `coll` BSP's tag. A
     /// session with several BSPs open grows blocks in more than one.
     pub grown_tags: Vec<TagId>,
-    /// The writes hold the shape of a model of the game's where nobody
-    /// changed it: a block copied from another cache, or vertices written
-    /// again because the box or the bones round them changed. Any other edit
-    /// of a model's part holds what was changed, and the patch copies the
-    /// rest from the map. What is saved with these is built from the disc
-    /// (docs/apps/studio/structure-pack.md, "Built from your disc").
+    /// The writes hold the game's geometry where nobody changed it: a block
+    /// copied from another cache, vertices written again because the box or
+    /// the bones round them changed, or collision compiled again
+    /// ([`GeometrySession::compiles_collision`]). Any other edit of a model's
+    /// part holds what was changed, and the patch copies the rest from the
+    /// map. It is said of the kind of edit, for where there is no patch to
+    /// look in; [`crate::held`] says it of a patch. What is saved with these
+    /// is built from the disc (docs/apps/studio/structure-pack.md, "Built
+    /// from your disc").
     pub from_disc: bool,
 }
 
@@ -2049,6 +2052,7 @@ impl GeometrySession {
                     let w = source
                         .writes(*index, &collision_build::coll::polygons_from_mesh(mesh))
                         .map_err(|r| refuse(o.target, r))?;
+                    out.from_disc = true;
                     out.tags.extend(w.patches);
                     out.push_grown(o.target.tag, w.grown);
                 }
@@ -2065,11 +2069,19 @@ impl GeometrySession {
         self.lod_patches(&mut out);
         for (tag, change) in &self.state.levels {
             let Some(level) = self.structure_level(*tag) else { continue };
+            out.from_disc |= !live;
             let w = if live { level.portal_writes(change) } else { level.writes(change) };
             out.tags.extend(w.patches);
             out.push_grown(*tag, w.grown);
         }
         Ok(out)
+    }
+
+    /// Whether a save writes collision compiled again: an edited `coll` BSP,
+    /// a sculpted structure's level, or one with a solid added.
+    pub fn compiles_collision(&self) -> bool {
+        let coll = |o: &&Opened| matches!(o.source, Source::Coll { .. }) && self.state.get(o.target).is_some() && !self.is_apart(o.target);
+        !self.state.levels.is_empty() || !self.state.boxes.is_empty() || self.opened.iter().filter(coll).any(|o| self.classify(o).0 != WriteClass::Unchanged)
     }
 
     /// The write class of an open target.

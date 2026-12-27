@@ -701,6 +701,9 @@ mod capture_disc;
 mod wrap_disc;
 
 #[cfg(all(test, unix))]
+mod held_disc;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
