@@ -138,6 +138,23 @@ impl App {
             .or_else(|| px.whole.and_then(|w| w.live))
     }
 
+    /// How many bytes of what was painted the paired game still has to be
+    /// sent: `None` while it has it all, takes no edits or refused them.
+    pub fn picture_sending(&self) -> Option<u64> {
+        let tag = format!("{:#010x}", self.picture_on_map()?.0);
+        if self.play_edits_blocked().is_some() {
+            return None;
+        }
+        let rows = self.pairing.pending.iter().filter(|r| {
+            r["doc"] == "bitmaps"
+                && r["target"]["bitmap"] == tag.as_str()
+                && r["effect"] == "now"
+                && r["conflict"] != true
+        });
+        let left: u64 = rows.filter_map(|r| r["left_bytes"].as_u64()).sum();
+        (left > 0).then_some(left)
+    }
+
     /// Whether what is in front is a smaller copy of a picture of bitmap
     /// `id`: its steps are its own.
     pub(super) fn copy_of_bitmap(&self, id: TagId) -> bool {

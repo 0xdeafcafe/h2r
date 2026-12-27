@@ -262,6 +262,7 @@ One game session per Studio instance, launched or connected locally or through a
   `bitmaps` and `collision` rows, `shape` for a block layout or a new map string, `host`
   for a `host` row (a Host change the game has no reload for, or one an attached game
   in View waits to take, with `host` naming its source), else `field`;
+  a `bitmaps` row has `left_bytes`, the painted bytes the game has still to get;
   `effect` is when the change takes effect (`now`, `next_use`,
   `next_spawn`, `reload` or `not_known`, `play::tag_sync::Effect`) and `text` its sentence,
   the game’s existing `journal` from `edit.changes`, and `leaving`.

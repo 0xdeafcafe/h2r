@@ -72,7 +72,7 @@ fn kept(format: PixelFormat, alpha: Alpha) -> (String, &'static str) {
 }
 
 /// `n` bytes in words.
-fn bytes(n: u64) -> String {
+pub(super) fn bytes(n: u64) -> String {
     match n {
         0..1024 => format!("{n} bytes"),
         1024..1_048_576 => format!("{} KB", n / 1024),

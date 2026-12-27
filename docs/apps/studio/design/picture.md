@@ -107,6 +107,7 @@ paint.
 | New | Paint it, start from one in the game, bring one in, have one made |
 | Loading | The smallest copy at once, sharper as it comes |
 | Many in one | A row of small pictures under the options bar: one for each frame, side or slice |
+| Paint on its way to a paired game | "Sending 300 KB to the game" in the status bar, in the place of how the game takes edits |
 | A smaller copy in front | "Copy 3 of 10" in the status bar. Its lowest layer is **As it is made**, and paint goes over it |
 | A smaller copy of a cube, or of a picture that was added | "The smaller copies of a cube of six sides are made from it. Paint on the full size". The tools are grey |
 | Not a size the game takes | The size is red: "The game needs 256, 512 or 1024" and **Fit it** |

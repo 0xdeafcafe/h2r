@@ -406,6 +406,16 @@ impl Picture {
     }
 }
 
+/// A tag's cells, with how much of the paint is on its way to the game in the
+/// place of how the game takes edits.
+fn sent_cells(app: &App, mut cells: Vec<Cell>) -> Vec<Cell> {
+    if let (Some(left), Some(live)) = (app.picture_sending(), cells.iter_mut().find(|c| c.id == "live")) {
+        live.words = format!("Sending {} to the game", side::bytes(left));
+        live.does = "The paint goes in parts, and the game shows each as it comes. One undo still takes the whole stroke back";
+    }
+    cells
+}
+
 /// Where a package's own picture is kept, and when the game has it.
 fn own_cells(app: &App, n: usize) -> Vec<Cell> {
     let own = app.own_picture(Doc::SourceAsset(n));
@@ -566,7 +576,7 @@ impl Screen for Picture {
 
     fn status(&self, app: &App) -> Status {
         let mut cells = match front(app, app.front_page()) {
-            Some(Front::Picture(tag)) => tag::cells(app, tag),
+            Some(Front::Picture(tag)) => sent_cells(app, tag::cells(app, tag)),
             Some(Front::Own(n)) => own_cells(app, n),
             _ => return Status::default(),
         };

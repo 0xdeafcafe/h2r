@@ -123,6 +123,28 @@ fn a_picture_opens_with_its_tools_and_its_layers() {
 }
 
 #[test]
+fn the_status_says_how_much_paint_the_game_has_still_to_get() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("sending");
+    let (mut app, _h) = opened(&dir);
+    let live = |app: &App| Picture::default().status(app).cells.iter().find(|c| c.id == "live").map(|c| c.words.clone()).unwrap();
+    let tag = app.pixels.live.unwrap().0;
+    let row = |tag: u32, left: u64, effect: &str| serde_json::json!({"doc": "bitmaps", "effect": effect, "left_bytes": left, "target": {"bitmap": format!("{tag:#010x}"), "image": 0}});
+    app.pairing.published = Some(serde_json::json!({"state": "connected"}));
+    *app.pairing.pending = vec![row(tag.0, 300 << 10, "now"), row(tag.0 + 1, 99 << 10, "now")];
+    assert_eq!((app.picture_sending(), live(&app).as_str()), (Some(300 << 10), "Sending 300 KB to the game"));
+
+    *app.pairing.pending = vec![row(tag.0, 300 << 10, "reload")];
+    assert!(app.picture_sending().is_none(), "it is held until the level loads again");
+    *app.pairing.pending = vec![row(tag.0, 300 << 10, "now")];
+    app.pairing.published = Some(serde_json::json!({"state": "connected", "edits_blocked": "View mode"}));
+    assert!(app.picture_sending().is_none(), "nothing goes in View");
+    app.pairing.pending.clear();
+    app.pairing.published = Some(serde_json::json!({"state": "connected"}));
+    assert!(!live(&app).starts_with("Sending"));
+}
+
+#[test]
 fn a_stroke_goes_on_a_layer_of_its_own_and_into_the_level() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Temp::new("stroke");
