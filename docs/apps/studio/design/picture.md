@@ -341,6 +341,7 @@ full size  ── made ──▶  copy 2  ── what is painted on it goes over
 | Undo | A copy's steps are its own, and stay when the full size changes: each is what was painted, over the picture as it is made now |
 | Save | Writes the picture and every copy that has paint, whichever is in front. Into another package, the ones that were never opened go along |
 | In the game | The running game has a copy's paint as it has the full size's, where the level's picture has that copy. The level in Studio shows the full size alone |
+| Far away | The game draws a smaller one yet, until the picture itself is read. It is made again of what is painted, at the end of a stroke, in a saved level and in a package's build ([the build's low-detail region](../../../formats/tags/low-detail-region.md)) |
 | Written out | What is in front, a copy as it is painted |
 
 A picture that a package adds says how it is kept, in the Picture band:

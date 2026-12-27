@@ -6,6 +6,7 @@
 use std::ops::Range;
 
 use assets::encode::{Painted, Planes, encode_lod, made_level};
+use assets::far::level_for;
 use tags::Image;
 
 use crate::build::Cx;
@@ -110,10 +111,7 @@ impl Small {
         // Its width is after its format, in one word, and its height is next.
         let wide = u32_at(record, RECORD.start + 8) >> 16;
         let high = u32_at(record, RECORD.start + 12) & 0xffff;
-        let had = wide.max(high).max(1);
-        let level = (0u32..32)
-            .find(|&n| (width >> n).max(height >> n) <= had)
-            .unwrap_or(0);
+        let level = level_for((width, height), [wide, high]);
         let small = match painted.iter().find(|p| p.level == level) {
             Some(p) => (p.width, p.height, p.rgba.to_vec()),
             None => made_level(width, height, rgba, level),

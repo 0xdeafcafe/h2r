@@ -175,6 +175,7 @@ fn a_repainted_picture_goes_with_the_step_of_its_mesh() {
         new_sequences: Vec::new(),
         stored_sequences: Vec::new(),
         usage: None,
+        far_shared: Vec::new(),
     });
     let pixels = |app: &App| app.textures.open[&tag].bitmap.layer(layer).unwrap().canvas.to_rgba();
     let lifted = |app: &App| !app.modeling.session.ops(target).is_empty();

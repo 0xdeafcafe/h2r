@@ -514,6 +514,7 @@ fn a_resized_image_reads_back_with_every_level() {
                 height: h,
                 format,
             }),
+            far_shared: false,
         };
         let plan = plan_image(&edit, &mut files).unwrap();
         assert_eq!(plan.class, Class::Appended);
@@ -640,6 +641,7 @@ fn a_shared_cache_lod_is_copied_with_only_the_painted_blocks_changed() {
             planes: planes(&img, &[&px]),
             dirty: &dirty,
             reshape: None,
+            far_shared: false,
         },
         &mut files,
     )
@@ -680,6 +682,7 @@ fn a_local_lod_is_patched_in_place() {
             planes: planes(&img, &[&px]),
             dirty: &dirty,
             reshape: None,
+            far_shared: false,
         },
         &mut ResourceFiles::new(),
     )
@@ -735,6 +738,7 @@ fn every_colour_format_reshapes_and_reads_back_at_every_level() {
                 planes: pl,
                 dirty: &[],
                 reshape: Some(r),
+                far_shared: false,
             },
             &mut files,
         )
@@ -809,6 +813,7 @@ fn the_data_free_formats_reshape_to_the_value_they_hold() {
                 planes: planes(&img, &[&px]),
                 dirty: &[],
                 reshape: Some(r),
+                far_shared: false,
             },
             &mut files,
         )
@@ -884,6 +889,7 @@ fn an_image_without_mips_stays_without_and_a_tiny_one_drops_the_lods_it_cannot_h
                 height: 2,
                 format: PixelFormat::Argb8888,
             }),
+            far_shared: false,
         },
         &mut ResourceFiles::new(),
     )
@@ -973,6 +979,7 @@ fn sizes_a_format_refuses_are_named_and_change_nothing() {
                 height: 16,
                 format: PixelFormat::Dxt1,
             }),
+            far_shared: false,
         },
         &mut ResourceFiles::new(),
     );
@@ -1122,6 +1129,7 @@ fn bumps_are_numbers_at_a_new_size_while_there_is_a_table() {
             },
             dirty: &[],
             reshape: Some(r),
+            far_shared: false,
         },
         &mut ResourceFiles::new(),
     )
@@ -1132,6 +1140,87 @@ fn bumps_are_numbers_at_a_new_size_while_there_is_a_table() {
     // One byte a texel: a quarter of whole directions.
     assert_eq!(plan.appended[0].bytes.len(), 384);
     assert_eq!(through_numbers(&palette, &near[..8]), palette[20].repeat(2));
+}
+
+/// The small copy for far away is made again of what was painted, in the
+/// place of the old one and in no more room; a map that has it for another
+/// picture too keeps it, and this one has none.
+#[test]
+fn a_write_makes_the_small_copy_for_far_away_again() {
+    const AT: u32 = 0x4000;
+    const BLUE: [u8; 4] = [10, 20, 250, 255];
+    let mut img = image(PixelFormat::Argb8888, TagKind::D2, [32, 16, 1], 5, SWZ, 1);
+    img.wire.format.0 = 11;
+    img.wire.low_detail_format.0 = 11;
+    (img.wire.low_detail_width, img.wire.low_detail_height) = (8, 4);
+    img.wire.low_detail_size = 0x80;
+    let block = RawPointer {
+        file: ResourceFile::Local,
+        offset: 0x40_0000,
+    };
+    img.low_detail = Some(ResourceRange {
+        pointer: block,
+        size: 0x80,
+    });
+    let write = |img: &Image, (w, h): (u32, u32), to: Option<PixelFormat>, far_shared: bool| {
+        let px = BLUE.repeat((w * h) as usize);
+        let edit = Edit {
+            image: img,
+            image_at: AT,
+            planes: Planes {
+                width: w,
+                height: h,
+                depth: 1,
+                planes: &[&px],
+                palette: None,
+            },
+            dirty: &[Dirty {
+                face: 0,
+                slice: 0,
+                rect: PixelRect::new(0, 0, 1, 1),
+            }],
+            reshape: to.map(|format| Reshape {
+                width: w,
+                height: h,
+                format,
+            }),
+            far_shared,
+        };
+        plan_image(&edit, &mut ResourceFiles::new()).unwrap()
+    };
+    let far = |plan: &crate::write::Plan| {
+        let of = plan.raw.iter().find(|w| w.block == block);
+        of.map(|w| (w.block_size, w.offset, w.bytes.clone()))
+    };
+    let shape = |plan: &crate::write::Plan, at: u32| {
+        let of = plan.tag.iter().find(|(a, _)| *a == AT + at);
+        of.map(|(_, b)| b.clone())
+    };
+
+    // As it was, but for its pixels.
+    let plan = write(&img, (32, 16), None, false);
+    let stored = [250, 20, 10, 255].repeat(32);
+    assert_eq!(far(&plan), Some((0x80, 0, stored)));
+    assert!(plan.tag.is_empty(), "{:?}", plan.tag);
+    // Another size and format: its own shape, half as large where it would
+    // not fit.
+    let plan = write(&img, (16, 16), Some(PixelFormat::Dxt1), false);
+    assert_eq!(far(&plan).unwrap().2.len(), 32);
+    assert_eq!(shape(&plan, 0x68), Some(vec![14, 0, 8, 0, 8, 0]));
+    let plan = write(&img, (64, 64), Some(PixelFormat::Argb8888), false);
+    assert_eq!(far(&plan).unwrap().2.len(), 4 * 4 * 4);
+    assert_eq!(shape(&plan, 0x68), Some(vec![11, 0, 4, 0, 4, 0]));
+    // One that another picture has, and one that has to be kept in rows.
+    let none = Some(vec![0; 16]);
+    let plan = write(&img, (32, 16), None, true);
+    assert_eq!((far(&plan), shape(&plan, 0x60)), (None, none.clone()));
+    let plan = write(&img, (30, 16), Some(PixelFormat::Argb8888), false);
+    assert_eq!((far(&plan), shape(&plan, 0x60)), (None, none));
+    // A copy in another format than its image stays in that.
+    img.wire.low_detail_format.0 = 6;
+    let plan = write(&img, (32, 16), None, false);
+    assert_eq!(far(&plan).unwrap().2.len(), 32 * 2);
+    assert!(plan.tag.is_empty(), "{:?}", plan.tag);
 }
 
 #[test]
@@ -1159,6 +1248,7 @@ fn a_cube_reshape_writes_every_face_at_the_new_size() {
             },
             dirty: &[],
             reshape: Some(r),
+            far_shared: false,
         },
         &mut ResourceFiles::new(),
     )

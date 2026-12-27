@@ -121,6 +121,21 @@ const BITMAP_IMAGES: u32 = 0x44;
 const IMAGE_STRIDE: u32 = 0x74;
 const IMAGE_LOD_POINTERS: u32 = 0x1c;
 const IMAGE_LOD_SIZES: u32 = 0x34;
+/// An image's small copy for far away: once the game has drawn it, a texture
+/// header whose second word is its address (`initialize_low_detail_hardware_format`,
+/// `0x12c820`), and before that 0, its place in the map's region of them and
+/// its length (docs/formats/tags/low-detail-region.md).
+const IMAGE_FAR: u32 = 0x5c;
+/// Whether the region is in memory, and where (`0x12c640` reads it whole
+/// when a map starts), and the map header's word for where it is in the
+/// file, its length after it.
+const FAR_LOADED: u32 = 0x4e_6468;
+const FAR_REGION: u32 = 0x4e_646c;
+const FAR_FILE: u32 = 0x54_7858;
+/// The bits of an address a texture header has, and those the game reaches
+/// such memory by.
+const PHYSICAL: u32 = 0x0fff_ffff;
+const CONTIGUOUS: u32 = 0x8000_0000;
 
 /// The sound gestalt's (`ugh!`) blocks: pitch ranges `[4]`,
 /// permutations `[5]` and chunks `[8]`, each an 8-byte `{count, address}`
@@ -171,6 +186,9 @@ pub fn loaded_bsp(g: &Guest) -> Option<i16> {
 pub enum Owner {
     Section { tag: u32, kind: SectionKind, index: u32 },
     Pixels { tag: u32, image: u32, lod: u32 },
+    /// The small copy for far away of a bitmap's image, `size` bytes: the
+    /// image's record has no length once the game has drawn it.
+    Far { tag: u32, image: u32, size: u32 },
     /// One chunk of a `snd!` permutation's samples: `range` and
     /// `permutation` count within the sound, `chunk` within the
     /// permutation.
@@ -187,6 +205,8 @@ impl Owner {
                 "tag": format!("{tag:#010x}"), "kind": kind.text(), "index": index}}),
             Owner::Pixels { tag, image, lod } => json!({"pixels": {
                 "tag": format!("{tag:#010x}"), "image": image, "lod": lod}}),
+            Owner::Far { tag, image, size } => json!({"far": {
+                "tag": format!("{tag:#010x}"), "image": image, "size": size}}),
             Owner::Sound { tag, range, permutation, chunk } => json!({"sound": {
                 "tag": format!("{tag:#010x}"), "range": range,
                 "permutation": permutation, "chunk": chunk}}),
@@ -196,7 +216,8 @@ impl Owner {
 
     /// What the native renderer re-reads after a write; nothing for sounds,
     /// whose only host reader (DirectSound) re-reads guest sample memory at
-    /// `Unlock` and `Play`. A BSP that is not loaded needs nothing: the
+    /// `Unlock` and `Play`, nor for a small copy, which only the game draws,
+    /// from its own memory. A BSP that is not loaded needs nothing: the
     /// switch to it loads the world from the overlaid file.
     fn refresh(&self, grown: bool) -> Option<Refresh> {
         Some(match *self {
@@ -208,7 +229,7 @@ impl Owner {
                 grown,
             },
             Owner::Pixels { tag, image, .. } => Refresh::Image { bitmap: tag, image },
-            Owner::Sound { .. } | Owner::Bsp { .. } => return None,
+            Owner::Far { .. } | Owner::Sound { .. } | Owner::Bsp { .. } => return None,
         })
     }
 }
@@ -225,6 +246,18 @@ pub(crate) struct Located {
     pub info: Option<u32>,
     /// The chunk record's runtime word, the sound cache's handle (sounds).
     pub handle: Option<u32>,
+    /// Its address in guest memory, where its owner says it (small copies).
+    pub resident: Option<u32>,
+}
+
+impl Located {
+    /// The resident copy's address of block offset 0.
+    fn in_memory(&self, g: &Guest) -> Result<Option<u32>> {
+        match self.info {
+            Some(info) => resident_base(g, info),
+            None => Ok(self.resident),
+        }
+    }
 }
 
 /// The old bytes a raw write is checked against: the bytes, or their
@@ -254,7 +287,8 @@ pub fn fnv1a64(bytes: &[u8]) -> u64 {
 /// One raw write of an `edit.batch`, its bytes decoded.
 #[derive(Clone, Debug)]
 pub struct RawWrite {
-    /// `{section: {tag, kind, index}}` or `{pixels: {tag, image, lod}}`;
+    /// `{section: {tag, kind, index}}`, `{pixels: {tag, image, lod}}` or
+    /// another of [`Owner`]'s;
     /// `tag` a datum or a name.
     pub owner: Value,
     /// From the start of the raw block or LOD chain.
@@ -463,6 +497,10 @@ impl Editor {
             }
             return Ok(Owner::Pixels { tag, image: num(p, "image")?, lod });
         }
+        if let Some(f) = v.get("far") {
+            let tag = tag_of(self, f, b"bitm")?;
+            return Ok(Owner::Far { tag, image: num(f, "image")?, size: num(f, "size")? });
+        }
         if let Some(s) = v.get("sound") {
             let tag = tag_of(self, s, b"snd!")?;
             return Ok(Owner::Sound {
@@ -477,21 +515,32 @@ impl Editor {
         }
         Err(Error::invalid(
             "owner: {section: {tag, kind, index}}, {pixels: {tag, image, lod}}, \
-             {sound: {tag, range, permutation, chunk}} or {bsp: {index}}",
+             {far: {tag, image, size}}, {sound: {tag, range, permutation, chunk}} or {bsp: {index}}",
         ))
     }
 
     /// Where `owner`'s raw block is, from its tag's bytes now.
     pub(crate) fn locate_owner(&self, g: &Guest, idx: &index::TagIndex, owner: Owner) -> Result<Located> {
         let tag = match owner {
-            Owner::Section { tag, .. } | Owner::Pixels { tag, .. } | Owner::Sound { tag, .. } => tag,
+            Owner::Section { tag, .. }
+            | Owner::Pixels { tag, .. }
+            | Owner::Far { tag, .. }
+            | Owner::Sound { tag, .. } => tag,
             Owner::Bsp { index } => {
                 let d = bsp_descriptor(g, idx, index)?;
                 let (base, size) = (guest_u32(g, d + BSP_FILE_OFFSET)?, guest_u32(g, d + BSP_SIZE)?);
                 if base == 0 || size == 0 {
                     return Err(Error::invalid(format!("owner: BSP {index} has no region in this map")));
                 }
-                return Ok(Located { owner, file: ResourceFile::Local, base, size, info: None, handle: None });
+                return Ok(Located {
+                    owner,
+                    file: ResourceFile::Local,
+                    base,
+                    size,
+                    info: None,
+                    handle: None,
+                    resident: None,
+                });
             }
         };
         let e = index::by_datum(g, idx, tag).map_err(Error::invalid)?;
@@ -511,6 +560,9 @@ impl Editor {
             Owner::Pixels { image, lod, .. } => {
                 let el = element(BITMAP_IMAGES, IMAGE_STRIDE, image, "image")?;
                 (el + IMAGE_LOD_POINTERS + 4 * lod, el + IMAGE_LOD_SIZES + 4 * lod, None, None)
+            }
+            Owner::Far { image, size, .. } => {
+                return locate_far(g, owner, element(BITMAP_IMAGES, IMAGE_STRIDE, image, "image")?, size);
             }
             Owner::Sound { range, permutation, chunk, .. } => {
                 let gestalt = gestalt(g, idx)?;
@@ -541,7 +593,7 @@ impl Editor {
         if size == 0 {
             return Err(Error::invalid("owner: its raw block is empty"));
         }
-        Ok(Located { owner, file: raw.file, base: raw.offset, size, info, handle })
+        Ok(Located { owner, file: raw.file, base: raw.offset, size, info, handle, resident: None })
     }
 
     /// The raw half of `edit.batch`: everything checked, nothing written.
@@ -584,10 +636,7 @@ impl Editor {
                 return Err(Error::invalid("overlapping raw writes in edit.batch"));
             }
             let current = self.raw_files()?.read(g, loc.file, at, len as usize).map_err(Error::unavailable)?;
-            let resident_at = match loc.info {
-                Some(info) => resident_base(g, info)?.map(|b| b + w.offset),
-                None => None,
-            };
+            let resident_at = loc.in_memory(g)?.map(|b| b + w.offset);
             let resident = match resident_at {
                 Some(addr) => {
                     g.check(addr, len as usize, runtime::guest::Access::Write, 1).map_err(fault)?;
@@ -617,7 +666,7 @@ impl Editor {
         let mut evict = Vec::new();
         for v in &batch.evict {
             let owner = self.owner(g, idx, v)?;
-            if let Owner::Pixels { .. } = owner {
+            if let Owner::Pixels { .. } | Owner::Far { .. } = owner {
                 return Err(Error::invalid("evict: only a section or a sound chunk can be evicted"));
             }
             let loc = self.locate_owner(g, idx, owner)?;
@@ -798,8 +847,7 @@ impl Editor {
                         let now = self
                             .locate_owner(g, &idx, owner)
                             .ok()
-                            .and_then(|l| l.info)
-                            .map(|info| resident_base(g, info))
+                            .map(|l| l.in_memory(g))
                             .transpose()?
                             .flatten();
                         // Paged out since (None): the next page-in reads the restored file view.
@@ -852,6 +900,34 @@ impl Editor {
             r.clear();
         }
     }
+}
+
+/// Where the small copy of the image whose record is at `image` is: its
+/// place in the region of the loaded map, `size` bytes of it.
+fn locate_far(g: &Guest, owner: Owner, image: u32, size: u32) -> Result<Located> {
+    let region = guest_u32(g, FAR_REGION)?;
+    let loaded = g.u8(FAR_LOADED).map_err(fault)? != 0;
+    let word = guest_u32(g, image + IMAGE_FAR + 4)?;
+    let at = if guest_u32(g, image + IMAGE_FAR)? != 0 {
+        word.wrapping_sub(region) & PHYSICAL
+    } else if guest_u32(g, image + IMAGE_FAR + 8)? == size {
+        word
+    } else {
+        return Err(Error::invalid("owner: the image has no small copy of that size"));
+    };
+    let (file, len) = (guest_u32(g, FAR_FILE)?, guest_u32(g, FAR_FILE + 4)?);
+    if size == 0 || u64::from(at) + u64::from(size) > u64::from(len) {
+        return Err(Error::invalid("owner: the small copy lies outside the map's region of them"));
+    }
+    Ok(Located {
+        owner,
+        file: ResourceFile::Local,
+        base: file + at,
+        size,
+        info: None,
+        handle: None,
+        resident: loaded.then_some((region | CONTIGUOUS) + at),
+    })
 }
 
 /// The address of descriptor `index` in the loaded scenario's structure

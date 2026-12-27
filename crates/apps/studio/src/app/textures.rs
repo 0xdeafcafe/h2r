@@ -28,7 +28,7 @@
 //! `scenario_edit::TagMove`, docs/tools/mesh-edit/modeling.md, "Adding images"),
 //! with every image record's writes made in the new copy.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -183,6 +183,9 @@ pub struct OpenBitmap {
     pub stored_sequences: Vec<Sequence>,
     /// What the tag says it is used for (`bitmap_preview::USAGES`).
     pub usage: Option<u16>,
+    /// The images whose small copy for far away another picture of the map
+    /// has too (`tags::low_detail_places`).
+    pub far_shared: Vec<usize>,
 }
 
 /// Bitmap `tag` of `source`, named `name`, every image decoded. Touches no
@@ -266,10 +269,17 @@ pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String, table: 
     let stored_sequences = parts
         .as_ref()
         .map_or_else(|_| Vec::new(), |p| p.sequences.clone());
+    let places = match b.images.iter().any(|i| i.low_detail.is_some()) {
+        true => tags::low_detail_places(&mut map).map_err(|e| e.to_string())?,
+        false => BTreeMap::new(),
+    };
+    let shared = |i: &tags::Image| i.low_detail.is_some() && places.get(&i.wire.low_detail_offset).is_some_and(|n| *n > 1);
+    let far_shared = b.images.iter().enumerate().filter(|(_, i)| shared(i)).map(|(n, _)| n).collect();
     Ok(OpenBitmap {
         tag,
         name,
         images,
+        far_shared,
         bitmap,
         images_at: b.header.images.address,
         parts,
@@ -2529,6 +2539,7 @@ fn plan_for(
         },
         dirty: &dirty,
         reshape,
+        far_shared: open.far_shared.contains(&info.index),
     };
     plan_image(&edit, files)
         .map(Some)

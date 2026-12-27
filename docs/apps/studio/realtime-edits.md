@@ -438,7 +438,11 @@ that contains the level, a `raw` entry with owner `pixels`.
   split level shows in parts over a few frames. Runs of pixels with at most
   32 unchanged bytes between them go as one entry (`PIXEL_GAP`): paint
   leaves most alpha as it was, and an entry for each pixel would be over a
-  hundred bytes of line for three of paint. Undo is one step of the
+  hundred bytes of line for three of paint. The image's small copy for far
+  away goes with the mips (owner `far`): the game has all of those in memory
+  from the map's start ([low-detail-region.md](../../formats/tags/low-detail-region.md)),
+  so it is written there and shows at the next draw. One that two pictures
+  have stays as it is. Undo is one step of the
   picture whatever the number of batches, and sends the old bytes the same
   way. The `bitmaps` Pending row has `left_bytes`, what the game has still
   to get, and the Picture page's status bar says it ("Sending 300 KB to the
@@ -563,9 +567,9 @@ Wire types in `agent_proto::hot` and `agent_proto::sim::edits`, listed by
 | `edit.collision.commit` | act | `{stage, mode: append \| rebuild, activate?, was: {name: {count, address}}}` | `{at, mode, activated, freed}`; a commit that activates answers after the switch |
 
 `owner` is `{section: {tag, kind: cluster | instance_def | mode, index}}`,
-`{pixels: {tag, image, lod}}` or `{sound: {tag, range, permutation,
-chunk}}`; `offset` is from the start of the raw block, the LOD chain or
-the sound chunk. `target` is `{structure: tag}`,
+`{pixels: {tag, image, lod}}`, `{far: {tag, image, size}}` or `{sound: {tag,
+range, permutation, chunk}}`; `offset` is from the start of the raw block,
+the LOD chain, the small copy or the sound chunk. `target` is `{structure: tag}`,
 `{instance_def: {tag, index}}` or `{coll: {tag, region, permutation}}`.
 `blocks` names the eight collision blocks by the fields of
 `tags::collision::Bsp`, in block order (`nodes`, `planes`, `leaves`,
