@@ -26,6 +26,7 @@ spacing:
   gap_large: 16
   gap_wide: 24
   line: 20
+  hud_line: 21
   heading: 26
   page_left: -258
   page_right: 259

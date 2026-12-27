@@ -1,0 +1,19 @@
+# Wide counter: a number of four digits across a pill, in the grenade row
+name: counter-wide
+elements:
+  - id: counter-wide.pill
+    kind: icon
+    art: {type: grenade-pill, part: body}
+    at: {anchor: top-left, full: [0, 0], half: [0, 0], quarter: [0, 0], origin: next-grenade-pill}
+  - id: counter-wide.pill.end
+    kind: icon
+    art: {type: grenade-pill, part: end}
+    at: {anchor: top-left, full: [20, 0], half: [20, 0], quarter: [20, 0], origin: next-grenade-pill}
+    over: counter-wide.count
+  - id: counter-wide.count
+    kind: text
+    font: lcd
+    justify: centre
+    longest: "9999"
+    at: {anchor: top-left, full: [2, 2], half: [2, 2], quarter: [2, 2], origin: next-grenade-count}
+    over: counter-wide.pill
