@@ -136,6 +136,11 @@ impl Offer {
                 self.make(cx, styles);
             }
         });
+        let offer = cx.app.building.offer();
+        let count = offer.cards.len();
+        if count > 0 && count < offer.asked {
+            land::say(ui, Level::Info, &format!("{count} of the {} asked for: the others were too alike", offer.asked));
+        }
         if let Some(why) = cx.app.building.problem() {
             parts::lines(ui, Icon::Warning, t::TEXT, why);
         }

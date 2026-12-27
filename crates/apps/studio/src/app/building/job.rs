@@ -36,7 +36,7 @@ pub(crate) enum Done {
     Stopped,
     /// Each card with how far it turns. `shape` is the building they have the
     /// shape of.
-    Offer { ready: Arc<Ready>, seed: u64, tried: usize, cards: Vec<(Made, Shown, f32)>, shape: Option<Arc<InHand>> },
+    Offer { ready: Arc<Ready>, seed: u64, tried: usize, asked: usize, cards: Vec<(Made, Shown, f32)>, shape: Option<Arc<InHand>> },
     /// Another building came in hand.
     Opened { hand: Box<InHand>, name: String, file: Option<String>, standing: Option<Standing> },
     /// The one in hand changed.

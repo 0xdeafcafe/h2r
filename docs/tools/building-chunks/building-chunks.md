@@ -94,6 +94,22 @@ foot and its head. A ramp is a slope of 1.5 square units or more, between
 about one in one and a half and one in six, from the ground or something
 level to something level.
 
+### Buildings and spires
+
+`Judged::class` says what a structure is good for. Nothing is begun from one
+that is good for nothing, no end comes off it, and it does not count towards
+the style's numbers. `<style>-made.txt` gives the reason beside each.
+
+| Class | Is |
+|---|---|
+| Building | anything that is not one of the others |
+| Spire | at least 1.5 times as high as it is long, and either with no door or window or with less than a triangle to 20 square units of the box round it |
+| neither | depth on under 15% of its walls; or no spire, and less than a triangle to 20 square units; or no door or window, and less than a triangle to 5 |
+
+A doorway that leads on into another structure counts as a door. What comes
+of the steps has to be of the class it began as. Buildings are made unless
+spires are asked for (`Styled::attempt_of`, `make --spires`).
+
 ### One body
 
 `bodies` joins what touches: faces that share a corner, and faces that run
@@ -126,6 +142,7 @@ sections said. A try is thrown away when:
   nowhere where no structure of the style has as many that do
 - it has over 32,767 triangles, is under 3 units wide, or is over 1.6 times
   the style's largest
+- it is flat, has too little to it or no way in ([class](#buildings-and-spires))
 - it is within 3% in area and 0.4 units in every side of a structure the
   game has
 
@@ -136,9 +153,20 @@ from eight ways round. A `Band` holds the numbers of the style's whole
 structures: closed, one body, on the ground, with at most 15% backs. The
 best buildings are nearest to any one of those in depth, corners, ways,
 leaning and openings, each by how far apart the style's own lie, with the
-fewest jumps in texture. At most three begin as the same structure while
-others are left, and two within 8% in area and every side are the same one,
-whatever they began as.
+fewest jumps in texture.
+
+`Styled::pick` keeps fewer than it is asked for rather than fill up with
+more of the same:
+
+- at most two begin as one structure or as parts of it
+- no two are near twins, whichever way round or mirrored: a `Shape` within
+  25% of another's, or within 8% in area and every side
+- none is a near twin (12%) of a structure it is made from
+- up to half are the best of those that join different structures; the rest
+  are the best of all
+
+An end or a top put on is another structure's wherever one fits, and its own
+only where none does.
 
 | Number | Is |
 |---|---|
@@ -222,12 +250,14 @@ all the way round, the opening stays.
 `Shape` is how high a building reaches over each place, seen from above.
 `Styled::nearest` keeps the buildings most like one, whatever style they
 are of, each with the quarter turn that lays the one over the other.
+
 ## Making from the disc
 
 `h2 building make --style KEY --out DIR` finds and closes the style's
 structures as `h2 structures` does, tries 1,500 buildings (`--tries`) and
-keeps 12 (`--count`). Of two structures with the same geometry one is kept,
-and backdrops are left out.
+keeps up to 12 (`--count`), and says so when fewer are worth showing.
+`--spires` makes spires, in files named `<style>-spires`. Of two structures
+with the same geometry one is kept, and backdrops are left out.
 
 `level_read::chunks::Ready` reads them, for this command and for Studio, and
 keeps them in the cache folder once they are cut out
@@ -269,7 +299,8 @@ size, height and number of ways out. It does not follow the plan's rooms.
 | `apply(mass, step, sources)` | the building after a step, with its seams measured |
 | `Styled::new(sources, materials)` | a style's structures cut and measured; `studied` takes that work done side by side |
 | `Styled::attempt(seed, wish)` | the `Made` building of a seed, or the `Miss` |
-| `Styled::best(made, count)` | the best, nearest the game's own numbers first, no two alike |
+| `Styled::attempt_of(class, seed, wish)` | the same, of buildings or of spires |
+| `Styled::pick(made, count)` | the best, nearest the game's own numbers first, and how many were left out as twins or as too many of one structure; `best` gives them alone |
 | `Styled::hold(base, steps)`, `take(held, step)` | a building in hand, and it after one more step |
 | `Styled::handles(held)`, `pull`, `fits` | its ends and wings, and what is done at one |
 | `Styled::parts(held)`, `raise`, `close`, `fits_for`, `fits_on` | its storeys, roof, openings and stairs, and what is done to one |

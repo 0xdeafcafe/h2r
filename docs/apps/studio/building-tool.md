@@ -32,7 +32,7 @@ bar shows how far it is.
 | Call | Does |
 |---|---|
 | `building.styles` | the styles of the disc at hand (`level_read::chunks::styles`) |
-| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards; `like` goes on from a card, or from the building in `hand`, or keeps the `shape` of that; `stop` ends it |
+| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards, fewer than `count` where the rest are too alike; `like` goes on from a card, or from the building in `hand`, or keeps the `shape` of that; `stop` ends it |
 | `building.open {card}` or `{file}` | puts one in hand |
 | `building.handles` | what can be pulled, which way and how far |
 | `building.parts` | its storeys with the heights they can have, its roof, its openings and its stairs |

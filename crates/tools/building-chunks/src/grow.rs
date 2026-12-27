@@ -7,6 +7,8 @@
 //! when it holds its own among them.
 
 use std::borrow::Cow;
+use std::cmp::Ordering;
+use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
 use building_kit::Material;
@@ -18,11 +20,12 @@ use structure_pack::{Joint, JointKind};
 use crate::Result;
 use crate::chunk::{Chunk, chunks};
 use crate::form::Form;
-use crate::judge::{APART, Band, Judged, judge};
+use crate::judge::{APART, Band, Class, Judged, judge};
 use crate::luck::Luck;
 use crate::mass::{Axis, Mass, Side};
 use crate::parts::{Patch, Storey, patches, storeys};
 use crate::section::{CLOSED, Section};
+use crate::shape::Shape;
 use crate::source::Source;
 use crate::step::{Seam, Step, apply, closed_at, placed};
 use crate::wing::{Cuts, Place};
@@ -58,9 +61,16 @@ const BURIED: f32 = 1.5;
 const POOR: f32 = 0.25;
 /// Too few whole structures to say how far a style goes.
 const FEW: usize = 3;
-/// How many of the best may begin as the same structure, before others that
-/// are not as good have had their turn.
-const EACH: usize = 3;
+/// How many of the best may begin as the same structure or as parts of one.
+pub(crate) const EACH: usize = 2;
+/// Two of the best, one of them turned or mirrored, are as good as the same
+/// when they are this near in shape, and one of them and a structure of the
+/// game when they are nearer still ([`Shape::off`]).
+const TWINS: f32 = 0.25;
+const OWN: f32 = 0.12;
+/// How likely a step is that puts on an end or a top: another structure's,
+/// and its own where no other's fits.
+const JOINED: [f32; 2] = [6.0, 2.0];
 /// Two buildings are the same when they are this near in area, as a share,
 /// and in every side, in units.
 const AREA: f32 = 0.03;
@@ -138,6 +148,9 @@ pub enum Miss {
     Apart,
     /// Stairs that lead nowhere, climb too high or are out of step.
     Stairs,
+    /// Flat, or with too little to it, or not what was asked for
+    /// ([`Judged::class`]).
+    Plain,
 }
 
 impl Miss {
@@ -151,6 +164,7 @@ impl Miss {
             Miss::Wrong => "a hole, a foot in the air or a wall with no body",
             Miss::Apart => "parts in the air or apart, or most of it under the ground",
             Miss::Stairs => "stairs that lead nowhere, climb too high or are out of step",
+            Miss::Plain => "flat walls, too few triangles or no way in",
         }
     }
 }
@@ -169,6 +183,17 @@ pub struct Made {
     pub texture: f32,
     /// Lower is better.
     pub score: f32,
+}
+
+/// The best of what was tried ([`Styled::pick`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Picked {
+    pub best: Vec<Made>,
+    /// How many were left out as near twins of a better one or of the
+    /// structure they are made from, and how many since [`EACH`] of the best
+    /// begin as the same structure.
+    pub twins: usize,
+    pub over: usize,
 }
 
 /// A step that may be taken, and what counts against it.
@@ -211,6 +236,8 @@ pub struct Styled {
     pub band: Band,
     /// Every end of every source.
     ends: Vec<Kept>,
+    /// What each is good for, or why it is good for nothing.
+    classes: Vec<std::result::Result<Class, &'static str>>,
     /// How often each is begun from.
     weights: Vec<f32>,
     areas: Vec<f32>,
@@ -228,8 +255,19 @@ impl Styled {
     /// With each source studied already.
     pub fn studied(sources: Vec<Source>, materials: Vec<Material>, studies: Vec<Study>) -> Styled {
         let judged: Vec<Judged> = studies.iter().map(|s| s.judged).collect();
+        let class = |(s, j): (&Source, &Judged)| {
+            let doorways = s.joints.iter().filter(|j| j.kind == JointKind::Doorway);
+            j.class(doorways.count())
+        };
+        let classes: Vec<_> = sources.iter().zip(&judged).map(class).collect();
         let sound = |i: &usize| !sources[*i].backdrop && judged[*i].is_sound();
-        let mut own: Vec<usize> = (0..sources.len()).filter(sound).collect();
+        // What was made to be seen from afar says nothing of how a building
+        // looks, unless the style has nothing else.
+        let is_building = |i: &usize| classes[*i] == Ok(Class::Building);
+        let has_any = (0..sources.len()).any(|i| !sources[i].backdrop && is_building(&i));
+        let counts = |i: &usize| !has_any || is_building(i);
+        let all = (0..sources.len()).filter(counts);
+        let mut own: Vec<usize> = all.filter(sound).collect();
         if own.len() < FEW {
             // Then those with the least wrong with them say as much as any.
             let wrong = |i: &usize| {
@@ -237,7 +275,7 @@ impl Styled {
                 [j.floating, j.backs, j.apart, j.holes + j.hanging]
             };
             let mut rest: Vec<usize> = (0..sources.len())
-                .filter(|i| !sources[*i].backdrop && !own.contains(i))
+                .filter(|i| !sources[*i].backdrop && counts(i) && !own.contains(i))
                 .collect();
             rest.sort_by(|a, b| {
                 let (a, b) = (wrong(a), wrong(b));
@@ -250,8 +288,10 @@ impl Styled {
         let band = Band::new(&own.iter().map(|i| judged[*i]).collect::<Vec<_>>());
         let weight = |(i, s): (usize, &Source)| {
             // A step or two never makes a building of these.
-            let is_hopeless =
-                judged[i].faces > FACES || judged[i].parted(HOPELESS).is_some() || s.backdrop;
+            let is_hopeless = judged[i].faces > FACES
+                || judged[i].parted(HOPELESS).is_some()
+                || s.backdrop
+                || classes[i].is_err();
             if is_hopeless {
                 0.0
             } else if sound(&i) && !s.hangs && s.buried <= BURIED {
@@ -275,6 +315,7 @@ impl Styled {
             areas: sources.iter().map(|s| s.mass.area()).collect(),
             largest: [side(0), side(1)],
             band,
+            classes,
             ends: Kept::all(&studies),
             studies,
             sources,
@@ -295,14 +336,34 @@ impl Styled {
         self.weights[source]
     }
 
+    /// What a structure is good for, or why nothing is begun from it.
+    pub fn class(&self, source: usize) -> std::result::Result<Class, &'static str> {
+        self.classes[source]
+    }
+
     /// One building a seed decides, or why it came to nothing.
     pub fn attempt(&self, seed: u64, wish: &Wish) -> std::result::Result<Made, Miss> {
-        let base = Luck::new(seed).weighed(&self.weights);
+        self.attempt_of(Class::Building, seed, wish)
+    }
+
+    /// The same, of a class: a building or a spire.
+    pub fn attempt_of(
+        &self,
+        class: Class,
+        seed: u64,
+        wish: &Wish,
+    ) -> std::result::Result<Made, Miss> {
+        let all = self.weights.iter().zip(&self.classes);
+        let weights: Vec<f32> = all
+            .map(|(w, c)| if *c == Ok(class) { *w } else { 0.0 })
+            .collect();
+        let base = Luck::new(seed).weighed(&weights);
         self.attempt_from(seed, wish, base.ok_or(Miss::NoStep)?, &[])
     }
 
     /// One building a seed decides that goes on from another: `first` is
-    /// what was done to the structure `base` already.
+    /// what was done to the structure `base` already. It stays what that is:
+    /// a building or a spire.
     pub fn attempt_from(
         &self,
         seed: u64,
@@ -382,6 +443,10 @@ impl Styled {
         }
         if judged.missteps(&self.band).is_some() {
             return Err(Miss::Stairs);
+        }
+        // Every doorway is closed or on its outside by here.
+        if judged.class(0).ok() != self.classes[base].ok() {
+            return Err(Miss::Plain);
         }
         let score = self.band.off(&judged)
             + ASKED * wish.off(&judged)
@@ -477,8 +542,8 @@ impl Styled {
         let own = ends(cuts);
         let (tops, sides): (Vec<End>, Vec<End>) =
             own.into_iter().partition(|e| e.place.axis == Axis::Z);
-        let tops = self.joins(luck, tops, base, whole);
-        let sides = self.joins(luck, sides, base, whole);
+        let (likely_top, tops) = self.joins_from_others(luck, tops, base, whole);
+        let (likely_side, sides) = self.joins_from_others(luck, sides, base, whole);
         let mut kinds = [
             // What is open has to be closed first.
             (12.0, self.attached(joints, base)),
@@ -488,14 +553,33 @@ impl Styled {
             (0.5, longer),
             (1.5, shorter),
             (1.5, mirrors),
-            (4.0, sides),
-            (4.0, tops),
+            (likely_side, sides),
+            (likely_top, tops),
         ];
         let weights = kinds
             .each_ref()
             .map(|(w, ways)| if ways.is_empty() { 0.0 } else { *w });
         let (_, ways) = &mut kinds[luck.weighed(&weights)?];
         Some(ways.swap_remove(luck.below(ways.len())))
+    }
+
+    /// [`Styled::joins`] of other structures, or its own ends where no
+    /// other's fits, and how likely one is to be taken. Nothing comes off a
+    /// structure that is good for nothing.
+    fn joins_from_others(
+        &self,
+        luck: &mut Luck,
+        own: Vec<End>,
+        base: usize,
+        whole: Option<usize>,
+    ) -> (f32, Vec<Way>) {
+        let is_other = |_: &Place, s: usize, _: &Place| s != base && self.classes[s].is_ok();
+        let ways = self.joins_of(luck, own.clone(), base, whole, &is_other);
+        if !ways.is_empty() {
+            return (JOINED[0], ways);
+        }
+        let is_own = |_: &Place, s: usize, _: &Place| s == base;
+        (JOINED[1], self.joins_of(luck, own, base, whole, &is_own))
     }
 
     /// Ends, wings and tops of the style's structures that are cut the same
@@ -660,42 +744,82 @@ impl Styled {
         all.filter(is_open).collect()
     }
 
-    /// The best `count` of what was tried, no two alike whatever they began
-    /// as. The best come first; no more than [`EACH`] are from one structure
-    /// while there are others.
-    pub fn best(&self, mut made: Vec<Made>, count: usize) -> Vec<Made> {
-        let by_score = |a: &Made, b: &Made| a.score.total_cmp(&b.score).then(a.seed.cmp(&b.seed));
+    /// The best of [`Styled::pick`].
+    pub fn best(&self, made: Vec<Made>, count: usize) -> Vec<Made> {
+        self.pick(made, count).best
+    }
+
+    /// Up to `count` of what was tried, the best first, fewer where the rest
+    /// are too alike: no two are near twins, turned or mirrored, none is a
+    /// near twin of a structure it is made from, and no more than [`EACH`]
+    /// begin as one structure or as parts of it. Up to half of them are the
+    /// best of those that join different structures, before any other has
+    /// its turn.
+    pub fn pick(&self, mut made: Vec<Made>, count: usize) -> Picked {
         made.sort_by(by_score);
-        let sides = |m: &Made| {
-            let [x, y, z] = m.judged.size;
-            [x.min(y), x.max(y), z]
-        };
-        let mut out: Vec<Made> = Vec::new();
-        for most in [EACH, count] {
+        let mut out = Picked::default();
+        let mut own: BTreeMap<usize, Shape> = BTreeMap::new();
+        let mut kept: Vec<Shape> = Vec::new();
+        for (most, only_joined) in [(count.div_ceil(2), true), (count, false)] {
             let mut left = Vec::new();
             for m in made {
-                if out.len() >= count {
-                    break;
-                }
-                let (own, area) = (sides(&m), m.mass.area());
-                let same = |o: &Made| {
-                    let (theirs, a) = (sides(o), o.mass.area());
-                    (0..3).all(|k| (own[k] - theirs[k]).abs() <= ALIKE * (1.0 + own[k]))
-                        && (area - a).abs() <= ALIKE * area
-                };
-                if out.iter().any(same) {
+                if out.best.len() >= most || (only_joined && !self.is_joined(&m)) {
+                    left.push(m);
                     continue;
                 }
-                if out.iter().filter(|o| o.base == m.base).count() < most {
-                    out.push(m);
-                } else {
-                    left.push(m);
+                let family = family(&self.sources[m.base].key);
+                let is_kin = |o: &&Made| self::family(&self.sources[o.base].key) == family;
+                if out.best.iter().filter(is_kin).count() >= EACH {
+                    out.over += 1;
+                    continue;
                 }
+                if out.best.iter().any(|o| is_alike(&m, o)) {
+                    out.twins += 1;
+                    continue;
+                }
+                let shape = Shape::new(&m.mass);
+                let mirrored = Shape::new(&m.mass.moved(&Transform {
+                    mirror: true,
+                    ..Transform::default()
+                }));
+                let off = |s: &Shape| shape.off(s).0.min(mirrored.off(s).0);
+                let is_twin = kept.iter().any(|k| off(k) < TWINS)
+                    || self.used(&m).into_iter().any(|s| {
+                        let theirs = own.entry(s);
+                        let theirs = theirs.or_insert_with(|| Shape::new(&self.sources[s].mass));
+                        off(&*theirs) < OWN
+                    });
+                if is_twin {
+                    out.twins += 1;
+                    continue;
+                }
+                kept.push(shape);
+                out.best.push(m);
             }
             made = left;
         }
-        out.sort_by(by_score);
+        out.best.sort_by(by_score);
         out
+    }
+
+    /// The structures a building is made from, the one it began as first.
+    fn used(&self, made: &Made) -> Vec<usize> {
+        let mut out = vec![made.base];
+        for step in &made.steps {
+            let with = match step {
+                Step::Join { with, .. } | Step::Attach { with, .. } => Some(with),
+                Step::Swap { with, .. } => with.as_ref(),
+                Step::Repeat { .. } | Step::Drop { .. } | Step::Mirror { .. } => None,
+            };
+            let source = with.and_then(|key| self.sources.iter().position(|s| s.key == *key));
+            out.extend(source.filter(|s| !out.contains(s)));
+        }
+        out
+    }
+
+    /// Whether it joins different structures.
+    pub fn is_joined(&self, made: &Made) -> bool {
+        self.used(made).len() > 1
     }
 
     /// A building's own file.
@@ -707,6 +831,38 @@ impl Styled {
     pub fn build(&self, form: &Form) -> Result<(Mass, Vec<Seam>)> {
         form.build(&self.sources)
     }
+}
+
+pub(crate) fn by_score(a: &Made, b: &Made) -> Ordering {
+    a.score.total_cmp(&b.score).then(a.seed.cmp(&b.seed))
+}
+
+/// Whether two are of nearly the same size and area.
+pub(crate) fn is_alike(a: &Made, b: &Made) -> bool {
+    let sides = |m: &Made| {
+        let [x, y, z] = m.judged.size;
+        [x.min(y), x.max(y), z]
+    };
+    let (own, theirs) = (sides(a), sides(b));
+    let (area, other) = (a.mass.area(), b.mass.area());
+    (0..3).all(|k| (own[k] - theirs[k]).abs() <= ALIKE * (1.0 + own[k]))
+        && (area - other).abs() <= ALIKE * area
+}
+
+/// The key of the structure that one is part of, or its own: parts are
+/// numbered after the whole, `tower-3-1` after `tower-3`.
+fn family(key: &str) -> &str {
+    let is_number = |s: &str| !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit());
+    let mut end = key.len();
+    let mut whole = key;
+    while let Some(at) = key[..end].rfind('-') {
+        if !is_number(&key[at + 1..end]) {
+            break;
+        }
+        whole = &key[..end];
+        end = at;
+    }
+    whole
 }
 
 /// Quarter turns, as they are and mirrored.
@@ -985,6 +1141,71 @@ mod tests {
     }
 
     #[test]
+    fn the_best_are_few_of_each_structure_and_never_near_twins() {
+        let styled = halls();
+        let made = many(&styled, &Wish::default());
+        let all = made.len();
+        let picked = styled.pick(made, 12);
+        let count = picked.best.len();
+        // Two halls: no more than two begin as each, and it says how many
+        // of the others were left out for what.
+        assert!((1..=2 * EACH).contains(&count), "{count}");
+        assert_eq!(count + picked.twins + picked.over, all);
+        for (i, a) in picked.best.iter().enumerate() {
+            let shape = Shape::new(&a.mass);
+            for b in &picked.best[i + 1..] {
+                // Which of the two is laid over the other changes it a hair.
+                assert!(shape.off(&Shape::new(&b.mass)).0 >= 0.8 * TWINS);
+            }
+            assert!(shape.off(&Shape::new(&styled.sources[a.base].mass)).0 >= OWN);
+        }
+    }
+
+    #[test]
+    fn those_that_join_different_structures_have_the_first_turn() {
+        let styled = halls();
+        let made = many(&styled, &Wish::default());
+        assert!(made.iter().any(|m| styled.is_joined(m)));
+        assert!(made.iter().any(|m| !styled.is_joined(m)));
+        let picked = styled.pick(made, 1).best;
+        assert!(styled.is_joined(&picked[0]), "{:?}", picked[0].steps);
+    }
+
+    #[test]
+    fn a_part_is_of_the_structure_it_is_part_of() {
+        for (key, whole) in [
+            ("ring-1", "ring-1"),
+            ("ring-1-3-2", "ring-1"),
+            ("05a-ring-4-1", "05a-ring-4"),
+            ("ring", "ring"),
+        ] {
+            assert_eq!(family(key), whole);
+        }
+    }
+
+    #[test]
+    fn a_post_seen_from_afar_is_never_begun_from_nor_joined_on() {
+        // A box 60 long of twelve triangles.
+        let mut post = hall(3);
+        for s in &mut post.skins {
+            for c in &mut s.corners {
+                c.position = c.position.map(|x| 20.0 * x);
+            }
+        }
+        let sources = vec![source("hall-1", hall(3)), source("post-1", post)];
+        let styled = Styled::new(sources, vec![Material::new("stone_wall", false)]);
+        assert_eq!(styled.class(0), Ok(Class::Building));
+        assert!(styled.class(1).is_err() && styled.weight(1) == 0.0);
+        // Nor does it say how a building of the style looks.
+        assert_eq!(styled.band.own.len(), 1);
+        for m in many(&styled, &Wish::default()) {
+            assert_eq!(styled.used(&m), [0]);
+        }
+        let none = styled.attempt_of(Class::Spire, 1, &Wish::default());
+        assert_eq!(none, Err(Miss::NoStep));
+    }
+
+    #[test]
     fn one_wing_is_changed_and_the_file_says_which() {
         let sources = vec![source("comb-1", comb())];
         let styled = Styled::new(sources, vec![Material::new("stone_wall", false)]);
@@ -994,7 +1215,11 @@ mod tests {
                 .iter()
                 .any(|c| c.cut.wing.is_some())
         );
-        let made = many(&styled, &Wish::default());
+        // Too plain to be tried by itself, and still changed when it is asked for.
+        assert_eq!(styled.attempt(1, &Wish::default()), Err(Miss::NoStep));
+        let made: Vec<Made> = (0..60)
+            .filter_map(|seed| styled.attempt_from(seed, &Wish::default(), 0, &[]).ok())
+            .collect();
         let of_wing = |m: &&Made| {
             let is_wing = |s: &Step| match s {
                 Step::Repeat { cut, .. } | Step::Drop { cut, .. } | Step::Join { cut, .. } => {
