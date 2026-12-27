@@ -25,7 +25,7 @@ use scenario_edit::native_view::preview::Piece;
 use self::hand::{Boxed, Drag, Grab, Grip, Hold, Moved};
 use self::pick::{MODES, Several, Under};
 use super::parts::{Draft, short, thousands};
-use super::shape::typed;
+
 use super::{Desk, Facts};
 use crate::app::map_pack::Picture;
 use crate::app::model_view::bright;
@@ -46,7 +46,7 @@ use crate::ui::kit::easel::{Corners, Easel, Mark, View};
 use crate::ui::kit::field::{Combo, Slider};
 use crate::ui::kit::icon::{self, Icon};
 use crate::ui::kit::marks::Over;
-use crate::ui::kit::{keys, tabs};
+use crate::ui::kit::{keys, run, tabs};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, mid, still, text};
@@ -86,8 +86,6 @@ enum Wrong {
     Shared,
     Outside,
 }
-
-const GRAB_KEYS: [(Key, ModalKind); 3] = [(Key::G, ModalKind::Move), (Key::R, ModalKind::Rotate), (Key::S, ModalKind::Scale)];
 
 /// What of the wrap is picked, or under the pointer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -634,25 +632,6 @@ impl Lay {
         self.why = why;
     }
 
-    /// The keys of what a key began: whether it is done, and whether it is
-    /// taken back.
-    fn grab_keys(ui: &Ui, grab: &mut Grab) -> (bool, bool) {
-        for (axis, key) in [Key::X, Key::Y].into_iter().enumerate() {
-            if ui.is_key_pressed_with_repeat(key, false) {
-                grab.keep(axis);
-            }
-        }
-        typed(ui, &mut grab.modal);
-        // Another key of the three goes over to that.
-        for (key, kind) in GRAB_KEYS {
-            if ui.is_key_pressed_with_repeat(key, false) && grab.modal.kind != kind {
-                grab.modal.kind = kind;
-            }
-        }
-        let done = [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false));
-        let back = ui.is_key_pressed_with_repeat(Key::Escape, false) || ui.is_mouse_clicked(MouseButton::Right);
-        (done || ui.is_mouse_released(MouseButton::Left), back)
-    }
 
     /// Who else wears the pictures of the material that shows, and why it
     /// can't be given its own, once that is read.
@@ -1185,7 +1164,7 @@ impl Lay {
         let (ways, drag, mode) = (self.ways, self.drag, self.mode);
         let from = self.boxed.filter(|(_, out)| *out).map(|(from, _)| from);
         let mut grab = self.grab.take().filter(|_| held.is_some());
-        let (done, back) = grab.as_mut().map_or((false, false), |g| Self::grab_keys(ui, g));
+        let (done, back) = grab.as_mut().map_or((false, false), |g| g.keys(ui));
         let grabbed = grab.is_some();
         let (moved, boxed) = (OnceCell::new(), OnceCell::new());
         let pinned: Vec<[f32; 2]> = laid.pinned().iter().map(|p| laid.points().at[*p as usize]).collect();
@@ -1395,7 +1374,7 @@ impl Lay {
                 self.change(cx, op);
             }
         }
-        for (key, kind) in GRAB_KEYS {
+        for (key, kind) in run::KEYS {
             if ui.is_key_pressed_with_repeat(key, false) && !back {
                 self.begin_grab(cx, kind);
             }

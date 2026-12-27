@@ -7,7 +7,7 @@ level** switch stands in), and a level draws its worlds and sky, not its
 objects.
 Code: `crates/apps/studio/src/app/pose.rs` (`PoseStudio`, `App::pose_open`),
 `crates/tools/anim-edit/src/ik.rs` (IK, Look) and `mirror.rs`,
-`crates/apps/studio/src/app/pose_hand.rs` (drags, typed turns, a clip's first frame),
+`crates/apps/studio/src/app/pose_hand.rs` (drags, a clip's first frame),
 `crates/apps/studio/src/app/pose_clip.rs` (a pose saved as a clip),
 `crates/apps/studio/src/app/pose_brow.rs` (the brows),
 `crates/apps/studio/src/app/pose_thumbs.rs` (the picker's pictures),
@@ -100,8 +100,9 @@ work in the picture.
 | Right click | the bone's menu: back to rest, copy, paste, the other side, stay, look at it |
 | Drag a hand's or a foot's joint | with **Hold** on, it goes there and its limb follows |
 | Option while a handle is dragged | the other side does the same, or with **Both sides** on does not |
-| `E` `W` `Q` | Turn, Move, Look at |
-| `X` `Y` `Z`, a number, Return | turn the bone by that many degrees; Esc leaves it as it is |
+| `R` `G` | Turn, Move, and with the pointer over the picture [begin it there](component-kit.md#a-run) |
+| `X` `Y` `Z` | with one of those in hand, begin it along that axis of the bone or, with **Turn about** on **The scene**, of the scene |
+| `V` | Look at |
 | `H` | hide or show the bones |
 | `.` or `F` | frame the bone picked, or the character |
 | `1` `2` `3` `4`, `0` | front, side, three-quarter, back; reset the camera |

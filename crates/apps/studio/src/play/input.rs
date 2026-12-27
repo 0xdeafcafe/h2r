@@ -157,6 +157,13 @@ impl Capture {
         }
     }
 
+    /// Whether `button` of the controller goes down in `frame`, which is
+    /// not fed yet.
+    pub fn presses(&self, frame: &Frame, button: &str) -> bool {
+        let down = |pad: &PadSample| pad.buttons.contains(&button);
+        self.on && down(&frame.pad) && !down(&self.pad)
+    }
+
     /// The panel's devices this frame. Ignored unless captured. Also says
     /// the panel is drawn: a captured panel that stops feeding releases.
     pub fn feed(&mut self, frame: &Frame) {

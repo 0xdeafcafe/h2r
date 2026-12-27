@@ -264,7 +264,7 @@ impl Context {
 pub struct Chord {
     /// The key's name: a letter, a digit, `Enter`, `Delete`, `Backspace`,
     /// `Escape`, `Tab`, `Space`, `Home`, `End`, `Left`, `Right`, `Up`, `Down`,
-    /// `PageUp`, `PageDown`, `F2`, `F5`, `F6`, `F11`, `F12`, or one of
+    /// `PageUp`, `PageDown`, `F1`, `F2`, `F5` to `F9`, `F11`, `F12`, or one of
     /// `/ . ; [ ] = -`.
     pub key: &'static str,
     pub cmd: bool,
@@ -911,12 +911,14 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("A"), X::Clip, "Key as I go, or not"),
     panel(shift("K"), X::Clip, "What the game does at this frame"),
     panel(key("Q"), X::Clip, "Pick bones and change nothing"),
-    panel(key("E"), X::Clip, "Turn the bone picked"),
-    panel(key("W"), X::Clip, "Move the bone picked"),
-    panel(key("R"), X::Clip, "Size the bone picked"),
-    panel(key("G"), X::Clip, "Move a hand or a foot with its limb, or alone"),
+    panel(key("G"), X::Clip, "Move the bone picked with the pointer: X, Y or Z, a number, Return keeps"),
+    panel(key("R"), X::Clip, "Turn the bone picked with the pointer: X, Y or Z, degrees, Return keeps"),
+    panel(key("S"), X::Clip, "Size the bone picked with the pointer: a factor, Return keeps"),
+    panel(key("X"), X::Clip, "After G or R: along X"),
+    panel(key("Y"), X::Clip, "After G or R: along Y"),
+    panel(key("C"), X::Clip, "Move a hand or a foot with its limb, or alone"),
     panel(key("H"), X::Clip, "Show his bones, or not"),
-    panel(key("Z"), X::Clip, "The light on, or his plain colours"),
+    panel(key("Z"), X::Clip, "The light on, or his plain colours. After G or R: along Z"),
     panel(shift("Z"), X::Clip, "The next light"),
     panel(key("T"), X::Clip, "What moves in his materials runs, or stops"),
     panel(shift("T"), X::Clip, "An eighth further through what moves in his materials"),
@@ -1030,7 +1032,10 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("C"), X::Console, "Copy the selection"),
     panel(cmd("V"), X::Console, "Paste"),
     // The Game panel.
-    panel(key("Escape"), X::Game, "Give the keyboard and mouse back"),
+    panel(key("Escape"), X::Game, "Give back what you got into or took over, then the keyboard and mouse"),
+    panel(key("F7"), X::Game, "What who you took over can do: the first thing"),
+    panel(key("F8"), X::Game, "What who you took over can do: the second"),
+    panel(key("F9"), X::Game, "What who you took over can do: the third"),
 ];
 
 /// A row of [`all`]: the table's, or one of the mesh keymap's.

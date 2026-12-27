@@ -127,9 +127,9 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::GAME_POSSESSION,
-        "World > Possess. refresh asks the running level for nearby AI units and the current body's abilities. status reads ick's answer without contacting the game. possess takes a listed unit by its eight-digit hex handle, release restores the original player, and ability uses a listed id. Actions require Play in ick's own solo game. Wait for busy to clear and check error after each request",
+        "Get in or take over. refresh asks the running level for nearby AI units and the current body's abilities. status reads ick's answer without contacting the game. possess takes a live unit by its eight-digit hex handle: a character becomes the player's body, and the player's body sits in a vehicle (vehicle, once it does). release gets out of the vehicle, else restores the original player, and ability uses a listed id. Actions require Play in ick's own solo game. Wait for busy to clear and check error after each request",
         r#"{"op":"status|refresh|possess|release|ability","unit?":"string (possess)","id?":"string (ability)"}"#,
-        r#"{"busy":"boolean","error":"string|null","snapshot":"{targets:[{unit,name,team,distance,abilities}],possessed:{player,unit,own,actor?}|null,abilities:[{id,label}]}|null"}"#,
+        r#"{"busy":"boolean","error":"string|null","snapshot":"{targets:[{unit,name,team,distance,abilities}],possessed:{player,unit,own,actor?}|null,abilities:[{id,label}]}|null","vehicle":"{unit,name}|null"}"#,
         r#"{"op":"status"}"#,
     ),
     def(
@@ -167,7 +167,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GAME_LIST => Ok(list(app)),
         m::GAME_POSSESSION => {
-            use crate::play::possession::{Op, request};
+            use crate::play::possession::{Op, find, request};
             let op = match p.str("op")? {
                 "status" => return Ok(app.pairing.possession.status()),
                 "refresh" => Op::Refresh,
@@ -176,7 +176,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     if unit.len() != 8 || !unit.bytes().all(|b| b.is_ascii_hexdigit()) {
                         return Err(err(code::INVALID_PARAMS, "unit must be an eight-digit hex handle"));
                     }
-                    Op::Possess(unit.to_ascii_lowercase())
+                    Op::Take(find(app, &unit.to_ascii_lowercase()).map_err(|why| err(code::REFUSED, why))?)
                 }
                 "release" => Op::Release,
                 "ability" => Op::Ability(p.str("id")?.to_owned()),

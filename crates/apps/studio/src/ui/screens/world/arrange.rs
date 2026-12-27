@@ -74,6 +74,14 @@ pub(in crate::ui) fn start(ui: &Ui, app: &mut App, view: &mut ViewportView, tool
     }
 }
 
+/// A run went over to another by its key: the tool in hand is that one too.
+pub(in crate::ui) fn follow(app: &mut App, view: &ViewportView) {
+    let runs = all().map(|a| a.tool).into_iter().find(|t| run_of(*t).is_some_and(|kind| view.modal_kind() == Some(kind)));
+    if let Some(tool) = runs.filter(|_| run_of(app.world_tool()).is_some()) {
+        let _ = app.take_world_tool(tool);
+    }
+}
+
 /// `tool`'s key went down at `now`. With the pointer over the picture and
 /// something selected, G, R and S begin their run ([`start`]). Else the key
 /// takes the tool alone.

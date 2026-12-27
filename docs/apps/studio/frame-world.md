@@ -143,8 +143,8 @@ picker, [game-view.md](game-view.md#follow-the-open-map), "Cameras").
 Flying over the game's picture moves this camera. Play and Stop do not
 move it: after Stop the World is where the camera was before Play.
 
-**One home per control.** The World's strip holds the editing tools,
-**Walk here** and **Launch**; nothing under it repeats a menu.
+**One home per control.** The World's strip holds the editing tools and the
+toolbar every way to play; nothing under them repeats a menu.
 
 | Control | Its one home |
 |---|---|

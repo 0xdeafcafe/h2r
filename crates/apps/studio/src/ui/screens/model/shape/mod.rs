@@ -38,7 +38,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
 use crate::ui::shell::{Cell, Cx};
 
-pub(super) use self::hand::{ARM, Eye, typed};
+pub(super) use self::hand::{ARM, Eye};
 
 const ABOUT_W: f32 = 104.0;
 const SEEN_W: f32 = 96.0;

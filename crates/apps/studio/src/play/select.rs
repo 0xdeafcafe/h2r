@@ -18,6 +18,10 @@ use crate::viewport::mirror::WorldPoses;
 pub(crate) const EYE_HEIGHT: f32 = 0.6;
 pub(crate) const AIM_DWELL: Duration = Duration::from_millis(600);
 
+/// The kinds of live object a player can be, or sit in ([`Object::kind`]).
+pub(crate) const BIPED: u8 = 0;
+pub(crate) const VEHICLE: u8 = 1;
+
 impl Hit {
     pub(crate) fn json(&self) -> Value {
         json!({
@@ -308,6 +312,15 @@ pub(crate) fn from_aim(app: &App) -> Option<Hit> {
     let ray = player_ray(app)?;
     let (player, _) = app.pairing.player()?;
     pick_sample(app, &ray, app.session.world().0, |o| ![player.unit, player.held].contains(&Some(o.id)))
+}
+
+/// The character or vehicle the player looks at, with no wall before it.
+pub(crate) fn aimed_unit(app: &App) -> Option<u32> {
+    let ray = player_ray(app)?;
+    let (player, unit) = app.pairing.player()?;
+    let own = [player.unit, unit.parent];
+    let hit = pick_sample(app, &ray, app.session.world().0, |o| matches!(o.kind, BIPED | VEHICLE) && !own.contains(&Some(o.id)));
+    hit.map(|hit| hit.object)
 }
 
 pub(crate) fn selected_object(app: &App) -> Option<u32> {

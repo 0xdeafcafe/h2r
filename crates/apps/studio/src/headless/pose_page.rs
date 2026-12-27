@@ -303,6 +303,42 @@ fn clip_matched(h: &mut Headless, app: &mut App) {
     app.pose.bench = RigBench::Pose;
 }
 
+/// R turns the forearm with the pointer over him, as in the World: it is
+/// captured under way, Escape takes it back, and a number with Return keeps
+/// it.
+fn turned_by_keys(h: &mut Headless, app: &mut App, forearm: usize) {
+    app.pose_reset(None).unwrap();
+    let r = stage_rect(h);
+    let at = |x: f32, y: f32| [r[0] + (r[2] - r[0]) * x, r[1] + (r[3] - r[1]) * y];
+    // A press beside him gives the picture the keys.
+    for down in [false, true, false] {
+        h.mouse(at(0.04, 0.5), down);
+        h.frames(app, 2).unwrap();
+    }
+    app.pose.selected = Some(forearm);
+    let press = |h: &mut Headless, app: &mut App, key: Key| {
+        h.step(app, &Step::Key(key, 1)).unwrap();
+        h.frames(app, 2).unwrap();
+    };
+    h.mouse(at(0.7, 0.4), false);
+    h.frames(app, 2).unwrap();
+    press(h, app, Key::R);
+    press(h, app, Key::Z);
+    h.mouse(at(0.7, 0.7), false);
+    h.frames(app, 4).unwrap();
+    assert_eq!((app.pose.tool, app.pose_keyed(forearm).unwrap()), (Tool::Rotate, [true, false]), "it follows the pointer");
+    shot(h, app, "rig-turn-under-way");
+    press(h, app, Key::Escape);
+    assert_eq!(app.pose_keyed(forearm).unwrap(), [false, false], "Escape takes it back");
+    assert_eq!(app.pose.selected, Some(forearm), "and lets go of nothing");
+    for key in [Key::X, Key::Key4, Key::Key5, Key::Enter] {
+        press(h, app, key);
+    }
+    assert_eq!(app.pose_keyed(forearm).unwrap(), [true, false], "X, a number and Return turn it");
+    chord(h, app, Key::Z, false);
+    assert_eq!(app.pose_keyed(forearm).unwrap(), [false, false], "in one step");
+}
+
 /// The 1440 captures of one kind: his bones changed, a clip matched, Cmd+Z, the poses, the picker, a vehicle, the longest name and another map.
 fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     // Cmd+Z takes a turned bone back; Shift+Cmd+Z turns it again.
@@ -316,6 +352,7 @@ fn wide_only(h: &mut Headless, app: &mut App, forearm: usize) {
     chord(h, app, Key::Z, true);
     assert_eq!(app.pose_keyed(forearm).unwrap(), [true, false], "Shift+Cmd+Z turned it again");
 
+    turned_by_keys(h, app, forearm);
     bones_changed(h, app, forearm);
     clip_matched(h, app);
     app.pose.selected = Some(forearm);

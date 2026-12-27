@@ -45,6 +45,7 @@ mod raw;
 #[cfg(test)]
 mod told;
 pub(crate) mod row;
+pub(crate) mod run;
 pub(crate) mod splash;
 pub(crate) mod split;
 pub(crate) mod stage;
