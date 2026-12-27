@@ -7,11 +7,12 @@ use std::sync::Arc;
 use dear_imgui_rs::TextureId;
 use hud_edit::place::Frame;
 
-use super::{COPIES, DELETES, Desk, Facts, shape};
+use super::{COPIES, DELETES, Desk, Facts, shape, typing};
 #[cfg(feature = "native")]
 use crate::app::image_gen::ImageAction;
 use crate::app::art_reads::READING;
 use crate::app::map_pack::Picture;
+use crate::app::menus::MenusAction;
 use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
 use crate::app::shapes::Sheet;
 use crate::app::ui_screens::edit::EditAction;
@@ -47,6 +48,8 @@ pub(super) struct Canvas {
     dragging: bool,
     /// Parts of the menu's 3D scene are still to come.
     waits: bool,
+    /// The words that are typed over the picture.
+    typing: typing::Typing,
 }
 
 /// What stands in the document, or why nothing does.
@@ -124,7 +127,7 @@ fn in_one(sheet: &Sheet, all: &[InCell], pieces: &[Piece], now: hud_edit::Mode, 
             }
             Hit::Put { part, at: spot.back(at), done }
         }
-        Hit::Pick(None) | Hit::Menu(None) => hit,
+        Hit::Pick(None) | Hit::Menu(None) | Hit::Widen { .. } => hit,
     })
 }
 
@@ -135,6 +138,7 @@ impl Canvas {
             self.every = every;
             std::mem::swap(&mut self.view, &mut self.other);
             self.view.snaps = self.other.snaps;
+            self.other.edge = false;
         }
     }
 
@@ -158,7 +162,10 @@ impl Canvas {
                 Part { id: &part.id, name: &p.name, does: &part.does, at, stays: f.off().or(p.stays), keeps: f.off().or(p.keeps), tone }
             })
             .collect();
-        let frames: Vec<flat::Frame<'_>> = sheet.cells.iter().map(|c| flat::Frame { name: &c.name, at: c.frame }).collect();
+        let safe = cx.app.menus.safe;
+        // Among several each says which it is, with its safe area or without.
+        let marked = sheet.cells.iter().filter(|_| safe || self.every);
+        let frames: Vec<flat::Frame<'_>> = marked.map(|c| flat::Frame { name: &c.name, at: if safe { c.frame } else { c.whole } }).collect();
         let picked = f.piece().and_then(|p| all.iter().position(|part| part.cell == home && spot(part).piece.id == p.id));
         let flat = Flat {
             id: SHEET,
@@ -172,6 +179,7 @@ impl Canvas {
             beside: &[],
             held: picked.and_then(|n| spot(&all[n]).held()),
         };
+        self.typing.at = picked.map(|n| spot(&all[n]).at());
         for hit in flat.show(cx.ui, cx.room, &mut self.view) {
             if let Hit::Pick(Some(n)) | Hit::Menu(Some(n)) = hit
                 && let Some(cell) = all.get(n).map(|part| &sheet.cells[part.cell])
@@ -239,12 +247,13 @@ impl Canvas {
             crate::perf::keep_drawing("menu scene");
         }
         let show = if desk.peek { Show::Before } else { cx.app.board.show };
-        let every = !desk.peek && cx.app.shapes_shown();
-        let sheet = if every { cx.app.flat_shapes(&f.front) } else { None };
-        self.turn(sheet.is_some());
+        let sheet = if desk.peek { None } else { cx.app.flat_shapes(&f.front) };
+        self.turn(sheet.is_some() && cx.app.shapes_shown());
+        self.view.edge = !self.every && show == Show::Now;
         if let Some(sheet) = sheet {
             self.sheet(cx, f, desk, &sheet);
             self.context(cx, f, desk);
+            self.typing.draw(cx, f, &self.view, corner);
             self.says(cx, f, corner, show);
             return crate::ui::kit::touch::end_at(ui, corner);
         }
@@ -268,16 +277,18 @@ impl Canvas {
             size: drawn.size,
             parts: if live { &parts } else { &[] },
             picked: f.picked.filter(|_| live),
-            frames: if show.of_game() { &[] } else { &frames },
+            frames: if show.of_game() || !cx.app.menus.safe { &[] } else { &frames },
             outlines: desk.outlines,
             beside: &beside,
             held: f.piece().and_then(|p| p.held).filter(|_| live),
         };
+        self.typing.at = f.piece().map(|p| p.at);
         let hits = sheet.show(ui, cx.room, &mut self.view);
         for hit in hits {
             self.answer(cx, f, desk, hit);
         }
         self.context(cx, f, desk);
+        self.typing.draw(cx, f, &self.view, corner);
         self.says(cx, f, corner, show);
         crate::ui::kit::touch::end_at(ui, corner);
     }
@@ -314,6 +325,9 @@ impl Canvas {
             }
             Hit::Open(part) => {
                 let Some(p) = f.pieces.get(part) else { return };
+                if self.typing.open(cx, f, p) {
+                    return;
+                }
                 match bitmap_of(cx.app, &f.front, p) {
                     Some(path) => open_tag(cx.app, map::FourCC(*b"bitm"), &path, cx.actions),
                     None => {
@@ -323,6 +337,11 @@ impl Canvas {
                 }
             }
             Hit::Menu(_) => menu::open_here(cx.ui, MENU),
+            // The window is a player's twice over where each has a quarter.
+            Hit::Widen { to, .. } => {
+                let across = if cx.app.flat_mode(&f.front) == hud_edit::Mode::Quarter { 2.0 } else { 1.0 };
+                cx.actions.push(Action::Menus(MenusAction::Own((to * across) as u32)));
+            }
         }
     }
 
@@ -336,6 +355,9 @@ impl Canvas {
             }
             return;
         };
+        if p.text.is_some() && MenuRow::new("hud-menu-type", "Change its words").does("Types them where they stand").icon(Icon::Text).key(Bound::Own("Return")).show(ui) {
+            self.typing.open(cx, f, p);
+        }
         if MenuRow::new("hud-menu-copy", "Copy it").does(COPIES).icon(Icon::Duplicate).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
             desk.copy(cx, f, false);
         }

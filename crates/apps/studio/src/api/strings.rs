@@ -264,6 +264,11 @@ fn read_lenient(data: &Path, package: &str, map: &str) -> Vec<Override> {
         .unwrap_or_default()
 }
 
+/// The words `package` has for `map` in the place of its own.
+pub(crate) fn saved(data: &Path, package: &str, map: &str) -> Vec<Override> {
+    read_lenient(data, package, map)
+}
+
 /// [`read_lenient`] for a write: a file that does not read is refused, not
 /// written over. The default `scratch` package may not exist yet.
 fn read_strict(data: &Path, package: &str, map: &str) -> Result<Vec<Override>, RpcError> {

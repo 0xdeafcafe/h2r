@@ -1,16 +1,16 @@
-//! The screen picked: how it moves, what it is, the states it can be in,
-//! what the checks found, the level the game shows behind it and the
-//! pictures it draws.
-
-use std::sync::Arc;
+//! The screen or the HUD picked: what it is, the states it can be in, what
+//! the checks found, the level the game shows behind it and the pictures it
+//! draws. The picture itself is large in the document ([`super::shelf`]).
 
 use map::FourCC;
 
-use super::play::Play;
 use super::{name, open, open_off};
+use crate::ui::screens::ui_flow;
 #[cfg(feature = "native")]
 use crate::app::image_gen::ImageAction;
-use crate::app::map_pack::Picture;
+use crate::app::menus::MenusAction;
+use crate::app::menus::places::{Place, name_of};
+use crate::app::pieces::Front;
 use crate::app::ui_screens::edit::EditAction;
 use crate::app::ui_screens::edit::ours::SCREENS_DIR;
 use crate::app::ui_screens::menu::Extras;
@@ -19,7 +19,6 @@ use crate::app::{Action, Pick};
 #[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{self, Button, Tone};
-use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Number;
 use crate::ui::kit::findings::Finding;
@@ -33,8 +32,6 @@ use crate::ui::kit::words::Words;
 use crate::ui::screens::parts::{fact, leaf, open_tag, opens, words_in};
 use crate::ui::shell::Cx;
 
-/// What the GPU has the picture as.
-const KEY: &str = "ui-screen-shown";
 #[cfg(feature = "native")]
 const NO_DIALOG: &str = "There is no file dialog here: ui.render takes the path";
 
@@ -48,10 +45,9 @@ struct Bands {
 }
 
 pub(super) struct About {
-    play: Play,
     bands: Bands,
-    /// The drawing on the GPU, by its number.
-    shown: Option<(u64, Arc<Picture>)>,
+    /// The package a HUD is of, by the HUD's name.
+    package: Option<(String, String)>,
     /// The images of the drawing at rest of this number, each once.
     draws: Option<(u64, Vec<(String, i16)>)>,
 }
@@ -59,7 +55,7 @@ pub(super) struct About {
 impl Default for About {
     fn default() -> Self {
         let bands = Bands { facts: true, states: true, checks: true, scene: true, draws: false };
-        Self { play: Play::default(), bands, shown: None, draws: None }
+        Self { bands, draws: None, package: None }
     }
 }
 
@@ -73,21 +69,19 @@ fn tick(cx: &Cx<'_, '_>, id: &str, tip: Tip<'_>, on: &mut bool) -> bool {
 }
 
 impl About {
-    /// Another screen is picked: it stands still.
-    pub(super) fn another(&mut self) {
-        self.play.rest();
-    }
-
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+    /// `front` is what is picked, and `step` how far the scene behind it is.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, front: Option<&Front>, step: Step) {
         let ui = cx.ui;
-        let Some(pick) = cx.app.ui_screens.pick.clone() else {
-            feedback::empty(ui, "ui-about-none", Icon::Picture, "No screen is picked", "Pick one to see it move", None, cx.room);
+        if let Some(front) = front.filter(|front| front.is_hud()) {
+            let room = cx.room;
+            return scroll(ui, "##ui-hud-about", room, || self.hud(cx, front));
+        }
+        let Some(pick) = cx.app.ui_screens.pick.clone().filter(|_| front.is_some()) else {
+            feedback::empty(ui, "ui-about-none", Icon::Picture, "Nothing is picked", "Pick a screen or a HUD to see it", None, cx.room);
             return;
         };
         let room = cx.room;
         scroll(ui, "##ui-screen-about", room, || {
-            let step = cx.app.menu_scene_step();
-            self.picture(cx, &pick);
             head(cx, &pick);
             self.facts(cx, &pick);
             self.states(cx, &pick);
@@ -95,49 +89,55 @@ impl About {
                 Pick::Native { .. } => self.checks(cx, &pick),
                 Pick::Retail { .. } => self.scene(cx, step),
             }
+            if let Some(front) = front {
+                ui_flow::goes_to(cx, front);
+            }
             self.draws(cx);
         });
     }
 
-    /// The screen as it is now, with its edits. A press opens it.
-    fn picture(&mut self, cx: &mut Cx<'_, '_>, pick: &Pick) {
+    /// A HUD: whose it is, where it is read from, and the way into it.
+    fn hud(&mut self, cx: &mut Cx<'_, '_>, front: &Front) {
         let ui = cx.ui;
-        cx.app.sync_ui_level();
-        self.play.advance(ui.io().delta_time());
-        if self.play.playing {
-            crate::perf::keep_drawing("ui-screen");
+        let [x, y] = ui.cursor_screen_pos();
+        icons::draw(ui, Icon::Picture, [x + space::EDGE, y + space::EDGE]);
+        ui.set_cursor_screen_pos([x + space::EDGE + size::ICON + space::ICON, y + space::EDGE]);
+        Words::Strong.show(ui, &cx.studio.fonts(), &name_of(front));
+        let at = y + space::EDGE + size::ROW + space::ICON;
+        ui.set_cursor_screen_pos([x + space::EDGE, at]);
+        let wide = ui.content_region_avail()[0] - space::EDGE;
+        let does = "Shows its pieces, to move and change them";
+        if Button::new("ui-about-open", "Open", does).key(Bound::Own("Return")).tone(Tone::Primary).width(wide).show(ui) {
+            cx.actions.push(Action::Menus(MenusAction::Design(front.clone())));
         }
-        let ours = matches!(pick, Pick::Native { .. });
-        let shot = if ours { cx.app.ui_screens.posed(self.play.phase()) } else { cx.app.ui_screens.shot() };
-        if let Some(shot) = shot {
-            if self.shown.as_ref().is_none_or(|(rev, _)| *rev != shot.rev) {
-                let c = &shot.canvas;
-                self.shown = Some((shot.rev, Arc::new(Picture { width: c.width, height: c.height, rgba: c.rgba.clone() })));
+        end_at(ui, [x, at + size::BUTTON + space::EDGE]);
+        if !opens(ui, "ui-facts", "HUD", "", &mut self.bands.facts) {
+            return;
+        }
+        match front {
+            Front::Hud(name) => {
+                fact(ui, "ui-tag", "Tag", name, name);
+                let map = cx.app.menus_hud_map().unwrap_or_default();
+                fact(ui, "ui-map", "Level", "The level it is read from, and changed in", &map);
+                let of = cx.app.menus_huds().into_iter().find(|e| e.name == *name);
+                if let Some(of) = of {
+                    fact(ui, "ui-for", "Drawn for", "Who sees it", of.of);
+                    if of.empty {
+                        words_in(ui, "It has no pieces, so the game draws nothing for it");
+                    }
+                }
             }
-        } else {
-            self.shown = None;
+            Front::Package(name) => {
+                if self.package.as_ref().is_none_or(|(of, _)| of != name) {
+                    let of = crate::app::hud_kit::names(cx.app).into_iter().find(|(_, hud)| *hud == name.as_str());
+                    self.package = Some((name.clone(), of.map_or_else(|| "ick".to_owned(), |(package, _)| package)));
+                }
+                let package = self.package.as_ref().map(|(_, package)| package.as_str()).unwrap_or_default();
+                fact(ui, "ui-package", "Package", "It is drawn over the game's own HUD while this package is on", package);
+            }
+            _ => {}
         }
-        // The one before stays until the disc's bytes of this one are here.
-        let waits = cx.app.ui_screens.waiting();
-        let wide = ui.content_region_avail()[0];
-        if self.shown.is_none() && waits {
-            return words_in(ui, "Reading it from the disc");
-        }
-        if self.shown.is_none() {
-            let said = cx.app.ui_screens.last.clone().unwrap_or_default();
-            let why = said.strip_prefix("draw failed: ").unwrap_or("Nothing came back");
-            return feedback::explain(ui, Level::Error, &format!("It could not be drawn: {why}"), wide);
-        }
-        let picture = self.shown.as_ref().and_then(|(_, p)| cx.studio.map_list.picture(cx.gpu, KEY, p));
-        let does = open_off(cx.app, pick).unwrap_or("Opens it, to move and change its pieces");
-        let tip = Tip::new(name(pick), does);
-        let card = Card { id: "ui-screen-picture", tip, note: "", picture, icon: Icon::Picture, selected: false, off: None };
-        if card.plain(ui, [wide, (wide * 0.75).round()]).clicked {
-            open(cx, pick);
-        }
-        if ours {
-            self.play.draw(ui);
-        }
+        fact(ui, "ui-place", "Met", "Where a player comes to it", Place::of(front).words().0);
     }
 
     fn facts(&mut self, cx: &mut Cx<'_, '_>, pick: &Pick) {
@@ -164,6 +164,7 @@ impl About {
                 let map = cx.app.ui_screens.map_of(tag);
                 fact(ui, "ui-tag", "Tag", tag, tag);
                 fact(ui, "ui-map", "Level", "The level it is read from, and changed in", &map);
+                fact(ui, "ui-place", "Met", "Where a player comes to it", Place::of(&Front::Menu(tag.clone())).words().0);
                 if map == crate::app::ui_screens::ingame::SHARED_MAP {
                     words_in(ui, "Every level has its own copy. Open one to change the one it shows.");
                 }

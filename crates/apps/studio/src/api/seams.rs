@@ -293,6 +293,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
+    // Menus and HUD: the page's view, what it is drawn at, its screens and their strings.
+    api.register(Box::new(super::menus::Menus));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).
     api.register(Box::new(super::hud_kit::HudKit));
     // studio-modeling: the Modeling tool's targets, meshes, edits and check.

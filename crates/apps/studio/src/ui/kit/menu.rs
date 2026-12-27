@@ -119,6 +119,21 @@ pub(crate) fn open_here(ui: &Ui, id: &str) {
     ui.open_popup(id);
 }
 
+/// What floats over a place of the page while it is open ([`open_here`]): at
+/// `at`, `width` wide. A field over the words it changes.
+pub(crate) fn over<'ui>(ui: &'ui Ui, id: &str, at: [f32; 2], width: f32) -> Option<AnchoredPopup<'ui>> {
+    if !ui.is_popup_open(id) {
+        return None;
+    }
+    let screen = ui.io().display_size();
+    controls::next_popup_size([width, 0.0], [width, screen[1]]);
+    controls::next_popup_at([at[0].min(screen[0] - width).max(0.0), at[1].max(0.0)], ui);
+    let style = theme::popup_style(ui);
+    let open = popup_anchor::begin_placed(ui, id);
+    drop(style);
+    open
+}
+
 /// The right-click menu of the part just drawn (the menu key and Shift+F10
 /// open it while the part has the ring). Its rows are [`MenuRow`]s.
 pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> Option<AnchoredPopup<'ui>> {

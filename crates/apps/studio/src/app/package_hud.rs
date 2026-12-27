@@ -17,7 +17,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use hud_edit::Mode;
 use hud_edit::place::Frame;
-use hud_edit::shapes::Sheet;
+use hud_edit::shapes::{Sheet, Window};
 use hud_kit::layout::Profile;
 use hud_kit::model::{Anchor, Art, Element, Font, Hud, HudRef, Justify, Kind, Origin};
 use hud_kit::{data, pieces, views};
@@ -514,16 +514,15 @@ impl App {
         (name == views::superbounce_all::NAME).then_some(TOGETHER)
     }
 
-    /// `name` in every shape it has, and its pieces in each.
-    pub(super) fn package_sheet(&self, name: &str, pinned: bool) -> Option<(Sheet, Vec<(Mode, Vec<Piece>)>)> {
+    /// `name` in each of `windows` and `modes`, and its pieces in each.
+    pub(super) fn package_sheet(&self, name: &str, windows: &[Window], modes: &[Mode], pinned: bool) -> Option<(Sheet, Vec<(Mode, Vec<Piece>)>)> {
         let huds = &self.package_huds;
         let read = huds.read(name)?;
         let state = (!huds.state.is_empty()).then_some(huds.state.as_str());
         let profile = Profile::named(LAYOUTS[huds.layout.min(LAYOUTS.len() - 1)])?;
-        let modes = shapes::modes_of(&Front::Package(name.to_owned()));
         let all = kit::shoot_all(self, &read.hud, profile, modes, state).ok()?;
         let pieces = all.iter().map(|d| Some((d.shot.mode, self.pieces_in(name, &d.shot, &d.hud)?))).collect::<Option<_>>()?;
-        Some((shapes::of_shots(all.iter().map(|d| &d.shot), pinned), pieces))
+        Some((shapes::of_shots(windows, all.iter().map(|d| &d.shot), pinned), pieces))
     }
 
     pub(super) fn package_pieces(&self, name: &str) -> Option<Vec<Piece>> {
@@ -595,6 +594,7 @@ impl App {
     }
 
     pub fn package_act(&mut self, name: &str, action: PackageHudAction) -> Result<(), String> {
+        self.menus.words_last &= matches!(action, PackageHudAction::Pick(_) | PackageHudAction::PickAll { .. });
         match action {
             PackageHudAction::Pick(piece) => self.package_huds.pick(piece, []),
             PackageHudAction::PickAll { on, all } => self.package_huds.pick(Some(on), all),

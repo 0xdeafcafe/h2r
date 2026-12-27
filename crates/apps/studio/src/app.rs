@@ -71,6 +71,7 @@ pub mod hud_doc;
 pub mod hud_kit;
 pub mod pieces;
 pub mod package_hud;
+pub mod menus;
 pub mod shapes;
 pub mod kinds;
 pub mod live;
@@ -962,6 +963,9 @@ pub enum Action {
     Training(Box<training::TrainingAction>),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
+    /// The workspace of the menus and the HUDs: its view, what is picked in
+    /// it and what everything in it is drawn at.
+    Menus(menus::MenusAction),
     /// Write the map with the HUD edits as a new `.map`.
     HudSaveAs(PathBuf),
     /// A write from the generic field panel into the selected widget's
@@ -1450,6 +1454,7 @@ pub struct App {
     pub board: pieces::Board,
     /// It in every shape of the window and of the split screen at once.
     pub shapes: shapes::Shapes,
+    pub menus: menus::Menus,
     /// The HUDs of packages that were opened.
     pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
@@ -1672,6 +1677,7 @@ impl App {
             bench_stage: Default::default(),
             board: Default::default(),
             shapes: Default::default(),
+            menus: Default::default(),
             package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
@@ -2733,6 +2739,7 @@ impl App {
                 self.update.request_relaunch();
                 self.quit = true;
             }
+            Action::Menus(action) => self.run_menus(action),
             Action::UiPick(pick) => {
                 self.sync_ui_disc();
                 // The text typed into the field is the screen's it was
@@ -2746,6 +2753,7 @@ impl App {
                 if let Err(e) = self.ui_screens.select(pick) {
                     self.error(format!("{e:#}"));
                 }
+                self.menus_shown();
                 // A retail screen shows the open menu map's edits of its
                 // tag, saved ones too.
                 if let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone() {

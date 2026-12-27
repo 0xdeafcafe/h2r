@@ -30,7 +30,7 @@ const EMPTY: f32 = 6.0;
 const WORDS: usize = 40;
 
 /// What is in front.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum Front {
     /// A HUD, by its tag's name.
     Hud(String),
