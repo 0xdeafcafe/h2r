@@ -1025,6 +1025,9 @@ fn compile_error(e: &collision_build::Error) -> Error {
         collision_build::Error::TooBig { .. } => {
             "; the collision of a structure holds no more: name detail materials with `!` (drawn only) and add simpler faces named with `@` (collision only)"
         }
+        collision_build::Error::Deep { .. } => {
+            "; break up what lies in one long run, such as hundreds of steps or slats side by side: name them with `!` (drawn only) and add a simpler face named with `@` (collision only)"
+        }
         _ => "",
     };
     Error::Build(format!("collision does not compile: {e}{hint}"))

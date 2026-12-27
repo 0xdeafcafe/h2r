@@ -1,11 +1,32 @@
 //! The 3D tree, its open leaves and their 2D references.
 //!
-//! Each node partitions the fragments it is given on one fragment's plane
-//! (fewest splits, then the smaller difference between the sides, then
-//! the lowest plane index). Fragments on that plane stay at the node; the
-//! rest go to the side they lie on, split when they straddle. An empty
-//! side is solid when a one-sided fragment at the node faces away from it
-//! and none faces it; otherwise it is an open leaf.
+//! Each node partitions the fragments it is given on one plane.
+//! Fragments on that plane stay at the node; the rest go to the side they
+//! lie on, split when they straddle. An empty side is solid when a
+//! one-sided fragment at the node faces away from it and none faces it;
+//! otherwise it is an open leaf.
+//!
+//! The plane ([`choose`]) keeps the tree shallow, since the game's walks
+//! give up 256 nodes down (docs/tools/mesh-edit/modeling.md, "The depth
+//! of a tree"):
+//!
+//! - With at most [`FEW`] fragments: a fragment's own plane, by fewest
+//!   splits, then the smaller difference between the sides, then the
+//!   lowest plane index. One fragment at least stays at every such node,
+//!   so the way down from here is [`FEW`] nodes at most.
+//! - With more: the least of the difference between the sides and
+//!   [`SPLIT_COST`] for each split, over the fragments' own planes and,
+//!   on each axis, the best plane that no fragment lies on
+//!   ([`divide`]). On open ground nearly every triangle's plane has all
+//!   the rest on one side of it, and on a convex shape every face's has:
+//!   only a plane of no surface divides those. The disc's levels have
+//!   them too (up to a fifth of the nodes, most of them on an axis).
+//!
+//! A plane of no surface keeps nothing, so it could not say whether an
+//! empty side of it is solid. It is taken only with a whole fragment on
+//! each side, so neither side is ever empty. It is never within
+//! `PLANE_EPS` of a fragment it would have to keep, so a walk that enters
+//! solid does it on a surface's own plane, where the surface is looked up.
 //!
 //! An open leaf borders, on each plane of its path, the fragments kept at
 //! that node and seen from its side (one-sided ones facing it, and
@@ -41,6 +62,8 @@
 //! The build runs on an explicit stack, so a deep tree cannot overflow the
 //! thread's.
 
+use std::collections::HashMap;
+
 use tags::collision::{Bsp2dRef, Child, Leaf, Node2d, Node3d};
 
 use crate::geom::{self, Bounds, Class, V3};
@@ -50,6 +73,19 @@ use crate::{Limits, Result, TWO_SIDED};
 
 /// Candidate planes scored per node; more are sampled evenly.
 const CANDIDATES: usize = 48;
+/// Up to this many fragments a node's plane is chosen for the fewest
+/// splits alone: the chain that can make is this long.
+const FEW: usize = 24;
+/// How much difference between a node's sides one split is worth: a split
+/// adds a node, and most often a leaf and its references.
+const SPLIT_COST: usize = 4;
+/// A plane no surface lies on is a node more, so it has to be better than
+/// a surface's plane by one part in this of the fragments.
+const FREE_COST: usize = 16;
+
+/// The planes of no surface a tree has taken, by axis and distance, at
+/// the end of the plane list.
+type Free = HashMap<(usize, u32), usize>;
 
 #[derive(Clone, Debug)]
 struct Frag {
@@ -157,7 +193,9 @@ pub(crate) struct Tree {
     pub kept: Vec<Kept>,
 }
 
-pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
+/// The tree over `p`. The planes it takes that no surface lies on go at
+/// the end of `p`'s list, so every plane there keeps its index.
+pub(crate) fn build(p: &mut Prepared, limits: &Limits) -> Result<Tree> {
     let frags: Vec<Frag> = (0..p.surfaces.len())
         .map(|s| Frag::new(s as u32, false, p.surfaces[s].plane, p.ring_points(s)))
         .chain(
@@ -175,14 +213,16 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
         parent: None,
         seen: Vec::new(),
     }];
+    let mut free = Free::new();
     while let Some(task) = stack.pop() {
-        let plane = choose(p, &task.frags);
+        let plane = choose(p, &mut free, limits, &task.frags);
         let (n, d) = p.plane64(plane);
         let (mut front, mut back, mut kept) = (Vec::new(), Vec::new(), Vec::new());
         let mut splitters = Vec::new();
         for f in task.frags {
-            // A fragment's own plane always keeps it, so every node keeps
-            // at least the fragment it was chosen from.
+            // A fragment's own plane always keeps it, and a plane of no
+            // surface has a whole one on each side: either way both sides
+            // have fewer fragments than the node, so the build ends.
             match f.class(plane, n, d) {
                 Class::On => {
                     if f.splitter {
@@ -276,6 +316,7 @@ pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
         nodes.push(rec);
     }
 
+    let p: &Prepared = p;
     let mut trees = Trees2d::new(p, limits);
     let mut leaves = Vec::with_capacity(open.len());
     let mut refs: Vec<Bsp2dRef> = Vec::new();
@@ -420,43 +461,171 @@ fn solid_side(kept: &[(Frag, Facing)], front: bool) -> bool {
     kept.iter().any(|(_, f)| *f == other) && !kept.iter().any(|(_, f)| *f == this)
 }
 
-/// The splitting plane for `frags`: fewest splits, then best balance,
-/// then lowest plane index, over the surface fragments when there are any,
-/// else over the splitter ones.
-fn choose(p: &Prepared, frags: &[Frag]) -> usize {
+/// How a plane parts fragments.
+#[derive(Clone, Copy, Default)]
+struct Parts {
+    /// Fragments the node would keep.
+    on: usize,
+    /// Fragments wholly on each side.
+    front: usize,
+    back: usize,
+    splits: usize,
+}
+
+impl Parts {
+    /// `frags` against `n . p = d`, which is `plane` of the list.
+    fn of(frags: &[&Frag], plane: usize, n: V3, d: f64) -> Self {
+        let mut out = Self::default();
+        for f in frags {
+            match f.class(plane, n, d) {
+                Class::On => out.on += 1,
+                Class::Front => out.front += 1,
+                Class::Back => out.back += 1,
+                Class::Split => out.splits += 1,
+            }
+        }
+        out
+    }
+
+    /// The difference between the sides, a split fragment being on both.
+    fn uneven(&self) -> usize {
+        self.front.abs_diff(self.back)
+    }
+
+    fn cost(&self) -> usize {
+        self.uneven() + SPLIT_COST * self.splits
+    }
+
+    /// Whether a plane of no surface may divide so: a whole fragment on
+    /// each side, and none it would keep.
+    fn divides(&self) -> bool {
+        self.on == 0 && self.front > 0 && self.back > 0
+    }
+}
+
+/// The splitting plane for `frags`, over the surface fragments when there
+/// are any, else over the splitter ones: the module docs say by what. A
+/// plane of no surface goes on `p`'s list when it is taken.
+fn choose(p: &mut Prepared, free: &mut Free, limits: &Limits, frags: &[Frag]) -> usize {
     let surfaces = frags.iter().any(|f| !f.splitter);
     let frags: Vec<&Frag> = frags.iter().filter(|f| f.splitter != surfaces).collect();
+    let few = frags.len() <= FEW;
+    let mut best = (usize::MAX, usize::MAX, usize::MAX);
+    for plane in own_planes(&frags) {
+        let (n, d) = p.plane64(plane);
+        let parts = Parts::of(&frags, plane, n, d);
+        let score = if few {
+            (parts.splits, parts.uneven(), plane)
+        } else {
+            (parts.cost(), parts.splits, plane)
+        };
+        best = best.min(score);
+    }
+    if few {
+        return best.2;
+    }
+    let mut dividing = None;
+    for axis in 0..3 {
+        let Some(at) = divide(&frags, axis) else { continue };
+        // With the list full, only planes that are on it already.
+        if p.planes.len() >= limits.planes && !free.contains_key(&(axis, at.to_bits())) {
+            continue;
+        }
+        let parts = Parts::of(&frags, usize::MAX, axis_normal(axis), f64::from(at));
+        let cost = parts.cost() + frags.len() / FREE_COST;
+        if parts.divides() && cost < best.0 {
+            best = (cost, parts.splits, usize::MAX);
+            dividing = Some((axis, at));
+        }
+    }
+    let Some((axis, at)) = dividing else { return best.2 };
+    *free.entry((axis, at.to_bits())).or_insert_with(|| {
+        let [x, y, z] = axis_normal(axis).map(|c| c as f32);
+        p.planes.push([x, y, z, at]);
+        p.planes.len() - 1
+    })
+}
+
+/// The fragments' own planes in order, [`CANDIDATES`] of them at most.
+fn own_planes(frags: &[&Frag]) -> Vec<usize> {
     let mut planes: Vec<usize> = frags.iter().map(|f| f.plane).collect();
     planes.sort_unstable();
     planes.dedup();
-    if planes.len() > CANDIDATES {
-        let step = planes.len() as f64 / CANDIDATES as f64;
-        planes = (0..CANDIDATES)
-            .map(|i| planes[(i as f64 * step) as usize])
-            .collect();
+    if planes.len() <= CANDIDATES {
+        return planes;
     }
-    let mut best = (usize::MAX, usize::MAX, usize::MAX);
-    for &plane in &planes {
-        let (n, d) = p.plane64(plane);
-        let (mut splits, mut front, mut back) = (0usize, 0usize, 0usize);
-        for f in &frags {
-            match f.class(plane, n, d) {
-                Class::On => {}
-                Class::Front => front += 1,
-                Class::Back => back += 1,
-                Class::Split => {
-                    splits += 1;
-                    front += 1;
-                    back += 1;
-                }
-            }
+    let step = planes.len() as f64 / CANDIDATES as f64;
+    (0..CANDIDATES).map(|i| planes[(i as f64 * step) as usize]).collect()
+}
+
+fn axis_normal(axis: usize) -> V3 {
+    let mut n = [0.0; 3];
+    n[axis] = 1.0;
+    n
+}
+
+/// Where across `axis` to divide `frags` with a plane none of them lies
+/// on: the least [`Parts::cost`] over every end of a fragment (where a
+/// grid's triangles meet, so none is split) and the middle between each
+/// two ends (between walls that lie on theirs). `None` when no such plane
+/// has a whole fragment on each side.
+fn divide(frags: &[&Frag], axis: usize) -> Option<f32> {
+    let eps = geom::PLANE_EPS;
+    let count = frags.len();
+    let spans: Vec<[f64; 2]> = frags.iter().map(|f| f.bounds.span(axis)).collect();
+    let sorted = |mut v: Vec<f64>| {
+        v.sort_unstable_by(f64::total_cmp);
+        v
+    };
+    let starts = sorted(spans.iter().map(|s| s[0]).collect());
+    let ends = sorted(spans.iter().map(|s| s[1]).collect());
+    // Those that lie across the axis: a plane near one would keep it.
+    let flat = sorted(
+        spans
+            .iter()
+            .filter(|s| s[1] - s[0] <= 2.0 * eps)
+            .map(|s| (s[0] + s[1]) / 2.0)
+            .collect(),
+    );
+    let mut cuts = sorted(spans.iter().flatten().copied().collect());
+    cuts.dedup();
+    let middles: Vec<f64> = cuts
+        .windows(2)
+        .filter(|w| w[1] - w[0] > 8.0 * eps)
+        .map(|w| (w[0] + w[1]) / 2.0)
+        .collect();
+    cuts.extend(middles);
+    let (mut started, mut ended, mut near) = (0, 0, 0);
+    let mut best: Option<(usize, f32)> = None;
+    for cut in sorted(cuts) {
+        // The plane is written with an `f32`, so it is weighed as one.
+        let at = cut as f32;
+        let cut = f64::from(at);
+        while started < count && starts[started] < cut - eps {
+            started += 1;
         }
-        let score = (splits, front.abs_diff(back), plane);
-        if score < best {
-            best = score;
+        while ended < count && ends[ended] <= cut + eps {
+            ended += 1;
+        }
+        while near < flat.len() && flat[near] < cut - 2.0 * eps {
+            near += 1;
+        }
+        let (front, back) = (count - started, ended);
+        let keeps = flat.get(near).is_some_and(|f| *f <= cut + 2.0 * eps);
+        if front == 0 || back == 0 || front + back > count || keeps {
+            continue;
+        }
+        let parts = Parts {
+            on: 0,
+            front,
+            back,
+            splits: count - front - back,
+        };
+        if best.is_none_or(|(cost, _)| parts.cost() < cost) {
+            best = Some((parts.cost(), at));
         }
     }
-    best.2
+    best.map(|(_, at)| at)
 }
 
 /// The build as it was before the leaf sets were clipped on the way down
@@ -466,7 +635,7 @@ fn choose(p: &Prepared, frags: &[Frag]) -> usize {
 pub(crate) mod reference {
     use tags::collision::{Bsp2dRef, Child, Leaf, Node3d};
 
-    use super::{CANDIDATES, Facing, Kept, Tree};
+    use super::{Facing, Free, Kept, Tree};
     use crate::geom::{self, V3, reference::{clip, split}};
     use crate::prep::Prepared;
     use crate::tree2d::Trees2d;
@@ -504,7 +673,48 @@ pub(crate) mod reference {
         path: Vec<(usize, bool)>,
     }
 
-    pub(crate) fn build(p: &Prepared, limits: &Limits) -> Result<Tree> {
+    /// How deep the tree over `p`'s surfaces is when every node takes the
+    /// plane with the fewest splits, however many fragments it has.
+    pub(crate) fn fewest_splits_depth(p: &Prepared) -> usize {
+        let frags: Vec<super::Frag> = (0..p.surfaces.len())
+            .map(|s| super::Frag::new(s as u32, false, p.surfaces[s].plane, p.ring_points(s)))
+            .collect();
+        let mut deepest = 0;
+        let mut stack = vec![(frags, 1)];
+        while let Some((frags, depth)) = stack.pop() {
+            deepest = deepest.max(depth);
+            let all: Vec<&super::Frag> = frags.iter().collect();
+            let score = |plane: usize| {
+                let (n, d) = p.plane64(plane);
+                let parts = super::Parts::of(&all, plane, n, d);
+                (parts.splits, parts.uneven(), plane)
+            };
+            let taken = super::own_planes(&all).into_iter().map(score).min();
+            let Some((_, _, plane)) = taken else { continue };
+            let (n, d) = p.plane64(plane);
+            let (mut front, mut back) = (Vec::new(), Vec::new());
+            for f in frags {
+                match f.class(plane, n, d) {
+                    geom::Class::On => {}
+                    geom::Class::Front => front.push(f),
+                    geom::Class::Back => back.push(f),
+                    geom::Class::Split => {
+                        let (a, b) = geom::split(&f.pts, n, d);
+                        for (side, pts) in [(&mut front, a), (&mut back, b)] {
+                            if geom::area(&pts) > geom::AREA_EPS {
+                                side.push(super::Frag::new(f.surface, false, f.plane, pts));
+                            }
+                        }
+                    }
+                }
+            }
+            stack.extend([front, back].into_iter().filter(|side| !side.is_empty()).map(|side| (side, depth + 1)));
+        }
+        deepest
+    }
+
+    pub(crate) fn build(p: &mut Prepared, limits: &Limits) -> Result<Tree> {
+        let mut free = Free::new();
         let frags: Vec<Frag> = (0..p.surfaces.len())
             .map(|s| Frag {
                 surface: s as u32,
@@ -526,14 +736,12 @@ pub(crate) mod reference {
             path: Vec::new(),
         }];
         while let Some(task) = stack.pop() {
-            let plane = choose(p, &task.frags);
+            let plane = choose(p, &mut free, limits, &task.frags);
             let (n, d) = p.plane64(plane);
             let (mut front, mut back, mut kept) = (Vec::new(), Vec::new(), Vec::new());
             let mut splitters = Vec::new();
             for f in task.frags {
                 let (lo, hi) = geom::extent(&f.pts, n, d);
-                // A fragment's own plane always keeps it, so every node keeps
-                // at least the fragment it was chosen from.
                 let own = f.plane(p) == plane;
                 if own || (lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS) {
                     if f.splitter {
@@ -613,6 +821,7 @@ pub(crate) mod reference {
             nodes.push(rec);
         }
 
+        let p: &Prepared = p;
         let mut trees = Trees2d::new(p, limits);
         let mut leaves = Vec::with_capacity(open.len());
         let mut refs: Vec<Bsp2dRef> = Vec::new();
@@ -711,45 +920,11 @@ pub(crate) mod reference {
         kept.iter().any(|(_, f)| *f == other) && !kept.iter().any(|(_, f)| *f == this)
     }
 
-    /// The splitting plane for `frags`: fewest splits, then best balance,
-    /// then lowest plane index, over the surface fragments when there are any,
-    /// else over the splitter ones.
-    fn choose(p: &Prepared, frags: &[Frag]) -> usize {
-        let surfaces = frags.iter().any(|f| !f.splitter);
-        let frags: Vec<&Frag> = frags.iter().filter(|f| f.splitter != surfaces).collect();
-        let mut planes: Vec<usize> = frags.iter().map(|f| f.plane(p)).collect();
-        planes.sort_unstable();
-        planes.dedup();
-        if planes.len() > CANDIDATES {
-            let step = planes.len() as f64 / CANDIDATES as f64;
-            planes = (0..CANDIDATES)
-                .map(|i| planes[(i as f64 * step) as usize])
-                .collect();
-        }
-        let mut best = (usize::MAX, usize::MAX, usize::MAX);
-        for &plane in &planes {
-            let (n, d) = p.plane64(plane);
-            let (mut splits, mut front, mut back) = (0usize, 0usize, 0usize);
-            for f in &frags {
-                let (lo, hi) = geom::extent(&f.pts, n, d);
-                let own = f.plane(p) == plane;
-                if own || (lo >= -geom::PLANE_EPS && hi <= geom::PLANE_EPS) {
-                    continue;
-                } else if lo >= -geom::PLANE_EPS {
-                    front += 1;
-                } else if hi <= geom::PLANE_EPS {
-                    back += 1;
-                } else {
-                    splits += 1;
-                    front += 1;
-                    back += 1;
-                }
-            }
-            let score = (splits, front.abs_diff(back), plane);
-            if score < best {
-                best = score;
-            }
-        }
-        best.2
+    /// The plane the build takes for the same fragments. Which plane divides
+    /// best is not what the two builds differ in, so it is chosen in one place.
+    fn choose(p: &mut Prepared, free: &mut Free, limits: &Limits, frags: &[Frag]) -> usize {
+        let frags: Vec<super::Frag> =
+            frags.iter().map(|f| super::Frag::new(f.surface, f.splitter, f.plane(p), f.pts.clone())).collect();
+        super::choose(p, free, limits, &frags)
     }
 }

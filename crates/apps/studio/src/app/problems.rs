@@ -3,7 +3,8 @@
 //! (`ui/problems.rs`) and `problems.list` (`api/problems.rs`).
 //!
 //! A problem has a **source**: `check` (`check.run`'s models and sounds, the
-//! open script, and the netgame flags the game leaves out, `app::flag_rules`),
+//! open script, the netgame flags the game leaves out, `app::flag_rules`, and
+//! collision too deep for the game to walk, `app::level_tree`),
 //! `ui` (`ui.check`), `hud` (`hud.check` and the HUD kit's), `package`
 //! (the manifest checks `h2 package check` runs over the packages under
 //! `<data>/packages/`, a file that holds bytes of the user's own store, and
@@ -358,6 +359,9 @@ pub fn gather(app: &mut App, source: Option<&str>, checks: &[ContentCheck]) -> P
     if wanted("check") && app.session.scenario().is_some() {
         let rows = app.left_out_flag_rows();
         out.ran.push(json!({"source": "check", "check": "scenario.flags", "findings": rows.len()}));
+        out.rows.extend(rows);
+        let rows = app.deep_level_rows();
+        out.ran.push(json!({"source": "check", "check": "level.collision", "findings": rows.len()}));
         out.rows.extend(rows);
     }
     if wanted("check") {

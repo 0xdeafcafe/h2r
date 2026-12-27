@@ -9,7 +9,9 @@
 
 use std::path::{Path, PathBuf};
 
-use hostfs::{self as fs, PathExt};
+#[cfg(not(feature = "native"))]
+use hostfs::PathExt;
+use hostfs as fs;
 use hud_edit::Mode;
 use hud_kit::model::{Anchor, Art, Hud, HudRef, Origin, Value as Cell, Values};
 use hud_kit::{Describe, Source, data, layout::Profile, pieces, preview, views};

@@ -770,6 +770,39 @@ impl Bsp {
         None
     }
 
+    /// How many nodes the longest way down the 3D tree passes; 0 with no
+    /// nodes. `None` when the tree loops. Every walk of the engine gives up
+    /// at 256 (`sim_collision::bsp::MAX_DEPTH`); the deepest of the disc's
+    /// levels is 79.
+    pub fn depth(&self) -> Option<usize> {
+        let below = |i: usize| {
+            let n = self.nodes[i];
+            [n.back, n.front].into_iter().filter_map(|c| match c {
+                Child::Node(j) => Some(j as usize),
+                _ => None,
+            })
+        };
+        Some(heights(self.nodes.len(), below)?.first().copied().unwrap_or(0))
+    }
+
+    /// [`Bsp::depth`] of the deepest 2D tree a reference names; the disc's
+    /// deepest is 12.
+    pub fn depth_2d(&self) -> Option<usize> {
+        let below = |i: usize| {
+            let n = self.nodes_2d[i];
+            [n.back, n.front].into_iter().filter_map(|c| match c {
+                Child2d::Node(j) => Some(usize::from(j)),
+                Child2d::Surface(_) => None,
+            })
+        };
+        let of = heights(self.nodes_2d.len(), below)?;
+        let roots = self.refs.iter().filter_map(|r| match r.target() {
+            Child2d::Node(j) => of.get(usize::from(j)).copied(),
+            Child2d::Surface(_) => None,
+        });
+        Some(roots.max().unwrap_or(0))
+    }
+
     /// Vertex indices around a surface, following the engine's edge walk.
     /// Bounded by the edge count, so a malformed ring cannot loop.
     pub fn surface_ring(&self, surface: usize) -> Vec<usize> {
@@ -1033,6 +1066,44 @@ pub const PLANE_UNIT_TOLERANCE: f32 = 1e-3;
 pub const SURFACE_PLANAR_TOLERANCE: f32 = 1e-2;
 /// Slack for polyhedron vertex/plane incidence (shape-local units).
 pub const HULL_TOLERANCE: f32 = 1e-3;
+
+/// For each of `n` nodes, how many the longest way down from it passes,
+/// itself counted. `None` when they loop. A child past the end counts for
+/// nothing.
+fn heights<I: Iterator<Item = usize>>(n: usize, children: impl Fn(usize) -> I) -> Option<Vec<usize>> {
+    // 0 = unvisited, 1 = on the current path, 2 = done
+    let mut state = vec![0u8; n];
+    let mut height = vec![1usize; n];
+    for root in 0..n {
+        if state[root] != 0 {
+            continue;
+        }
+        state[root] = 1;
+        let mut stack = vec![(root, children(root))];
+        while let Some((node, below)) = stack.last_mut() {
+            let node = *node;
+            match below.next() {
+                Some(c) if c >= n => {}
+                Some(c) => match state[c] {
+                    0 => {
+                        state[c] = 1;
+                        stack.push((c, children(c)));
+                    }
+                    1 => return None,
+                    _ => height[node] = height[node].max(height[c] + 1),
+                },
+                None => {
+                    state[node] = 2;
+                    stack.pop();
+                    if let Some((above, _)) = stack.last() {
+                        height[*above] = height[*above].max(height[node] + 1);
+                    }
+                }
+            }
+        }
+    }
+    Some(height)
+}
 
 /// Iterative three-colour DFS over every node: returns a node on a cycle.
 /// Shared (DAG) children are permitted; only back edges are errors.

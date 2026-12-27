@@ -519,10 +519,10 @@ modeling-targets.md's ("Structure collision", step 1):
   edge as the reverse edge. So `Bsp::surface_ring` gives every ring in
   its input winding. An edge with no right surface names itself as its
   reverse edge.
-- **3D tree** (`tree.rs`): partition on a fragment's plane, fewest
-  splits, then best balance, then lowest plane index (48 candidate
-  planes per node, sampled evenly past that). Fragments on the plane stay
-  at the node. An empty side is solid when a one-sided fragment there
+- **3D tree** (`tree.rs`): partition on a fragment's plane or, with many
+  fragments, on a plane between them
+  ([The depth of a tree](#the-depth-of-a-tree)). Fragments on the plane
+  stay at the node. An empty side is solid when a one-sided fragment there
   faces away from it and none faces it, else an open leaf.
 - **References and 2D trees** (`tree.rs`, `tree2d.rs`): an open leaf
   takes one reference per plane of its path where a fragment kept at that
@@ -530,7 +530,8 @@ modeling-targets.md's ("Structure collision", step 1):
   bit is set on the back. Those clips run on the way down, each kept
   fragment clipped once per node below its own, so a leaf reads its
   surfaces off what its parent hands it. The 2D tree over those surfaces splits on their
-  edge lines; a surface reaching both sides goes to both, unsplit.
+  edge lines, or on lines across them when there are many; a surface
+  reaching both sides goes to both, unsplit.
   Overlapping coplanar surfaces have no separating line and are refused.
   Leaf flag bit 0 is set where a reference reaches a two-sided surface.
 
@@ -546,6 +547,57 @@ acceptance and the check an edited BSP gets: `Bsp::validate`, rings of
 at most eight, every centroid walking its reference's 2D tree back to
 its surface, every reference on its leaf's path on its flip bit's side,
 and the leaf flag rule. A surface with no material (`NO_MATERIAL`, `0xffff`) passes, as retail structure surfaces carry it.
+
+### The depth of a tree
+
+The engine's walks (`crates/engine/sim-collision/src/bsp`, `MAX_DEPTH`)
+visit 256 nodes on the way down and give up. In a level deeper than that a
+point is in no leaf, so a player has no body, and a shot or a step finds
+nothing. Every tree is built well under it.
+
+| | Deepest | Mean depth of a leaf |
+|---|---|---|
+| The disc's levels, most of them | 19 to 52 | 6 to 17 |
+| The disc's deepest (High Charity) | 79 | |
+| The disc's 2D trees | 12 | |
+| Refused by a build (`MAX_DEPTH`) | over 192 | |
+| Given up on by the game (`WALKED_DEPTH`) | 256 | |
+
+The plane a node takes, `tree::choose`:
+
+| Fragments at the node | Candidates | Taken |
+|---|---|---|
+| 24 or fewer | their own planes | fewest splits, then the most even sides, then the lowest index. One stays at each node, so this adds 24 levels at most |
+| More | 48 of their own planes, and the best plane across each axis that no fragment lies on | the least of the difference between the sides and 4 for each split; a plane of no surface also pays a sixteenth of the fragments, as it is a node more |
+
+A plane of no surface is what divides ground. All of a hill lies behind the
+plane of each of its triangles, so with only those planes the tree is a
+chain, a node for each triangle. The disc's levels have such nodes too: up
+to a fifth of a tree's, most of them across an axis. Such a node keeps no
+surface, and a walk looks a hit up on the plane it crossed, so the plane is
+taken only where:
+
+- a whole fragment lies on each side, so neither side is empty and has to be
+  called solid or open;
+- no fragment lies on it, so no surface is met on a plane that is not its
+  own.
+
+A 2D tree with more than 16 surfaces weighs balance the same way and may
+take a line across `u` or `v` (`tree2d.rs`).
+
+Solids merged one after another (`merge.rs`) each go below the last in the
+leaf they share. A level of many starts from `scaffold::scaffold`: planes of
+no surface that part the solids' boxes first
+([blockout.md](../../apps/studio/blockout.md)).
+
+`too_deep` measures a finished BSP (`tags::collision::Bsp::depth`,
+`depth_2d`). A build, `Level::add_solid`, `verify::check` and the stage's kit
+refuse one past `MAX_DEPTH` with its depth; the 64 levels left are for
+solids merged later. Studio reads a level made here when it opens and says
+when the game cannot walk it (`app/level_tree.rs`).
+`depth_tests.rs` prints the depth, the node count and the build time of a
+field of hills, a cliff, a cave and a ruin, and holds their walks to brute
+force.
 
 **Clusters from portals** (`zones.rs`).
 `build_zoned(polygons, portals, options)` compiles the polygons with

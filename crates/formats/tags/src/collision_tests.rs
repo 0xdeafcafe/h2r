@@ -1074,3 +1074,37 @@ fn hull_edit_refuses_mopp_children_and_nonplanar_faces() {
     let err = plan(&bytes, BASE, ShapeType::Polyhedron, 0, &edit).unwrap_err();
     assert!(err.to_string().contains("convex hull"));
 }
+
+#[test]
+fn a_trees_depth_is_its_longest_way_down() {
+    let node = |back, front| Node3d { plane: 0, back, front };
+    let mut b = Bsp::default();
+    assert_eq!((b.depth(), b.depth_2d()), (Some(0), Some(0)));
+    // 0 over 1 and 2, 2 over 3.
+    b.nodes = vec![
+        node(Child::Node(1), Child::Node(2)),
+        node(Child::Leaf(0), Child::None),
+        node(Child::Node(3), Child::Leaf(1)),
+        node(Child::Leaf(2), Child::Leaf(3)),
+    ];
+    assert_eq!(b.depth(), Some(3));
+    b.nodes[3].front = Child::Node(0);
+    assert_eq!(b.depth(), None, "a tree that loops has none");
+
+    // Two 2D trees, of one node and of two; a third that nothing names.
+    let flat = |back, front| Node2d { plane: [1.0, 0.0, 0.0], back, front };
+    let leaf = Child2d::Surface;
+    b.nodes_2d = vec![
+        flat(leaf(0), leaf(1)),
+        flat(leaf(0), Child2d::Node(2)),
+        flat(leaf(1), leaf(2)),
+        flat(Child2d::Node(1), leaf(0)),
+    ];
+    b.refs = vec![
+        Bsp2dRef { plane: 0, node: Child2d::Node(0).raw() },
+        Bsp2dRef { plane: 0, node: leaf(2).raw() },
+    ];
+    assert_eq!(b.depth_2d(), Some(1));
+    b.refs[1].node = Child2d::Node(1).raw();
+    assert_eq!(b.depth_2d(), Some(2));
+}
