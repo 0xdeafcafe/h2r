@@ -13,7 +13,7 @@
 //! A cluster that has a planar fog of its own keeps it: a cluster takes one.
 //! Built over a map that has the mist already, the new one takes its place.
 //! A map takes one fog document.
-use content::fog_doc::{AirFog, FogDoc, LevelAir, LevelMist, SUFFIX};
+use content::fog_doc::{AirFog, FogDoc, LevelAir, LevelMist, MIST_TAG, SUFFIX};
 use map::build::{Block, Fixup, FixupKind};
 use map::{FourCC, TagId};
 use tags::repo::TagKey;
@@ -229,7 +229,7 @@ fn lay(
 /// `block` as the tag of `group` this item adds beside the scenario, in the
 /// place of the one an earlier build added.
 fn put_tag(cx: &mut Cx<'_>, group: FourCC, folder: &str, block: Block) -> Result<TagId, Failure> {
-    let key = Cx::key(group, &format!("{folder}\\level_mist"));
+    let key = Cx::key(group, &format!("{folder}\\{MIST_TAG}"));
     match cx.find(&key) {
         Some(id) => {
             cx.touch(id)?;
@@ -297,7 +297,7 @@ fn listed(scenario: &mut Block, fog: TagId) -> Result<(u16, bool), String> {
     let place = list.len();
     let mut entry = Block::zeroed(stride as usize);
     entry
-        .string_id(0, "level_mist")
+        .string_id(0, MIST_TAG)
         .tag_ref(ENTRY_TAG, fog)
         .put_u16(0xc, 0xffff);
     let mut bytes = Vec::with_capacity((place + 1) * stride as usize);

@@ -2,7 +2,7 @@
 //! built whole, laid over the file of a built map, and laid again.
 use std::io::Cursor;
 
-use content::fog_doc::{DriftSheets, LevelFog, file};
+use content::fog_doc::{Body, DriftSheets, LevelFog, file};
 use map::Map;
 use map::build::{BspField, TagPayload, TagSet};
 use tags::decorators::read_bsp;
@@ -93,6 +93,7 @@ fn mist(height: f32) -> LevelMist {
         sight: 9.0,
         deep: 2.5,
         sheets: None,
+        body: Body::default(),
     }
 }
 
@@ -100,8 +101,8 @@ fn lays(id: &str, mist: LevelMist) -> Loaded {
     gives(
         id,
         LevelFog {
-            air: None,
             mist: Some(mist),
+            ..LevelFog::default()
         },
     )
 }
@@ -283,6 +284,7 @@ fn the_air_goes_in_the_skies_that_have_a_fog() {
     let air = LevelAir {
         near: Some(near),
         beyond: None,
+        shafts: false,
     };
     build(
         &mut set,
@@ -290,7 +292,7 @@ fn the_air_goes_in_the_skies_that_have_a_fog() {
             "mine",
             LevelFog {
                 air: Some(air),
-                mist: None,
+                ..LevelFog::default()
             },
         )],
         &target(),

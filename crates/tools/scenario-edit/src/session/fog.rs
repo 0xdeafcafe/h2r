@@ -47,7 +47,7 @@ mod tests {
         assert!(ed.fog().unwrap().is_empty() && ed.fog_doc().unwrap().is_none());
         let clear = LevelFog {
             air: Some(LevelAir::default()),
-            mist: None,
+            ..LevelFog::default()
         };
         ed.apply(Command {
             label: "Fog".into(),
@@ -66,7 +66,10 @@ mod tests {
         assert!(ed.fog().unwrap().is_empty());
         ed.open_fog(&doc).unwrap();
         assert_eq!(ed.fog(), Some(&clear));
-        assert!(!ed.is_dirty() && !ed.undo(), "undo stops at the level as it opened");
+        assert!(
+            !ed.is_dirty() && !ed.undo(),
+            "undo stops at the level as it opened"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

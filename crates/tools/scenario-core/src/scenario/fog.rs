@@ -51,7 +51,9 @@ impl Scenario {
     /// another scenario is refused, and changes nothing.
     pub fn load_fog(&mut self, doc: &FogDoc) -> Result<()> {
         if !self.fog.is_empty() {
-            return Err(Error::Declined("the level has a fog of its own already".into()));
+            return Err(Error::Declined(
+                "the level has a fog of its own already".into(),
+            ));
         }
         let tag = self.level_tag()?;
         if !doc.scenario.eq_ignore_ascii_case(&tag) {
@@ -87,10 +89,11 @@ mod tests {
             sight: 9.0,
             deep: 2.5,
             sheets: None,
+            body: Default::default(),
         };
         LevelFog {
-            air: None,
             mist: Some(mist),
+            ..LevelFog::default()
         }
     }
 
@@ -108,7 +111,10 @@ mod tests {
         assert_eq!(s.fog_doc("example").unwrap(), None);
         h.apply(&mut s, give(mist(1.0), Some(7))).unwrap();
         h.apply(&mut s, give(mist(2.0), Some(7))).unwrap();
-        assert!(!s.is_modified(), "a save of the whole map does not write it");
+        assert!(
+            !s.is_modified(),
+            "a save of the whole map does not write it"
+        );
         assert_eq!(s.edits_beyond_lines(), ["fog"]);
 
         let doc = s.fog_doc("example").unwrap().unwrap();

@@ -1,6 +1,7 @@
 //! The fog document (docs/tools/scenario-edit/fog-document.md): a level's own
-//! air, and the one mist that lies over it up to a height, in a package. A
-//! `fog` item names one, `levels/<map>.fog.toml`.
+//! air, the one mist that lies over it up to a height, and mist that stands
+//! somewhere on it, in a package. A `fog` item names one,
+//! `levels/<map>.fog.toml`.
 //!
 //! ```toml
 //! version = 1
@@ -25,10 +26,37 @@
 //! amount = 0.4
 //! far = 20.0
 //! speed = 0.5
+//!
+//! [mist.body]
+//! glow = 0.6
+//! shafts = true
+//! patches = { torn = 0.3, size = 9.0 }
+//! drift = { towards = 20.0, speed = 0.25 }
+//!
+//! [[place]]
+//! id = "mist-1"
+//! floor = -1.0
+//! ceiling = 3.0
+//! # and the rest of a `Place`
 //! ```
 //!
-//! Every number is one the game's own `sky ` and `fog ` tags hold.
+//! | Part | Retail | Evolve |
+//! |---|---|---|
+//! | `air.near`, `air.beyond` | the skies' `fog_a` and `fog_b` | the same |
+//! | `air.shafts` | | the volume |
+//! | `mist` | a `fog ` tag on a plane of the structures | the volume |
+//! | `mist.sheets` | a `fpch` tag | |
+//! | `mist.body`, `place` | | the volume |
+//!
+//! The build writes the middle column in the map's tags. A renderer draws the
+//! volume from the document, by [`Volumes`].
 use serde::{Deserialize, Serialize};
+
+pub mod place;
+mod volumes;
+
+pub use place::{Body, Dab, Drift, Frame, Number, Patches, Place, Plan, Shape, Under};
+pub use volumes::{FogVolume, Over, Volumes, linear};
 
 /// The version this build writes, and the newest it reads.
 pub const VERSION: u32 = 1;
@@ -36,6 +64,13 @@ pub const VERSION: u32 = 1;
 pub const SUFFIX: &str = ".fog.toml";
 /// How the tag drifting sheets are like starts.
 pub const DRIFTS: &str = "fpch:";
+/// The last part of the path of the `fog ` tag a build writes [`LevelMist`]
+/// in, beside the scenario. Its palette entry has this name too. A level's
+/// own fog has another.
+pub const MIST_TAG: &str = "level_mist";
+/// Whether the game draws [`Volumes`] under Evolve's lighting. While it does
+/// not, an editor offers nothing that only they show.
+pub const DRAWS_VOLUMES: bool = false;
 
 /// Where a package keeps the document of `map`.
 pub fn file(map: &str) -> String {
@@ -66,6 +101,9 @@ pub struct LevelAir {
     /// A second one, which lies over the first.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub beyond: Option<AirFog>,
+    /// Light and shadow show as shafts in it, where a fog volume is drawn.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub shafts: bool,
 }
 
 /// Mist over a whole level: everything lower than a height is in it.
@@ -84,6 +122,13 @@ pub struct LevelMist {
     pub deep: f32,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sheets: Option<DriftSheets>,
+    /// What a fog volume draws of it besides.
+    #[serde(default, skip_serializing_if = "is_plain")]
+    pub body: Body,
+}
+
+fn is_plain(body: &Body) -> bool {
+    *body == Body::default()
 }
 
 /// Torn sheets that drift by an eye in the mist.
@@ -108,6 +153,9 @@ pub struct LevelFog {
     pub air: Option<LevelAir>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub mist: Option<LevelMist>,
+    /// Mist that stands somewhere, in the order a list shows it.
+    #[serde(default, rename = "place", skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Place>,
 }
 
 /// A number of the document: its name, what it is and how far it goes.
@@ -155,6 +203,7 @@ impl LevelMist {
                 ("sheets' speed", s.speed, 0.0, 100.0),
             ]);
         }
+        out.extend(self.body.held());
         out
     }
 
@@ -169,6 +218,7 @@ impl LevelMist {
         if let Some(s) = &mut self.sheets {
             out.extend([&mut s.amount, &mut s.far, &mut s.speed]);
         }
+        out.extend(self.body.numbers());
         out
     }
 }
@@ -176,13 +226,17 @@ impl LevelMist {
 impl LevelFog {
     /// The level's fog is all its own.
     pub fn is_empty(&self) -> bool {
-        self.air.is_none() && self.mist.is_none()
+        self.air.is_none() && self.mist.is_none() && self.places.is_empty()
     }
 
-    /// It as the file keeps it: every number to a thousandth.
+    /// It as the file keeps it: every number of the air and of the level's
+    /// mist to a thousandth.
     #[must_use]
     pub fn rounded(mut self) -> Self {
-        let air = self.air.iter_mut().flat_map(|a| [&mut a.near, &mut a.beyond]);
+        let air = self
+            .air
+            .iter_mut()
+            .flat_map(|a| [&mut a.near, &mut a.beyond]);
         let mut numbers: Vec<&mut f32> = air.flatten().flat_map(AirFog::numbers).collect();
         numbers.extend(self.mist.iter_mut().flat_map(LevelMist::numbers));
         for v in numbers {
@@ -193,16 +247,23 @@ impl LevelFog {
 
     /// Why it cannot be built, in words for the author.
     pub fn problem(&self) -> Option<String> {
-        let air = self.air.iter().flat_map(|a| [(&a.near, "fog"), (&a.beyond, "fog further off")]);
+        let air = self
+            .air
+            .iter()
+            .flat_map(|a| [(&a.near, "fog"), (&a.beyond, "fog further off")]);
         let mut parts: Vec<(&str, Vec<Held>)> = air
             .filter_map(|(fog, name)| Some((name, fog.as_ref()?.held())))
             .collect();
         parts.extend(self.mist.iter().map(|m| ("mist", m.held())));
         for (part, held) in parts {
             // Something that is no number is in no range.
-            let out = held.into_iter().find(|(_, v, lo, hi)| !(*lo..=*hi).contains(v));
+            let out = held
+                .into_iter()
+                .find(|(_, v, lo, hi)| !(*lo..=*hi).contains(v));
             if let Some((what, v, lo, hi)) = out {
-                return Some(format!("the {part}'s {what} is {v}, and goes from {lo} to {hi}"));
+                return Some(format!(
+                    "the {part}'s {what} is {v}, and goes from {lo} to {hi}"
+                ));
             }
         }
         let fogs = self.air.iter().flat_map(|a| [&a.near, &a.beyond]).flatten();
@@ -211,6 +272,21 @@ impl LevelFog {
                 "a fog starts {} off and is full at {}, which is no further",
                 f.starts, f.full
             ));
+        }
+        if self.places.len() > place::MAX_PLACES {
+            return Some(format!(
+                "there are {} mists that stand somewhere, and a level takes {}",
+                self.places.len(),
+                place::MAX_PLACES
+            ));
+        }
+        for (i, p) in self.places.iter().enumerate() {
+            if self.places[..i].iter().any(|b| b.id == p.id) {
+                return Some(format!("two mists are called {:?}", p.id));
+            }
+            if let Some(why) = p.problem() {
+                return Some(why);
+            }
         }
         let like = &self.mist.as_ref()?.sheets.as_ref()?.like;
         (!like.starts_with(DRIFTS) || like.len() == DRIFTS.len())
@@ -238,6 +314,8 @@ struct Written {
     air: Option<LevelAir>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     mist: Option<LevelMist>,
+    #[serde(default, rename = "place", skip_serializing_if = "Vec::is_empty")]
+    places: Vec<Place>,
 }
 
 impl FogDoc {
@@ -258,6 +336,7 @@ impl FogDoc {
         let fog = LevelFog {
             air: read.air,
             mist: read.mist,
+            places: read.places,
         };
         match fog.problem() {
             Some(why) => Err(why),
@@ -279,6 +358,7 @@ impl FogDoc {
             scenario: self.scenario.clone(),
             air: self.fog.air.clone(),
             mist: self.fog.mist.clone(),
+            places: self.fog.places.clone(),
         })
         .map_err(|e| e.to_string())
     }
@@ -307,6 +387,7 @@ mod tests {
                 far: 20.0,
                 speed: 0.5,
             }),
+            body: Body::default(),
         };
         FogDoc {
             map: "example".into(),
@@ -315,8 +396,10 @@ mod tests {
                 air: Some(LevelAir {
                     near: Some(near),
                     beyond: None,
+                    shafts: false,
                 }),
                 mist: Some(mist),
+                places: Vec::new(),
             }
             .rounded(),
         }
@@ -330,7 +413,7 @@ mod tests {
         // Clear air is not the level's own air.
         doc.fog = LevelFog {
             air: Some(LevelAir::default()),
-            mist: None,
+            ..LevelFog::default()
         };
         let text = doc.to_toml().unwrap();
         assert!(!text.contains("mist"), "{text}");
@@ -338,11 +421,134 @@ mod tests {
         assert!(!doc.fog.is_empty() && LevelFog::default().is_empty());
     }
 
+    fn placed() -> Place {
+        let shape = Shape::Rectangle {
+            at: [0.0; 2],
+            size: [20.0, 20.0],
+            turn: 0.0,
+        };
+        Place::new("mist-1", shape, 0.0, 4.0)
+    }
+
+    #[test]
+    fn mist_that_stands_somewhere_reads_back_with_its_keys_and_its_brush() {
+        use key_curves::{Curve, Key, Keyed};
+        let mut place = placed();
+        let keys = vec![Key::new(5.0, 1.0), Key::new(11.0, 0.0)];
+        place.amount = Keyed::Curve(Curve::new(keys).unwrap());
+        place.body.glow = 2.5;
+        let place = place
+            .dabbed(&[Dab {
+                at: [5.0, 5.0],
+                radius: 4.0,
+                by: -1.0,
+            }])
+            .laid(|[x, _]| (x < 9.0).then_some(3.0));
+        let mut doc = doc();
+        doc.fog.places = vec![place.clone()];
+        assert_eq!(FogDoc::parse(&doc.to_toml().unwrap()).unwrap(), doc);
+        doc.fog.places.push(place);
+        assert!(doc.to_toml().unwrap_err().contains("two mists are called"));
+        doc.fog.places[1] = Place {
+            id: "mist-2".into(),
+            edge: f32::NAN,
+            ..placed()
+        };
+        assert!(doc.to_toml().unwrap_err().contains("soft edge"));
+
+        let volumes = Volumes::of(&doc.fog);
+        assert_eq!(volumes.at(5.0).len(), 3);
+        let noon = volumes.at(12.0).len();
+        assert_eq!(noon, 2, "its keys leave none of it at noon");
+    }
+
+    #[test]
+    fn a_mist_is_whole_low_down_and_thins_at_its_sides_and_upwards() {
+        let place = Place {
+            edge: 5.0,
+            soft: 4.0,
+            sight: 10.0.into(),
+            ..placed()
+        };
+        let v = place.volume(&place.plan(), 12.0).unwrap();
+        assert!((v.thick_at([0.0, 0.0, 0.0]) - 0.3).abs() < 1e-3);
+        assert!((v.thick_at([0.0, 0.0, 2.0]) - 0.15).abs() < 1e-3);
+        assert!((v.thick_at([7.5, 0.0, 0.0]) - 0.15).abs() < 0.02);
+        assert_eq!(v.thick_at([0.0, 0.0, 4.5]), 0.0);
+        assert_eq!(v.thick_at([11.0, 0.0, 1.0]), 0.0);
+        let over = doc().fog.mist.unwrap().volume();
+        assert!(over.over.is_none() && over.thick_at([900.0, 0.0, -30.0]) > 0.3);
+        assert_eq!(over.thick_at([0.0, 0.0, 0.4]), 0.0);
+        assert_eq!(over.gives, [0.0; 3]);
+    }
+
+    #[test]
+    fn a_mist_on_the_ground_goes_up_and_down_with_it() {
+        // Ground that rises a unit in two, with nothing under one corner.
+        let ground = |[x, y]: [f32; 2]| (x < 8.0 || y < 8.0).then_some(x / 2.0 + 10.0);
+        let place = Place {
+            edge: 0.0,
+            soft: 0.0,
+            ..placed().laid(ground)
+        };
+        let v = place.volume(&place.plan(), 12.0).unwrap();
+        for x in [-8.0f32, 0.0, 7.0] {
+            let up = |z: f32| v.thick_at([x, 0.0, x / 2.0 + 10.0 + z]);
+            assert!(up(0.1) > 0.2 && up(3.8) > 0.2, "{x}");
+            assert_eq!((up(-0.2), up(4.2)), (0.0, 0.0), "{x}");
+        }
+        assert!(v.thick_at([9.0, 9.0, 5.3]) > 0.2, "it lies as low as any");
+        assert!(placed().laid(|_| None).ground.is_none());
+    }
+
+    #[test]
+    fn a_painted_mist_is_where_the_brush_went_and_grows_with_it() {
+        let shape = Shape::Painted {
+            at: [0.0; 2],
+            size: [1.0; 2],
+        };
+        let dab = |x: f32, by: f32| Dab {
+            at: [x, 0.0],
+            radius: 5.0,
+            by,
+        };
+        let bare = Place::new("mist-1", shape, 0.0, 2.0);
+        assert!(bare.volume(&bare.plan(), 12.0).is_none());
+        let there = |p: &Place, x: f32| {
+            let v = p.volume(&p.plan(), 12.0).unwrap();
+            v.thick_at([x, 0.0, 0.1])
+        };
+        let one = bare.dabbed(&[dab(0.0, 1.0)]);
+        let two = one.dabbed(&[dab(30.0, 1.0)]);
+        assert!(there(&one, 0.0) > 0.15 && there(&one, 30.0) == 0.0);
+        assert!(there(&two, 30.0) > 0.15 && there(&two, 15.0) < 0.01);
+        assert!((there(&two, 0.0) / there(&one, 0.0) - 1.0).abs() < 0.1);
+        assert!(there(&two.dabbed(&[dab(0.0, -2.0)]), 0.0) < 0.01);
+    }
+
+    #[test]
+    fn how_far_inside_a_shape_a_place_is() {
+        let round = Shape::Round {
+            at: [10.0, 0.0],
+            size: [20.0, 10.0],
+            turn: 90.0,
+        };
+        assert!((round.depth([10.0, 0.0]) - 5.0).abs() < 1e-3);
+        assert!(round.depth([10.0, 10.0]).abs() < 1e-3 && round.depth([16.0, 0.0]) < 0.0);
+        let points = vec![[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+        let outline = Shape::Outline { points };
+        assert!((outline.depth([2.0, 5.0]) - 2.0).abs() < 1e-4);
+        assert!((outline.depth([-3.0, 5.0]) + 3.0).abs() < 1e-4);
+    }
+
     #[test]
     fn what_the_game_does_not_hold_is_refused_by_name() {
         let refuse = |change: &dyn Fn(&mut LevelAir, &mut LevelMist), why: &str| {
             let mut doc = doc();
-            change(doc.fog.air.as_mut().unwrap(), doc.fog.mist.as_mut().unwrap());
+            change(
+                doc.fog.air.as_mut().unwrap(),
+                doc.fog.mist.as_mut().unwrap(),
+            );
             let said = doc.to_toml().unwrap_err();
             assert!(said.contains(why), "{said}");
         };
@@ -353,7 +559,10 @@ mod tests {
             &|_, m| m.sheets.as_mut().unwrap().like = "bitm:x".into(),
             "no drifting fog",
         );
-        let newer = doc().to_toml().unwrap().replace("version = 1", "version = 2");
+        let newer = doc()
+            .to_toml()
+            .unwrap()
+            .replace("version = 1", "version = 2");
         assert!(FogDoc::parse(&newer).unwrap_err().contains("reads up to 1"));
     }
 }
