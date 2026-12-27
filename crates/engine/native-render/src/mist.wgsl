@@ -38,6 +38,17 @@ const MIST_PI: f32 = 3.14159265;
 const LAMP_PALE: f32 = 0.5;
 const LAMP_WHITE: f32 = 0.5;
 const LAMP_GAIN: f32 = 5.0;
+// A lamp in mist is a glow round it and a beam that dies along its way, and
+// not a lit wall. At the lamp it is so many times its colour, half of that at
+// this share of its reach, and falls by the square of the distance from there.
+// The mist on the way takes this share of what it takes of a view through it:
+// most of what is scattered goes on near the way it went.
+const LAMP_NEAR: f32 = 2.5;
+const LAMP_CORE: f32 = 0.2;
+const LAMP_LOST: f32 = 0.5;
+// The most light all the lamps at a place come to, so lamps that cross or
+// stand at the eye do not white a dark level out.
+const LAMP_MOST: f32 = 1.5;
 
 struct Mist {
     place: vec4f,   // the box's middle x, y; 1 / its size x, y
@@ -204,16 +215,31 @@ fn cs_shade(@builtin(global_invocation_id) id: vec3u) {
 
 // ---------------------------------------------------------------- the light
 
-fn lamp_light(l: Lamp, w: vec3f, dir: vec3f) -> vec3f {
+// A lamp's light left at the share `far` of its reach, `through` the optical
+// depth of the mist it came through.
+fn lamp_left(far: f32, through: f32) -> f32 {
+    let edge = max(1.0 - far * far, 0.0);
+    let off = far / LAMP_CORE;
+    return LAMP_NEAR * edge * edge / (1.0 + off * off) * exp(-LAMP_LOST * through);
+}
+
+// The light `x` of all the lamps, its hue kept and its brightest under
+// `LAMP_MOST`.
+fn lamps_held(x: vec3f) -> vec3f {
+    return x / (1.0 + max(x.r, max(x.g, x.b)) / LAMP_MOST);
+}
+
+// `thick` is what a world unit of the mist there takes.
+fn lamp_light(l: Lamp, w: vec3f, dir: vec3f, thick: f32) -> vec3f {
     let to = l.at.xyz - w;
     let dist = length(to);
-    let fall = max(1.0 - dist * l.at.w, 0.0);
-    if fall <= 0.0 {
+    let left = lamp_left(dist * l.at.w, dist * thick);
+    if left <= 0.0 {
         return vec3f(0.0);
     }
     let away = to / max(dist, 1e-4);
     let cone = select(smoothstep(l.colour.w, max(l.along.w, l.colour.w + 1e-3), dot(-away, l.along.xyz)), 1.0, l.colour.w <= -1.0);
-    return l.colour.rgb * fall * fall * cone * 4.0 * MIST_PI * mist_phase(dot(dir, away), MIST_LAMP);
+    return l.colour.rgb * left * cone * 4.0 * MIST_PI * mist_phase(dot(dir, away), MIST_LAMP);
 }
 
 @compute @workgroup_size(4, 4, 4)
@@ -270,8 +296,9 @@ fn cs_light(@builtin(global_invocation_id) id: vec3u) {
     let around = 0.5 * (mp.sky.rgb + mp.ground.rgb);
     var lamps = vec3f(0.0);
     for (var i = 0u; i < min(u32(mp.sky.w), LAMPS); i++) {
-        lamps += lamp_light(mp.lamps[i], w, dir);
+        lamps += lamp_light(mp.lamps[i], w, dir, takes);
     }
+    lamps = lamps_held(lamps);
     let light = kept * (gives + back * around + lamplit * lamps + mp.light.rgb * (shafted * share + even));
     textureStore(into, id, vec4f(light, takes));
 }
@@ -326,7 +353,11 @@ fn fs_mist(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     // The mist's own light through the clouds' exposure, then over the
     // scene by its cover: both are display values, as the game's fog is.
     let shown = 1.0 - exp(-MIST_EXPOSURE * got.rgb / max(1.0 - got.a, 1e-4));
-    // Half a display step of noise: a wide, faint mist shows no bands.
-    let grain = (unit(hash3(vec3u(vec2u(pos.xy), 0u), 29u)) - 0.5) / 255.0;
+    // Up to a display step of noise either way, two throws to a channel: a
+    // wide, faint glow shows no bands or rings.
+    let at = vec2u(pos.xy);
+    let one = vec3f(unit(hash3(vec3u(at, 0u), 29u)), unit(hash3(vec3u(at, 1u), 29u)), unit(hash3(vec3u(at, 2u), 29u)));
+    let two = vec3f(unit(hash3(vec3u(at, 3u), 29u)), unit(hash3(vec3u(at, 4u), 29u)), unit(hash3(vec3u(at, 5u), 29u)));
+    let grain = (one - two) / 255.0;
     return vec4f(shown * cover + grain, left);
 }

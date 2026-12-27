@@ -1,7 +1,7 @@
 //! The mist (`native_render::mist`) on a headless device (skips without an
 //! adapter): an even mist hides what is behind it as `e^-(thick x distance)`,
-//! one that keeps the others out leaves the scene as it was, and a frame
-//! through the graph draws a level's mist under Evolve and never under Retail.
+//! one that keeps the others out leaves the scene as it was, a lamp's light in
+//! it falls with distance under a ceiling, and a frame through the graph draws a level's mist under Evolve and never under Retail.
 #![cfg(feature = "gpu")]
 use std::sync::{Arc, Mutex};
 
@@ -9,7 +9,7 @@ use frame_types::RenderCamera;
 use native_render::clouds::Clouds;
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use native_render::lighting::Lighting;
-use native_render::mist::{Level, Light, Mists, Over, SIDE, Volume};
+use native_render::mist::{Lamp, Level, Light, Mists, Over, SIDE, Volume};
 
 const W: u32 = 64;
 const H: u32 = 48;
@@ -51,6 +51,12 @@ fn dark(thick: f32) -> Volume {
 /// The middle pixel's red after `level`'s mist over a white wall `distance`
 /// off, 0 to 1.
 fn through(ctx: &gfx::GfxContext, level: &Level, distance: f32) -> f32 {
+    over(ctx, level, distance, wgpu::Color::WHITE, [1.0; 3])
+}
+
+/// The same over a wall of any colour, `light` coming from the sun, the sky
+/// and the ground each.
+fn over(ctx: &gfx::GfxContext, level: &Level, distance: f32, wall: wgpu::Color, light: [f32; 3]) -> f32 {
     let size = wgpu::Extent3d { width: W, height: H, depth_or_array_layers: 1 };
     let texture = |format, usage| {
         ctx.device.create_texture(&wgpu::TextureDescriptor {
@@ -75,7 +81,7 @@ fn through(ctx: &gfx::GfxContext, level: &Level, distance: f32) -> f32 {
             view: &colour_view,
             depth_slice: None,
             resolve_target: None,
-            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::WHITE), store: wgpu::StoreOp::Store },
+            ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wall), store: wgpu::StoreOp::Store },
         })],
         depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
             view: &depth_view,
@@ -91,7 +97,7 @@ fn through(ctx: &gfx::GfxContext, level: &Level, distance: f32) -> f32 {
     let arena = gfx::ring::UploadPool::default().begin();
     let mut uploads = gfx::ring::EncoderUploads { device: &ctx.device, queue: &ctx.queue, encoder: &mut enc, arena: &arena };
     let rect = [0.0, 0.0, W as f32, H as f32];
-    let light = Light { to_light: [0.0, 0.0, 1.0], light: [1.0; 3], sky: [1.0; 3], ground: [1.0; 3] };
+    let light = Light { to_light: [0.0, 0.0, 1.0], light, sky: light, ground: light };
     let passes = Mists::new(&ctx.device).apply(&mut uploads, &colour_view, (W, H), &depth, 0, rect, &camera(), level, &light, &clouds, 0.0);
     assert_eq!(passes, native_render::mist::PASSES);
     let row = (W * 4).div_ceil(256) * 256;
@@ -122,6 +128,30 @@ fn an_even_mist_hides_by_its_thickness_and_the_way_through_it() {
         let whole = f32::exp(-thick * distance);
         assert!((left - whole).abs() < 0.02, "{thick} over {distance}: {left} for {whole}");
     }
+}
+
+/// A lamp to the side of the view's middle ray at night, in mist before a
+/// black wall. Its light there falls as the lamp goes off, is gone at its
+/// reach, and has a ceiling however strong the lamp and however many.
+#[test]
+fn a_lit_mist_has_a_ceiling_and_falls_with_the_distance_from_its_lamp() {
+    let Ok(ctx) = gfx::GfxContext::headless() else {
+        eprintln!("no wgpu adapter; skipping");
+        return;
+    };
+    let mist = Volume { colour: [0.5; 3], ..dark(0.1) };
+    let lamp = |off: f32, bright: f32| Lamp { at: [10.0, off, 10.0], reach: 20.0, colour: [bright; 3], cone: None };
+    let lit = |lamps: Vec<Lamp>| over(&ctx, &Level::new([mist.clone()], lamps), 20.0, wgpu::Color::BLACK, [0.0; 3]);
+    let night = lit(vec![]);
+    assert!(night < 0.02, "{night}");
+    let away: Vec<f32> = [1.0, 4.0, 8.0, 12.0, 21.0].map(|off| lit(vec![lamp(off, 4.0)])).into();
+    assert!(away[..4].windows(2).all(|w| w[1] < w[0]), "{away:?}");
+    assert!(away[0] > 0.15 && away[3] < away[0] * 0.25, "{away:?}");
+    assert!((away[4] - night).abs() < 0.01, "past its reach: {away:?}");
+    // Half as bright as white, under one and a half times a white light.
+    let most = 1.0 - f32::exp(-0.9 * 0.5 * 1.5);
+    let strong = lit(vec![lamp(1.0, 1000.0); 8]);
+    assert!(strong > away[0] && strong <= most + 0.01, "{strong} under {most}");
 }
 
 #[test]

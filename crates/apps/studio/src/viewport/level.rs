@@ -540,6 +540,7 @@ impl LevelView {
             if self.sky.as_ref().is_none_or(|(k, _)| *k != key) {
                 let load = sky_load(session, ctx).map(Loading::start).unwrap_or_else(|why| Loading::Done(Err(why)));
                 self.sky = Some((key, load));
+                self.picture.sky_changed();
             }
             let loaded = self.sky.as_mut().map(|(_, s)| s.poll());
             loading |= matches!(loaded, Some(None));

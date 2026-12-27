@@ -135,6 +135,18 @@ fn solo_and_mute_switch_the_numbers_off_and_back() {
     assert!(e.off().is_empty());
 }
 
+/// One that is not turned shines straight up. A roll of half a turn, as most
+/// of the disc's have it, shines down, and a target counts only ahead of it.
+#[test]
+fn a_placed_cone_shines_along_the_up_axis_of_its_turn() {
+    let near = |a: [f32; 3], b: [f32; 3]| (0..3).all(|i| (a[i] - b[i]).abs() < 1e-5);
+    let over = [0.0, 0.0, std::f32::consts::PI];
+    assert!(near(aim([0.0; 3], [0.0; 3], None), [0.0, 0.0, 1.0]));
+    assert!(near(aim([0.0; 3], over, None), [0.0, 0.0, -1.0]));
+    assert!(near(aim([1.0, 0.0, 5.0], over, Some([4.0, 0.0, 1.0])), [0.6, 0.0, -0.8]));
+    assert!(near(aim([1.0, 0.0, 5.0], over, Some([4.0, 0.0, 9.0])), [0.0, 0.0, -1.0]));
+}
+
 /// In view: in front of the camera, within its picture and its reach.
 #[test]
 fn in_view_is_in_front_within_the_picture() {
