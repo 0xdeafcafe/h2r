@@ -8,9 +8,9 @@ Tests: `ui::screens::menus`, `ui::screens::hud`, `ui::kit::flat`, `app::menus`, 
 Switch: none.
 
 ```text
- [Flow|Screens|Design] | snap outlines measure layers | copy delete     [Now|Before|Game|Difference] fit 1:1
+ [Flow|Screens|Design] | snap outlines measure layers | copy delete   Preview settings fit 1:1
 +-----------+--------------------------------------------------------------+--------------+
-| Screens   | [4:3 480p v][1 player v] | [English v][Text|String IDs]  P G A | Properties   |
+| Screens   | Preview settings                                      P G A | Properties   |
 |  Main menu|--------------------------------------------------------------|  what it says|
 |  Lobby    |      . . . . . . . . . . . . . . . . . . . .                 |  place, size |
 |  HUD      |      .  +------+                           .                 |  margins     |
@@ -54,15 +54,17 @@ bar and the timeline say.
 
 ## The preview bar
 
-Over all three views, and kept from one screen to the next.
+Over all three views, and kept from one screen to the next. **Preview settings**
+holds the fields. Play, Safe area and All sizes are on the bar itself.
+Design's **Preview settings**, beside Fit, picks the picture to compare.
 
 | Part | Does |
 |---|---|
 | Size | The window everything is drawn in: 4:3 480p, 16:9 720p and 1080p, 21:9, a phone, a browser window, a headset panel, or your own. The picture's right edge drags to any width |
 | Split screen | 1 to 4 players. A HUD is drawn for one of them. A menu takes the whole screen, and says so |
-| Edges, Centred | On a wide window: the two values of the game's setting HUD Position. It changes the picture here, not the setting |
+| HUD position | On a wide window, Edges or Centred. It changes the preview |
 | Language | The words: one of the nine languages of the game's tables, **Longest** or **Stretched** |
-| Text, String IDs | The words, or the string ID of each text in its place |
+| Text mode | The words, or the string ID of each text in its place |
 | Play the menu | [Play](#play) |
 | Safe area | What every television shows of a menu, and where a HUD is held |
 | All sizes | [Every size side by side](#sizes) |

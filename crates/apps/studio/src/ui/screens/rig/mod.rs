@@ -32,6 +32,7 @@ use crate::theme;
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::Combo;
+use crate::ui::kit::form::Settings;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -43,9 +44,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 /// How tall the poses start.
 const POSES_H: f32 = 216.0;
-const ABOUT_W: f32 = 96.0;
 const SHOW_W: f32 = 72.0;
-const LIGHT_W: f32 = 112.0;
 
 /// The benches of the screen, as [`RigBench::ALL`] has them.
 const BENCHES: [(&str, &str); 3] = [
@@ -183,18 +182,14 @@ fn rest(app: &mut App, whole: bool) {
     }
 }
 
-/// The lamps he stands in: on or off, and which.
-fn light_tools(cx: &mut Cx<'_, '_>) {
+/// The lamps he stands in.
+fn rig_light(cx: &mut Cx<'_, '_>, width: f32) {
     let ui = cx.ui;
-    if Tool::new("rig-light", Icon::Light, "Light", "The light picked beside it, or his plain colours").switch(cx.app.lit()).show(ui) {
-        cx.actions.push(cx.app.other_light());
-    }
-    bar::next(ui);
     let light = &mut cx.app.pose.light;
     let names: Vec<&str> = stage_light::PRESETS.iter().map(|p| p.label).collect();
     let shown = light.name();
     let tip = Tip::new("Lit by", "The light he stands in. Its pane changes each lamp").key(Bound::Own("L"));
-    if let Some(n) = Combo::new("rig-lit-by", tip, &shown, LIGHT_W).bar().choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
+    if let Some(n) = Combo::new("rig-lit-by", tip, &shown, width).choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
         light.pick(n);
     }
 }
@@ -414,14 +409,6 @@ impl Rig {
             return self.table.tools(cx);
         }
         bar::gap(ui);
-        bar::word(ui, "Turn about");
-        let names = ["The bone", "The scene"];
-        let on = usize::from(pose.space == Space::World);
-        let tip = Tip::new("Turn about", "Whether the handles stand as the bone does, or as the scene does");
-        if let Some(n) = Combo::new("rig-about", tip, names[on], ABOUT_W).bar().choose(ui, &names, on) {
-            pose.space = if n == 1 { Space::World } else { Space::Local };
-        }
-        bar::gap(ui);
         let snap = Tool::new("rig-snap", Icon::Snap, "Snap", "Turns by 5 degrees at a time. Command does the other while it is down");
         if snap.switch(self.hand.snap).show(ui) {
             self.hand.snap = !self.hand.snap;
@@ -441,16 +428,38 @@ impl Rig {
         }
     }
 
+    fn preview_settings(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let matching = cx.app.pose.bench == RigBench::Match;
+        let mut labels = vec!["Backdrop", "Lit by"];
+        labels.extend(if matching { &["From", "Clip"][..] } else { &["Turn about"][..] });
+        let rows = Settings::new(ui, &labels);
+        if let Some(backdrop) = rows.show(ui, "Backdrop", |width| super::lit_by::backdrop(cx, "rig-backdrop", width)) {
+            cx.app.pose.background = backdrop.background();
+        }
+        rows.show(ui, "Lit by", |width| rig_light(cx, width));
+        if matching {
+            self.table.settings(cx, &rows);
+        } else {
+            let names = ["The bone", "The scene"];
+            let on = usize::from(cx.app.pose.space == Space::World);
+            let tip = Tip::new("Turn about", "Aligns the handles with the bone or the scene");
+            if let Some(n) = rows.show(ui, "Turn about", |width| Combo::new("rig-about", tip, names[on], width).choose(ui, &names, on)) {
+                cx.app.pose.space = if n == 1 { Space::World } else { Space::Local };
+            }
+        }
+    }
+
     fn view_tools(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
         Combo::new("rig-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx));
         bar::gap(ui);
-        if let Some(backdrop) = super::lit_by::backdrop(cx, "rig-backdrop", super::lit_by::BACKDROP_W) {
-            cx.app.pose.background = backdrop.background();
+        Settings::popup(ui, "rig-settings", || self.preview_settings(cx));
+        bar::next(ui);
+        if Tool::new("rig-light", Icon::Light, "Light", "Shows the light or his plain colours").switch(cx.app.lit()).show(ui) {
+            cx.actions.push(cx.app.other_light());
         }
-        bar::gap(ui);
-        light_tools(cx);
     }
 
     /// The tools at the picture's left while his bones are changed.
@@ -580,7 +589,7 @@ impl Screen for Rig {
         if !matches!(self.ready(cx).as_ref(), Who::Here(_)) {
             return;
         }
-        let right = SHOW_W + super::lit_by::BACKDROP_W + 2.0 * bar::GAP + size::TOOL + bar::NEXT + LIGHT_W;
+        let right = SHOW_W + bar::GAP + 2.0 * size::TOOL + bar::NEXT;
         bar::ends(cx.ui, cx.room[0], right, |end| match end {
             bar::End::Left => self.hand_tools(cx),
             bar::End::Right => self.view_tools(cx),

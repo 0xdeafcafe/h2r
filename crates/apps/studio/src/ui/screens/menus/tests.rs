@@ -58,9 +58,7 @@ fn the_page_has_one_large_and_everything_round_it() {
         for part in [
             "tools-menus>##menus-view-0",
             "tools-menus>##ui-new",
-            "screen-menus>##menus-size",
-            "screen-menus>##menus-language",
-            "screen-menus>##menus-ids-1",
+            "screen-menus>##menus-settings",
             "pane-menus-screens>###menus-place-main-menu",
             "pane-menus-screens>###menus-place-hud",
             "win:pane-menus-properties",
@@ -110,17 +108,25 @@ fn a_search_with_nothing_offers_the_way_back() {
 #[test]
 fn the_size_and_the_words_are_kept_from_one_screen_to_the_next() {
     page(|h, app| {
-        press(h, app, "screen-menus>##menus-size", Button::Left);
+        press(h, app, "screen-menus>##menus-settings", Button::Left);
+        for field in ["##menus-size", "##menus-language", "##menus-ids"] {
+            assert!(h.scene.find(field).is_ok(), "{field} in Preview settings");
+        }
+        press(h, app, "##menus-size", Button::Left);
         press(h, app, "###menu-menus-size-21:9", Button::Left);
         assert_eq!(app.menus.size, Size::Wide);
-        press(h, app, "screen-menus>##menus-ids-1", Button::Left);
+        if h.scene.find("##menus-ids").is_err() {
+            press(h, app, "screen-menus>##menus-settings", Button::Left);
+        }
+        press(h, app, "##menus-ids", Button::Left);
+        press(h, app, "###menu-menus-ids-1", Button::Left);
         assert!(app.menus.ids);
         pick(app, OURS);
         frames(h, app, 3);
         assert_eq!((app.menus.size, app.menus.ids), (Size::Wide, true));
         app.dispatch(Action::Menus(MenusAction::View(View::Design)));
         frames(h, app, 3);
-        assert!(h.scene.find("screen-menus>##menus-size").is_ok(), "the same bar is over it");
+        assert!(h.scene.find("screen-menus>##menus-settings").is_ok(), "the same bar is over it");
         assert_eq!(app.menus.size, Size::Wide);
     });
 }
