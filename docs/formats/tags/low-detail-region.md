@@ -45,6 +45,15 @@ lays another map's pictures after it, as a fresh build does: a starter's
 (`cli`'s `starter_serve::import::add`), so a donor's bitmaps stop naming
 bytes of the wrong region.
 
+A package that changes a picture lays its new copy itself
+(`crates/tools/workspace/src/far_copies.rs`). A `bitmap` item over one of
+the map's images makes it from the new picture: the first of its smaller
+copies no larger than the old one, the hand-painted one where there is one,
+in the format the image is kept in. A `colours` item recolours the old one.
+Both go after the region's others, since two images may name one copy. A
+picture whose sides are not powers of two is stored in rows, which the
+game's copy cannot be, so it has none.
+
 ## Interfaces
 
 | Source | Region it reports for a copy |

@@ -161,6 +161,7 @@ pub mod sandbox_source;
 mod level_item;
 mod creatures_item;
 pub mod colours;
+mod far_copies;
 pub mod stored_colours;
 mod fog_item;
 mod baked_light;

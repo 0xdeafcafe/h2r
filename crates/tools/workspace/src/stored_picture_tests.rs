@@ -281,10 +281,8 @@ fn a_picture_painted_over_another_bitmap_than_the_maps_is_refused() {
     assert!(why.contains("stale edit") && why.contains(&hash), "{why}");
 }
 
-#[test]
-fn bumps_kept_as_numbers_are_kept_whole_once_painted() {
-    let mut set = base();
-    let id = retail(&mut set, WALL, &[(8, 8)]);
+/// The first image of the bitmap `id`, to be changed.
+fn first(set: &mut TagSet, id: map::TagId) -> &mut [u8] {
     let TagPayload::Built(root) = &mut set.tag_mut(id).unwrap().payload else {
         panic!("not built");
     };
@@ -292,8 +290,92 @@ fn bumps_kept_as_numbers_are_kept_whole_once_painted() {
     let FixupKind::Block { child, .. } = &mut fix.kind else {
         panic!("not a block");
     };
-    child.bytes[0x0c..0x0e].copy_from_slice(&17u16.to_le_bytes());
-    child.bytes[0x0e..0x10].copy_from_slice(&13u16.to_le_bytes());
+    &mut child.bytes[..IMAGE_LEN]
+}
+
+#[test]
+fn the_small_copy_for_far_away_is_made_from_the_new_picture() {
+    // A swizzled picture of 32 by 16, and one of 8 by 4 for far away.
+    let made = |flags: u16| {
+        let mut set = base();
+        let id = retail(&mut set, WALL, &[(32, 16)]);
+        let region = set.add_raw((0..0xa0).collect(), 0x200);
+        set.low_detail = Some(region);
+        let image = first(&mut set, id);
+        image[0xe..0x10].copy_from_slice(&flags.to_le_bytes());
+        for (at, n) in [(0x60, 0x20u32), (0x64, 0x80)] {
+            image[at..at + 4].copy_from_slice(&n.to_le_bytes());
+        }
+        for (at, n) in [(0x68, 11u16), (0x6a, 8), (0x6c, 4), (0x6e, 1)] {
+            image[at..at + 2].copy_from_slice(&n.to_le_bytes());
+        }
+        (set, region.0)
+    };
+    let word = |set: &TagSet, at: usize| {
+        let b = &images(set).bytes[at..at + 4];
+        u32::from_le_bytes([b[0], b[1], b[2], b[3]])
+    };
+    let half = |set: &TagSet, at: usize| word(set, at & !3) >> (8 * (at & 3)) & 0xffff;
+    // What the game reads of it: its place, format and size.
+    let small = |set: &TagSet, region: usize| {
+        let (at, len) = (word(set, 0x60) as usize, word(set, 0x64) as usize);
+        let (mut image, _) = image_of(&images(set).bytes[..IMAGE_LEN]).unwrap();
+        assert_eq!(half(set, 0x68), u32::from(image.wire.format.0));
+        image.dimensions = [half(set, 0x6a) as u16, half(set, 0x6c) as u16, 1];
+        image.mip_count = 0;
+        let bytes = &set.raw[region].bytes[at..at + len];
+        let desc = texture_desc(&image, 0).unwrap();
+        let level = decode_bytes(&desc, bytes).unwrap().remove(0);
+        (at, image.dimensions, level)
+    };
+
+    let (mut set, region) = made(0x209);
+    let was = set.raw[region].bytes.clone();
+    let p = picture(Some(0), &[("a.png", &flat(32, 16, RED))]);
+    build(&mut set, &[p], &target(), None).unwrap();
+    let (at, size, level) = small(&set, region);
+    assert_eq!((at, size), (0x100, [8, 4, 1]));
+    assert!(is_all(&level, RED));
+    let whole = &set.raw[region].bytes;
+    assert_eq!(whole[..0xa0], was, "another picture may have the copy too");
+
+    // One of another shape and format, whose smaller copy was painted: that
+    // copy is the one that is seen from far away.
+    let ask = Stored {
+        format: Some(PixelFormat::Dxt1),
+        copies: true,
+    };
+    let (mut set, region) = made(0x209);
+    let p = picture(
+        Some(0),
+        &[
+            ("a.png", &flat(16, 32, GREY)),
+            ("a.copy2.png", &flat(4, 8, RED)),
+            ("a.stored.toml", ask.to_toml().as_bytes()),
+        ],
+    );
+    build(&mut set, &[p], &target(), None).unwrap();
+    assert_eq!(levels(&set, 0).0.format, PixelFormat::Dxt1);
+    let (_, size, level) = small(&set, region);
+    assert_eq!(size, [4, 8, 1]);
+    assert!(is_all(&level, RED));
+
+    // The game cannot read one kept in rows, as this picture has to be.
+    let (mut set, region) = made(0x209);
+    let was = set.raw[region].bytes.clone();
+    let p = picture(Some(0), &[("a.png", &flat(30, 16, RED))]);
+    build(&mut set, &[p], &target(), None).unwrap();
+    assert_eq!([0x60, 0x64, 0x68, 0x6c].map(|at| word(&set, at)), [0; 4]);
+    assert_eq!(set.raw[region].bytes, was);
+}
+
+#[test]
+fn bumps_kept_as_numbers_are_kept_whole_once_painted() {
+    let mut set = base();
+    let id = retail(&mut set, WALL, &[(8, 8)]);
+    let image = first(&mut set, id);
+    image[0x0c..0x0e].copy_from_slice(&17u16.to_le_bytes());
+    image[0x0e..0x10].copy_from_slice(&13u16.to_le_bytes());
     let leans = [218, 128, 218, 255];
     let p = picture(Some(0), &[("sources/stone.png", &flat(8, 8, leans))]);
     build(&mut set, &[p], &target(), None).unwrap();
