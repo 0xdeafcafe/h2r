@@ -12,12 +12,17 @@
 //! document's, and the map is built here (docs/extensions/forge/forge-map-variants-files.md,
 //! "Materialising for a match"). Its refusals are the rules table's
 //! ([`VariantRefusal`]).
+//!
+//! A map its maker built from their own disc is published as its recipe
+//! (docs/apps/studio/shared-recipes.md): that is downloaded, the map is
+//! built here from this machine's disc, and it is played only when its
+//! SHA-256 is the maker's.
 use std::collections::HashMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use content::manifest::{MANIFEST_FILE, relative};
+use content::manifest::{Layer, MANIFEST_FILE, relative};
 use content::{Library, Manifest, MapId};
 use content_hash::Sha256;
 use live_proto::hopper::map_variants::HopperVariant;
@@ -261,6 +266,11 @@ pub type Ready = Box<dyn Fn(MapId) -> Result<(), String> + Send + Sync>;
 /// Builds the package of a Forge document, given its bytes, from this
 /// machine's own maps; the package's directory under the maps directory.
 pub type Builder = Box<dyn Fn(&[u8]) -> Result<PathBuf, VariantRefusal> + Send + Sync>;
+/// Builds the map a manifest's recipe is of (its first layer) from this
+/// machine's own disc, given the recipe's file. It tells the last argument
+/// what it does, in words for the player.
+pub type RecipeBuilder =
+    Box<dyn Fn(&Manifest, &[u8], &dyn Fn(&str)) -> Result<Vec<u8>, String> + Send + Sync>;
 /// A map variant's document from this machine's own store, if it is there.
 pub type Documents = Box<dyn Fn(&MapVariant) -> Option<Vec<u8>> + Send + Sync>;
 
@@ -272,6 +282,9 @@ pub struct MapGate {
     installed: Mutex<Option<Installed>>,
     ready: Mutex<Option<Ready>>,
     builder: Mutex<Option<Builder>>,
+    recipes: Mutex<Option<RecipeBuilder>>,
+    /// What a build says it does, while it runs.
+    doing: Mutex<Option<String>>,
     documents: Mutex<Option<Documents>>,
     playlists: crate::playlist_variants::PlaylistVariants,
 }
@@ -333,6 +346,8 @@ impl MapGate {
             installed: Mutex::new(None),
             ready: Mutex::new(None),
             builder: Mutex::new(None),
+            recipes: Mutex::new(None),
+            doing: Mutex::new(None),
             documents: Mutex::new(None),
             playlists: Default::default(),
         }
@@ -343,6 +358,18 @@ impl MapGate {
     /// (`variant_build`).
     pub fn on_build(&self, f: Builder) {
         *self.builder.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// Build a map that is shared as its recipe. Without this a join on one
+    /// is refused before anything is downloaded.
+    pub fn on_recipe(&self, f: RecipeBuilder) {
+        *self.recipes.lock().unwrap_or_else(|e| e.into_inner()) = Some(f);
+    }
+
+    /// What is being built from the disc right now, for a status line.
+    /// Building takes longer than the download before it.
+    pub fn doing(&self) -> Option<String> {
+        self.doing.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     /// Look for a map variant's document with `f` before asking Live.
@@ -462,13 +489,18 @@ impl MapGate {
             return Ok(Need::Local(dir));
         }
         let dir = self.package_dir(&id);
+        if to_build(&dir, m).is_some()
+            && self.recipes.lock().unwrap_or_else(|e| e.into_inner()).is_none()
+        {
+            return Err(cannot_build(m));
+        }
         let bytes = answer
             .map
             .summary
             .layers
             .iter()
-            .zip(m.patches.iter().chain(&m.packs))
-            .filter(|(_, l)| !has(&dir, &l.file, &l.sha256))
+            .zip(m.travels())
+            .filter(|(_, l)| !has(&dir, l.file, &l.sha256))
             .map(|(info, _)| info.size)
             .sum();
         Ok(Need::Download {
@@ -607,12 +639,8 @@ impl MapGate {
         // the maps dir was made after this gate (or under a symlink).
         let dir = dir.canonicalize().unwrap_or(dir);
         let io = |e: std::io::Error| Refusal::Download(format!("{}: {e}", dir.display()));
-        for (file, sha) in m
-            .patches
-            .iter()
-            .chain(&m.packs)
-            .map(|l| (&l.file, &l.sha256))
-        {
+        for sent in m.travels() {
+            let (file, sha) = (sent.file, &sent.sha256);
             if has(&dir, file, sha) {
                 continue;
             }
@@ -621,6 +649,11 @@ impl MapGate {
             write_atomic(&dir.join(rel), &bytes).map_err(io)?;
             done += bytes.len() as u64;
             progress(done, total.max(done));
+        }
+        if let Some((recipe, map)) = to_build(&dir, m) {
+            let bytes = self.from_recipe(m, &dir, recipe, map)?;
+            let rel = relative(&map.file).map_err(|e| Refusal::Download(e.to_string()))?;
+            write_atomic(&dir.join(rel), &bytes).map_err(io)?;
         }
         // The preview is display data, outside the MapId: one the server
         // cannot give (an admin hid it, a bad copy) is left out of the
@@ -704,6 +737,38 @@ impl MapGate {
         Ok(built)
     }
 
+    /// The map of the `recipe` in `dir`, built from this machine's disc: the
+    /// maker's bytes, or a refusal. Two machines never play different maps
+    /// under one id.
+    fn from_recipe(
+        &self,
+        m: &Manifest,
+        dir: &Path,
+        recipe: &Layer,
+        map: &Layer,
+    ) -> Result<Vec<u8>, Refusal> {
+        let guard = self.recipes.lock().unwrap_or_else(|e| e.into_inner());
+        let build = guard.as_ref().ok_or_else(|| cannot_build(m))?;
+        let file = relative(&recipe.file)
+            .map_err(|e| e.to_string())
+            .and_then(|rel| std::fs::read(dir.join(rel)).map_err(|e| e.to_string()))
+            .map_err(|e| Refusal::Download(format!("{}: {e}", recipe.file)))?;
+        let set = |what: Option<String>| {
+            *self.doing.lock().unwrap_or_else(|e| e.into_inner()) = what;
+        };
+        let name = &m.package.name;
+        set(Some(format!("Building {name} from your disc")));
+        let built = build(m, &file, &|what: &str| set(Some(what.to_owned())));
+        set(None);
+        let bytes = built.map_err(Refusal::Unavailable)?;
+        if Sha256::of(&bytes) != map.sha256 {
+            return Err(Refusal::Unavailable(format!(
+                "{name} came out different on this machine, so it can't be played with others."
+            )));
+        }
+        Ok(bytes)
+    }
+
     /// The blob `sha` (the package's `file`), checked against its hash.
     fn get_layer(&self, f: &dyn Fetch, file: &str, sha: &Sha256) -> Result<Vec<u8>, Refusal> {
         let bytes = match f
@@ -740,6 +805,18 @@ impl MapGate {
     }
 }
 
+/// The recipe of a shared package and the map to build from it, when the map
+/// is not in `dir`.
+fn to_build<'a>(dir: &Path, m: &'a Manifest) -> Option<(&'a Layer, &'a Layer)> {
+    let recipe = m.recipe.as_ref()?;
+    let map = m.patches.first()?;
+    (!has(dir, &map.file, &map.sha256)).then_some((recipe, map))
+}
+
+fn cannot_build(m: &Manifest) -> Refusal {
+    Refusal::Unavailable(format!("{} cannot be built in this game.", m.package.name))
+}
+
 /// Whether `dir/file` holds bytes hashing to `sha`.
 fn has(dir: &Path, file: &str, sha: &Sha256) -> bool {
     relative(file)
@@ -764,7 +841,6 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use content::manifest::Layer;
     use live_proto::maps::{BaseInfo, LayerInfo, MapDetail, MapSummary, Who};
     use std::collections::BTreeMap;
 
@@ -835,9 +911,9 @@ pub(crate) mod tests {
                         derived: m.base.derived,
                     },
                     layers: vec![LayerInfo {
-                        sha256: m.patches[0].sha256,
+                        sha256: m.travels()[0].sha256,
                         size,
-                        kind: "patch".into(),
+                        kind: m.travels()[0].kind.into(),
                     }],
                     size,
                     image: None,
@@ -952,6 +1028,76 @@ pub(crate) mod tests {
         s.asked.lock().unwrap().clear();
         assert_eq!(g.check(&s, &ad("custom", Some(id))).unwrap(), Need::Local(lib.packages()[0].dir.clone()));
         assert!(!s.asked.lock().unwrap().iter().any(|p| p.starts_with("/content/")));
+        std::fs::remove_dir_all(&maps).unwrap();
+    }
+
+    const RECIPE: &[u8] = b"RECIPE invented";
+    const FIELD: &[u8] = b"MAP invented, with what is on the maker's disc";
+
+    /// A map shared as its recipe, as Live lists it.
+    fn shared() -> Manifest {
+        let mut m = Manifest::retail("field", BASE);
+        (m.base.sha256, m.base.derived) = (None, true);
+        m.package.name = "Field".into();
+        m.patches = vec![Layer { file: "field.map".into(), sha256: Sha256::of(FIELD) }];
+        m.recipe = Some(Layer { file: "field.h2recipe".into(), sha256: Sha256::of(RECIPE) });
+        m
+    }
+
+    #[test]
+    fn a_shared_map_is_built_from_its_recipe_and_never_fetched() {
+        let maps = dir("recipe");
+        let m = shared();
+        let id = MapId::of(&m);
+        let s = server_with(&m, RECIPE);
+        // Their disc has no such map, and need not.
+        let g = Arc::new(gate(&maps, false));
+        let gate_too = Arc::downgrade(&g);
+        g.on_recipe(Box::new(move |m, file, say| {
+            assert_eq!((m.package.name.as_str(), file), ("Field", RECIPE));
+            let doing = || gate_too.upgrade().unwrap().doing();
+            assert_eq!(doing().as_deref(), Some("Building Field from your disc"));
+            say("Building Field from your disc: the structures");
+            assert_eq!(doing().as_deref(), Some("Building Field from your disc: the structures"));
+            Ok(FIELD.to_vec())
+        }));
+        match g.check(&s, &ad("custom", Some(id))).unwrap() {
+            Need::Download { bytes, .. } => assert_eq!(bytes, RECIPE.len() as u64),
+            other => panic!("{other:?}"),
+        }
+        let dir = g.prepare(&s, &ad("custom", Some(id))).unwrap().unwrap();
+        assert_eq!(g.doing(), None);
+        assert_eq!(std::fs::read(dir.join("field.map")).unwrap(), FIELD);
+        assert_eq!(std::fs::read(dir.join("field.h2recipe")).unwrap(), RECIPE);
+        let built = format!("/content/{}", Sha256::of(FIELD));
+        assert!(!s.asked.lock().unwrap().contains(&built), "the map was asked for");
+        // It is kept: the next join builds nothing.
+        g.on_recipe(Box::new(|_, _, _| panic!("built again")));
+        assert_eq!(g.prepare(&s, &ad("custom", Some(id))).unwrap(), Some(dir));
+        std::fs::remove_dir_all(&maps).unwrap();
+    }
+
+    #[test]
+    fn a_map_that_comes_out_different_is_not_played() {
+        let maps = dir("recipe-other");
+        let m = shared();
+        let ad = ad("custom", Some(MapId::of(&m)));
+        let s = server_with(&m, RECIPE);
+        let g = gate(&maps, false);
+        // A game that cannot build says so before it downloads anything.
+        let why = |r: Result<Option<PathBuf>, Refusal>| r.unwrap_err().to_string();
+        assert_eq!(why(g.prepare(&s, &ad)), "Field cannot be built in this game.");
+        assert!(!s.asked.lock().unwrap().iter().any(|p| p.starts_with("/content/")));
+
+        g.on_recipe(Box::new(|_, _, _| Ok(b"MAP of another disc".to_vec())));
+        let other = "Field came out different on this machine, so it can't be played with others.";
+        assert_eq!(why(g.prepare(&s, &ad)), other);
+        // What the builder says is what the player is told.
+        let newer = "Field was shared from a newer version of the game. Update to play it.";
+        g.on_recipe(Box::new(move |_, _, _| Err(newer.into())));
+        assert_eq!(why(g.prepare(&s, &ad)), newer);
+        assert_eq!(g.doing(), None);
+        assert!(Library::open(&maps).packages().is_empty(), "nothing was installed");
         std::fs::remove_dir_all(&maps).unwrap();
     }
 

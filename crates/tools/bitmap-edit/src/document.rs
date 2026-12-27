@@ -752,6 +752,35 @@ impl Document {
         Ok(Some(out))
     }
 
+    /// The steps `f` makes are one step, undone and made again together. When
+    /// `f` fails the picture is as it was.
+    pub fn as_one<T>(
+        &mut self,
+        f: impl FnOnce(&mut Document) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        if self.active.is_some() {
+            return Err(Error::Busy);
+        }
+        let before = self.state.clone();
+        let (undo, redo) = (std::mem::take(&mut self.undo), std::mem::take(&mut self.redo));
+        let (saved, made) = (self.saved, self.made);
+        let done = f(self);
+        // A stroke `f` left open is none of its steps.
+        self.cancel_stroke();
+        let kind = self.undo.first().map(|s| s.kind);
+        (self.undo, self.redo, self.saved, self.made) = (undo, redo, saved, made);
+        match (&done, kind) {
+            (Err(_), Some(_)) => {
+                let r = before.changed_rect(&self.state);
+                self.state = before;
+                self.note(r);
+            }
+            (Ok(_), Some(kind)) => self.push(kind, before),
+            (_, None) => {}
+        }
+        done
+    }
+
     /// Undoes the last step; what it was, or `None` with nothing to undo or
     /// a stroke in progress.
     pub fn undo(&mut self) -> Option<StepKind> {

@@ -34,9 +34,12 @@ use crate::ui::controls::popup_anchor;
 mod boards;
 mod bytes;
 pub(super) mod cells;
+mod choices;
+mod start;
 
 /// The page's parts, in the order of its tabs.
-pub(crate) const PARTS: [&str; 9] = ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane"];
+pub(crate) const PARTS: [&str; 10] =
+    ["Look", "Buttons", "Fields", "Tag form", "Rows and tabs", "Panes and bars", "Menus and messages", "Graph and timeline", "Command pane", "Start and splash"];
 
 /// A state a specimen is held in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -115,6 +118,7 @@ struct Sample {
     wheels: bool,
     lit: usize,
     tab: usize,
+    head: usize,
     split: f32,
     boards: boards::Boards,
     cells: cells::Table,
@@ -148,6 +152,7 @@ impl Default for Sample {
             wheels: true,
             lit: 0,
             tab: 1,
+            head: 0,
             split: 200.0,
             boards: boards::Boards::default(),
             cells: cells::Table::default(),
@@ -198,7 +203,8 @@ pub(crate) fn draw(ui: &Ui, fonts: &Fonts) {
             5 => panes(ui, &mut s),
             6 => floats(ui),
             7 => boards::draw(ui, &mut s.boards),
-            _ => command(ui, &mut s),
+            8 => command(ui, &mut s),
+            _ => start::draw(ui, fonts, &mut s.head),
         }
     });
 }
@@ -721,6 +727,8 @@ fn rows(ui: &Ui, s: &mut Sample) {
         let (time, words, ink) = log[n];
         lines::line(ui, "kit-line", n, &mut s.lines, time, words, ink, false);
     });
+    ui.dummy([1.0, space::EDGE]);
+    choices::draw(ui);
     ui.dummy([1.0, space::EDGE]);
     cells::draw(ui, &mut s.cells);
     ui.dummy([1.0, space::EDGE]);

@@ -113,27 +113,21 @@ full resolution so their text reads. Section 13 says how they are made.
 
 ## An announcer line in a cloned voice
 
-1. To replace an existing dialogue sound, find its `snd!` tag under
-   **Sounds** and open it. Under **Lines**, click **New line**. The
-   draft takes the voice matched by its path (change it in the picker). For a sound without a voice match, open a character in
-   **Voices** and use the **Replaces** picker in that voice's **Lines** pane to
-   select a dialogue sound from the open map. [Code](../../../../crates/apps/studio/src/app/voices.rs)
-2. If the voice is **not trained**, click **Train <name>'s voice** in the pane: the
-   one-time setup shows its steps and live progress on this Mac, and ends
-   on **Voice ready** with a first line to **Play**. Type the line (or **Write with
-   Chat** from a scene), click **Generate**, compare the three takes'
-   waveforms and use **Play** to hear them.
-   [Code](../../../../crates/apps/studio/src/ui/voices/new_line.rs)
-3. Click **Keep** on the take you want: it becomes a `sound` item (and its
-   subtitle) of the edit target. To hear it in the game, load a map
-   built with that item in the paired game, then click **In game** from
-   the sound document.
+1. Find the line to say it beside, a `snd!` tag under **Sounds**, open it and
+   press **Make a new line**. The voice is the one that says that sound. Or
+   open a voice under **Voices** and press **New line**.
+   [Code](../../../../crates/apps/studio/src/app/voice_takes.rs)
+2. If the voice cannot speak yet, **Set up** says what is missing, and its
+   steps do it on this Mac.
+   [Code](../../../../crates/apps/studio/src/ui/screens/voice/setup.rs)
+3. Type the line, or press **Write me some** for the Chat to write a few, then
+   **Say it**. Play the takes and hear them beside a real line.
+   [Code](../../../../crates/apps/studio/src/ui/screens/voice/say.rs)
+4. To play it wherever the game plays another sound, set **In place of**.
+   Then **Keep** a take: it becomes a `sound` item, with its subtitle and lip
+   movement, of the edit target. To hear it in the game, load a map built
+   with that item in the paired game.
    [Code](../../../../crates/apps/studio/src/app/new_line.rs)
-4. For a new announcer clip, open **Announcer** under **Voices** and use
-   **Say it** in **Lines**. Give the take a clip id and use the header's
-   **Save**. This uses the announcer's Fish Audio voice. See
-   [Announcer lines](#announcer-lines).
-   [Code](../../../../crates/apps/studio/src/ui/voices/lines.rs)
 
 ## A game type
 

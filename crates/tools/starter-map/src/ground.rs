@@ -144,12 +144,10 @@ pub struct Ready {
     alone: bool,
 }
 
-/// What every name of [`over_name`] starts with.
-const OVER: &str = "ground_over_";
-
-/// The name the scene and the map have for a pair's picture.
+/// The name the scene and the map have for a pair's picture
+/// ([`disc_ground::draws_built`]).
 fn over_name([a, b]: Pair) -> String {
-    format!("{OVER}{a}_{b}")
+    format!("{}{a}_{b}", disc_ground::BUILT)
 }
 
 /// The ground of `recipe`, with every material that shows on it read from
@@ -177,11 +175,6 @@ pub fn nothing_solid() -> Result<tags::collision::Bsp> {
     Ok(built.brushed.collision)
 }
 
-/// Whether the shader at the tag path `shader` is one a build made for a
-/// map's own ground.
-fn draws_ground(shader: &str) -> bool {
-    shader.rsplit('\\').next().is_some_and(|leaf| leaf.starts_with(OVER)) && shader.contains("\\import\\")
-}
 
 /// The parts of the built map `file` that are its own ground, each its
 /// cluster and its place in it ([`disc_ground::parts_with`]).
@@ -190,7 +183,7 @@ pub fn parts(file: Vec<u8>) -> Result<Vec<[usize; 2]>> {
     let mut files = ResourceFiles::new();
     files.set_bytes(ResourceFile::Local, bytes.clone());
     let mut map = Map::from_reader(Cursor::new(bytes)).map_err(fail)?;
-    disc_ground::parts_with(&mut map, &mut Raw(&mut files), &draws_ground).map_err(fail)
+    disc_ground::parts_with(&mut map, &mut Raw(&mut files), &disc_ground::draws_built).map_err(fail)
 }
 
 /// The ground of `recipe` taken out of the map again: a scrap of each of its

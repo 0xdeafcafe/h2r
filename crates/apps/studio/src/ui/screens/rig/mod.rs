@@ -1,14 +1,16 @@
 //! A character's bones, posed (docs/apps/studio/design/rig.md): the picture
 //! with his skeleton over it ([`picture`]), the skeleton as a tree at its
 //! left ([`bones`]), what is picked at its right ([`side`]) and the poses to
-//! put him in ([`poses`]). Its other half changes the bones themselves
-//! ([`bench`]).
+//! put him in ([`poses`]). Its second bench changes the bones themselves
+//! ([`bench`]), and its third gives him a clip made on another skeleton
+//! ([`matching`]).
 //!
 //! What it shows is the app's (`app::pose`), which `pose.*` works on too.
 //! Every edit is one step of Undo, a drag of any length too.
 
 mod bench;
 mod bones;
+mod matching;
 mod picture;
 mod poses;
 mod side;
@@ -33,6 +35,7 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::size;
+use crate::ui::kit::touch::end_at;
 use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::pose::{self, Who, short_name};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
@@ -43,9 +46,12 @@ const ABOUT_W: f32 = 96.0;
 const SHOW_W: f32 = 72.0;
 const LIGHT_W: f32 = 112.0;
 
-/// The halves of the screen, as [`RigBench::ALL`] has them.
-const BENCHES: [(&str, &str); 2] =
-    [("Pose", "Puts him in a pose, to keep or to save as a clip"), ("Bones", "Adds bones, and changes where they rest and what they hang from")];
+/// The benches of the screen, as [`RigBench::ALL`] has them.
+const BENCHES: [(&str, &str); 3] = [
+    ("Pose", "Puts him in a pose, to keep or to save as a clip"),
+    ("Bones", "Adds bones, and changes where they rest and what they hang from"),
+    ("Match", "Gives him a clip that was made on another skeleton"),
+];
 /// How much of the room a bone that is gone to has round it, in model units.
 const NEAR: f32 = 0.12;
 
@@ -242,9 +248,10 @@ pub(in crate::ui) struct Rig {
     who: Option<(usize, Rc<Who>)>,
     /// What was picked, and the tool, in the last frame.
     was: Picked,
-    /// The half it was on in the last frame.
+    /// The bench it was on in the last frame.
     bench: RigBench,
     making: bench::Making,
+    table: matching::Table,
     view: picture::View,
     bones: bones::Bones,
     side: side::Side,
@@ -276,6 +283,12 @@ impl Rig {
                 cx.app.pose.tool = Does::Move;
             }
         }
+        if self.bench == RigBench::Match {
+            // Once a frame, whichever part draws first.
+            let m = &mut cx.app.pose.matching;
+            let frames = m.frames();
+            m.play.advance(ui.io().delta_time(), frames);
+        }
         let now = (cx.app.pose.selected, cx.app.pose.tool);
         if self.was != now {
             self.hand.go |= self.was.0 != now.0;
@@ -301,32 +314,37 @@ impl Rig {
             return;
         }
         let (shift, alt) = (io.key_shift(), io.key_alt());
-        let making = cx.app.pose.bench == RigBench::Bones;
+        let bench = cx.app.pose.bench;
+        let (posing, making) = (bench == RigBench::Pose, bench == RigBench::Bones);
         if making && !alt {
             self.making_keys(cx, c);
         }
         let app = &mut *cx.app;
         if alt {
-            if !making && ui.is_key_pressed(Key::R) {
+            if posing && ui.is_key_pressed(Key::R) {
                 rest(app, shift);
             }
             return;
         }
-        if picture && !making && self.hand.typed(ui, app) {
+        if picture && posing && self.hand.typed(ui, app) {
             return;
         }
+        if bench == RigBench::Match && ui.is_key_pressed(Key::K) && app.pose.matching.open().is_some() {
+            let frames = app.pose.matching.frames();
+            app.pose.matching.play.toggle(frames);
+        }
         for (key, tool) in [(Key::E, Does::Rotate), (Key::W, Does::Move), (Key::Q, Does::Look)] {
-            if ui.is_key_pressed(key) && !(making && tool == Does::Look) {
+            if ui.is_key_pressed(key) && (posing || (making && tool != Does::Look)) {
                 app.pose.tool = tool;
             }
         }
         if ui.is_key_pressed(Key::H) {
             app.pose.bones_hidden = !app.pose.bones_hidden;
         }
-        if !making && ui.is_key_pressed(Key::P) {
+        if posing && ui.is_key_pressed(Key::P) {
             stay(app);
         }
-        if !making && ui.is_key_pressed(Key::M) {
+        if posing && ui.is_key_pressed(Key::M) {
             mirror(app, shift);
         }
         if ui.is_key_pressed(Key::L) {
@@ -401,6 +419,9 @@ impl Rig {
         let pose = &mut cx.app.pose;
         if let Some(n) = tabs::switch(ui, "rig-bench", &BENCHES, pose.bench as usize) {
             pose.bench = RigBench::ALL[n];
+        }
+        if pose.bench == RigBench::Match {
+            return self.table.tools(cx);
         }
         bar::gap(ui);
         bar::word(ui, "Turn about");
@@ -479,6 +500,23 @@ impl Rig {
         theme::inset_pane(cx.ui, "##rig-setting", cx.room, || pose::setting(cx.ui, cx.app, cx.gpu, &mut studio.pose));
     }
 
+    /// The picture, and at its right the clip's bones and his.
+    fn matched(&mut self, cx: &mut Cx<'_, '_>, c: &Character) {
+        let (ui, room) = (cx.ui, cx.room);
+        let [x, y] = ui.cursor_screen_pos();
+        let wide = self.table.width(room[0]);
+        let left = (room[0] - wide - size::PANE_GAP).max(1.0);
+        cx.room = [left, room[1]];
+        self.view.draw(cx, c, &mut self.hand, &mut self.making);
+        ui.set_cursor_screen_pos([x + left, y]);
+        self.table.splitter(ui, room);
+        ui.set_cursor_screen_pos([x + left + size::PANE_GAP, y]);
+        cx.room = [wide, room[1]];
+        self.table.draw(cx, c);
+        cx.room = room;
+        end_at(ui, [x, y + room[1]]);
+    }
+
     /// What a drag does with the tool in hand.
     fn hint(&self, app: &App) -> &'static str {
         if app.pose.bench == RigBench::Bones {
@@ -533,7 +571,7 @@ impl Screen for Rig {
         let who = self.ready(cx);
         let Who::Here(c) = who.as_ref() else { return };
         self.keys(cx, c, false);
-        let making = cx.app.pose.bench == RigBench::Bones;
+        let bench = cx.app.pose.bench;
         if id == RigPane::Setting.id() {
             return self.setting(cx);
         }
@@ -541,13 +579,14 @@ impl Screen for Rig {
         match id {
             id if id == RigPane::Bones.id() => self.bones.draw(cx, c, &mut self.hand, &self.view, &mut self.making),
             id if id == RigPane::Poses.id() => self.poses.draw(cx),
-            _ if making => self.making.side(cx, c),
+            _ if bench == RigBench::Bones => self.making.side(cx, c),
+            _ if bench == RigBench::Match => self.table.side(cx, c),
             _ => self.side.draw(cx, c, &mut self.hand, &self.view),
         }
     }
 
-    fn bars(&self, _app: &App) -> Bars {
-        Bars { tools: true, strip: true }
+    fn bars(&self, app: &App) -> Bars {
+        Bars { tools: true, strip: app.pose.bench != RigBench::Match }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -624,13 +663,25 @@ impl Screen for Rig {
             }
             Who::Here(c) => {
                 self.keys(cx, c, true);
-                self.view.draw(cx, c, &mut self.hand, &mut self.making);
+                if cx.app.pose.bench == RigBench::Match {
+                    self.matched(cx, c);
+                } else {
+                    self.view.draw(cx, c, &mut self.hand, &mut self.making);
+                }
             }
         }
     }
 
     fn status(&self, app: &App) -> Status {
         let Some(Who::Here(c)) = self.who.as_ref().map(|(_, who)| who.as_ref()) else { return Status::default() };
+        let said = |usual: String| match &app.pose.said {
+            Some(Ok(words) | Err(words)) => words.clone(),
+            None => usual,
+        };
+        if app.pose.bench == RigBench::Match {
+            let (hint, cells) = self.table.status();
+            return Status { hint: said(hint), cells };
+        }
         let mut cells = Vec::new();
         let bones = app.pose_nodes().map_or(0, <[_]>::len);
         let count = frame::plural(bones, "bone", "bones");
@@ -649,11 +700,7 @@ impl Screen for Rig {
             let does = "The game's own picture of him is not here. Press to ask for it again";
             cells.push(Cell { id: "quality", words: "Shown plainly".to_owned(), does, acts: true });
         }
-        let hint = match &app.pose.said {
-            Some(Ok(words) | Err(words)) => words.clone(),
-            None => self.hint(app).to_owned(),
-        };
-        Status { hint, cells }
+        Status { hint: said(self.hint(app).to_owned()), cells }
     }
 
     fn pressed(&mut self, id: &str, cx: &mut Cx<'_, '_>) {

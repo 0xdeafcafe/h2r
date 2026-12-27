@@ -233,7 +233,13 @@ func main() {
 	fov := flag.Float64("fov", 50, "field of view, degrees")
 	sa := flag.Float64("sun", 150, "sun round the ring, degrees")
 	se := flag.Float64("sunup", 24, "sun above the ring, degrees")
+	her := flag.String("splash", "", "put this picture of Cortana over the -ring and write the splash")
+	ring := flag.String("ring", "ring.png", "the ring under her")
 	flag.Parse()
+	if *her != "" {
+		splash(*ring, *her, *out)
+		return
+	}
 	rad := math.Pi / 180
 	sun = V{math.Cos(*sa*rad) * math.Cos(*se*rad), math.Sin(*sa*rad) * math.Cos(*se*rad), math.Sin(*se * rad)}
 	eye := V{0, -*dist * math.Cos(*tilt*rad), *dist * math.Sin(*tilt*rad)}

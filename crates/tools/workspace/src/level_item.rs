@@ -170,7 +170,7 @@ type Raw = (Vec<u8>, Vec<Fixup>);
 
 /// The array at `at` in elements of `stride` bytes, and each element's
 /// fixups by their offset in it.
-fn elements(root: &Block, at: u32, stride: u32) -> Result<Vec<Raw>, String> {
+pub(crate) fn elements(root: &Block, at: u32, stride: u32) -> Result<Vec<Raw>, String> {
     let Some((count, child)) = array(root, at)? else {
         return Ok(Vec::new());
     };
@@ -288,7 +288,7 @@ fn level_of(set: &TagSet, root: &Block) -> Result<Level, String> {
 // ------------------------------------------------------- level to tree
 
 /// Put `bytes` and `fixups` in place of the array at `at`.
-fn put_array(root: &mut Block, at: u32, count: usize, bytes: Vec<u8>, fixups: Vec<Fixup>) {
+pub(crate) fn put_array(root: &mut Block, at: u32, count: usize, bytes: Vec<u8>, fixups: Vec<Fixup>) {
     let place = root.fixups.iter().position(|f| f.offset == at);
     if count == 0 {
         if let Some(i) = place {

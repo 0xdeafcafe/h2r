@@ -316,7 +316,7 @@ fn shell_state_lists_each_panel_of_the_scope_with_its_state() {
     assert_eq!(panel(&got, "outliner")["state"], "empty");
     assert_eq!(panel(&got, "game")["state"], "stale");
     assert_eq!(panel(&got, "game")["text"], "No game paired: open a scenario, then start or pair a game");
-    assert_eq!(panel(&got, "problems")["action"]["id"], "check_problems");
+    assert_eq!(panel(&got, "pane-window-problems")["action"]["id"], "check_problems");
     // No panel is ready and blank: every one that is not ready has a line.
     for p in got["panels"].as_array().unwrap() {
         assert!(p["state"] == "ready" || p["text"].as_str().is_some_and(|t| !t.is_empty()), "{p}");

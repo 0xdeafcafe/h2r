@@ -420,6 +420,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("replace-structure", M::File, "Import", i::FOLDER_OPEN, "Replace structure from mesh...", "Swap the level's structure for a mesh", R::Window(W::ReplaceStructure)),
     def("import-png", M::File, "Import", i::FOLDER_OPEN, "Import PNG...", "Put a PNG into the selected bitmap layer", R::Window(W::ImportPng)),
     def("export-map", M::File, "Export", i::SAVE, "Export map...", "Write the open scenario as a .map file", R::Window(W::ExportMap)).key(K::ExportMap),
+    def("share-map", M::File, "Export", i::SEND, "Share map", "Make a copy others build from their own disc", R::Window(W::ShareMap)),
     def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
     def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
     def("export-png", M::File, "Export", i::SAVE, "Export PNG...", "Write the selected bitmap layer as a PNG", R::Window(W::ExportPng)),
@@ -865,7 +866,10 @@ mod tests {
         }
         for (old, new) in RENAMED {
             assert_eq!(get(old).id, *new, "{old}");
-            assert_eq!(off(&app, get(old)), None, "{old}");
+            // The window's own items are off with no window, as below.
+            if !matches!(get(old).run, Run::Window(_)) {
+                assert_eq!(off(&app, get(old)), None, "{old}");
+            }
         }
         assert_eq!(off(&app, get("lightmaps")).as_deref(), Some("Open a scenario first"));
         assert_eq!(action(&app, get("text")), Some(Action::OpenPage("strings".into())));

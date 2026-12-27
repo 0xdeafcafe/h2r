@@ -37,6 +37,7 @@ case) or index.
 | `pose.clips` | `{query?}` | `{clips: [{name, frames, graph, inherited}]}` |
 | `pose.clip.apply` | `{name}` | `{bones}` |
 | `pose.animation.save` | `{name, action?, mode?, class?, weapon_type?, frames?, package?}` | `{doc, package, tag, map, source, item, action, frames, bones, mouth_left_out}` |
+| `pose.match` | `{file?, clip?, pairs?: [{from, to?}], again?, fits?, feet?, hands?, walks?, frame?, name?, make?, package?}` | `{file, clips, clip, frames, frame, fits, feet, hands, walks, name, matched, rows: [{index, from, to, why, because, follow}], notes, refused, made}` |
 | `pose.mouth` | `{weight}` | `{weight, drive, talk}` |
 | `pose.brow` | `{weight?, side?, part?}` | `{brows: [{node, name, side, part, weight}]}` |
 | `pose.lipsync` | `{sound, at_ms}` | `{weight, voiced, tick, ticks, byte, drive}` |
@@ -85,8 +86,9 @@ case) or index.
   the selection (`parent`, `child`, `previous`, `next`, `opposite`).
 - `pose.camera` and `pose.panel` move the camera and set the screen's
   tool, axes, bones and character picker as its keys do. `bench` is `pose`,
-  or `bones` to change the bones he has (`rig.bones`): he stands at rest
-  and `doc.undo` with no `doc` is the map's. `show` brings a
+  `bones` to change the bones he has (`rig.bones`): he stands at rest
+  and `doc.undo` with no `doc` is the map's; or `match` for a clip of
+  another skeleton's (`pose.match`). `show` brings a
   pane in front: `bones`, `properties`, `setting` (the light and the
   background) or `poses`; the reply's `show` is the one still to come, null
   once it is drawn. None of them is on the undo stack.
@@ -113,6 +115,20 @@ case) or index.
   item. Nothing posed, a name another draft or an animation of the graph
   has, and a clip edited since the page saved it are `REFUSED`. `doc` is
   the draft, as `anim.*` numbers it; the save is no undo step of the pose.
+- `pose.match` is the Rig screen's **Match**
+  ([rig.md](../design/rig.md#match)). `file` opens a `.glb` or `.gltf` and
+  brings the bench in front; later calls go on with it. `rows` has the bones
+  the clip moves, `why` is `name`, `place`, `choice` or null for one nothing
+  was found for, and `follow` what that one might follow. `pairs` names
+  bones by name or index: `to` null leaves one out, no `to` takes back what
+  was said, and `again` takes back all of it. What is said is kept by the
+  bones' names in `<data root>/studio/rig-matches.json` and is on no undo
+  stack. `refused` is why no clip can be made of it. `make` writes the clip
+  into `package` (else the edit target, else Unsorted) under `name`, which
+  may say its mode, class and weapon type first (`combat:rifle:br:wave`);
+  the same name updates the same item, on the terms of
+  `pose.animation.save`. No character, no clip open, and a clip that moves
+  no bone are `REFUSED`; a bone or a clip there is not is `INVALID_PARAMS`.
 - `pose.mouth`: `weight` is 0 (closed) to 1 (open); outside that is
   `INVALID_PARAMS`. `pose.lipsync` takes the weight from `sound`'s
   lip-sync curve at `at_ms` (`sound.face`'s weight); a tag that is no
