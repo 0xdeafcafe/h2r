@@ -99,6 +99,7 @@ mod shell_tests;
 mod command_tests;
 mod ui_export_tests;
 mod ui_bench_tests;
+mod ui_flow_tests;
 mod hud_kit_tests;
 mod ui_setting_tests;
 mod shader_tests;
@@ -1272,8 +1273,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_SETTING_LIST
         | m::UI_SCREEN_NEW
         | m::UI_FLOW
+        | m::FLOW_GRAPH
+        | m::FLOW_PATH
+        | m::FLOW_CHECK
+        | m::FLOW_LINK
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
+        | m::MENUS_TYPE
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -5215,7 +5221,7 @@ fn hud_read_check_move_set_render_and_save_through_the_hud_tool() {
     // Every shape in one picture, each cell with its place.
     let r = call(&mut api, &mut app, m::HUD_RENDER, json!({"out": png.display().to_string(), "shapes": true}));
     let cells = r["cells"].as_array().unwrap();
-    assert_eq!(cells.len(), 9, "{r}");
+    assert_eq!(cells.len(), 3 * app.menus.windows().len(), "{r}");
     let wide = cells.iter().find(|c| c["window"] == "16:9" && c["mode"] == "half").unwrap();
     assert_eq!(wide["size"], json!([853, 240]));
     assert!(r["width"].as_u64().unwrap() > 853);

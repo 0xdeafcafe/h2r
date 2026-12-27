@@ -316,7 +316,7 @@ impl Disc {
                 let takes = view.wires_to(&node.id).map(|w| Dot { name: &w.into, does: &w.into, colour: ink(&w.from), joined: true, ..Dot::default() });
                 let gives = Dot { name: &node.detail, does: &node.detail, colour: ink(&node.id), joined: view.wires.iter().any(|w| w.from == node.id), ..Dot::default() };
                 let (icon, does) = kind(&node.id);
-                Node { id: n as u32, at: place.at, icon, name: &node.title, does, picture: None, takes: takes.collect(), gives: vec![gives], wrong: None, off: false }
+                Node { id: n as u32, at: place.at, icon, name: &node.title, does, picture: None, screen: false, takes: takes.collect(), gives: vec![gives], wrong: None, off: false }
             })
             .collect();
         let wires: Vec<Wire<'_>> = view
@@ -325,7 +325,7 @@ impl Disc {
             .filter_map(|w| {
                 let row = view.wires_to(&w.to).position(|other| other == w)?;
                 let from = End { node: index(&w.from)? as u32, row: 0, gives: true };
-                Some(Wire { from, to: End { node: index(&w.to)? as u32, row, gives: false }, bends: &[] })
+                Some(Wire { from, to: End { node: index(&w.to)? as u32, row, gives: false }, bends: &[], broken: false })
             })
             .collect();
         let joins = |_: End, _: End| Err(OFF.to_owned());

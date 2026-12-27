@@ -49,6 +49,7 @@ mod on {
                     if let Err(e) = self.ui_screens.select(pick) {
                         self.error(format!("{e:#}"));
                     }
+                    self.menus_shown();
                     if let Some(Pick::Retail { tag, .. }) = self.ui_screens.pick.clone() {
                         self.ui_retail_picked(&tag);
                     }
@@ -235,6 +236,18 @@ mod on {
 
 #[cfg(not(feature = "web-screens"))]
 impl App {
+    pub(crate) fn menus_folded(&self, pages: Vec<super::shell::Page>) -> Vec<super::shell::Page> {
+        pages
+    }
+
+    pub(crate) fn of_menus(&self, _page: super::shell::Page) -> bool {
+        false
+    }
+
+    pub(crate) fn menus_pages(&self) -> Vec<super::shell::Page> {
+        Vec::new()
+    }
+
     pub(crate) fn screens_off(&self) -> Option<&'static str> {
         Some("This page was built without the game's code that draws its menus and HUDs. h2studio shows them")
     }

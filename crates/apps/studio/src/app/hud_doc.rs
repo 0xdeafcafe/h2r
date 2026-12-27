@@ -9,6 +9,7 @@
 //! shown stays until it is.
 //! docs/apps/studio/design/hud-ui.md.
 
+use std::collections::BTreeMap;
 use std::ops::Range;
 
 use hud_edit::layout::{ROOT_BITMAPS, ROOT_TEXTS, offset_keys};
@@ -215,12 +216,56 @@ impl App {
         done
     }
 
+    /// How many pieces HUD `name` of the open level has.
+    pub(crate) fn hud_pieces_of(&self, name: &str) -> Option<usize> {
+        let tag = tag_api::find_tag(&self.tags, &format!("nhdt:{name}"))?;
+        widgets(&self.tags, tag).map(|all| all.len())
+    }
+
+    /// The pieces of HUD `name` as the open level has them now, and the
+    /// strings that were added for them.
+    pub(crate) fn hud_widgets_of(&self, name: &str) -> Option<(Vec<Widget>, BTreeMap<u32, String>)> {
+        let doc = &self.tags;
+        let tag = tag_api::find_tag(doc, &format!("nhdt:{name}"))?;
+        let strings = doc.new_strings().iter().filter_map(|s| Some((doc.string_id(s)?, s.clone()))).collect();
+        Some((widgets(doc, tag)?, strings))
+    }
+
+    /// The strings the HUD shown draws: the piece, the string, its name and
+    /// its words in the order of `Language::ALL`.
+    pub(crate) fn hud_told(&mut self) -> Vec<(String, u32, Option<String>, [Option<String>; 9])> {
+        let Some(session) = self.hud.session.as_mut() else { return Vec::new() };
+        let texts: Vec<(String, u32)> = session.hud().into_iter().flat_map(|h| &h.widgets).filter(|w| w.key.kind == WidgetKind::Text && w.string() != 0).map(|w| (super::pieces::id_of(w.key), w.string())).collect();
+        let mut told: Vec<_> = texts
+            .into_iter()
+            .map(|(piece, id)| {
+                let name = session.string(id);
+                (piece, id, name, session.own_words(id))
+            })
+            .collect();
+        for (_, id, name, _) in &mut told {
+            // One that was added since the save.
+            *name = name.take().or_else(|| self.shown_tags().string(*id).map(str::to_owned));
+        }
+        told
+    }
+
+    /// The HUDs whose texts draw string `id`, and the pieces.
+    pub(crate) fn hud_told_by(&self, id: u32) -> Vec<(String, String)> {
+        let doc = self.shown_tags();
+        let all = doc.tags().iter().filter(|t| &t.group.0 == b"nhdt");
+        all.flat_map(|t| widgets(doc, t.id).unwrap_or_default().into_iter().map(|w| (t.name.clone(), w)))
+            .filter(|(_, w)| w.key.kind == WidgetKind::Text && w.string() == id)
+            .map(|(name, w)| (name, super::pieces::id_of(w.key)))
+            .collect()
+    }
+
     /// The HUD of the open level its page opens on: the one last shown, else
-    /// the player's. Nothing with no level open, or one that has no HUD.
+    /// the player's. Nothing with no level open, or one that draws no HUD.
     pub(crate) fn hud_level(&mut self) -> Option<String> {
         let level = self.hud_map_name()?;
         self.sync_tags();
-        let all: Vec<String> = self.tags.tags().iter().filter(|t| &t.group.0 == b"nhdt").map(|t| t.name.clone()).collect();
+        let all: Vec<String> = self.tags.tags().iter().filter(|t| &t.group.0 == b"nhdt" && self.hud_draws(&t.name)).map(|t| t.name.clone()).collect();
         let last = self.hud.last.as_ref().filter(|(on, name)| *on == level && all.contains(name));
         if let Some((_, name)) = last {
             return Some(name.clone());
@@ -314,6 +359,7 @@ impl App {
     /// Set `fields` of widget `key`, by their keys in the field table, as
     /// one step. Steps with the same `run` are one.
     pub(crate) fn hud_put(&mut self, key: WidgetKey, fields: &[(&str, Value)], label: &str, run: Option<u64>) -> Result<(), String> {
+        self.menus.words_last = false;
         self.hud_follow();
         let w = self.hud.session.as_ref().and_then(|s| s.hud()?.widget(key)).ok_or("the HUD has no such piece")?;
         let mut bytes = w.bytes.clone();

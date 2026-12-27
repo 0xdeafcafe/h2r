@@ -575,7 +575,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("extract", M::Tag, "Library", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
     def("text", M::Tag, "Screens", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "UI screens", "Lay out and check the game's screens", R::Page("ui")),
+    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "Menus and HUD", "Every menu and HUD: where they lead, how they move and what they are made of", R::Page("ui")),
     def("engine-hud", M::Tag, "Screens", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
     def("play", M::Game, "Run", i::PLAY, "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),

@@ -10,7 +10,7 @@
 //! changes, the Not saved pane lists what is left, and Save writes what the
 //! page lists.
 
-mod drawn;
+pub(in crate::ui::screens) mod drawn;
 mod labels;
 mod lines;
 mod side;
@@ -23,8 +23,9 @@ use studio_proto::method;
 use tags::localization::Language;
 
 use self::drawn::Icons;
-use self::lines::{Line, Of, language_name, many};
+use self::lines::{Line, Of, many};
 use crate::api::Api;
+use crate::app::menus::texts::language_name;
 use crate::app::panel_state::Fix;
 use crate::app::patch_store::package_label;
 use crate::app::shell::{LinkPage, Page};
@@ -95,6 +96,53 @@ fn level(app: &App) -> Option<&str> {
 }
 
 impl Strings {
+    /// The table with its tools over it, for the foot of the menus' page:
+    /// `lead` draws what stands before them.
+    pub(in crate::ui::screens) fn foot(&mut self, cx: &mut Cx<'_, '_>, lead_w: f32, mut lead: impl FnMut(&Ui)) {
+        self.ready(cx);
+        let (ui, room) = (cx.ui, cx.room);
+        let right = FIND_W + bar::NEXT + LANGUAGE_W + bar::NEXT + size::TOOL;
+        bar::pane_bar(ui, "strings-foot", room[0], right.min((room[0] - lead_w).max(0.0)), |end, _| match end {
+            bar::End::Left => {
+                lead(ui);
+                bar::gap(ui);
+                self.verbs(cx);
+            }
+            bar::End::Right => {
+                self.languages(ui);
+                bar::next(ui);
+                bar::centred(ui, size::SEARCH, || {
+                    search(ui, "strings-find", Tip::new(FIND, "By its name, its key or what it says"), FIND, &mut self.find, FIND_W);
+                });
+                bar::next(ui);
+                if Tool::new("strings-labels", Icon::Label, "Map labels", "Goes to the notes of your own on the level").show(ui) {
+                    cx.app.map_text.front = true;
+                    cx.actions.push(Action::OpenPage("strings".into()));
+                }
+            }
+        });
+        cx.room = [room[0], (room[1] - size::PANE_TOOLS).max(size::ROW)];
+        self.table(cx);
+        cx.room = room;
+    }
+
+    /// The language the table is in.
+    fn languages(&mut self, ui: &Ui) {
+        let on = self.language.unwrap_or(Language::English);
+        let names = Language::ALL.map(language_name);
+        let at = Language::ALL.iter().position(|l| *l == on).unwrap_or(0);
+        let tip = Tip::new("Language", "The language the strings are shown and changed in");
+        if let Some(n) = Combo::new("strings-language", tip, names[at], LANGUAGE_W).bar().choose(ui, &names, at) {
+            self.language = Some(Language::ALL[n]);
+        }
+    }
+
+    /// The icons of the game's font, for words drawn elsewhere on the page.
+    pub(in crate::ui::screens) fn icons(&mut self, app: &App) -> &Icons {
+        self.icons.sync(app);
+        &self.icons
+    }
+
     /// The page brought up to what is open, once a frame by whichever part
     /// draws first.
     fn ready(&mut self, cx: &mut Cx<'_, '_>) {
@@ -433,13 +481,7 @@ impl Screen for Strings {
             bar::End::Left => self.verbs(cx),
             bar::End::Right => {
                 if !front {
-                    let on = self.language.unwrap_or(Language::English);
-                    let names = Language::ALL.map(language_name);
-                    let at = Language::ALL.iter().position(|l| *l == on).unwrap_or(0);
-                    let tip = Tip::new("Language", "The language the strings are shown and changed in");
-                    if let Some(n) = Combo::new("strings-language", tip, names[at], LANGUAGE_W).bar().choose(ui, &names, at) {
-                        self.language = Some(Language::ALL[n]);
-                    }
+                    self.languages(ui);
                     bar::next(ui);
                 }
                 bar::centred(ui, size::SEARCH, || {

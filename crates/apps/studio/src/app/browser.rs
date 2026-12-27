@@ -290,7 +290,11 @@ pub mod package_hud;
 #[cfg(feature = "web-screens")]
 pub mod pieces;
 #[cfg(feature = "web-screens")]
+pub mod menus;
+#[cfg(feature = "web-screens")]
 pub mod shapes;
+#[cfg(feature = "web-screens")]
+pub mod ui_flow;
 #[cfg(feature = "web-screens")]
 pub mod ui_screens;
 pub mod water;
@@ -526,6 +530,10 @@ pub enum Action {
     /// What the HUD is drawn at.
     #[cfg(feature = "web-screens")]
     HudState(Box<hud_edit::HudState>),
+    /// The workspace of the menus and the HUDs: its view, what is picked in
+    /// it and what everything in it is drawn at.
+    #[cfg(feature = "web-screens")]
+    Menus(menus::MenusAction),
     /// Save what is changed of the tags into the package saves go to.
     Save,
     /// Save every open edit.
@@ -649,6 +657,8 @@ pub struct App {
     pub board: pieces::Board,
     #[cfg(feature = "web-screens")]
     pub shapes: shapes::Shapes,
+    #[cfg(feature = "web-screens")]
+    pub menus: menus::Menus,
     #[cfg(feature = "web-screens")]
     pub package_huds: package_hud::PackageHuds,
     #[cfg(feature = "web-screens")]
@@ -850,6 +860,8 @@ impl App {
             board: Default::default(),
             #[cfg(feature = "web-screens")]
             shapes: Default::default(),
+            #[cfg(feature = "web-screens")]
+            menus: Default::default(),
             #[cfg(feature = "web-screens")]
             package_huds: Default::default(),
             #[cfg(feature = "web-screens")]
@@ -1294,6 +1306,8 @@ impl App {
                     self.error(why);
                 }
             }
+            #[cfg(feature = "web-screens")]
+            Action::Menus(action) => self.run_menus(action),
             #[cfg(feature = "web-screens")]
             Action::UiPick(_) | Action::UiBrowse(_) | Action::UiPress(_) | Action::UiExport | Action::UiEdit(_) => self.run_screens(action),
             #[cfg(feature = "web-screens")]

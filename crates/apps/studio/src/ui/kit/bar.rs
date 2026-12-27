@@ -334,6 +334,15 @@ pub(crate) fn pane_tools(ui: &Ui, width: f32, right_w: f32, draw: impl FnMut(End
     end_at(ui, [x, y + size::PANE_TOOLS]);
 }
 
+/// The same with [`tools`] for its ends: what does not stand whole at the
+/// left is behind an arrow.
+pub(crate) fn pane_bar(ui: &Ui, id: &str, width: f32, right_w: f32, draw: impl FnMut(End, f32)) {
+    let [x, y] = ui.cursor_screen_pos();
+    ui.set_cursor_screen_pos([x + space::ICON, mid(y, size::PANE_TOOLS, size::TOOL)]);
+    tools(ui, id, width, right_w, draw);
+    end_at(ui, [x, y + size::PANE_TOOLS]);
+}
+
 /// Words said among a bar's tools, dim: a count, a state.
 pub(crate) fn said(ui: &Ui, words: &str) {
     let [x, y] = ui.cursor_screen_pos();

@@ -864,6 +864,12 @@ pub mod method {
     pub const UI_SETTING_LIST: &str = "ui.setting.list";
     pub const UI_SCREEN_NEW: &str = "ui.screen.new";
     pub const UI_FLOW: &str = "ui.flow";
+    // How the screens link together (docs/apps/studio/design/menu-flow.md;
+    // api/ui_flow.rs).
+    pub const FLOW_GRAPH: &str = "flow.graph";
+    pub const FLOW_PATH: &str = "flow.path";
+    pub const FLOW_CHECK: &str = "flow.check";
+    pub const FLOW_LINK: &str = "flow.link";
     pub const UI_RULE_CHECK: &str = "ui.rule.check";
     pub const UI_RULE_FIX: &str = "ui.rule.fix";
     pub const UI_PRESS: &str = "ui.press";
@@ -1612,6 +1618,13 @@ pub mod method {
     pub const HUD_SELECT: &str = "hud.select";
     pub const HUD_ANCHOR: &str = "hud.anchor";
     pub const HUD_REVERT: &str = "hud.revert";
+    // Menus and HUD (docs/apps/studio/design/hud-ui.md; api/menus.rs).
+    pub const MENUS_READ: &str = "menus.read";
+    pub const MENUS_SET: &str = "menus.set";
+    pub const MENUS_LIST: &str = "menus.list";
+    pub const MENUS_TEXTS: &str = "menus.texts";
+    pub const MENUS_TYPE: &str = "menus.type";
+    pub const MENUS_RENDER: &str = "menus.render";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";

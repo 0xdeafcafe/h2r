@@ -1,0 +1,562 @@
+//! The workspace of the menus and the HUDs (docs/apps/studio/design/hud-ui.md):
+//! which of its three views is up, what is picked in it, and what everything
+//! in it is drawn at: how large a window, whose corner of a split screen, and
+//! in which words. The flow of the menus, the screens as pictures and the one
+//! that is changed are views of one page, so all of this stays from one to
+//! the next.
+
+use hud_edit::Mode;
+use hud_edit::shapes::{WINDOWS, Window};
+use map::FourCC;
+use tags::localization::Language;
+use tags::repo::TagKey;
+use tags::say::Say;
+
+#[cfg(feature = "native")]
+use super::frame;
+use super::graph::Address;
+use super::pieces::Front;
+use super::shell::{Doc, LinkPage, Page};
+use super::ui_screens::browse;
+use super::{Action, App, Pick};
+
+pub mod huds;
+pub mod places;
+pub mod seen;
+pub mod texts;
+
+/// The three views.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    /// Which screen a press goes to.
+    Flow,
+    /// The one picked as it moves, beside the others of its place.
+    #[default]
+    Screens,
+    /// Its pieces, to change.
+    Design,
+}
+
+impl View {
+    pub const ALL: [Self; 3] = [Self::Flow, Self::Screens, Self::Design];
+
+    /// The word the calls use.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Flow => "flow",
+            Self::Screens => "screens",
+            Self::Design => "design",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|v| v.key() == key)
+    }
+}
+
+/// How large the window is that everything is drawn in.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Size {
+    /// The television the game was made for.
+    #[default]
+    Tv,
+    Hd,
+    FullHd,
+    Wide,
+    Phone,
+    Browser,
+    /// The panel a menu floats on in VR.
+    Headset,
+    /// The one its edge was dragged to.
+    Own,
+}
+
+impl Size {
+    pub const ALL: [Self; 8] = [Self::Tv, Self::Hd, Self::FullHd, Self::Wide, Self::Phone, Self::Browser, Self::Headset, Self::Own];
+
+    /// The word the calls use.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Tv => "480p",
+            Self::Hd => "720p",
+            Self::FullHd => "1080p",
+            Self::Wide => "21:9",
+            Self::Phone => "phone",
+            Self::Browser => "browser",
+            Self::Headset => "headset",
+            Self::Own => "own",
+        }
+    }
+
+    pub fn from_key(key: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|s| s.key() == key)
+    }
+
+    /// What it is called, and what it is.
+    pub fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Tv => ("4:3 480p", "The television the game was made for"),
+            Self::Hd => ("16:9 720p", "A small widescreen window"),
+            Self::FullHd => ("16:9 1080p", "A whole widescreen monitor"),
+            Self::Wide => ("21:9", "A monitor much wider than most"),
+            Self::Phone => ("Phone", "A phone on its side"),
+            Self::Browser => ("Browser window", "The game in a browser, under its tabs and its address"),
+            Self::Headset => ("Headset panel", "The panel a menu floats on in VR"),
+            Self::Own => ("Your own", "Drag the picture's right edge to any width"),
+        }
+    }
+}
+
+/// The least and the most a window of one's own is wide for its 480 lines.
+pub const OWN: [u32; 2] = [640, 1600];
+
+/// What the page keeps.
+pub struct Menus {
+    /// The view that is up while nothing is open in Design.
+    pub view: View,
+    /// What is picked in the flow, the pictures and the tree.
+    pub picked: Option<Front>,
+    /// Counts the picks, so the same one again is another.
+    pub picks: u32,
+    pub size: Size,
+    /// How wide the window of one's own is, at 480 lines.
+    pub own: u32,
+    /// How many play on one screen.
+    pub players: u8,
+    /// The frame every television shows, and the one a HUD is held to.
+    pub safe: bool,
+    /// Which words: a language, the longest or drawn out.
+    pub say: Say,
+    /// The string IDs in place of them.
+    pub ids: bool,
+    /// The language whose words are typed over the picture.
+    pub language: Language,
+    /// The table of strings is to be brought forward, with every string of
+    /// the level in it or those of the screen alone.
+    pub strings: Option<bool>,
+    /// The words typed last were a string's, so Undo takes theirs first.
+    pub words_last: bool,
+    /// The words typed or saved over those of the tables.
+    pub(super) typed: texts::Kept,
+    /// The small pictures of the HUDs.
+    pub huds: huds::Small,
+    /// The large picture of the one picked.
+    pub(super) seen: seen::Kept,
+}
+
+impl Default for Menus {
+    fn default() -> Self {
+        Self {
+            view: View::default(),
+            picked: None,
+            picks: 0,
+            size: Size::default(),
+            own: 960,
+            players: 1,
+            safe: true,
+            say: Say::default(),
+            ids: false,
+            language: Language::English,
+            strings: None,
+            words_last: false,
+            typed: texts::Kept::default(),
+            huds: huds::Small::default(),
+            seen: seen::Kept::default(),
+        }
+    }
+}
+
+/// A press on the way through the menus: the screen, and the piece pressed
+/// on it to come to the next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WalkStep {
+    pub screen: Front,
+    pub press: Option<String>,
+}
+
+/// What is done to the page.
+#[derive(Clone, Debug, PartialEq)]
+pub enum MenusAction {
+    View(View),
+    Pick(Front),
+    /// A piece of a screen, which is picked with it.
+    PickPiece(Front, String),
+    /// Open it, to change its pieces.
+    Design(Front),
+    /// Go through these screens, one press after another.
+    Walk(Vec<WalkStep>),
+    Size(Size),
+    /// A window of one's own, this wide at 480 lines.
+    Own(u32),
+    Players(u8),
+    /// The words everything is drawn with.
+    Say(Say),
+    Ids(bool),
+    Safe(bool),
+    /// Every size side by side, or the one picked.
+    AllSizes(bool),
+    /// Keep what was typed over the words, and the edits of what is open.
+    #[cfg(feature = "native")]
+    Save,
+}
+
+impl Menus {
+    /// The words the pictures are drawn with.
+    pub fn said(&self) -> Say {
+        if self.ids { Say::Ids } else { self.say }
+    }
+
+    /// The window that is picked.
+    pub fn window(&self) -> Window {
+        self.window_of(self.size)
+    }
+
+    fn window_of(&self, size: Size) -> Window {
+        let name = size.words().0;
+        match size {
+            Size::Tv | Size::Headset => Window { name, ..WINDOWS[0] },
+            Size::Hd | Size::FullHd => Window { name, ..WINDOWS[1] },
+            Size::Wide => Window { name, ..WINDOWS[2] },
+            Size::Phone => Window::of(name, [2556, 1179]),
+            Size::Browser => Window::of(name, [1440, 789]),
+            Size::Own => Window { name, size: [self.own, 480] },
+        }
+    }
+
+    /// Every shape a window can have, side by side.
+    pub fn windows(&self) -> Vec<Window> {
+        let mut all = WINDOWS.to_vec();
+        all.push(self.window_of(Size::Phone));
+        if self.size == Size::Own && all.iter().all(|w| w.size != [self.own, 480]) {
+            all.push(self.window_of(Size::Own));
+        }
+        all
+    }
+}
+
+/// The corner of the screen one of `players` has.
+pub fn mode_for(players: u8) -> Mode {
+    match players {
+        0 | 1 => Mode::Full,
+        2 => Mode::Half,
+        _ => Mode::Quarter,
+    }
+}
+
+/// Every state our screen `name` can be shown in. One made in this session
+/// has its own.
+pub fn states_of(name: &str) -> Vec<String> {
+    let known = browse::ours_tree().states.get(name).cloned();
+    known.unwrap_or_else(|| super::screen_kit::ui_kit::screens::live(name).map(|live| live.state_names()).unwrap_or_default())
+}
+
+/// `front` as a screen to show.
+pub fn pick_for(front: &Front) -> Option<Pick> {
+    match front {
+        Front::Menu(tag) => Some(Pick::retail(tag.clone())),
+        Front::Ours(name) => {
+            let state = states_of(name).first().cloned().unwrap_or_default();
+            Some(Pick::Native { screen: name.clone(), state })
+        }
+        _ => None,
+    }
+}
+
+/// `pick` as what is in front once it is open.
+pub fn front_for(pick: &Pick) -> Front {
+    match pick {
+        Pick::Native { screen, .. } => Front::Ours(screen.clone()),
+        Pick::Retail { tag, .. } => Front::Menu(tag.clone()),
+    }
+}
+
+impl App {
+    /// Whether `page` is one of this workspace's: they share a tab.
+    pub fn of_menus(&self, page: Page) -> bool {
+        match page {
+            Page::Doc(Doc::Ui | Doc::Hud) => true,
+            Page::Link(LinkPage::Strings) => !self.menus_labels(),
+            Page::Doc(Doc::Tag(id)) => self.tags.tag(id).is_some_and(|t| matches!(&t.group.0, b"nhdt" | b"wgit")),
+            _ => false,
+        }
+    }
+
+    /// The labels of the map are up on the Strings page, and not its words.
+    #[cfg(feature = "native")]
+    fn menus_labels(&self) -> bool {
+        self.map_text.front
+    }
+
+    #[cfg(not(feature = "native"))]
+    fn menus_labels(&self) -> bool {
+        false
+    }
+
+    /// `pages` with one tab for all of the workspace's: that of the one in
+    /// front, or of the first there is.
+    pub(crate) fn menus_folded(&self, pages: Vec<Page>) -> Vec<Page> {
+        let front = self.front_page();
+        let kept = pages.iter().copied().filter(|p| self.of_menus(*p)).min_by_key(|p| *p != front);
+        pages.into_iter().filter(|p| Some(*p) == kept || !self.of_menus(*p)).collect()
+    }
+
+    /// The pages of the workspace that are open behind its one tab.
+    pub fn menus_pages(&self) -> Vec<Page> {
+        self.strip_pages().into_iter().filter(|p| self.of_menus(*p)).collect()
+    }
+
+    /// The view that is up: one that is open is in Design.
+    pub fn menus_view(&self) -> View {
+        match self.menus.view {
+            _ if self.menus_open().is_some() => View::Design,
+            // Nothing is open, so there is nothing to change.
+            View::Design => View::Screens,
+            view => view,
+        }
+    }
+
+    /// What is open in Design.
+    pub fn menus_open(&self) -> Option<Front> {
+        if matches!(self.front_page(), Page::Link(_)) { None } else { self.flat_front() }
+    }
+
+    /// What is picked, whichever view is up.
+    pub fn menus_picked(&self) -> Option<Front> {
+        self.menus_open().or_else(|| self.menus.picked.clone()).or_else(|| self.ui_screens.pick.as_ref().map(front_for))
+    }
+
+    /// The windows a picture is drawn in now: one, or all of them side by
+    /// side. Nothing at 4:3, where the picture itself is the window.
+    pub(crate) fn menus_windows(&self) -> Option<Vec<Window>> {
+        if self.shapes.on {
+            return Some(self.menus.windows());
+        }
+        let one = self.menus.window();
+        (one.size != WINDOWS[0].size).then(|| vec![one])
+    }
+
+    /// Does `action` to the page.
+    pub(crate) fn run_menus(&mut self, action: MenusAction) {
+        let done = match action {
+            MenusAction::View(view) => self.menus_go(view),
+            MenusAction::Pick(front) => {
+                self.menus_pick(front);
+                Ok(())
+            }
+            MenusAction::PickPiece(front, piece) => {
+                self.menus_pick(front.clone());
+                self.run_menus_pick_piece(&front, &piece);
+                Ok(())
+            }
+            MenusAction::Design(front) => self.menus_design(&front),
+            MenusAction::Walk(steps) => {
+                if let Some(first) = steps.first() {
+                    self.menus_pick(first.screen.clone());
+                }
+                Ok(())
+            }
+            MenusAction::Size(size) => {
+                self.menus.size = size;
+                self.menus_now();
+                Ok(())
+            }
+            MenusAction::Own(wide) => {
+                (self.menus.size, self.menus.own) = (Size::Own, wide.clamp(OWN[0], OWN[1]));
+                self.menus_now();
+                Ok(())
+            }
+            MenusAction::Players(players) => {
+                self.menus.players = players.clamp(1, 4);
+                self.menus_players();
+                Ok(())
+            }
+            MenusAction::Say(say) => {
+                match say {
+                    Say::Ids => self.menus.ids = true,
+                    say => {
+                        (self.menus.say, self.menus.ids) = (say, false);
+                        self.menus.language = say.language().unwrap_or(self.menus.language);
+                    }
+                }
+                self.menus_said();
+                Ok(())
+            }
+            MenusAction::Ids(on) => {
+                self.menus.ids = on;
+                self.menus_said();
+                Ok(())
+            }
+            MenusAction::Safe(on) => {
+                self.menus.safe = on;
+                Ok(())
+            }
+            #[cfg(feature = "native")]
+            MenusAction::Save => {
+                self.menus_save_words();
+                if let Some(save) = self.visible_doc().and_then(|doc| self.doc_save_action(doc)) {
+                    self.dispatch(save);
+                }
+                Ok(())
+            }
+            MenusAction::AllSizes(on) => {
+                if self.shapes_shown() != on {
+                    self.shapes_flip();
+                }
+                Ok(())
+            }
+        };
+        if let Err(why) = done {
+            self.error(why);
+        }
+    }
+
+    /// The picture is the one of now, which is drawn at any size.
+    fn menus_now(&mut self) {
+        self.shapes.on = false;
+        self.board.show = Show::Now;
+    }
+
+    /// The HUD in front is drawn for the player it is for.
+    fn menus_players(&mut self) {
+        let mode = mode_for(self.menus.players);
+        if self.hud.state.mode != mode {
+            let mut state = self.hud.state.clone();
+            state.mode = mode;
+            self.dispatch(Action::HudState(Box::new(state)));
+        }
+    }
+
+    /// Everything is drawn again in the words asked for.
+    pub(crate) fn menus_said(&mut self) {
+        let say = self.menus.said();
+        if self.ui_screens.say() != say {
+            self.menus.huds.forget();
+        }
+        self.ui_screens.set_say(say);
+        if self.hud.set_say(say) {
+            self.hud.redraw();
+        }
+    }
+
+    fn run_menus_pick_piece(&mut self, front: &Front, piece: &str) {
+        match front {
+            Front::Menu(_) | Front::Ours(_) => self.dispatch(Self::piece_pick(front, Some(piece))),
+            _ => {}
+        }
+    }
+
+    /// `front` is picked in the view that is up. One of the menus is the one
+    /// that is drawn.
+    pub(crate) fn menus_pick(&mut self, front: Front) {
+        if let Some(pick) = pick_for(&front)
+            && self.ui_screens.pick.as_ref().map(front_for).as_ref() != Some(&front)
+        {
+            // One that is open gives way to it.
+            self.dispatch(Action::UiPick(pick));
+        }
+        self.menus.picked = Some(front);
+        self.menus.picks = self.menus.picks.wrapping_add(1);
+    }
+
+    /// Another screen is drawn: it is the one picked, whoever picked it.
+    pub(crate) fn menus_shown(&mut self) {
+        self.menus.picked = self.ui_screens.pick.as_ref().map(front_for);
+        self.menus.picks = self.menus.picks.wrapping_add(1);
+    }
+
+    /// Puts `view` up.
+    pub(crate) fn menus_go(&mut self, view: View) -> Result<(), String> {
+        if view == View::Design {
+            let front = self.menus_picked().ok_or("Pick a screen or a HUD first")?;
+            return self.menus_design(&front);
+        }
+        let open = self.menus_open();
+        self.menus.view = view;
+        if let Some(front) = open {
+            self.menus.picked = Some(front);
+        }
+        if self.menus_view() != view || !self.of_menus(self.front_page()) {
+            self.menus_page()?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(feature = "native")]
+impl App {
+    /// The page with nothing open in it.
+    pub(crate) fn menus_page(&mut self) -> Result<(), String> {
+        self.frame.chain.restore(None);
+        self.open_page("ui")
+    }
+
+    /// Opens `front`, to change its pieces.
+    pub(crate) fn menus_design(&mut self, front: &Front) -> Result<(), String> {
+        let address = match front {
+            Front::Hud(name) => return self.menus_hud(name),
+            Front::Package(name) => {
+                let of = super::hud_kit::names(self).into_iter().find(|(_, hud)| *hud == name.as_str());
+                Address::Other { kind: "hud".into(), rest: format!("{}/{name}", of.map_or_else(|| "ui".to_owned(), |(package, _)| package)) }
+            }
+            Front::Menu(tag) => Address::tag(&TagKey::new(FourCC(*b"wgit"), tag)),
+            Front::Ours(name) => Address::Other { kind: "screen".into(), rest: format!("ui/{name}") },
+            Front::Parts => return Err("It has no picture of its own".into()),
+        };
+        self.menus_pick(front.clone());
+        if front.is_menu() && self.front_page() != Page::Doc(Doc::Ui) {
+            self.menus_page()?;
+        }
+        self.leave_home();
+        let scope = frame::scope_for(&self.frame.chain, self.loaded_map(), None);
+        self.frame.chain.open(frame::Link { address, lens: "primary".into(), selection: None, scope });
+        Ok(())
+    }
+
+    /// HUD `name` of the level, or of the map its pictures are of.
+    fn menus_hud(&mut self, name: &str) -> Result<(), String> {
+        self.menus.picked = Some(Front::Hud(name.to_owned()));
+        let of = self.menus_hud_map();
+        if of.is_none() || of.as_deref() == self.loaded_map() {
+            return self.show_hud_tag(name);
+        }
+        let map = of.unwrap_or_default();
+        if self.hud.own().is_none() || self.hud.opened.as_deref() != Some(map.as_str()) {
+            self.dispatch(Action::HudOpenMap(map));
+        }
+        let id = self.hud.session.as_ref().and_then(|s| s.huds.iter().find(|h| h.name == name)).map(|h| h.id);
+        let id = id.ok_or_else(|| format!("no HUD is called {name}"))?;
+        self.dispatch(Action::HudPick(id));
+        self.open_page("hud")
+    }
+}
+
+#[cfg(not(feature = "native"))]
+impl App {
+    pub(crate) fn menus_page(&mut self) -> Result<(), String> {
+        self.open_page("ui")
+    }
+
+    pub(crate) fn menus_design(&mut self, front: &Front) -> Result<(), String> {
+        let address = match front {
+            Front::Hud(name) => Address::tag(&TagKey::new(FourCC(*b"nhdt"), name)),
+            Front::Package(name) => Address::Other { kind: "hud".into(), rest: format!("ui/{name}") },
+            Front::Menu(tag) => {
+                // One map is open here, and its menus are changed in it.
+                let map = self.ui_screens.map_of(tag);
+                if !self.loaded_map().is_some_and(|open| open.eq_ignore_ascii_case(&map)) {
+                    self.menus_pick(front.clone());
+                    return Err("Its map is not the one that is open. Open it on Home, to change this".into());
+                }
+                Address::tag(&TagKey::new(FourCC(*b"wgit"), tag))
+            }
+            Front::Ours(name) => Address::Other { kind: "screen".into(), rest: format!("ui/{name}") },
+            Front::Parts => return Err("It has no picture of its own".into()),
+        };
+        self.menus_pick(front.clone());
+        self.open_page(&address.to_string())
+    }
+}
+
+#[cfg(test)]
+#[path = "menus/tests.rs"]
+mod tests;
