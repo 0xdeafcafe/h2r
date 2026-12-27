@@ -9,12 +9,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
-use assets::{Region, ResourceFiles};
+use assets::ResourceFiles;
 use blockout_build::ground::{self, Found, Laid, Picture};
 use editor_core::MapSource;
 use ground_edit::materials::{SOURCES, Source};
-use map::ResourceFile;
-use scenario_edit::geometry::SHARED_CACHES;
 
 /// The most texels a side a written picture has: enough to judge it by.
 const SHOWN: u32 = 512;
@@ -62,16 +60,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
 }
 
 fn one<'a>(disc: &MapSource, s: &'a Source, out: Option<&Path>, known: &mut HashMap<&'a str, Arc<Laid>>) -> Result<()> {
-    let mut files = ResourceFiles::new();
-    for (file, name) in [(ResourceFile::Local, s.map)].into_iter().chain(SHARED_CACHES) {
-        // A folder of maps may have no shared ones.
-        let Ok((path, region)) = disc.location(name) else { continue };
-        let (base, length) = match region {
-            Some(region) => region,
-            None => (0, std::fs::metadata(&path)?.len()),
-        };
-        files.set(file, Region { path, base, length })?;
-    }
+    let mut files = level_read::looks::files(disc, s.map)?;
     let mut map = disc.open_map(s.map)?;
     let found = Found::open(&mut map, s)?;
     let laid = match known.get(s.shader) {

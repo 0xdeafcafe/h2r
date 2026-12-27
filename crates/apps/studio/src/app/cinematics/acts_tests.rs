@@ -45,7 +45,8 @@ fn a_shot_comes_in_straight_over_or_through_black() {
         assert_eq!(way(&doc), to);
     }
     let line = doc.to_timeline();
-    line::change(&mut doc, &come(&line, &shot(&doc, 1), Come::Black, 10)).unwrap();
+    let changes = come(&line, &shot(&doc, 1), Come::Black, 10);
+    line::change(&mut doc, &changes).unwrap();
     // Down before the cut, black on it, up after it.
     let player = ::workspace::cinematic::Player::new(&doc).unwrap();
     let dark = |t: f64| player.at(t).fades.first().map_or(0.0, |f| f.amount);
