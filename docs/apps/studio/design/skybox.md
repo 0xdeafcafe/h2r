@@ -98,7 +98,7 @@ says **left out** until the level's package has them.
 
 | From | Opens |
 |---|---|
-| The command pane, Level > Skybox | The Sky tool with the list in view (`App::open_skybox`) |
+| The command pane, Level > Skybox, ⌥⌘K | The Sky tool with the list in view (`App::open_skybox`) |
 | A sky tag's menu, **Take apart in the level** | The same, with that sky over the open level in pieces (`App::sky_take`) |
 | The Sky tool's Skies band, **Take the level's own apart** | The same, with the sky the level was made with |
 

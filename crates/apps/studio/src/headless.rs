@@ -1318,7 +1318,9 @@ mod tests {
                 return;
             }
             if file.extension().and_then(|e| e.to_str()) != Some("rs")
+                // A file of tests draws nothing: one asks how long a face is.
                 || name.ends_with("/tests.rs")
+                || name.ends_with("_tests.rs")
                 || name.contains("/tests/")
                 || name.contains("/ui/console/terminal/")
                 || name.ends_with("/ui/native_menu.rs")
