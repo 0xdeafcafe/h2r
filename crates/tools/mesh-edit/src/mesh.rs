@@ -177,7 +177,7 @@ impl Mesh {
         live(&self.faces).map(|(i, _)| FaceId(i as u32))
     }
 
-    pub(crate) fn loop_ids(&self) -> impl Iterator<Item = LoopId> + '_ {
+    pub fn loop_ids(&self) -> impl Iterator<Item = LoopId> + '_ {
         live(&self.loops).map(|(i, _)| LoopId(i as u32))
     }
 

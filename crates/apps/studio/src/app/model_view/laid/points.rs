@@ -10,7 +10,10 @@ use bitmap_edit::unwrap::corner_key;
 use super::Laid;
 use super::held::{Ends, Map};
 
+pub mod project;
 mod seams;
+
+pub(in crate::app::model_view) use self::seams::fit;
 
 /// What a press picks.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -23,7 +26,7 @@ pub enum Mode {
 }
 
 /// The points of a [`Laid`].
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Points {
     /// Where each lies, on the copy of the picture its piece is on.
     pub at: Vec<[f32; 2]>,
@@ -111,6 +114,8 @@ pub struct Loose {
     /// Each face one of them is on, and which of its corners go.
     pub faces: Vec<([[f32; 2]; 3], [bool; 3])>,
     pub ends: Ends,
+    /// All of them are pinned, so none goes.
+    pub fixed: bool,
 }
 
 impl Loose {
@@ -216,6 +221,11 @@ impl Laid {
         self.points.get_or_init(|| Points::new(self))
     }
 
+    /// The points that are pinned.
+    pub fn pinned(&self) -> BTreeSet<u32> {
+        self.pins.iter().filter_map(|(face, k)| self.points().of(*face)?.get(usize::from(*k)).copied()).collect()
+    }
+
     /// `faces` as what `mode` picks: their points, their sides, themselves,
     /// or all the pieces they are of.
     pub fn picks(&self, mode: Mode, faces: impl IntoIterator<Item = u32>) -> Picks {
@@ -272,12 +282,14 @@ impl Laid {
         Picks { mode, faces: (0..self.pieces() as u32).filter_map(whole).flatten().collect(), ..Picks::default() }
     }
 
-    /// Takes hold of `points`.
+    /// Takes hold of `points`, without those that are pinned.
     pub fn loose(&self, points: &BTreeSet<u32>) -> Option<Loose> {
-        let all = self.points();
+        let (all, pinned) = (self.points(), self.pinned());
+        let fixed = points.is_subset(&pinned);
+        let points: BTreeSet<u32> = points.iter().copied().filter(|p| fixed || !pinned.contains(p)).collect();
         let mut ends: Option<Ends> = None;
         let mut faces = BTreeSet::new();
-        for p in points {
+        for p in &points {
             let at = *all.at.get(*p as usize)?;
             let [lo, hi] = ends.unwrap_or([at; 2]);
             ends = Some([[lo[0].min(at[0]), lo[1].min(at[1])], [hi[0].max(at[0]), hi[1].max(at[1])]]);
@@ -287,7 +299,7 @@ impl Laid {
             let of = all.of[&f];
             (of.map(|p| all.at[p as usize]), of.map(|p| points.contains(&p)))
         };
-        Some(Loose { points: points.iter().copied().collect(), faces: faces.into_iter().map(face).collect(), ends: ends? })
+        Some(Loose { points: points.iter().copied().collect(), faces: faces.into_iter().map(face).collect(), ends: ends?, fixed })
     }
 
     /// Where the corners that are `points` lie once `map` moves those, as the
@@ -300,13 +312,13 @@ impl Laid {
     /// The same for points that each go to a place of their own, on a copy
     /// of the picture.
     fn corners_to(&self, points: impl Iterator<Item = (u32, [f32; 2], [f32; 2])>) -> Result<Vec<Corner>, String> {
-        let (size, all) = (self.pixels(), self.points());
+        let all = self.points();
         if self.tile.times.contains(&0.0) {
             return Err("Its material does not lay this picture over it".to_owned());
         }
         let mut out = Vec::new();
         for (p, to, copy) in points {
-            let uv = [0, 1].map(|i| (to[i] / size[i] + copy[i] - self.tile.from[i]) / self.tile.times[i]);
+            let uv = self.own(to, copy);
             out.extend(all.corners[p as usize].iter().map(|(face, _)| (*face, all.on[p as usize], uv)));
         }
         Ok(out)

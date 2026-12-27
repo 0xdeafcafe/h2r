@@ -43,9 +43,21 @@ impl<'a> Hold<'a> {
         }
     }
 
-    /// It can be moved: points that lie on one line can too.
+    /// It can be moved: points that lie on one line can too, and none that
+    /// is pinned.
     pub(super) fn moves(self) -> bool {
-        matches!(self, Self::Loose(_)) || self.has_room()
+        match self {
+            Self::Pieces(held) => held.has_room(),
+            Self::Loose(loose) => !loose.fixed,
+        }
+    }
+
+    /// Why it stays where it is.
+    pub(super) fn stays(self) -> Option<&'static str> {
+        (!self.moves()).then_some(match self {
+            Self::Pieces(_) => "It has no place on the picture yet. Lay it flat first",
+            Self::Loose(_) => "It is all pinned, so it stays where it is. Unpin it first",
+        })
     }
 
     /// It is more than one place, so a turn or a size changes it.
@@ -332,12 +344,14 @@ mod tests {
     #[test]
     fn a_face_stretches_after_the_points_that_go() {
         let corners = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0]];
-        let one = Loose { points: vec![0], faces: vec![(corners, [false, true, false])], ends: [[10.0, 0.0]; 2] };
+        let one = Loose { points: vec![0], faces: vec![(corners, [false, true, false])], ends: [[10.0, 0.0]; 2], fixed: false };
         let hold = Hold::Loose(&one);
         assert!(hold.moves() && !hold.has_room() && !hold.spreads(), "a point is moved, and not turned");
         let now = hold.moved(&[], &Map::shift([4.0, -2.0]));
         assert_eq!(now.faces, [[[0.0, 0.0], [14.0, -2.0], [10.0, 10.0]]]);
         assert_eq!((now.dots.as_slice(), now.handles.len()), (&[[14.0, -2.0]][..], 0));
+        let pinned = Loose { fixed: true, ..one.clone() };
+        assert!(!Hold::Loose(&pinned).moves() && Hold::Loose(&pinned).stays().is_some());
         let line = Loose { ends: [[0.0, 0.0], [10.0, 0.0]], ..one };
         assert!(Hold::Loose(&line).spreads() && !Hold::Loose(&line).has_room(), "an edge that is level can be turned");
     }

@@ -80,6 +80,8 @@ pub(crate) mod wrap_edit;
 mod wrap_far;
 #[cfg(feature = "native")]
 pub(crate) mod wrap_paint;
+#[cfg(feature = "native")]
+mod wrap_pins;
 
 /// The groups the Model tab is a view of.
 pub const GROUPS: [FourCC; 5] = [

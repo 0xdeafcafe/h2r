@@ -10,6 +10,7 @@ use super::super::side::Side;
 use super::hand::Hold;
 use super::{Lay, ONE_POINT, What, Wrong, repeats, sheet_of};
 use crate::app::frame::plural;
+use crate::app::model_view::laid::points::project::Seen;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
 use crate::app::model_view::wrap_edit::{NO_EDGE, WrapOp};
 use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
@@ -30,6 +31,8 @@ use crate::ui::shell::Cx;
 const APART: f32 = 6.0;
 /// The rows of cards that show until all of them are asked for.
 const ROWS: usize = 3;
+const PIN: &str = "What is picked stays where it lies: a move goes without it, and Lay flat brings the rest to it. It is known while the level is open";
+const UNPIN: &str = "It can be moved again";
 const PACK: &str = "Puts every piece on the picture beside the others. Those that share a place still do";
 /// What becomes of the paint, as the switch has it.
 const PAINT: [(&str, &str); 2] = [
@@ -163,7 +166,8 @@ impl Lay {
         let others = self.also.as_ref().and_then(|(_, a)| a.many()).filter(|_| self.paint != Paint::Stays);
         let pack = format!("{PACK}{}", others.map_or_else(String::new, |many| format!(". Its pictures are painted anew, and {many} wear them too")));
         let even = if self.plan.is_some() { "Keep it" } else { "Even out" };
-        let (Some(held), Some(shows)) = (Hold::of(&self.loose, &self.held), &self.shows) else {
+        let shows = self.shows.as_ref();
+        let (Some(held), Some(shows)) = (Hold::of(&self.loose, &self.held), shows) else {
             // With nothing picked they are all moved at once.
             if !bands.band(ui, "lay-place", "Place", "every piece", true) {
                 return;
@@ -174,18 +178,28 @@ impl Lay {
             let packs = Button::new("lay-pack", "Pack", &pack).key(Bound::Own("P")).off(off).show(ui);
             ui.same_line_with_spacing(0.0, space::WORD);
             let evens = Button::new("lay-even", even, "Makes every piece as sharp as the others, and packs them again. The new places show as outlines first").key(Bound::Own("E")).off(off).show(ui);
+            let mut unpins = false;
+            if shows.is_some_and(|s| !s.laid.pins.is_empty()) {
+                ui.same_line_with_spacing(0.0, space::WORD);
+                unpins = Button::new("lay-pin", "Unpin all", "Every pinned point can be moved again").key(Bound::Own("Shift+P")).off(off).show(ui);
+            }
             end_at(ui, [x, y + 2.0 * space::ICON + size::BUTTON]);
-            if packs || evens {
-                self.change(cx, if packs { WrapOp::Pack } else { WrapOp::Even });
+            if packs || evens || unpins {
+                self.change(cx, if packs { WrapOp::Pack } else if evens { WrapOp::Even } else { WrapOp::Pin });
             }
             return;
         };
-        let what = self.loose.as_ref().map_or_else(String::new, |_| shows.several.words());
+        let what = match (&self.loose, self.picked) {
+            (Some(_), Some(What::Several(_))) => shows.several.words(),
+            (Some(_), _) => "round its pins".to_owned(),
+            _ => String::new(),
+        };
         if !bands.band(ui, "lay-place", "Place", &what, true) {
             return;
         }
         let off = self.off.as_deref();
-        let one = off.or((!held.spreads()).then_some(ONE_POINT));
+        let still = off.or(held.stays().filter(|_| self.loose.is_some()));
+        let one = still.or((!held.spreads()).then_some(ONE_POINT));
         let ends = held.ends();
         let size = shows.laid.size.map(|v| v.max(1) as f32);
         let mut asked = None;
@@ -194,8 +208,8 @@ impl Lay {
             (1, "lay-down", "Down", "Where its top is, 0 to 1 from the picture's own"),
         ] {
             let (tip, now) = (Tip::new(name, does), ends[0][i] / size[i]);
-            property(ui, &format!("{id}-row"), tip, "", off, |w| {
-                if let Some(to) = self.draft.number(ui, id, tip, now, w, |n| n.step(0.001, 3).off(off)) {
+            property(ui, &format!("{id}-row"), tip, "", still, |w| {
+                if let Some(to) = self.draft.number(ui, id, tip, now, w, |n| n.step(0.001, 3).off(still)) {
                     let mut by = [0.0; 2];
                     by[i] = (to - now) * size[i];
                     asked = Some(WrapOp::Move(by));
@@ -213,7 +227,8 @@ impl Lay {
             asked = to.map(|v| WrapOp::Size([v; 2])).or(asked);
         });
         let seam = off.or(self.edges().is_empty().then_some(NO_EDGE));
-        let rows: [&[(&str, &str, &str, Option<&str>, WrapOp)]; 3] = [
+        let (pin, pins) = if self.all_pinned() { ("Unpin", UNPIN) } else { ("Pin", PIN) };
+        let rows: [&[(&str, &str, &str, Option<&str>, WrapOp)]; 5] = [
             &[
                 ("lay-mirror", "Mirror", "Turns the whole piece over, left to right", None, WrapOp::Mirror),
                 ("lay-straighten", "Straighten", "The least turn of the whole piece that lines the edge that is picked up with the picture, or else its longest side", None, WrapOp::Straighten),
@@ -224,9 +239,15 @@ impl Lay {
                 ("lay-even", even, "Makes what is picked as sharp as usual here, or every piece when nothing is, and packs them all again. The new places show as outlines first", Some("E"), WrapOp::Even),
             ],
             &[
+                ("lay-ahead", "From ahead", "Lays the picked faces out as one, as they are seen from where they look to", None, WrapOp::Lay(Seen::Ahead)),
+                ("lay-sides", "From six sides", "Lays each of the picked faces out from the side it looks to", None, WrapOp::Lay(Seen::Sides)),
+                ("lay-round", "Round it", "Lays the picked faces out as a label goes round a tin, cut open once", None, WrapOp::Lay(Seen::Round)),
+            ],
+            &[
                 ("lay-cut", "Cut here", "Cuts the piece along the edges that are picked, or round the faces. Nothing moves yet: what is cut off is a piece of its own", Some("C"), WrapOp::Cut),
                 ("lay-join", "Join", "Lays the smaller piece along the larger where they are one edge of the model, with its paint. The edge it goes to is lit, dashed", Some("Shift+C"), WrapOp::Join),
             ],
+            &[("lay-pin", pin, pins, Some("Shift+P"), WrapOp::Pin)],
         ];
         for row in rows {
             let [x, y] = ui.cursor_screen_pos();
@@ -245,7 +266,11 @@ impl Lay {
         }
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::ICON]);
-        words_in(ui, if self.loose.is_some() { "It moves on every picture of the material, and the faces round it stretch after it." } else { "It moves on every picture of the material." });
+        words_in(ui, match &self.loose {
+            Some(l) if l.fixed => "It is all pinned, so it stays where it is.",
+            Some(_) => "It moves on every picture of the material, and the faces round it stretch after it.",
+            None => "It moves on every picture of the material.",
+        });
         if let Some(op) = asked {
             self.change(cx, op);
         }
