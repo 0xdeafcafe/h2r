@@ -212,7 +212,7 @@ pub(in crate::ui) struct Picture {
     /// Its changes, its links and its history, as every tag has them.
     beside: tag::side::Panes,
     /// A name that is being typed.
-    named: Option<String>,
+    named: Option<crate::ui::kit::rename::Draft<(Doc, String)>>,
     ready: Option<(usize, Front)>,
 }
 

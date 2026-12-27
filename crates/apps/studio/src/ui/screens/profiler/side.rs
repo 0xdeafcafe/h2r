@@ -196,15 +196,11 @@ impl Side {
         let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
-        let finished = draft.show(ui, TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE));
+        let field = TextField::new("recording-name", Tip::new("Name", "Return keeps it").key(Bound::Own("Return")), "Name", w - 2.0 * space::EDGE);
+        let finished = draft.show_checked(ui, field, |name| cx.app.profiler.files.rename(&e.id, name));
         touch::end_at(ui, [x, y + size::ROW]);
-        if let Some(name) = finished {
+        if finished.is_some() {
             self.rename = None;
-            if let Some(name) = name
-                && let Err(why) = cx.app.profiler.files.rename(&e.id, &name)
-            {
-                cx.app.info(why);
-            }
         }
         true
     }

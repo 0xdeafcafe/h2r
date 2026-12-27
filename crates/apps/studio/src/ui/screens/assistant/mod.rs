@@ -256,11 +256,9 @@ impl Assistant {
             ui.set_cursor_screen_pos([x + space::EDGE, y]);
             let tip = Tip::new("Name", "What the conversation is called in the list. Return keeps it");
             let field = TextField::new("assistant-name", tip, "Name", ui.content_region_avail()[0] - 2.0 * space::EDGE);
-            if let Some(name) = draft.show(ui, field) {
+            if draft.show_checked(ui, field, |name| cx.app.assistant_rename(id, name)).is_some() {
                 self.renames = None;
-                if let Some(name) = name {
-                    self.wrong = cx.app.assistant_rename(id, &name).err().unwrap_or_default();
-                }
+                self.wrong.clear();
             }
             return;
         }

@@ -359,11 +359,26 @@ fn naming(ui: &Ui, key: &str, width: f32, done: impl FnOnce(String)) -> bool {
     let id = format!("colour-name-{key}");
     let field = TextField::new(&id, tip, "Name", width);
     match draft.show(ui, field) {
-        Some(Some(name)) => done(name),
+        Some(Some(name)) => {
+            NAMING.with_borrow_mut(|n| *n = Some(draft));
+            done(name);
+        }
         Some(None) => {}
         None => NAMING.with_borrow_mut(|n| *n = Some(draft)),
     }
     true
+}
+
+/// Return the app's answer to the field that sent the rename.
+pub(crate) fn rename_answer(key: &str, answer: Result<(), String>) {
+    NAMING.with_borrow_mut(|n| {
+        if let Some(mut draft) = n.take_if(|draft| draft.of == key)
+            && let Err(why) = answer
+        {
+            draft.refuse(why);
+            *n = Some(draft);
+        }
+    });
 }
 
 fn rename(key: &str, name: &str) {

@@ -100,11 +100,12 @@ struct Change {
     to: String,
     /// What that does, and what it was worked out from.
     plan: Option<((u64, u64, String), Result<Plan, String>)>,
+    problem: Option<String>,
 }
 
 impl Change {
     fn new(from: Vec<String>, to: String) -> Self {
-        Self { from, to, plan: None }
+        Self { from, to, plan: None, problem: None }
     }
 }
 
@@ -546,10 +547,9 @@ fn new_name(ui: &Ui, app: &mut App, list: &mut List) {
     }
 }
 
-/// What giving the names `from` the name `to` does. One the level has takes
-/// the fields of them all.
+/// Work out a rename to a new name, or a merge of several names.
 fn plan(doc: &TagDoc, from: &[String], to: &str) -> Result<Plan, String> {
-    let merge = doc.string_id(to).is_some();
+    let merge = from.len() > 1 && doc.string_id(to).is_some();
     let from: Vec<String> = if from.len() > 1 { from.iter().filter(|name| *name != to).cloned().collect() } else { from.to_vec() };
     names::plan(doc, &from, to, merge, &Only::default())
 }
@@ -598,7 +598,11 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
         }
         let was = ask.from.join(", ");
         let does_it = if many { "What every field that uses one of them says instead" } else { "What every field that says the old name says instead" };
-        TextField::new("string-ids-to", Tip::new("New name", does_it).note(&was), "New name", w).show(ui, &mut ask.to);
+        let [left, top] = ui.cursor_screen_pos();
+        let name_w = w * 0.6;
+        if TextField::new("string-ids-to", Tip::new("New name", does_it).note(&was), "New name", name_w).show(ui, &mut ask.to) {
+            ask.problem = None;
+        }
         let finished = super::kit::rename::finish(ui, false);
         if finished == Some(false) {
             return true;
@@ -618,6 +622,17 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
         }
         let made = ask.plan.as_ref().map(|(_, made)| made);
         let same = !many && typed == ask.from[0];
+        let problem = if typed.is_empty() {
+            Some("Enter a name")
+        } else if same {
+            None
+        } else {
+            ask.problem.as_deref().or_else(|| made.and_then(|m| m.as_ref().err()).map(String::as_str))
+        };
+        if let Some(why) = problem {
+            let x = left + name_w + space::WORD;
+            super::kit::rename::reason(ui, [x, top], left + w - x, why);
+        }
         let mut off = None;
         match made {
             None => {
@@ -636,10 +651,7 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
                 let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
                 changed(ui, doc, plan, room);
             }
-            Some(Err(why)) if !same && !typed.is_empty() => {
-                feedback::message(ui, Level::Error, why, w);
-                off = Some("The level cannot take that name");
-            }
+            Some(Err(_)) if !same && !typed.is_empty() => off = problem,
             _ => {
                 off = Some("Type another name first");
                 let room = [w, (ui.content_region_avail()[1] - UNDER).max(size::ROW)];
@@ -654,7 +666,10 @@ fn rename(ui: &Ui, app: &mut App, uses: &Kept, ask: &mut Change, named: &mut Opt
                     app.info(format!("{was} is {} in {}", plan.to, plural(done.fields, "field", "fields")));
                     *named = Some(plan.to.clone());
                 }
-                Err(why) => app.error(why),
+                Err(why) => {
+                    ask.problem = Some(why);
+                    return false;
+                }
             }
         }
         foot.is_some()

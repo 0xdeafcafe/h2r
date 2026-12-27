@@ -87,8 +87,9 @@ In Studio, a field's open icon opens **String IDs** (`ui/string_ids.rs`):
 | **Use** *name*, Return, a double click | Sets the field the window was opened from |
 
 **Rename it everywhere** on a name's right click in a tag's form opens the
-rename alone. It lists the fields that change and what would break first, and
-merges when the name typed is one the map has.
+rename alone. It lists the fields that change and what would break. A blank
+name or one the map already has leaves the typed words beside the reason.
+**Merge…** in the list joins several names.
 
 The index of uses (`TagDoc::string_uses`) reads every string ID field of
 every tag with data in the map, nested lists included. It is kept until a

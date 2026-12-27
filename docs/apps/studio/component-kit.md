@@ -400,7 +400,7 @@ and shows while Option is held. An empty state's button takes one through
 | Tag reference | The path opens the picker; the open icon opens the tag | Out of it carries the tag; onto it sets it. One that cannot be changed is its icon, its path and the open icon, with no box | Return opens the picker, ⌘Return opens the tag, Delete clears |
 | Number field | Types a value | Left and right changes it, Shift finer, Option coarser; the fill shows where it sits in its range | Arrows step, Return keeps, Escape puts back. For several things that do not agree it says **differ**, and any number typed is a change |
 | List of entries | A row selects; Shift and Command add rows | The dots reorder, with a line where they land; onto another list copies | ⌘C, ⌘V, ⌘D, Insert, Delete, ⌥ with arrows moves |
-| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes, one with a `Shown` in it or `Property::fixed`, has no mark | Return edits |
+| Property row | On the name selects the row | The changed mark onto another row copies the value. A row nothing changes, one with a `Shown` in it or `Property::fixed`, has no mark | Return edits. F2 edits an editable name |
 | Value that is only shown (`field::Shown`, `bar::said` on a bar) | Nothing: it is dim words with no box, and its tooltip says why nothing changes it | | |
 | How near a count is to its most (`field::Limit`) | Nothing: a bar behind the number and the most at its right, gold at nine in ten, red when full | | |
 | What a thing has of a list (`button::has`) | Nothing: a tick and a name, dim with no tick, and no box round it | | |
