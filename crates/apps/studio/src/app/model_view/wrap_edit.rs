@@ -349,7 +349,7 @@ mod tests {
         let vertex = |n: usize| ModelVertex { position: e.positions[n], uv: e.corners[n].uv, ..ModelVertex::default() };
         let draws = vec![ModelDraw { material: e.materials[0], first_index: 0, index_count: e.triangles.len() as u32 * 3 }];
         let model = Model { vertices: (0..e.positions.len()).map(vertex).collect(), indices: e.triangles.iter().flatten().copied().collect(), draws, ..Model::default() };
-        Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: Vec::new(), picked: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
+        Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: Vec::new(), picked: Vec::new(), left_off: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
     }
 
     fn hand(mesh: Mesh) -> (Names, Laid, MeshTarget, Mesh) {
