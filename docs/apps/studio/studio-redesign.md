@@ -734,7 +734,7 @@ maps = "multiplayer"
 |---|---|---|---|
 | `tag` | `<path>.<group>.yaml`: `like:` a disc tag or the group's defaults, then fields by name ([tag-workspace.md](../../tools/workspace/tag-workspace.md), "Authoring and importing"); with `replaces = "<asset hash>"`, the asset at `tag` overridden whole (built for `tag` items; the `model`, `bitmap`, `sound` and `animation` builders refuse `replaces` by name) | a new tag, or an asset overridden | sim |
 | `edits` | an edit file: `set` and `block` lines on tags that exist; a line's `from` names the value it replaces | changed fields | sim |
-| `model` | our primitive YAML (`content/pogo/models/*.yaml`'s form) or glTF | `bitm`, `shad`, `mode`, `phmo`, `hlmt` (built: the primitive YAML, with the atlas it names) | sim |
+| `model` | our primitive YAML (`content/pogo/models/*.yaml`'s form), with the atlas it names, or a `.glb` ([structure-import.md](structure-import.md#a-model-of-its-own)) | `bitm`, `shad`, `mode`, `phmo`, `hlmt`, and `coll` for a `.glb` (built) | sim |
 | `bitmap` | PNG | `bitm` | client |
 | `tag-delta` | a BPS patch from an asset's image to the changed asset's ([asset-store.md](../../tools/workspace/asset-store.md), "Mods and packages"); `tag` is the asset's path, the group the source's second extension (`a.jpt!.bps`), `was` the asset hash of its base (optional) | the patched asset | sim |
 | `animation` | `.anim.yaml` with the graph, skeleton, key tracks and replace or add operation | animation records and streams in a `jmad` | sim |

@@ -16538,6 +16538,7 @@ dependencies = [
  "shader-edit",
  "sky-light",
  "sound-edit",
+ "structure-import",
  "tag-defs-data",
  "tag-repo-build",
  "tag-writers",
