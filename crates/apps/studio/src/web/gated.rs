@@ -14,12 +14,6 @@ pub struct Gated {
     pub instead: &'static str,
 }
 
-/// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 1] = ["Modeling"];
-
-/// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "The Modeling tool";
-
 /// Every part the web build leaves out. The order is the pane's.
 pub const GATED: &[Gated] = &[
     Gated {
@@ -58,9 +52,9 @@ pub const GATED: &[Gated] = &[
         instead: "the World shows them. Any other level takes clouds of its own, and Build in the Skybox makes the level with them",
     },
     Gated {
-        name: "Painting a texture on the level, and a part's own tool panel",
-        why: "the page draws the level with the disc's pictures, so paint on it would not show, and the panel is h2studio's older one",
-        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
+        name: "Painting a texture on the level",
+        why: "the page draws the level with the disc's pictures, so paint on it would not show",
+        instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one, and puts any of the level's materials on a face",
     },
     Gated {
         name: "Painting with things, and new ground in a level of the disc",
@@ -76,11 +70,6 @@ pub const GATED: &[Gated] = &[
         name: "A HUD beside the game's own picture of it",
         why: "both the picture and the state are taken from a game that h2studio is paired with",
         instead: "the HUD page draws it at any state you set, and Before shows it without the edits",
-    },
-    Gated {
-        name: TOOLS_ROW,
-        why: "its page is not built for the browser yet",
-        instead: "their tags open from the Library",
     },
     Gated {
         name: "Playlists read from Live and published",

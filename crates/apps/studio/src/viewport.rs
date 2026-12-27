@@ -90,7 +90,6 @@ pub(crate) mod readiness;
 #[cfg(feature = "native")]
 mod round_marks;
 pub(crate) mod scatter;
-#[cfg(feature = "native")]
 pub(crate) mod sculpt;
 mod sky_tool;
 #[cfg(feature = "native")]

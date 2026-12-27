@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, decals, Forge. The cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: paint, decals, Forge. Block-out, the sculpt brush, the cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
@@ -137,7 +137,7 @@ What each waits for:
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
 | World: a block-out's plan, its cards of the visual bible, and Play here | the generator's process, the bible's files and a running game. Block-out itself is [the native mode](../studio/blockout.md#in-the-browser) |
 | World: a structure of the game stood in the level, and a building moved by hand | the pack that `h2 structures pack` cuts, and `app::standing`, which follows it. The Building tool stands a building in [a map made here](web-editor.md#a-map-made-here), and takes it out |
-| Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake ([Limits](web-editor.md#limits)) |
+| Geometry: painting a texture, "In the game", new light | the Picture editor's documents, a running game, and a bake ([Limits](web-editor.md#limits)) |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: its build into a level of the disc | only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
@@ -162,7 +162,7 @@ What each waits for:
 | Step | Native | Browser |
 |---|---|---|
 | the level's parts, a part's mesh, the whole surface | a thread of its own (`app/side_reads.rs`) | `App::poll_reads` tries each read once a frame until its bytes are here ([web-editor.md](web-editor.md#bytes-read-on-demand)), and then the action that needed it runs again (`app/browser/side_reads.rs`). A long one is read a batch a frame, 48 parts of the level or 24 meshes (`Part` there), and the pane says how far it is |
-| how much opens | the whole level | up to 200,000 faces together (`WHOLE_FACES` in `app/browser/geometry.rs`, some 650 bytes a face). Of a larger level one part opens at a time |
+| how much opens | the whole level | up to 200,000 faces together (`WHOLE_FACES` in `app/browser/geometry.rs`, some 650 bytes a face). Of a larger level one part opens at a time, with the cells of the others (`ui/areas/cells.rs`) and its own tools (`ui/modeling.rs`, drawn by `ui/browser/part_tools.rs`) |
 | the picture | the game's renderer | the level's triangles, without those of a part that has edits, and that part's mesh in their place (`viewport/edited_surface.rs`) |
 | Save | a `map-patch` item in the open package, or the map itself | the worker makes the patch, the page keeps it in the package saves go to, and the level opens with it the next time ([web-editor.md](web-editor.md#saving)) |
 

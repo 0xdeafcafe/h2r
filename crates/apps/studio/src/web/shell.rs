@@ -965,9 +965,6 @@ impl WebStudio {
             if theme::menu_item(ui, "UI Screens", None, false, self.editor.screens_off()) {
                 self.editor.show_screens();
             }
-            for tool in gated::TOOLS {
-                gated_item(ui, tool, gated::TOOLS_ROW);
-            }
             ui.separator();
             gated_item(ui, "Play", "Play and pair");
             gated_item(ui, "Console", "Console");

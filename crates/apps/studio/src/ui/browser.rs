@@ -21,6 +21,11 @@ use crate::viewport::modal::{Axis, Kind};
 use crate::viewport::{Gpu, ViewportView};
 use screens::world::arrange;
 
+/// The cells of a level's parts.
+mod areas {
+    mod cells;
+    pub(super) use cells::picker;
+}
 pub mod kit;
 /// New from this.
 mod bring;
@@ -31,8 +36,12 @@ mod guide;
 pub(crate) mod interact;
 pub mod library;
 pub mod map_list;
+/// The tools of one part of a level, or of a mesh.
+mod modeling;
 mod new_map_dialog;
 mod package_dialogs;
+#[path = "browser/part_tools.rs"]
+mod part_tools;
 #[path = "browser/pose.rs"]
 mod pose;
 /// How a level's rows are named, found and picked.
@@ -56,11 +65,8 @@ mod tag_explorer;
 pub mod tag_tree;
 pub mod tags;
 pub mod toast;
-/// The picture of a material, of the native build's UV layout.
-pub(crate) mod uv {
-    mod picture;
-    pub(in crate::ui) use picture::picture;
-}
+/// Where the faces picked take their part of the picture from.
+pub(crate) mod uv;
 
 /// What the kit and the viewport use of the native controls.
 pub mod controls;
@@ -77,6 +83,8 @@ pub(crate) struct Studio {
     /// The level's picture. The native build's is the game's.
     pub(crate) picture: EditPicture,
     map_list: map_list::MapListUi,
+    /// The tools of the part of a level opened by itself.
+    modeling: modeling::ModelingPanel,
     /// The Library pane's search, its folders and the tag picked.
     library: library::LibraryUi,
     shell: shell::Shell,
@@ -106,6 +114,7 @@ impl Studio {
             viewport: ViewportView::new(),
             picture: EditPicture::default(),
             map_list: Default::default(),
+            modeling: Default::default(),
             library: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),

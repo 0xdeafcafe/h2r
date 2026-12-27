@@ -14,7 +14,7 @@ use super::tools::{Pointer, Press};
 use super::world_marks::Marks;
 use super::{
     GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool, cinematics, creatures, daylight, encounters, event_tool,
-    fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sky_tool, terrain_tool, water_tool,
+    fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool, picture_marks, pool_tool, sculpt, sky_tool, terrain_tool, water_tool,
 };
 
 /// What the tools keep between frames.
@@ -22,6 +22,8 @@ use super::{
 pub(crate) struct ToolView {
     /// The whole BSP's pointer, keys and overlay (viewport/bsp_whole.rs).
     pub(crate) whole: bsp_whole::WholeInput,
+    /// The sculpt brush over the part opened by itself.
+    sculpt: sculpt::SculptBrush,
     /// Edit mode's pointer, hover and gizmo drag.
     pub(super) mesh: mesh_tool::MeshInput,
     daylight: daylight::Daylight,
@@ -113,6 +115,8 @@ impl ViewportView {
         let Over { camera, origin, size, by_game } = *over;
         // The people of a cinematic, under every handle.
         self.ghosts(ui, &*stage, gpu, over, free);
+        // The sculpt brush, while it is on (viewport/sculpt.rs).
+        let (over_brush, using_brush) = self.tools.sculpt.run(ui, stage, origin, size, camera);
         // The whole BSP: its selection gestures, drags and paint
         // (viewport/bsp_whole.rs).
         let (over_whole, using_whole) = self.tools.whole.run(ui, stage, origin, size, camera, free);
@@ -140,7 +144,7 @@ impl ViewportView {
         // The time-of-day bar along the foot and the sun's handle in the sky.
         let (over_day, using_day) =
             if self.tools.no_daylight { (false, false) } else { self.tools.daylight.run(ui, stage, origin, size, camera) };
-        (over_whole || over_day, using_whole || using_day)
+        (over_brush || over_whole || over_day, using_brush || using_whole || using_day)
     }
 
     pub(super) fn hover_rest(
