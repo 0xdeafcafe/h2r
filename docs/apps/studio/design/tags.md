@@ -206,7 +206,9 @@ saved edits, packages and exports keep their own materials.
   brighter. Marks depend on the game reporting a contact and following
   the wheel. A stopped wheel gives no continuous contact effect.
 * The player's body and first-person arms use private render models.
-  Thin highlights pick out texture boundaries and seams on dark plates.
+  Thin highlights pick out texture boundaries on dark plates. Where the
+  model's sections are readable, `play/try_it/effects/armour/edges.rs`
+  traces their UV seams and sharp folds into the same pictures.
   The visor has a soft reflection. The vehicle and weapon keep their
   materials, even if they share a shader with the player. A damage trial
   of the player's own biped keeps that biped's original body. Use the

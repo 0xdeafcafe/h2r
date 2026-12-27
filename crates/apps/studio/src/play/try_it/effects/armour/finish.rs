@@ -1,6 +1,6 @@
 //! A dark ceramic finish in the model's own UV space. Keep the bright
-//! side of strong texture boundaries, with short inset seams on broad
-//! plain areas. No light source, halo texture or postprocessing.
+//! side of strong texture boundaries. The mesh supplies the plate edges.
+//! No light source, halo texture or postprocessing.
 
 use content_kit::stage::map::child;
 use content_kit::stage::texture::Image;
@@ -9,6 +9,8 @@ use tags::repo::{TagKey, TagSource, Tree};
 
 use super::{BITM, reference};
 use crate::app::pose_background::Background;
+
+pub(super) const SIDE: usize = 512;
 
 pub(super) fn paint(src: &mut dyn TagSource, shader: &Tree, key: &TagKey) -> Image {
     // shad.parameters[0].base_map. Some materials have only a cube or
@@ -48,7 +50,6 @@ fn glass() -> Image {
 fn plates(source: Option<&Picture>) -> Image {
     // Bound the DXT work per material. Sample at texel centres, so the
     // normalised UVs still address the same places on a non-square atlas.
-    const SIDE: usize = 512;
     let mut grey = vec![64u8; SIDE * SIDE];
     if let Some(pic) = source.filter(|p| p.width > 0 && p.height > 0) {
         let sample = |i: usize, n: u32| (2 * i + 1) * n as usize / (2 * SIDE);
@@ -70,28 +71,11 @@ fn plates(source: Option<&Picture>) -> Image {
                 .min(grey[y.saturating_sub(1) * SIDE + x])
                 .min(grey[(y + 1).min(SIDE - 1) * SIDE + x]);
             let edge = grey[i].saturating_sub(low).saturating_sub(22);
-            let line = (f32::from(edge) * 1.6).min(124.0).max(seam(x, y));
+            let line = (f32::from(edge) * 1.3).min(112.0);
             let dark = 6 + grey[i] / 24;
             let [r, g, b] = colour.map(|c| (line * c) as u8);
             image.set(x as u32, y as u32, [dark + r, dark + 3 + g, dark + 7 + b, 255]);
         }
     }
     image
-}
-
-/// Broken corners of staggered, chamfered plates. The long edges stop
-/// short of meeting, so large bare areas stay dark.
-fn seam(x: usize, y: usize) -> f32 {
-    let u = ((x + (y / 128 % 2) * 64) % 128).abs_diff(64);
-    let v = (y % 128).abs_diff(64);
-    let distance = u.max(v).max((u + v + 12) / 2);
-    if u.min(v) < 27 {
-        0.0
-    } else {
-        match distance {
-            56 => 104.0,
-            55 => 48.0,
-            _ => 0.0,
-        }
-    }
 }

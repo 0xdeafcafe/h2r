@@ -14,6 +14,7 @@ use tags::repo::{Body, LooseTag, Node, TagFormat, TagKey, TagSource, Tree, Value
 
 use super::Layer;
 
+mod edges;
 mod finish;
 #[cfg(test)]
 mod tests;
@@ -65,17 +66,24 @@ pub(super) fn install(
     }
     // A damage trial may place this exact biped as the target. Its live
     // writes address the original tag, so leave that tag alone.
-    if !matched || &player == subject {
-        return Ok(());
+    if matched && &player != subject {
+        let mut unit = read(layer, &player)?;
+        let model = reference_mut(&mut unit.nodes[0], MODEL, HLMT).context("The player has no model")?;
+        let mut object = read(layer, model)?;
+        let render = reference_mut(&mut object.nodes[0], RENDER, MODE).context("The player has no render model")?;
+        *render = dress(layer, render, "body", &mut shaders)?;
+        *model = private(layer, HLMT, "body")?;
+        layer.put(LooseTag { key: model.clone(), body: Body::Tree(object) });
+        layer.put(LooseTag { key: player, body: Body::Tree(unit) });
     }
-    let mut unit = read(layer, &player)?;
-    let model = reference_mut(&mut unit.nodes[0], MODEL, HLMT).context("The player has no model")?;
-    let mut object = read(layer, model)?;
-    let render = reference_mut(&mut object.nodes[0], RENDER, MODE).context("The player has no render model")?;
-    *render = dress(layer, render, "body", &mut shaders)?;
-    *model = private(layer, HLMT, "body")?;
-    layer.put(LooseTag { key: model.clone(), body: Body::Tree(object) });
-    layer.put(LooseTag { key: player, body: Body::Tree(unit) });
+    // Both models can use the same atlas. Compress it once with the
+    // edges of every part that uses it.
+    for (target, picture) in shaders.into_values() {
+        let bitmap = TagKey::new(BITM, target.path.clone());
+        ensure!(layer.read(&bitmap)?.is_none(), "The level already uses {bitmap}");
+        layer.bitmap(bitmap.clone(), &picture)?;
+        layer.put(shader(target, &bitmap, &picture)?);
+    }
     Ok(())
 }
 
@@ -125,15 +133,18 @@ fn dress(
     layer: &mut Layer<'_>,
     mode: &TagKey,
     name: &str,
-    shaders: &mut HashMap<TagKey, TagKey>,
+    shaders: &mut HashMap<TagKey, (TagKey, Image)>,
 ) -> Result<TagKey> {
-    let mut tree = read(layer, mode)?;
+    let tag = LooseTag { key: mode.clone(), body: Body::Tree(read(layer, mode)?) };
+    let edges = edges::of(layer, &tag);
+    let Body::Tree(mut tree) = tag.body else { unreachable!() };
     let Some(slots) = block(&mut tree, MATERIALS, 0x20)? else { return Ok(mode.clone()) };
     for i in 0..slots.count {
         // tags::model::material_shaders and native_first_person_load both
         // take material.shader. Leave old_shader and properties untouched.
         let Some(source) = reference_mut(slots, i * 0x20 + SHADER, SHAD) else { continue };
-        if let Some(copy) = shaders.get(source) {
+        if let Some((copy, picture)) = shaders.get_mut(source) {
+            edges.draw(i, picture);
             source.clone_from(copy);
             continue;
         }
@@ -145,11 +156,9 @@ fn dress(
         }
         let name = format!("panel_{}", shaders.len());
         let target = private(layer, SHAD, &name)?;
-        let bitmap = private(layer, BITM, &name)?;
-        let picture = finish::paint(layer, &original, source);
-        layer.bitmap(bitmap.clone(), &picture)?;
-        layer.put(shader(target.clone(), &bitmap, &picture)?);
-        shaders.insert(source.clone(), target.clone());
+        let mut picture = finish::paint(layer, &original, source);
+        edges.draw(i, &mut picture);
+        shaders.insert(source.clone(), (target.clone(), picture));
         *source = target;
     }
     let key = private(layer, MODE, name)?;
