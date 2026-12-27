@@ -4,7 +4,7 @@
 //! a package. A clip matched from another skeleton is kept the same way
 //! (`app::rig::matching`).
 //!
-//! The clip is one of the graph's drafts, so the Animation window opens it
+//! The clip is one of the graph's drafts, so the Clip screen opens it
 //! and its save is that window's ([`App::anim_save`]). The page writes the
 //! draft without an undo step ([`App::anim_put`]): Undo on the page stays
 //! the pose's. Saving under the same name writes the pose into the same
@@ -148,7 +148,7 @@ impl App {
             Some((doc, left)) => {
                 if self.anim_doc(doc).map_err(refusal)?.revision() != left {
                     return Err(CopyRefusal::Refused(format!(
-                        "{name} was edited in the Animation window since the page saved it: save under another name"
+                        "{name} was edited on the Clip screen since the page saved it: save under another name"
                     )));
                 }
                 Some(doc)

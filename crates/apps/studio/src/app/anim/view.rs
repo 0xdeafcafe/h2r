@@ -1,5 +1,5 @@
 //! What an animation view keeps on screen while the graph and its clips
-//! are edited under it. The Animation window draws from these answers, so
+//! are edited under it. The Clip screen draws from these answers, so
 //! any other view of a graph shows the same clip at the same frame.
 
 use anim_edit::AnimDoc;

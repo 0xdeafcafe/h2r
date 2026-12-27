@@ -41,6 +41,8 @@ pub enum Context {
     Sound,
     /// The Voice screen: its lines and its steps.
     Voice,
+    /// The Clip screen: a clip's bones and its timeline.
+    Clip,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -69,6 +71,7 @@ impl Context {
         Context::Cinematic,
         Context::Sound,
         Context::Voice,
+        Context::Clip,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -87,6 +90,7 @@ impl Context {
             | Context::Cinematic
             | Context::Sound
             | Context::Voice
+            | Context::Clip
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -129,6 +133,7 @@ impl Context {
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Voice => "voice",
+            Context::Clip => "clip",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -151,6 +156,7 @@ impl Context {
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Voice => "Voice",
+            Context::Clip => "Clip",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -604,6 +610,45 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("2"), X::Voice, "Show the steps that set it up"),
     panel(key("Delete"), X::Voice, "Remove the picked line"),
     panel(key("Escape"), X::Voice, "Stop the takes, or what plays"),
+    // The Clip screen (`ui::screens::clip`). The kit's timeline answers
+    // some of these while it has the keyboard, and the page the rest.
+    over(panel(key("Space"), X::Clip, "Play it here, or stop")),
+    panel(key("Home"), X::Clip, "To the start"),
+    panel(key("End"), X::Clip, "To the end"),
+    panel(key(","), X::Clip, "A frame back"),
+    panel(key("."), X::Clip, "A frame on"),
+    panel(key("J"), X::Clip, "The frame with a key before"),
+    panel(key("L"), X::Clip, "The frame with a key after"),
+    panel(key("I"), X::Clip, "The part that repeats starts here"),
+    panel(key("O"), X::Clip, "The part that repeats ends here"),
+    panel(key("K"), X::Clip, "Key what is picked here, or the whole body"),
+    panel(key("A"), X::Clip, "Key as I go, or not"),
+    panel(shift("K"), X::Clip, "What the game does at this frame"),
+    panel(key("Q"), X::Clip, "Pick bones and change nothing"),
+    panel(key("E"), X::Clip, "Turn the bone picked"),
+    panel(key("W"), X::Clip, "Move the bone picked"),
+    panel(key("R"), X::Clip, "Size the bone picked"),
+    panel(key("G"), X::Clip, "Move a hand or a foot with its limb, or alone"),
+    panel(key("H"), X::Clip, "Show his bones, or not"),
+    panel(key("M"), X::Clip, "Mirror what is picked, or the whole clip"),
+    panel(cmd("C"), X::Clip, "Copy the keys picked, or those here"),
+    panel(cmd("V"), X::Clip, "Put the copied keys here"),
+    panel(shift_cmd("V"), X::Clip, "Put the copied keys on the other side"),
+    panel(cmd("D"), X::Clip, "Duplicate what is picked"),
+    panel(key("Delete"), X::Clip, "Delete what is picked"),
+    panel(cmd("Down"), X::Clip, "His bones"),
+    panel(cmd("Up"), X::Clip, "His clips"),
+    panel(key("1"), X::Clip, "Seen from the front"),
+    panel(key("2"), X::Clip, "Seen from the side"),
+    panel(key("3"), X::Clip, "Seen from between the two"),
+    panel(key("4"), X::Clip, "Seen from the back"),
+    panel(key("0"), X::Clip, "Seen as it was at first"),
+    panel(key("F"), X::Clip, "Show what is picked, or all of it"),
+    panel(key("Up"), X::Clip, "The bone it hangs from, or the picked keys higher"),
+    panel(key("Down"), X::Clip, "A bone that hangs from it, or the picked keys lower"),
+    panel(key("Left"), X::Clip, "The bone beside it, or the picked keys earlier"),
+    panel(key("Right"), X::Clip, "The bone on its other side, or the picked keys later"),
+    panel(key("Escape"), X::Clip, "Let go of the keys picked, then the bones"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

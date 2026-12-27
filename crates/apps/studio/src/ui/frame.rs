@@ -1047,10 +1047,6 @@ impl Studio {
                 let window = pinned(ui.window("Pixels###bench-pixels"), r, WindowFlags::empty());
                 window.build(|| super::pixels::draw(ui, app, gpu, &mut self.pixels, &tag));
             }
-            (Address::Tag { .. }, "primary") if t == NodeType::ANIMATION => {
-                next(r);
-                super::anim::window(ui, app, gpu, &mut self.anim);
-            }
             // A HUD of a package. The game's and the menus are `ui::screens::hud`'s.
             (Address::Other { kind, .. }, "primary") if kind == "hud" => self.stage_lens(ui, app, gpu, &l.address, r),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),

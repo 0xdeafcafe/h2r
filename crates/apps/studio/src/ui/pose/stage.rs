@@ -51,9 +51,29 @@ impl PoseUi {
             crate::perf::keep_drawing("pose-camera");
         }
         let shown = *shown;
-        let camera = shown.camera(model, size);
+        let (texture, camera) = self.drawn_as(app, gpu, c, model, key, shown, size)?;
+        Ok(Shot { texture, camera, face })
+    }
+
+    /// `c` as `model` stands, `size` texels big and seen by `view`: the Clip
+    /// screen's picture, in the light and before the background the Rig
+    /// screen has. `pose` is another number for every pose asked for.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::ui) fn stand(
+        &mut self, app: &mut App, gpu: &mut Gpu<'_>, c: &pose::Character, model: &crate::app::anim::PoseModel, pose: u64, view: View, size: [u32; 2],
+    ) -> Result<(TextureId, Camera), [String; 2]> {
+        // No document has this number.
+        let key = PictureKey { doc: u64::MAX, object: c.object, revision: pose, weight: 0 };
+        self.drawn_as(app, gpu, c, model, key, view, size)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn drawn_as(
+        &mut self, app: &mut App, gpu: &mut Gpu<'_>, c: &pose::Character, model: &crate::app::anim::PoseModel, key: PictureKey, view: View, size: [u32; 2],
+    ) -> Result<(TextureId, Camera), [String; 2]> {
+        let camera = view.camera(model, size);
         let (light, background) = app.stage_lit(app.pose.light.rig, app.pose.background);
-        let drawn = Drawn { key, view: shown, size, background, sky: 0, level: 0, light, lit: app.lit(), game: true };
+        let drawn = Drawn { key, view, size, background, sky: 0, level: 0, light, lit: app.lit(), game: true };
         let id = match game_picture(app, gpu, self, c, model, &camera, drawn) {
             Some(id) => id,
             // The preview stands in; the renderer's chip says why.
@@ -62,7 +82,7 @@ impl PoseUi {
         if app.pose.shown != self.notice {
             app.pose.shown = self.notice.clone();
         }
-        Ok(Shot { texture: id.texture_id(), camera, face })
+        Ok((id.texture_id(), camera))
     }
 
     fn preview(&mut self, app: &App, gpu: &mut Gpu<'_>, model: &crate::app::anim::PoseModel, camera: &Camera, drawn: Drawn) -> Result<ExternalTextureId, [String; 2]> {

@@ -1,6 +1,6 @@
 //! Rig and pose authoring on an open animation document: the skeleton
 //! searched as a tree, a pose keyed at a frame, and key edits over a frame
-//! range. The Animation window's skeleton list, Key pose and range tools
+//! range. The Clip screen's skeleton list, Key pose and range tools
 //! run the same `app::anim` functions (docs/apps/studio/animation-editor.md).
 
 use serde_json::{Value, json};
