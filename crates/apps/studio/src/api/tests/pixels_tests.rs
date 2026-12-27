@@ -639,6 +639,7 @@ fn with_directions(app: &mut App) {
 #[test]
 fn bumps_kept_as_numbers_are_painted_as_directions() {
     const BUMPS: &str = r"levels\test\bitmaps\floor_lightmap";
+    const FLOOR: &str = r"levels\test\bitmaps\floor";
     let t = Temp::new("pixels-bumps");
     let mut api = Api::new();
     let open = |table: bool| {
@@ -668,7 +669,7 @@ fn bumps_kept_as_numbers_are_painted_as_directions() {
     assert_eq!(spans[0].bytes, [9], "the number of the nearest");
     // The Picture page's own layers are pressed in, by how light they are.
     let tag_words = format!("bitm:{BUMPS}");
-    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"tag": r"bitm:levels\test\bitmaps\floor", "paint": "bumps"}));
+    let v = call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"tag": format!("bitm:{FLOOR}"), "paint": "bumps"}));
     assert_eq!(v["tag"], json!(tag_words), "{v}");
     call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "layer.add", "name": "dent"}));
     let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({}));

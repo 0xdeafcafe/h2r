@@ -7,11 +7,12 @@ use map::TagId;
 use tags::collision::shape_edit::ShapeEdit;
 use tags::collision::{PhysicsModel, ShapeType};
 
-use super::land;
+use super::{ROWS, land};
 use crate::app::{Action, TagAction};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Change, Number, Vector};
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::live;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::screens::model::parts::{Names, Picking, find};
@@ -185,7 +186,7 @@ impl Shapes {
         }
         self.shape = self.shape.min(shapes.len() - 1);
         let mut chose = None;
-        super::list(ui, "##physics-shape-rows", shapes.len(), || {
+        live::list(ui, "##physics-shape-rows", shapes.len().min(ROWS), shapes.len(), "", || {
             for (n, (kind, i)) in shapes.iter().enumerate() {
                 let (name, icon) = called(*kind);
                 let (id, name) = (format!("physics-shape-{n}"), format!("{name} {}", i + 1));

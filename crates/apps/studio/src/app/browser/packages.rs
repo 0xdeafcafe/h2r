@@ -116,12 +116,12 @@ impl App {
             let n: usize = n.parse().map_err(|_| format!("{asset} names no item"))?;
             return self.open_item(package, n, map);
         }
-        self.on_map(map)?;
+        self.on_open_level(map)?;
         self.open_tag_named(asset.strip_prefix("tag:").unwrap_or(asset))
     }
 
     /// Whether `map`, where one is named, is the open level.
-    fn on_map(&self, map: Option<&str>) -> Result<(), String> {
+    fn on_open_level(&self, map: Option<&str>) -> Result<(), String> {
         match map.filter(|m| self.loaded_map().is_none_or(|open| !open.eq_ignore_ascii_case(m))) {
             Some(map) => Err(format!("That is on {}. Open the level from Home first", self.name_of_map(map))),
             None => Ok(()),
@@ -155,7 +155,7 @@ impl App {
                 if opened { Ok(()) } else { Err("Its picture did not read".to_owned()) }
             }
             (Kind::Edits, _) => {
-                self.on_map(map)?;
+                self.on_open_level(map)?;
                 let edits = package_doc::edits_of(&loaded, &item)?;
                 let tag = edits.first().ok_or("It changes no tag")?;
                 self.open_tag_named(&tag.tag)

@@ -149,7 +149,7 @@ pub mod package_doc {
     mod patches_file;
     mod read;
     pub(crate) use document::Document;
-    pub(super) use files::{Moved, keep_item, sound_sources};
+    pub(super) use files::{Moved, keep_item, relock, sound_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};

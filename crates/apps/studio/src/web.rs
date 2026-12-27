@@ -326,9 +326,9 @@ mod tests {
         assert!(placed.contains("lost: what you placed") && !placed.contains("offered"), "{placed}");
         let tags = said(Unsaved { tags: true, ..Unsaved::default() }).unwrap();
         assert!(tags.contains("offered when it opens again") && !tags.contains("lost"), "{tags}");
-        // A mesh and a clip are no part of a draft: their edits go with the page.
-        let all = said(Unsaved { placed: true, made: true, shapes: true, clips: true, tags: true }).unwrap();
-        assert!(all.contains("lost: what you placed, the tags you made, the shapes you changed, the clips you changed"), "{all}");
+        // A mesh, a clip and a mouth are no part of a draft: their edits go with the page.
+        let all = said(Unsaved { placed: true, made: true, shapes: true, clips: true, mouths: true, tags: true }).unwrap();
+        assert!(all.contains("lost: what you placed, the tags you made, the shapes you changed, the clips you changed, the mouths you drew"), "{all}");
         assert!(all.contains("offered when it opens again"), "{all}");
     }
 
