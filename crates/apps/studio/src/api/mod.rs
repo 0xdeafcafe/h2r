@@ -677,9 +677,16 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::PACKAGE_SHARE,
-        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: Live has no call that changes those",
+        "Share a package through Live as the signed-in account: every file, then the signed document that names them. The owner's call, never the Chat's: everyone on Live can install it. REFUSED with every reason package.share.check has, one a line, before anything is sent, or with Live's own. Waits for Live, which takes about one file every two seconds past the first twenty. Sharing the same package again sends nothing and answers `created: false`; one with other contents goes beside the older one. REFUSED when only its title, description, picture or credit changed: package.share.words sends the first three",
         r#"{"id":"string"}"#,
         r#"{"id":"string","package_id":"string","name":"string","created":"boolean"}"#,
+        r#"{"id":"mine"}"#,
+    ),
+    def(
+        m::PACKAGE_SHARE_WORDS,
+        "Send the title, description and picture that are newer here than on Live, for a package the signed-in account shared, and nothing else: what is in it, its id there and the day it was shared stay as they are. The owner's call, never the Chat's. `sent` is which of `title`, `description` and `picture` went, and is empty when Live has them all. The credit never goes this way. REFUSED with every reason package.share.check has, when Live does not have the package as it is here (package.share sends it), or with Live's own",
+        r#"{"id":"string"}"#,
+        r#"{"id":"string","package_id":"string","name":"string","sent":"[title|description|picture]"}"#,
         r#"{"id":"mine"}"#,
     ),
     def(

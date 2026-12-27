@@ -19,6 +19,7 @@ next: playing = try what is in it; level = make something to put in; wrong = whe
 3. *Undo a save*: In *History*, pick it and press *Undo this change*.
 4. *Move a change*: Pick it and press `M`. `O` turns it on or off.
 5. *Hand it on*: Press *Export* for one file, or *Share* to put it on Live.
+6. *Put its words right on Live*: Change its name, description or picture in *About*. Then press *Share* and *Update on Live*. What is in it stays as it is.
 
 ## What Cmd+S keeps
 Every save goes into one package. If you chose none, it goes into *Unsorted*, which cannot be exported until you move the changes out.
@@ -31,4 +32,5 @@ Every save goes into one package. If you chose none, it goes into *Unsorted*, wh
 
 ## What ick can't do yet
 - Share a package built from your own disc. It stays on this Mac.
-- Change a package once shared. Sharing again adds another beside it.
+- Change what is in a package once shared. Sharing again adds another beside it.
+- Change who made it once shared. Live keeps the credit it was shared with.

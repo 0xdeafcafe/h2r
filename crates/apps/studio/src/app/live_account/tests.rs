@@ -28,10 +28,12 @@ pub(crate) struct Fake {
     pub admin: Mutex<bool>,
     /// The packages it lists.
     pub packages: Mutex<Vec<PackageSummary>>,
-    /// Those in full, with the words each was first published with.
+    /// Those in full.
     pub documents: Mutex<Vec<PackageAnswer>>,
     /// How often a package was sent to it.
     pub published: AtomicUsize,
+    /// How often new words were, and whether a picture came with them.
+    pub reworded: Mutex<Vec<bool>>,
     /// The playlists it serves.
     pub playlists: Mutex<Served>,
 }
@@ -104,6 +106,7 @@ impl LiveClient for Fake {
                 features: manifest.package.features.clone(),
                 size: p.files.iter().map(|(_, b)| b.len() as u64).sum(),
                 published_at: format!("2027-01-{position:02}T00:00:00Z"),
+                words_at: None,
                 position,
             });
             self.documents.lock().unwrap().push(PackageAnswer {
@@ -111,11 +114,49 @@ impl LiveClient for Fake {
                 manifest: manifest.clone(),
                 lock: p.document.lock.clone(),
                 jws: String::new(),
+                words_jws: None,
                 author: entry.id.clone(),
                 position,
             });
         }
-        Ok(Published { package_id: id.to_string(), name: manifest.package.name.clone(), created })
+        Ok(Published { package_id: id.to_string(), name: manifest.package.name.clone(), created, words: Vec::new() })
+    }
+
+    fn reword(
+        &self,
+        entry: &LocalEntry,
+        id: &PackageId,
+        words: &Words,
+        picture: Option<&[u8]>,
+        sent: &AtomicUsize,
+    ) -> Result<(), String> {
+        use live_proto::packages;
+        if let Some(why) = self.refuse_with.lock().unwrap().clone() {
+            return Err(why);
+        }
+        let mut documents = self.documents.lock().unwrap();
+        let had = documents.iter_mut().find(|a| a.package.id == *id).ok_or("Live refused: no such package")?;
+        if had.package.publisher.xuid != entry.xuid {
+            return Err("Live refused: only its publisher changes a package's words".into());
+        }
+        let was = packages::PackageDocument { manifest: had.manifest.clone(), lock: had.lock.clone(), credit: None };
+        let doc = was.with_words(words).map_err(|e| format!("Live refused: {e}"))?;
+        // Everything it had, and the picture if one came.
+        let mut files: Vec<_> = was.lock.files.values().copied().collect();
+        files.extend(picture.map(content_hash::Sha256::of));
+        if doc.lock.files.values().any(|h| !files.contains(h)) {
+            return Err("Live refused: upload these files first".into());
+        }
+        sent.store(usize::from(picture.is_some()), Ordering::Relaxed);
+        self.reworded.lock().unwrap().push(picture.is_some());
+        (had.manifest, had.lock) = (doc.manifest, doc.lock);
+        had.package.name = words.name.clone();
+        had.package.description = words.description.clone();
+        had.package.words_at = Some("2027-02-01T00:00:00Z".into());
+        if let Some(row) = self.packages.lock().unwrap().iter_mut().find(|p| p.id == *id) {
+            *row = had.package.clone();
+        }
+        Ok(())
     }
 
     fn packages(&self, _: &LocalEntry) -> Result<Vec<PackageSummary>, String> {

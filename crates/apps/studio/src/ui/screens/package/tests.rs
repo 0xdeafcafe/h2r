@@ -53,6 +53,42 @@ fn the_page_has_its_tools_its_cards_and_its_panes() {
 }
 
 #[test]
+fn newer_words_have_a_button_that_sends_them_and_is_gone_after() {
+    const UPDATE: &str = "pane-package-sharing>###package-update";
+    const SHARE: &str = "pane-package-sharing>###package-share";
+    /// Frames until the pane has `part`: Live answers on a thread.
+    fn wait(h: &mut Headless, app: &mut App, part: &str) {
+        for _ in 0..2000 {
+            frames(h, app, 1);
+            if h.scene.find(part).is_ok() && !app.live_account.busy() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        panic!("no {part}");
+    }
+    page("package-words", |h, app| {
+        app.live_account = crate::app::live_account::tests::admin();
+        app.share_now("mine").unwrap();
+        press(h, app, "tools-package>##package-share-open", Button::Left);
+        wait(h, app, SHARE);
+        assert!(h.scene.find(UPDATE).is_err(), "nothing is newer");
+
+        app.dispatch(Action::PackageCommand {
+            method: m::PACKAGE_SET,
+            params: json!({"id": "mine", "path": "description", "value": "Better"}),
+        });
+        wait(h, app, UPDATE);
+        assert!(h.scene.find(SHARE).is_err(), "one button does one thing");
+        press(h, app, UPDATE, Button::Left);
+        wait(h, app, SHARE);
+        assert!(h.scene.find(UPDATE).is_err(), "Live has them");
+        let (_, how) = app.live_account.shared.clone().expect("told");
+        assert_eq!(how.unwrap().words, [crate::app::package_share::Part::Description]);
+    });
+}
+
+#[test]
 fn a_new_name_typed_in_its_field_is_the_packages() {
     page("package-name", |h, app| {
         h.step(app, &Step::Click("pane-package-about>##package-name".into(), Button::Double)).unwrap();

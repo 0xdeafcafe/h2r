@@ -3,7 +3,7 @@
 
 use crate::app::live_account::LiveAction;
 pub(super) use crate::app::package_share::Check;
-use crate::app::package_share::{Fix, Form, OnLive, WORDS_STAY};
+use crate::app::package_share::{CREDIT_STAYS, Fix, Form, OnLive, Part, UPDATE, named};
 use crate::app::{Action, App};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tone};
@@ -51,12 +51,18 @@ pub(super) fn goes(c: &Check) -> String {
 fn stands(app: &App, id: &str) -> Option<(Level, String, Option<f32>)> {
     let live = &app.live_account;
     if let Some(s) = live.sending.as_ref().filter(|s| s.id == id) {
+        if s.words {
+            return Some((Level::Info, "Updating it on Live".to_owned(), None));
+        }
         let (sent, of) = (s.sent(), s.files);
         let part = sent as f32 / of.max(1) as f32;
         return Some((Level::Info, format!("Sharing it: {sent} of {of} files are on Live"), Some(part)));
     }
     let (_, how) = live.shared.as_ref().filter(|(of, _)| of == id)?;
     Some(match how {
+        Ok(p) if !p.words.is_empty() => {
+            (Level::Done, format!("Live has its new {}. What is in it is as it was", named(&p.words)), None)
+        }
         Ok(p) if p.created => (Level::Done, "It is on Live. Everyone there can install it".to_owned(), None),
         Ok(_) => (Level::Done, "It was on Live already, with nothing new in it".to_owned(), None),
         Err(why) => (Level::Error, why.clone(), None),
@@ -67,6 +73,12 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
     let ui = cx.ui;
     cx.app.live_account.look_at_packages(check.live_id());
     let on = cx.app.on_live(check);
+    // What is newer here of what it says, when that is all that is.
+    let newer: &[Part] = match &on {
+        Some(OnLive::Words { newer, .. }) => newer,
+        _ => &[],
+    };
+    let going: Vec<Part> = newer.iter().copied().filter(|p| p.goes()).collect();
     let mut mend = None;
     scroll(ui, "##package-sharing", cx.room, || {
         let [x, y] = ui.cursor_screen_pos();
@@ -74,7 +86,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
         let start = |y: f32| ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let below = || ui.cursor_screen_pos()[1] + space::ICON;
         start(y + space::EDGE);
-        feedback::message(ui, Level::Info, &goes(check), w);
+        let goes = if going.is_empty() { goes(check) } else { format!("Only its new {}", named(&going)) };
+        feedback::message(ui, Level::Info, &goes, w);
         start(below());
         let who = check.who.as_ref().map_or_else(|| "Signed out of Live".to_owned(), |who| format!("As {who} on Live"));
         feedback::message(ui, if check.who.is_some() { Level::Info } else { Level::Warning }, &who, w);
@@ -95,14 +108,21 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, check: &Check) {
         let refusal = check.refusal();
         let off = if cx.app.live_account.busy() {
             Some("Live is busy with the last request")
-        } else if refusal.is_none() && matches!(on, Some(OnLive::Words { .. })) {
-            Some(WORDS_STAY)
+        } else if refusal.is_none() && !newer.is_empty() && going.is_empty() {
+            Some(CREDIT_STAYS)
         } else {
             refusal.as_deref()
         };
-        let share = Button::new("package-share", "Share", "Puts it on Live, where everyone can install it");
-        if share.tone(Tone::Primary).off(off).show(ui) {
-            cx.app.share_start(&check.id);
+        if going.is_empty() {
+            let share = Button::new("package-share", "Share", "Puts it on Live, where everyone can install it");
+            if share.tone(Tone::Primary).off(off).show(ui) {
+                cx.app.share_start(&check.id);
+            }
+        } else {
+            let update = Button::new("package-update", UPDATE, "Sends its new title, description or picture. What is in it stays as it is");
+            if update.tone(Tone::Primary).off(off).show(ui) {
+                cx.app.share_words_start(&check.id);
+            }
         }
         if let Some((level, words, part)) = stands(cx.app, &check.id) {
             start(below());

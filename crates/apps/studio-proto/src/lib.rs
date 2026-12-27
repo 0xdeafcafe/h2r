@@ -244,6 +244,7 @@ pub mod method {
     pub const PACKAGE_PICTURE: &str = "package.picture";
     pub const PACKAGE_SHARE_CHECK: &str = "package.share.check";
     pub const PACKAGE_SHARE: &str = "package.share";
+    pub const PACKAGE_SHARE_WORDS: &str = "package.share.words";
     pub const PACKAGE_SHARED: &str = "package.shared";
     pub const PACKAGE_STACK: &str = "package.stack";
     pub const PACKAGE_MOVE: &str = "package.move";

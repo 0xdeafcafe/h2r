@@ -573,6 +573,14 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::create_dir_all(t.path("out")).unwrap();
             std::fs::write(t.path("out/picture.png"), share::png()).unwrap();
         }
+        // The package `mine`, shared, with a description it did not have.
+        m::PACKAGE_SHARE_WORDS => {
+            use crate::app::package_share::tests as share;
+            app.live_account = crate::app::live_account::tests::admin();
+            share::package(&t.path("data"), "", share::EDIT_ITEM);
+            app.share_now("mine").unwrap();
+            share::package(&t.path("data"), "description = \"Better\"", share::EDIT_ITEM);
+        }
         m::PACKAGE_EXPORT => c(m::PACKAGE_NEW, json!({"id": "export-example", "name": "Export example"})),
         // An archive of a package this data root does not have.
         m::PACKAGE_IMPORT_CHECK | m::PACKAGE_IMPORT => {
