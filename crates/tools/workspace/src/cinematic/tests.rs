@@ -985,12 +985,20 @@ fn a_line_under_a_face_clip_is_a_copy_that_moves_no_mouth() {
     assert_eq!(tags::sound::SoundHeader { extra_info, ..copy }, of);
 
     let found = scripts(&set);
-    let sounds = found.nodes().iter().filter(|n| n.atom() && !n.global());
-    let played: Vec<u32> = sounds
-        .filter(|n| n.opcode() == 32)
-        .map(|n| n.data())
-        .collect();
-    assert_eq!(played, [quiet.0, line.0]);
+    // The sounds a script names, in its order.
+    let sounds_of = |script: &str| -> Vec<u32> {
+        let root = found.script(script).unwrap().root();
+        let mut nodes: Vec<_> = found.reachable([root]).unwrap().into_iter().collect();
+        nodes.sort_by_key(|d| d.slot());
+        nodes
+            .into_iter()
+            .map(|d| found.node(d).unwrap())
+            .filter(|n| n.atom() && !n.global() && n.opcode() == 32)
+            .map(|n| n.data())
+            .collect()
+    };
+    assert_eq!(sounds_of("scene"), [quiet.0, line.0], "what is played");
+    assert_eq!(sounds_of("scene_end"), [quiet.0, line.0], "what a stop ends");
 
     // A line the map hasn't got is still named.
     let mut set = empty_map();

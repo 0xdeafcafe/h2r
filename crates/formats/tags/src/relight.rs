@@ -234,6 +234,7 @@ mod tests {
         }
         put(&mut p, info + 0x18, 9);
         put(&mut p, info + 0x1c, 0x24);
+        put(&mut p, info + 0x20, u32::MAX);
         (p, Raw(raw))
     }
 
