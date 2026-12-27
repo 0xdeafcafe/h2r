@@ -409,6 +409,7 @@ pub fn register(api: &mut Api) {
     // structure.import, .get and .export: a mesh file as a map's structure,
     // what was imported, and a structure BSP written as a GLB.
     api.register(Box::new(super::structure::Structure));
+    api.register(Box::new(super::upscale::Upscale));
     // building.*: buildings made of the disc's whole structures, offered,
     // changed in hand and stood in the open map.
     api.register(Box::new(super::building::Building));
