@@ -17,6 +17,8 @@ mod bring;
 #[cfg(not(feature = "native"))]
 mod browser;
 #[cfg(feature = "native")]
+mod build;
+#[cfg(feature = "native")]
 mod bumps;
 mod clips;
 mod damage;
@@ -39,7 +41,7 @@ use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
 #[cfg(not(feature = "native"))]
-use self::browser::{bring, bumps, lay, port, shape};
+use self::browser::{bring, build, bumps, lay, port, shape};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
 use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;
@@ -765,7 +767,11 @@ impl Screen for Model {
         let Some(f) = self.last().filter(|f| f.tag == id) else {
             let mut hint = String::new();
             if blank_tag(app).is_some() {
-                let usual = if bring::shows(app, id) { bring::HINT } else { blank::HINT };
+                let usual = match () {
+                    () if bring::shows(app, id) => bring::HINT,
+                    () if build::shows(app, id) => build::HINT,
+                    () => blank::HINT,
+                };
                 hint = self.desk.refused.clone().unwrap_or_else(|| usual.to_owned());
                 cells.push(Cell { id: "blank", words: blank::CELL.to_owned(), does: "It has no model yet", acts: false });
             }

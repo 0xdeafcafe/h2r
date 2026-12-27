@@ -34,7 +34,7 @@ use super::App;
 
 mod bitmap;
 mod data;
-mod model;
+pub(crate) mod model;
 mod sound;
 mod structure;
 pub mod wav;

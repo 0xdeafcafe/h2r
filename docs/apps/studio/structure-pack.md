@@ -559,8 +559,9 @@ its first line, a comment in words and digits (`disc_mark::seal_obj`), as the
 one `h2 collision --obj` writes does. Both
 read back as any mesh does. A map whose structure is imported from one holds the
 mark (`starter_map::Mesh::of_the_disc`), and so does the copy of the mesh in
-the map's package, and a model brought in from one
-(`structure_import::model::keep`). A map New map made exports its own structure without one,
+the map's package, a model brought in from one
+(`structure_import::model::keep`), and one built of pieces of the game's models
+(`App::built`). A map New map made exports its own structure without one,
 as do the pieces of a block-out.
 
 | Way out | A marked file or map | Code |

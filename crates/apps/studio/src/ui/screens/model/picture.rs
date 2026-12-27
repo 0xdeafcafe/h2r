@@ -253,7 +253,7 @@ pub(super) struct View {
     made: usize,
 }
 
-fn texels(ui: &Ui, points: [f32; 2]) -> [u32; 2] {
+pub(super) fn texels(ui: &Ui, points: [f32; 2]) -> [u32; 2] {
     let scale = ui.io().display_framebuffer_scale();
     [0, 1].map(|i| (points[i] * scale[i]).round().max(1.0) as u32)
 }

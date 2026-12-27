@@ -318,6 +318,10 @@ level that is open to edit. The rest of the model stands round it.
   faces that are picked.
 - **Check** says whether the part can be saved. A shape in a file every level
   shares can be looked at and not saved.
+- A model made of a file ([States](#states)) is saved in that file, which the
+  package keeps (`app/modeling/own.rs`). What shots hit and what it bumps by
+  are made from the shape again, so **Bumps** has nothing to change of the
+  first. A file with bones can't take a changed shape back, and Check says so.
 
 Every edit is one step of the map's Undo, and of the operations
 [modeling.md](../../../tools/mesh-edit/modeling.md) lists
@@ -431,10 +435,36 @@ It is for a thing you made: one of the level's own can't name a model of a
 package, and the row says so. What is made of the file and its limits are in
 [structure-import.md](../structure-import.md#a-model-of-its-own).
 
+**Build it here** puts a model together of pieces, on squares of the ground
+where the three ways were (`ui/screens/model/build.rs`, `app/model_build.rs`).
+A piece is a part of a game model with its pictures, or an outline drawn on the
+ground and pulled up. It is for a thing you made, as a file is.
+
+| In Properties | Does |
+|---|---|
+| **Pieces** | Those there are. A click picks one, the cross takes it out |
+| **Take a piece** | Lists the level's models. **Parts of** the one picked are under it: a part, or **All of it** as one piece |
+| **Draw one** | A click on the ground is a corner, on a square of the ground. Return or a click on the first corner closes it. Backspace takes the last corner out, Escape leaves it |
+| The one picked | **Place**, **Turn**, **Size**, **Tall** for one that is drawn. **Another like it**, **Take it out** |
+| **Build it** | Makes the model and goes to [Shape](#shape), as one step of Undo |
+| **Not this** | Back to the three ways. The pieces stay until another level is opened |
+
+In the picture a click picks a piece and a drag moves the one that is picked
+along the ground. A drag elsewhere turns the picture. F shows it whole, ⌘D
+copies the piece, Delete takes it out.
+
+| Limit | Is |
+|---|---|
+| Undo | None among the pieces: nothing of the level is changed until they are built |
+| Parts | A piece is a part of the model, up to 16. The smallest after that are one part |
+| Bones | One. Clips and bones come from a file ([Bring in a model](#states)) |
+| A piece of the game's | The model has the disc's mark, and its package stays on this machine ([structure-pack.md](../structure-pack.md#built-from-your-disc)) |
+| What is drawn | Is one plain colour until it is given a picture |
+
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.wrap.set`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.wrap.set`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.build.parts`, `model.build`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `view.object_light`, `view.object_time`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

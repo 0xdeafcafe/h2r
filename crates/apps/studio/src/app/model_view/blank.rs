@@ -78,7 +78,7 @@ pub(super) fn reference(doc: &TagDoc, tag: TagId, path: &str) -> Option<Option<T
 
 impl App {
     /// `tag`'s model: itself, or the one it names.
-    fn model_of(&self, tag: TagId) -> Option<TagId> {
+    pub(crate) fn model_of(&self, tag: TagId) -> Option<TagId> {
         let doc = self.shown_tags();
         match &doc.tag(tag)?.group.0 {
             b"hlmt" => Some(tag),

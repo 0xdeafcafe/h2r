@@ -40,6 +40,8 @@ use crate::app::App;
 use crate::app::anim::player::Chain;
 use crate::app::model_view::{self, Target, Variant};
 
+pub(crate) mod pieces;
+
 /// Frames a second the game's animations run at.
 const FPS: f32 = 30.0;
 
@@ -55,11 +57,11 @@ struct Read {
 }
 
 impl Read {
-    fn new(app: &App, item: &Item) -> Result<Self, String> {
+    fn new(app: &App, tag: TagId) -> Result<Self, String> {
         let mut map = app.open_shown_map()?;
         let mut files = app.shown_raw_files()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-        let target = model_view::resolve(&ctx, item.tag)?;
+        let target = model_view::resolve(&ctx, tag)?;
         let geo = RenderModelGeometry::read(&mut map, target.mode, &mut live::Res(&mut files))
             .map_err(|e| format!("the render model: {e}"))?;
         let bones = geo
@@ -259,7 +261,7 @@ fn files(r: &Read, base: &Path, o: &Options, sets: &[Set]) -> Vec<PathBuf> {
 }
 
 pub(super) fn plan(app: &mut App, item: &Item, base: &Path, o: &Options) -> Result<(Vec<PathBuf>, Vec<String>), String> {
-    let r = Read::new(app, item)?;
+    let r = Read::new(app, item.tag)?;
     let (sets, mut notes) = sets(&r, o);
     if sets.is_empty() {
         return Err("no region or permutation is left to write".into());
@@ -280,7 +282,7 @@ fn textures_dir(base: &Path) -> PathBuf {
 }
 
 pub(super) fn write(app: &mut App, item: &Item, base: &Path, o: &Options) -> Result<Vec<Out>, String> {
-    let r = Read::new(app, item)?;
+    let r = Read::new(app, item.tag)?;
     let (sets, notes) = sets(&r, o);
     if sets.is_empty() {
         return Err("no region or permutation is left to write".into());

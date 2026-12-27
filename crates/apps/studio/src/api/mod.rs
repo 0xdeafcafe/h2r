@@ -140,6 +140,9 @@ pub(crate) use blockout_doc::{default_gauges as blockout_default_gauges, load as
 mod mirror;
 mod model_damage;
 mod model_bumps;
+mod model_build;
+#[cfg(test)]
+mod model_build_tests;
 mod model_file;
 #[cfg(test)]
 mod model_file_tests;

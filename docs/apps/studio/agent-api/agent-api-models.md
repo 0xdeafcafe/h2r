@@ -548,6 +548,8 @@ Code: `api/anim/player.rs`.
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
 | `model.file.read` | `{file, up?, metres?, mass?, bones?}` | `{file, up, metres, size, triangles, parts, materials, bones, matched, changes, refused}` |
 | `model.file.take` | `{tag, file, up?, metres?, mass?, bones?}` | `{hlmt, changes}` |
+| `model.build.parts` | `{from}` | `{parts: [{name, triangles}], of_the_disc}` |
+| `model.build` | `{tag, pieces: [{from, part?} or {outline, tall}, each with at?, turn?, size?]}` | `{hlmt, changes, of_the_disc}` |
 | `model.bumps.read` | `{tag}` | `{coll, phmo, moves, skins, move_materials, skin_materials, bones, off, wrong}` |
 | `model.bumps.make` | `{tag, faces?}` | `{skins, faces, kept}` |
 | `anim.play` | `{tag, animation?, frame?, playing?, looping?, speed?, root_motion?, overlay?, list?, filter?}` | `{tag, animation, frame, frames, playing, looping, speed, root_motion, overlay, count, animations?, notes}` |
@@ -660,6 +662,18 @@ Code: `api/anim/player.rs`.
   package adds, as one undo step
   ([structure-import.md](../structure-import.md#in-studio)). Code:
   `api/model_file.rs`.
+- `model.build.parts` lists the parts of a model (`from`, an object or a
+  `hlmt`) that draw something in its usual look. `model.build` puts pieces
+  together and makes them the model of `tag`, an object a package adds, as one
+  undo step. A piece is a `part` of the model `from` (all of it with no
+  `part`), or an `outline` of corners `[x, y]` in order, pulled up `tall`. `at`
+  moves it, `turn` turns it about its middle in degrees, `size` is times as big
+  from its foot. All of it is world units with Z up. `of_the_disc` says a piece
+  is the game's own shape, so the package can't be published. Code:
+  `api/model_build.rs`.
+- `mesh.op` on a part of a model made of a file (`model.file.take`,
+  `model.build`) is saved by `Save` in that file. `mesh.save`, which writes a
+  patch of the map, refuses it.
 - `model.damage.read`: `parts` is the table: the whole (`part: null`),
   then each part as `{part, section, share, points, versions, states}`.
   `states` has `new`, `minor`, `medium`, `major` and `destroyed` where
