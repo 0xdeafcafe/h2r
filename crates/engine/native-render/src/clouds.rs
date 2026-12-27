@@ -3356,6 +3356,8 @@ mod tests {
         let source = render_source();
         assert!(source.contains("return smoothstep(0.15, 0.5, (c.r - c.b) / max(c.r, 1e-4));"));
         assert!(source.contains("let c = cp.now_toward.rgb;"));
+        // The glow on the clouds is the sunset's alone: no other hour has it.
+        assert!(source.contains("hue_of(cp.now_toward.rgb), SUNSET_GLOW * side * sunset());"));
     }
 
     #[test]
