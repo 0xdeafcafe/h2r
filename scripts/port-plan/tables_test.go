@@ -392,7 +392,7 @@ func TestPointerBindings(t *testing.T) {
 		return string(b)
 	}
 	owners := "type\toriginal\tsize\tcrate\tside\tsource\tstorage\tcapacity\n"
-	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState") {
+	for _, name := range strings.Fields("Scenario GameGlobals GameEngineGlobals GameTime PlayerGlobals HkWorld HkSimulationIsland HkEntity NetworkSession RealVector3d Kpcr NetworkChannel NetworkObserver NetworkSessionPeer D3dCDevice D3dCMiniport HavokComponent HkRigidBody DamageOwner BehaviorState HkReferencedObject") {
 		owners += name + "\t" + name + "\t\t\t\tfixture\t\t\n"
 	}
 	write("owners", owners)
@@ -432,6 +432,9 @@ func TestPointerBindings(t *testing.T) {
 	}
 	for _, row := range []string{
 		"DamageOwner\tplayer\t0\t4\tu32",
+		"HkWorld\trelease_list\t276\t4\tu32\tHkEntitySlot",
+		"HkSimulationIsland\tactive\t41\t1\tu8",
+		"HkReferencedObject\treference_count\t6\t2\tu16",
 		"HavokComponent\tbodies\t112\t4\tu32\tHavokRigidBodyRecord",
 		"HsThreadDatum\tcurrent_frame\t16\t4\tu32\tHsStackFrame",
 		"BehaviorState\tpayload\t12\t52\t[u8; 52]\t\tunion:per-state",

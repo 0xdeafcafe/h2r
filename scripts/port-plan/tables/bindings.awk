@@ -71,6 +71,7 @@ BEGIN{
     link("Kpcr","prcb",32,"ProcessorControlBlock",kernel)
     link("Kpcr","current_thread",40,"KernelThread",kernel)
     link("HkWorld","world_fixed_island",44,"HkSimulationIsland",hk ":14-15")
+    link("HkEntity","island",68,"HkSimulationIsland","crates/engine/sim-havok/src/island_ops.rs:36,187")
 }
 FILENAME==ARGV[1]{
     if(NF!=8)fail("owner schema")
@@ -88,6 +89,11 @@ FILENAME==ARGV[1]{
 FILENAME==ARGV[2]{
     if(NF!=9)fail("field schema")
     if(FNR>1){
+        if($1=="HkEntity" && $7~/^view_fields.tsv:/){
+            if($2=="source" && $3==68)$2="island"
+            if($2=="counter" && $3==6 && $4==2){$2="reference_count";$7=$7 ", crates/engine/sim-havok/src/island_ops.rs:40-41"}
+            if($2=="limit" && $3==52 && $4==4){$2="property_count";$7=$7 ", crates/live/live-telemetry/src/havok.rs:185-189"}
+        }
         reserve($1,$2,$3,$4)
         k=$1 SUBSEP $2
         if(k in target){
@@ -154,6 +160,7 @@ END{
     owner("ProcessorControlBlock","","","kernel","platform","embedded",kernel)
     field("ProcessorControlBlock","current_thread",0,"u32","KernelThread",kernel)
     usageRecords()
+    islandRecords()
     for(k in target)if(k in names)needed[target[k]]=1
     islands=hk ":7-18, crates/live/live-telemetry/src/havok.rs:160-177,276-283"
     pointerArray("HkWorld","active_islands",8,"HkSimulationIsland",islands)

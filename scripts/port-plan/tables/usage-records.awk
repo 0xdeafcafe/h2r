@@ -99,3 +99,33 @@ function usageRecords(    s,t){
         field("HavokRigidBodyRecord","node_count",76,"i32","",s)
     }
 }
+
+# The count at +6 is a word even when a caller reads the containing dword.
+# Do not mark the adjacent bytes as a union or widen the count.
+function islandRecords(    s,t){
+    s="crates/engine/sim-havok/src/island_ops.rs:18-41,170-194,235-245"
+    if("HkReferencedObject" in known){
+        t="HkReferencedObject"
+        field(t,"reference_count",6,"u16","",s)
+        s="crates/engine/engine/src/havok_level_body.rs:125-128,307-318"
+        owner("HkReferenceMethods","","","sim-havok","simulation","",s)
+        field(t,"methods",0,"u32","HkReferenceMethods",s)
+        field("HkReferenceMethods","destructor",0,"u32","",s)
+    }
+}
+function islandConstant(key,pos,s,    t,n,ptr){
+    if(key=="ISLAND_INDEX" || key=="ISLAND_ACTIVE"){
+        field("HkSimulationIsland",key=="ISLAND_INDEX"?"island_index":"active",pos,key=="ISLAND_INDEX"?"u32":"u8","",s)
+        return
+    }
+    if(key!~/^(WORLD_(DEACTIVATION_LISTENERS|ISLAND_LISTENERS_DATA|STEP_LISTENERS_DATA|DEACTIVATE_LIST|RELEASE_LIST)|ENTITY_LISTENERS)$/)return
+    t=key~/^WORLD_/?"HkWorld":"HkEntity"
+    n=tolower(key);sub(/^(world|entity)_/,"",n);sub(/_data$/,"",n)
+    ptr=key~/_(DEACTIVATE|RELEASE)_LIST$/?"HkEntitySlot":""
+    field(t,n,pos,"u32",ptr,s)
+    field(t,n "_count",pos+4,"i32","",s)
+}
+FILENAME==ARGV[11] && /^pub const [A-Z_]+: u32 = /{
+    split($0,parts,/[ :;]+/)
+    islandConstant(parts[3],number(parts[6]),FILENAME ":" FNR)
+}

@@ -12,6 +12,7 @@ on:
       - 'crates/extensions/game-core/src/lobby_quality.rs'
       - 'crates/runtime/kernel/src/layout.rs'
       - 'crates/engine/sim-havok/src/layout.rs'
+      - 'crates/engine/sim-havok/src/island_ops.rs'
       - 'crates/engine/engine/src/particle_model.rs'
       - 'crates/apps/boot/src/simulation_records.rs'
 permissions:
