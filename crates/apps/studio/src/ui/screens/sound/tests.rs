@@ -182,6 +182,26 @@ fn a_volume_point_goes_at_the_playhead_with_a_key_and_is_set_at_the_right() {
 }
 
 #[test]
+fn a_track_shows_its_spectrogram_and_is_cut_on_it() {
+    page("sound-spectrogram", |h, app, id| {
+        let track = app.mixes.get(id).unwrap().project().tracks[0].id;
+        let on = |app: &App| app.mixes.get(id).unwrap().look.spectrograms.contains(&track);
+        press(h, app, &format!("screen-sound>##sound-switch-{track}"));
+        assert!(on(app), "the switch beside its name");
+        for _ in 0..200 {
+            frames(h, app, 1);
+        }
+        assert!(!app.mixes.get(id).unwrap().is_busy(), "worked out a few milliseconds a frame");
+        sweep(h, app, id, 0.25, 0.75);
+        key(h, app, Key::Delete);
+        assert_eq!(clips(app, id).len(), 2, "a stretch of it is picked and cut the same");
+        assert!(!app.mixes.get(id).unwrap().steps().any(|s| s != "Delete"), "how it is drawn is no step");
+        key(h, app, Key::G);
+        assert!(!on(app));
+    });
+}
+
+#[test]
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });

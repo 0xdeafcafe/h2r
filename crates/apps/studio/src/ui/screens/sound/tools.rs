@@ -6,9 +6,8 @@ use sound_edit::Project;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, On, Ripple};
 
-use super::line::Lines;
-use super::{EVEN, Held, Look, act, ask, edit, import, needs, on, picked, play, remove, repeat, says_time, tracks};
-use crate::app::mixes::{ClipSet, Edit, LineOp, MixAction, TrackSet, Whose};
+use super::{EVEN, Held, SPECTROGRAM, act, ask, edit, heard, import, line, look, needs, on, picked, play, remove, repeat, says_time, tracks};
+use crate::app::mixes::{ClipSet, Edit, LineOp, Lines, MixAction, TrackSet, Whose};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::Number;
@@ -110,11 +109,11 @@ fn clear(cx: &mut Cx<'_, '_>, id: u64, project: &Project, whose: Whose) {
 
 impl Tools {
     /// The bar. Whether the tracks are to be looked at as near as fits.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, look: &mut Look) -> bool {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: &mut bool) -> bool {
         let (ui, w) = (cx.ui, cx.room[0]);
         let mut fit = false;
         bar::ends(ui, w, IMPORT_W, |end| match end {
-            bar::End::Left => fit = self.left(cx, id, project, held, look),
+            bar::End::Left => fit = self.left(cx, id, project, held, free),
             bar::End::Right => {
                 let does = "Puts a WAV or a FLAC on the picked track, at the playhead";
                 let shown = bar::centred(ui, size::BUTTON, || Button::new("sound-bring", "Import", does).width(IMPORT_W).key(Bound::Panel("Import a sound")).show(ui));
@@ -126,7 +125,7 @@ impl Tools {
         fit
     }
 
-    fn left(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, look: &mut Look) -> bool {
+    fn left(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: &mut bool) -> bool {
         let ui = cx.ui;
         let nothing = (project.end() == 0).then_some("There is no sound in it yet");
         let playing = cx.app.mix_playing() == Some(id);
@@ -184,21 +183,22 @@ impl Tools {
             ask(cx, id, Edit::AddTrack { name: None });
         }
         bar::gap(ui);
+        let lines = cx.app.mixes.get(id).map(|m| m.look.lines).unwrap_or_default();
         let does = "Draws how loud each clip or each track is over its waveform, to drag up and down";
-        if Tool::new("sound-lines", Icon::Curve, "Volume lines", does).key(Bound::Panel("Volume lines of clips, of tracks or none")).switch(look.lines != Lines::None).more().off(nothing).show(ui) {
+        if Tool::new("sound-lines", Icon::Curve, "Volume lines", does).key(Bound::Panel("Volume lines of clips, of tracks or none")).switch(lines != Lines::None).more().off(nothing).show(ui) {
             menu::open_below(ui, LINES, false);
         }
         if let Some(_list) = menu::popup(ui, LINES) {
             for which in Lines::ALL {
-                let (key, words, does) = which.words();
-                if row(key, words, does, Icon::Curve).radio(look.lines == which).show(ui) {
-                    look.lines = which;
+                let (key, words, does) = line::words(which);
+                if row(key, words, does, Icon::Curve).radio(lines == which).show(ui) {
+                    look(cx.app, id, |l| l.lines = which);
                 }
             }
         }
         bar::next(ui);
-        if Tool::new("sound-snap", Icon::Snap, "Snap", "What is dragged catches on the ends of clips and the playhead").switch(!look.free).show(ui) {
-            look.free = !look.free;
+        if Tool::new("sound-snap", Icon::Snap, "Snap", "What is dragged catches on the ends of clips and the playhead").switch(!*free).show(ui) {
+            *free = !*free;
         }
         bar::next(ui);
         Tool::new("sound-fit", Icon::Fit, "Fit", "Shows the stretch, the picked clip or all of it").key(Bound::Panel("Fit what is picked, or all of it")).off(nothing).show(ui)
@@ -346,6 +346,11 @@ impl Tools {
             ask(cx, id, Edit::Track { track, set: TrackSet { mute: Some(!t.mute), ..TrackSet::default() } });
         }
         clear(cx, id, project, Whose::Track(track));
+        let on = cx.app.mixes.get(id).is_ok_and(|m| m.look.spectrograms.contains(&track));
+        let words = if on { "Show its waveform" } else { "Show its spectrogram" };
+        if row("sound-menu-heard", words, "Which notes are in it, the low ones at the foot and the loud ones light", Icon::Ramp).key(Bound::Panel(SPECTROGRAM)).show(ui) {
+            heard(cx.app, id, track);
+        }
         if row("sound-menu-alone", if t.solo { "Play the others too" } else { "Play it alone" }, "Leaves every other track out", Icon::Headset).key(Bound::Panel("Play the picked track alone")).show(ui) {
             ask(cx, id, Edit::Track { track, set: TrackSet { solo: Some(!t.solo), ..TrackSet::default() } });
         }

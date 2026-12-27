@@ -61,12 +61,16 @@ fn a_dragged_point_stops_short_of_its_neighbours() {
     assert_eq!(drag(&[(1, to(450)), (2, to(550))]), [100, 398, 399, 400]);
     assert_eq!(drag(&[(3, to(900))]), [100, 200, 300, 500]);
     let mut loud = e.clone();
-    loud.drag(&[(0, Point { at: 100, db: 999.0 })], 500).unwrap();
+    loud.drag(&[(0, Point { at: 100, db: 999.0 })], 500)
+        .unwrap();
     assert_eq!(loud.points()[0].db, MAX_GAIN_DB);
     assert!(e.clone().drag(&[(4, to(0))], 500).is_err());
     let mut fewer = e.clone();
     fewer.remove_all(&[0, 2]).unwrap();
-    assert_eq!(fewer.points().iter().map(|p| p.at).collect::<Vec<_>>(), [200, 400]);
+    assert_eq!(
+        fewer.points().iter().map(|p| p.at).collect::<Vec<_>>(),
+        [200, 400]
+    );
     assert!(fewer.remove_all(&[2]).is_err());
 }
 

@@ -155,7 +155,10 @@ impl Envelope {
         for (i, p) in to {
             let point = points.get_mut(*i).ok_or_else(|| format!("no point {i}"))?;
             let db = p.db.clamp(SILENT_DB, MAX_GAIN_DB);
-            *point = Point { at: p.at.min(end), db };
+            *point = Point {
+                at: p.at.min(end),
+                db,
+            };
             moved[*i] = true;
         }
         for i in (0..points.len()).filter(|i| moved[*i]) {

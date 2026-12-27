@@ -453,7 +453,7 @@ impl Tracks {
                 Some(line) => self.dragged(cx, sheet, &line, hit),
                 None => self.script_dragged(cx, sheet, hit),
             },
-            Hit::Spread { .. } => {}
+            Hit::Spread { .. } | Hit::Switched(_) => {}
         }
     }
 

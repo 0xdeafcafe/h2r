@@ -10,9 +10,10 @@ use dear_imgui_rs::Ui;
 use sound_edit::envelope::{Envelope, Fade, Point, SILENT_DB, Shape};
 use sound_edit::fx::SourceRange;
 use sound_edit::project::{Clip, Selection, Track};
+use sound_edit::spectrogram::Scale;
 use sound_edit::{Project, Target};
 
-use super::{Held, ask, chain, edit, says_db, tracks};
+use super::{Held, ask, chain, edit, heard, look, says_db, tracks};
 use crate::app::Action;
 use crate::app::mixes::{ClipSet, Edit, LineOp, TrackSet, Whose, heard_at};
 #[cfg(feature = "native")]
@@ -43,6 +44,10 @@ const REACH: [f64; 2] = [1.0, 20.0];
 
 /// How each fade climbs, in [`Shape::ALL`]'s order.
 const SHAPES: [&str; 5] = ["Straight", "As loud all through", "Soft at both ends", "Slow, then fast", "Fast, then slow"];
+
+/// How the frequencies of a spectrogram are spread, in [`Scale::ALL`]'s
+/// order.
+const SCALES: [&str; 3] = ["As they sound", "Octave by octave", "Evenly"];
 
 /// The words that are typed in a field, and whose they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -405,6 +410,18 @@ impl Side {
             ask(cx, id, set(TrackSet { solo: Some(alone), ..TrackSet::default() }));
         }
         line(cx, id, "sound-track-line", Whose::Track(track.id), &track.volume);
+        let shown = cx.app.mixes.get(id).map(|m| m.look.clone()).unwrap_or_default();
+        let mut on = shown.spectrograms.contains(&track.id);
+        if check(ui, "sound-track-heard", Tip::new("Shows", "Which notes are in it, the low ones at the foot and the loud ones light"), "Its spectrogram", &mut on) {
+            heard(cx.app, id, track.id);
+        }
+        if on {
+            let tip = Tip::new("Up it goes", "How the notes are spread from its foot to its top, on every track that shows one");
+            let at = Scale::ALL.iter().position(|s| *s == shown.scale).unwrap_or(0);
+            if let Some(n) = land::choice(ui, "sound-scale", tip, &SCALES, at) {
+                look(cx.app, id, |l| l.scale = Scale::ALL[n]);
+            }
+        }
         chain::draw(cx, id, Whose::Track(track.id), &track.effects, Err("Pick a clip for this one: it learns the noise from a part of its file"), held);
     }
 

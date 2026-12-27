@@ -25,6 +25,15 @@ pub(crate) struct Wave<'a> {
     pub over: [f32; 2],
     /// The lowest and the highest of each column, -1 to 1.
     pub columns: &'a [[f32; 2]],
+    /// A picture of it to show in place of the columns, over the same time.
+    pub picture: Option<TextureId>,
+}
+
+impl Wave<'_> {
+    /// How tall the sound of a bar is drawn, on a track `high` points tall.
+    pub(crate) fn body(high: f32) -> f32 {
+        (high - 2.0 * EDGE - STRIP).max(1.0)
+    }
 }
 
 /// A stretch in hand.
@@ -217,6 +226,11 @@ impl Timeline<'_> {
         fill(dl, [a[0], top], b, theme::faded(motion::blend(colour, t::DOCUMENT, 0.62), faint));
         let (mid, half) = ((top + b[1]) * 0.5, (b[1] - top) * 0.5 - 1.0);
         let [from, to] = wave.over.map(|at| across.x(at));
+        if let Some(picture) = wave.picture {
+            let tint = theme::faded(theme::IMAGE, faint);
+            ui.get_window_draw_list().add_image(picture, [from, top], [to, b[1]], [0.0; 2], [1.0; 2], tint);
+            return;
+        }
         let each = (to - from) / wave.columns.len().max(1) as f32;
         let left = ui.window_pos()[0].max(a[0]);
         let right = (ui.window_pos()[0] + ui.window_size()[0]).min(b[0]);
@@ -254,7 +268,7 @@ mod tests {
     use super::*;
 
     fn clip(id: u32, from: f32, to: f32) -> Clip<'static> {
-        let wave = Some(Wave { over: [from, to], columns: &[[-0.5, 0.5]] });
+        let wave = Some(Wave { over: [from, to], columns: &[[-0.5, 0.5]], picture: None });
         Clip { id, from, to, moves: true, trims: [true; 2], wave, ..Clip::default() }
     }
 

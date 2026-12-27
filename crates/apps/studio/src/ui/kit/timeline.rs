@@ -9,7 +9,7 @@ mod sweep;
 
 use std::collections::BTreeSet;
 
-use dear_imgui_rs::{FocusedFlags, Key as Press, MouseButton, MouseCursor, Ui, sys};
+use dear_imgui_rs::{FocusedFlags, Key as Press, MouseButton, MouseCursor, TextureId, Ui, sys};
 
 use super::drag::{self, Carried};
 use super::icon::{self, Icon};
@@ -31,6 +31,12 @@ const CORNER: f32 = 9.0;
 const KEY: f32 = 5.0;
 /// The least a bar is wide, on the screen.
 const LEAST: f32 = 4.0;
+/// The clear rows of a track over and under its bars.
+const EDGE: f32 = 2.0;
+/// The room a track's switch takes, at the right of its name.
+const SWITCH_W: f32 = 24.0;
+/// Half the height of the words beside a bar's sound.
+const HALF: f32 = 7.0;
 /// How far a press goes before it is a drag.
 const SLOP: f32 = 3.0;
 /// How many frames a key that was asked for is waited for.
@@ -90,6 +96,14 @@ pub(crate) struct Key {
     pub value: Option<f32>,
 }
 
+/// A way a track is shown, turned on and off at the right of its name.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Switch<'a> {
+    pub icon: Icon,
+    pub on: bool,
+    pub tip: Tip<'a>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Track<'a> {
     pub id: u32,
@@ -122,6 +136,10 @@ pub(crate) struct Track<'a> {
     pub muted: Option<bool>,
     /// What is wrong with it and what to do: the track is red.
     pub wrong: Option<&'a str>,
+    pub switch: Option<Switch<'a>>,
+    /// Words beside the sound of its bars, by how far up that they are, 0 to
+    /// 1. Those with no room under its name are left out.
+    pub scale: &'a [(f32, &'a str)],
 }
 
 impl Track<'_> {
@@ -172,6 +190,8 @@ pub(crate) enum Hit {
     AddKey { track: u32, at: f32, value: Option<f32> },
     Folded(u32),
     Muted(u32),
+    /// A track's [`Switch`].
+    Switched(u32),
     /// A track's height.
     High { track: u32, high: f32 },
     Open(Item),
@@ -710,6 +730,13 @@ impl Timeline<'_> {
                 let tick = touch(ui, &format!("##{}-mute-{}", self.id, track.id), [TICK_W, line_h], &Tip::new(if muted { "Turn on" } else { "Mute" }, does));
                 if live && tick.clicked {
                     hits.push(Hit::Muted(track.id));
+                }
+            }
+            if let Some(switch) = &track.switch {
+                ui.set_cursor_screen_pos([x + names - SWITCH_W, row.top]);
+                let on = touch(ui, &format!("##{}-switch-{}", self.id, track.id), [size::ICON, line_h], &switch.tip);
+                if live && on.clicked {
+                    hits.push(Hit::Switched(track.id));
                 }
             }
             if track.folds.is_some() {
@@ -1349,6 +1376,24 @@ impl Timeline<'_> {
             _ => (t::TEXT, t::DIM),
         };
         let note = track.wrong.unwrap_or(track.note);
+        for (up, words) in track.scale {
+            let high = Wave::body(row.high);
+            let y = row.top + row.high - EDGE - up * high - HALF;
+            if y >= row.top + line_h {
+                let w = ui.calc_text_size(words)[0];
+                text(ui, dl, right - w - 2.0 * space::EDGE, y, 2.0 * HALF, w + 1.0, theme::faded(dim, faint), words);
+                fill(dl, [right - space::EDGE - 2.0, y + HALF], [right - 1.0, y + HALF + 1.0], theme::faded(dim, faint));
+            }
+        }
+        let mut right = right;
+        if let Some(switch) = &track.switch {
+            let at = [right - SWITCH_W, mid(row.top, line_h, size::ICON)];
+            if switch.on {
+                fill(dl, at, [at[0] + size::ICON, at[1] + size::ICON], t::ACCENT);
+            }
+            icon::draw_at(ui, switch.icon, at, size::ICON, if switch.on || pointed { 1.0 } else { 0.5 });
+            right -= SWITCH_W;
+        }
         let note_w = ui.calc_text_size(note)[0].min((right - at) * 0.5);
         text(ui, dl, at, row.top, line_h, right - at - note_w - 2.0 * space::EDGE, theme::faded(words, faint), track.name);
         text(ui, dl, right - note_w - space::EDGE, row.top, line_h, note_w + 1.0, theme::faded(dim, faint), note);
@@ -1462,7 +1507,7 @@ fn trimmed(was: [f32; 2], end: usize, to: f32, step: f32) -> [f32; 2] {
 /// The corners of a bar on the screen.
 fn clip_at(c: &Clip<'_>, row: &Row, across: &Across) -> ([f32; 2], [f32; 2]) {
     let x = across.x(c.from);
-    ([x, row.top + 2.0], [across.x(c.to).max(x + LEAST), row.top + row.high - 2.0])
+    ([x, row.top + EDGE], [across.x(c.to).max(x + LEAST), row.top + row.high - EDGE])
 }
 
 /// How far across the name of the moment `c` goes: to the next bar of its

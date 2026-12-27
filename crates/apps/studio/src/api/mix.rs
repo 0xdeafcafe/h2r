@@ -13,11 +13,12 @@ use sound_edit::envelope::{Point, Shape};
 use sound_edit::fx::Effect;
 use sound_edit::fx::presets::Voice;
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
+use sound_edit::spectrogram::Scale;
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose, heard_at};
+use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, TrackSet, Whose, heard_at};
 
 /// The most columns `mix.measure` answers.
 const MAX_BINS: usize = 4096;
@@ -84,6 +85,14 @@ const PICK: MethodDef = def(
     r#"{"mix?":"integer","from?":"integer","to?":"integer","tracks?":"[integer]","clips?":"[integer]","track?":"integer","head?":"integer"}"#,
     r#"{"mix":"integer","stretch":"{from,to,tracks}|null","clips":"[integer]","track":"integer|null","head":"integer"}"#,
     r#"{"from":100,"to":300}"#,
+);
+
+const LOOK: MethodDef = def(
+    m::MIX_LOOK,
+    "How the screen draws a sound: lines is whose volume lines are over the tracks, spectrograms the tracks that show their frequencies in place of a waveform, and scale how those are spread from foot to top (mel is as they sound, octaves gives each octave the same height, even each Hz). What is left out stays, and with nothing it only says. No step of undo",
+    r#"{"mix?":"integer","lines?":"none|clips|tracks","spectrograms?":"[integer] (track ids)","scale?":"mel|octaves|even"}"#,
+    r#"{"mix":"integer","lines":"string","spectrograms":"[integer]","scale":"string"}"#,
+    r#"{"lines":"clips","scale":"octaves"}"#,
 );
 
 const CLIP: MethodDef = def(
@@ -163,7 +172,7 @@ pub struct Mix;
 
 impl Provider for Mix {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, MEASURE]
+        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, LOOK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, MEASURE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -177,6 +186,7 @@ impl Provider for Mix {
             m::MIX_PLAY => play(app, p),
             m::MIX_STOP => p.bool("stay").map(|stay| json!({"stopped": app.mix_stop(stay)})),
             m::MIX_PICK => pick(app, p),
+            m::MIX_LOOK => look(app, p),
             m::MIX_CLIP => clip(app, p),
             m::MIX_RANGE => range(app, p),
             m::MIX_CHANGE => change(app, p),
@@ -471,6 +481,33 @@ fn pick(app: &mut App, p: &P) -> Reply {
     }
     app.mix_follow(id);
     picked(app, id)
+}
+
+/// The one of `all` that param `k` names, and what they are called.
+fn one_of<T: Copy, const N: usize>(p: &P, k: &str, all: [(&str, T); N]) -> Result<Option<T>, RpcError> {
+    let Some(name) = p.opt_str(k)? else { return Ok(None) };
+    let names = || all.map(|a| a.0).join(", ");
+    all.iter().find(|a| a.0 == name).map(|a| Some(a.1)).ok_or_else(|| invalid(format!("{k}: {name:?} is not one of {}", names())))
+}
+
+fn look(app: &mut App, p: &P) -> Reply {
+    const LINES: [(&str, Lines); 3] = [("none", Lines::None), ("clips", Lines::Clips), ("tracks", Lines::Tracks)];
+    const SCALES: [(&str, Scale); 3] = [("mel", Scale::Mel), ("octaves", Scale::Log), ("even", Scale::Linear)];
+    let id = named(app, p)?;
+    let (lines, scale, tracks) = (one_of(p, "lines", LINES)?, one_of(p, "scale", SCALES)?, ids(p, "spectrograms")?);
+    let mix = app.mixes.get_mut(id).map_err(refused)?;
+    if let Some(tracks) = &tracks {
+        tracks.iter().try_for_each(|t| mix.project().track(*t).map(drop)).map_err(refused)?;
+    }
+    let look = &mut mix.look;
+    look.lines = lines.unwrap_or(look.lines);
+    look.scale = scale.unwrap_or(look.scale);
+    if let Some(tracks) = tracks {
+        look.spectrograms = tracks.into_iter().collect();
+    }
+    let lines = LINES.iter().find(|l| l.1 == look.lines).map(|l| l.0);
+    let scale = SCALES.iter().find(|s| s.1 == look.scale).map(|s| s.0);
+    Ok(json!({"mix": id, "lines": lines, "spectrograms": look.spectrograms, "scale": scale}))
 }
 
 fn clip(app: &mut App, p: &P) -> Reply {

@@ -18,8 +18,7 @@ use sound_edit::Project;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, Loop, On, Ripple};
 
-use self::line::Lines;
-use crate::app::mixes::{Edit, MixAction, TrackSet};
+use crate::app::mixes::{Edit, Lines, Look, MixAction, TrackSet};
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
 use crate::ui::kit::icon::Icon;
@@ -30,6 +29,8 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 const PROPERTIES: &str = "properties";
 const MENU: &str = "##sound-menu";
+/// The key that turns a track's spectrogram on, by its words.
+const SPECTROGRAM: &str = "The picked track's spectrogram, or its waveform";
 /// Where a sound is brought to, dBFS.
 const EVEN: f64 = -1.0;
 
@@ -65,13 +66,20 @@ impl Held {
     }
 }
 
-/// How the tracks are looked at, whichever sound is in front.
-#[derive(Default)]
-struct Look {
-    /// What is dragged goes anywhere, and catches on nothing.
-    free: bool,
-    /// The volume lines over the waveforms.
-    lines: Lines,
+/// Change how sound `id` is looked at: no step of Undo.
+fn look(app: &mut App, id: u64, change: impl FnOnce(&mut Look)) {
+    if let Ok(mix) = app.mixes.get_mut(id) {
+        change(&mut mix.look);
+    }
+}
+
+/// Show the spectrogram of track `track`, or its waveform again.
+fn heard(app: &mut App, id: u64, track: u64) {
+    look(app, id, |l| {
+        if !l.spectrograms.remove(&track) {
+            l.spectrograms.insert(track);
+        }
+    });
 }
 
 fn act(action: MixAction) -> Action {
@@ -221,7 +229,8 @@ pub(super) struct Sound {
     side: side::Side,
     /// What the menu that is open is of, and the time it was asked at.
     menu: (Option<Item>, f32),
-    look: Look,
+    /// What is dragged goes anywhere, and catches on nothing.
+    free: bool,
 }
 
 impl Sound {
@@ -293,7 +302,13 @@ impl Sound {
             }
         }
         if pressed(ui, Key::V) {
-            self.look.lines = self.look.lines.next();
+            look(cx.app, id, |l| l.lines = l.lines.next());
+        }
+        if pressed(ui, Key::G) {
+            let track = cx.app.mixes.get(id).ok().and_then(|m| m.lane).or(project.tracks.first().map(|t| t.id));
+            if let Some(track) = track {
+                heard(cx.app, id, track);
+            }
         }
         if pressed(ui, Key::L) {
             repeat(cx.app, id);
@@ -315,11 +330,12 @@ impl Sound {
             }
         }
         if pressed(ui, Key::P) {
-            if self.look.lines == Lines::None {
-                self.look.lines = Lines::Clips;
-            }
-            let which = self.look.lines;
-            self.view(id).add_point(cx, id, project, which);
+            look(cx.app, id, |l| {
+                if l.lines == Lines::None {
+                    l.lines = Lines::Clips;
+                }
+            });
+            self.view(id).add_point(cx, id, project);
         }
         // A picked volume point has them before the clips.
         let points = self.view(id).has_points();
@@ -389,7 +405,9 @@ impl Screen for Sound {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let Page::Doc(Doc::Sound(id)) = cx.page else { return };
         let ui = cx.ui;
-        self.views.retain(|v, _| cx.app.mixes.get(*v).is_ok());
+        for (gone, _) in self.views.extract_if(.., |v, _| cx.app.mixes.get(*v).is_err()) {
+            cx.studio.map_list.forget(cx.gpu, &tracks::picture_of(gone));
+        }
         let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
         let theirs = !project.tracks.is_empty() && ui.is_window_focused_with_flags(FocusedFlags::CHILD_WINDOWS);
         self.keys(cx, id, &project, theirs);
@@ -397,7 +415,7 @@ impl Screen for Sound {
             Self::empty(cx, id);
         } else {
             let mut view = self.views.remove(&id).unwrap_or_default();
-            if let Some(menu) = view.draw(cx, id, &project, &mut self.held, &self.look) {
+            if let Some(menu) = view.draw(cx, id, &project, &mut self.held, self.free) {
                 self.menu = menu;
             }
             self.views.insert(id, view);
@@ -429,7 +447,7 @@ impl Screen for Sound {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Page::Doc(Doc::Sound(id)) = cx.page else { return };
         let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
-        if self.tools.draw(cx, id, &project, &mut self.held, &mut self.look) {
+        if self.tools.draw(cx, id, &project, &mut self.held, &mut self.free) {
             self.view(id).find(&project);
         }
     }

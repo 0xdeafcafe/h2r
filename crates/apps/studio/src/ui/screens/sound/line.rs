@@ -11,7 +11,7 @@ use sound_edit::Project;
 use sound_edit::envelope::{Envelope, Point, SILENT_DB};
 
 use super::tracks::{frames, secs};
-use crate::app::mixes::{LineOp, Whose};
+use crate::app::mixes::{LineOp, Lines, Whose};
 use crate::ui::kit::timeline::Key;
 
 /// The level at the top of a track, dB.
@@ -23,30 +23,12 @@ const EVEN: f64 = 0.5;
 /// A press this near the line, in heights of the track, is on it.
 const ON: f32 = 0.005;
 
-/// Whose volume lines are drawn.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(super) enum Lines {
-    #[default]
-    None,
-    Clips,
-    Tracks,
-}
-
-impl Lines {
-    pub(super) const ALL: [Lines; 3] = [Lines::None, Lines::Clips, Lines::Tracks];
-
-    pub(super) fn next(self) -> Self {
-        let at = Self::ALL.iter().position(|l| *l == self).unwrap_or(0);
-        Self::ALL[(at + 1) % Self::ALL.len()]
-    }
-
-    /// Its row of the menu, and what that does.
-    pub(super) const fn words(self) -> (&'static str, &'static str, &'static str) {
-        match self {
-            Lines::None => ("sound-line-none", "No volume lines", "The waveforms alone"),
-            Lines::Clips => ("sound-line-clips", "Of each clip", "It moves with the clip. A press on the line adds a point"),
-            Lines::Tracks => ("sound-line-tracks", "Of each track", "On top of the clips' own. A press on the line adds a point"),
-        }
+/// The row of the menu for each kind of line, and what it does.
+pub(super) const fn words(lines: Lines) -> (&'static str, &'static str, &'static str) {
+    match lines {
+        Lines::None => ("sound-line-none", "No volume lines", "The tracks alone"),
+        Lines::Clips => ("sound-line-clips", "Of each clip", "It moves with the clip. A press on the line adds a point"),
+        Lines::Tracks => ("sound-line-tracks", "Of each track", "On top of the clips' own. A press on the line adds a point"),
     }
 }
 

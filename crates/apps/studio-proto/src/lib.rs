@@ -549,6 +549,7 @@ pub mod method {
     pub const MIX_PLAY: &str = "mix.play";
     pub const MIX_STOP: &str = "mix.stop";
     pub const MIX_PICK: &str = "mix.pick";
+    pub const MIX_LOOK: &str = "mix.look";
     pub const MIX_CLIP: &str = "mix.clip";
     pub const MIX_RANGE: &str = "mix.range";
     pub const MIX_CHANGE: &str = "mix.change";

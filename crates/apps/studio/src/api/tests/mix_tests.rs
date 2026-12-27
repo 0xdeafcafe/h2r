@@ -119,6 +119,21 @@ fn a_volume_line_is_drawn_by_calls_and_heard() {
 }
 
 #[test]
+fn how_a_sound_is_drawn_is_set_by_a_call_and_is_no_change() {
+    let t = Temp::new("mix-api-look");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    let v = call(api, app, m::MIX_LOOK, json!({}));
+    assert_eq!((&v["lines"], &v["spectrograms"], &v["scale"]), (&json!("none"), &json!([]), &json!("mel")));
+    let track = call(api, app, m::MIX_READ, json!({}))["project"]["tracks"][0]["id"].clone();
+    let v = call(api, app, m::MIX_LOOK, json!({"spectrograms": [track], "scale": "even"}));
+    assert_eq!((&v["lines"], &v["spectrograms"], &v["scale"]), (&json!("none"), &json!([track]), &json!("even")));
+    assert_eq!(code_of(api.call(app, m::MIX_LOOK, json!({"scale": "bark"}))), code::INVALID_PARAMS);
+    assert_eq!(code_of(api.call(app, m::MIX_LOOK, json!({"spectrograms": [99]}))), code::REFUSED);
+    assert_eq!(call(api, app, m::MIX_READ, json!({}))["unsaved"], false);
+}
+
+#[test]
 fn a_target_is_set_a_part_at_a_time_and_the_sound_is_saved_there() {
     let t = Temp::new("mix-api-save");
     let (mut api, mut app) = open(&t);

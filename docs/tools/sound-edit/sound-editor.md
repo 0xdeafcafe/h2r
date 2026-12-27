@@ -1,7 +1,7 @@
 # The many-track sound editor
 
-Status: Built, but for recording, spectrograms and looping sounds, which the
-core has and Studio does not.
+Status: Built, but for recording and looping sounds, which the core has and
+Studio does not.
 Code: `crates/tools/sound-edit/src/project.rs` (`Project`), `mix.rs` (`Mixer`), `mix/work.rs` (`Mixer::work`), `pool.rs` (`Loading`), `mixdown.rs`, `overview.rs`, `spectrogram.rs`. Tests: the `*_tests.rs` beside each.
 Switch: none.
 
@@ -183,6 +183,7 @@ one that has changed needs `mix.save` and a new start first.
 | Method | Params | Answer adds |
 |---|---|---|
 | `mix.pick` | `{from?, to?, tracks?, clips?, track?, head?}` | What is picked on the screen. No step of undo |
+| `mix.look` | `{lines?: "none" \| "clips" \| "tracks", spectrograms?: [track id], scale?: "mel" \| "octaves" \| "even"}` | How the screen draws it, as it is after the call. No step of undo |
 | `mix.range` | `{op: "cut" \| "copy" \| "delete" \| "silence" \| "keep" \| "double", ripple?}` and what it is on, or `{op: "paste", at?, track?, ripple?}` | `{clips: [id]}`: the new or changed ones |
 | `mix.change` | `{op: "volume" \| "fade_in" \| "fade_out" \| "fade_across" \| "level" \| "pitch" \| "stretch" \| "reverse", amount?, shape?, frames?}` and what it is on, or `{op: "finished_volume", amount}` | `{clips: [id]}` |
 | `mix.clip` | by `op`: `set {clips, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by?, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clips?, at?}` | `{clips: [id]}` |

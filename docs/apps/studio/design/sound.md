@@ -2,7 +2,7 @@
 
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
-Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,files,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
+Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,files,look,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
 Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
 Switch: none.
 
@@ -86,6 +86,22 @@ wrong one.
 | A track's line | On top of its clips' own |
 | Properties | **Volume point** has the picked point's level and time as numbers. Clip and Track say how many points there are and clear them |
 
+## Spectrograms
+
+The switch at the right of a track's name shows which notes are in its sound,
+in place of the waveform: low ones at the foot, loud ones light. Every gesture
+is the same on it, and volume lines are drawn over it.
+
+| Part | Is |
+|---|---|
+| Up the track | The frequencies are written beside it, as many as there is room for. A taller track (drag its name's foot) has more |
+| **Up it goes**, in Track | As they sound (mel), octave by octave, or evenly. It is for every track that shows one |
+| The colours | From -100 dB, dark, to 0 dB, light. A clip's volume, fades and volume line are in it |
+| Dark parts that fill in | It is worked out a few milliseconds a frame, from the left |
+
+How a sound is drawn is not of the sound: it is no step of Undo and is not
+saved.
+
 ## Properties
 
 | Band | Has |
@@ -167,6 +183,7 @@ open again with the sound. Nothing is saved until **Save**.
 | R | Reverse |
 | N | Even out |
 | V | Shows the volume lines of clips, of tracks, or none |
+| G | The picked track's spectrogram, or its waveform again |
 | P | A volume point at the playhead: on the picked clip there, or the picked track |
 | Delete, the arrows | With volume points picked: takes them away, moves them |
 | Up, Down | One dB louder, one quieter |
