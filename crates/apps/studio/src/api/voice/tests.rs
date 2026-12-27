@@ -8,6 +8,7 @@ use studio_proto::{code, method as m};
 use super::super::sound_measure::meter;
 use crate::api::{Api, Reply};
 use crate::voice::audio;
+use crate::voice::maker::Service;
 use crate::voice::fake::Fake;
 use crate::{App, voice};
 
@@ -33,7 +34,7 @@ fn open(t: &Temp) -> (App, Api, Fake) {
     app.set_data_root(t.0.join("data"));
     app.audition.headless = true;
     let fake = Fake::default();
-    app.announcer.source = Box::new(fake.clone());
+    app.announcer.source = Service::new(Box::new(fake.clone()));
     (app, Api::new(), fake)
 }
 
@@ -155,7 +156,7 @@ fn a_missing_key_is_refused_with_the_setup_step_and_no_secret() {
         no_key: true,
         ..Fake::default()
     };
-    app.announcer.source = Box::new(nokey.clone());
+    app.announcer.source = Service::new(Box::new(nokey.clone()));
     let e = fails(api.call(&mut app, m::VOICE_SAY, json!({"text": "Superbounce", "play": false})));
     assert_eq!(e.code, code::REFUSED);
     assert!(e.message.contains("add your Fish Audio key"), "{}", e.message);
@@ -178,9 +179,9 @@ fn a_missing_key_is_refused_with_the_setup_step_and_no_secret() {
     assert_eq!(nokey.calls(), 1);
 
     // A line that was cached before needs no key.
-    app.announcer.source = Box::new(Fake::default());
+    app.announcer.source = Service::new(Box::new(Fake::default()));
     call(&mut api, &mut app, m::VOICE_SAY, json!({"text": "Superbounce", "play": false}));
-    app.announcer.source = Box::new(nokey);
+    app.announcer.source = Service::new(Box::new(nokey));
     let r = call(&mut api, &mut app, m::VOICE_SAY, json!({"text": "Superbounce", "play": false}));
     assert_eq!(r["cached"], true);
 }
@@ -253,10 +254,10 @@ fn bad_params_are_refused_before_the_voice_is_asked() {
 fn a_silent_line_is_an_error_and_a_relative_out_is_under_the_data_root() {
     let t = Temp::new("silent");
     let (mut app, mut api, _) = open(&t);
-    app.announcer.source = Box::new(Fake {
+    app.announcer.source = Service::new(Box::new(Fake {
         silent: true,
         ..Fake::default()
-    });
+    }));
     let e = fails(api.call(&mut app, m::VOICE_SAY, json!({"text": "hi", "play": false})));
     assert_eq!(e.code, code::FAILED);
     assert!(e.message.contains("silent"));
@@ -264,7 +265,7 @@ fn a_silent_line_is_an_error_and_a_relative_out_is_under_the_data_root() {
     // voice again.
     let l = call(&mut api, &mut app, m::VOICE_LIST, json!({}));
     assert_eq!(l["cache"]["lines"], 0, "{l}");
-    app.announcer.source = Box::new(Fake::default());
+    app.announcer.source = Service::new(Box::new(Fake::default()));
     let r = call(
         &mut api,
         &mut app,

@@ -26,14 +26,15 @@ use crate::voice::clone::{CloneVoice, TRAINED};
 use crate::voice::dataset::{
     self, CHARACTERS, Decoded, DialogueSound, LineSource, Options, Rules, TextFrom,
 };
+use crate::voice::maker::{Lesson, Maker, NEEDS_MINUTES};
 use crate::voice::sidecar::{Backend, Launcher, Progress};
-use crate::voice::{VoiceError, write_atomic};
+use crate::voice::{Engine, VoiceError, write_atomic};
 
 /// Clips transcribed per sidecar request.
 const ASR_BATCH: usize = 16;
 
 /// The fewest minutes of text-bearing speech a fine-tune starts from.
-pub const MIN_TRAIN_MINUTES: f64 = 10.0;
+pub const MIN_TRAIN_MINUTES: f64 = NEEDS_MINUTES;
 
 /// Clips a transcription's feed keeps: the newest.
 const FEED_CLIPS: usize = 24;
@@ -1377,6 +1378,7 @@ impl App {
                 b.id()
             )));
         }
+        self.voices.launcher.speaks(b)?;
         if let Some(j) = self.voices.busy() {
             return Err(VoiceError::Busy(format!(
                 "job {} ({}) is still running: voice.dataset.status shows it",
@@ -1404,42 +1406,28 @@ impl App {
         let train = dir.join("model").join("train.jsonl");
         dataset::write_manifest(&train, &usable)?;
         let out = dir.join("model");
-        let l = self.voices.launcher.clone();
+        let maker = self.voice_maker(Engine::Clone);
+        let lesson = Lesson { voice: character.to_owned(), manifest: train, out: out.clone(), steps };
         let (minutes, count) = (s.minutes(), s.usable);
         let id = self.voices.start("train", Some(character), move |on, ctl| {
-            ensure_installed(&l, b, on)?;
-            let mut side = l.launch(b)?;
-            ctl.stop_with(side.stopper());
             ctl.per_epoch(count as u64);
-            if ctl.cancelled() {
-                return Err(VoiceError::Model(CANCELLED.into()));
-            }
-            let mut params = json!({
-                "backend": b.id(),
-                "manifest": train.display().to_string(),
-                "out": out.display().to_string(),
-            });
-            if let Some(n) = steps {
-                params["steps"] = json!(n);
-            }
-            // The sidecar's progress text carries the mean loss: the
-            // view's curve.
-            let r = side.call("train", params, &mut |p: &Progress| {
+            // The progress text carries the mean loss.
+            let mut heard = |p: &Progress| {
                 if p.stage == "train"
                     && let Some(loss) = loss_of(p)
                 {
                     ctl.loss(p.done, loss);
                 }
                 on(p)
-            })?;
-            let checkpoint = r["checkpoint"]
-                .as_str()
-                .ok_or_else(|| VoiceError::Model("the fine-tune named no checkpoint".into()))?
-                .to_owned();
+            };
+            let learnt = maker.train(&lesson, &mut heard, &|stop| ctl.stop_with(stop))?;
+            if ctl.cancelled() {
+                return Err(VoiceError::Model(CANCELLED.into()));
+            }
             let record = json!({
                 "backend": b.id(),
-                "checkpoint": checkpoint,
-                "steps": r["steps"],
+                "checkpoint": learnt.weights.display().to_string(),
+                "steps": learnt.steps,
                 "lines": count,
                 "minutes": minutes,
             });
@@ -1461,6 +1449,7 @@ impl App {
     /// clone pointed at the data root.
     pub(crate) fn voice_clone_ready(&mut self) -> Result<(), VoiceError> {
         self.voices.clone.voices_dir = self.voices_dir();
+        self.voices.launcher.speaks(self.voices.backend())?;
         if self.voices.launcher.installed(self.voices.backend()) {
             return Ok(());
         }
