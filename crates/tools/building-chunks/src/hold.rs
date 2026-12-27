@@ -550,8 +550,9 @@ mod tests {
         Styled::new(sources, vec![Material::new("stone_wall", false)])
     }
 
+    /// Along its bays. A hall of two is deeper than it is long.
     fn long(held: &Held) -> f32 {
-        held.judged.size[0].max(held.judged.size[1])
+        held.judged.size[0]
     }
 
     #[test]
