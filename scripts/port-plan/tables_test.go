@@ -675,3 +675,39 @@ func TestEmbeddedObservation(t *testing.T) {
 		}
 	}
 }
+
+func TestMessagePayloadProof(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, data string) string {
+		t.Helper()
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(data), 0600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	const header = "entry\tmodule\tmangled\tsignature\n"
+	const decode = "public: static bool __stdcall c_network_message_ping::decode(class c_bitstream *, long, void *)"
+	const decoder = "00001000\tnetwork_messages_test\t?decode@c_network_message_ping@@SG_NPAVc_bitstream@@JPAX@Z\t" + decode + "\n"
+	const encoder = "00001010\tnetwork_messages_test\t?encode@c_network_message_ping@@SGXPAVc_bitstream@@JPBX@Z\tpublic: static void __stdcall c_network_message_ping::encode(class c_bitstream *, long, void const *)\n"
+	const handler = "00001020\tnetwork_messages_test\t?handle_ping@c_network_message_handler@@QAEXJPBUs_network_message_ping@@@Z\tpublic: void c_network_message_handler::handle_ping(long, struct s_network_message_ping const *)\n"
+	write("owners.tsv", "type\toriginal\nPing\ts_network_message_ping\n")
+	request := write("wanted.tsv", "instructions\tentry\targument\tsignature\n4\t00001000\t3\t"+decode+"\n")
+	const columns = "entry\targument\ttype\n"
+	for _, tc := range []struct{ symbols, want string }{
+		{decoder + encoder + handler, columns + "00001000\t3\tPing\n"},
+		{decoder + handler, columns},
+		{decoder + encoder, columns},
+		{decoder + encoder + strings.ReplaceAll(handler, "message_ping", "message_pong"), columns},
+	} {
+		symbols := write("signatures.tsv", header+tc.symbols)
+		cmd := exec.Command("bash", "tables/parameter-types.sh", request, symbols, dir, dir)
+		if output, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v: %s", err, output)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "parameter-types.tsv"))
+		if err != nil || string(got) != tc.want {
+			t.Fatalf("got %q, %v, want %q", got, err, tc.want)
+		}
+	}
+}
