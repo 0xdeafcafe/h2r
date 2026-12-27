@@ -6,13 +6,17 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::time::{Duration, Instant};
 
 use vr_grip::sight::VrSightDoc;
 use vr_grip::{VrGripDoc, VrGripSupport};
 
+use tags::object::Context;
+
 use crate::app::in_hands::held::{self, Held};
 use crate::app::App;
 use crate::app::model_view::Orbit;
+use crate::app::tag_browse::ShownMap;
 
 /// A world unit is ten feet.
 pub const CM_PER_UNIT: f32 = 304.8;
@@ -152,7 +156,7 @@ impl Amount {
     pub fn does(self) -> &'static str {
         match self {
             Self::Roll => "Turns the gun in the hand, about its own barrel",
-            Self::Settle => "How long a gun in two hands takes to turn to where they point. Longer is steadier and slower",
+            Self::Settle => "How long a gun in two hands takes to turn where they point. Longer is steadier",
             Self::Zoom => "How many times nearer things look through the scope",
             Self::Lens => "From the middle of the lens to its rim",
             Self::Engage => "The scope is clear with an eye this near its lens",
@@ -224,6 +228,69 @@ impl Docs {
     pub fn two_hands(&self) -> bool {
         self.grip.grip.support.is_some()
     }
+}
+
+/// What a weapon is held with.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Way {
+    OneHand,
+    TwoHands,
+    /// Two hands, and its stock against the shoulder.
+    Shoulder,
+}
+
+impl Way {
+    pub const ALL: [Way; 3] = [Way::OneHand, Way::TwoHands, Way::Shoulder];
+
+    pub fn of(docs: &Docs) -> Way {
+        match &docs.grip.grip.support {
+            None => Self::OneHand,
+            Some(s) if s.shoulder.is_none() => Self::TwoHands,
+            Some(_) => Self::Shoulder,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::OneHand => "one_hand",
+            Self::TwoHands => "two_hands",
+            Self::Shoulder => "shoulder",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Way> {
+        Self::ALL.into_iter().find(|w| w.id() == id)
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::OneHand => "One hand",
+            Self::TwoHands => "Two hands",
+            Self::Shoulder => "Shoulder",
+        }
+    }
+
+    /// As the Edit menu names the change to it.
+    pub fn step(self) -> &'static str {
+        match self {
+            Self::OneHand => "Hold it in one hand",
+            Self::TwoHands => "Hold it in two hands",
+            Self::Shoulder => "Hold it against the shoulder",
+        }
+    }
+}
+
+/// `other` held as `like` is: where the right hand is on it, its turn, how
+/// soon it follows, and how far the left palm is from the game's own. The
+/// ends of the gun and its scope are its own.
+pub(super) fn held_like(like: &Docs, other: &Docs) -> Docs {
+    let mut to = other.clone();
+    to.grip.grip.p = like.grip.grip.p;
+    to.grip.barrel.roll_deg = like.grip.barrel.roll_deg;
+    if let (Some(to), Some(from)) = (&mut to.grip.grip.support, &like.grip.grip.support) {
+        (to.offset, to.settle_s) = (from.offset, from.settle_s);
+    }
+    to
 }
 
 fn grip_path(root: &Path, name: &str) -> PathBuf {
@@ -316,6 +383,76 @@ pub struct Hold {
     /// How the gun is looked at; `None` from its left side.
     pub orbit: Option<Orbit>,
     pub model: Model,
+    pub from: LookFrom,
+    /// The movement that plays, and since when. It goes round.
+    pub moves: Moves,
+    pub moves_since: Option<Instant>,
+    pub lacking: Lacking,
+}
+
+/// Where the gun is looked at from.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum LookFrom {
+    #[default]
+    Outside,
+    /// The eye of who holds it, with its hands as the headset has them.
+    Eye,
+    /// As the original shows it in the first person.
+    Original,
+}
+
+impl LookFrom {
+    pub const ALL: [LookFrom; 3] = [LookFrom::Outside, LookFrom::Eye, LookFrom::Original];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Outside => "outside",
+            Self::Eye => "eye",
+            Self::Original => "original",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<LookFrom> {
+        Self::ALL.into_iter().find(|f| f.id() == id)
+    }
+}
+
+/// What the hands do in the picture: the original's own movements.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Moves {
+    #[default]
+    Rest,
+    Reload,
+    Melee,
+    Throw,
+}
+
+impl Moves {
+    pub const ALL: [Moves; 4] = [Moves::Rest, Moves::Reload, Moves::Melee, Moves::Throw];
+
+    pub fn id(self) -> &'static str {
+        match self {
+            Self::Rest => "rest",
+            Self::Reload => "reload",
+            Self::Melee => "melee",
+            Self::Throw => "throw",
+        }
+    }
+
+    pub fn parse(id: &str) -> Option<Moves> {
+        Self::ALL.into_iter().find(|a| a.id() == id)
+    }
+
+    /// Its frames, or why it has none.
+    pub fn of(self, held: &Held) -> Option<Result<&held::Moves, &str>> {
+        let n = Self::ALL.iter().position(|m| *m == self)?.checked_sub(1)?;
+        Some(held.moves[n].as_ref().map_err(String::as_str))
+    }
+}
+
+/// The frame to show `since` it began, of `count` at thirty a second.
+pub fn frame_at(since: Duration, count: usize) -> usize {
+    (since.as_secs_f32() * 30.0) as usize % count.max(1)
 }
 
 impl Hold {
@@ -331,15 +468,28 @@ impl Hold {
         if !self.names.iter().any(|n| n == name) {
             return Err(format!("no weapon {name:?} has a grip in content/vr: {}", self.names.join(", ")));
         }
+        let docs = self.load(root, name)?.clone();
+        self.weapon = Some(name.to_owned());
+        if self.point.at(&docs).is_none() {
+            self.point = Point::Hand;
+        }
+        Ok(())
+    }
+
+    /// `name`'s docs, read from its files the first time.
+    pub(super) fn load(&mut self, root: &Path, name: &str) -> Result<&Docs, String> {
         if !self.open.contains_key(name) {
             let docs = read(root, name)?;
             self.open.insert(name.to_owned(), Open { saved: docs.clone(), docs });
         }
-        self.weapon = Some(name.to_owned());
-        if self.point.at(&self.open[name].docs).is_none() {
-            self.point = Point::Hand;
-        }
-        Ok(())
+        Ok(&self.open[name].docs)
+    }
+
+    /// The other weapons held the same way as the one in front, by name.
+    pub(super) fn alike(&mut self, root: &Path) -> Vec<String> {
+        let Some(way) = self.docs().map(Way::of) else { return Vec::new() };
+        let others: Vec<String> = self.names.iter().filter(|n| Some(*n) != self.weapon.as_ref()).cloned().collect();
+        others.into_iter().filter(|n| self.load(root, n).is_ok_and(|d| Way::of(d) == way)).collect()
     }
 
     /// The weapon in front.
@@ -385,6 +535,11 @@ impl Hold {
         Ok(wrote)
     }
 
+    /// Play `moves` from its beginning, or nothing.
+    pub fn play(&mut self, moves: Moves, now: Instant) {
+        (self.moves, self.moves_since) = (moves, (moves != Moves::Rest).then_some(now));
+    }
+
     /// The gun, once it is read.
     pub fn held(&self) -> Option<&Arc<Held>> {
         match &self.model {
@@ -394,25 +549,131 @@ impl Hold {
     }
 }
 
-/// `docs` held in two hands or one. The second hand starts where the game's
-/// own left hand rests on the gun.
-pub fn two_hands(docs: &Docs, on: bool, held: Option<&Held>) -> Result<Docs, String> {
+/// `docs` held another way. The second hand starts where the game's own left
+/// hand rests on the gun, and the stock at the gun's back end.
+pub fn held_with(docs: &Docs, way: Way, held: Option<&Held>) -> Result<Docs, String> {
     let mut to = docs.clone();
-    if !on {
+    if way == Way::OneHand {
         to.grip.grip.support = None;
         return Ok(to);
     }
-    if docs.two_hands() {
-        return Ok(to);
+    let held = |what: &str| held.ok_or_else(|| format!("The gun is not read yet, so where {what} is not known"));
+    if to.grip.grip.support.is_none() {
+        let held = held("the left hand rests")?;
+        let palm = held.left_palm().ok_or("This level has no left hand on the gun to start from")?;
+        to.grip.grip.support = Some(VrGripSupport { retail_palm: palm, offset: [0.0; 3], settle_s: SETTLE_S, shoulder: None });
+        to.grip.barrel.tip.get_or_insert_with(|| held.front());
     }
-    let held = held.ok_or("The gun is not read yet, so where the left hand rests is not known")?;
-    let palm = held.left_palm().ok_or("This level has no left hand on the gun to start from")?;
-    to.grip.grip.support = Some(VrGripSupport { retail_palm: palm, offset: [0.0; 3], settle_s: SETTLE_S, shoulder: None });
-    to.grip.barrel.tip.get_or_insert_with(|| held.front());
+    if let Some(support) = &mut to.grip.grip.support {
+        match way {
+            Way::Shoulder if support.shoulder.is_none() => support.shoulder = Some(held("its stock ends")?.back()),
+            Way::Shoulder => {}
+            _ => support.shoulder = None,
+        }
+    }
     Ok(to)
 }
 
+/// Every `weap` tag of `map` that is held in the first person and that no
+/// grip of `held` (tag paths) is for.
+fn without(map: ShownMap, held: &[String]) -> Result<Vec<String>, String> {
+    let (mut map, _) = map.open()?;
+    let ctx = Context::read(&mut map).map_err(|e| e.to_string())?;
+    let mut out: Vec<String> = held::weapons(&ctx).into_iter().filter(|tag| !held.iter().any(|h| h.eq_ignore_ascii_case(tag))).collect();
+    out.sort();
+    Ok(out)
+}
+
+/// The weapons of the open level that have no hold yet.
+#[derive(Debug, Default)]
+pub struct Lacking {
+    /// The level they are of.
+    of: Option<String>,
+    read: Option<Receiver<Result<Vec<String>, String>>>,
+    /// Tag paths; an error is why they are not known.
+    pub tags: Option<Result<Vec<String>, String>>,
+}
+
+/// A new weapon's grip: held as the front one is, in one hand.
+fn new_grip(tag: &str, like: &Docs) -> VrGripDoc {
+    let mut grip = like.grip.clone();
+    grip.weapon = tag.to_owned();
+    grip.grip.support = None;
+    grip.barrel.tip = None;
+    grip.barrel.roll_deg = 0.0;
+    grip
+}
+
+/// The package's file with the grip `name` in it, when it lacks it.
+pub(super) fn in_package(text: &str, name: &str) -> Option<String> {
+    let source = format!("grips/{name}.grip.yaml");
+    (!text.contains(&source)).then(|| format!("{}\n\n[[item]]\nkind = \"vr-grip\"\nsource = \"{source}\"\nmaps = \"all\"\n", text.trim_end()))
+}
+
+/// The file name of a weapon's tag.
+fn file_name(tag: &str) -> String {
+    tag.rsplit('\\').next().unwrap_or(tag).to_ascii_lowercase().replace(' ', "_")
+}
+
 impl App {
+    /// Read which weapons of the open level have no hold, if it is not known.
+    pub fn vr_lacking(&mut self) {
+        let level = self.shown_map_name().map(str::to_owned);
+        let lacking = &mut self.vr_desk.hold.lacking;
+        if let Some(read) = &lacking.read {
+            match read.try_recv() {
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => lacking.tags = Some(Err("the read stopped".into())),
+                Ok(tags) => lacking.tags = Some(tags),
+            }
+            lacking.read = None;
+        }
+        if lacking.of == level {
+            return;
+        }
+        let Some(root) = self.vr_desk.root().map(Path::to_owned) else { return };
+        let map = self.shown_map();
+        let hold = &mut self.vr_desk.hold;
+        hold.lacking = Lacking { of: level, ..Lacking::default() };
+        let Ok(map) = map else { return };
+        let held: Vec<String> = hold.names.iter().filter_map(|n| read(&root, n).ok()).map(|d| d.grip.weapon).collect();
+        let (tx, done) = mpsc::channel();
+        let read = move || {
+            let _ = tx.send(without(map, &held));
+            crate::api::server::wake();
+        };
+        let _ = std::thread::Builder::new().name("vr-without-read".into()).spawn(read);
+        hold.lacking.read = Some(done);
+    }
+
+    /// Give the weapon of the tag at path `tag` a hold of its own, begun
+    /// from the one in front, and bring it in front. Its name.
+    pub fn vr_new_hold(&mut self, tag: &str) -> Result<String, String> {
+        let root = self.vr_desk.root().ok_or("there is no content/vr to edit")?.to_owned();
+        let like = self.vr_desk.hold.docs().ok_or("no weapon is open to begin from")?;
+        let (grip, name) = (new_grip(tag, like), file_name(tag));
+        let path = grip_path(&root, &name);
+        if path.exists() {
+            return Err(format!("{} is there already", path.display()));
+        }
+        let head = format!("# How the {} is held, begun on Studio's VR page.\n", name.replace('_', " "));
+        let text = workspace::vr_grip::render(&grip, &head)?;
+        content::store::write_atomic(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+        // The package is what puts it into the game.
+        let package = root.join("package.toml");
+        if package.is_file() {
+            let text = text_of(&package)?;
+            if let Some(text) = in_package(&text, &name) {
+                content::store::write_atomic(&package, text.as_bytes()).map_err(|e| format!("{}: {e}", package.display()))?;
+            }
+        }
+        let desk = &mut self.vr_desk;
+        desk.hold.list(&root);
+        desk.hold.lacking = Lacking::default();
+        desk.choose_weapon(&name)?;
+        Ok(name)
+    }
+
     /// Read the gun in front from the open level, if it is not here.
     pub fn vr_hold_model(&mut self) {
         let Some(tag) = self.vr_desk.hold.docs().map(|d| d.grip.weapon.clone()) else { return };

@@ -254,7 +254,8 @@ impl GameViewUi {
         let size = [pane[0], (pane[1] - below).max(1.0)];
         let scale = ui.io().display_framebuffer_scale();
         let pane_px: [u32; 2] = std::array::from_fn(|i| (size[i] * scale[i]).round() as u32);
-        let picture = app.pairing.level_view.picture()?;
+        // The VR page's lenses are out of it a frame or two after the page.
+        let picture = app.pairing.level_view.picture().filter(|_| app.pairing.level_view.by_camera())?;
         let texture = self.upload(picture, gpu)?;
         let frame = picture.frame()?;
         let (w, h, drawn_cam) = (frame.width, frame.height, frame.camera);

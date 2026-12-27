@@ -68,7 +68,7 @@ fn grips(cx: &mut Cx<'_, '_>, t: &TagEntry) {
     desk.open_here();
     match desk.choose_tag(&t.name) {
         Ok(()) => {
-            desk.view = crate::app::vr_desk::View::Hold;
+            desk.view = crate::app::vr_desk::View::Weapons;
             cx.actions.push(Action::OpenPage("vr".into()));
         }
         Err(why) => cx.app.info(why),

@@ -46,7 +46,7 @@ fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
 #[test]
 fn the_page_stands_with_its_panes_and_no_game() {
     page("vr-page", |h, app| {
-        for part in ["win:screen-vr", "win:pane-vr-headset", "win:pane-vr-controls"] {
+        for part in ["win:screen-vr", "win:pane-vr-headset", "win:pane-vr-comfort"] {
             assert!(h.scene.find(part).is_ok(), "{part}");
         }
         assert!(h.scene.find(&format!("{TOOLS}##vr-start")).is_ok(), "a test can be started");
@@ -61,15 +61,20 @@ fn the_page_stands_with_its_panes_and_no_game() {
 #[test]
 fn what_the_game_says_moves_nothing_under_it() {
     page("vr-still", |h, app| {
-        key(h, app, Key::Key3);
-        let parts = [format!("{PAGE}##vr-gaps"), "pane-vr-headset>###vr-check".into(), "pane-vr-headset>###vr-scene".into(), "pane-vr-headset>###vr-builds".into()];
-        let find = |h: &Headless| parts.each_ref().map(|part| h.scene.find(part).unwrap().0);
-        let before = find(h);
-        app.vr_desk.trouble = Some("The game takes no stream now".into());
+        let find = |h: &Headless, parts: &[&str]| parts.iter().map(|part| h.scene.find(part).unwrap().0).collect::<Vec<_>>();
+        let headset = ["pane-vr-headset>###vr-check", "pane-vr-headset>###vr-scene", "pane-vr-headset>###vr-builds"];
+        let before = find(h, &headset);
         h.studio.play.play.vr.usb = "Looked on USB".into();
         frames(h, app, 2);
+        assert_eq!(find(h, &headset), before);
+
+        key(h, app, Key::Key4);
+        let strip = [&*format!("{PAGE}##vr-gaps")];
+        let before = find(h, &strip);
+        app.vr_desk.trouble = Some("The game takes no stream now".into());
+        frames(h, app, 2);
         assert!(h.scene.find(&format!("{PAGE}###vr-trouble")).is_ok());
-        assert_eq!(find(h), before);
+        assert_eq!(find(h, &strip), before);
     });
 }
 
@@ -77,17 +82,50 @@ fn what_the_game_says_moves_nothing_under_it() {
 fn the_views_have_keys_and_bring_their_panes() {
     page("vr-views", |h, app| {
         key(h, app, Key::Key2);
-        assert_eq!(app.vr_desk.view, View::Hold);
-        assert!(h.scene.find("win:pane-vr-hold").is_ok());
-        assert!(h.scene.find(&format!("{TOOLS}##vr-two-hands")).is_ok());
+        assert_eq!(app.vr_desk.view, View::Weapons);
+        assert!(h.scene.find("win:pane-vr-hold").is_ok() && h.scene.find("win:pane-vr-weapons").is_ok());
+        assert!(h.scene.find(&format!("{TOOLS}###vr-ways-1")).is_ok());
         key(h, app, Key::Key3);
-        assert_eq!(app.vr_desk.view, View::Frames);
+        assert_eq!(app.vr_desk.view, View::Controls);
+        assert!(h.scene.find("win:pane-vr-controls").is_ok());
+        key(h, app, Key::Key4);
+        assert_eq!(app.vr_desk.view, View::Speed);
         assert!(h.scene.find("win:pane-vr-late").is_ok());
         assert!(h.scene.find(&format!("{PAGE}##vr-gaps")).is_ok());
         press(h, app, &format!("{TOOLS}###vr-view-0"));
-        assert_eq!(app.vr_desk.view, View::Picture);
+        assert_eq!((app.vr_desk.view, app.vr_desk.see), (View::Look, See::Here), "it needs no game");
         key(h, app, Key::E);
         assert_eq!(app.vr_desk.see, See::ALL[1]);
+    });
+}
+
+#[test]
+fn look_has_its_own_keys_and_no_game_is_asked_for() {
+    page("vr-look-keys", |h, app| {
+        let wear = |app: &App| app.vr_desk.wear;
+        let was = wear(app);
+        key(h, app, Key::N);
+        assert_eq!(wear(app).shows, Shows::Menu);
+        key(h, app, Key::O);
+        key(h, app, Key::H);
+        assert_eq!((wear(app).both, wear(app).hud), (!was.both, !was.hud));
+        key(h, app, Key::J);
+        assert!(wear(app).head_m < 0.0, "seated");
+        key(h, app, Key::C);
+        assert_eq!(wear(app).head_m, 0.0, "a centred head is a standing player's");
+        key(h, app, Key::U);
+        assert!(wear(app).feet.is_none(), "no level is open to stand in");
+        assert!(!app.vr_desk.dirty() && !h.studio.play.play.is_paired());
+    });
+}
+
+#[test]
+fn a_starting_set_is_a_step_and_shows_as_not_saved() {
+    page("vr-starts", |h, app| {
+        press(h, app, "pane-vr-comfort>###vr-from-seated");
+        assert_eq!(app.vr_desk.unsaved(), ["comfort, menus and HUD"]);
+        assert_eq!(app.vr_desk.step(true).as_deref(), Some("Start from Seated"));
+        assert!(!app.vr_desk.dirty());
     });
 }
 
@@ -110,7 +148,7 @@ fn a_point_is_picked_and_moved_with_the_keys_as_one_step_each() {
         key(h, app, Key::P);
         assert_eq!(app.vr_desk.hold.point, Point::Support);
         key(h, app, Key::UpArrow);
-        key(h, app, Key::T);
+        press(h, app, &format!("{TOOLS}###vr-ways-0"));
         assert!(!app.vr_desk.hold.docs().unwrap().two_hands());
         assert_eq!(app.vr_desk.hold.point, Point::Hand, "the left hand is gone, and so is its point");
         assert_eq!(app.vr_desk.step(true).as_deref(), Some("Hold it in one hand"));
@@ -119,7 +157,7 @@ fn a_point_is_picked_and_moved_with_the_keys_as_one_step_each() {
 
         key(h, app, Key::W);
         assert_eq!(app.vr_desk.hold.weapon.as_deref(), Some("smg"));
-        press(h, app, &format!("{TOOLS}##vr-two-hands"));
+        press(h, app, &format!("{TOOLS}###vr-ways-1"));
         assert!(!app.vr_desk.hold.docs().unwrap().two_hands(), "with no gun read, where the left hand goes is not known");
     });
 }
@@ -127,7 +165,7 @@ fn a_point_is_picked_and_moved_with_the_keys_as_one_step_each() {
 #[test]
 fn the_late_ones_are_gone_through_and_let_go() {
     page("vr-late", |h, app| {
-        key(h, app, Key::Key3);
+        key(h, app, Key::Key4);
         press(h, app, "win:screen-vr@300,300");
         key(h, app, Key::Escape);
         key(h, app, Key::Period);
@@ -149,7 +187,7 @@ fn the_late_ones_are_gone_through_and_let_go() {
 #[test]
 fn frames_are_kept_and_held_against() {
     page("vr-keep", |h, app| {
-        key(h, app, Key::Key3);
+        key(h, app, Key::Key4);
         press(h, app, "win:screen-vr@300,300");
         key(h, app, Key::K);
         let Shown::Kept(first) = app.vr_desk.frames.shown.clone() else { panic!("what was kept is shown") };

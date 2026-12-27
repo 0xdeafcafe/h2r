@@ -9,7 +9,7 @@ use ::vr_tuning::VrTuning;
 /// what Studio's VR page edits.
 pub use ::vr_tuning::controls::{Act, Controls, Input, Keys, Own, Place};
 pub use ::vr_tuning::pacing::{Pacing, Row as PacingRow};
-pub use ::vr_tuning::WalkBy;
+pub use ::vr_tuning::{Hud, WalkBy};
 /// A whole `vr-tuning` document.
 pub use ::vr_tuning::VrTuning as Tuning;
 

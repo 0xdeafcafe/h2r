@@ -5,7 +5,7 @@
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use agent_proto_vr::{VrHop, VrJudged, VrLane, VrStreamFramesReply, VrStreamMeasureParams, VrStreamMeasureReply, judged};
+use agent_proto_vr::{VrHop, VrJudged, VrLane, VrRecordingInfo, VrStreamFramesReply, VrStreamMeasureParams, VrStreamMeasureReply, judged};
 use workspace::vr_tuning::Pacing;
 
 pub use super::runs::{Entry, Head, Run, Runs};
@@ -16,6 +16,11 @@ pub const KEPT: usize = 4096;
 const USUAL_HZ: f32 = 72.0;
 /// How long after its time a stand-in may still send its last reports.
 const AFTER: Duration = Duration::from_secs(3);
+/// Fewer pictures than this say nothing of how smooth it is.
+const ENOUGH: usize = 20;
+/// One refresh in this many may go without a new picture in what is still
+/// called smooth. Chosen here, not measured on anybody.
+const SMOOTH: u32 = 100;
 
 /// Which frames are looked at.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -40,6 +45,20 @@ pub struct Told {
     /// From the head's position to the panel: the middle, and what 95 in 100
     /// are under. Only a client that reports its panel has them.
     pub photon: Option<[f32; 2]>,
+    /// The game's own stand-in took them.
+    pub stand_in: bool,
+}
+
+/// Whether some frames are smooth and, if not, whose fault it is.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Verdict {
+    /// `None` when there are too few pictures to say.
+    pub smooth: Option<bool>,
+    pub whose: Option<VrLane>,
+    /// One sentence.
+    pub line: String,
+    /// What to change; empty when nothing is wrong.
+    pub change: String,
 }
 
 fn at(sorted: &[f32], q: f32) -> Option<f32> {
@@ -63,8 +82,51 @@ impl Told {
             fps: (seconds > 0.0 && judged.pictures > 1).then(|| ((judged.pictures - 1) as f64 / seconds) as f32),
             lanes,
             photon: at(&photon, 0.5).zip(at(&photon, 0.95)).map(|(a, b)| [a, b]),
+            stand_in: run.head.stand_in,
             judged,
         }
+    }
+
+    /// The frames in one sentence, and what to do about them.
+    pub fn verdict(&self) -> Verdict {
+        let (judged, missed) = (&self.judged, self.judged.missed());
+        let said = |smooth, whose, line, change: &str| Verdict { smooth, whose, line, change: change.to_owned() };
+        if judged.pictures < ENOUGH {
+            return said(None, None, "Too few pictures to say whether it is smooth".into(), "");
+        }
+        let share = format!("{missed} of {} refreshes had no new picture", judged.refreshes);
+        if missed == 0 {
+            return said(Some(true), None, "Smooth: every refresh had a new picture".into(), "");
+        }
+        if missed * SMOOTH <= judged.refreshes {
+            return said(Some(true), None, format!("Smooth: {share}"), "");
+        }
+        let worst = VrLane::ALL.into_iter().map(|lane| (judged.missed_by(lane), lane)).max_by_key(|(n, _)| *n).filter(|(n, _)| *n > 0);
+        let Some((n, lane)) = worst else {
+            return said(Some(false), None, format!("Not smooth: {share}, and their times do not say why"), "Keep these frames and look at a late one");
+        };
+        let whose = match lane {
+            VrLane::Game => "the game was behind",
+            VrLane::Encoder => "the Mac's encoder was behind",
+            VrLane::Network => "the way to the headset was behind",
+            VrLane::Headset => "the headset was behind",
+        };
+        let line = format!("Not smooth: {share}. For {n} of them {whose}");
+        let longest = |hops: &[VrHop]| {
+            let known = hops.iter().filter_map(|h| Some((judged.usual_ms(*h)?, *h)));
+            known.max_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, h)| h)
+        };
+        let change = match lane {
+            VrLane::Network | VrLane::Headset if self.stand_in => "The stand-in only pretends these. Change what it pretends, or measure with a headset",
+            VrLane::Game if longest(&[VrHop::Pose, VrHop::Record, VrHop::Gpu, VrHop::Readback]) == Some(VrHop::Gpu) => {
+                "The GPU takes the longest. Lower Edge detail in the Stream pane: the middle stays as sharp"
+            }
+            VrLane::Game => "The game's own work takes the longest, so fewer pixels will not help. Pick a late picture to see which part",
+            VrLane::Encoder => "Lower Edge detail in the Stream pane: fewer pixels are quicker to encode, and the middle stays as sharp",
+            VrLane::Network => "Lower Highest rate in the Stream pane, or use a cable where it is the network",
+            VrLane::Headset => "Lower Highest rate or Edge detail in the Stream pane: less is quicker to decode",
+        };
+        said(Some(false), Some(lane), line, change)
     }
 
     pub fn refresh_ms(&self) -> f32 {
@@ -116,6 +178,9 @@ pub struct Frames {
     pub picked: Option<u64>,
     /// What the next measurement is asked to be.
     pub ask: VrStreamMeasureParams,
+    /// The recorded motion that moves the stand-in; `None` for a head that
+    /// turns to and fro.
+    pub motion: Option<VrRecordingInfo>,
     measuring: Option<Measuring>,
     /// Why the game gives no frames, in its words.
     pub trouble: Option<String>,
@@ -229,6 +294,11 @@ impl Frames {
         }
         let head = Head { stand_in: true, refresh_hz: Some(m.of.refresh_hz), of: Some(m.of), ..self.live.head.clone() };
         self.keep_run(Run { head, rows }, pacing)
+    }
+
+    /// What the frames shown say in one sentence.
+    pub fn verdict(&mut self) -> Verdict {
+        self.told().verdict()
     }
 
     fn keep_run(&mut self, mut run: Run, pacing: Option<Pacing>) -> Result<String, String> {

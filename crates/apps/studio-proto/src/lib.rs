@@ -946,7 +946,6 @@ pub mod method {
     pub const VR_EDITOR_STREAM: &str = "vr.editor.stream";
     pub const VR_EDITOR_ORBIT: &str = "vr.editor.orbit";
     pub const VR_EDITOR_WEAPON: &str = "vr.editor.weapon";
-    pub const VR_EDITOR_KEYS: &str = "vr.editor.keys";
     pub const VR_EDITOR_RECORD: &str = "vr.editor.record";
     pub const VR_EDITOR_PAUSE_MENU: &str = "vr.editor.pause_menu";
     pub const VR_EDITOR_PERF: &str = "vr.editor.perf";
@@ -964,6 +963,11 @@ pub mod method {
     pub const VR_COMPARE: &str = "vr.compare";
     pub const VR_PACING: &str = "vr.pacing";
     pub const VR_HOLD: &str = "vr.hold";
+    // What of it needs no game (api/vr_look.rs).
+    pub const VR_LOOK: &str = "vr.look";
+    pub const VR_COMFORT: &str = "vr.comfort";
+    pub const VR_CONTROLS: &str = "vr.controls";
+    pub const VR_TRIAL: &str = "vr.trial";
     pub const VR_SETTING: &str = "vr.setting";
     pub const VR_UNDO: &str = "vr.undo";
     pub const VR_SAVE: &str = "vr.save";

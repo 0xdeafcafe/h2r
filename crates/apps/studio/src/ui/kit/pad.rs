@@ -114,6 +114,9 @@ pub(crate) struct Fly {
     /// How long the frame is, times how fast pictures are flown now: what
     /// one with no speed of its own goes by.
     pub step: f32,
+    /// The right stick to the right as it is held, -1 to 1: what a headset's
+    /// stick would turn by.
+    pub stick: f32,
 }
 
 impl Fly {
@@ -132,10 +135,11 @@ impl Fly {
         ];
         let look = [axis(Key::GamepadRStickRight, Key::GamepadRStickLeft), axis(Key::GamepadRStickDown, Key::GamepadRStickUp)];
         // Finer near the middle.
+        let stick = look[0];
         let look = look.map(|v| v * v.abs() * LOOK * seconds(ui));
         let press = |key| i32::from(ui.is_key_pressed(key));
         let faster = press(Key::GamepadR1) - press(Key::GamepadL1);
-        Self { go, look, faster, picked: ui.is_key_pressed_with_repeat(Key::GamepadFaceDown, false), step }
+        Self { go, look, faster, picked: ui.is_key_pressed_with_repeat(Key::GamepadFaceDown, false), step, stick }
     }
 }
 

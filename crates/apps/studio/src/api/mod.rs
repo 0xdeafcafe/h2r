@@ -173,6 +173,7 @@ mod nav_mesh;
 pub(crate) mod game_link;
 mod vr_bench;
 pub(crate) mod vr_desk;
+mod vr_look;
 mod vr_editor;
 mod params;
 mod perf;

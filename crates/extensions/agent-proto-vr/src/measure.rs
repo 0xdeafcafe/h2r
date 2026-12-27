@@ -2,7 +2,8 @@
 //! the encoder and the pacing can be measured with none
 //! (docs/extensions/game/vr-head-look.md, "Measuring without a headset").
 //!
-//! The stand-in sends head positions, takes the stream over the Mac's own
+//! The stand-in sends head positions (or with `still` leaves them to a
+//! recorded motion, `vr.replay`), takes the stream over the Mac's own
 //! loopback and reports on each frame as a headset would. The game's and the
 //! encoder's times are real. The link, the decoder and the panel are what the
 //! caller says they are, so nothing they show is a measurement of a headset.
@@ -25,6 +26,9 @@ pub struct VrStreamMeasureParams {
     /// How far the head turns to each side, degrees, once every four
     /// seconds: a still picture is easier to encode than a moving one.
     pub turn_deg: f32,
+    /// Something else moves the head, as `vr.replay` does: the stand-in
+    /// sends no position of its own, and `turn_deg` is not read.
+    pub still: bool,
     /// The pixels an eye of the headset asks for, before the stream's own
     /// sizes: a Quest 3's own unless given.
     pub eye: [u32; 2],
@@ -34,7 +38,7 @@ pub struct VrStreamMeasureParams {
 
 impl Default for VrStreamMeasureParams {
     fn default() -> Self {
-        Self { seconds: 10.0, refresh_hz: 72.0, link_ms: 0.0, link_mbps: 0.0, decode_ms: 0.0, turn_deg: 20.0, eye: [1680, 1760], stop: false }
+        Self { seconds: 10.0, refresh_hz: 72.0, link_ms: 0.0, link_mbps: 0.0, decode_ms: 0.0, turn_deg: 20.0, still: false, eye: [1680, 1760], stop: false }
     }
 }
 

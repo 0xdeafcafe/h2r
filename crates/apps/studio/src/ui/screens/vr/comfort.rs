@@ -1,5 +1,6 @@
-//! The game's own VR and Video settings, as it lists them. A change goes to
-//! the running game, which keeps it.
+//! Comfort: the starting sets and the rows that show in the picture
+//! ([`super::dials`]), then the game's own VR and Video settings as it lists
+//! them. A change of those goes to the running game, which keeps it.
 
 use dear_imgui_rs::Ui;
 use serde_json::{Value, json};
@@ -7,16 +8,16 @@ use serde_json::{Value, json};
 use super::{Request, buttons, note, part, why_not};
 use crate::play::vr_editor::{EditorOp, Row, RowKind, SettingGroup};
 use crate::ui::kit::button::{Button, toggle};
-use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::field::{Combo, Number, Shown};
 use crate::ui::kit::form::Property;
-use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens as t;
 use crate::ui::kit::{live, touch};
 use crate::ui::shell::Cx;
 
 pub(super) struct Comfort {
+    dials: [bool; 4],
     open: [bool; 4],
     /// A number being dragged: its setting and where it is. It is sent when
     /// it is let go.
@@ -25,7 +26,7 @@ pub(super) struct Comfort {
 
 impl Default for Comfort {
     fn default() -> Self {
-        Self { open: [true, true, true, false], held: None }
+        Self { dials: [true; 4], open: [true, false, false, false], held: None }
     }
 }
 
@@ -52,23 +53,21 @@ impl Comfort {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
         let rows = cx.app.vr_desk.settings.clone();
-        if rows.is_empty() {
-            let reading = cx.studio.play.play.editor.graphics.reading;
-            let (words, hint) = if reading {
-                ("Reading the game's settings", "They show in a moment")
-            } else if cx.studio.play.play.is_paired() {
-                ("No VR settings", "This game build lists none")
-            } else {
-                ("No game is running", "The settings are the game's own. Start a VR test to see them")
-            };
-            feedback::empty(ui, "vr-no-settings", Icon::Settings, words, hint, None, room);
-            return;
-        }
         let pause = Request::VrEditor(EditorOp::PauseMenu);
         let off = why_not(cx, &pause);
         let waits: Vec<_> = rows.iter().filter(|r| r.pending).map(|r| (Level::Info, format!("{}: {}", name_of(r), when(r)))).collect();
         let room = live::above(ui, "vr-comfort-said", &waits, room);
         touch::scroll(ui, "##vr-comfort", room, || {
+            super::dials::comfort(cx, &mut self.dials);
+            if rows.is_empty() {
+                let play = &cx.studio.play.play;
+                note(ui, match (play.editor.graphics.reading, play.is_paired()) {
+                    (true, _) => "Reading the game's own settings.",
+                    (false, true) => "This game build lists no settings of its own.",
+                    (false, false) => "The game's own settings, as world scale, show here while a VR test runs.",
+                });
+                return;
+            }
             for (n, group) in GROUPS.into_iter().enumerate() {
                 let here: Vec<&Row> = rows.iter().filter(|r| SettingGroup::of(&r.key) == group).collect();
                 if here.is_empty() {
