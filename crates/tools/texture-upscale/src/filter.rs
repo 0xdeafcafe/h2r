@@ -46,7 +46,7 @@ fn regions(src: &Source, w: u32, h: u32) -> Result<Option<Vec<Rect>>> {
     if src.sprites.is_empty() {
         return Ok(Some(vec![[0, 0, w, h]]));
     }
-    let mut out = Vec::new();
+    let mut out: Vec<Rect> = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for &[x, y, sx, sy] in &src.sprites {
         ensure!(
