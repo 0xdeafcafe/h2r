@@ -30,6 +30,7 @@
 // only the host tests reach the shell.
 #![cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
 
+mod clipboard;
 #[cfg(not(any(feature = "native", test)))]
 mod editor;
 #[cfg(any(feature = "native", test))]
