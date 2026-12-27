@@ -395,7 +395,7 @@ One that Studio cut has no picture until `pack` builds it again. The two hold
 | `structures.h2s` | The list: each structure's recipe, size, triangles, holes, collision and what comes along (`Index`) |
 | `structures/<key>.h2s` | One structure: faces, materials, collision, things and ground line (`Packed`) |
 | `pictures/<key>.png` | What someone standing before it sees |
-| `textures/<hash>.png` | The materials' own pictures, each once however many levels use it |
+| `textures/<hash>.png` | The materials' own pictures, each once however many levels use it. A material whose shader tests its picture's alpha, as leaves and gratings do, is marked `cut_out` in the structure's own file |
 
 A structure is kept on its own: its middle at the origin, the ground at height
 0 and its front facing +x. `Packed::structure` gives its faces to
@@ -533,7 +533,7 @@ is the way its front faces, in degrees from +x towards +y.
 | In the built map | How |
 |---|---|
 | Faces | Joined to the map's own as one scene, and built as [an imported mesh](structure-import.md#structures-of-the-pack) is |
-| Materials | The base map's shader of the same path, else the pack's picture |
+| Materials | The base map's shader of the same path, else the pack's picture, cut out where the level's shader cuts it out |
 | Collision | The structure's own, not its drawn faces |
 | Things | Added once. They move with the structure and go with it. One the map maker has moved or deleted is theirs and is left alone |
 | A thing whose tag the map does not have | Left out, and listed in `report.json` under `placed_structures` |

@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use building_kit::geom::{Vec2, Vec3};
 use building_kit::{Face, MaterialKind, Part};
 use structure_pack::collide::{Collision, Solid};
-use structure_pack::pack::{Look, Packed, Summary};
+use structure_pack::pack::{Drawn, Look, Packed, Summary};
 
 use crate::grow::Styled;
 use crate::hold::Held;
@@ -118,13 +118,13 @@ impl Styled {
 
     /// A building as the pack holds a structure: on the ground, its middle
     /// over 0,0 and its front to +x. `key` is its own name in the player's
-    /// folder, and `picture` the file each material's picture is in.
+    /// folder, and `picture` what each material is drawn with.
     pub fn standing(
         &self,
         held: &Held,
         key: &str,
         name: &str,
-        picture: &dyn Fn(u16) -> Option<String>,
+        picture: &dyn Fn(u16) -> Option<Drawn>,
     ) -> Standing {
         let base = &self.sources[held.base];
         let mass = &held.mass;
@@ -135,14 +135,7 @@ impl Styled {
 
         let used = self.materials_of(held);
         let number = |id: u16| used.binary_search(&id).unwrap_or(0) as u16;
-        let look = |id: &u16| {
-            let of = &self.materials[usize::from(*id)];
-            Look {
-                shader: of.name.clone(),
-                kind: of.kind,
-                picture: picture(*id),
-            }
-        };
+        let look = |id: &u16| Look::new(&self.materials[usize::from(*id)], picture(*id));
         let materials: Vec<Look> = used.iter().map(look).collect();
         let mut faces = Vec::with_capacity(mass.skins.len());
         let mut solids = Vec::new();
@@ -459,7 +452,12 @@ mod tests {
         let stone = Material::new("stone_wall", false);
         let styled = Styled::new(vec![source("hall-1", hall(3))], vec![stone]);
         let held = styled.hold(0, &[]).unwrap();
-        let of = |m: u16| (m == 0).then(|| "textures/a.png".to_string());
+        let of = |m: u16| {
+            (m == 0).then(|| Drawn {
+                file: "textures/a.png".into(),
+                cut_out: false,
+            })
+        };
         let made = styled.standing(&held, "temple-1", "Temple", &of);
         let p = &made.packed;
         assert_eq!(p.faces.len(), held.mass.skins.len());

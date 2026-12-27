@@ -17,7 +17,7 @@ use map::{Map, ResourceFile, TagId};
 use scenario_core::geometry::SHARED_CACHES;
 use scenario_core::scene::{self, BitmapRole, Image};
 use structure_import::Picture;
-use structure_import::level::shader_picture;
+use structure_import::level::{shader_cuts_out, shader_picture};
 
 /// Where a level's pictures and faces are: its own file and the shared ones.
 pub fn files(source: &MapSource, level: &str) -> Result<ResourceFiles> {
@@ -93,6 +93,11 @@ impl Looks {
             &mut self.pictures,
             &mut Vec::new(),
         )
+    }
+
+    /// Whether that picture's clear texels are holes in what it is on.
+    pub fn cuts_out(&mut self, shader: TagId) -> bool {
+        shader_cuts_out(&mut self.map, shader)
     }
 
     fn colour(&mut self, shader: TagId) -> Option<Rgb> {

@@ -84,6 +84,7 @@ pub fn of_brushed(from: &Brushed) -> Scene {
 }
 
 fn material(m: &brushed::Material) -> Material {
+    let cut_out = matches!(m, brushed::Material::Picture(p) if p.cut_out);
     let (name, picture) = match m {
         brushed::Material::Stage(_) => (DEV.to_owned(), None),
         brushed::Material::Base(key) => (key.path.clone(), None),
@@ -108,6 +109,7 @@ fn material(m: &brushed::Material) -> Material {
         colour: [1.0; 4],
         picture,
         two_sided: false,
+        cut_out,
     }
 }
 

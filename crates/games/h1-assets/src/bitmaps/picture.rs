@@ -6,7 +6,7 @@ use h1_map::bitmap::{Bitmap, FLAG_COMPRESSED, FLAG_POWER_OF_TWO, IMAGE_LEN, Imag
 
 use super::convert::convert_with;
 use super::decode::texture_desc;
-use super::mask::{INTERPOLATED_ALPHA, encode_dxt5};
+use super::mask::{INTERPOLATED_ALPHA, cutout_bump, encode_dxt5};
 use super::{Error, Result};
 use crate::models::Converted;
 
@@ -55,6 +55,30 @@ pub fn mip_count(width: u32, height: u32) -> u16 {
 /// The `bitm` of a picture whose sides are powers of two. Its alpha is kept
 /// when `covers`, and all of it is opaque otherwise.
 pub fn dxt5(width: u32, height: u32, rgba: &[u8], covers: bool) -> Result<Converted> {
+    let (header, chain) = stored(width, height, rgba, covers)?;
+    convert(&header, chain)
+}
+
+/// The `bitm`s of a picture that is holes where its alpha is under
+/// [`super::mask::CUTOUT_THRESHOLD`], for the alpha-tested stem: the picture
+/// with its alpha, and the flat bump the stem's depth and shadow are cut by
+/// ([`cutout_bump`]).
+pub fn cut_out(width: u32, height: u32, rgba: &[u8]) -> Result<[Converted; 2]> {
+    let (header, chain) = stored(width, height, rgba, true)?;
+    let mut bump = header.clone();
+    let (image, bytes) = cutout_bump(&header.images[0], &chain)?;
+    bump.images[0] = image;
+    Ok([convert(&header, chain)?, convert(&bump, bytes)?])
+}
+
+fn convert(header: &Bitmap, chain: Vec<u8>) -> Result<Converted> {
+    let mut chain = Some(chain);
+    let (converted, _) = convert_with(header, |_| Ok(chain.take().unwrap_or_default()))?;
+    Ok(converted)
+}
+
+/// The picture's header, of one image, and its chain of levels.
+fn stored(width: u32, height: u32, rgba: &[u8], covers: bool) -> Result<(Bitmap, Vec<u8>)> {
     let side = |s: u32| s.is_power_of_two() && (SMALLEST_SIDE..=LARGEST_SIDE).contains(&s);
     if !side(width) || !side(height) {
         return Err(Error::Invalid(format!(
@@ -114,9 +138,7 @@ pub fn dxt5(width: u32, height: u32, rgba: &[u8], covers: bool) -> Result<Conver
         sequences: Vec::new(),
         images: vec![image],
     };
-    let mut chain = Some(chain);
-    let (converted, _) = convert_with(&header, |_| Ok(chain.take().unwrap_or_default()))?;
-    Ok(converted)
+    Ok((header, chain))
 }
 
 #[cfg(test)]
@@ -130,6 +152,13 @@ mod tests {
         let alpha = |covers| dxt5(16, 8, &half, covers).expect("a bitmap").raw[0].0[0];
         assert_eq!((alpha(true), alpha(false)), (128, 255));
         assert_eq!((mip_count(16, 8), mip_count(4, 4)), (1, 0));
+        // Holes where the cover is under a half: at a half it is whole.
+        let [_, bump] = cut_out(16, 8, &half).expect("two bitmaps");
+        assert_eq!(bump.raw[0].0[..2], [255, 255]);
+        let gone: Vec<u8> = [90, 120, 200, 127].repeat(16 * 8);
+        let [picture, bump] = cut_out(16, 8, &gone).expect("two bitmaps");
+        assert_eq!((picture.raw[0].0[0], &bump.raw[0].0[..2]), (127, &[0, 0][..]));
+        assert_eq!(bump.raw[0].0[8..16], super::super::mask::FLAT_NORMAL_BLOCK);
         assert!(dxt5(12, 8, &half, true).is_err(), "not a power of two");
         assert!(dxt5(16, 16, &half, true).is_err(), "half of its rows");
     }

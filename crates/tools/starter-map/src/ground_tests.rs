@@ -24,6 +24,7 @@ fn plainly(recipe: &Recipe) -> Ready {
         picture: Arc::new(Picture {
             name: format!("plain_{k}"),
             image: Image { width: 8, height: 8, pixels: [k as u8, 0, 0, 255].repeat(64) },
+            cut_out: false,
         }),
         across: 16.0,
         made_of: "hard_terrain_stone",

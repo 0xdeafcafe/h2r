@@ -334,16 +334,20 @@ fn scene_of(
     stand: &Stand,
     picture: &dyn Fn(&str) -> Option<structure_import::Picture>,
 ) -> Scene {
-    let named = |name: String, picture| structure_import::Material {
+    let named = |name: String, picture, cut_out| structure_import::Material {
         name,
         colour: [1.0; 4],
         picture,
         two_sided: false,
+        cut_out,
     };
     let mut materials: Vec<structure_import::Material> = packed
         .materials
         .iter()
-        .map(|m| named(m.shader.clone(), m.picture.as_deref().and_then(picture)))
+        .map(|m| {
+            let picture = m.picture.as_deref().and_then(picture);
+            named(m.shader.clone(), picture, m.cut_out)
+        })
         .collect();
     let faces = packed.faces.iter().map(|f| {
         let corners: [Corner; 3] = f
@@ -365,7 +369,7 @@ fn scene_of(
             let material = *solid
                 .entry(solid_name(shader, s.flags))
                 .or_insert_with_key(|name| {
-                    materials.push(named(name.clone(), None));
+                    materials.push(named(name.clone(), None, false));
                     materials.len() as u32 - 1
                 });
             (s.ring.iter().map(|p| stand.point(*p)).collect(), material)

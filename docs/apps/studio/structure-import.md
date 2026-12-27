@@ -121,9 +121,11 @@ The symbols are the Halo 2 Editing Kit's. Each row gives the kit's meaning and w
 
 Collision is compiled in one group per set of surface flags (two-sided, invisible, climbable), so faces of different flags never join. `Report.climbable` and `Report.invisible` count the collision polygons that carry each flag.
 
-A base shader's draw kind and physics material come from the base's tags, not the name: the part kind is the one its template gives (`h1_convert::structure::part_kind`, so a transparent template draws as a transparent part), and the collision material row takes the global material the shader's material name (`shad +0x8`) names, falling back to the floor's stone when the globals have none of that name (`Facts::read_shaders`, `kit::install_with`). Pictures and the ruler are opaque stone.
+A base shader's draw kind and physics material come from the base's tags, not the name: the part kind is the one its template gives (`h1_convert::structure::part_kind`, so a transparent template draws as a transparent part), and the collision material row takes the global material the shader's material name (`shad +0x8`) names, falling back to the floor's stone when the globals have none of that name (`Facts::read_shaders`, `kit::install_with`). Pictures and the ruler are stone.
 
 A file's own double-sided flag (glTF `doubleSided`) also makes the faces two-sided.
+
+A picture is drawn whole, whatever alpha it has: the game keeps masks for shine there. A material that says its picture has holes (`Material::cut_out`; glTF `alphaMode` `MASK`, or a level's shader on an alpha-tested template) is drawn with `opaque\tex_bump_alpha_test_single_pass`. That stem cuts its colour by the picture and its depth and shadow by its bump map, so the build makes a second bitmap beside the picture's (`bitmaps\import\cut\<name>`): a flat bump, clear where the picture's alpha is under 128 (`h1_assets::bitmaps::picture::cut_out`). A base without the stem is refused with its name.
 
 ## The build
 

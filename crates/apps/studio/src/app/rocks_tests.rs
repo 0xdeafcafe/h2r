@@ -53,6 +53,36 @@ fn yard(name: &str) -> (Temp, App) {
     (t, app)
 }
 
+/// Ground that goes up by `rise` a unit along x, through the middle.
+fn slope(rise: f32) -> Vec<Tri> {
+    let n = scenario_edit::geometry::normalize([-rise, 0.0, 1.0]);
+    let at = |x: f32, y: f32| [x, y, rise * x];
+    let (a, b, c, d) = (at(-50.0, -50.0), at(50.0, -50.0), at(50.0, 70.0), at(-50.0, 70.0));
+    vec![Tri { p: [a, b, c], n }, Tri { p: [a, c, d], n }]
+}
+
+#[test]
+fn a_rock_on_a_slope_is_sunk_to_the_lowest_ground_under_its_edge() {
+    let foot = Footing { ground: 2.0, shows: 3.0, across: [[-2.0, -1.0], [2.0, 1.0]], met: true };
+    let rock = |footing| Rock { id: ROCK.into(), recipe: recipe(), radius: 2.0, footing };
+    let stands = |foot: Footing, p: Point, rise: f32| rock(Some(foot)).height(&p, &slope(rise));
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 1e-3, "{a} is not {b}");
+    let quarter = std::f32::consts::FRAC_PI_2;
+    near(stands(foot, point(0.0, 0.0), 0.0), 0.0);
+    // It reaches two units down the slope, and one when it is turned.
+    near(stands(foot, point(0.0, 0.0), 0.5), -1.0);
+    near(stands(foot, point(0.0, quarter), 0.5), -0.5);
+    // Half of what shows stays in sight.
+    near(stands(foot, point(0.0, 0.0), 1.5), -1.5);
+    // A tree goes by its stem, which is not under its middle.
+    let stem = Footing { across: [[1.0, -0.1], [1.2, 0.1]], ..foot };
+    near(stands(stem, point(0.0, 0.0), 0.5), 0.5);
+    // One laid over the ground keeps its height, as does one of no footing.
+    let raised = Point { at: [0.0, 0.0, 0.4], ..point(0.0, 0.0) };
+    near(stands(foot, raised, 0.5), 0.4);
+    near(rock(None).height(&point(0.0, 0.0), &slope(0.5)), 0.0);
+}
+
 #[test]
 fn a_rock_is_laid_only_where_the_ground_can_be_built_again() {
     let (_t, mut app) = yard("rocks-where");

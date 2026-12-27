@@ -12,6 +12,8 @@ use building_kit::{Face, Part, Structure};
 use serde::Serialize;
 use structure_pack::{Matter, Words, is_street, matter};
 
+use crate::footing::{Floors, Footing, footing};
+
 type Vec3 = [f32; 3];
 
 /// Of an object's drawn area, the share that has to be rock.
@@ -53,10 +55,10 @@ pub struct Loose {
     pub area: f32,
     /// How many times it stands in this structure.
     pub placed: u32,
-    /// The number of the placement its extents are from, and the height of its
-    /// lowest point there.
+    /// The number of the placement its extents are from, and how it stands
+    /// there.
     pub first: Option<u32>,
-    pub foot: f32,
+    pub footing: Footing,
     pub collision: bool,
     /// What rules it out as a loose thing.
     pub not_loose: Option<String>,
@@ -122,11 +124,38 @@ pub fn loose(structure: &Structure, stands: &[Stands], words: &Words) -> Vec<Loo
         }
         objects.entry(object).or_default().add(face);
     }
+    // What goes by whether it is loose is found first: what is not is ground
+    // the rest may stand on.
+    let mut found = BTreeMap::new();
+    for (object, sum) in &objects {
+        let Some(subject) = sum.subject(&made) else {
+            continue;
+        };
+        let (low, high) = sum.bounds();
+        let not_loose = match subject {
+            Subject::Rock => sum.rules_out([0, 1, 2].map(|i| high[i] - low[i])),
+            Subject::Plant => None,
+        };
+        found.insert(*object, (subject, not_loose));
+    }
+    let mut floors = Floors::default();
+    for face in &structure.faces {
+        let is = made.get(usize::from(face.material));
+        let loose = match face.part {
+            Part::Object(object) => matches!(found.get(&object), Some((_, None))),
+            _ => false,
+        };
+        if !loose && matches!(is, Some(Matter::Ground | Matter::Built)) {
+            let normal = |k: usize| face.corners.iter().map(|c| c.normal[k]).sum::<f32>();
+            floors.add(face.corners.map(|c| c.position), [0, 1, 2].map(normal));
+        }
+    }
+    let none = Floors::default();
     objects
         .into_iter()
         .filter_map(|(object, sum)| {
             let stand = stands.get(object as usize).copied().unwrap_or_default();
-            let subject = sum.subject(&made)?;
+            let (subject, not_loose) = found.remove(&object)?;
             let (low, high) = sum.bounds();
             let extents = [0, 1, 2].map(|i| high[i] - low[i]);
             let middle = [0, 1, 2].map(|i| (high[i] + low[i]) * 0.5);
@@ -153,12 +182,13 @@ pub fn loose(structure: &Structure, stands: &[Stands], words: &Words) -> Vec<Loo
                 area: sum.total,
                 placed: stand.times,
                 first: stand.first,
-                foot: low[2],
-                collision: stand.collision,
-                not_loose: match subject {
-                    Subject::Rock => sum.rules_out(extents),
-                    Subject::Plant => None,
+                footing: {
+                    // A hillside is not put down anywhere.
+                    let on = if not_loose.is_none() { &floors } else { &none };
+                    footing(sum.corners.as_chunks::<3>().0, subject, on)
                 },
+                collision: stand.collision,
+                not_loose,
             })
         })
         .collect()
@@ -337,7 +367,9 @@ pub(crate) mod tests {
         assert_eq!(found.len(), 1);
         let r = &found[0];
         assert_eq!((r.object, r.placed, r.triangles), (3, 7, 10));
-        assert_eq!((r.first, r.foot), (Some(40), 6.0));
+        // No ground is near it, so it is sunk by a tenth of its height.
+        assert_eq!((r.first, r.footing.ground), (Some(40), 6.15));
+        assert!(!r.footing.met);
         assert!(r.collision);
         assert_eq!(r.subject, Subject::Rock);
         assert_eq!(r.not_loose, None);
@@ -395,6 +427,30 @@ pub(crate) mod tests {
         let found = loose(&s, &[], &Words::default());
         assert_eq!((found.len(), found[0].triangles), (1, 10));
         assert_eq!(found[0].not_loose, None);
+    }
+
+    #[test]
+    fn a_rock_stands_on_the_ground_of_its_level_and_on_no_other_rock() {
+        let floor = |z: f32| {
+            let mut faces = block([0.0, 0.0, z], [20.0, 20.0, 1.0], [false, false, false, false, false, true], 0, 0);
+            for f in &mut faces {
+                f.part = Part::Room(0);
+            }
+            faces
+        };
+        let ground = |others: Vec<Face>| {
+            let mut faces = rock([2.0, 1.0, 1.5], 3);
+            faces.extend(others);
+            let s = structure("one", &[ROCK_NAME], faces);
+            let found = loose(&s, &[], &Words::default());
+            let r = found.iter().find(|r| r.object == 3).unwrap();
+            (r.footing.met, (r.footing.ground * 100.0).round() as i32)
+        };
+        assert_eq!(ground(floor(5.5)), (true, 650));
+        // A rock that lies against it, its top at 6.5.
+        assert_eq!(ground(block([5.0, 5.2, 5.5], [2.0, 1.0, 1.0], [true; 6], 0, 4)), (false, 615));
+        // As much of it a hillside is ground.
+        assert_eq!(ground(block([0.0, 0.0, 5.5], [40.0, 20.0, 1.0], [true; 6], 0, 4)), (true, 650));
     }
 
     #[test]

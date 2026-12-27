@@ -18,7 +18,7 @@ use content::package::{LOCK_FILE, Lock, MANIFEST_FILE};
 use content::store::write_atomic;
 use content_hash::Sha256;
 use editor_core::MapSource;
-use structure_pack::pack::{FOLDER, INDEX, Row, file_of, picture_of};
+use structure_pack::pack::{Drawn, FOLDER, INDEX, Row, file_of, picture_of};
 use structure_pack::recipe::{LevelRow, Recipe};
 use structure_pack::{Index, Level, Packed, Placements, Proposal, Recipes, Words, placed, take};
 
@@ -106,13 +106,14 @@ pub fn cut(
             let name = &level.structure.materials[usize::from(material)].name;
             let shader = shaders[usize::from(material)];
             if let Some(picture) = looks.picture(shader, name) {
-                pictures.push((material, picture));
+                pictures.push((material, looks.cuts_out(shader), picture));
             }
         }
-        let files = side_by_side(AT_ONCE, pictures.len(), |i| keep(dir, &pictures[i].1));
+        let files = side_by_side(AT_ONCE, pictures.len(), |i| keep(dir, &pictures[i].2));
         let mut textures = BTreeMap::new();
-        for ((material, _), file) in pictures.iter().zip(files) {
-            textures.insert(*material, file?);
+        for ((material, cut_out, _), file) in pictures.iter().zip(files) {
+            let (file, cut_out) = (file?, *cut_out);
+            textures.insert(*material, Drawn { file, cut_out });
         }
 
         let colours = match portrait {
