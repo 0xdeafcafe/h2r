@@ -29,6 +29,7 @@ use scenario_edit::render::{SharedObjects, SharedWorlds, Viewport, lock};
 use sky_edit::Veils;
 
 pub mod air;
+pub mod clouds;
 pub mod dress;
 pub mod layers;
 mod look;

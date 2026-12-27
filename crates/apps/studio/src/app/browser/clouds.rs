@@ -1,92 +1,141 @@
-//! The clouds with depth, which the page has none of: they are a tag of the
-//! game's (`clds`) that only the native build's renderer draws. A level's list
-//! of its sky has no row for them here (`App::sky_has_volume`), so nothing of
-//! this is ever asked with clouds in hand.
+//! The clouds with depth of a level in the browser: what `app::clouds` is to
+//! `h2studio`, over the document the page keeps
+//! ([`super::environment::level_clouds`]) in place of a tag of the open map.
+//! The edits themselves are the same file.
 
+#[path = "../clouds/edits.rs"]
+mod edits;
+#[path = "../clouds/shipped.rs"]
+pub(in crate::app) mod shipped;
+#[path = "../clouds/source.rs"]
+mod source;
 #[path = "../clouds/weather.rs"]
 mod weather;
 
+pub use edits::*;
+pub(in crate::app) use source::source_text;
 pub use weather::Weather;
 
+use sky_clouds::SkyClouds;
+
 use super::App;
+use super::environment::{level_clouds, level_docs};
+use super::environment_undo;
 
-/// Why the page has none.
-pub const NOT_HERE: &str = "Not in the browser: the clouds with depth are a tag that h2studio puts in the map. The painted clouds are here";
-pub const OFF: Option<&str> = Some(NOT_HERE);
+pub type Layer = SkyClouds;
 
-pub fn open_editor(_app: &mut App) -> Result<(), String> {
-    Err(NOT_HERE.to_owned())
+/// What Put back goes to, in words, and one of its numbers. They are written
+/// as they change, so there is no other save to go back to.
+pub const WAS: &str = "As it was";
+pub const WAS_ONE: &str = "what it was";
+
+/// A level's clouds as they are asked for.
+#[derive(Clone, Debug, PartialEq)]
+pub struct CloudTag {
+    pub map: String,
+    /// The clouds it opened with, or was given here.
+    pub saved: Option<SkyClouds>,
+    /// The clouds of a build: the page has none.
+    pub built: Option<SkyClouds>,
+    /// Why the ones that are kept could not be read.
+    pub problem: Option<String>,
+    here: bool,
+    given: bool,
 }
 
-pub fn hidden(_app: &App) -> bool {
-    false
-}
-
-pub fn set_hidden(_app: &mut App, _hidden: bool) {}
-
-/// A level's clouds with depth: there are none.
-pub type Layer = std::convert::Infallible;
-
-pub(super) fn in_style(_app: &mut App, _name: &str) -> Option<Layer> {
-    None
-}
-
-pub(super) fn put_unlisted(_app: &mut App, layer: Layer) -> Result<Option<Layer>, String> {
-    match layer {}
-}
-
-pub(super) fn try_on(_app: &mut App, _name: Option<&str>) {}
-
-/// What a drag in the sky has hold of (`app::clouds_hands`).
-pub mod hands {
-    use super::App;
-
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum CloudGrip {
-        Body,
-        Size,
-        Cover,
-        Depth,
-        Wind,
+impl CloudTag {
+    pub fn found(&self) -> bool {
+        self.here
     }
 
-    /// The marks round them, each a way from the eye.
-    #[derive(Clone, Debug, PartialEq)]
-    pub struct CloudMarks {
-        pub mid: [f32; 3],
-        pub edge: Vec<[f32; 3]>,
-        pub size: [[f32; 3]; 4],
-        pub reach: Vec<[f32; 3]>,
-        pub cover: [f32; 3],
-        pub top: [f32; 3],
-        pub wind: [f32; 3],
+    /// A document of the page's is one level's.
+    pub fn shared_with(&self) -> Option<String> {
+        None
     }
 
-    impl App {
-        pub fn cloud_marks(&mut self, _eye: [f32; 3], _way: [f32; 3]) -> Option<CloudMarks> {
-            None
-        }
+    pub fn waits_for_a_build(&self) -> bool {
+        false
+    }
 
-        pub fn clouds_stay(&mut self) -> Option<&'static str> {
-            None
-        }
-
-        pub fn clouds_wheel(&mut self, _times: f32) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub fn clouds_hold(&mut self, _grip: CloudGrip, _eye: [f32; 3], _way: [f32; 3], _middle: [f32; 3]) -> Result<(), String> {
-            Err(super::NOT_HERE.to_owned())
-        }
-
-        pub fn clouds_held(&self) -> Option<CloudGrip> {
-            None
-        }
-
-        pub fn clouds_pull(&mut self, _way: [f32; 3], _level: bool) -> Result<(), String> {
-            Ok(())
-        }
-
-        pub fn clouds_let_go(&mut self, _put_back: bool) {}
+    /// Why they are shown and cannot be changed.
+    pub fn stays(&self) -> Option<&'static str> {
+        self.given.then_some(level_clouds::GIVEN)
     }
 }
+
+pub fn find(app: &mut App) -> Result<CloudTag, String> {
+    level_docs::follow(app)?;
+    Ok(CloudTag {
+        map: app.pairing.environment.map.clone().unwrap_or_default(),
+        saved: level_clouds::were(app),
+        built: None,
+        problem: level_clouds::unread(app).map(str::to_owned),
+        here: known(app),
+        given: level_clouds::given(app),
+    })
+}
+
+pub fn now(app: &App, _tag: &CloudTag) -> Option<SkyClouds> {
+    level_clouds::now(app)
+}
+
+/// Whether the level has clouds, for what asks in each frame.
+pub fn known(app: &App) -> bool {
+    level_clouds::now(app).is_some()
+}
+
+fn none(tag: &CloudTag) -> String {
+    match &tag.problem {
+        Some(why) => format!("{}'s clouds cannot be read: {why}", tag.map),
+        None => format!("{} has no clouds with depth: Add clouds gives it some", tag.map),
+    }
+}
+
+/// An edit went to the page's document, which is written as it goes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Wrote;
+
+fn put(app: &mut App, _tag: &CloudTag, layer: SkyClouds, _how: How<'_>) -> Result<Wrote, String> {
+    level_clouds::swap(app, Some(layer));
+    publish(Some(layer));
+    Ok(Wrote)
+}
+
+fn note(app: &mut App, before: SkyClouds) {
+    environment_undo::note_level_clouds(app, Some(before));
+}
+
+fn before_drag(app: &App) -> Option<SkyClouds> {
+    environment_undo::last_level_clouds(app).flatten()
+}
+
+/// Takes back the last edit, a whole drag. Its step stays in the list
+/// (`environment_undo::forget_clouds`).
+pub(in crate::app) fn undo(app: &mut App) -> bool {
+    let Some(before) = environment_undo::last_level_clouds(app) else { return false };
+    level_clouds::swap(app, before);
+    publish(before);
+    true
+}
+
+pub fn add(app: &mut App) -> Result<String, String> {
+    level_docs::follow(app)?;
+    let layer = level_clouds::add(app)?;
+    publish(Some(layer));
+    let home = app.package_name(&app.patch_package(None));
+    Ok(format!("The level has clouds. This browser keeps them, in {home}"))
+}
+
+pub fn remove(app: &mut App) -> Result<String, String> {
+    level_docs::follow(app)?;
+    level_clouds::remove(app)?;
+    publish(None);
+    Ok("The clouds are out of the level. Undo puts them back, and so does adding clouds".to_owned())
+}
+
+/// The numbers a game set over the level's: no game runs beside the page.
+pub fn overrides(_app: &App) -> Vec<String> {
+    Vec::new()
+}
+
+pub fn clear_overrides(_app: &mut App) {}

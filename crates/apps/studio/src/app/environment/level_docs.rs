@@ -18,7 +18,7 @@
 //! is, in its session ([`crate::app::level_fog`]), and written here as it goes.
 //! So is every level's in the browser, which has no Save for it: there it is
 //! the fog document `h2studio` saves, in the package edits go to
-//! ([`keep_mist`]).
+//! ([`keep_mist`]), beside the level's clouds with depth ([`level_clouds`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -29,13 +29,14 @@ use content::package::{Item, Kind, Maps};
 use ground_edit::Ground;
 use hostfs::{self as fs, PathExt};
 use level_picture::dress::Dressing;
+use sky_clouds::SkyClouds;
 use sky_edit::{Sky, Veils};
 use timeline::host_clock::Instant;
 use water_edit::Waters;
 
 use super::super::environment_undo::MERGE;
 use super::super::package_doc;
-use super::{level_look, level_sky, level_water};
+use super::{level_clouds, level_look, level_sky, level_water};
 use crate::app::{App, light_sets, sky_scene};
 use crate::viewport::worn::Worn;
 
@@ -96,7 +97,7 @@ impl<T> Default for Kept<T> {
 }
 
 impl<T> Kept<T> {
-    fn read(read: Result<Option<T>, String>) -> Self {
+    pub(super) fn read(read: Result<Option<T>, String>) -> Self {
         match read {
             Ok(doc) => Kept { doc, ..Kept::default() },
             Err(why) => Kept { unread: Some(why), ..Kept::default() },
@@ -218,6 +219,13 @@ pub struct Own {
     mist: Kept<FogDoc>,
     /// The mist in its built map.
     mist_built: Option<LevelFog>,
+    /// The clouds with depth the page keeps for the level ([`level_clouds`]).
+    pub(super) clouds: Kept<SkyClouds>,
+    /// What they are put back to.
+    pub(super) clouds_were: Option<SkyClouds>,
+    /// The clouds the game has in the level itself, which are shown in place
+    /// of those.
+    pub(super) clouds_given: Option<SkyClouds>,
     /// The files the sky names.
     pub(super) loaded: Arc<starter_map::sky::Loaded>,
     /// The sky tags of a level of the disc, by path, the one it opens under
@@ -299,6 +307,11 @@ impl Own {
         self.sky.rev + self.water.rev
     }
 
+    /// A change of one of the documents is in no file yet.
+    fn unwritten(&self) -> bool {
+        self.sky.unwritten || self.water.unwritten || self.mist.unwritten || self.clouds.unwritten
+    }
+
     /// Something of the documents is still being drawn.
     pub fn drawing(&self) -> bool {
         self.sky_drawn.out.is_some() || self.water_drawn.out.is_some()
@@ -367,6 +380,10 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
     if let Some(why) = unread {
         app.error(format!("{}: the fog kept for it is not shown ({why}). It is left as it is", key.map));
         app.pairing.environment.own.mist.unread = Some(why);
+    }
+    #[cfg(not(feature = "native"))]
+    if let Home::Edits(package) = &key.home {
+        level_clouds::opened(app, package, &key.map);
     }
     level_sky::opened(app, sources.as_deref());
     Ok(())
@@ -452,13 +469,14 @@ fn note_mist(app: &mut App) {
     }
 }
 
-/// The package that has the level's sky, water and fog, where any of them is
-/// there and a copy of the map has none of it.
+/// The package that has the level's sky, clouds, water and fog, where any of
+/// them is there and a copy of the map has none of it.
 #[cfg(not(feature = "native"))]
 pub(crate) fn kept_in(app: &App) -> Option<&str> {
     let own = &app.pairing.environment.own;
     let Home::Edits(package) = &own.key.as_ref()?.home else { return None };
-    (own.sky.doc.is_some() || own.water.doc.is_some() || own.mist.doc.is_some()).then_some(package)
+    let any = own.sky.doc.is_some() || own.water.doc.is_some() || own.mist.doc.is_some() || own.clouds.doc.is_some();
+    any.then_some(package)
 }
 
 /// The sky tags the open level has, and how strong the light of the first is.
@@ -480,7 +498,7 @@ pub(crate) fn read_again(app: &mut App) {
 pub(crate) fn flush(app: &mut App) {
     note_mist(app);
     if let Err(why) = write(app) {
-        app.error(format!("The level's sky, water and mist: {why}"));
+        app.error(format!("The level's sky, clouds, water and mist: {why}"));
         app.pairing.environment.own.problem = Some(why);
     }
 }
@@ -490,8 +508,8 @@ fn write(app: &mut App) -> Result<(), String> {
     let still_open = app.pairing.environment.own.key == open_key(app);
     let own = &mut app.pairing.environment.own;
     let (sky, water) = (std::mem::take(&mut own.sky.unwritten), std::mem::take(&mut own.water.unwritten));
-    let mist = std::mem::take(&mut own.mist.unwritten);
-    if !sky && !water && !mist {
+    let (mist, clouds) = (std::mem::take(&mut own.mist.unwritten), std::mem::take(&mut own.clouds.unwritten));
+    if !sky && !water && !mist && !clouds {
         return Ok(());
     }
     own.problem = None;
@@ -499,6 +517,10 @@ fn write(app: &mut App) -> Result<(), String> {
     let sources = key.sources_made(&data)?;
     if water {
         write_doc(&sources.join(level_water::FILE), own.water.doc.as_ref())?;
+    }
+    if clouds && let Home::Edits(package) = &key.home {
+        level_clouds::keep(&data, package, &key.map, own.clouds.doc.as_ref())?;
+        app.package_sets.changed();
     }
     if mist {
         match &key.home {
@@ -595,8 +617,8 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     }
     note_mist(app);
     let own = &app.pairing.environment.own;
-    let waits = own.sky.unwritten || own.water.unwritten || own.mist.unwritten;
-    if waits && own.sky.rests(now, MERGE) && own.water.rests(now, MERGE) && own.mist.rests(now, MERGE) {
+    let rests = own.sky.rests(now, MERGE) && own.water.rests(now, MERGE) && own.mist.rests(now, MERGE) && own.clouds.rests(now, MERGE);
+    if own.unwritten() && rests {
         flush(app);
     }
     follow_ground(app);
@@ -649,7 +671,7 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     if new {
         own.dressing = dress(own.look_drawn().or(own.sky_drawn.made.as_ref()), own.water_drawn.made.as_ref());
     }
-    if busy || !sky_rests || !water_rests || own.sky.unwritten || own.water.unwritten || own.mist.unwritten {
+    if busy || !sky_rests || !water_rests || own.unwritten() {
         crate::perf::keep_drawing("the level's sky, water and mist");
     } else if own.to_game && own.water_drawn.failed.is_none() {
         app.pairing.environment.own.to_game = false;

@@ -69,7 +69,6 @@ pub(in crate::ui::screens) fn icon(kind: &Kind) -> Icon {
 
 /// Which list a carried row belongs to.
 const LIST: &str = "sky-list";
-#[cfg(feature = "native")]
 const HAS_DEPTH: &str = "This level has its clouds with depth. Pick them in the list";
 
 /// The changes that were asked for, and what became of what is done already.
@@ -333,8 +332,7 @@ pub(in crate::ui::screens) fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Ve
     let mut picked = None;
     land::acts(ui, |w| {
         let tip = Tip::new("Add", "Puts something more in the sky");
-        let depth = cfg!(feature = "native").then_some("Clouds with depth");
-        let words: Vec<&str> = ADDS.iter().map(|(words, _)| *words).chain(depth).collect();
+        let words: Vec<&str> = ADDS.iter().map(|(words, _)| *words).chain(["Clouds with depth"]).collect();
         let full = (sky.layers.len() >= sky_edit::doc::MAX_LAYERS).then_some("A sky holds no more than this");
         picked = Combo::new("sky-add", tip, "Add to the sky", w).icon(Icon::Add).off(full).choose(ui, &words, usize::MAX);
     });
@@ -350,17 +348,10 @@ pub(in crate::ui::screens) fn add(cx: &mut Cx<'_, '_>, sky: &Sky, asked: &mut Ve
     add_volume(cx.app)
 }
 
-#[cfg(feature = "native")]
 fn add_volume(app: &mut App) -> Result<(), String> {
     let done = if app.sky_has_volume() { Err(HAS_DEPTH.to_owned()) } else { clouds::add(app).map(|said| app.info(said)) };
     app.sky_pick(vec![Item::Volume]);
     done
-}
-
-/// The page's list does not name them.
-#[cfg(not(feature = "native"))]
-fn add_volume(_: &mut App) -> Result<(), String> {
-    Ok(())
 }
 
 /// Under the numbers: nearer, further and out.

@@ -29,7 +29,7 @@ flowchart LR
 | `DeskMut<'a>` (built, `viewport/desk.rs`) | the same with `&'a mut` borrows of what the tools change; `read(&self) -> Desk<'_>` lends the shared one | `App::desk_mut(&mut self)` (`app/desk.rs`, `app/browser.rs`) |
 | `Stage` (built, `viewport/stage.rs`) | what each build does its own way | the native `App` (`app/stage.rs`) and the browser's (`app/browser.rs`) |
 | `ToolStore` (built, `viewport/desk.rs`) | where a tool keeps its document: the package an edit goes to, the files beside the map | `HostStore` (`app/desk.rs`) over the packages and the data folder; in the browser, one that answers that there is nothing |
-| `Sky` (built, `viewport/stage.rs`) | the time of day, the sun and the clouds, which edit tags and the running game | `App`, by the one file both builds have (`app/stage/sky.rs`). In the browser no script moves the sun and no cloud tag is read |
+| `Sky` (built, `viewport/stage.rs`) | the time of day, the sun and the clouds, which edit tags and the running game | `App`, by the one file both builds have (`app/stage/sky.rs`). In the browser no script moves the sun, and the clouds are the page's own document (`app/environment/level_clouds.rs`) |
 | `Live` (built, `viewport/stage.rs`) | the running game's picture and picks | `App`, over `play::pair::Bridge`; the browser has none |
 | `MapFiles` (built, `viewport/stage.rs`) | other maps of the open source | `App`; the browser's sent files |
 
@@ -116,7 +116,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
-| Skybox | the native one, a tab of the level after its own: all of it but the clouds with depth, bringing a mesh in and building ([skybox.md](../studio/design/skybox.md#in-the-browser)). `page_picture` in `ui/screens/world/mod.rs` draws the level for it and for the World |
+| Skybox | the native one, a tab of the level after its own: all of it but bringing a mesh in and building ([skybox.md](../studio/design/skybox.md#in-the-browser)). `page_picture` in `ui/screens/world/mod.rs` draws the level for it and for the World |
 | Changes | the native one: the packages in the page's own files, what each changes, its history and the levels it reaches, with the dialogs that make and open one (`app::changes_view`, `app::package_stack`, `ui::package_dialogs`, `app/browser/{packages,pending_edits}.rs`; [web-editor.md](web-editor.md#packages)). **Show its folder** says that a page has none |
 | Package | the native one: what is in a package as cards, its words and its picture (`ui/screens/package/`). Send to a game, Sharing and Build every level say "Not in the browser" (`ui/screens/package/browser.rs`) |
 | the Library pane | the native one, over the open map's tags and the changed ones |
@@ -136,13 +136,13 @@ What each waits for:
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
 | Ground: who climbs it, the ground in the built map | the block-out's base map, and a build of a map, which reads the whole disc. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
-| Sky: the cloud layer, the planet and the light settings, and what a script does to the sun | tags of the map's sky and a running game's dials. The time bar has no cloud cover |
+| Sky: the planet and the light settings, and what a script does to the sun | tags of the map's sky and a running game's dials |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
 | Water: the list of what the level came with, looks beyond the plain one | a running game lists the first, and its materials make the second. What is placed or drawn keeps its look, and a build uses it |
 | World: Scatter, Lean and Turn in Place, the pieces in the Library | the level palettes, which are read off every map of the disc. Place puts down a new entry of a kind; a tag is dragged out of the Library |
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
 | Skybox: **Add a mesh**, **Build** | the check a mesh is brought in by, and a build of a map |
-| Skybox and Sky: the clouds with depth | `sky-clouds` in the page, a kept item for the cloud's tag, and the page's picture drawing them |
+| Skybox and Sky: other clouds for a level the game gives some | the level's own `clds` tag, which `h2studio` writes ([clouds-editor.md](../studio/clouds-editor.md#in-the-browser)) |
 | Light: one with a look of its own, the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
@@ -334,6 +334,7 @@ Plain data the game and the viewport share needs no trait and sits with the view
 | the light of the hour | yes, on the level and the ground (`app::environment::picture_light`): that of the level's own sky, else the time of day over the map's sun. No shadows |
 | the ground's sheet | yes, in the colours of its layers (`viewport/ground_picture.rs`), over the level's shape; the blocks a stroke changed are uploaded again |
 | the level's own sky, fog and mist | yes, by `level_picture::dress` and `level_picture::air`: the dome at 64 rows while a control is dragged and 512 at rest (a build's has more). A view with no perspective has none of them |
+| the clouds with depth | yes, by the game's own pass (`level_picture::clouds`), with their shade on the level. Their light is that of the level's own sky, else the hour's (`clouds_render::over_level`). While there is wind on them the picture is drawn every frame |
 | water | yes, by `level_picture::dress`, in the colour of its look, with its ripples and what it mirrors of the level's own sky. Placed water is a flat pool in one colour (`viewport/water_picture.rs`) |
 | placements | their models ([below](#the-levels-objects)); a mark where there is none |
 | the sky model, the screen fog, the level's decals and plants | yes, by `level-view`'s layers ([below](#the-levels-sky-decals-and-plants)) |

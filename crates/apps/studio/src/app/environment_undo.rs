@@ -47,6 +47,8 @@ pub enum Step {
     WorldDraft(Option<SkyWorld>),
     /// The cloud layer (`app::clouds::undo` takes it back; no redo).
     Clouds,
+    /// The clouds with depth the page keeps for the level, or none of them.
+    LevelClouds(Option<clouds::Layer>),
     /// The level's own sky, with the light it had set.
     LevelSky(env::level_sky::Before),
     /// The level's own water.
@@ -124,7 +126,7 @@ impl Step {
             Step::Dial { name, .. } => format!("the {name} dial"),
             Step::Draft { edit, .. } => edit.word(),
             Step::WorldTag(_) | Step::WorldDraft(_) => "the world".into(),
-            Step::Clouds => "the clouds".into(),
+            Step::Clouds | Step::LevelClouds(_) => "the clouds".into(),
             Step::LevelSky(_) => "the level's sky".into(),
             Step::LevelWater(_) => "the level's water".into(),
             Step::LevelColours(many) => many.what.into(),
@@ -264,10 +266,10 @@ impl History {
         self.undone.clear();
     }
 
-    /// Drops the steps of a sky and a water that are no longer the ones held:
+    /// Drops the steps of the documents that are no longer the ones held:
     /// another package's are.
     pub(super) fn forget_level_docs(&mut self) {
-        let other = |step: &Step| !matches!(step, Step::LevelSky(_) | Step::LevelWater(_) | Step::LevelColours(_));
+        let other = |step: &Step| !matches!(step, Step::LevelSky(_) | Step::LevelWater(_) | Step::LevelClouds(_) | Step::LevelColours(_));
         self.done.retain(|(step, _)| other(step));
         self.undone.retain(other);
     }
@@ -315,10 +317,27 @@ pub fn note_clouds(app: &mut App) {
     app.pairing.environment.history.undone.clear();
 }
 
+/// Notes an edit of the clouds the page keeps for the level, which were
+/// `before`.
+#[cfg_attr(all(feature = "native", not(test)), allow(dead_code))]
+pub(super) fn note_level_clouds(app: &mut App, before: Option<clouds::Layer>) {
+    app.pairing.environment.history.done.push((Step::LevelClouds(before), Instant::now()));
+    app.pairing.environment.history.undone.clear();
+}
+
+/// The clouds the newest step goes back to, when it is one of theirs.
+#[cfg(any(test, not(feature = "native")))]
+pub(super) fn last_level_clouds(app: &App) -> Option<Option<clouds::Layer>> {
+    match app.pairing.environment.history.done.last() {
+        Some((Step::LevelClouds(before), _)) => Some(*before),
+        _ => None,
+    }
+}
+
 /// Drops the clouds' last step, which was taken back where it was made.
 pub(super) fn forget_clouds(app: &mut App) {
     let done = &mut app.pairing.environment.history.done;
-    if matches!(done.last(), Some((Step::Clouds, _))) {
+    if matches!(done.last(), Some((Step::Clouds | Step::LevelClouds(_), _))) {
         done.pop();
     }
 }
@@ -541,7 +560,8 @@ impl App {
             }
             // The browser makes neither.
             #[cfg(not(feature = "native"))]
-            Step::WorldTag(_) | Step::Clouds => return Err("Not in the browser: the page edits no cloud tag and no world tag".into()),
+            Step::WorldTag(_) | Step::Clouds => return Err("Not in the browser: the page edits no world tag, and keeps a level's clouds itself".into()),
+            Step::LevelClouds(before) => Step::LevelClouds(env::level_clouds::swap(self, before)),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
             Step::LevelColours(ManyBefore { run, serial, sky, water, fog, clouds, tags, what }) => {

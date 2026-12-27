@@ -19,17 +19,6 @@ fn sentence(words: &str) -> String {
     chars.next().map_or_else(String::new, |c| c.to_uppercase().chain(chars).collect())
 }
 
-/// The places shown of a number that goes from `lo` to `hi`: fewer, the
-/// further it goes.
-pub(super) fn places(lo: f32, hi: f32) -> usize {
-    match (hi - lo).abs() {
-        span if span >= 100.0 => 0,
-        span if span >= 10.0 => 1,
-        span if span > 0.5 => 2,
-        _ => 3,
-    }
-}
-
 /// The colour a name is a part of, and which part: `night.fog.g` is the
 /// second of `night.fog`. Other names that end in one of the letters are none.
 pub(super) fn channel(name: &str) -> Option<(&str, usize)> {
@@ -101,7 +90,7 @@ fn row(cx: &mut Cx<'_, '_>, d: &Dial, value: f64) {
     let back = land::property(ui, &id, tip, d.set.then_some(WAS), |w| match &d.control {
         Control::Slider { min, max } => {
             let (mut v, lo, hi) = (value as f32, *min as f32, *max as f32);
-            if Number::new(&id, tip, w).step(0.0, places(lo, hi)).ends([lo, hi]).unit(look::unit_of(&d.name)).show(ui, &mut v) {
+            if Number::new(&id, tip, w).step(0.0, land::places(lo, hi)).ends([lo, hi]).unit(look::unit_of(&d.name)).show(ui, &mut v) {
                 to = Some(f64::from(v));
             }
         }
@@ -128,11 +117,6 @@ fn row(cx: &mut Cx<'_, '_>, d: &Dial, value: f64) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_number_has_fewer_places_the_further_it_goes() {
-        assert_eq!([places(-90.0, 90.0), places(0.0, 40.0), places(0.0, 1.0), places(0.0, 0.2)], [0, 1, 2, 3]);
-    }
 
     #[test]
     fn the_part_of_a_colour_is_told_from_a_name_that_ends_in_its_letter() {

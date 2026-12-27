@@ -4,7 +4,7 @@
 use sky_clouds::SkyClouds;
 
 use crate::app::clouds_hands::{self, WIND_MAX};
-use crate::ui::screens::world::gauges;
+use crate::ui::screens::world::land;
 
 /// Which fields a number stands for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -274,7 +274,7 @@ impl Dial {
 
     /// The places it is shown with.
     pub(super) fn places(&self) -> usize {
-        if self.unit == PERCENT { 0 } else { gauges::places(self.ends[0], self.ends[1]) }
+        if self.unit == PERCENT { 0 } else { land::places(self.ends[0], self.ends[1]) }
     }
 
     /// `shown` with its unit.

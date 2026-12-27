@@ -177,6 +177,10 @@ impl App {
         if self.session.scenario().is_some_and(|s| !s.flag_labels().is_empty()) {
             self.info("A patched copy keeps the flags marked for the AI and not what they mark: Save keeps that in the package saves go to");
         }
+        if let Some(package) = level_docs::kept_in(self) {
+            let home = self.package_name(package);
+            self.info(format!("The level's own sky, clouds, water and fog are no part of a patched copy: this browser keeps them, in {home}"));
+        }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
 

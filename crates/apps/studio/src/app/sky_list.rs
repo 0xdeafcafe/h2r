@@ -237,15 +237,8 @@ const SUN_REACH: f32 = 2.5;
 
 impl App {
     /// Whether the level has clouds with depth.
-    #[cfg(feature = "native")]
     pub(crate) fn sky_has_volume(&mut self) -> bool {
         clouds::find(self).is_ok_and(|tag| tag.found())
-    }
-
-    /// The page shows no clouds with depth: they are a tag of the game's.
-    #[cfg(not(feature = "native"))]
-    pub(crate) fn sky_has_volume(&mut self) -> bool {
-        false
     }
 
     /// The list, nearest first.
@@ -354,7 +347,6 @@ impl App {
     /// Does `what` to what is picked, one step of Undo.
     pub fn sky_arrange(&mut self, what: &Arrange) -> Result<(), String> {
         let said = |e: sky_edit::Error| e.to_string();
-        #[cfg(feature = "native")]
         if *what == Arrange::Remove && self.sky_list.picked.all == [Item::Volume] {
             let done = clouds::remove(self)?;
             self.info(done);

@@ -150,7 +150,7 @@ pub(super) fn the_night(cx: &mut Cx<'_, '_>) -> Result<(), String> {
 
 /// `n` from the least to the most that `d` can be.
 fn between<'a>(n: Number<'a>, d: &Dial) -> Number<'a> {
-    n.step(0.0, gauges::places(d.min, d.max)).ends([d.min, d.max])
+    n.step(0.0, land::places(d.min, d.max)).ends([d.min, d.max])
 }
 
 fn night_number(cx: &Cx<'_, '_>, d: &'static Dial, held: Option<f32>, own: f32, asked: &mut Vec<(&'static str, Option<f32>)>) {

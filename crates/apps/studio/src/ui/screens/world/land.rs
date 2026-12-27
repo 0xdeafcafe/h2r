@@ -151,6 +151,17 @@ pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
     end_at(ui, [x, foot + space::ICON]);
 }
 
+/// The places shown of a number that goes from `lo` to `hi`: fewer, the
+/// further it goes.
+pub(in crate::ui::screens) fn places(lo: f32, hi: f32) -> usize {
+    match (hi - lo).abs() {
+        span if span >= 100.0 => 0,
+        span if span >= 10.0 => 1,
+        span if span > 0.5 => 2,
+        _ => 3,
+    }
+}
+
 /// Two numbers side by side: a place, or a size. Whether one changed.
 pub(super) fn pair(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 2]) -> bool {
     let mut changed = false;
@@ -328,6 +339,11 @@ pub(super) fn climbs(name: &str, part: Option<f32>) -> (Level, String) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_has_fewer_places_the_further_it_goes() {
+        assert_eq!([places(-90.0, 90.0), places(0.0, 40.0), places(0.0, 1.0), places(0.0, 0.2)], [0, 1, 2, 3]);
+    }
 
     #[test]
     fn a_dragged_value_is_laid_once_when_it_is_let_go() {

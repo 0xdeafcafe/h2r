@@ -658,7 +658,12 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
     let size = [room[0] * scale[0], room[1] * scale[1]].map(|v| v.max(1.0) as u32);
     let level = cx.app.level;
     let dug = std::mem::take(&mut cx.app.terrain.undrawn);
-    let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+    let now = timeline::host_clock::Instant::now();
+    let day = crate::app::environment::picture_light(cx.app, now);
+    // What is shown for a moment, or hidden, is in no document.
+    crate::app::clouds::sync(cx.app);
+    let clouds = sky_clouds::loaded().map(|layer| crate::app::clouds_render::over_level(cx.app, &layer, now, camera.eye()[2]));
+    let given = crate::app::environment::picture_clouds_light(cx.app, now).map(|(_, light)| light);
     let land = Land {
         art: cx.app.read_level_art(cx.gpu.ctx),
         objects: cx.app.read_level_objects(cx.gpu.ctx),
@@ -667,6 +672,8 @@ pub(in crate::ui) fn page_picture(cx: &mut Cx<'_, '_>, room: [f32; 2]) -> Result
         dug: &dug,
         worn: cx.app.pairing.environment.own.dressing(),
         air: cx.app.level_haze(),
+        clouds,
+        sky_lights_mist: given.is_some() && given == native_render::own_light::now(),
         day,
     };
     let drawn = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size);

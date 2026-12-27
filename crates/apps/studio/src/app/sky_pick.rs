@@ -36,11 +36,7 @@ pub fn open_sky_pick(dir: [f32; 3], clouds: bool) -> SkyPick {
 /// `app::clouds::find` last read it (the time bar reads it each frame),
 /// or cloud fields in the environment's draft.
 pub fn has_clouds(app: &App) -> bool {
-    #[cfg(feature = "native")]
-    if app.pairing.environment.clouds_tag.as_ref().is_some_and(crate::app::clouds::CloudTag::found) {
-        return true;
-    }
-    !app.pairing.environment.draft.clouds.is_empty()
+    crate::app::clouds::known(app) || !app.pairing.environment.draft.clouds.is_empty()
 }
 
 /// Toward the sun and the moon now, as the viewport's handles draw them.
