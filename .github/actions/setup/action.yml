@@ -1,0 +1,79 @@
+name: Prepare the checkout
+description: Install the pinned Rust toolchain, optional platform tools and test dependencies.
+inputs:
+  lfs:
+    description: Materialise LFS files
+    default: 'true'
+  rust:
+    description: Extra components and targets for install-rust.sh
+    default: ''
+  platform:
+    description: Extra native build tools (linux or windows)
+    default: ''
+  cache:
+    description: Cargo cache (registry, dependencies or none)
+    default: registry
+  sccache:
+    description: Cache Linux rustc invocations
+    default: 'false'
+  nextest:
+    description: Install the pinned test runner
+    default: 'false'
+  studio:
+    description: Install Go for Studio generators
+    default: 'false'
+  vulkan:
+    description: Software GPU for Linux tests
+    default: 'false'
+runs:
+  using: composite
+  steps:
+    - uses: ./.github/actions/lfs
+      if: inputs.lfs == 'true'
+    - name: Install Rust
+      shell: bash
+      env:
+        OPTIONS: ${{ inputs.rust }}
+      run: |
+        read -ra args <<< "$OPTIONS"
+        scripts/ci/install-rust.sh "${args[@]}"
+    - uses: ./.github/actions/windows-toolchain
+      if: inputs.platform == 'windows'
+    - uses: ./.github/actions/linux-toolchain
+      if: inputs.platform == 'linux'
+    - name: Software Vulkan
+      if: inputs.vulkan == 'true'
+      shell: bash
+      run: sudo apt-get install -y --no-install-recommends mesa-vulkan-drivers
+    - uses: mozilla-actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+      if: inputs.sccache == 'true'
+      with:
+        version: v0.20.1
+    - name: Configure sccache
+      if: inputs.sccache == 'true'
+      shell: bash
+      env:
+        MODE: ${{ github.ref == 'refs/heads/master' && 'READ_WRITE' || 'READ_ONLY' }}
+      run: |
+        {
+          echo RUSTC_WRAPPER=sccache
+          echo SCCACHE_GHA_ENABLED=true
+          echo "SCCACHE_GHA_RW_MODE=$MODE"
+          echo SCCACHE_IDLE_TIMEOUT=0
+        } >> "$GITHUB_ENV"
+    - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+      if: inputs.cache != 'none'
+      with:
+        shared-key: ${{ inputs.cache }}
+        env-vars: RUSTUP_TOOLCHAIN
+        cache-targets: ${{ inputs.cache == 'dependencies' }}
+        save-if: ${{ github.ref == 'refs/heads/master' }}
+    - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
+      if: inputs.nextest == 'true'
+      with:
+        tool: nextest@0.9.150
+    - uses: actions/setup-go@d35c59abb061a4a6fb18e82ac0862c26744d6ab5 # v5.5.0
+      if: inputs.studio == 'true'
+      with:
+        go-version-file: scripts/buck/go.mod
+        cache: false

@@ -188,13 +188,10 @@ jobs:
       SCCACHE_GHA_RW_MODE: ${{ github.ref == 'refs/heads/master' && 'READ_WRITE' || 'READ_ONLY' }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
-      - uses: ./.github/actions/lfs
-      - uses: ./.github/actions/linux-toolchain
-      - uses: Swatinem/rust-cache@aa7c1c80a07a27a84c0aa76d0cef0aad3830e330 # v2.7.8
+      - uses: ./.github/actions/setup
         with:
-          shared-key: tests
-          cache-targets: false
-          save-if: ${{ github.ref == 'refs/heads/master' && matrix.shard == 1 }}
+          platform: linux
+          sccache: 'true'
       - &nextest
         name: Install nextest
         run: |
