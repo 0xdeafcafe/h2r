@@ -206,6 +206,13 @@ fn paint_has_what_wears_the_picture_beside_it() {
         assert_eq!(seen(&h), [next != Sides::Model, next != Sides::Flat]);
     }
 
+    // Nothing moves by itself on it, so Space has nothing to stop.
+    let runs = app.object_clock.runs();
+    step(&mut h, &mut app, &Step::Key(Key::Space, 1));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.object_clock.runs(), runs);
+    assert!(!h.scene.items.iter().any(|i| i.label.contains("picture-runs")));
+
     // Wrap has its own.
     click(&mut h, &mut app, "tools-picture>###picture-view-1");
     click(&mut h, &mut app, "tools-picture>###picture-sides-0");

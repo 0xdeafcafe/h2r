@@ -19,9 +19,8 @@
 //!
 //! This is not the game's material: no shader program, combiner, blend,
 //! alpha, specular, environment map, fog or scenario lighting
-//! ([`LIMITS`]). The game's own object program
-//! (`native_render::object_program`) runs only in a level frame on the
-//! GPU; [`RENDERED_UNAVAILABLE`] says so where Rendered would be.
+//! ([`LIMITS`]). What the game's own object program draws of it is
+//! `App::bitmap_in_game`'s.
 use std::collections::HashMap;
 
 use scenario_edit::geometry::{self, Vec3};
@@ -78,9 +77,6 @@ impl Mode {
         }
     }
 }
-
-/// Why the game's own material cannot draw the preview.
-pub const RENDERED_UNAVAILABLE: &str = "The game's material program (native_render::object_program) draws an object with the pictures the map has, not with what is being painted. While the edit is live, the paired game draws it with the real material.";
 
 /// What Mapping leaves out, for the tooltip and the API.
 pub const MAPPING_LIMITS: [&str; 3] = [

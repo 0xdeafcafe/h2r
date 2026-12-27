@@ -333,6 +333,14 @@ impl ObjectPicture {
         self.draw(app, gpu, shot, &stood)
     }
 
+    /// `stood` as `shot` has them, read again as their map is edited. None
+    /// until they are read, and when the game's renderer refuses the first.
+    pub(crate) fn stands(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let objects: Vec<TagId> = stood.iter().map(|s| s.object).collect();
+        self.follow(app, &objects, gpu.ctx);
+        self.draw(app, gpu, shot, stood)
+    }
+
     /// The part that `posed` is, by itself, once the picture is of it as it
     /// is now. It does not run: it is one of a row of small ones.
     pub(crate) fn part(&mut self, app: &mut App, gpu: &mut Gpu<'_>, posed: &Posed, camera: Camera, size: [u32; 2]) -> Option<TextureId> {

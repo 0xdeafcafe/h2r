@@ -10,6 +10,7 @@ use dear_imgui_rs::{Key, TextureId};
 use crate::api::models::seen::{Way, Wears};
 use crate::app::App;
 use crate::app::bitmap_preview::{FarPaint, Sight, Ways};
+use crate::app::object_picture::ObjectPicture;
 use crate::app::pixels::{Sides, View};
 use crate::theme;
 use crate::ui::kit::bar::{self, End};
@@ -158,8 +159,50 @@ impl Card<'_> {
     }
 }
 
-/// The pane.
-pub(super) fn draw(cx: &mut Cx<'_, '_>) {
+/// The pictures of the cards by the game's renderer.
+#[derive(Default)]
+pub(super) struct Cards {
+    each: Vec<(Way, ObjectPicture)>,
+    /// The one whose turn it is while the brush is down.
+    turn: usize,
+}
+
+impl Cards {
+    /// Those of `ways` the game draws, `size` large, once they are read.
+    /// While something is painted one of them follows each frame.
+    fn in_game(&mut self, cx: &mut Cx<'_, '_>, ways: &Ways, size: [u32; 2]) -> Vec<(Way, TextureId)> {
+        if cx.gpu.ctx.is_none() {
+            return Vec::new();
+        }
+        let seconds = cx.app.object_clock.held();
+        let each = ways.each.iter().filter_map(|(way, sight)| Some((*way, cx.app.bitmap_way_in_game(sight.as_ref().ok()?, *way, size, Some(seconds))?)));
+        let all: Vec<_> = each.collect();
+        let paints = cx.app.picture_painting();
+        self.turn = self.turn.wrapping_add(1);
+        let turn = self.turn % all.len().max(1);
+        let mut out = Vec::new();
+        for (n, (way, (stood, shot))) in all.into_iter().enumerate() {
+            let at = self.each.iter().position(|(w, _)| *w == way).unwrap_or_else(|| {
+                self.each.push((way, ObjectPicture::default()));
+                self.each.len() - 1
+            });
+            let picture = &mut self.each[at].1;
+            let shown = match picture.last().filter(|_| paints && n != turn) {
+                Some(last) => Some(last),
+                None => picture.stands(cx.app, cx.gpu, shot, &stood),
+            };
+            out.extend(shown.map(|id| (way, id)));
+        }
+        out
+    }
+
+    /// The pane.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        draw(cx, self);
+    }
+}
+
+fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards) {
     let ui = cx.ui;
     let ways = match cx.app.bitmap_ways() {
         None => {
@@ -187,7 +230,9 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     // Small while it changes, and sharp once it rests.
     let paints = cx.app.picture_painting();
     let large = if paints { inside.map(|v| (v.round() as u32).max(8)) } else { texels(ui, inside) };
-    let pictures = match cx.app.bitmap_cards(&ways, large, 1) {
+    let game = cards.in_game(cx, &ways, texels(ui, inside));
+    let drawn: Vec<Way> = game.iter().map(|(way, _)| *way).collect();
+    let pictures = match cx.app.bitmap_cards(&ways, large, 1, &drawn) {
         Ok((pictures, whole)) => {
             if !whole {
                 crate::perf::keep_drawing(KEY);
@@ -210,7 +255,10 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
 
             ui.set_cursor_screen_pos([x + gap + column * (wide + gap), y + row * (high + gap)]);
             let picture = pictures.iter().find(|(w, _)| w == way);
-            let picture = picture.and_then(|(w, p)| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-{}", w.id()), p));
+            let picture = match game.iter().find(|(w, _)| w == way) {
+                Some((_, id)) => Some(*id),
+                None => picture.and_then(|(w, p)| cx.studio.map_list.picture(cx.gpu, &format!("{KEY}-{}", w.id()), p)),
+            };
             let sight = sight.as_ref().map_err(String::as_str);
             let lacks = far_lacks(far).filter(|_| *way == Way::Far);
             let card = Card { way: *way, weapon: ways.weapon, sight, picture, on: on == Some(*way), lacks };
