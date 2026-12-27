@@ -25,6 +25,10 @@ pub struct SavePoint {
     /// is not here had none.
     #[serde(default)]
     pub marks: BTreeMap<String, String>,
+    /// Taken off the list. It is not in the file any more, and can be put
+    /// back until ick closes.
+    #[serde(skip)]
+    pub forgotten: bool,
 }
 
 /// Every point, the oldest first.
@@ -64,7 +68,9 @@ impl Points {
     pub fn write(&self, data: &Path) -> Result<(), String> {
         let dir = folder(data);
         let file = dir.join(FILE);
-        let text = serde_json::to_vec_pretty(self).map_err(|e| e.to_string())?;
+        let mut kept = self.clone();
+        kept.all.retain(|p| !p.forgotten);
+        let text = serde_json::to_vec_pretty(&kept).map_err(|e| e.to_string())?;
         fs::create_dir_all(&dir).and_then(|()| content::store::write_atomic(&file, &text)).map_err(|e| format!("{}: {e}", file.display()))
     }
 
@@ -75,7 +81,7 @@ impl Points {
     /// A new one. Its id.
     pub fn add(&mut self, words: &str, at: u64, by_itself: bool, marks: BTreeMap<String, String>) -> u64 {
         self.next += 1;
-        self.all.push(SavePoint { id: self.next, words: words.to_owned(), at, by_itself, marks });
+        self.all.push(SavePoint { id: self.next, words: words.to_owned(), at, by_itself, marks, forgotten: false });
         let mut over = self.all.iter().filter(|p| p.by_itself).count().saturating_sub(BY_ITSELF);
         self.all.retain(|p| {
             let goes = p.by_itself && over > 0;
@@ -117,9 +123,16 @@ impl Points {
         }
     }
 
-    pub fn remove(&mut self, id: u64) {
-        self.all.retain(|p| p.id != id);
-        self.tried(id);
+    /// Takes point `id` off the list, or puts it back.
+    pub fn forget(&mut self, id: u64, off: bool) {
+        if let Some(point) = self.all.iter_mut().find(|p| p.id == id) {
+            point.forgotten = off;
+        }
+    }
+
+    /// The last one on the list.
+    pub fn last(&self) -> Option<&SavePoint> {
+        self.all.iter().rev().find(|p| !p.forgotten)
     }
 }
 
@@ -145,8 +158,16 @@ mod tests {
         points.write(&dir).unwrap();
         assert_eq!(Points::read(&dir).unwrap(), points);
         assert_eq!(points.trying().unwrap().id, mine);
-        points.remove(mine);
+        points.tried(mine);
         assert!(points.trying().is_none());
+
+        // One that is forgotten is in no file, and here until it closes.
+        points.forget(mine, true);
+        points.write(&dir).unwrap();
+        assert!(Points::read(&dir).unwrap().get(mine).is_none() && points.get(mine).is_some());
+        points.forget(mine, false);
+        points.write(&dir).unwrap();
+        assert_eq!(Points::read(&dir).unwrap(), points);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

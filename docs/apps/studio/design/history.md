@@ -238,16 +238,18 @@ status line says so, and what it was over is in the list. **Bring this back**
 does the same with everything. Undo of a whole entry asks first
 ([A clash](#a-clash)).
 
-What waits is kept or discarded. Discarded, it stays in its day. What is not
-saved goes back by Undo, so Redo has it again. Where an editor has its own
-Undo, the page brings that editor to the front.
+What waits is kept or discarded. Discarded, it stays in its day, and **Put it
+back** has it wait again. What is not saved goes back by Undo, so Redo has it
+again. Where an editor has its own Undo, the page brings that editor to the
+front.
 
 **Open it** brings what the entry changed to the front, where it is edited.
 
 A save point is a moment with a name, such as "Before the new base". `S`
 saves everything and makes one. It holds the last change every package had, so
 going back to it is exact. **Forget it** takes it off the list and changes
-nothing else.
+nothing else. Until ick closes it stands in its day as undone, and **Put it
+back** puts it back. The one that something is tried from can't be forgotten.
 
 ick makes one by itself before a package is built for every level, before a
 map takes another's place, before a file or a package is brought in, before
@@ -263,7 +265,9 @@ not here before starts with no history: it is off until it is turned on.
 
 **Try something** saves everything and marks the moment. Then a person works
 and plays as always. The page says since when, with **Keep it** and **Drop
-it**. Drop it, and everything goes back to that moment as a new entry.
+it**. Drop it, and everything goes back to that moment as a new entry, so what
+was tried can be brought back too. What was not saved in the level goes back
+by Undo, and Redo has it.
 
 ## Commits
 

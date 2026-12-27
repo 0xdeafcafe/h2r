@@ -121,12 +121,21 @@ impl App {
             },
             Ask::Keep(key) => self.past_verdict(&key, Verdict::Keep),
             Ask::Discard(key) => match self.past_source(&key)? {
-                Source::Point(id) => self.past_points(|points| points.remove(id)),
+                // It is what dropping goes back to.
+                Source::Point(id) if self.past.reading.points.trying().is_some_and(|p| p.id == id) => {
+                    Err("You are trying something from this save point. Keep it or drop it first".into())
+                }
+                Source::Point(id) => self.past_forget(id, true),
                 _ => self.past_verdict(&key, Verdict::Discard),
             },
             Ask::Say { key, words } => self.past_verdict(&key, Verdict::Change(words)),
             Ask::LeaveOut { key, thing, out } => self.past_leave_out(&key, thing, out),
-            Ask::Undo { key, thing: None } | Ask::Again(key) | Ask::Settle(key) => self.past_undo(&key),
+            Ask::Again(key) => match self.past_source(&key)? {
+                Source::Point(id) => self.past_forget(id, false),
+                Source::Review(id) => self.past_review_again(id),
+                _ => self.past_undo(&key),
+            },
+            Ask::Undo { key, thing: None } | Ask::Settle(key) => self.past_undo(&key),
             Ask::Undo { key, thing: Some(thing) } => self.past_undo_part(&key, thing, None),
             Ask::UndoValue { key, thing, value } => self.past_undo_part(&key, thing, Some(value)),
             Ask::BringBack { key, thing } => self.past_bring_back(&key, thing),
@@ -480,6 +489,13 @@ impl App {
         Ok(())
     }
 
+    /// Takes save point `id` off the list, or puts it back. It stays picked.
+    fn past_forget(&mut self, id: u64, off: bool) -> Result<(), String> {
+        self.past_points(|points| points.forget(id, off))?;
+        self.past_follow();
+        Ok(())
+    }
+
     /// Saves everything and names this moment; `trying` where it is one that
     /// something is tried from.
     fn past_point(&mut self, words: &str, trying: bool) -> Result<(), String> {
@@ -529,7 +545,7 @@ impl App {
     /// The point of ick's own for a moment. `None` where the last one is of
     /// the same.
     fn past_point_of(&mut self, words: &str, at: u64, marks: Marks) -> Result<Option<u64>, String> {
-        if self.past.reading.points.all.last().is_some_and(|p| p.marks == marks) {
+        if self.past.reading.points.last().is_some_and(|p| p.marks == marks) {
             return Ok(None);
         }
         let mut id = 0;
@@ -562,7 +578,7 @@ impl App {
         let Some((at, marks)) = before else { return Ok(done) };
         let after = self.past_marks();
         let batch = self.past.reading.batch.take();
-        let same = |b: &Batch| b.marks == marks && self.past.reading.points.get(b.point).is_some_and(|p| p.by_itself);
+        let same = |b: &Batch| b.marks == marks && self.past.reading.points.get(b.point).is_some_and(|p| p.by_itself && !p.forgotten);
         let made = match batch.filter(same) {
             Some(b) => {
                 let more = b.more + 1;

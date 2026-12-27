@@ -1130,6 +1130,29 @@ impl App {
         Ok(tag)
     }
 
+    /// Has item `id`, which was discarded, wait for the owner's verdict
+    /// again. A discard only takes out what was made, which is all still
+    /// here: a set is a file, a picture goes into its slot with the verdict.
+    pub(crate) fn review_again(&mut self, id: u64) -> Result<(), String> {
+        self.sync_reviews();
+        let item = self.reviews.get(id).cloned().ok_or_else(|| no_item(id))?;
+        if item.state != State::Discarded {
+            return Err(format!("review {id} is {}, not discarded", item.state.name()));
+        }
+        match &item.target {
+            Some(Target::Card(card)) => self.reference_set_state(card, reference_kit::card::State::Proposed)?,
+            Some(Target::LookProposal(look)) => self.look_again(look)?,
+            Some(Target::ChangeSet(set)) => drop(self.change_set(set)?),
+            _ => {}
+        }
+        self.reviews.seq += 1;
+        let again = self.reviews.get_mut(id).expect("read above");
+        (again.state, again.comment, again.seq) = (State::Pending, None, 0);
+        self.save_reviews();
+        self.info(format!("{} waits for you again", item.title));
+        Ok(())
+    }
+
     /// Accepts a candidate whose job is gone (an earlier session's): its
     /// picture imported into the slot as one Textures undo step.
     fn review_import(&mut self, id: u64, item: &Item, c: &Candidate) -> Result<String, String> {

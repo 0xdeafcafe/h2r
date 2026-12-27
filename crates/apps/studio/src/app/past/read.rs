@@ -246,7 +246,11 @@ fn point_entry(point: &SavePoint) -> Entry {
         words: point.words.clone(),
         named: !point.by_itself,
         at: point.at,
-        stands: Stands::Point { by_itself: point.by_itself },
+        stands: match point.forgotten {
+            true => Stands::Undone,
+            false => Stands::Point { by_itself: point.by_itself },
+        },
+        about: if point.forgotten { "You took this save point off the list. It is gone when ick closes".into() } else { String::new() },
         kind: Kind::Package,
         ..Entry::default()
     }

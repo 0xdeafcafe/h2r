@@ -226,8 +226,6 @@ fn keep(entry: &Entry) -> Option<Ask> {
     match entry.stands {
         Stands::Waiting => Some(Ask::Keep(key)),
         Stands::Unsaved => Some(Ask::Save(key)),
-        // What was discarded is in no package to take it from.
-        Stands::Undone if entry.key.starts_with("review:") => None,
         Stands::Undone => Some(Ask::Again(key)),
         Stands::Kept | Stands::Point { .. } => None,
     }

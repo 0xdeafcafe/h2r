@@ -119,9 +119,20 @@ impl Verb {
 /// What [`undo`] is called for an entry, and what it does.
 pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
     match entry.stands {
-        Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of the day", Icon::Close),
-        Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes", Icon::Close),
+        Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of its day, to put back", Icon::Close),
+        Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes, and it can be put back until ick closes", Icon::Close),
         _ => ("Undo it", "Takes this back and keeps what came after it", Icon::Undo),
+    }
+}
+
+/// What [`keep`] is called for an entry, and what it does.
+pub(super) fn taken_in(entry: &Entry) -> (&'static str, &'static str, Icon) {
+    match entry.stands {
+        Stands::Waiting => ("Keep", "Takes it in beside your own work", Icon::Done),
+        Stands::Unsaved => ("Save", "Saves it to its package", Icon::Save),
+        _ if entry.key.starts_with("review:") => ("Put it back", "It waits for you again, as it was", Icon::Undo),
+        _ if entry.key.starts_with("point:") => ("Put it back", "Puts this save point back on the list", Icon::Undo),
+        _ => ("Do it again", "Puts back what was undone, as a new entry", Icon::Redo),
     }
 }
 
@@ -129,11 +140,8 @@ pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
 fn verbs(entry: &Entry) -> Vec<Verb> {
     let mut out = Vec::new();
     if let Some(ask) = keep(entry) {
-        let (words, does, icon, tone) = match entry.stands {
-            Stands::Waiting => ("Keep", "Takes it in beside your own work", Icon::Done, Tone::Primary),
-            Stands::Unsaved => ("Save", "Saves it to its package", Icon::Save, Tone::Primary),
-            _ => ("Do it again", "Puts back what was undone, as a new entry", Icon::Redo, Tone::Plain),
-        };
+        let (words, does, icon) = taken_in(entry);
+        let tone = if entry.stands == Stands::Undone { Tone::Plain } else { Tone::Primary };
         out.push(Verb { id: "history-keep", words, does, icon, tone, key: Bound::Panel(KEEP_KEY), ask });
     }
     if let Some(ask) = undo(entry) {
@@ -306,9 +314,9 @@ impl History {
             let words = format!("You are trying something, since {}", date_line(at));
             let acts = [
                 Button::new("history-tried-keep", "Keep it", "Leaves everything as it is by now").tone(Tone::Primary),
-                Button::new("history-tried-drop", "Drop it", "Makes everything as it was when you began, as a new entry"),
+                Button::new("history-tried-drop", "Drop it", "Makes everything as it was when you began, as a new entry. What is not saved goes back by Undo, and Redo has it"),
             ];
-            let about = "Save and play as always. Drop it, and everything goes back at once.";
+            let about = "Save and play as always. Drop it, and everything goes back at once. The list keeps what you tried.";
             let banner = Banner { level: Level::Info, words: &words, amount: "", bar: None, about, note: "", acts: &acts };
             self.asks.extend(banner.show(ui, wide).map(|n| Ask::Tried { keep: n == 0 }));
         } else if entry.stands == Stands::Waiting {

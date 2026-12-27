@@ -694,3 +694,24 @@ fn a_list_that_does_not_read_is_kept_aside_and_named() {
     assert!(std::fs::read_to_string(&file).unwrap().contains("Lobby rows"));
     assert!(aside.is_file());
 }
+
+#[test]
+fn what_was_discarded_waits_again_from_the_history() {
+    use crate::app::past::{Ask, Stands};
+    let t = Temp::new("review-again");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let id = add_screen(&mut api, &mut app, "Lobby rows");
+    let key = format!("review:{id}");
+    let stands = |app: &mut App| {
+        app.past_follow();
+        app.past.book.as_ref().and_then(|b| b.entry(&key)).map(|e| e.stands)
+    };
+    app.run_past(Ask::Discard(key.clone()));
+    assert_eq!(stands(&mut app), Some(Stands::Undone), "it stays in its day");
+    app.run_past(Ask::Again(key.clone()));
+    assert_eq!(stands(&mut app), Some(Stands::Waiting));
+    let list = call(&mut api, &mut app, m::REVIEW_LIST, json!({}));
+    assert_eq!((&list["items"][0]["state"], &list["items"][0]["comment"]), (&json!("pending"), &Value::Null));
+    assert!(app.review_again(id).is_err(), "it waits already");
+}
