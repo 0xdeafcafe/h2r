@@ -525,6 +525,9 @@ impl Open {
         }
         if !ringed && controls::enter_pressed(ui) {
             does = Some(Does::Use);
+        } else if self.name.is_some() && ui.io().want_text_input() && ui.is_key_pressed_with_repeat(Key::Enter, false) {
+            // Return in the name keeps it.
+            does = Some(Does::Keep);
         }
         if let Some(does) = does.filter(|_| none.is_none()) {
             let done = if mine { self.wear(cx) } else { looked.map_or(Ok(false), |l| self.take(cx, l, does)) };
