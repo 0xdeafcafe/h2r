@@ -91,11 +91,11 @@ pub fn click(
     }
     match primary {
         Some((kind, from)) if range && kind == entry.0 => {
-            let (lo, hi) = (from.min(entry.1), from.max(entry.1));
-            let mut run: Vec<_> = shown
+            let Some(a) = shown.iter().position(|&i| i == from) else { return Click::One(entry) };
+            let Some(b) = shown.iter().position(|&i| i == entry.1) else { return Click::One(entry) };
+            let mut run: Vec<_> = shown[a.min(b)..=a.max(b)]
                 .iter()
                 .copied()
-                .filter(|i| (lo..=hi).contains(i))
                 .map(|i| (kind, i))
                 .collect();
             // The clicked entry becomes the primary.
@@ -149,6 +149,18 @@ mod tests {
         assert_eq!(f, vec![(Some(7), vec![0, 4]), (None, vec![1]), (None, vec![2]), (Some(3), vec![3])]);
         // A filter folds what it shows: one match left is a row alone.
         assert_eq!(folds(&[4], |i| tags[i]), vec![(Some(7), vec![4])]);
+    }
+
+    #[test]
+    fn a_sorted_range_follows_display_order_and_never_uses_a_hidden_anchor() {
+        let w = |i| (BlockKind::Weapons, i);
+        for (anchor, to, result) in [
+            (7, 5, Click::Many(vec![w(5), w(7), w(2)])),
+            (5, 7, Click::Many(vec![w(7), w(2), w(5)])),
+            (3, 5, Click::One(w(5))),
+        ] {
+            assert_eq!(click(w(to), false, true, Some(w(anchor)), &[7, 2, 5, 6]), result);
+        }
     }
 
     #[test]
