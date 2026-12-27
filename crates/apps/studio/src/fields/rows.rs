@@ -207,8 +207,11 @@ impl Cx<'_, '_> {
             names.push_str(&format!(" and {} more", n - 16));
         }
         let does = format!("Lists with no entries: {names}");
+        let keyed = self.fold_line(Place::Empties(key.1), !hidden, &does);
         ui.indent_by(sheet::LEAD);
-        if Button::new(&format!("empty-lists-{:x}", key.1), &words, &does).tone(Tone::Link).beside_field().show(ui) {
+        let pressed = Button::new(&format!("empty-lists-{:x}", key.1), &words, &does).tone(Tone::Link).beside_field().show(ui);
+        self.fold_ring(&Place::Empties(key.1));
+        if pressed || keyed.is_some_and(|open| open == hidden) {
             if hidden {
                 self.st.show_empty.insert(key);
             } else {
@@ -216,6 +219,47 @@ impl Cx<'_, '_> {
             }
         }
         ui.unindent_by(sheet::LEAD);
+    }
+
+    /// The keys moved the cursor to the line about to be drawn: scroll to
+    /// it when it is out of view.
+    fn reveal_moved(&mut self) {
+        if !std::mem::take(&mut self.st.cursor.moved) {
+            return;
+        }
+        let ui = self.ui;
+        let y = ui.cursor_screen_pos()[1];
+        // The header that stays covers the form's first line.
+        let top = ui.window_pos()[1] + size::BLOCK;
+        if y < top || y + size::FORM_ROW > ui.window_pos()[1] + ui.window_size()[1] {
+            self.jump_y = Some(y);
+        }
+    }
+
+    /// A line that folds what is under it is about to be drawn. Whether a
+    /// key opened or closed it: Return either way, Right opens, Left closes.
+    fn fold_line(&mut self, place: Place, open: bool, does: &str) -> Option<bool> {
+        if !self.form || !self.st.cursor.visit(place) {
+            return None;
+        }
+        self.reveal_moved();
+        if self.st.cursor.marked {
+            self.st.help_line = does.to_owned();
+        }
+        match self.st.cursor.key {
+            Some("edit") => Some(!open),
+            Some("right") => Some(true),
+            Some("left") => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The ring of a line that folds, which was drawn last.
+    fn fold_ring(&self, place: &Place) {
+        let cursor = &self.st.cursor;
+        if self.form && cursor.by_keys && cursor.here.as_ref() == Some(place) {
+            finish(self.ui, &theme::paint(), self.ui.item_rect_min(), self.ui.item_rect_max(), true, false);
+        }
     }
 
     fn draw_row(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
@@ -227,14 +271,8 @@ impl Cx<'_, '_> {
             if focused || (here && self.st.cursor.moved) {
                 self.select(at, layout, r);
             }
-            if here && self.st.cursor.moved {
-                self.st.cursor.moved = false;
-                let y = ui.cursor_screen_pos()[1];
-                // The header that stays covers the form's first line.
-                let top = ui.window_pos()[1] + size::BLOCK;
-                if y < top || y + size::FORM_ROW > ui.window_pos()[1] + ui.window_size()[1] {
-                    self.jump_y = Some(y);
-                }
+            if here {
+                self.reveal_moved();
             }
         }
         self.st.drawn.push(r.drawn());
@@ -315,12 +353,16 @@ impl Cx<'_, '_> {
         }
         let open = forced || self.st.unnamed_open.contains(&key);
         let words = foot(group);
+        let does = "Fields nothing names yet";
+        let place = Place::Unnamed(key.1);
+        let keyed = self.fold_line(place.clone(), open, does);
         let hit = list_row::Row::new(&format!("unnamed{at:x}"), &words)
             .tree(0, Some(open))
             .dim(true)
-            .does("Fields nothing names yet")
+            .does(does)
             .show(ui);
-        let to = hit.fold.or((hit.clicked || hit.opened).then_some(!open));
+        self.fold_ring(&place);
+        let to = hit.fold.or((hit.clicked || hit.opened).then_some(!open)).or(keyed);
         match to {
             Some(true) => {
                 self.st.unnamed_open.insert(key);

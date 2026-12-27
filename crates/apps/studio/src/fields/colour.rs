@@ -521,6 +521,7 @@ pub(super) fn row(cx: &mut Cx<'_, '_>, r: &Row, b: &[u8]) {
             cx.write(r.address, encode(form, Colour::new(rgba, c.intensity), b), &f.name);
         }
         cx.after();
+        cx.part(r, 1, [x + width.max(1.0) + ALPHA_GAP, y], alpha_w);
     }
 }
 

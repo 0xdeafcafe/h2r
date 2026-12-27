@@ -1168,7 +1168,7 @@ impl Cx<'_, '_> {
         // release, a frame after the click) keeps the row in edit while it
         // is active, so Tab and Escape are the row's.
         if self.form && self.st.cursor.field(a) {
-            let typed = r.read_only.is_none() && typed && ui.is_item_active();
+            let typed = r.read_only.is_none() && typed && (ui.is_item_active() || self.st.cursor.typing);
             let cursor = &mut self.st.cursor;
             if typed && !cursor.by_keys {
                 cursor.editing = true;
@@ -1238,6 +1238,7 @@ impl Cx<'_, '_> {
             let got = self.boxed(r, row::axis(f, i), each, along, |w| {
                 sheet::integer(ui, &format!("##v{i}"), *x, w, 0.2, lo, hi, None)
             });
+            self.part(r, i, run_at(start, i, columns, each), each);
             if let Some(taken) = got.taken {
                 out[i] = taken;
                 changed = true;
@@ -1364,6 +1365,7 @@ impl Cx<'_, '_> {
                 }
                 refused = refused.or(sheet::checked(ui, verdict));
                 self.after();
+                self.part(r, i, run_at(start, i, columns, each), each);
             }
         }
         if let Some(room) = steer {
@@ -1419,7 +1421,9 @@ impl Cx<'_, '_> {
         }
         self.after();
         ui.set_cursor_screen_pos([x + w + RUN_GAP, y]);
-        if show_as.show(ui) {
+        let pressed = show_as.show(ui);
+        self.part(r, 1, [x + w + RUN_GAP, y], show_as.natural(ui));
+        if pressed || self.part_pressed(r) == Some(1) {
             self.open_picker(r, picker::What::ShowAs);
         }
     }

@@ -1022,7 +1022,8 @@ impl Studio {
             // The form dispatches these against its cursor, even when it
             // opened without a pointer click to focus the panel.
             if self.tags.data_active && app.surface() == Surface::Tags
-                && matches!(command, C::Duplicate | C::Peek | C::StepOut)
+                && (matches!(command, C::Duplicate | C::Peek | C::StepOut)
+                    || (command == C::PreviewInGame && self.tags.panel.opens_by_keys()))
             {
                 continue;
             }

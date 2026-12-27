@@ -285,6 +285,14 @@ impl Cx<'_, '_> {
             off,
         };
         let hit = field.show(ui);
+        for (part, right) in [(1, 3.0), (2, 1.0)] {
+            self.part(r, part, [x + width - right * size::FIELD, y], size::FIELD);
+        }
+        let hit = hit.or(match self.part_pressed(r) {
+            Some(1) if b.open.is_none() => Some(TagHit::Open),
+            Some(2) if b.clear.is_none() => Some(TagHit::Clear),
+            _ => None,
+        });
         // The page's own hover card and drop go on the field without its
         // three tools.
         ui.set_cursor_screen_pos([x, y]);

@@ -311,20 +311,28 @@ With a game connected a changed row also says how the game has it (`Sent`).
 Tag data opens with no cursor row, and the status bar holds the row keys. The first row key puts a 1 pt accent outline on the
 cursor's row and its description, storage, range, Disc and Saved in the
 status bar. The outline follows the cursor through the rows the form
-draws, including folded heads.
+draws, including folded heads, the line over the fields nothing names and
+**Show empty**. Return or → opens one of those, ← closes it.
+
+A row can have several parts: the numbers of a run (`x`, `y`, `z`), a
+colour's alpha, then its buttons (a reference's **Open** and **Clear**, a
+string ID's **Open**, **Show as**, **Steer in 3D**). ← and → go along them,
+with a ring on the one the keys are on, and Return types in it or presses it
+(`Cx::parts` in `fields/cursor.rs`).
 
 A click moves the cursor to the row clicked and takes the outline off:
 the help line keeps that row, and the next key moves on from it. Enter
 starts an edit. Tab commits to the draft and starts editing the next
-row.
+number of the row, then the next row.
 
 | Key | On a row | In a control |
 |---|---|---|
 | ↑ ↓ | From no row, the first or last field; then the previous or next row | Step a number or move in a list or grid |
-| ← → | Fold or open a section or list, change tabs or choose a segment | Move the caret or move across a grid |
+| ← → | Fold or open a section or list, or go along the parts of the row | Move the caret or move across a grid |
 | Enter | Edit the value, open a picker or toggle a head | Commit and return to the row |
 | Space | Toggle a switch or play a sound reference. With no row outlined, peek the row under the pointer, as Space does everywhere | Type a space in text |
 | Tab, ⇧Tab | Edit the next or previous field. From no row Tab edits the first field and ⇧Tab the last | Commit and move the same way |
+| ⌘Enter | Open the tag a reference names in a new tab. On any other row, preview in the game | |
 | Esc | Clear the cursor | Cancel and return to the row |
 | ⌥Enter | Open the row menu | |
 | ⌘⌫, ⌥⌘⌫ | Reset to Saved or Disc | |
@@ -332,7 +340,7 @@ row.
 | ⇧⌘B | Show the form or the bytes | |
 | ⌘J | Filter sections, lists and fields in **Jump to** | |
 | ⌘F, ⌘G, ⇧⌘G | Find a field, next hit, previous hit | |
-| +, ⌫, ⌘D | Add, delete or duplicate on a list or element | |
+| +, ⌫, ⌘D | Add, delete or duplicate on a list or element. On a reference ⌫ clears it | |
 | ⌥↑, ⌥↓ | Move the element up or down | |
 | ? | Open the page of every key | Type a question mark in text |
 
