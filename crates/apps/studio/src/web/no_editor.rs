@@ -318,6 +318,22 @@ impl Editor {
 
     pub fn new_camera_track(&mut self) {}
 
+    pub fn show_pose(&mut self) {}
+
+    pub fn pose_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn save_pose(&mut self) -> bool {
+        false
+    }
+
+    pub fn takes_match(&self, _name: &str) -> bool {
+        false
+    }
+
+    pub fn match_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
     pub fn show_fonts(&mut self) {}
 
     pub fn font_in_front(&self) -> bool {

@@ -298,7 +298,7 @@ impl Side {
         if !self.band(ui, "rig-who", "Character", group_label(&c.group), app.pose.selected.is_none()) {
             return;
         }
-        let does = "Picks another, from every level";
+        let does = if cfg!(feature = "native") { "Picks another, from every level" } else { "Picks another, from the open level" };
         property(ui, "rig-who-row", Tip::new("Who", &c.name), "", None, |w| {
             if press(ui, "rig-who-field", short_name(&c.name), does, w, Icon::Players, None) {
                 app.pose_open_picker();

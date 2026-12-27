@@ -56,7 +56,6 @@ mod pick;
 pub(in crate::ui) mod picture;
 #[cfg(feature = "native")]
 mod profiler;
-#[cfg(feature = "native")]
 mod rig;
 /// The browser build has no game of its own to look into.
 #[cfg(feature = "native")]
@@ -146,6 +145,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
+        Box::new(rig::Rig::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),

@@ -42,7 +42,6 @@ mod new_map_dialog;
 mod package_dialogs;
 #[path = "browser/part_tools.rs"]
 mod part_tools;
-#[path = "browser/pose.rs"]
 mod pose;
 /// How a level's rows are named, found and picked.
 pub mod outliner {

@@ -13,6 +13,7 @@ use tags::anim_sample::hamilton;
 use super::App;
 use super::anim::AnimError;
 use super::anim::player::{Chain, Clip, Entry};
+use super::art_reads::is_reading;
 use super::pose::{conj, mirror_values, opposite, unit};
 
 /// The clips of the character's graphs, read once for each change of them.
@@ -186,7 +187,14 @@ impl App {
             }
             let chain = c.chain.as_mut().map_err(|e| e.clone())?;
             let at = chain.find(name).ok_or_else(|| format!("no clip {name:?}"))?;
-            chain.sample(app, &mut files, at, 0.0, &names).map_err(|e| e.to_string())
+            let what = ("pose clip", u64::from(c.graph.0) << 32 | at as u64);
+            let here = chain.has(at);
+            let mut read = || chain.sample(app, &mut files, at, 0.0, &names).map_err(|e| e.to_string());
+            let pose = if here { read() } else { app.disc().read(what, read) };
+            if pose.as_ref().is_err_and(|why| is_reading(why)) {
+                chain.forget(at);
+            }
+            pose
         })?;
         let mut values = Vec::new();
         for (node, n) in pose.nodes.iter().enumerate() {
@@ -202,6 +210,6 @@ impl App {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 #[path = "pose_hand_tests.rs"]
 mod tests;

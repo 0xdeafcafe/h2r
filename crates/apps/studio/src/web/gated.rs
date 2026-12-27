@@ -159,9 +159,9 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture and the Sound pages take a file",
     },
     Gated {
-        name: "A character's bones",
-        why: "their editor is not made for the page yet",
-        instead: "h2studio has it",
+        name: "A character of another level posed, and a sky or a level behind him",
+        why: "the page holds the open level alone, and those are read from the rest of the disc",
+        instead: "the characters of the open level, before a studio's wall, a colour or nothing",
     },
     Gated {
         name: "Word of a job that ends while the tab is hidden",
@@ -232,7 +232,6 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::Session | LinkPage::Rendering | LinkPage::Objects | LinkPage::Profiler => "What a running game is doing",
         LinkPage::Vr => "VR",
         LinkPage::Devices => "The game on a phone, a television, a headset or an Xbox",
-        LinkPage::Pose => "A character's bones",
         LinkPage::Extract => "Tags written out as files",
         LinkPage::Films => "Films and pictures of a game",
         LinkPage::Strings => "Words typed over a menu or a HUD of the game",
@@ -240,7 +239,7 @@ pub fn of_page(page: LinkPage) -> Option<&'static Gated> {
         LinkPage::History => "A package shared or played, and projects",
         LinkPage::GenerateLightmaps => "New baked light in a level",
         LinkPage::Training => "Matches and missions run with no picture, and bots that are trained",
-        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Fonts | LinkPage::Settings | LinkPage::Kit => return None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Packages | LinkPage::Shortcuts | LinkPage::NewPicture | LinkPage::Pose | LinkPage::Fonts | LinkPage::Settings | LinkPage::Kit => return None,
     })
 }
 

@@ -235,14 +235,21 @@ pub(crate) mod picture_material;
 mod picture_press;
 pub mod pixels;
 pub mod pools;
+pub mod pose;
+pub(crate) mod pose_ask;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
+pub mod pose_brow;
+pub mod pose_catalog;
+pub mod pose_clip;
+pub mod pose_hand;
 pub use anim_edit::ik as pose_ik;
-/// How a posed character is looked at. The Rig screen's own pose is
-/// h2studio's.
-pub mod pose {
-    mod seen;
-    pub use seen::{Angle, Character, View};
+/// What drew a posed character, and what stands behind him. The stage of a
+/// page is [`object_picture`].
+pub mod pose_stage {
+    mod shown;
+    pub use shown::{Quality, Shown};
+    pub(crate) use shown::backdrop_scene;
 }
 pub mod props;
 pub mod rays;
@@ -268,6 +275,7 @@ pub(crate) mod source_asset;
 pub mod sound_edit;
 pub mod sound_mouth;
 pub mod sound_replace;
+pub mod stage_light;
 pub mod step_order;
 pub mod string_ids;
 /// Why a building's call came to nothing.
@@ -392,6 +400,8 @@ pub(crate) mod packages;
 mod sky_parts;
 #[path = "browser/pages.rs"]
 mod pages;
+#[path = "browser/pose_page.rs"]
+mod pose_page;
 #[path = "browser/pending_edits.rs"]
 pub mod pending_edits;
 #[path = "browser/piece_models.rs"]
@@ -795,6 +805,8 @@ pub struct App {
     pub(crate) picture_material: picture_material::PictureMaterial,
     /// The clips that are open, and what the Clip page shows of them.
     pub(crate) anim: anim::Anim,
+    /// The character on the Rig screen, and what is done to him.
+    pub pose: pose::PoseStudio,
     /// What is changed of the open map's bitmaps.
     pub(crate) textures: textures::Textures,
     /// What a painted picture is shown on.
@@ -951,6 +963,7 @@ impl App {
             pixels: Default::default(),
             picture_material: Default::default(),
             anim: Default::default(),
+            pose: Default::default(),
             textures: Default::default(),
             bitmap_preview: Default::default(),
             source_assets: Vec::new(),
@@ -1036,6 +1049,9 @@ impl App {
         if self.fonts_in_front() {
             return self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo()));
         }
+        if self.rig_in_front() {
+            return self.rig_can();
+        }
         if self.front_page() == shell::Page::Scripts {
             return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
         }
@@ -1107,18 +1123,40 @@ impl App {
         tag.into_iter().chain(own.map(|n| (n, true))).min()
     }
 
+    /// The number of the step Undo (`undo`) or Redo of tag `id` takes next.
+    fn doc_next_serial(&self, id: map::TagId, undo: bool) -> Option<u64> {
+        self.tag_next(id, undo).map(|(n, _)| n)
+    }
+
+    /// Takes it, and says nothing. None when there is no step to take.
+    fn doc_step(&mut self, id: map::TagId, undo: bool) -> Result<Option<()>, String> {
+        let Some((_, beside)) = self.tag_next(id, undo) else { return Ok(None) };
+        if beside {
+            return Ok(self.take_beside(id, undo).then_some(()));
+        }
+        let step = if undo { self.tags.undo_tag(id) } else { self.tags.redo_tag(id) };
+        self.push_tag_patches();
+        step.map(|step| step.map(|_| ()))
+    }
+
+    /// The next step of tag `id`, which is its clips' or its mouths'.
+    /// Whether it was taken.
+    fn take_beside(&mut self, id: map::TagId, undo: bool) -> bool {
+        let floor = self.tag_next(id, true).map_or(0, |(n, _)| n);
+        match (self.is_graph(id), undo) {
+            (true, true) => self.anim_undo_in(id),
+            (true, false) => self.anim_redo_in(id, floor),
+            (false, _) => self.sound_mouth_step_in(id, undo),
+        }
+    }
+
     /// Take it, when it is not the tag's own. Whether it was.
     fn step_beside(&mut self, id: map::TagId, undo: bool) -> bool {
         if !self.tag_next(id, undo).is_some_and(|(_, beside)| beside) {
             return false;
         }
-        let floor = self.tag_next(id, true).map_or(0, |(n, _)| n);
-        let (what, done) = match (self.is_graph(id), undo) {
-            (true, true) => ("the animation", self.anim_undo_in(id)),
-            (true, false) => ("the animation", self.anim_redo_in(id, floor)),
-            (false, _) => ("the mouth", self.sound_mouth_step_in(id, undo)),
-        };
-        if done {
+        let what = if self.is_graph(id) { "the animation" } else { "the mouth" };
+        if self.take_beside(id, undo) {
             self.info(format!("{} {what} in {}", if undo { "undid" } else { "redid" }, self.doc_title(Doc::Tag(id))));
         } else {
             self.edit_nothing(undo);
@@ -1284,6 +1322,7 @@ impl App {
             }
             Action::Undo | Action::Redo if self.playlists_in_front() => self.step_doc(Doc::Playlists, action == Action::Undo),
             Action::Undo | Action::Redo if self.fonts_in_front() => self.font_step(action == Action::Redo),
+            Action::Undo | Action::Redo if self.rig_in_front() => self.step_rig(action == Action::Undo),
             Action::Undo | Action::Redo if self.track_in_front().is_some() => {
                 if self.track_in_front() == self.camera_track_opened() {
                     self.camera_track_step(action == Action::Undo);

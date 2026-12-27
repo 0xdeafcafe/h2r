@@ -342,6 +342,7 @@ impl App {
         self.mixes.wait_for_none();
         self.model_view = Default::default();
         self.anim = Default::default();
+        self.pose.close_map();
         self.close_tabs();
     }
 

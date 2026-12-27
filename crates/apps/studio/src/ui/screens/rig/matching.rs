@@ -16,6 +16,7 @@ use crate::app::assets::CopyRefusal;
 use crate::app::pose::Character;
 use crate::app::rig::matching::{Opened, Worked, because, name_of};
 use crate::theme;
+#[cfg(feature = "native")]
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::button::{Button, Tone, Tool, check};
 use crate::ui::kit::drag::{self, Cargo, Carried};
@@ -115,12 +116,19 @@ fn length(frames: usize) -> String {
 }
 
 /// Asks for a file and opens it.
+#[cfg(feature = "native")]
 fn ask(app: &mut App) {
     let picked = FileDialog::new().set_title("Open a clip").add_filter("glTF", &["glb", "gltf"]).pick_file();
     if let Some(path) = picked {
         let done = app.match_open(&path);
         tell(app, done);
     }
+}
+
+/// Asks the page for a file, which opens it as it comes.
+#[cfg(not(feature = "native"))]
+fn ask(app: &mut App) {
+    app.ask_match();
 }
 
 #[derive(Default)]
@@ -463,7 +471,7 @@ fn choose(app: &mut App, source: usize, to: Option<Option<usize>>) {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use super::*;
     use crate::app::pose::RigBench;

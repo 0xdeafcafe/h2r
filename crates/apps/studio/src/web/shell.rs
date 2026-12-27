@@ -429,6 +429,7 @@ impl WebStudio {
             Incoming::MadeXbox(got) => self.editor.xbox_made(got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_match(&name) => self.editor.match_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_variant(&name) => self.editor.variant_came(&name, &bytes),
@@ -821,7 +822,7 @@ impl WebStudio {
         if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() && !self.editor.save_font() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() && !self.editor.save_picture() && !self.editor.save_screen() && !self.editor.save_setup() && !self.editor.save_playlists() && !self.editor.save_font() && !self.editor.save_pose() {
             self.save_map();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -928,7 +929,11 @@ impl WebStudio {
             if font && theme::menu_item(ui, "Download the font", Some("Ctrl+S"), false, None) {
                 self.editor.save_font();
             }
-            let map_key = (!material && !script && !sound && !picture && !screen && !playlists && !font && setup.is_none()).then_some("Ctrl+S");
+            let pose = self.editor.pose_in_front();
+            if pose && theme::menu_item(ui, "Keep the pose...", Some("Ctrl+S"), false, None) {
+                self.editor.save_pose();
+            }
+            let map_key = (!material && !script && !sound && !picture && !screen && !playlists && !font && !pose && setup.is_none()).then_some("Ctrl+S");
             let no_edits = no_map.or((!self.editor.can_save()).then_some("The map has no change to save"));
             if theme::menu_item(ui, format!("{} Save into the package", icon::SAVE), map_key, false, no_edits) {
                 self.save_map();
@@ -1008,6 +1013,9 @@ impl WebStudio {
             }
             if theme::menu_item(ui, "New camera track...", None, false, no_level) {
                 self.editor.new_camera_track();
+            }
+            if theme::menu_item(ui, "Pose a character", None, false, no_level) {
+                self.editor.show_pose();
             }
             if theme::menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_screens();

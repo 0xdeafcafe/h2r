@@ -7,6 +7,7 @@ use dear_imgui_rs::{Key, ListClipper, StyleVar, Ui};
 
 use super::super::model::parts::tools;
 use crate::app::anim::player::Entry;
+use crate::app::pose_ask::Ask;
 use crate::app::{App, frame};
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::{TextField, search};
@@ -225,8 +226,7 @@ impl Poses {
             return;
         }
         (self.on, self.stood) = (None, Some(e.name.clone()));
-        let done = cx.app.pose_from_clip(&e.name).map(|_| format!("He stands as {words} starts"));
-        say(cx.app, done);
+        cx.app.pose_ask(Ask::Stand(e.name.clone()));
     }
 }
 

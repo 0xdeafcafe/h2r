@@ -481,6 +481,32 @@ impl Editor {
         crate::ui::bring::camera_track(&mut self.app);
     }
 
+    /// A character's bones, in front.
+    pub fn show_pose(&mut self) {
+        self.app.open_tool_page(LinkPage::Pose);
+    }
+
+    /// Whether a character is posed in front.
+    pub fn pose_in_front(&self) -> bool {
+        self.app.pose_in_front()
+    }
+
+    /// Keep his pose, which asks for its name. Whether there is one.
+    pub fn save_pose(&mut self) -> bool {
+        self.app.save_pose()
+    }
+
+    /// Whether the file `name` holds clips to match to the character in
+    /// front.
+    pub fn takes_match(&self, name: &str) -> bool {
+        self.app.takes_match(name)
+    }
+
+    /// Such a file was picked or dropped.
+    pub fn match_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.match_came(name, bytes);
+    }
+
     /// The Fonts page, in front.
     pub fn show_fonts(&mut self) {
         self.app.open_tool_page(LinkPage::Fonts);
