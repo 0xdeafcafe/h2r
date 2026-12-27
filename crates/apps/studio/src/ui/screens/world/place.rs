@@ -343,7 +343,11 @@ impl Hand for Path {
     }
 
     fn status(&self, app: &App) -> Status {
-        Status { hint: crate::viewport::path_tool::hint(&app.desk()), cells: Vec::new() }
+        let mut hint = crate::viewport::path_tool::hint(&app.desk());
+        if hint.is_empty() {
+            hint = "The path is being laid out".to_owned();
+        }
+        Status { hint: hint.trim_end_matches('.').to_owned() + ".", cells: Vec::new() }
     }
 }
 

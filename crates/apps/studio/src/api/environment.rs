@@ -166,17 +166,29 @@ fn set(app: &mut App, p: &P) -> Reply {
     } else {
         state.draft.clone()
     };
-    if let Some(text) = p.opt_str("cycle")? {
-        doc.kind = CycleKind::parse(text)
-            .ok_or_else(|| err(code::INVALID_PARAMS, format!("cycle is static, cycle or scripted, not {text:?}")))?;
-    }
-    if let Some(v) = p.opt_f32("period_minutes")? {
+    // A level with a sky of its own keeps the clock there, not in the draft.
+    let own_sky = env::own_sky(app);
+    let kind = match p.opt_str("cycle")? {
+        None => None,
+        Some(text) => Some(
+            CycleKind::parse(text)
+                .ok_or_else(|| err(code::INVALID_PARAMS, format!("cycle is static, cycle or scripted, not {text:?}")))?,
+        ),
+    };
+    let was = doc.kind;
+    doc.kind = kind.unwrap_or(was);
+    let period = p.opt_f32("period_minutes")?;
+    if let Some(v) = period {
         doc.period_minutes = v;
     }
-    if let Some(v) = p.opt_f32("start_hour")? {
+    let start = p.opt_f32("start_hour")?;
+    if let Some(v) = start {
         doc.start_hour = v;
     }
     if let Some(v) = p.opt_f32("strength")? {
+        if own_sky {
+            return Err(refused(env::STRENGTH_IS_THE_SKYS));
+        }
         doc.strength = v;
     }
     if p.bool("own_sun")? {
@@ -242,15 +254,32 @@ fn set(app: &mut App, p: &P) -> Reply {
         Some(_) => Some(world_tag::remove(app).map_err(refused)?),
         None => None,
     };
-    crate::app::environment_undo::note_draft(app);
-    let state = &mut app.pairing.environment;
-    state.hour = match doc.kind {
-        CycleKind::Cycle => doc.start_hour,
-        _ => doc.hour.unwrap_or(state.hour),
-    };
-    state.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), state.hour));
-    state.draft = doc;
-    let sent = Some(env::apply(app).map_err(refused)?);
+    let mut sent = None;
+    if own_sky {
+        let clock = kind.is_some() || period.is_some() || start.is_some() || time.is_some();
+        if clock {
+            sent = env::set_clock(app, kind, time.or(start.filter(|_| doc.kind == CycleKind::Cycle)), period).map_err(refused)?;
+        }
+        if p.bool("own_sun")? {
+            sent = env::reset_sun(app).map_err(refused)?.or(sent);
+        }
+        // The rest of the call is the draft's, with the sky's clock in it.
+        let now = &app.pairing.environment.draft;
+        doc = env::EnvDoc { kind: now.kind, hour: now.hour, start_hour: now.start_hour, period_minutes: now.period_minutes, sun: now.sun, ..doc };
+    }
+    if !own_sky || doc != app.pairing.environment.draft {
+        crate::app::environment_undo::note_draft(app);
+        let state = &mut app.pairing.environment;
+        if !own_sky {
+            state.hour = match doc.kind {
+                CycleKind::Cycle => doc.start_hour,
+                _ => doc.hour.unwrap_or(state.hour),
+            };
+            state.cycle_from = (doc.kind == CycleKind::Cycle).then(|| (Instant::now(), state.hour));
+        }
+        state.draft = doc;
+        sent = Some(env::apply(app).map_err(refused)?);
+    }
     let wrote = |w: clouds::Wrote| if w == clouds::Wrote::Tag { "tag" } else { "draft" };
     let cloud_wrote = match cover {
         Some(c) => Some(wrote(clouds::set_cover(app, c, true).map_err(refused)?)),
