@@ -1,0 +1,25 @@
+screen: layout.dialog.small
+view: message
+options:
+  size: small
+backing: over
+opener: main-menu
+states:
+  focus-0:
+    focus: 0
+  focus-1:
+    focus: 1
+  full:
+    focus: 1
+widgets:
+  title:
+    text: "LEAVE GAME"
+  body:
+    text: "{body}"
+rows:
+  row.0:
+    kind: action
+    text: "Leave"
+  row.1:
+    kind: action
+    text: "Stay"

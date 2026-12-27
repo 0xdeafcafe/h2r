@@ -190,7 +190,7 @@ fn keep_imports_the_candidate_with_its_provenance_and_the_chat_may_not() {
     assert!(prov.contains("\"traits\"") && prov.contains("never sent"), "{prov}");
     assert!(t.path("data/packages/mine/bitmaps/made.png").is_file());
     assert!(code_of(api.call(&mut app, m::MAKE_LIKE_KEEP, json!({"set": set, "candidate": 9, "package": "mine", "tag": "ui\\x"}))) == code::INVALID_PARAMS);
-    // The Chat's socket refuses both Keeps.
+    // The assistant's socket refuses both Keeps.
     for method in [m::MAKE_LIKE_KEEP, m::MAKE_CODE_KEEP] {
         assert!(crate::api::scope::chat_refusal(method).is_some(), "{method}");
     }
@@ -227,7 +227,6 @@ fn make_code_ask_carries_the_contract_and_the_traits() {
     assert_eq!(r["sent"], false);
     assert!(t.path("data/studio/make/request-badge/request.md").is_file());
     assert_eq!(code_of(api.call(&mut app, m::MAKE_CODE_ASK, json!({"name": "Bad Name"}))), code::INVALID_PARAMS);
-    assert_eq!(crate::app::chat_session::send_args("12345678-aaaa-bbbb-cccc-1234567890ab"), ["session", "send", "12345678"]);
 }
 
 #[cfg(target_os = "macos")]

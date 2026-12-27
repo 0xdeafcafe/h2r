@@ -79,7 +79,7 @@ impl App {
 
     /// Takes back every edit since `trial`. Undo and Redo have what they had.
     pub(crate) fn take_back_edits(&mut self, trial: Trial) -> Result<(), String> {
-        self.tags_of_mut(trial.of).take_back(trial.tags);
+        self.tags_of_mut(trial.of).take_back_tried(trial.tags);
         if trial.of == super::tag_run::TagsOf::Open {
             self.push_tag_patches();
         }
@@ -110,6 +110,15 @@ impl App {
     /// Whether step `serial` of the map is made and not taken back.
     pub(crate) fn step_is_made(&self, serial: u64) -> bool {
         self.tags.undo_steps().iter().any(|(_, made)| *made == serial) || self.session.steps(true, 0).any(|(made, _)| made == serial)
+    }
+
+    /// How many steps of the map there are beside those that go together
+    /// with one of `made`.
+    pub(crate) fn steps_beside(&self, made: &[u64]) -> usize {
+        let ours = |serial: &u64| made.iter().any(|step| step == serial || self.together.join(*step, *serial));
+        let tags = self.tags.undo_steps().into_iter().map(|(_, serial)| serial);
+        let placed = self.session.steps(true, 0).map(|(serial, _)| serial);
+        tags.chain(placed).filter(|serial| !ours(serial)).count()
     }
 
     /// The group of the step the map's Undo (`undo`), or Redo, takes next.

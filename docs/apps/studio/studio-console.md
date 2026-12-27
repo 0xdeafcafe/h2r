@@ -80,7 +80,7 @@ links.
 
 | Check | Source |
 |---|---|
-| **Test**. The shortcut opens Output with no prior jobs. Selecting a diagnostic leaves the Chat in front. | `run_job_docks_the_output_pane_even_with_no_previous_jobs`, `a_job_picked_leaves_the_chat_in_front` |
+| **Test**. The shortcut opens Output with no prior jobs. | `run_job_docks_the_output_pane_even_with_no_previous_jobs` |
 | **Test**. Split UTF-8 and escape sequences, cursor reports, colours, scrollback and resize across both backends. | `decline_terminal_contract`, `vt100_terminal_contract` |
 | **Test**. Selected text stays attached to its history row and wide characters copy once. | `selection_follows_output_into_history_and_back_to_the_view`, `fallback_copies_wrapped_text_and_both_columns_of_a_wide_cell` |
 | **Test**. Completion resolves nested commands in both executables. | `completion_follows_desktop_forwarded_and_nested_command_tables` |
@@ -96,7 +96,7 @@ Interactive shell focus, completion against a disc tag tree and PTY resize need 
 ## Related
 
 - [Editor agent API](agent-api/agent-api.md)
-- [Studio Chat](studio-chat.md)
+- [The assistant](assistant.md)
 - [The Studio shell](studio-redesign.md#the-shell)
 
 ## A failed job

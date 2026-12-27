@@ -153,7 +153,7 @@ fn findings(app: &mut App) -> Value {
         Some(shot) => Value::Array(
             shot.findings
                 .iter()
-                .map(|f| json!({"text": f.text, "ids": f.ids}))
+                .map(|f| json!({"text": f.text, "ids": f.pieces}))
                 .collect(),
         ),
         None => json!([]),

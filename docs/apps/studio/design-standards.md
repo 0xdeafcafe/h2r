@@ -369,7 +369,7 @@ Code: `ui/controls/drawer.rs`, `ui/screens/changes/`.
 
 ## Foot panes
 
-Problems, Output, Changes, Review, Console and Chat
+Problems, Output, Changes, Review and Console
 ([what each holds](frame-content.md#the-panes-at-the-foot)) are made from
 the [component kit](component-kit.md). The dock draws the title and the tabs;
 a pane never repeats its name.

@@ -104,13 +104,12 @@ allowing for the inset of the picture. Keep the 1 pt bevel around the pane and p
 
 ### The panes at the foot
 
-Six panes are the window's own (`ui/shell/window_panes.rs`): they dock under
+Five panes are the window's own (`ui/shell/window_panes.rs`): they dock under
 the document of every page, one in front and the rest its tabs, each with its
 count after its name. Put away, their names are words at the window's edge,
 and a press slides one out over the page ([Docking](frame.md#docking)).
-The Console and the **Chat** share a drawer: the one picked last is what
-`Frame::drawer` shows. Running work, errors and messages
-are the [status bar](frame.md#the-status-bar)'s.
+The [assistant](assistant.md#the-panel) is the window's too, and stands
+at the right of the document. Running work, errors and messages are the [status bar](frame.md#the-status-bar)'s.
 
 The dock draws each pane's title and tabs. Under the title every pane has one
 row of tools (`kit::bar::pane_tools`), its lists and an empty state that says
@@ -123,7 +122,10 @@ what fills it ([Foot panes](design-standards.md#foot-panes)).
 | Output | **Run a job…**, and for the picked job **Stop**, one Copy and **Log file** | the work running in Studio under **Running in ick**, then the jobs; the picked one's output beside them |
 | Changes | **Send**, **Reload the map**, **Respawn**, how many edits wait; at the right the unsaved edits, a link to the [Changes page](design/changes.md) | the game and its settings, what the game already holds, the edits waiting for it by what sending them does, each conflict with **Take the game's value** and **Overwrite** |
 | Review | the state, with counts; **Accept** and **Discard** for the open item | items as rows; the open item beside them, its note, its picture and the words that go back to the agent |
-| Chat | **History**, **New chat**, what the agent asks | the conversation, or how to sign in; **Ask in the command pane** ([studio-chat.md](studio-chat.md)) |
+
+**Original Xbox** beside **Check** keeps the check for the original console
+on ([xbox-export.md](xbox-export.md)); its rows are listed whatever the
+switches say while it is the source picked.
 
 Problems groups what repeats by source, check and severity. Expand
 a group to open an individual location. The totals and
@@ -341,9 +343,8 @@ the full chain.
 Cmd/Ctrl+K, Cmd/Ctrl+P and the title's find box open one search over
 everything (`ui/palette.rs`, the kit's
 [command pane](component-kit.md#command-pane) on the rows of
-`command.list`). It is also Studio's one place to type to the agent: what
-it does not run goes to the Chat's conversation
-([studio-chat.md](studio-chat.md#one-bar)).
+`command.list`). What it does not run goes to the assistant
+([assistant.md](assistant.md#the-command-pane)).
 
 ```
 +---------------------------------------------------------------+
@@ -375,8 +376,7 @@ it does not run goes to the Chat's conversation
 | Cut | `command.list` is asked for 200 rows a time. When it stops there the count says **The best 200** |
 | Side | The picked result's picture and facts (`palette/wells.rs`), read once it has held 0.15 s so typing and arrowing never wait on one. A tag: its type and size, the levels it is in, how many tags use it (`Index::reach`, `Index::users`) and, by `tag_preview::peek_kind` as on the [tag hover card](frame.md#tag-hover-card), a picture, an effect's birth or the sound's waveform. A voice: its state, what is left to set up, and a few lines of its dataset. A package's picture item: the picture. A level: its card's picture and description |
 | Form | A method with arguments opens a page with a field for each (`palette/form.rs`): Return runs it, **Back** or Escape returns to the same words and pick |
-| Agent | **Ask the agent**, with what is typed. It comes first, so Return sends, when the first row does not name the text or the pane was opened from the Chat; else last (`palette/ask.rs` `place` over `api::command::route`). Its side says where the text goes and what stands in the way. Off while the agent waits on a question in Rush view |
-| Sending | After it sends (`App::send_to_agent`) the pane shows the message (its first 280 bytes) and how the send stands, with **Open the Chat** and **Close**. It closes itself once Rush takes the message |
+| Assistant | **Ask the assistant**, with what is typed. It comes first, so Return sends, when the first row does not name the text; else last (`palette/ask.rs` `place` over `api::command::route`). Its side says which conversation the text goes to. The pane closes and the assistant comes out. Words that nobody takes wait in its box |
 
 ## The test, read-only
 

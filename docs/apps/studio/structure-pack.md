@@ -1,7 +1,7 @@
 # Ready-made structures
 
 Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack, placing its structures in a level, their list in Studio's Library, moving, turning and removing them by hand in the World, and the refusals that keep all of it on the player's machine are built. None of it is checked in the window with a level open.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/cap.rs` (`cap`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/tools/structure-pack/src/placed.rs` (`Placements`), `crates/tools/starter-map/src/placed.rs` (`Pack`, `load_placed`), `crates/tools/starter-map/src/build.rs` (`place_structures`, `write_again`), `crates/apps/studio/src/api/structure.rs`, `crates/apps/studio/src/app/structure_shelf.rs`, `crates/apps/studio/src/app/standing.rs` (`Standing`, `Stage`), `crates/tools/scenario-edit/src/session/stood.rs` (`Stood`), `crates/tools/structure-pack/src/sketch.rs` (`Sketch`), `crates/apps/studio/src/viewport/structures.rs`, `crates/apps/studio/src/ui/screens/world/properties/structure.rs`, `crates/apps/studio/src/ui/screens/world/structures.rs`, `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/tools/level-read/src/looks.rs`. Tests: each module's own, `crates/tools/structure-pack/src/find_tests.rs` and `crates/tools/structure-pack/src/cap_tests.rs`.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`settle`, `settle_moved`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/cap.rs` (`cap`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/tools/structure-pack/src/placed.rs` (`Placements`), `crates/tools/starter-map/src/placed.rs` (`Pack`, `load_placed`), `crates/tools/starter-map/src/build.rs` (`place_structures`, `write_again`), `crates/apps/studio/src/api/structure.rs`, `crates/apps/studio/src/app/structure_shelf.rs`, `crates/apps/studio/src/app/standing.rs` (`Standing`, `Stage`), `crates/tools/scenario-edit/src/session/stood.rs` (`Stood`), `crates/tools/structure-pack/src/sketch.rs` (`Sketch`), `crates/apps/studio/src/viewport/structures.rs`, `crates/apps/studio/src/ui/screens/world/properties/structure.rs`, `crates/apps/studio/src/ui/screens/world/structures.rs`, `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`, `drawn`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/tools/level-read/src/looks.rs`. Tests: each module's own, `crates/tools/structure-pack/src/find_tests.rs` and `crates/tools/structure-pack/src/cap_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -253,6 +253,11 @@ the two shared an edge. It is never drawn round the outline.
 | `bare` | Floor inside that was the ground itself and stayed behind |
 
 A proposal's `ground` is the middle height of the line.
+
+The rims, `loose` and `bare` are for the pack. A structure settled for a new
+building (`Extent::Drawn`) has only `line` and `grounded`, and no collision
+or things. `snap` asks only which open edges the ground meets, and gives up
+a place as soon as it leaves as much open as there was.
 
 ## Holes
 
@@ -606,9 +611,9 @@ as do the pieces of a block-out.
 | Studio: Export map, `structure.export`, `tag.export` | Refused for the whole map | `studio/src/app/disc_mark.rs` |
 | Studio: Extract | Structures and models are refused; sounds, bitmaps and text are written | `App::extract_stays` |
 | Studio: live edits to a game on another machine | Refused, over the lab and over `tcp://` | `Play::map_refusal` |
-| `h2 lab put` | Refused | `h2-lab/src/client.rs` |
+| `h2 lab put` | Refused | `h2-lab-client/src/client.rs` |
 | `h2 lab sync` | Refused when a file in any commit it would send is marked | `transfer::check_marks` |
-| The player's own headset or Xbox | Allowed, with the mark | `Way::OwnDevice` |
+| The player's own headset or Xbox | Allowed, with the mark; an export for the original Xbox has it in the words beside the map ([xbox-export.md](xbox-export.md)) | `Way::OwnDevice` |
 | Save and Save as on this machine | Allowed, with the mark | `App::save_map_as` |
 
 A `tcp://` game counts as the player's own when it is on this machine (a

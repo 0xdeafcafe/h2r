@@ -148,7 +148,7 @@ fn checks_run_on_the_edited_view() {
             .unwrap()
             .findings
             .iter()
-            .any(|f| f.ids.iter().any(|i| i == "description"))
+            .any(|f| f.pieces.iter().any(|i| i == "description"))
     };
     assert!(!named(&mut app));
     // Past the title-safe area's top (204) and left (-272).

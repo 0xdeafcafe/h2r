@@ -5,6 +5,9 @@
 //! that is changed are views of one page, so all of this stays from one to
 //! the next.
 
+use std::sync::Arc;
+
+use elsewhere::Where;
 use hud_edit::Mode;
 use hud_edit::shapes::{WINDOWS, Window};
 use map::FourCC;
@@ -15,15 +18,21 @@ use tags::say::Say;
 #[cfg(feature = "native")]
 use super::frame;
 use super::graph::Address;
-use super::pieces::{Front, Show};
+use super::pieces::{Fix, Front, Show};
+use super::screen_kit::ui_kit::input::Input;
 use super::shell::{Doc, LinkPage, Page};
 use super::ui_screens::browse;
 use super::{Action, App, Pick};
 
+pub mod elsewhere;
 pub mod huds;
+pub mod layers;
+pub mod measure;
+pub mod moments;
 pub mod places;
 pub mod seen;
 pub mod texts;
+pub mod walk;
 
 /// The three views.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,12 +145,27 @@ pub struct Menus {
     pub strings: Option<bool>,
     /// The words typed last were a string's, so Undo takes theirs first.
     pub words_last: bool,
+    /// The moment of what is picked, and how far on it is.
+    pub play: moments::Playing,
+    /// Going through the menus as a player does.
+    pub walk: walk::Walk,
     /// The words typed or saved over those of the tables.
     pub(super) typed: texts::Kept,
     /// The small pictures of the HUDs.
     pub huds: huds::Small,
     /// The large picture of the one picked.
     pub(super) seen: seen::Kept,
+    /// The rulers, the guides and the gaps stay up, and not only while a
+    /// piece is dragged.
+    pub measure: bool,
+    /// The layers stand apart, and the pieces are listed from the front one
+    /// back.
+    pub apart: bool,
+    pub by_layer: bool,
+    /// The faults there are where nobody looks now.
+    pub elsewhere: elsewhere::Elsewhere,
+    inks: Option<((Front, u64), Arc<measure::Inks>)>,
+    layers: layers::Kept,
 }
 
 impl Default for Menus {
@@ -159,9 +183,17 @@ impl Default for Menus {
             language: Language::English,
             strings: None,
             words_last: false,
+            play: moments::Playing::default(),
+            walk: walk::Walk::default(),
             typed: texts::Kept::default(),
             huds: huds::Small::default(),
             seen: seen::Kept::default(),
+            measure: false,
+            apart: false,
+            by_layer: false,
+            elsewhere: elsewhere::Elsewhere::default(),
+            inks: None,
+            layers: layers::Kept::default(),
         }
     }
 }
@@ -187,6 +219,12 @@ pub enum MenusAction {
     Walk(Vec<WalkStep>),
     /// Open a screen in the game that runs, by its id in the map.
     InGame(String),
+    /// Go through the menus with the pad from the one picked, or stop.
+    Play(bool),
+    /// A press of the pad on the way.
+    Press(Input),
+    /// One of the screens a press may lead to.
+    Take(Front),
     Size(Size),
     /// A window of one's own, this wide at 480 lines.
     Own(u32),
@@ -197,6 +235,16 @@ pub enum MenusAction {
     Safe(bool),
     /// Every size side by side, or the one picked.
     AllSizes(bool),
+    /// The rulers, the guides and the gaps.
+    Measure(bool),
+    /// The layers stand apart.
+    Apart(bool),
+    /// The pieces are listed by layer, not by kind.
+    ByLayer(bool),
+    /// Look at it where a fault was found.
+    GoTo(Where),
+    /// Put a fault right, as one step of Undo.
+    Mend(Front, Fix),
     /// Keep what was typed over the words, and the edits of what is open.
     #[cfg(feature = "native")]
     Save,
@@ -352,9 +400,13 @@ impl App {
             }
             MenusAction::Design(front) => self.menus_design(&front),
             MenusAction::Walk(steps) => {
-                if let Some(first) = steps.first() {
-                    self.menus_pick(first.screen.clone());
-                }
+                self.menus_walk(steps);
+                self.menus_go(View::Screens)
+            }
+            MenusAction::Play(on) => self.menus_play(on),
+            MenusAction::Press(input) => self.menus_press(input),
+            MenusAction::Take(front) => {
+                self.walk_go(front);
                 Ok(())
             }
             MenusAction::InGame(screen) => self.flow_open(&screen),
@@ -407,6 +459,32 @@ impl App {
                 }
                 Ok(())
             }
+            MenusAction::Measure(on) => {
+                self.menus.measure = on;
+                Ok(())
+            }
+            MenusAction::Apart(on) => {
+                self.menus.apart = on;
+                // What covers what is read beside them.
+                self.menus.by_layer |= on;
+                self.board.show = Show::Now;
+                Ok(())
+            }
+            MenusAction::ByLayer(on) => {
+                self.menus.by_layer = on;
+                Ok(())
+            }
+            MenusAction::GoTo(there) => {
+                self.menus_go_to(there);
+                Ok(())
+            }
+            MenusAction::Mend(front, fix) => match self.piece_fix(&front, &fix, None) {
+                Some(action) => {
+                    self.dispatch(action);
+                    Ok(())
+                }
+                None => Err("It could not be put right by itself".into()),
+            },
         };
         if let Err(why) = done {
             self.error(why);
@@ -457,13 +535,20 @@ impl App {
             // One that is open gives way to it.
             self.dispatch(Action::UiPick(pick));
         }
+        if self.menus.picked.as_ref() != Some(&front) {
+            self.menus.play.rest();
+        }
         self.menus.picked = Some(front);
         self.menus.picks = self.menus.picks.wrapping_add(1);
     }
 
     /// Another screen is drawn: it is the one picked, whoever picked it.
     pub(crate) fn menus_shown(&mut self) {
-        self.menus.picked = self.ui_screens.pick.as_ref().map(front_for);
+        let front = self.ui_screens.pick.as_ref().map(front_for);
+        if self.menus.picked != front {
+            self.menus.play.rest();
+        }
+        self.menus.picked = front;
         self.menus.picks = self.menus.picks.wrapping_add(1);
     }
 

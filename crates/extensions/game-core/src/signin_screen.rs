@@ -532,6 +532,7 @@ pub fn dialog_for(
         text: entry.code().chars().map(String::from).collect(),
         cursor,
         gap_after: Some(DIGITS / 2 - 1),
+        top: crate::ui_kit::dialog::CELL_TOP,
     };
     let dialog = |body: String, cells: Option<Cells>, status: Option<String>| DialogSpec {
         body,

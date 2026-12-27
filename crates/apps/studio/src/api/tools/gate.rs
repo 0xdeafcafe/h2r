@@ -1,7 +1,7 @@
 //! What an assistant may not do by itself (docs/apps/studio/agent-api/studio-tools.md,
 //! "The owner's gates"): verdicts, publishing, paid making, saving over a
 //! file and deleting. Studio checks every call an assistant makes, however
-//! it comes: through a tool, through the Chat's socket, or from inside
+//! it comes: through a tool, through the assistant's socket, or from inside
 //! another method (`command.run`). No param gets past it, and the answer
 //! says which button is the owner's.
 
@@ -71,6 +71,7 @@ impl Why {
 /// [`scope::OWNER_ONLY`], and where the owner does it.
 pub(crate) const GATED: &[(&str, Why, &str)] = &[
     ("ai.accept", Why::Verdict, "Accept it where it was made"),
+    (m::COPY_TAKE, Why::Verdict, "choose on it in the Review panel"),
     ("forge.upload", Why::Publishing, "upload it from the Forge page"),
     ("map.share", Why::Publishing, "File > Share map"),
     ("live.sign_in", Why::Publishing, "Tools > Live account"),
@@ -136,6 +137,9 @@ pub(crate) fn owners(app: &App, method: &str, params: &Value) -> Option<(Why, St
         return Some((*why, (*owner).to_owned()));
     }
     let on = |key: &str| params.get(key).and_then(Value::as_bool) == Some(true);
+    if method == m::COPY_SETTING && params.get("works_in").is_some() {
+        return Some((Why::Verdict, "turn it in Tools > Settings".to_owned()));
+    }
     if method == m::WORKSPACE_PRUNE && !on("dry_run") {
         return Some((Why::Deleting, "press Clean up on the Workspace page".to_owned()));
     }

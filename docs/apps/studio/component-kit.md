@@ -810,6 +810,20 @@ The picture is made off the window's thread, so typing never waits for one
 `find::window` is its window and `find::title` the bar over a page it
 turns to.
 
+## What a conversation is made of
+
+| Part | What it is |
+|---|---|
+| `markdown::show` | A text with heads, lists, tables, quotes, code and links. Half a text reads as what it is becoming, so one that grows never jumps. `markdown::code` is a code box alone, with its copy button |
+| `talk::Say` | The box a message is typed in, three to ten lines tall. Return sends, Shift+Return begins a line, Escape leaves it and keeps the words |
+| `talk::labels` | What goes along, in rows, each with a cross. A press takes one off |
+| `talk::yours` | A message of the owner's in a box, which takes a press and a menu |
+| `talk::card` | Parts in a frame with a coloured left side: a change, a question, a warning |
+| `talk::change` | A value before and after, under where it is |
+| `talk::picture`, `talk::large` | A picture among the words, at most 180 tall and never stretched, and the same one large |
+
+The [assistant](assistant.md#the-panel) is made of them.
+
 ## Live previews
 
 A tag's preview is the running game on a small test ground, not a picture. It

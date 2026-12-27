@@ -1,6 +1,6 @@
-//! Ask AI: what to change, sent to the Chat, Studio's one conversation, a
+//! Ask AI: what to change, sent to the assistant, a
 //! Rush session on the user's own account
-//! (docs/apps/studio/studio-chat.md). Studio keeps no text model of its
+//! (docs/apps/studio/assistant.md). Studio keeps no text model of its
 //! own. The message names the script, carries its text and the request,
 //! and tells the session to make the change through the agent API's
 //! `script.*` methods, so it lands in the open level as one step to undo.
@@ -8,7 +8,7 @@
 use dear_imgui_rs::Ui;
 
 use super::shown;
-use crate::app::chat_session::script_edit_message;
+use crate::assistant::requests::script_edit_message;
 use crate::app::scripts::Entry;
 use crate::app::scripts::nav::Draft;
 use crate::app::{Action, App, ScriptAction};
@@ -47,18 +47,18 @@ impl Ask {
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();
         }
-        let tip = Tip::new("What to change", "The Chat makes the change in the open level, as one step to undo");
+        let tip = Tip::new("What to change", "The assistant makes the change in the open level, as one step to undo");
         if area(ui, "script-ai-change", tip, &mut self.request, BOX) {
             self.error = None;
         }
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::WORD]);
         let off = self.request.trim().is_empty().then_some("Say what to change first");
-        let send = Button::new("script-ai-send", "Send to Chat", "Sends this script and what to change. It runs on your Rush account").tone(Tone::Primary);
+        let send = Button::new("script-ai-send", "Send", "Sends this script and what to change to the assistant, on your own Claude or Codex account").tone(Tone::Primary);
         if send.off(off).show(ui) {
             match shown(app, |_, e, d| message(app, e, d, &self.request)) {
                 Some(Ok(message)) => {
-                    actions.push(Action::Script(ScriptAction::AskChat { message }));
+                    actions.push(Action::Script(ScriptAction::AskAssistant { message }));
                     self.clear();
                     ui.close_current_popup();
                 }
@@ -93,7 +93,7 @@ mod tests {
 
     #[test]
     fn no_text_model_provider_is_left() {
-        // Every text call goes through the Chat: the ai layer has no chat
+        // Every text call goes through the assistant: the ai layer has no chat
         // provider, no model switch and no text key setting.
         assert!(crate::ai::Hub::new().providers().is_empty());
         let src = include_str!("../../../ai.rs");
@@ -103,12 +103,12 @@ mod tests {
     }
 
     #[test]
-    fn ask_ai_goes_to_the_chat_session_not_a_provider() {
+    fn ask_ai_goes_to_the_assistant_and_brings_it_out() {
         let mut app = App::new();
-        assert!(app.next_chat_message().is_none());
-        app.ask_chat("hello".into());
-        assert_eq!(app.command_panel.as_deref(), Some("chat"));
-        assert_eq!(app.next_chat_message().as_deref(), Some("hello"));
-        assert!(app.next_chat_message().is_none());
+        assert!(app.ask_assistant("hello").unwrap_err().contains("no claude"), "nobody answers in a bare window");
+        let asked = crate::assistant::tests::Fakes::install(&mut app);
+        app.dispatch(Action::Script(ScriptAction::AskAssistant { message: "hello".into() }));
+        assert!(app.frame.assistant.front);
+        assert!(asked.sent()[0].starts_with("hello"));
     }
 }

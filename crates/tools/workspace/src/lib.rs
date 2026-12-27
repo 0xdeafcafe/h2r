@@ -63,6 +63,8 @@
 //!   the game reads with the set applied, cached under
 //!   `<data>/packages/cache/`; [`GameSet::baked_only`] is the set of a host
 //!   with no data root (the browser).
+//! - [`xbox`]: a project's map as the original Xbox can have it, and what
+//!   becomes of each thing that is ours.
 //! - [`serve`]: the rewrite with the kits and the game's observers. Native
 //!   boot and the browser install [`script_registry`] and [`map_variants`]
 //!   in the game before mounting the rewrite.
@@ -186,6 +188,7 @@ mod tagitem;
 pub mod take;
 mod take_sounds;
 mod unpin;
+pub mod xbox;
 
 #[cfg(test)]
 mod cache_tests;

@@ -17,7 +17,8 @@ use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase};
 use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::screen_kit::ui_kit::layout::Rules;
 use crate::app::screen_kit::ui_kit::page::Live;
-use crate::app::screen_kit::ui_kit::preview::words::{self, Coverage, Told};
+use crate::app::screen_kit::ui_kit::preview::motion::{self, Poses};
+use crate::app::screen_kit::ui_kit::preview::words::{Coverage, Told};
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc};
 use crate::app::screen_kit::ui_kit::screens;
 use crate::app::screen_kit::ui_kit::spec::ScreenSpec;
@@ -27,6 +28,7 @@ use tags::localization::Language;
 use tags::say::Say;
 
 use super::art_reads::{Place, is_reading};
+use super::pieces::{Check, of_found};
 
 pub mod browse;
 #[cfg(feature = "native")]
@@ -37,7 +39,9 @@ pub use browse::{Browse, Root};
 pub use gallery::Gallery;
 pub mod edit;
 pub mod ingame;
+pub mod inspect;
 pub mod menu;
+pub mod moments;
 pub mod scene;
 #[cfg(feature = "native")]
 mod level;
@@ -72,27 +76,13 @@ impl Pick {
     }
 }
 
-/// One finding of the kit's checks, with the widgets it names.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Finding {
-    pub text: String,
-    pub ids: Vec<String>,
-}
-
-impl Finding {
-    /// A text that is not drawn whole.
-    fn of(fault: &words::Fault) -> Self {
-        Self { text: fault.text(), ids: vec![fault.piece.clone()] }
-    }
-}
-
 /// The picture of the current pick and what was found in it.
 pub struct Shot {
     pub canvas: Canvas,
     /// The view (none for a retail screen: only its picture is drawn).
     pub view: Option<View>,
-    /// The checks' findings (`ui_kit::findings::of_state`).
-    pub findings: Vec<Finding>,
+    /// The checks' findings (`ui_kit::findings`).
+    pub findings: Vec<Check>,
     /// A retail screen's widgets (with the map's moves), for the editing;
     /// none for ours (`view` has them) or without the disc.
     pub retail_view: Option<View>,
@@ -160,9 +150,11 @@ pub struct UiScreens {
     animation: Phase,
     /// The last press and what the page did with it.
     pub last: Option<String>,
-    /// Our screen at a moment of opening or closing, drawn for the picture
-    /// at rest of this number.
-    posed: Option<(u64, Phase, Shot)>,
+    /// The screen at a moment of it, drawn for the picture at rest of this
+    /// number.
+    posed: Option<(u64, moments::Stand, Shot)>,
+    /// Where the rows of a screen of ours stand while it is drawn so.
+    poses: Poses,
     /// The folder asked for, and the pictures of the screens.
     pub gallery: Gallery,
     /// The selection and the edits (docs/extensions/game/ui-builder.md "Editing in
@@ -222,6 +214,7 @@ impl Default for UiScreens {
             animation: Phase::Rest,
             last: None,
             posed: None,
+            poses: Poses::new(),
             gallery: Gallery::default(),
             edit: edit::UiEdit::default(),
             made: Vec::new(),
@@ -610,32 +603,6 @@ impl UiScreens {
         self.shot.as_ref()
     }
 
-    /// Our screen as it is at `phase` of opening or closing. [`Self::shot`]
-    /// stays as it is. A retail screen has no other picture than that.
-    pub fn posed(&mut self, phase: Phase) -> Option<&Shot> {
-        let of = self.shot()?.rev;
-        let Some(Pick::Native { state, .. }) = self.pick.clone().filter(|_| phase != self.animation) else {
-            return self.shot();
-        };
-        if self.posed.as_ref().is_none_or(|(at, was, _)| (*at, *was) != (of, phase)) {
-            let resting = std::mem::replace(&mut self.animation, phase);
-            self.rev += 1;
-            let drawn = self.drawn(("a screen that moves", 0), |s| s.draw_native(&state));
-            self.animation = resting;
-            match drawn {
-                Some(Ok(shot)) => self.posed = Some((of, phase, shot)),
-                // The moment before it stays until this one is here.
-                None if self.posed.as_ref().is_some_and(|(at, ..)| *at == of) => {}
-                None => return self.shot(),
-                Some(Err(e)) => {
-                    self.last = Some(format!("draw failed: {e:#}"));
-                    self.posed = None;
-                }
-            }
-        }
-        self.posed.as_ref().map(|(_, _, shot)| shot)
-    }
-
     /// The picture of the pick with no edit: ours as its file has it, a
     /// retail screen as the disc has it.
     pub fn before(&mut self) -> Option<&Shot> {
@@ -694,30 +661,16 @@ impl UiScreens {
 
     fn draw_native_with(&mut self, state: &str) -> Result<Shot> {
         let spec = self.spec().context("no page")?;
-        let (rev, phase, say) = (self.rev, self.animation, self.say);
+        let (rev, phase, say, poses) = (self.rev, self.animation, self.say, self.poses.clone());
         let disc = self.disc();
         let from = match disc {
             Some(d) => preview::From::Disc(d),
             None => preview::From::Synthetic,
         };
         let src = from.source();
-        let mut view = from.view(&spec, state)?;
-        words::say_over(&mut view, say, src);
+        let (view, report) = inspect::ours(&from, &spec, state, say)?;
         let rules = Rules::for_spec(&spec);
-        // Every check's findings, as `h2 ui preview` prints them
-        // (`ui_kit::findings`).
-        let report = ui_kit::findings::of_state(&from, &spec, &view)?;
-        let mut findings: Vec<Finding> = report
-            .findings
-            .iter()
-            .map(|f| Finding {
-                text: f.to_string(),
-                ids: f.ids.clone(),
-            })
-            .collect();
-        // The layout checks have the words as they come: these are of those
-        // that stand in for them, and of what a font lacks.
-        findings.extend(words::faults(&view, src, None).iter().filter(|f| say != Say::default() || !f.missing.is_empty()).map(Finding::of));
+        let findings = report.findings.iter().map(of_found).collect();
         let view = if phase == Phase::Rest {
             view
         } else {
@@ -725,6 +678,8 @@ impl UiScreens {
             animated.seek(phase);
             animated.into_view()
         };
+        let mut view = view;
+        motion::pose_rows(&mut view, "list.0", &poses);
         Ok(Shot {
             canvas: preview::render_view(&view, src),
             view: Some(view),
@@ -748,28 +703,18 @@ impl UiScreens {
     fn draw_retail_with(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits) -> Result<Shot> {
         let (rev, say) = (self.rev, self.say);
         let scene = self.scene_pictures();
-        let map = self.map_of(tag);
-        let typed: BTreeMap<u32, [Option<String>; 9]> = self.typed.iter().filter(|((of, _), _)| *of == map).map(|((_, id), words)| (*id, words.clone())).collect();
+        let typed = self.typed_in(tag);
         let d = self.disc_of(tag).context("retail screens need the disc")?;
         d.set_say(say);
         let r = edit::retail_pick(tag, sample);
-        let mut edits = edits.clone();
-        if say != Say::Ids && !typed.is_empty() {
-            for t in d.retail_told(&r, &edits)? {
-                let Some(over) = typed.get(&t.id) else { continue };
-                let words = over_words(&t.words, Some(over));
-                if let Some(said) = say.words(&|language| words[language as usize].clone(), &|| t.name.clone()) {
-                    edits.texts.insert(t.id, said);
-                }
-            }
-        }
-        let edits = &edits;
+        let edits = &inspect::over_typed(d, &r, edits, &typed, say)?;
         let canvas = match &scene {
             Some(scene) => d.render_retail_scene(&r, edits, scene)?,
             None => d.render_retail_edited(&r, edits)?,
         };
         let retail_view = d.retail_view_edited(&r, edits)?;
-        let findings = d.faults(&retail_view, true).iter().map(Finding::of).collect();
+        // The text of a piece on its way is where it is at rest.
+        let findings = if edits.poses.is_empty() { inspect::games(d, &retail_view) } else { Vec::new() };
         Ok(Shot {
             canvas,
             view: None,
@@ -942,11 +887,12 @@ mod tests {
         s.select(native("signin-code", "code")).unwrap();
         let title_alpha = |shot: &Shot| shot.view.as_ref().unwrap().widget("title").unwrap().alpha;
         let rest = s.shot().unwrap().rev;
-        assert_eq!(s.posed(Phase::Rest).unwrap().rev, rest);
-        let gone = s.posed(Phase::Out(14)).unwrap();
+        assert_eq!(s.posed(&moments::Stand::default()).unwrap().rev, rest);
+        let out = moments::Stand { phase: Phase::Out(14), ..moments::Stand::default() };
+        let gone = s.posed(&out).unwrap();
         assert_eq!(title_alpha(gone), 0);
         let rev = gone.rev;
-        assert_eq!(s.posed(Phase::Out(14)).unwrap().rev, rev, "drawn once");
+        assert_eq!(s.posed(&out).unwrap().rev, rev, "drawn once");
         assert_eq!((s.shot().unwrap().rev, s.animation()), (rest, Phase::Rest));
         assert_eq!(title_alpha(s.shot().unwrap()), 255);
     }

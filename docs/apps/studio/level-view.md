@@ -1,7 +1,7 @@
 # The level without the game
 
 Status: Partly built. Slices 1 to 4, 6 and 7 are built; what is not is marked **Design** in [the slices](#slices).
-Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `decals.rs` its decals, `plants.rs` its decorators, `ground.rs` its height sheet, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game), `play/need.rs` (what needs the game), `play/room.rs` (when the machine has room for one), `play/upkeep.rs` (its early start and its end), `play/cost.rs` (what both cost) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
+Code: `crates/tools/level-picture` (one frame of a level: `LevelPicture::draw`, `LevelLook`, the stages); `crates/extensions/level-objects` (the sky model and the lit objects); `crates/apps/level-view` (`read.rs` reads the level, `scene.rs` holds its sky and its objects, `decals.rs` its decals, `plants.rs` its decorators, `ground.rs` its height sheet, `bodies.rs` what a run has in it, `level.rs` draws it, `draw.rs` decides when, `server.rs` answers, `picture.rs` publishes, `wire.rs` is the protocol); in Studio `crates/apps/studio/src/play/level_view.rs` (the process, the start's priority, a Play that waits), `play/level_view/edits.rs` (what a person changes), `play/level_view/ground.rs` (the height sheet's blocks on their way), `play/level_view/compare.rs` (the comparison with the game), `play/need.rs` (what needs the game), `play/room.rs` (when the machine has room for one), `play/upkeep.rs` (its early start and its end), `play/cost.rs` (what both cost), `play/bodies.rs` (what a run has in the level) and `ui/play/level.rs` (the World). Tests: the same files, `play/level_view/tests.rs`, `play/level_view/edits_tests.rs`, `play/level_view/compare_tests.rs`, `crates/apps/level-view/tests/process.rs`.
 Setting: `game_start` in `game.settings` and the Game menu (`auto`), and `warm_up` beside it (on), saved with the layout.
 
 Opening a level starts one process. `level-view` has the renderer and no
@@ -19,7 +19,7 @@ better as the rest comes. `h2` has the simulation, and starts when
    │      └─> level-view   native-render + level-frame                │  no simulation
    │            level.open, level.look, level.place, level.image,     │  no guest, no game crate
    │            level.dress, level.air, level.ground, level.plants,   │
-   │            level.life, level.spare                               │
+   │            level.life, level.bodies, level.spare                 │
    │                                                                  │
    └────────> h2           lifted game + native-render  <─────────────┘  started when needed
 ```
@@ -155,6 +155,29 @@ own viewport and the Pose stage have a rule of their own
 
 A vehicle stands where the scenario puts it. The game drops it onto its
 suspension, so its floor texel can be a neighbour of the one read here.
+
+### A run of the simulation
+
+A match gone over from its film, one that is still played and a mission that
+runs with no picture stand in the level with their own models. Studio reads the
+run and sends one moment of it (`play::bodies`), and the renderer draws it
+(`crates/apps/level-view/src/bodies.rs`). None of them needs a game in the World.
+
+| | |
+|---|---|
+| Sent | Each object with its tag, its place, its nodes and, for a bot, its team's colour |
+| Hidden | The vehicles, weapons, equipment, machines, crates and creatures the level places: the run has them where they are by then |
+| Between two moments | Each body goes from where it was to where it is over the time given, turning as it goes. A step of more than 4 world units is taken at once |
+| Models | Read from the map on a thread of their own, one after another. A body appears when its model is there |
+| Not drawn | A body with no model or another number of nodes. `level.status` names it in `missing`, and the World marks it |
+
+A character is drawn in its model's default variant. A weapon that is carried
+is drawn while it is the one in use, at the nodes it has in the hand. A second
+one in the other hand is left out, because nothing in a tick tells it from one
+that is put away.
+
+While a run is on show the World keeps this picture, whatever game is at rest
+behind it. Playing puts the game's back.
 
 ### Object shadows
 
@@ -562,6 +585,7 @@ and answers one JSON-RPC line per request.
 | `level.place` | the placements to draw, all of them, for the open its `serial` names |
 | `level.spare` | lets go of the decoded levels it keeps for a quick open: nothing of the picture |
 | `level.life` | the creatures of the flocks as they are at this moment, all of them, drawn beside the placements, for the open its `serial` names ([creatures.md](creatures.md)) |
+| `level.bodies` | what a run of the simulation has in the level at a moment, all of it, for the open its `serial` names: `bodies`, each an `id`, its `object` tag, `at` and `nodes` as 13 numbers each, and `colours`; `hides`, the blocks whose placements are left out; `over_ms`, how long the bodies take to get there, 1,000 at most. With neither bodies nor `hides` the level is as it is placed. `level.status` answers how many are drawn (`bodies`) and which are not (`missing`) |
 | `render.view`, `render.view.live` | the camera, as the game takes it |
 | `host.window.resize` | the picture's size in pixels |
 | `render.picture.open`, `.close` | the picture, on a surface or a ring. A frame's `tick` is the `serial` of the open it shows |
@@ -630,6 +654,8 @@ and answers one JSON-RPC line per request.
 - The time from an edit to its picture.
 - The ground beside the game's, on any map.
 - The decals and the plants beside the game's, on any map.
+- A run of the simulation in a window: its models, its poses and how smoothly
+  it goes from one moment to the next.
 - A real build of the renderer by `game.rebuild`.
 - A comparison of two real pictures, and how far apart they are on any level.
 

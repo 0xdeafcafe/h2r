@@ -396,7 +396,8 @@ the workspace checks are in
 | `cmd-import` | apps | H2's import picker: finds what the disc folder holds and shows it, to import it (docs/apps/cli/import.md) | [import.md](apps/cli/import.md) |  |
 | `cmd-live` | apps | H2's Live commands: accounts, admin, art, maps, mods and their captures, the Map Pack and lighting (docs/dev/crate-structure.md) | [crate-structure.md](dev/crate-structure.md) |  |
 | `device-pack` (bin `device-pack`) | apps | Device bundle layout, disc selection and cross-platform clang module packer |  |  |
-| `h2-lab` (bin `h2-lab`) | apps | The lab: a remote job host and its client, over the LAN or a private socket (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
+| `h2-lab` (bin `h2-lab`) | apps | The lab's program: a remote job host on Unix, and the driver's commands everywhere (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
+| `h2-lab-client` | apps | The driver's side of the lab: finds a host, pairs with it, sends it jobs and relays a game's session (docs/apps/cli/lab.md) | [lab.md](apps/cli/lab.md) |  |
 | `h2-tools` (bin `h2-tools`) | apps | Offline map, tag and script commands forwarded by h2 (docs/apps/h2-tools/cli-tools.md) | [cli-tools.md](apps/h2-tools/cli-tools.md) |  |
 | `h2-web` (cdylib `h2_web`) | apps | The browser build's Rust half: reads a disc image, an XBE and maps the page hands it, through the same format crates the game uses (docs/apps/h2-web/web-play.md) | [web-play.md](apps/h2-web/web-play.md), [web-intro.md](apps/h2-web/web-intro.md), [web-editor.md](apps/studio-web/web-editor.md) | in progress |
 | `h2host` (staticlib `h2host`) | apps | The tvOS and iOS apps' Rust half: a static library the UIKit hosts (ship/platform/tvos, ship/platform/ios) call to boot the game into their CAMetalLayer | [tvos.md](apps/h2host/tvos.md), [ios.md](apps/h2host/ios.md) | in progress |

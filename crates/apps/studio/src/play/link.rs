@@ -17,17 +17,14 @@ use serde_json::Value;
 
 use super::{presence::PlayerMove, stream::Stream};
 
-#[cfg(unix)]
 mod lab;
 
 /// The relay child a lab connection (`lab://HOST/ID`) runs through. Dropping
 /// it ends the connection.
-#[cfg(unix)]
 pub(crate) struct LabHold(#[allow(dead_code)] lab::Relay);
 
 /// Connects to a lab endpoint through the `h2-lab studio` relay, for a reader
 /// outside the link (the Director's own connection).
-#[cfg(unix)]
 pub(crate) fn lab_client(
     ep: &Endpoint,
     timeout: Duration,
@@ -434,9 +431,7 @@ fn run(
     latest: Latest,
     busy: Busy,
 ) {
-    #[cfg(unix)]
     let mut relay = None;
-    #[cfg(unix)]
     let connection = if matches!(ep, Endpoint::Lab { .. }) {
         lab::connect(&ep, options.call_timeout).map(|(client, child)| {
             relay = Some(child);
@@ -445,8 +440,6 @@ fn run(
     } else {
         connect(&ep, &options, &stop)
     };
-    #[cfg(not(unix))]
-    let connection = connect(&ep, &options, &stop);
     let mut c = match connection {
         Ok(c) => c,
         Err(e) => {
@@ -455,7 +448,6 @@ fn run(
         }
     };
     let reason = |error: &CallError| {
-        #[cfg(unix)]
         if let Some(child) = &relay {
             return child.reason(error);
         }
@@ -511,7 +503,6 @@ fn run(
                 };
                 let result = checked.and_then(|()| {
                     let _in_call = InCall::enter(&busy, &call.method);
-                    #[cfg(unix)]
                     if relay.is_some() && call.method == agent_proto_vr::method::VR_CAPTURE {
                         return lab::capture(&mut c, call.params);
                     }

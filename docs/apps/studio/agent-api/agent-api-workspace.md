@@ -680,7 +680,7 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 | `package.share.words` | `{id}` | `{id, package_id, name, sent}` once Live has the title, description and picture that were newer here; `sent` names them. `REFUSED` when Live does not have the package as it is here |
 | `package.shared` | `{id}` | what Live has of it: `nothing`, the `same` as here, the same contents with other `words` (`newer` names the parts), or only `older` ones |
 
-`package.share` and `package.share.words` are the owner's: the Chat never has them. [Package](../design/package.md#sharing)
+`package.share` and `package.share.words` are the owner's: the assistant never has them. [Package](../design/package.md#sharing)
 says what is checked, and where. Code: `app/package_share.rs`,
 `app/live_account/send.rs`.
 
@@ -735,7 +735,8 @@ The [Changes page](../design/changes.md) without the window
 counts, with the checks run and skipped. The footer counts errors and
 warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
-returns all severities.
+returns all severities. With the source `xbox` the rows are those of the
+check for the original console, while it is on ([xbox-export.md](../xbox-export.md)).
 
 Rows identify their source,
 severity and target, and may identify an asset, field or tool to open.

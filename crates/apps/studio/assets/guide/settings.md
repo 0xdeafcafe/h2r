@@ -3,12 +3,15 @@ Choose what ick tells you of while you look at something else. A long job goes o
 
 opens: *Tools > Settings*
 keys: global
-next: playing = see a change in the game; wrong = when a job fails
+next: assistant = skills and tools for the assistant; playing = see a change in the game; wrong = when a job fails
 
 ## Choose what you are told of
 1. *Open the settings*: *Tools > Settings*, or `Cmd+,`.
 2. *Allow it*: If there is a button *Allow notifications*, press it. Your browser or your system then asks you once.
 3. *Turn a kind off*: Each kind of job has a switch. All of them are on to begin with.
+
+## Choose where an AI works
+- *Work in a copy*: On, an AI changes a copy of your level, and what it made waits in *Review* until you accept it. Off, it works in the level you have open.
 
 ## When you are told
 - *Long jobs*: One that took 10 seconds or more, when it is done or has failed.

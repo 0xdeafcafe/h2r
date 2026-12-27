@@ -13,7 +13,7 @@ use dear_imgui_rs::{ListClipper, Ui};
 use crate::api::checks::Severity;
 use crate::app::panel_state::Panel;
 use crate::app::problems::{Problem, SOURCES, source_label};
-use crate::app::{Action, App, flag_rules, rebuild};
+use crate::app::{Action, App, flag_rules, rebuild, xbox};
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
@@ -112,6 +112,14 @@ fn fix(p: &Problem) -> (String, &'static str) {
     if let Some((line, _)) = p.at {
         return (format!("Go to line {line}"), "Opens the script with the cursor there");
     }
+    if p.area == xbox::AREA && p.asset.is_none() {
+        return match p.field.as_deref() {
+            Some("sky") => goes("Open the sky", "Opens the level's sky"),
+            Some("placements") => goes("Show the placements", "Opens the level with the list of what is placed in it"),
+            Some(_) => goes("Open the scripts", "Opens the level's scripts"),
+            None => goes("", ""),
+        };
+    }
     match p.asset.as_deref().and_then(|a| a.split_once(':')).map(|(kind, _)| kind) {
         Some("tag") if p.field.is_some() => return goes("Show the field", "Opens the tag at the field"),
         Some("tag") => return goes("Open the tag", "Opens the tag"),
@@ -157,7 +165,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
 fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     let ui = cx.ui;
     let problems = &cx.app.problems;
-    let mut check = false;
+    let (mut check, mut watch) = (false, None);
     let search_w = if w > 620.0 { SEARCH_W } else { 0.0 };
     bar::pane_tools(ui, w, search_w, |end| {
         if end == End::Right {
@@ -189,6 +197,12 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
         }
         bar::next(ui);
         check |= Tool::new("problems-check", Icon::Refresh, "Check again", "Runs every check of the source picked, or all of them").show(ui);
+        bar::next(ui);
+        let on = cx.app.xbox_watched();
+        let does = "Checks the level for the original Xbox (2004) as you make it: what it has room for, and what of the level it does not get";
+        if Tool::new("problems-xbox", Icon::Disc, xbox::NAME, does).switch(on).show(ui) {
+            watch = Some(!on);
+        }
         let skipped: Vec<String> = problems
             .skipped
             .iter()
@@ -202,7 +216,15 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
         }
     });
     if check {
+        if cx.app.xbox_watched() && st.source.is_none_or(|s| s == xbox::AREA) {
+            cx.app.check_xbox();
+        }
         cx.actions.push(Action::RefreshProblems(st.source.map(str::to_owned)));
+    }
+    if let Some(on) = watch {
+        cx.app.watch_xbox(on);
+        st.selected = None;
+        st.source = on.then_some(xbox::AREA);
     }
 }
 
@@ -211,7 +233,10 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
     let problems = &cx.app.problems;
     let typed = st.find.trim().to_lowercase();
     let finds = |p: &Problem| typed.split_whitespace().all(|word| [&p.message, &p.target, &p.code].iter().any(|s| s.to_lowercase().contains(word)));
-    let listed = |p: &Problem| LEVELS.iter().zip(st.levels).any(|(s, on)| on && *s == p.severity);
+    // The room the original Xbox has is all notes: whoever looks at that
+    // check alone sees them.
+    let alone = st.source == Some(xbox::AREA);
+    let listed = |p: &Problem| alone || LEVELS.iter().zip(st.levels).any(|(s, on)| on && *s == p.severity);
     let mut groups = grouped(&problems.rows, |p| listed(p) && st.source.is_none_or(|s| p.source == s) && finds(p));
     if let Some((by, down)) = st.sorted {
         let key = |g: &Vec<usize>| {

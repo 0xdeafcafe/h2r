@@ -1,0 +1,251 @@
+//! A map made in place of another of its name (docs/apps/studio/editor-scenario.md,
+//! "In place of another map"): what goes with the one that was there, and how
+//! it comes back.
+//!
+//! ```text
+//!  map.new {replace}, the dialog ─► clear_name ─► starter_map::write ─► finish_new_map
+//!    the files that go by the name:  starter_map::replaced  ─┐
+//!    its labels, and what packages
+//!    have for it alone:              rest_aside            ─┴► studio/replaced-maps/
+//!    what is held of it here:         forget_map
+//!  map.bring_back, File > Bring back the replaced map ─► the same, the other way
+//! ```
+
+use std::path::{Path, PathBuf};
+
+use hostfs as fs;
+use starter_map::replaced::{self, Replaced};
+
+use super::pending_edits::Scope;
+use super::structure::{StructureError, read_report};
+use super::structure::StructureError::{Failed, NoDocument, Refused};
+use super::{Action, App, light_bake, map_text, package_doc};
+
+/// What was taken out of the packages, in a replaced map's folder.
+const RECORD: &str = "packages.yaml";
+/// The files of it, by package.
+const FILES: &str = "packages";
+
+/// Moves the labels put on map `name`, whose package is under `from`, to where
+/// they go in the other of the two folders: they are kept by the map's name
+/// and its scenario's (`app::map_text`).
+fn move_labels(name: &str, package: &Path, from: &Path, to: &Path) -> Result<(), String> {
+    let report = read_report(&content::store::maps_dir(package).join(name));
+    let Some(scenario) = report["scenario"].as_str() else { return Ok(()) };
+    let file = map_text::file_of_made(name, scenario);
+    let (from, to) = (from.join(&file), to.join(&file));
+    if !fs::exists(&from).unwrap_or(false) {
+        return Ok(());
+    }
+    let made = to.parent().map_or(Ok(()), fs::create_dir_all);
+    made.and_then(|()| fs::rename(&from, &to)).map_err(|e| format!("the labels on {name}: {}: {e}", from.display()))
+}
+
+/// A map that is back.
+pub struct Back {
+    pub map: Replaced,
+    /// The number of the one that made way for it, if there was one.
+    pub replaced: Option<u32>,
+    /// What of it could not be put back in its package, in words, and is
+    /// still in `folder`.
+    pub left: Vec<String>,
+    pub folder: PathBuf,
+}
+
+fn recorded(folder: &Path) -> Result<Vec<package_doc::Share>, String> {
+    let file = folder.join(RECORD);
+    match fs::read_to_string(&file) {
+        Ok(text) => serde_yaml_ng::from_str(&text).map_err(|e| format!("{}: {e}", file.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(format!("{}: {e}", file.display())),
+    }
+}
+
+fn record(folder: &Path, shares: &[package_doc::Share]) -> Result<(), String> {
+    let text = serde_yaml_ng::to_string(shares).map_err(|e| e.to_string())?;
+    let file = folder.join(RECORD);
+    fs::write(&file, text).map_err(|e| format!("{}: {e}", file.display()))
+}
+
+impl App {
+    /// Why map `name` is not to be moved out of the way: it is kept as it is
+    /// saved, so its unsaved edits would be lost.
+    pub(crate) fn replace_refusal(&self, name: &str) -> Option<String> {
+        if self.opened_package() != Some(name) {
+            return None;
+        }
+        let edits = self.pending_edits(Scope::Map);
+        let what: Vec<String> = edits.iter().map(|e| e.label(self)).collect();
+        (!what.is_empty()).then(|| {
+            format!("{name} has unsaved edits ({}): save them or let them go first. A map that is replaced is kept as it was saved", what.join(", "))
+        })
+    }
+
+    /// Has all that is known of map `name` in its files, which are about to be
+    /// moved, and nothing at work on them.
+    pub(super) fn clear_name(&mut self, name: &str) -> Result<(), String> {
+        if let Some(why) = self.replace_refusal(name) {
+            return Err(why);
+        }
+        if let Some((map, _)) = self.light_bake_active()
+            && light_bake::same_map(&map, name)
+            && let Some(job) = self.light_bake.running_job()
+        {
+            self.light_bake_stop(job)?;
+        }
+        super::environment::level_docs::flush(self);
+        Ok(())
+    }
+
+    /// Nothing that is held here of the map that was called `name` is the new
+    /// one's.
+    pub(super) fn forget_map(&mut self, name: &str) {
+        super::environment::level_docs::read_again(self);
+        if self.pairing.environment.map.as_deref() == Some(name) {
+            self.pairing.environment.map = None;
+        }
+        if self.opened_package() == Some(name) {
+            self.desk_mut().terrain_forget();
+        }
+        self.forget_map_text();
+        self.standing.forget(name);
+        self.building.forget(name);
+        self.blockout.forget(name);
+        self.plan.forget(name);
+    }
+
+    /// Puts with replaced map `id` of `name` what is of it elsewhere: the
+    /// labels on it, and what the packages have for it and no other.
+    pub(super) fn rest_aside(&mut self, name: &str, id: u32) {
+        let data = self.data_root();
+        let folder = replaced::folder(&data, name, id);
+        if let Err(why) = move_labels(name, &folder, &data, &folder) {
+            self.error(why);
+        }
+        // A level of the disc has the name too, and edits of its own.
+        if self.maps().iter().any(|m| m.eq_ignore_ascii_case(name)) {
+            return;
+        }
+        let mut shares = Vec::new();
+        for (package, _, _) in self.known_packages().into_iter().filter(|(_, _, local)| *local) {
+            match package_doc::share_of(&data, &package, name) {
+                Ok(share) => shares.extend(share),
+                Err(why) => self.error(format!("{package}: what it has for the {name} that was replaced is still in it: {why}")),
+            }
+        }
+        if shares.is_empty() {
+            return;
+        }
+        // Known before any of it goes.
+        if let Err(why) = record(&folder, &shares) {
+            return self.error(format!("What packages have for the {name} that was replaced is still in them: {why}"));
+        }
+        let all = shares.len();
+        let mut stay = Vec::new();
+        shares.retain(|share| {
+            let taken = package_doc::take_share(&data, share, name, &folder.join(FILES).join(&share.package));
+            stay.extend(taken.as_ref().err().map(|why| format!("{}: what it has for the {name} that was replaced is still in it: {why}", share.package)));
+            taken.is_ok()
+        });
+        if shares.len() != all {
+            stay.extend(record(&folder, &shares).err());
+        }
+        for why in stay {
+            self.error(why);
+        }
+        self.packages_changed();
+        self.refresh_package_document();
+    }
+
+    /// Puts back what [`Self::rest_aside`] moved, once the map itself is back,
+    /// and answers what could not be.
+    fn rest_back(&mut self, name: &str, folder: &Path, shares: &[package_doc::Share]) -> Vec<String> {
+        let data = self.data_root();
+        let mut left: Vec<String> = move_labels(name, &data, folder, &data).err().into_iter().collect();
+        for share in shares {
+            match package_doc::give_share(&data, share, name, &folder.join(FILES).join(&share.package)) {
+                Ok(not) => left.extend(not),
+                Err(why) => left.push(format!("{}: {why}", share.package)),
+            }
+        }
+        if !shares.is_empty() {
+            self.packages_changed();
+            self.refresh_package_document();
+        }
+        left
+    }
+
+    /// Puts replaced map `id` of `name` (the last one, when `None`) back and
+    /// opens it (`map.bring_back`). The one that is there takes its place
+    /// among the replaced, so it can be brought back in turn.
+    pub fn bring_back_map(&mut self, name: &str, id: Option<u32>) -> Result<Back, StructureError> {
+        self.structure_package_dir(name)?;
+        if self.new_map_running().is_some() {
+            return Err(Refused("a map is being built: ask again when it is done".into()));
+        }
+        if self.loads.busy() {
+            return Err(Refused("a level is opening: ask again when it is there".into()));
+        }
+        self.held_by_sharing().map_err(Refused)?;
+        let data = self.data_root();
+        let map = replaced::list(&data, name).into_iter().find(|r| id.is_none_or(|id| r.id == id));
+        let map = map.ok_or_else(|| {
+            NoDocument(match id {
+                Some(id) => format!("there is no replaced map {id} called {name}: map.replaced lists them"),
+                None => format!("no map called {name} was replaced"),
+            })
+        })?;
+        let folder = replaced::folder(&data, name, map.id);
+        let shares = recorded(&folder).map_err(Failed)?;
+        self.clear_name(name).map_err(Refused)?;
+        let now = replaced::bring_back(&data, name, map.id).map_err(|e| Failed(e.to_string()))?;
+        if let Some(now) = now {
+            self.rest_aside(name, now);
+        }
+        let left = self.rest_back(name, &folder, &shares);
+        if left.is_empty() {
+            replaced::forget(&data, name, map.id);
+        } else {
+            self.error(format!("{name} is back, but for {}. That is still in {}", left.join("; "), folder.display()));
+        }
+        self.refresh_packages();
+        self.forget_map(name);
+        self.dispatch(Action::OpenPackageEntry(name.to_owned()));
+        self.game_maps_stale = true;
+        self.info(match now {
+            Some(_) => format!("{} is back. The one that was in its place can be brought back the same way", map.title),
+            None => format!("{} is back", map.title),
+        });
+        Ok(Back { map, replaced: now, left, folder })
+    }
+
+    /// Why File > Bring back the replaced map can't run, if it can't.
+    pub(crate) fn bring_back_off(&self) -> Option<&'static str> {
+        if self.new_map_running().is_some() {
+            return Some("A new map is building");
+        }
+        if self.sharing().is_some() {
+            return Some("A map is being shared");
+        }
+        let Some(name) = self.opened_package() else {
+            return Some("Open the map that took its place first");
+        };
+        if replaced::last(&self.data_root(), name).is_none() {
+            return Some("The open map took no other's place");
+        }
+        self.structures_unsaved().then_some("Save the map first")
+    }
+
+    /// File > Bring back the replaced map: the one the open map took the
+    /// place of.
+    pub(crate) fn run_bring_back(&mut self) {
+        let Some(name) = self.opened_package().map(str::to_owned) else { return };
+        if let Err(why) = self.bring_back_map(&name, None) {
+            self.error(why.to_string());
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "replaced_map_tests.rs"]
+mod tests;

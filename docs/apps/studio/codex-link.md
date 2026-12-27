@@ -31,7 +31,7 @@ Codex is the default image source ([image generation](agent-api/agent-api-media.
 | Sign in | `codex login` runs as a child with no pipes. A second press while one is open is `codex.busy`; Cancel kills it; one left open ten minutes is stopped. When it ends the cached status is dropped and read again |
 | Sign out | `codex logout`, then a fresh status. Signed out already is not an error |
 | Missing or signed out | Every action that would draw (`asset.new`, `codex.test`) is refused before a job with `codex.missing` or `codex.signed_out` and the fix in the message and in `data.fix`. A job that fails later says why (`missing`, `unauthenticated`, `quota`, `no_image`) and the same fix |
-| Owner | `codex.sign_in`, `codex.sign_out` and `asset.new.keep` are `scope::OWNER_ONLY`: the Chat cannot change the owner's account |
+| Owner | `codex.sign_in`, `codex.sign_out` and `asset.new.keep` are `scope::OWNER_ONLY`: the assistant cannot change the owner's account |
 | An API key | `codex login status` for a key reads `api_key`; the menu says pictures need a ChatGPT sign-in |
 | Tests | `CodexLink::default` under `cfg(test)` points at a program that does not exist; tests give it a fake `codex` script. No test runs Codex or opens a browser |
 

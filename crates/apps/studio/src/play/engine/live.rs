@@ -655,13 +655,11 @@ impl Worker {
 /// else (`play::profiler` has some too).
 pub(in crate::play) struct Conn {
     client: Client,
-    #[cfg(unix)]
     _relay: Option<crate::play::link::LabHold>,
 }
 
 impl Conn {
     pub(in crate::play) fn open(endpoint: &Endpoint) -> Result<Conn, String> {
-        #[cfg(unix)]
         if matches!(endpoint, Endpoint::Lab { .. }) {
             let (client, relay) = crate::play::link::lab_client(endpoint, Duration::from_secs(10))?;
             client.set_timeout(Some(CALL)).map_err(|e| format!("{endpoint}: {e}"))?;
@@ -672,7 +670,6 @@ impl Conn {
         client.set_timeout(Some(CALL)).map_err(|e| format!("{endpoint}: {e}"))?;
         Ok(Conn {
             client,
-            #[cfg(unix)]
             _relay: None,
         })
     }
