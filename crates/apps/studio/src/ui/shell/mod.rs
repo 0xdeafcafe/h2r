@@ -262,6 +262,9 @@ pub(crate) struct Shell {
     /// The part it is on its way to, and for how many frames more it is
     /// looked for.
     want: Option<(Part, u8)>,
+    /// Escape sent the keyboard back to the document this frame: it goes
+    /// in the next, so the same press is not the page's too.
+    stepped: bool,
     /// The places docked, in the order Option and a number go to them.
     docked: Vec<Place>,
     /// The pane that fills the window.
@@ -310,6 +313,7 @@ impl Shell {
             parts: Vec::new(),
             has: Part::Document,
             want: None,
+            stepped: false,
             docked: Vec::new(),
             filled: None,
             out: None,

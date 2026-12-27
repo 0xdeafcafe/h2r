@@ -354,7 +354,6 @@ kept, `discarded` to `retired`. Only the owner's verdict moves a card to
 | Card page, `reference:<id>` opened as a tag is (`chain.open`, a click) | head (name, faction, kind, uses, state), **Evidence** (the local captures, drawn from `<data>/reference/<disc digest>/<id>/captures/`), **Measured values** (`~` for an estimate, `<key>` for a measure not here), **Rules** (do, avoid), **Sources**, **Applications** | `ui/reference.rs` `CardUi`, `api/reference/page.rs` |
 | Library, **Art bible**, **Encyclopedia** section | the articles by faction then kind, each a row with its summary; the search field narrows cards and articles together | `ui/reference.rs` `article_lines`, `app/reference.rs` `Reference::articles` |
 | Article page, `article:<slug>` opened as a card is | the title, faction and kind, the summary, the body drawn as text (headings, lists, tables, bold, italic) with each `[[link]]` clickable (a broken one marked), **See also**, **Linked from**, **Cards** (each opening its card) and **Sources** (title, author, date; the URL as a tooltip) | `ui/reference/article.rs` `ArticleUi`, `words`, `wrap` |
-| **Style** aside of the block-out brush bench and the image editor | the cards that apply (a tip the brush kind names; palettes and materials for an asset tool), each opening its card | `ui/reference.rs` `style_aside` |
 
 The card page's verbs: **Use in plan** and **Use for asset** pick the card
 for the session (`App::reference`); a brief reads the picks from slice 5.

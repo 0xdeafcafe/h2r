@@ -1,4 +1,4 @@
-//! The Environment tool's values, held by Studio itself
+//! The Sky tool's values, held by Studio itself
 //! (docs/apps/studio/light-lens.md, "Where the values live").
 //!
 //! The renderer's tunable values are process-global state the passes read

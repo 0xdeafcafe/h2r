@@ -174,7 +174,7 @@ impl Studio {
         }
     }
 
-    fn restart_game(&mut self) {
+    pub(in crate::ui) fn restart_game(&mut self) {
         self.play.play.request(Request::EndGame);
         self.play.play.request(Request::StartOwn);
     }
@@ -203,6 +203,12 @@ impl Studio {
         let why = (view.game_never || (!view.can_play && !held)).then_some("Wait until the live view of the level is ready");
         if MenuRow::new("launch", words).does(does).icon(Icon::Play).off(why).show(ui) {
             self.play.launch_chosen(app);
+        }
+        if !campaign {
+            let words = format!("Launch in {}", crate::play::start::forge_label(app));
+            if MenuRow::new("launch-forge", &words).does("Starts the level in Forge, with the map variant that is open").off(why).show(ui) {
+                self.play.launch_forge(app);
+            }
         }
     }
 
@@ -235,6 +241,7 @@ impl Studio {
                 setup_rows(ui, app, play, saved, doc);
             }
         });
+        crate::ui::play_setup::popup(ui, app);
         if !open {
             *saved = None;
         }
@@ -395,6 +402,10 @@ fn setup_rows(ui: &Ui, app: &mut App, play: &mut Play, saved: &mut Option<Vec<(S
             }
         }
     });
+    menu::rule(ui);
+    if MenuRow::new("bar-loadout", "Sandbox and loadout").does("The rules and weapons it plays with, and what each player starts with").show(ui) {
+        let _ = app.dialog_set("play-setup", true, &serde_json::Value::Null, true);
+    }
 }
 
 #[cfg(test)]

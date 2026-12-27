@@ -33,7 +33,6 @@ const SAFE: [f32; 2] = [0.9, 0.8];
 const CORNER: [f32; 2] = [256.0, 144.0];
 /// The least the view moves for the shot's camera to move with it.
 const LEAST: f32 = 1e-4;
-const BLACK: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 
 /// The view of the level from before the picture looked through the shot,
 /// and the map it is of.
@@ -322,7 +321,7 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
     let centred = |words: &str, foot: f32| {
         let wide = ui.calc_text_size(words)[0].min(w);
         let left = x + ((w - wide) * 0.5).round();
-        touch::fill(&dl, [left - space::ICON, foot - size::ROW], [left + wide + space::ICON, foot], [0.0, 0.0, 0.0, 0.5]);
+        touch::fill(&dl, [left - space::ICON, foot - size::ROW], [left + wide + space::ICON, foot], t::LABEL_SHADE);
         touch::text(ui, &dl, left, foot - size::ROW, size::ROW, w, [1.0; 4], words);
     };
     ui.with_clip_rect(a, b, true, || {
@@ -334,8 +333,8 @@ fn over(ui: &Ui, app: &App, [x, y, w, h]: [f32; 4], tick: u32) {
             }
         }
         if bars(app) {
-            touch::fill(&dl, a, [b[0], y + bar_h], BLACK);
-            touch::fill(&dl, [x, b[1] - bar_h], b, BLACK);
+            touch::fill(&dl, a, [b[0], y + bar_h], t::BLACK);
+            touch::fill(&dl, [x, b[1] - bar_h], b, t::BLACK);
         }
         // Words stand between the bars, the lines under the titles.
         let mut foot = b[1] - bar_h - space::WORD;

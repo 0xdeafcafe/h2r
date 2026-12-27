@@ -1,11 +1,10 @@
-//! The Environment tool's power tools (docs/apps/studio/light-lens.md, "Quick row",
-//! "A/B" and "Term views"): the owner's most-turned dials pinned in one row,
-//! named dial sets saved per map with an A|B flip, and one-click views of
-//! Dynamic's terms.
+//! Two looks of the level side by side (docs/apps/studio/light-lens.md, "A/B"
+//! and "Term views"): named dial sets saved per map with an A|B flip, and
+//! views of Dynamic's terms.
 //!
 //! Every dial is read by its name from the game's last `render.param` list
-//! (`Engine::params`), so a dial the game renames or drops falls out of the
-//! row and out of an applied set (listed as `missing`) instead of breaking
+//! (`Engine::params`), so a dial the game renames or drops falls out of an
+//! applied set (listed as `missing`) instead of breaking
 //! it. A set holds only the dials set when it was saved: applying it sets
 //! those and puts every other set dial back to the game's default, so a set
 //! is the whole look, not a delta.
@@ -21,83 +20,14 @@ use serde_json::{Value, json};
 
 use crate::app::App;
 use crate::play::engine::{Engine, Lighting};
+use crate::play::look;
 
 mod of_map;
 
 pub use of_map::{bare, map_of};
 
-/// The Quick row's dials, in the owner's order. Only those the game lists
-/// are drawn ([`quick`]); the sun's follow them ([`SunDial`]).
-pub const QUICK: &[&str] = &[
-    "clouds.coverage",
-    "clouds.opacity",
-    "clouds.height",
-    "clouds.altitude",
-    "sky.authored",
-    "sky.cloud",
-    "atmo.rayleigh",
-    "atmo.mie",
-];
-
-/// One of the Sun strip's values in the Quick row: drawn when the game
-/// declares the sun's `render.param`s (`sun.yaw`, `sun.pitch`), set through
-/// the strip's `render.sun` (`Engine::sun`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum SunDial {
-    Yaw,
-    Pitch,
-    Time,
-}
-
-impl SunDial {
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Yaw => "sun.yaw",
-            Self::Pitch => "sun.pitch",
-            Self::Time => "sun.time",
-        }
-    }
-}
-
-/// One entry of the Quick row.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Quick {
-    /// A `render.param` the game lists, by name.
-    Param(String),
-    Sun(SunDial),
-}
-
-impl Quick {
-    pub fn name(&self) -> &str {
-        match self {
-            Self::Param(n) => n,
-            Self::Sun(s) => s.name(),
-        }
-    }
-}
-
 fn listed<'a>(params: &'a [Value], name: &str) -> Option<&'a Value> {
     params.iter().find(|p| p["name"].as_str() == Some(name))
-}
-
-/// The Quick row for the game's list `params`: [`QUICK`] in its order, kept
-/// only where the game lists the dial, then the sun's yaw and pitch (each
-/// when the game declares it) and the time of day (when it declares both).
-pub fn quick(params: &[Value]) -> Vec<Quick> {
-    let mut row: Vec<Quick> =
-        QUICK.iter().filter(|n| listed(params, n).is_some()).map(|n| Quick::Param((*n).to_owned())).collect();
-    let yaw = listed(params, SunDial::Yaw.name()).is_some();
-    let pitch = listed(params, SunDial::Pitch.name()).is_some();
-    if yaw {
-        row.push(Quick::Sun(SunDial::Yaw));
-    }
-    if pitch {
-        row.push(Quick::Sun(SunDial::Pitch));
-    }
-    if yaw && pitch {
-        row.push(Quick::Sun(SunDial::Time));
-    }
-    row
 }
 
 /// A one-click view of Dynamic's light: all of it, or one term alone.
@@ -119,15 +49,6 @@ impl Term {
         match self {
             Self::Dynamic => "dynamic",
             Self::Ambient => "ambient",
-        }
-    }
-
-    /// The lens's label. The live light's is "All terms": the A/B slots already
-    /// name an "Evolve", and a control's name is its own in the lens.
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Dynamic => "All terms",
-            Self::Ambient => "Ambient term",
         }
     }
 
@@ -500,6 +421,32 @@ pub fn apply(app: &mut App, snap: &Snapshot) -> Result<Apply, String> {
     Ok(a)
 }
 
+impl App {
+    /// The renderer's own numbers, read again when what is held of them is
+    /// old. A pane that shows them calls it each frame.
+    pub fn light_dials(&mut self) -> Vec<look::Dial> {
+        let e = &mut self.pairing.engine;
+        e.params_wanted = true;
+        e.refresh(std::time::Instant::now());
+        look::dials(e)
+    }
+
+    /// What of the air is set over what the level keeps, by field.
+    pub fn air_set(&self) -> Value {
+        self.pairing.engine.cloud_layer.as_ref().map_or(Value::Null, |l| l["sky_light"]["overrides"].clone())
+    }
+
+    /// What keeping the air as it is set would write (`look::write`).
+    pub fn air_plan(&self) -> Result<look::SavePlan, String> {
+        let e = &self.pairing.engine;
+        if let Some(why) = look::save_off(e) {
+            return Err(why);
+        }
+        let layer = e.cloud_layer.as_ref().ok_or("the sky's light is not read yet")?;
+        look::plan_save_all(layer, e.sky_dir().as_deref())
+    }
+}
+
 /// The A|B toggle: turns slot `b` (or A) on and applies it.
 pub fn choose(app: &mut App, b: bool) -> Result<Apply, String> {
     let snap = app.pairing.light_tools.slot(b).clone();
@@ -542,8 +489,7 @@ mod tests {
         json!({"name": name, "value": value, "default": 0.0, "about": "", "set": set})
     }
 
-    /// A game's list: some of the Quick row's dials, out of order, with
-    /// others between them.
+    /// A game's list: some of the sky's dials, with others between them.
     fn list() -> Vec<Value> {
         vec![
             row("sky.cloud", 0.03, false),
@@ -556,19 +502,6 @@ mod tests {
             row("sun.pitch", f64::NAN, false),
             row("lightmap.view", 0.0, false),
         ]
-    }
-
-    #[test]
-    fn the_quick_row_is_the_owners_order_of_what_the_game_lists() {
-        let names: Vec<String> = quick(&list()).iter().map(|q| q.name().to_owned()).collect();
-        assert_eq!(
-            names,
-            ["clouds.coverage", "sky.authored", "sky.cloud", "atmo.rayleigh", "atmo.mie", "sun.yaw", "sun.pitch", "sun.time"]
-        );
-        // A dial the game does not list is not drawn; no sun params, no sun.
-        let few = vec![row("clouds.opacity", 1.0, false), row("atmo.mie", 0.1, false), row("sun.yaw", 0.0, false)];
-        assert_eq!(quick(&few), [Quick::Param("clouds.opacity".into()), Quick::Param("atmo.mie".into()), Quick::Sun(SunDial::Yaw)]);
-        assert!(quick(&[]).is_empty());
     }
 
     #[test]

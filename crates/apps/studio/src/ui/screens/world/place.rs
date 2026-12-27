@@ -8,6 +8,7 @@ use super::hand::Hand;
 #[cfg(feature = "native")]
 use super::lay::{self, Lay};
 use super::parts;
+use super::path;
 use crate::app::App;
 #[cfg(feature = "native")]
 use crate::app::piece_models::{HELD, Model};
@@ -274,7 +275,7 @@ pub(super) fn coming(cx: &mut Cx<'_, '_>, carried: Option<String>) {
     ghost.next = None;
     ghost.standing.clear();
     let mut brought: Vec<(TagId, Vec<Stand>)> = Vec::new();
-    if cx.app.brought().next().is_some() {
+    if cx.app.places_brought() {
         let app = &*cx.app;
         for m in app.session.markers().iter().filter(|m| app.layers.placement(m.block)) {
             let Some(tag) = m.object.filter(|tag| app.brought_piece(*tag).is_some()) else { continue };
@@ -317,7 +318,10 @@ impl Place {
 }
 
 /// Path: things laid out along a line drawn on the ground.
-pub(super) struct Path;
+#[derive(Default)]
+pub(super) struct Path {
+    pane: path::Pane,
+}
 
 impl Hand for Path {
     fn tool(&self) -> WorldTool {
@@ -367,12 +371,11 @@ impl Hand for Path {
     }
 
     fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![Pane::new("path", "Path", Icon::Path, Side::Right).size(size::RIGHT.0)]
+        vec![Pane::new(path::ID, "Path", Icon::Path, Side::Right).size(size::RIGHT.0)]
     }
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
-        let (ui, room) = (cx.ui, cx.room);
-        parts::old(ui, "##old-path", room, || crate::ui::path_tool::body(ui, cx.app));
+        self.pane.draw(cx);
     }
 
     fn status(&self, app: &App) -> Status {

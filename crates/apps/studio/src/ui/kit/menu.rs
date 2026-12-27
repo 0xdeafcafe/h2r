@@ -347,8 +347,10 @@ pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut row
         words_at(ui, &dl, [on.min[0] + space::WORD, on.min[1]], size::MENU_BAR, t::TEXT, &words, letter.map(|(at, _)| at));
         on.ring(ui, &dl, false);
         // An open menu takes the pointer from the bar: the heads are read
-        // by their rectangles.
-        let swept = open.is_some_and(|o| o != n) && ui.is_mouse_hovering_rect(on.min, on.max);
+        // by their rectangles. A pointer that rests on one leaves the menu
+        // the arrows opened alone.
+        let moved = ui.io().mouse_delta() != [0.0, 0.0];
+        let swept = moved && open.is_some_and(|o| o != n) && ui.is_mouse_hovering_rect(on.min, on.max);
         if (on.pressed && !up) || (on.clicked && on.focused) || swept || want == Some(n) {
             popup_anchor::open_popup_from(ui, &list(n), anchor);
             if on.pressed {

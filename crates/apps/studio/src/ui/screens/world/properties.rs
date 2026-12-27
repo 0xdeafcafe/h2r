@@ -1,11 +1,13 @@
 //! Properties: what is selected, or the level itself while nothing is
 //! (docs/apps/studio/design/world.md, "Select"). A piece of the level
 //! picked in the picture says what it is, what it is made of and what can
-//! be done with it. So does a placement, or several, a volume and a
-//! ready-made structure. What else has an inspector of its own keeps that one.
+//! be done with it. So does a placement, or several, a volume, a ready-made
+//! structure, and what a press picks that is not placed at all (`seen`).
 
 mod area;
 mod placed;
+#[cfg(feature = "native")]
+mod seen;
 #[cfg(feature = "native")]
 mod structure;
 mod volume;
@@ -13,15 +15,22 @@ mod volume;
 #[cfg(feature = "native")]
 use agent_proto_render::{PickKind, PickRecord, short_tag_name};
 use dear_imgui_rs::Ui;
+use map::TagId;
+use scenario_edit::nav_view::NavPick;
 
 use super::{land, parts};
 #[cfg(feature = "native")]
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 #[cfg(feature = "native")]
+use crate::app::environment::SkyPick;
+#[cfg(feature = "native")]
 use crate::app::world_pick::Picked;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, MapFacts, Selection};
+#[cfg(feature = "native")]
+use crate::play::select::selected_object;
 use crate::theme;
+use crate::ui::interact;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Change, Combo, Shown, TagField, TagHit};
@@ -32,9 +41,6 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{DIM, space};
 use crate::ui::kit::touch::scroll;
 use crate::ui::shell::Cx;
-use crate::ui::interact;
-#[cfg(feature = "native")]
-use crate::ui::inspector;
 
 /// What the pane is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -51,25 +57,37 @@ pub(super) enum About {
     Volume(usize),
     /// A ready-made structure that stands in the map.
     Structure,
-    /// What the old inspector is for.
-    Old,
+    /// Corners and faces of the level's own shape, open to be changed.
+    Shape,
+    #[cfg(feature = "native")]
+    Sky(SkyPick),
+    /// A surface that stops players and shots.
+    Surface,
+    /// Ground the AI or the bots walk on, and the ways between.
+    Ground(NavPick),
+    /// A thing the running game made, and its tag where the level has it.
+    Loose(Option<TagId>),
+    Tag(TagId),
 }
 
 pub(super) fn about(app: &App) -> About {
     if !app.session.is_open() {
         return About::Nothing;
     }
-    // The corners and faces of a mesh are worked on from the old panel.
     #[cfg(feature = "native")]
     if app.areas.mode == AreaMode::Geometry || app.modeling.session.active.is_some() {
-        return About::Old;
+        return About::Shape;
+    }
+    #[cfg(feature = "native")]
+    if let Some(pick) = app.pairing.environment.picked {
+        return About::Sky(pick);
     }
     let session = &app.session;
-    let own = session.selected_surface().is_some() || session.selected_nav().is_some();
-    #[cfg(feature = "native")]
-    let own = own || app.pairing.environment.picked.is_some();
-    if own {
-        return About::Old;
+    if session.selected_surface().is_some() {
+        return About::Surface;
+    }
+    if let Some(pick) = session.selected_nav() {
+        return About::Ground(pick);
     }
     if let Some(index) = session.selected_volume() {
         return About::Volume(index);
@@ -81,11 +99,16 @@ pub(super) fn about(app: &App) -> About {
     if app.world_picked().is_some() {
         return About::Piece;
     }
-    match app.nav_location().selection() {
-        Some(Selection::Tag(_)) => About::Old,
+    let at = app.nav_location().selection();
+    #[cfg(feature = "native")]
+    let tag = if let Some(Selection::Tag(tag)) = at { Some(tag) } else { None };
+    match at {
         Some(Selection::Placement(..)) if !session.selection().is_empty() => About::Placed,
         #[cfg(feature = "native")]
-        _ if inspector::has_scene_pick(app) => About::Old,
+        _ if selected_object(app).is_some() => About::Loose(tag),
+        #[cfg(feature = "native")]
+        _ => tag.map_or(About::Level, About::Tag),
+        #[cfg(not(feature = "native"))]
         _ => About::Level,
     }
 }
@@ -202,6 +225,8 @@ pub(super) struct Properties {
     volume: volume::Volume,
     #[cfg(feature = "native")]
     structure: structure::Structure,
+    #[cfg(feature = "native")]
+    seen: seen::Seen,
 }
 
 impl Default for Properties {
@@ -209,10 +234,12 @@ impl Default for Properties {
         Self {
             open: [true, true, true, false],
             facts: None,
-            placed: placed::Placed::default(),
-            volume: volume::Volume::default(),
+            placed: Default::default(),
+            volume: Default::default(),
             #[cfg(feature = "native")]
-            structure: structure::Structure::default(),
+            structure: Default::default(),
+            #[cfg(feature = "native")]
+            seen: Default::default(),
         }
     }
 }
@@ -227,7 +254,7 @@ impl Properties {
             }
             About::Level => scroll(ui, "##world-properties-level", room, || self.level(cx)),
             #[cfg(not(feature = "native"))]
-            About::Piece | About::Structure | About::Old => {
+            About::Piece | About::Structure | About::Shape | About::Surface | About::Ground(_) | About::Loose(_) | About::Tag(_) => {
                 feedback::empty(ui, "properties-left-out", Icon::Info, "Not in the browser", "What is selected is worked on with a tool the page has not got", None, room);
             }
             #[cfg(feature = "native")]
@@ -241,13 +268,14 @@ impl Properties {
             #[cfg(feature = "native")]
             About::Structure => scroll(ui, "##world-properties-structure", room, || self.structure.draw(cx)),
             #[cfg(feature = "native")]
-            About::Old => parts::old(ui, "##world-properties", room, || {
-                if let Some(c) = cx.app.compare() {
-                    crate::ui::compare_banner(ui, c);
-                }
-                let studio = &mut *cx.studio;
-                inspector::draw(ui, &studio.fonts, cx.app, &mut studio.inspector);
-                crate::ui::modeling::section(ui, cx.app, &mut studio.modeling, cx.gpu, &mut studio.map_list, cx.actions);
+            seen => scroll(ui, "##world-properties-seen", room, || match seen {
+                About::Shape => self.seen.shape(cx),
+                About::Sky(pick) => self.seen.sky(cx, pick),
+                About::Surface => self.seen.surface(cx),
+                About::Ground(pick) => self.seen.ground(cx, pick),
+                About::Loose(tag) => self.seen.loose(cx, tag),
+                About::Tag(tag) => self.seen.tag(cx, tag),
+                _ => {}
             }),
         }
     }
@@ -377,7 +405,9 @@ impl Properties {
     /// The level itself.
     fn level(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let Some(map) = cx.app.loaded_map().map(str::to_owned) else {
+        // A map file opened by itself is no map of the source.
+        let named = cx.app.loaded_map().or_else(|| cx.app.session.map_name().filter(|_| cx.app.session.source().is_some()));
+        let Some(map) = named.map(str::to_owned) else {
             land::say(ui, Level::Info, "This level has no map file yet");
             return;
         };
@@ -404,6 +434,13 @@ impl Properties {
         const NO_SCRIPTS: &str = if cfg!(feature = "native") { "The level's scripts did not read" } else { "Not in the browser: the scripts have no page there" };
         const NO_SCENES: &str = if cfg!(feature = "native") { "The level's cinematics did not read" } else { "Not in the browser: the cinematics have no page there" };
         let counts = cx.app.level_counts();
+        #[cfg(feature = "native")]
+        if let Some(c) = cx.app.compare() {
+            let words = c.origin.sandbox.map_or_else(|| format!("Halo 1's {}", c.origin.map), |s| format!("Halo 1's {}, {} sandbox", c.origin.map, s.short()));
+            let why = c.view.as_ref().err().map(|why| format!("Its Halo 1 level cannot be laid over it: {why}"));
+            let tip = Tip::new("Made from", "The level it was converted from. Halo 1 overlay, in View, draws that one over it");
+            shown(cx.ui, "level-from", tip.note(why.as_deref().unwrap_or_default()), &words);
+        }
         fact(cx, "level-size", Tip::new("Reaches", "How far it goes along X, Y and Z, in world units"), counts.size.map(|_| counts.size_words()).ok_or(NO_SHAPE));
         fact(cx, "level-bsps", Tip::new("Parts", "The BSPs the level is cut into. The game holds one at a time"), Ok(counts.bsps.to_string()));
         fact(cx, "level-faces", Tip::new("Faces", "The triangles of its ground, walls and built-in pieces"), Ok(theme::thousands(counts.faces)));

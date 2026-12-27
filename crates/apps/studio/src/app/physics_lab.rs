@@ -159,7 +159,7 @@ struct Cycle {
 
 #[derive(Debug)]
 pub struct PhysicsLab {
-    /// The panel is shown: the Playtest view draws it while this is set.
+    /// The World has its pane.
     pub open: bool,
     /// The panel was drawn since the last pump.
     pub wanted: bool,

@@ -44,20 +44,18 @@ impl LinkPage {
             }
             // A tool is a page of its own (docs/apps/studio/frame.md, "Tool pages").
             LinkPage::Make
-            | LinkPage::ImageEditor
-            | LinkPage::ModelEditor
             | LinkPage::History
             | LinkPage::Clouds
             | LinkPage::Shortcuts
             | LinkPage::NewPicture
             | LinkPage::GenerateLightmaps
+            | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
             LinkPage::Vr
             | LinkPage::Films
             | LinkPage::Packages
             | LinkPage::Strings
-            | LinkPage::Fonts
-            | LinkPage::Textures => Body::Bench,
+            | LinkPage::Fonts => Body::Bench,
         }
     }
 }
@@ -93,11 +91,10 @@ impl Body {
             Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
-            Body::Page(LinkPage::ImageEditor) => "page:image-editor",
-            Body::Page(LinkPage::ModelEditor) => "page:model-editor",
             Body::Page(LinkPage::History) => "page:history",
             Body::Page(LinkPage::Clouds) => "page:clouds",
             Body::Page(LinkPage::Shortcuts) => "page:shortcuts",
+            Body::Page(LinkPage::Training) => "page:training",
             Body::Page(LinkPage::Kit) => "page:kit",
             Body::Page(LinkPage::NewPicture) => "page:new-asset",
             Body::Page(LinkPage::GenerateLightmaps) => "page:generate-lightmaps",
@@ -147,7 +144,7 @@ impl BodyCheck {
 fn wide_surface(surface: Surface) -> bool {
     matches!(
         surface,
-        Surface::Textures | Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
+        Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Package
     )
 }
 
@@ -191,11 +188,11 @@ pub fn item_key(key: &str) -> Option<(&str, &str)> {
     (known && !rest.is_empty()).then_some((kind, rest))
 }
 
-/// The page a tool's document is on: the level's tools are World's.
+/// The page a tool's document is on: the level's tools are World's, and a
+/// picture that is chosen has its own ([`App::go`]).
 pub fn tool_key(tool: ToolKind) -> &'static str {
     match tool {
-        ToolKind::Scenario | ToolKind::Tags => "world",
-        ToolKind::Textures => "textures",
+        ToolKind::Scenario | ToolKind::Tags | ToolKind::Textures => "world",
         ToolKind::Scripts => "scripts",
         ToolKind::Playlists => "playlists",
         ToolKind::UiScreens => "ui",
@@ -529,6 +526,10 @@ impl App {
                     .ok_or_else(|| format!("no tag {text} in the open scenario"))?;
                 self.navigate(crate::app::NavAction::Go { tag, path: Some(field), element: None })
             }
+            Dest::Tool(ToolKind::Textures) if self.textures.selected.is_some() => {
+                let tag = self.textures.selected.ok_or("No picture is chosen")?;
+                self.go(Dest::Doc(Doc::Tag(tag)))
+            }
             Dest::Tool(tool) => match tool_key(tool) {
                 // A level tool: World in front on that tool (a pick in the
                 // viewport brings the placement inspector up over Tags).
@@ -576,7 +577,6 @@ impl App {
             },
             // The open font, as the header's Save writes it.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
-            Page::Link(LinkPage::Textures) if self.session.is_open() => Ok(Action::Save),
             Page::Tag | Page::Link(_) => Err("The page in front has no document to save"),
             // The same reason File > Save playlist file gives.
             Page::Doc(Doc::Playlists) if !self.hoppers.is_open() => Err(NO_PLAYLIST_FILE),

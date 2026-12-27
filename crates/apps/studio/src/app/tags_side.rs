@@ -170,6 +170,18 @@ impl RecentLevels {
         self.list.retain(|r| !r.with.same(&with));
         self.list.insert(0, Recent { with, at });
         self.list.truncate(RECENT_KEEP);
+        self.write();
+    }
+
+    /// Take the level `with` opens off the list, however it was opened.
+    pub fn forget(&mut self, root: Option<&Path>, with: &OpenWith) {
+        self.load(root);
+        let id = Some(with.identity());
+        self.list.retain(|r| r.with.identity() != id);
+        self.write();
+    }
+
+    fn write(&self) {
         if let Some(file) = &self.file {
             let rows: Vec<Value> = self
                 .list
@@ -203,6 +215,54 @@ pub fn opened_ago(now: u64, at: u64) -> String {
         3600..86_400 => format!("{} h ago", s / 3600),
         86_400..172_800 => "yesterday".to_owned(),
         _ => format!("{} days ago", s / 86_400),
+    }
+}
+
+/// The same as the Start Page says it: `Just now`, `20 minutes ago`,
+/// `Yesterday`, `Monday`, `12 December`, by the calendar where the user is.
+pub fn opened_on(now: u64, at: u64) -> String {
+    day_words(now, at, zone_offset(now), zone_offset(at))
+}
+
+/// Seconds this machine's clock is ahead of UTC at `at`.
+fn zone_offset(at: u64) -> i64 {
+    #[cfg(unix)]
+    {
+        let t = at as libc::time_t;
+        // SAFETY: `tm` is plain numbers and a pointer that may be null, and
+        // localtime_r writes it from the time it is given.
+        let (tm, there) = unsafe {
+            let mut tm: libc::tm = std::mem::zeroed();
+            let there = !libc::localtime_r(&t, &mut tm).is_null();
+            (tm, there)
+        };
+        if there {
+            return tm.tm_gmtoff as i64;
+        }
+    }
+    let _ = at;
+    0
+}
+
+fn day_words(now: u64, at: u64, zone_now: i64, zone_at: i64) -> String {
+    const WEEK: [&str; 7] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+    const MONTHS: [&str; 12] =
+        ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+    let day = |t: u64, zone: i64| (t as i64 + zone).div_euclid(86_400);
+    let (today, then) = (day(now, zone_now), day(at, zone_at));
+    let ago = now.saturating_sub(at);
+    match (ago, today - then) {
+        (0..60, _) => "Just now".to_owned(),
+        (60..3600, _) => format!("{} ago", super::frame::plural((ago / 60) as usize, "minute", "minutes")),
+        (_, ..=0) => format!("{} ago", super::frame::plural((ago / 3600) as usize, "hour", "hours")),
+        (_, 1) => "Yesterday".to_owned(),
+        // The first of January 1970 was a Thursday.
+        (_, 2..=6) => WEEK[(then + 4).rem_euclid(7) as usize].to_owned(),
+        _ => {
+            let (year, month, date) = super::films::civil(then);
+            let words = format!("{date} {}", MONTHS[month.clamp(1, 12) as usize - 1]);
+            if year == super::films::civil(today).0 { words } else { format!("{words} {year}") }
+        }
     }
 }
 
@@ -263,6 +323,12 @@ impl super::App {
         }
         let root = self.recent_root();
         self.recent_levels.record(root.as_deref(), with, now());
+    }
+
+    /// Take a level off the levels last opened. Its files stay.
+    pub fn forget_level(&mut self, with: &OpenWith) {
+        let root = self.recent_root();
+        self.recent_levels.forget(root.as_deref(), with);
     }
 
     /// The levels opened, newest first.
@@ -815,6 +881,41 @@ mod tests {
         let mut mem = RecentLevels::default();
         mem.record(None, Opened::Halo1("a10".into()), 5);
         assert_eq!(mem.list(None).len(), 1);
+    }
+
+    /// A level is off the list however it was opened, and after a restart.
+    #[test]
+    fn a_level_taken_off_the_list_stays_off() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = Some(dir.path());
+        let mut r = RecentLevels::default();
+        r.record(root, Opened::Select("lockout".into()), 100);
+        r.record(root, Opened::Halo1("lockout".into()), 200);
+        r.forget(root, &OpenWith::Content { kind: cmd_import::Kind::Halo2Xbox, path: "/disc".into(), map: "Lockout".into() });
+        let left = [Recent { with: Opened::Halo1("lockout".into()), at: 200 }];
+        assert_eq!(r.list(root), left);
+        assert_eq!(RecentLevels::default().list(root), left);
+    }
+
+    #[test]
+    fn the_start_page_dates_a_level_by_the_calendar() {
+        // Sunday 27 December 2026, 12:00 UTC.
+        let now = 1_798_372_800;
+        let said = |ago: u64| day_words(now, now - ago, 0, 0);
+        const HOUR: u64 = 3600;
+        assert_eq!(said(20), "Just now");
+        assert_eq!(said(60), "1 minute ago");
+        assert_eq!(said(20 * 60), "20 minutes ago");
+        assert_eq!(said(11 * HOUR), "11 hours ago");
+        assert_eq!(said(13 * HOUR), "Yesterday");
+        assert_eq!(said(2 * 24 * HOUR), "Friday");
+        assert_eq!(said(6 * 24 * HOUR), "Monday");
+        assert_eq!(said(15 * 24 * HOUR), "12 December");
+        assert_eq!(said(361 * 24 * HOUR), "31 December 2025");
+        // Eleven hours ahead, the day has already changed.
+        assert_eq!(day_words(now, now - 13 * HOUR, 11 * 3600, 11 * 3600), "13 hours ago");
+        // A clock that moved back is not the future.
+        assert_eq!(day_words(now, now + 500, 0, 0), "Just now");
     }
 
     #[test]

@@ -1,20 +1,29 @@
 //! Light (docs/apps/studio/lighting-editor.md): the lights of the level. The
 //! picked one's look, when it shines and who else uses it are in the pane at
-//! the right, over the light that is baked and the list of all there is. With
-//! none picked the pane is of the light a press puts down.
+//! the right, over the light that is baked, how it is drawn and the list of
+//! all there is. With none picked the pane is of the light a press puts down.
 
 mod all;
 #[cfg(feature = "native")]
 mod baked;
 mod look;
+#[cfg(feature = "native")]
+mod room;
+#[cfg(feature = "native")]
+mod shown;
+
+use dear_imgui_rs::{Key, Ui};
 
 use super::hand::Hand;
 use super::{land, parts};
 use crate::app::App;
+use crate::app::level_tab::LevelTab;
 use crate::app::light_hand::placement;
 use crate::app::lighting::{self, LightKind, Row, Switch};
 use crate::app::shortcuts::Command;
 use crate::app::world_tool::WorldTool;
+#[cfg(feature = "native")]
+use crate::play::look::Group;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
@@ -58,20 +67,25 @@ fn told(app: &mut App, done: Result<(), String>) {
 
 pub(super) struct Light {
     /// The picked one or the next, its light, when it shines, its flare, who
-    /// uses it, what is baked, and all there is.
-    open: [bool; 7],
+    /// uses it, what is baked, and all there is. Then the ways it is drawn:
+    /// the baked light, two looks to compare, one room, and the rest.
+    open: [bool; 11],
     looks: look::Looks,
     #[cfg(feature = "native")]
     baked: baked::Baked,
+    #[cfg(feature = "native")]
+    shown: shown::Shown,
 }
 
 impl Default for Light {
     fn default() -> Self {
         Self {
-            open: [true; 7],
+            open: std::array::from_fn(|n| n < 7),
             looks: Default::default(),
             #[cfg(feature = "native")]
             baked: Default::default(),
+            #[cfg(feature = "native")]
+            shown: Default::default(),
         }
     }
 }
@@ -112,6 +126,36 @@ impl Light {
         }
     }
 
+    /// The band `n` of [`Light::open`]: one that was asked for opens and comes
+    /// into view. Whether it is open.
+    fn band(&mut self, ui: &Ui, n: usize, id: &str, words: &str, asked: bool) -> bool {
+        if asked {
+            self.open[n] = true;
+            ui.set_scroll_here_y(0.0);
+        }
+        form::band(ui, id, words, "", &mut self.open[n]);
+        self.open[n]
+    }
+
+    /// How the light is drawn: the renderer's own numbers, two looks beside
+    /// each other, and one room.
+    #[cfg(feature = "native")]
+    fn drawn(&mut self, cx: &mut Cx<'_, '_>, want: Option<&'static str>) {
+        let ui = cx.ui;
+        if self.band(ui, 7, "light-maps", "How the baked light is drawn", want == Some("bounce")) {
+            shown::numbers(cx, Group::Lightmaps);
+        }
+        if self.band(ui, 8, "light-compare", "Compare two looks", false) {
+            self.shown.compare(cx);
+        }
+        if self.band(ui, 9, "light-room", "The light of a room", false) {
+            room::draw(cx);
+        }
+        if self.band(ui, 10, "light-rest", "Everything else", want == Some("more")) {
+            shown::numbers(cx, Group::Other);
+        }
+    }
+
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         if !cx.app.session.is_open() {
@@ -131,13 +175,17 @@ impl Light {
                 }
             }
         }
-        form::band(ui, "light-baked", "Baked light", "", &mut self.open[5]);
-        if self.open[5] {
-            #[cfg(feature = "native")]
-            self.baked.draw(cx);
+        let want = cx.app.env_tab.take(LevelTab::Lighting);
+        if self.band(ui, 5, "light-baked", "Baked light", want == Some("bake")) {
             #[cfg(not(feature = "native"))]
             land::say(ui, Level::Info, NO_BAKE);
+            #[cfg(feature = "native")]
+            self.baked.draw(cx);
+            #[cfg(feature = "native")]
+            baked::several(cx);
         }
+        #[cfg(feature = "native")]
+        self.drawn(cx, want);
         let n = cx.app.lighting_tool.rows.len();
         form::band(ui, "light-all", "In this level", &n.to_string(), &mut self.open[6]);
         if self.open[6] {
@@ -273,6 +321,10 @@ impl Hand for Light {
     fn frame(&mut self, cx: &mut Cx<'_, '_>) {
         let held = cx.ui.is_mouse_down(dear_imgui_rs::MouseButton::Left);
         cx.app.light_frame(held);
+        #[cfg(feature = "native")]
+        if cx.ui.is_key_pressed(Key::Backslash) && !cx.ui.io().want_text_input() && !cx.app.pairing.input.captured() {
+            self.shown.flip(cx);
+        }
     }
 
     fn put_away(&mut self, cx: &mut Cx<'_, '_>) {

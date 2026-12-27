@@ -12,7 +12,11 @@ mod aside;
 mod blockout;
 #[cfg(feature = "native")]
 mod building;
+#[cfg(feature = "native")]
+mod creatures;
 mod events;
+#[cfg(feature = "native")]
+mod gauges;
 #[cfg(feature = "native")]
 mod geometry;
 mod ground;
@@ -27,10 +31,17 @@ mod materials;
 pub(super) mod mode;
 mod paint;
 pub(super) mod parts;
+mod path;
+#[cfg(feature = "native")]
+mod physics;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod pieces;
 mod place;
+#[cfg(feature = "native")]
+mod playtest;
 mod properties;
+#[cfg(feature = "native")]
+mod round;
 mod sky;
 mod squads;
 #[cfg(feature = "native")]
@@ -39,6 +50,7 @@ mod swatch;
 pub(super) mod view;
 mod water;
 
+use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
 use crate::app::shell::Page;
@@ -360,6 +372,11 @@ impl Screen for World {
         if let Some(id) = self.bring.take() {
             cx.show_pane(id);
         }
+        // A part of the sky or of the light is asked for: its pane comes in
+        // front, opens it and has done with it.
+        if cx.app.env_tab.want.is_some_and(|id| env_tab::tab_of(id) == LevelTab::of_tool(self.held)) {
+            cx.show_pane(if self.held == WorldTool::Light { "light" } else { "sky" });
+        }
         // Cmd+L is the search of the tags, and Place asks for the pieces. The
         // pane clears both.
         if cx.app.frame.library.focus || cx.app.world.pieces_asked {
@@ -456,12 +473,11 @@ impl Screen for World {
         let (ui, w) = (cx.ui, cx.room[0]);
         let n = self.at(cx.app.world_tool());
         let _rests = theme::off(ui, playing(cx.app));
-        bar::ends(ui, w, view::WIDTH, |end| match end {
+        bar::tools(ui, "world-more", w, view::WIDTH, |end, room| match end {
             bar::End::Left => {
-                let room = cx.room;
-                cx.room[0] = (w - view::WIDTH).max(0.0);
+                let whole = std::mem::replace(&mut cx.room[0], room);
                 self.hands[n].options(cx);
-                cx.room = room;
+                cx.room[0] = whole;
             }
             bar::End::Right => view::draw(cx),
         });

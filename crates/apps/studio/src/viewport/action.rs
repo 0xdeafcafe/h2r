@@ -12,7 +12,7 @@ use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 use crate::app::{Action, App, EncounterAction, EventAction, Refused};
 #[cfg(feature = "native")]
 use crate::app::{
-    CinematicAction,
+    CinematicAction, CreatureAction,
     bsp_areas::AreaAction,
     bsp_edit::BspAction,
     interact::{Payload, Target},
@@ -66,6 +66,8 @@ pub enum StageAction {
 
     // The tools with documents of their own.
     Encounter(EncounterAction),
+    #[cfg(feature = "native")]
+    Creature(CreatureAction),
     Event(EventAction),
     #[cfg(feature = "native")]
     Cinematic(CinematicAction),
@@ -108,6 +110,8 @@ impl From<StageAction> for Action {
             #[cfg(feature = "native")]
             S::LeaveGeometry => Self::LeaveGeometry,
             S::Encounter(action) => Self::Encounter(action),
+            #[cfg(feature = "native")]
+            S::Creature(action) => Self::Creature(action),
             S::Event(action) => Self::Event(action),
             #[cfg(feature = "native")]
             S::Cinematic(action) => Self::Cinematic(action),
@@ -172,6 +176,7 @@ mod tests {
             StageAction::Area(AreaAction::Mode(AreaMode::Geometry)),
             StageAction::LeaveGeometry,
             StageAction::Encounter(EncounterAction::EndGesture),
+            StageAction::Creature(CreatureAction::EndGesture),
             StageAction::Event(EventAction::Here),
             StageAction::Cinematic(CinematicAction::EndGesture),
         ] {

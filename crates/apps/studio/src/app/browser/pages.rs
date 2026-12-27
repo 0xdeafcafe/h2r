@@ -76,11 +76,6 @@ pub fn kind_here(group: map::FourCC) -> bool {
 }
 
 impl App {
-    /// The Textures tool has no page here.
-    pub(crate) fn textures_in_front(&self) -> bool {
-        false
-    }
-
     /// Every open material of our own has its tab.
     pub(super) fn sync_tabs(&mut self) {
         let own: Vec<Doc> = self.shader_graphs.all().iter().map(|g| Doc::Material(g.id)).collect();

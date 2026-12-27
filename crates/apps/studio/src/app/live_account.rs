@@ -18,6 +18,7 @@
 //! [`Vault`], so tests run with neither.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -25,9 +26,13 @@ use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use forge_doc::ForgeDoc;
 use live_hle::account_setup::{self, LocalEntry};
 use live_proto::map_variants::{MAX_DOCUMENT, MAX_PREVIEW};
+use live_proto::packages::PackageSummary;
 use serde_json::{Value, json};
 
 use super::App;
+
+mod send;
+pub use send::{PLAYLISTS_MOVED, Publish, Published, Replaced, Served};
 
 /// The Keychain service and account the sign-in is kept under.
 pub const SERVICE: &str = "h2-studio-live";
@@ -63,7 +68,27 @@ pub trait LiveClient: Send + Sync {
         document: &str,
         preview: Option<&[u8]>,
     ) -> Result<Uploaded, String>;
+    /// Publishes a package: its files, then the document that names them.
+    /// `sent` counts the files as they go.
+    fn publish(&self, _: &LocalEntry, _: &Publish, _sent: &AtomicUsize) -> Result<Published, String> {
+        Err(UNREACHED.into())
+    }
+    /// Every package on Live.
+    fn packages(&self, _: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
+        Err(UNREACHED.into())
+    }
+    /// The playlists Live serves.
+    fn playlists(&self, _: &LocalEntry) -> Result<Served, String> {
+        Err(UNREACHED.into())
+    }
+    /// Serves `next` in place of the playlists whose hash is `seen`.
+    fn replace_playlists(&self, _: &LocalEntry, _seen: &str, _next: &Served) -> Result<Replaced, String> {
+        Err(UNREACHED.into())
+    }
 }
+
+/// What a request says when nothing answers.
+const UNREACHED: &str = "Can't reach Live";
 
 /// Where the sign-in is kept between runs.
 pub trait Vault: Send + Sync {
@@ -304,6 +329,22 @@ impl LiveClient for Http {
             created,
         })
     }
+
+    fn publish(&self, entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Result<Published, String> {
+        send::publish(entry, p, sent)
+    }
+
+    fn packages(&self, entry: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
+        send::list(entry)
+    }
+
+    fn playlists(&self, entry: &LocalEntry) -> Result<Served, String> {
+        send::playlists(entry)
+    }
+
+    fn replace_playlists(&self, entry: &LocalEntry, seen: &str, next: &Served) -> Result<Replaced, String> {
+        send::replace_playlists(entry, seen, next)
+    }
 }
 
 /// The client tests start with: Live is never reached.
@@ -327,6 +368,23 @@ enum Done {
     /// The account, and whether Live counts it an admin.
     SignedIn(Result<(LocalEntry, bool), String>),
     Uploaded(Result<Uploaded, String>),
+    /// The package's id here, and Live's answer.
+    Published(String, Result<Published, String>),
+}
+
+/// A package on its way to Live.
+pub struct Sending {
+    /// Its id here.
+    pub id: String,
+    pub files: usize,
+    sent: Arc<AtomicUsize>,
+}
+
+impl Sending {
+    /// How many of its files Live has.
+    pub fn sent(&self) -> usize {
+        self.sent.load(Ordering::Relaxed).min(self.files)
+    }
 }
 
 /// Whether the signed-in account is one of Live's admins. A read Live
@@ -360,6 +418,14 @@ pub struct LiveAccount {
     /// Whether the vault has been read.
     loaded: bool,
     job: Option<mpsc::Receiver<Done>>,
+    /// The package the request in flight is sharing.
+    pub sending: Option<Sending>,
+    /// How the last share of a package went, by its id here.
+    pub shared: Option<(String, Result<Published, String>)>,
+    /// What Live lists of packages, or why it could not be read. `None`
+    /// until asked.
+    pub packages: Option<Result<Vec<PackageSummary>, String>>,
+    listing: Option<mpsc::Receiver<Result<Vec<PackageSummary>, String>>>,
     /// What the last request said, for the window's one line.
     pub note: Option<Result<String, String>>,
     /// The bar's Live menu: the sign-in boxes, and a request to open it
@@ -384,7 +450,7 @@ impl Default for LiveAccount {
 
 impl LiveAccount {
     pub fn with(vault: Arc<dyn Vault>, client: Arc<dyn LiveClient>) -> Self {
-        LiveAccount { vault, client, entry: None, admin: Admin::Unread, loaded: false, job: None, note: None, gamertag_draft: String::new(), code_draft: String::new(), open_menu: false, preview: None }
+        LiveAccount { vault, client, entry: None, admin: Admin::Unread, loaded: false, job: None, sending: None, shared: None, packages: None, listing: None, note: None, gamertag_draft: String::new(), code_draft: String::new(), open_menu: false, preview: None }
     }
 
     /// Reads the Keychain once, when the sign-in is first asked about, and
@@ -462,7 +528,15 @@ impl LiveAccount {
         self.loaded = true;
         self.entry = Some(entry);
         self.admin = Admin::Read(admin);
+        self.forget_shares();
         Ok(())
+    }
+
+    /// Another account has shared other packages.
+    fn forget_shares(&mut self) {
+        self.packages = None;
+        self.listing = None;
+        self.shared = None;
     }
 
     /// Forgets the sign-in, here and in the Keychain.
@@ -471,6 +545,7 @@ impl LiveAccount {
         self.loaded = true;
         self.entry = None;
         self.admin = Admin::Unread;
+        self.forget_shares();
         Ok(())
     }
 
@@ -539,15 +614,104 @@ impl LiveAccount {
         Ok(())
     }
 
+    /// The signed-in account with no request in flight.
+    fn free(&mut self) -> Result<LocalEntry, String> {
+        let entry = self.signed_in()?;
+        if self.job.is_some() {
+            return Err("Live is busy with the last request".into());
+        }
+        Ok(entry)
+    }
+
+    /// Publishes package `id` and waits for the answer.
+    pub fn publish(&mut self, id: &str, p: &Publish) -> Result<Published, String> {
+        let entry = self.free()?;
+        let answer = self.client.publish(&entry, p, &AtomicUsize::new(0));
+        self.published(id.to_owned(), answer.clone());
+        answer
+    }
+
+    /// Publishes package `id` on a thread; [`Self::poll`] finishes it.
+    pub fn start_publish(&mut self, id: &str, p: Publish) -> Result<(), String> {
+        let entry = self.free()?;
+        let sent = Arc::new(AtomicUsize::new(0));
+        self.sending = Some(Sending { id: id.to_owned(), files: p.files.len(), sent: sent.clone() });
+        self.shared = None;
+        let (client, tx, id) = (self.client.clone(), self.spawn(), id.to_owned());
+        std::thread::spawn(move || {
+            let _ = tx.send(Done::Published(id, client.publish(&entry, &p, &sent)));
+        });
+        Ok(())
+    }
+
+    /// Keeps how a share went. What Live lists is read again after one.
+    fn published(&mut self, id: String, answer: Result<Published, String>) {
+        self.sending = None;
+        if answer.is_ok() {
+            self.packages = None;
+        }
+        self.shared = Some((id, answer));
+    }
+
+    /// Reads what Live lists of packages, waiting for the answer.
+    pub fn read_packages(&mut self) -> Result<&[PackageSummary], String> {
+        let entry = self.signed_in()?;
+        self.listing = None;
+        match self.packages.insert(self.client.packages(&entry)) {
+            Ok(items) => Ok(items),
+            Err(e) => Err(e.clone()),
+        }
+    }
+
+    /// Starts that read on its own thread when a signed-in account has not
+    /// had one yet. It is a look, not a request of the person's: it does not
+    /// keep one from starting, and why it failed stays on the page.
+    pub fn look_at_packages(&mut self) {
+        if self.packages.is_some() || self.listing.is_some() {
+            return;
+        }
+        let Some(entry) = self.entry().cloned() else { return };
+        let (client, (tx, rx)) = (self.client.clone(), mpsc::channel());
+        self.listing = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(client.packages(&entry));
+        });
+    }
+
+    fn poll_packages(&mut self) {
+        let answer = match self.listing.as_ref().map(mpsc::Receiver::try_recv) {
+            None | Some(Err(mpsc::TryRecvError::Empty)) => return,
+            Some(Ok(answer)) => answer,
+            Some(Err(mpsc::TryRecvError::Disconnected)) => Err("Live did not answer".into()),
+        };
+        self.listing = None;
+        self.packages = Some(answer);
+    }
+
+    /// The playlists Live serves, waiting for the answer.
+    pub fn read_playlists(&mut self) -> Result<Served, String> {
+        let entry = self.free()?;
+        self.client.playlists(&entry)
+    }
+
+    /// Serves `next` in place of the playlists whose hash is `seen`,
+    /// waiting for the answer.
+    pub fn replace_playlists(&mut self, seen: &str, next: &Served) -> Result<Replaced, String> {
+        let entry = self.free()?;
+        self.client.replace_playlists(&entry, seen, next)
+    }
+
     /// Finishes a request that has answered: the line to report.
     pub fn poll(&mut self) -> Option<Result<String, String>> {
         self.poll_admin();
+        self.poll_packages();
         let rx = self.job.as_ref()?;
         let done = match rx.try_recv() {
             Ok(done) => done,
             Err(mpsc::TryRecvError::Empty) => return None,
             Err(mpsc::TryRecvError::Disconnected) => {
                 self.job = None;
+                self.sending = None;
                 return Some(Err("Live did not answer".into()));
             }
         };
@@ -563,6 +727,14 @@ impl LiveAccount {
             } else {
                 format!("{} is on Live already", u.name)
             }),
+            Done::Published(id, answer) => {
+                self.published(id, answer.clone());
+                answer.map(|p| if p.created {
+                    format!("{} is on Live", p.name)
+                } else {
+                    format!("{} is on Live already, with nothing new in it", p.name)
+                })
+            }
         };
         self.note = Some(line.clone());
         Some(line)

@@ -17,6 +17,7 @@ fn sample_log() -> Vec<MeshOp> {
         MeshOp::Flip,
         MeshOp::SelectAll,
         MeshOp::RecalcNormals,
+        MeshOp::SmoothNormals { angle: 40.0 },
         MeshOp::LoopCut { edge: EdgeId(0), cuts: 1, factor: 0.5 },
         MeshOp::Mode { mode: SelectMode::Vert },
         MeshOp::Select { ids: vec![0, 1], how: SelectHow::Set },
@@ -162,6 +163,7 @@ fn random_op(rng: &mut Rng, m: &Mesh) -> MeshOp {
             b: rng.pick(&edges).unwrap_or(EdgeId(0)),
         },
         23 => MeshOp::Flip,
+        24 if rng.below(2) == 0 => MeshOp::SmoothNormals { angle: rng.unit() * 90.0 },
         24 => MeshOp::RecalcNormals,
         25 => {
             if rng.below(2) == 0 {

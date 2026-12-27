@@ -250,6 +250,29 @@ fn a_new_from_lowers_to_a_like_file_and_a_tag_item() {
     assert!(Patch::new_from("p-0003", "weap:x", "  ", Maps::default()).is_err());
 }
 
+/// A tag a list makes is changed by the patches after it, on the maps that
+/// get it and on no other, whatever the disc holds there.
+#[test]
+fn a_new_tag_takes_the_patches_after_it() {
+    let new = Patch::new_from("p-0001", BR, "mods/br_copy", names(&["lockout"])).unwrap();
+    let mut set = patch("p-0002", names(&["lockout", "midship"]));
+    set.tag = new.tag.clone();
+    let mut all = patch("p-0003", Maps::default());
+    all.tag = new.tag.clone();
+    let (lowered, receipt) = lower(&[new.clone(), set.clone(), all], &world(), &mut guard).unwrap();
+    assert_eq!(receipt.maps["lockout"].applies, ["p-0001", "p-0002", "p-0003"]);
+    assert_eq!(receipt.maps["midship"].lacks, ["p-0002"]);
+    let kinds: Vec<Kind> = lowered.items.iter().map(|i| i.kind).collect();
+    assert_eq!(kinds, [Kind::Tag, Kind::Edits, Kind::Edits]);
+    assert!(lowered.items.iter().all(|i| i.maps == names(&["lockout"])));
+    // Before the patch that makes it, or with that off, there is no such tag.
+    let (_, receipt) = lower(&[set.clone(), new.clone()], &world(), &mut guard).unwrap();
+    assert_eq!(receipt.maps["lockout"].lacks, ["p-0002"]);
+    let off = Patch { on: false, ..new };
+    let (_, receipt) = lower(&[off, set], &world(), &mut guard).unwrap();
+    assert_eq!(receipt.maps["lockout"].lacks, ["p-0002"]);
+}
+
 #[test]
 fn a_set_lowers_to_an_edits_item_for_the_maps_that_apply() {
     let w = world();

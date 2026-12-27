@@ -113,9 +113,8 @@ fn the_steps_go_from_finding_the_lines_to_saying_one() {
     let e = fails(api.call(&mut app, m::VOICE_LISTEN, json!({"voice": "cortana"})));
     assert_eq!(e.code, code::REFUSED, "there is nothing to listen to yet: {}", e.message);
 
-    // An open test source is read here and now, so there is no job.
     let r = call(&mut api, &mut app, m::VOICE_READ, json!({"voice": "cortana"}));
-    assert_eq!(r["job"], Value::Null);
+    wait(&mut api, &mut app, r["job"].as_u64().expect("a job"));
     let find = step(&mut api, &mut app, "cortana", "find");
     assert_eq!(find["state"], "done", "{find}");
     assert!(find["words"].as_str().unwrap().starts_with("5 lines from 1 level"), "{find}");
@@ -353,6 +352,7 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     let doc = settings(&app, "example", r["file"].as_str().unwrap());
     assert_eq!(doc.class.as_deref(), Some("cinematic_dialog"));
     assert!(!doc.replace);
+    assert_eq!((plain.subtitle.as_deref(), doc.subtitle.as_deref()), (Some("Hold on, Chief."), Some("Hold it.")));
     assert_ne!(doc.mouth, plain.mouth, "one mouth moves, the other stays shut");
 
     let loaded = ::workspace::Loaded::from_dir(&app.data_root().join("packages/example")).unwrap();
@@ -364,10 +364,12 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     assert_eq!(line["made"], json!({"by": "This Mac", "voice": "cortana"}));
 
     // In place of a line of the game: its tag, and its own kind.
-    call(&mut api, &mut app, m::VOICE_NEWLINE_SET, json!({"draft": 1, "replaces": FIRST}));
+    // Its words are not shown, so the build is given none.
+    call(&mut api, &mut app, m::VOICE_NEWLINE_SET, json!({"draft": 1, "replaces": FIRST, "words": false}));
     let r = call(&mut api, &mut app, m::VOICE_NEWLINE_KEEP, json!({"draft": 1, "take": 1}));
     assert_eq!(r["tag"], FIRST);
-    assert!(settings(&app, "example", r["file"].as_str().unwrap()).replace);
+    let instead = settings(&app, "example", r["file"].as_str().unwrap());
+    assert_eq!((instead.replace, instead.subtitle), (true, None));
 
     // What was read of the game stays out of the package.
     for file in loaded.files.keys() {
@@ -424,7 +426,8 @@ fn a_voice_of_your_own_finds_its_lines_by_what_you_say_of_it() {
     let e = fails(api.call(&mut app, m::VOICE_CAST_SET, json!({"voice": "lake_guide", "language": "xx"})));
     assert_eq!(e.code, code::INVALID_PARAMS);
 
-    call(&mut api, &mut app, m::VOICE_READ, json!({"voice": "lake_guide"}));
+    let r = call(&mut api, &mut app, m::VOICE_READ, json!({"voice": "lake_guide"}));
+    wait(&mut api, &mut app, r["job"].as_u64().expect("a job"));
     let gone = call(&mut api, &mut app, m::VOICE_CAST_REMOVE, json!({"voice": "lake_guide"}));
     assert!(Path::new(gone["dir"].as_str().unwrap()).is_dir(), "its files stay");
     assert!(app.voice_name("lake_guide").is_none());

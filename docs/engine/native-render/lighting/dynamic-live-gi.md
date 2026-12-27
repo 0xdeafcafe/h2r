@@ -132,12 +132,11 @@ Dynamic's exposure is the adaptive law's gain alone, within the map's band
 
 ### Dials
 
-Each is a `render.param` (`game-core/src/hot_glue.rs`), so the Studio
-Environment tool lists it ([light-lens.md](../../../apps/studio/light-lens.md):
-"the lens lists every parameter the game lists"); `studio/src/play/look.rs`
-draws the `sky.*`, `atmo.*` and `fog.aerial` dials as the Sky and atmosphere
-group. The `sky.*`, `atmo.*` and `fog.aerial` dials default to NaN, the map's
-`sky-light` item (`atmosphere::FIELDS`); **Save to scenario...** writes them
+Each is a `render.param` (`game-core/src/hot_glue.rs`), so Studio's
+Sky or Light tool lists it ([light-lens.md](../../../apps/studio/light-lens.md),
+"Dials"); the `sky.*`, `atmo.*` and `fog.aerial` dials are the Sky tool's **The
+air**. The `sky.*`, `atmo.*` and `fog.aerial` dials default to NaN, the map's
+`sky-light` item (`atmosphere::FIELDS`); **Keep for this level** writes them
 into the item.
 
 | Group | Param (default) | Does | Built |

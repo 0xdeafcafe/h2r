@@ -312,7 +312,7 @@ impl Cx<'_, '_> {
                     self.actions.push(if io.key_ctrl() || io.key_super() {
                         Action::OpenTagBeside(target.id)
                     } else {
-                        reference_jump(doc, self.trail, &self.prefix, &r.field.name, target.id, self.st.browsing)
+                        reference_jump(doc, None, &self.prefix, &r.field.name, target.id, self.st.browsing)
                     });
                 }
             }

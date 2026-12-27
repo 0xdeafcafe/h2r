@@ -1,10 +1,10 @@
-# The Environment tool's state and undo
+# The day's and the light's state and undo
 
 Status: Built. Tested with no game.
 Code: `crates/apps/studio/src/play/local.rs` (`hub`, `rows`, `set`, `layer`), `crates/apps/studio/src/play/engine.rs` (`Engine::set_param`, `refresh`, `pump_sun`, `Play::engine_pump`), `crates/apps/studio/src/play/engine/light.rs` (`Lighting`, `lighting_params`, `sun_params`), `crates/apps/studio/src/play/engine/page.rs` (the browser's `Engine`, which keeps the values with no game), `crates/engine/native-render/src/hot_params.rs` (`declare`), `crates/apps/studio/src/app/environment.rs` (`seed`, `put`, `apply`, `world`, `sync_world`), `crates/apps/studio/src/app/environment_undo.rs` (`History`, `Step`, `set_dial`, `note_draft`, `note_world`, `note_clouds`, `App::environment_undo_redo`). Tests: `play::engine::tests`, `app::environment_undo::tests`, `app::environment::tests`, `api::tests::env_tests`.
 Switch: none.
 
-The [Environment tool](light-lens.md) needs no game. This page says where
+The World's [Sky and Light tools](light-lens.md) need no game. This page says where
 its values live and how Cmd+Z takes them back.
 
 ## Where the values live
@@ -37,7 +37,8 @@ tag edit from the Tags tool reach the sky too.
 
 ## Undo
 
-Cmd+Z in the Environment tool takes back its own last edit, whatever kind
+Cmd+Z in the Sky tool, and in the Light tool while a dial was the last thing
+changed, takes back the last of these edits, whatever kind
 (`app::environment_undo`): a dial, the time of day or sun, the map's world
 (its tag document's step, or the draft over its source) or the clouds
 (`clouds::undo`, which has no redo). The edits are listed in the order they
@@ -50,7 +51,7 @@ in, Cmd+Z is the text's own.
 
 The map's time of day is a property of the map: saved with it, and the map
 loads at it, in game too. The first place to change it is the bar along the
-foot of the level viewport, shown while the Lighting or the Environment tool
+foot of the level viewport, shown while the Light or the Sky tool
 is open (`daylight::wanted`), as the sun's handle is:
 
 ```text

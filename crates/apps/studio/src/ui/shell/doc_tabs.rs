@@ -241,6 +241,8 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
         Doc::Rules | Doc::GameContent => Icon::Script,
         Doc::Voice => Icon::Mic,
         Doc::Sound(_) => Icon::Sound,
+        #[cfg(feature = "native")]
+        Doc::SourceAsset(_) if app.own_picture(doc).is_some() => Icon::Picture,
         Doc::Forge | Doc::SourceAsset(_) => Icon::Crate,
         Doc::Material(_) => Icon::Paint,
         Doc::Package => Icon::Package,
@@ -248,12 +250,12 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
     }
 }
 
-fn link_icon(link: LinkPage) -> Icon {
+pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
     match link {
         LinkPage::Home => Icon::Home,
         LinkPage::Vr => Icon::Steer,
         LinkPage::Session => Icon::Info,
-        LinkPage::Rendering | LinkPage::Textures | LinkPage::NewPicture => Icon::Picture,
+        LinkPage::Rendering | LinkPage::NewPicture => Icon::Picture,
         LinkPage::Objects => Icon::Crate,
         LinkPage::Profiler => Icon::Profile,
         LinkPage::Devices => Icon::Device,
@@ -264,11 +266,10 @@ fn link_icon(link: LinkPage) -> Icon {
         LinkPage::Packages => Icon::Package,
         LinkPage::Strings | LinkPage::Fonts => Icon::Text,
         LinkPage::Make => Icon::Settings,
-        LinkPage::ImageEditor => Icon::Paint,
-        LinkPage::ModelEditor => Icon::SubSelect,
         LinkPage::History => Icon::Clock,
         LinkPage::Clouds => Icon::Sky,
         LinkPage::Shortcuts => Icon::Key,
+        LinkPage::Training => Icon::Bot,
         LinkPage::Kit => Icon::Building,
         LinkPage::GenerateLightmaps => Icon::Light,
     }
@@ -292,15 +293,13 @@ fn link_tip(link: LinkPage) -> &'static str {
         LinkPage::Packages => "The edits in your packages and their load order",
         LinkPage::Strings => "The string tables",
         LinkPage::Fonts => "The fonts the menus and the HUD draw with",
-        LinkPage::Textures => "The open level's bitmaps",
         LinkPage::Make => "What makes each kind of asset, and the one chosen",
-        LinkPage::ImageEditor => "Makes and edits a bitmap's picture",
-        LinkPage::ModelEditor => "The model section in edit mode",
         LinkPage::History => "The project's commits, branches and restores",
         LinkPage::Clouds => "The open level's cloud layers",
         LinkPage::Shortcuts => "Every key, from the one shortcut table",
+        LinkPage::Training => "Trains bots, plays test matches, and searches for superbounces",
         LinkPage::Kit => "Every part of the window in every state",
-        LinkPage::NewPicture => "Makes a picture with Codex and keeps it in a package",
+        LinkPage::NewPicture => "Begins a picture: painted, brought in or made, and kept in a package",
         LinkPage::GenerateLightmaps => "Bakes levels' light and follows the queue",
     }
 }

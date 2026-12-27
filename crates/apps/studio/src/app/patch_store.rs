@@ -243,8 +243,13 @@ impl App {
         }
         let (world, tree) = self.patch_world(list);
         let mut guard = self.guard_for(tree);
+        let mut made = patches::Made::default();
         list.iter()
-            .map(|p| patches::resolve(p, &world, &mut *guard).map(|r| (p.id.clone(), r)))
+            .map(|p| {
+                let r = patches::resolve_after(p, &world, &made, &mut *guard)?;
+                made.note(p, &r)?;
+                Ok((p.id.clone(), r))
+            })
             .collect()
     }
 

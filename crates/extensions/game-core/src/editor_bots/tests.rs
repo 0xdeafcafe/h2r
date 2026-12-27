@@ -174,6 +174,29 @@ fn the_methods_seat_and_take_off_over_the_wire() {
     assert!(ph.list().is_empty());
 }
 
+#[test]
+fn a_trained_clanker_is_seated_with_its_numbers_and_its_name() {
+    let (ph, s) = seater();
+    let tuning = json!({"skill": "heroic", "aggression": 0.8});
+    let r = add_call(json!({"count": 2, "name": "Rusty", "tuning": tuning}), Ok(()), &s).unwrap();
+    let r: SeatsResult = serde_json::from_value(r).unwrap();
+    let named: Vec<(&str, &str)> = r.changed.iter().map(|b| (b.name.as_str(), b.skill.as_str())).collect();
+    assert_eq!(named, [("Rusty", "heroic"), ("Rusty2", "heroic")], "the skill is the tuning's");
+    let r = add_call(json!({"count": 1, "name": "Rusty", "difficulty": "easy", "tuning": tuning}), Ok(()), &s).unwrap();
+    let r: SeatsResult = serde_json::from_value(r).unwrap();
+    assert_eq!((r.changed[0].name.as_str(), r.changed[0].skill.as_str()), ("Rusty3", "easy"), "what is said goes first");
+    let seated = ph.list().len();
+    for bad in [json!({"aggression": 2.0}), json!({"agression": 0.5}), json!({"skill": "godly"})] {
+        let e = add_call(json!({"count": 1, "tuning": bad}), Ok(()), &s).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}");
+    }
+    for bad in ["", "A name of fourteen", "\u{e9}t\u{e9}"] {
+        let e = add_call(json!({"count": 1, "name": bad}), Ok(()), &s).unwrap_err();
+        assert_eq!(e.code, code::INVALID_PARAMS, "{bad}");
+    }
+    assert_eq!(ph.list().len(), seated);
+}
+
 /// Studio's game with bots on a fake guest: controller 0 signs in before
 /// Create, and the lobby starts with its player beside the bots.
 mod seated {

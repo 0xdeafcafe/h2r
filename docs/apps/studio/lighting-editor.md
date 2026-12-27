@@ -38,7 +38,10 @@ and the status bar says how many places that is.
 | Lights | a placement's `lightmap_type`, else its tag's `default_lightmap_setting`: moving things and the level, moving things, or the level once it is baked |
 | Flicker | whether the tag animates its brightness or colour. **Make it steady** clears both |
 | Used by | the placements of the same tag. A press picks one, a double click goes to it |
-| Baked light | what is out of date, a card for each area that has a bake, **Bake this area** (the pressed card's, else the picked light's `origin_bsp_index`, else the first), **Bake the level**, a running bake with **Stop**, how the last one ended, and the recipe's sun size, sky light and density ([light-lens.md](light-lens.md#bake)); a custom map only. They bake through the queue |
+| Baked light | where the background bake stands, what is out of date, a card for each area that has a bake, **Bake this area** (the pressed card's, else the picked light's `origin_bsp_index`, else the first), **Bake the level**, a running bake with **Stop**, how the last one ended, and the recipe's sun size, sky light and density ([light-lens.md](light-lens.md#bake)); a custom map only. They bake through the queue. **Bake several levels** opens the page for more than this one |
+| How the baked light is drawn, Everything else | the renderer's own numbers ([light-lens.md](light-lens.md#dials)) |
+| Compare two looks | Retail, Evolve or a kept look, one after the other; `\` goes to the other ([light-lens.md](light-lens.md#ab)) |
+| The light of a room | [cluster light](cluster-light.md) |
 | In this level | `app::lighting::rows`, by kind. A kind folds (`tool.hidden`); **Only those in the picture** leaves out what is not in front of the World's camera, inside its picture, within 250 world units |
 | Only this light, Without this light | [Solo and mute](#solo-and-mute) |
 

@@ -4,13 +4,19 @@
 //! once: it keeps what it made of it on the device. Everywhere but the
 //! window reads run inline ([`App::aside`]).
 
+#[cfg(feature = "native")]
+use std::sync::Arc;
 use std::sync::mpsc::{self, TryRecvError};
 
 use map::TagId;
 use native_render::gpu::Image;
+#[cfg(feature = "native")]
+use scenario_edit::native_view::preview::Piece;
 use scenario_edit::native_view::preview::{self, MaterialPreview, Matrix, Setting, Shape};
 use tags_material::ShaderLibrary;
 
+#[cfg(feature = "native")]
+use super::bitmap_preview::{Skin, Users};
 #[cfg(feature = "native")]
 use super::fx::render;
 use super::graph_picture::{self, Mesh};
@@ -129,6 +135,13 @@ pub(crate) struct ArtReads {
     #[cfg(feature = "native")]
     things: Reads<TagId, Thing>,
     pub(super) users: Reads<(), shader_users::Graph>,
+    /// Who draws a bitmap, and the models they are, for its preview.
+    #[cfg(feature = "native")]
+    pub(super) bitmap_users: Reads<String, Users>,
+    #[cfg(feature = "native")]
+    pub(super) pieces: Reads<String, Piece>,
+    #[cfg(feature = "native")]
+    pub(super) skins: Reads<(String, [u32; 2]), Arc<Skin>>,
 }
 
 impl App {

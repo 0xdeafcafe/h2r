@@ -23,7 +23,6 @@ const QUARTER: f32 = 0.25;
 const NIGHT: [f32; 3] = [0.05, 0.07, 0.13];
 const LOW: [f32; 3] = [0.72, 0.42, 0.26];
 const NOON: [f32; 3] = [0.33, 0.52, 0.76];
-const GROUND: [f32; 4] = [0.0, 0.0, 0.0, 0.45];
 
 pub(crate) struct DayLine<'a> {
     pub id: &'a str,
@@ -75,7 +74,7 @@ impl DayLine<'_> {
             let [left, right] = [pair[0], pair[1]].map(air);
             dl.add_rect_across([points[n][0], a[1]], [points[n + 1][0], b[1]], theme::ink(left), theme::ink(right));
         }
-        fill(&dl, [a[0], middle], b, GROUND);
+        fill(&dl, [a[0], middle], b, t::DAY_GROUND);
         for hour in self.marks {
             let [x, _] = at(*hour, 0.0);
             fill(&dl, [x - 1.0, b[1] - space::EDGE], [x + 1.0, b[1]], t::GOLD);

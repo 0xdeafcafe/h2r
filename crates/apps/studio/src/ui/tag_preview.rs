@@ -319,24 +319,11 @@ impl Visual {
 /// `draft` is a bitmap shown from its Pixels draft.
 pub(crate) fn coverage(group: map::FourCC, draft: bool) -> &'static str {
     match &group.0 {
-        b"bitm" if draft => "Shows the draft's first image, its layers flattened. Mips and the other images are in Pixels.",
-        b"bitm" => "Shows the first image at its top mip. Mips and the other images are in Pixels.",
+        b"bitm" if draft => "Shows the draft's first image, its layers flattened. Its smaller copies and the other images are in Picture.",
+        b"bitm" => "Shows the first image at its full size. Its smaller copies and the other images are in Picture.",
         b"mode" => "Shows the render model's default permutations. No shader animation.",
         b"hlmt" => "Shows the model, default variant. No shader animation.",
         _ => "Shows the object's model, default variant. No shader animation.",
-    }
-}
-
-/// A count of what draws a tag with its scope named, so it is never read
-/// as another count (placed, referenced): `Drawn by 3 objects in
-/// ascension`, `Drawn by no object in ascension`. `noun` is the singular
-/// and the plural.
-pub(crate) fn drawn_by(n: usize, (one, many): (&str, &str), map: Option<&str>) -> String {
-    let scope = map.map_or_else(|| "this map".to_owned(), str::to_owned);
-    match n {
-        0 => format!("Drawn by no {one} in {scope}"),
-        1 => format!("Drawn by 1 {one} in {scope}"),
-        n => format!("Drawn by {n} {many} in {scope}"),
     }
 }
 
@@ -932,14 +919,9 @@ mod tests {
         assert_eq!(no_preview("  ").1, "The preview could not be drawn.");
     }
 
-    /// A count names its scope, and a preview is behind the draft only
-    /// for a list grown in its own tag.
+    /// A preview is behind the draft only for a list grown in its own tag.
     #[test]
-    fn a_count_names_its_scope_and_a_grown_list_makes_the_preview_stale() {
-        let objects = ("object", "objects");
-        assert_eq!(drawn_by(3, objects, Some("ascension")), "Drawn by 3 objects in ascension");
-        assert_eq!(drawn_by(1, objects, Some("ascension")), "Drawn by 1 object in ascension");
-        assert_eq!(drawn_by(0, objects, None), "Drawn by no object in this map");
+    fn a_grown_list_makes_the_preview_stale() {
         assert!(behind_draft(&[0x1010], 0x1000, 0x40));
         assert!(!behind_draft(&[0x1040], 0x1000, 0x40), "the next tag's");
         assert!(!behind_draft(&[], 0x1000, 0x40));

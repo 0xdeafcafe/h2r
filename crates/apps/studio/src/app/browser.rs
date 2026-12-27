@@ -40,6 +40,7 @@ pub(crate) mod edited_map;
 pub mod edit_lines;
 pub mod encounters;
 pub mod encounters_live;
+pub mod env_tab;
 pub mod environment;
 pub mod environment_undo;
 pub mod events;
@@ -302,6 +303,8 @@ pub struct App {
     pub lighting_tool: lighting::Editor,
     /// Path.
     pub path_tool: path_tool::PathTool,
+    /// The part of the sky or of the light that is asked for.
+    pub env_tab: env_tab::EnvTab,
     /// Squad.
     pub encounters: EncountersTool,
     /// Event.
@@ -360,6 +363,7 @@ impl App {
             water: Default::default(),
             lighting_tool: Default::default(),
             path_tool: Default::default(),
+            env_tab: Default::default(),
             encounters: Default::default(),
             events: Default::default(),
             rules: Default::default(),
@@ -760,10 +764,6 @@ impl Stage for App {
 
     fn sky_mut(&mut self) -> Option<&mut dyn crate::viewport::stage::Sky> {
         Some(self)
-    }
-
-    fn path_pieces(&mut self, ui: &dear_imgui_rs::Ui) {
-        crate::ui::path_tool::pieces_dialog(ui, self);
     }
 
     fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {

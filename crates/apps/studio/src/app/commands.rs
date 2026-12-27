@@ -7,8 +7,10 @@
 //! API ([`crate::api`]) turns JSON calls into the same actions and
 //! [`App::perform`]s them. Both reach [`App::run`], so nothing the window
 //! edits is out of the API's reach.
-use hopper_edit::map_variants::MapVariantChoice;
+use hopper_edit::map_variants::{self, MapVariantChoice, level_name};
 use hopper_edit::model::{self, EditHopper, MAX_WEIGHT};
+use hopper_edit::players::Players;
+use hopper_edit::presets::{self, PRESETS};
 use live_proto::hopper::defaults;
 use live_proto::hopper::{MAX_DESCRIPTION, MAX_RECORDS, MAX_TITLE};
 use scenario_edit::layout::{self, Role};
@@ -615,9 +617,30 @@ pub enum PlaylistEdit {
         entry: usize,
         variant: Option<MapVariantChoice>,
     },
-    /// Add an entry (a copy of the last one).
+    /// Add an entry: the last one's game type, on `map` when it is given
+    /// (a map id), else on the last one's too.
     Add {
         playlist: usize,
+        map: Option<u32>,
+    },
+    /// The level an entry is played on, by map id. Another level drops the
+    /// entry's map variant.
+    Map {
+        playlist: usize,
+        entry: usize,
+        map: u32,
+    },
+    /// How many play it ([`hopper_edit::players`]).
+    Players {
+        playlist: usize,
+        players: Players,
+    },
+    /// Fill the playlist from a preset ([`App::playlist_preset`]).
+    Preset {
+        playlist: usize,
+        /// The preset, and what of it could not be used, for the receipt.
+        from: String,
+        filled: Box<EditHopper>,
     },
     /// Make the playlist one of a template's kind
     /// ([`live_proto::hopper::defaults::templates`], by default playlist
@@ -647,7 +670,10 @@ impl PlaylistEdit {
             | PlaylistEdit::Duplicate { playlist, .. }
             | PlaylistEdit::Remove { playlist, .. }
             | PlaylistEdit::MapVariant { playlist, .. }
-            | PlaylistEdit::Add { playlist }
+            | PlaylistEdit::Add { playlist, .. }
+            | PlaylistEdit::Map { playlist, .. }
+            | PlaylistEdit::Players { playlist, .. }
+            | PlaylistEdit::Preset { playlist, .. }
             | PlaylistEdit::Kind { playlist, .. }
             | PlaylistEdit::Clear { playlist }
             | PlaylistEdit::Restore { playlist } => *playlist,
@@ -671,7 +697,11 @@ impl PlaylistEdit {
             PlaylistEdit::MapVariant { entry, variant: None, .. } => {
                 format!("entry {} plays its map with no map variant", entry + 1)
             }
-            PlaylistEdit::Add { .. } => "entry added".to_owned(),
+            PlaylistEdit::Add { map: None, .. } => "entry added".to_owned(),
+            PlaylistEdit::Add { map: Some(map), .. } => format!("entry added on {}", level_name(*map)),
+            PlaylistEdit::Map { entry, map, .. } => format!("entry {} is on {}", entry + 1, level_name(*map)),
+            PlaylistEdit::Players { players, .. } => players.words(),
+            PlaylistEdit::Preset { from, .. } => format!("filled from {from}"),
             PlaylistEdit::Kind { .. } => "kind set".to_owned(),
             PlaylistEdit::Clear { .. } => {
                 "removed when the file is saved (Undo removal on its page, or Edit > Undo, brings it back)".to_owned()
@@ -753,11 +783,33 @@ impl PlaylistEdit {
                     .map_err(|why| format!("entry {}: {why}", entry + 1))?;
                 true
             }
-            PlaylistEdit::Add { .. } => {
+            PlaylistEdit::Add { map, .. } => {
                 if len >= MAX_RECORDS {
                     return Err(format!("a playlist holds at most {MAX_RECORDS} entries"));
                 }
-                model::add_record(h)
+                map.map_or(Ok(()), level_ok)?;
+                let added = model::add_record(h);
+                if let (Some(map), Some(last)) = (map, h.records.last_mut()) {
+                    hopper_edit::map_variants::set_map(last, *map);
+                }
+                added
+            }
+            PlaylistEdit::Map { entry, map, .. } => {
+                entry_ok(*entry)?;
+                level_ok(*map)?;
+                hopper_edit::map_variants::set_map(&mut h.records[*entry], *map);
+                true
+            }
+            PlaylistEdit::Players { players, .. } => {
+                hopper_edit::players::set(h, *players)?;
+                true
+            }
+            PlaylistEdit::Preset { filled, .. } => {
+                if model::is_unused(h) {
+                    return Err("this slot is unused: make it a playlist first".into());
+                }
+                *h = (**filled).clone();
+                true
             }
             PlaylistEdit::Kind { template, .. } => {
                 if defaults::template(*template).is_none() {
@@ -781,6 +833,14 @@ impl PlaylistEdit {
         } else {
             Err("the playlist refused the edit".into())
         }
+    }
+}
+
+fn level_ok(map: u32) -> Result<(), String> {
+    if map_variants::levels().any(|(id, _)| id == map) {
+        Ok(())
+    } else {
+        Err(format!("no multiplayer level has the map id {map}"))
     }
 }
 
@@ -956,6 +1016,28 @@ impl App {
         }
     }
 
+    /// The edit that fills playlist `playlist` from the preset `key`: its
+    /// title, words, sizes and the games of it that can be used here.
+    pub fn playlist_preset(&self, playlist: usize, key: &str) -> Result<PlaylistEdit, String> {
+        let preset = PRESETS.iter().find(|p| p.key == key).ok_or_else(|| format!("no preset {key} (playlist.list lists them)"))?;
+        let (Some(hoppers), Some(baseline)) = (self.hoppers.hoppers(), self.hoppers.baseline()) else {
+            return Err("no playlist file is open".into());
+        };
+        let found = presets::resolve(preset, self.hoppers.catalog(), baseline);
+        let gone = found.games.iter().filter(|g| g.missing.is_some()).count();
+        if found.records.is_empty() {
+            let why = found.games.iter().find_map(|g| g.missing.clone()).unwrap_or_default();
+            return Err(format!("None of {}'s games can be used here: {why}", preset.label));
+        }
+        let from = match gone {
+            0 => preset.label.to_owned(),
+            1 => format!("{}, without 1 game that can't be used here", preset.label),
+            n => format!("{}, without {n} games that can't be used here", preset.label),
+        };
+        let h = hoppers.get(playlist).ok_or_else(|| format!("no playlist {}", playlist + 1))?;
+        Ok(PlaylistEdit::Preset { playlist, from, filled: Box::new(presets::apply(h, &found)) })
+    }
+
     /// [`Action::EditPlaylist`].
     pub(super) fn edit_playlist(&mut self, edit: PlaylistEdit) {
         if !self.hoppers.is_open() {
@@ -992,6 +1074,8 @@ pub fn playlist_change(before: &[EditHopper], after: &[EditHopper]) -> Option<(u
         if a.clear { "removal of" } else { "return of" }
     } else if b.template != a.template || b.hopper_type != a.hopper_type {
         "kind change of"
+    } else if b.ranges != a.ranges {
+        "player count change of"
     } else if b.title != a.title {
         "Title change in"
     } else if b.description != a.description {

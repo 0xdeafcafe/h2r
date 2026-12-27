@@ -151,7 +151,6 @@ lit.
 | Pose stage, `pose.render` | the Flat rig; the level's light under the spot is left off |
 | Animation stage, `anim.pose`, the face | base colours alone |
 | Model tab, Textured | base colours alone |
-| Model editor, Textured | the textures without the headlight |
 | Shader tab, a tag's model preview | base colours alone |
 
 These stay as they are:

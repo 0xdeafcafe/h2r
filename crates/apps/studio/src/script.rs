@@ -144,24 +144,30 @@ impl Scene {
                 Some((w, l)) => (w, l),
                 None => ("", what),
             };
-            let (label, n) = match label.rsplit_once('#') {
+            let (label, counted) = match label.rsplit_once('#') {
                 Some((l, n)) if !l.ends_with('#') && n.parse::<usize>().is_ok() => {
-                    (l, n.parse().unwrap())
+                    (l, n.parse().ok())
                 }
-                _ => (label, 0),
+                _ => (label, None),
             };
-            // Exact labels first (`##map` is not `x##map-x`), else parts.
+            // Exact labels first (`##map` is not `x##map-x`), then a whole
+            // id (`###cut` is `Cuts###cut`, not the name of its row,
+            // `It###cut-name`), else parts.
             let inside = || self.items.iter().filter(|i| i.window.contains(window));
             let exact = inside().any(|i| i.label == label);
+            let whole = |i: &Item| label.starts_with("##") && i.label.ends_with(label);
+            let by_id = !exact && counted.is_none() && inside().any(whole);
             inside()
                 .filter(|i| {
                     if exact {
                         i.label == label
+                    } else if by_id {
+                        whole(i)
                     } else {
                         i.label.contains(label)
                     }
                 })
-                .nth(n)
+                .nth(counted.unwrap_or(0))
                 .map(|i| i.rect)
                 .ok_or_else(|| anyhow!("no widget {what:?} drawn"))?
         };
@@ -239,6 +245,8 @@ mod tests {
                 item("Move (W)", "###viewport", [100.0, 40.0, 160.0, 60.0]),
                 item("Slayer##a", "##Combo_00", [10.0, 100.0, 90.0, 120.0]),
                 item("Slayer##b", "##Combo_00", [10.0, 120.0, 90.0, 140.0]),
+                item("It###cut-name", "###tools", [0.0, 200.0, 40.0, 220.0]),
+                item("Cuts###cut", "###tools", [50.0, 200.0, 90.0, 220.0]),
             ],
             windows: vec![Window {
                 name: "Inspector###inspector".into(),
@@ -256,6 +264,9 @@ mod tests {
         assert_eq!(s.find("Move (W)@4,2").unwrap().1, [104.0, 42.0]);
         assert_eq!(s.find("win:inspector").unwrap().0[2], 1400.0);
         assert_eq!(s.find("5,6").unwrap().1, [5.0, 6.0]);
+        assert_eq!(s.find("tools>###cut").unwrap().0[0], 50.0, "a whole id before a part of one");
+        assert_eq!(s.find("tools>###cut#0").unwrap().0[0], 0.0, "a counted one counts every part");
+        assert_eq!(s.find("tools>###cut-n").unwrap().0[0], 0.0);
         assert!(s.find("Rotate").is_err());
         let u = s.union(&["File".into(), "win:inspector".into()]).unwrap();
         assert_eq!(u, [0.0, 0.0, 1400.0, 900.0]);

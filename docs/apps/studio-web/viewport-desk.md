@@ -73,7 +73,7 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, cinematics, decals, Forge. The ground, the water, the sky, the lights, the squads, the events and the paths build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, the BSP tools, cinematics, creatures, decals, Forge. The ground, the water, the sky, the lights, the squads, the events and the paths build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
@@ -251,7 +251,6 @@ Free functions that take the whole `App` change their parameter the same way:
 | `lighting::{find, edit}` | `lighting` | `Stage::light_position`, `Stage::move_light` | the same, of the level and its tags |
 | `ui::forge_palette::{armed, armed_block, place_at_hit}`, `forge_variants.armed` | `viewport.rs`, `tools` | `Stage::{forge_armed, forge_block, forge_place, forge_disarm}` | nothing armed |
 | `camera_track_opened`, `camera_track_gesture`, `camera_track_end_gesture`, `api::camera_track::scrub_at` | `camera_track` | `Stage::{camera_track_opened, camera_track_gesture, camera_track_end_gesture, camera_track_scrub}`: the end writes a package | no track is open |
-| `ui::path_tool::{panel, pieces_dialog}` | `ViewportView::draw` | `Stage::path_panel` | nothing |
 | `ui::camera_track::point_menu`, `ui::screens::cinematic::world_menu` | `camera_track`, `cinematics` | `Stage::camera_track_menu`, `Stage::authored_menu` | nothing |
 | `browsing`, `nav_location`, `level_tab` | `decals`, `placements`, and the tools that ask which tab is up | `Desk::browsing`, `Desk::location`, `Desk::level_tab` | the tag form's open tag |
 | `shown_map_name`, `open_shown_map`, `shown_raw_files` | `placements` (the hill's look) | `MapFiles` | the files the worker sent |
@@ -354,9 +353,8 @@ Callers that hold only `&App` pass the piece a function reads.
 
 | Function | Called from | Takes |
 |---|---|---|
-| `mesh_tool::mesh_target` | `ui.rs`, `ui/modeling.rs`, `ui/model_edit.rs` | `&Modeling` |
-| `nav::label` | `api/nav_mesh.rs`, `ui/inspector.rs` | `&Session` |
-| `mirror::edited_game_type` | `ui/inspector/placement.rs` | nothing |
+| `mesh_tool::mesh_target` | `ui.rs`, `ui/modeling.rs` | `&Modeling` |
+| `nav::label` | `api/nav_mesh.rs` | `&Session` |
 | `playtest::{count_shown, refused_shown}` | `app/library.rs`, `api/view.rs` | `&playtest_shown::Shown` |
 
 `api/view.rs` (`draw_framed`) holds `&mut App` and makes a desk.

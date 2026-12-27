@@ -65,7 +65,7 @@ fn front(app: &App, page: Page) -> Option<Front> {
         Page::Link(_) | Page::Scripts | Page::Cinematics => return None,
         _ => {}
     }
-    let (link, key) = tag::front(app).filter(|_| !app.textures_in_front())?;
+    let (link, key) = tag::front(app)?;
     let its_own = key.group == SHAD && frame::tab_of(&link.address, &link.lens) == "shader";
     its_own.then(|| tag::entry(app).map_or(Front::Missing, |t| Front::Disc(t.id)))
 }

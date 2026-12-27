@@ -1,0 +1,173 @@
+//! The training page as a person works it. Its rounds are written by
+//! `app::training::tests`: no game runs.
+
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+use dear_imgui_rs::Key;
+
+use super::*;
+use crate::app::training::Gate;
+use crate::app::training::tests::{Fake, app as with, turns};
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::script::{Button, Step};
+
+const TOOLS: &str = "tools-training>";
+const PAGE: &str = "screen-training>";
+
+fn frames(h: &mut Headless, app: &mut App, count: usize) {
+    for _ in 0..count {
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
+}
+
+fn key(h: &mut Headless, app: &mut App, key: Key) {
+    h.step(app, &Step::Key(key, 1)).unwrap();
+    frames(h, app, 3);
+}
+
+fn press(h: &mut Headless, app: &mut App, part: &str) {
+    h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap_or_else(|e| panic!("{part}: {e}"));
+    frames(h, app, 3);
+}
+
+/// `test` on the page, with what was asked of the rounds.
+fn page(test: impl FnOnce(&mut Headless, &mut App, &Arc<Mutex<Vec<String>>>)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let (fake, log) = Fake::new();
+    let mut app = with(dir.path(), fake);
+    app.dispatch(Action::OpenPage("training".into()));
+    frames(&mut h, &mut app, 4);
+    test(&mut h, &mut app, &log);
+}
+
+/// The run played to its end, on a clock of its own.
+fn play_out(app: &mut App) {
+    app.training.gate = Gate::Free;
+    turns(app, Instant::now(), 90);
+    assert_eq!(app.training.state, State::Done, "{:?}", app.training.state);
+}
+
+#[test]
+fn opening_the_page_plays_nothing() {
+    page(|h, app, log| {
+        for part in ["win:screen-training", "win:pane-training-runs", "win:pane-training-setup", "win:pane-training-compare"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        frames(h, app, 30);
+        assert_eq!(app.training.state, State::Idle);
+        assert!(log.lock().unwrap().is_empty(), "no round is asked for");
+        assert!(h.scene.find(&format!("{PAGE}##training-plot")).is_err(), "no plot of nothing");
+    });
+}
+
+#[test]
+fn a_run_is_started_paused_and_gone_on_with() {
+    page(|h, app, _| {
+        press(h, app, &format!("{TOOLS}##training-go"));
+        assert!(app.training.state.active(), "{:?}", app.training.state);
+        press(h, app, &format!("{TOOLS}##training-go"));
+        assert_eq!(app.training.state, State::Paused);
+        press(h, app, &format!("{TOOLS}##training-go"));
+        assert!(app.training.state.active());
+        press(h, app, &format!("{TOOLS}##training-stop"));
+        assert_eq!(app.training.state, State::Stopped);
+        assert_eq!(app.training.runs().len(), 1, "it is in the list");
+    });
+}
+
+#[test]
+fn the_steps_are_gone_along_and_one_is_kept() {
+    page(|h, app, _| {
+        app.training_start().unwrap();
+        play_out(app);
+        frames(h, app, 3);
+        assert!(h.scene.find(&format!("{PAGE}##training-plot")).is_ok());
+        press(h, app, "###training-step-2");
+        assert_eq!(app.training.step, Some(2));
+        press(h, app, &format!("{PAGE}###training-measure-1"));
+        app.dispatch(act(TrainingAction::Step(None)));
+        app.frame.panes.edit("training").show("values", Place::Right);
+        frames(h, app, 3);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("training-numbers")), "the step's numbers");
+
+        press(h, app, &format!("{TOOLS}##training-save"));
+        assert!(h.scene.find("###training-save-ok").is_ok(), "it asks for a name");
+        press(h, app, "###training-save-ok");
+        assert_eq!(app.training.models().len(), 1);
+        assert_eq!(app.training.models()[0].step, 3, "the newest step's");
+    });
+}
+
+#[test]
+fn numbers_have_the_digits_their_range_needs() {
+    let of = |key: &str, v: f64| number(sim_bench::clanker::move_of(key).unwrap(), v);
+    assert_eq!(of("reaction", 12.0), "12");
+    assert_eq!(of("error", 0.0345), "0.034");
+    assert_eq!(of("caution", 0.5), "0.50");
+    assert_eq!(measure("accuracy", 0.42), "42 %");
+    assert_eq!(measure("objective_ticks", 300.0), "10 s");
+    assert_eq!(paid(0.5), "+0.50");
+}
+
+#[test]
+fn a_player_is_found_among_those_listed() {
+    let all = players(&Kept::default());
+    assert_eq!(all.len(), 4);
+    assert_eq!(place(&all, &Player::of(Skill::Heroic)), 2);
+    let mut own = Player::of(Skill::Heroic);
+    own.params.aggression = Some(0.9);
+    assert_eq!(place(&all, &own), 4, "numbers of its own are none of them");
+}
+
+#[test]
+fn each_view_has_its_own_panes_and_starts_nothing() {
+    page(|h, app, log| {
+        press(h, app, &format!("{TOOLS}###training-view-1"));
+        assert_eq!(app.training.view, View::Playtest);
+        assert!(h.scene.find("win:pane-training-matches").is_ok());
+        assert!(h.scene.find("win:pane-training-runs").is_err(), "a run's panes are Training's");
+        // Nothing to play without a level: the key says why.
+        key(h, app, Key::P);
+        assert!(!app.playtest.is_shown());
+
+        press(h, app, &format!("{TOOLS}###training-view-2"));
+        assert_eq!(app.training.view, View::Superbounce);
+        assert!(h.scene.find("win:pane-training-spots").is_ok());
+        assert!(h.scene.find(&format!("{PAGE}##sim-flight")).is_err(), "no flight yet");
+        press(h, app, &format!("{TOOLS}###training-view-0"));
+        assert!(h.scene.find("win:pane-training-runs").is_ok());
+        assert_eq!(app.training.state, State::Idle);
+        assert!(log.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn matches_that_were_played_are_read_on_the_page() {
+    page(|h, app, _| {
+        crate::app::playtest::tests::on_show(app);
+        app.training.view = View::Playtest;
+        frames(h, app, 3);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("playtest-failed-0")), "the failed one, with what is known of it");
+        press(h, app, "###playtest-failed");
+        assert!(!h.scene.items.iter().any(|i| i.label.contains("playtest-failed-0")), "folded away");
+    });
+}
+
+#[test]
+fn a_flight_is_played_and_gone_along() {
+    page(|h, app, _| {
+        crate::app::simulation::said::tests::tried(&mut app.sim);
+        app.training.view = View::Superbounce;
+        frames(h, app, 3);
+        assert!(h.scene.find("###sim-spot-7").is_ok(), "the spots are listed");
+        press(h, app, &format!("{PAGE}##sim-flight"));
+        assert!(app.sim.cursor > 0.0 && !app.sim.playing, "a press goes there and holds");
+        press(h, app, &format!("{PAGE}##sim-play"));
+        assert!(app.sim.playing);
+        press(h, app, &format!("{PAGE}##sim-play"));
+        assert!(!app.sim.playing);
+    });
+}

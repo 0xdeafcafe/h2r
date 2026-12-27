@@ -981,7 +981,7 @@ pub fn edit(app: &mut App, id: &str, e: &Edit, drag: bool) -> Result<Wrote, Stri
             let sky = row.tag_id.ok_or("the sky tag is not in this map")?;
             let i = row.placement.unwrap_or(0);
             if e.radius.is_some() || e.falloff.is_some() || e.cone.is_some() || e.gel.is_some() || e.flare.is_some() || e.flicker.is_some() || e.position.is_some() || e.bake.is_some() {
-                return Err("the sun takes colour and intensity here; its direction and time are the Environment tool's (world.sun, env.set)".into());
+                return Err("the sun takes colour and intensity here; its direction and time are the Sky tool's (world.sun, env.set)".into());
             }
             if let Some(c) = e.colour {
                 let path = format!("lights[{i}].parameters[0].color");

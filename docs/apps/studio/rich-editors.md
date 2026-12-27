@@ -694,14 +694,11 @@ editor with a face preview.
 take by pitch range and permutation. Lists longer than six rows scroll
 independently so the waveform stays within reach.
 
-The selected take shows its waveform, **Play** and a scrub bar. A mouth
-curve, when present, appears on the same time axis. **Actor** selects a
-head for preview. The face caption identifies the animation source or
-explains why the mouth cannot move.
-
-Draw directly on the mouth track or use **From the sound** to generate
-a curve from loudness with adjustable gain and smoothing. A `udlg` tag
-lists its vocalisations and opens each sound here.
+The selected take shows its waveform, **Play** and a scrub bar. A sound
+with a mouth has **Lips** beside **Wave**: the speaker's face, the words
+and the curve, drawn from the words, from loudness or by hand
+([lips.md](lips.md)). A `udlg` tag lists its vocalisations and opens each
+sound here.
 
 **The data.** `crates/formats/tags/src/sound.rs` (`SoundHeader`,
 `Gestalt::read`, `Gestalt::mouth_curve`, `Sound`) reads pitch ranges,
@@ -714,10 +711,9 @@ codec tables from a verified `default.xbe` (`wma::VerifiedImage`). Gaps:
   `defs/ugh_.txt`, and `Gestalt::mouth_curve` reads a permutation's curve
   out of the resource by its two locators - one aperture byte per 30 Hz
   tick, `None` for an unvoiced permutation (no extra info, a negative
-  descriptor index, or a zero-length entry). The Sound window draws the
-  selected permutation's curve as a filled track under the waveform on
-  the same time axis, and `sound.mouth` reads it; both show it even when
-  the audio is not decoded;
+  descriptor index, or a zero-length entry). The Lips screen draws
+  the curve with its keys under the words, and `sound.mouth` reads it; both
+  show it even when the audio is not decoded;
 - audition (slice A1, built): `crates/apps/studio/src/app/audition.rs`
   decodes a permutation (`audio::adpcm`, or `wma` with tables from the
   source's executable: the disc's `default.xbe`, or the one beside a loose
@@ -734,21 +730,21 @@ codec tables from a verified `default.xbe` (`wma::VerifiedImage`). Gaps:
   matrices in place of `native_view`'s `rest_nodes` (the Animation
   window, `anim.pose`), so the face preview has its model;
 - the face preview (slice A3, built): `crates/apps/studio/src/app/anim/face.rs`.
-  The actor the **Actor** row picks ("Lipsync face", below) draws with
+  The speaker the Lips screen picks ("Lipsync face", below) draws with
   its graph's `talk` overlay, frame
   zero, at the weight of the playhead's tick (its byte over 255, 0 past
   the curve's end), redrawn when the byte changes, so it follows play
-  and a click on the waveform or the track. The overlay is looked up as
+  and the playhead. The overlay is looked up as
   the engine looks one up, mode, weapon class and weapon type each exact
   then `any`, from `combat:any:any` (**Design**: a model in the editor
-  has no mode or weapon). **Sound** and `lipsync.face` blend over the
+  has no mode or weapon). **Lips** and `lipsync.face` blend over the
   rest pose. For an inherited `talk`, the portrait samples the named
   parent graph and matches channels to the actor's nodes by name.
   The separate `sound.face` model preview uses frame zero of the local
   `idle` action if present and requires local animations. Neither view
   applies onset or release smoothing.
 - a WMA sound without the executable is refused: `This sound needs the
-  game's executable to decode.` The mouth track still shows.
+  game's executable to decode.` The mouth's curve still shows.
 
 **Preview.** Audio through the host mixer; the face in the editor's
 native view. The game is not needed. Hearing a line in the running game
@@ -786,13 +782,10 @@ curve drawn back to the file's values is no edit.
 
 Two permutations that
 share a descriptor share its bytes, so the last drawing wins for both. A
-refusal (`check_writable`) names the cause. On the Sound window, a drag
-along the track draws (one stroke is one write), **From the sound** fills
-the curve from the decoded audio at the window's **Gain** and
-**Smoothing**. **Revert** is available when the selected take has a
-redrawn curve. **Undo** takes the sound document’s most recent edit.
-The waveform keeps click-to-play.
-**From the sound** is our own generator: the RMS of each 30 Hz tick,
+refusal (`check_writable`) names the cause. The Lips screen
+changes the curve ([lips.md](lips.md)), and **Undo** takes the sound
+document’s most recent edit.
+`sound.mouth`'s `from_sound` is our own generator: the RMS of each 30 Hz tick,
 scaled so the loudest is the gain (0 to 4), then smoothed forward (0 to
 0.95); it needs the audio decoded, and keeps the stored length. The Halo 1 converter is the one existing writer of
 curves and stays the reference for the resource's layout.
@@ -864,25 +857,16 @@ hears a replacement once the package is built.
 
 #### Lipsync
 
-Under the mouth track, the curve's **keys**: the fewest points whose
-straight lines redraw it within 2% of full scale
-(`sound_edit::lipsync::keys_from_curve`). Under the keys, a strip of
-mouth-shape glyphs, one per tick (closed, narrow, mid, open).
+A curve's **keys** are the fewest points whose straight lines redraw it
+within 2% of full scale (`sound_edit::lipsync::keys_from_curve`). The Lips
+screen works on them with the line's words ([lips.md](lips.md));
+`lipsync.read` and `lipsync.set` work on them alone (`App::lipsync_set`).
+Each changed curve is one undo step at its stored length, saved with the
+map (`App::sound_mouth_write`).
 
-- Click a key to select it without redrawing the mouth. Double-click
-  empty space to add a key. Drag a key to move it between its neighbours.
-  Release to apply the preview or press Escape to cancel.
-- Right-click a key to remove it, or press Delete or Backspace with a
-  key selected and the pointer over the track. The last key stays.
-  Switching takes or replacing the curve clears the selection and drag.
-- Each changed curve is one undo step, saved with the map.
-  `ui/lipsync.rs` writes the whole curve at its stored length through
-  `App::lipsync_set` and `App::sound_mouth_write`, with the same checks
-  as `lipsync.set`.
-- **Auto from audio** (`App::lipsync_auto`, `lipsync.auto`) draws the
-  curve from the permutation's audio, from a file, or from a line the
-  Voices batch said for this sound (**Auto from the new line**). A cloned
-  line therefore comes with a curve.
+**From the sound** and `lipsync.auto` (`App::lipsync_auto`) draw the curve
+from the permutation's audio, from a file, or from a line the Voices batch
+said for this sound. A cloned line therefore comes with a curve.
 
 **Auto** is our own method (**Design**; it claims nothing about how the
 retail curves were made):
@@ -901,41 +885,23 @@ loudest, times the gain, smoothed).
 
 #### Lipsync face
 
-**Sound** shows the face, actor picker and keys only for takes with mouth
-ticks. A flat track remains editable. Switching takes resets the camera
-and scrub position.
-
-Search **Actor** by name or path above the track, or choose **From the sound** to restore automatic matching.
-The track controls wrap within their column beside the head. Below 720
-pixels of available width the face sits under the keys (`ui/lipsync_face.rs`,
-`app/lipsync_face.rs`, `lipsync.face`).
-
-```
-Actor [marine v]  From sound path
-mouth  __/^^\__/^^^\____/^\/^^\__    +--------------+
-keys   o----o---o----o---o-----o    |  the head,   |
-glyphs ..||..|||.....|.||.....      |  mouth at    |
-[Auto from audio]                   |  the tick    |
-                                    +--------------+
-                                    weight 0.42  tick 31 of 63
-                                    combat:any:any:talk
-                                    Tick [=====o======]
-```
+The face the Lips screen and `lipsync.face` draw (`app/lipsync_face.rs`,
+`ui/screens/lips/portrait.rs`): the head of who says the line, its mouth as
+open as the curve has it.
 
 | Part | What it does | Evidence |
 |---|---|---|
 | Actors | the shown map's bipeds, and its characters whose `unit` is one of them | |
-| Default actor | the one chosen for the sound, else a biped whose `dialogue_variants` name a `udlg` whose vocalisations name the sound, else the actor whose name (or an alias: `dervish` is the Arbiter, `chief` the Master Chief) the sound's path holds | **Design**; the `dialogue_variants` element's reference is unnamed in `defs/unit.txt`, so any word or reference in it that is one of those `udlg` counts |
+| Default actor | the one chosen for the sound, else a biped whose `dialogue_variants` name a `udlg` whose vocalisations name the sound, else the actor whose name (or an alias: `dervish` is the Arbiter, `chief` the Master Chief) the sound's path holds, or the character its speaker's code names (`voice::dataset::character_of`) | **Design**; the `dialogue_variants` element's reference is unnamed in `defs/unit.txt`, so any word or reference in it that is one of those `udlg` counts |
 | Mouth | the `talk` overlay, frame zero, at the tick's byte over 255 (the face preview above) | **E** |
-| No `talk` | a node named like `jaw` turned up to 20° about its local y axis by the weight; the picture says "schematic jaw" | **Schematic**: the game is not known to do this |
+| No `talk` | a node named like `jaw` turned up to 20° about its local y axis by the weight; the picture says "Only the jaw moves on this face" | **Schematic**: the game is not known to do this |
 | Neither | the face drawn unmoved, with a note | |
-| Unavailable | a warning above the picture for a flat track or an actor without an animated mouth (`ui::lipsync_face::unavailable`) | |
-| Curve | the one drawn this frame: a stroke on the track or a key being dragged shows before it is written | |
-| Time | the playhead while the permutation plays, else **Tick** | |
+| Curve | the one drawn this frame, a key being dragged with it | |
+| Time | the playhead | |
 | Model | the rest pose with the mouth overlay at the highest detail level. Separate helmet, hat and headgear regions are hidden only if the selected head has geometry. The game and Model tab keep their original variants | |
 | Framing | the fixed rest bounds of the vertices the `head` node (or a node under it) weights most; else a box about the node a tenth of the model high; else the model's top fifth | |
 | View | drag orbits, the wheel zooms, a double click goes back to the front (0° is +x, the face) | |
-| Picture | front view, twice the physical panel width, bounded to 1080–4096 pixels. The native GPU renderer provides textured shading and a camera-relative key light. | |
+| Picture | front view, twice the physical size it is shown at, 64 to 4096 pixels a side. The native GPU renderer provides textured shading and a camera-relative key light. | |
 
 The editor holds one GPU render target and reuses the actor's mesh and
 textures while playing and scrubbing. A change to the aperture, actor,

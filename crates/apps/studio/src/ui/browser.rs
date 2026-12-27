@@ -20,16 +20,9 @@ use crate::viewport::{Gpu, ViewportView};
 
 pub mod kit;
 pub(crate) mod interact;
-/// What the inspectors' rows read and step a value by.
-pub mod inspector {
-    mod values;
-    pub(crate) use values::{area_merge_key, axis_component, merge_key};
-    pub use values::{degrees, is_flags};
-}
 pub mod library;
 pub mod map_list;
 /// How a level's rows are named, found and picked.
-pub(crate) mod path_tool;
 pub mod outliner {
     mod rows;
     pub(in crate::ui) use rows::{instance_columns, matches};

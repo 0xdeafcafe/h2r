@@ -1,0 +1,119 @@
+# Package
+
+Status: Built. What is in a package as pictures, its words, and the way it
+gets to a game, to a file and to Xbox Live.
+Code: `crates/apps/studio/src/ui/screens/package/` (`Package`), `crates/apps/studio/src/app/package_doc.rs` (`receipt`, `picture`), `crates/apps/studio/src/app/package_share.rs` (`check`, `recipe_of`), `crates/apps/studio/src/app/live_account/send.rs` (`publish`, `list`), `crates/apps/studio/src/api/packages.rs`.
+Tests: `crates/apps/studio/src/ui/screens/package/tests.rs`, `crates/apps/studio/src/app/package_share_tests.rs`, `crates/apps/studio/src/api/tests/packages_tests.rs`.
+Switch: none.
+
+```text
+ [Save] [Work on it] [On] | [Send to a game v] [Share] [Export v] | [More v]            [Find in the package]
++--------------------------------------------------------------------+  +-About--Sharing: 1 to put right-+
+| v Levels                                                         2 |  | +-----------------------------+ |
+| +----------+ +----------+                                          |  | |      (its picture)          | |
+| | (picture)| | (picture)|                                          |  | +-----------------------------+ |
+| | Castle   | | Ivory    |                                          |  | i Built from your disc. It      |
+| | Forge map| | Baked li.|                                          |  |   stays on this Mac             |
+| +----------+ +----------+                                          |  | v Words                         |
+| v Sounds                                                         1 |  |   Name         Harbour          |
+| +----------+                                                       |  |   Description  ...              |
+| |  (icon)  |                                                       |  | v Who made it                   |
+| | Door open|                                                       |  | v Changes                    14 |
+| +----------+                                                       |  |   14 changes, all saved         |
++--------------------------------------------------------------------+  |   [Show them]                   |
+ Renamed Mine to Harbour. Package ID stays mine.                         +-- 9 files, 3.3 MB --- ~/.../mine
+```
+
+## What is in it
+
+A card an item, by what it is: levels, models and animation, pictures and
+materials, sounds, tags, menus and HUD, game types, other. The picture is the
+item's own file, or the level it is for. Everything else has the icon of its
+kind.
+
+| Gesture | Does |
+|---|---|
+| Rest on a card | Its kind, its levels, its path and the first values it changes |
+| Click, Return | Opens it where it is edited, in the open level when it is for that one |
+| Right click | Open, Take out |
+| Delete | Takes it out. Its file stays in the folder |
+
+What stops it from building stands above the cards, each with its reason.
+
+## The tools
+
+| Tool | Does | Off when |
+|---|---|---|
+| Save | Saves every open edit into the package being worked on | Everything is saved |
+| Work on it | What is saved from here on goes in it | It comes with the game |
+| On, Off | Whether the game and the World have it | It comes with the game |
+| Send to a game | Builds it on a level and plays it, in Studio's own game or the paired one. Its own levels are first in the list | It is off, or no disc is open |
+| Share | Opens the Sharing pane. It sends nothing | It comes with the game |
+| Export | One `.h2pkg` file, or its folder | It comes with the game, or it is Unsorted |
+| More | Checks it, builds every level it changes | |
+
+## About
+
+| Part | Holds |
+|---|---|
+| Picture | A PNG or JPEG of at most 512 KB, or what the World's view shows. Kept in the package as `picture.png` or `picture.jpg` |
+| Marks | Built from your disc, comes with the game, what you save goes in it, off and why |
+| Words | Name, description, and the ID that never changes |
+| Who made it | Makers, release, day, page, notes |
+| Changes | How many, how many are not saved, and the way to its [Changes page](../changes-page.md) |
+
+A field is written when it is left or on Return. Escape leaves it as it was.
+
+## Sharing
+
+The pane says everything that keeps the package here at once, each with a
+button that puts it right. Nothing is sent before **Share** is pressed, and
+nothing is sent while one reason stands.
+
+| It says | Button |
+|---|---|
+| It, or a named file in it, is [built from your own disc](../structure-pack.md#built-from-your-disc) | |
+| A named file is one of the game's own | Show it |
+| A folder in it that a package can't hold | |
+| What the build found wrong with it, by item | Show it |
+| Something only the built-in packages hold | Show it |
+| What Live's own check of the document refuses (`live_proto::packages::check`) | Fill it in |
+| Nobody is signed in to Live | Sign in |
+
+These are worth knowing and stop nothing: edits that are not saved, no
+picture, no description, nobody named as its maker, packages it needs that
+don't come with the game, and models, which Live takes only from accounts an
+admin approved.
+
+A shared package is never changed. Sharing it again after a change adds
+another beside it, and the pane says which one Live has. Files Live holds
+already are not sent again.
+
+A package built from the disc is shared as its recipe, which others build
+from their own disc. `recipe_of` is where a recipe comes from. It has none to
+give, so such a package stays on this Mac and the pane says so.
+
+## States
+
+| State | The page |
+|---|---|
+| Nothing in it | Says that what is saved while working on it goes here |
+| It comes with the game | Every field and every change is off, and says why |
+| A search with no match | Says so |
+| Sharing | A bar of the files Live has, in the pane |
+| The last thing done | The status line has what it did, or why it was refused |
+
+## Keyboard
+
+| Key | Does |
+|---|---|
+| Tab, arrows, Return | Every card, tool and field |
+| ⌘Return | Sends it to a game, on the level picked last |
+| Delete | Takes the item out |
+| Escape | Leaves a field as it was |
+
+## Calls
+
+`package.*` do all of this ([the calls](../agent-api/agent-api-workspace.md#packages)).
+`package.share.check` answers what the Sharing pane shows. `package.share` is
+the owner's alone.

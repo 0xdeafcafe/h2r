@@ -101,9 +101,6 @@ fn fixtures(panel: Panel) -> [Kind; 4] {
         P::HudList => [R, R, R, R],
         P::HudPreview => [E, E, E, E],
         P::HudInspector => [E, E, E, E],
-        P::TextureList => [E, R, E, R],
-        P::TextureCanvas => [E, E, E, E],
-        P::TextureInspector => [E, E, E, E],
     }
 }
 

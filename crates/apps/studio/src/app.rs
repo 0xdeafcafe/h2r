@@ -28,6 +28,7 @@ pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
+pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
 pub mod music;
@@ -58,10 +59,11 @@ pub(crate) mod new_map;
 pub(crate) mod share_map;
 pub mod structure;
 pub mod history;
-mod restore;
+pub(crate) mod restore;
 pub mod hud;
 pub mod hud_doc;
 pub mod pieces;
+pub mod package_hud;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
@@ -69,6 +71,7 @@ pub mod image_gen;
 pub mod asset_maker;
 pub mod dialogs;
 pub mod new_asset;
+mod own_picture;
 pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
@@ -157,12 +160,15 @@ pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub mod modeling;
+pub mod playlist_live;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
+pub mod playtest_ask;
 pub mod playtest_sim;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod playtest_words;
 pub mod map_review;
 pub mod simulation;
 pub mod external;
@@ -171,6 +177,7 @@ pub mod rules_view;
 pub mod camera_keys;
 pub mod cinematic_drafts;
 pub mod cinematics;
+pub mod creatures;
 pub mod encounters;
 pub mod events;
 pub mod game_setup;
@@ -224,10 +231,12 @@ pub mod edit_target;
 pub mod level_values;
 pub mod package_stack;
 pub mod patch_store;
+pub mod picture_files;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod mods;
 pub mod package_doc;
+pub mod package_share;
 pub mod package_journal;
 pub mod package_set;
 pub mod panel_state;
@@ -264,6 +273,7 @@ pub mod rays;
 pub mod terrain;
 pub mod textures;
 pub mod texture_editor;
+pub mod training;
 pub mod ui_screens;
 pub mod voice_batch;
 pub mod voice_cast;
@@ -300,6 +310,7 @@ pub use log::{LOG_LIMIT, Log, LogLine, STATUS_INFO_SECS};
 pub use library::{Compare, block_of, kind_of, markers as library_markers, tris as library_tris};
 pub use hud::HudTool;
 pub use cinematics::{CinematicAction, CinematicsTool};
+pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
 pub use scripts::{ScriptAction, ScriptsTool};
@@ -406,6 +417,8 @@ pub enum Action {
     Save,
     SaveRules,
     SaveVrGrip(Doc),
+    /// Write a package's own picture back to its item.
+    SavePicture(Doc),
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
 
@@ -444,15 +457,15 @@ pub enum Action {
     /// The viewport's Lighting look (docs/apps/studio/editor.md): the
     /// game's picture or one of its renderer's debug views.
     SetLighting(scenario_edit::native_view::Lighting),
-    /// Level > Lightmaps: the World's Environment tool on its Bake
-    /// section, each BSP's lightmap and the shading views
+    /// Level > Lightmaps: the World's Light tool on its baked light,
+    /// each BSP's lightmap among it
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
-    /// Content > Sky: the open level's Environment tool, where its 3D sky
+    /// Content > Sky: the open level's Sky tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
     OpenSky,
-    /// Environment > World > Place water: the Water tool in hand on the open level
+    /// Level > Place water: the Water tool in hand on the open level
     /// (`water.tool {on: true}`; docs/apps/studio/water.md).
     PlaceWater,
     /// The Path tool in hand or away, on the open level (`path.tool {on}`;
@@ -650,8 +663,7 @@ pub enum Action {
     Bsp(bsp_edit::BspAction),
     /// A Textures command: select, paint, fill, import, export, undo.
     Bitmap(textures::BitmapAction),
-    /// Image generation: open the Generate window, generate, apply,
-    /// accept, discard (`app::image_gen`).
+    /// Have a picture made on its own page (`app::image_gen`).
     Image(image_gen::ImageAction),
     /// A Review panel command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
@@ -841,6 +853,10 @@ pub enum Action {
     HudPut(hud_edit::WidgetKey, Vec<(&'static str, hud_edit::Value)>, String, Option<u64>),
     /// Put a widget back as its map has it.
     HudPutBack(hud_edit::WidgetKey),
+    /// Work on the HUD of a package, by its name.
+    PackageHud(String, package_hud::PackageHudAction),
+    /// Clanker training (`app::training`).
+    Training(Box<training::TrainingAction>),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
     /// Write the map with the HUD edits as a new `.map`.
@@ -888,6 +904,9 @@ pub enum Action {
     /// An Encounters editor command: select, set fields, add or remove a
     /// spawn or firing position, fill an area (docs/apps/studio/encounters.md).
     Encounter(EncounterAction),
+    /// A command of the Creature tool: put down, change or take out a flock
+    /// (docs/apps/studio/creatures.md).
+    Creature(CreatureAction),
     /// A command of the level's events: pick, add, change, order or try one
     /// (docs/apps/studio/events.md).
     Event(EventAction),
@@ -921,6 +940,8 @@ pub enum Action {
     RefreshPickerVariants,
     /// Edit the open playlist file, as one undo step.
     EditPlaylist(PlaylistEdit),
+    /// The playlists Live serves: open, compare, publish, put back.
+    PlaylistLive(playlist_live::PlaylistLiveAction),
 
     /// Quit the app, and start it again on the same level and chain
     /// (`update::Update`, docs/apps/studio/update.md).
@@ -968,9 +989,10 @@ impl Action {
             {
                 dirty_map()
             }
-            Action::OpenHopper(_) | Action::NewHopper | Action::NewDefaultHopper => {
-                dirty(ToolKind::Playlists)
-            }
+            Action::OpenHopper(_)
+            | Action::NewHopper
+            | Action::NewDefaultHopper
+            | Action::PlaylistLive(playlist_live::PlaylistLiveAction::Open) => dirty(ToolKind::Playlists),
             Action::HudOpenLevel | Action::HudOpenMap(_) | Action::HudOpenPackage(_) => dirty(ToolKind::Hud),
             Action::CloseDoc(Doc::Map) => dirty_map(),
             // A tab that holds its own edits asks through the one unsaved-edits
@@ -1069,6 +1091,8 @@ pub struct App {
     pub hoppers: HopperSession,
     /// A playlist save waiting for the user's word on what it replaces.
     pub playlist_table: playlist_table::PlaylistTable,
+    /// The open playlists against the ones Live serves.
+    pub playlist_live: playlist_live::PlaylistLive,
     /// The playlist shown (0..16).
     pub hopper_selected: usize,
     /// The preset picked for the shown playlist, before it is applied.
@@ -1218,11 +1242,15 @@ pub struct App {
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
+    /// The Lips screen's line and what is in hand on it.
+    pub(crate) lips: lips::Bench,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
     /// The Encounters editor: the open campaign level's squads and zones.
     pub encounters: EncountersTool,
+    /// The level's flocks and herds, and their preview.
+    pub creatures: CreaturesTool,
     pub events: EventsTool,
     /// Skull sets, campaigns and the Firefight and Siege tools
     /// (docs/apps/studio/game-setup.md).
@@ -1249,7 +1277,7 @@ pub struct App {
     pub jobs: jobs::Jobs,
     /// The disc folder's sources for Home (`content_sources`).
     content: content_sources::ContentSources,
-    /// The Environment tool's bakes, the game's reload and the recipe editor (`light_bake`).
+    /// The Light tool's bakes, the game's reload and the recipe editor (`light_bake`).
     pub light_bake: light_bake::LightBake,
     /// The Lighting tool: its selection, filters, solo and mute (`lighting`).
     pub lighting_tool: lighting::Editor,
@@ -1259,15 +1287,19 @@ pub struct App {
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
     pub extract: extract::Extract,
-    /// The playtest result the layers draw and the Playtest panel lists
+    /// The playtest result the layers draw and the pages list
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
+    /// What the next playtest is asked to be (`app::playtest_ask`).
+    pub playtest_ask: playtest_ask::Ask,
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
     pub map_review: map_review::Review,
     /// The superbounce simulation of the same panel (`app::simulation`).
     pub sim: simulation::Sim,
+    /// Clanker training (docs/apps/studio/design/training.md).
+    pub training: training::Training,
     /// Each document's preview target and the Preview in game ask
     /// (`app::preview_switch`).
     pub preview: preview_switch::PreviewSwitch,
@@ -1276,6 +1308,8 @@ pub struct App {
     pub bench_stage: bench_stage::BenchStage,
     /// What the picture of the HUD or menu in front shows.
     pub board: pieces::Board,
+    /// The HUDs of packages that were opened.
+    pub package_huds: package_hud::PackageHuds,
     /// The fan-out of every write to the Preview, the own game and an
     /// attached game (docs/apps/studio/live-editors.md).
     pub live: live::Fanout,
@@ -1297,11 +1331,11 @@ pub struct App {
     pub concepts: concepts::Concepts,
     /// Chosen concept to look: drafts, proposals, swatches (`app::look`).
     pub look: look::LookBench,
-    /// The Textures tool: the open map's bitmaps and their edits.
+    /// The open map's bitmaps and their edits.
     pub textures: textures::Textures,
-    /// The Pixels bench's document (`app::pixels`).
+    /// The picture being painted (`app::pixels`).
     pub pixels: pixels::Pixels,
-    /// The Pixels bench's 3D preview: the bitmap on an object that uses it
+    /// The picture's 3D preview: the bitmap on an object that uses it
     /// (`app::bitmap_preview`).
     pub bitmap_preview: bitmap_preview::BitmapPreview,
     /// Image generation's jobs and source (`crate::imagegen`).
@@ -1312,9 +1346,10 @@ pub struct App {
     pub codex: std::sync::Arc<crate::codex_link::CodexLink>,
     /// The New asset window and the asset it is making (`app::new_asset`).
     pub new_asset: new_asset::NewAsset,
-    /// The BSPs' atlas thumbnails in the Bake section (`app::lightmaps_view`).
+    /// The BSPs' atlas thumbnails in the Light tool (`app::lightmaps_view`).
     pub lightmaps_view: lightmaps_view::LightmapsView,
-    /// The Environment tool's section (`env.tab`, Content > Sky).
+    /// The section of the Sky or the Light tool that is asked for
+    /// (`env.tab`, Content > Sky).
     pub env_tab: env_tab::EnvTab,
     /// The 3D sky's preset library: the drafts `sky.*` edits and the root
     /// its local packages live under (`app::sky_library`).
@@ -1333,8 +1368,6 @@ pub struct App {
     /// Studio runs with no window (`--serve`, `--screenshot`): how fast the
     /// picture comes says nothing of the game then.
     pub no_window: bool,
-    /// The Generate window (`app::image_gen`).
-    pub image_panel: image_gen::Panel,
     /// The work agents left for the owner's verdict (`app::review`).
     pub reviews: review::Reviews,
     /// "Make one like this" sets and generator script runs (`crate::asset_maker`).
@@ -1384,6 +1417,7 @@ pub struct App {
     /// Voices: the clone's datasets, jobs and sidecar (`voices`).
     pub voices: voices::Voices,
     pub(crate) package_document: package_doc::Document,
+    pub(crate) package_share: package_share::Share,
     /// The authoring repository's history (`history`).
     pub history: history::History,
     /// The game type script editor (`rules_edit`).
@@ -1456,12 +1490,15 @@ impl App {
             imports: Default::default(),
             extract: Default::default(),
             playtest: Default::default(),
+            playtest_ask: Default::default(),
             readiness: Default::default(),
             map_review: Default::default(),
             sim: Default::default(),
+            training: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
             board: Default::default(),
+            package_huds: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
@@ -1484,6 +1521,7 @@ impl App {
             ground: Default::default(),
             hoppers: HopperSession::new(),
             playlist_table: Default::default(),
+            playlist_live: Default::default(),
             hopper_selected: 0,
             hopper_preset: None,
             log: Log::default(),
@@ -1557,9 +1595,11 @@ impl App {
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
             mixes: mixes::Mixes::default(),
+            lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
+            creatures: CreaturesTool::default(),
             events: EventsTool::default(),
             game_setup: game_setup::GameSetup::default(),
             // Studio's game starts under the game's own lighting
@@ -1593,7 +1633,6 @@ impl App {
             incursion: Default::default(),
             incursion_door: None,
             no_window: false,
-            image_panel: Default::default(),
             reviews: Default::default(),
             maker: Default::default(),
             reference: Default::default(),
@@ -1616,6 +1655,7 @@ impl App {
             announcer: Default::default(),
             voices: Default::default(),
             package_document: Default::default(),
+            package_share: Default::default(),
             history: Default::default(),
             rules: Default::default(),
             rules_view: Default::default(),
@@ -2094,6 +2134,12 @@ impl App {
                 if !browsed || self.tool_dirty(ToolKind::Scenario) {
                     self.save_map();
                 }
+                // The words of its lines are no part of the map.
+                match self.lips_keep() {
+                    Ok(0) => {}
+                    Ok(n) => self.info(format!("saved the words of {}", frame::plural(n, "line", "lines"))),
+                    Err(why) => self.error(format!("the words of the lines were not saved: {why}")),
+                }
             }
             Action::SaveMapAs(path) => {
                 self.push_bitmap_changes();
@@ -2108,6 +2154,7 @@ impl App {
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
+            Action::SavePicture(doc) => self.save_own_picture(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),
@@ -2137,10 +2184,10 @@ impl App {
                 }
             }
             Action::OpenSky => {
-                if self.choose_level_tab(level_tab::LevelTab::Environment) {
+                if self.level_tab().is_some() {
                     let _ = self.env_tab_show("sky");
                 } else {
-                    self.error("Open a level first: its 3D sky is the level's own skybox".to_owned());
+                    self.error("Open a level first: its sky is its own".to_owned());
                 }
             }
             Action::PlaceWater => {
@@ -2412,7 +2459,7 @@ impl App {
             // These editors have a page even before a file is picked.
             // Switching the backing tool alone leaves Home in front.
             Action::Show(
-                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud | Surface::Textures),
+                surface @ (Surface::Playlists | Surface::UiScreens | Surface::Hud),
             ) => {
                 if let Err(why) = self.go(shell::Dest::Tool(surface.tool())) {
                     self.error(why);
@@ -2491,6 +2538,16 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::PackageHud(name, action) => {
+                if let Err(why) = self.package_act(&name, action) {
+                    self.error(why);
+                }
+            }
+            Action::Training(action) => {
+                if let Err(why) = self.training_act(*action) {
+                    self.error(why);
+                }
+            }
             Action::HudState(st) => {
                 self.hud.state = *st;
                 self.hud.redraw();
@@ -2516,6 +2573,7 @@ impl App {
             Action::Script(a) => self.run_script(a),
             Action::Cinematic(a) => self.run_cinematic(a),
             Action::Encounter(a) => self.run_encounter(a),
+            Action::Creature(a) => self.run_creature(a),
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
@@ -2830,14 +2888,13 @@ impl App {
                 Err(e) => self.error(e.to_string()),
             },
             Action::SetEntryVariant(h, e, v) => match self.hoppers.set_entry_variant(h, e, &v) {
-                Ok(()) => self.info(format!(
-                    "playlist {} entry {}: {}",
-                    h + 1,
-                    e + 1,
-                    hopper_edit::choices::variant_label(&v)
-                )),
+                Ok(()) => {
+                    let title = self.hoppers.hoppers().map(|hs| commands::playlist_title(&hs[h])).unwrap_or_default();
+                    self.info(format!("{title}: entry {} plays {}", e + 1, playlist_live::game_name(&v)));
+                }
                 Err(err) => self.error(format!("entry {}: {err}", e + 1)),
             },
+            Action::PlaylistLive(action) => self.run_playlist_live(action),
             Action::LoadVariantFile(path) => {
                 self.refresh_playlist_sources();
                 match self.hoppers.load_variant_file(&path) {
@@ -3096,7 +3153,8 @@ impl App {
     /// filed as patches in package `id` (`App::save_tags`), the level
     /// geometry goes in as its map patch (docs/apps/studio/bsp-editing.md,
     /// "Saving") and the placements as its level document
-    /// (`App::save_level`), the plants as theirs (`App::save_plants`). The
+    /// (`App::save_level`), the plants as theirs (`App::save_plants`) and
+    /// the flocks as theirs (`App::save_creatures`). The
     /// other edits ([`App::edits_beyond_lines`])
     /// are none of these, so Save names them as not saved and
     /// asks the window for Export map... The map counts as saved only when
@@ -3177,6 +3235,14 @@ impl App {
         } else {
             None
         };
+        let creatures = if self.level_goes_to_package() {
+            self.save_creatures(id).unwrap_or_else(|e| {
+                missed.push(e);
+                None
+            })
+        } else {
+            None
+        };
         let beyond = self.edits_beyond_lines();
         let mut said = Vec::new();
         if !held.is_empty() {
@@ -3185,6 +3251,7 @@ impl App {
         said.extend(brought);
         said.extend(level);
         said.extend(plants);
+        said.extend(creatures);
         said.extend(elsewhere);
         if beyond.is_empty() && missed.is_empty() {
             self.session.mark_saved();

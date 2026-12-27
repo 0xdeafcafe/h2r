@@ -1,4 +1,4 @@
-//! The Environment tool's Bake (docs/apps/studio/light-lens.md, "Bake"): the
+//! The Light tool's Bake (docs/apps/studio/light-lens.md, "Bake"): the
 //! map's lightmaps baked by `h2 lighting lightmaps` as a background job
 //! (`app::jobs`, catalogue key [`BAKE_LIGHTMAPS`]), its log read into
 //! each BSP's phases and outcome, and the paired game told to reread
@@ -257,7 +257,7 @@ pub struct LightBake {
     pub pick_tier: usize,
     /// The lens's last refusal or save, under its rows.
     pub note: Option<String>,
-    /// A Bake the Environment tool's button asked and the confirm dialog is
+    /// A Bake the Light tool's button asked and the confirm dialog is
     /// waiting on; `lighting.bake {confirm}` settles it.
     pub confirm: Option<BakeAsk>,
     /// A bake failed: the window opens its log in Jobs (`ui`

@@ -18,7 +18,7 @@ use crate::app::level_values::{FieldValues, Reach};
 use crate::app::tag_api;
 use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
 use crate::app::tag_doc::TagDoc;
-use crate::app::{Action, App, NavAction, TagAction, edit_lines};
+use crate::app::{Action, App, TagAction, edit_lines};
 use crate::fields::row as field_row;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
@@ -29,7 +29,7 @@ use crate::ui::kit::row::{Row, legend};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{Touch, end_at, mid, scroll};
 use crate::ui::shell::Cx;
-use crate::ui::tags::{changes as account, class, go_to};
+use crate::ui::tags::{changes as account, class, go_to, go_to_tag};
 
 const COPY: &str = "##tag-changes-copy-to";
 const FILTER: &str = "##tag-changes-show";
@@ -408,7 +408,7 @@ fn rows(ui: &Ui, app: &mut App, view: &mut View, shown: &[&Line], room: [f32; 2]
                         .does(&t.name)
                         .show(ui);
                     if hit.opened {
-                        actions.push(Action::Navigate(NavAction::Go { tag: *tag, path: None, element: None }));
+                        go_to_tag(app, *tag, actions);
                     } else if hit.clicked || hit.fold.is_some() {
                         fold = Some((*tag, hit.fold.unwrap_or(!open)));
                     }

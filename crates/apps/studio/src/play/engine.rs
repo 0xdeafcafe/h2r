@@ -145,7 +145,7 @@ pub fn is_cloud(row: &Value) -> bool {
     row["name"].as_str().is_some_and(|n| n.starts_with(CLOUDS_PREFIX))
 }
 
-/// How often the Environment tool's values are read again while it is drawn.
+/// How often the Sky tool's values are read again while it is drawn.
 const EVERY_LOCAL: Duration = Duration::from_millis(100);
 
 /// A cloud field's value in the layer in force (`render.clouds`'s
@@ -215,13 +215,13 @@ pub struct Engine {
     in_flight: bool,
     /// Every renderer parameter Studio holds, as a `render.param` list
     /// ([`local::rows`](super::local::rows)): read from the process-global
-    /// state each time the Environment tool is read ([`Engine::refresh`]),
+    /// state each time the Sky tool is read ([`Engine::refresh`]),
     /// and over by each set ([`Engine::set_param`]).
     pub params: Option<Vec<Value>>,
     /// The map's sky light in force, its overrides and its item
     /// ([`local::layer`](super::local::layer)).
     pub cloud_layer: Option<Value>,
-    /// Set by a read of the Environment tool, `light.params` or `clouds.params`,
+    /// Set by a read of the Sky tool, `light.params` or `clouds.params`,
     /// taken by the next pump: the values are read again.
     pub params_wanted: bool,
     params_last: Option<Instant>,
@@ -455,7 +455,7 @@ impl Play {
         self.is_paired() && self.has_method(method::RENDER_PASSES)
     }
 
-    /// Once a frame: the Environment tool's values and the live sun are
+    /// Once a frame: the Sky tool's values and the live sun are
     /// Studio's own (the renderer's state in this process), read and
     /// written with no game. The asks the agent API left for the game's
     /// passes go to it, and the passes and timing are read again when the

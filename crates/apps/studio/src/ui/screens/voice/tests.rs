@@ -89,7 +89,10 @@ fn a_line_is_typed_said_and_kept() {
         h.step(app, &Step::Type("Hold on.".into())).unwrap();
         frames(h, app, 3);
         let id = app.voices.new_lines.open.expect("typing starts the line");
-        assert_eq!(app.voices.new_lines.draft(id).unwrap().text, "Hold on.");
+        let lines = &app.voices.new_lines;
+        let d = lines.draft(id).unwrap();
+        let typed = (lines.drafts.len(), d.text.as_str(), d.context.as_str());
+        assert_eq!(typed, (1, "Hold on.", ""), "one line, typed in its words and nowhere else: {:?}", d.becomes);
         press(h, app, "###voice-say");
         app.new_line_run(Duration::from_secs(10));
         frames(h, app, 3);

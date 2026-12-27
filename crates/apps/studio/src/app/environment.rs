@@ -3,7 +3,7 @@
 //! path, kept per map through one store ([`EnvironmentStore`], picked by
 //! [`store`]), previewed by Studio's own viewport ([`preview`]) and put on
 //! the renderer's own state live. The viewport's time-of-day bar and sun handle
-//! (`viewport::daylight`), the Environment tool's section (`ui::light_env`) and
+//! (`viewport::daylight`), the Sky tool (`ui::screens::world::sky`) and
 //! `env.get` / `env.set` / `env.sun` (`api::environment`) call the same
 //! functions here. The saved doc is `sky_light::environment::EnvDoc`,
 //! which the renderer takes at every map load.
@@ -34,6 +34,7 @@ use native_render::day_cycle::{self, Night, World};
 use native_render::sun_cycle::{self, Pose};
 use serde_json::{Value, json};
 pub use sky_light::environment::{CycleKind, EnvDoc, PERIOD_MAX, speed_of};
+pub use sky_light::exposure::ExposureDoc;
 use timeline::host_clock::Instant;
 
 use crate::app::App;
@@ -241,7 +242,7 @@ pub struct EnvState {
     /// The Clouds editor's window is open (`ui::clouds_editor`; opened by
     /// `app::clouds::open_editor`).
     pub clouds_editor: bool,
-    /// The Sky section's preset picker (`ui::light_sky3d`).
+    /// The kept skies a level's bodies can be from (`app::sky_presets`).
     #[cfg(feature = "native")]
     pub sky_picker: crate::app::sky_presets::Picker,
     /// The `clouds.<field>` overrides Studio wrote to the renderer's cloud state for
@@ -1186,6 +1187,52 @@ pub fn set_strength(app: &mut App, strength: f32) -> Result<Option<Sent>, String
     super::environment_undo::note_draft(app);
     app.pairing.environment.draft.strength = strength;
     apply(app).map(Some)
+}
+
+/// The sun's `[yaw, pitch]` at `now`, degrees: the preview's when the map's
+/// world reads, else the day path's at this hour or the dragged sun's.
+pub fn sun_angles(app: &mut App, now: Instant) -> [f32; 2] {
+    if let Some(p) = preview_now(app, now) {
+        return angles_of(p.to_sun);
+    }
+    match app.pairing.environment.sun_at(now) {
+        SunAt::Angles(a) => a,
+        SunAt::Hour(h) => {
+            let p = sun_cycle::pose(h);
+            [p.yaw, p.pitch]
+        }
+        SunAt::Own => app.pairing.engine.sun.tag.unwrap_or([0.0, 45.0]),
+    }
+}
+
+/// Whether the sun is where the sky the level was made with has it: it stands
+/// still at no hour, and was not dragged.
+pub fn sun_is_the_skys(app: &App) -> bool {
+    let draft = &app.pairing.environment.draft;
+    draft.kind == CycleKind::Static && draft.hour.is_none() && draft.sun.is_none()
+}
+
+/// Puts the sun where the sky the level was made with has it, as one step of
+/// Undo.
+pub fn sun_to_the_skys(app: &mut App) -> Result<(), String> {
+    if app.pairing.environment.draft.kind == CycleKind::Scripted {
+        return Err("this scenario's sun is its script's (cycle scripted)".into());
+    }
+    super::environment_undo::note_draft(app);
+    let env = &mut app.pairing.environment;
+    env.draft.kind = CycleKind::Static;
+    (env.draft.hour, env.draft.sun) = (None, None);
+    env.cycle_from = None;
+    apply(app).map(drop)
+}
+
+/// Sets how the eye adapts in the level, as one step of Undo. Refused for
+/// limits that cross.
+pub fn set_exposure(app: &mut App, next: ExposureDoc) -> Result<(), String> {
+    next.check()?;
+    super::environment_undo::note_draft(app);
+    app.pairing.environment.draft.exposure = next;
+    Ok(())
 }
 
 /// What a save of the map's environment wrote: where the store keeps it

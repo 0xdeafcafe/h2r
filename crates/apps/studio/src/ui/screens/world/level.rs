@@ -55,7 +55,7 @@ const KINDS: [(BlockKind, Icon, &str, &str); 16] = [
     (BlockKind::Machines, Icon::Door, "Machines", "Doors, lifts and other things that move"),
     (BlockKind::Controls, Icon::Door, "Controls", "Switches that work a machine"),
     (BlockKind::DeviceGroups, Icon::Group, "Machine groups", "Machines and switches that work together"),
-    (BlockKind::Creatures, Icon::Scenery, "Creatures", "Animals and other small life"),
+    (BlockKind::Creatures, Icon::Creature, "Creatures", "Animals and other small life"),
     (BlockKind::LightFixtures, Icon::Light, "Lights", "Lamps and other lights placed by hand"),
     (BlockKind::SoundScenery, Icon::Sound, "Sounds", "Sounds with a place of their own"),
     (BlockKind::Decals, Icon::Decal, "Decals", "Marks on the ground and the walls"),
@@ -76,6 +76,23 @@ fn held_kind(class: &[u8; 4], path: &str) -> Option<BlockKind> {
         b"itmc" if path.contains("weapon") && !path.contains("ammo") => Some(BlockKind::Weapons),
         b"itmc" | b"eqip" => Some(BlockKind::Equipment),
         _ => None,
+    }
+}
+
+/// A group's count when the level's Multiplayer items put down `held` of its
+/// things as well as the `placed` ones.
+fn from_items(placed: usize, held: usize) -> String {
+    let held = theme::thousands(held);
+    if placed == 0 { format!("{held} from items") } else { format!("{} + {held} from items", theme::thousands(placed)) }
+}
+
+/// The same in a sentence, after what the group `does`. Each item is for the
+/// game types it names, so a match stands fewer of them.
+fn where_from(does: &str, placed: usize, held: usize) -> String {
+    let (verb, held) = (if held == 1 { "comes" } else { "come" }, theme::thousands(held));
+    match placed {
+        0 => format!("{does}. None is placed by hand: {held} {verb} from Multiplayer items, each in its own game types"),
+        _ => format!("{does}, placed by hand. {held} more {verb} from Multiplayer items, each in its own game types"),
     }
 }
 
@@ -147,6 +164,8 @@ struct Group<'a> {
     found: usize,
     /// What stands in place of a count of nothing.
     none: &'a str,
+    /// How many more the level's Multiplayer items put down.
+    held: usize,
     /// Its things show in the picture.
     shown: Option<bool>,
 }
@@ -172,7 +191,7 @@ impl Tree<'_> {
     /// its own rows follow, and what was done to it. Its eye is in
     /// `RowHit::trail`.
     fn group(&mut self, g: &Group<'_>) -> Option<(bool, RowHit)> {
-        let left_out = if self.finding() { g.found == 0 } else { g.count == 0 && self.level.short };
+        let left_out = if self.finding() { g.found == 0 } else { g.count + g.held == 0 && self.level.short };
         if left_out {
             return None;
         }
@@ -180,11 +199,12 @@ impl Tree<'_> {
         let some = g.found > 0;
         let open = some && (self.finding() || self.level.open.contains(g.key));
         let count = match (g.count, self.finding()) {
+            (n, false) if g.held > 0 => from_items(n, g.held),
             (0, _) => g.none.to_owned(),
             (n, false) => theme::thousands(n),
             (n, true) => format!("{} of {}", g.found, theme::thousands(n)),
         };
-        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(1, some.then_some(open)).dim(!some || g.shown == Some(false));
+        let row = Row::new(g.key, g.words).icon(g.icon).note(&count).does(g.does).tree(1, some.then_some(open)).dim((!some && g.held == 0) || g.shown == Some(false));
         let row = match g.shown.filter(|_| some) {
             Some(true) => row.trail_on_hover(Icon::Show, "Hide", "Leaves these out of the picture"),
             Some(false) => row.trail(Icon::Show, "Show again", "Puts these back in the picture"),
@@ -234,18 +254,19 @@ impl Tree<'_> {
         // A multiplayer level's vehicles and weapons are not placed by hand:
         // its game types put them down.
         let held = |of: BlockKind| (0..scenario.block(BlockKind::NetgameEquipment).len()).filter(|i| holds(scenario, *i) == Some(of)).count();
+        let from = match kind {
+            BlockKind::Vehicles | BlockKind::Weapons | BlockKind::Equipment => held(kind),
+            _ => 0,
+        };
         let does = match kind {
-            BlockKind::Vehicles | BlockKind::Weapons | BlockKind::Equipment => match held(kind) {
-                0 => does.to_owned(),
-                n => format!("{does}, placed by hand. {} more come from Multiplayer items", theme::thousands(n)),
-            },
+            _ if from > 0 => where_from(does, count, from),
             BlockKind::NetgameEquipment if count > 0 => {
                 let [v, w, e] = [BlockKind::Vehicles, BlockKind::Weapons, BlockKind::Equipment].map(held);
                 format!("{does}: {v} of vehicles, {w} of weapons, {e} of grenades, ammunition and power-ups")
             }
             _ => does.to_owned(),
         };
-        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, none: "none", shown: Some(shown) }) else { return };
+        let Some((open, hit)) = self.group(&Group { key, icon, words, does: &does, count, found: found_n, none: "none", held: from, shown: Some(shown) }) else { return };
         if hit.trail {
             self.did.push(Did::Kind(kind, !shown));
         }
@@ -427,6 +448,7 @@ impl Tree<'_> {
             count,
             found: found.len(),
             none: "none",
+            held: 0,
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -477,6 +499,7 @@ impl Tree<'_> {
             count,
             found: pools.len() + placed.len() + own.len(),
             none: if short.is_some() { "not read yet" } else { "none" },
+            held: 0,
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
@@ -516,7 +539,7 @@ impl Tree<'_> {
         let names: Vec<String> = state.now.squads.iter().map(|s| s.name()).collect();
         let found: Vec<usize> = (0..names.len()).filter(|i| !self.finding() || outliner::matches(self.find, "Squads", &names[*i], *i)).collect();
         let group =
-            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), none: "none", shown: None };
+            Group { key: "squads", icon: Icon::Squad, words: "Squads", does: "The characters that fight together", count: names.len(), found: found.len(), none: "none", held: 0, shown: None };
         let Some((true, _)) = self.group(&group) else { return };
         for &i in self.few("squads", &found) {
             let on = app.encounters.selected == Some(SquadTarget::Squad(i));
@@ -550,6 +573,7 @@ impl Tree<'_> {
             count: doc.brushes.len(),
             found: found.len(),
             none: "none",
+            held: 0,
             shown: Some(shown),
         };
         let Some((open, hit)) = self.group(&group) else { return };
@@ -630,6 +654,7 @@ impl Tree<'_> {
             // Each goal has its row, with a way to place one.
             found: found.len().max(if self.finding() { 0 } else { 1 }),
             none: "none",
+            held: 0,
             shown: None,
         };
         let Some((true, _)) = self.group(&group) else { return };
@@ -1011,6 +1036,15 @@ mod tests {
         ] {
             assert_eq!(held_kind(class, path), kind, "{path}");
         }
+    }
+
+    #[test]
+    fn what_the_items_put_down_is_counted_and_said() {
+        assert_eq!(from_items(0, 8), "8 from items");
+        assert_eq!(from_items(3, 1_200), "3 + 1,200 from items");
+        let vehicles = where_from("Things to drive", 0, 8);
+        assert_eq!(vehicles, "Things to drive. None is placed by hand: 8 come from Multiplayer items, each in its own game types");
+        assert_eq!(where_from("Things to drive", 2, 1), "Things to drive, placed by hand. 1 more comes from Multiplayer items, each in its own game types");
     }
 
     #[test]

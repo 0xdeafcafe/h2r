@@ -581,6 +581,11 @@ impl PlayUi {
     }
 
     /// The World shows the level's game, and `start` is asked for.
+    /// Start the level in Forge, with the open map variant of it.
+    pub(super) fn launch_forge(&mut self, app: &mut App) {
+        self.launch_as(app, Request::StartOwnForge);
+    }
+
     fn launch_as(&mut self, app: &mut App, start: Request) {
         use crate::app::bsp_areas::{AreaAction, AreaMode};
         if app.areas.mode == AreaMode::Geometry {
@@ -792,7 +797,7 @@ impl PlayUi {
         }
         if forge {
             ui.close_current_popup();
-            self.launch_as(app, Request::StartOwnForge);
+            self.launch_forge(app);
         } else if let Some(mode) = chosen {
             ui.close_current_popup();
             match mode.variant_text() {

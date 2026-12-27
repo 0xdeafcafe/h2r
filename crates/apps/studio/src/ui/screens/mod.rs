@@ -15,6 +15,8 @@ mod effect;
 mod hud;
 pub(in crate::ui) mod game_type;
 mod library;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod lips;
 mod material;
 #[cfg(feature = "native")]
 mod model;
@@ -23,8 +25,14 @@ mod model;
 mod model {
     pub(super) mod parts;
 }
+#[cfg(feature = "native")]
+pub(in crate::ui) mod package;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod playlists;
 mod parts;
 mod pick;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod picture;
 #[cfg(feature = "native")]
 mod profiler;
 #[cfg(feature = "native")]
@@ -32,7 +40,11 @@ mod rig;
 mod shortcuts;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
+#[cfg(feature = "native")]
+mod start;
 pub(in crate::ui) mod tag;
+#[cfg(feature = "native")]
+mod training;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
 pub(super) mod world;
@@ -42,6 +54,7 @@ use super::shell::{Screen, SharedPane};
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
+        Box::new(start::Start::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),
@@ -50,12 +63,18 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(picture::Picture::default()),
+        Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
+        Box::new(package::Package::default()),
+        Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
+        Box::new(lips::Lips::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
+        Box::new(training::Training::default()),
     ]
 }
 

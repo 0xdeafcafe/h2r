@@ -23,6 +23,18 @@ fn asset(p: &P) -> Result<AssetId, agent_proto::RpcError> {
     AssetId::parse(p.str("asset")?).map_err(|e| err(code::INVALID_PARAMS, e))
 }
 
+/// [`asset`] for what reads its links. Whether a voice is one takes the
+/// app: the user's own are not in the table.
+fn linked(app: &App, p: &P) -> Result<AssetId, agent_proto::RpcError> {
+    let id = asset(p)?;
+    match &id {
+        AssetId::Voice(v) if app.voice_name(v).is_none() => {
+            Err(err(code::INVALID_PARAMS, format!("{v:?} is not a voice: voice.state lists them")))
+        }
+        _ => Ok(id),
+    }
+}
+
 fn list(app: &mut App, p: &P) -> Reply {
     let root = match p.opt_str("root")? {
         None => Root::Tags,
@@ -118,7 +130,7 @@ fn copy(app: &mut App, p: &P) -> Reply {
 }
 
 fn links(app: &mut App, p: &P) -> Reply {
-    let id = asset(p)?;
+    let id = linked(app, p)?;
     let l = app.asset_links(&id).map_err(|e| err(code::REFUSED, e))?;
     Ok(l.json(p.str("asset")?))
 }
@@ -126,7 +138,7 @@ fn links(app: &mut App, p: &P) -> Reply {
 /// `asset.where_used` and `asset.edits`: the Browser's link view, set by
 /// the window's own command, so the panel shows the rows answered.
 fn browse(app: &mut App, p: &P, edits: bool) -> Reply {
-    asset(p)?;
+    linked(app, p)?;
     let asset = p.str("asset")?.to_owned();
     let action = if edits {
         Action::ShowEdits { asset }

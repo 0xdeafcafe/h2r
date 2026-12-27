@@ -161,7 +161,7 @@ campaign-evolved-tags = { path = "../../games/campaign-evolved-tags", optional =
 # the renderer they come from.
 h1-render = { path = "../../games/h1-render", optional = true }
 native-render = { path = "../../engine/native-render", optional = true }
-# The renderer's parameters Studio holds itself, the Environment tool's values
+# The renderer's parameters Studio holds itself, the Sky tool's values
 # (src/play/engine.rs, `Engine::set_param`), and the map's sky light put in force.
 hot-render = { path = "../../platform/hot-render", optional = true }
 # A map's saved time of day and its world (src/app/environment.rs).

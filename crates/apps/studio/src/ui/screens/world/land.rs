@@ -100,6 +100,27 @@ pub(super) fn one_of(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize)
     picked.filter(|n| *n != on)
 }
 
+/// A whole number. The other one it was set to.
+pub(super) fn whole(ui: &Ui, id: &str, tip: Tip<'_>, now: u32, ends: [u32; 2], unit: &str) -> Option<u32> {
+    let mut value = now as f32;
+    let mut changed = false;
+    property(ui, id, tip, None, |w| {
+        changed = Number::new(id, tip, w).ends(ends.map(|e| e as f32)).step(0.1, 0).unit(unit).show(ui, &mut value);
+    });
+    let to = (value.round().max(0.0) as u32).clamp(ends[0], ends[1]);
+    (changed && to != now).then_some(to)
+}
+
+/// A list to add one of: `words` on the field, and what was picked.
+pub(super) fn add(ui: &Ui, id: &str, tip: Tip<'_>, words: &str, of: &[String], none: &str) -> Option<usize> {
+    let names: Vec<&str> = of.iter().map(String::as_str).collect();
+    let mut picked = None;
+    property(ui, id, tip, None, |w| {
+        picked = Combo::new(id, tip, words, w).off(of.is_empty().then_some(none)).choose(ui, &names, names.len());
+    });
+    picked
+}
+
 /// Buttons under the fields, in their column. `draw` has the column's width.
 pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     let [x, y] = ui.cursor_screen_pos();

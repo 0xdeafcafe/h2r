@@ -19,14 +19,14 @@ use crate::app::frame::Scope;
 use crate::app::graph::Address;
 use crate::app::tag_tree;
 use crate::app::disc::DiscAction;
-use crate::app::{Action, App, NavAction, tag_api};
+use crate::app::{Action, App, Doc, NavAction, tag_api};
 use crate::fields::{self, PanelState};
 #[cfg(feature = "native")]
 use crate::play::issues::IssueIndex;
 #[cfg(feature = "native")]
 use crate::play::pair::Request;
 #[cfg(feature = "native")]
-use super::inspector;
+use super::issue_marks;
 use crate::theme;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form as kit_form;
@@ -279,11 +279,12 @@ pub(in crate::ui) fn go_to(app: &App, id: TagId, path: &str, actions: &mut Vec<A
     }
 }
 
-/// Open the tag `id` of the document shown.
+/// Open the tag `id` of the document shown, in a tab when it is the open
+/// map's. ([`NavAction::Go`] alone moves within the tag in front.)
 pub(in crate::ui) fn go_to_tag(app: &App, id: TagId, actions: &mut Vec<Action>) {
     actions.push(match app.browsing() {
         Some(map) => Action::Disc(DiscAction::Open { map: map.to_owned(), tag: id, field: None }),
-        None => Action::Navigate(NavAction::Go { tag: id, path: None, element: None }),
+        None => Action::OpenDoc(Doc::Tag(id)),
     });
 }
 
@@ -402,7 +403,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
     let issues = if app.browsing().is_some() {
         IssueIndex::empty()
     } else {
-        inspector::issues(app)
+        issue_marks::issues(app)
     };
     #[cfg(feature = "native")]
     let mut resolution = None;
@@ -456,7 +457,7 @@ pub(in crate::ui) fn form(ui: &Ui, app: &mut App, st: &mut TagsUi, id: TagId, di
         actions,
         fields::PanelRoot::Tags(scene),
         #[cfg(feature = "native")]
-        &mut inspector::tag_field_marks(ui, issues, &mut resolution),
+        &mut issue_marks::of_tag_fields(ui, issues, &mut resolution),
         #[cfg(not(feature = "native"))]
         &mut |_, _| {},
     );

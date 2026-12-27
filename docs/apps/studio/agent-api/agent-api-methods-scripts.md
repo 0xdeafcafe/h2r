@@ -7,12 +7,43 @@ Switch: `H2_STUDIO` (the socket path).
 
 | Namespace | Methods |
 |---|---|
-| `playlist` | A Live admin's: each is `REFUSED` with `data: {scope: "live", why: "not_admin", method}` unless the signed-in Live account is one of Live's admins (`live.status` `admin`; [Live account](agent-api.md#live-account)). `list` (with `unused` per playlist and the `templates`), `get {playlist}`, `set {playlist, title, description, template, clear, restore}` (a title or description past the file's room in UTF-8 bytes, 15 and 127, is `REFUSED` whole with the text it would fit as, never cut short; `template`: make the slot a playlist of that kind, or give a playlist another kind; `clear: true`: make it unused when the file is saved; `restore: true`: take back a clear before Save, the playlist as it was; [live-matchmaking.md §6.10](../../../live/live-hle/live-matchmaking.md)), `entry {playlist, op, entry, to, weight, map_variant}` (`op` `map_variant` has the entry play its map as a Forge map variant: an asset of `forge.variant.list`, or the map id `get` answers; without `map_variant`, the map plain; a variant of another map is refused by name), `entry_variant {playlist, entry, script}` (the entry takes the variant record of a rules script: `open` for the script in the script editor, or a starter's name) |
+| `playlist` | `list`, `get`, `set`, `entry`, `entry_variant`, `live.open`, `live.changes`, `live.publish`, `live.restore`: [Playlists](#playlists) |
 | `script` | `list {filter?}`, `source {name?}`, `follow {name?, link}`, `uses {kind, name}`, `builtins {filter?, unnamed?}`, `doc {path}` ([rich-editors.md](../rich-editors.md#scripts)) |
 | `recording` | `list`, `read {name, limit?, offset?}`: the open map's recorded animations and each stream, typed ([rich-editors.md](../rich-editors.md#recordings)) |
 | `rules` | `open {path? \| starter? \| source?, discard?}`, `get {text?}`, `set {source}`, `save {path?, reload?}`, `format`, `reload {mode?}`, `options`, `option.set {name, value}`, `setting.set {name, value}`, `scenarios`, `scenarios.run {name?}`, `scenarios.keep {name?, seed?}`, `at {line, col}`, `rename {line, col, name}`, `fix {line, col, fix?}`: the Game types screen's script ([game-types.md](../design/game-types.md)) |
 
-Notes on some:
+## Playlists
+
+A Live admin's: each is `REFUSED` with
+`data: {scope: "live", why: "not_admin", method}` unless the signed-in
+Live account is one of Live's admins (`live.status` `admin`;
+[Live account](agent-api.md#live-account)). A playlist is 0 to 15, an entry
+counts from 0, and each call is one undo step an edit. The page is
+[Playlists](../design/playlists.md).
+
+| Method | Params | What it does |
+|---|---|---|
+| `playlist.list` | `{}` | the 16 `playlists`, and what one can be given: `templates` (kinds), `maps`, `game_types` (`usable: false` for one the game would reject) and `presets`; `errors` is what Save and Live would refuse |
+| `playlist.get` | `{playlist}` | its text, `players` (`{teams, fewest, most, words}`, null for an unused slot), and its entries with their `level`, `weight`, `chance`, `variant` and `map_variant` |
+| `playlist.set` | `{playlist, title?, description?, players?, template?}` | any of these in one call. A title holds 15 UTF-8 bytes and a description 127: longer is `REFUSED` with the text it would fit as |
+| | `{playlist, preset}` | fills it from an old Halo 2 playlist |
+| | `{playlist, clear: true}`, `{playlist, restore: true}` | takes it off when the file is saved; takes that back before Save |
+| `playlist.entry` | `{playlist, op, entry?, to?, weight?, map?, map_variant?}` | `op` is `add`, `duplicate`, `remove`, `move`, `weight` (1 to 1000), `map` (a map id, a name or a file) or `map_variant` (an asset of `forge.variant.list`, or the id `get` answers; none for the map plain) |
+| `playlist.entry_variant` | `{playlist, entry, variant}` or `{playlist, entry, script}` | the game type: one of `game_types`, or a rules script's record (`open`, or a starter's name) |
+| `playlist.live.open` | `{}` | opens what Live serves; `REFUSED` over unsaved playlists |
+| `playlist.live.changes` | `{}` | reads what Live serves and says what the open ones would change, a sentence each; `seen` names what was read. It sends nothing |
+| `playlist.live.publish` | `{seen}` | serves the open ones. `REFUSED` when `seen` is not what `changes` answered last, when Live has others by now, and for every entry of `errors` |
+| `playlist.live.restore` | `{}` | serves the ones the last publish from this Mac replaced |
+
+`playlist.set` and `playlist.entry` are refused whole: when one part would
+not take, nothing changes. A change of `players` carries the start waits
+and the party sizes with it, without which the game starts no match of that
+size. Halo 2 has no voting: it draws an entry at random by weight, so
+`chance` is the entry's weight over the sum. `playlist.live.publish` and
+`playlist.live.restore` are the owner's: the Chat never has them.
+
+## Notes
+
 
 - **Scripts.** Every `script.*` call reads the open map's script tables
   with the source's `default.xbe`; without a map it is `NO_DOCUMENT`,

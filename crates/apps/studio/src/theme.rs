@@ -40,7 +40,7 @@ pub const TITLE_SIZE: f32 = 15.0;
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
-/// Home's greeting and the Agent's setup only: one per screen.
+/// The Start Page's name and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 30.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
@@ -87,7 +87,7 @@ pub struct Fonts {
     pub pane_title: FontId,
     /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
-    /// Selawik Semilight at [`HERO_SIZE`]: Home's greeting, the Agent's setup.
+    /// Selawik Semilight at [`HERO_SIZE`]: the Start Page's name, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
@@ -264,6 +264,12 @@ pub fn missing_glyphs(text: &str) -> Vec<char> {
 /// must stay the main context's.
 pub fn load_body_font(ctx: &mut Context) -> FontId {
     ctx.font_atlas().add_font(&text_font(SELAWIK, FONT_SIZE))
+}
+
+/// The light face alone, for the name on the splash, whose context is its
+/// own as well.
+pub fn load_light_font(ctx: &mut Context) -> FontId {
+    ctx.font_atlas().add_font(&text_font(SELAWIK_SEMILIGHT, HERO_SIZE))
 }
 
 /// Add the fonts to the context's atlas. The first is the default.
@@ -2310,6 +2316,16 @@ pub(crate) fn push_padding(var: dear_imgui_rs::sys::ImGuiStyleVar, v: [f32; 2]) 
 fn push_frame(var: dear_imgui_rs::sys::ImGuiStyleVar, v: f32) {
     // SAFETY: on the UI thread's context; popped by the caller in the same frame.
     unsafe { dear_imgui_rs::sys::igPushStyleVar_Float(var, v) };
+}
+
+/// A window with no padding, no round corners and no border, for one that
+/// draws its own: pushed on the raw stack around its Begin, where a token
+/// may not be dropped once it is open. Take the three back with
+/// [`pop_vars`] as soon as it has begun.
+pub(crate) fn push_flat_window() {
+    push_padding(dear_imgui_rs::sys::ImGuiStyleVar_WindowPadding, [0.0; 2]);
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_WindowRounding, 0.0);
+    push_frame(dear_imgui_rs::sys::ImGuiStyleVar_WindowBorderSize, 0.0);
 }
 
 /// A table's cell padding on the raw stack, for a table that is its own
@@ -5020,7 +5036,7 @@ pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
     clicked
 }
 
-// ---- Home (docs/apps/studio/design-standards.md, "Home") ----
+// ---- Level cards (docs/apps/studio/design-interaction.md, "Level cards") ----
 
 pub mod welcome;
 
@@ -5060,22 +5076,13 @@ pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     ui.text(text);
 }
 
-/// Left-aligned ick wordmark, centred on the heading's midline. Returns
-/// the right edge so the kit name can follow it at any font scale.
-pub fn wordmark(ui: &Ui, [x, mid]: [f32; 2]) -> f32 {
-    let _font = push_title_at(ui, 36.0);
-    let name = crate::brand::PRODUCT;
-    paint().add_text([x, (mid - ui.text_line_height() * 0.5).round()], ink(TEXT), name);
-    x + ui.calc_text_size(name)[0]
-}
-
 /// A caption: 12 pt, dim unless `colour` is given.
 pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     let _font = ui.push_font(fonts.caption);
     ui.text_colored(colour.unwrap_or(DIM), text);
 }
 
-/// A hero line: SemiBold 22, Home's greeting and the Agent's setup only
+/// A hero line: the Start Page's name and the Agent's setup only
 /// (one per screen).
 pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.hero);
@@ -6265,29 +6272,6 @@ mod icon_tests {
     }
 }
 
-/// The model editor's canvas (`ui::model_edit`): Blender-like greys, the
-/// selection orange and the hint yellow.
-pub mod model_canvas {
-    pub const CANVAS: [f32; 4] = [0.098, 0.098, 0.098, 1.0];
-    pub const SURFACE: [f32; 3] = [0.72, 0.72, 0.72];
-    pub const EDGE: [f32; 4] = [0.05, 0.05, 0.05, 0.6];
-    pub const WIRE: [f32; 4] = [0.72, 0.72, 0.72, 0.9];
-    pub const DOT: [f32; 4] = [0.05, 0.05, 0.05, 0.9];
-    pub const SELECTED: [f32; 4] = [1.0, 0.6, 0.1, 1.0];
-    pub const SELECTED_FACE: [f32; 4] = [1.0, 0.6, 0.1, 0.3];
-    pub const BOX: [f32; 4] = [1.0, 1.0, 1.0, 0.8];
-    pub const HINT: [f32; 4] = [1.0, 0.85, 0.2, 1.0];
-    pub const LABEL: [f32; 4] = [0.93, 0.93, 0.93, 1.0];
-}
-
-/// The texture editor's transparency checker (`ui::textures`).
-pub const CHECKER_DARK: [f32; 4] = CANVAS;
-pub const CHECKER_LIGHT: [f32; 4] = CARD_HEAD;
-/// The texture editor's pixel grid (`ui::textures`).
-pub const PIXEL_GRID: [f32; 4] = [1.0, 1.0, 1.0, 0.10];
-/// The texture editor's tiled-view seams (`ui::textures`).
-pub const TILE_EDGE: [f32; 4] = [1.0, 1.0, 1.0, 0.35];
-
 // ---- Visual tools (docs/apps/studio/design-standards.md, "Visual tools") ----
 
 pub mod tool_glyph;
@@ -6311,40 +6295,12 @@ pub mod geo {
     pub const BADGE_INK: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 }
 
-/// The sky over a day, for the time bar and the preset tiles: the zenith
-/// and the horizon at midnight, dawn, noon and dusk.
+/// The light on a ball that shows a direction (`ui::controls::direction_ball`).
 pub mod sky {
-    pub const NIGHT: [[f32; 4]; 2] = [[0.035, 0.05, 0.11, 1.0], [0.07, 0.10, 0.20, 1.0]];
-    pub const DAWN: [[f32; 4]; 2] = [[0.22, 0.30, 0.52, 1.0], [0.96, 0.62, 0.42, 1.0]];
-    pub const NOON: [[f32; 4]; 2] = [[0.20, 0.44, 0.84, 1.0], [0.62, 0.80, 0.96, 1.0]];
-    pub const DUSK: [[f32; 4]; 2] = [[0.20, 0.18, 0.42, 1.0], [0.95, 0.45, 0.30, 1.0]];
     pub const SUN: [f32; 4] = [1.0, 0.86, 0.42, 1.0];
-    pub const MOON: [f32; 4] = [0.82, 0.86, 0.95, 1.0];
-    pub const CLOUD: [f32; 4] = [0.94, 0.95, 0.97, 0.9];
-    pub const GROUND: [f32; 4] = [0.11, 0.12, 0.13, 1.0];
     /// The ball's lit and shaded sides.
     pub const BALL_LIT: [f32; 4] = [0.36, 0.37, 0.39, 1.0];
     pub const BALL_SHADE: [f32; 4] = [0.15, 0.15, 0.16, 1.0];
-
-    fn mix(a: [f32; 4], b: [f32; 4], t: f32) -> [f32; 4] {
-        std::array::from_fn(|i| a[i] + (b[i] - a[i]) * t)
-    }
-
-    /// The sky's zenith and horizon at `time`, a fraction of the day (0
-    /// and 1 midnight, 0.25 dawn, 0.5 noon, 0.75 dusk).
-    pub fn at(time: f32) -> [[f32; 4]; 2] {
-        let t = time.rem_euclid(1.0) * 4.0;
-        let stops = [NIGHT, DAWN, NOON, DUSK, NIGHT];
-        let i = (t.floor() as usize).min(3);
-        let f = t - i as f32;
-        [mix(stops[i][0], stops[i + 1][0], f), mix(stops[i][1], stops[i + 1][1], f)]
-    }
-
-    /// How high the sun stands at `time`: 1 at noon, 0 at dawn and dusk,
-    /// -1 at midnight.
-    pub fn sun_height(time: f32) -> f32 {
-        -(time.rem_euclid(1.0) * std::f32::consts::TAU).cos()
-    }
 }
 
 /// Pops a [`Paint::clip`] on drop.
@@ -6536,34 +6492,6 @@ fn bar_input(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>) -> (
     (changed, typing)
 }
 
-/// A Transform number gets the whole well. Its track runs along the foot,
-/// clear of the digits and of the separate axis gutter.
-pub(crate) fn axis_bar(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, mixed: bool) -> bool {
-    let (changed, typing) = bar_input(ui, id, v, width, bar);
-    if typing {
-        return changed;
-    }
-    let (active, hovered) = (ui.is_item_active(), ui.is_item_hovered());
-    let [x, y] = ui.item_rect_min();
-    let [right, bottom] = ui.item_rect_max();
-    let dl = paint();
-    let fill = if active { VALUE_FILL_DRAG } else if hovered { VALUE_FILL_HOVER } else { VALUE_FILL };
-    let number = if mixed { "Mixed".into() } else { hint_number(*v, bar.decimals, bar.unit) };
-    let w = ui.calc_text_size(&number)[0];
-    dl.add_text([(x + (right - x - w) * 0.5).round(), text_top(ui, y, bottom - y)], ink(TEXT), number);
-    if !mixed {
-        let end = x + 1.0 + (right - x - 2.0) * bar_fraction(*v, bar.lo, bar.hi);
-        dl.add_rect([x + 1.0, bottom - 3.0], [end, bottom - 1.0], ink(fill)).rounding(pill_r(2.0)).filled(true).build();
-    }
-    if hovered {
-        ui.set_mouse_cursor(Some(MouseCursor::ResizeEW));
-    }
-    if active {
-        focus_ring(ui);
-    }
-    changed
-}
-
 /// [`value_bar`] whose number is `shown`, for a value the bar moves through
 /// a scale (a distance dragged as its power of ten, shown in km).
 pub fn value_bar_shown(ui: &Ui, id: &str, v: &mut f32, width: f32, bar: ValueBar<'_>, shown: Option<&str>) -> bool {
@@ -6691,9 +6619,6 @@ pub const MARK_CYAN: [f32; 4] = [0.2, 0.85, 0.9, 1.0];
 pub const HUE_BLUE: [f32; 4] = [0.25, 0.35, 1.0, 1.0];
 pub const HUE_MAGENTA: [f32; 4] = [0.9, 0.3, 0.9, 1.0];
 pub const GUIDE_FAINT: [f32; 4] = [0.85, 0.85, 0.85, 0.18];
-/// The physics editor's body fill, and lit.
-pub const PHYSICS_BODY: [f32; 4] = [0.62, 0.62, 0.64, 1.0];
-pub const PHYSICS_LIT: [f32; 4] = [0.85, 0.85, 0.88, 1.0];
 
 #[cfg(test)]
 mod visual_tool_tests {
@@ -6731,16 +6656,6 @@ mod visual_tool_tests {
         assert_eq!(value_track_end(0.0, 60.0, 40.0), 30.0);
     }
 
-    #[test]
-    fn the_sky_runs_night_dawn_noon_dusk_night() {
-        assert_eq!(sky::at(0.0), sky::NIGHT);
-        assert_eq!(sky::at(0.25), sky::DAWN);
-        assert_eq!(sky::at(0.5), sky::NOON);
-        assert_eq!(sky::at(0.75), sky::DUSK);
-        assert_eq!(sky::at(1.0), sky::NIGHT);
-        assert!(sky::sun_height(0.5) > 0.99 && sky::sun_height(0.0) < -0.99);
-        assert!(sky::sun_height(0.25).abs() < 1e-3);
-    }
 }
 
 /// A gold skull's tier colour (Game setup's skull cards).

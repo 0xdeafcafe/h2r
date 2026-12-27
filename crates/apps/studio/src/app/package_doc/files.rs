@@ -184,6 +184,14 @@ pub(super) fn commit(data: &Path, dir: &Path, manifest: &Manifest) -> Res<Loaded
     Ok(loaded)
 }
 
+/// Writes the lock of the package in `dir` again: a file of it changed.
+pub(in crate::app) fn relock(dir: &Path) -> Res<()> {
+    let loaded = Loaded::from_dir(dir).map_err(|e| Refused(e.to_string()))?;
+    let lock = dir.join(LOCK_FILE);
+    content::store::write_atomic(&lock, loaded.package.lock.to_toml().as_bytes())
+        .map_err(|e| Failed(format!("{}: {e}", lock.display())))
+}
+
 /// One change in package `id`'s journal (`app::package_journal`): file
 /// `rel` from `before` to `after`, with the manifest entry `item` the
 /// write added or took out.
@@ -371,12 +379,6 @@ pub fn put_item_file(
         .items
         .iter()
         .position(|i| i.kind == kind && i.source.as_deref() == Some(rel));
-    let relock = |dir: &Path| -> Res<()> {
-        let l = Loaded::from_dir(dir).map_err(|e| Refused(e.to_string()))?;
-        let lock = dir.join(LOCK_FILE);
-        fs::write(&lock, l.package.lock.to_toml())
-            .map_err(|e| Failed(format!("{}: {e}", lock.display())))
-    };
     if text.is_empty() {
         let Some(at) = at else {
             return Ok(false);

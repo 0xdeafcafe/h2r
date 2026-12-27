@@ -93,7 +93,6 @@ impl ViewportView {
         _gpu: &mut Gpu<'_>,
         over: &Over<'_>,
         _free: bool,
-        _actions: &mut Vec<StageAction>,
     ) -> (bool, bool) {
         // The Water tool's outlines and handles.
         water_tool::overlay(ui, &mut stage.desk_mut(), over.camera, over.origin, over.size, over.by_game);
@@ -102,9 +101,8 @@ impl ViewportView {
         light_tool::overlay(ui, &*stage, over.camera, over.origin, over.size);
         // Ground's and Paint's ring, and the last hill's arrow.
         terrain_tool::overlay(ui, &stage.desk(), over.camera, over.origin, over.size, over.by_game);
-        // The Path tool's curves and points, and its piece picker.
+        // The Path tool's curves and points.
         path_tool::overlay(ui, &mut stage.desk_mut(), over.camera, over.origin, over.size, over.by_game);
-        stage.path_pieces(ui);
         // The time-of-day bar along the foot and the sun's handle in the sky.
         self.tools.daylight.run(ui, stage, over.origin, over.size, over.camera)
     }

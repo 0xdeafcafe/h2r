@@ -50,6 +50,6 @@ pub(super) fn draw(ui: &Ui, app: &mut App, t: &TagEntry, actions: &mut Vec<Actio
     if let Some(name) = open
         && let Some(id) = app.tags.tags().iter().find(|e| e.name == name).map(|e| e.id)
     {
-        actions.push(Action::Navigate(crate::app::NavAction::Go { tag: id, path: None, element: None }));
+        super::go_to_tag(app, id, actions);
     }
 }

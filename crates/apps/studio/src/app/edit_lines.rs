@@ -109,6 +109,18 @@ pub fn of_tag(doc: &TagDoc, id: TagId) -> Option<TagEdit> {
     of_one(doc, id).edits.pop()
 }
 
+/// The lines that make the whole of tag `id` out of an empty one of its
+/// group, with what no line says: a copy of a tag, for a build that has
+/// only this document's word for it (`App::brought_into`).
+pub fn whole(doc: &TagDoc, id: TagId) -> Option<(TagEdit, Vec<String>)> {
+    let name = tag_ref(doc, id)?;
+    let (at, layout) = (doc.tag(id)?.address, doc.layout(id)?);
+    let mut walk = Walk::new(doc, id, &name)?;
+    walk.element(at, None, layout, &FieldPath::root(), false);
+    let (block, set, skipped) = (walk.blocks, walk.sets, walk.skipped);
+    Some((TagEdit { tag: name, was: None, block, set }, skipped))
+}
+
 fn collect_tag(doc: &TagDoc, id: TagId, out: &mut Lines) {
     let Some(name) = tag_ref(doc, id) else {
         out.skipped
@@ -121,18 +133,7 @@ fn collect_tag(doc: &TagDoc, id: TagId, out: &mut Lines) {
         return;
     }
     let Some(layout) = doc.layout(id) else { return };
-    let Some(region) = doc.region_of(id) else { return };
-    let mut walk = Walk {
-        doc,
-        tag: id,
-        name: &name,
-        region,
-        sets: Vec::new(),
-        blocks: Vec::new(),
-        skipped: Vec::new(),
-        covered: Vec::new(),
-        items: Vec::new(),
-    };
+    let Some(mut walk) = Walk::new(doc, id, &name) else { return };
     walk.element(tag.address, Some(tag.address), layout, &FieldPath::root(), true);
     if walk.skipped.is_empty() {
         // Every changed byte of the tag's own payload is a line's: one no
@@ -155,7 +156,7 @@ fn collect_tag(doc: &TagDoc, id: TagId, out: &mut Lines) {
                 addr: FieldAddr {
                     tag: id,
                     path: FieldPath::new(format!("+{:#x}", first - tag.address)),
-                    region,
+                    region: walk.region,
                     at: first,
                     len: 1,
                 },
@@ -206,7 +207,21 @@ fn u32_at(b: &[u8]) -> u32 {
     u32::from_le_bytes(b[..4].try_into().unwrap())
 }
 
-impl Walk<'_> {
+impl<'a> Walk<'a> {
+    fn new(doc: &'a TagDoc, tag: TagId, name: &'a str) -> Option<Self> {
+        Some(Self {
+            doc,
+            tag,
+            name,
+            region: doc.region_of(tag)?,
+            sets: Vec::new(),
+            blocks: Vec::new(),
+            skipped: Vec::new(),
+            covered: Vec::new(),
+            items: Vec::new(),
+        })
+    }
+
     fn addr(&self, path: FieldPath, at: u32, len: u32) -> FieldAddr {
         FieldAddr { tag: self.tag, path, region: self.region, at, len }
     }

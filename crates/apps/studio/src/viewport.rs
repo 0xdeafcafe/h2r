@@ -64,6 +64,8 @@ pub(crate) mod camera_track;
 #[cfg(feature = "native")]
 pub(crate) mod cinematics;
 #[cfg(feature = "native")]
+pub(crate) mod creatures;
+#[cfg(feature = "native")]
 mod decals;
 pub(crate) mod encounters;
 pub(crate) mod event_tool;
@@ -81,8 +83,6 @@ mod lighting;
 pub(crate) mod mesh_tool;
 #[cfg(feature = "native")]
 mod paint;
-#[cfg(feature = "native")]
-pub(crate) mod palette;
 pub(crate) mod path_tool;
 #[cfg(feature = "native")]
 pub(crate) mod place_tools;
@@ -90,13 +90,13 @@ pub(crate) mod place_tools;
 pub(crate) mod playtest;
 #[cfg(feature = "native")]
 pub(crate) mod readiness;
+#[cfg(feature = "native")]
+mod round_marks;
 pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;
 #[cfg(feature = "native")]
 mod spots_overlay;
-#[cfg(feature = "native")]
-pub(crate) mod status_rows;
 #[cfg(feature = "native")]
 mod structures;
 #[cfg(feature = "native")]
@@ -713,7 +713,7 @@ impl ViewportView {
         self.selection_widget(ui, &stage.desk(), &drawn_by, rect, labelled, &captions);
         // The area's handles, on the selected netgame flag.
         let (over_area, using_area) = self.area.run(ui, stage, origin, size, &drawn_by);
-        let (over_tool, using_tool) = self.run_tools(ui, stage, gpu, &over, hovered && !over_gizmo && !using_gizmo, actions);
+        let (over_tool, using_tool) = self.run_tools(ui, stage, gpu, &over, hovered && !over_gizmo && !using_gizmo);
         let (over_gizmo, using_gizmo) = (over_gizmo || over_area || over_tool || over_setup, using_gizmo || using_area || using_tool);
 
         let io = ui.io();

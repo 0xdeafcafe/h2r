@@ -11,7 +11,6 @@ use dear_imgui_rs::Ui;
 use scenario_edit::{BlockKind, Role};
 
 use super::controls::{self, Mark, ToolItem};
-use super::path_tool::{block_mark, palette_name};
 use crate::app::App;
 use crate::app::place_tools::{AreaKind, Item};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
@@ -49,6 +48,23 @@ pub(super) fn section(ui: &Ui, app: &mut App) {
     }
 }
 
+/// A block's glyph: its type's, as the type table gives it.
+pub(super) fn block_mark(block: BlockKind) -> Mark {
+    Mark::Font(match block {
+        BlockKind::Scenery => icon::MOUNTAIN,
+        BlockKind::Crates => icon::BOX,
+        BlockKind::Weapons => icon::SWORDS,
+        BlockKind::Equipment => icon::SHIELD,
+        BlockKind::Vehicles => icon::CAR,
+        BlockKind::Machines => icon::COG,
+        // The bundled icons have no animal, and the people are the spawns'.
+        BlockKind::Creatures => icon::SPARKLES,
+        BlockKind::StartingLocations => icon::USERS,
+        BlockKind::NetgameEquipment => icon::ZAP,
+        _ => icon::BOX,
+    })
+}
+
 /// An area kind's glyph.
 fn area_mark(kind: AreaKind) -> Mark {
     Mark::Font(match kind {
@@ -70,6 +86,16 @@ fn area_tip(kind: AreaKind) -> String {
         AreaKind::Brush => "paint along a drag, each stroke one undo step",
     };
     format!("{}: {how}", kind.label())
+}
+
+/// What entry `i` of `block`'s palette is called.
+pub(super) fn palette_name(app: &App, block: BlockKind, i: usize) -> String {
+    let Some(s) = app.session.scenario() else { return format!("{i}") };
+    s.block(block)
+        .palette
+        .get(i)
+        .and_then(|r| s.tag_name(r.id))
+        .map_or_else(|| format!("item {i}"), str::to_owned)
 }
 
 /// How many trigger volumes or netgame flags a scatter area can name.

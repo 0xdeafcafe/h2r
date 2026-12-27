@@ -128,14 +128,8 @@ pub enum LinkPage {
     Strings,
     /// The font editor (`font:Fonts`).
     Fonts,
-    /// The standalone bitmap list, canvas and inspector (`tool:textures`).
-    Textures,
     /// Make's makers (`tool:make`; docs/apps/studio/asset-makers.md).
     Make,
-    /// The image editor on a bitmap's slot (`tool:image-editor`).
-    ImageEditor,
-    /// The model editor on the section in edit mode (`tool:model-editor`).
-    ModelEditor,
     /// The project's history (`tool:history`).
     History,
     /// The Clouds editor (`tool:clouds`).
@@ -146,6 +140,9 @@ pub enum LinkPage {
     NewPicture,
     /// Generate lightmaps: the bake queue's setup and progress (`tool:generate-lightmaps`).
     GenerateLightmaps,
+    /// Bots and training (`tool:training`;
+    /// docs/apps/studio/design/training.md).
+    Training,
     /// The component kit, every part in every state (`tool:kit`).
     Kit,
 }
@@ -173,15 +170,13 @@ impl LinkPage {
             ("pkg", _) => LinkPage::Packages,
             ("text", _) => LinkPage::Strings,
             ("font", _) => LinkPage::Fonts,
-            ("tool", "textures") => LinkPage::Textures,
             ("tool", "make") => LinkPage::Make,
-            ("tool", "image-editor") => LinkPage::ImageEditor,
-            ("tool", "model-editor") => LinkPage::ModelEditor,
             ("tool", "history") => LinkPage::History,
             ("tool", "clouds") => LinkPage::Clouds,
             ("tool", "shortcuts") => LinkPage::Shortcuts,
             ("tool", "new-asset") => LinkPage::NewPicture,
             ("tool", "generate-lightmaps") => LinkPage::GenerateLightmaps,
+            ("tool", "training") => LinkPage::Training,
             ("tool", "kit") => LinkPage::Kit,
             (k, _) if is_film_kind(k) => LinkPage::Films,
             _ => return None,
@@ -209,19 +204,17 @@ impl LinkPage {
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
-            LinkPage::Textures => other("tool", "textures"),
-            LinkPage::ImageEditor => other("tool", "image-editor"),
-            LinkPage::ModelEditor => other("tool", "model-editor"),
             LinkPage::History => other("tool", "history"),
             LinkPage::Clouds => other("tool", "clouds"),
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
+            LinkPage::Training => other("tool", "training"),
             LinkPage::Kit => other("tool", "kit"),
         }
     }
 
-    pub const ALL: [LinkPage; 25] = [
+    pub const ALL: [LinkPage; 23] = [
         LinkPage::Home,
         LinkPage::Vr,
         LinkPage::Session,
@@ -237,15 +230,13 @@ impl LinkPage {
         LinkPage::Packages,
         LinkPage::Strings,
         LinkPage::Fonts,
-        LinkPage::Textures,
         LinkPage::Make,
-        LinkPage::ImageEditor,
-        LinkPage::ModelEditor,
         LinkPage::History,
         LinkPage::Clouds,
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
+        LinkPage::Training,
         LinkPage::Kit,
     ];
 
@@ -267,15 +258,13 @@ impl LinkPage {
             LinkPage::Packages => "packages",
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
-            LinkPage::Textures => "textures",
             LinkPage::Make => "make",
-            LinkPage::ImageEditor => "image-editor",
-            LinkPage::ModelEditor => "model-editor",
             LinkPage::History => "history",
             LinkPage::Clouds => "clouds",
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
+            LinkPage::Training => "training",
             LinkPage::Kit => "kit",
         }
     }
@@ -286,13 +275,13 @@ impl LinkPage {
 
     /// A pinned link stays in the strip even with another page open.
     pub fn close_off(self) -> Option<&'static str> {
-        (self == LinkPage::Home).then_some("Home is pinned and cannot be closed")
+        (self == LinkPage::Home).then_some("Start is pinned and cannot be closed")
     }
 
     /// Its name in the strip.
     pub fn title(self) -> &'static str {
         match self {
-            LinkPage::Home => "Home",
+            LinkPage::Home => "Start",
             LinkPage::Vr => "VR",
             LinkPage::Session => "Session",
             LinkPage::Rendering => "Rendering",
@@ -307,15 +296,13 @@ impl LinkPage {
             LinkPage::Packages => "Changes",
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
-            LinkPage::Textures => "Textures",
             LinkPage::Make => "Make",
-            LinkPage::ImageEditor => "Image editor",
-            LinkPage::ModelEditor => "Model editor",
             LinkPage::History => "History",
             LinkPage::Clouds => "Clouds",
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",
+            LinkPage::Training => "Bots and training",
             LinkPage::Kit => "Component kit",
         }
     }

@@ -235,11 +235,15 @@ impl App {
         }
     }
 
-    /// Bring a document to the front without recording a visit.
+    /// Bring a document to the front without recording a visit. The page in
+    /// front is the document's too.
     fn show_replayed(&mut self, doc: Doc) {
         self.doc_trail.replay = true;
         self.open_doc(doc);
         self.doc_trail.replay = false;
+        // The browser's `open_doc` brings the tab's link with it.
+        #[cfg(feature = "native")]
+        self.bench_follows(doc);
     }
 
     /// The documents visited and the cursor, for tests and `shell` readers.

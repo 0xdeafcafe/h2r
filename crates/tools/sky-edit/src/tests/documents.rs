@@ -142,26 +142,26 @@ fn a_dial_with_keys_takes_a_value_at_an_hour_and_one_without_takes_it_all_day() 
         Worth::Colour(_) => panic!("it is a number"),
     };
     let op = sky.turn_dial("sun.strength", 6.0, worth(0.5)).unwrap();
-    sky.apply(op).unwrap();
+    sky.apply(&op).unwrap();
     assert_eq!((is(&sky, 6.0), is(&sky, 18.0)), (0.5, 0.5));
     let op = sky.flip_key("sun.strength", 6.0).unwrap();
-    sky.apply(op).unwrap();
+    sky.apply(&op).unwrap();
     // The same key, though the hour is not quite its own.
     let op = sky.turn_dial("sun.strength", 6.01, worth(0.2)).unwrap();
-    sky.apply(op).unwrap();
+    sky.apply(&op).unwrap();
     let op = sky.turn_dial("sun.strength", 18.0, worth(1.0)).unwrap();
-    sky.apply(op).unwrap();
+    sky.apply(&op).unwrap();
     assert_eq!(dial(&sky, "sun.strength", 0.0).keys, [6.0, 18.0]);
     assert_eq!((is(&sky, 6.0), is(&sky, 18.0)), (0.2, 1.0));
     // Midnight is half way to the next day's first key, and a key there
     // changes nothing.
     let was = is(&sky, 0.0);
     let op = sky.flip_key("sun.strength", 0.0).unwrap();
-    sky.apply(op).unwrap();
+    sky.apply(&op).unwrap();
     assert_eq!((dial(&sky, "sun.strength", 0.0).keys.len(), is(&sky, 0.0)), (3, was));
     for hour in [0.0, 6.0, 18.0] {
         let op = sky.flip_key("sun.strength", hour).unwrap();
-        sky.apply(op).unwrap();
+        sky.apply(&op).unwrap();
     }
     assert!(dial(&sky, "sun.strength", 0.0).keys.is_empty(), "without its last it is the same all day");
     assert_eq!(is(&sky, 3.0), 1.0);

@@ -58,6 +58,7 @@ use tags::repo::TagFormat;
 
 use super::live::{Change, Class};
 
+mod copies;
 pub mod strings;
 
 #[cfg(test)]
@@ -329,6 +330,8 @@ struct Step {
     reload: Vec<(String, Vec<(u32, u32)>)>,
     /// String IDs this step added (the last of the document's).
     strings: Vec<String>,
+    /// The copies this step put in the document ([`TagDoc::copy_tag`]).
+    made: Vec<(TagEntry, copies::Copied)>,
     /// The step changed a block's count or a data reference's length.
     shape: bool,
     /// The tag the step edits: its document's undo stack
@@ -369,6 +372,9 @@ impl Step {
 /// in the order they were added).
 fn conflicts(a: &Step, b: &Step) -> bool {
     if !a.strings.is_empty() && !b.strings.is_empty() {
+        return true;
+    }
+    if copies::writes_in(&a.made, b) || copies::writes_in(&b.made, a) {
         return true;
     }
     a.writes.iter().any(|((ra, aa), _, wa)| {
@@ -439,6 +445,8 @@ struct Loaded {
     /// the old address and its length. Nothing reaches the old elements
     /// while a pair points at the new ones.
     left: BTreeMap<u32, (u32, u32)>,
+    /// The tags a package adds: copies of the map's own ([`copies`]).
+    copies: BTreeMap<TagId, copies::Copied>,
 }
 
 /// The elements of a grown list where they lie in `Loaded::ext`.
@@ -902,6 +910,7 @@ impl TagDoc {
             grown: BTreeMap::new(),
             allocs: BTreeMap::new(),
             left: BTreeMap::new(),
+            copies: BTreeMap::new(),
         });
         self.rev += 1;
         self.shape_rev += 1;
@@ -976,6 +985,9 @@ impl TagDoc {
         }
     }
     pub(crate) fn resident(&self, id: TagId) -> bool {
+        if self.copied(id).is_some() {
+            return false;
+        }
         self.live_datums.as_ref().map_or_else(
             || self.tag(id).is_some_and(|t| t.size != 0),
             |loaded| loaded.contains(&id),
@@ -1061,7 +1073,7 @@ impl TagDoc {
 
     /// Whether `address` is a grown block's provisional place in metadata.
     pub fn is_grown_room(&self, address: u32) -> bool {
-        self.loaded.as_ref().is_some_and(|l| address >= l.ext_base)
+        self.loaded.as_ref().is_some_and(|l| address >= l.ext_base && !l.in_copy(address))
     }
 
     fn pair_in(&self, region: Region, pair: u32) -> Option<(u32, u32)> {
@@ -1571,7 +1583,8 @@ impl TagDoc {
     fn block_live(&self, tag: TagId, pair: u32, op: &BlockOp, n: u32) -> bool {
         self.tag(tag).is_some_and(|t| {
             t.bsp.is_none() && !matches!(&t.group.0, b"sbsp" | b"ltmp" | b"coll" | b"phmo")
-        }) && !self.is_grown_room(pair)
+        }) && self.copied(tag).is_none()
+            && !self.is_grown_room(pair)
             && match *op {
                 BlockOp::Add => true,
                 BlockOp::Duplicate(i) | BlockOp::Remove(i) => i + 1 == n,
@@ -1690,7 +1703,8 @@ impl TagDoc {
     pub fn growth_refusal(&self, tag: TagId) -> Option<&'static str> {
         if self.tag(tag).is_some_and(|t| t.bsp.is_some()) {
             Some(BSP_GROWTH_REFUSAL)
-        } else if !self.allow_growth {
+        } else if !self.allow_growth && self.copied(tag).is_none() {
+            // A copy is never in the map's file, whose room this is.
             Some(GROWTH_REFUSAL)
         } else {
             None
@@ -1787,7 +1801,7 @@ impl TagDoc {
         if n > 0 && self.read_source(tag, a, n).is_none() {
             return Some("the data is outside the tag's address space");
         }
-        (len > self.capacity(tag, pair) && !self.allow_growth).then_some(DATA_GROWTH_REFUSAL)
+        (len > self.capacity(tag, pair) && self.growth_refusal(tag).is_some()).then_some(DATA_GROWTH_REFUSAL)
     }
 
     /// Give the data reference at `field` of the element at `element`
@@ -1948,8 +1962,11 @@ impl TagDoc {
         if let Some(l) = self.loaded.as_mut() {
             let keep = l.new_strings.len().saturating_sub(step.strings.len());
             l.new_strings.truncate(keep);
+            for (t, _) in step.made.iter().rev() {
+                l.drop_copy(t.id);
+            }
         }
-        if !step.strings.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -1967,6 +1984,11 @@ impl TagDoc {
     /// undone after it writes the same bytes as ([`Self::redo_tag`]).
     fn redo_at(&mut self, i: usize) -> String {
         let step = self.redo.remove(i);
+        if let Some(l) = self.loaded.as_mut() {
+            for made in &step.made {
+                l.add_copy(made.clone());
+            }
+        }
         for (at, _, after) in &step.writes {
             self.put(*at, after);
         }
@@ -1977,7 +1999,7 @@ impl TagDoc {
         if let Some(l) = self.loaded.as_mut() {
             l.new_strings.extend(step.strings.iter().cloned());
         }
-        if !step.strings.is_empty() {
+        if !step.strings.is_empty() || !step.made.is_empty() {
             self.rev += 1;
         }
         let label = step.label.clone();
@@ -2114,6 +2136,7 @@ impl TagDoc {
             one.writes.extend(s.writes);
             one.origins.extend(s.origins);
             one.strings.extend(s.strings);
+            one.made.extend(s.made);
         }
         self.undo.push(one);
         self.sealed = true;
@@ -2291,7 +2314,8 @@ impl TagDoc {
                 .next()
                 .is_some_and(|(&a, _)| a - t.address < t.size)
         });
-        own || self.shared_writes.get(&id).is_some_and(|ranges| {
+        let unfiled = l.copies.get(&id).is_some_and(|c| !c.filed);
+        own || unfiled || self.shared_writes.get(&id).is_some_and(|ranges| {
             l.overlay.get(&Region::Metadata).is_some_and(|bytes| {
                 ranges.iter().any(|&(at, len)| bytes.range(at..).next().is_some_and(|(&a, _)| a - at < len))
             })
@@ -2377,7 +2401,7 @@ impl TagDoc {
         let (Some(l), Some(t)) = (self.loaded.as_ref(), self.tag(id)) else {
             return false;
         };
-        l.disc.get(&t.region()).is_some_and(|bytes| {
+        l.copies.contains_key(&id) || l.disc.get(&t.region()).is_some_and(|bytes| {
             bytes
                 .range(t.address..)
                 .next()

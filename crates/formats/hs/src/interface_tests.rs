@@ -143,3 +143,49 @@ fn a_script_of_the_level_calls_another_at_its_end() {
         assert!(on.calling_after(caller, called).is_err(), "{caller}");
     }
 }
+
+#[test]
+fn a_subtitle_goes_in_beside_the_call_that_plays_the_line() {
+    const REAL: u16 = 6;
+    let mut t = Tables::new();
+    let line = |t: &mut Tables| {
+        let none = t.literal(crate::type_names::OBJECT, "none", u32::MAX);
+        let name = t.literal(crate::type_names::STRING_ID, "0370", 0);
+        t.call(361, "ai_play_line_on_object", REAL, &[none, name])
+    };
+    // By itself, and as what a sleep waits for.
+    let alone = line(&mut t);
+    let waited = line(&mut t);
+    t.retype(waited, SHORT);
+    let wait = t.call(19, "sleep", VOID, &[waited]);
+    let body = t.call(0, "begin", VOID, &[alone, wait]);
+    t.script("talk", 3, VOID, body);
+    let on = t.scenario();
+
+    let after = on.with_subtitle(&[alone, waited], "0370", 2.5).unwrap();
+    after.verify_written().unwrap();
+    after.validate(&Catalog::of_map(&after).unwrap()).unwrap();
+    // The source on one line, to read what is in what.
+    let source = |s: &Scenario| {
+        let text = s.decompile(&Catalog::of_map(s).unwrap(), None).unwrap().source;
+        text.split_whitespace().collect::<Vec<_>>().join(" ")
+    };
+    let both = "(begin (cinematic_subtitle 0370 2.5) (ai_play_line_on_object none 0370))";
+    let text = source(&after);
+    assert_eq!(text.matches(both).count(), 2, "{text}");
+    assert!(text.contains(&format!("(sleep {both})")), "{text}");
+    // What waited for the line still does: the begin answers as it did.
+    assert_eq!(after.node(waited).unwrap().value_type(), SHORT);
+    assert_eq!(after.node(waited).unwrap().opcode(), 0);
+
+    // Shown already, it is given its new time and nothing is added.
+    let (timed, shown) = after.with_subtitle_time("0370", 4.0).unwrap();
+    assert_eq!((shown, timed.nodes().len()), (2, after.nodes().len()));
+    assert_eq!(source(&timed).matches("(cinematic_subtitle 0370 4.0)").count(), 2);
+    assert_eq!(on.with_subtitle_time("0370", 4.0).unwrap().1, 0);
+    // A subtitle has no place at a number.
+    let nodes = after.nodes();
+    let slot = nodes.iter().position(|n| n.live() && n.atom()).unwrap();
+    let atom = crate::Datum((u32::from(nodes[slot].salt()) << 16) | slot as u32);
+    assert!(after.with_subtitle(&[atom], "0370", 1.0).is_err());
+}

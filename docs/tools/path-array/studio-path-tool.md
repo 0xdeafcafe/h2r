@@ -1,7 +1,7 @@
 # Studio's Path tool
 
 Status: Partly built. Built: the maths, the World's Path tool, the `path.*` API and the Level target. Design: the Forge target.
-Code: `crates/apps/studio/src/app/path_tool.rs` (state, writes, recipes), `crates/apps/studio/src/viewport/path_tool.rs` (the pointer and the drawing), `crates/apps/studio/src/ui/path_tool.rs` (the pane's content and the piece picker), `crates/apps/studio/src/api/path.rs` (`path.*`), `crates/tools/path-array/src/` (`PathRecipe::place`, `Curve`).
+Code: `crates/apps/studio/src/app/path_tool.rs` (state, writes, recipes), `crates/apps/studio/src/viewport/path_tool.rs` (the pointer and the drawing), `crates/apps/studio/src/ui/screens/world/path.rs` (the pane), `crates/apps/studio/src/api/path.rs` (`path.*`), `crates/tools/path-array/src/` (`PathRecipe::place`, `Curve`).
 Switch: none.
 
 The Path tool repeats scenery, crates, weapons or any other palette item along a curve drawn over the World. The level gets plain placements. Studio keeps the curve and its options, the recipe, so the path stays editable after it is placed.
@@ -37,16 +37,16 @@ The Path tool repeats scenery, crates, weapons or any other palette item along a
 
 The bar over the picture has **New path**, **Closed loop** and **Delete the point**; the **Path** pane at the right has the rest, and the status bar says what the next press does.
 
-| Section | Controls |
+| Band | Holds |
 |---|---|
-| Path | the level's placed paths, each with its piece count and how many were deleted by hand |
-| Pieces | the palette items used in turn and each one's length; the picker groups the level's palettes by block, with a search |
-| Spacing | **Touching**, **Gap** or **Count**; Start and End trims; **Closed loop**; **Reach the end** (`scale_to_fit`) |
-| Pieces' turn and offset | **Follow the curve** or **Stay upright**; Side, Lift, Roll |
-| Point | **Corner** or **Smooth**, Tilt, Scale, **Add a point after** (the curve keeps its shape), **Remove point** |
-| Result | the piece count, the length, each block's entries before and after with its limit, and why the path cannot be placed |
+| The path | what it comes to: the piece count, the length, each block's entries before and after with its limit, and why it cannot be placed. **Place it** for a new one, **Remove it** and **Keep the pieces** for a placed one |
+| What it repeats | the palette items used in turn. The picked one has what it is and the length it takes; **Add** lists every palette item of the level, with a search. **Along a path**, on the bar of Place, takes a piece of the Library |
+| Spaces | **End to end**, **With a gap** or **So many of them**; the trims at both ends; **Reach the end** (`scale_to_fit`) |
+| How they stand | **Follow the path** or **Stay upright**; to the side, up, roll |
+| The picked point | **A corner** or **A curve**, tilt, size, **Add one after** (the line keeps its shape), **Remove it** |
+| Paths of the level | the placed paths, each with its piece count or how many were deleted by hand. A press picks one |
 
-A new path shows its pieces as boxes and writes nothing until **Place**. A change to a placed path is written when the gesture ends, as one undo step.
+A new path shows its pieces as boxes and writes nothing until **Place it**. A change to a placed path is written when the gesture ends, as one undo step.
 
 ## The Level target
 

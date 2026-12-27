@@ -187,10 +187,10 @@ const fn thing(id: &'static str, label: &'static str) -> KindTab {
 /// own (Tag data is its first tab).
 pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
     Some(match &group.0 {
-        b"snd!" => kind("wave", "Wave"),
+        b"snd!" => KindTab { views: &[("primary", "Wave"), ("mouth", "Lips")], ..kind("wave", "Wave") },
         b"lsnd" => kind("music", "Music"),
         b"udlg" => kind("lines", "Lines"),
-        b"bitm" => kind("bitmap", "Bitmap"),
+        b"bitm" => kind("bitmap", "Picture"),
         b"hlmt" | b"mode" => rich("model", "Model", "model"),
         b"shad" => rich("shader", "Shader", "shader"),
         b"jmad" => kind("animation", "Animation"),
@@ -787,7 +787,7 @@ pub struct Frame {
     pub widths: Widths,
     /// The panes beside a tag (its preview, its changes, its links and its
     /// history) are put away (`screens::tag`): the user's, saved in the
-    /// layout's file ([`aside_ini`]), not per tag.
+    /// layout's file ([`Frame::ini`]), not per tag.
     pub aside_folded: bool,
     /// How the Tag Explorer arranges and narrows its tags (`ui/library.rs`).
     pub tags_home: TagsHome,
@@ -795,9 +795,17 @@ pub struct Frame {
     /// everything: its next draw clears the search, type, origin and map
     /// filters (and the Art bible mode) once.
     pub tags_show_all: bool,
-    /// Home opens on its Set up tag library page next (the Tags home's **Set up
-    /// repository**); `ui/workspace.rs` `first_start` takes it once.
+    /// The Start Page asks for the disc next, to read its tags
+    /// (`ui::screens::start`, which takes it once).
     pub home_extract: bool,
+    /// The Start Page asks for the disc now, so a disc or a folder of maps
+    /// dropped on the window is its answer ([`super::App::take_file`]).
+    pub disc_asked: bool,
+    /// The answer dropped on it, until it is read.
+    pub disc_dropped: Option<std::path::PathBuf>,
+    /// The user's: ick opens on the last level, not on the Start Page
+    /// ([`super::App::open_last_session`]).
+    pub start_hidden: bool,
     /// What fills the Tags home beside the tree (`app::tags_side`).
     pub side: super::tags_side::TagsSide,
     /// The layout of the fixed regions (the side panel's edge, whether it
@@ -810,7 +818,7 @@ pub struct Frame {
     /// Where the panes round the document are (`app::panes`), kept by the
     /// session.
     pub panes: super::panes::Panes,
-    /// The body the last frame drew under the bar: `first_start` (Home),
+    /// The body the last frame drew under the bar: `page:home`,
     /// `scripts`, `cinematics`, `bench` or `dock`; `None` before any frame
     /// (`shell.tabs` reports it).
     pub body_drawn: Option<&'static str>,
@@ -878,24 +886,31 @@ impl Widths {
 /// layout's (`main.rs`, `shutdown`).
 const FRAME_INI_SECTION: &str = "[Studio][Frame]";
 
-/// The frame's settings as an ini section: `AsideFolded=1` while the tag
-/// page's panes are put away ([`Frame::aside_folded`]).
-pub fn aside_ini(folded: bool) -> String {
-    format!("{FRAME_INI_SECTION}\nAsideFolded={}\n", u8::from(folded))
-}
+impl Frame {
+    /// Its settings as an ini section: `AsideFolded=1` while the tag page's
+    /// panes are put away ([`Self::aside_folded`]), `StartHidden=1` while
+    /// ick opens on the last level ([`Self::start_hidden`]).
+    pub fn ini(&self) -> String {
+        let [aside, start] = [self.aside_folded, self.start_hidden].map(u8::from);
+        format!("{FRAME_INI_SECTION}\nAsideFolded={aside}\nStartHidden={start}\n")
+    }
 
-/// Whether an ini text keeps the tag page's panes put away (not, where it
-/// says nothing).
-pub fn aside_from_ini(text: &str) -> bool {
-    let mut inside = false;
-    for line in text.lines().map(str::trim) {
-        if line.starts_with('[') {
-            inside = line == FRAME_INI_SECTION;
-        } else if inside && let Some(v) = line.strip_prefix("AsideFolded=") {
-            return v == "1";
+    /// Take the settings an ini text keeps. One it does not name is off.
+    pub fn read_ini(&mut self, text: &str) {
+        let mut inside = false;
+        (self.aside_folded, self.start_hidden) = (false, false);
+        for line in text.lines().map(str::trim) {
+            if line.starts_with('[') {
+                inside = line == FRAME_INI_SECTION;
+            } else if inside && let Some((key, value)) = line.split_once('=') {
+                match key {
+                    "AsideFolded" => self.aside_folded = value == "1",
+                    "StartHidden" => self.start_hidden = value == "1",
+                    _ => {}
+                }
+            }
         }
     }
-    false
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

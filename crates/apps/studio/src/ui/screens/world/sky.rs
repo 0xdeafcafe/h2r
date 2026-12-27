@@ -1,10 +1,15 @@
 //! Sky and air (docs/apps/studio/water-and-sky.md, "The Sky tool"): a sky to
 //! start from, the day with the sun on it, and then each part of it. A level
-//! with no sky of its own has the day alone: the rest comes with one.
+//! with no sky of its own has the parts of the one it was made with in their
+//! place. The air, the night and the eye are the renderer's, over either.
 
 mod air;
 mod dials;
+#[cfg(feature = "native")]
+mod game;
 mod layers;
+#[cfg(feature = "native")]
+mod own;
 mod skies;
 
 use dear_imgui_rs::Ui;
@@ -13,12 +18,9 @@ use timeline::host_clock::Instant;
 
 use super::hand::Hand;
 use super::land;
-#[cfg(feature = "native")]
-use super::parts;
 use crate::app::App;
 use crate::app::environment::level_sky::Built;
 use crate::app::environment::{self as env, CycleKind, PERIOD_MAX};
-#[cfg(feature = "native")]
 use crate::app::level_tab::LevelTab;
 use crate::app::world_tool::WorldTool;
 #[cfg(feature = "native")]
@@ -39,11 +41,8 @@ use dials::Dials;
 const SCRIPTED: &str = "The level's script moves its sun";
 /// What the older list has that the browser cannot.
 #[cfg(not(feature = "native"))]
-const NOT_HERE: &str = "Not in the browser: the cloud layer, the planet and the light settings of a running game";
+const NOT_HERE: &str = "Not in the browser: the sun, the clouds and the planet a level was made with, its air and its night";
 const TIME_W: f32 = 72.0;
-/// The older list's height, in its band.
-#[cfg(feature = "native")]
-const OLDER: f32 = 640.0;
 /// How many places of the day its line has.
 const PLACES: usize = 96;
 
@@ -63,7 +62,7 @@ fn held(app: &App) -> Option<&'static str> {
 }
 
 /// The bands of the pane, by their place in [`Sky::open`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Part {
     Skies,
     Day,
@@ -74,13 +73,33 @@ enum Part {
     Weather,
     Wind,
     Light,
-    /// The older list, on a level with a sky of its own.
-    Running,
-    /// The same on one with none, where it is all there is.
-    Older,
+    /// The ring, the planet and the moon of a level with no sky of its own,
+    /// then its clouds and what it stands on.
+    Bodies,
+    Clouds,
+    World,
+    /// The renderer's own, over any sky.
+    Air,
+    Night,
+    Eye,
 }
 
-const PARTS: usize = Part::Older as usize + 1;
+const PARTS: usize = Part::Eye as usize + 1;
+
+impl Part {
+    /// The band that has section `id` of `app::env_tab`, on a level with a
+    /// sky of its own (`own`) or with none.
+    fn of(id: &str, own: bool) -> Part {
+        match (id, own) {
+            ("sun", _) => Part::Sun,
+            ("clouds", true) => Part::Layers,
+            ("clouds", false) => Part::Clouds,
+            ("world", true) => Part::Day,
+            ("world", false) => Part::World,
+            _ => Part::Skies,
+        }
+    }
+}
 
 pub(super) struct Sky {
     open: [bool; PARTS],
@@ -89,27 +108,59 @@ pub(super) struct Sky {
     fog: Option<String>,
     /// Why the last change was not made.
     refused: Option<String>,
+    /// The band that was asked for: it opens, and comes into view.
+    want: Option<Part>,
+    /// Something of the window was held down in the last frame.
+    held: bool,
+    #[cfg(feature = "native")]
+    own: own::Own,
+    #[cfg(feature = "native")]
+    air: game::Air,
 }
 
 impl Default for Sky {
     fn default() -> Self {
         let mut open = [true; PARTS];
-        for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Running] {
+        for part in [Part::Sun, Part::Behind, Part::Weather, Part::Wind, Part::Light, Part::Bodies, Part::Clouds, Part::World, Part::Air, Part::Night, Part::Eye] {
             open[part as usize] = false;
         }
-        Self { open, skies: Default::default(), layer: None, fog: None, refused: None }
+        Self {
+            open,
+            skies: Default::default(),
+            layer: None,
+            fog: None,
+            refused: None,
+            want: None,
+            held: false,
+            #[cfg(feature = "native")]
+            own: Default::default(),
+            #[cfg(feature = "native")]
+            air: Default::default(),
+        }
     }
 }
 
 impl Sky {
     fn band(&mut self, ui: &Ui, part: Part, id: &str, words: &str, note: &str) -> bool {
         let open = &mut self.open[part as usize];
+        if self.want.take_if(|want| *want == part).is_some() {
+            *open = true;
+            ui.set_scroll_here_y(0.0);
+        }
         form::band(ui, id, words, note, open);
         *open
     }
 
     fn told(&mut self, done: Result<(), String>) {
         self.refused = done.err();
+    }
+
+    /// What a band answers each frame, changed or not: a refusal stands until
+    /// the next press.
+    fn heard(&mut self, done: Result<(), String>) {
+        if done.is_err() {
+            self.told(done);
+        }
     }
 
     fn edit(&mut self, cx: &mut Cx<'_, '_>, ops: &[Op]) {
@@ -121,6 +172,19 @@ impl Sky {
 
     fn draw(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
+        // What is set over the level is read from its file the first time.
+        let _ = env::ensure(cx.app);
+        let held = ui.is_any_item_active();
+        if held && !self.held {
+            self.refused = None;
+        }
+        self.held = held;
+        #[cfg(feature = "native")]
+        self.own.settle(held);
+        let has = cx.app.level_sky().is_some();
+        if let Some(id) = cx.app.env_tab.take(LevelTab::Environment) {
+            self.want = Some(Part::of(id, has));
+        }
         if let Some(why) = cx.app.level_sky_problem().map(str::to_owned) {
             land::say(ui, Level::Error, &why);
         }
@@ -143,19 +207,95 @@ impl Sky {
             let keys = dials.as_ref().map_or_else(Vec::new, Dials::keys);
             self.day(cx, sky.as_ref().map(|sky| sky.day), now, runs, &keys);
         }
-        if let Some(dials) = &dials {
-            self.parts(cx, dials);
+        match &dials {
+            Some(dials) => self.parts(cx, dials),
+            #[cfg(feature = "native")]
+            None => self.made_with(cx),
+            #[cfg(not(feature = "native"))]
+            None => land::say(ui, Level::Info, NOT_HERE),
         }
         #[cfg(feature = "native")]
-        {
-            let (part, words) = if sky.is_some() { (Part::Running, "On a running game") } else { (Part::Older, "The level's own") };
-            if self.band(ui, part, "sky-older", words, "") {
-                let w = ui.content_region_avail()[0];
-                parts::old(ui, "##old-environment", [w, OLDER], || cx.studio.level_tool_body(ui, cx.app, cx.gpu, LevelTab::Environment, cx.actions));
+        self.any_sky(cx);
+        self.keep(cx);
+    }
+
+    /// The parts of the sky a level was made with, while it has none of its
+    /// own.
+    #[cfg(feature = "native")]
+    fn made_with(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if self.band(ui, Part::Sun, "sky-sun", "Sun", own::sun_note(cx.app)) {
+            let done = own::sun(cx);
+            self.heard(done);
+        }
+        if self.band(ui, Part::Bodies, "sky-far", "Ring, planet and moon", "") {
+            let done = own::bodies(cx);
+            self.heard(done);
+        }
+        if self.band(ui, Part::Clouds, "sky-clouds", "Clouds", "") {
+            let done = self.own.clouds(cx);
+            self.heard(done);
+        }
+        if self.band(ui, Part::World, "sky-world", "What it stands on", "") {
+            let done = self.own.world(cx);
+            self.heard(done);
+        }
+    }
+
+    /// What the renderer adds to any sky.
+    #[cfg(feature = "native")]
+    fn any_sky(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if self.band(ui, Part::Air, "sky-air", "The air", "") {
+            let done = self.air.draw(cx);
+            self.heard(done);
+        }
+        if self.band(ui, Part::Night, "sky-night", "Night", "") {
+            let done = game::the_night(cx);
+            self.heard(done);
+        }
+        if self.band(ui, Part::Eye, "sky-eye", "Getting used to the light", "") {
+            let done = game::the_eye(cx);
+            self.heard(done);
+        }
+    }
+
+    /// Under it all: what is not saved, and the way back to the light the
+    /// game has.
+    fn keep(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if let Some(said) = cx.app.pairing.environment.said.clone() {
+            land::say(ui, Level::Info, &said);
+        }
+        if let Some(note) = cx.app.pairing.engine.note.clone() {
+            land::say(ui, Level::Warning, &note);
+        }
+        if cx.app.pairing.environment.any_unsaved() {
+            land::say(ui, Level::Info, "The day and the light of this level are not saved");
+            let (mut save, mut back) = (false, false);
+            land::acts(ui, |w| {
+                let half = land::half(w);
+                save = Button::new("sky-save", "Save", "Keeps the day, the night, the clouds and the rest for this level").tone(Tone::Primary).width(half).show(ui);
+                ui.same_line_with_spacing(0.0, space::WORD);
+                back = Button::new("sky-revert", "Put back", "All of it as it was last saved").width(half).show(ui);
+            });
+            if save {
+                let done = env::save_all(cx.app).map(|files| cx.app.info(format!("Saved {}", files.join(", "))));
+                self.told(done);
+            }
+            if back {
+                let done = env::revert_all(cx.app);
+                self.told(done);
             }
         }
-        #[cfg(not(feature = "native"))]
-        land::say(ui, Level::Info, NOT_HERE);
+        if env::overridden(cx.app) {
+            let does = "Every number of the day, the night, the air and the lighting that was changed goes back. What is saved stays saved";
+            let mut reset = false;
+            land::acts(ui, |w| reset = Button::new("sky-to-game", "As the game has it", does).width(w).show(ui));
+            if reset {
+                env::reset_to_game(cx.app);
+            }
+        }
     }
 
     fn skies(&mut self, cx: &mut Cx<'_, '_>, sky: Option<&Doc>) {
@@ -495,7 +635,13 @@ mod tests {
         for part in [Part::Skies, Part::Day, Part::Layers, Part::Fog] {
             assert!(sky.open[part as usize]);
         }
-        assert!(!sky.open[Part::Running as usize]);
+        assert!(!sky.open[Part::Air as usize]);
+    }
+
+    #[test]
+    fn a_section_that_is_asked_for_is_a_band_of_either_sky() {
+        assert_eq!(["sun", "sky", "clouds", "world"].map(|id| Part::of(id, true)), [Part::Sun, Part::Skies, Part::Layers, Part::Day]);
+        assert_eq!(["sun", "sky", "clouds", "world"].map(|id| Part::of(id, false)), [Part::Sun, Part::Skies, Part::Clouds, Part::World]);
     }
 
     #[test]
