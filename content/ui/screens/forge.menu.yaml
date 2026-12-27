@@ -13,6 +13,12 @@ states:
     focus: 0
   limits:
     focus: 0
+links:
+  settings: { text: "Tool settings...", open: forge.settings }
+  controls: { text: "Controls", open: forge.controls }
+  variants: { text: "Map variants...", open: forge.variants }
+  waves: { text: "Waves...", open: forge.waves }
+  enemy-types: { text: "Enemy types...", open: forge.enemy-types }
 widgets:
   title:
     component: title

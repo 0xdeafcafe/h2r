@@ -632,7 +632,7 @@ pub fn files_hover(on: bool) {
 }
 
 /// The whole-window outline while files from the Finder are over it.
-pub(crate) fn files_overlay(ui: &Ui) {
+pub(crate) fn files_overlay(ui: &Ui, assistant: bool) {
     if !with(|s| s.files) {
         return;
     }
@@ -644,7 +644,10 @@ pub(crate) fn files_overlay(ui: &Ui) {
         .rounding(theme::CONTAINER_R)
         .thickness(3.0)
         .build();
-    let text = "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open";
+    let text = match assistant {
+        true => "Drop to send it along with your message",
+        false => "Drop to import: .wav, .png, a model .yaml, or a map, disc image or folder to open",
+    };
     let w = ui.calc_text_size(text)[0];
     let at = [(size[0] - w) / 2.0, size[1] - 48.0];
     list.add_rect([at[0] - 10.0, at[1] - 6.0], [at[0] + w + 10.0, at[1] + 24.0], theme::CHROME)

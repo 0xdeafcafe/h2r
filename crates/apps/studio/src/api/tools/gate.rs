@@ -1,7 +1,7 @@
 //! What an assistant may not do by itself (docs/apps/studio/agent-api/studio-tools.md,
 //! "The owner's gates"): verdicts, publishing, paid making, saving over a
 //! file and deleting. Studio checks every call an assistant makes, however
-//! it comes: through a tool, through the Chat's socket, or from inside
+//! it comes: through a tool, through the assistant's socket, or from inside
 //! another method (`command.run`). No param gets past it, and the answer
 //! says which button is the owner's.
 

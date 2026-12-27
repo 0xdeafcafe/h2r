@@ -317,6 +317,8 @@ fn screen_doc(name: &str, states: &[(String, ScreenSpec)], design: &mut Design) 
         props: IndexMap::new(),
         cards: None,
         floating: None,
+        // No spec says them: they are the file's alone.
+        links: super::baked(name).map(|d| d.links.clone()).unwrap_or_default(),
     };
     for (n, s) in states {
         doc.states.insert(

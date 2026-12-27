@@ -50,7 +50,7 @@ pub(super) fn say_words(say: Say) -> &'static str {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
     let (ui, room) = (cx.ui, cx.room);
     let top = ui.cursor_screen_pos()[1];
-    let right = 2.0 * size::TOOL + bar::NEXT;
+    let right = 3.0 * size::TOOL + 2.0 * bar::NEXT;
     bar::pane_bar(ui, "menus-preview", room[0], right, |end, _| match end {
         bar::End::Left => {
             sizes(cx);
@@ -60,6 +60,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
             words(cx);
         }
         bar::End::Right => {
+            super::walk::button(cx, front);
+            bar::next(ui);
             let safe = cx.app.menus.safe;
             let does = "Marks how much of a menu every television shows, and where a HUD is held";
             if Tool::new("menus-safe", Icon::Marquee, "Safe area", does).key(Bound::Own("G")).switch(safe).show(ui) {
@@ -206,6 +208,10 @@ pub(super) fn keys(ui: &Ui, cx: &mut Cx<'_, '_>) {
         if hit(key) {
             cx.actions.push(Action::Menus(MenusAction::Players(n as u8 + 1)));
         }
+    }
+    if hit(Key::P) {
+        let on = cx.app.menus.walk.on;
+        cx.actions.push(Action::Menus(MenusAction::Play(!on)));
     }
     let (safe, ids, every) = (cx.app.menus.safe, cx.app.menus.ids, cx.app.shapes.on);
     for (key, act) in [(Key::G, MenusAction::Safe(!safe)), (Key::I, MenusAction::Ids(!ids)), (Key::A, MenusAction::AllSizes(!every))] {

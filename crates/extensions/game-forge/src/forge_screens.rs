@@ -26,6 +26,7 @@
 
 pub mod blockout;
 pub mod games;
+pub mod links;
 pub mod map_limits;
 pub mod object_menu;
 pub mod menu;

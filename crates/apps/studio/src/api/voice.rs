@@ -21,7 +21,7 @@ pub struct Voice;
 
 const SAY: MethodDef = def(
     m::VOICE_SAY,
-    "Say a line in an announcer voice (Fish Audio; default voice 86126c4c4dad4911979556b4569802cd) and make it a clip: the same text, voice and settings reuse the earlier file and never call the service again (`fresh` asks again); the silence at both ends is trimmed; the line is measured against the open map's retail announcer lines (`sound.measure`'s reference; our announcer clips, then -14.5 LUFS, without a map) and brought to their median loudness with one gain, its sample peak held under -1 dBFS; it is saved as 44.1 kHz mono 16-bit PCM WAV, the format of content/announcer/*.wav, under <data root>/announcer, never in the checkout; and it plays through the Sound tool's output unless `play` is false. With `clip` (a medal or cue id such as superbounce) it is saved as clips/<clip>.wav and the reply says how to add it. The key is read from the macOS Keychain (service fish-audio) only when the service is called; without it the error is REFUSED with the setup command",
+    "Say a line in an announcer voice (Fish Audio; default voice 86126c4c4dad4911979556b4569802cd) and make it a clip: the same text, voice and settings reuse the earlier file and never call the service again (`fresh` asks again); the silence at both ends is trimmed; the line is measured against the open map's retail announcer lines (`sound.measure`'s reference; our announcer clips, then -14.5 LUFS, without a map) and brought to their median loudness with one gain, its sample peak held under -1 dBFS; it is saved as 44.1 kHz mono 16-bit PCM WAV, the format of content/announcer/*.wav, under <data root>/announcer, never in the checkout; and it plays through the Sound tool's output unless `play` is false. With `clip` (a medal or cue id such as superbounce) it is saved as clips/<clip>.wav and the reply says how to add it. The key is read from the Keychain (service fish-audio) only when the service is called; without it the error is REFUSED with the setup command",
     r#"{"text":"string (at most 500 characters)","voice?":"string (a Fish Audio model id)","model?":"string (a Fish Audio TTS model, default the service's)","speed?":"number (0.5 to 2, default 1)","out?":"string (a .wav path; relative to <data root>/announcer)","clip?":"string (lowercase letters, digits and -)","play?":"boolean (default true)","target_lufs?":"number (-60 to 0; default the retail announcer's median)","fresh?":"boolean"}"#,
     r#"{"text":"string","voice":"string","cached":"boolean","key":"string","file":"string","raw":"string","levels":"{peak_dbfs,rms_dbfs,lufs,max_momentary_lufs,duration_ms,clipped,frames,rate,channels}","raw_levels":"levels","trimmed_ms":"{head,tail}","gain_db":"number","limited":"boolean","target":"{lufs,from:given|retail|our clips|fallback,lines,why?,lufs_spread:{p10,p50,p90,max}|null,peak_dbfs_spread:{p10,p50,p90,max}|null}","verdict":"{level:loud|quiet|ok|no_reference,over_p90_db,peak_over_p90_db,text}","playback":"{playing,output?,duration_ms?,why?}","ready?":"{clip,repo_path,clips_entry,exists,commit}"}"#,
     r#"{"text":"Superbounce","play":false}"#,
@@ -54,7 +54,7 @@ pub(super) fn voice_error(e: VoiceError) -> RpcError {
         r.data = Some(json!({
             "step": "add_key",
             "service": key::SERVICE,
-            "command": key::ADD_COMMAND,
+            "command": key::add_command(),
         }));
     }
     r

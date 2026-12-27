@@ -331,6 +331,32 @@ impl App {
         self.map_step_of(Stack::Tags, serial, undo)
     }
 
+    /// Whether step `serial` of the open map can be taken back now: any of
+    /// a tag's, else the map's newest.
+    #[cfg(feature = "native")]
+    pub(crate) fn can_take_back(&self, serial: u64) -> bool {
+        self.tags.has_step(serial, true) || self.map_newest() == Some(serial)
+    }
+
+    /// Takes step `serial` back, as Undo does it.
+    #[cfg(feature = "native")]
+    pub(crate) fn take_back(&mut self, serial: u64) -> Result<(), String> {
+        if !self.can_take_back(serial) {
+            return Err("Later changes sit on top of it: undo those first".to_owned());
+        }
+        // The newest goes with what was done together with it.
+        if self.map_newest() == Some(serial) {
+            self.map_step(true);
+        } else {
+            self.map_tags_step(serial, true);
+        }
+        match self.can_take_back(serial) {
+            // The log says why.
+            true => Err(self.log().last().map_or_else(|| "It could not be undone".to_owned(), |l| l.status.text().to_owned())),
+            false => Ok(()),
+        }
+    }
+
     fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {

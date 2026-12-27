@@ -269,7 +269,7 @@ pub struct AnimatedView {
     rows: usize,
 }
 
-fn row_index(id: &str) -> Option<usize> {
+pub(crate) fn row_index(id: &str) -> Option<usize> {
     id.strip_prefix("row.")?.split('.').next()?.parse().ok()
 }
 
@@ -310,6 +310,25 @@ impl AnimatedView {
             modal,
             rows: count,
         }
+    }
+
+    /// How much shows of each part that moves on its own, at every tick of
+    /// `way`: `pane`, then `row.N` and, of the one picked, `row.N.lit`.
+    pub fn sampled(&self, way: Transition) -> Vec<(String, Vec<u8>)> {
+        let first = self.view.widgets.iter().filter_map(|w| row_index(&w.id)).min().unwrap_or(0);
+        let mut parts: Vec<(String, Part)> = vec![("pane".to_owned(), Part::Pane)];
+        for rest in &self.rest {
+            let part = match rest.part {
+                Part::Pane => continue,
+                Part::Row(slot) => (format!("row.{}", first + slot), rest.part),
+                Part::Selection(slot) => (format!("row.{}.lit", first + slot), rest.part),
+            };
+            if parts.iter().all(|(name, _)| *name != part.0) {
+                parts.push(part);
+            }
+        }
+        let frames: Vec<Frame> = (0..=way.ticks()).map(|tick| Frame::new(self.style, self.modal, self.rows, way.phase(tick))).collect();
+        parts.into_iter().map(|(name, part)| (name, frames.iter().map(|f| f.pose(part).alpha).collect())).collect()
     }
 
     /// Sample `phase` and return the same view with its new pose.

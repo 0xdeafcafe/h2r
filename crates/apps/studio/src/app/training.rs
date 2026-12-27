@@ -26,12 +26,14 @@ use super::{Action, App};
 
 pub mod models;
 pub mod play;
+pub(crate) mod reel;
 mod sim;
 #[cfg(test)]
 pub(crate) mod tests;
 pub mod watch;
 
 pub use models::Model;
+pub use reel::Reel;
 pub use watch::Watching;
 
 /// How often the folders of the rounds under way are looked at.
@@ -225,6 +227,10 @@ pub struct Training {
     /// The step that is looked at; the last when none is.
     pub step: Option<u32>,
     pub watching: Option<Watching>,
+    /// Its film, when it left one or is leaving one.
+    pub(crate) reel: Option<Reel>,
+    /// What answers for a match that is still played.
+    pub(crate) line: Option<crate::play::apart::Line>,
     /// Bumped when what is drawn of the watched round changes.
     pub watch_rev: u64,
     runs: Vec<Kept>,

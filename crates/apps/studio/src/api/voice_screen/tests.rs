@@ -143,7 +143,7 @@ fn the_steps_go_from_finding_the_lines_to_saying_one() {
     let s = call(&mut api, &mut app, m::VOICE_STATE, json!({"voice": "cortana"}));
     assert_eq!(s["setup"]["ready"], true);
     assert_eq!(s["setup"]["why"], Value::Null);
-    assert_eq!(s["setup"]["made_by"], "This Mac");
+    assert_eq!(s["setup"]["made_by"], host_shell::words::fixed("This Mac"));
     assert_eq!(s["setup"]["kept"]["lines"], 5);
 }
 
@@ -363,7 +363,7 @@ fn a_kept_line_has_its_kind_its_lips_its_subtitle_and_the_mark_of_who_made_it() 
     let line = rec["lines"].as_array().unwrap().iter().find(|l| l["tag"] == tag.as_str()).unwrap();
     assert_eq!(line["subtitle"], "Hold it.");
     assert_eq!(line["text"], "Hold on, Chief.");
-    assert_eq!(line["made"], json!({"by": "This Mac", "voice": "cortana"}));
+    assert_eq!(line["made"], json!({"by": "This Mac", "voice": "cortana"}), "a package has one word for it on every system");
 
     // In place of a line of the game: its tag, and its own kind.
     // Its words are not shown, so the build is given none.

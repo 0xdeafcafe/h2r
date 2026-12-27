@@ -148,6 +148,7 @@ pub mod map_cards {
 }
 pub mod map_tags;
 mod map_undo;
+pub(crate) mod together;
 pub mod material;
 pub(crate) mod mesh_model;
 pub mod mesh_tool;
@@ -278,6 +279,8 @@ pub mod terrain;
 pub mod texture_editor;
 pub mod textures;
 /// The game's menus and ours, its HUDs and those packages draw.
+#[cfg(feature = "web-screens")]
+pub mod glyph_set;
 #[cfg(feature = "web-screens")]
 pub mod hud;
 #[cfg(feature = "web-screens")]
@@ -753,6 +756,8 @@ pub struct App {
     /// What the visitor is told of a long job while they look at something
     /// else.
     pub notices: notices::Notices,
+    /// Edits that were made together and are one step (`app::together`).
+    pub(crate) together: together::Groups,
     /// The time of day that could not be kept, so it is not tried each frame.
     unkept: Option<environment::EnvDoc>,
     /// The packages of the page's files, read when they change.
@@ -827,6 +832,7 @@ impl App {
             pictures: Default::default(),
             every_map: Default::default(),
             notices: Default::default(),
+            together: Default::default(),
             unkept: None,
             package_sets: Default::default(),
             edit_target_seen: Default::default(),

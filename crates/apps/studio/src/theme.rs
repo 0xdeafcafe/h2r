@@ -5858,7 +5858,7 @@ mod tests {
                 {
                     let _popup = popup_style(ui);
                 }
-                crate::ui::controls::ghost(ui, "New chat", "t-ghost-control");
+                crate::ui::controls::ghost(ui, "New window", "t-ghost-control");
                 crate::ui::controls::strip_rule(ui);
                 crate::ui::controls::tab(ui, "ascension", "t-crumb-a", false);
                 crate::ui::controls::crumb_separator(ui);

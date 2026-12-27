@@ -57,6 +57,7 @@ pub mod navigation;
 #[cfg(test)]
 mod navigation_tests;
 pub mod placed;
+pub mod replaced;
 pub mod shared;
 pub mod sky;
 pub mod template;

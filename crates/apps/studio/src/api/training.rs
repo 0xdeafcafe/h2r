@@ -307,6 +307,13 @@ pub(super) fn watching(app: &App, whole: bool) -> Value {
     }
     if whole {
         out["open"] = json!(app.training_round().is_some());
+        out["live"] = json!(w.live);
+        out["film"] = json!(app.training.reel.as_ref().map(|r| r.json()));
+        out["drawn"] = json!(app.pairing.level_view.run_count());
+        out["game"] = json!(app.training.line.as_ref().map(|line| {
+            let said = line.said();
+            json!({"tick": said.tick, "speed": said.speed, "pace": said.pace, "refused": said.refused})
+        }));
     }
     if whole && w.run.is_some() {
         let at = |player: u8| w.now().find(|(t, ..)| t.player == player).map(|(_, at, _)| at);
@@ -346,6 +353,9 @@ pub(super) fn work_watched(app: &mut App, p: &P<'_>) -> Reply {
     ops.extend(p.opt_f32("speed")?.map(Op::Speed));
     if p.has("play") {
         ops.push(Op::Play(p.bool("play")?));
+    }
+    if p.bool("newest")? {
+        ops.push(Op::Newest);
     }
     if p.bool("close")? {
         ops.push(Op::Close);

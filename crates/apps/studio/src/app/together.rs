@@ -79,7 +79,7 @@ impl App {
 
     /// Takes back every edit since `trial`. Undo and Redo have what they had.
     pub(crate) fn take_back_edits(&mut self, trial: Trial) -> Result<(), String> {
-        self.tags_of_mut(trial.of).take_back(trial.tags);
+        self.tags_of_mut(trial.of).take_back_tried(trial.tags);
         if trial.of == super::tag_run::TagsOf::Open {
             self.push_tag_patches();
         }

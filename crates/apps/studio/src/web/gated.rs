@@ -28,6 +28,11 @@ pub const GATED: &[Gated] = &[
         instead: "the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest",
     },
     Gated {
+        name: "The assistant",
+        why: "a page cannot start the Claude or Codex on your computer, and has no safe place for a key",
+        instead: "h2studio has it, with your own Claude or Codex",
+    },
+    Gated {
         name: "A picture made from words, and a painted one as the game draws it",
         why: "a page cannot start the program that makes pictures, and the game's drawing there has the disc's pictures alone",
         instead: "the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it",
@@ -144,7 +149,7 @@ pub const GATED: &[Gated] = &[
     },
     Gated {
         name: "The browser's own keys",
-        why: "the browser may keep Ctrl or Cmd W, T, N and Tab for its own tabs",
+        why: "the browser may keep the keys that open, close and change its own tabs",
         instead: "a tab's cross closes it, and the middle button does too",
     },
     Gated {

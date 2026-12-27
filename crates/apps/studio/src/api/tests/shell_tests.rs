@@ -581,7 +581,7 @@ fn shell_dialogs_open_and_close_each_dialog() {
         assert_eq!(closed["open"], false, "{id}");
         assert!(!app.dialog_open(id), "{id}");
     }
-    let preset = json!({"id":"command-bar","fields":{"query":"#warthog","mode":"all"}});
+    let preset = json!({"id":"command-bar","fields":{"query":"#warthog"}});
     let shown = call(&mut api, &mut app, m::SHELL_DIALOG, preset);
     assert_eq!(shown["open"], true);
     assert_eq!(app.dialogs.command_query.as_deref(), Some("#warthog"));
@@ -914,7 +914,7 @@ fn shell_capture_opens_a_menu_in_the_capture_only() {
         let invalid = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu": menu}));
         assert_eq!(code_of(invalid), code::INVALID_PARAMS, "{menu}");
     }
-    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"file","chat":100}));
+    let mixed = api.call(&mut app, m::SHELL_CAPTURE, json!({"menu":"file","components":"compact"}));
     assert_eq!(code_of(mixed), code::INVALID_PARAMS);
     for name in ["file", "Level", "tools", "help", "closed"] {
         let mut args = json!({"size":[900,640],"out":t.path("menu.png")});
@@ -941,7 +941,7 @@ fn shell_capture_draws_the_native_component_catalogue_without_touching_a_documen
     for args in [
         json!({"components":"invalid"}),
         json!({"components":"compact","menu":"rules"}),
-        json!({"components":"comfortable","chat":100}),
+        json!({"components":"comfortable","menu":"file"}),
     ] {
         assert_eq!(code_of(api.call(&mut app, m::SHELL_CAPTURE, args)), code::INVALID_PARAMS);
     }
@@ -1063,13 +1063,12 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
     assert_eq!(unknown.code, code::INVALID_PARAMS);
 }
 
-/// `shell.command` is the bar's Enter (docs/apps/studio/studio-chat.md,
-/// "One bar"): a row that names the text runs and says which; anything
-/// else goes to the Chat's session, named first when there is none, and
-/// opens the Chat. The Chat's own socket may not use it.
+/// `shell.command` is the bar's Enter (docs/apps/studio/assistant.md,
+/// "The command pane"): a row that names the text runs and says which;
+/// anything else is asked of the assistant, in a new conversation when none
+/// is shown, and its panel opens. The assistant's own tools may not use it.
 #[test]
-fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
-    use crate::app::chat_session::{ChatLink, SendState};
+fn shell_command_runs_a_match_and_asks_the_assistant_anything_else() {
     let dir = Temp::new("shell-command");
     let mut app = app(&dir);
     let mut api = Api::new();
@@ -1079,38 +1078,36 @@ fn shell_command_runs_a_match_and_sends_anything_else_to_the_agent() {
     assert!(ran["ran"].as_str().is_some_and(|id| !id.is_empty()), "{ran}");
     assert_eq!(ran["result"]["panel"], "outliner");
     assert_eq!(app.level_tab(), Some(crate::app::level_tab::LevelTab::Outliner));
-    assert!(!app.has_chat_messages(), "a match sends nothing");
+    assert!(app.assistant.shown.is_none(), "a match sends nothing");
 
-    // Anything else is the agent's: a new session, named in the answer.
-    assert_eq!(app.chat_session(), None);
+    // Anything else is the assistant's: a new conversation, named in the answer.
     let text = "Make the grunts in this level more aggressive";
+    let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": text})).unwrap_err();
+    assert!(e.message.contains("no claude"), "with nobody to answer it says so: {}", e.message);
+    let asked = crate::assistant::tests::Fakes::install(&mut app);
+    app.assistant.shown = None;
     let sent = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": text}));
-    let session = sent["sent"]["session"].as_str().unwrap().to_owned();
-    assert!(crate::app::chat_session::is_uuid(&session), "{sent}");
-    assert_eq!(sent["sent"]["short"], crate::app::chat_session::short_id(&session));
-    assert_eq!((sent["sent"]["new"].clone(), sent["sent"]["queued"].clone()), (json!(true), json!(1)));
-    assert_eq!(sent["sent"]["panel"], "agent");
+    let id = sent["sent"]["conversation"].as_str().unwrap().to_owned();
+    assert_eq!((sent["sent"]["new"].clone(), sent["sent"]["queued"].clone()), (json!(true), json!(0)));
     assert!(sent.get("ran").is_none());
-    assert_eq!(app.chat_session(), Some(session.as_str()));
-    assert_eq!(app.command_panel.as_deref(), Some("chat"), "the Chat opens");
-    let last = app.chat_sent.clone().unwrap();
-    assert_eq!((last.text.as_str(), last.state), (text, SendState::Queued));
-    // The next goes to the same session, after the first.
+    assert_eq!(app.assistant.shown.as_ref(), Some(&id));
+    assert!(app.frame.assistant.front, "its panel opens");
+    assert!(asked.sent()[0].starts_with(text));
+    // The next goes to the same one, after the first.
     let again = call(&mut api, &mut app, m::SHELL_COMMAND, json!({"text": "and give them plasma pistols"}));
-    assert_eq!((again["sent"]["session"].as_str(), again["sent"]["new"].clone()), (Some(session.as_str()), json!(false)));
-    assert_eq!(again["sent"]["queued"], 2);
-    assert_eq!(app.next_chat_message().as_deref(), Some(text));
+    assert_eq!((again["sent"]["conversation"].as_str(), again["sent"]["new"].clone()), (Some(id.as_str()), json!(false)));
+    assert_eq!(again["sent"]["queued"], 1);
 
-    // Nothing to route, or an agent waiting on the owner, is refused.
+    // Nothing to route, or a question that waits for the owner, is refused.
     assert_eq!(code_of(api.call(&mut app, m::SHELL_COMMAND, json!({"text": "  "}))), code::INVALID_PARAMS);
-    app.chat_link = ChatLink::NeedsYou;
+    app.assistant_ask(&id, "Bash", json!({"command": "ls"}), None).unwrap();
     let e = api.call(&mut app, m::SHELL_COMMAND, json!({"text": "carry on"})).unwrap_err();
     assert_eq!(e.code, code::REFUSED);
     assert_eq!(e.data.unwrap()["why"], "needs_you");
 
-    // The Chat's socket: the owner's bar would send to itself.
+    // The assistant's tools: the owner's bar would send to itself.
     let e = crate::api::scope::chat_call_refusal(&agent_proto::Request::new(1, m::SHELL_COMMAND, json!({"text": text})))
-        .expect("refused for the Chat");
+        .expect("refused for the assistant");
     assert_eq!(e.code, code::REFUSED);
     assert_eq!(e.data.unwrap()["why"], "owner_bar");
     // And the bar never lists itself as a method row.

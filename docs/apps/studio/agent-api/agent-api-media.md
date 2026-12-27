@@ -162,7 +162,7 @@ there is stored in LFS.
 **The source.** `imagegen::ImageSource` makes the picture.
 Studio uses Codex unless `H2_IMAGEGEN` names another source
 (`imagegen::source_named`). OpenAI runs only when `H2_IMAGEGEN=openai`
-or a `concept.*` call passes `source: "openai"`; a key in the Keychain never picks it.
+or a `concept.*` call passes `source: "openai"`; a key the system keeps never picks it.
 Codex signed out is refused with `unauthenticated` and a message naming
 `codex login`; nothing falls back to OpenAI. The source, OpenAI model and
 quality are configurable in [switches](../../../runtime/switches.md).
@@ -260,7 +260,7 @@ h2 studio asset.new.keep '{"package":"mine"}'
 | `make.like {bitmap, image?, n?, notes?, game?, cards?}` | Measures the image, cuts the brief, starts `n` candidates with no reference. Answers `{set, source, cite, traits, prompt, jobs}`. |
 | `make.like.result {set?, scale?}` | State, candidates, and once all finished `sheet`: the original beside them at game size. `sheet_state` is `pending`, `ready`, `failed` (with `sheet_error`) or `none`. |
 | `make.like.keep {set, candidate, package, tag}` | Owner's, once `make.like.result` has built the sheet (REFUSED before). `import.bitmap` plus provenance with the cards cited. |
-| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the Chat. |
+| `make.code.ask {name, kind?, pack?, script?, like?, notes?, send?}` | The request for a generator script; `send` puts it in the assistant. |
 | `make.code.params {script}` | The script's `--describe`: output kind and params (sliders). |
 | `make.code.run {script, name?, values?}` | Runs it in the sandbox; answers `{id}`. |
 | `make.code.result {id?}` | State, `output`, `log`, `error` (`sandbox_unavailable`, `no_toolchain`, `failed`, `timeout`, `no_output`, `bad_output`). |
@@ -294,7 +294,7 @@ owner's verdict (`crates/apps/studio/src/api/review.rs`,
 `src/app/review.rs`, `src/ui/review.rs`). The panel's buttons and
 `review.resolve` run the same command (`App::review_resolve`). What
 the owner does is on the guide's page
-[Chat and review](../../../../crates/apps/studio/assets/guide/chat.md).
+[Assistant and review](../../../../crates/apps/studio/assets/guide/assistant.md).
 
 | Method | Params | Answers |
 |---|---|---|
@@ -560,8 +560,8 @@ its name in `data.error`: `ai.no_provider`, `ai.unsupported`,
 ### Text
 
 Studio has no text model provider and keeps no text key. Every text call is the
-[Chat](../studio-chat.md), a Rush session on the user's own sign-in. The script
-editor's Ask AI sends it a message ([Ask AI](../studio-chat.md#ask-ai)); the
+[assistant](../assistant.md), on the owner's own account. The script
+editor's Ask AI sends it a message ([Ask AI](../assistant.md#ask-ai)); the
 `openai` key serves image generation only.
 
 ## Content checks
@@ -704,7 +704,7 @@ back), `target` (`lufs`, `from`: `given`, `retail`, `our clips` or
 `fallback`, and `why` when not retail), `verdict` (as `sound.measure`),
 `playback`, and with `clip` a `ready` object: the checkout path
 `content/announcer/<clip>.wav`, the `CLIPS` entry to add, and whether the clip
-exists. With no key in the Keychain the error is `REFUSED`, its message
+exists. With no key kept the error is `REFUSED`, its message
 says to add the key with the exact command, and its `data` is
 `{step: "add_key", service, command}`. A bad param is `INVALID_PARAMS`
 before the service is asked; the service's errors and a silent line are
@@ -877,7 +877,7 @@ The reply contains `saved`, `failed` and each row's result.
 ### New lines
 
 `voice.newline.*` (`api/voice_newline.rs`, over `app/new_line.rs`) is a new
-line of the [Voice screen](../design/voice.md) as calls, so the Chat can do the whole flow
+line of the [Voice screen](../design/voice.md) as calls, so the assistant can do the whole flow
 (for example, "give Johnson a new line when the player enters zone X"): pick
 the voice, set it up once, write the line, make takes, audition, keep. It
 is one path with the screen ([voice-cloning.md](../voice-cloning.md), "New
@@ -889,8 +889,8 @@ lines"); a draft started by a call shows there and the other way round.
 | `voice.newline.setup {character, train?, min_minutes?, backend?, wait?}` | The one-time setup: dataset from the open disc, the Whisper's text, the local model, the fine-tune (`train` false stops before it). One job at a time; a failed chain starts again from the top. `wait` blocks until it ends. A chain that did work ends with `sample`, a first line said in the new voice; a stopped one gives `reached` |
 | `voice.newline.cancel {character}` | Stops a running setup: the dataset build before its next map, a transcription before its next batch, a fine-tune at once (its sidecar is killed); the shared model's install runs on. The step becomes `cancelled` |
 | `voice.newline.start {tag?, character?, context?, text?}` | A draft. `tag` is the game sound it goes beside; the character defaults to the voice its path maps to |
-| `voice.newline.write {draft, context?, count?}` | Asks the Chat (Studio's Rush session) for variants of the scene `context`. REFUSED without a Chat session. The Chat is sent the character's name, the scene and the tag's path: never a dataset line or audio |
-| `voice.newline.offer {draft, lines}` | The variants (the Chat's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
+| `voice.newline.write {draft, context?, count?}` | Asks the assistant for variants of the scene `context`. REFUSED when nobody answers there. The assistant is sent the character's name, the scene and the tag's path: never a dataset line or audio |
+| `voice.newline.offer {draft, lines}` | The variants (the assistant's answer, or an agent's own): 1 to 12 lines of up to 500 characters; a draft with no text takes the first |
 | `voice.newline.pick {draft, variant? \| text?}` | The variant (1 based) or text to say |
 | `voice.newline.set {draft, character?, context?, text?, like?, speed?, takes?, picked?, name?, replaces?, class?, words?, subtitle?, lips?}` | Changes a draft. How it is said: `like`, a real line whose way of saying it is copied; `speed`, 0.5 to 2; `takes`, 1 to 6. What the kept take becomes: `name`, or `replaces`, the game sound it is heard in place of; `class`; whether its `words` are a subtitle, and `subtitle` when that is not what is said; `lips`, from the `sound` or `shut`. What is left out stays, and an empty string is the draft's own again. Everything is read before anything is changed |
 | `voice.newline.generate {draft, text?, takes?, retake?, backend?, wait?}` | As many takes as the draft asks for, three at first, said one after another away from the window (`wait` runs them, `voice.stop` ends them). With no `like`, each is from another dataset reference at its own pace. The same words again are new takes. REFUSED when the voice has no dataset or nothing here can speak for it; a take that fails fails alone with `why` |
@@ -921,7 +921,7 @@ window shows.
 | `voice.line.play {voice?, kind, id}` | Plays a row of that list |
 | `voice.compare {draft, take, line?}` | Plays a real line and then the take |
 | `voice.made.open {voice, id}` | Puts a made line back as a draft with its take |
-| `voice.made.remove {voice, id}` | Deletes a made line from this Mac. The copy in a package stays |
+| `voice.made.remove {voice, id}` | Deletes a made line from this computer. The copy in a package stays |
 | `voice.cast.set {voice, name?, ends?, folders?, language?}` | What is set about a voice: how the names of its lines end, folders besides, the language it is listened to in. An empty one is the game's own again |
 | `voice.cast.add {name, ends?, folders?, language?}` | A voice of the user's own |
 | `voice.cast.remove {voice}` | Takes it off the list. Its files stay in `dir`. Refused while a step of its set-up runs |

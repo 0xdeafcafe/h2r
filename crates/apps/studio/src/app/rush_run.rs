@@ -1,16 +1,14 @@
-//! The `rush` plumbing the Chat and the Director share: finding `rush`,
+//! The `rush` plumbing the assistant and the Director share: finding `rush`,
 //! its version, the signed-in accounts, running a `rush` command and the
 //! argument lists of the `rush session` commands Studio builds
-//! (docs/apps/studio/studio-chat.md, "Interfaces").
-//!
-//! The Chat never builds [`stop_args`]; the Director stops its own session.
+//! (docs/apps/studio/assistant.md, "Rush").
 
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 
-use super::chat_session::{self, Accounts, Harness, short_id};
+use super::rush_session::{self, Accounts, Harness, short_id};
 use super::rush_bin::{self, Version};
 
 /// One `rush` run.
@@ -43,7 +41,7 @@ pub type Runner = Arc<dyn Fn(&Invocation) -> io::Result<(bool, String)> + Send +
 pub fn system_runner() -> Runner {
     Arc::new(|inv: &Invocation| {
         let mut cmd = std::process::Command::new(&inv.program);
-        for k in chat_session::inherited_agent_env() {
+        for k in rush_session::inherited_agent_env() {
             cmd.env_remove(k);
         }
         cmd.args(&inv.args)
@@ -107,15 +105,6 @@ pub fn accounts(run: &Runner, rush: &Path, env: &[(String, String)]) -> Accounts
         accounts.set(h, signed);
     }
     accounts
-}
-
-/// The Chat's version check: `Ok` when `rush --version` is new enough for
-/// the Chat's view (`--bare`), else the text for the Chat tab.
-pub fn check_version(run: &Runner, rush: &Path, env: &[(String, String)]) -> Result<(), String> {
-    match run(&Invocation::new(rush, vec!["--version".into()], env)) {
-        Ok((ok, out)) => rush_bin::check_output(rush, ok, &out),
-        Err(e) => Err(format!("{}: {e}", rush.display())),
-    }
 }
 
 /// What `rush --version` says: the version, or the text it printed when
@@ -279,7 +268,7 @@ pub fn interrupt_args(id: &str) -> Vec<String> {
         .into()
 }
 
-/// `rush session stop <id>`. The Chat never builds this.
+/// `rush session stop <id>`.
 pub fn stop_args(id: &str) -> Vec<String> {
     ["session", "stop", short_id(id).as_str()]
         .map(str::to_owned)

@@ -23,7 +23,7 @@ pub(in crate::api) fn call(app: &mut App, method: &str, p: &P) -> Reply {
                 (Some(id), None) => NoteEdit::Remove(number(id)),
                 (None, None) => return Err(err(code::INVALID_PARAMS, "give text for a new note, or note to change or remove one")),
             };
-            let done = app.assistant.change_notes(&package, By::Assistant, &[edit]).map_err(|(_, why)| err(code::REFUSED, why))?;
+            let done = app.assistants.change_notes(&package, By::Assistant, &[edit]).map_err(|(_, why)| err(code::REFUSED, why))?;
             Ok(json!({"package": package, "done": row(&done[0]), "notes": rows(app, &package)}))
         }
         _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
@@ -38,7 +38,7 @@ fn number(id: u64) -> u32 {
 /// The notes on `package`, as `context` and `read` have them.
 pub(super) fn rows(app: &App, package: &str) -> Vec<Value> {
     let row = |note: &Note| json!({"id": format!("note:{}", note.id), "by": note.by.word(), "text": note.text});
-    app.assistant.notes(package).iter().map(row).collect()
+    app.assistants.notes(package).iter().map(row).collect()
 }
 
 fn row(done: &Noted) -> Value {
@@ -90,8 +90,8 @@ pub(super) fn change(desk: &mut Desk, edits: &[Value], dry: bool) -> Result<Answ
     let subject = format!("package:{package}");
     let asked = edits.iter().enumerate().map(|(at, edit)| wanted(edit).map_err(|why| (at, why))).collect::<Result<Vec<_>, _>>();
     let done = asked.and_then(|asked| match dry {
-        true => desk.app.assistant.try_notes(&package, By::Assistant, &asked),
-        false => desk.app.assistant.change_notes(&package, By::Assistant, &asked),
+        true => desk.app.assistants.try_notes(&package, By::Assistant, &asked),
+        false => desk.app.assistants.change_notes(&package, By::Assistant, &asked),
     });
     match done {
         Ok(done) => {

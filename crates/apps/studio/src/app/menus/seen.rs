@@ -1,5 +1,5 @@
-//! What is picked, as large as the page has room for: a menu at a moment of
-//! its opening, a HUD or one of a package, in the windows that are picked
+//! What is picked, as large as the page has room for, at the moment the page
+//! is at: a menu, a HUD or one of a package, in the windows that are picked
 //! (docs/apps/studio/design/hud-ui.md, "Screens"). It is a picture alone. Its
 //! pieces are taken hold of in Design, whose sheet is `App::flat_shapes`.
 
@@ -11,7 +11,6 @@ use hud_edit::{HudState, Mode};
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::pieces::{Front, SIZE};
-use crate::app::screen_kit::ui_kit::animation::Phase;
 use crate::app::shapes::{frame_of, modes_of, name_of};
 
 /// A picture to look at, and what is to be marked on it.
@@ -76,19 +75,20 @@ impl App {
         drawn
     }
 
-    /// `front`, which is picked, at `phase` of its opening or closing.
-    /// Nothing while the disc's bytes for it are on their way.
-    pub fn menus_seen(&mut self, front: &Front, phase: Phase) -> Option<Result<Seen, String>> {
+    /// `front`, which is picked, at the moment the page is at. Nothing while
+    /// the disc's bytes for it are on their way.
+    pub fn menus_seen(&mut self, front: &Front) -> Option<Result<Seen, String>> {
         match front {
-            Front::Menu(_) | Front::Ours(_) => self.menus_seen_menu(front, phase),
+            Front::Menu(_) | Front::Ours(_) => self.menus_seen_menu(front),
             Front::Hud(name) => self.menus_seen_hud(front, name),
             Front::Package(name) => self.menus_seen_package(front, name),
             Front::Parts => Some(Err("It has no picture of its own".to_owned())),
         }
     }
 
-    fn menus_seen_menu(&mut self, front: &Front, phase: Phase) -> Option<Result<Seen, String>> {
-        let rev = self.ui_screens.posed(phase).map(|shot| shot.rev);
+    fn menus_seen_menu(&mut self, front: &Front) -> Option<Result<Seen, String>> {
+        let stand = self.menus_stand(front);
+        let rev = self.ui_screens.posed(&stand).map(|shot| shot.rev);
         let Some(rev) = rev else {
             if self.ui_screens.waiting() {
                 return None;
@@ -101,7 +101,7 @@ impl App {
             return Some(kept);
         }
         // The one before stays until this one is whole.
-        let rgba = self.ui_screens.posed(phase)?.canvas.rgba.clone();
+        let rgba = self.ui_screens.posed(&stand)?.canvas.rgba.clone();
         let safe = self.menu_safe();
         let rest = self.ui_screens.shot()?.rev;
         let drawn = if of.windows.iter().all(|w| w.size == SIZE.map(|v| v as u32)) {
@@ -120,7 +120,7 @@ impl App {
     }
 
     fn menus_seen_hud(&mut self, front: &Front, name: &str) -> Option<Result<Seen, String>> {
-        let state = self.hud.state.clone();
+        let state = self.menus_hud_state(front);
         let of = self.menus_of(front, self.menus_hud_rev(name), Some(state.clone()));
         if let Some(kept) = self.menus_kept(&of) {
             return Some(kept);

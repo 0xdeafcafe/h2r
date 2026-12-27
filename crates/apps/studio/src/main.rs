@@ -642,15 +642,15 @@ fn run() -> Result<()> {
                 app.set_agent_socket(Some(socket.clone()));
                 app.incursion_door = Some(l.0.incursion_door());
                 studio::director::live::recover(app.data_root());
-                // The Chat's listener: the whole API but the owner's
-                // verdicts (docs/apps/studio/studio-chat.md, "Scope").
-                let chat = studio::app::chat_session::chat_socket(&socket);
+                // The listener of the assistant's tools: the whole API but the
+                // owner's verdicts (docs/apps/studio/assistant.md, "Scope").
+                let chat = studio::api::server::chat_socket(&socket);
                 match l.0.chat(&chat) {
                     Ok(c) => {
                         app.set_chat_socket(Some(chat));
                         chat_listener = Some(c);
                     }
-                    Err(e) => app.info(format!("the Chat's socket is off: {e}")),
+                    Err(e) => app.info(format!("the assistant's tools are off: {e}")),
                 }
                 // The Director's listener: director.act, director.obs, director.terrain, director.site, director.places and director.templates
                 // only (docs/apps/studio/director.md).
@@ -812,7 +812,7 @@ struct Runner {
         studio::api::server::Listener,
         std::sync::mpsc::Receiver<studio::api::server::Incoming>,
     )>,
-    /// The Chat's listener, beside the agent API's socket on its queue.
+    /// The listener of the assistant's tools, beside the agent API's socket on its queue.
     _chat_listener: Option<studio::api::server::Listener>,
     /// The Director's listener, beside the agent API's socket on its queue.
     _director_listener: Option<studio::api::server::Listener>,

@@ -11,7 +11,7 @@ The viewport draws the open map through the game's renderer (`level-frame`, `nat
 
 Opening a map's scenario in the **Browser** (or picking a map on the grid
 shown while no map is open) opens it, unless the open map has unsaved edits
-(the guard asks). **File > Export map...** asks for the path of a whole
+(the guard asks). **File > Export > Export map for this game...** asks for the path of a whole
 `.map` export, a copy (`Action::ExportMap`): Save keeps its destination.
 The base map stays untouched. **Save** writes the edit target's package
 (tag edits, level geometry, and the placements as a level document,
@@ -404,7 +404,7 @@ Saving never writes the installed files:
 
 - **Save** writes the edit target's package over the pack map (its base,
   by hash), as for a disc map. Its **Packages** tooltip names the pack map.
-- **Export map...** writes the patched `.map` (`save::save_as`) anywhere
+- **Export map for this game...** writes the patched `.map` (`save::save_as`) anywhere
   but the installed content: `App::save_refusal` refuses a path inside
   `T:\$c` on the host, or any installed pack map file (whatever the data
   root). A map that holds something
@@ -444,6 +444,7 @@ the shared controls (`ui/new_map_dialog.rs`):
 | Part | What it is |
 |---|---|
 | **Name (required)** | The field starts empty with **Hill** in faint ink as an example. The line under the starters asks for a name, explains a refusal or shows where the map goes (`maps/<name>/`) |
+| **Replace** | Shown when a map has the name already, with what that one holds and that it is kept ([In place of another map](#in-place-of-another-map)). **Build map** is off until it is on, and reads **Replace and build** then |
 | **Kind** | **Multiplayer** or **Campaign**, with a line of what it makes |
 | **Starter** | one tile for each starter `map.templates` lists, under the same names (**Ground**, picked at first, **Empty**, **Courtyard**, **Weapon range**, **Incursion**), all on one row when the work area has the room, else rows of equal length; the one picked says what it is and what a map made from it holds for the kind picked. The name, the help lines and the tiles share the row's width. On a short window the tiles and their description scroll on their own, so the line under them and the buttons stay in view |
 | **Cancel** and **Build map** | **Build map** is off until the name is a map name and the base map is there, and its tooltip says which |
@@ -458,7 +459,7 @@ sketch, it opens as built and the line says to play it.
 
 The agent API's `map.new` runs the same build
 ([agent-api.md](agent-api/agent-api.md), "New maps"), and
-`shell.dialog {id: "new-map", fields: {name, kind, starter}}` opens the
+`shell.dialog {id: "new-map", fields: {name, kind, starter, replace}}` opens the
 dialog with its fields set ([Dialogs](agent-api/agent-api.md#dialogs)). The build is the
 `starter_map` crate. The window runs it on a thread
 (`app/new_map.rs`) and opens the map when it is done.
@@ -470,6 +471,42 @@ paired game after the write, and any game sees it with its watcher
 ([map-select.md](../../extensions/game/map-select.md#custom-maps)).
 
 The dialog shows the chosen starter's description and what its map holds (spawns, the modes it starts, flags and equipment), so the map's playable state is known before Build; `map.templates` lists the same.
+
+#### In place of another map
+
+A map made under a name that is taken (**Replace** in the dialog, `map.new
+{replace}`, `structure.import {replace}` or `{map, placements: "template"}`)
+starts as if the name were free. The one that was there is moved out of the
+way whole, and **File > Bring back the replaced map** (`map.bring_back`) swaps
+the two.
+
+```text
+<data>/maps/<map>/  lightmaps/<map>-bsp<N>/  light-sets/<map>.json
+drafts/<map>.yaml   the labels on it         what packages have for it alone
+                               │
+                               ▼
+<data>/studio/replaced-maps/<map>/<number>/   the last three of a name
+```
+
+| What | How | Code |
+|---|---|---|
+| The map's package: the level, what is placed in it, scripts, structures and buildings, ground, sky, water, mist, plan, picture | Moved with its folder | `starter_map::replaced` |
+| Baked light, light sets, a draft left by a run that did not end | Moved: they go by the map's name | `replaced::things` |
+| Labels on the map | Moved: they go by its name and its scenario's | `App::rest_aside` |
+| Items and patches of local packages with `maps` of this map alone | Taken out of the package as one change of its journal, and put back as one. Those for other maps too lose the name and get it back | `package_doc::map_share` |
+| Its undo steps, plan drafts, the building in hand's place in it | Dropped | `App::forget_map` |
+| A light bake of it that runs | Stopped | `App::clear_name` |
+
+Undo is no way back here: its steps are the open level's, and go with it.
+What a package has for every map, and the map variants saved from this one,
+stay as they are. When a level of the open source has the same name, the
+packages' items are that level's and stay.
+
+A map that is open with unsaved edits is not replaced: it is kept as it was
+saved, so the edits would be lost. This is asked when the build starts and
+again before it writes. A build that fails leaves the map that was there.
+**Building the block-out**, **the ground** or **a structure** into a map writes
+over its package and keeps the rest; that is not a replacement.
 
 The template is data, not code: `content/new-map/ground.yaml` (and `empty.yaml`, `courtyard.yaml`, `range.yaml` and `incursion.yaml`, below). Its `land` is a ground sheet with the look it wears ([ground.md](ground.md#in-the-built-map)), `sky_preset` the sky the map keeps as its own ([water-and-sky.md](water-and-sky.md)); its `structure` is a block-out document ([blockout.md](blockout.md)); its `pieces` are crates. `multiplayer.starts_with` names the item collections players spawn with, the SMG's as on the retail maps; with no such entry the game arms no one ([scenario-editor.md](../../tools/scenario-edit/scenario-editor.md)).
 

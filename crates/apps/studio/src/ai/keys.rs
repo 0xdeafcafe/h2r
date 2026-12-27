@@ -24,12 +24,9 @@ pub trait KeyStore: Send + Sync {
 
 /// What a missing key says.
 pub fn missing(service: &str) -> AiError {
-    AiError::Unauthenticated(if cfg!(windows) {
-        format!("no key in Windows Credential Manager ({service}): add one with `cmdkey /generic:{service} /user:me /pass`")
-    } else {
-        format!(
-            "no key in the Keychain (service {service}): add one with `security add-generic-password -s {service} -a \"$USER\" -w`"
-        )
+    AiError::Unauthenticated(match host_shell::vault::add_command(service, None) {
+        Ok(command) => format!("no key in {} (service {service}): add one with `{command}`", host_shell::words::secrets()),
+        Err(why) => format!("no key for {service}: {why}"),
     })
 }
 

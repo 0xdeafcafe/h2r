@@ -203,10 +203,10 @@ fn a_note_is_there_the_next_time_and_the_owners_is_left_alone() {
     let t = Temp::new("tools-notes");
     let (mut api, mut app) = (Api::new(), app(&t));
     let package = app.patch_package(None);
-    app.assistant.change_notes(&package, By::Owner, &[NoteEdit::Add("Night, never day".into())]).unwrap();
+    app.assistants.change_notes(&package, By::Owner, &[NoteEdit::Add("Night, never day".into())]).unwrap();
     let edits = json!({"edits": [{"id": "notes", "value": "The red base is called Alpha"}], "dry_run": true});
     good(&mut api, &mut app, "change", edits.clone());
-    assert_eq!(app.assistant.notes(&package).len(), 1);
+    assert_eq!(app.assistants.notes(&package).len(), 1);
     let steps = app.edit_steps(true, 9);
     let said = good(&mut api, &mut app, "change", json!({"edits": edits["edits"]}));
     assert_eq!((&said["data"]["rows"][0]["id"], &said["data"]["rows"][0]["was"]), (&json!("note:2"), &Value::Null));
@@ -229,7 +229,7 @@ fn a_note_is_there_the_next_time_and_the_owners_is_left_alone() {
     let raw = api.call(&mut app, m::NOTES_WRITE, json!({"note": 1}));
     assert_eq!(code_of(raw), code::REFUSED, "nobody is the owner over the socket");
     good(&mut api, &mut app, "change", json!({"edits": [{"id": "note:2", "do": "remove"}]}));
-    assert_eq!(app.assistant.notes(&package).len(), 1);
+    assert_eq!(app.assistants.notes(&package).len(), 1);
 }
 
 #[test]

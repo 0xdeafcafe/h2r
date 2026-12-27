@@ -71,15 +71,15 @@ fn notice(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
 /// How assistants work here.
 #[cfg(feature = "native")]
 fn assistants(ui: &Ui, app: &mut App, open: &mut bool) {
-    use crate::app::assistant::WorksIn;
+    use crate::app::assistants::WorksIn;
     let tip = Tip::new(
         "Work in a copy",
         "An AI edits a copy of your level, not the one you have open. What it made comes to Review as one set, with each field you have changed since, and only your Accept brings it in",
     )
     .note("Off, its edits are made in the open level, unsaved, and Undo takes them back");
     form::section(ui, "settings-assistants", "Assistants", "", open, || {
-        if let Some(on) = switch(ui, "settings-assistant-copy", tip, app.assistant.works_in() == WorksIn::Copy)
-            && let Err(why) = app.assistant.set_works_in(if on { WorksIn::Copy } else { WorksIn::Live })
+        if let Some(on) = switch(ui, "settings-assistant-copy", tip, app.assistants.works_in() == WorksIn::Copy)
+            && let Err(why) = app.assistants.set_works_in(if on { WorksIn::Copy } else { WorksIn::Live })
         {
             app.error(format!("The setting was not kept: {why}"));
         }
@@ -162,11 +162,11 @@ mod tests {
             assert_eq!(app.notices.is_on(Kind::Bake), on);
             assert!(app.notices.is_on(Kind::Build), "the others stay as they were");
         }
-        use crate::app::assistant::WorksIn;
+        use crate::app::assistants::WorksIn;
         for to in [WorksIn::Copy, WorksIn::Live] {
             h.step(&mut app, &Step::Click("##settings-assistant-copy-on".into(), Press::Left)).unwrap();
             frames(&mut h, &mut app);
-            assert_eq!(app.assistant.works_in(), to);
+            assert_eq!(app.assistants.works_in(), to);
         }
         assert_eq!(app.front_page(), Page::Link(LinkPage::Settings));
     }

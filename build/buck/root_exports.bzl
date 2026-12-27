@@ -710,6 +710,7 @@ def root_exports():
             "content/ui/art/vr-controls/right-trigger.png",
             "content/ui/design.yaml",
             "content/ui/icons.yaml",
+            "content/ui/links.yaml",
             "content/ui/package.toml",
             "content/ui/primitives/loading.yaml",
             "content/ui/retail-edits/game_engine_category_listing.yaml",

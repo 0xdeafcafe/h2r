@@ -254,6 +254,7 @@ materials (`Style::of_level`).
 | Call | Gives |
 |---|---|
 | `Library::read(style, structures, settings)` | the style's pieces and modules, or an error for a level of another style |
+| `Library::read_pieces(style, structures, settings)` | the same pieces with no modules, for closing edges with |
 | `Target::of(module, join, at)` | a join of a standing module |
 | `fit(target, module, style, turns, ask)` | every way that module closes it, or a `Refusal` |
 | `fits(target, library, ask)` | the library ranked, the refusals counted, the nearest reason |

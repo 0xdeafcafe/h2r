@@ -333,11 +333,7 @@ pub fn argb4444(p: [u8; 4]) -> u16 {
     a4 << 12 | u16::from(p[0] >> 4) << 8 | u16::from(p[1] >> 4) << 4 | u16::from(p[2] >> 4)
 }
 
-/// RGBA8 from ARGB4444.
-pub fn rgba8(p: u16) -> [u8; 4] {
-    let n = |s: u16| ((p >> s) & 15) as u8 * 17;
-    [n(8), n(4), n(0), n(12)]
-}
+pub use super::glyph_set::rgba8;
 
 /// `text` as the game lays it out in `font` (`font::render`), each glyph in
 /// its own colours.

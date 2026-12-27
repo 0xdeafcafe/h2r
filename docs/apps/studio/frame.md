@@ -35,7 +35,7 @@ The words, one each across the window and the guide:
  |            |                                                 |            |
  | Level Lib  +-------------------------------------------------+ Prop. More |  panes' tabs
  +------------+-------------------------------------------------+------------+
- | Problems 3   Output   Changes   Review   Console   Chat                   |  put away
+ | Problems 3   Output   Changes   Review   Console                          |  put away
  | Ready                         Bake lightmaps 42%   2 errors   No live view|  status
  +---------------------------------------------------------------------------+
 ```
@@ -169,7 +169,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | The product's (macOS only) | About, Hide, Hide Others, Show All, Quit. In the window About is in Help and Quit in File |
 | File | New ▸ (scenario, scenario from mesh, picture, picture like another, picture or sound from code, material, sound, sound or model from a file, effect, tag, block-out materials, material look: [what each is made with](asset-makers.md#what-each-kind-is-made-with-makekinds)), Open ▸ (disc or map, maps folder, package), Games, Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
-| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Fold the panes away (F11), Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
+| View | Back, Forward, Home (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Assistant, Layout ▸ (Fold the panes away (F11), Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
 | Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Skybox (⌥⌘K), Light (L). A tool's row takes it in hand and brings World forward. Then Change colours together (⌥⌘R), Level picture (⌥⌘I), the level's colours and pictures ([colour.md](design/colour.md#change-many)) |
 | Tag | Library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, Physics, Profiler, VR) |
@@ -505,7 +505,7 @@ Round the document of every page there are four places for panes
 |---|---|---|
 | The screen's | what its [`panes`](screens.md#the-trait) lists | to any place |
 | Several screens' | Level, Library, Package ([screens.md](screens.md#panes-several-screens-have)) | to any place |
-| The window's own | Problems, Output, Changes, Review, Console, Chat ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
+| The window's own | Problems, Output, Changes, Review, Console ([The panes at the foot](frame-content.md#the-panes-at-the-foot)) | they stay at the foot of every page, and one closed is closed on all |
 
 Panes of one place share it as tabs at its foot. A place with no open pane
 takes no room, and the document takes it.

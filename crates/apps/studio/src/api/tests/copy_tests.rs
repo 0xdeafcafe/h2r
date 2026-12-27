@@ -5,14 +5,14 @@
 
 use super::tools_tests::{BLASTER, good, tool, weapon};
 use super::*;
-use crate::app::assistant::WorksIn;
+use crate::app::assistants::WorksIn;
 use crate::app::change_sets::{ChangeSet, Entry};
 use crate::app::review::{Kind, State, Target};
 
 /// Has the open level copied, the way the owner's window does it.
 fn copied(api: &mut Api, app: &mut App) -> Value {
     api.window = true;
-    app.assistant.set_works_in(WorksIn::Copy).unwrap();
+    app.assistants.set_works_in(WorksIn::Copy).unwrap();
     let copy = call(api, app, m::COPY_START, json!({}));
     assert_eq!(copy["works_in"], "copy", "{copy}");
     copy

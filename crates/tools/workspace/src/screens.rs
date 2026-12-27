@@ -36,6 +36,12 @@ fn plan(job: &Job<'_>) -> Result<Vec<inject::Entry>, Failure> {
             icons::Icons::parse(text).map_err(|e| e.to_string())?;
             continue;
         }
+        if path == "links.yaml" {
+            let bytes = job.files.get(path).ok_or("links.yaml: missing links file")?;
+            let text = std::str::from_utf8(bytes).map_err(|e| format!("{path}: {e}"))?;
+            data::links::parse_shared(text).map_err(|e| e.to_string())?;
+            continue;
+        }
         let file = Path::new(path);
         let name = file
             .file_stem()

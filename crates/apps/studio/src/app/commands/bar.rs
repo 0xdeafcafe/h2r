@@ -275,7 +275,7 @@ fn add_help(all: bool, add: &mut impl FnMut(BarEntry, i32)) {
             continue;
         }
         let page = BarTarget::Action(Action::OpenPage("shortcuts".into()));
-        let mut entry = BarEntry::new(id, "help", row.label, row.context.title(), page);
+        let mut entry = BarEntry::new(id, "help", host_shell::words::say(&row.label), row.context.title(), page);
         entry.shortcut = chord;
         add(entry, 0);
     }
@@ -816,7 +816,7 @@ mod phrase_tests {
                     "method:make.code.keep".into(),
                     "method",
                     "make.code.keep",
-                    "The owner's Keep (refused to the Chat): a finished run's output imported as a tag",
+                    "The owner's Keep (refused to the assistant): a finished run's output imported as a tag",
                     BarTarget::Disabled,
                 ),
             ]

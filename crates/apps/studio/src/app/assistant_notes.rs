@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 
-use super::assistant::Assistant;
+use super::assistants::Assistants;
 
 pub(super) const FILE: &str = "assistant-notes.json";
 /// Notes one package can have. An assistant reads them all as it starts.
@@ -127,7 +127,7 @@ impl Notes {
     }
 }
 
-impl Assistant {
+impl Assistants {
     /// The notes on `package`, the oldest first.
     pub(crate) fn notes(&self, package: &str) -> &[Note] {
         self.notes.now().of.get(package).map_or(&[], Vec::as_slice)
@@ -156,7 +156,7 @@ mod tests {
     #[test]
     fn an_assistant_writes_its_own_notes_and_leaves_the_owners() {
         let dir = tempfile::tempdir().unwrap();
-        let mut one = Assistant::at(dir.path());
+        let mut one = Assistants::at(dir.path());
         one.change_notes("mine", By::Owner, &[NoteEdit::Add("Night, never day".into())]).unwrap();
         one.change_notes("mine", By::Assistant, &[NoteEdit::Add("The  base is\ncalled Alpha".into())]).unwrap();
         assert_eq!(text(one.notes("mine")), [(1, By::Owner, "Night, never day"), (2, By::Assistant, "The base is called Alpha")]);
@@ -168,14 +168,14 @@ mod tests {
         one.change_notes("mine", By::Owner, &[NoteEdit::Set(2, "The base is called Beta".into())]).unwrap();
         assert_eq!(one.notes("mine")[1].by, By::Owner);
         // They are there for the next Studio, and of that package alone.
-        let two = Assistant::at(dir.path());
+        let two = Assistants::at(dir.path());
         assert_eq!(two.notes("mine"), one.notes("mine"));
         assert!(two.notes("other").is_empty());
     }
 
     #[test]
     fn a_note_is_short_and_there_are_not_many() {
-        let mut one = Assistant::default();
+        let mut one = Assistants::default();
         let mut add = |text: &str| one.change_notes("mine", By::Assistant, &[NoteEdit::Add(text.into())]);
         assert!(add("  ").is_err());
         assert!(add(&"x".repeat(LETTERS + 1)).unwrap_err().1.contains("at most 240"));

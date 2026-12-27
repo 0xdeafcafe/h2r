@@ -242,7 +242,7 @@ impl Screen for Package {
         let _ = app;
         #[cfg(feature = "native")]
         if id == "ai-notes" {
-            let notes = app.assistant.notes(app.package_document.read.as_ref()?["id"].as_str()?).len();
+            let notes = app.assistants.notes(app.package_document.read.as_ref()?["id"].as_str()?).len();
             return (notes > 0).then(|| notes.to_string());
         }
         let stops = share::count(self.check.as_ref().filter(|_| id == "sharing")?);

@@ -1603,8 +1603,11 @@ mod tests {
             "##pane-jobs",
             "##pane-patches",
             "##pane-review",
+            "##pane-assistant",
+            "##assistant-list",
+            "##assistant-said",
+            "##assistant-connect",
             "##pane-console",
-            "##pane-chat",
             "##problems",
             "##problem-rows",
             "##output-list",
@@ -1617,8 +1620,6 @@ mod tests {
             "##review-item",
             "##review-comment",
             "##review-prompt",
-            "##chat-sheet",
-            "##agent-messages",
         ];
         let check = |h: &Headless, what: &str| {
             for window in &h.scene.windows {

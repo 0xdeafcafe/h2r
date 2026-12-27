@@ -50,6 +50,7 @@ mod campaign_evolved_scan;
 pub(crate) use screens::camera_track;
 mod new_tag;
 mod new_map_dialog;
+mod xbox_dialog;
 pub mod file_dialog;
 mod dialog_sync;
 pub(crate) mod reference;
@@ -522,12 +523,14 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_sharing();
+        app.poll_xbox();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
         app.poll_mixes();
         app.poll_new_lines();
+        app.poll_assistant();
         app.poll_bot_nav();
         app.poll_light_probe();
         app.poll_ground();
@@ -596,12 +599,14 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_sharing();
+        app.poll_xbox();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
         app.poll_voice_batch();
         app.poll_mixes();
         app.poll_new_lines();
+        app.poll_assistant();
         app.poll_bot_nav();
         app.poll_light_probe();
         app.poll_ground();
@@ -671,7 +676,7 @@ impl Studio {
             ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP),
         );
         let docked = matches!(app.frame.drawer, Some(crate::app::frame::Drawer::Console | crate::app::frame::Drawer::Jobs));
-        if !docked && !["console", "chat", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
+        if !docked && !["console", "jobs"].iter().any(|id| self.shell.slid_out(id)) {
             self.console.hidden();
         }
         // A popup can have closed on Escape before the frame starts.
@@ -688,7 +693,7 @@ impl Studio {
             let _t = span("ui.menu");
             self.native_menu_frame(ui, app, &mut actions);
         }
-        interact::files_overlay(ui);
+        interact::files_overlay(ui, app.frame.assistant.keys);
         // The game asked to the front: Here shows the game's picture.
         if std::mem::take(&mut app.preview.focus_game) {
             self.play.focus_level_game(app);
@@ -800,10 +805,8 @@ impl Studio {
             _ => None,
         };
         if let Some(d) = drawer {
-            match bare.as_str() {
-                "log" => self.console.open_log(),
-                "console" => self.console.leave_chat(),
-                _ => {}
+            if bare == "log" {
+                self.console.open_log();
             }
             app.frame.drawer = Some(d);
             return;
@@ -813,7 +816,7 @@ impl Studio {
             "browser" | "library" => frame::show_repository(app),
             // The conversions are on the Games page, not in a drawer tab.
             "imports" => app.imports_show(true, None),
-            "chat" => self.open_chat(),
+            "assistant" => app.frame.assistant.front = true,
             "game" | "viewport" => {
                 self.play.focus_level_game(app);
                 app.frame.chain.restore(None);
@@ -837,6 +840,9 @@ impl Studio {
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics | Page::Sky);
         let map = app.surface().is_map() && level_shown;
+        if app.frame.assistant.keys {
+            return Context::Assistant;
+        }
         if screens::home::has_keys(app) {
             return Context::Home;
         }
@@ -1400,7 +1406,7 @@ impl Studio {
             theme::group_header(ui, "Find placements");
         }
         if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
-            self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range · arrows move".into());
+            self.hint = Some("Click to select · Cmd toggles · Shift selects a range · arrows move".into());
         }
         let slot = usize::from(hierarchy);
         if let Some(view) = app.halo1_view() {
@@ -1974,48 +1980,21 @@ impl Studio {
         padding.pop();
     }
 
-    /// An item opened from elsewhere (`review.get {open}`, the Chat's Open
-    /// review) shows the Review tab of the drawer.
+    /// An item opened from elsewhere (`review.get {open}`, the assistant's
+    /// Open in Review) shows the Review tab of the drawer.
     fn review_focus(&mut self, app: &mut App) {
         if std::mem::take(&mut app.reviews.focus) {
             self.show_drawer = Some(crate::app::frame::Drawer::Review);
         }
     }
 
-    /// A Chat that runs `rush` (at `rush`, never looked for) through `run`:
-    /// the captures' fake sessions.
-    #[cfg(test)]
-    pub(crate) fn fake_chat(&mut self, run: crate::app::rush_run::Runner, rush: std::path::PathBuf) {
-        self.console.fake_chat(run, rush);
-    }
-
-    /// The Chat waits on nothing it asked Rush for.
-    #[cfg(test)]
-    pub(crate) fn chat_settled(&self) -> bool {
-        self.console.chat_settled()
-    }
-
-    /// Open the Chat in the Console drawer, as View > Chat does when it is
-    /// closed (`shell.capture`'s `chat`, the command pane's Chat panel).
-    pub fn open_chat(&mut self) {
-        self.console.open_chat();
-        self.show_drawer = Some(crate::app::frame::Drawer::Console);
-    }
-
-    /// The Chat is in view, docked or slid out.
-    fn chat_shown(&self, app: &App) -> bool {
-        let docked = app.frame.drawer == Some(crate::app::frame::Drawer::Console);
-        self.console.chat_open() && (docked || self.shell.slid_out("chat"))
-    }
-
-    /// View > Chat: open the Chat at the foot, or close its view (the Rush
-    /// session keeps running).
-    fn toggle_chat(&mut self, app: &App) {
-        if self.chat_shown(app) {
-            self.console.close_chat();
-        } else {
-            self.console.open_chat();
-            self.show_drawer = Some(crate::app::frame::Drawer::Console);
+    /// View > Assistant: bring it out with the keyboard in its box, or put
+    /// it away when the keyboard is there. What it is doing goes on.
+    fn toggle_assistant(app: &mut App) {
+        let pane = &mut app.frame.assistant;
+        match pane.out && pane.keys {
+            true => pane.out = false,
+            false => pane.front = true,
         }
     }
 
@@ -2149,6 +2128,7 @@ impl Studio {
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions);
+        xbox_dialog::modal(ui, app, &mut self.problems);
         bring::dialog(ui, app);
         self.tag_action_dialogs(ui, app, actions);
         dialog_sync::close_stale(ui, app);

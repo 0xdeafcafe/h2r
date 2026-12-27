@@ -1,12 +1,12 @@
-//! Agent requests (docs/apps/studio/studio-chat.md, "Agent requests"): an
-//! "Ask Agent" request the owner sends to the Chat, held by Studio so its
+//! Agent requests (docs/apps/studio/assistant.md, "Agent requests"): an
+//! "Ask Agent" request the owner sends to the assistant, held by Studio so its
 //! edits can be reviewed, grouped and rolled back, not only described in a
 //! prompt.
 //!
 //! - **Bound.** A request is captured with its subject (a tag, or a squad
 //!   of the open scenario), map, package and scope, and the tag
 //!   document's step clock when it was sent ([`Request::mark`]).
-//! - **Gated.** While a request is open, each of the Chat's calls passes
+//! - **Gated.** While a request is open, each of the assistant's calls passes
 //!   [`App::agent_gate`] first (`api::Api::take`): an edit, a save or a
 //!   `review.add` is refused (`REFUSED`, `data.why` `agent_request`) once
 //!   the owner has another map or package open (stale), when it reaches
@@ -15,10 +15,10 @@
 //!   is undone ([`TagDoc::rollback`]) and refused.
 //! - **Compared.** The tag's fields when sent ([`tag_api::read_tag`]) are
 //!   compared with its fields now, field by field ([`changes`]).
-//! - **Grouped.** When the Chat puts it up with `review.add`, its steps
+//! - **Grouped.** When the assistant puts it up with `review.add`, its steps
 //!   become one undo step ([`TagDoc::squash`]) if nothing of the owner's
 //!   sits between them.
-//! - **Rolled back.** The owner's Roll back undoes exactly the Chat's
+//! - **Rolled back.** The owner's Roll back undoes exactly the assistant's
 //!   steps of the tag, refused while an edit of the owner's to the same tag
 //!   is newer than them; a linked pending review is then discarded with
 //!   the owner's comment. Nothing here accepts a review: Accept stays the
@@ -26,8 +26,8 @@
 //!
 //! A squad's edits are steps of the map's own undo (`encounters.edit`):
 //! they are gated and listed, but neither grouped nor rolled back here.
-//! A squad is its index and name: the Chat's own rename carries the request
-//! to the new name, and the Chat may not remove the squad, as the next one
+//! A squad is its index and name: the assistant's own rename carries the request
+//! to the new name, and the assistant may not remove the squad, as the next one
 //! would take its index.
 //!
 //! [`TagDoc::rollback`]: super::tag_doc::TagDoc::rollback
@@ -41,7 +41,7 @@ use map::TagId;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
-use super::chat_session::{EditContext, squad_edit_message, tag_edit_message};
+use crate::assistant::requests::{EditContext, squad_edit_message, tag_edit_message};
 use super::review::State as Verdict;
 use super::{App, tag_api};
 
@@ -93,18 +93,18 @@ pub struct Ask {
 /// Where a request stands.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Phase {
-    /// Sent: the Chat stages its edits.
+    /// Sent: the assistant stages its edits.
     Working,
-    /// The Chat put it up with `review.add`.
+    /// The assistant put it up with `review.add`.
     Proposed,
-    /// The owner rolled the Chat's edits back.
+    /// The owner rolled the assistant's edits back.
     RolledBack,
     /// Ended by the owner or by a newer request: its edits stay as they are.
     Ended,
 }
 
 impl Phase {
-    /// Whether the Chat's calls are still bound by it.
+    /// Whether the assistant's calls are still bound by it.
     pub fn open(self) -> bool {
         matches!(self, Phase::Working | Phase::Proposed)
     }
@@ -143,14 +143,14 @@ pub struct Request {
     tag: Option<TagId>,
     /// The tag's fields when it was sent (`tag.read`'s `fields`).
     original: Option<Value>,
-    /// The tag document's steps the Chat made for it.
+    /// The tag document's steps the assistant made for it.
     chat_steps: Vec<u64>,
-    /// The Chat's edit calls, one line each, oldest first.
+    /// The assistant's edit calls, one line each, oldest first.
     pub calls: Vec<String>,
     check: Option<String>,
-    /// What Studio refused the Chat, newest last.
+    /// What Studio refused the assistant, newest last.
     pub refused: Vec<String>,
-    /// The review the Chat put it up as.
+    /// The review the assistant put it up as.
     pub review: Option<u64>,
     pub phase: Phase,
     /// Its steps are one undo step.
@@ -168,7 +168,7 @@ pub struct Requests {
 }
 
 impl Requests {
-    /// The request binding the Chat now: the newest open one.
+    /// The request binding the assistant now: the newest open one.
     pub fn open(&self) -> Option<&Request> {
         self.list.iter().rev().find(|r| r.phase.open())
     }
@@ -193,11 +193,11 @@ impl Requests {
 pub enum AgentAction {
     /// Send a new request (the box's Send).
     Ask(Box<Ask>),
-    /// Undo the Chat's steps of the request.
+    /// Undo the assistant's steps of the request.
     RollBack(u64),
-    /// Make the Chat's steps one undo step.
+    /// Make the assistant's steps one undo step.
     Group(u64),
-    /// Stop binding the Chat; the edits stay.
+    /// Stop binding the assistant; the edits stay.
     End(u64),
 }
 
@@ -241,7 +241,7 @@ pub fn stale_reason(asked: &EditContext, map: Option<&str>, package: Option<&str
 }
 
 /// While a request is open, grant only inspection needed by this workflow.
-/// A newly registered method must not give a scoped Chat a new write path.
+/// A newly registered method must not give a scoped assistant a new write path.
 pub(crate) fn inspection(method: &str) -> bool {
     matches!(method,
         m::STATUS | m::METHODS | m::LOG | m::SHELL_TABS | m::SHELL_STATE | m::SHELL_FRONT
@@ -354,32 +354,32 @@ pub fn in_scope(subject: &Subject, method: &str, params: &Value) -> Result<(), S
     }
 }
 
-/// How many of the Chat's steps (`ours`) a rollback of `tag` undoes, or
+/// How many of the assistant's steps (`ours`) a rollback of `tag` undoes, or
 /// why it may not: an edit of the owner's to the tag newer than the
-/// Chat's oldest. `steps` is the undo stack, oldest first.
+/// assistant's oldest. `steps` is the undo stack, oldest first.
 pub fn rollback_plan(steps: &[(Option<TagId>, u64)], ours: &[u64], tag: TagId) -> Result<usize, String> {
     let live: Vec<u64> = steps.iter().map(|s| s.1).filter(|s| ours.contains(s)).collect();
     let Some(&oldest) = live.iter().min() else {
-        return Err("nothing of the Chat's is left to roll back".to_owned());
+        return Err("nothing of the assistant's is left to roll back".to_owned());
     };
     if steps
         .iter()
         .any(|&(t, s)| (t == Some(tag) || t.is_none()) && s > oldest && !ours.contains(&s))
     {
-        return Err("you edited this tag after the Chat did: undo your edit first, or keep both".to_owned());
+        return Err("you edited this tag after the assistant did: undo your edit first, or keep both".to_owned());
     }
     Ok(live.len())
 }
 
-/// Where the Chat's steps start in the undo stack, to make them one step
+/// Where the assistant's steps start in the undo stack, to make them one step
 /// ([`TagDoc::squash`](super::tag_doc::TagDoc::squash)); `None` when they
 /// already are; why not when another step sits between them.
 pub fn group_plan(steps: &[(Option<TagId>, u64)], ours: &[u64]) -> Result<Option<usize>, String> {
     let Some(first) = steps.iter().position(|s| ours.contains(&s.1)) else {
-        return Err("nothing of the Chat's is left to group".to_owned());
+        return Err("nothing of the assistant's is left to group".to_owned());
     };
     if steps[first..].iter().any(|s| !ours.contains(&s.1)) {
-        return Err("an edit of yours sits between the Chat's: they stay separate undo steps".to_owned());
+        return Err("an edit of yours sits between the assistant's: they stay separate undo steps".to_owned());
     }
     Ok((steps.len() - first > 1).then_some(first))
 }
@@ -439,7 +439,7 @@ fn short(v: &Value) -> String {
     }
 }
 
-/// One line for a Chat's edit call: its method and what it named.
+/// One line for an edit call of the assistant's: its method and what it named.
 fn call_line(method: &str, params: &Value) -> String {
     let path = params["path"].as_str().or(params["op"].as_str()).unwrap_or("");
     match &params["value"] {
@@ -448,7 +448,7 @@ fn call_line(method: &str, params: &Value) -> String {
     }
 }
 
-/// The Chat's refusal for request `id`: `REFUSED`, `data: {why:
+/// The assistant's refusal for request `id`: `REFUSED`, `data: {why:
 /// "agent_request", request, reason}`.
 fn refusal(id: u64, reason: &str, message: String) -> RpcError {
     RpcError {
@@ -458,7 +458,7 @@ fn refusal(id: u64, reason: &str, message: String) -> RpcError {
     }
 }
 
-/// The Chat's call as it started: the request it is bound by and the step
+/// The assistant's call as it started: the request it is bound by and the step
 /// clock.
 #[derive(Clone, Copy, Debug)]
 pub struct Watch {
@@ -470,7 +470,7 @@ impl App {
     /// A window button of a request.
     pub fn agent_action(&mut self, action: AgentAction) {
         let done = match action {
-            AgentAction::Ask(ask) => self.agent_ask(*ask).map(|id| format!("Agent request #{id} is with the Chat")),
+            AgentAction::Ask(ask) => self.agent_ask(*ask).map(|id| format!("Agent request #{id} is with the assistant")),
             AgentAction::RollBack(id) => self.agent_roll_back(id),
             AgentAction::Group(id) => self.agent_group(id),
             AgentAction::End(id) => self.agent_end(id),
@@ -505,7 +505,7 @@ impl App {
         Ok(())
     }
 
-    /// Sends `ask` to the Chat as a new request, ending the open one. Its id.
+    /// Sends `ask` to the assistant as a new request, ending the open one. Its id.
     pub fn agent_ask(&mut self, ask: Ask) -> Result<u64, String> {
         let request = ask.request.trim().to_owned();
         if request.is_empty() {
@@ -528,17 +528,18 @@ impl App {
             Subject::Squad { .. } => (None, None),
         };
         let id = self.agent_edits.next + 1;
-        self.agent_edits.next = id;
-        if let Some(open) = self.agent_edits.list.iter_mut().rev().find(|r| r.phase.open()) {
-            open.phase = Phase::Ended;
-            open.note = Some(format!("ended by request #{id}; its edits stay"));
-        }
         let message = match &ask.scope.subject {
             Subject::Tag(key) => tag_edit_message(&ask.scope.context, key, id, &request),
             Subject::Squad { scenario, index, name } => {
                 squad_edit_message(&ask.scope.context, scenario, *index, name, id, &request)
             }
         };
+        self.ask_assistant(message).map_err(|why| format!("not sent: {why}"))?;
+        self.agent_edits.next = id;
+        if let Some(open) = self.agent_edits.list.iter_mut().rev().find(|r| r.phase.open()) {
+            open.phase = Phase::Ended;
+            open.note = Some(format!("ended by request #{id}; its edits stay"));
+        }
         self.agent_edits.list.push(Request {
             id,
             scope: ask.scope,
@@ -556,11 +557,10 @@ impl App {
             note: None,
             cache: RefCell::new(None),
         });
-        self.ask_chat(message);
         Ok(id)
     }
 
-    /// The Chat's call `method` before it runs: refused while an open
+    /// The assistant's call `method` before it runs: refused while an open
     /// request does not allow it (stale, outside the subject, a save, a
     /// review with nothing staged).
     pub fn agent_gate(&mut self, method: &str, params: &Value) -> Result<(), RpcError> {
@@ -601,13 +601,13 @@ impl App {
         Err(refusal(id, reason, message))
     }
 
-    /// Before a Chat's call runs (after [`Self::agent_gate`]).
+    /// Before a call of the assistant's runs (after [`Self::agent_gate`]).
     pub fn agent_watch(&self) -> Option<Watch> {
         let req = self.agent_edits.open()?;
         Some(Watch { request: req.id, clock: self.tags.step_clock().load(Ordering::Relaxed) })
     }
 
-    /// After a Chat's call ran: its steps go to the request, a call that
+    /// After a call of the assistant's ran: its steps go to the request, a call that
     /// changed another tag is undone and refused, and a `review.add`
     /// links the review and groups the steps.
     pub fn agent_attribute(&mut self, w: Watch, method: &str, params: &Value, reply: &mut Option<Response>) {
@@ -639,7 +639,7 @@ impl App {
             return;
         };
         // The gate matched the old name just before this call, so the new
-        // one is the Chat's doing; a later rename is the owner's.
+        // one is the assistant's doing; a later rename is the owner's.
         if let Some(new_name) = renamed
             && let Subject::Squad { name, .. } = &mut req.scope.subject
         {
@@ -673,7 +673,7 @@ impl App {
         }
     }
 
-    /// The requested squad's name after a call of the Chat's that set it.
+    /// The requested squad's name after a call of the assistant's that set it.
     fn renamed_squad(&self, subject: &Subject, method: &str, params: &Value) -> Option<String> {
         let Subject::Squad { index, .. } = subject else {
             return None;
@@ -688,7 +688,7 @@ impl App {
         Some(self.session.encounters()?.now.squads.get(*index)?.name())
     }
 
-    /// Makes the Chat's steps of request `id` one undo step.
+    /// Makes the assistant's steps of request `id` one undo step.
     pub fn agent_group(&mut self, id: u64) -> Result<String, String> {
         let req = self.agent_edits.get(id).ok_or_else(|| format!("no agent request #{id}"))?;
         if req.tag.is_none() {
@@ -713,7 +713,7 @@ impl App {
         }
     }
 
-    /// The owner's Roll back: undoes the Chat's steps of request `id`,
+    /// The owner's Roll back: undoes the assistant's steps of request `id`,
     /// newest first, and discards its pending review with the owner's
     /// comment. Never accepts anything.
     pub fn agent_roll_back(&mut self, id: u64) -> Result<String, String> {
@@ -752,7 +752,7 @@ impl App {
         let req = self.agent_edits.get_mut(id).expect("found above");
         if undone < want {
             let line = format!(
-                "rolled back {undone} of {want} of the Chat's edits: {}",
+                "rolled back {undone} of {want} of the assistant's edits: {}",
                 stopped.unwrap_or_else(|| "the rest are not on top".to_owned())
             );
             req.note = Some(line.clone());
@@ -772,7 +772,7 @@ impl App {
         Ok(line)
     }
 
-    /// The owner ends request `id`: the Chat is no longer bound by it and
+    /// The owner ends request `id`: the assistant is no longer bound by it and
     /// its edits stay as undo steps.
     pub fn agent_end(&mut self, id: u64) -> Result<String, String> {
         let req = self.agent_edits.get_mut(id).ok_or_else(|| format!("no agent request #{id}"))?;

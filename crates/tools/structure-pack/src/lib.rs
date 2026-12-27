@@ -69,7 +69,7 @@ pub use pack::{Index, Packed, Stand};
 pub use placed::{Placed, Placements};
 pub use recipe::{Close, Kind, Recipe, Recipes, State, Style, Volume};
 pub use rim::{Across, OpenEdge, rim};
-pub use settle::Settled;
+pub use settle::{Extent, Settled};
 pub use sketch::Sketch;
 pub use snap::snap;
 pub use take::{CutEdge, Taken, TakenFace, take};

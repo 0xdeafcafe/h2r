@@ -2,7 +2,14 @@
 
 use super::*;
 
-const FROM: &str = "forge.object-actions";
+const FROM: &str = "forge.menu";
+
+/// Where the button `button` of `from` goes.
+fn to(api: &mut Api, app: &mut App, from: &str, button: &str) -> Value {
+    let all = call(api, app, m::FLOW_GRAPH, json!({}));
+    let link = all["links"].as_array().unwrap().iter().find(|l| l["from"] == from && l["button"] == button).cloned();
+    link.unwrap()["to"].clone()
+}
 
 fn ready(tag: &str) -> (Temp, App, Api, PathBuf) {
     let t = Temp::new(tag);
@@ -42,31 +49,50 @@ fn flow_path_and_check_answer_by_name() {
 #[test]
 fn flow_link_sends_a_button_elsewhere_with_undo_and_saves_it_in_the_file() {
     let (_t, mut app, mut api, checkout) = ready("flow-link");
-    let v = call(&mut api, &mut app, m::FLOW_LINK, json!({"from": FROM, "button": "action.3", "to": "forge.settings"}));
-    assert_eq!((v["was"].as_str(), v["link"]["to"].as_str()), (Some("forge.properties"), Some("forge.settings")));
+    let v = call(&mut api, &mut app, m::FLOW_LINK, json!({"from": FROM, "button": "waves", "to": "forge.settings"}));
+    assert_eq!((v["was"].as_str(), v["link"]["to"].as_str()), (Some("forge.waves"), Some("forge.settings")));
     assert_eq!(v["unsaved"], json!([FROM]));
-    let to = |api: &mut Api, app: &mut App| {
-        let all = call(api, app, m::FLOW_GRAPH, json!({}));
-        let link = all["links"].as_array().unwrap().iter().find(|l| l["from"] == FROM && l["button"] == "action.3").cloned();
-        link.unwrap()["to"].clone()
-    };
-    assert_eq!(to(&mut api, &mut app), "forge.settings");
+    assert_eq!(to(&mut api, &mut app, FROM, "waves"), "forge.settings");
     call(&mut api, &mut app, m::UI_UNDO, json!({}));
-    assert_eq!(to(&mut api, &mut app), "forge.properties");
+    assert_eq!(to(&mut api, &mut app, FROM, "waves"), "forge.waves");
     call(&mut api, &mut app, m::UI_REDO, json!({}));
     call(&mut api, &mut app, m::UI_SAVE, json!({}));
     let file = std::fs::read_to_string(checkout.join(format!("content/ui/screens/{FROM}.yaml"))).unwrap();
-    assert!(file.contains("open: forge.settings"), "{file}");
+    assert!(file.contains("waves: { text: \"Waves...\", open: forge.settings }"), "{file}");
+}
+
+/// A button of ours on a screen of the game, and one branch of it: the file
+/// is `links.yaml`, whichever screen is shown.
+#[test]
+fn flow_link_sends_a_branch_of_a_button_on_a_screen_of_the_game() {
+    let (_t, mut app, mut api, checkout) = ready("flow-branch");
+    let v = call(&mut api, &mut app, m::FLOW_LINK, json!({"from": "game:186", "button": "coop:guest", "to": "coop"}));
+    assert_eq!((v["was"].as_str(), v["link"]["to"].as_str()), (Some("coop.join"), Some("coop")));
+    assert_eq!(v["link"]["at"], "content/ui/links.yaml");
+    assert_eq!(v["unsaved"], json!(["links"]));
+    assert_eq!(to(&mut api, &mut app, "game:186", "coop"), "coop", "the other branch stays");
+    call(&mut api, &mut app, m::UI_UNDO, json!({}));
+    assert_eq!(to(&mut api, &mut app, "game:186", "coop:guest"), "coop.join");
+    call(&mut api, &mut app, m::UI_REDO, json!({}));
+    let saved = call(&mut api, &mut app, m::UI_SAVE, json!({}));
+    assert_eq!(saved["written"].as_array().unwrap().len(), 1);
+    let file = std::fs::read_to_string(checkout.join("content/ui/links.yaml")).unwrap();
+    assert!(file.starts_with('#') && file.contains("      guest: coop\n"), "{file}");
+    assert!(app.ui_screens.edit.dirty_screens().is_empty());
 }
 
 #[test]
 fn flow_link_makes_a_screen_for_a_button() {
     let (_t, mut app, mut api, checkout) = ready("flow-new");
-    let v = call(&mut api, &mut app, m::FLOW_LINK, json!({"from": FROM, "button": "action.3", "new": "More of it"}));
-    assert_eq!(v["link"]["to"], "forge.more-of-it");
-    assert!(checkout.join("content/ui/screens/forge.more-of-it.yaml").is_file());
-    let again = json!({"from": FROM, "button": "action.3", "new": "More of it"});
-    assert_eq!(code_of(api.call(&mut app, m::FLOW_LINK, again)), code::REFUSED, "there is one by that name");
+    call(&mut api, &mut app, m::UI_SCREEN_NEW, json!({"name": "example.menu", "title": "Menu", "actions": [{"text": "More", "open": "account"}]}));
+    let more = json!({"from": "example.menu", "button": "action.0", "new": "More of it"});
+    let v = call(&mut api, &mut app, m::FLOW_LINK, more.clone());
+    assert_eq!(v["link"]["to"], "example.more-of-it");
+    assert!(checkout.join("content/ui/screens/example.more-of-it.yaml").is_file());
+    assert_eq!(code_of(api.call(&mut app, m::FLOW_LINK, more)), code::REFUSED, "there is one by that name");
+    let game = json!({"from": FROM, "button": "waves", "new": "Another"});
+    assert_eq!(code_of(api.call(&mut app, m::FLOW_LINK, game)), code::REFUSED, "the game has no code for it");
+    assert!(!checkout.join("content/ui/screens/forge.another.yaml").exists());
 }
 
 #[test]
@@ -74,7 +100,9 @@ fn flow_link_refuses_what_no_file_holds() {
     let (_t, mut app, mut api, _) = ready("flow-fixed");
     let refused = |api: &mut Api, app: &mut App, p: Value| code_of(api.call(app, m::FLOW_LINK, p));
     assert_eq!(refused(&mut api, &mut app, json!({"from": "game:6", "button": "row.0", "to": "account"})), code::REFUSED);
-    assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "action.3", "to": "game:6"})), code::REFUSED);
-    assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "action.9", "to": "account"})), code::INVALID_PARAMS);
-    assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "action.3"})), code::INVALID_PARAMS);
+    assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "waves", "to": "game:6"})), code::REFUSED);
+    assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "waves", "to": "mods"})), code::REFUSED, "Forge opens no menu page");
+    assert_eq!(refused(&mut api, &mut app, json!({"from": "forge.object-actions", "button": "action.3", "to": "forge.tools"})), code::REFUSED);
+    assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "nothing", "to": "forge.tools"})), code::INVALID_PARAMS);
+    assert_eq!(refused(&mut api, &mut app, json!({"from": FROM, "button": "waves"})), code::INVALID_PARAMS);
 }

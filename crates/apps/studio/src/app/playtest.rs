@@ -146,6 +146,8 @@ pub struct Spec {
     pub seeds: Option<u32>,
     pub minutes: Option<u32>,
     pub bots: Option<u32>,
+    /// Which matches leave a film to be watched from.
+    pub films: Films,
     /// The run the result is compared with: a run's id or `baseline`.
     /// Not part of what a run plays, so not of its cache key.
     pub compare_to: Option<String>,
@@ -160,8 +162,55 @@ impl Default for Spec {
             seeds: None,
             minutes: None,
             bots: None,
+            films: Films::First,
             compare_to: None,
         }
+    }
+}
+
+/// Which matches of a run leave a film: everything in the level at every
+/// tick, for the World to draw. What one takes on the disc and of a match's
+/// speed has not been measured.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Films {
+    None,
+    /// The first of each game type, each way round.
+    #[default]
+    First,
+    All,
+}
+
+impl Films {
+    pub const ALL: [Films; 3] = [Films::First, Films::All, Films::None];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Films::None => "none",
+            Films::First => "first",
+            Films::All => "all",
+        }
+    }
+
+    pub const fn words(self) -> &'static str {
+        match self {
+            Films::None => "None",
+            Films::First => "The first of each type",
+            Films::All => "Every match",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Films> {
+        Films::ALL.into_iter().find(|f| f.name() == name)
+    }
+
+    /// Practice is not gone over in the World.
+    fn takes(self, job: &JobId) -> bool {
+        job.game_type != SUPERBOUNCE
+            && match self {
+                Films::None => false,
+                Films::First => job.seed == 1,
+                Films::All => true,
+            }
     }
 }
 
@@ -239,6 +288,8 @@ pub struct Batch {
     pub batch_file: PathBuf,
     pub match_file: PathBuf,
     pub jobs: Vec<JobId>,
+    /// Those of them that leave a film.
+    pub films: Vec<JobId>,
     pub parallel: usize,
 }
 
@@ -364,6 +415,8 @@ pub struct Run {
     pub bots: u32,
     pub parallel: usize,
     pub jobs: Vec<JobId>,
+    /// Those of them that leave a film.
+    pub films: Vec<JobId>,
     pub state: State,
     /// A newer build exists than the one this run played.
     pub stale: bool,
@@ -442,6 +495,35 @@ impl Run {
                 }
             }),
         }
+    }
+
+    /// Where the sim leaves `job`'s files.
+    fn files(&self, job: &JobId) -> PathBuf {
+        super::playtest_sim::run_dir(&self.dir, &self.map, job)
+    }
+
+    /// The film of `job`, there or not.
+    pub fn film(&self, job: &JobId) -> PathBuf {
+        self.files(job).join(super::playtest_sim::FILM)
+    }
+
+    /// What `job` answers on while it is played, when its `h2` opened that.
+    pub fn socket(&self, job: &JobId) -> Option<PathBuf> {
+        let named = std::fs::read_to_string(self.files(job).join(super::playtest_sim::SOCKET)).ok()?;
+        (!named.is_empty()).then(|| PathBuf::from(named))
+    }
+
+    /// The matches that are played now and can be watched: their films are
+    /// being written.
+    pub fn going(&self) -> impl Iterator<Item = &JobId> {
+        let over = |j: &JobId| self.traces.iter().any(|(t, _)| t == j) || self.failed.iter().any(|(f, _)| f == j);
+        let runs = self.state == State::Running;
+        self.films.iter().filter(move |j| runs && !over(*j) && self.film(j).is_file())
+    }
+
+    /// The match called `id` that is played now, or the first of them.
+    pub fn played_now(&self, id: Option<&str>) -> Option<&JobId> {
+        self.going().find(|j| id.is_none_or(|id| j.id() == id))
     }
 
     /// The game types with a trace, in the run's order.
@@ -650,7 +732,7 @@ impl Runner {
         let seeds: Vec<u64> = (1..=u64::from(spec.seed_count())).collect();
         let swapped = swaps(spec, &game_types);
         let key = format!(
-            "build {}; map {}; image {}; bots {}; {}; script {}; seeds {}; swapped {}; minutes {:?}; seats {}",
+            "build {}; map {}; image {}; bots {}; {}; script {}; seeds {}; swapped {}; minutes {:?}; seats {}; films {}",
             built.key,
             built.map,
             versions.image,
@@ -661,6 +743,7 @@ impl Runner {
             swapped,
             spec.game_minutes(),
             spec.seats(),
+            spec.films.name(),
         );
         if let Some(&i) = self.cache.get(&key) {
             let r = &self.runs[i];
@@ -729,6 +812,7 @@ impl Runner {
             bots: spec.seats(),
             parallel,
             jobs,
+            films: batch.films,
             state: State::Running,
             stale: false,
             compare_to: spec.compare_to.clone(),
@@ -1059,6 +1143,7 @@ fn write_files(
         dir: dir.to_owned(),
         batch_file,
         match_file,
+        films: jobs.iter().filter(|j| spec.films.takes(j)).cloned().collect(),
         jobs,
         parallel,
     })

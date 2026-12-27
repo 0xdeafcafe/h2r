@@ -1,23 +1,29 @@
-//! Where a screen's file says what a button opens: its rows, the
-//! properties of a Forge page, its cards and the actions of a floating
-//! menu. These are the links that can be set, one edit of the file each
-//! (`Ours::edit_doc`).
+//! Where a file says what a button opens: a screen's `links:`, its rows,
+//! the properties of a Forge page, its cards and the actions of a floating
+//! menu, and `links.yaml` for the screens with no file. Those that can be
+//! set are one edit of the file each (`Ours::edit_doc`), and go only where
+//! the game can open the screen from them ([`takes`]).
 
-use super::super::screen_kit::ui_kit::{data::ScreenDoc, screen_registry::is_sheet_screen};
+use super::super::screen_kit::ui_kit::data::{ScreenDoc, links};
+use super::super::screen_kit::ui_kit::screens::NAMES;
+use super::Why;
 
 /// What a property's `open:` may say that is no screen's name.
 pub const PICKER: &str = "picker";
 pub const KEYBOARD: &str = "keyboard";
 pub const ACT: &str = "act";
 
-/// Whether `to` is a screen's name.
-pub fn screen(to: &str) -> bool {
-    !matches!(to, PICKER | KEYBOARD | ACT)
-}
+/// The menu of the object a Forge player aims at, and the pages it has.
+const OBJECT_MENU: &str = "forge.object-actions";
+const OBJECT_PAGES: [&str; 2] = ["forge.coordinates", "forge.properties"];
 
-/// An entry of a screen's file, by its id there.
+/// An entry of a file, by its id there.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Site {
+    /// Of `links:`: `coop`, and `coop:guest` for the screen it opens while
+    /// the condition `guest` holds. In `links.yaml` the screen it is on
+    /// comes first, `game:186 coop:guest`.
+    Link(String),
     Row(String),
     Prop(String),
     /// Every card that names no screen of its own.
@@ -29,9 +35,27 @@ pub enum Site {
 impl Site {
     pub fn id(&self) -> &str {
         match self {
-            Self::Row(id) | Self::Prop(id) | Self::Card(id) | Self::Action(id) => id,
+            Self::Link(id) | Self::Row(id) | Self::Prop(id) | Self::Card(id) | Self::Action(id) => id,
             Self::Cards => "cards",
         }
+    }
+
+    /// The screen it is on, as `links.yaml` has it, and the button there.
+    /// None for an entry of the screen's own file.
+    pub fn on(&self) -> (Option<&str>, &str) {
+        match self {
+            Self::Link(id) => id.split_once(' ').map_or((None, id), |(screen, button)| (Some(screen), button)),
+            _ => (None, self.id()),
+        }
+    }
+}
+
+/// The link of a [`Site::Link`] id, and the condition.
+fn branch(id: &str) -> (&str, Option<&str>) {
+    let button = id.find(' ').map_or(0, |n| n + 1);
+    match id[button..].find(':') {
+        Some(n) => (&id[..button + n], Some(&id[button + n + 1..])),
+        None => (id, None),
     }
 }
 
@@ -40,6 +64,7 @@ impl Site {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Opens {
     pub site: Site,
+    pub press: String,
     pub words: String,
     pub to: String,
 }
@@ -47,9 +72,19 @@ pub struct Opens {
 /// Everything `doc` opens, in the file's order.
 pub fn of(doc: &ScreenDoc) -> Vec<Opens> {
     let mut out = Vec::new();
+    for (id, link) in &doc.links {
+        for (when, to) in link.branches() {
+            let (id, words) = match when {
+                Some(when) => (format!("{id}:{when}"), format!("{} ({when})", link.text)),
+                None => (id.clone(), link.text.clone()),
+            };
+            let press = link.press.clone().unwrap_or_else(|| "A".to_owned());
+            out.push(Opens { site: Site::Link(id), press, words, to: to.to_owned() });
+        }
+    }
     let mut add = |site: Site, words: &str, to: Option<&String>| {
         if let Some(to) = to {
-            out.push(Opens { site, words: words.to_owned(), to: to.clone() });
+            out.push(Opens { site, press: "A".to_owned(), words: words.to_owned(), to: to.clone() });
         }
     };
     for (id, r) in &doc.rows {
@@ -74,24 +109,54 @@ pub fn of(doc: &ScreenDoc) -> Vec<Opens> {
     out
 }
 
-/// The entry of `doc` with this id that names a screen.
-pub fn find(doc: &ScreenDoc, id: &str) -> Option<Opens> {
-    of(doc).into_iter().find(|o| o.site.id() == id && screen(&o.to))
+/// Why the entry can't be sent to any other screen, if it can't.
+pub fn stays(opens: &Opens) -> Option<Why> {
+    match (&opens.site, opens.to.as_str()) {
+        (_, PICKER) => Some(Why::Picker),
+        (_, KEYBOARD) => Some(Why::Keyboard),
+        (_, ACT) => Some(Why::Act),
+        (Site::Prop(_), _) => Some(Why::Property),
+        _ => None,
+    }
 }
 
-/// Whether `site` may open our screen `to`, or why not.
-pub fn takes(site: &Site, to: &str) -> Result<(), String> {
+/// The entry of `doc` with this id, when it can be sent to another screen.
+pub fn find(doc: &ScreenDoc, id: &str) -> Option<Opens> {
+    of(doc).into_iter().find(|o| o.site.id() == id && stays(o).is_none())
+}
+
+/// Whether the entry `site` of screen `from` may open our screen `to`, or
+/// why not. The screens nothing in the game opens, the kit's samples and
+/// those made here, may open any.
+pub fn takes(from: &str, site: &Site, to: &str) -> Result<(), String> {
     match site {
-        Site::Prop(_) if !is_sheet_screen(to) => Err(format!("A row of a Forge page opens a Forge page, and {to} is not one")),
+        Site::Link(id) => {
+            let (screen, _) = site.on();
+            let button = branch(id).0;
+            let button = button.split_once(' ').map_or(button, |(_, b)| b);
+            links::takes(screen.unwrap_or(from), button, to).map(|_| ())
+        }
+        Site::Prop(_) => Err(Why::Property.words().to_owned()),
+        Site::Action(_) if from == OBJECT_MENU => {
+            if OBJECT_PAGES.contains(&to) { Ok(()) } else { Err(format!("An object's menu has the object's coordinates and its properties, and {to} is neither")) }
+        }
+        Site::Row(id) if links::opened(from) => {
+            links::takes(from, id, to)?;
+            if NAMES.contains(&to) { Ok(()) } else { Err(format!("A row of a settings page opens a screen with a file, and {to} has none")) }
+        }
         _ => Ok(()),
     }
 }
 
 /// Sends the button at `site` to the screen `to`.
 pub fn set(doc: &mut ScreenDoc, site: &Site, to: &str) -> Result<(), String> {
-    takes(site, to)?;
+    takes(&doc.screen, site, to)?;
     let to = to.to_owned();
     let found = match site {
+        Site::Link(id) => {
+            let (link, when) = branch(id);
+            doc.links.get_mut(link).is_some_and(|l| l.set(when, &to)).then_some(())
+        }
         Site::Row(id) => doc.rows.get_mut(id).map(|r| r.open = Some(to)),
         Site::Prop(id) => doc.props.get_mut(id).map(|p| p.open = to),
         Site::Cards => doc.cards.as_mut().map(|c| c.open = Some(to)),

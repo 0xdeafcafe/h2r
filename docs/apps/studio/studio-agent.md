@@ -1,7 +1,7 @@
 # Studio agent
 
-Status: Design, with the shared skills written (the three proposed skills exist and all seven are listed in `AGENTS.md`; the sketch proof run is not done and no code copies them into the home yet) and the [scoped read](#the-scoped-read) built: grants, the agent listener, binding in the common CLI, a positive list of two admitted methods and the journal. Nothing opens the agent listener or issues a grant yet; that is the panel's slice. The Chat and command policies are proposed. Studio has the [Chat](studio-chat.md) and a local CLI. The Chat's scope is the owner's whole API but the owner's verdicts, refused on its own socket (`scope::OWNER_ONLY`); the grants below are for a session narrower than that.
-Code: `crates/apps/studio/src/api/scope.rs`, `api/server.rs`, `api/mod.rs`, `crates/apps/studio-proto/src/cli.rs`, `crates/apps/studio/src/app/chat_session.rs` and `ui/console/chat.rs`. Tests: `crates/apps/studio/src/api/tests/scope_tests.rs`, `studio-proto`'s `a_grant_without_an_agent_socket_never_tries_the_ordinary_socket`. Proposed checks appear under [Slices and proofs](#slices-and-proofs).
+Status: Design, with the shared skills written (the three proposed skills exist and all seven are listed in `AGENTS.md`; the sketch proof run is not done and no code copies them into the home yet) and the [scoped read](#the-scoped-read) built: grants, the agent listener, binding in the common CLI, a positive list of two admitted methods and the journal. Nothing opens the agent listener or issues a grant yet; that is the panel's slice. The command policies are proposed. Studio has the [assistant](assistant.md) and a local CLI. The assistant's scope is the owner's whole API but the owner's verdicts, refused on its own socket (`scope::OWNER_ONLY`); the grants below are for a session narrower than that.
+Code: `crates/apps/studio/src/api/scope.rs`, `api/server.rs`, `api/mod.rs`, `crates/apps/studio-proto/src/cli.rs`, `crates/apps/studio/src/app/rush_session.rs`. Tests: `crates/apps/studio/src/api/tests/scope_tests.rs`, `studio-proto`'s `a_grant_without_an_agent_socket_never_tries_the_ordinary_socket`. Proposed checks appear under [Slices and proofs](#slices-and-proofs).
 Switch: none.
 
 ```text
@@ -39,7 +39,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 
 | Surface | Behaviour |
 |---|---|
-| Conversation | Reuse the Console PTY and painter for Rush's hosted bare view, including its questions: the [Chat](studio-chat.md) is that view, and the built-in model chat with its tool and approval route is gone. Keep the Console shell. Studio's one place to type is the command pane: what it does not run goes to the conversation ([One bar](studio-chat.md#one-bar), `shell.command`); the native panel draws no input of its own. |
+| Conversation | The [assistant](assistant.md#the-panel)'s own pane shows it. The command pane sends there what it does not run (`shell.command`). |
 | Needs you | Show the affected map or package, proposed effect, reason and expiry. A Studio permission has Allow once and Deny. A review opens the native Review panel. A Rush question opens the conversation. A dot on the tab marks outstanding items. |
 | Changes | Show admitted edits by document and turn, including committed partial work after Stop. A click selects the object. Builds, created files, game activity and provider charges have their own outcome. |
 | Renders and refusals | Show session-owned pictures from Studio's journal. A refused call shows the same reason as the CLI. Keep denied, expired and failed requests distinguishable from completed work. |
@@ -48,7 +48,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 
 | Evidence | What exists |
 |---|---|
-| `ui/console/chat.rs` and `app/chat_session.rs` | `check` reads the Claude and Codex sign-ins through `rush spawn`, then `prepare` uses Rush info/start, then the PTY opens a hosted conversation; with no sign-in a card runs Rush's sign-in in the PTY. The saved `chat` UUID lives in the workspace snapshot. The command pane's Ask row and `shell.command` queue a message for that session (`App::send_to_agent`), naming one first when there is none. The binding points at the window's Chat socket, which refuses the owner's verdicts and answers the rest as the owner. Closing the tab drops the view child. [Studio Chat](studio-chat.md) |
+| `assistant/` and `ui/screens/assistant/` | The owner's own Claude or Codex, started by Studio over its documented streams, with `h2studio mcp` as its tools. The binding points at the window's assistant socket, which refuses the owner's verdicts and answers the rest as the owner. [The assistant](assistant.md) |
 | `crates/apps/studio/src/main.rs`, `crates/apps/cli/src/main.rs` | Both CLI spellings call `studio_proto::cli::run`. One invocation opens a local connection. The client also supports short forms, a stdin script and socket/timeout overrides. It has no bind handshake. |
 | `api/server.rs::serve`, `api/mod.rs` | The socket thread answers `memory_serve` directly. Other requests queue as `Incoming {request, reply}`. The app pumps the queue, parks unresolved `review.wait` requests and calls providers or built-ins. Notifications can invoke methods. There is no connection actor. |
 | `Api::methods`, `Api::call`, `api/seams.rs` | Registered providers replace definitions or add methods. `session.methods` reports ready/planned. A planned method returns `NOT_YET`. Readiness says nothing about permission or a particular map, GPU or game. [Editor API](agent-api/agent-api.md) |
@@ -58,7 +58,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 
 | Step | Contract for Rush 0.1.0-beta.41 |
 |---|---|
-| Find | Reuse the PATH, Homebrew, local bin and Cargo bin search in `ui/console/chat.rs`. Check `rush --version`, `rush help` and `rush session help` for the required shape. Missing executable, incompatible CLI or disabled Studio listener gives a specific setup error. |
+| Find | Reuse the PATH, Homebrew, local bin and Cargo bin search in `app/rush_bin.rs`. Check `rush --version`, `rush help` and `rush session help` for the required shape. Missing executable, incompatible CLI or disabled Studio listener gives a specific setup error. |
 | Prepare | Make a private home per window/session outside the checkout. Install the skill bundle and harness policy before starting. Keep the journal, grant verifier and ledger outside the model's readable home. Preserve owner-authored `notes.md`. |
 | Start | `rush session start --cwd <home> --agent <kind> --permission-mode <mode> --session-id <uuid> --name Studio --meta studio=agent --env H2_STUDIO=<agent-socket> --env H2_STUDIO_AGENT=<grant> --json`. Pass an argv vector, never a constructed shell line. Optional `--model` and `--effort` select supported values. |
 | Mode | Explicitly select `claude` with `default`, or `codex` with `read-only`. These are harness modes. Studio Edit works under both. Rush supports profiles and folder rules. Its session start gives an explicit mode precedence over the stored and configured defaults. |
@@ -77,8 +77,8 @@ Rush's `crates/rush/src/session.rs`, `rush-claude/src/{conn.rs,headless/mod.rs}`
 | Working folder | Starts the session with Studio instructions, owner notes and the shared skills. A cwd grants no filesystem isolation. |
 | Harness command rules | Admit only the two Studio CLI forms. These rules control shell, file and other tool access. A harness failure can expose the user's files, other sockets, processes or network. |
 | Studio grant | On the agent listener, every operation starts with a valid scoped binding. Studio controls the effects it performs even if a caller sends arbitrary RPC there. |
-| Chat socket | `studio-chat.sock` (`server::Listener::chat`): the Chat's session gets the ordinary API as `Actor::Chat`, and `Api::take` refuses `scope::OWNER_ONLY` before any handler ([studio-chat.md](studio-chat.md#scope)). No grant, no project fence. |
-| Director socket | `studio-director.sock` (`server::Listener::director`): the Director's session is `Actor::Director`, and `Api::take` refuses every method but `scope::DIRECTOR_ADMITTED` (`director.act`, `director.obs`, `director.terrain`, `director.site`, `director.places`, `director.templates`) with `scope: "director"`, before any handler. The Chat's `agent_gate` and `agent_watch` steps do not run for it. No grant, no project fence. |
+| Assistant's socket | `studio-chat.sock` (`server::Listener::chat`): the assistant gets the ordinary API as `Actor::Chat`, and `Api::take` refuses `scope::OWNER_ONLY` before any handler ([assistant.md](assistant.md#scope)). No grant, no project fence. |
+| Director socket | `studio-director.sock` (`server::Listener::director`): the Director's session is `Actor::Director`, and `Api::take` refuses every method but `scope::DIRECTOR_ADMITTED` (`director.act`, `director.obs`, `director.terrain`, `director.site`, `director.places`, `director.templates`) with `scope: "director"`, before any handler. The assistant's `agent_gate` and `agent_watch` steps do not run for it. No grant, no project fence. |
 | Incursion socket | A fresh listener for each [Rush match](director.md#incursion-session-isolation) admits only `director.incursion.obs` and `director.incursion.act`. The listener binds the run. Both requests must identify that same active run. [Neural traversal](incursion-neural.md) opens no match listener. |
 | Ordinary Studio socket | Outside agents and existing clients retain the ordinary API's full socket authority without a binding token, subject to the handlers' own refusals. A same-user process able to reach it can omit the grant. File mode 0600, hiding its path and a second listener do not isolate that process. |
 
@@ -273,4 +273,4 @@ Setup compares a manifest of paths and content digests and atomically refreshes 
 
 ## Related
 
-[Studio Chat](studio-chat.md) · [Editor agent API](agent-api/agent-api.md) · [Projects and edit targets](studio-flow.md) · [Concepts and owner verdicts](concepts.md)
+[The assistant](assistant.md) · [Editor agent API](agent-api/agent-api.md) · [Projects and edit targets](studio-flow.md) · [Concepts and owner verdicts](concepts.md)

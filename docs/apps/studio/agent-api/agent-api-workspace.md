@@ -130,31 +130,31 @@ name and id, so a refresh keeps the order.
 | Disc folder (`content.sources`) | Disc images. `carried_as` names the recipe argument one fills: `iso`, `mappack`, `halo1` or `halo3`. A folder of maps has `why`. |
 | Tag store | Halo 1 and Halo 3 levels under `<data>/tags/<game>/levels`, as `origin: store`. When the disc image the store's `sources.txt` names is in the disc folder, `carried_as` is `halo1` or `halo3` and `carry_iso` is that image; otherwise `why` names the missing image. |
 | `<data>/maps` | Custom maps, as `origin: map`. A package the pack step can carry has `carried_as: custom` and `custom` {name, map, files, lightmaps, bytes, mode}: `name` is the `custom` value, `mode` the `[package] mode` it is a variant for (`firefight`) or null, `files` the manifest and every file it names, `lightmaps` the newest bundle of each BSP, each with `bytes`. A stale package (a file changed since its manifest), one missing a named file or its manifest, and a loose `.map` file have `why` instead ([Device builds](../design/devices.md#signing)). |
-| `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on the Mac. |
+| `<data>/packages` | Content packages, as `origin: package`, with `why`: they stay on this computer. |
 
 Quest headsets are not listed.
 
 ### device.signing
 
-`device.signing {"op":"status"}` reports the Android debug key this Mac
+`device.signing {"op":"status"}` reports the Android debug key this machine
 signs Quest APKs with, `~/.android/debug.keystore`: `path`, `state`
 (`missing`, `present` or `unusable`), and for a present key the `from` and
 `until` days and `fingerprint`, the lowercase SHA-256 of its certificate in
 hex, which is the digest `apksigner verify --print-certs` prints for an
 APK. An unusable file has `why`. A headset keeps an app's data only for
-updates signed with the key that installed it, so before a Mac updates an
-app another Mac installed, its key has to come across.
+updates signed with the key that installed it, so before a machine updates an
+app another machine installed, its key has to come across.
 
 `device.signing {"op":"import","path":"/absolute/h2-quest-debug.keystore"}`
 and `{"op":"export","path":"/absolute/file"}` ask for the key to move. The
-call checks the file, a debug keystore to make this Mac's or a
+call checks the file, a debug keystore to make this machine's or a
 destination outside Git, and puts a `device_key` item to review
 ([Reviews](agent-api-media.md#reviews)): it answers the item's `review`
 id, `state: "pending"` and the certificate's `fingerprint`, and nothing
 moves. A relative path, a control character or an unknown field is
 INVALID_PARAMS; a file that is no debug keystore and a destination inside
 Git are REFUSED; a destination folder that is not there is FAILED. A
-keystore that is this Mac's key already answers
+keystore that is this machine's key already answers
 `{"op":"import","done":true}` and puts nothing up.
 
 The verdict is the owner's, in the Review panel: `review.resolve` refuses
@@ -680,7 +680,7 @@ read-only. Code: `api/packages.rs`; see `session.methods` for parameters.
 | `package.share.words` | `{id}` | `{id, package_id, name, sent}` once Live has the title, description and picture that were newer here; `sent` names them. `REFUSED` when Live does not have the package as it is here |
 | `package.shared` | `{id}` | what Live has of it: `nothing`, the `same` as here, the same contents with other `words` (`newer` names the parts), or only `older` ones |
 
-`package.share` and `package.share.words` are the owner's: the Chat never has them. [Package](../design/package.md#sharing)
+`package.share` and `package.share.words` are the owner's: the assistant never has them. [Package](../design/package.md#sharing)
 says what is checked, and where. Code: `app/package_share.rs`,
 `app/live_account/send.rs`.
 
@@ -735,7 +735,8 @@ The [Changes page](../design/changes.md) without the window
 counts, with the checks run and skipped. The footer counts errors and
 warnings. **Notes** shows informational rows in the pane. Hover over
 the skipped count to read why those checks could not run. The API always
-returns all severities.
+returns all severities. With the source `xbox` the rows are those of the
+check for the original console, while it is on ([xbox-export.md](../xbox-export.md)).
 
 Rows identify their source,
 severity and target, and may identify an asset, field or tool to open.

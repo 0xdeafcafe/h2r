@@ -38,7 +38,7 @@ pub(super) struct Notes {
 impl Notes {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, package: &str) {
         let ui = cx.ui;
-        let notes: Vec<Note> = cx.app.assistant.notes(package).to_vec();
+        let notes: Vec<Note> = cx.app.assistants.notes(package).to_vec();
         let mut gone = None;
         scroll(ui, "##package-notes", cx.room, || {
             let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(40.0);
@@ -112,7 +112,7 @@ impl Notes {
 }
 
 fn keep(cx: &mut Cx<'_, '_>, package: &str, edit: NoteEdit) {
-    if let Err((_, why)) = cx.app.assistant.change_notes(package, By::Owner, &[edit]) {
+    if let Err((_, why)) = cx.app.assistants.change_notes(package, By::Owner, &[edit]) {
         cx.app.error(why);
     }
 }

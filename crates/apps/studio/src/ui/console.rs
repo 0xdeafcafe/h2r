@@ -1,10 +1,9 @@
 //! What the window's own panes at the foot show of what ran
 //! (docs/apps/studio/studio-console.md): the Console's Log, Terminal and
-//! Director, the Chat (docs/apps/studio/studio-chat.md) and Output. They
-//! share the PTY, the job picked and the dialog that runs one.
+//! Director, and Output. They share the job picked and the dialog that runs
+//! one.
 
 mod ask;
-pub(crate) mod chat;
 mod completion;
 mod director;
 mod events;
@@ -102,57 +101,21 @@ pub(super) struct ConsoleUi {
     task: Option<String>,
     log: log::Stream,
     form: form::Form,
-    chat: chat::Chat,
-    /// The Chat is in front of the Console.
-    chat_front: bool,
     director: director::Panel,
 }
 
 impl ConsoleUi {
     pub fn open_director(&mut self) {
         self.view = View::Director;
-        self.chat_front = false;
     }
 
     /// Show the Log, for the error the status bar names.
     pub fn open_log(&mut self) {
         self.view = View::Log;
-        self.chat_front = false;
     }
 
     pub fn keyboard_active(&self) -> bool {
         self.shell_focused || self.form.active()
-    }
-
-    pub fn chat_open(&self) -> bool {
-        self.chat_front && self.chat.is_open()
-    }
-
-    /// Open the Chat in front of the Console.
-    pub fn open_chat(&mut self) {
-        self.chat.open();
-        self.chat_front = true;
-    }
-
-    /// Show the Console in the Chat's place. The Chat stays as it is.
-    pub fn leave_chat(&mut self) {
-        self.chat_front = false;
-    }
-
-    #[cfg(test)]
-    pub(crate) fn fake_chat(&mut self, run: crate::app::rush_run::Runner, rush: std::path::PathBuf) {
-        self.chat = chat::Chat::with_runner_at(run, rush);
-    }
-
-    #[cfg(test)]
-    pub(crate) fn chat_settled(&self) -> bool {
-        self.chat.settled()
-    }
-
-    /// Leave the Rush session running.
-    pub fn close_chat(&mut self) {
-        self.chat.close();
-        self.chat_front = false;
     }
 
     /// A hidden terminal cannot keep claiming Studio's keyboard shortcuts.
@@ -216,27 +179,15 @@ impl ConsoleUi {
             }
             View::Director => {
                 self.director.draw(ui, app, [w, (h - size::PANE_TOOLS).max(1.0)]);
-                // The Director's **Sign in** is Rush's, in the Chat.
+                // Its **Sign in** is the one of the assistant's connections.
                 if self.director.take_sign_in() {
-                    self.open_chat();
+                    app.assistant.connect = true;
+                    app.frame.assistant.front = true;
                 }
             }
         }
-        self.end_hidden_drags(ui);
-    }
-
-    /// Draw the Chat over `room`.
-    pub(super) fn chat(&mut self, ui: &Ui, app: &mut App, fonts: &Fonts, room: [f32; 2]) {
-        self.chat.draw(ui, app, fonts, room);
-        self.shell_focused = self.chat.focused();
-        self.chat_front &= self.chat.is_open();
-        self.end_hidden_drags(ui);
-    }
-
-    /// A drag that began in a view no longer shown is over.
-    fn end_hidden_drags(&mut self, ui: &Ui) {
+        // A drag that began in a view no longer shown is over.
         self.terminal.end_hidden_drag(ui);
-        self.chat.end_hidden_drag(ui);
     }
 }
 
@@ -245,29 +196,18 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_job_picked_leaves_the_chat_in_front() {
+    fn a_job_picked_is_the_one_shown() {
         let mut console = ConsoleUi::default();
         assert_eq!(console.view, View::Log);
-        console.open_chat();
-        assert!(console.chat_open());
         console.select_job(7, Some(41));
         assert_eq!((console.selected, console.reveal), (Some(7), Some(41)));
-        assert!(console.chat_open());
-        console.leave_chat();
-        assert!(!console.chat_open() && console.chat.is_open(), "the Console shows, the Chat goes on");
-        console.open_chat();
-        console.close_chat();
-        assert!(!console.chat_open() && !console.chat.is_open());
-        assert_eq!(console.selected, Some(7));
     }
 
     #[test]
-    fn the_director_takes_no_keyboard_and_the_chats_place() {
+    fn the_director_takes_no_keyboard() {
         let mut console = ConsoleUi::default();
-        console.open_chat();
         console.open_director();
         assert_eq!(VIEWS[console.view as usize].0, View::Director);
         assert!(!console.keyboard_active());
-        assert!(!console.chat_open());
     }
 }

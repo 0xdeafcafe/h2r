@@ -16,6 +16,7 @@ mod on {
     use crate::app::pieces::Front;
     use crate::app::screen_kit::{self, DiscFiles};
     use crate::app::shell::{Doc, Page};
+    use crate::app::ui_screens::edit::Sink;
     use crate::app::{Action, Pick};
     use crate::web::start::Ask;
 
@@ -201,9 +202,10 @@ mod on {
             self.ui_screens.edit.dirty()
         }
 
-        /// Whether Ctrl+S is our screens': one of them is picked, and changed.
+        /// Whether Ctrl+S is our screens': one of them is picked and changed, or
+        /// where a button goes was.
         pub(crate) fn screens_save(&self) -> bool {
-            self.screens_in_front() && matches!(self.ui_screens.pick, Some(Pick::Native { .. })) && self.screens_dirty()
+            self.screens_in_front() && self.ui_sink() == Some(Sink::Ours) && self.screens_dirty()
         }
 
         /// Keeps every changed screen of ours.

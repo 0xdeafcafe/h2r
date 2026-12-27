@@ -45,10 +45,10 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::FLOW_LINK,
-        "Send a button of one of our screens to another screen of ours, in the screen's file, as one undo step (ui.undo): `from` the screen, `button` its id (row.1, prop.0, cards, card.0, action.0), `to` a screen of ours, or `new` for a screen made for it, by its title. Shows `from` in ui.pick; ui.save writes it. A link the file does not hold is REFUSED with where it is held: the game's code, or our Rust",
+        "Send a button of ours to another screen of ours, as one undo step (ui.undo; ui.save writes it): `from` the screen it is on, ours or the game's (game:186), `button` its id (waves, coop:guest for what it opens under a condition, row.1, action.0), `to` a screen of ours, or `new` for a screen made for it, by its title. It is kept in the screen's file, or in content/ui/links.yaml for a screen with none, which `unsaved` calls links. REFUSED with the reason: a link the game's code or our Rust holds, a screen the game can't open from there, and a new one, which the game has no code for, except from the samples and from other new ones",
         r#"{"from":"string","button":"string","to?":"string","new?":"string"}"#,
         r#"{"link":"object","was":"string|null","unsaved":"[string]"}"#,
-        r#"{"from":"forge.object-actions","button":"action.3","to":"forge.settings"}"#,
+        r#"{"from":"forge.menu","button":"waves","to":"forge.settings"}"#,
     ),
 ];
 

@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::app::menus::Size;
+use crate::app::menus::moments::Moment;
+use crate::app::screen_kit::ui_kit::input::Input;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
 use dear_imgui_rs::Key;
@@ -140,7 +142,7 @@ fn it_plays_and_another_pick_stands_still() {
         pick(app, "account");
         frames(h, app, 3);
         let rest = app.ui_screens.shot().unwrap().rev;
-        press(h, app, "screen-menus>##ui-round", Button::Left);
+        press(h, app, "pane-menus-timeline>##ui-round", Button::Left);
         // Why the window goes on drawing, once the small pictures are there.
         let moves = |h: &mut Headless, app: &mut App| {
             for _ in 0..600 {
@@ -151,13 +153,49 @@ fn it_plays_and_another_pick_stands_still() {
             }
             h.studio.busy()
         };
-        assert_ne!(moves(h, app), Some("ui-screen"), "nothing moves until it is played");
-        press(h, app, "screen-menus>##ui-play", Button::Left);
-        assert_eq!(moves(h, app), Some("ui-screen"), "it moves");
+        assert_ne!(moves(h, app), Some("menus-moment"), "nothing moves until it is played");
+        press(h, app, "pane-menus-timeline>##ui-play", Button::Left);
+        assert_eq!(moves(h, app), Some("menus-moment"), "it moves");
+        assert!(app.menus.play.on && app.menus.play.shows);
         assert_eq!(app.ui_screens.shot().unwrap().rev, rest, "the picture at rest is left alone");
         pick(app, OURS);
         frames(h, app, 3);
-        assert!(!matches!(moves(h, app), Some("ui-screen" | "menus")), "the next one waits to be played");
+        assert!(!matches!(moves(h, app), Some("menus-moment" | "menus")), "the next one waits to be played");
+    });
+}
+
+#[test]
+fn another_moment_is_picked_and_rest_is_one_press_away() {
+    page(|h, app| {
+        pick(app, "account");
+        frames(h, app, 3);
+        app.menus.play.pick(Moment::Close);
+        app.menus.play.hold(0.1);
+        frames(h, app, 2);
+        assert!(h.studio.busy() != Some("menus-moment"), "it is held");
+        press(h, app, "pane-menus-timeline>##ui-rest", Button::Left);
+        assert!(!app.menus.play.shows);
+        let motion = app.menus_motion(&Front::Ours("account".into())).unwrap();
+        assert!(motion.fixed.is_some() && motion.length > 0.0, "the kit's code has its times");
+        assert!(motion.lines.iter().any(|l| l.id == "pane"), "{:?}", motion.lines);
+    });
+}
+
+#[test]
+fn the_menus_are_gone_through_with_the_keys() {
+    page(|h, app| {
+        pick(app, "account");
+        frames(h, app, 3);
+        press(h, app, "screen-menus>##menus-walk", Button::Left);
+        assert!(app.menus.walk.on);
+        app.dispatch(Action::Menus(MenusAction::Take(Front::Ours(OURS.into()))));
+        frames(h, app, 120);
+        assert_eq!(app.menus_picked(), Some(Front::Ours(OURS.into())), "the first one closes, and the next is there");
+        app.dispatch(Action::Menus(MenusAction::Press(Input::B)));
+        frames(h, app, 120);
+        assert_eq!(app.menus_picked(), Some(Front::Ours("account".into())), "and back");
+        press(h, app, "screen-menus>##menus-walk-end", Button::Left);
+        assert!(!app.menus.walk.on);
     });
 }
 

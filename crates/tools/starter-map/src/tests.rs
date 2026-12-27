@@ -382,12 +382,12 @@ fn a_map_without_a_named_tag_is_refused_by_name() {
     }
 }
 
-#[test]
-fn the_package_is_refused_inside_a_git_checkout() {
+/// A map called `title` as a build ends with it, of invented tags.
+pub(crate) fn built(title: &str) -> build::Built {
     let t = template();
-    let req = Request::new("Yard", Kind::Campaign).unwrap();
+    let req = Request::new(title, Kind::Campaign).unwrap();
     let (session, placed) = build::place(&t, &req, invented(&t)).unwrap();
-    let built = build::Built {
+    build::Built {
         request: req,
         base: "invented".into(),
         description: t.description.clone(),
@@ -399,7 +399,12 @@ fn the_package_is_refused_inside_a_git_checkout() {
         sky: None,
         fog: None,
         land: None,
-    };
+    }
+}
+
+#[test]
+fn the_package_is_refused_inside_a_git_checkout() {
+    let built = built("Yard");
     let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
     assert!(matches!(build::write(&built, here, false), Err(Error::Package(_))));
 }
