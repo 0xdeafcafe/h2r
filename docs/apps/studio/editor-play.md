@@ -165,6 +165,12 @@ editor camera and showing live edits. The next Play mounts it in place
 `sim.mount` is paused instead. With `keep_game_loaded` off, Stop closes the
 game either way.
 
+While the [status screen](game-view.md#the-worlds-loading-and-recovery-screen)
+is up, Shift+F5 and its **Stop** are the same request. A game that is not up
+yet, is lost, did not load its level or is about to start again after a crash
+is ended and stays off (`Play::stop_ends`). A game being played whose level
+only loads again is unmounted and kept, unless that takes over 8 seconds.
+
 Stop is refused for a connected game, which `game.disconnect` releases. With no game,
 Play launches the document in editor mode, with no window of its own.
 A launch that needs a play copy uses this command.

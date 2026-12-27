@@ -255,6 +255,9 @@ enum PlayKey {
 /// The row of the shortcut table that pauses and goes on.
 pub(super) const PAUSE: &str = "Pause or resume the game";
 
+/// The row that stops the game.
+pub(super) const STOP: &str = "Stop the game";
+
 /// How the game stands for F6 and every Pause and Resume.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Clock {
@@ -1274,7 +1277,8 @@ impl PlayUi {
             recovery::Act::Retry => self.play.retry_world(app, now),
             recovery::Act::Reconnect => self.play.reconnect_now(app, now),
             recovery::Act::Reload => self.play.reload_world(app, now),
-            recovery::Act::Stop => self.play.stop_world(app),
+            // Shift+F5's own request (`Play::stop_request`).
+            recovery::Act::Stop => self.play.request(Request::Stop),
             // The Game panel's h2 path (Advanced), then the start again.
             recovery::Act::LocateH2 => {
                 if self.locate_h2(app) {
@@ -1444,7 +1448,7 @@ mod walk_split_tests {
     /// The rows of the shortcut table the panel's tooltips name are there.
     #[test]
     fn the_keys_the_tooltips_name_are_in_the_table() {
-        for row in [PLAYER_HERE, PAUSE] {
+        for row in [PLAYER_HERE, PAUSE, STOP] {
             assert!(!Bound::Panel(row).chord().is_empty(), "{row}");
         }
     }

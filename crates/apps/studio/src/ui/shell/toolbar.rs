@@ -26,7 +26,7 @@ use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
-use crate::ui::play::WalkPick;
+use crate::ui::play::{PAUSE, WalkPick};
 use crate::ui::{Studio, chain_row, package_bar, package_dialogs, rebuild};
 use crate::update::Restart;
 use crate::viewport::Gpu;
@@ -103,7 +103,9 @@ impl Studio {
     fn command(&mut self, ui: &Ui, app: &mut App, id: &'static str, icon: Icon, actions: &mut Vec<Action>) {
         let d = catalogue::get(id);
         let why = catalogue::off(app, d);
-        if Tool::new(&format!("bar-{id}"), icon, d.label, d.explain).key(bound(d)).off(why.as_deref()).show(ui) {
+        // The catalogue shows a key on one command alone, and Pause has it.
+        let key = if id == "resume" { Bound::Panel(PAUSE) } else { bound(d) };
+        if Tool::new(&format!("bar-{id}"), icon, d.label, d.explain).key(key).off(why.as_deref()).show(ui) {
             self.run_command(ui, app, id, actions);
         }
     }
