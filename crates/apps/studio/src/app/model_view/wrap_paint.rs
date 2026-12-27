@@ -13,7 +13,6 @@ use bitmap_edit::LayerId;
 use geometry_edit::mesh_edit::{FaceId, Mesh};
 use geometry_edit::{GeometrySession, Target as MeshTarget, TargetKind};
 use map::TagId;
-use scenario_edit::geometry::RawFiles;
 use tags::PixelFormat;
 
 use super::laid::Made;
@@ -224,9 +223,7 @@ impl App {
         let (shown, others): (Vec<_>, Vec<_>) = self.model_copies(mode)?.into_iter().partition(|c| c.sections.first().is_some_and(on));
         let shown: BTreeSet<usize> = shown.into_iter().flat_map(|c| c.sections).collect();
         let hidden: BTreeSet<usize> = others.into_iter().flat_map(|c| c.sections).filter(|s| !shown.contains(s)).collect();
-        let source = self.session.source().cloned().ok_or("no level is open")?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+        let (mut map, mut raw) = self.level_meshes()?.open()?;
         let mut rest = Rest { made: self.all_materials(mode), at: Some(key), ..Rest::default() };
         let mut session = GeometrySession::default();
         for section in hidden {

@@ -13,7 +13,6 @@ use std::sync::Arc;
 use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, SelectHow, SelectMode, edge_flags};
 use geometry_edit::{Target as MeshTarget, TargetKind};
 use map::TagId;
-use scenario_edit::geometry::RawFiles;
 use scenario_edit::native_view::preview::Piece;
 
 use super::laid::held::{self, Map};
@@ -415,9 +414,10 @@ impl App {
         if closed.is_empty() {
             return Ok(Vec::new());
         }
-        let source = self.session.source().cloned().ok_or(NO_LEVEL)?;
-        let mut map = source.open().map_err(|e| e.to_string())?;
-        let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+        if !self.session.is_open() {
+            return Err(NO_LEVEL.to_owned());
+        }
+        let (mut map, mut raw) = self.level_meshes()?.open()?;
         let session = &mut self.modeling.session;
         let active = session.active;
         let unread = closed.into_iter().filter_map(|t| session.open(&mut map, &mut raw, t).err()).map(|e| e.to_string()).collect();

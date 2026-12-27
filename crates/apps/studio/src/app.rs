@@ -187,6 +187,7 @@ pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
 pub(crate) mod mesh_model;
+pub(crate) mod model_build;
 pub mod modeling;
 pub mod playlist_live;
 pub mod playlist_table;
@@ -1935,7 +1936,7 @@ impl App {
     /// `tool` has unsaved edits.
     pub fn tool_dirty(&self, tool: ToolKind) -> bool {
         match tool {
-            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None),
+            ToolKind::Scenario => self.session.is_dirty() || self.paths_unsaved() || self.mouths_unsaved(None) || self.own_shapes_unsaved(),
             ToolKind::Playlists => self.hoppers.is_dirty(),
             ToolKind::Hud => self.hud.is_dirty(),
             // Our screens' edits are files of the checkout; a retail
@@ -2326,7 +2327,7 @@ impl App {
                         true
                     }
                 };
-                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() {
+                if !(browsed || given) || self.session.is_dirty() || self.paths_unsaved() || self.own_shapes_unsaved() {
                     self.save_map();
                 }
                 // The words of its lines are no part of the map.
@@ -3010,6 +3011,7 @@ impl App {
         self.tags.for_rev = rev;
         // The file that was looked at was for a tag of the map before.
         self.model_view.mesh = None;
+        self.model_view.build = None;
         let Some(source) = self.session.source().cloned() else {
             return;
         };

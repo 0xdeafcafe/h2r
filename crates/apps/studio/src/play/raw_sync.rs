@@ -483,7 +483,7 @@ fn geometry_want(app: &App, want: &mut Want, live: bool) {
     let edited: Vec<Target> = g
         .open_targets()
         .into_iter()
-        .filter(|t| g.class(*t).is_some_and(|c| c != geometry_edit::WriteClass::Unchanged))
+        .filter(|t| !g.is_apart(*t) && g.class(*t).is_some_and(|c| c != geometry_edit::WriteClass::Unchanged))
         .collect();
     // A recompiled collision BSP is swapped whole by `collision_sync`, not
     // patched here: `changes_live` leaves it out.

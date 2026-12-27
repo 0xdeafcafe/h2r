@@ -19,6 +19,11 @@ use crate::package::Manifest;
 /// them in a file.
 pub const MARK: [u8; 48] = *b"\xf7\x1c\x92\xe5\x0b\xd8\x43\xae\x9f\x26\xc1\x74\xfa\x3d\x88\x57H2: BUILT FROM YOUR DISC. KEEP.\n";
 
+/// The mark in a file of text: the same words, then the first of [`MARK`]'s
+/// bytes as digits. One letter is written as its number, so that this source
+/// file holds no mark itself.
+const TEXT: [u8; 48] = *b"H2: BUILT FROM YOUR DISC. KEEP. \x6671c92e50bd843ae";
+
 /// The chunk that holds the mark in a PNG or a glTF binary. In a PNG, lower
 /// case first says a reader may skip it, and the second that it is ours.
 const CHUNK: [u8; 4] = *b"hdMk";
@@ -124,6 +129,12 @@ pub fn seal_glb(glb: &[u8]) -> Option<Vec<u8>> {
     let length = MARK.len() as u32;
     let total = total.checked_add(8 + length)?.to_le_bytes();
     Some([&glb[..8], &total, &glb[HEADER..], &length.to_le_bytes(), &CHUNK, &MARK].concat())
+}
+
+/// A Wavefront `.obj` with the mark as its first line, a comment, which every
+/// reader skips. One that writes the file again leaves the line out.
+pub fn seal_obj(obj: &[u8]) -> Vec<u8> {
+    [&b"# "[..], &TEXT, b"\n", obj].concat()
 }
 
 /// Finds the mark in bytes that come a part at a time, and in what a PPF or
@@ -324,10 +335,14 @@ pub fn holds(bytes: &[u8]) -> bool {
 }
 
 fn search(bytes: &[u8]) -> bool {
+    [MARK, TEXT].iter().any(|mark| search_one(bytes, mark))
+}
+
+fn search_one(bytes: &[u8], mark: &[u8; 48]) -> bool {
     let mut rest = bytes;
-    while let Some(at) = rest.iter().position(|b| *b == MARK[0]) {
+    while let Some(at) = rest.iter().position(|b| *b == mark[0]) {
         rest = &rest[at..];
-        if rest.starts_with(&MARK) {
+        if rest.starts_with(mark) {
             return true;
         }
         rest = &rest[1..];
@@ -418,6 +433,30 @@ mod tests {
         assert_eq!(seal_glb(b"walls"), None);
         plain.push(0);
         assert_eq!(seal_glb(&plain), None, "its header is wrong about its length");
+    }
+
+    #[test]
+    fn a_marked_obj_says_so_in_its_first_line() {
+        let plain = b"# Studio Extract\nv 0 0 0\n";
+        let marked = seal_obj(plain);
+        assert!(!holds(plain) && holds(&marked));
+        let text = std::str::from_utf8(&marked).unwrap();
+        let (first, rest) = text.split_once('\n').unwrap();
+        assert!(first.starts_with("# H2: BUILT FROM YOUR DISC"), "{first}");
+        assert_eq!(rest.as_bytes(), plain, "what was in it is as it was");
+        // An editor that ends its lines another way keeps it.
+        assert!(holds(text.replace('\n', "\r\n").as_bytes()));
+        for at in 0..marked.len() {
+            let mut scanner = Scanner::default();
+            scanner.update(&marked[..at]);
+            scanner.update(&marked[at..]);
+            assert!(scanner.found(), "divided at {at}");
+        }
+    }
+
+    #[test]
+    fn the_source_of_the_mark_holds_none() {
+        assert!(!holds(include_bytes!("disc_mark.rs")), "the repo could not be sent to the lab");
     }
 
     #[test]

@@ -336,7 +336,7 @@ structure.export {file: level.glb}  -> edit in Blender -> export .glb or .gltf (
 structure.import {file, map, placements: keep}  <------------+
 ```
 
-A `.glb` taken from the disc marks the map it is imported into, which then stays on the player's machine. Blender leaves the mark out of the file it writes. A mesh with no mark is taken as the player's own work, on their word ([structure-pack.md](structure-pack.md#built-from-your-disc)).
+A `.glb` or an `.obj` taken from the disc marks the map it is imported into, which then stays on the player's machine. Blender leaves the mark out of the file it writes. A mesh with no mark is taken as the player's own work, on their word ([structure-pack.md](structure-pack.md#built-from-your-disc)).
 
 Material names are shader tag paths, so a material left alone matches its shader on import. In a keep rebuild the hidden import shaders do not match, so a renamed or repainted material takes its picture. Blender's `.001` duplicate suffix, the collection prefix and the symbols above are read from the name.
 
@@ -381,7 +381,7 @@ plans it, `content_kit::brought` writes its tags, and a package holds it as a
 
 Every change is a line of `Plan::notes`, and what can't be taken is an error
 that says why. The package's file is the source of the build: a rebuild makes
-the same tags. A `.glb` taken from the disc keeps its mark in the package and in
+the same tags. A file taken from the disc keeps its mark in the package and in
 the built map, so neither is published
 ([structure-pack.md](structure-pack.md#built-from-your-disc)).
 
@@ -415,7 +415,9 @@ file -> Reading { glb, take, plan }      looked at, nothing changed
 | Ids | By the order the models came in. One that is undone keeps its place, so the ids after it stay |
 | Opening the level again | `App::open_brought` builds the packages' models in before their edits are read |
 | Playing | The play copy is built with the file and the edits after it (`app/place_bring/play.rs`) |
-| Later edits | The model's tags are edited as any others. The picture on the Model page is of the file as it came in |
+| Later edits | The model's tags are edited as any others. The picture on the Model page is of the file as it came in, with the shape of its parts as they are |
+| A shape changed on Shape or Wrap | None of the map's save (`GeometrySession::set_apart`). A Save writes the package's file again with the changed parts in it (`app/modeling/own.rs`, `model::reshaped`): Z up, in world units, with the pictures as the model has them. A file with bones is refused |
+| Built of pieces | **Build it here** (`app/model_build.rs`) writes such a file itself and brings it in the same way |
 | On the level | A placed object draws as what it was copied from until the package is built |
 | File size | 64 MB, a package's limit for one file |
 

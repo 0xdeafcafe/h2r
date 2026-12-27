@@ -167,7 +167,7 @@ impl App {
         f(Base::Shared(&Shared::new(&mut bytes)))
     }
 
-    fn reading(&self, from: &str, glb: Vec<u8>) -> Result<Reading, String> {
+    pub(super) fn reading(&self, from: &str, glb: Vec<u8>) -> Result<Reading, String> {
         let source = file::read(&glb).map_err(|e| e.to_string())?;
         let map = self.session.map_name().ok_or("open a map first")?;
         // The name says nothing of the size or the notes: it is given its

@@ -212,6 +212,12 @@ fn a_mesh_taken_from_the_disc_stays_marked() {
     let again = Mesh { kept: None, ..taken.clone() }.source().unwrap();
     assert!(disc_mark::holds(&again));
 
+    // An .obj says it in its first line.
+    let obj = dir.path().join("room.obj");
+    std::fs::write(&obj, disc_mark::seal_obj(b"v 0 0 0\nv 9 0 0\nv 0 9 0\nf 1 2 3\n")).unwrap();
+    let from_obj = Mesh::read(&obj, Options::default()).unwrap();
+    assert!(from_obj.of_the_disc && disc_mark::holds(&from_obj.source().unwrap()));
+
     // The package's own copy says it too, for the next build.
     let sources = dir.path().join("sources").join("yard");
     std::fs::create_dir_all(&sources).unwrap();
