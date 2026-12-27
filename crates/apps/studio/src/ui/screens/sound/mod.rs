@@ -96,7 +96,17 @@ fn edit(mix: u64, edit: Edit, run: Option<u64>) -> Action {
 
 /// The same from the pointer or a key.
 fn ask(cx: &mut Cx<'_, '_>, mix: u64, one: Edit) {
-    cx.actions.push(edit(mix, one, None));
+    use crate::app::interact::{ClipAction, PasteTo, Source};
+    let action = match one {
+        Edit::Copy(on) => ClipAction::Copy(Source::Sound { id: mix, on }),
+        Edit::Cut(on) => ClipAction::Cut(Source::Sound { id: mix, on }),
+        Edit::Paste { at, track, ripple } => ClipAction::Paste {
+            to: PasteTo::Sound { id: mix, at, track, ripple },
+            system: crate::ui::interact::system_text(cx.ui),
+        },
+        other => return cx.actions.push(edit(mix, other, None)),
+    };
+    cx.actions.push(Action::Clipboard(action));
 }
 
 fn says_db(db: f64) -> String {
@@ -259,14 +269,9 @@ impl Sound {
             if pressed(ui, Key::A) {
                 pick_all(cx.app, id);
             }
-            if pressed(ui, Key::X) && some {
-                ask(cx, id, Edit::Cut(None));
-            }
-            if pressed(ui, Key::C) && some {
-                ask(cx, id, Edit::Copy(None));
-            }
-            if ui.is_key_pressed(Key::V) && cx.app.mixes.has_copied() {
-                ask(cx, id, Edit::Paste { at: None, track: None, ripple: Ripple::Tracks });
+            use crate::ui::interact;
+            if let Some(action) = interact::clipboard_key(ui).and_then(|command| interact::sound_clip(ui, id, command)) {
+                cx.actions.push(action);
             }
             if ui.is_key_pressed(Key::D) && some && !theirs {
                 ask(cx, id, Edit::Double(None));

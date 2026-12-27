@@ -1746,6 +1746,10 @@ One clipboard, `interact::Clip`:
 | Block | The list header or several picked entries | A list of the same layout | Studio's JSON envelope |
 | Field | A field's value, in `tag.set`'s form | A field | The value as text |
 | Fields | Rows picked in a field panel (Cmd+C, or the row menu's **Copy N fields**) | An element of any tag, after a review (below) | Tab-separated label, relative path and value |
+| Bone pose | The selected bone in Pose | The selected bone, relative to its own rest | Studio's JSON envelope |
+| Sound clips | Selected clips or a stretch on the Sound timeline | A sound's playhead or selected stretch | A text description. Audio stays in the Studio session |
+| Model cells | Selected cells in Looks or Damage | The same kind of table, on compatible cells | Studio's JSON envelope |
+| Package HUD pieces | Selected pieces of a package HUD | A package HUD, beside the selection or at the end | Studio's JSON envelope |
 | Tag path | The Browser's selected tag (Cmd+C) | A reference field (sets it); the level (places it) | `tag:<group>:<path>` |
 | Text | Another program | A field: a number, a list or a string as the field reads it | The text |
 
@@ -1767,7 +1771,8 @@ else as text.
 |---|---|
 | A pasted element's nested lists and data are left empty | An element does not share its children with the one it was copied from |
 | Resolve a placement against the destination block's palette by group and full tag path. Refuse missing or ambiguous tags and unsupported level links before adding any rows | A palette index is local to a level. Each pasted object gets a fresh ID (`app/interact/placement_clip.rs`) |
-| Cut is copy and remove, one step, for placements and list elements only | A field's value, a tag's path and text have nothing to remove |
+| Cut copies and removes placements, list entries, sound clips, or package HUD pieces in one step | In Pose it resets the bone's rotation and translation to rest. Model table cells have fixed positions, so Cut explains why their values can only be copied or cleared |
+| Paste checks the destination before applying its edit | A refusal names the held kind and what the destination accepts |
 | Duplicate leaves the clipboard alone | It copies in place |
 
 ### Shortcuts
@@ -1812,7 +1817,8 @@ waits for the return to World.
 | Keys | Where | Does |
 |---|---|---|
 | Cmd+Z, Shift+Cmd+Z (Cmd+Y) | Everywhere | Undo and redo in the front document |
-| Cmd+C, Cmd+X, Cmd+V, Cmd+D | A level; a field panel; the Browser (copy) | The clipboard, above |
+| Cmd+C, Cmd+X, Cmd+V | A level, a field panel, the Browser, Pose, Sound, the Model tables and HUDs | The same clipboard as Edit > Cut, Copy and Paste, with the focused panel's selection or cursor |
+| Cmd+D | A level or a field panel | Duplicate in place |
 | Cmd+F | Everywhere | The keyboard goes to a search box on screen (`ui::interact::find_target`): the focused panel's (the Scene list's, the field panel's, the Scripts list's), else the page's own (Game content's search, UI Screens' filter), else the surface's |
 | Delete, Backspace | A level | Delete the selection |
 | Esc | A level | Step out: the armed tool, then edit mode, then the selection, then the picked area |

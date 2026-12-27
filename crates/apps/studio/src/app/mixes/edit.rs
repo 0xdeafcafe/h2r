@@ -196,27 +196,38 @@ impl Mix {
         Ok(Copied { clips, sounds })
     }
 
+    pub(super) fn cut(&mut self, on: Option<On>) -> Result<(), String> {
+        let on = on.unwrap_or_else(|| self.on());
+        self.step("Cut", None, |p| p.take_out(&on, Ripple::Tracks))?;
+        self.unpick();
+        Ok(())
+    }
+
+    pub(super) fn paste(&mut self, at: Option<u64>, track: Option<u64>, ripple: Ripple, held: &Copied) -> Result<Vec<u64>, String> {
+        for (key, audio, wave) in &held.sounds {
+            self.pool.share(key, audio.clone());
+            self.waves.insert(key.clone(), wave.clone());
+        }
+        let over = self.stretch.clone().filter(|_| at.is_none());
+        let lane = track.or(over.as_ref().and_then(|s| s.tracks.first().copied())).or(self.lane);
+        let at = at.or(over.as_ref().map(|s| s.from)).unwrap_or(self.head);
+        let ids = self.step("Paste", None, |p| {
+            if let Some(sel) = &over {
+                p.delete(sel, ripple)?;
+            }
+            p.paste(&held.clips, at, lane, ripple)
+        })?;
+        self.unpick();
+        self.head = at + held.clips.frames();
+        self.picked.clone_from(&ids);
+        Ok(ids)
+    }
+
     /// Makes `edit`: the clips that are new or were changed.
-    pub(super) fn edit(
-        &mut self,
-        edit: Edit,
-        run: Option<u64>,
-        copied: &mut Option<Copied>,
-    ) -> Result<Vec<u64>, String> {
+    pub(super) fn edit(&mut self, edit: Edit, run: Option<u64>) -> Result<Vec<u64>, String> {
         let picked = |on: Option<On>, mix: &Mix| on.unwrap_or_else(|| mix.on());
         match edit {
-            Edit::Copy(on) => {
-                *copied = Some(self.copy(&picked(on, self))?);
-                Ok(Vec::new())
-            }
-            Edit::Cut(on) => {
-                let on = picked(on, self);
-                let held = self.copy(&on)?;
-                self.step("Cut", run, |p| p.take_out(&on, Ripple::Tracks))?;
-                *copied = Some(held);
-                self.unpick();
-                Ok(Vec::new())
-            }
+            Edit::Copy(_) | Edit::Cut(_) | Edit::Paste { .. } => unreachable!("clipboard edits are dispatched by App"),
             Edit::Remove { on, ripple } => {
                 let on = picked(on, self);
                 let name = if ripple == Ripple::Off { "Silence" } else { "Delete" };
@@ -228,26 +239,6 @@ impl Mix {
                     self.unpick();
                 }
                 Ok(Vec::new())
-            }
-            Edit::Paste { at, track, ripple } => {
-                let held = copied.as_ref().ok_or("nothing is copied")?;
-                for (key, audio, wave) in &held.sounds {
-                    self.pool.share(key, audio.clone());
-                    self.waves.insert(key.clone(), wave.clone());
-                }
-                let over = self.stretch.clone().filter(|_| at.is_none());
-                let lane = track.or(over.as_ref().and_then(|s| s.tracks.first().copied())).or(self.lane);
-                let at = at.or(over.as_ref().map(|s| s.from)).unwrap_or(self.head);
-                let ids = self.step("Paste", run, |p| {
-                    if let Some(sel) = &over {
-                        p.delete(sel, ripple)?;
-                    }
-                    p.paste(&held.clips, at, lane, ripple)
-                })?;
-                self.unpick();
-                self.head = at + held.clips.frames();
-                self.picked.clone_from(&ids);
-                Ok(ids)
             }
             Edit::UseTake(clip) => {
                 self.step("Use this take", run, |p| p.choose_take(clip))?;

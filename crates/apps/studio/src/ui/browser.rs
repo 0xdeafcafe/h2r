@@ -303,6 +303,9 @@ impl Studio {
         interact::set_context(context);
         interact::note_clip(app.clip());
         interact::offer_keys(ui, context, answers);
+        let editor = (!typing).then(|| interact::editor_key(ui, app)).flatten();
+        let handled = editor.as_ref().and_then(|_| interact::clipboard_key(ui));
+        actions.extend(editor);
         for chord in interact::pressed(ui) {
             let go = shortcuts::resolve(Context::Global, chord).and_then(shell::Go::of);
             if let Some(go) = go {
@@ -336,6 +339,9 @@ impl Studio {
                 continue;
             }
             let Some(command) = shortcuts::resolve(context, chord) else { continue };
+            if handled == Some(command) {
+                continue;
+            }
             // A part's shape has the plain keys while the pointer is over its
             // picture or something of it is dragged, as in the native window.
             if app.shape_has_keys() && !matches!(command, Command::CheatSheet | Command::Home | Command::Row("guide") | Command::Find) {

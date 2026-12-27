@@ -956,6 +956,9 @@ impl Studio {
         use crate::app::interact::{ClipAction, PasteTo, Source};
         use shortcuts::Command as C;
         let clip = |a: ClipAction| Some(Action::Clipboard(a));
+        if let Some(action) = interact::editor_clip(ui, app, command) {
+            return Some(action);
+        }
         // The Fog tool's keys go by what is under them but for its own.
         let context = if context == Context::Fog { Context::Viewport } else { context };
         // The picture and the Fog pane alike.
@@ -1092,10 +1095,16 @@ impl Studio {
                 frame::step(app, true);
             }
         }
+        let editor = (!popup && !typing).then(|| interact::editor_key(ui, app)).flatten();
+        let handled = editor.as_ref().and_then(|_| interact::clipboard_key(ui));
+        actions.extend(editor);
         for chord in interact::pressed(ui) {
             let Some(command) = shortcuts::resolve(context, chord) else {
                 continue;
             };
+            if handled == Some(command) {
+                continue;
+            }
             // The form dispatches these against its cursor, even when it
             // opened without a pointer click to focus the panel.
             if self.tags.data_active && app.surface() == Surface::Tags

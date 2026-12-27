@@ -27,7 +27,9 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
-pub(crate) use clip::{copy_cursor_row, copy_row, note_clip, tag_clip, take_row_copy};
+pub(crate) use clip::{clipboard_key, copy_cursor_row, copy_row, copy_model, editor_key, model_command, note_clip, paste_model, sound_clip, tag_clip, take_row_copy};
+#[cfg(feature = "native")]
+pub(crate) use clip::{editor_clip, model_edit};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
@@ -127,6 +129,10 @@ struct State {
     popup_held_keys: bool,
     tab: Option<(usize, u32, usize)>,
     row_copy: Option<String>,
+    editor_clip_key: bool,
+    model_table: Option<crate::app::interact::ModelTable>,
+    model_focused: Option<crate::app::interact::ModelTable>,
+    model_edit: Option<(crate::app::interact::ModelTable, crate::app::shortcuts::Command)>,
     page: Option<(crate::app::shell::Page, u64)>,
     /// The rows picked in a field panel ([`RowPick`]).
     rows: RowPick,
@@ -183,6 +189,11 @@ pub(crate) fn begin_frame(popup: bool) {
         s.popup_held_keys = s.popup || popup;
         s.popup = popup;
         s.row_copy = None;
+        s.editor_clip_key = false;
+        let table = s.model_table.take();
+        if table.is_some() || !popup {
+            s.model_focused = table;
+        }
         if popup {
             s.tab = None;
         }
@@ -298,6 +309,9 @@ pub(crate) fn enter_page(page: crate::app::shell::Page, level: u64) {
                 s.tab = None;
             }
             s.review = None;
+            s.model_table = None;
+            s.model_focused = None;
+            s.model_edit = None;
             s.documented = false;
             s.field = None;
             s.rows = RowPick::default();
