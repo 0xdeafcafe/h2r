@@ -1399,6 +1399,7 @@ mod tests {
             ("play/vr.rs", "a quaternion"),
             ("play/stage_act.rs", "time scales"),
             ("play/pane_size.rs", "texture coordinates"),
+            ("play/apart.rs", "a sample frame's spheres"),
         ];
         fn check(src: &Path, file: &Path, found: &mut Vec<String>) {
             if file.is_dir() {

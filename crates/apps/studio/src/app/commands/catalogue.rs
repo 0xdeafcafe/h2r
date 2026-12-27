@@ -607,11 +607,11 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("tags", M::Tag, "Library", i::TREE, "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
     def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
     def("extract", M::Tag, "Library", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
-    def("only-here", M::Tag, "Edits apply to", i::COPY, "Only here", "Give one thing on the level a tag of its own, and leave the rest", R::Act(only_here)).when(no_own_target),
+    def("only-here", M::Tag, "Edits apply to", i::COPY, "Only here", "Give one thing on the level a tag of its own", R::Act(only_here)).when(no_own_target),
     def("back-to-shared", M::Tag, "Edits apply to", i::UNDO, "Back to shared", "Give it the shared tag again and drop its copy", R::Act(back_to_shared)).when(already_shared),
     def("text", M::Tag, "Screens", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),
-    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "Menus and HUD", "Every menu and HUD: where they lead, how they move and what they are made of", R::Page("ui")),
+    def("engine-ui", M::Tag, "Screens", i::MAXIMIZE, "Menus and HUD", "Every menu and HUD: where it leads and what it is made of", R::Page("ui")),
     def("engine-hud", M::Tag, "Screens", i::SLIDERS, "HUD", "The in-game HUD: meters, reticles and text", R::Page("hud")),
     // Game: running it, and what it is played as.
     def("play", M::Game, "Run", i::PLAY, "Play", "Play the open level in the game", R::Window(W::Play)).panel_key("Play"),

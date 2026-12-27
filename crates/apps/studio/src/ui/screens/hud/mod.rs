@@ -476,7 +476,8 @@ impl Hud {
             for (n, (there, check)) in others.iter().enumerate() {
                 let id = format!("hud-check-there-{n}");
                 let words = format!("{}: {}", there.words(), check.text);
-                let row = Finding::new(&id, Level::Warning, &words, &there.words()).does("It is not so at the size and in the words shown now").fix("Show it there", "Goes to that size or language, with the piece picked");
+                let place = there.words();
+                let row = Finding::new(&id, Level::Warning, &words, &place).does("It is not so at the size and in the words shown now").fix("Show it there", "Goes to that size or language, with the piece picked");
                 if row.show(ui).0.is_some() {
                     cx.actions.push(Action::Menus(MenusAction::GoTo(*there)));
                     if let Some(piece) = check.pieces.first() {

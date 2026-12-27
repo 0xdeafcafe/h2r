@@ -2168,7 +2168,7 @@ impl Paint {
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
         let text = text.as_ref();
-        let begin = text.as_ptr().cast::<std::os::raw::c_char>();
+        let begin = text.as_ptr().cast::<std::ffi::c_char>();
         // SAFETY: draws on the frame's live draw list; the text is read
         // between its begin and end pointers only, during the call.
         unsafe {
