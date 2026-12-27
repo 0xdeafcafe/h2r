@@ -1,0 +1,380 @@
+//! Changes of how a picture lies on the model that is shown: moves, turns
+//! and sizes of the faces on it, a flat lay of them, a place of their own
+//! and all of them packed (docs/apps/studio/design/model.md, "Wrap").
+//!
+//! The faces come by their number in the model as it is drawn
+//! ([`Laid`]). They are looked up in the meshes of the parts that are
+//! shown, by where their corners are and lie, and each change is one step of
+//! Undo over all of those.
+
+use std::collections::{BTreeMap, HashMap};
+use std::sync::Arc;
+
+use geometry_edit::mesh_edit::{FaceId, Mesh, MeshOp, SelectHow, SelectMode};
+use geometry_edit::{Target as MeshTarget, TargetKind};
+use map::TagId;
+use scenario_edit::geometry::RawFiles;
+use scenario_edit::native_view::preview::Piece;
+
+use super::laid::held::{self, Map};
+use super::laid::{Laid, triangles};
+use super::wrap_paint::{Paint, Rest};
+use crate::app::App;
+
+/// Why nothing of it can be changed.
+const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
+const SHARED: &str = "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it";
+const NOWHERE: &str = "These faces are not in a part that can be changed";
+/// Faces that bend further than this from each other are cut apart when
+/// they are laid flat, in degrees.
+const BENDS: f32 = 66.0;
+/// How much of a square pieces that were laid flat fill, as a rule.
+const FILLS: f32 = 0.7;
+
+/// A face in the mesh it is changed in.
+pub(crate) type Named = (MeshTarget, FaceId);
+
+/// What to do with the faces that are picked. Places are in pixels.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum WrapOp {
+    By(Map),
+    Move([f32; 2]),
+    /// About the middle of them, in degrees.
+    Turn(f32),
+    Size([f32; 2]),
+    Mirror,
+    /// The least turn that lines their longest side up with the picture.
+    Straighten,
+    /// Laid out again from the model, as sharp as the rest.
+    Flat,
+    /// To where nothing lies, off a place they share.
+    Own,
+    /// Every piece of the material, beside each other.
+    Pack,
+}
+
+/// What is known of the parts that are shown.
+#[derive(Default)]
+pub(crate) struct Wraps {
+    at: Option<(Key, Result<Vec<MeshTarget>, String>)>,
+    /// What of the model is not shown.
+    pub(super) rest: Rest,
+}
+
+impl Wraps {
+    pub(super) fn key(&self) -> Option<&Key> {
+        self.at.as_ref().map(|(key, _)| key)
+    }
+}
+
+/// The level, the tags as they are, and what is shown of which model.
+pub(super) type Key = (u64, u64, TagId, Vec<(String, Option<String>)>);
+
+/// A change that was made.
+pub(crate) struct Done {
+    /// What the faces are called in their meshes, to find them by once the
+    /// model is drawn again.
+    pub names: Vec<Named>,
+    /// What there is to say of the pictures.
+    pub said: Vec<String>,
+}
+
+/// A corner: where it is, and where it lies.
+type Corner = ([u32; 3], [u32; 2]);
+
+fn corner(at: [f32; 3], uv: [f32; 2]) -> Corner {
+    // Nought has one form.
+    (at.map(|v| (v + 0.0).to_bits()), uv.map(|v| (v + 0.0).to_bits()))
+}
+
+/// The faces of the model as it is drawn, by those of the meshes it is
+/// drawn from, and the other way.
+#[derive(Default)]
+pub(crate) struct Names {
+    of: HashMap<u32, Vec<Named>>,
+    drawn: HashMap<Named, Vec<u32>>,
+}
+
+impl Names {
+    fn new(piece: &Piece, meshes: &[(MeshTarget, Arc<Mesh>)]) -> Self {
+        let mut at: HashMap<Corner, Vec<(usize, FaceId)>> = HashMap::new();
+        for (n, (_, mesh)) in meshes.iter().enumerate() {
+            for f in mesh.face_ids() {
+                for l in mesh.face_loops(f) {
+                    at.entry(corner(mesh.position(mesh.loop_vert(l)), mesh.corner(l).uv)).or_default().push((n, f));
+                }
+            }
+        }
+        let vertices = &piece.model.model.vertices;
+        let mut out = Self::default();
+        for (n, corners, material) in triangles(piece) {
+            let on = corners.map(|i| vertices.get(i as usize).and_then(|v| at.get(&corner(v.position, v.uv))));
+            let [Some(a), Some(b), Some(c)] = on else { continue };
+            for (m, f) in a.iter().filter(|f| b.contains(f) && c.contains(f)) {
+                let (target, mesh) = &meshes[*m];
+                let name = (*target, *f);
+                let faces = out.of.entry(n).or_default();
+                if mesh.face_material(*f) == material && !faces.contains(&name) {
+                    faces.push(name);
+                    out.drawn.entry(name).or_default().push(n);
+                }
+            }
+        }
+        out
+    }
+
+    fn of(&self, faces: &[u32]) -> Vec<Named> {
+        faces.iter().flat_map(|n| self.of.get(n).into_iter().flatten()).copied().collect()
+    }
+
+    /// The faces of the model as it is drawn that are `names`.
+    pub fn drawn(&self, names: &[Named]) -> Vec<u32> {
+        let mut out: Vec<u32> = names.iter().flat_map(|n| self.drawn.get(n).into_iter().flatten()).copied().collect();
+        out.sort_unstable();
+        out.dedup();
+        out
+    }
+}
+
+/// Faces, and what is done to them once they alone are picked.
+type Doing = (Vec<u32>, Vec<MeshOp>);
+
+/// What `op` does to `faces` of `laid`, mesh by mesh of it.
+fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
+    let moved = |held: &held::Held, map: Map| {
+        let map = held::sound(map)?;
+        let each = held.parts.iter().map(|p| (p.faces.clone(), vec![MeshOp::UvTransform { matrix: laid.of_corners(&map, p) }]));
+        Ok::<Vec<Doing>, String>(each.collect())
+    };
+    if op == WrapOp::Pack {
+        let mut out = Vec::new();
+        for (held, map) in laid.packed()? {
+            out.extend(moved(&held, map)?);
+        }
+        return Ok(out);
+    }
+    let held = laid.hold(faces).ok_or("Pick a face first")?;
+    let middle = held.middle();
+    let map = match op {
+        WrapOp::By(map) => map,
+        WrapOp::Move(by) => Map::shift(by),
+        WrapOp::Turn(by) => Map::turn(middle, by),
+        WrapOp::Size(by) => Map::size(middle, by),
+        WrapOp::Mirror => Map::size(middle, [-1.0, 1.0]),
+        WrapOp::Straighten => match held.leans() {
+            Some(by) if by.abs() > 0.05 => Map::turn(middle, -by),
+            _ => return Err("Its longest side is straight already".to_owned()),
+        },
+        WrapOp::Own => laid.own_place(&held).ok_or("There is no room for it on the picture. Make it or others smaller first")?,
+        WrapOp::Flat => {
+            let (square, at) = laid.flat_place(&held, FILLS);
+            let lay = MeshOp::UvUnwrap { angle: BENDS, margin: (held::GAP * 0.5 / square).clamp(0.002, 0.1) };
+            let to = MeshOp::UvTransform { matrix: laid.from_square(square, at) };
+            return Ok(vec![(faces.to_vec(), vec![lay, to])]);
+        }
+        WrapOp::Pack => unreachable!("done above"),
+    };
+    moved(&held, map)
+}
+
+impl App {
+    /// Why how the pictures of `tag`'s model lie can't be changed, when
+    /// they can't.
+    pub(crate) fn wrap_off(&mut self, tag: TagId) -> Option<String> {
+        self.wrap_targets(tag).err()
+    }
+
+    /// The meshes of the parts of `tag`'s model that are shown, as the
+    /// nearest copies of them are drawn.
+    pub(super) fn wrap_targets(&mut self, tag: TagId) -> Result<Vec<MeshTarget>, String> {
+        if self.browsing().is_some() || !self.session.is_open() {
+            return Err(NO_LEVEL.to_owned());
+        }
+        let setup = self.model_setup(tag)?;
+        let mode = setup.target.mode;
+        let shown = setup.regions.iter().map(|r| (r.name.clone(), r.picked.clone())).collect();
+        let key: Key = (self.session.world_rev(), self.shown_tags().rev(), mode, shown);
+        if let Some((at, targets)) = &self.model_view.wraps.at
+            && *at == key
+        {
+            return targets.clone();
+        }
+        let targets = self.read_wrap_targets(mode, &key.3);
+        self.model_view.wraps.at = Some((key, targets.clone()));
+        targets
+    }
+
+    fn read_wrap_targets(&mut self, mode: TagId, shown: &[(String, Option<String>)]) -> Result<Vec<MeshTarget>, String> {
+        let copies = self.model_copies(mode)?;
+        let local: BTreeMap<u32, bool> = self.modeling_targets(Some(mode))?.iter().map(|t| (t.target.index, t.local)).collect();
+        let mut out = Vec::new();
+        for (part, version) in shown {
+            let of = copies.iter().find(|c| c.part == *part && Some(&c.version) == version.as_ref());
+            let Some(section) = of.and_then(|c| c.sections.first()).and_then(|s| u32::try_from(*s).ok()) else { continue };
+            // One that is not listed is not called shared.
+            if local.get(&section) == Some(&false) {
+                return Err(SHARED.to_owned());
+            }
+            let target = MeshTarget::new(TargetKind::ModeSection, mode, section);
+            if !out.contains(&target) {
+                out.push(target);
+            }
+        }
+        if out.is_empty() { Err("Nothing of it is shown".to_owned()) } else { Ok(out) }
+    }
+
+    /// Those meshes, read where they are not in hand yet. The one in edit
+    /// mode stays the one that is.
+    pub(crate) fn wrap_meshes(&mut self, tag: TagId) -> Result<Vec<(MeshTarget, Arc<Mesh>)>, String> {
+        let targets = self.wrap_targets(tag)?;
+        self.sync_modeling();
+        let closed: Vec<MeshTarget> = targets.iter().copied().filter(|t| !self.modeling.session.is_open(*t)).collect();
+        if !closed.is_empty() {
+            let source = self.session.source().cloned().ok_or(NO_LEVEL)?;
+            let mut map = source.open().map_err(|e| e.to_string())?;
+            let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
+            let session = &mut self.modeling.session;
+            let active = session.active;
+            let read: Result<Vec<_>, _> = closed.into_iter().map(|t| session.open(&mut map, &mut raw, t)).collect();
+            session.active = active;
+            read.map_err(|e| e.to_string())?;
+        }
+        let session = &self.modeling.session;
+        Ok(targets.into_iter().filter_map(|t| Some((t, session.mesh(t)?.clone()))).collect())
+    }
+
+    fn wrap_names(&mut self, tag: TagId) -> Result<Names, String> {
+        let meshes = self.wrap_meshes(tag)?;
+        let picks = self.model_setup(tag)?.picks();
+        let piece = self.model_view_piece(&picks)?;
+        Ok(Names::new(&piece, &meshes))
+    }
+
+    /// Which of the faces that are drawn now were changed as `names`.
+    pub(crate) fn wrap_drawn(&mut self, tag: TagId, names: &[Named]) -> Vec<u32> {
+        self.wrap_names(tag).map(|n| n.drawn(names)).unwrap_or_default()
+    }
+
+    /// Does `op` to `faces` of one material of the model `tag` shows, as one
+    /// step of Undo with what `paint` says becomes of its pictures.
+    pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
+        let names = self.wrap_names(tag)?;
+        let mut steps: Vec<(MeshTarget, Vec<MeshOp>)> = Vec::new();
+        for (faces, ops) in plan(laid, faces, op)? {
+            let mut by: Vec<(MeshTarget, Vec<u32>)> = Vec::new();
+            for (target, face) in names.of(&faces) {
+                match by.iter_mut().find(|(t, _)| *t == target) {
+                    Some((_, ids)) => ids.push(face.0),
+                    None => by.push((target, vec![face.0])),
+                }
+            }
+            if by.is_empty() {
+                return Err(NOWHERE.to_owned());
+            }
+            if op == WrapOp::Flat && by.len() > 1 {
+                return Err("They are in several parts of the model. Lay the faces of one part flat at a time".to_owned());
+            }
+            for (target, mut ids) in by {
+                ids.sort_unstable();
+                ids.dedup();
+                let pick = [MeshOp::Mode { mode: SelectMode::Face }, MeshOp::Select { ids, how: SelectHow::Set }];
+                let ops = pick.into_iter().chain(ops.iter().cloned());
+                match steps.iter_mut().find(|(t, _)| *t == target) {
+                    Some((_, all)) => all.extend(ops),
+                    None => steps.push((target, ops.collect())),
+                }
+            }
+        }
+        self.modeling.session.seal();
+        let (pictures, said) = self.paint_along(tag, &steps, paint)?;
+        let session = &mut self.modeling.session;
+        session.apply_many(&steps, None).map_err(|e| e.to_string())?;
+        if let Some(serial) = session.step_serial() {
+            self.repaint_with(serial, pictures)?;
+        }
+        self.push_geometry_changes();
+        Ok(Done { names: names.of(faces), said })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::laid::Tile;
+    use super::*;
+    use geometry_edit::mesh_edit::fixtures;
+    use native_render::model::{Model, ModelDraw, ModelVertex};
+    use scenario_edit::native_view::NativeModel;
+
+    /// `mesh` as it is drawn.
+    fn drawn(mesh: &Mesh) -> Piece {
+        let e = mesh.export();
+        let vertex = |n: usize| ModelVertex { position: e.positions[n], uv: e.corners[n].uv, ..ModelVertex::default() };
+        let draws = vec![ModelDraw { material: e.materials[0], first_index: 0, index_count: e.triangles.len() as u32 * 3 }];
+        let model = Model { vertices: (0..e.positions.len()).map(vertex).collect(), indices: e.triangles.iter().flatten().copied().collect(), draws, ..Model::default() };
+        Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: Vec::new(), picked: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
+    }
+
+    fn hand(mesh: Mesh) -> (Names, Laid, MeshTarget, Mesh) {
+        let target = MeshTarget::new(TargetKind::ModeSection, TagId(1), 0);
+        let piece = drawn(&mesh);
+        let material = mesh.face_material(mesh.face_ids().next().unwrap());
+        let names = Names::new(&piece, &[(target, Arc::new(mesh.clone()))]);
+        (names, Laid::new(&piece, material, Tile::default(), [128, 128]), target, mesh)
+    }
+
+    fn done(mesh: &mut Mesh, names: &Names, what: Vec<Doing>) {
+        for (faces, ops) in what {
+            let ids: Vec<u32> = names.of(&faces).iter().map(|(_, f)| f.0).collect();
+            mesh.apply(&MeshOp::Mode { mode: SelectMode::Face }).unwrap();
+            mesh.apply(&MeshOp::Select { ids, how: SelectHow::Set }).unwrap();
+            ops.iter().for_each(|op| {
+                mesh.apply(op).unwrap();
+            });
+        }
+    }
+
+    #[test]
+    fn a_face_that_is_drawn_is_found_in_its_mesh_and_back() {
+        let (names, laid, target, mesh) = hand(fixtures::grid(2, 1, 1.0));
+        let faces: Vec<FaceId> = mesh.face_ids().collect();
+        assert_eq!(laid.faces(), 4, "a face of four corners is drawn as two");
+        assert_eq!(names.drawn(&[(target, faces[0])]).len(), 2);
+        let both = names.drawn(&[(target, faces[0]), (target, faces[1])]);
+        assert_eq!(both.len(), 4);
+        let mut back: Vec<FaceId> = names.of(&both).into_iter().map(|(_, f)| f).collect();
+        back.dedup();
+        assert_eq!(back, faces);
+    }
+
+    #[test]
+    fn a_move_and_a_mirror_reach_the_corners() {
+        let (names, laid, target, mut mesh) = hand(fixtures::grid(2, 1, 1.0));
+        let first = mesh.face_ids().next().unwrap();
+        let before: Vec<[f32; 2]> = mesh.face_corners(first).iter().map(|c| c.uv).collect();
+        let faces = names.drawn(&[(target, first)]);
+        done(&mut mesh, &names, plan(&laid, &faces, WrapOp::Move([12.8, -6.4])).unwrap());
+        for (a, b) in mesh.face_corners(first).iter().zip(&before) {
+            assert!((a.uv[0] - b[0] - 0.1).abs() < 1e-5 && (a.uv[1] - b[1] + 0.05).abs() < 1e-5);
+        }
+        assert!(plan(&laid, &faces, WrapOp::Size([0.0, 1.0])).is_err(), "nothing is left of them");
+        assert!(plan(&laid, &[], WrapOp::Mirror).is_err());
+        assert!(plan(&laid, &faces, WrapOp::Straighten).is_err(), "it is straight");
+    }
+
+    #[test]
+    fn faces_with_no_place_are_laid_flat_on_the_picture() {
+        let mut mesh = fixtures::grid(2, 1, 1.0);
+        let all: Vec<u32> = mesh.face_ids().map(|f| f.0).collect();
+        mesh.apply(&MeshOp::Mode { mode: SelectMode::Face }).unwrap();
+        mesh.apply(&MeshOp::Select { ids: all, how: SelectHow::Set }).unwrap();
+        mesh.apply(&MeshOp::UvTransform { matrix: [[0.0, 0.0, 0.5], [0.0, 0.0, 0.5]] }).unwrap();
+        let (names, laid, _, mut mesh) = hand(mesh);
+        let faces = laid.survey().nowhere;
+        assert_eq!(faces.len(), 4);
+        done(&mut mesh, &names, plan(&laid, &faces, WrapOp::Flat).unwrap());
+        let uv: Vec<[f32; 2]> = mesh.face_ids().flat_map(|f| mesh.face_corners(f)).map(|c| c.uv).collect();
+        assert!(uv.iter().flatten().all(|v| (-1e-4..=1.0001).contains(v)), "{uv:?}");
+        let wide = uv.iter().map(|p| p[0]).fold(f32::MIN, f32::max) - uv.iter().map(|p| p[0]).fold(f32::MAX, f32::min);
+        assert!(wide > 0.05, "{wide}");
+    }
+}

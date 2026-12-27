@@ -778,9 +778,10 @@ pages open read-only.
 - **Decode.** `assets::bitmap::decode_image` gives every level, face and
   slice of an image as RGBA8. The canvas keeps the source's stored bytes
   beside it. `P8` lightmap pages decode through their group's palette
-  (`tags::lighting::palette_rgba`); `P8Bump`, `V8U8` and `G8B8` open
-  read-only as data (their channels are hypotheses in
-  `assets::FORMAT_TABLE`).
+  (`tags::lighting::palette_rgba`); `P8Bump`, `V8U8` and `G8B8` open as
+  data no tool paints. A `P8Bump` image's own pixels are moved in it when a
+  model's faces are
+  ([model.md](../../apps/studio/design/model.md#wrap)).
 - **Canvas.** One RGBA8 layer per face or slice at mip 0, in tiles of
   256, each an `Arc`, so an undo snapshot shares every tile a stroke did
   not touch. Every tool writes only the ticked channels (alpha is often a
@@ -834,8 +835,9 @@ pages open read-only.
   the stored encoding, so a region encoded alone equals the same region
   of a whole chain. Chains are laid out as the decoder reads them (DXT
   chains stop at one block, cube faces `face_stride` apart, a LOD rounded
-  up to 128). The formats whose channels are hypotheses (`P8`, `P8Bump`,
-  `V8U8`, `G8B8`) and the float formats are not written.
+  up to 128). `P8Bump` is written in place from its own numbers, its mips
+  through the game's table (`Planes::palette`). `P8`, `V8U8`, `G8B8` and the
+  float formats are not written.
   `encode_lod(image, lod, planes)` writes a whole LOD chain.
   `encode_tiles(image, planes, dirty)` writes only the units (a texel, or
   a 4x4 block) that dirty rectangles of mip 0 touch, in every LOD the

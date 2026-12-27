@@ -69,7 +69,7 @@ mod skin;
 mod ways;
 pub(crate) use bands::{CM, Striped};
 pub(crate) use far::FarPaint;
-pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
+pub use shading::{Mode, NormalAxes, RENDERED_UNAVAILABLE, Role, role_json, role_of};
 pub(crate) use skin::{Marked, Met, Skin};
 pub(crate) use ways::{Sight, Ways, looks};
 

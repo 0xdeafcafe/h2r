@@ -39,6 +39,19 @@ pub trait ResourceOverlay: Send + Sync {
     fn end(&self) -> u64;
 }
 
+/// One overlay over another.
+struct Stacked([Arc<dyn ResourceOverlay>; 2]);
+
+impl ResourceOverlay for Stacked {
+    fn apply(&self, offset: u64, buf: &mut [u8]) {
+        self.0.iter().for_each(|o| o.apply(offset, buf));
+    }
+
+    fn end(&self) -> u64 {
+        self.0[0].end().max(self.0[1].end())
+    }
+}
+
 /// A selector's bytes read through something other than a host region:
 /// a map the VFS serves as an overlay over its original, say.
 pub trait ResourceSource: Send + Sync {
@@ -193,6 +206,16 @@ impl ResourceFiles {
     /// The selector keeps it when its file or bytes are set again.
     pub fn set_overlay(&mut self, file: ResourceFile, overlay: Arc<dyn ResourceOverlay>) {
         self.overlays[slot(file)] = Some(overlay);
+    }
+
+    /// Serves `overlay` over a selector as it is served, over what
+    /// [`Self::set_overlay`] put there too.
+    pub fn add_overlay(&mut self, file: ResourceFile, overlay: Arc<dyn ResourceOverlay>) {
+        let at = &mut self.overlays[slot(file)];
+        *at = Some(match at.take() {
+            Some(under) => Arc::new(Stacked([under, overlay])),
+            None => overlay,
+        });
     }
 
     /// The file's own length, without its overlay.

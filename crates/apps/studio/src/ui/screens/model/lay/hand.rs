@@ -1,0 +1,182 @@
+//! Taking hold of a piece on its picture: the box round it, and what a drag
+//! of that, of a corner or of beside one does. Places are in the pixels of
+//! the picture.
+
+use crate::app::model_view::laid::held::{Ends, Map};
+use crate::ui::kit::easel::{Corners, Lies};
+
+/// How far outside a corner a drag turns, in points.
+const TURNS: f32 = 26.0;
+/// A turn with Shift goes in steps of so many degrees.
+const STEP: f32 = 15.0;
+/// The least a drag leaves of a side, as a share of it.
+const LEAST: f32 = 0.02;
+
+/// What a drag has hold of.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Grip {
+    Move,
+    /// One of the eight places round the box ([`handles`]).
+    Size(usize),
+    Turn,
+}
+
+/// The corners of the box and the middles of its sides, from the top left
+/// round: the corners are the even ones.
+pub(super) fn handles([lo, hi]: Ends) -> [[f32; 2]; 8] {
+    let mid = [0, 1].map(|i| (lo[i] + hi[i]) * 0.5);
+    [lo, [mid[0], lo[1]], [hi[0], lo[1]], [hi[0], mid[1]], hi, [mid[0], hi[1]], [lo[0], hi[1]], [lo[0], mid[1]]]
+}
+
+/// What a press at `at` takes hold of; `on` is over what is picked.
+pub(super) fn grip(ends: Ends, lies: &Lies, at: [f32; 2], on: bool) -> Option<Grip> {
+    let all = handles(ends);
+    // A corner before the middle of a side, where they are close.
+    let near = [0, 2, 4, 6, 1, 3, 5, 7].into_iter().find(|n| lies.on_corner(all[*n], at));
+    if let Some(n) = near {
+        return Some(Grip::Size(n));
+    }
+    if on {
+        return Some(Grip::Move);
+    }
+    let inside = (0..2).all(|i| (ends[0][i]..=ends[1][i]).contains(&at[i]));
+    let beside = [0, 2, 4, 6].into_iter().any(|n| {
+        let p = all[n];
+        (p[0] - at[0]).hypot(p[1] - at[1]) * lies.zoom <= TURNS
+    });
+    (beside && !inside).then_some(Grip::Turn)
+}
+
+/// The keys that are held with a drag.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Held {
+    pub shift: bool,
+    pub alt: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Drag {
+    pub grip: Grip,
+    pub from: [f32; 2],
+}
+
+impl Drag {
+    /// What it does to the box `ends` with the pointer at `to`.
+    pub(super) fn map(&self, ends: Ends, to: [f32; 2], keys: Held) -> Map {
+        let mid = [0, 1].map(|i| (ends[0][i] + ends[1][i]) * 0.5);
+        match self.grip {
+            Grip::Move => {
+                let mut by = [to[0] - self.from[0], to[1] - self.from[1]];
+                if keys.shift {
+                    by[usize::from(by[0].abs() >= by[1].abs())] = 0.0;
+                }
+                // Its edges come to whole pixels, along the way it moved.
+                Map::shift([0, 1].map(|i| if by[i] == 0.0 { 0.0 } else { (ends[0][i] + by[i]).round() - ends[0][i] }))
+            }
+            Grip::Size(n) => {
+                let all = handles(ends);
+                let (held, stays) = (all[n], all[(n + 4) % 8]);
+                let by = [0, 1].map(|i| {
+                    let side = held[i] - stays[i];
+                    if side == 0.0 { 1.0 } else { ((held[i] + to[i] - self.from[i] - stays[i]) / side).max(LEAST) }
+                });
+                let by = match (n % 2 == 0, keys.alt) {
+                    (true, false) => {
+                        // Along the line through both corners.
+                        let d = [0, 1].map(|i| held[i] - stays[i]);
+                        let long = d[0] * d[0] + d[1] * d[1];
+                        let along = if long > 0.0 { (d[0] * d[0] * by[0] + d[1] * d[1] * by[1]) / long } else { 1.0 };
+                        [along; 2]
+                    }
+                    (false, _) if n % 4 == 1 => [1.0, by[1]],
+                    (false, _) => [by[0], 1.0],
+                    _ => by,
+                };
+                Map::size(stays, by)
+            }
+            Grip::Turn => {
+                let angle = |p: [f32; 2]| (p[1] - mid[1]).atan2(p[0] - mid[0]).to_degrees();
+                let by = angle(to) - angle(self.from);
+                let by = if keys.shift { (by / STEP).round() * STEP } else { by };
+                Map::turn(mid, by)
+            }
+        }
+    }
+}
+
+/// What is held as it lies while it is dragged.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(super) struct Moved {
+    pub faces: Vec<Corners>,
+    pub round: Vec<[[f32; 2]; 2]>,
+    /// The box round it, and the places on it to take hold of.
+    pub sides: Vec<[[f32; 2]; 2]>,
+    pub handles: Vec<[f32; 2]>,
+}
+
+impl Moved {
+    pub(super) fn new(faces: &[Corners], round: &[[[f32; 2]; 2]], ends: Ends, map: &Map) -> Self {
+        let handles = handles(ends).map(|p| map.at(p));
+        Self {
+            faces: faces.iter().map(|c| c.map(|p| map.at(p))).collect(),
+            round: round.iter().map(|l| l.map(|p| map.at(p))).collect(),
+            sides: [0, 2, 4, 6].map(|n| [handles[n], handles[(n + 2) % 8]]).to_vec(),
+            handles: handles.to_vec(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const BOX: Ends = [[10.0, 20.0], [30.0, 60.0]];
+
+    fn near(a: [f32; 2], b: [f32; 2]) -> bool {
+        (0..2).all(|i| (a[i] - b[i]).abs() < 1e-3)
+    }
+
+    fn drag(grip: Grip, from: [f32; 2], to: [f32; 2], keys: Held) -> Map {
+        Drag { grip, from }.map(BOX, to, keys)
+    }
+
+    #[test]
+    fn a_move_comes_to_whole_pixels_and_goes_straight_with_shift() {
+        let to = drag(Grip::Move, [12.0, 25.0], [15.4, 26.2], Held::default());
+        assert!(near(to.at([10.0, 20.0]), [13.0, 21.0]));
+        let to = drag(Grip::Move, [12.0, 25.0], [15.4, 26.2], Held { shift: true, alt: false });
+        assert!(near(to.at([10.0, 20.0]), [13.0, 20.0]));
+    }
+
+    #[test]
+    fn a_corner_keeps_the_one_across_and_the_shape() {
+        let to = drag(Grip::Size(4), [30.0, 60.0], [40.0, 80.0], Held::default());
+        assert!(near(to.at([10.0, 20.0]), [10.0, 20.0]) && near(to.at([30.0, 60.0]), [40.0, 80.0]));
+        let free = drag(Grip::Size(4), [30.0, 60.0], [50.0, 60.0], Held { alt: true, shift: false });
+        assert!(near(free.at([30.0, 60.0]), [50.0, 60.0]));
+        let side = drag(Grip::Size(3), [30.0, 40.0], [20.0, 90.0], Held::default());
+        assert!(near(side.at([30.0, 60.0]), [20.0, 60.0]), "a side goes one way alone");
+        let foot = drag(Grip::Size(5), [20.0, 60.0], [90.0, 40.0], Held::default());
+        assert!(near(foot.at([30.0, 60.0]), [30.0, 40.0]));
+        let past = drag(Grip::Size(4), [30.0, 60.0], [-90.0, -90.0], Held::default());
+        assert!(past.at([30.0, 60.0])[0] > 10.0, "it never turns inside out");
+    }
+
+    #[test]
+    fn a_turn_is_about_the_middle_and_in_steps_with_shift() {
+        let to = drag(Grip::Turn, [40.0, 40.0], [20.0, 60.0], Held::default());
+        assert!(near(to.at([20.0, 40.0]), [20.0, 40.0]));
+        assert!(near(to.at([30.0, 40.0]), [20.0, 50.0]), "a quarter, clockwise");
+        let to = drag(Grip::Turn, [40.0, 40.0], [40.0, 42.0], Held { shift: true, alt: false });
+        assert!(near(to.at([30.0, 60.0]), [30.0, 60.0]), "under half a step is none");
+    }
+
+    #[test]
+    fn what_is_held_goes_along() {
+        let moved = Moved::new(&[[[10.0, 20.0], [30.0, 20.0], [30.0, 60.0]]], &[[[10.0, 20.0], [30.0, 20.0]]], BOX, &Map::shift([5.0, 0.0]));
+        assert_eq!(moved.faces[0][0], [15.0, 20.0]);
+        assert_eq!(moved.round[0][1], [35.0, 20.0]);
+        assert_eq!((moved.sides.len(), moved.handles.len()), (4, 8));
+        assert_eq!(moved.sides[3], [[15.0, 60.0], [15.0, 20.0]]);
+    }
+}

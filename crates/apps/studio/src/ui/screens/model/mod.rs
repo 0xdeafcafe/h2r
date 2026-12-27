@@ -795,7 +795,7 @@ impl Screen for Model {
             Bench::Looks => "Click a cell to pick what the look wears there. Drag over several to change them together.".to_owned(),
             Bench::Shape => self.shape.hint(),
             Bench::Bumps => self.bumps.hint(),
-            Bench::Wrap => lay::HINT.to_owned(),
+            Bench::Wrap => self.lay.hint(),
         };
         Status { hint, cells }
     }
