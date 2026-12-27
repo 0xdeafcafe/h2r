@@ -18,7 +18,8 @@ use crate::app::mesh_tool::{self, Dispatch, LastOp, ToolKey, ToolParams};
 use crate::app::modeling::{self as model, ModelAction};
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
-use crate::ui::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tools::Mark;
+use crate::ui::kit::tools::ToolItem;
 use crate::ui::kit::tips;
 
 /// One command of the toolbars: a key of the keymap, or a clean-up op.
@@ -128,7 +129,7 @@ pub(in crate::ui) fn item(c: Command, mesh: &Mesh, prefix: &str) -> ToolItem {
         Command::Key(k) => (format!("{prefix}-{k:?}"), mesh_tool::chord_of(k).map(|c| c.label())),
         other => (format!("{prefix}-{other:?}"), None),
     };
-    ToolItem::new(mark, id, controls::tip_with_key(name, chord.as_deref())).off(off(c, mesh))
+    ToolItem::new(mark, id, crate::ui::kit::tools::tip_with_key(name, chord.as_deref())).off(off(c, mesh))
 }
 
 fn items(commands: &[Command], mesh: &Mesh, prefix: &str) -> Vec<ToolItem> {
@@ -143,20 +144,20 @@ fn mode_items(mesh: &Mesh, prefix: &str) -> Vec<ToolItem> {
         .map(|(mode, k)| {
             let (mark, name) = look(key(*k));
             let chord = mesh_tool::chord_of(*k).map(|c| c.label());
-            ToolItem::new(mark, format!("{prefix}-{mode:?}"), controls::tip_with_key(name, chord.as_deref())).on(*mode == now)
+            ToolItem::new(mark, format!("{prefix}-{mode:?}"), crate::ui::kit::tools::tip_with_key(name, chord.as_deref())).on(*mode == now)
         })
         .collect()
 }
 
 /// The select mode switch; the mode's key when another mode is clicked.
 pub(in crate::ui) fn mode_switch(ui: &Ui, mesh: &Mesh, prefix: &str) -> Option<ToolKey> {
-    controls::icon_modes(ui, &mode_items(mesh, prefix)).map(|i| MODES[i].1)
+    crate::ui::kit::tools::icon_modes(ui, &mode_items(mesh, prefix)).map(|i| MODES[i].1)
 }
 
 /// The geometry's kind as its badge, with what an edit changes as the
 /// tooltip.
 pub(in crate::ui) fn kind_badge(ui: &Ui, kind: GeometryKind) {
-    controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+    crate::ui::kit::tools::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
     tips::says(ui, kind.about());
 }
 
@@ -209,10 +210,10 @@ pub(super) fn viewport_row(ui: &Ui, mesh: &Mesh, kind: GeometryKind) -> Option<T
     let mut command = mode_switch(ui, mesh, "viewport-mesh");
     ui.same_line();
     kind_badge(ui, kind);
-    controls::strip_rule(ui);
+    crate::ui::kit::bar::strip_rule(ui);
     let quick = [key(ToolKey::LoopCut), key(ToolKey::Extrude), key(ToolKey::Inset), key(ToolKey::Bevel)];
     let tools = items(&quick, mesh, "viewport-mesh");
-    if let Some((_, i)) = controls::icon_toolbar(ui, &[tools.as_slice()])
+    if let Some((_, i)) = crate::ui::kit::tools::icon_toolbar(ui, &[tools.as_slice()])
         && let Command::Key(k) = quick[i]
     {
         command = Some(k);
@@ -253,24 +254,24 @@ pub(super) fn panel(
     kind_badge(ui, kind);
 
     let (select, reach) = (items(&SELECT, mesh, "mesh-tool"), items(&REACH, mesh, "mesh-tool"));
-    if let Some((g, i)) = controls::icon_toolbar(ui, &[select.as_slice(), reach.as_slice()]) {
+    if let Some((g, i)) = crate::ui::kit::tools::icon_toolbar(ui, &[select.as_slice(), reach.as_slice()]) {
         run([SELECT, REACH][g][i], &tool.params, mesh, t, actions);
     }
     let groups = edit_groups(t.kind == TargetKind::ModeSection);
     let rows: Vec<Vec<ToolItem>> = groups.iter().map(|g| items(g, mesh, "mesh-tool")).collect();
     let refs: Vec<&[ToolItem]> = rows.iter().map(Vec::as_slice).collect();
-    if let Some((g, i)) = controls::icon_toolbar(ui, &refs) {
+    if let Some((g, i)) = crate::ui::kit::tools::icon_toolbar(ui, &refs) {
         run(groups[g][i], &tool.params, mesh, t, actions);
     }
 
     // The overlays: what is drawn over the mesh.
-    controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Wire), "mesh-overlay-wire", "Wire and points over the mesh", &mut tool.overlays.wire);
+    crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Wire), "mesh-overlay-wire", "Wire and points over the mesh", &mut tool.overlays.wire);
     ui.same_line_with_spacing(0.0, theme::SEGMENT_GAP);
-    controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Normals), "mesh-overlay-normals", "Face normals", &mut tool.overlays.normals);
+    crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Normals), "mesh-overlay-normals", "Face normals", &mut tool.overlays.normals);
     if tool.overlays.normals {
         ui.same_line();
         let bar = ValueBar { label: "Length", lo: 0.0, hi: extent(mesh) * 0.25, decimals: 2, unit: "wu" };
-        tips::told(ui, controls::value_bar(ui, "mesh-overlay-normal-length", &mut tool.overlays.normal_length, 120.0, bar), "How long the lines that show which way faces point are drawn");
+        tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-overlay-normal-length", &mut tool.overlays.normal_length, 120.0, bar), "How long the lines that show which way faces point are drawn");
     }
 
     let last = tool.last.as_ref().filter(|l| l.target == t && l.rev == rev).cloned();
@@ -280,7 +281,7 @@ pub(super) fn panel(
     if let Some(last) = last {
         theme::section_gap(ui);
         let (mark, title) = op_look(last.ops.last());
-        controls::last_op_head(ui, mark, title, kind.also_touches());
+        crate::ui::kit::tools::last_op_head(ui, mark, title, kind.also_touches());
         last_op_body(ui, &last, &mut tool.draft, extent(mesh), actions);
     }
 }
@@ -414,7 +415,7 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
                 // Along the direction it went: the bar is how far.
                 let dir = [offset[0] / len, offset[1] / len, offset[2] / len];
                 let mut v = len;
-                let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-distance", &mut v, BAR, length("Distance", len, extent)), "How far it moved, along the way it went");
+                let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-distance", &mut v, BAR, length("Distance", len, extent)), "How far it moved, along the way it went");
                 if changed {
                     *offset = [dir[0] * v, dir[1] * v, dir[2] * v];
                 }
@@ -423,37 +424,37 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
                 // Not moved yet: one bar an axis, either way.
                 for (axis, name) in ["X", "Y", "Z"].into_iter().enumerate() {
                     let bar = ValueBar { label: name, lo: -extent, hi: extent, decimals: 3, unit: "wu" };
-                    let changed = tips::told(ui, controls::value_bar(ui, &format!("mesh-last-offset-{name}"), &mut offset[axis], BAR, bar), format!("How far it moves along {name}"));
+                    let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, &format!("mesh-last-offset-{name}"), &mut offset[axis], BAR, bar), format!("How far it moves along {name}"));
                     edit.after(ui, changed);
                 }
             }
         }
         MeshOp::Inset { thickness, depth, individual } => {
             let bar = length("Thickness", *thickness, extent * 0.5);
-            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-thickness", thickness, BAR, bar), "How wide the rim round the new faces is");
+            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-thickness", thickness, BAR, bar), "How wide the rim round the new faces is");
             edit.after(ui, changed);
             let reach = bar_reach(*depth, extent * 0.5);
             let bar = ValueBar { label: "Depth", lo: -reach, hi: reach, decimals: 3, unit: "wu" };
-            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-depth", depth, BAR, bar), "How far the new faces move out. Below 0 they sink in");
+            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-depth", depth, BAR, bar), "How far the new faces move out. Below 0 they sink in");
             edit.after(ui, changed);
             ui.same_line();
-            let changed = controls::icon_toggle(ui, Mark::Drawn(ToolGlyph::Each), "mesh-last-individual", "Each face alone", individual);
+            let changed = crate::ui::kit::tools::icon_toggle(ui, Mark::Drawn(ToolGlyph::Each), "mesh-last-individual", "Each face alone", individual);
             edit.chose(changed);
         }
         MeshOp::Bevel { width } => {
             let bar = length("Width", *width, extent * 0.5);
-            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-width", width, BAR, bar), "How far the new edges sit from the old one");
+            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-width", width, BAR, bar), "How far the new edges sit from the old one");
             edit.after(ui, changed);
         }
         MeshOp::LoopCut { cuts, factor, .. } => {
-            let changed = tips::told(ui, controls::count_bar(ui, "mesh-last-cuts", "Cuts", cuts, 1, 16.max(*cuts), BAR), "How many edges the loop adds");
+            let changed = tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "mesh-last-cuts", "Cuts", cuts, 1, 16.max(*cuts), BAR), "How many edges the loop adds");
             edit.after(ui, changed);
             let bar = ValueBar { label: "Slide", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
-            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-factor", factor, BAR, bar), "Where the cut sits between one side, 0, and the other, 1");
+            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-factor", factor, BAR, bar), "Where the cut sits between one side, 0, and the other, 1");
             edit.after(ui, changed);
         }
         MeshOp::Subdivide { cuts } => {
-            let changed = tips::told(ui, controls::count_bar(ui, "mesh-last-subdivide", "Cuts", cuts, 1, 8.max(*cuts), BAR), "How many times each edge is split");
+            let changed = tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "mesh-last-subdivide", "Cuts", cuts, 1, 8.max(*cuts), BAR), "How many times each edge is split");
             edit.after(ui, changed);
         }
         MeshOp::Merge { at } => {
@@ -467,7 +468,7 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
         }
         MeshOp::Weld { distance } => {
             let bar = length("Distance", *distance, extent * 0.1);
-            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-weld", distance, BAR, bar), "Joins vertices that are nearer to each other than this");
+            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-weld", distance, BAR, bar), "Joins vertices that are nearer to each other than this");
             edit.after(ui, changed);
         }
         MeshOp::Delete { what } => {
@@ -480,31 +481,31 @@ fn op_controls(ui: &Ui, op: &mut MeshOp, extent: f32) -> Edit {
             edit.chose(changed);
         }
         MeshOp::TrisToQuads { angle } => {
-            let d = controls::Dial { label: "Flat within", lo: 0.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = tips::told(ui, controls::dial(ui, "mesh-last-angle", angle, d), "Joins two triangles when the bend between them is under this");
+            let d = crate::ui::kit::adjust::Dial { label: "Flat within", lo: 0.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
+            let changed = tips::told(ui, crate::ui::kit::adjust::dial(ui, "mesh-last-angle", angle, d), "Joins two triangles when the bend between them is under this");
             edit.after(ui, changed);
         }
         MeshOp::Remesh { faces: Some(faces), sharp, .. } => {
             let top = (geometry_edit::mesh_edit::MAX_REMESH_FACES as u32).min(20_000.max(*faces));
-            let changed = tips::told(ui, controls::count_bar(ui, "mesh-last-retopo-faces", "Faces", faces, 4, top, BAR), "How many faces the new mesh aims for");
+            let changed = tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "mesh-last-retopo-faces", "Faces", faces, 4, top, BAR), "How many faces the new mesh aims for");
             edit.after(ui, changed);
             ui.same_line();
-            let d = controls::Dial { label: "Sharp", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = tips::told(ui, controls::dial(ui, "mesh-last-retopo-sharp", sharp, d), "Keeps an edge as it is when it bends more than this");
+            let d = crate::ui::kit::adjust::Dial { label: "Sharp", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
+            let changed = tips::told(ui, crate::ui::kit::adjust::dial(ui, "mesh-last-retopo-sharp", sharp, d), "Keeps an edge as it is when it bends more than this");
             edit.after(ui, changed);
         }
         MeshOp::Simplify { ratio: Some(ratio), .. } => {
             let bar = ValueBar { label: "Keep", lo: 0.01, hi: 1.0, decimals: 2, unit: "" };
-            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-simplify", ratio, BAR, bar), "What share of the triangles is left, 1 being all of them");
+            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-simplify", ratio, BAR, bar), "What share of the triangles is left, 1 being all of them");
             edit.after(ui, changed);
         }
         MeshOp::UvUnwrap { angle, margin } => {
-            let d = controls::Dial { label: "Chart", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
-            let changed = tips::told(ui, controls::dial(ui, "mesh-last-unwrap-angle", angle, d), "Starts a new piece of the UV layout where the surface bends more than this");
+            let d = crate::ui::kit::adjust::Dial { label: "Chart", lo: 1.0, hi: 180.0, unit: "deg", decimals: 0, compass: false };
+            let changed = tips::told(ui, crate::ui::kit::adjust::dial(ui, "mesh-last-unwrap-angle", angle, d), "Starts a new piece of the UV layout where the surface bends more than this");
             edit.after(ui, changed);
             ui.same_line();
             let bar = ValueBar { label: "Margin", lo: 0.0, hi: 0.2, decimals: 3, unit: "" };
-            let changed = tips::told(ui, controls::value_bar(ui, "mesh-last-unwrap-margin", margin, 120.0, bar), "The gap between pieces of the UV layout, as a share of the picture");
+            let changed = tips::told(ui, crate::ui::kit::number::value_bar(ui, "mesh-last-unwrap-margin", margin, 120.0, bar), "The gap between pieces of the UV layout, as a share of the picture");
             edit.after(ui, changed);
         }
         _ => {}

@@ -35,8 +35,8 @@ fn snap(h: &mut Headless, app: &mut App, found: &mut Findings, name: &str) {
     let size = h.size;
     let widths = super::gate::measured_shot(h, app, &dir().join(format!("{name}-{}x{}.png", size[0], size[1])));
     let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
-    let mut mine: Vec<String> = crate::ui::controls::check(&items, &h.controls);
-    mine.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    let mut mine: Vec<String> = crate::ui::kit::audit::check(&items, &h.controls);
+    mine.extend(crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     mine.extend(
         crate::layout_check::check(&items, &windows, size)
             .into_iter()

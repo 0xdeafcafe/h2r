@@ -255,7 +255,7 @@ impl Studio {
                 for (n, panel) in tools.iter().enumerate() {
                     let Some(tab) = panel.tool() else { continue };
                     ui.set_cursor_pos([x, rail_icon_span(n)[0]]);
-                    if controls::level_tab(ui, tab, *panel == active, tab.label()) {
+                    if crate::ui::kit::tabs::level_tab(ui, tab, *panel == active, tab.label()) {
                         out = Some(*panel);
                     }
                 }
@@ -292,19 +292,19 @@ impl Studio {
                 }
                 let names: Vec<&str> = hidden.iter().filter_map(|p| p.tool()).map(|t| t.label()).collect();
                 ui.set_cursor_pos([2.0, ((r.size[1] - theme::control_h()) * 0.5).max(0.0).round()]);
-                if controls::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
+                if crate::ui::kit::button::ghost(ui, &format!("+{}", hidden.len()), "side-rail-more") {
                     crate::ui::kit::popup_anchor::open_popup_below(ui, RAIL_MORE_LIST);
                 }
                 tips::says(ui, format!("Out of view: {}; scroll the rail or pick one here", names.join(", ")));
-                let rows: Vec<controls::MenuRow<Panel>> = hidden
+                let rows: Vec<crate::ui::kit::menu::rich::MenuRow<Panel>> = hidden
                     .iter()
                     .filter_map(|p| {
                         let tab = p.tool()?;
                         let (glyph, colour) = theme::type_glyph::level_tab(tab);
-                        Some(controls::MenuItem::new(*p, format!("side-rail-more-{}", tab.label()), glyph, tab.label(), "").colour(colour).current(*p == active).row())
+                        Some(crate::ui::kit::menu::rich::MenuItem::new(*p, format!("side-rail-more-{}", tab.label()), glyph, tab.label(), "").colour(colour).current(*p == active).row())
                     })
                     .collect();
-                crate::ui::kit::popup_anchor::begin_popup_below(ui, RAIL_MORE_LIST).and_then(|_list| controls::rich_rows(ui, &rows, false))
+                crate::ui::kit::popup_anchor::begin_popup_below(ui, RAIL_MORE_LIST).and_then(|_list| crate::ui::kit::menu::rich::rich_rows(ui, &rows, false))
             })
             .flatten()
     }

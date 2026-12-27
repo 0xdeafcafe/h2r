@@ -14,7 +14,7 @@ pub(crate) fn draw(ui: &Ui, [x, y, w, h]: [f32; 4], text: &str) {
         (y + (h - line).max(0.0) * 0.45).round(),
     ];
     ui.get_window_draw_list().add_text(at, theme::DIM, &text);
-    crate::ui::controls::record_overlay(&text, at, [tw, line]);
+    crate::ui::kit::overlay::record_overlay(&text, at, [tw, line]);
 }
 
 #[cfg(test)]

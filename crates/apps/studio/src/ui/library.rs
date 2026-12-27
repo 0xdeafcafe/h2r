@@ -1063,7 +1063,7 @@ fn end_of(ui: &Ui, path: &str, room: f32) -> String {
     let mut rest = path;
     while let Some((_, after)) = rest.split_once(['\\', '/']) {
         rest = after;
-        let cut = format!("{}\\{rest}", super::controls::ELLIPSIS);
+        let cut = format!("{}\\{rest}", crate::theme::ELLIPSIS);
         if fits(&cut) {
             return cut;
         }

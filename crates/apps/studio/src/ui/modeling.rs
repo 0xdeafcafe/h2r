@@ -10,7 +10,8 @@ use dear_imgui_rs::Ui;
 use geometry_edit::{Target, TargetKind};
 use geometry_edit::mesh_edit::{Brush, Falloff};
 
-use super::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tools::Mark;
+use crate::ui::kit::tools::ToolItem;
 use crate::App;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::theme::{self, ValueBar};
@@ -51,7 +52,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
     let g = &app.modeling.session;
     if t.kind == TargetKind::ModeSection {
         let on = g.uses_for_lower_lods(t);
-        if tips::told(ui, controls::switch(ui, "Use for lower LODs", "modeling-lower-lods", on), "Shows this section from further away too, in place of its simpler ones") {
+        if tips::told(ui, crate::ui::kit::button::switch(ui, "Use for lower LODs", "modeling-lower-lods", on), "Shows this section from further away too, in place of its simpler ones") {
             actions.push(Action::Model(ModelAction::UseForLowerLods { target: t, on: !on }));
         }
     }
@@ -66,13 +67,13 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
         ui.same_line();
         if let Some(_combo) = tips::told(ui, theme::combo(ui, "##collision-source", &source.map_or_else(|| "Choose an open section".to_owned(), label), 160.0), "Render section: which part of the drawn model the collision is made from") {
             for candidate in sources.into_iter().filter(|s| s.kind != TargetKind::Coll) {
-                if crate::ui::controls::option_row(ui, label(candidate), source == Some(candidate)) {
+                if crate::ui::kit::row::option_row(ui, label(candidate), source == Some(candidate)) {
                     st.collision_source = Some(candidate);
                 }
             }
         }
         let off = source.is_none().then_some("Choose the open render section to build the collision from");
-        if tips::told(ui, controls::action_off(ui, "From render", "collision-from-render", off), "Replaces this collision with one made from the section chosen here")
+        if tips::told(ui, crate::ui::kit::button::action_off(ui, "From render", "collision-from-render", off), "Replaces this collision with one made from the section chosen here")
             && let Some(render) = source
         {
             actions.push(Action::Model(ModelAction::CollisionFromRender {
@@ -93,7 +94,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
     }
     sculpt(ui, &mut app.modeling.brush, t.kind);
     for c in g.check(Some(t)) {
-        controls::readout(
+        crate::ui::kit::words::readout(
             ui,
             &format!("{} moved \u{b7} {} faces' lightmaps stale \u{b7} {}", c.moved, c.lightmap_stale, c.class.name().replace('_', " ")),
             None,
@@ -127,7 +128,7 @@ pub(super) fn in_game_line(ui: &Ui, state: &crate::app::modeling::InGame) {
         crate::app::modeling::InGame::Sending { .. } => theme::DIM,
         _ => theme::WARN,
     };
-    controls::readout(ui, &state.line(), Some(colour));
+    crate::ui::kit::words::readout(ui, &state.line(), Some(colour));
     if let Some(hint) = state.hint() {
         ui.text_wrapped(hint);
     }
@@ -181,7 +182,7 @@ fn collision_box(
     let off = wrap.is_none().then_some("Select the geometry the collision box should wrap");
     let add = ToolItem::new(Mark::Drawn(ToolGlyph::CollisionBox), "modeling-box-add", "Collision box round the selection").off(off);
     let mut preview = None;
-    if controls::icon_tool(ui, &add)
+    if crate::ui::kit::tools::icon_tool(ui, &add)
         && let Some((lo, hi)) = wrap
     {
         actions.push(Action::Model(ModelAction::AddCollisionBox { structure, lo, hi, material: 0 }));
@@ -196,7 +197,7 @@ fn collision_box(
             edit.added.level.bsp.surfaces.len(),
             edit.source.level.bsp.surfaces.len()
         );
-        if controls::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::TRASH), "modeling-box-clear", tip)) {
+        if crate::ui::kit::tools::icon_tool(ui, &ToolItem::new(Mark::Font(theme::icon::TRASH), "modeling-box-clear", tip)) {
             actions.push(Action::Model(ModelAction::ClearCollision { structure }));
         }
     }
@@ -235,12 +236,12 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     theme::section_gap(ui);
     if kind != TargetKind::Cluster {
         let _off = theme::off(ui, Some("Select a structure cluster to sculpt"));
-        tips::told(ui, controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut false), "Turns a left drag in the view into a stroke that shapes the ground");
+        tips::told(ui, crate::ui::kit::button::flip_setting(ui, "Sculpt brush", "sculpt-on", &mut false), "Turns a left drag in the view into a stroke that shapes the ground");
         drop(_off);
-        controls::note(ui, "Select a structure cluster to sculpt in the viewport.", None);
+        crate::ui::kit::words::note(ui, "Select a structure cluster to sculpt in the viewport.", None);
         return;
     }
-    controls::toggle(ui, "Sculpt brush", "sculpt-on", &mut b.on);
+    crate::ui::kit::button::flip_setting(ui, "Sculpt brush", "sculpt-on", &mut b.on);
     tips::says(ui, "Drag to sculpt · Undo reverses one stroke");
     if !b.on {
         return;
@@ -256,18 +257,18 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     }
     let width = ui.content_region_avail()[0].min(200.0);
     let bar = ValueBar { label: "Radius", lo: 0.05, hi: 8.0f32.max(b.radius), decimals: 2, unit: "wu" };
-    tips::told(ui, controls::value_bar(ui, "sculpt-radius", &mut b.radius, width, bar), "How far the brush reaches from its centre");
+    tips::told(ui, crate::ui::kit::number::value_bar(ui, "sculpt-radius", &mut b.radius, width, bar), "How far the brush reaches from its centre");
     if b.brush != Brush::Cut {
         let (hi, unit) = if b.brush.fractional() { (1.0, "") } else { (2.0f32.max(b.strength), "wu") };
         let bar = ValueBar { label: "Strength", lo: 0.01, hi, decimals: 2, unit };
-        tips::told(ui, controls::value_bar(ui, "sculpt-strength", &mut b.strength, width, bar), "How far a stroke moves the ground, or the share of the way for Smooth and Flatten");
+        tips::told(ui, crate::ui::kit::number::value_bar(ui, "sculpt-strength", &mut b.strength, width, bar), "How far a stroke moves the ground, or the share of the way for Smooth and Flatten");
     }
-    let tiles: Vec<controls::Thumb> = Falloff::ALL
+    let tiles: Vec<crate::ui::kit::tile::Thumb> = Falloff::ALL
         .iter()
-        .map(|f| controls::Thumb::new(format!("sculpt-falloff-{}", f.name()), f.name().to_string(), format!("Falloff: {}", f.name())))
+        .map(|f| crate::ui::kit::tile::Thumb::new(format!("sculpt-falloff-{}", f.name()), f.name().to_string(), format!("Falloff: {}", f.name())))
         .collect();
     let now = Falloff::ALL.iter().position(|f| *f == b.falloff);
-    let picked = controls::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
+    let picked = crate::ui::kit::tile::thumbnail_grid(ui, &tiles, now, [44.0, 28.0], |dl, i, a, c| {
         dl.add_rect(a, c, theme::WELL).filled(true).build();
         let points: Vec<[f32; 2]> = (0..=16)
             .map(|k| {
@@ -282,19 +283,19 @@ fn sculpt(ui: &Ui, b: &mut BrushSettings, kind: TargetKind) {
     }
     if b.brush == Brush::Flatten {
         let mut set = b.height.is_some();
-        if controls::toggle(ui, "To a set height", "sculpt-height-on", &mut set) {
+        if crate::ui::kit::button::flip_setting(ui, "To a set height", "sculpt-height-on", &mut set) {
             b.height = set.then_some(0.0);
         }
         tips::says(ui, "Off: the stroke's first point sets the height");
         if let Some(h) = &mut b.height {
             let reach = 20.0f32.max(h.abs() * 2.0);
             let bar = ValueBar { label: "Height", lo: -reach, hi: reach, decimals: 2, unit: "wu" };
-            tips::told(ui, controls::value_bar(ui, "sculpt-height", h, width, bar), "The height Flatten brings the ground to");
+            tips::told(ui, crate::ui::kit::number::value_bar(ui, "sculpt-height", h, width, bar), "The height Flatten brings the ground to");
         }
     }
     let mut detail = b.detail.unwrap_or(b.radius / 4.0);
     let bar = ValueBar { label: "Detail", lo: 0.01, hi: b.radius.max(detail).max(0.02), decimals: 2, unit: "wu" };
-    if controls::value_bar(ui, "sculpt-detail", &mut detail, width, bar) {
+    if crate::ui::kit::number::value_bar(ui, "sculpt-detail", &mut detail, width, bar) {
         b.detail = Some(detail);
     }
     tips::says(ui, "The longest edge a stroke leaves");

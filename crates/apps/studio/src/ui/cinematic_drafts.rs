@@ -11,12 +11,12 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips;
 
 pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
-    if tips::told(ui, super::controls::action(ui, "New draft", "create-cinematic-draft"), "Starts an empty cutscene script, kept here until it goes into a map") {
+    if tips::told(ui, crate::ui::kit::button::action(ui, "New draft", "create-cinematic-draft"), "Starts an empty cutscene script, kept here until it goes into a map") {
         app.new_cinematic_draft();
     }
     ui.same_line();
     let mut open = None;
-    if let Some(_menu) = super::controls::menu(
+    if let Some(_menu) = crate::ui::kit::menu::rich::menu(
         ui,
         "Open draft",
         "open-cinematic-draft",
@@ -81,7 +81,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         let tip = crate::ui::kit::tips::Tip::new("Cue", "The script of the line picked above");
         crate::ui::kit::field::TextField::new("cinematic-cue", tip, "Cue source", ui.content_region_avail()[0] - 1.0)
             .show(ui, &mut cue.text);
-        apply = tips::told(ui, super::controls::action(ui, "Update cue", "update-cinematic-cue"), "Writes this line back into the draft's script");
+        apply = tips::told(ui, crate::ui::kit::button::action(ui, "Update cue", "update-cinematic-cue"), "Writes this line back into the draft's script");
         if cue.edited() {
             ui.text_disabled("Compile, another cue or another draft writes this cue first");
         }
@@ -107,7 +107,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     if let Some(map) = scenario {
         let fit = app.cinematic_draft_fit();
         let off = fit.as_ref().err().map(String::as_str);
-        if tips::told(ui, super::controls::action_off(ui, &format!("Compile into {map}"), "install-cinematic-draft", off), "Compiles the script and adds it to the open map, as an edit to save") {
+        if tips::told(ui, crate::ui::kit::button::action_off(ui, &format!("Compile into {map}"), "install-cinematic-draft", off), "Compiles the script and adds it to the open map, as an edit to save") {
             let _ = app.cinematic_draft_compile();
         }
         if let Err(why) = &fit {

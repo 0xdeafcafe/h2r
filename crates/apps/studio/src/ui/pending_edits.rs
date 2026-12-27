@@ -7,7 +7,6 @@
 
 use dear_imgui_rs::{Key, Ui};
 
-use super::controls;
 use crate::app::pending_edits::{PendingEdit, PendingList};
 use crate::app::{Action, Answer, App, Doc};
 use crate::theme;
@@ -77,28 +76,28 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
             let buttons = theme::caption_width(ui, "Review") + if saves { save_w } else { 0.0 };
             let room = width - buttons - 32.0;
             ui.align_text_to_frame_padding();
-            ui.text(controls::fit_text(ui, label, room.max(40.0)));
+            ui.text(crate::ui::kit::overlay::fit_text(ui, label, room.max(40.0)));
             if ui.is_item_hovered() {
                 ui.tooltip_text(label);
             }
             ui.same_line_with_pos((width - buttons - 24.0).max(0.0));
             if saves {
-                if tips::told(ui, controls::ghost(ui, "Save", &format!("pending-save-{i}")), "Writes this edit to its file in the package") {
+                if tips::told(ui, crate::ui::kit::button::ghost(ui, "Save", &format!("pending-save-{i}")), "Writes this edit to its file in the package") {
                     pick = Some(RowPick::Save(edit.clone()));
                 }
                 ui.same_line();
             }
-            if controls::ghost(ui, "Review", &format!("pending-review-{i}")) {
+            if crate::ui::kit::button::ghost(ui, "Review", &format!("pending-review-{i}")) {
                 pick = Some(RowPick::Review(edit.clone()));
             }
             if !saves {
                 tips::says(ui, edit.saved_by().unwrap_or("Saved in its own editor: Review opens it"));
             }
             if let Some(why) = list.failure(edit) {
-                controls::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
+                crate::ui::kit::words::note(ui, &format!("Not saved: {why}"), Some(theme::ERROR));
             }
             if let Some(why) = list.review_failure(edit) {
-                controls::note(ui, &format!("Review could not open it: {why}"), Some(theme::ERROR));
+                crate::ui::kit::words::note(ui, &format!("Review could not open it: {why}"), Some(theme::ERROR));
             }
         }
     });
@@ -113,8 +112,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App) {
     // Cancel, Discard, then the save, which Enter runs when it can
     // (ringed); Escape is Cancel.
     let save_label = save_label(list.edits.len(), &discard_label);
-    let enter = none_save.is_none() && controls::enter_pressed(ui);
-    let answer = controls::action_group(ui, |row| {
+    let enter = none_save.is_none() && crate::ui::kit::popup_anchor::enter_pressed(ui);
+    let answer = crate::ui::kit::bar::action_group(ui, |row| {
         let cancel = tips::told(row.ui(), row.ghost("Cancel", "pending-cancel"), "Goes back to your work. Nothing is saved or lost") || ui.is_key_pressed(Key::Escape);
         let discard = tips::told(row.ui(), row.button(&discard_label, theme::ButtonKind::Danger), "Carries on without these edits, which are lost");
         let save = tips::told(row.ui(), row.primary_action_off(&save_label, "pending-save-all", none_save), "Writes each edit to its file, then carries on") || enter;

@@ -3,7 +3,6 @@
 
 use dear_imgui_rs::{Key, Ui};
 
-use super::controls;
 use crate::app::App;
 use crate::theme::{self, ButtonKind};
 use crate::ui::kit::tips;
@@ -26,7 +25,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     ui.text_colored(theme::WARN, "Saving replaces that file with the map variants the entries have here.");
     drop(wrap);
     ui.spacing();
-    let (cancel, replace) = controls::action_group(ui, |row| {
+    let (cancel, replace) = crate::ui::kit::bar::action_group(ui, |row| {
         let cancel = tips::told(row.ui(), row.ghost("Cancel", "playlist-table-cancel"), "Leaves the file as it is") || ui.is_key_pressed(Key::Escape);
         (cancel, tips::told(row.ui(), row.button("Replace and save", ButtonKind::Danger), "Writes these map variants over the ones in the file"))
     });

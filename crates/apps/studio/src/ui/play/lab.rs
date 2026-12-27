@@ -6,7 +6,6 @@ use dear_imgui_rs::Ui;
 use crate::app::App;
 use crate::play::{LinkState, LinkView, pair::Request};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::tips;
 
 const DEFAULT_HOST: &str = "lab-mac";
@@ -120,7 +119,7 @@ impl super::PlayUi {
         TextField::new("lab-host", Tip::new("Lab host", "The paired Mac the game runs on"), "Lab host", WIDTH)
             .show(ui, &mut lab.host);
         let selected = usize::from(lab.target == Target::Player);
-        if let Some(i) = controls::segmented_tips(ui, &["Run job", "Player"], &["Pairs with a game a lab job started", "Pairs with the game someone is playing on that Mac"], "lab-target", selected) {
+        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Run job", "Player"], &["Pairs with a game a lab job started", "Pairs with the game someone is playing on that Mac"], "lab-target", selected) {
             lab.target = if i == 0 { Target::Run } else { Target::Player };
         }
         match lab.target {
@@ -131,7 +130,7 @@ impl super::PlayUi {
             Target::Player => {
                 TextField::new("lab-pid", Tip::new("Process ID", "The player's game on the host. Leave empty when it runs just one"), "Process ID (optional)", WIDTH)
                     .show(ui, &mut lab.pid);
-                if controls::switch(ui, "Allow player controls", "lab-controls", lab.controls) {
+                if crate::ui::kit::button::switch(ui, "Allow player controls", "lab-controls", lab.controls) {
                     lab.controls = !lab.controls;
                 }
                 tips::says(ui,
@@ -140,7 +139,7 @@ impl super::PlayUi {
             }
         }
         let uri = lab.uri();
-        if tips::told(ui, controls::action_off(ui, "Pair", "lab-pair", uri.as_ref().err().copied()), "Connects to the game named above")
+        if tips::told(ui, crate::ui::kit::button::action_off(ui, "Pair", "lab-pair", uri.as_ref().err().copied()), "Connects to the game named above")
             && let Ok(uri) = uri
         {
             // A later player selection must opt in separately.
@@ -152,11 +151,11 @@ impl super::PlayUi {
 
     fn local_games(&mut self, ui: &Ui) {
         let finder = &mut self.play.finder;
-        let reserve = controls::button_width(ui, "Rescan");
+        let reserve = crate::ui::kit::button::button_width(ui, "Rescan");
         let x = ui.cursor_pos()[0] + ui.content_region_avail()[0] - reserve;
         theme::group_header_reserving(ui, "Local games", reserve + 8.0);
         ui.same_line_with_pos(x.max(ui.calc_text_size("Local games")[0] + 20.0));
-        if tips::told(ui, controls::ghost(ui, "Rescan", "local-rescan"), "Looks for games running on this Mac again") {
+        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Rescan", "local-rescan"), "Looks for games running on this Mac again") {
             finder.look_again();
         }
         let games = finder.running();
@@ -168,13 +167,13 @@ impl super::PlayUi {
             } else {
                 "Waiting for a local game to respond. Loading can take a moment."
             };
-            controls::note(ui, note, None);
+            crate::ui::kit::words::note(ui, note, None);
             return;
         }
-        controls::note(ui, "Connect in View mode. Edits stay in Ick.", None);
+        crate::ui::kit::words::note(ui, "Connect in View mode. Edits stay in Ick.", None);
         for game in games {
             let id = format!("local-connect-{}", game.path.display());
-            let clicked = controls::action(ui, "Connect", &id);
+            let clicked = crate::ui::kit::button::action(ui, "Connect", &id);
             tips::says(ui, game.path.display().to_string());
             ui.same_line();
             let map = game.map().unwrap_or("No map yet");

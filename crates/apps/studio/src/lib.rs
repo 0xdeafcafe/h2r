@@ -203,7 +203,7 @@ pub fn context(ini: Option<std::path::PathBuf>) -> (Context, theme::Fonts) {
             // Native windows are anchored; the web shell retains its docked
             // layout (docs/apps/studio/design-standards.md, "Views are anchored").
             #[cfg(feature = "native")]
-            let text = ui::controls::anchored::without_window_places(&text);
+            let text = crate::ui::kit::anchored::without_window_places(&text);
             ctx.load_ini_settings(&text);
         }
     }
@@ -255,7 +255,7 @@ fn install_clipboard(_ctx: &mut Context) {}
 /// What every Studio context shares: windows move by their title bars only
 /// (so dragging in a picture never drags the window), and no ID-conflict
 /// highlight for players: the headless frames' gate
-/// (`Headless::id_conflicts`, `ui::controls::check_id_conflicts`) fails a
+/// (`Headless::id_conflicts`, `crate::ui::kit::audit::check_id_conflicts`) fails a
 /// duplicate ID instead. Dear ImGui's recoverable errors are recovered and
 /// kept, never asserted (an assert once aborted the whole app from
 /// `ImGui::End()` under `dock_panel`) nor shown in ImGui's tooltip

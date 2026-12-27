@@ -23,7 +23,7 @@ use crate::ui::interact::navigation::{Arrow, step};
 use scenario_edit::BlockKind;
 
 use crate::theme::{self, icon};
-use crate::ui::controls::drawer;
+use crate::ui::kit::drawer;
 use crate::ui::kit::tips;
 
 /// What a row stands for, and so what a click on it does.
@@ -349,7 +349,7 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
             };
             on_row(l, &hit);
             if hit.clicked {
-                let chevron_end = hit.min[0] + crate::ui::controls::row_inset() + f32::from(l.depth) * drawer::GLYPH_STEP + 18.0;
+                let chevron_end = hit.min[0] + crate::ui::kit::row::row_inset() + f32::from(l.depth) * drawer::GLYPH_STEP + 18.0;
                 let on_chevron = l.open.is_some() && ui.io().mouse_pos()[0] < chevron_end;
                 if l.hit.is_head() || on_chevron {
                     state.set_open(&l.key, !l.open.unwrap_or(false));
@@ -361,7 +361,7 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
             }
             if let Some((eye, on)) = l.eye {
                 hit.trailing(ui);
-                if eye_button(ui, &l.key, on, hit.hovered) {
+                if crate::ui::kit::row::facts::eye_button(ui, &l.key, EYE_W, on, hit.hovered) {
                     out.eye = Some(eye);
                 }
                 hit.end(ui);
@@ -414,28 +414,6 @@ pub fn draw(ui: &Ui, state: &mut TreeState, lines: &[Line], reveal: Option<usize
         ui.dummy([0.0, 0.0]);
     }
     out
-}
-
-/// A group's eye: shown while the row is under the pointer or the group
-/// is hidden, struck through while hidden. Whether it was clicked.
-fn eye_button(ui: &Ui, key: &str, on: bool, row_hovered: bool) -> bool {
-    let h = theme::control_h();
-    let [x, y] = ui.cursor_screen_pos();
-    let (clicked, hovered, _) = theme::press_box(ui, &format!("##eye-{key}"), [EYE_W, h]);
-    if !on || row_hovered || hovered {
-        let ink = if hovered { theme::TEXT } else if on { theme::DIM } else { theme::FAINT };
-        let dl = theme::paint();
-        let gw = ui.calc_text_size(icon::EYE)[0];
-        let ty = (y + (h - ui.text_line_height()) * 0.5).round();
-        dl.add_text([(x + (EYE_W - gw) * 0.5).round(), ty], ink, icon::EYE);
-        if !on {
-            dl.add_line([x + 3.0, y + h - 5.0], [x + EYE_W - 3.0, y + 5.0], ink).thickness(1.5).build();
-        }
-    }
-    if hovered {
-        tips::says(ui, if on { "Hide in the World" } else { "Show in the World" });
-    }
-    clicked
 }
 
 #[cfg(test)]

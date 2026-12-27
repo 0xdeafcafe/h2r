@@ -6,7 +6,7 @@ use dear_imgui_rs::Ui;
 
 use crate::play::Play;
 use crate::theme;
-use crate::ui::controls::option_row;
+use crate::ui::kit::row::option_row;
 use crate::ui::kit::tips;
 use crate::ui::states;
 

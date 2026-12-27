@@ -10,7 +10,8 @@
 use dear_imgui_rs::Ui;
 use scenario_edit::{BlockKind, Role};
 
-use super::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tools::Mark;
+use crate::ui::kit::tools::ToolItem;
 use crate::app::App;
 use crate::app::place_tools::{AreaKind, Item};
 use crate::theme::{self, ButtonKind, ValueBar, icon};
@@ -109,7 +110,7 @@ fn source_count(app: &App, kind: AreaKind) -> usize {
 
 /// Continue the line when a control `width` wide still fits, else the next.
 fn flow(ui: &Ui, width: f32) {
-    controls::same_line_with_room(ui, width + ui.clone_style().item_spacing()[0]);
+    crate::ui::kit::bar::same_line_with_room(ui, width + ui.clone_style().item_spacing()[0]);
 }
 
 fn scatter_section(ui: &Ui, app: &mut App) {
@@ -117,20 +118,20 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     let mut tool = app.place_tools.scatter.clone();
 
     // The strip: show, the area's kind, random yaw.
-    controls::icon_toggle(ui, Mark::Font(icon::EYE), "scatter-show", "Show the area and its points on the level", &mut tool.armed);
-    controls::strip_rule(ui);
+    crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::EYE), "scatter-show", "Show the area and its points on the level", &mut tool.armed);
+    crate::ui::kit::bar::strip_rule(ui);
     let areas: Vec<ToolItem> = AreaKind::ALL
         .iter()
         .enumerate()
         .map(|(i, k)| ToolItem::new(area_mark(*k), format!("scatter-area-{i}"), area_tip(*k)).on(*k == tool.kind))
         .collect();
-    if let Some(i) = controls::icon_modes(ui, &areas) {
+    if let Some(i) = crate::ui::kit::tools::icon_modes(ui, &areas) {
         tool.kind = AreaKind::ALL[i];
         tool.region = None;
     }
-    controls::strip_rule(ui);
+    crate::ui::kit::bar::strip_rule(ui);
     let mut random = tool.spec.yaw == Yaw::Random;
-    if controls::icon_toggle(ui, Mark::Font(icon::ROTATE), "scatter-yaw", "Random yaw: each point turns at random", &mut random) {
+    if crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::ROTATE), "scatter-yaw", "Random yaw: each point turns at random", &mut random) {
         tool.spec.yaw = if random { Yaw::Random } else { Yaw::Fixed(0.0) };
     }
 
@@ -141,14 +142,14 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         }
         AreaKind::Brush => {
             let bar = ValueBar { label: "Brush", lo: 0.25, hi: 25.0, decimals: 2, unit: "wu" };
-            tips::told(ui, controls::value_bar(ui, "scatter-brush", &mut tool.brush.radius, WIDE_BAR, bar), "How far the brush reaches from its centre");
+            tips::told(ui, crate::ui::kit::number::value_bar(ui, "scatter-brush", &mut tool.brush.radius, WIDE_BAR, bar), "How far the brush reaches from its centre");
             ui.text_disabled("Paint on the level; Esc drops the stroke");
             // Things given to the brush are laid in place of the item below.
             let things = tool.brush.pieces.len();
             if things > 0 {
                 ui.text_disabled(format!("It lays {things} things from the palettes"));
                 ui.same_line();
-                if controls::action(ui, "One thing", "scatter-brush-one") {
+                if crate::ui::kit::button::action(ui, "One thing", "scatter-brush-one") {
                     tool.brush.pieces.clear();
                 }
                 tips::says(ui, "Lay the item below instead");
@@ -165,11 +166,11 @@ fn scatter_section(ui: &Ui, app: &mut App) {
                 ui.text_disabled(none);
             } else {
                 let mut i = tool.source.min(n - 1) as u32;
-                if tips::told(ui, controls::count_bar(ui, "scatter-source", noun, &mut i, 0, (n - 1) as u32, BAR), format!("Which {} of the level to fill, by its number", noun.to_lowercase())) {
+                if tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "scatter-source", noun, &mut i, 0, (n - 1) as u32, BAR), format!("Which {} of the level to fill, by its number", noun.to_lowercase())) {
                     tool.source = i as usize;
                 }
                 ui.same_line();
-                if tips::told(ui, controls::action(ui, "Use", "scatter-use"), "Takes that one as the area to fill") {
+                if tips::told(ui, crate::ui::kit::button::action(ui, "Use", "scatter-use"), "Takes that one as the area to fill") {
                     let r = if tool.kind == AreaKind::Volume { app.scatter_volume(tool.source) } else { app.scatter_flag(tool.source) };
                     match r {
                         Ok(region) => tool.region = Some(region),
@@ -186,7 +187,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         .enumerate()
         .map(|(i, b)| ToolItem::new(block_mark(*b), format!("scatter-block-{i}"), scatter_block_label(*b)).on(*b == tool.item.block))
         .collect();
-    if let Some(i) = controls::icon_modes(ui, &blocks) {
+    if let Some(i) = crate::ui::kit::tools::icon_modes(ui, &blocks) {
         tool.item = Item { block: SCATTER_BLOCKS[i], ..Item::default() };
     }
     let has_palette = scenario_edit::layout::block(tool.item.block).role(Role::PaletteIndex).is_some();
@@ -195,7 +196,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         let current = tool.item.palette.unwrap_or(0);
         if let Some(_c) = tips::told(ui, theme::combo(ui, "##scatter-palette", &palette_name(app, tool.item.block, current), 150.0), "Object: what is placed at each point") {
             for i in 0..palette_len {
-                if crate::ui::controls::option_row(ui, format!("{}##p{i}", palette_name(app, tool.item.block, i)), i == current) {
+                if crate::ui::kit::row::option_row(ui, format!("{}##p{i}", palette_name(app, tool.item.block, i)), i == current) {
                     (tool.item.palette, tool.item.tag) = (Some(i), None);
                 }
             }
@@ -208,7 +209,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         Some(i) => format!("Each point copies entry #{i} of the block"),
         None => "Copy the selected entry: each point copies it (spawns need one)".to_owned(),
     };
-    if controls::icon_toggle(ui, Mark::Font(icon::COPY), "scatter-copy", &tip, &mut copy) {
+    if crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::COPY), "scatter-copy", &tip, &mut copy) {
         tool.item.like = if copy { selected.map(|(_, i)| i) } else { None };
         tool.item.tag = None;
     }
@@ -217,46 +218,46 @@ fn scatter_section(ui: &Ui, app: &mut App) {
     // as it is drawn.
     let brush = tool.kind == AreaKind::Brush;
     if !brush {
-        if let Some(i) = controls::segmented_tips(ui, &["Count", "Density"], &["Places a number of them you choose", "Places as many as the size of the area asks for"], "scatter-amount", usize::from(tool.by_density)) {
+        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Count", "Density"], &["Places a number of them you choose", "Places as many as the size of the area asks for"], "scatter-amount", usize::from(tool.by_density)) {
             tool.by_density = i == 1;
         }
         flow(ui, WIDE_BAR);
     }
     if tool.by_density || brush {
         let bar = ValueBar { label: "Per 100 wu\u{b2}", lo: 0.0, hi: 100.0, decimals: 2, unit: "" };
-        tips::told(ui, controls::value_bar(ui, "scatter-density", &mut tool.density, WIDE_BAR, bar), "How many to place on each 100 square world units of ground");
+        tips::told(ui, crate::ui::kit::number::value_bar(ui, "scatter-density", &mut tool.density, WIDE_BAR, bar), "How many to place on each 100 square world units of ground");
     } else {
         let mut n = tool.count.clamp(1, scatter::MAX_POINTS) as u32;
-        if tips::told(ui, controls::count_bar(ui, "scatter-count", "Count", &mut n, 1, scatter::MAX_POINTS as u32, WIDE_BAR), "How many to place in the area") {
+        if tips::told(ui, crate::ui::kit::adjust::count_bar(ui, "scatter-count", "Count", &mut n, 1, scatter::MAX_POINTS as u32, WIDE_BAR), "How many to place in the area") {
             tool.count = n as usize;
         }
     }
     let spacing = ValueBar { label: "Spacing", lo: 0.0, hi: 25.0, decimals: 2, unit: "wu" };
-    tips::told(ui, controls::value_bar(ui, "scatter-spacing", &mut tool.spec.spacing, BAR, spacing), "The least room left between one and the next");
+    tips::told(ui, crate::ui::kit::number::value_bar(ui, "scatter-spacing", &mut tool.spec.spacing, BAR, spacing), "The least room left between one and the next");
     if scenario_edit::layout::block(tool.item.block).role(Role::Scale).is_some() {
         flow(ui, BAR);
         let jitter = ValueBar { label: "Scale jitter", lo: 0.0, hi: scatter::MAX_JITTER, decimals: 2, unit: "" };
-        tips::told(ui, controls::value_bar(ui, "scatter-jitter", &mut tool.spec.scale_jitter, BAR, jitter), "How much sizes differ from each other. At 0.2 they are up to a fifth larger or smaller");
+        tips::told(ui, crate::ui::kit::number::value_bar(ui, "scatter-jitter", &mut tool.spec.scale_jitter, BAR, jitter), "How much sizes differ from each other. At 0.2 they are up to a fifth larger or smaller");
     }
 
     // How each sits.
-    if let Some(i) = controls::segmented_tips(ui, &["Upright", "Normal"], &["Stands each one straight up", "Leans each one with the slope it is on"], "scatter-align", usize::from(tool.spec.align)) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Upright", "Normal"], &["Stands each one straight up", "Leans each one with the slope it is on"], "scatter-align", usize::from(tool.spec.align)) {
         tool.spec.align = i == 1;
     }
-    if controls::switch(ui, "Snap to ground", "scatter-ground", tool.spec.ground) {
+    if crate::ui::kit::button::switch(ui, "Snap to ground", "scatter-ground", tool.spec.ground) {
         tool.spec.ground = !tool.spec.ground;
     }
     tips::says(ui, "Each point rests on the first surface below the area's top; points with none are left out");
     let mut avoid = tool.spec.avoid > 0.0;
-    flow(ui, controls::switch_width(ui, "Avoid placements"));
-    if controls::switch(ui, "Avoid placements", "scatter-avoid-on", avoid) {
+    flow(ui, crate::ui::kit::button::switch_width(ui, "Avoid placements"));
+    if crate::ui::kit::button::switch(ui, "Avoid placements", "scatter-avoid-on", avoid) {
         avoid = !avoid;
         tool.spec.avoid = if avoid { tool.spec.spacing.max(0.5) } else { 0.0 };
     }
     tips::says(ui, "Keep points this far from every other placement");
     if avoid {
         let bar = ValueBar { label: "Keep away", lo: 0.01, hi: 25.0, decimals: 2, unit: "wu" };
-        tips::told(ui, controls::value_bar(ui, "scatter-avoid", &mut tool.spec.avoid, BAR, bar), "How far each stays from what is placed already");
+        tips::told(ui, crate::ui::kit::number::value_bar(ui, "scatter-avoid", &mut tool.spec.avoid, BAR, bar), "How far each stays from what is placed already");
     }
 
     app.place_tools.scatter = tool;
@@ -284,7 +285,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
         (None, true) => Some("no points: draw or pick an area with ground in it"),
         (None, false) => None,
     };
-    if tips::told(ui, controls::primary_action_off(ui, &format!("Place {}", points.len()), "scatter-place", off), "Adds these to the map as one edit, which one Undo takes back") {
+    if tips::told(ui, crate::ui::kit::button::primary_action_off(ui, &format!("Place {}", points.len()), "scatter-place", off), "Adds these to the map as one edit, which one Undo takes back") {
         if let Err(e) = app.scatter_commit(&item, &points) {
             app.error(e);
         } else {
@@ -299,7 +300,7 @@ fn scatter_section(ui: &Ui, app: &mut App) {
 
 /// Draws the next points: another seed.
 fn reroll_button(ui: &Ui, app: &mut App) {
-    if controls::ghost(ui, "Re-roll", "scatter-reroll") {
+    if crate::ui::kit::button::ghost(ui, "Re-roll", "scatter-reroll") {
         let seed = app.place_tools.scatter.spec.seed;
         app.place_tools.scatter.spec.seed = scatter::reroll(seed) & 0x7fff_ffff_ffff_ffff;
     }
@@ -314,10 +315,10 @@ fn scatter_block_label(block: BlockKind) -> String {
 fn fact(ui: &Ui, first: &mut bool, mark: Mark, text: &str, colour: [f32; 4], tip: &str) {
     if !*first {
         let w = 6.0 + 16.0 + 3.0 + theme::caption_width(ui, text) + 7.0;
-        controls::same_line_with_room(ui, w + 4.0);
+        crate::ui::kit::bar::same_line_with_room(ui, w + 4.0);
     }
     *first = false;
-    controls::mark_badge(ui, mark, text, colour);
+    crate::ui::kit::tools::mark_badge(ui, mark, text, colour);
     if !tip.is_empty() {
         tips::says(ui, tip);
     }
@@ -338,7 +339,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
     };
     let name = app.session.scenario().map_or_else(String::new, |s| s.label(block, index));
     let name = theme::fit(ui, &name, (ui.content_region_avail()[0] - 40.0).max(60.0));
-    controls::mark_badge(ui, block_mark(block), &name, theme::DIM);
+    crate::ui::kit::tools::mark_badge(ui, block_mark(block), &name, theme::DIM);
     tips::says(ui, format!("{} {index}", scatter_block_label(block)));
 
     // What it pushes with.
@@ -368,7 +369,7 @@ fn launcher_section(ui: &Ui, app: &mut App) {
         "Pick target: click where it should land; drag the landing and apex handles"
     };
     let pick = ToolItem::new(Mark::Font(icon::CROSSHAIR), "launcher-pick", pick_tip).on(tool.picking);
-    if controls::icon_tool(ui, &pick) {
+    if crate::ui::kit::tools::icon_tool(ui, &pick) {
         tool.picking = !tool.picking;
         tool.of = Some((block, index));
         if !mine {
@@ -376,24 +377,24 @@ fn launcher_section(ui: &Ui, app: &mut App) {
             tool.apex = None;
         }
     }
-    controls::strip_rule(ui);
+    crate::ui::kit::bar::strip_rule(ui);
     let axes = [Axis::Up, Axis::Forward];
     let at = axes.iter().position(|a| *a == tool.axis).unwrap_or(0);
-    if let Some(i) = controls::segmented_tips(ui, &["Up", "Forward"], &["Pushes along the launcher's upward axis, as a lift does", "Pushes the way the launcher faces, as a cannon does"], "launcher-axis", at) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Up", "Forward"], &["Pushes along the launcher's upward axis, as a lift does", "Pushes the way the launcher faces, as a cannon does"], "launcher-axis", at) {
         tool.axis = axes[i];
     }
 
 
     // The apex: the default, or a height over the higher end.
     let mut auto = tool.apex.is_none();
-    if tips::told(ui, controls::switch(ui, "Auto apex", "launcher-apex-auto", auto), "Lets the tool choose how high the jump goes, enough to clear both ends") {
+    if tips::told(ui, crate::ui::kit::button::switch(ui, "Auto apex", "launcher-apex-auto", auto), "Lets the tool choose how high the jump goes, enough to clear both ends") {
         auto = !auto;
         tool.apex = if auto { None } else { tool.target.map(|_| 2.0) };
     }
     if let Some(mut over) = tool.apex {
         flow(ui, BAR);
         let bar = ValueBar { label: "Apex", lo: launch::MIN_APEX, hi: 40.0, decimals: 2, unit: "wu over the higher end" };
-        if tips::told(ui, controls::value_bar(ui, "launcher-apex", &mut over, BAR, bar), "How high the jump goes over its higher end") {
+        if tips::told(ui, crate::ui::kit::number::value_bar(ui, "launcher-apex", &mut over, BAR, bar), "How high the jump goes over its higher end") {
             tool.apex = Some(over.max(launch::MIN_APEX));
         }
     }

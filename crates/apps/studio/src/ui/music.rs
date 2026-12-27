@@ -24,7 +24,8 @@ use crate::app::music::{self, PIECES, Plan, Sequenced, Span};
 use crate::app::mixes::MixAction;
 use crate::app::{Action, App};
 use crate::theme::{self, ValueBar, icon};
-use crate::ui::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tools::Mark;
+use crate::ui::kit::tools::ToolItem;
 use crate::ui::kit::tips;
 
 /// The map shown and the tag.
@@ -207,7 +208,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         Some(Ok(s)) => s.clone(),
         Some(Err(e)) => {
             crate::ui::states::failed(ui, "The looping sound could not be read", e);
-            if tips::told(ui, controls::action(ui, "Try again", "music-read"), "Reads the looping sound from the map again") {
+            if tips::told(ui, crate::ui::kit::button::action(ui, "Try again", "music-read"), "Reads the looping sound from the map again") {
                 st.stale();
             }
             return;
@@ -229,7 +230,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
     };
     let save = ToolItem::new(Mark::Font(icon::SAVE), "music-save", "Save the remix to the package");
     let alt = ToolItem::new(Mark::Font(icon::SKIP_FORWARD), "music-alt", "Ask for the alternate sequence").on(alternate);
-    match controls::icon_toolbar(ui, &[[play].as_slice(), [save].as_slice(), [alt].as_slice()]) {
+    match crate::ui::kit::tools::icon_toolbar(ui, &[[play].as_slice(), [save].as_slice(), [alt].as_slice()]) {
         Some((0, _)) if playing => {
             app.sound_stop();
         }
@@ -260,11 +261,11 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
     }
     if alternate {
         ui.same_line_with_spacing(0.0, 12.0);
-        controls::mark_badge(ui, Mark::Font(icon::SKIP_FORWARD), "Alternate", theme::WARN);
+        crate::ui::kit::tools::mark_badge(ui, Mark::Font(icon::SKIP_FORWARD), "Alternate", theme::WARN);
     }
     if s.sources.values().any(Result::is_err) {
         ui.same_line_with_spacing(0.0, 6.0);
-        controls::mark_badge(ui, Mark::Font(icon::SOUND), "Not decoded", theme::DIM);
+        crate::ui::kit::tools::mark_badge(ui, Mark::Font(icon::SOUND), "Not decoded", theme::DIM);
     }
     if let Some(n) = &st.note {
         ui.text_disabled(n);
@@ -289,7 +290,9 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
     for t in &s.looping.tracks {
         let i = t.index;
         ui.set_cursor_screen_pos([x0, lanes_y + i as f32 * lane_h + 2.0]);
-        let (clicked, hovered, _) = theme::press_box(ui, &format!("###music-track-{i}"), [h, h]);
+        let tip = tips::Tip::new("Track", "Selects this track");
+        let hit = crate::ui::kit::touch::touch(ui, &format!("###music-track-{i}"), [h, h], &tip);
+        let (clicked, hovered) = (hit.clicked, hit.hovered);
         let at = ui.item_rect_min();
         let on = st.pick.is_some_and(|(track, _)| track == i);
         {
@@ -316,20 +319,22 @@ fn body(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, key: Key) {
         let mut mute = remix.mute.get(i).copied().unwrap_or(false);
         let mut solo = remix.solo.get(i).copied().unwrap_or(false);
         ui.same_line_with_spacing(0.0, 2.0);
-        if controls::icon_toggle(ui, Mark::Font(icon::SOUND), &format!("music-mute-{i}"), &format!("Mute track {i}"), &mut mute) {
+        if crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::SOUND), &format!("music-mute-{i}"), &format!("Mute track {i}"), &mut mute) {
             let r = app.lsnd_remix_mut(id);
             r.mute.resize(tracks, false);
             r.mute[i] = mute;
         }
         ui.same_line_with_spacing(0.0, 2.0);
-        if controls::icon_toggle(ui, Mark::Font(icon::EYE), &format!("music-solo-{i}"), &format!("Solo track {i}"), &mut solo) {
+        if crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::EYE), &format!("music-solo-{i}"), &format!("Solo track {i}"), &mut solo) {
             let r = app.lsnd_remix_mut(id);
             r.solo.resize(tracks, false);
             r.solo[i] = solo;
         }
     }
     ui.set_cursor_screen_pos([cx, y0]);
-    let (_, hovered, held) = tips::told(ui, theme::press_box(ui, "##music-timeline", [width, height]), "Timeline: click a piece to pick it, or drag a mark to change when the music turns");
+    let tip = tips::Tip::new("Timeline", "Click a piece to pick it, or drag a mark to change when the music turns");
+    let hit = crate::ui::kit::touch::touch(ui, "##music-timeline", [width, height], &tip);
+    let (hovered, held) = (hit.hovered, hit.held);
     let mouse = ui.io().mouse_pos();
     if !held {
         st.grab = None;
@@ -447,7 +452,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
         let names: Vec<String> = all.iter().map(|t| format!("Track {}", t.index)).collect();
         let shown: Vec<&str> = names.iter().map(String::as_str).collect();
         let at = all.iter().position(|t| t.index == ti).unwrap_or(0);
-        if let Some(n) = controls::segmented_tips(ui, &shown, &["Shows this track's pieces. The game plays a level's tracks together"], "music-track-pick", at) {
+        if let Some(n) = crate::ui::kit::tabs::segmented_tips(ui, &shown, &["Shows this track's pieces. The game plays a level's tracks together"], "music-track-pick", at) {
             ti = all[n].index;
         }
     }
@@ -462,7 +467,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     let names: Vec<&str> = have.iter().map(|&q| PIECES[q].name).collect();
     let at = have.iter().position(|&q| q == p).unwrap_or(0);
     let does: Vec<&str> = have.iter().map(|&q| PIECE_DOES[q]).collect();
-    if let Some(n) = controls::segmented_tips(ui, &names, &does, &format!("music-piece-{i}"), at) {
+    if let Some(n) = crate::ui::kit::tabs::segmented_tips(ui, &names, &does, &format!("music-piece-{i}"), at) {
         p = have[n];
     }
     st.pick = Some((i, p));
@@ -475,8 +480,8 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
         None => String::new(),
     };
     let path = app.shown_tags().tag(track.pieces[p]).map(|e| e.name.clone()).unwrap_or_default();
-    controls::last_op_head(ui, Mark::Font(icon::SOUND), PIECES[p].name, None);
-    controls::readout(ui, &format!("{path}  {length}  {source}"), None);
+    crate::ui::kit::tools::last_op_head(ui, Mark::Font(icon::SOUND), PIECES[p].name, None);
+    crate::ui::kit::words::readout(ui, &format!("{path}  {length}  {source}"), None);
 
     let swap_item = ToolItem::new(Mark::Font(icon::FOLDER_OPEN), format!("music-swap-{i}-{p}"), "Swap for a WAV or FLAC file");
     // The three that go together, one after the other, or the way out of the
@@ -487,7 +492,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     if swap.is_some() {
         verbs.push(ToolItem::new(Mark::Font(icon::UNDO), format!("music-unswap-{i}-{p}"), "Put the original sound back"));
     }
-    match controls::icon_toolbar(ui, &[verbs.as_slice()]) {
+    match crate::ui::kit::tools::icon_toolbar(ui, &[verbs.as_slice()]) {
         Some((_, 0)) => {
             if let Some(file) = crate::ui::file_dialog::FileDialog::new()
                 .set_title("Swap this piece for a WAV or FLAC file")
@@ -518,19 +523,19 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
         |t| format!("{:.1} BPM ({:.0}% sure)", t.bpm, t.confidence * 100.0),
     );
     let file = sw.file.file_name().map_or_else(|| sw.file.display().to_string(), |n| n.to_string_lossy().into_owned());
-    controls::readout(ui, &format!("{file}  {tempo}"), None);
+    crate::ui::kit::words::readout(ui, &format!("{file}  {tempo}"), None);
     let mut start = sw.start_ms as f32;
     let mut end = sw.end_ms.map_or(whole, |e| e as f32).min(whole);
     let mut fade = sw.crossfade_ms as f32;
     let mut snap = sw.snap;
-    let mut edit = tips::told(ui, controls::range_bar(ui, &format!("music-range-{i}-{p}"), &mut start, &mut end, [0.0, whole], 260.0), "Range: the part of your file that plays. Drag either end, in milliseconds");
+    let mut edit = tips::told(ui, crate::ui::kit::adjust::range_bar(ui, &format!("music-range-{i}-{p}"), &mut start, &mut end, [0.0, whole], 260.0), "Range: the part of your file that plays. Drag either end, in milliseconds");
     if music::is_loop_piece(p) {
         ui.same_line();
         let bar = ValueBar { label: "Crossfade", lo: 0.0, hi: 2000.0, decimals: 0, unit: "ms" };
-        edit |= tips::told(ui, controls::value_bar(ui, &format!("music-fade-{i}-{p}"), &mut fade, 160.0, bar), "How long the end of the loop fades into its start");
+        edit |= tips::told(ui, crate::ui::kit::number::value_bar(ui, &format!("music-fade-{i}-{p}"), &mut fade, 160.0, bar), "How long the end of the loop fades into its start");
     }
     ui.same_line();
-    edit |= controls::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap);
+    edit |= crate::ui::kit::tools::icon_toggle(ui, Mark::Font(icon::CROSSHAIR), &format!("music-snap-{i}-{p}"), "Snap the ends to the beat", &mut snap);
     if edit && end > start {
         sw.start_ms = f64::from(start);
         sw.end_ms = (end < whole).then_some(f64::from(end));

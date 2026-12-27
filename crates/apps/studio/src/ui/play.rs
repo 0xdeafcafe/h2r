@@ -338,11 +338,11 @@ impl PlayUi {
                 ),
             };
             ui.text(message);
-            let choice = if tips::told(ui, super::controls::primary_action_off(ui, &yes, "play-confirm", None), yes_does) {
+            let choice = if tips::told(ui, crate::ui::kit::button::primary_action_off(ui, &yes, "play-confirm", None), yes_does) {
                 Some(prompt.ask.name())
             } else {
                 ui.same_line();
-                tips::told(ui, super::controls::action(ui, &no, "play-other"), no_does).then_some(alternative)
+                tips::told(ui, crate::ui::kit::button::action(ui, &no, "play-other"), no_does).then_some(alternative)
             };
             if let Some(choice) = choice {
                 self.play.request(Request::PlayAnswer(prompt, choice.into()));
@@ -356,12 +356,13 @@ impl PlayUi {
             ui.open_popup(LINK_POPUP);
         }
         if ui.is_popup_open(LINK_POPUP) {
-            super::controls::popup_anchor::next_over_right(anchor);
+            crate::ui::kit::popup_anchor::next_over_right(anchor);
         }
-        let Some(_popup) = super::controls::popup_anchor::begin_placed(ui, LINK_POPUP) else {
+        let Some(_popup) = crate::ui::kit::popup_anchor::begin_placed(ui, LINK_POPUP) else {
             return;
         };
-        use super::controls::{MenuItem, MenuRow};
+        use crate::ui::kit::menu::rich::MenuItem;
+        use crate::ui::kit::menu::rich::MenuRow;
         #[derive(Clone, Copy)]
         enum Session {
             Director,
@@ -421,7 +422,7 @@ impl PlayUi {
         if first_others > 0 && first_others < rows.len() {
             rows.insert(first_others, MenuRow::Rule);
         }
-        match super::controls::rich_rows(ui, &rows, false) {
+        match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
             Some(Session::Director) => {
                 self.director_requested = true;
                 ui.close_current_popup();
@@ -476,7 +477,7 @@ impl PlayUi {
     pub fn edit_switch(&mut self, ui: &Ui, view: &LinkView) {
         let _disabled = theme::off_if(ui, !view.state.can_edit(), "Needs a game running with the level ready");
         let on = self.play.live_edits;
-        if super::controls::switch(ui, "Send edits to game", "edit-switch", on) {
+        if crate::ui::kit::button::switch(ui, "Send edits to game", "edit-switch", on) {
             self.play.request(Request::Edit(!on));
         }
         tips::says(ui, if on {
@@ -729,14 +730,16 @@ impl PlayUi {
                     group = entry.group;
                     ui.text_disabled(group);
                 }
-                if crate::ui::controls::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == mode) {
+                if crate::ui::kit::row::option_row(ui, format!("{}##{}", entry.label, entry.mode.id()), entry.mode == mode) {
                     chosen = Some(entry.mode.clone());
                 }
             }
         });
         ui.separator();
         ui.set_next_item_width(320.0);
-        tips::told(ui, ui.input_text("##start-mode-file", &mut self.mode_file).hint("a .h2variant or .rules file").build(), "Game type file: the path of a .h2variant or .rules file on this Mac");
+        crate::ui::kit::field::TextField::new("start-mode-file",
+            crate::ui::kit::tips::Tip::new("Game type file", "The path of a .h2variant or .rules file on this Mac"),
+            "a .h2variant or .rules file", ui.calc_item_width()).show(ui, &mut self.mode_file);
         let path = self.mode_file.trim();
         let disabled = theme::off_if(ui, path.is_empty(), "Type a .h2variant or .rules file first");
         if tips::told(ui, ButtonKind::Primary.draw(ui, "Use file"), "Starts the game with this file's rules") {
@@ -757,7 +760,7 @@ impl PlayUi {
     }
 
     fn session(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
-        if tips::told(ui, super::controls::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
+        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Director", "session-director-panel"), "Opens the controls that send in enemies and change the fight by hand") {
             self.director_requested = true;
         }
         if view.paired {
@@ -826,8 +829,9 @@ impl PlayUi {
         let mut cm = self.play.grip.contact_cm();
         let (mut changed, mut active, mut done) = (false, false, false);
         for (i, axis) in ["Forward", "Left", "Up"].into_iter().enumerate() {
-            ui.set_next_item_width(220.0);
-            changed |= tips::told(ui, ui.slider_config(format!("{axis} (cm)##grip-{i}"), -80.0, 80.0).build(&mut cm[i]), format!("{axis}: how far the hand sits from the gun's own grip, -80 to 80 cm"));
+            let tip = crate::ui::kit::tips::Tip::new(axis, "How far the hand sits from the gun's own grip, -80 to 80 cm");
+            changed |= crate::ui::kit::field::Slider::typed(ui, &format!("{axis} (cm)##grip-{i}"), tip, &mut cm[i], 220.0,
+                [-80.0, 80.0], dear_imgui_rs::NumericFormat::new("%.3f").expect("a valid float format"), dear_imgui_rs::SliderFlags::empty());
             active |= ui.is_item_active();
             done |= ui.is_item_deactivated_after_edit();
         }
@@ -863,7 +867,7 @@ impl PlayUi {
 
     fn player(&mut self, ui: &Ui, app: &mut App, view: &LinkView) {
         if view.paired {
-            super::controls::action_group(ui, |row| {
+            crate::ui::kit::bar::action_group(ui, |row| {
                 if tips::told(row.ui(), row.button(&format!("{} Go to player", icon::CROSSHAIR), ButtonKind::Secondary), "Moves the view to where the player is") {
                     self.play.go_to_player(app);
                 }
@@ -875,10 +879,10 @@ impl PlayUi {
         }
         if let Some(_combo) = tips::told(ui, theme::combo(ui, "Spawn", self.play.spawn_choice(app).label(), 180.0), "Where the player starts when Play begins") {
             for spawn in Spawn::ALL {
-                if ui
-                    .selectable_config(spawn.label())
-                    .selected(spawn == self.play.spawn_choice(app))
-                    .build()
+                if crate::ui::kit::menu::MenuRow::from_label(spawn.label())
+                    .radio(spawn == self.play.spawn_choice(app))
+                    .does("Starts the player here")
+                    .show(ui)
                 {
                     app.pairing.spawn = Some(spawn);
                 }
@@ -890,28 +894,19 @@ impl PlayUi {
     fn advanced(&mut self, ui: &Ui, app: &mut App) {
         let p = &mut self.play;
         let found = launch::find_h2(Some(PathBuf::from(p.h2_path.trim())).as_deref());
-        ui.set_next_item_width(-1.0);
-        let named = ui
-            .input_text("##h2-binary", &mut p.h2_path)
-            .hint(found.map_or_else(
-                || "h2 binary".into(),
-                |path| format!("h2: {}", path.display()),
-            ))
-            .build();
-        if named {
+        let hint = found.map_or_else(|| "h2 binary".into(), |path| format!("h2: {}", path.display()));
+        let tip = crate::ui::kit::tips::Tip::new("h2 binary", "The binary Play runs. Leave empty to find it beside the editor or on the PATH");
+        if crate::ui::kit::field::TextField::new("h2-binary", tip, &hint, ui.content_region_avail()[0] - 1.0).show(ui, &mut p.h2_path) {
             app.rebuild.use_found();
         }
-        tips::says(ui,
-            "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
-        );
         if let Some(log) = &p.log_path {
             ui.text_wrapped(format!("Launch log: {}", log.display()));
             if let Some(cmd) = &p.last_command {
                 tips::says(ui, cmd);
             }
         }
-        ui.set_next_item_width(100.0);
-        tips::told(ui, ui.input_int("Step ticks", &mut self.step_ticks), "Step ticks: how far Step moves the game on, 1 to 600 ticks. The game runs 60 a second");
+        let tip = crate::ui::kit::tips::Tip::new("Step ticks", "How far Step moves the game on, 1 to 600 ticks. The game runs 60 a second");
+        crate::ui::kit::field::input_i32(ui, "Step ticks", tip, &mut self.step_ticks, 100.0);
         self.step_ticks = self.step_ticks.clamp(1, 600);
     }
 
@@ -919,7 +914,8 @@ impl PlayUi {
     /// one way to resume. The settings API and this command both enable
     /// the regular at-rest launch path (`Play::drive_rest`).
     fn world_note(&mut self, ui: &Ui, app: &mut App, [x, y, w, h]: [f32; 4]) {
-        use super::controls::{EmptyAction, empty_card};
+        use crate::ui::kit::feedback::EmptyAction;
+        use crate::ui::kit::feedback::empty_card;
 
         // Every state draws a card, a loading line or the game's picture:
         // the World is never blank (docs/apps/studio/frame-world.md, "One World").

@@ -50,7 +50,7 @@ use std::sync::{Arc, OnceLock};
 
 use dear_imgui_rs::{TextureId, Ui, WindowFlags};
 
-use super::{controls, interact, map_list::MapListUi};
+use super::{interact, map_list::MapListUi};
 use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::shortcuts::{self, Command};
@@ -329,21 +329,21 @@ fn footer_row(ui: &Ui, width: f32) -> bool {
     ui.same_line_with_spacing(0.0, (width - copy_w - OK_W).max(theme::space().item_spacing[0]));
     let ok = tips::told(ui, ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W), "Closes this window");
     theme::enter_ring(ui);
-    ok || controls::enter_pressed(ui)
+    ok || crate::ui::kit::popup_anchor::enter_pressed(ui)
 }
 
 /// The middle column: what ick is, the build, the H2EK homage, where
 /// things are, the credits. Every line wraps at the column's edge.
 fn words(ui: &Ui, fonts: &Fonts) {
     theme::title(ui, fonts, crate::brand::PRODUCT);
-    controls::note(ui, "The Halo 2 editing kit, again. The app is h2studio; h2 studio starts it.", Some(theme::DIM));
+    crate::ui::kit::words::note(ui, "The Halo 2 editing kit, again. The app is h2studio; h2 studio starts it.", Some(theme::DIM));
     ui.dummy([0.0, 4.0]);
     for (label, value) in build_rows() {
         theme::kv(ui, label, &value);
     }
 
     theme::group_header(ui, "After H2EK");
-    controls::note(
+    crate::ui::kit::words::note(
         ui,
         "Someone at Bungie's ass slipped into the H2EK for the Vista public release and gave us \
          all the ick, especially Microsoft. Some traditions are more important than ass, and need \
@@ -353,19 +353,19 @@ fn words(ui: &Ui, fonts: &Fonts) {
 
     theme::group_header(ui, "Where things are");
     key_hints(ui);
-    controls::note(ui, "Panels: View > Panels. The game's switches: the Game menu.", Some(theme::FAINT));
+    crate::ui::kit::words::note(ui, "Panels: View > Panels. The game's switches: the Game menu.", Some(theme::FAINT));
 
     theme::group_header(ui, "Credits");
-    controls::note(ui, "Made by the h2recomp contributors.", Some(theme::DIM));
+    crate::ui::kit::words::note(ui, "Made by the h2recomp contributors.", Some(theme::DIM));
     ui.text_link_open_url("github.com/0xdeafcafe/h2r", SOURCE_URL);
-    controls::note(
+    crate::ui::kit::words::note(
         ui,
         "Photographs of devices: Quest 3 by Kyu3a (CC BY-SA 4.0, cut out), Xbox Series X by Der. Bellemer (CC BY 4.0), the first Xbox by Evan-Amos.",
         Some(theme::DIM),
     );
     ui.text_link_open_url("Sources, licences and what was changed", CREDITS_URL);
     let _caption = ui.push_font(fonts.caption);
-    controls::note(
+    crate::ui::kit::words::note(
         ui,
         "Halo 2 and H2EK are Bungie's and Microsoft's; ick is not made or endorsed by either.",
         Some(theme::FAINT),

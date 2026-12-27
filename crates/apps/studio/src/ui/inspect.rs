@@ -2,11 +2,10 @@
 //! "Time"): a `game:face/..` or `game:pixel/..` link's bench. The Face is
 //! explained from the open level's `sbsp` (`app::inspect`), so it draws with
 //! no game; the strip's speed and step size are the game's `game_speed` and
-//! the global bar's Step. Every control is a helper of `ui::controls`.
+//! the global bar's Step. Every control is provided by `ui::kit`.
 use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::frame::{self, Rect, pinned};
-use super::controls;
 use crate::app::App;
 use crate::app::graph::Address;
 use crate::app::inspect::{self, Explained, Place, hit_address};
@@ -51,7 +50,7 @@ pub(super) fn face_window(ui: &Ui, app: &mut App, r: Rect, rest: &str) {
             Ok(e) => face(ui, app, e),
             Err(why) => {
                 theme::group_header(ui, &format!("Face {rest}"));
-                controls::note(ui, why, Some(theme::WARN));
+                crate::ui::kit::words::note(ui, why, Some(theme::WARN));
             }
         }
         rail(ui, app);
@@ -63,7 +62,7 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
     let short = e.address.strip_prefix("game:face/").unwrap_or(&e.address);
     theme::group_header(ui, &format!("Face {short} · Draft geometry"));
     let material = e.material.map_or("none".to_owned(), |m| m.to_string());
-    controls::note(
+    crate::ui::kit::words::note(
         ui,
         &format!(
             "Area {:.3}   Normal {}   Material {material}",
@@ -72,7 +71,7 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
         ),
         None,
     );
-    controls::note(
+    crate::ui::kit::words::note(
         ui,
         &format!(
             "Lightmap {} to {}   {:.3} of the page per unit",
@@ -84,7 +83,7 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
     );
     theme::group_header(ui, "Vertices");
     for k in 0..3 {
-        controls::note(
+        crate::ui::kit::words::note(
             ui,
             &format!(
                 "v{k}  {}   n {}   uv {}   lm {}",
@@ -98,7 +97,7 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
     }
     theme::group_header(ui, "Neighbours");
     for (n, address) in &e.neighbours {
-        controls::note(
+        crate::ui::kit::words::note(
             ui,
             &format!(
                 "edge {}  {}  angle {:.1} degrees  uv gap {:.3}  lightmap gap {:.3}",
@@ -118,13 +117,13 @@ fn face(ui: &Ui, app: &mut App, e: &Explained) {
         }
     }
     if e.findings.is_empty() {
-        controls::readout(ui, "No seam on this face", None);
+        crate::ui::kit::words::readout(ui, "No seam on this face", None);
         return;
     }
     theme::group_header(ui, &format!("Findings ({})", e.findings.len()));
     for finding in &e.findings {
         let tone = (inspect::severity(finding.kind) == "warning").then_some(theme::WARN);
-        controls::note(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
+        crate::ui::kit::words::note(ui, &format!("{}  {}", finding.kind.name(), finding.why), tone);
     }
 }
 
@@ -153,7 +152,7 @@ fn strip(ui: &Ui, app: &mut App) {
     let labels: Vec<&str> = SPEEDS.iter().map(|s| s.0).collect();
     let off: Vec<Option<&str>> = labels.iter().map(|_| (!paired).then_some("No game is paired")).collect();
     let speed = app.pairing.inspect.speed;
-    if let Some(i) = controls::segmented_all(ui, &labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
+    if let Some(i) = crate::ui::kit::tabs::segmented_all(ui, &labels, &["Runs the game at its own speed", "Runs the game at half speed", "Runs the game at a quarter of its speed", "Runs the game at a tenth of its speed"], &off, "inspect-speed", speed)
         && i != speed
     {
         app.pairing.inspect.asks.push(Ask::Speed(i));
@@ -161,13 +160,13 @@ fn strip(ui: &Ui, app: &mut App) {
     ui.same_line();
     let steps: Vec<String> = STEPS.iter().map(|s| s.to_string()).collect();
     let steps: Vec<&str> = steps.iter().map(String::as_str).collect();
-    if let Some(i) = controls::segmented_tips(ui, &steps, &["Ticks a step moves the game on by. The game runs 60 a second"], "inspect-step", app.pairing.inspect.step) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &steps, &["Ticks a step moves the game on by. The game runs 60 a second"], "inspect-step", app.pairing.inspect.step) {
         app.pairing.inspect.step = i;
     }
     ui.same_line();
-    controls::readout(ui, "ticks per step", None);
+    crate::ui::kit::words::readout(ui, "ticks per step", None);
     if let Some(note) = &app.pairing.inspect.note {
-        controls::readout(ui, &crate::plain::told(note), Some(theme::WARN));
+        crate::ui::kit::words::readout(ui, &crate::plain::told(note), Some(theme::WARN));
     }
 }
 

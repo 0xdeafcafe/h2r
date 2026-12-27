@@ -2,7 +2,6 @@
 //! apply the edits waiting for the workspace's edit-target picker.
 use crate::app::{App, edit_target::slug_of, new_asset::PackageDraft, package_doc};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::tips;
 use dear_imgui_rs::{ChildFlags, StyleVar, Ui, WindowFlags};
 
@@ -67,7 +66,7 @@ impl PackageDraft {
             flags,
             || {
                 if let Some(id) = &self.missing {
-                    controls::note(
+                    crate::ui::kit::words::note(
                         ui,
                         &format!("Package “{id}” is unavailable."),
                         Some(theme::WARN),
@@ -80,8 +79,8 @@ impl PackageDraft {
                 } else if let Some((id, name)) =
                     locals.iter().find(|(id, _)| id == selected.as_str())
                 {
-                    controls::note(ui, &label(id, name), Some(theme::TEXT));
-                    controls::action_group(ui, |row| {
+                    crate::ui::kit::words::note(ui, &label(id, name), Some(theme::TEXT));
+                    crate::ui::kit::bar::action_group(ui, |row| {
                         if locals.len() > 1
                             && tips::told(row.ui(), row.action_off("Change package", "package-change", None), "Chooses another package on this Mac to save into")
                         {
@@ -108,7 +107,7 @@ impl PackageDraft {
                 width,
             );
         } else {
-            controls::readout(ui, "Choose a local package", None);
+            crate::ui::kit::words::readout(ui, "Choose a local package", None);
         }
         let query = self.query.trim().to_lowercase();
         let rows: Vec<_> = locals
@@ -116,7 +115,7 @@ impl PackageDraft {
             .filter(|(id, name)| id.contains(&query) || name.to_lowercase().contains(&query))
             .collect();
         if rows.is_empty() {
-            controls::note(ui, "No matching packages", None);
+            crate::ui::kit::words::note(ui, "No matching packages", None);
         } else {
             theme::bounded_list(
                 ui,
@@ -128,8 +127,8 @@ impl PackageDraft {
                 || {
                     for (id, name) in rows {
                         let text = label(id, name);
-                        let fit = controls::fit_text(ui, &text, ui.content_region_avail()[0]);
-                        if controls::ListRow::new(
+                        let fit = crate::ui::kit::overlay::fit_text(ui, &text, ui.content_region_avail()[0]);
+                        if crate::ui::kit::row::ListRow::new(
                             &format!("{fit}###package-{id}"),
                             id == selected.as_str(),
                         )
@@ -146,7 +145,7 @@ impl PackageDraft {
                 },
             );
         }
-        controls::action_group(ui, |row| {
+        crate::ui::kit::bar::action_group(ui, |row| {
             if tips::told(row.ui(), row.action_off("New package", "package-new", None), "Makes an empty package to save into") {
                 self.creating = true;
             }
@@ -157,7 +156,7 @@ impl PackageDraft {
     }
 
     fn new_package(&mut self, ui: &Ui, app: &App, selected: &mut String, locals: &[Local]) {
-        controls::readout(ui, "New local package", None);
+        crate::ui::kit::words::readout(ui, "New local package", None);
         if crate::ui::kit::field::TextField::new("destination-name", crate::ui::kit::tips::Tip::new("Package", "Its name, and the name of its folder in the repository"), "Package name", ui.content_region_avail()[0].max(1.0)).show(ui, &mut self.name)
         {
             self.error = None;
@@ -167,20 +166,20 @@ impl PackageDraft {
         let off = if self.name.trim().is_empty() {
             Some("Enter a package name")
         } else if locals.iter().any(|(key, _)| key == &id) {
-            controls::note(
+            crate::ui::kit::words::note(
                 ui,
                 &format!("“{id}” already exists. Choose it or change the name."),
                 Some(theme::WARN),
             );
             Some("This package already exists")
         } else {
-            controls::note(ui, &format!("packages/{id}"), None);
+            crate::ui::kit::words::note(ui, &format!("packages/{id}"), None);
             None
         };
         if let Some(error) = &self.error {
-            controls::note(ui, error, Some(theme::ERROR));
+            crate::ui::kit::words::note(ui, error, Some(theme::ERROR));
         }
-        controls::action_group(ui, |row| {
+        crate::ui::kit::bar::action_group(ui, |row| {
             if tips::told(row.ui(), row.action_off("Create package", "package-create", off), "Makes the package and saves into it from here on") {
                 self.create(app, selected);
             }

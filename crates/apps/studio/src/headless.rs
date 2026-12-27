@@ -34,11 +34,11 @@ pub struct Headless {
     pub scene: Scene,
     /// The controls the last frame drew, with their kinds
     /// (docs/apps/studio/frame.md, "Controls").
-    pub controls: Vec<crate::ui::controls::Drawn>,
+    pub controls: Vec<crate::ui::kit::audit::Drawn>,
     /// The text the World overlay drew, with its rectangles.
-    pub overlay: Vec<crate::ui::controls::OverlayText>,
+    pub overlay: Vec<crate::ui::kit::overlay::OverlayText>,
     /// Duplicate IDs Dear ImGui counted under the mouse in any frame since
-    /// the last [`controls::check_id_conflicts`] gate took them.
+    /// the last [`crate::ui::kit::audit::check_id_conflicts`] gate took them.
     pub id_conflicts: Vec<String>,
     /// Numbered boxes drawn over the frame: (target, badge text).
     pub callouts: Vec<(String, String)>,
@@ -211,7 +211,7 @@ impl Headless {
         self.ctx.io_mut().set_display_size(self.size);
         let ui = self.ctx.frame();
         probe::begin();
-        crate::ui::controls::begin();
+        crate::ui::kit::audit::begin();
         let mut gpu = Gpu {
             device: &self.device,
             queue: &self.queue,
@@ -228,8 +228,8 @@ impl Headless {
             items: probe::items(),
             windows: probe::windows(),
         };
-        self.controls = crate::ui::controls::drawn();
-        self.overlay = crate::ui::controls::overlay_texts();
+        self.controls = crate::ui::kit::audit::drawn();
+        self.overlay = crate::ui::kit::overlay::overlay_texts();
         Self::note_id_conflict(&mut self.id_conflicts, &self.scene, self.mouse);
         draw_callouts(ui, &self.scene, &self.callouts);
         let view = self.target.create_view(&Default::default());
@@ -318,7 +318,7 @@ impl Headless {
     /// state participate in this capture.
     pub(crate) fn components(&mut self, density: crate::theme::Density, frames: usize, path: &Path) -> Result<()> {
         for _ in 0..frames {
-            self.draw(|ui| crate::ui::controls::catalogue::draw(ui, density))?;
+            self.draw(|ui| crate::ui::kit::page::catalogue::draw(ui, density))?;
         }
         let [w, h] = Self::pixels(self.size, self.scale);
         write_png(path, &self.read(&self.target)?, w, h)
@@ -3597,7 +3597,7 @@ mod tests {
     /// in plain words: no line break in the text, no full stop at its
     /// end, and short enough to read at a glance. Help that needs more is
     /// behind a **?** (`ui::states::help`). Data, one value a line (a path,
-    /// then what it holds), goes through `controls::tooltip_data`, which this
+    /// then what it holds), goes through `crate::ui::kit::tips::tooltip_data`, which this
     /// leaves alone.
     #[test]
     fn tooltips_are_one_plain_line() {

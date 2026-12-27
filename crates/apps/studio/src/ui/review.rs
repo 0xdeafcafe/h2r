@@ -303,7 +303,7 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
         None => {
             let made = candidate(ui, app, st, item, gpu, w);
             if let Some((tex, size)) = made {
-                super::controls::media_image(ui, tex, size);
+                crate::ui::kit::tile::media_image(ui, tex, size);
             }
             ready = made.is_some();
         }
@@ -385,20 +385,20 @@ fn pictures(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, bitmap: &str
     };
     if item.image.is_none() {
         if let Some((tex, size)) = now {
-            super::controls::media_image(ui, tex, size);
+            crate::ui::kit::tile::media_image(ui, tex, size);
             paragraph(ui, "In the slot now: the work is this picture", t::DIM, w);
         }
         return true;
     }
     let made = candidate(ui, app, st, item, gpu, w);
     if let Some((tex, size)) = now {
-        super::controls::media_image(ui, tex, size);
+        crate::ui::kit::tile::media_image(ui, tex, size);
         if made.is_some_and(|(_, next)| size[0] + space::WORD + next[0] <= w) {
             ui.same_line();
         }
     }
     if let Some((tex, size)) = made {
-        super::controls::media_image(ui, tex, size);
+        crate::ui::kit::tile::media_image(ui, tex, size);
         let words = if item.state == State::Accepted { "The slot holds the new picture" } else { "What the slot holds, then the new picture fitted to it" };
         paragraph(ui, words, t::DIM, w);
     }
@@ -475,7 +475,7 @@ fn screen(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, pick: &Pick, a
     if let Some((_, pic)) = &st.screen
         && let Some(tex) = st.pictures.picture(gpu, "review/screen", pic)
     {
-        super::controls::media_image(ui, tex, sized(pic));
+        crate::ui::kit::tile::media_image(ui, tex, sized(pic));
     }
     let words = format!("{findings} {} from its checks", if findings == 1 { "problem" } else { "problems" });
     paragraph(ui, &words, t::DIM, w);

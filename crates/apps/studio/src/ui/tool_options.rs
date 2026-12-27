@@ -21,14 +21,14 @@ pub const ANGLE_NUDGE_STEPS: [f32; 6] = [1.0, 5.0, 15.0, 30.0, 45.0, 90.0];
 /// The toolbar's Options button and its popover. Returns whether the
 /// button is hovered, for the status bar's hint.
 pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> bool {
-    if super::controls::tool(ui, icon::SLIDERS, "tool-options", false, true) {
-        crate::ui::controls::open_popup_below(ui, "tool-options");
+    if crate::ui::kit::button::tool(ui, icon::SLIDERS, "tool-options", false, true) {
+        crate::ui::kit::popup_anchor::open_popup_below(ui, "tool-options");
     }
     let hovered = ui.is_item_hovered();
     tips::says_key(ui, "Tool options: nudge steps, gravity, snaps and random turns", Bound::Shell(Command::Tool("options")));
     let popup = {
         let _style = theme::popup_style(ui);
-        crate::ui::controls::begin_popup_below(ui, "tool-options")
+        crate::ui::kit::popup_anchor::begin_popup_below(ui, "tool-options")
     };
     if let Some(_popup) = popup {
         controls(ui, app, viewport);
@@ -39,7 +39,7 @@ pub(super) fn button(ui: &Ui, app: &mut App, viewport: &mut ViewportView) -> boo
 fn step_combo(ui: &Ui, id: &str, suffix: &str, value: &mut f32, steps: &[f32]) {
     if let Some(_combo) = theme::combo(ui, &format!("##{id}"), &format!("{value}{suffix}"), 80.0) { // tip: the caller's
         for &s in steps {
-            if crate::ui::controls::option_row(ui, format!("{s}{suffix}"), s == *value) {
+            if crate::ui::kit::row::option_row(ui, format!("{s}{suffix}"), s == *value) {
                 *value = s;
             }
         }
@@ -63,7 +63,10 @@ enum Flip {
 /// and the gizmo's handles, then every switch as a rich setting row under
 /// its group, the slope limit and the random turns last.
 pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
-    use super::controls::{MenuItem, MenuRow, rich_row, rich_width};
+    use crate::ui::kit::menu::rich::MenuItem;
+    use crate::ui::kit::menu::rich::MenuRow;
+    use crate::ui::kit::menu::rich::rich_row;
+    use crate::ui::kit::menu::rich::rich_width;
     let switch = |key: Flip, id: &str, glyph: &'static str, title: &str, explain: &str, on: bool| {
         MenuItem::new(key, id, glyph, title, explain).switch(on).row()
     };
@@ -94,9 +97,9 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     ];
     let width = rich_width(ui, &placing).max(rich_width(ui, &snapping)).max(rich_width(ui, &display));
     let _density = theme::density(ui, theme::Density::Compact);
-    let col = ui.cursor_pos()[0] + theme::MENU_PAD_X + theme::MENU_ICON_COL;
+    let col = ui.cursor_pos()[0] + crate::ui::kit::tokens::rich_menu::MENU_PAD_X + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL;
 
-    theme::menu_group(ui, "Nudge", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Nudge", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     step_combo(ui, "nudge", " wu", &mut app.tool_options.nudge, &NUDGE_STEPS);
     tips::says(ui, "Nudge: how far an arrow key moves what is picked, and PgUp or PgDn lifts or lowers it");
@@ -104,11 +107,11 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     step_combo(ui, "angle-nudge", "\u{b0}", &mut app.tool_options.angle_nudge, &ANGLE_NUDGE_STEPS);
     tips::says(ui, "Turn: how far an arrow key with Shift turns what is picked");
 
-    theme::menu_group(ui, "Handles", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Handles", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     let ops = [GizmoOp::Translate, GizmoOp::Rotate, GizmoOp::Scale];
     let active = ops.iter().position(|op| *op == viewport.op).unwrap_or(0);
-    if let Some(i) = super::controls::segmented_tips(ui, &["Move", "Rotate", "Scale"], &["Drags what is picked along an arrow", "Turns what is picked about a ring", "Makes what is picked larger or smaller"], "placement-gizmo", active) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &["Move", "Rotate", "Scale"], &["Drags what is picked along an arrow", "Turns what is picked about a ring", "Makes what is picked larger or smaller"], "placement-gizmo", active) {
         viewport.op = ops[i];
     }
 
@@ -118,8 +121,8 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
         let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));
         for row in placing.iter().chain(&snapping).chain(&display) {
             match row {
-                MenuRow::Group(label) => theme::menu_group(ui, label, width),
-                MenuRow::Rule => theme::menu_rule(ui, width),
+                MenuRow::Group(label) => crate::ui::kit::menu::rich::menu_group(ui, label, width),
+                MenuRow::Rule => crate::ui::kit::menu::rich::menu_rule(ui, width),
                 MenuRow::Item(item) => {
                     if rich_row(ui, item, width) {
                         flips.push(item.key);
@@ -146,7 +149,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
         }
     }
 
-    theme::menu_group(ui, "Gravity's slope limit", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Gravity's slope limit", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     let o = &mut app.tool_options;
     if theme::number_f32(ui, "max-nudge-slope", &mut o.max_slope, 48.0, 0.5, 1) {
@@ -156,7 +159,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
     ui.same_line();
     ui.text_disabled("\u{b0}");
 
-    theme::menu_group(ui, "Random turn on create", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Random turn on create", width);
     ui.set_cursor_pos([col, ui.cursor_pos()[1]]);
     for (axis, name) in ["Yaw", "Pitch", "Roll"].into_iter().enumerate() {
         if axis != 0 {
@@ -315,12 +318,12 @@ pub(super) fn footer(ui: &Ui, app: &App, fonts: &theme::Fonts, rect: super::fram
             let label = (labels[i], None);
             let number = (value.as_str(), Some(theme::TEXT));
             let (left, right) = if i < 3 { (label, number) } else { (number, label) };
-            super::controls::readout(ui, left.0, left.1);
+            crate::ui::kit::words::readout(ui, left.0, left.1);
             ui.same_line_with_spacing(0.0, VALUE_GAP);
-            super::controls::readout(ui, right.0, right.1);
+            crate::ui::kit::words::readout(ui, right.0, right.1);
         }
         if first {
-            super::controls::readout(ui, "…", None);
+            crate::ui::kit::words::readout(ui, "…", None);
         }
     });
     tips::says(ui, format!("{} · X, Y, Z in world units", full_line(&values)));

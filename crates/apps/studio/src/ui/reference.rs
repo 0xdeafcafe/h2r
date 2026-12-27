@@ -19,7 +19,7 @@ use reference_kit::card::{Evidence, State};
 use reference_kit::encyclopedia::{self, Encyclopedia};
 
 use super::map_list::MapListUi;
-use super::{controls, states};
+use super::states;
 use crate::api::reference::page::{Page, page};
 use crate::app::App;
 use crate::app::map_pack::Picture;
@@ -545,7 +545,7 @@ fn actions(ui: &Ui, app: &App, p: &Page, _pics: &HashMap<String, Option<Arc<Pict
             }
         }
         used += w;
-        if controls::action_off(ui, label, id, off) { // tip: given below, where it is not off
+        if crate::ui::kit::button::action_off(ui, label, id, off) { // tip: given below, where it is not off
             hit = Some(verb);
         }
         if off.is_none() {
@@ -600,7 +600,7 @@ fn evidence(ui: &Ui, gpu: &mut Gpu<'_>, pictures: &mut MapListUi, p: &Page, pics
         theme::caption_label(ui, &c.id);
         if let Some(tex) = pictures.picture(gpu, &format!("reference/{id}/{}", c.id), pic) {
             let scale = (ui.content_region_avail()[0].max(1.0) / pic.width as f32).min(PICTURE_HEIGHT / pic.height as f32).min(1.0);
-            controls::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
+            crate::ui::kit::tile::media_image(ui, tex, [pic.width as f32 * scale, pic.height as f32 * scale]);
         }
     }
 }

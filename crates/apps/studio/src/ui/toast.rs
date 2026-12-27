@@ -53,7 +53,7 @@ pub fn draw(ui: &Ui) {
         | WindowFlags::ALWAYS_AUTO_RESIZE;
     let _fill = ui.push_style_color(StyleColor::WindowBg, theme::POPUP);
     let _radius = ui.push_style_var(dear_imgui_rs::StyleVar::WindowRounding(theme::CONTAINER_R));
-    crate::ui::controls::toast_window(ui, "##studio-toast", flags)
+    crate::ui::kit::anchored::toast_window(ui, "##studio-toast", flags)
         .build(|| {
             let _face = theme::panel_face(ui);
             ui.text(&text);

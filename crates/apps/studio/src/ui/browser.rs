@@ -69,9 +69,6 @@ pub mod toast;
 pub(crate) mod uv;
 mod xbox_dialog;
 
-/// What the kit and the viewport use of the native controls.
-pub mod controls;
-
 /// A part of the window.
 pub(crate) mod frame {
     pub(crate) mod rect;

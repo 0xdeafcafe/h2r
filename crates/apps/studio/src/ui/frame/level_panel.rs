@@ -107,7 +107,7 @@ impl Studio {
             LevelTab::Encounters => self.level_encounters(ui, app),
             // Of a level of Halo 2 these are the World's (`screens::world`).
             LevelTab::Environment | LevelTab::Lighting | LevelTab::Firefight | LevelTab::Siege | LevelTab::Playtest => {
-                super::super::controls::note(ui, "This tool is for the levels of Halo 2", None);
+                crate::ui::kit::words::note(ui, "This tool is for the levels of Halo 2", None);
             }
             LevelTab::Outliner | LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky => {}
         }

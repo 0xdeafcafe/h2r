@@ -3,7 +3,6 @@
 //! Solo on each pass and op and a Reset for all of them. The rows come from
 //! `play::render_passes::rows`; the switches are the game's private view
 //! overrides and change no package.
-use crate::ui::controls;
 use crate::ui::kit::tips;
 use std::time::Instant;
 
@@ -20,13 +19,13 @@ pub fn draw(ui: &Ui, app: &mut App, play: &mut Play) {
         return;
     }
     if !play.render_passes_offered() {
-        controls::note(ui, "This game build does not expose render passes.", None);
+        crate::ui::kit::words::note(ui, "This game build does not expose render passes.", None);
         return;
     }
     play.render_passes_poll(Instant::now());
     let held = play.render_passes.overrides();
     if !held.is_empty() {
-        if controls::action(ui, "Reset all", "render-passes-reset") {
+        if crate::ui::kit::button::action(ui, "Reset all", "render-passes-reset") {
             play.render_pass_reset();
         }
         ui.same_line();
@@ -86,7 +85,7 @@ fn row(ui: &Ui, r: &Row) -> Option<(String, &'static str)> {
                     let active = r.requested == mode;
                     // A button of the mode in force releases it.
                     let label = format!("{}{}##{mode}-{}", text, if active { " *" } else { "" }, r.id);
-                    if tips::told(ui, controls::ghost(ui, &label, &label), if mode == "off" { "Leaves this pass out of the game's picture. Press again to draw it" } else { "Draws this pass alone. Press again to draw them all" }) {
+                    if tips::told(ui, crate::ui::kit::button::ghost(ui, &label, &label), if mode == "off" { "Leaves this pass out of the game's picture. Press again to draw it" } else { "Draws this pass alone. Press again to draw them all" }) {
                         pressed = Some((r.id.clone(), if active { "on" } else { mode }));
                     }
                 }

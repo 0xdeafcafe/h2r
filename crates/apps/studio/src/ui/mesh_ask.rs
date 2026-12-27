@@ -6,7 +6,6 @@
 
 use dear_imgui_rs::{Key, Ui};
 
-use super::controls;
 use crate::app::App;
 use crate::app::structure::overwrite_warning;
 use crate::theme::{self, ButtonKind};
@@ -44,7 +43,7 @@ pub fn draw(ui: &Ui, app: &mut App) {
     ui.spacing();
     let new_off = app.import_mesh_off();
     let replace_off = app.replace_structure_off();
-    let (cancel, new_map, replace) = controls::action_group(ui, |row| {
+    let (cancel, new_map, replace) = crate::ui::kit::bar::action_group(ui, |row| {
         let cancel = tips::told(row.ui(), row.ghost("Cancel", "mesh-ask-cancel"), "Leaves the map as it is") || ui.is_key_pressed(Key::Escape);
         let new_map = ask.new_map
             && match new_off {

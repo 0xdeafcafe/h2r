@@ -25,7 +25,7 @@ use crate::ui::kit::row::{self, Row};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::words::paragraph;
-use crate::ui::{controls, frame, states};
+use crate::ui::{frame, states};
 
 /// The conflict of a waiting edit the game changed too, by its place in
 /// the game, when it can be settled here.

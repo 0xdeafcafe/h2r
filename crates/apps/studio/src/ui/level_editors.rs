@@ -9,7 +9,7 @@ use crate::viewport::Gpu;
 
 use super::kit::feedback;
 use super::kit::icon::Icon;
-use super::{Studio, controls};
+use super::Studio;
 use crate::app::level_tab::LevelTab;
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App};
@@ -30,7 +30,7 @@ pub(super) fn reference_tags(ui: &Ui, app: &App, label: &str, groups: &[&[u8; 4]
         ui.same_line();
         ui.text(name);
     }
-    tips::told(ui, controls::action_off(
+    tips::told(ui, crate::ui::kit::button::action_off(
         ui,
         "Open full editor",
         "level-reference-full",

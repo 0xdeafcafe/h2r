@@ -21,7 +21,8 @@ use geometry_edit::areas::{BspGroup, faces_label};
 use crate::app::bsp_areas::AreaAction;
 use crate::app::rendered_bsp::{RenderedBsp, ScenarioBsp};
 use crate::ui::kit::tips;
-use super::controls::{self, MenuItem, MenuRow};
+use crate::ui::kit::menu::rich::MenuItem;
+use crate::ui::kit::menu::rich::MenuRow;
 use crate::app::{Action, App};
 use crate::theme;
 use crate::viewport::ViewportView;
@@ -36,7 +37,7 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
     }
     let many = app.scenario_bsps().len() > 1;
     let label = if many { app.areas.rendered.label() } else { "BSP areas".to_owned() };
-    let fitted = super::controls::fit_text(ui, &label, label_width);
+    let fitted = crate::ui::kit::overlay::fit_text(ui, &label, label_width);
     ui.same_line();
     let tip = if fitted != label {
         label.clone()
@@ -45,7 +46,7 @@ pub(super) fn bsp_picker(ui: &Ui, app: &mut App, viewport: &mut ViewportView, ac
     } else {
         "Find and open geometry".to_owned()
     };
-    if let Some(_popup) = super::controls::menu(ui, &fitted, "viewport-bsps", &tip) {
+    if let Some(_popup) = crate::ui::kit::menu::rich::menu(ui, &fitted, "viewport-bsps", &tip) {
         bsp_list(ui, app, viewport, actions);
     }
 }
@@ -107,7 +108,7 @@ pub(super) fn bsp_list(ui: &Ui, app: &mut App, viewport: &mut ViewportView, acti
                     .row(),
             );
         }
-        match controls::rich_rows(ui, &rows, true) {
+        match crate::ui::kit::menu::rich::rich_rows(ui, &rows, true) {
             Some(Pick::Render(index)) => actions.push(Action::Area(AreaAction::Render(index))),
             Some(Pick::Follow(on)) => actions.push(Action::Area(AreaAction::Follow(on))),
             Some(Pick::Volume) => viewport.arm_volume(),
@@ -126,10 +127,10 @@ pub(super) fn level_details_row(ui: &Ui, app: &mut App) {
     }
     let label = app.areas.rendered.label();
     let tip = app.areas.rendered.status_line();
-    if let Some(_popup) = controls::menu(ui, &label, "level-details-rendered-bsp", &tip) {
+    if let Some(_popup) = crate::ui::kit::menu::rich::menu(ui, &label, "level-details-rendered-bsp", &tip) {
         let groups = app.bsp_groups();
         ui.text_disabled(&tip);
-        match controls::rich_rows(ui, &rendered_rows(&list, &groups, &app.areas.rendered), true) {
+        match crate::ui::kit::menu::rich::rich_rows(ui, &rendered_rows(&list, &groups, &app.areas.rendered), true) {
             Some(Pick::Render(index)) => app.dispatch(Action::Area(AreaAction::Render(index))),
             Some(Pick::Follow(on)) => app.dispatch(Action::Area(AreaAction::Follow(on))),
             _ => {}
@@ -151,10 +152,10 @@ pub(crate) fn rendered_note(ui: &Ui, app: &mut App, [x, y, _w, _h]: [f32; 4]) {
     let pad = theme::space().item_spacing[0];
     ui.set_cursor_screen_pos([x + pad, y + pad]);
     match (loading, offer) {
-        (Some(name), _) => controls::readout(ui, &format!("Loading {name}\u{2026}"), None),
+        (Some(name), _) => crate::ui::kit::words::readout(ui, &format!("Loading {name}\u{2026}"), None),
         (None, Some(index)) => {
             let name = r.name_of(index);
-            if controls::ghost(ui, &format!("Render {name}"), "world-render-bsp") {
+            if crate::ui::kit::button::ghost(ui, &format!("Render {name}"), "world-render-bsp") {
                 app.dispatch(Action::Area(AreaAction::Render(index)));
             }
             tips::says(ui, format!("The camera is in {name}; the game renders another BSP"));
@@ -183,8 +184,8 @@ mod tests {
         let items: Vec<&MenuItem<Pick>> = rows.iter().filter_map(|row| match row { MenuRow::Item(i) => Some(i), _ => None }).collect();
         assert!(matches!(&rows[0], MenuRow::Group(g) if g == "Rendered BSP"));
         assert_eq!(items.iter().map(|i| i.key.clone()).collect::<Vec<_>>(), [Pick::Render(0), Pick::Render(1), Pick::Follow(false)]);
-        assert!(matches!(items[1].mark, controls::MenuMark::Current), "the game's own BSP is marked");
-        assert!(!matches!(items[0].mark, controls::MenuMark::Current));
+        assert!(matches!(items[1].mark, crate::ui::kit::menu::rich::MenuMark::Current), "the game's own BSP is marked");
+        assert!(!matches!(items[0].mark, crate::ui::kit::menu::rich::MenuMark::Current));
         assert!(items[1].explain.contains("the game renders it"), "{}", items[1].explain);
         // No game: a row frames, and says so.
         let (list, r) = two_bsps(None);

@@ -2,7 +2,7 @@
 //! document grid"): one left edge, one row height, one gap scale, one
 //! label-column rule and one value-column rule, which the head
 //! (`frame/tag_header.rs`), the view row and the field grid
-//! (`controls::sheet`) all place themselves on.
+//! (`crate::ui::kit::form::sheet`) all place themselves on.
 //! A tab's own content (Bytes, a group's view) fits itself to the same
 //! numbers.
 //!
@@ -19,9 +19,9 @@
 #![allow(dead_code, unused_imports)]
 
 use crate::theme;
-use crate::ui::controls::sheet;
+use crate::ui::kit::form::sheet;
 
-pub use sheet::{LABEL, VALUE, WIDE};
+pub use sheet::{LABEL, VALUE};
 
 /// The one left edge, points in from the document's window edge (and the
 /// same in from its right edge): the head's kind tile, the first tab's
@@ -80,7 +80,7 @@ mod tests {
     fn pane_heads_share_the_document_height_in_every_density() {
         use theme::Density;
         assert_eq!((HEAD_H, EDGE, GAP), (56.0, 12.0, 8.0));
-        assert_eq!(crate::ui::controls::page_head::band_h(), HEAD_H);
+        assert_eq!(crate::ui::kit::page_head::band_h(), HEAD_H);
         for d in [Density::Comfortable, Density::Form, Density::Compact] {
             let row = d.space().control_h;
             assert_eq!(row + 2.0 * head_inset(row), HEAD_H);

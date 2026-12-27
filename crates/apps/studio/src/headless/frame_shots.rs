@@ -64,12 +64,12 @@ fn shot(h: &mut Headless, app: &mut App, dir: &Path, name: &str) {
     assert!(rect(h, "studio-chain").is_none(), "{name}: the chain row is part of the bar");
     assert!(rect(h, "status-row").is_some(), "{name}: no status bar");
     // Every control is one of the kinds and looks like it ("Controls").
-    let mut found = crate::ui::controls::check(&h.scene.items, &h.controls);
+    let mut found = crate::ui::kit::audit::check(&h.scene.items, &h.controls);
     // No text of the World's overlay over another, or off its picture, and
     // no empty kind listed while Show empty kinds is off.
-    found.extend(crate::ui::controls::check_overlay(&h.overlay, world(h)));
-    found.extend(crate::ui::controls::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
-    found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    found.extend(crate::ui::kit::overlay::check_overlay(&h.overlay, world(h)));
+    found.extend(crate::ui::kit::audit::check_empty_kinds(&h.scene.items, h.studio.outline_empty));
+    found.extend(crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     // Nothing overlaps, is cut, out of reach, outside its panel or squeezed
     // under the minimum width (docs/apps/studio/ui-quality-gate.md).
     let size = h.size;
@@ -376,7 +376,7 @@ fn the_frame_screens_render_with_one_shape() {
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
         .filter(|i| i.window == "##edge-row" && i.label != "##edge-row")
-        .map(|i| crate::ui::controls::visible(&i.label).to_owned())
+        .map(|i| crate::ui::kit::audit::visible(&i.label).to_owned())
         .collect();
     assert!(
         foot.len() == 5 && foot.iter().all(|label| ["Console", "Problems", "Output", "Changes", "Review"].iter().any(|tab| label.starts_with(tab))),
@@ -641,7 +641,7 @@ fn the_levels_picker_is_grouped_and_keys_maps_by_game() {
         let id = "h2-beavercreek";
         h.step(&mut app, &Step::Move(format!("###here-{id}"))).unwrap();
     }
-    let found = crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
+    let found = crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts));
     assert!(found.is_empty(), "{found:#?}");
 
     // Package: every row shows, none over another.
@@ -803,7 +803,7 @@ fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
             .items
             .iter()
             .filter(|i| i.label.contains("###library-result-tag:") || i.label.contains("###lib-here-tag:"))
-            .map(|i| crate::ui::controls::visible(&i.label).to_owned())
+            .map(|i| crate::ui::kit::audit::visible(&i.label).to_owned())
             .collect();
         rows.sort();
         rows

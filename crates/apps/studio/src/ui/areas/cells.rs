@@ -7,7 +7,6 @@ use geometry_edit::areas::{AreaRow, faces_label};
 use crate::app::bsp_areas::AreaAction;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::tips;
 
 /// The gap between two cells of the area grid.
@@ -54,7 +53,7 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
     match selected.and_then(|t| Some((t, app.areas.chip(t)?))) {
         Some((t, chip)) => {
             let kind = app.desk().geometry_kind(t);
-            controls::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
+            crate::ui::kit::tools::mark_badge(ui, kind.mark(), kind.label(), kind.badge());
             tips::says(ui, kind.about());
             ui.same_line();
             ui.text_disabled(chip);
@@ -91,17 +90,17 @@ pub(in crate::ui) fn picker(ui: &Ui, app: &mut App, id: &str, actions: &mut Vec<
                 ui.text_disabled("Bars: faces, against the largest");
             }
             let most = rows.iter().map(|r| r.faces).max().unwrap_or(0);
-            let fit = (((ui.content_region_avail()[0] + CELL_GAP) / (controls::SIZE_CELL[0] + CELL_GAP)).floor() as usize).max(1);
+            let fit = (((ui.content_region_avail()[0] + CELL_GAP) / (crate::ui::kit::tile::SIZE_CELL[0] + CELL_GAP)).floor() as usize).max(1);
             let cols = balanced_columns(rows.len(), fit);
             for (i, r) in rows.iter().enumerate() {
                 if i % cols != 0 {
                     ui.same_line_with_spacing(0.0, CELL_GAP);
                 }
-                let press = controls::size_cell(
+                let press = crate::ui::kit::tile::size_cell(
                     ui,
                     &format!("{id}-{}", r.target.id()),
                     &r.target.index.to_string(),
-                    controls::size_share(r.faces, most),
+                    crate::ui::kit::tile::size_share(r.faces, most),
                     selected == Some(r.target),
                     !r.local,
                 );
@@ -168,7 +167,7 @@ mod tests {
         assert!(cell_tip(&row(false)).contains("not saved"));
         for local in [true, false] {
             let tip = cell_tip(&row(local));
-            assert!(tip.chars().count() <= controls::TOOLTIP_MAX && !tip.contains('\n'), "{tip:?}");
+            assert!(tip.chars().count() <= crate::ui::kit::tips::TOOLTIP_MAX && !tip.contains('\n'), "{tip:?}");
         }
     }
 }

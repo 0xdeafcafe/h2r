@@ -7,7 +7,6 @@
 //! Level menu.
 use dear_imgui_rs::{StyleColor, Ui};
 
-use super::controls;
 use crate::app::App;
 use crate::app::light_queue::{Dialog, Item, ItemState, Scope, Section};
 use crate::theme;
@@ -54,14 +53,14 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     let d = &mut app.light_bake.dialog;
 
     theme::section(ui, "Maps");
-    if let Some(i) = controls::segmented_tips(ui, &SCOPE_LABELS, &["Bakes the level that is open", "Bakes the maps you pick below", "Bakes every map made here"], "lq-scope", d.scope as usize) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &SCOPE_LABELS, &["Bakes the level that is open", "Bakes the maps you pick below", "Bakes every map made here"], "lq-scope", d.scope as usize) {
         d.scope = [Scope::Current, Scope::Maps, Scope::All][i];
     }
     match d.scope {
         Scope::Current => current_map(ui, d, current.as_deref()),
         Scope::Maps => map_list(ui, d, &sections),
         Scope::All => {
-            controls::readout(
+            crate::ui::kit::words::readout(
                 ui,
                 &format!("Every custom map made with File > New scenario ({} maps); Halo 1, 2 and 3 maps keep their shipped lighting", all.len()),
                 None,
@@ -70,17 +69,17 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     }
 
     theme::section(ui, "Tier");
-    if let Some(i) = controls::segmented_tips(ui, &TIER_LABELS, &TIER_DOES, "lq-tier", d.tier) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &TIER_LABELS, &TIER_DOES, "lq-tier", d.tier) {
         d.tier = i;
     }
 
     ui.spacing();
-    controls::toggle(ui, "Skip maps already up to date", "lq-skip", &mut d.skip_up_to_date);
+    crate::ui::kit::button::flip_setting(ui, "Skip maps already up to date", "lq-skip", &mut d.skip_up_to_date);
     tips::says(ui,
         "On keeps BSPs already baked at this tier or higher; off bakes this tier again",
     );
     theme::section(ui, "Memory");
-    if let Some(i) = controls::segmented_tips(ui, &MEMORY_LABELS, &MEMORY_DOES, "lq-memory", d.memory) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &MEMORY_LABELS, &MEMORY_DOES, "lq-memory", d.memory) {
         d.memory = i;
     }
 
@@ -88,24 +87,24 @@ fn form(ui: &Ui, app: &mut App) -> bool {
     ui.separator();
     let plan = d.plan(current.as_deref(), &all);
     match &plan {
-        Ok(p) => controls::readout(ui, &d.summary_of(p), None),
-        Err(why) => controls::readout(ui, why, Some(theme::WARN)),
+        Ok(p) => crate::ui::kit::words::readout(ui, &d.summary_of(p), None),
+        Err(why) => crate::ui::kit::words::readout(ui, why, Some(theme::WARN)),
     }
     if let Some(note) = &d.note {
-        controls::readout(ui, note, Some(theme::WARN));
+        crate::ui::kit::words::readout(ui, note, Some(theme::WARN));
     }
     let off = match &plan {
         _ if queued => Some("A bake queue is running"),
         Err(why) => Some(why.as_str()),
         Ok(_) => None,
     };
-    let generate = tips::told(ui, controls::primary_action_off(ui, "Generate", "lq-generate", off), "Adds these maps to the queue and starts baking");
+    let generate = tips::told(ui, crate::ui::kit::button::primary_action_off(ui, "Generate", "lq-generate", off), "Adds these maps to the queue and starts baking");
     ui.same_line();
-    let cancel = tips::told(ui, controls::ghost(ui, "Cancel", "lq-cancel"), "Closes this without baking anything");
+    let cancel = tips::told(ui, crate::ui::kit::button::ghost(ui, "Cancel", "lq-cancel"), "Closes this without baking anything");
     let has_queue = !app.light_bake.queue.items.is_empty();
     if has_queue {
         ui.same_line();
-        if tips::told(ui, controls::ghost(ui, "Show queue", "lq-show-queue"), "Goes back to the maps that are baking or waiting") {
+        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Show queue", "lq-show-queue"), "Goes back to the maps that are baking or waiting") {
             app.light_bake.dialog.setup = false;
         }
     }
@@ -124,16 +123,16 @@ fn form(ui: &Ui, app: &mut App) -> bool {
 /// The current map's row: its name and which BSPs.
 fn current_map(ui: &Ui, d: &mut Dialog, current: Option<&str>) {
     match current {
-        Some(map) => controls::readout(ui, &format!("Map: {map}"), None),
-        None => controls::readout(ui, "No level is open: pick maps, or all maps", Some(theme::WARN)),
+        Some(map) => crate::ui::kit::words::readout(ui, &format!("Map: {map}"), None),
+        None => crate::ui::kit::words::readout(ui, "No level is open: pick maps, or all maps", Some(theme::WARN)),
     }
-    if let Some(i) = controls::segmented_tips(ui, &BSP_LABELS, &["Bakes every part of the level", "Bakes the one part whose number you give"], "lq-bsps", usize::from(!d.all_bsps)) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &BSP_LABELS, &["Bakes every part of the level", "Bakes the one part whose number you give"], "lq-bsps", usize::from(!d.all_bsps)) {
         d.all_bsps = i == 0;
     }
     if !d.all_bsps {
         ui.same_line();
-        ui.set_next_item_width(90.0);
-        if tips::told(ui, ui.input_int("BSP###lq-bsp", &mut d.bsp), "BSP: which part of the level to bake, by its number from 0") {
+        let tip = crate::ui::kit::tips::Tip::new("BSP", "Which part of the level to bake, by its number from 0");
+        if crate::ui::kit::field::input_i32(ui, "BSP###lq-bsp", tip, &mut d.bsp, 90.0) {
             d.bsp = d.bsp.clamp(0, i32::from(u16::MAX));
         }
     }
@@ -144,9 +143,9 @@ fn current_map(ui: &Ui, d: &mut Dialog, current: Option<&str>) {
 fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
     theme::search(ui, "lq-search", "Search maps", &mut d.query, 260.0);
     ui.same_line();
-    controls::readout(ui, &format!("{} ticked", d.picked.len()), None);
+    crate::ui::kit::words::readout(ui, &format!("{} ticked", d.picked.len()), None);
     if sections.is_empty() {
-        controls::readout(ui, "No map matches", Some(theme::FAINT));
+        crate::ui::kit::words::readout(ui, "No map matches", Some(theme::FAINT));
         return;
     }
     let spacing = ui.clone_style().item_spacing()[1];
@@ -156,9 +155,9 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
     theme::bounded_list(ui, "##lq-maps", width, row, rows, 12, || {
         for (n, section) in sections.iter().enumerate() {
             let all_on = section.maps.iter().all(|(stem, _)| d.picked.contains(stem));
-            controls::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT));
+            crate::ui::kit::words::readout(ui, &section.label.to_uppercase(), Some(theme::FAINT));
             ui.same_line_with_pos(width - 110.0);
-            if tips::told(ui, controls::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")), "Picks every map of this group, or none of them") {
+            if tips::told(ui, crate::ui::kit::button::ghost(ui, if all_on { "Clear" } else { "Select all" }, &format!("lq-section-{n}")), "Picks every map of this group, or none of them") {
                 for (stem, _) in &section.maps {
                     if all_on {
                         d.picked.remove(stem);
@@ -170,7 +169,7 @@ fn map_list(ui: &Ui, d: &mut Dialog, sections: &[Section]) {
             for (stem, title) in &section.maps {
                 let label = if title.eq_ignore_ascii_case(stem) { title.clone() } else { format!("{title} \u{b7} {stem}") };
                 let mut on = d.picked.contains(stem);
-                if tips::told(ui, controls::toggle(ui, &label, &format!("lq-map-{n}-{stem}"), &mut on), "Bakes this map with the others that are on") {
+                if tips::told(ui, crate::ui::kit::button::flip_setting(ui, &label, &format!("lq-map-{n}-{stem}"), &mut on), "Bakes this map with the others that are on") {
                     if on {
                         d.picked.insert(stem.clone());
                     } else {
@@ -193,7 +192,7 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
         "cancelled" => format!("Cancelled: {} baked, {} left out", c[2] + c[3], c[5]),
         _ => format!("Done: {} baked, {} up to date, {} failed", c[2], c[3], c[4]),
     };
-    controls::readout(ui, &head, None);
+    crate::ui::kit::words::readout(ui, &head, None);
     let width = crate::ui::kit::dialog::dialog_width(ui, WIDTH);
     bar(ui, f32::from(q.percent()) / 100.0, width, 14.0, theme::ACCENT, Some(format!("{}%", q.percent())));
     ui.spacing();
@@ -209,19 +208,19 @@ fn queue_view(ui: &Ui, app: &mut App) -> bool {
     }
     let mut close = false;
     if active {
-        if tips::told(ui, controls::action(ui, "Cancel queue", "lq-cancel-queue"), "Stops the bake that is running and drops those that wait") {
+        if tips::told(ui, crate::ui::kit::button::action(ui, "Cancel queue", "lq-cancel-queue"), "Stops the bake that is running and drops those that wait") {
             app.light_bake.dialog.note = app.light_queue_cancel().err();
         }
         ui.same_line();
-    } else if tips::told(ui, controls::action(ui, "New bake", "lq-new"), "Chooses maps and a tier for another bake") {
+    } else if tips::told(ui, crate::ui::kit::button::action(ui, "New bake", "lq-new"), "Chooses maps and a tier for another bake") {
         app.light_bake.dialog.setup = true;
         ui.same_line();
     }
-    if tips::told(ui, controls::ghost(ui, "Close", "lq-close"), "Closes this. Bakes that are running carry on") {
+    if tips::told(ui, crate::ui::kit::button::ghost(ui, "Close", "lq-close"), "Closes this. Bakes that are running carry on") {
         close = true;
     }
     if let Some(note) = &app.light_bake.dialog.note {
-        controls::readout(ui, note, Some(theme::WARN));
+        crate::ui::kit::words::readout(ui, note, Some(theme::WARN));
     }
     close
 }
@@ -237,7 +236,7 @@ fn item_row(ui: &Ui, item: &Item) {
         ItemState::Cancelled => ("cancelled".to_owned(), theme::WARN),
     };
     let width = ui.content_region_avail()[0];
-    ui.text(controls::fit_text(ui, &item.map, width - 118.0));
+    ui.text(crate::ui::kit::overlay::fit_text(ui, &item.map, width - 118.0));
     ui.same_line_with_pos(width - 110.0);
     ui.text_colored(colour, &word);
     if let ItemState::Failed(why) = &item.state {

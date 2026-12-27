@@ -16,7 +16,7 @@ use super::kit::words;
 use super::file_dialog;
 #[cfg(feature = "native")]
 use super::problems::ProblemsUi;
-use super::{controls, states};
+use super::states;
 use crate::app::App;
 #[cfg(feature = "native")]
 use crate::app::frame::Drawer;
@@ -173,7 +173,7 @@ fn told(ui: &Ui, made: &Made, width: f32) -> Option<&'static str> {
         feedback::explain(ui, Level::Done, "All of the level is in it, as it is here", width);
     }
     let tallest = ui.main_viewport().work_size()[1] * ROWS;
-    controls::next_popup_size([0.0, 0.0], [f32::MAX, tallest]);
+    crate::ui::kit::popup_anchor::next_popup_size([0.0, 0.0], [f32::MAX, tallest]);
     let inner = width - ui.clone_style().scrollbar_size();
     theme::scroll_region(
         ui,

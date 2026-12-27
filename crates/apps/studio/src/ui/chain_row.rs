@@ -8,7 +8,6 @@ use crate::app::frame;
 use crate::app::level_catalog::{Entry, OpenWith, What};
 use crate::app::shortcuts::Command;
 use crate::ui::kit::tips::{self, Bound};
-use super::controls;
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
 use crate::theme;
@@ -118,10 +117,10 @@ fn popup_at(ui: &Ui, id: &str, at: [f32; 2], body: impl FnOnce() -> Option<Pick>
         return None;
     }
     let h = ui.main_viewport().work_size()[1] * 0.8;
-    controls::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
-    controls::next_popup_at(at, ui);
+    crate::ui::kit::popup_anchor::next_popup_size([PICKER_WIDTH, 0.0], [PICKER_WIDTH, h.max(240.0)]);
+    crate::ui::kit::popup_anchor::next_popup_at(at, ui);
     let style = theme::popup_style(ui);
-    let popup = controls::popup_anchor::begin_placed(ui, id);
+    let popup = crate::ui::kit::popup_anchor::begin_placed(ui, id);
     drop(style);
     let _popup = popup?;
     body()
@@ -184,7 +183,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         ui.text_disabled(format!("Disc folder \u{b7} {}", folder.display()));
     }
     let mut pick = None;
-    let open_w = controls::button_width(ui, "Open");
+    let open_w = crate::ui::kit::button::button_width(ui, "Open");
     let before = state.source.clone();
     let enter = crate::ui::kit::field::TextField::new("here-source-path", crate::ui::kit::tips::Tip::new("Path", "A disc image, a map or a folder of maps on this Mac. Enter opens it"), "Path to a disc image, map or maps folder", (ui.content_region_avail()[0] - open_w - ui.clone_style().item_spacing()[0]).max(64.0)).on_return().show(ui, &mut state.source);
     if state.source != before {
@@ -192,7 +191,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     }
     ui.same_line();
     let path = state.source.trim();
-    if (tips::told(ui, controls::action_off(ui, "Open", "here-source-open", path.is_empty().then_some("Enter a path")), "Opens the disc image, map or folder at this path") || enter)
+    if (tips::told(ui, crate::ui::kit::button::action_off(ui, "Open", "here-source-open", path.is_empty().then_some("Enter a path")), "Opens the disc image, map or folder at this path") || enter)
         && !path.is_empty()
     {
         let path = std::path::PathBuf::from(path);
@@ -202,14 +201,14 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         }
     }
     if let Some(why) = &state.source_error {
-        controls::note(ui, why, Some(theme::ERROR));
+        crate::ui::kit::words::note(ui, why, Some(theme::ERROR));
     }
     // With no levels the source is the way on: Choose disc or map takes the
     // focus as the picker opens (`picker_body` leaves the search alone).
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    if tips::told_key(ui, controls::picker(ui, "Choose disc or map", "here-source-choose"), "Picks a disc image or a map file on this Mac and opens it", Bound::Shell(Command::OpenSource))
+    if tips::told_key(ui, crate::ui::kit::button::picker(ui, "Choose disc or map", "here-source-choose"), "Picks a disc image or a map file on this Mac and opens it", Bound::Shell(Command::OpenSource))
         && let Some(p) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Open a disc image or map")
             .add_filter("Disc image or map", &["iso", "xiso", "map"])
@@ -218,7 +217,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         pick = Some(Pick::Source(p));
     }
     ui.same_line();
-    if tips::told(ui, controls::picker(ui, "Choose maps folder", "here-source-folder"), "Picks a folder on this Mac and lists the maps in it")
+    if tips::told(ui, crate::ui::kit::button::picker(ui, "Choose maps folder", "here-source-folder"), "Picks a folder on this Mac and lists the maps in it")
         && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a folder of maps").pick_folder()
     {
         pick = Some(Pick::Source(p));
@@ -293,21 +292,21 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     if catalog.tabs.len() > 1 {
         ui.same_line();
         let labels: Vec<&str> = catalog.tabs.iter().map(|t| t.label.as_str()).collect();
-        if let Some(i) = controls::segmented_tips(ui, &labels, &["Lists the levels from this game or folder only"], "here-tabs", at) {
+        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &labels, &["Lists the levels from this game or folder only"], "here-tabs", at) {
             state.tab = Some(catalog.tabs[i].key.clone());
         }
     }
     if let Use::Scene { chosen } = usage {
         let stage = "Content stage";
-        ui.same_line_with_pos(full - controls::button_width(ui, stage) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
-        if controls::ghost(ui, stage, "vr-scene-stage") {
+        ui.same_line_with_pos(full - crate::ui::kit::button::button_width(ui, stage) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
+        if crate::ui::kit::button::ghost(ui, stage, "vr-scene-stage") {
             pick = Some(Pick::Content);
         }
         tips::says(ui, if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" });
     } else if here.is_some() || h1.is_some() {
         let close = "Close level";
-        ui.same_line_with_pos(full - controls::button_width(ui, close) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
-        if controls::ghost(ui, close, "here-repository") {
+        ui.same_line_with_pos(full - crate::ui::kit::button::button_width(ui, close) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
+        if crate::ui::kit::button::ghost(ui, close, "here-repository") {
             pick = Some(Pick::Content);
         }
         tips::says(ui, "Close the level and work on tags and packages in Content");
@@ -345,7 +344,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         if entries.is_empty() {
             continue;
         }
-        theme::menu_group(ui, &group.label, width);
+        crate::ui::kit::menu::rich::menu_group(ui, &group.label, width);
         let mut column = 0;
         for e in entries {
             if column > 0 {
@@ -429,7 +428,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
     };
     let clicked = theme::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
     if let Some(tip) = e.tooltip() {
-        tips::says(ui, controls::tooltip(&tip));
+        tips::says(ui, crate::ui::kit::tips::tooltip(&tip));
     }
     if clicked { entry_pick(e, scene) } else { None }
 }
@@ -474,22 +473,22 @@ pub(super) fn peek_card(ui: &Ui, app: &mut App) {
     // Beside the pointer where Space was pressed (the row or chip peeked),
     // opening away from the nearer edges; under the bar's left end when
     // the pointer is not on the window.
-    let main = controls::Host::main(ui);
+    let main = crate::ui::kit::anchored::Host::main(ui);
     let at = app.frame.peek_at.unwrap_or_else(|| ui.io().mouse_pos());
     let inside = (0..2).all(|i| at[i].is_finite() && at[i] >= main.pos[i] && at[i] <= main.pos[i] + main.size[i]);
     let (host, anchor, offset) = if inside {
-        use controls::Anchor as A;
+        use crate::ui::kit::anchored::Anchor as A;
         let anchor = match frame::peek_corner(at, main.pos, main.size) {
             (false, false) => A::TopLeft,
             (true, false) => A::TopRight,
             (false, true) => A::BottomLeft,
             (true, true) => A::BottomRight,
         };
-        (controls::Host::point(at), anchor, [16.0, 16.0])
+        (crate::ui::kit::anchored::Host::point(at), anchor, [16.0, 16.0])
     } else {
-        (main, controls::Anchor::TopLeft, [10.0, super::shell::chrome::HEIGHT + 6.0])
+        (main, crate::ui::kit::anchored::Anchor::TopLeft, [10.0, super::shell::chrome::HEIGHT + 6.0])
     };
-    controls::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
+    crate::ui::kit::anchored::anchored_window(ui, "##studio-peek", host, anchor, offset, flags)
         .build(|| {
             let (glyph, tint) = theme::type_glyph::address(&address);
             ui.text_colored(tint, glyph);

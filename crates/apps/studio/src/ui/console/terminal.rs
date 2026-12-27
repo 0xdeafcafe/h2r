@@ -98,7 +98,7 @@ impl Terminal {
                 if let Some(status) = &session.exit {
                     ui.text(format!("Shell exited ({status})."));
                     ui.same_line();
-                    if tips::told(ui, crate::ui::controls::ghost(ui, "New shell", "console-again"), "Starts it again in this panel, with an empty screen") {
+                    if tips::told(ui, crate::ui::kit::button::ghost(ui, "New shell", "console-again"), "Starts it again in this panel, with an empty screen") {
                         self.session = None;
                         self.selection = Default::default();
                         return;

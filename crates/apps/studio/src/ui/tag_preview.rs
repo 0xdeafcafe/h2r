@@ -156,9 +156,9 @@ impl Visual {
                 behind_draft(&grown, t.address, t.size)
             });
         if behind {
-            crate::ui::controls::view_state(
+            crate::ui::kit::view_head::view_state(
                 ui,
-                crate::ui::controls::ViewState::Stale,
+                crate::ui::kit::view_head::ViewState::Stale,
                 "Behind the draft",
                 "A list grown since the last save is drawn once it is saved.",
                 None,
@@ -356,7 +356,7 @@ impl Visual {
                 if let Some(tex) = pictures.picture(gpu, slot, pic) {
                     if let Some(height) = self.well {
                         Self::well_frame(ui, height, [pic.width as f32, pic.height as f32], |size| ui.image(tex, size));
-                        crate::ui::controls::note(ui, covers, None);
+                        crate::ui::kit::words::note(ui, covers, None);
                         return;
                     }
                     let scale = edge.min(ui.content_region_avail()[0])
@@ -369,7 +369,7 @@ impl Visual {
                 let id = self.lit.unwrap_or(id.texture_id());
                 if let Some(height) = self.well {
                     Self::well_frame(ui, height, [picture[0] as f32, picture[1] as f32], |size| ui.image(id, size));
-                    crate::ui::controls::note(ui, covers, None);
+                    crate::ui::kit::words::note(ui, covers, None);
                     return;
                 }
                 let width = edge.min(ui.content_region_avail()[0]);

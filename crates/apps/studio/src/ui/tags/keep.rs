@@ -9,7 +9,6 @@ use dear_imgui_rs::Ui;
 use map::TagId;
 
 use crate::app::App;
-use crate::ui::controls;
 use crate::ui::kit::field::{TextField, returned};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};

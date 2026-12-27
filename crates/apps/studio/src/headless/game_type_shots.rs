@@ -72,8 +72,8 @@ fn shot(h: &mut Headless, app: &mut App, name: &str, window: &str, mouse: Option
     h.screenshot(app, 6, &path).unwrap();
     let mine = |w: &str| w.contains(window);
     let (items, windows) = (h.scene.items.clone(), h.scene.windows.clone());
-    let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
-    found.extend(crate::ui::controls::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
+    let mut found: Vec<String> = crate::ui::kit::audit::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
+    found.extend(crate::ui::kit::audit::check_id_conflicts(&std::mem::take(&mut h.id_conflicts)));
     let widths = super::gate::text_widths(h, items.iter());
     found.extend(
         crate::layout_check::check(&items, &windows, size)

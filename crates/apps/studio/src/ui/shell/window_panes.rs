@@ -7,7 +7,6 @@
 use super::{Cx, Pane, Place};
 use crate::app::App;
 use crate::app::frame::Drawer;
-use crate::ui::controls::drawer;
 use crate::ui::kit::icon::Icon;
 use crate::ui::{Studio, problems, review};
 
@@ -46,7 +45,17 @@ impl Studio {
 
     /// The count after its name.
     pub(super) fn window_pane_note(&self, app: &mut App, WindowPane(d): WindowPane) -> Option<String> {
-        Some(drawer::mark(app, d).count).filter(|count| !count.is_empty())
+        let count = match d {
+            Drawer::Console => 0,
+            Drawer::Problems => app.problems.badge().0,
+            Drawer::Jobs => app.activity().len(),
+            Drawer::Patches => {
+                let _t = crate::perf::span("footer.patches");
+                app.patch_view().rows.len()
+            }
+            Drawer::Review => app.reviews.count(crate::app::review::State::Pending),
+        };
+        (count > 0).then(|| count.to_string())
     }
 }
 

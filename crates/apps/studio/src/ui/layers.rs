@@ -16,7 +16,7 @@ pub(super) fn placement_drag_over(ui: &Ui) -> bool {
 
 /// A placement dragged over View opens the list so it can be dropped on its layer.
 pub(super) fn view_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    if let Some(_popup) = super::controls::drop_menu(
+    if let Some(_popup) = crate::ui::kit::menu::rich::drop_menu(
         ui, "View", "viewport-overlays", "Choose what the viewport draws",
         Bound::Shell(Command::Tool("view")), || placement_drag_over(ui),
     ) {
@@ -54,7 +54,7 @@ fn preset_does(preset: Preset) -> &'static str {
 /// whose marks stay drawn over the clean picture. One call places it in a
 /// toolbar; the choice is remembered (`app::world_show`).
 pub(super) fn show_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    if let Some(_popup) = super::controls::drop_menu(
+    if let Some(_popup) = crate::ui::kit::menu::rich::drop_menu(
         ui, "Show", "viewport-show", "Choose whose markers stay drawn",
         Bound::None, || false,
     ) {
@@ -69,7 +69,8 @@ pub(super) fn show_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 /// Show's rows: a switch for each kind of marker, then for each kind of
 /// volume, in the type's glyph and ink with its count.
 fn show_rows(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
-    use super::controls::{self, MenuItem, MenuRow};
+    use crate::ui::kit::menu::rich::MenuItem;
+    use crate::ui::kit::menu::rich::MenuRow;
     let item = |id: LayerId| {
         let (glyph, colour) = layer_glyph(id);
         let count = app.layer_count(id);
@@ -82,15 +83,15 @@ fn show_rows(ui: &Ui, app: &App, actions: &mut Vec<Action>) {
     rows.extend(LayerId::markers().map(item));
     rows.push(MenuRow::group("Volumes"));
     rows.extend(LayerId::VOLUMES.map(item));
-    let width = controls::rich_width(ui, &rows);
+    let width = crate::ui::kit::menu::rich::rich_width(ui, &rows);
     let spacing = ui.clone_style().item_spacing()[0];
     let _spacing = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([spacing, 0.0]));
     for row in &rows {
         match row {
-            MenuRow::Group(label) => theme::menu_group(ui, label, width),
-            MenuRow::Rule => theme::menu_rule(ui, width),
+            MenuRow::Group(label) => crate::ui::kit::menu::rich::menu_group(ui, label, width),
+            MenuRow::Rule => crate::ui::kit::menu::rich::menu_rule(ui, width),
             MenuRow::Item(item) => {
-                if controls::rich_row(ui, item, width) {
+                if crate::ui::kit::menu::rich::rich_row(ui, item, width) {
                     let mut layers = app.layers.clone();
                     // A solo would keep the other kinds quiet.
                     layers.set_solo(None);
@@ -143,7 +144,8 @@ enum Setting {
 /// grouped, with its count. A soloable layer's row has Solo on its
 /// right-click; a dragged placement drops on its layer's row.
 pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-    use super::controls::{self, MenuItem, MenuRow};
+    use crate::ui::kit::menu::rich::MenuItem;
+    use crate::ui::kit::menu::rich::MenuRow;
     use theme::icon;
     let mut layers = app.layers.clone();
     let mut changed = false;
@@ -216,29 +218,29 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let all: Vec<MenuRow<LayerId>> = rows.iter().map(|(_, item)| item.clone().row()).collect();
     let shading: Vec<&str> = scenario_edit::native_view::Lighting::ALL.iter().map(|l| l.name()).collect();
     let shading_labels: Vec<String> = shading.iter().map(|s| (*s).to_owned()).collect();
-    let width = controls::rich_width(ui, &settings)
-        .max(controls::rich_width(ui, &all))
-        .max(controls::segmented_width(ui, &shading_labels));
+    let width = crate::ui::kit::menu::rich::rich_width(ui, &settings)
+        .max(crate::ui::kit::menu::rich::rich_width(ui, &all))
+        .max(crate::ui::kit::tabs::segmented_width(ui, &shading_labels));
 
     // One World: the look applies to whichever picture it shows, Studio's
     // own frame or the game's (docs/apps/studio/frame.md, "One World").
-    theme::menu_group(ui, "Shading", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Shading", width);
     let at = scenario_edit::native_view::Lighting::ALL.iter().position(|l| *l == app.lighting).unwrap_or(0);
-    if let Some(i) = controls::segmented_tips(ui, &shading, &SHADING_DOES, "viewport-shading", at) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &shading, &SHADING_DOES, "viewport-shading", at) {
         actions.push(Action::SetLighting(scenario_edit::native_view::Lighting::ALL[i]));
     }
 
     // Lighting and the bake are the Light tool's alone.
-    theme::menu_group(ui, "Presets", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Presets", width);
     let left = ui.cursor_screen_pos()[0];
     for (i, preset) in Preset::ALL.into_iter().enumerate() {
         if i > 0 {
             let room = left + width - ui.item_rect_max()[0];
-            if room >= controls::button_width(ui, preset.label()) {
+            if room >= crate::ui::kit::button::button_width(ui, preset.label()) {
                 ui.same_line();
             }
         }
-        if tips::told(ui, controls::action(ui, preset.label(), &format!("preset-{}", preset.id())), preset_does(preset)) {
+        if tips::told(ui, crate::ui::kit::button::action(ui, preset.label(), &format!("preset-{}", preset.id())), preset_does(preset)) {
             layers.apply(preset);
             changed = true;
         }
@@ -249,10 +251,10 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let mut grid_list = false;
     for row in &settings {
         match row {
-            MenuRow::Group(label) => theme::menu_group(ui, label, width),
-            MenuRow::Rule => theme::menu_rule(ui, width),
+            MenuRow::Group(label) => crate::ui::kit::menu::rich::menu_group(ui, label, width),
+            MenuRow::Rule => crate::ui::kit::menu::rich::menu_rule(ui, width),
             MenuRow::Item(item) => {
-                if !controls::rich_row(ui, item, width) {
+                if !crate::ui::kit::menu::rich::rich_row(ui, item, width) {
                     continue;
                 }
                 match item.key {
@@ -293,14 +295,14 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     if let Some(grid) = grid {
         let popup = {
             let _style = theme::popup_style(ui);
-            crate::ui::controls::begin_popup_below(ui, "##view-grid")
+            crate::ui::kit::popup_anchor::begin_popup_below(ui, "##view-grid")
         };
         if let Some(_popup) = popup {
             let steps: Vec<MenuRow<u16>> = forge_shapes::units::GRIDS
                 .iter()
                 .map(|&g| MenuItem::new(g, format!("grid-{g}"), icon::MAP, format!("{g} u"), "").current(g == grid).row())
                 .collect();
-            if let Some(g) = controls::rich_rows(ui, &steps, false) {
+            if let Some(g) = crate::ui::kit::menu::rich::rich_rows(ui, &steps, false) {
                 actions.push(Action::BlockoutGrid(g));
             }
         }
@@ -310,10 +312,10 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     for (id, item) in &rows {
         let id = *id;
         if previous_group != Some(id.group()) {
-            theme::menu_group(ui, id.group(), width);
+            crate::ui::kit::menu::rich::menu_group(ui, id.group(), width);
             previous_group = Some(id.group());
         }
-        if controls::rich_row(ui, item, width) {
+        if crate::ui::kit::menu::rich::rich_row(ui, item, width) {
             layers.set_solo(None);
             if id.only_marks() {
                 layers.set_mark(id, !layers.marked(id));
@@ -331,7 +333,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             |p, t| app.drop_check(p, t),
         ));
         if id.solo_kind().is_some() {
-            if let Some(_menu) = controls::context_menu(ui, &format!("solo-{}", id.id())) {
+            if let Some(_menu) = crate::ui::kit::popup_anchor::context_menu(ui, &format!("solo-{}", id.id())) {
                 let active = layers.solo() == Some(id);
                 let (title, explain) = if active {
                     ("Exit Solo", "Show the layers that were on before")
@@ -340,7 +342,7 @@ pub(super) fn controls(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                 };
                 let solo: Vec<MenuRow<bool>> =
                     vec![MenuItem::new(active, format!("solo-{}", id.id()), icon::FOCUS, title, explain).row()];
-                if let Some(active) = controls::rich_rows(ui, &solo, false) {
+                if let Some(active) = crate::ui::kit::menu::rich::rich_rows(ui, &solo, false) {
                     layers.set_solo((!active).then_some(id));
                     changed = true;
                 }

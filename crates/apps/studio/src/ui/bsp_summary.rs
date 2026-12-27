@@ -14,7 +14,9 @@ use crate::app::bsp_whole::WholeAction;
 use crate::app::level_tab::LevelTab;
 use crate::app::{Action, App};
 use crate::theme::{self, ButtonKind};
-use crate::ui::controls::{self, HeadAction, PageHead, ViewState};
+use crate::ui::kit::view_head::HeadAction;
+use crate::ui::kit::view_head::PageHead;
+use crate::ui::kit::view_head::ViewState;
 use crate::ui::kit::tips::Bound;
 
 /// Why a library tag names no one structure of the open scenario.
@@ -117,7 +119,7 @@ pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Actio
         ("Opens this BSP in the World's Geometry tab, to change its surface", Bound::None),
         ("Goes to the World and fits the whole level in the view", Bound::None),
     ];
-    let clicked = controls::page_header_told(ui, &PageHead {
+    let clicked = crate::ui::kit::view_head::page_header_told(ui, &PageHead {
         glyph: theme::type_glyph::tag(key.group),
         title,
         kind: "structure BSP",
@@ -143,10 +145,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Actio
     let pick = match (found, &read_only) {
         (Err(missing), _) => {
             let (title, detail) = missing_words(missing);
-            controls::view_state(ui, ViewState::NoSource, title, &detail, Some(("Show this scenario's BSPs", "bsp-show-geometry")))
+            crate::ui::kit::view_head::view_state(ui, ViewState::NoSource, title, &detail, Some(("Show this scenario's BSPs", "bsp-show-geometry")))
         }
         (Ok(_), Some(why)) => {
-            controls::view_state(ui, ViewState::ReadOnly, "Geometry is read-only here", why, Some(("Show in Geometry", "bsp-show-geometry")))
+            crate::ui::kit::view_head::view_state(ui, ViewState::ReadOnly, "Geometry is read-only here", why, Some(("Show in Geometry", "bsp-show-geometry")))
         }
         _ => false,
     };
@@ -158,10 +160,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, key: &TagKey, actions: &mut Vec<Actio
     }
     let rows = rows(app, key);
     let labels: Vec<(&str, &str)> = rows.iter().map(|(l, u, _)| (*l, *u)).collect();
-    let column = controls::section_column(ui, &labels);
+    let column = crate::ui::kit::form::layout::section_column(ui, &labels);
     for (label, unit, value) in &rows {
         let unread = value.starts_with("None:");
-        controls::fact_row(ui, label, if unread { "" } else { unit }, value, column, unread.then_some(theme::DIM));
+        crate::ui::kit::form::layout::fact_row(ui, label, if unread { "" } else { unit }, value, column, unread.then_some(theme::DIM));
     }
 }
 

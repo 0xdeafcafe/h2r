@@ -32,7 +32,7 @@ pub(super) fn checked_to(h: &mut Headless, app: &mut App, path: &Path, windows: 
     also(h);
     let mine = |w: &str| windows.iter().any(|n| w.contains(n));
     let (items, scene_windows) = (h.scene.items.clone(), h.scene.windows.clone());
-    let mut found: Vec<String> = crate::ui::controls::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
+    let mut found: Vec<String> = crate::ui::kit::audit::check(&items, &h.controls).into_iter().filter(|f| mine(f.as_str())).collect();
     let widths = super::gate::text_widths(h, items.iter());
     found.extend(
         crate::layout_check::check(&items, &scene_windows, size)

@@ -1,6 +1,7 @@
 use dear_imgui_rs::TreeNodeFlags;
 
-use super::controls::{fact_row, section_column};
+use crate::ui::kit::form::layout::fact_row;
+use crate::ui::kit::form::layout::section_column;
 use super::{Ui, icon, theme};
 use crate::ui::kit::tips;
 
@@ -16,7 +17,7 @@ pub(super) fn inspector(ui: &Ui, view: &campaign_evolved_view::EvolvedView) {
     theme::group_header(ui, &format!("Container package tree · {} directories", view.directories.len()));
     for (index, (directory, files)) in view.directories.iter().enumerate() {
         let label = if directory.is_empty() { "/" } else { directory };
-        let shown = super::controls::fit_text(ui, label, ui.content_region_avail()[0].max(40.0));
+        let shown = crate::ui::kit::overlay::fit_text(ui, label, ui.content_region_avail()[0].max(40.0));
         let tree = theme::tree_node_with_glyph(ui, &format!("evolved-dir-{index}"), &shown, TreeNodeFlags::empty(), None);
         if shown != label { tips::says(ui, label); }
         if let Some(_tree) = tree {

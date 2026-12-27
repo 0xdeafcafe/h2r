@@ -4,7 +4,6 @@ use dear_imgui_rs::{ListClipper, TableColumnWidth, Ui};
 use serde_json::Value;
 use crate::{app::{App, campaign_evolved_scan::Scan}, theme};
 use crate::ui::kit::{feedback, field::Combo, row::Table, tips::Tip};
-use super::controls::{self, drawer};
 
 #[derive(Default)]
 struct Rows {
@@ -106,7 +105,8 @@ impl Rows {
 
 pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
     let Some(scan) = app.campaign_evolved_scan().cloned() else {
-        drawer::empty(ui, theme::icon::PACKAGE, "No Campaign Evolved source open", "Open one pak or a folder to browse its assets.", None);
+        crate::ui::kit::feedback::empty_card(ui, ui.content_region_avail(), theme::icon::PACKAGE,
+            "No Campaign Evolved source open", "Open one pak or a folder to browse its assets.", None);
         return;
     };
     ROWS.with(|rows| {
@@ -184,12 +184,12 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
     });
 }
 fn containers(ui: &Ui, rows: &mut Rows) {
-    if controls::list_row(ui, "All containers", rows.container.is_none()) { rows.container = None; }
+    if crate::ui::kit::row::list_row(ui, "All containers", rows.container.is_none()) { rows.container = None; }
     for container in &rows.containers {
         let path = text(container, "path");
         let label = format!("{}###container-{path}", container_label(path));
-        if controls::list_row(ui, &label, rows.container.as_deref() == Some(path)) { rows.container = Some(path.to_owned()); }
-        crate::ui::controls::tooltip_data(ui, &[path, text(container, "status")]);
+        if crate::ui::kit::row::list_row(ui, &label, rows.container.as_deref() == Some(path)) { rows.container = Some(path.to_owned()); }
+        crate::ui::kit::tips::tooltip_data(ui, &[path, text(container, "status")]);
     }
 }
 fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
@@ -248,7 +248,7 @@ pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
     let mut inspect = false;
     let mut import = false;
     let halo_tag = asset["kind"] == "asset";
-    controls::action_group(ui, |actions| {
+    crate::ui::kit::bar::action_group(ui, |actions| {
         if halo_tag && asset["status"] != "opening" { inspect = actions.ghost("Inspect", "campaign-evolved-inspect"); }
         if text(asset, "class") == "scenario"
             && Path::new(text(asset, "container")).file_stem().and_then(|s| s.to_str()).is_some_and(|s| s.eq_ignore_ascii_case("pakchunk510-Windows"))
@@ -261,10 +261,10 @@ pub(super) fn inspector(ui: &Ui, app: &mut App, scan: &Scan, asset: &Value) {
             app.imports.picked = Some("e10".into());
         } else { ui.text_wrapped("Only E10 can be imported. This scenario can still be inspected."); }
     }
-    let column = controls::section_column(ui, &[("Type", ""), ("State", ""), ("Size", "")]);
-    controls::fact_row(ui, "Type", "", text(asset, "class"), column, None);
-    controls::fact_row(ui, "State", "", status(asset), column, None);
-    controls::fact_row(ui, "Size", "", &human_bytes(asset["size"].as_u64().unwrap_or(0)), column, None);
+    let column = crate::ui::kit::form::layout::section_column(ui, &[("Type", ""), ("State", ""), ("Size", "")]);
+    crate::ui::kit::form::layout::fact_row(ui, "Type", "", text(asset, "class"), column, None);
+    crate::ui::kit::form::layout::fact_row(ui, "State", "", status(asset), column, None);
+    crate::ui::kit::form::layout::fact_row(ui, "Size", "", &human_bytes(asset["size"].as_u64().unwrap_or(0)), column, None);
     if let Some(scenario) = asset["scenario"].as_object() {
         ui.text_wrapped(format!("{} BSPs · {} player starts · {} trigger volumes", scenario["bsps"], scenario["player_starts"], scenario["trigger_volumes"]));
     }

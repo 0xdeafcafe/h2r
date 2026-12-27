@@ -483,7 +483,7 @@ impl Studio {
             Some(id) if editable => sheet::changes::unsaved(app, &mut self.tags.changes, id),
             _ => 0,
         };
-        let unsaved = if unsaved == controls::UNCOUNTED { 0 } else { unsaved };
+        let unsaved = if unsaved == crate::ui::kit::view_head::UNCOUNTED { 0 } else { unsaved };
         let saved = app.edited_for(&tag, &package_id).patches.last().is_some();
         let dot = match (unsaved, saved) {
             (n, _) if n > 0 => Dot::Unsaved,
@@ -540,8 +540,8 @@ impl Studio {
             unsaved: if unsaved > 0 { unsaved_chip(false).width(ui) } else { 0.0 },
             unsaved_short: if unsaved > 0 { unsaved_chip(true).width(ui) } else { 0.0 },
             path: path_w.ceil(),
-            actions: theme::menu_button_width(ui, TAG_ACTIONS, false),
-            actions_icon: theme::menu_button_width(ui, "", false),
+            actions: crate::ui::kit::menu::rich::menu_button_width(ui, TAG_ACTIONS, false),
+            actions_icon: crate::ui::kit::menu::rich::menu_button_width(ui, "", false),
             ask: TagRequest::width_as(ui, false),
             ask_icon: TagRequest::width_as(ui, true),
             ask_chip: request.chip_width(ui),
@@ -664,7 +664,7 @@ impl Studio {
         request.draw_as(ui, head.icons, widths.ask_chip, actions);
         ui.set_cursor_screen_pos([sx + head.actions.x, top]);
         let menu_text = if head.icons { "" } else { TAG_ACTIONS };
-        if let Some(_menu) = controls::menu(ui, menu_text, "tag-head-more", TAG_ACTIONS) {
+        if let Some(_menu) = crate::ui::kit::menu::rich::menu(ui, menu_text, "tag-head-more", TAG_ACTIONS) {
             self.tag_actions(ui, app, l, entry.as_ref(), unsaved, maps, actions);
         }
         ui.set_cursor_screen_pos([sx + head.save.x, top]);
@@ -714,8 +714,8 @@ impl Studio {
         }
         let scratch = crate::app::patch_store::SCRATCH;
         let mut rows = vec![
-            controls::MenuRow::group("Package"),
-            controls::MenuItem::new(Pick::Scratch, "tag-scope-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "Saves with no package chosen")
+            crate::ui::kit::menu::rich::MenuRow::group("Package"),
+            crate::ui::kit::menu::rich::MenuItem::new(Pick::Scratch, "tag-scope-scratch", icon::PACKAGE, crate::app::patch_store::SCRATCH_LABEL, "Saves with no package chosen")
                 .current(package == scratch)
                 .row(),
         ];
@@ -724,10 +724,10 @@ impl Studio {
                 continue;
             }
             let on = pid == package;
-            rows.push(controls::MenuItem::new(Pick::Package(pid.clone()), format!("tag-scope-pkg-{pid}"), icon::PACKAGE, label, "").current(on).row());
+            rows.push(crate::ui::kit::menu::rich::MenuItem::new(Pick::Package(pid.clone()), format!("tag-scope-pkg-{pid}"), icon::PACKAGE, label, "").current(on).row());
         }
-        rows.push(controls::MenuItem::new(Pick::NewPackage, "tag-scope-new", icon::PLUS, "New package\u{2026}", "").row());
-        let picked = controls::rich_rows(ui, &rows, false);
+        rows.push(crate::ui::kit::menu::rich::MenuItem::new(Pick::NewPackage, "tag-scope-new", icon::PLUS, "New package\u{2026}", "").row());
+        let picked = crate::ui::kit::menu::rich::rich_rows(ui, &rows, false);
         {
             let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + 280.0);
             ui.text_colored(theme::FAINT, "Saves go to this package. The map file is not touched until Export.");

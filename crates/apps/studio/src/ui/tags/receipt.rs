@@ -19,7 +19,6 @@ use crate::app::tag_changes::{NEEDS, SaveReceipt};
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::screens::changes::moving::{Move, Rename};
@@ -162,17 +161,17 @@ fn applies_to(ui: &Ui, app: &mut App) -> Option<(::tags::repo::TagKey, Scope, Sc
     if let Some(m) = &here {
         let level = Scope::Level(m.clone());
         rows.push(
-            controls::MenuItem::new(level.clone(), "tag-reach-level", theme::icon::MAP, capitalise(&crate::app::changes::applies_words(&level, maps)), "Its saves change this map's tag alone")
+            crate::ui::kit::menu::rich::MenuItem::new(level.clone(), "tag-reach-level", theme::icon::MAP, capitalise(&crate::app::changes::applies_words(&level, maps)), "Its saves change this map's tag alone")
                 .current(scope == level)
                 .row(),
         );
     }
     rows.push(
-        controls::MenuItem::new(Scope::Everywhere, "tag-reach-all", theme::icon::LAYERS, capitalise(&crate::app::changes::applies_words(&Scope::Everywhere, maps)), "Its saves change the tag on every map that holds it")
+        crate::ui::kit::menu::rich::MenuItem::new(Scope::Everywhere, "tag-reach-all", theme::icon::LAYERS, capitalise(&crate::app::changes::applies_words(&Scope::Everywhere, maps)), "Its saves change the tag on every map that holds it")
             .current(scope == Scope::Everywhere)
             .row(),
     );
-    let picked = controls::rich_menu(ui, &text, "tag-receipt-reach", "Where this tag's saves apply", || rows)?;
+    let picked = crate::ui::kit::menu::rich::rich_menu(ui, &text, "tag-receipt-reach", "Where this tag's saves apply", || rows)?;
     (picked != scope).then(|| (key.clone(), scope, picked))
 }
 
@@ -222,7 +221,7 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::ERROR);
             ui.text_wrapped(error);
         }
-        controls::action_group(ui, |row| {
+        crate::ui::kit::bar::action_group(ui, |row| {
             let mut press = |id: &str, words: &str, does: &str| {
                 let button = Button::new(id, words, does);
                 row.item(button.natural(ui), |ui| button.show(ui))

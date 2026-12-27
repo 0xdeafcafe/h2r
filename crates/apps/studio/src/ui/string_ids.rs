@@ -14,7 +14,6 @@ use std::collections::BTreeSet;
 use dear_imgui_rs::{Key, ListClipper, MouseButton, Ui};
 use map::{FourCC, TagId};
 
-use super::controls;
 use super::kit::button::Button;
 use super::kit::feedback::{self, Level};
 use super::kit::field::{Combo, TextField, search};

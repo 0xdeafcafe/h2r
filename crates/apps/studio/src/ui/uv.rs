@@ -6,7 +6,8 @@ use geometry_edit::{
 };
 use std::sync::Arc;
 
-use super::controls::{self, Mark, ToolItem};
+use crate::ui::kit::tools::Mark;
+use crate::ui::kit::tools::ToolItem;
 use super::map_list::MapListUi;
 use crate::theme::tool_glyph::ToolGlyph;
 use crate::app::{Action, art_reads::is_reading, map_pack::Picture, modeling::ModelAction};
@@ -118,13 +119,13 @@ impl Panel {
         // What a drag on the layout does, and the commands on the
         // selected corners, in one strip above it.
         let drags: Vec<(Mark, &str)> = DRAGS.iter().map(|(mark, tip)| (*mark, *tip)).collect();
-        if let Some(i) = controls::icon_segmented(ui, "uv-drag", &drags, self.tool.min(DRAGS.len() - 1)) {
+        if let Some(i) = crate::ui::kit::tools::icon_segmented(ui, "uv-drag", &drags, self.tool.min(DRAGS.len() - 1)) {
             self.tool = i;
         }
-        controls::strip_rule(ui);
+        crate::ui::kit::bar::strip_rule(ui);
         let corners: Vec<ToolItem> = CORNERS.iter().map(|(mark, id, tip)| ToolItem::new(*mark, *id, *tip)).collect();
         let projections: Vec<ToolItem> = PROJECTIONS.iter().map(|(mark, id, tip)| ToolItem::new(*mark, *id, *tip)).collect();
-        let command = controls::icon_toolbar(ui, &[corners.as_slice(), projections.as_slice()]);
+        let command = crate::ui::kit::tools::icon_toolbar(ui, &[corners.as_slice(), projections.as_slice()]);
         let side = ui.content_region_avail()[0].clamp(32., 400.);
         let (lo, span) = self
             .drag_view
@@ -226,7 +227,7 @@ mod tests {
         }
         let tips = DRAGS.iter().map(|d| d.1).chain(CORNERS.iter().map(|c| c.2)).chain(PROJECTIONS.iter().map(|p| p.2));
         for tip in tips {
-            assert!(!tip.is_empty() && tip.chars().count() <= controls::TOOLTIP_MAX, "{tip:?}");
+            assert!(!tip.is_empty() && tip.chars().count() <= crate::ui::kit::tips::TOOLTIP_MAX, "{tip:?}");
         }
     }
 }

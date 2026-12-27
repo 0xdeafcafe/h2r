@@ -24,12 +24,12 @@ const LINES: usize = 8;
 
 /// The old head's two asks for the tag `tag` (`<group>:<path>`).
 pub(super) fn strip(ui: &Ui, app: &mut App, tag: &str) {
-    if super::controls::action(ui, "New from this", "bring-copy") {
+    if crate::ui::kit::button::action(ui, "New from this", "bring-copy") {
         open(app, tag, true);
     }
     tips::says(ui, "Copy this tag to a new path in the write target…");
     ui.same_line();
-    if super::controls::action(ui, "Bring into", "bring-take") {
+    if crate::ui::kit::button::action(ui, "Bring into", "bring-take") {
         open(app, tag, false);
     }
     tips::says(ui, "Bring this tag into the open scenario from a map that has it…");

@@ -56,7 +56,7 @@ impl ConceptUi {
         let size = [pic.width as f32 * HEIGHT / pic.height.max(1) as f32, HEIGHT];
         match self.pictures.picture(gpu, key, &pic) {
             Some(tex) => {
-                super::controls::media_image(ui, tex, size);
+                crate::ui::kit::tile::media_image(ui, tex, size);
             }
             None => {
                 ui.text_disabled("(no picture)");

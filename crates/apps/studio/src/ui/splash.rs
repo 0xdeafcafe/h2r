@@ -3,7 +3,9 @@
 
 use dear_imgui_rs::{Condition, Context, FontId, StyleVar, Ui, WindowFlags};
 
-use super::controls::{Anchor, Host, anchored_window};
+use crate::ui::kit::anchored::Anchor;
+use crate::ui::kit::anchored::Host;
+use crate::ui::kit::anchored::anchored_window;
 use super::kit::art::Art;
 use super::kit::splash::Splash;
 use super::map_list::MapListUi;

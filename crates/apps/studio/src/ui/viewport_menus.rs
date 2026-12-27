@@ -8,7 +8,8 @@
 use dear_imgui_rs::{Key, Ui};
 use scenario_edit::BlockKind;
 
-use super::controls::{self, MenuItem, MenuRow};
+use crate::ui::kit::menu::rich::MenuItem;
+use crate::ui::kit::menu::rich::MenuRow;
 use super::screens::world::arrange;
 use super::toolbar;
 use crate::app::{Action, App};
@@ -153,12 +154,12 @@ fn place(app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>, 
 fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
     let popup = {
         let _style = theme::popup_style(ui);
-        crate::ui::controls::begin_popup_below(ui, ADD)
+        crate::ui::kit::popup_anchor::begin_popup_below(ui, ADD)
     };
     let Some(_popup) = popup else { return };
     let rows = add_rows(app, &viewport.menus.query);
-    let width = controls::rich_width(ui, &rows).max(ADD_W);
-    theme::menu_group(ui, "Add at the cursor", width);
+    let width = crate::ui::kit::menu::rich::rich_width(ui, &rows).max(ADD_W);
+    crate::ui::kit::menu::rich::menu_group(ui, "Add at the cursor", width);
     if std::mem::take(&mut viewport.menus.focus) {
         ui.set_keyboard_focus_here();
     }
@@ -168,12 +169,12 @@ fn add_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         pick = first_pick(&rows);
     }
     if rows.is_empty() {
-        controls::readout(ui, "Nothing matches", Some(theme::FAINT));
+        crate::ui::kit::words::readout(ui, "Nothing matches", Some(theme::FAINT));
     } else {
         let row = theme::control_h() * 1.8;
         let count = rows.len();
         theme::bounded_list(ui, "##viewport-add-list", width, row, count, ADD_ROWS, || {
-            if let Some(key) = controls::rich_rows(ui, &rows, true) {
+            if let Some(key) = crate::ui::kit::menu::rich::rich_rows(ui, &rows, true) {
                 pick = Some(key);
             }
         });
@@ -224,13 +225,13 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     }
     let popup = {
         let _style = theme::popup_style(ui);
-        crate::ui::controls::begin_popup_below(ui, PIE)
+        crate::ui::kit::popup_anchor::begin_popup_below(ui, PIE)
     };
     let Some(_popup) = popup else { return };
     if ui.is_key_pressed(Key::Escape) {
         return ui.close_current_popup();
     }
-    let widest = SLOTS.iter().map(|s| controls::button_width(ui, s.label)).fold(0.0f32, f32::max);
+    let widest = SLOTS.iter().map(|s| crate::ui::kit::button::button_width(ui, s.label)).fold(0.0f32, f32::max);
     let size = [2.0 * PIE_R[0] + widest, 2.0 * PIE_R[1] + theme::control_h()];
     let origin = ui.cursor_screen_pos();
     let centre = [origin[0] + size[0] * 0.5, origin[1] + size[1] * 0.5];
@@ -238,14 +239,14 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     let mut picked = None;
     for (i, slot) in SLOTS.iter().enumerate() {
         let angle = (i as f32) * std::f32::consts::FRAC_PI_4 - std::f32::consts::FRAC_PI_2;
-        let width = controls::button_width(ui, slot.label);
+        let width = crate::ui::kit::button::button_width(ui, slot.label);
         let place = [
             centre[0] + PIE_R[0] * angle.cos() - width * 0.5,
             centre[1] + PIE_R[1] * angle.sin() - theme::control_h() * 0.5,
         ];
         ui.set_cursor_screen_pos(place);
         let off = theme::off_if(ui, slot.selected && nothing, "Select an object first");
-        if controls::named_tool(ui, slot.label, slot.id, false) {
+        if crate::ui::kit::button::named_tool(ui, slot.label, slot.id, false) {
             picked = Some(i);
         }
         tips::says_key(ui, slot.tip, slot.key);
@@ -274,7 +275,7 @@ fn pie_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
 fn tool_popup(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<Action>) {
     let popup = {
         let _style = theme::popup_style(ui);
-        crate::ui::controls::begin_popup_below(ui, TOOL)
+        crate::ui::kit::popup_anchor::begin_popup_below(ui, TOOL)
     };
     let Some(_popup) = popup else { return };
     let Some(id) = viewport.menus.tool else { return };

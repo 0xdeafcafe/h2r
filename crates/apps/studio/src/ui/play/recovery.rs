@@ -34,7 +34,9 @@ use crate::play::recovery::{self as rec, Crashed, Phase, Recovery, Starting, Ste
 use crate::play::run::Record;
 use crate::play::{exit, h2_settings};
 use crate::theme::{self, icon};
-use crate::ui::controls::{self, MenuItem, MenuRow, action_group};
+use crate::ui::kit::menu::rich::MenuItem;
+use crate::ui::kit::menu::rich::MenuRow;
+use crate::ui::kit::bar::action_group;
 use crate::ui::kit::tips::{self, Bound};
 
 /// How many of the log's last lines the screen shows.
@@ -558,7 +560,7 @@ pub(crate) fn busy(ui: &Ui, [x, y, w, _h]: [f32; 4], line: &str) {
     draw.add_rect(at, [at[0] + size[0], at[1] + size[1]], theme::LINE).rounding(theme::CONTAINER_R).build();
     let text_at = [at[0] + pad[0], at[1] + pad[1]];
     draw.add_text(text_at, theme::DIM, &text);
-    controls::record_overlay(&text, text_at, [tw, th]);
+    crate::ui::kit::overlay::record_overlay(&text, text_at, [tw, th]);
 }
 /// What **More** holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -628,9 +630,9 @@ fn actions(ui: &Ui, s: &Screen<'_>) -> Option<Act> {
         if phase_off(s.phase, Act::Stop).is_none() && tips::told_key(g.ui(), g.action_off("Stop", "world-stop", None), Act::Stop.does(), Bound::Panel(super::STOP)) {
             act = Some(Act::Stop);
         }
-        more = g.item(controls::menu_width(ui, "More"), |ui| {
-            controls::menu(ui, "More", "world-recovery-more", "Other ways out and the details")
-                .and_then(|_list| controls::rich_rows(ui, &rows, false))
+        more = g.item(crate::ui::kit::menu::rich::menu_width(ui, "More"), |ui| {
+            crate::ui::kit::menu::rich::menu(ui, "More", "world-recovery-more", "Other ways out and the details")
+                .and_then(|_list| crate::ui::kit::menu::rich::rich_rows(ui, &rows, false))
         });
     });
     match more {

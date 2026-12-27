@@ -7,7 +7,7 @@ use dear_imgui_rs::{
     Key, StyleVar, Ui, Window, WindowFlags,
 };
 
-use super::{Studio, controls, map_is_visible};
+use super::{Studio, map_is_visible};
 use crate::app::frame::{self, NodeType};
 use crate::app::graph::Address;
 use crate::app::shell::{Body, Page};
@@ -322,10 +322,10 @@ fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usiz
     let width: f32 = labels.iter().map(|label| ui.calc_text_size(label)[0] + padding).sum();
     if width <= ui.content_region_avail()[0] {
         let does: Vec<&str> = labels.iter().map(|l| view_does(l)).collect();
-        return controls::segmented_tips(ui, labels, &does, id, on);
+        return crate::ui::kit::tabs::segmented_tips(ui, labels, &does, id, on);
     }
-    let current = controls::fit_text(ui, labels[on], (ui.content_region_avail()[0] - 34.0).max(0.0));
-    let _picker = controls::menu(ui, &current, id, "Inspector view")?;
+    let current = crate::ui::kit::overlay::fit_text(ui, labels[on], (ui.content_region_avail()[0] - 34.0).max(0.0));
+    let _picker = crate::ui::kit::menu::rich::menu(ui, &current, id, "Inspector view")?;
     labels.iter().enumerate().find_map(|(i, label)| {
         MenuRow::from_label(label).mark(i == on).does(view_does(label)).show(ui).then_some(i)
     })
@@ -685,10 +685,10 @@ impl Studio {
                     let level = here.as_deref().map(|map| app.name_of_map(map));
                     let name = frame::display_name(&l.address, level.as_deref());
                     let room = ui.content_region_avail()[0];
-                    let text = controls::fit_text(ui, &name, room);
+                    let text = crate::ui::kit::overlay::fit_text(ui, &name, room);
                     {
                         let _title = ui.push_font(self.fonts.bold);
-                        controls::readout(ui, &text, Some(theme::TEXT));
+                        crate::ui::kit::words::readout(ui, &text, Some(theme::TEXT));
                     }
                     if text != name {
                         tips::says(ui, &name);
@@ -715,7 +715,7 @@ impl Studio {
                             let room = ui.content_region_avail()[0] - ui.item_rect_size()[0] - 12.0;
                             if ui.calc_text_size(&place)[0] <= room {
                                 ui.same_line();
-                                controls::readout(ui, &place, None);
+                                crate::ui::kit::words::readout(ui, &place, None);
                             }
                         }
                         // The view picker sits at the right of the name row
@@ -767,7 +767,7 @@ impl Studio {
         let centred = ((row - ui.frame_height()) * 0.5).round();
         let text_y = ((row - ui.text_line_height()) * 0.5).round();
         let tabs = views_width(ui, labels);
-        let menu = controls::menu_width(ui, labels.get(on).copied().unwrap_or(""));
+        let menu = crate::ui::kit::menu::rich::menu_width(ui, labels.get(on).copied().unwrap_or(""));
         let glyph = theme::type_glyph::tag(map::FourCC(*b"scnr"));
         let glyph_w = ui.calc_text_size(glyph.0)[0] + 4.0;
         let name_w = glyph_w + {
@@ -780,8 +780,8 @@ impl Studio {
         theme::type_glyph::lead(ui, glyph);
         {
             let _title = ui.push_font(self.fonts.bold);
-            let shown = controls::fit_text(ui, name, (width - glyph_w - views - gap).max(0.0));
-            controls::readout(ui, &shown, Some(theme::TEXT));
+            let shown = crate::ui::kit::overlay::fit_text(ui, name, (width - glyph_w - views - gap).max(0.0));
+            crate::ui::kit::words::readout(ui, &shown, Some(theme::TEXT));
             if shown != name {
                 tips::says(ui, name);
             }
@@ -949,7 +949,7 @@ impl Studio {
                 let window = pinned(ui.window("Cinematics###bench-cine"), r, WindowFlags::empty());
                 window.build(|| {
                     theme::empty_card(ui, &self.fonts, "Cutscenes open on the Cinematics page", || {
-                        if tips::told(ui, controls::action(ui, "Open Cinematics", "bench-cine-open"), "Leaves this page for the one with the level's cutscenes") {
+                        if tips::told(ui, crate::ui::kit::button::action(ui, "Open Cinematics", "bench-cine-open"), "Leaves this page for the one with the level's cutscenes") {
                             if let Some((_, name)) = rest.split_once('/') {
                                 actions.push(Action::Cinematic(crate::app::cinematics::CinematicAction::Select(
                                     name.to_owned(),
@@ -1046,8 +1046,8 @@ fn scope_caption(ui: &Ui, text: &str, warn: bool, room: f32) {
         ui.get_window_draw_list().add_circle([x + 3.0, mid], 3.0, theme::DIM).filled(true).build();
         ui.set_cursor_screen_pos([x + DOT, y]);
     }
-    let fitted = controls::fit_text(ui, text, room.max(0.0));
-    controls::readout(ui, &fitted, None);
+    let fitted = crate::ui::kit::overlay::fit_text(ui, text, room.max(0.0));
+    crate::ui::kit::words::readout(ui, &fitted, None);
     if fitted != text {
         tips::says(ui, text);
     }

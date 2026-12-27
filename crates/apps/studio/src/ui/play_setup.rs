@@ -7,7 +7,6 @@ use std::cell::RefCell;
 
 use dear_imgui_rs::Ui;
 
-use super::controls;
 use crate::app::App;
 use crate::play::setup::{self, Sandbox, Setup, loadout};
 use crate::theme;
@@ -114,7 +113,7 @@ pub(super) fn popup(ui: &Ui, app: &mut App) {
         if ui.is_popup_open(LIST) {
             app.dialogs.take_want_if("play-setup", true);
         } else {
-            controls::open_popup_below(ui, LIST);
+            crate::ui::kit::popup_anchor::open_popup_below(ui, LIST);
         }
     }
     if !ui.is_popup_open(LIST) {
@@ -129,7 +128,7 @@ pub(super) fn popup(ui: &Ui, app: &mut App) {
 fn sized(ui: &Ui) {
     let screen = ui.io().display_size();
     let width = WIDTH.min(screen[0] - 16.0).max(200.0);
-    controls::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
+    crate::ui::kit::popup_anchor::next_popup_size([width, 0.0], [width, (screen[1] * 0.8).max(200.0)]);
 }
 
 /// The popup is not open: its picks go.
@@ -196,7 +195,7 @@ fn body(ui: &Ui, app: &mut App, map: String) {
 
 /// A list row, 22 points high, that leaves the popup open.
 fn row(ui: &Ui, label: &str, selected: bool) -> bool {
-    controls::ListRow::new(label, selected).keep_open().draw(ui)
+    crate::ui::kit::row::ListRow::new(label, selected).keep_open().draw(ui)
 }
 
 /// The staged setup. False closes the popup.
@@ -214,13 +213,13 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     }
     if draft.multiplayer {
         theme::section(ui, "Starting loadout");
-        let column = controls::field_column(ui, &FIELDS.map(|(_, label)| (label, "")));
+        let column = crate::ui::kit::form::layout::field_column(ui, &FIELDS.map(|(_, label)| (label, "")));
         for (i, (field, label)) in FIELDS.iter().enumerate() {
-            controls::field_row(ui, label, "", column, |width| {
+            crate::ui::kit::form::layout::field_row(ui, label, "", column, |width| {
                 let full = name(&choices[i], value(&draft.staged, i).as_deref());
-                let shown = controls::fit_text(ui, full, (width - 36.0).max(40.0));
+                let shown = crate::ui::kit::overlay::fit_text(ui, full, (width - 36.0).max(40.0));
                 let tip = (shown != full).then(|| full.to_owned());
-                let clicked = controls::picker(ui, &shown, &format!("play-setup-{field}"));
+                let clicked = crate::ui::kit::button::picker(ui, &shown, &format!("play-setup-{field}"));
                 if let Some(tip) = tip {
                     tips::says(ui, tip);
                 }
@@ -230,7 +229,7 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
                 }
             });
         }
-        controls::note(ui, "Scripted game modes can override the loadout.", Some(theme::FAINT));
+        crate::ui::kit::words::note(ui, "Scripted game modes can override the loadout.", Some(theme::FAINT));
     }
     ui.separator();
     if draft.staged.sandbox != Sandbox::Native {
@@ -240,11 +239,11 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
     }
     ui.text_wrapped("Apply ends this map’s editor game. Live World starts it again.");
     if let Some(why) = &draft.error {
-        controls::note(ui, why, Some(theme::FAINT));
+        crate::ui::kit::words::note(ui, why, Some(theme::FAINT));
     }
     let unchanged = (draft.staged == draft.saved).then_some("Nothing changed");
     let mut keep = true;
-    controls::action_group(ui, |row| {
+    crate::ui::kit::bar::action_group(ui, |row| {
         if tips::told(row.ui(), row.primary_action_off("Apply", "play-setup-apply", unchanged), "Keeps the setup and starts the game again with it") {
             if same_map(&draft.map, app.session.map_name()) {
                 match setup::set(app, draft.staged.clone()) {
@@ -268,7 +267,7 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
 
 /// One loadout field's list, in place of the form.
 fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) {
-    let back = tips::told(ui, controls::ghost(ui, "Back", "play-setup-back"), "Goes back to the setup without choosing");
+    let back = tips::told(ui, crate::ui::kit::button::ghost(ui, "Back", "play-setup-back"), "Goes back to the setup without choosing");
     theme::section(ui, FIELDS[field].1);
     if choices.len() > SEARCH_OVER {
         ui.set_next_item_width(ui.content_region_avail()[0]);
@@ -281,7 +280,7 @@ fn pick(ui: &Ui, draft: &mut Draft, field: usize, choices: &[(String, String)]) 
     }
     let found = matching(choices, &draft.query);
     if found.is_empty() {
-        controls::readout(ui, "Nothing matches", Some(theme::FAINT));
+        crate::ui::kit::words::readout(ui, "Nothing matches", Some(theme::FAINT));
     } else {
         let line = theme::row_h();
         let list = format!("##play-choices-{field}");

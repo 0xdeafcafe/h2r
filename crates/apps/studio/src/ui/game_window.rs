@@ -41,7 +41,7 @@ impl GameWindowUi {
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
-        crate::ui::controls::anchored_window(ui, "##game-window", crate::ui::controls::Host { pos: [0.0, 0.0], size }, crate::ui::controls::Anchor::TopLeft, [0.0, 0.0], flags)
+        crate::ui::kit::anchored::anchored_window(ui, "##game-window", crate::ui::kit::anchored::Host { pos: [0.0, 0.0], size }, crate::ui::kit::anchored::Anchor::TopLeft, [0.0, 0.0], flags)
             .size(size, Condition::Always)
             .build(|| {
                 bar(ui, app, studio);

@@ -7,7 +7,6 @@ use dear_imgui_rs::{Key, Ui};
 use serde_json::json;
 
 use crate::app::{App, jobs::CATALOG};
-use crate::ui::controls;
 use crate::ui::kit::button::check;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::{Combo, TextField};

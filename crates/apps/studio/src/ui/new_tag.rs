@@ -10,7 +10,6 @@ use crate::app::assets::{CopyRefusal, NewTagContext, NewTagDraft, NewTagScope, N
 use crate::app::new_asset::keep_words;
 use crate::app::{Action, App, kinds};
 
-use super::controls;
 
 pub(super) const POPUP: &str = "New tag###create-tag";
 const GROUP_POPUP: &str = "Tag type###create-tag-type";
@@ -63,7 +62,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     applies_to(ui, app, &mut draft);
     theme::section(ui, "Tag type and path");
     // The tag types are many: a button that opens a searchable list.
-    if controls::picker(ui, &group_label(draft.group), "create-tag-group") {
+    if crate::ui::kit::button::picker(ui, &group_label(draft.group), "create-tag-group") {
         draft.query.clear();
         ui.open_popup(GROUP_POPUP);
     }
@@ -80,7 +79,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         let row_height = theme::row_h();
         theme::bounded_list(ui, "##create-tag-groups", width, row_height, groups.len(), 12, || {
             for (label, group) in &groups {
-                if controls::list_row(ui, &format!("{label}##g-{}", kinds::group_id(*group)), *group == draft.group) {
+                if crate::ui::kit::row::list_row(ui, &format!("{label}##g-{}", kinds::group_id(*group)), *group == draft.group) {
                     draft.group = *group;
                     picked = true;
                 }
@@ -92,7 +91,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         if picked {
             ui.close_current_popup();
         }
-        if tips::told(ui, controls::action(ui, "Cancel", "create-tag-group-cancel"), "Closes this without making a tag") || ui.is_key_pressed(Key::Escape) {
+        if tips::told(ui, crate::ui::kit::button::action(ui, "Cancel", "create-tag-group-cancel"), "Closes this without making a tag") || ui.is_key_pressed(Key::Escape) {
             ui.close_current_popup();
         }
     }
@@ -122,20 +121,20 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     let off = path.as_ref().err().map(String::as_str).or(blocked).or(refusal);
     if let Some(why) = draft.failure.as_deref() {
         crate::ui::states::failed(ui, "ick could not write the tag", why);
-        controls::note(ui, "Your inputs are kept. Retry checks again and creates it.", None);
+        crate::ui::kit::words::note(ui, "Your inputs are kept. Retry checks again and creates it.", None);
     } else if let Some(why) = refusal {
-        controls::note(ui, why, Some(theme::ERROR));
+        crate::ui::kit::words::note(ui, why, Some(theme::ERROR));
     } else if let Err(why) = &path {
         // A path with no name yet is guidance; a wrong one is a warning.
         let unfinished = draft.path.trim().is_empty() || draft.path.trim_end().ends_with(['\\', '/']);
-        controls::note(ui, why, (!unfinished).then_some(theme::WARN));
+        crate::ui::kit::words::note(ui, why, (!unfinished).then_some(theme::WARN));
     } else if let Some(reason) = blocked {
-        controls::note(ui, reason, None);
+        crate::ui::kit::words::note(ui, reason, None);
     } else if let Ok(path) = &path {
-        controls::note(ui, &format!("Creates {path}. It opens with its default values."), None);
+        crate::ui::kit::words::note(ui, &format!("Creates {path}. It opens with its default values."), None);
     }
     let submit = if draft.failure.is_some() { "Retry" } else { "Create tag" };
-    let (cancel, create) = controls::action_group(ui, |row| {
+    let (cancel, create) = crate::ui::kit::bar::action_group(ui, |row| {
         (tips::told(row.ui(), row.action_off("Cancel", "create-tag-cancel", None), "Closes this without making a tag"),
          tips::told(row.ui(), row.primary_action_off(submit, "create-tag-submit", off), "Writes the tag to the package and opens it"))
     });
@@ -188,14 +187,14 @@ fn settle(draft: &mut NewTagDraft, asked: String, result: Result<(), CopyRefusal
 fn applies_to(ui: &Ui, app: &App, draft: &mut NewTagDraft) {
     let choices = draft.scope.choices(app.loaded_map());
     if choices.len() < 2 {
-        controls::note(ui, &format!("Applies to {}", draft.scope.label()), None);
+        crate::ui::kit::words::note(ui, &format!("Applies to {}", draft.scope.label()), None);
         return;
     }
     ui.text_disabled("Applies to");
     let labels: Vec<String> = choices.iter().map(NewTagScope::choice_label).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let at = choices.iter().position(|c| *c == draft.scope).unwrap_or(0);
-    if let Some(i) = controls::segmented_tips(ui, &labels, &["Which maps the tag is put in when the package is built"], "create-tag-scope", at) {
+    if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &labels, &["Which maps the tag is put in when the package is built"], "create-tag-scope", at) {
         // The next frame's check runs on the new scope before Create.
         draft.scope = choices[i].clone();
     }
@@ -206,10 +205,10 @@ fn applies_to(ui: &Ui, app: &App, draft: &mut NewTagDraft) {
 /// **Open again**, **Reveal in package** and **Close**. Whether to close.
 fn written_view(ui: &Ui, app: &mut App, draft: &mut NewTagDraft, written: &NewTagWritten) -> bool {
     theme::section(ui, "Created, not opened");
-    controls::readout(ui, &format!("{} is in {}", written.tag, written.package), Some(theme::OK));
-    controls::note(ui, &written.file.display().to_string(), None);
+    crate::ui::kit::words::readout(ui, &format!("{} is in {}", written.tag, written.package), Some(theme::OK));
+    crate::ui::kit::words::note(ui, &written.file.display().to_string(), None);
     crate::ui::states::failed(ui, "It did not open", &written.why);
-    let (open, reveal, close) = controls::action_group(ui, |row| {
+    let (open, reveal, close) = crate::ui::kit::bar::action_group(ui, |row| {
         (
             tips::told(row.ui(), row.primary_action_off("Open again", "create-tag-open-again", None), "Tries to open the tag once more"),
             tips::told(row.ui(), row.action_off("Reveal in package", "create-tag-reveal", None), "Shows the tag's file in the package"),

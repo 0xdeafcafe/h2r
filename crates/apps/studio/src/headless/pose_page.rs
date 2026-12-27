@@ -693,7 +693,7 @@ fn disc_pose_stage_by_the_game_renderer() {
     drop(turn_lock);
 }
 
-/// The kit's card in its states (`controls::card`): open, folded, with a
+/// The kit's card in its states (`crate::ui::kit::pane::section_card::card`): open, folded, with a
 /// count and commands, a body that fills, and the same at the compact
 /// density, on a sidebar. `card-states.png` in the shots folder.
 #[test]
@@ -709,7 +709,8 @@ fn studio_list_states_2x() {
 
 fn card_states_at(scale: f32, suffix: &str) {
     use crate::theme::{self, ButtonKind, Density};
-    use crate::ui::controls::{self, CardHead, drawer::Act};
+    use crate::ui::kit::pane::section_card::CardHead;
+    use crate::ui::kit::drawer::Act;
     let turn_lock = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([760.0, 520.0], scale) else {
         return;
@@ -727,25 +728,25 @@ fn card_states_at(scale: f32, suffix: &str) {
             .size([360.0, 520.0], dear_imgui_rs::Condition::Always)
             .flags(dear_imgui_rs::WindowFlags::NO_DECORATION)
             .build(|| {
-                controls::card(ui, "##open", CardHead::new("Bone"), || {
-                    controls::readout(ui, "l_forearm under l_upperarm", Some(theme::TEXT));
+                crate::ui::kit::pane::section_card::card(ui, "##open", CardHead::new("Bone"), || {
+                    crate::ui::kit::words::readout(ui, "l_forearm under l_upperarm", Some(theme::TEXT));
                     let mut v = 0.4;
                     let bar = theme::ValueBar { label: "X", lo: 0.0, hi: 1.0, decimals: 2, unit: "" };
                     theme::value_bar(ui, "##x", &mut v, ui.content_region_avail()[0], bar);
                 });
-                controls::card(ui, "##folded", CardHead::new("Face").count(2).fold(folded), || {
-                    controls::readout(ui, "hidden while folded", None);
+                crate::ui::kit::pane::section_card::card(ui, "##folded", CardHead::new("Face").count(2).fold(folded), || {
+                    crate::ui::kit::words::readout(ui, "hidden while folded", None);
                 });
                 let acts = [Act::button("Reset", "card-reset", ButtonKind::Ghost), Act::button("Save", "card-save", ButtonKind::Ghost)];
-                if let Some(i) = controls::card(ui, "##acts", CardHead::new("Presets with a long title that cuts").count(12).acts(&acts), || {
+                if let Some(i) = crate::ui::kit::pane::section_card::card(ui, "##acts", CardHead::new("Presets with a long title that cuts").count(12).acts(&acts), || {
                     for name in ["salute", "wave", "crouch"] {
-                        controls::list_row(ui, name, name == "wave");
+                        crate::ui::kit::row::list_row(ui, name, name == "wave");
                     }
                 }) {
                     *pressed = Some(i);
                 }
-                controls::card_filling(ui, "##fill", CardHead::new("Fills the rest"), || {
-                    controls::readout(ui, "A body ending in a list that scrolls", None);
+                crate::ui::kit::pane::section_card::card_filling(ui, "##fill", CardHead::new("Fills the rest"), || {
+                    crate::ui::kit::words::readout(ui, "A body ending in a list that scrolls", None);
                 });
             });
     };
@@ -789,27 +790,28 @@ fn kit_shot(name: &str, size: [f32; 2], scale: f32, body: impl Fn(&dear_imgui_rs
     drop(turn_lock);
 }
 
-/// The kit's scrub bar and transport (`controls::scrub_bar`): frame
+/// The kit's scrub bar and transport (`crate::ui::kit::timeline::scrub::scrub_bar`): frame
 /// ticks, a waveform, a lit range with marks, and a transport playing.
 /// `scrub-bar-states.png` in the shots folder.
 #[test]
 fn scrub_bar_states_shot() {
-    use crate::ui::controls::{self, Scrub, Transport};
+    use crate::ui::kit::timeline::scrub::Scrub;
+    use crate::ui::kit::timeline::scrub::Transport;
     let wave: Vec<f32> = (0..240).map(|i| ((i as f32 * 0.21).sin() * (i as f32 * 0.037).cos()).abs() * 0.9 + 0.05).collect();
     kit_shot("scrub-bar-states", [640.0, 300.0], 1.0, |ui| {
-        controls::note(ui, "Frames: a tick a frame, every fifth taller", None);
-        controls::scrub_bar(ui, "frames", Scrub { length: 30.0, position: 12.0, ticks: Some(1.0), ..Default::default() }, 600.0);
-        controls::note(ui, "A line's waveform, the played part brighter", None);
-        controls::scrub_bar(ui, "wave", Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() }, 600.0);
-        controls::note(ui, "A range lit, two marks", None);
-        controls::scrub_bar(ui, "range", Scrub { length: 100.0, position: 64.0, range: Some((40.0, 80.0)), marks: &[20.0, 90.0], ticks: Some(5.0), ..Default::default() }, 600.0);
-        controls::note(ui, "The transport, playing", None);
+        crate::ui::kit::words::note(ui, "Frames: a tick a frame, every fifth taller", None);
+        crate::ui::kit::timeline::scrub::scrub_bar(ui, "frames", Scrub { length: 30.0, position: 12.0, ticks: Some(1.0), ..Default::default() }, 600.0);
+        crate::ui::kit::words::note(ui, "A line's waveform, the played part brighter", None);
+        crate::ui::kit::timeline::scrub::scrub_bar(ui, "wave", Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() }, 600.0);
+        crate::ui::kit::words::note(ui, "A range lit, two marks", None);
+        crate::ui::kit::timeline::scrub::scrub_bar(ui, "range", Scrub { length: 100.0, position: 64.0, range: Some((40.0, 80.0)), marks: &[20.0, 90.0], ticks: Some(5.0), ..Default::default() }, 600.0);
+        crate::ui::kit::words::note(ui, "The transport, playing", None);
         let t = Transport { playing: true, looping: true, readout: "0:01.2 / 0:03.4", speed: 1.0, speeds: &[0.25, 0.5, 1.0, 2.0] };
-        controls::transport(ui, "transport", t, Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() });
+        crate::ui::kit::timeline::scrub::transport(ui, "transport", t, Scrub { length: 3.4, position: 1.2, wave: Some(&wave), ..Default::default() });
     });
 }
 
-/// The kit's thumb row (`controls::thumb_row`): a picture's glyph, chips,
+/// The kit's thumb row (`crate::ui::kit::tile::thumb_row`): a picture's glyph, chips,
 /// a trailing command, selected, and a long title cut. `thumb-row-states.png`
 /// in the shots folder.
 #[test]
@@ -819,7 +821,8 @@ fn thumb_row_states_shot() {
 
 fn thumb_row_states_at(scale: f32, suffix: &str) {
     use crate::theme::{self, icon};
-    use crate::ui::controls::{self, RowThumb, ThumbRow};
+    use crate::ui::kit::tile::RowThumb;
+    use crate::ui::kit::tile::ThumbRow;
     kit_shot(&format!("thumb-row-states{suffix}"), [420.0, 300.0], scale, |ui| {
         let rows = [
             ThumbRow { thumb: Some(RowThumb::Glyph(icon::RUN, theme::ACCENT)), title: "Master Chief", meta: "biped \u{b7} lockout", chips: &["51 bones"], trailing: Some((icon::PLAY, "Play")), selected: false },
@@ -828,7 +831,7 @@ fn thumb_row_states_at(scale: f32, suffix: &str) {
             ThumbRow { thumb: Some(RowThumb::Glyph(icon::CAR, theme::DIM)), title: "objects\\vehicles\\warthog\\warthog_with_a_very_long_name", meta: "vehicle \u{b7} zanzibar", chips: &["no voice", "no limbs"], trailing: None, selected: false },
         ];
         for (i, r) in rows.iter().enumerate() {
-            controls::thumb_row(ui, &format!("row-{i}"), *r);
+            crate::ui::kit::tile::thumb_row(ui, &format!("row-{i}"), *r);
         }
     });
 }

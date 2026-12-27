@@ -13,7 +13,6 @@ use crate::play::need::{self, Need};
 use crate::play::recovery::{Phase, Recovery, Step};
 use crate::play::{LinkState, LinkView};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::tips;
 use crate::viewport::{Gpu, ViewportView};
 
@@ -226,7 +225,7 @@ impl PlayUi {
             ui.align_text_to_frame_padding();
         }
         let text = theme::fit(ui, &line.text, (ui.content_region_avail()[0] - kept).max(1.0));
-        controls::readout(ui, &text, line.warn.then_some(theme::WARN));
+        crate::ui::kit::words::readout(ui, &text, line.warn.then_some(theme::WARN));
         if text != line.text {
             tips::says(ui, &line.text);
         }
@@ -235,7 +234,7 @@ impl PlayUi {
             let [bx, _] = ui.cursor_screen_pos();
             let height = if button.is_some() { ui.frame_height() } else { ui.text_line_height() };
             let top = row[1] + ((height - BAR[1]) * 0.5).round();
-            controls::drawer::bar(ui, [bx, top], [bx + BAR[0], top + BAR[1]], Some(share));
+            crate::ui::kit::feedback::progress_at(ui, [bx, top], [bx + BAR[0], top + BAR[1]], Some(share));
             ui.dummy([BAR[0], ui.text_line_height()]);
         }
         if let (Some(way), Some((label, id))) = (line.way, button) {
@@ -244,7 +243,7 @@ impl PlayUi {
                 Way::Recover(offer) => self.recover_off(app, link, offer.act),
                 Way::OpenGameMap | Way::Cancel => None,
             };
-            if tips::told(ui, controls::action_off(ui, label, id, off), way.does()) {
+            if tips::told(ui, crate::ui::kit::button::action_off(ui, label, id, off), way.does()) {
                 match way {
                     Way::Recover(offer) => self.recover(app, offer.act),
                     Way::OpenGameMap => self.play.open_game_map(app),
@@ -254,7 +253,7 @@ impl PlayUi {
         }
         if line.details {
             ui.same_line();
-            if controls::ghost(ui, "Details", "world-game-details") {
+            if crate::ui::kit::button::ghost(ui, "Details", "world-game-details") {
                 self.level_details = !self.level_details;
             }
             tips::says(ui, "Why the game is not there, its log and the other ways on");

@@ -11,7 +11,7 @@ use crate::app::shell::{LinkPage, Page};
 use crate::app::split::Side;
 use crate::app::{Action, App, Doc};
 use crate::theme;
-use crate::ui::controls::popup_anchor;
+use crate::ui::kit::popup_anchor;
 use crate::ui::frame::Rect;
 use crate::ui::kit::button::{self, Tool};
 use crate::ui::kit::drag::{self, Cargo};

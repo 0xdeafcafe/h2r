@@ -5,7 +5,6 @@
 
 mod about;
 mod bsp_summary;
-pub(crate) mod controls;
 pub(crate) mod kit;
 /// What can be made, the first steps and what is new, for Home and the
 /// guide.
@@ -302,7 +301,7 @@ impl Studio {
     }
 
     /// Whether the page in front is a screen, drawn from the kit
-    /// (`ui::screens`), and not an old page of `ui::controls`.
+    /// (`ui::screens`).
     #[cfg(test)]
     pub(crate) fn has_screen(&self, app: &App) -> bool {
         self.shell.has(app, app.front_page())
@@ -379,7 +378,7 @@ impl Studio {
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_NAV_FOCUS
             | WindowFlags::ALWAYS_AUTO_RESIZE;
-        controls::anchored_window(ui, "##studio-busy", controls::Host { pos, size }, controls::Anchor::Centre, [0.0, 0.0], flags)
+        crate::ui::kit::anchored::anchored_window(ui, "##studio-busy", crate::ui::kit::anchored::Host { pos, size }, crate::ui::kit::anchored::Anchor::Centre, [0.0, 0.0], flags)
             .build(|| states::loading_step(ui, step));
     }
 
@@ -1442,11 +1441,11 @@ impl Studio {
             ),
             None => (Some("Select a placement"), Some("Select a placement")),
         };
-        if tips::told_key(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
+        if tips::told_key(ui, crate::ui::kit::button::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it", Bound::Shell(shortcuts::Command::Duplicate)) {
             actions.push(Action::Duplicate);
         }
         ui.same_line();
-        if tips::told_key(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
+        if tips::told_key(ui, crate::ui::kit::button::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map", Bound::Shell(shortcuts::Command::Delete)) {
             actions.push(Action::Delete);
         }
         if many {
@@ -1455,7 +1454,7 @@ impl Studio {
         }
         ui.separator();
         areas::picker(ui, app, "outliner", actions);
-        tips::told(ui, controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty), "Lists the kinds of placement that this map has none of");
+        tips::told(ui, crate::ui::kit::button::flip_setting(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty), "Lists the kinds of placement that this map has none of");
         theme::panel_body(ui, "##outliner-body", || self.placement_tree(ui, app, actions, false));
     }
 
@@ -1694,12 +1693,12 @@ impl Studio {
         let out = tree::draw(ui, state, &lines, reveal_at, |line, _hit| {
             match (&line.hit, line.eye) {
                 (Hit::Group, Some((Eye::Block(kind), _))) => {
-                    if let Some(_p) = controls::context_menu(ui, &format!("outline-block-{kind:?}")) {
+                    if let Some(_p) = crate::ui::kit::popup_anchor::context_menu(ui, &format!("outline-block-{kind:?}")) {
                         place = entry_menu(ui, session, kind, None, actions).or(place);
                     }
                 }
                 (Hit::Group, Some((Eye::Volumes, _))) => {
-                    if let Some(_p) = controls::context_menu(ui, "outline-volumes") {
+                    if let Some(_p) = crate::ui::kit::popup_anchor::context_menu(ui, "outline-volumes") {
                         volume_menu(ui, session, actions);
                     }
                 }
@@ -1722,7 +1721,7 @@ impl Studio {
                         |p, t| app.drop_check(p, t),
                     );
                     actions.extend(dropped);
-                    if let Some(_p) = controls::context_menu(ui, &format!("outline-row-{kind:?}-{i}")) {
+                    if let Some(_p) = crate::ui::kit::popup_anchor::context_menu(ui, &format!("outline-row-{kind:?}-{i}")) {
                         place = entry_menu(ui, session, kind, Some(i), actions).or(place);
                     }
                 }
@@ -1821,14 +1820,14 @@ impl Studio {
     fn placement_popup(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>, r: frame::Rect) {
         let popup = {
             let _style = theme::popup_style(ui);
-            crate::ui::controls::begin_popup_below(ui, "viewport-placements")
+            crate::ui::kit::popup_anchor::begin_popup_below(ui, "viewport-placements")
         };
         if let Some(_popup) = popup {
             if ui.is_key_pressed(Key::Escape) {
                 ui.close_current_popup();
             } else {
                 let size = [(r.size[0] - 24.0).clamp(240.0, 440.0), (r.size[1] * 0.65).max(130.0)];
-                theme::menu_group(ui, "Find placements", size[0]);
+                crate::ui::kit::menu::rich::menu_group(ui, "Find placements", size[0]);
                 theme::fixed_pane(ui, "viewport-placement-picker", size, || {
                     self.placement_picker(ui, app, actions, false);
                 });
@@ -1922,7 +1921,7 @@ impl Studio {
                     self.placement_popup(ui, app, actions, r);
                     let bsps = {
                         let _style = theme::popup_style(ui);
-                        crate::ui::controls::begin_popup_below(ui, "viewport-bsps-narrow")
+                        crate::ui::kit::popup_anchor::begin_popup_below(ui, "viewport-bsps-narrow")
                     };
                     if let Some(_popup) = bsps {
                         areas::bsp_list(ui, app, &mut self.viewport, actions);
@@ -1930,10 +1929,10 @@ impl Studio {
                 }
                 let maps = app.session.is_open() || app.loaded_halo1().is_some();
                 if let Some(label_width) = picker.filter(|_| maps) {
-                    if tips::told_key(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
+                    if tips::told_key(ui, crate::ui::kit::button::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one", Bound::Shell(shortcuts::Command::Find))
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
-                        crate::ui::controls::open_popup_below(ui, "viewport-placements");
+                        crate::ui::kit::popup_anchor::open_popup_below(ui, "viewport-placements");
                     }
                     self.placement_popup(ui, app, actions, r);
                     areas::bsp_picker(ui, app, &mut self.viewport, actions, label_width);
@@ -1956,7 +1955,7 @@ impl Studio {
                     // A very small manual split may need a second line.
                     // Keep its inset and the transform group intact.
                     if maps && !narrow {
-                        if ui.item_rect_max()[0] + controls::menu_width(ui, "More") <= right {
+                        if ui.item_rect_max()[0] + crate::ui::kit::menu::rich::menu_width(ui, "More") <= right {
                             ui.same_line();
                         } else {
                             ui.set_cursor_pos([theme::STRIP_INSET_X, ui.cursor_pos()[1]]);
@@ -2089,9 +2088,9 @@ impl Studio {
             ui.spacing();
             // Cancel, Discard, then the save, which Enter runs (ringed);
             // Escape is Cancel.
-            let enter = controls::enter_pressed(ui);
+            let enter = crate::ui::kit::popup_anchor::enter_pressed(ui);
             let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package);
-            let answer = controls::action_group(ui, |row| {
+            let answer = crate::ui::kit::bar::action_group(ui, |row| {
                 let cancel = tips::told(row.ui(), row.button("Cancel", Ghost), "Goes back to your work. Nothing is saved or lost") || ui.is_key_pressed(Key::Escape);
                 let discard = tips::told(row.ui(), row.button("Discard", Danger), "Carries on without these changes, which are lost");
                 let save = match tool {
@@ -2189,8 +2188,8 @@ impl Studio {
 fn package_row(ui: &Ui, prefix: &str, id: &str, name: &str, width: f32) -> bool {
     let title = if name.is_empty() { id } else { name };
     let detail = if title == id { "" } else { id };
-    let row = controls::MenuItem::new((), format!("{prefix}-{id}"), icon::PACKAGE, title, detail);
-    controls::rich_row(ui, &row, width)
+    let row = crate::ui::kit::menu::rich::MenuItem::new((), format!("{prefix}-{id}"), icon::PACKAGE, title, detail);
+    crate::ui::kit::menu::rich::rich_row(ui, &row, width)
 }
 
 /// Dispatch the window's frame queue in order, including the placement
@@ -2266,7 +2265,7 @@ fn entry_menu(
     let add = session.add_refusal(kind);
     let remove = session.remove_refusal(kind);
     let item = |label: String, refusal: Option<&'static str>| -> bool {
-        theme::menu_item(ui, label, None, false, refusal)
+        crate::ui::kit::menu::rich::menu_item(ui, label, None, false, refusal)
     };
     if let Some(i) = index {
         let (dup, del) = (shortcuts::text(shortcuts::Command::Duplicate), shortcuts::text(shortcuts::Command::Delete));
@@ -2305,7 +2304,7 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
             true,
         ),
     ] {
-        if theme::menu_item(ui, label, None, false, refusal.as_deref()) {
+        if crate::ui::kit::menu::rich::menu_item(ui, label, None, false, refusal.as_deref()) {
             actions.push(Action::AddVolume { frame: None, kill });
         }
     }

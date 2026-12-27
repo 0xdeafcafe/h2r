@@ -7,7 +7,6 @@
 
 use dear_imgui_rs::{StyleVar, Ui};
 
-use super::controls;
 use super::kit::feedback::{self, Level};
 use super::kit::field::{TextField, returned};
 use super::kit::icon::Icon;

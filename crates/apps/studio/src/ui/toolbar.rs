@@ -3,8 +3,9 @@
 
 use dear_imgui_rs::{SliderFlags, Ui};
 
-use super::controls::{MenuItem, MenuRow};
-use super::{controls, layers};
+use crate::ui::kit::menu::rich::MenuItem;
+use crate::ui::kit::menu::rich::MenuRow;
+use super::layers;
 use crate::app::blockout_tools;
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 use crate::app::world_tool::WorldTool;
@@ -227,7 +228,7 @@ fn layout(
 
 /// The room Show and View take: they stand together, Show first.
 fn view_width(ui: &Ui) -> f32 {
-    controls::menu_width(ui, "Show") + controls::menu_width(ui, "View")
+    crate::ui::kit::menu::rich::menu_width(ui, "Show") + crate::ui::kit::menu::rich::menu_width(ui, "View")
 }
 
 /// Leave room for the transform and placement groups before growing the
@@ -235,13 +236,13 @@ fn view_width(ui: &Ui) -> f32 {
 pub(super) fn picker_budget(ui: &Ui, room: f32) -> Option<f32> {
     let spacing = ui.clone_style().item_spacing()[0];
     let icons = (TRANSFORM.len() + PLACEMENT.len()) as f32 * (theme::control_h() + spacing);
-    let pickers = controls::strip_rule_width()
-        + controls::button_width(ui, "Find placements…")
-        + controls::menu_width(ui, "BSPs");
-    let menus = controls::menu_width(ui, "More")
-        + controls::menu_width(ui, "Camera")
+    let pickers = crate::ui::kit::bar::strip_rule_width()
+        + crate::ui::kit::button::button_width(ui, "Find placements…")
+        + crate::ui::kit::menu::rich::menu_width(ui, "BSPs");
+    let menus = crate::ui::kit::menu::rich::menu_width(ui, "More")
+        + crate::ui::kit::menu::rich::menu_width(ui, "Camera")
         + view_width(ui) - spacing;
-    let needed = pickers + icons + (controls::strip_rule_width() - spacing) + menus;
+    let needed = pickers + icons + (crate::ui::kit::bar::strip_rule_width() - spacing) + menus;
     (room >= needed).then(|| (room - needed + ui.calc_text_size("BSPs")[0]).min(160.0))
 }
 
@@ -258,34 +259,34 @@ pub(super) fn draw(
 ) -> Asked {
     let mut asked = Asked::default();
     let spacing = ui.clone_style().item_spacing()[0];
-    let more = controls::menu_width(ui, "More") - spacing;
+    let more = crate::ui::kit::menu::rich::menu_width(ui, "More") - spacing;
     let left = ui.cursor_screen_pos()[0];
     let pitch = theme::control_h() + spacing;
     let (mode, mode_width): (&'static [Tool], f32) = if app.forge_mode_on() {
-        (FORGE, controls::button_width(ui, "Forge"))
+        (FORGE, crate::ui::kit::button::button_width(ui, "Forge"))
     } else if app.blockout.on {
-        (BLOCKOUT, 3.0 * pitch + controls::menu_width(ui, &capitalised(&app.blockout.tool)))
+        (BLOCKOUT, 3.0 * pitch + crate::ui::kit::menu::rich::menu_width(ui, &capitalised(&app.blockout.tool)))
     } else {
         (&[], 0.0)
     };
     let strip = layout(
         right - left - more,
         pitch,
-        controls::strip_rule_width() - spacing,
+        crate::ui::kit::bar::strip_rule_width() - spacing,
         mode,
         mode_width,
         view_width(ui),
-        controls::menu_width(ui, "Camera"),
+        crate::ui::kit::menu::rich::menu_width(ui, "Camera"),
     );
     let menus = strip.menus;
-    let right_width = more + menus.iter().map(|&tool| if tool == Tool::View { view_width(ui) } else { controls::menu_width(ui, tool.title()) }).sum::<f32>();
+    let right_width = more + menus.iter().map(|&tool| if tool == Tool::View { view_width(ui) } else { crate::ui::kit::menu::rich::menu_width(ui, tool.title()) }).sum::<f32>();
     let mut drawn = false;
     for group in [strip.transform, strip.placement, strip.mode] {
         for (i, &tool) in group.iter().enumerate() {
             if i > 0 {
                 ui.same_line();
             } else if drawn {
-                controls::strip_rule(ui);
+                crate::ui::kit::bar::strip_rule(ui);
             }
             draw_tool(ui, app, viewport, actions, hint, tool);
             drawn = true;
@@ -298,12 +299,12 @@ pub(super) fn draw(
     } else {
         ui.set_cursor_screen_pos([at, ui.cursor_screen_pos()[1]]);
     }
-    if let Some(_popup) = controls::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", Bound::None, || {
+    if let Some(_popup) = crate::ui::kit::menu::rich::drop_menu(ui, "More", "toolbar-more", "The viewport's other tools, by what they do", Bound::None, || {
         !menus.contains(&Tool::View) && layers::placement_drag_over(ui)
     }) {
         let hidden: Vec<Tool> = strip.hidden().collect();
         let rows = more_rows(app, viewport, narrow, &hidden);
-        match controls::rich_rows(ui, &rows, false) {
+        match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
             Some(More::Find) => asked.find = true,
             Some(More::Bsps) => asked.bsps = true,
             Some(More::MapText) => viewport.arm_map_text(app),
@@ -366,9 +367,9 @@ fn sub_popup(tool: Tool) -> Option<&'static str> {
 }
 
 /// A list a row opened, in the popups' look.
-fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<crate::ui::controls::popup_anchor::AnchoredPopup<'ui>> {
+fn begin_sub<'ui>(ui: &'ui Ui, id: &str) -> Option<crate::ui::kit::popup_anchor::AnchoredPopup<'ui>> {
     let _style = theme::popup_style(ui);
-    crate::ui::controls::begin_popup_below(ui, id)
+    crate::ui::kit::popup_anchor::begin_popup_below(ui, id)
 }
 
 /// The groups More lists, in order, and the tools under each.
@@ -720,7 +721,7 @@ fn brush_body(ui: &Ui, app: &mut App) {
                 .row()
         })
         .collect();
-    if let Some(name) = controls::rich_rows(ui, &rows, false) {
+    if let Some(name) = crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
         app.blockout.tool = name.to_owned();
     }
 }
@@ -751,7 +752,7 @@ fn draw_tool_base(
     match tool {
         Tool::Forge => {
             let on = app.forge_mode_on();
-            let clicked = controls::named_tool(ui, "Forge", "forge-mode", on); // tip: describe gives it
+            let clicked = crate::ui::kit::button::named_tool(ui, "Forge", "forge-mode", on); // tip: describe gives it
             describe(ui, hint, "Shows the pieces of a Forge map and lets you place, move and change them", Bound::Shell(command_of(tool)));
             if clicked && let Err(e) = app.forge_mode_set(!on) {
                 app.error(format!("Forge mode: {e}"));
@@ -784,7 +785,7 @@ fn draw_tool_base(
             }
         }
         Tool::BlockoutBrush => {
-            if let Some(_popup) = controls::menu_key(ui, &capitalised(&app.blockout.tool), "blockout-brush", "Choose a brush shape", Bound::Shell(command_of(tool))) {
+            if let Some(_popup) = crate::ui::kit::menu::rich::menu_key(ui, &capitalised(&app.blockout.tool), "blockout-brush", "Choose a brush shape", Bound::Shell(command_of(tool))) {
                 brush_body(ui, app);
             }
         }
@@ -930,7 +931,7 @@ fn snap(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut Vec<A
     );
     // The space keeps the glyph out of Dear ImGui's `###`.
     if list_button(ui, hint, tool, "# ", "Snap", &tip, snap.grid || snap.angle) {
-        crate::ui::controls::open_popup_below(ui, "##toolbar-snap");
+        crate::ui::kit::popup_anchor::open_popup_below(ui, "##toolbar-snap");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-snap") {
         snap_body(ui, app, viewport, actions, hint);
@@ -943,15 +944,15 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
     let snap = &mut viewport.snap;
     let grid = MenuItem::new((), "Toggle grid snapping", icon::MAP, "Snap to grid", "Moves land on grid steps").switch(snap.grid);
     let angle = MenuItem::new((), "Toggle angle snapping", icon::ROTATE, "Snap angles", "Turns land on angle steps").switch(snap.angle);
-    let width = controls::rich_width(ui, &[grid.clone().row(), angle.clone().row()]);
-    if controls::rich_row(ui, &grid, width) {
+    let width = crate::ui::kit::menu::rich::rich_width(ui, &[grid.clone().row(), angle.clone().row()]);
+    if crate::ui::kit::menu::rich::rich_row(ui, &grid, width) {
         snap.grid = !snap.grid;
     }
     step_row(ui, width);
     if step(ui, hint, "Grid step", "how far a move jumps, in world units", "", &mut snap.grid_step, &GRID_STEPS) {
         snap.grid = true;
     }
-    if controls::rich_row(ui, &angle, width) {
+    if crate::ui::kit::menu::rich::rich_row(ui, &angle, width) {
         snap.angle = !snap.angle;
     }
     step_row(ui, width);
@@ -967,15 +968,15 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         .switch(app.tool_options.slide);
     let align = MenuItem::new((), "Align to the surface", icon::FOCUS, "Align to the surface", "Snapping and sliding tilt a placement to the surface's normal")
         .switch(app.tool_options.ground_align);
-    let width = controls::rich_width(ui, &[drop.clone().row(), slide.clone().row(), align.clone().row()]);
-    theme::menu_group(ui, "Ground", width);
-    if controls::rich_row(ui, &drop, width) {
+    let width = crate::ui::kit::menu::rich::rich_width(ui, &[drop.clone().row(), slide.clone().row(), align.clone().row()]);
+    crate::ui::kit::menu::rich::menu_group(ui, "Ground", width);
+    if crate::ui::kit::menu::rich::rich_row(ui, &drop, width) {
         actions.push(super::snap_to_ground_action(app));
     }
-    if controls::rich_row(ui, &slide, width) {
+    if crate::ui::kit::menu::rich::rich_row(ui, &slide, width) {
         app.tool_options.slide = !app.tool_options.slide;
     }
-    if controls::rich_row(ui, &align, width) {
+    if crate::ui::kit::menu::rich::rich_row(ui, &align, width) {
         app.tool_options.ground_align = !app.tool_options.ground_align;
     }
 }
@@ -984,7 +985,7 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
 /// the rows' titles.
 fn step_row(ui: &Ui, width: f32) {
     let x = ui.cursor_pos()[0];
-    ui.set_cursor_pos([x + theme::MENU_PAD_X + theme::MENU_ICON_COL, ui.cursor_pos()[1]]);
+    ui.set_cursor_pos([x + crate::ui::kit::tokens::rich_menu::MENU_PAD_X + crate::ui::kit::tokens::rich_menu::MENU_ICON_COL, ui.cursor_pos()[1]]);
     ui.align_text_to_frame_padding();
     ui.text_colored(theme::DIM, "Step");
     ui.same_line_with_pos(x + width - 72.0);
@@ -1003,7 +1004,7 @@ fn place(ui: &Ui, app: &mut App, viewport: &mut ViewportView, hint: &mut Option<
             |(_, name)| format!("Placing {name}: click on the level"),
         );
     if list_button(ui, hint, tool, icon::PLUS, "#viewport-place", &tip, armed.is_some()) {
-        crate::ui::controls::open_popup_below(ui, "##toolbar-place");
+        crate::ui::kit::popup_anchor::open_popup_below(ui, "##toolbar-place");
     }
     if let Some(_popup) = begin_sub(ui, "##toolbar-place") {
         place_body(ui, app, viewport);
@@ -1042,8 +1043,8 @@ fn place_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView) {
                 .off(app.session.add_refusal(kind))
         })
         .collect();
-    theme::menu_group(ui, "Add at the next click", 3.0 * theme::MENU_TILE_W + 2.0 * theme::MENU_TILE_GAP);
-    if let Some(kind) = controls::rich_tiles(ui, &tiles, 3) {
+    crate::ui::kit::menu::rich::menu_group(ui, "Add at the next click", 3.0 * crate::ui::kit::tokens::rich_menu::MENU_TILE_W + 2.0 * crate::ui::kit::tokens::rich_menu::MENU_TILE_GAP);
+    if let Some(kind) = crate::ui::kit::menu::rich::rich_tiles(ui, &tiles, 3) {
         viewport.arm_place(kind, None);
     }
     // Scatter and Launcher place many, or aim one: the Place tool's own
@@ -1081,7 +1082,7 @@ pub(crate) fn camera_choice(app: &App) -> Option<&'static str> {
 
 fn camera_menu(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     let tip = "Frame the level, fly speed and lens";
-    if let Some(_popup) = controls::menu_key(ui, "Camera", "Camera mode", tip, Bound::Shell(command_of(Tool::Camera))) {
+    if let Some(_popup) = crate::ui::kit::menu::rich::menu_key(ui, "Camera", "Camera mode", tip, Bound::Shell(command_of(Tool::Camera))) {
         camera_body(ui, app, actions);
     }
 }
@@ -1108,53 +1109,47 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
             .row(),
     ];
     let labels: Vec<String> = CameraMode::ALL.iter().map(|m| format!("{} {}", camera_glyph(*m), m.label())).collect();
-    let width = controls::rich_width(ui, &rows).max(controls::segmented_width(ui, &labels));
-    match controls::rich_rows(ui, &rows, false) {
+    let width = crate::ui::kit::menu::rich::rich_width(ui, &rows).max(crate::ui::kit::tabs::segmented_width(ui, &labels));
+    match crate::ui::kit::menu::rich::rich_rows(ui, &rows, false) {
         Some(Frame::Map) => actions.push(Action::FrameAll),
         Some(Frame::Selection) => actions.push(Action::FocusSelected),
         None => {}
     }
-    theme::menu_group(ui, "Fly speed", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Fly speed", width);
     let mut speed = app.fly_speed();
-    ui.set_next_item_width(width);
-    if ui
-        .slider_config("##fly-speed", MIN_SPEED, MAX_SPEED)
-        .display_format(dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"))
-        .flags(SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
-        .build(&mut speed)
+    let tip = crate::ui::kit::tips::Tip::new("Fly speed", "How fast the free camera flies, in world units a second");
+    if crate::ui::kit::field::Slider::typed(ui, "##fly-speed", tip, &mut speed, width, [MIN_SPEED, MAX_SPEED],
+        dear_imgui_rs::NumericFormat::new("%.1f u/s").expect("a valid float format"),
+        SliderFlags::LOGARITHMIC | SliderFlags::ALWAYS_CLAMP)
     {
         actions.push(Action::SetFlySpeed(speed));
     }
-    tips::says(ui, "How fast the free camera flies, in world units a second");
-    theme::menu_group(ui, "Field of view", width);
+    crate::ui::kit::menu::rich::menu_group(ui, "Field of view", width);
     let mut fov = app.camera_fov();
-    ui.set_next_item_width(width);
-    if ui
-        .slider_config("##camera-fov", crate::camera::MIN_FOV, crate::camera::MAX_FOV)
-        .display_format(dear_imgui_rs::NumericFormat::new("%.0f°").expect("a valid float format"))
-        .flags(SliderFlags::ALWAYS_CLAMP)
-        .build(&mut fov)
+    let tip = crate::ui::kit::tips::Tip::new("Field of view", "Camera lens across a 4:3 view, as the game measures it. 70 is the game's own");
+    if crate::ui::kit::field::Slider::typed(ui, "##camera-fov", tip, &mut fov, width,
+        [crate::camera::MIN_FOV, crate::camera::MAX_FOV], dear_imgui_rs::NumericFormat::new("%.0f°").expect("a valid float format"),
+        SliderFlags::ALWAYS_CLAMP)
     {
         actions.push(Action::SetCameraFov(fov));
     }
-    tips::says(ui, "Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
     if in_play(app) {
         use crate::play::camera::Mode;
-        theme::menu_group(ui, "Play", width);
+        crate::ui::kit::menu::rich::menu_group(ui, "Play", width);
         let mode = app.pairing.view.mode();
         let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
         let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
         let off = theme::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
-        if let Some(i) = controls::segmented_tips(ui, &options, &Mode::PLAY.map(Mode::does), "camera-play", at) {
+        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &options, &Mode::PLAY.map(Mode::does), "camera-play", at) {
             app.pairing.view.choose(Mode::PLAY[i], None);
         }
         drop(off);
     } else if following_offered(app) {
-        theme::menu_group(ui, "Follow", width);
+        crate::ui::kit::menu::rich::menu_group(ui, "Follow", width);
         let mode = app.pairing.camera.mode;
         let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
         let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-        if let Some(i) = controls::segmented_tips(ui, &options, &CAMERA_DOES, "camera-mode", at)
+        if let Some(i) = crate::ui::kit::tabs::segmented_tips(ui, &options, &CAMERA_DOES, "camera-mode", at)
             && let Err(why) = Play::set_camera_mode(app, CameraMode::ALL[i])
         {
             app.error(why);
@@ -1204,7 +1199,7 @@ fn tool_button(
     active: bool,
     opens: bool,
 ) -> bool {
-    let clicked = controls::tool(ui, glyph, id, active, opens); // tip: describe gives it
+    let clicked = crate::ui::kit::button::tool(ui, glyph, id, active, opens); // tip: describe gives it
     describe(ui, hint, tip, Bound::Shell(command_of(tool)));
     clicked
 }
@@ -1222,15 +1217,14 @@ fn step(
     let mut changed = false;
     if let Some(_combo) = combo {
         for &s in steps {
-            if ui
-                .selectable_config(format!("{s}{suffix}"))
-                .selected(s == *value)
-                .build()
+            if crate::ui::kit::menu::MenuRow::from_label(&format!("{s}{suffix}"))
+                .radio(s == *value)
+                .does(does)
+                .show(ui)
             {
                 *value = s;
                 changed = true;
             }
-            tips::says(ui, format!("{s}{suffix}: {does}"));
         }
     }
     describe(ui, hint, &format!("{name}: {does}"), Bound::None);
@@ -1242,7 +1236,7 @@ fn step(
 fn describe(ui: &Ui, hint: &mut Option<String>, text: &str, key: Bound) {
     if ui.is_item_hovered() {
         let chord = key.chord();
-        *hint = Some(controls::tip_with_key(text, (!chord.is_empty()).then_some(chord.as_str())));
+        *hint = Some(crate::ui::kit::tools::tip_with_key(text, (!chord.is_empty()).then_some(chord.as_str())));
     }
     tips::says_key(ui, text, key);
 }

@@ -15,7 +15,7 @@ use dear_imgui_rs::{StyleVar, Ui};
 use crate::app::panel_state::Panel;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
-use crate::ui::controls::{self, drawer};
+use crate::ui::kit::drawer;
 use crate::ui::kit::{pane::Splitter, tips, tokens::size};
 use crate::viewport::Gpu;
 
@@ -92,7 +92,7 @@ impl super::Studio {
             let _spacing = ui.push_style_var(StyleVar::ItemSpacing(theme::space().item_spacing));
             let _face = theme::panel_face(ui);
             super::interact::panel(ui, super::interact::Panel::TagData);
-            drawer::head(ui, "Properties", None).end();
+            drawer::head(ui, "Properties");
             if let Some(view) = app.halo1_view() {
                 self.halo1_inspector(ui, app, view);
             }
@@ -187,7 +187,7 @@ impl super::Studio {
             _ => None,
         };
         if let (Some(size), Some(tex)) = (thumb, tex) {
-            controls::media_image(ui, tex, size);
+            crate::ui::kit::tile::media_image(ui, tex, size);
             tips::says(ui, &name);
             ui.same_line_with_spacing(0.0, gap);
         }
@@ -202,9 +202,9 @@ impl super::Studio {
                     tips::says(ui, &name);
                 }
             }
-            theme::caption_label(ui, &controls::fit_text(ui, &summary, room));
+            theme::caption_label(ui, &crate::ui::kit::overlay::fit_text(ui, &summary, room));
             if !description.is_empty() {
-                let lines = controls::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
+                let lines = crate::ui::kit::form::layout::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
                 let (lines, more) = clip_lines(lines, CARD_LINES);
                 cut = more;
                 let last = lines.len().saturating_sub(1);
@@ -252,10 +252,10 @@ impl super::Studio {
         if let Some(pic) = picture.filter(|_| !had_thumb)
             && let Some(tex) = self.map_list.picture(gpu, "outliner-level", &pic)
         {
-            controls::media_image(ui, tex, fit_picture(avail, [pic.width, pic.height], PICTURE_H_MAX));
+            crate::ui::kit::tile::media_image(ui, tex, fit_picture(avail, [pic.width, pic.height], PICTURE_H_MAX));
         }
         let room = avail;
-        let wrapped = controls::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
+        let wrapped = crate::ui::kit::form::layout::wrap_value(&description, room, |s| ui.calc_text_size(s)[0]);
         if wrapped.len() > CARD_LINES {
             let _ink = ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM);
             ui.text_wrapped(&description);
@@ -285,10 +285,10 @@ impl super::Studio {
             }))),
         ];
         let labels: Vec<(&str, &str)> = rows.iter().chain(&file).map(|(l, _)| (*l, "")).collect();
-        let column = controls::section_column(ui, &labels);
+        let column = crate::ui::kit::form::layout::section_column(ui, &labels);
         let fact = |label: &str, value: &Result<String, String>| match value {
-            Ok(v) => controls::fact_row(ui, label, "", v, column, None),
-            Err(why) => controls::fact_row(ui, label, "", why, column, Some(theme::DIM)),
+            Ok(v) => crate::ui::kit::form::layout::fact_row(ui, label, "", v, column, None),
+            Err(why) => crate::ui::kit::form::layout::fact_row(ui, label, "", why, column, Some(theme::DIM)),
         };
         for (label, value) in &rows {
             fact(label, value);

@@ -15,7 +15,6 @@ use crate::app::agent_edit::{AgentAction, Ask, AskScope, Phase, RequestView, Sub
 use crate::app::review::{ReviewAction, State as Verdict};
 use crate::app::{Action, App, ScriptAction};
 use crate::theme;
-use crate::ui::controls;
 use crate::ui::kit::tips;
 
 const MAX_REQUEST_BYTES: usize = 4096;
@@ -82,7 +81,7 @@ pub(super) fn button(
 ) {
     let popup = format!("Ask Agent###{id}-box");
     let why = subject.is_none().then_some(off);
-    let mut open = controls::action_off(ui, label, id, why);
+    let mut open = crate::ui::kit::button::action_off(ui, label, id, why);
     tips::says(ui, "Asks the assistant for a change to this. It answers in its own panel");
     if let Some(view) = &view
         && chip_width.is_none_or(|w| w >= ui.calc_text_size("…")[0])
@@ -97,7 +96,7 @@ pub(super) fn button(
             Phase::RolledBack | Phase::Ended => theme::DIM,
         };
         let full = chip(view);
-        let shown = chip_width.map(|w| controls::fit_text(ui, &full, w));
+        let shown = chip_width.map(|w| crate::ui::kit::overlay::fit_text(ui, &full, w));
         ui.text_colored(colour, shown.as_deref().unwrap_or(&full));
         if ui.is_item_clicked() {
             open = true;
@@ -112,9 +111,9 @@ pub(super) fn button(
             }
             draft.subject = subject.clone();
         });
-        crate::ui::controls::open_popup_below(ui, &popup);
+        crate::ui::kit::popup_anchor::open_popup_below(ui, &popup);
     }
-    let Some(_box) = crate::ui::controls::begin_popup_below(ui, &popup) else {
+    let Some(_box) = crate::ui::kit::popup_anchor::begin_popup_below(ui, &popup) else {
         return;
     };
     if let Some(view) = &view {
@@ -141,7 +140,7 @@ pub(super) fn button(
                 },
             );
             if let Some(now) = &subject
-                && tips::told(ui, controls::action_off(ui, "Ask about it instead", &format!("{id}-retarget"), None), "Asks about what is in front instead, and empties the request")
+                && tips::told(ui, crate::ui::kit::button::action_off(ui, "Ask about it instead", &format!("{id}-retarget"), None), "Asks about what is in front instead, and empties the request")
             {
                 draft.subject = Some(now.clone());
                 draft.request.clear();
@@ -150,7 +149,7 @@ pub(super) fn button(
         ui.set_next_item_width(420.0);
         let entered = crate::ui::kit::field::TextField::new(&format!("{id}-request"), crate::ui::kit::tips::Tip::new("Request", "What the assistant is to change here, in your own words. Enter sends it"), "Describe the change", ui.calc_item_width()).on_return().show(ui, &mut draft.request);
         let sent_ask = ask(&opened, subject.as_ref(), &draft.request);
-        let sent = tips::told(ui, controls::action_off(ui, "Send", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks the assistant to make the change to what is named above");
+        let sent = tips::told(ui, crate::ui::kit::button::action_off(ui, "Send", &format!("{id}-send"), sent_ask.as_ref().err().copied()), "Asks the assistant to make the change to what is named above");
         ui.same_line();
         ui.text_colored(theme::DIM, "It stages the change here and leaves it for your review");
         if (sent || entered)
@@ -203,7 +202,7 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
         ui.text_colored(theme::WARN, note);
     }
     if let Some((review, _)) = view.review {
-        if controls::action_off(ui, "Open review", &format!("{id}-review"), None) {
+        if crate::ui::kit::button::action_off(ui, "Open review", &format!("{id}-review"), None) {
             actions.push(Action::Review(ReviewAction::Open(review)));
         }
         tips::says(ui, "Accept, ask for changes or discard it in the Review panel");
@@ -211,16 +210,16 @@ fn card(ui: &Ui, id: &str, view: &RequestView, actions: &mut Vec<Action>) {
     }
     let agent = |a: AgentAction| Action::Script(ScriptAction::Agent(a));
     let off = |r: &Result<(), String>| r.as_ref().err().cloned();
-    if tips::told(ui, controls::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit the assistant made for this request") {
+    if tips::told(ui, crate::ui::kit::button::action_off(ui, "Roll back all", &format!("{id}-rollback"), off(&view.roll_back).as_deref()), "Undoes every edit the assistant made for this request") {
         actions.push(agent(AgentAction::RollBack(view.id)));
     }
     ui.same_line();
-    if tips::told(ui, controls::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins the assistant's edits for this request, so one Undo takes them all back") {
+    if tips::told(ui, crate::ui::kit::button::action_off(ui, "One undo step", &format!("{id}-group"), off(&view.group).as_deref()), "Joins the assistant's edits for this request, so one Undo takes them all back") {
         actions.push(agent(AgentAction::Group(view.id)));
     }
     ui.same_line();
     let end = (!view.phase.open()).then_some("The request is closed");
-    if tips::told(ui, controls::action_off(ui, "End request", &format!("{id}-end"), end), "Stops the assistant from editing for this request. What it changed stays") {
+    if tips::told(ui, crate::ui::kit::button::action_off(ui, "End request", &format!("{id}-end"), end), "Stops the assistant from editing for this request. What it changed stays") {
         actions.push(agent(AgentAction::End(view.id)));
     }
 }

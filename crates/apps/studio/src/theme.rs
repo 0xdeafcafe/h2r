@@ -1210,78 +1210,7 @@ pub(crate) fn caption_text(ui: &Ui, dl: &Paint, at: [f32; 2], colour: [f32; 4], 
     dl.add_text(at, colour, text);
 }
 
-/// A document link, 18 pt high with its type glyph and caption.
-pub fn chip(ui: &Ui, (shape, colour): (&str, [f32; 4]), text: &str, id: &str) -> bool {
-    let glyph_width = ui.calc_text_size(shape)[0] + 4.0;
-    let width = caption_width(ui, text) + 2.0 * BADGE_PAD + glyph_width;
-    let (clicked, hovered, held) = press_box(ui, &format!("   {text}###{id}"), [width, BADGE_H]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_pill_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: false, hovered, held });
-    dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(colour), shape);
-    caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(TEXT), text);
-    if keyboard_focus(ui) {
-        focus_ring_at_radius(ui, ACCENT, pill_r(BADGE_H));
-    }
-    clicked
-}
-
-/// A filter chip, 18 pt high: an optional type glyph and caption text on
-/// the neutral well, the selected fill while `on`. Whether it was clicked.
-pub fn filter_chip(ui: &Ui, glyph: Option<(&str, [f32; 4])>, text: &str, id: &str, on: bool) -> bool {
-    let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
-    let width = caption_width(ui, text) + 2.0 * BADGE_PAD + glyph_width;
-    let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}"), [width, BADGE_H]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_pill_face(&dl, [x, y], [x + width, y + BADGE_H], Face::Well, Press { selected: on, hovered, held });
-    if let Some((shape, colour)) = glyph {
-        dl.add_text([x + BADGE_PAD, text_top(ui, y, BADGE_H)], ink(on_select(on, colour)), shape);
-    }
-    let text_ink = if on { TEXT } else { DIM };
-    caption_text(ui, &dl, [x + BADGE_PAD + glyph_width, y + (BADGE_H - CAPTION_SIZE) * 0.5], ink(text_ink), text);
-    if keyboard_focus(ui) {
-        focus_ring_at_radius(ui, ACCENT, pill_r(BADGE_H));
-    }
-    clicked
-}
-
-/// The inset of a [`toggle_button`]'s glyph and label from its edges.
-const TOGGLE_PAD: f32 = 8.0;
-
-/// The width of a [`toggle_button`] with `glyph` (or none) and `text`.
-pub fn toggle_button_width(ui: &Ui, glyph: Option<&str>, text: &str) -> f32 {
-    let glyph_w = glyph.map_or(0.0, |g| {
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
-        ui.calc_text_size(g)[0] + TIGHT
-    });
-    2.0 * TOGGLE_PAD + glyph_w + ui.calc_text_size(text)[0]
-}
-
-/// A setting as a button whose label is inside it, `control_h` high: the
-/// bordered well with the label dim at rest; while `on` the selected fill,
-/// the label bright and the glyph in the accent, so the pressed state is
-/// the label lit. One control, one word: no switch sits between two
-/// labels. Whether it was clicked.
-pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: bool) -> bool {
-    let w = toggle_button_width(ui, glyph, text);
-    let h = control_h();
-    let (clicked, hovered, held) = press_box(ui, &format!("{text}###{id}"), [w, h]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: on, hovered, held });
-    let mut tx = x + TOGGLE_PAD;
-    if let Some(g) = glyph {
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE - 2.0);
-        let colour = if on { SELECT_INK } else { eased_ink(DIM, TEXT, hovered, held) };
-        dl.add_text([tx, text_top(ui, y, h)], ink(colour), g);
-        tx += ui.calc_text_size(g)[0] + TIGHT;
-    }
-    let colour = if on { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
-    dl.add_text([tx, text_top(ui, y, h)], ink(colour), text);
-    nav_ring(ui);
-    clicked
-}
+pub use crate::ui::kit::button::inline::{checkbox, chevron_button, chip};
 
 /// A badge at the cursor: h 18, caption text inside a hairline outline
 /// with no fill, so a passive fact (a type, a source) reads quieter than
@@ -1676,111 +1605,7 @@ pub(crate) fn off_tip(ui: &Ui) {
     }
 }
 
-/// One row of a menu (docs/apps/studio/design-standards.md, "Menus"): the
-/// shared look of every menu item, a context menu's, a ⋯ menu's and the
-/// shell's alike. An icon slot, the title, the key chord right-aligned and
-/// dim, a check, a submenu chevron, the danger ink for a destructive
-/// command, and the off state with its reason as the tooltip
-/// ([`off`]). Built with [`MenuEntry::new`], drawn with [`MenuEntry::show`].
-#[derive(Clone, Copy, Default)]
-pub struct MenuEntry<'a> {
-    /// The title, with a `##id` after it when two rows share one.
-    pub label: &'a str,
-    pub icon: &'a str,
-    /// The chord as the shortcut table writes it (`app::shortcuts::text`),
-    /// "" for none; drawn in the Mac's key glyphs.
-    pub key: &'a str,
-    pub why: Option<&'a str>,
-    pub checked: bool,
-    pub danger: bool,
-}
-
-impl<'a> MenuEntry<'a> {
-    pub fn new(label: &'a str) -> Self {
-        Self { label, ..Self::default() }
-    }
-
-    pub fn icon(mut self, icon: &'a str) -> Self {
-        self.icon = icon;
-        self
-    }
-
-    pub fn key(mut self, key: &'a str) -> Self {
-        self.key = key;
-        self
-    }
-
-    pub fn why(mut self, why: Option<&'a str>) -> Self {
-        self.why = why;
-        self
-    }
-
-    pub fn checked(mut self, checked: bool) -> Self {
-        self.checked = checked;
-        self
-    }
-
-    pub fn danger(mut self) -> Self {
-        self.danger = true;
-        self
-    }
-
-    /// The title it shows and its icon: a label written `"{icon} Title"`
-    /// gives its glyph to the icon slot.
-    fn parts(&self) -> (&'a str, &'a str) {
-        let title = self.label.split("##").next().unwrap_or(self.label);
-        let mut chars = title.chars();
-        match chars.next() {
-            Some(c) if (0xe000..=0xf8ff).contains(&u32::from(c)) && self.icon.is_empty() => {
-                let glyph = &title[..c.len_utf8()];
-                (title[c.len_utf8()..].trim_start(), glyph)
-            }
-            _ => (title, self.icon),
-        }
-    }
-
-    /// The row at the cursor, as wide as the menu: whether it was picked
-    /// (never while off). A pick closes the menu.
-    pub fn show(&self, ui: &Ui) -> bool {
-        let (title, glyph) = self.parts();
-        let natural = 2.0 * MENU_PAD_X
-            + MENU_ICON_COL
-            + ui.calc_text_size(title)[0]
-            + menu_row_trail(ui, self.key, self.checked, false);
-        let width = natural.max(ui.content_region_avail()[0]).max(MENU_MIN_ROW_W).ceil();
-        let look = MenuRowLook {
-            icon: glyph,
-            title,
-            explain: "",
-            shortcut: self.key,
-            current: false,
-            checked: self.checked,
-            colour: None,
-            switch: None,
-            value: "",
-            danger: self.danger,
-            submenu: false,
-        };
-        let id = format!("{}###menu-{}", title, self.label);
-        let clicked = {
-            let _off = off(ui, self.why);
-            menu_row(ui, &id, width, &look).0
-        };
-        let picked = clicked && self.why.is_none();
-        if picked {
-            ui.close_current_popup();
-        }
-        picked
-    }
-}
-
-/// A menu item that may be off ([`MenuEntry`]): `shortcut` the chord as
-/// the shortcut table writes it, `selected` its check, `why` the reason it
-/// is off. Whether it was picked. Every menu item goes through here or
-/// [`MenuEntry`] (`every_disabled_site_says_why`).
-pub fn menu_item(ui: &Ui, label: impl AsRef<str>, shortcut: Option<&str>, selected: bool, why: Option<&str>) -> bool {
-    MenuEntry::new(label.as_ref()).key(shortcut.unwrap_or("")).checked(selected).why(why).show(ui)
-}
+pub use crate::ui::kit::menu::rich::{MenuEntry, menu_item};
 
 /// A chord as this keyboard has it (`host_shell::words::keys`): the Mac's
 /// glyphs, or words with Ctrl for Cmd.
@@ -2723,17 +2548,7 @@ pub enum ButtonKind {
 
 /// Measure with the same face and insets used for painting a command.
 pub fn action_width(ui: &Ui, label: &str, kind: ButtonKind) -> f32 {
-    let _font = button_font(kind).map(|f| ui.push_font(f));
-    button_size(ui, label, kind).0
-}
-
-fn button_font(kind: ButtonKind) -> Option<FontId> {
-    (kind == ButtonKind::Primary).then(|| MEDIUM_FONT.with(Cell::get)).flatten()
-}
-
-fn button_size(ui: &Ui, label: &str, kind: ButtonKind) -> (f32, f32) {
-    let pad = if kind == ButtonKind::Secondary { space().raised_button_pad } else { space().bar_control_pad };
-    (ui.calc_text_size(shown(label))[0] + 2.0 * pad, pad)
+    crate::ui::kit::bar::action_width(ui, label, kind)
 }
 
 /// A button, `control_h` high (26, or 22 compact), its width the text's and its padding. `label` may
@@ -2750,61 +2565,9 @@ impl ButtonKind {
 
     /// A fixed width for aligned keys and pickers. Zero measures the label.
     pub fn draw_sized(self, ui: &Ui, label: impl AsRef<str>, width: f32) -> bool {
-        let label = label.as_ref();
-        let text = shown(label);
-        let _font = button_font(self).map(|f| ui.push_font(f));
-        let (natural, pad) = button_size(ui, label, self);
-        let w = if width > 0.0 { width } else { natural };
-        let h = control_h();
-        let (clicked, hovered, held) = press_box(ui, label, [w, h]);
-        let [x, y] = ui.item_rect_min();
-        let dl = paint();
-        let disabled = style_alpha() < 1.0;
-        let face = if disabled && self == Self::Primary { Face::Raised } else { button_face(self) };
-        paint_face(&dl, [x, y], [x + w, y + h], face, Press { selected: false, hovered, held });
-        let colour = if disabled {
-            ink(DIM)
-        } else {
-            ink(eased_ink(button_ink(self, false, false), button_ink(self, true, held), hovered, held))
-        };
-        if width > 0.0 {
-            let fitted = fit(ui, text, (w - pad * 2.0).max(1.0));
-            let left = x + ((w - ui.calc_text_size(&fitted)[0]) * 0.5).round();
-            dl.add_text([left, text_top(ui, y, h)], colour, &fitted);
-            if hovered && fitted != text {
-                tips::says(ui, text);
-            }
-        } else {
-            dl.add_text([x + pad, text_top(ui, y, h)], colour, text);
-        }
-        if self == Self::Primary {
-            if keyboard_focus(ui) {
-                primary_key_ring(ui);
-            }
-        } else {
-            nav_ring(ui);
-        }
-        clicked
-    }
-}
-
-/// The surface a button of `kind` draws: a ghost is bare, a primary verb
-/// is the bright raised face, every other command is raised.
-fn button_face(kind: ButtonKind) -> Face {
-    match kind {
-        ButtonKind::Ghost => Face::Bare,
-        ButtonKind::Primary => Face::Primary,
-        ButtonKind::Secondary | ButtonKind::Danger => Face::Raised,
-    }
-}
-
-/// A button's label ink: a ghost's is dim until the pointer is on it.
-fn button_ink(kind: ButtonKind, hovered: bool, held: bool) -> [f32; 4] {
-    match kind {
-        ButtonKind::Ghost if !hovered && !held => DIM,
-        ButtonKind::Danger => ERROR,
-        ButtonKind::Primary => PRIMARY_INK,
-        _ => TEXT,
+        let button = crate::ui::kit::button::Button::from_label(label.as_ref(), self);
+        let button = if width > 0.0 { button.width(width) } else { button };
+        button.show(ui)
     }
 }
 
@@ -2833,24 +2596,7 @@ pub fn icon_button(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool) -> bool 
 /// [`icon_button`] `size` square, for a row shorter than a control (a
 /// table row's copy button). The glyph keeps 3 pt clear of each edge.
 pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, size: f32) -> bool {
-    let label = format!("{glyph}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
-    let colour = if on { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
-    let [x, y] = ui.item_rect_min();
-    let h = size;
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + h, y + h], Face::Bare, Press { selected: on, hovered, held });
-    {
-        // The glyph at 16 in the icons font, centred in the square.
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE.min(h - 6.0));
-        let w = ui.calc_text_size(glyph)[0];
-        dl.add_text([x + ((h - w) * 0.5).round(), text_top(ui, y, h)], ink(colour), glyph);
-    }
-    nav_ring(ui);
-    if !tip.is_empty() {
-        tips::says(ui, tip);
-    }
-    clicked
+    crate::ui::kit::button::icon_button_sized(ui, glyph, id, tip, on, size)
 }
 
 /// A rail: a column of icon tabs down an edge of the window, whichever
@@ -2865,114 +2611,10 @@ pub const RAIL_INSET: f32 = 4.0;
 /// A rail's surface: the frame's chrome.
 pub const RAIL_BG: [f32; 4] = CHROME;
 
-/// A rail tab's box, [`RAIL_ICON`] square under `label`: nothing at rest,
-/// the hover and press fills, and the solid selection fill while it is the
-/// one shown. Whether it was clicked, its
-/// hover and press, and the box's corner.
-pub(crate) fn rail_face(ui: &Ui, label: &str, selected: bool) -> (bool, bool, bool, [f32; 2]) {
-    let size = RAIL_ICON;
-    let (clicked, hovered, held) = press_box(ui, label, [size, size]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected, hovered, held });
-    (clicked, hovered, held, [x, y])
-}
-
-/// One tab of a rail with a glyph of its own (`<glyph>###<id>` under
-/// `label`: the glyph drawn is all it shows): the glyph in its colour
-/// whether or not it is the one shown.
-pub(crate) fn rail_tab(ui: &Ui, label: &str, (glyph, colour): (&'static str, [f32; 4]), selected: bool) -> bool {
-    let (clicked, _, _, [x, y]) = rail_face(ui, label, selected);
-    {
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
-        let w = ui.calc_text_size(glyph)[0];
-        paint().add_text([x + ((RAIL_ICON - w) * 0.5).round(), text_top(ui, y, RAIL_ICON)], ink(colour), glyph);
-    }
-    nav_ring(ui);
-    clicked
-}
-
-/// The key cap of [`search_button`]: the command glyph and the key.
-const SEARCH_KEY: &str = "\u{e09a}K";
-
-/// The parts of [`search_button`]: its width and the key cap's width.
-fn search_button_parts(ui: &Ui) -> (f32, f32) {
-    let glyph = {
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
-        ui.calc_text_size(icon::SEARCH)[0]
-    };
-    let cap = {
-        let _icon = icon_size(ui, CAPTION_SIZE);
-        ui.calc_text_size(SEARCH_KEY)[0]
-    } + 2.0 * TIGHT;
-    (GAP + glyph + TIGHT + cap + TIGHT, cap)
-}
-
-/// The command launcher expands to name the searchable content when
-/// the window has room. The compact form retains the same hit target.
-pub fn search_button(ui: &Ui, id: &str, tip: &str, width: f32) -> bool {
-    let (minimum, cap) = search_button_parts(ui);
-    let w = width.max(minimum);
-    let wide = w >= minimum + ui.calc_text_size("Search")[0] + 12.0;
-    let h = control_h();
-    let (clicked, hovered, held) = press_box(ui, &format!("{}##{id}", icon::SEARCH), [w, h]);
-    let colour = eased_ink(DIM, TEXT, hovered, held);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], if wide { Face::Well } else { Face::Bare }, Press { selected: false, hovered, held });
-    let glyph_w = {
-        let _icon = icon_size(ui, ICON_BUTTON_SIZE);
-        dl.add_text([x + 8.0, text_top(ui, y, h)], ink(colour), icon::SEARCH);
-        ui.calc_text_size(icon::SEARCH)[0]
-    };
-    let cx = x + w - cap - 4.0;
-    if wide {
-        let start = x + 8.0 + glyph_w + TIGHT;
-        let hint = [SEARCH_SCOPE, "Search ick", "Search"]
-            .into_iter()
-            .find(|text| ui.calc_text_size(text)[0] <= cx - start - TIGHT)
-            .unwrap_or("");
-        dl.add_text([start, text_top(ui, y, h)], ink(colour), hint);
-    }
-    let top = y + ((h - BADGE_H) * 0.5).round();
-    {
-        let _icon = icon_size(ui, CAPTION_SIZE);
-        dl.add_text([cx + TIGHT, top + ((BADGE_H - ui.text_line_height()) * 0.5).round()], ink(colour), SEARCH_KEY);
-    }
-    nav_ring(ui);
-    if !tip.is_empty() {
-        tips::says(ui, tip);
-    }
-    clicked
-}
-
 /// Caption-size text in [`DIM`] on the current line.
 pub fn caption_label(ui: &Ui, text: &str) {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
     ui.text_colored(DIM, text);
-}
-
-/// An icon button, `control_h` square, whose glyph is one chevron pointing `dir`
-/// (the pager's steps).
-pub fn chevron_button(ui: &Ui, id: &str, tip: &str, dir: Chevron) -> bool {
-    bare_square(ui, id, tip, control_h(), |dl, c, colour| chevron_on(dl, c, dir, 6.0, colour))
-}
-
-/// A bare square button `size` across under `##id`: the hover and press
-/// fills, the focus ring and `tip`; `mark` draws its glyph about the
-/// centre in the ink of its state. Whether it was clicked.
-fn bare_square(ui: &Ui, id: &str, tip: &str, size: f32, mark: impl FnOnce(&Paint, [f32; 2], [f32; 4])) -> bool {
-    let (clicked, hovered, held) = press_box(ui, &hidden(id), [size, size]);
-    let colour = eased_ink(DIM, TEXT, hovered, held);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: false, hovered, held });
-    mark(&dl, [x + size * 0.5, y + size * 0.5], colour);
-    nav_ring(ui);
-    if !tip.is_empty() {
-        tips::says(ui, tip);
-    }
-    clicked
 }
 
 /// A group of view tabs, `does` saying what each one is for. Each segment
@@ -2992,94 +2634,10 @@ pub fn segmented(ui: &Ui, id: &str, items: &[&str], does: &[&str], on: &mut usiz
     }
 }
 
-/// A text button with no fill at rest (a named tool): the hover fill,
-/// and when `on` a neutral selected fill with a bright label.
-pub(crate) fn tool_label(ui: &Ui, label: &str, on: bool) -> bool {
-    let text = shown(label);
-    let pad = space().bar_control_pad;
-    let width = ui.calc_text_size(text)[0] + 2.0 * pad;
-    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    let colour = if on { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + control_h()], Face::Bare, Press { selected: on, hovered, held });
-    dl.add_text([x + pad, text_top(ui, y, control_h())], ink(colour), text);
-    nav_ring(ui);
-    clicked
-}
-
-/// An ordinary navigation tab or one segment of a view selector.
-pub(crate) fn nav_tab(ui: &Ui, label: &str, selected: bool) -> bool {
-    tab_button(ui, label, selected, false, None)
-}
-
 /// A tab at rest, and the 2 pt [`ACCENT`] edge along the top of the one
 /// shown.
 pub(crate) const TAB: [f32; 4] = CHROME;
 pub(crate) const TAB_EDGE: f32 = 2.0;
-
-/// A tab's face over the last item, and the ink its label takes. The one
-/// shown is the work surface under an accent edge, so it runs into the page
-/// it heads; the others are a flat grey that lightens under the pointer.
-pub(crate) fn tab_face(ui: &Ui, selected: bool, hovered: bool, held: bool) -> [f32; 4] {
-    let a = ui.item_rect_min();
-    let b = ui.item_rect_max();
-    let dl = paint();
-    if selected {
-        dl.add_rect(a, b, ink(CANVAS)).filled(true).build();
-        dl.add_rect(a, [b[0], a[1] + TAB_EDGE], ink(ACCENT)).filled(true).build();
-        return SELECT_INK;
-    }
-    let (h, p) = motion::item_states(hovered, held);
-    let fill = motion::blend(motion::blend(TAB, POPUP_HOVER, h), TAB, p);
-    dl.add_rect(a, b, ink(fill)).filled(true).build();
-    motion::blend(DIM, TEXT, h)
-}
-
-pub(crate) fn tab_button(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
-    tab_filled(ui, label, selected, document, glyph)
-}
-
-/// A tab's width for `text` and its glyph: what [`tab_button`] takes.
-pub(crate) fn tab_width(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> f32 {
-    tab_metrics(ui, text, glyph).0
-}
-
-fn tab_metrics(ui: &Ui, text: &str, glyph: Option<(&str, [f32; 4])>) -> (f32, f32) {
-    let glyph_width = glyph.map_or(0.0, |(shape, _)| ui.calc_text_size(shape)[0] + 4.0);
-    let width = ui.calc_text_size(text)[0] + glyph_width + 2.0 * space().bar_control_pad;
-    (width, glyph_width)
-}
-
-fn tab_filled(ui: &Ui, label: &str, selected: bool, document: bool, glyph: Option<(&str, [f32; 4])>) -> bool {
-    let text = shown(label);
-    let (width, glyph_width) = tab_metrics(ui, text, glyph);
-    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    let [x, y] = ui.item_rect_min();
-    let colour = tab_face(ui, selected, hovered, held);
-    let dl = paint();
-    // The selected tab's text is Medium, centred in the width the body
-    // face measured, so a tab keeps its place when it is picked.
-    let _medium = selected.then(|| MEDIUM_FONT.with(Cell::get)).flatten().map(|f| ui.push_font(f));
-    let mw = ui.calc_text_size(text)[0];
-    let tx = x + ((width - mw - glyph_width) * 0.5).round();
-    if let Some((shape, ink_colour)) = glyph {
-        dl.add_text([tx, text_top(ui, y, control_h())], ink(ink_colour), shape);
-    }
-    dl.add_text([tx + glyph_width, text_top(ui, y, control_h())], ink(colour), text);
-    if document && selected && keyboard_focus(ui) {
-        dl.add_rect([x + 1.5, y + 1.5], [x + width - 1.5, y + control_h() - 1.5], ink(TEXT)).rounding(CONTROL_R).build();
-    } else {
-        nav_ring(ui);
-    }
-    clicked
-}
-
-/// The gap between a document tab's glyph and its name: none for a glyph
-/// alone, so a strip of glyphs packs as tight as its padding.
-fn glyph_gap(text: &str) -> f32 {
-    if text.is_empty() { 0.0 } else { 4.0 }
-}
 
 /// `text` cut in the middle to fit `max` points of the current font, so
 /// both ends of a path stay (`objects\wea…\battle_rifle`). Whole when it
@@ -3146,62 +2704,6 @@ fn key_tail(text: &str) -> Option<usize> {
     text.rfind(['_', '.', '/', ':']).filter(|&i| i > 0)
 }
 
-/// The room a menu's chevron takes after its text: the gap and the mark.
-pub(crate) const MENU_MARK: f32 = 12.0;
-
-/// A menu: a ghost button, a dim label and the 14 pt arrow
-/// after it; pressed while `open`.
-pub(crate) fn menu_button(ui: &Ui, label: &str, open: bool) -> bool {
-    menu_button_with_dot(ui, label, open, None)
-}
-
-/// Menu geometry is shared by drawing, right alignment and overflow.
-pub(crate) fn menu_button_width(ui: &Ui, text: &str, has_dot: bool) -> f32 {
-    if text.is_empty() { return control_h(); }
-    let dot = if has_dot { MENU_MARK } else { 0.0 };
-    ui.calc_text_size(text)[0] + 2.0 * space().bar_control_pad + dot + 18.0
-}
-
-pub(crate) fn menu_button_height(ui: &Ui, text: &str) -> f32 {
-    control_h().max(ui.calc_text_size(text)[1])
-}
-
-thread_local! {
-    static MENU_TINT: Cell<Option<[f32; 4]>> = const { Cell::new(None) };
-}
-
-/// The next menu button drawn takes `colour` for its label and chevron in
-/// place of its resting ink: the package chip's amber while saves go to
-/// Unsorted and it holds changes.
-pub(crate) fn tint_next_menu(colour: [f32; 4]) {
-    MENU_TINT.with(|t| t.set(Some(colour)));
-}
-
-/// A session menu may prefix the label with a status dot. The popup,
-/// chevron and interaction states match every other toolbar menu.
-pub(crate) fn menu_button_with_dot(ui: &Ui, label: &str, open: bool, dot: Option<bool>) -> bool {
-    let text = shown(label).trim_end();
-    let width = menu_button_width(ui, text, dot.is_some());
-    let h = menu_button_height(ui, text);
-    let (clicked, hovered, held) = press_box(ui, label, [width, h]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + h], Face::Bare, Press { selected: false, hovered, held: held || open });
-    let pad = space().bar_control_pad;
-    let mut tx = x + pad;
-    if let Some(filled) = dot {
-        dl.add_circle([tx + 3.0, y + h * 0.5], 3.0, ink(DIM)).filled(filled).build();
-        tx += MENU_MARK;
-    }
-    let colour = MENU_TINT.with(Cell::take).unwrap_or_else(|| eased_ink(DIM, TEXT, hovered, held || open));
-    let ty = y + ((h - ui.calc_text_size(text)[1]) * 0.5).round();
-    dl.add_text([tx, ty], ink(colour), text);
-    let cx = if text.is_empty() { x + width * 0.5 } else { x + width - pad - 7.0 };
-    dropdown_arrow(ui, &dl, cx, y + h * 0.5);
-    nav_ring(ui);
-    clicked
-}
-
 /// Which way a [`chevron`] points.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Chevron {
@@ -3218,111 +2720,9 @@ pub fn chevron(dl: &DrawListMut<'_>, centre: [f32; 2], dir: Chevron, size: f32, 
     dl.add_polyline(chevron_points(centre, dir, size), ink(colour)).thickness(1.5).build();
 }
 
-pub use crate::ui::kit::disclosure::combo;
+pub use crate::ui::kit::field::combo;
 
-fn dropdown_arrow(ui: &Ui, dl: &Paint, cx: f32, cy: f32) {
-    use crate::ui::kit::icon::{Icon, draw_on};
-    draw_on(ui, dl, Icon::Down, [cx - 7.0, cy - 7.0], 14.0, 1.0);
-}
-
-/// What ends a [`field_button`]'s text.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trail {
-    None,
-    Chevron,
-    Ellipsis,
-}
-
-/// Left inset and space for the trailing chevron or ellipsis.
-pub(crate) const FIELD_TRAIL_SPACE: f32 = 32.0;
-
-/// A field's value as a button (an enum value, a reference): a combo's
-/// look, the text left, the `trail` at the right. `width` 0 or less fills
-/// the column.
-pub fn field_button(ui: &Ui, id: &str, text: &str, trail: Trail, width: f32) -> bool {
-    let w = if width > 0.0 { width } else { ui.content_region_avail()[0] }.max(control_h());
-    let label = format!("{text}###{}", id.trim_start_matches('#'));
-    let (clicked, hovered, held) = press_box(ui, &label, [w, control_h()]);
-    let [x, y] = ui.item_rect_min();
-    let room = match trail {
-        Trail::None => 16.0,
-        _ => FIELD_TRAIL_SPACE,
-    };
-    let shown_text = fit(ui, text, (w - room).max(0.0));
-    let dl = paint();
-    // Read-only values lose the trail. Tag data keeps the well and value ink.
-    let locked = read_only_now();
-    let trail = if locked { Trail::None } else { trail };
-    let form = current_density() == Density::Form;
-    if form {
-        let end = [x + w, y + control_h()];
-        let (fill, _) = form_well(hovered || held);
-        dl.add_rect([x, y], end, ink(fill)).filled(true).build();
-    } else if !locked {
-        paint_face(&dl, [x, y], [x + w, y + control_h()], Face::Field, Press { selected: false, hovered, held });
-    }
-    let faint = locked && !form;
-    let ty = text_top(ui, y, control_h());
-    #[cfg(feature = "native")]
-    if form && shown_text != text {
-        crate::probe::shown_last_item(&shown_text);
-    }
-    dl.add_text([x + 8.0, ty], ink(if faint { unset_ink() } else { TEXT }), &shown_text);
-    match trail {
-        Trail::None => {}
-        Trail::Chevron => {
-            dropdown_arrow(ui, &dl, x + w - 12.0, y + control_h() * 0.5);
-        }
-        Trail::Ellipsis => {
-            let ew = ui.calc_text_size(ELLIPSIS)[0];
-            dl.add_text([x + w - 8.0 - ew, ty], ink(DIM), ELLIPSIS);
-        }
-    }
-    nav_ring(ui);
-    clicked
-}
-
-/// A small bare button over a field's right end, `size` square, with three
-/// dots as its glyph (the More menu; the icon font has no ellipsis): dim,
-/// the hover and press fills. Whether it was clicked.
-pub fn inset_dots(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
-    bare_square(ui, id, tip, size, |dl, [cx, cy], colour| {
-        for dx in [-4.0, 0.0, 4.0] {
-            dl.add_circle([cx + dx, cy], 1.25, ink(colour)).filled(true).build();
-        }
-    })
-}
-
-/// A checkbox: a 14 pt box (the input well and a strong border; the accent
-/// with a white check when on), the label 8 pt after it, the whole of
-/// both the hit area, `control_h` high. `label` may carry a `##` id. Whether it
-/// changed `on`.
-pub fn checkbox(ui: &Ui, label: &str, on: &mut bool) -> bool {
-    let text = shown(label);
-    let width = checkbox_width(ui, label);
-    let (clicked, hovered, held) = press_box(ui, label, [width, control_h()]);
-    if clicked {
-        *on = !*on;
-    }
-    let [x, y] = ui.item_rect_min();
-    use crate::ui::kit::field::{Tick, tick_face};
-    let dl = paint();
-    let top = y + (control_h() - 14.0) * 0.5;
-    let left = if text.is_empty() { x + (width - 14.0) * 0.5 } else { x };
-    tick_face(&dl, [left, top], if *on { Tick::On } else { Tick::Off }, hovered || held, off_now().is_some());
-    if !text.is_empty() {
-        dl.add_text([x + 22.0, text_top(ui, y, control_h())], ink(TEXT), text);
-    }
-    nav_ring(ui);
-    clicked
-}
-
-/// The width a [`checkbox`] labelled `label` takes: the box, and its text
-/// 8 pt after it.
-pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
-    let text = shown(label);
-    if text.is_empty() { control_h() } else { 22.0 + ui.calc_text_size(text)[0] }
-}
+pub use crate::ui::kit::field::launcher::{Trail, field_button};
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 pub(crate) fn focus_ring(ui: &Ui) {
@@ -3362,7 +2762,7 @@ pub(crate) fn leave_panel() {
 }
 
 /// A dialog's Enter target: the focus stroke on the button Enter runs
-/// (`ui::controls::enter_pressed`), so the key's target is seen before it
+/// (`crate::ui::kit::popup_anchor::enter_pressed`), so the key's target is seen before it
 /// is pressed.
 pub(crate) fn enter_ring(ui: &Ui) {
     focus_ring(ui);
@@ -3638,46 +3038,7 @@ fn empty_block(
     pressed
 }
 
-/// A key-value row: the label dim in a column of 34 % of the width
-/// (84 to 124), the value wrapped in the rest.
-pub fn kv(ui: &Ui, label: &str, value: &str) {
-    kv_row(ui, None, label, value);
-}
-
-/// A [`kv`] row that is clicked as a whole (it takes the hover fill).
-pub fn kv_link(ui: &Ui, id: &str, label: &str, value: &str) -> bool {
-    kv_row(ui, Some(id), label, value)
-}
-
-fn kv_row(ui: &Ui, id: Option<&str>, label: &str, value: &str) -> bool {
-    let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0].max(1.0);
-    let col = (w * 0.34).clamp(84.0, 124.0).min(w * 0.5);
-    let lines = wrap_lines(ui, value, (w - col).max(20.0));
-    let line = ui.text_line_height();
-    let h = (lines.len().max(1) as f32 * line + 5.0).max(18.0);
-    let (clicked, hovered) = match id {
-        Some(id) => {
-            let (c, hv, _) = press_box(ui, &hidden(id), [w, h]);
-            tips::last(ui, &tips::Tip::new(value, "Opens it").note(label));
-            (c, hv)
-        }
-        None => {
-            ui.dummy([w, h]);
-            (false, false)
-        }
-    };
-    let dl = paint();
-    if hovered {
-        dl.add_rect([x - 4.0, y], [x + w, y + h], ink(HOVER)).rounding(CONTROL_R).filled(true).build();
-    }
-    let top = y + 2.5;
-    dl.add_text([x, top], ink(DIM), fit(ui, label, col - 8.0));
-    for (i, l) in lines.iter().enumerate() {
-        dl.add_text([x + col, top + i as f32 * line], ink(TEXT), l);
-    }
-    clicked
-}
+pub use crate::ui::kit::row::facts::{kv, kv_link};
 
 /// Width of a complete key hint, excluding the gap to its neighbour.
 pub fn key_hint_width(ui: &Ui, key: &str, what: &str) -> f32 {
@@ -3705,53 +3066,6 @@ pub fn key_hint(ui: &Ui, key: &str, what: &str) {
     dl.add_text([x + kw + 4.0, text_top(ui, y, control_h())], ink(FAINT), what);
 }
 
-// ---- Rich menus (docs/apps/studio/design-standards.md, "Menus") ----
-
-/// A rich menu row's height with its explainer line, and without one.
-pub(crate) const MENU_ROW_H: f32 = 44.0;
-pub(crate) const MENU_ROW_H_BARE: f32 = 30.0;
-/// The inset of a rich row's icon and of its right edge.
-pub(crate) const MENU_PAD_X: f32 = GAP;
-/// The icon column: the glyph at [`MENU_ICON_SIZE`] and the gap after it.
-pub(crate) const MENU_ICON_COL: f32 = 28.0;
-pub(crate) const MENU_ICON_SIZE: f32 = 16.0;
-/// The room between a row's title and its shortcut or check.
-pub(crate) const MENU_GAP: f32 = 24.0;
-/// A setting row's switch.
-pub(crate) const MENU_SWITCH_W: f32 = 28.0;
-pub(crate) const MENU_SWITCH_H: f32 = 16.0;
-/// A switch's square thumb stands this far inside its track.
-pub(crate) const SWITCH_INSET: f32 = 3.0;
-/// The widest a rich menu grows, popup padding included.
-pub(crate) const MENU_MAX_W: f32 = 420.0;
-/// The narrowest rich menu row.
-pub(crate) const MENU_MIN_ROW_W: f32 = 240.0;
-
-/// What one rich menu row shows (`ui::controls::rich_rows`).
-pub(crate) struct MenuRowLook<'a> {
-    pub icon: &'a str,
-    pub title: &'a str,
-    /// One muted line under the title ("" for none).
-    pub explain: &'a str,
-    /// The key chord at the right ("" for none).
-    pub shortcut: &'a str,
-    /// The place or choice in effect: the selected fill and the accent rule.
-    pub current: bool,
-    /// A toggle that is on: the check at the right.
-    pub checked: bool,
-    /// The icon's ink (a type glyph's colour); dim at rest when None.
-    pub colour: Option<[f32; 4]>,
-    /// A setting's switch at the right, on or off.
-    pub switch: Option<bool>,
-    /// An option's value at the right, before a chevron ("" for none).
-    pub value: &'a str,
-    /// A destructive command (Delete, Close without saving): its title and
-    /// icon in the error ink.
-    pub danger: bool,
-    /// A row that opens a submenu: the chevron at its right.
-    pub submenu: bool,
-}
-
 /// The line height of the caption font.
 fn caption_line(ui: &Ui) -> f32 {
     let _font = CAPTION_FONT.with(Cell::get).map(|f| ui.push_font(f));
@@ -3764,133 +3078,10 @@ pub(crate) fn fit_caption(ui: &Ui, text: &str, max: f32) -> String {
     fit(ui, text, max)
 }
 
-/// The room a rich row's right side takes: its shortcut and its check,
-/// with the gap before them.
-pub(crate) fn menu_row_trail(ui: &Ui, shortcut: &str, checked: bool, switch: bool) -> f32 {
-    let mut w = 0.0;
-    if !shortcut.is_empty() {
-        w += ui.calc_text_size(key_glyphs(shortcut))[0];
-    }
-    if switch {
-        w += MENU_SWITCH_W + if shortcut.is_empty() { 0.0 } else { 8.0 };
-    }
-    if checked {
-        w += ui.calc_text_size(icon::CHECK)[0] + if shortcut.is_empty() { 0.0 } else { 8.0 };
-    }
-    if w > 0.0 { w + MENU_GAP } else { 0.0 }
-}
-
-/// A rich menu row `width` wide at the cursor: the icon, the title, the
-/// explainer under it, the shortcut and check at the right, the hover and
-/// selected fills. `label` is its ID (and what the probe reads). A
-/// disabled block fades all of it. Whether it was clicked, and whether
-/// the title or explainer was cut to fit.
-pub(crate) fn menu_row(ui: &Ui, label: &str, width: f32, row: &MenuRowLook<'_>) -> (bool, bool) {
-    let h = if row.explain.is_empty() { MENU_ROW_H_BARE } else { MENU_ROW_H };
-    let _flush = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([GAP, 0.0]));
-    let (clicked, hovered, held) = row_press_box(ui, label, [width, h]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + width, y + h], Face::Bare, Press { selected: row.current, hovered, held });
-    let sel = row.current;
-    {
-        let _icon = icon_size(ui, MENU_ICON_SIZE);
-        let top = y + ((h - MENU_ICON_SIZE) * 0.5).round();
-        let colour = if row.danger {
-            ERROR
-        } else {
-            row.colour.unwrap_or(if row.current { TEXT } else { eased_ink(DIM, TEXT, hovered, held) })
-        };
-        dl.add_text([x + MENU_PAD_X, top], ink(on_select(sel, colour)), row.icon);
-    }
-    let left = x + MENU_PAD_X + MENU_ICON_COL;
-    let trail = if row.submenu {
-        MENU_GAP + 10.0
-    } else if row.value.is_empty() {
-        menu_row_trail(ui, row.shortcut, row.checked, row.switch.is_some())
-    } else {
-        ui.calc_text_size(row.value)[0] + 18.0 + MENU_GAP
-    };
-    let room = (x + width - MENU_PAD_X - left).max(0.0);
-    let line = ui.text_line_height();
-    let cap = caption_line(ui);
-    let title_y = if row.explain.is_empty() {
-        text_top(ui, y, h)
-    } else {
-        y + ((h - line - TIGHT - cap) * 0.5).round()
-    };
-    let title = fit(ui, row.title, (room - trail).max(0.0));
-    dl.add_text([left, title_y], ink(on_select(sel, if row.danger { ERROR } else { TEXT })), &title);
-    let mut cut = title != row.title;
-    if !row.explain.is_empty() {
-        let explain = fit_caption(ui, row.explain, room);
-        cut |= explain != row.explain;
-        // A row that is off says why in place of its explainer: the fade
-        // stays on the command, the reason keeps readable ink.
-        let why = if style_alpha() < 1.0 { on_select(sel, FAINT) } else { ink(on_select(sel, DIM)) };
-        caption_text(ui, &dl, [left, title_y + line + TIGHT], why, &explain);
-    }
-    let mut right = x + width - MENU_PAD_X;
-    if row.checked {
-        let w = ui.calc_text_size(icon::CHECK)[0];
-        right -= w;
-        dl.add_text([right, title_y], ink(on_select(sel, ACCENT)), icon::CHECK);
-        right -= 8.0;
-    }
-    if let Some(on) = row.switch {
-        right -= MENU_SWITCH_W;
-        let top = y + ((h - MENU_SWITCH_H) * 0.5).round();
-        let (a, b) = ([right, top], [right + MENU_SWITCH_W, top + MENU_SWITCH_H]);
-        // The knob slides across and the track fills over ANIM_SWITCH.
-        let t = motion::slide_ui(ui, motion::salted(ui.item_id().raw(), 3), if on { 1.0 } else { 0.0 }, ANIM_SWITCH);
-        dl.add_rect(a, b, ink(motion::blend(INPUT, if sel { SELECT_PRESS } else { SELECT }, t))).filled(true).build();
-        let edge = motion::blend(eased_ink(BOX_HOVER, DIM, hovered, held), SELECT_INK, if sel { 1.0 } else { 0.0 });
-        dl.add_rect([a[0] + 0.5, a[1] + 0.5], [b[0] - 0.5, b[1] - 0.5], ink(edge)).build();
-        let knob = a[0] + SWITCH_INSET + (MENU_SWITCH_W - MENU_SWITCH_H) * t;
-        let size = MENU_SWITCH_H - 2.0 * SWITCH_INSET;
-        dl.add_rect([knob, a[1] + SWITCH_INSET], [knob + size, a[1] + SWITCH_INSET + size], ink(motion::blend(DIM, TEXT, t))).filled(true).build();
-        right -= 8.0;
-    }
-    if row.submenu {
-        chevron_on(&dl, [right - 4.0, title_y + line * 0.5], Chevron::Right, 8.0, on_select(sel, DIM));
-    } else if !row.value.is_empty() {
-        let w = ui.calc_text_size(row.value)[0];
-        chevron_on(&dl, [right - 5.0, text_top(ui, y, h) + line * 0.5], Chevron::Down, 8.0, on_select(sel, DIM));
-        dl.add_text([right - 18.0 - w, text_top(ui, y, h)], ink(on_select(sel, TEXT)), row.value);
-    } else if !row.shortcut.is_empty() {
-        // The chord in the text size and dim ink, as the bar's ⌘K reads:
-        // the key glyphs are too small to read in the caption font.
-        let keys = key_glyphs(row.shortcut);
-        let w = ui.calc_text_size(&keys)[0];
-        dl.add_text([right - w, title_y], ink(on_select(sel, DIM)), &keys);
-    }
-    nav_ring(ui);
-    (clicked, cut)
-}
-
-/// A rich menu's group label: small caps in the caption font, faint, with
-/// room above it unless it opens the menu.
-pub(crate) fn menu_group(ui: &Ui, label: &str, width: f32) {
-    let first = ui.cursor_pos()[1] <= ui.clone_style().window_padding()[1] + 1.0;
-    let above = if first { TIGHT } else { GAP };
-    let cap = caption_line(ui);
-    let [x, y] = ui.cursor_screen_pos();
-    ui.dummy([width, above + cap + 4.0]);
-    caption_text(ui, &paint(), [x + MENU_PAD_X, y + above], ink(FAINT), &label.to_uppercase());
-}
-
-/// A rich menu's separator: a 1 pt rule with room on each side.
-pub(crate) fn menu_rule(ui: &Ui, width: f32) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.dummy([width, 9.0]);
-    let mid = y + 4.5;
-    paint().add_line([x + MENU_PAD_X, mid], [x + width - MENU_PAD_X, mid], ink(RULE)).build();
-}
-
 /// A level card of the Open level picker (`ui::chain_row`): its width,
 /// its thumbnail's height and the room between cards.
-pub(crate) const MAP_CARD_W: f32 = 168.0;
-pub(crate) const MAP_CARD_THUMB_H: f32 = 84.0;
+pub(crate) const MAP_CARD_W: f32 = crate::ui::kit::tokens::size::LEVEL_CARD;
+pub(crate) const MAP_CARD_THUMB_H: f32 = crate::ui::kit::tokens::size::LEVEL_PICTURE;
 pub(crate) const MAP_CARD_GAP: f32 = EDGE;
 
 /// A preview's skeleton over `a`..`b`: the input well with the kind's
@@ -3952,96 +3143,16 @@ pub(crate) fn level_tint(campaign: bool, multiplayer: bool) -> [f32; 4] {
     }
 }
 
-/// A level card's height.
-pub(crate) fn map_card_h(ui: &Ui) -> f32 {
-    MAP_CARD_THUMB_H + 2.0 * GAP + ui.text_line_height() + TIGHT + caption_line(ui)
-}
-
-/// What a level card shows: its picture (a texture and the UVs that crop
-/// it to the thumbnail), else a level's poster (`poster`, the one
-/// placeholder of a level with no picture, `welcome::poster`), else a
-/// tinted glyph; its name, the small line and whether it is the level open.
-pub(crate) struct MapCardLook<'a> {
-    pub picture: Option<(dear_imgui_rs::TextureId, [f32; 2], [f32; 2])>,
-    /// The placeholder's tone when the card is a level's (`welcome::poster_of`);
-    /// `None` draws the glyph on a plain well (a tag, a source to import).
-    pub poster: Option<welcome::Poster>,
-    pub glyph: (&'a str, [f32; 4]),
-    pub title: &'a str,
-    pub line: &'a str,
-    pub current: bool,
-}
-
-/// A level card at the cursor. `label` is its ID (and what the probe
-/// reads). Whether it was clicked.
-pub(crate) fn map_card(ui: &Ui, label: &str, card: &MapCardLook<'_>) -> bool {
-    let (w, h) = (MAP_CARD_W, map_card_h(ui));
-    let (clicked, hovered, held) = press_box(ui, label, [w, h]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_card_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: card.current, hovered, held });
-    let (a, b) = ([x + 4.0, y + 4.0], [x + w - 4.0, y + MAP_CARD_THUMB_H]);
-    // A thumbnail that arrives while the card is on screen fades in over
-    // its glyph, in the same rectangle.
-    let alpha = preview_alpha(ui, motion::salted(ui.item_id().raw(), 4), card.picture.is_some());
-    if card.picture.is_none() || alpha < 1.0 {
-        match card.poster {
-            Some(p) => welcome::poster(ui, &dl, a, b, p, card.glyph.0, CONTAINER_R),
-            None => preview_skeleton(ui, &dl, a, b, card.glyph, false),
-        }
-    }
-    if let Some((texture, uv0, uv1)) = card.picture {
-        let tint = ink(faded(IMAGE, alpha));
-        let radius = CONTAINER_R;
-        if radius > 0.0 {
-            ui.get_window_draw_list().add_image_rounded(texture, a, b, uv0, uv1, tint, radius, dear_imgui_rs::DrawFlags::ROUND_ALL);
-        } else {
-            ui.get_window_draw_list().add_image(texture, a, b, uv0, uv1, tint);
-        }
-    }
-    let left = x + EDGE;
-    let room = w - 2.0 * EDGE;
-    let top = y + MAP_CARD_THUMB_H + GAP;
-    dl.add_text([left, top], ink(TEXT), fit(ui, card.title, room));
-    caption_text(ui, &dl, [left, top + ui.text_line_height() + TIGHT], ink(on_select(card.current, DIM)), &fit_caption(ui, card.line, room));
-    card_nav_ring(ui);
-    clicked
-}
+pub(crate) use crate::ui::kit::card::level::{MapCardLook, map_card};
 
 // ---- Level cards (docs/apps/studio/design-interaction.md, "Level cards") ----
 
 pub mod welcome;
 
-/// An icon tile of a tile menu (`ui::controls::rich_tiles`): its size.
-pub(crate) const MENU_TILE_W: f32 = 104.0;
 /// Section accents in the app bar. Selection and error colours keep their own roles.
 pub(crate) const RIBBON_INKS: [[f32; 4]; 4] = [
     ACCENT, rgb(130, 208, 199), rgb(195, 173, 235), rgb(228, 191, 153),
 ];
-pub(crate) const MENU_TILE_H: f32 = 76.0;
-pub(crate) const MENU_TILE_GAP: f32 = GAP;
-
-/// An icon tile at the cursor: a large glyph in its ink over the title,
-/// the selected fill when `current`. `label` is its
-/// ID. Whether it was clicked, and whether the title was cut to fit.
-pub(crate) fn menu_tile(ui: &Ui, label: &str, glyph: (&str, [f32; 4]), title: &str, current: bool) -> (bool, bool) {
-    let (w, h) = (MENU_TILE_W, MENU_TILE_H);
-    let (clicked, hovered, held) = press_box(ui, label, [w, h]);
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + w, y + h], Face::Well, Press { selected: current, hovered, held });
-    {
-        let _icon = icon_size(ui, 24.0);
-        let size = ui.calc_text_size(glyph.0);
-        dl.add_text([(x + (w - size[0]) * 0.5).round(), y + 12.0], ink(on_select(current, glyph.1)), glyph.0);
-    }
-    let shown = fit(ui, title, w - 12.0);
-    let tw = ui.calc_text_size(&shown)[0];
-    dl.add_text([(x + (w - tw) * 0.5).round(), y + h - 12.0 - ui.text_line_height()], ink(TEXT), &shown);
-    nav_ring(ui);
-    (clicked, shown != title)
-}
-
 /// A title: SemiBold 16.
 pub fn title(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.title);
@@ -4722,7 +3833,6 @@ mod tests {
             (true, true, PRESS, PRIMARY_PRESS),
         ] {
             assert_eq!(control_fill(false, hovered, held), normal);
-            assert_eq!(button_ink(ButtonKind::Primary, hovered, held), PRIMARY_INK);
             assert_eq!(control_fill(true, hovered, held), selected);
         }
     }
@@ -4783,7 +3893,6 @@ mod tests {
     #[test]
     fn every_rail_is_one_rail() {
         assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 36.0, 4.0));
-        assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");
         assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
     }
 
@@ -4853,11 +3962,9 @@ mod tests {
                 {
                     let _popup = popup_style(ui);
                 }
-                crate::ui::controls::ghost(ui, "New window", "t-ghost-control");
-                crate::ui::controls::strip_rule(ui);
-                crate::ui::controls::tab(ui, "ascension", "t-crumb-a", false);
-                crate::ui::controls::crumb_separator(ui);
-                crate::ui::controls::tab(ui, "battle_rifle", "t-crumb-b", true);
+                crate::ui::kit::button::ghost(ui, "New window", "t-ghost-control");
+                crate::ui::kit::bar::strip_rule(ui);
+                crate::ui::kit::form::crumb_row(ui, "t-crumb", &[("ascension", TEXT), ("battle_rifle", TEXT)], None, 240.0);
                 empty_state_action(ui, icon::FILE, "No tag open", "Pick a tag in the Library to open it here.", "Open a tag");
                 {
                     let _dense = density(ui, Density::Compact);
@@ -5174,7 +4281,7 @@ pub mod geo {
     pub const BADGE_INK: [f32; 4] = [0.08, 0.08, 0.1, 1.0];
 }
 
-/// The light on a ball that shows a direction (`ui::controls::direction_ball`).
+/// The light on a ball that shows a direction (`crate::ui::kit::adjust::direction_ball`).
 pub mod sky {
     pub const SUN: [f32; 4] = [1.0, 0.86, 0.42, 1.0];
     /// The ball's lit and shaded sides.
@@ -5426,7 +4533,7 @@ mod off_tests {
                     let enabled = last_arg(&joined[at + head.len()..]);
                     if enabled != "true" {
                         let n = joined[..at].matches('\n').count() + 1;
-                        bare.push(format!("{rel}:{n}: a menu item off by `{enabled}` with no reason: use theme::menu_item"));
+                        bare.push(format!("{rel}:{n}: a menu item off by `{enabled}` with no reason: use crate::ui::kit::menu::rich::menu_item"));
                     }
                 }
             }

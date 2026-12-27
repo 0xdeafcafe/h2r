@@ -113,7 +113,7 @@ fn rows(ui: &dear_imgui_rs::Ui, n: usize) {
             theme::tree_row(ui, &format!("##flicker-tree-{i}"), theme::TreeRow { label: "a row", ..theme::TreeRow::default() });
         }
         for i in 0..n {
-            let look = theme::MenuRowLook {
+            let look = crate::ui::kit::menu::rich::MenuRowLook {
                 icon: "",
                 title: "A command",
                 explain: "",
@@ -126,10 +126,10 @@ fn rows(ui: &dear_imgui_rs::Ui, n: usize) {
                 danger: false,
                 submenu: false,
             };
-            theme::menu_row(ui, &format!("A command###flicker-menu-{i}"), 300.0, &look);
+            crate::ui::kit::menu::rich::menu_row(ui, &format!("A command###flicker-menu-{i}"), 300.0, &look);
         }
         for i in 0..n {
-            crate::ui::controls::drawer::Row::new(&format!("A drawer row###flicker-drawer-{i}"), "A drawer row").draw(ui);
+            crate::ui::kit::drawer::Row::new(&format!("A drawer row###flicker-drawer-{i}"), "A drawer row").draw(ui);
         }
     });
 }

@@ -1,5 +1,4 @@
 //! Click a palette row, then a surface in the editor or the paired Forge game.
-use crate::ui::controls;
 use crate::ui::kit::tips;
 use dear_imgui_rs::{Key, ListClipper, Ui};
 use forge_doc::TagKey;
@@ -131,7 +130,7 @@ impl Palette {
                 "Place {} on a surface",
                 row["label"].as_str().unwrap_or("item")
             );
-            ui.text(controls::fit_text(ui, &line, width));
+            ui.text(crate::ui::kit::overlay::fit_text(ui, &line, width));
             ui.text_disabled(host_shell::words::say("Cmd-click to repeat · Esc to cancel"));
             if !ui.is_popup_open(save) && ui.is_key_pressed(Key::Escape) {
                 app.forge_variants.armed = None
@@ -147,11 +146,11 @@ impl Palette {
             &mut self.query,
             width,
         );
-        controls::action_group(ui, |group| {
+        crate::ui::kit::bar::action_group(ui, |group| {
             for (key, label) in std::iter::once(("", "All")).chain(categories()) {
-                let w = controls::filter_chip_width(ui, None, label);
+                let w = crate::ui::kit::button::filter_chip_width(ui, None, label);
                 if group.item(w, |ui| {
-                    tips::told(ui, controls::filter_chip(ui, None, label, &format!("forge-palette-{label}"), self.category == key), "Shows the palette's pieces of this kind only")
+                    tips::told(ui, crate::ui::kit::button::filter_chip(ui, None, label, &format!("forge-palette-{label}"), self.category == key), "Shows the palette's pieces of this kind only")
                 }) {
                     self.category = key.into();
                     changed = true;
@@ -186,7 +185,7 @@ impl Palette {
         let problems: Vec<&str> =
             library.problems.as_array().into_iter().flatten().filter_map(serde_json::Value::as_str).collect();
         if !problems.is_empty() {
-            controls::note(ui, problem_summary(&problems), Some(theme::WARN));
+            crate::ui::kit::words::note(ui, problem_summary(&problems), Some(theme::WARN));
             if theme::fold(ui, "Details###forge-palette-problems", false) {
                 for problem in &problems {
                     ui.text_wrapped(problem);
@@ -213,7 +212,7 @@ impl Palette {
                 let picked = {
                     // Keep the full accessible label while painting it beside the thumbnail.
                     let _text = ui.push_style_color(dear_imgui_rs::StyleColor::Text, [0.; 4]);
-                    controls::ListRow::new(&id, selected).height(row_height).draw(ui)
+                    crate::ui::kit::row::ListRow::new(&id, selected).height(row_height).draw(ui)
                 };
                 if picked {
                     app.forge_variants.armed = Some((asset.clone(), row.clone()));
@@ -228,7 +227,7 @@ impl Palette {
                         draw.add_image_rounded(texture, [x, top], [x + THUMB, top + THUMB], [0.; 2], [1.; 2], theme::IMAGE, theme::CONTAINER_R, dear_imgui_rs::DrawFlags::ROUND_ALL);
                     }
                     let ty = y + ((row_height - ui.text_line_height()) * 0.5).round();
-                    draw.add_text([left, ty], if blocked { theme::FAINT } else { theme::TEXT }, controls::fit_text(ui, name, width));
+                    draw.add_text([left, ty], if blocked { theme::FAINT } else { theme::TEXT }, crate::ui::kit::overlay::fit_text(ui, name, width));
                 }
                 if !ui.is_item_hovered_with_flags(dear_imgui_rs::ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
                     continue;
@@ -240,10 +239,10 @@ impl Palette {
                 }
             }
         });
-        if tips::told(ui, controls::ghost(ui, "Refresh palette", "forge-palette-refresh"), "Reads the pieces and the saved prefabs again") {
+        if tips::told(ui, crate::ui::kit::button::ghost(ui, "Refresh palette", "forge-palette-refresh"), "Reads the pieces and the saved prefabs again") {
             self.library = None;
         }
-        if controls::ghost(ui, "Save selection as prefab", "forge-prefab-save") {
+        if crate::ui::kit::button::ghost(ui, "Save selection as prefab", "forge-prefab-save") {
             self.prefab_name.clear();
             self.error = None;
             ui.open_popup(save);
@@ -256,9 +255,9 @@ impl Palette {
             if let Some(e) = &self.error {
                 crate::ui::states::failed(ui, "The prefab was not saved", e)
             }
-            let cancel = tips::told(ui, controls::ghost(ui, "Cancel", "forge-prefab-cancel"), "Closes this without saving a prefab") || ui.is_key_pressed(Key::Escape);
+            let cancel = tips::told(ui, crate::ui::kit::button::ghost(ui, "Cancel", "forge-prefab-cancel"), "Closes this without saving a prefab") || ui.is_key_pressed(Key::Escape);
             ui.same_line();
-            let save = tips::told(ui, controls::primary_action_off(ui, "Save", "forge-prefab-ok", None), "Saves the picked pieces as one prefab to place again");
+            let save = tips::told(ui, crate::ui::kit::button::primary_action_off(ui, "Save", "forge-prefab-ok", None), "Saves the picked pieces as one prefab to place again");
             if cancel {
                 ui.close_current_popup();
             } else if save {
