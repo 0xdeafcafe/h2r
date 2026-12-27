@@ -57,6 +57,7 @@ pub fn of_kind(kind: Kind) -> Option<(Fate, &'static str)> {
         Kind::Hud => (LeftOut, "the original draws the HUD on its disc"),
         Kind::Primitives => (LeftOut, "it is drawn by this build only"),
         Kind::Settings => (LeftOut, "a settings page is this build's"),
+        Kind::Links => (LeftOut, "the buttons of the menus on its disc go where they always went"),
         Kind::Sandbox => (LeftOut, "the original plays with Halo 2's own weapons, vehicles and players"),
         Kind::Card => (LeftOut, "the original has no picture of a map it did not come with"),
         Kind::VrGrip | Kind::VrTuning => (LeftOut, "the original is not played in VR"),
