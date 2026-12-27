@@ -12,6 +12,7 @@ use serde_json::{Value, json};
 use super::shared::{Missed, NO_TABLES, Of, Read, Shared};
 use super::{Shot, Stood, picture_texture};
 use crate::app::App;
+use crate::app::picture_lacks;
 use crate::app::tag_browse::ShownMap;
 
 /// How long the objects' pipelines may take, a frame every [`WARM_STEP`]:
@@ -44,7 +45,7 @@ pub(crate) struct Still {
     pub size: [u32; 2],
     /// The light it stands in, by name; none by its base maps alone.
     pub light: Option<String>,
-    /// What of the objects it lacks, each named.
+    /// What of the objects it lacks, each named in full.
     pub left_out: Vec<String>,
     /// The time on the clock of what moves in it, and how long the slowest of
     /// that takes to come round; none when nothing in it moves.
@@ -144,7 +145,7 @@ impl App {
             rgba,
             size: taken.size,
             light: (!shot.flat).then_some(light.name),
-            left_out: taken.left_out,
+            left_out: picture_lacks::texts(&taken.left_out),
             seconds: shot.seconds.unwrap_or(0.0),
             swing: lock(&whole).swing(stood),
         })

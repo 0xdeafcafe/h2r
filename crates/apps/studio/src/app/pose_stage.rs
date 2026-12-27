@@ -40,7 +40,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, MapReader, NativeMap, ObjectLight};
+use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, LeftOut, MapReader, NativeMap, ObjectLight};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::TagId;
 use native_render::{HostedFrame, RenderOptions, Renderer};
@@ -49,6 +49,7 @@ use scenario_edit::render::lock;
 
 use super::App;
 use super::anim::PoseModel;
+use super::picture_lacks::{Lack, What};
 use super::pose::{Character, RigBench};
 use super::pose_backdrop_gpu::{self as backdrop, Behind, Scene, stage_view};
 use super::pose_background::{self as bg, Background, Kind};
@@ -84,7 +85,7 @@ pub enum Shown {
     #[default]
     None,
     /// The game's renderer, and the parts not as in the game, each named.
-    Game(Vec<String>),
+    Game(Vec<Lack>),
     /// The preview while the game's renderer loads the character or
     /// compiles its pipelines.
     Loading,
@@ -126,7 +127,7 @@ pub(crate) struct CharacterLayer {
     nodes: Vec<frame_scene::NodeMatrix>,
     /// The last frame's outcome.
     error: Option<String>,
-    left_out: Vec<String>,
+    left_out: Vec<LeftOut>,
     warming: bool,
     /// The last frame's layer-3 and layer-15 parts, and whether each made
     /// a stage.
@@ -258,7 +259,7 @@ pub(crate) struct Drew {
     /// A pipeline is still compiling: a later frame draws more.
     pub warming: bool,
     /// What of the character is not as in the game, each named.
-    pub gaps: Vec<String>,
+    pub gaps: Vec<Lack>,
     /// The layer-3 (opaque) and layer-15 (sorted) parts the frame planned.
     pub opaque: usize,
     pub sorted: usize,
@@ -702,10 +703,10 @@ impl GameStage {
             return Err(format!("the game's object stage: {why}"));
         }
         if l.parts == 0 && l.sorted == 0 {
-            let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), Clone::clone);
+            let first = l.left_out.first().map_or("no part of it has a layer-3 or layer-15 program".to_owned(), LeftOut::to_string);
             return Err(format!("nothing of the character draws: {first}"));
         }
-        Ok(Drew { any: l.drew, warming: l.warming || sky_warming, gaps: l.left_out.iter().cloned().chain(sky_gaps).collect(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report, covered: 0 })
+        Ok(Drew { any: l.drew, warming: l.warming || sky_warming, gaps: l.left_out.iter().cloned().map(Lack::from).chain(sky_gaps.into_iter().map(|why| Lack::new(What::Behind, why))).collect(), opaque: l.parts, sorted: l.sorted, first: l.first, sections: l.sections.clone(), overlay: l.overlay, colours: l.objects.change_colours(l.definition), frames: 1, report, covered: 0 })
     }
 
     /// The last frame's colour (`Rgba8Unorm`, gamma space) and its size.
@@ -746,7 +747,7 @@ impl GameStage {
         }
         drew.frames = frames;
         if drew.warming {
-            drew.gaps.push("a pipeline was still compiling when the picture was taken".to_owned());
+            drew.gaps.push(Lack::new(What::Late, "a pipeline was still compiling when the picture was taken"));
         }
         // The character is counted over its clear: the frame holds no
         // background (a sky is a frame of its own).
@@ -909,7 +910,7 @@ impl GameStage {
         let (issued, first, sections, refused, rest_nodes) = {
             let l = lock(layer);
             // The layer-1 passes the planner refused (`plan_items`' notes).
-            let refused: Vec<&String> = l.left_out.iter().filter(|g| g.contains("(layer 1)")).collect();
+            let refused: Vec<&LeftOut> = l.left_out.iter().filter(|g| g.text.contains("(layer 1)")).collect();
             let refused = match refused.first() {
                 Some(why) => format!("{} refused, the first: {why}", refused.len()),
                 None => "none refused".to_owned(),

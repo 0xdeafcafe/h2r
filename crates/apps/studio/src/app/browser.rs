@@ -171,6 +171,7 @@ pub mod path_tool;
 pub mod patch_store;
 pub mod picture_copies;
 pub mod picture_files;
+pub mod picture_lacks;
 pub mod picture_levels;
 pub(crate) mod picture_material;
 mod picture_press;
@@ -552,6 +553,9 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The picture that is painted.
     pub(crate) pixels: pixels::Pixels,
+    pub(crate) picture_material: picture_material::PictureMaterial,
+    /// The clips that are open, and what the Clip page shows of them.
+    pub(crate) anim: anim::Anim,
     /// What is changed of the open map's bitmaps.
     pub(crate) textures: textures::Textures,
     /// What a painted picture is shown on.
@@ -669,6 +673,8 @@ impl App {
             effect_clip: None,
             effect_made: None,
             pixels: Default::default(),
+            picture_material: Default::default(),
+            anim: Default::default(),
             textures: Default::default(),
             bitmap_preview: Default::default(),
             source_assets: Vec::new(),

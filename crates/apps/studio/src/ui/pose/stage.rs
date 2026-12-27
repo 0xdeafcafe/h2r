@@ -83,6 +83,14 @@ impl PoseUi {
         };
         if app.pose.shown != self.notice {
             app.pose.shown = self.notice.clone();
+            app.pose.lacks = match &self.notice {
+                Notice::Game(gaps) => app.tell_lacks(c.object, gaps),
+                Notice::Preview(why) => {
+                    app.log_refused(why);
+                    Vec::new()
+                }
+                Notice::Loading | Notice::None => Vec::new(),
+            };
         }
         Ok((id.texture_id(), camera))
     }

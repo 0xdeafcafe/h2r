@@ -222,6 +222,8 @@ pub struct PoseStudio {
     /// What drew the stage's picture last, as its renderer's chip says
     /// (`app::pose_stage`).
     pub shown: super::pose_stage::Shown,
+    /// What that picture lacks, in words (`app::picture_lacks`).
+    pub lacks: Vec<String>,
     /// What the game's renderer answers the character's emblem names with
     /// (`HostObjects::set_emblem`): the executable's, read with its tables
     /// (`App::install_retail_tables`).

@@ -488,7 +488,7 @@ fn until_game(h: &mut Headless, app: &mut App, what: &str) -> Vec<String> {
     use crate::app::pose_stage::Shown;
     for _ in 0..9000 {
         if let Shown::Game(gaps) = &app.pose.shown {
-            return gaps.clone();
+            return crate::app::picture_lacks::texts(gaps);
         }
         if let Shown::Preview(why) = &app.pose.shown {
             panic!("{what}: the stage fell back to the preview: {why}");

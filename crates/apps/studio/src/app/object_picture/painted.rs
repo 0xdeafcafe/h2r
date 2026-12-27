@@ -26,6 +26,7 @@ use scenario_edit::render::lock;
 
 use super::shared::Whole;
 use crate::app::App;
+use crate::app::picture_lacks::{Lack, What};
 
 /// A painted bitmap: its pixels by numbers that change with them, and how
 /// many images it has.
@@ -54,8 +55,9 @@ pub(super) struct Painted {
 
 impl Painted {
     /// What a picture says it lacks of it.
-    pub fn left_out(&self) -> impl Iterator<Item = String> + '_ {
-        self.refused.values().cloned()
+    pub fn left_out(&self) -> impl Iterator<Item = Lack> + '_ {
+        let of = |tag: u32| (tag != u32::MAX).then_some(TagId(tag));
+        self.refused.iter().map(move |(&tag, why)| Lack::new(What::Paint(of(tag)), why.as_str()))
     }
 
     /// Whether as long went by since the last write as it took, so painting

@@ -230,6 +230,7 @@ pub mod graph_picture;
 pub(crate) mod flat_picture;
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
+pub mod picture_lacks;
 pub(crate) mod object_clock;
 pub(crate) mod object_lights;
 pub(crate) mod art_reads;

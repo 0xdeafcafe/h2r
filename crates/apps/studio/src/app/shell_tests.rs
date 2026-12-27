@@ -630,8 +630,8 @@ fn every_undo_button_runs_undo_doc() {
     const HERE: [&str; 4] = ["button(", "ghost(", "action_off(", ".draw("];
     const LATER: [&str; 4] = ["Tool::new(", "Button::new(", "ToolItem::new(", "HeadAction {"];
     /// Histories of their own, no document's: a hand's grip and its
-    /// contacts.
-    const OWN: [&str; 2] = ["\"Undo##grip\"", "\"vr-grip-undo\""];
+    /// contacts, and the converted levels deleted last.
+    const OWN: [&str; 3] = ["\"Undo##grip\"", "\"vr-grip-undo\"", "\"games-undo-delete\""];
     /// The Undo or Redo a line has for a button's words: `Undo`, `Redo##ct`,
     /// `Undo compile`. A sentence about Undo is none.
     fn word(line: &str) -> Option<&str> {

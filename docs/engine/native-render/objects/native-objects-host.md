@@ -102,7 +102,9 @@ after its animation, and its casters take the same nodes.
 A pose that is not one matrix per node draws at rest, named. A part with
 no layer-3 program is left out and named
 (`Placed::left_out`). So are the sorted layer's parts, unless the stage
-draws them ([the sorted layer](#the-sorted-layer)).
+draws them ([the sorted layer](#the-sorted-layer)). Each entry has the full
+text for a log and what it is of (`Lacks`: a layer of a material, a material, a
+piece), for a host that says it in its own words.
 
 The game samples the lightmap under each object to light it; that sample
 runs on guest memory. A host gives a light (`HostPlacement::light`, a
@@ -126,16 +128,6 @@ olive armour and a darker green. The game picks a permutation by weight
 and a point between the bounds at random; the host's pick is the same
 every time.
 
-A shader's animated property with an input reads the object's function
-value of that name, which the game's lighting callback (`0x000be8b0`)
-answers from `bab40`. A host's record carries those values
-(`Lighting::functions`) when it is given what to answer them with
-(`HostObjects::set_emblem`, a `HostEmblem` read from the executable).
-Then each name the definition's shaders read (`shader_function_names`)
-that `bab40` answers at the base level's emblem callout (`bc970`) takes
-the value a new profile's emblem gives. Name 0 takes 0 with an emblem or
-without one: it is the range input of a property that has none.
-
 `HostObjects::load_to_dress` keeps each definition's render geometry after
 the load, and `HostObjects::dress` makes a `Dress` from it with the
 permutations the caller picks: the parts drawn and the model that casts the
@@ -150,17 +142,30 @@ or a render model (`mode`, each region in its first permutation) that no
 object need have. It has no object's exports or change colours, and shadows as
 a piece of scenery does (`ShadowTags::ALONE`).
 
-A name the definition exports itself (`obje +0x64`) has its value at rest
-where that is known, with an emblem or without one (`exports_at_rest`):
+### Functions at rest
 
-| The function's input | Its value |
+A shader's animated property with an input reads the object's function
+value of that name, which the game's lighting callback (`0x000be8b0`)
+answers from `bab40`. A host's record carries those values
+(`Lighting::functions`) for each name the definition's shaders read
+(`shader_function_names`). `HostObjects::functions_of` gives what each name
+has for an object that stands: new, whole, with nobody in it, held by nobody
+and asked for nothing (`AtRest::value`, `host/at_rest.rs`).
+
+| The name | Its value |
 |---|---|
-| `variant` | the place of the model's default variant among its variants, the last at 1 (`variant_value`), through the function's curve. The Banshee's `change_to_heretic` picks its paint so |
-| any other, a gate, a scale, a random start, or a periodic curve | not given |
+| 0, the range input of a property that has none | 1: `bab40` takes it to `0x000bac8e`, which gives the 1.0 at `[0x0045dbc0]`, and the draw asks for it (`0x0001b272`). A ranged curve with no range input is at its far end. An object given no light, no colours and no other value has no record, so it does not get this |
+| one a level of the object's type answers (`Stands::import`) | what that level's handler computes over a new body: a vehicle's speeds and its seats are 0, a unit's `body_vitality` is 1 when its model gives it health, a weapon's counter shows its full magazine, `compass` is 0.5 |
+| `variant` | the place of the model's default variant among its variants, the last at 1 (`variant_value`) |
+| one the definition exports (`obje +0x64`) | its curve over its input, scaled and gated by the names it says, as `ba8c0` works it out. A periodic one runs by the material clock |
+| one nobody has | 0 |
+| an emblem's | what the base level's emblem callout (`bc970`) answers for a new profile's emblem, when the host gives a `HostEmblem` read from the executable (`HostObjects::set_emblem`) |
+| one only a running game has: the time of day, `flashlights_allowed`, how far a projectile has gone, a weapon's `power`, an export by another game's own formula | not given |
 
-A name with no value there, or that another level answers, is not given, and
-its draws are refused by name. The scenario type the callout tests is read
-from the scenario tag (`+0x10`). The World viewport gives no emblem.
+So a parked Warthog's dashboard draws dark, and the Banshee's
+`change_to_heretic` picks its paint. A name that is not given has its draws
+refused by name. The scenario type the emblem callout tests is read from the
+scenario tag (`+0x10`). The World viewport gives no emblem.
 
 ## Draw
 

@@ -243,7 +243,7 @@ The chip at the picture's top left says what drew it, and
 | Chip | When | `pose.render` |
 |---|---|---|
 | none | the game's renderer drew everything | `quality: "game"`, `gaps: []` |
-| **Not as in the game**, each part named | a part the game's planner left out or refused | `quality: "game"`, `gaps` |
+| **Not as in the game**, and what is missing in words ([what a picture lacks](level-lights.md#what-a-picture-lacks)) | a part the game's planner left out or refused | `quality: "game"`, `gaps` in full |
 | **Shown plainly while the game's picture is made** | the load or the first pipelines are not done | (it waits for them) |
 | **Shown plainly**, and why; **Shown plainly** in the status bar asks for it again | the game's renderer cannot draw the character: no `default.xbe` tables, a definition that did not load, nothing of it with a program, or its picture holds none of the character | `quality: "preview"`, a note with the reason |
 
@@ -291,9 +291,9 @@ properties read too (`HostObjects::set_emblem`). Chief's emblem reads the
 emblem names, which the game answers from the body's emblem at the base
 level's emblem callout (`bc970`). The stage answers them as the game does
 for a new profile's emblem (all zero), with the executable's names and
-constants (`HostEmblem`, read with its tables). A name the definition
-exports, or another level of the evaluator answers, is not given, and its
-draw is a named gap.
+constants (`HostEmblem`, read with its tables). Every other name has what an
+object that stands gives it
+([Functions at rest](../../engine/native-render/objects/native-objects-host.md#functions-at-rest)).
 
 ## Background
 
