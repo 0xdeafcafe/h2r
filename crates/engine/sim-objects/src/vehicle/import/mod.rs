@@ -1,7 +1,7 @@
 //! `f6d10 (object: stack 0, name: stack 1, value out: stack 2, active out:
 //! stack 3) -> al`; `ret 10`: the `vehi` level's function import (slot
 //! `+4c` of the descriptor), as retail computes it, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Type function imports").
+//! (docs/engine/sim-bridge/object-callouts.md, "Type function imports").
 //!
 //! A binary search on the name (signed compares against the string IDs in
 //! the instruction bytes, read from the loaded image; five pairs reached by

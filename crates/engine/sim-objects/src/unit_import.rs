@@ -2,7 +2,7 @@
 //! 1, value: stack 2, active: stack 3) -> al; ret 10` and its helper
 //! `d1410 (unit: eax) -> xmm0; ret`, as typed kernels over a [`Callout`]
 //! host, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Function imports").
+//! (docs/engine/sim-bridge/object-callouts.md, "Function imports").
 //!
 //! `c6b90` answers the unit's names: body fields, two byte fields scaled
 //! by `[45dbb4]`, three flag tests, the fraction `d1210` (a guest call),

@@ -1,6 +1,6 @@
 //! Two of the movement step's state callees, as kernels over a
 //! [`Callout`] host, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"): the
+//! (docs/engine/sim-bridge/object-callouts.md, "Biped leaves"): the
 //! state 4 finish `e6f90` and the state timer `e5930`. Their callees are
 //! guest calls at retail's `ESP` and registers; `e5930`'s tail jump stays
 //! a jump.

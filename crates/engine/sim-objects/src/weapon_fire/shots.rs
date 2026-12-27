@@ -1,5 +1,5 @@
 //! The barrel projectile's step `fa100` and the shot record `15cca0` as
-//! typed kernels (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), each
+//! typed kernels (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"), each
 //! read at its address with `h2 disasm`.
 //!
 //! | Entry | In | Out |

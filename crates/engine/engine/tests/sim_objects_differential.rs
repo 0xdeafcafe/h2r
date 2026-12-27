@@ -3958,7 +3958,7 @@ fn dress_biped(g: &mut Guest, case: u32) {
 /// dispatcher's second argument).
 const AFTER_ROOT_MATRIX: u32 = PHASE + 0x100;
 
-// The walks' callouts (docs/engine/sim-objects/object-update.md, "Walk callouts"):
+// The walks' callouts (docs/engine/sim-objects/object-update-entries.md, "Walk callouts"):
 // the replicated transform `a9570`, the type new dispatch `108a90`, the
 // deferred fire `fd910`, the delete `b8540`, the tree passes `b83b0` and
 // `b8460`, the collector `bf380`, the spatial visit `bb050`

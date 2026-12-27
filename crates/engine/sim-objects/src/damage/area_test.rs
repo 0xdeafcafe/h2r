@@ -1,5 +1,5 @@
 //! The area object's three tests as typed kernels
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Area object tests"),
+//! (docs/engine/sim-bridge/object-callouts.md, "Area object tests"),
 //! transcribed from `h2 disasm`: whether the object is hit (`d72e0`),
 //! whether a hit is marked by the difficulty draw (`d73c0`), and whether
 //! the hit is blocked by the world (`d6f90`). `d74e0` runs them as Rust,

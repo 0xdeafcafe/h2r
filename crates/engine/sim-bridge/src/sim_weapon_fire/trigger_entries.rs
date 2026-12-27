@@ -1,5 +1,5 @@
 //! The trigger and barrel callees of the weapon update as typed entries
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), over
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"), over
 //! `sim_objects::weapon_fire::triggers`.
 //!
 //! | Entry | In | Out |

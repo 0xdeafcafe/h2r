@@ -1,7 +1,7 @@
 //! `bcc20 (object: stack 0, name: stack 1, value: stack 2, active: stack 3)
 //! -> al; ret 10`: the `obje` level's function import (slot `+4c`), as a
 //! typed kernel over a [`Callout`] host, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Function imports").
+//! (docs/engine/sim-bridge/object-callouts.md, "Function imports").
 //!
 //! It answers the names every object has: constants, the body's `+ec`,
 //! `+f0`, `+f4`, `+f8`, its `+10a` bit 2, the model variant fraction, a

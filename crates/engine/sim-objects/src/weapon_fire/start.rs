@@ -1,5 +1,5 @@
 //! The barrel start test `102540` as a typed kernel
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), read at
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon update callees"), read at
 //! its address with `h2 disasm`.
 //!
 //! `102540 (stack: object, barrel, deferred byte) -> al`; `ret 0c`. Whether

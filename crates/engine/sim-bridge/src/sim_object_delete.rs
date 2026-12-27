@@ -1,5 +1,5 @@
 //! The object delete group as typed entries marked `replaces_guest`
-//! (docs/engine/sim-objects/object-update.md, "Walk callouts"):
+//! (docs/engine/sim-objects/object-update-entries.md, "Walk callouts"):
 //!
 //! | Entry | In | Out | Kernel |
 //! |---|---|---|---|

@@ -1,6 +1,6 @@
 //! `10b360 (item: stack 0)`, `ret 4`: the item's upright frame, as a
 //! kernel over a [`Callout`] host, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"). The
+//! (docs/engine/sim-bridge/object-callouts.md, "Biped leaves"). The
 //! normalise `30bf0` runs as Rust (`unit_update::fx::normalise`); `b75a0`
 //! is a guest call at retail's `ESP` (`E-10`) and registers.
 

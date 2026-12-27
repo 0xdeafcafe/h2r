@@ -1,5 +1,5 @@
 //! The function values' typed entries, marked `replaces_guest`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Function values"):
+//! (docs/engine/sim-bridge/object-callouts.md, "Function values"):
 //!
 //! | Entry | In | Out | Kernel |
 //! |---|---|---|---|

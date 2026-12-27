@@ -1,5 +1,5 @@
 //! Three callees of a section's state change `da110` as typed kernels
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "State change callees"),
+//! (docs/engine/sim-bridge/object-callouts.md, "State change callees"),
 //! transcribed from `h2 disasm`: the spawn `d9e70`, the end `d9ff0` and the
 //! region draw `da860`. `da110` runs them as Rust, each at the entry `ESP`
 //! its call would have given it.

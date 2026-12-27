@@ -1,5 +1,5 @@
 //! The barrel fire `104150` as a typed kernel, by region
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), read at its address
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"), read at its address
 //! with `h2 disasm`; the model for a big body by region is
 //! [`crate::projectile_hit`].
 //!

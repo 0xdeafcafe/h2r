@@ -2,7 +2,7 @@
 //! stack 3) -> al`; `ret 10`: the `weap` level's function import (slot
 //! `+4c` of the descriptor, also called directly by the unit import `c6b90`
 //! for the held weapon), as retail computes it
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Type function imports").
+//! (docs/engine/sim-bridge/object-callouts.md, "Type function imports").
 //!
 //! A binary search on the name (signed compares against the string IDs in
 //! the instruction bytes, read from the loaded image) picks one value: a

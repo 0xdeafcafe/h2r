@@ -1,5 +1,5 @@
 //! The barrel fire `104150` and its callee tree as typed entries
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon fire"), over
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon fire"), over
 //! `sim_objects::weapon_fire`. Each is also what the lifted callers reach
 //! through the hook.
 //!

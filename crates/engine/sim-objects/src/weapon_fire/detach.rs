@@ -1,5 +1,5 @@
 //! The detached weapon's first tick `10d4e0` as a typed kernel
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Weapon update callees"), read at
+//! (docs/engine/sim-bridge/object-callouts.md, "Weapon update callees"), read at
 //! its address with `h2 disasm`.
 //!
 //! `10d4e0 (edx: object)`. While the body's word `+12e` is zero it draws a

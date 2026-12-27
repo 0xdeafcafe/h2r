@@ -544,7 +544,7 @@ Run `scripts/port-plan/tables/native.sh TARGET FUNCTIONS LEDGER PRIVATE_DIR`
 with the target list, discovery’s `functions.tsv`, the typed port ledger
 and the private table directory. The ledger columns are `address`, `symbol`,
 `typed_owner`, `shim`, `patch` and `commit`. Use a full commit ID and a
-source location like `crates/engine/sim-ai/src/actor.rs:Actor::step`.
+source location like `crates/engine/sim-ai/src/pair_timers.rs:game_team_is_traitor`.
 
 The generator checks ancestry and looks for a named declaration in the
 source file. It derives the Rust path using conventional module names.

@@ -1,7 +1,7 @@
 //! `df380 (eax object; stack: point, from, arg)`, `ret 0xc`: the biped's
 //! first-person camera offset (the seat aim pull), as a kernel over a
 //! [`Callout`] host, transcribed from `h2 disasm`
-//! (docs/engine/sim-bridge/lifted-to-rust-map.md, "Biped leaves"). The
+//! (docs/engine/sim-bridge/object-callouts.md, "Biped leaves"). The
 //! axes test `a74c0` ([`axes`]) and the transition function `17ca10`
 //! ([`curve`]) are Rust; the arc cosine `322bd8` and the 2D camera frame
 //! `de080` are guest calls at retail's `ESP` (`E-38`) and registers. The
