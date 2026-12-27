@@ -1187,8 +1187,7 @@ impl Scenario {
     /// [`Self::scripts_said`], "recordings" when [`Self::recordings_said`],
     /// and "cinematics" when [`Self::cameras_doc`] is no error. The rest
     /// (the resized data, and the bitmaps and sounds written into the map)
-    /// saves
-    /// only with the whole map: Export map, or a map package.
+    /// saves only with the whole map: Export map, or a map package.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         let writes = |g: &GeometryChanges| {
             !(g.patches.is_empty()

@@ -3447,6 +3447,32 @@ fn sound_changes_save_beside_the_other_tools_and_a_refusal_refuses_the_save() {
     assert!(sink.into_inner().is_empty());
 }
 
+/// The mouths a package keeps are in the copy that is written, and are no
+/// edit of the map: with them or not, the same is counted as saved.
+#[test]
+fn a_copy_is_written_with_the_mouths_it_is_given_and_the_map_is_not_changed_by_them() {
+    use crate::scenario::RawPatch;
+    let dir = std::env::temp_dir().join(format!("scenario-edit-mouths-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (from, to) = (dir.join("from.map"), dir.join("to.map"));
+    let src = fixture_with_textured_bsp();
+    std::fs::write(&from, &src).unwrap();
+    let mut s = crate::Session::new();
+    s.open(MapSource::file(&from)).unwrap();
+    let block = map::RawPointer { file: map::ResourceFile::Local, offset: TEX_BLOCK_FILE as u32 };
+    let mouth = RawPatch { block, block_size: 0x40, offset: 0x20, bytes: vec![9, 8, 7] };
+    let job = s.file_save(&to).unwrap().with_mouths(vec![mouth]);
+    let saved = job.write().unwrap();
+    let out = std::fs::read(&to).unwrap();
+    assert_eq!(out[TEX_BLOCK_FILE + 0x20..TEX_BLOCK_FILE + 0x23], [9, 8, 7]);
+    let plain = s.file_save(&to).unwrap();
+    assert_ne!(job.carried().unwrap(), plain.carried().unwrap());
+    assert!(s.landed(&job, &saved) && !s.is_dirty());
+    plain.write().unwrap();
+    assert_eq!(std::fs::read(&to).unwrap(), src);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn the_string_fixture_reads_its_one_english_string_and_keeps_the_scenario() {
     use tags::localization::{Language, Localization};

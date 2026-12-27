@@ -523,7 +523,7 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         // An edit made while it is written is a step of its own.
         doc.history.seal();
-        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), to })
+        Ok(SaveJob { rev, source: doc.source.clone(), scenario: doc.scenario.clone(), mouths: Vec::new(), to })
     }
 
     /// Whether `job` is of the map open now.

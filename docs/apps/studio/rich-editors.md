@@ -702,8 +702,8 @@ exists.
 
 | Edit | How | Refused when |
 |---|---|---|
-| Redraw a curve at its length | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | never by itself: a curve in a shared cache is redrawn as the next row says |
-| Give a curve to a permutation that has none, or redraw one in a shared cache | a `.mouth.yaml` and a `raw` patch in the package that is saved to, on Save; the level's build writes it ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) | the game would not play it, or the build could not write it: [lips.md](lips.md#a-line-without-a-mouth) lists them |
+| Redraw a curve at its length, or give one to a permutation that has none | a `.mouth.yaml` and a `raw` patch in the package that is saved to, on Save; the level's build writes it ([sound.md](../../formats/tags/sound.md#giving-a-sound-a-mouth)) | the game would not play it, or the build could not write it: [lips.md](lips.md#a-line-without-a-mouth) lists them |
+| Redraw a curve the map has itself, in a map saved as a file; Export map, for those the package has | the bytes, in place in the map's raw data, through `MapEditor::patch_raw` (modeling.md slice 3) | never by itself |
 | Change a curve's length | not written | always: it is as long as its sound |
 | The audio itself | a package patch the build writes over the sound in place ("Replace a permutation", below) | another permutation does not decode here |
 
@@ -713,7 +713,7 @@ another length.
 The write is built (slice A4, `crates/apps/studio/src/app/sound_mouth.rs`).
 `Gestalt::mouth_span` gives, beside the curve, where its bytes are: the
 extra-info resource's raw pointer and size and the curve's offset in it.
-A redraw is a `RawPatch` of exactly those bytes, handed to the map's save
+A redraw written into the map is a `RawPatch` of exactly those bytes, handed to the map's save
 as the session's sound changes (`Scenario::set_sound_changes`, merged with
 the other tools' raw patches), so a saved map differs from its source in
 the curve's bytes and the checksum only.

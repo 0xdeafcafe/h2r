@@ -3,20 +3,24 @@
 //! screen or with the API, and `sound.mouth`'s `from_sound`, which fills it
 //! from the sound's loudness.
 //!
-//! **What is written.** A curve the sound came with is drawn over at its own
-//! length (a curve follows the sound's length): a fixed-size patch of the
-//! extra-info resource in the map's raw data
+//! **What is written.** A curve is as long as its sound, and is drawn at that
+//! length. It goes into the package Studio saves to ([`Place::Package`]):
+//! Save writes `sources/mouths/<sound>.mouth.yaml` and a `raw` patch of the
+//! sound ([`App::mouths_keep`]), and the level's build puts it beside the
+//! sound's audio (`workspace::import::give_mouths`). A curve that is in a
+//! shared cache is one a build has not got: the package has a copy of every
+//! mouth of that sound, facial sequences and all ([`Mouths::whole`]), with
+//! what is drawn in it. Drawn back to what the sound came with, what the
+//! package has goes.
+//!
+//! A map with a file or a map package of its own ([`App::kept_in_package`])
+//! has a curve of its own drawn over in that file ([`Place::Map`]): a
+//! fixed-size patch of the extra-info resource in the map's raw data
 //! ([`scenario_edit::RawPatch`], `map::MapEditor::patch_raw`, handed to the
 //! save by [`App::push_sound_changes`]). Nothing else in the file changes
-//! but the checksum. A take that came without one is given one
-//! ([`Place::Package`]): Save writes it into the package Studio saves to
-//! ([`App::mouths_keep`]), `sources/mouths/<sound>.mouth.yaml` and a `raw`
-//! patch of the sound, and the level's build puts it beside the sound's
-//! audio (`workspace::import::give_mouths`). So is a curve that is in a
-//! shared cache, which the editor never writes and a build has not got: the
-//! package has a copy of every mouth of that sound, facial sequences and
-//! all ([`Mouths::whole`]), with what is drawn in it. Drawn back to what the
-//! sound came with, the copy goes.
+//! but the checksum. Export map and Save as write the package's over the
+//! map's own the same way ([`App::mouths_exported`],
+//! [`App::mouths_into_map`]).
 //!
 //! The edits live here until the map is saved; each is
 //! one step of its sound's document beside the sound's own writes, numbered
@@ -30,13 +34,14 @@
 //! for, one that is set to use none, one with more takes than the game has
 //! mouths for, a take that is too long, has no sound or does not decode, and
 //! one whose audio the package replaces (that brings its own mouth). For
-//! any: a curve of another length, and a map that is browsed, not open.
+//! any: a curve of another length, one the file has in a shared cache, and a
+//! map that is browsed, not open.
 //!
 //! `from_sound` ([`envelope`]) is our own generator and claims
 //! nothing about how the retail curves were made: the RMS of each 30 Hz
 //! tick of the decoded audio, scaled so the loudest tick is `gain`, then
 //! smoothed forward by `smoothing`.
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ::workspace::import;
@@ -71,9 +76,18 @@ pub(super) enum Place {
     /// Over the one the sound came with, where that is stored.
     Map(MouthSpan),
     /// Into the package Studio saves to: the sound came without one, and
-    /// a curve that never opens is no mouth; or it `came` with this one, in
-    /// a shared cache.
+    /// a curve that never opens is no mouth; or it `came` with this one.
     Package { ticks: usize, came: Option<Arc<[u8]>> },
+}
+
+/// What writes `curve` over the one stored at `span`.
+fn raw_patch(span: &MouthSpan, curve: &[u8]) -> RawPatch {
+    RawPatch {
+        block: span.resource,
+        block_size: span.resource_size,
+        offset: span.offset,
+        bytes: curve.to_vec(),
+    }
 }
 
 impl Place {
@@ -509,10 +523,9 @@ impl App {
         Ok(place)
     }
 
-    /// Where the permutation's curve goes: over the one it came with, or
-    /// into the package for one that came without or has it in a shared
-    /// cache. Refused with the reason when the game would move no mouth to
-    /// it.
+    /// Where the permutation's curve goes: into the package, or over the one
+    /// it came with where the map has a file of its own. Refused with the
+    /// reason when the game would move no mouth to it.
     pub(super) fn sound_mouth_room(
         &mut self,
         id: TagId,
@@ -523,7 +536,7 @@ impl App {
         if self.sound_mouth_stored(id, range, permutation)?.is_some()
             && let Some((span, _)) = self.sound_mouth_place(id, range, permutation)?
         {
-            if span.resource.file == ResourceFile::Local {
+            if span.resource.file == ResourceFile::Local && !self.kept_in_package() {
                 return Ok(Place::Map(span));
             }
             came = Some(Arc::from(span.curve));
@@ -620,10 +633,11 @@ impl App {
     ) -> Result<Option<Arc<[u8]>>, SoundError> {
         let package = self.write_target_name();
         let kept = self.sound_kept(id, &package).map_err(SoundError::Failed)?;
+        let given = kept.mouths.get(range, permutation).filter(|c| !c.is_empty());
+        let Some(given) = given else { return Ok(None) };
         // A shut one is no mouth, but for a line that would have its own.
-        let whole = kept.mouths.whole;
-        let given = kept.mouths.get(range, permutation);
-        Ok(given.filter(|c| if whole { !c.is_empty() } else { opens(c) }).map(Into::into))
+        let said = opens(given) || kept.mouths.whole || self.sound_mouth_stored(id, range, permutation)?.is_some();
+        Ok(said.then(|| given.into()))
     }
 
     /// The curve at `place` with nothing drawn: as the map stores it, or as
@@ -676,8 +690,8 @@ impl App {
         self.audition.mouth.edits.iter().any(|(slot, e)| of(slot) && matches!(e.place, Place::Package { .. }))
     }
 
-    /// Write the mouths given to takes that came without one into the
-    /// package Studio saves to. How many takes, and the package.
+    /// Write the mouths that were drawn into the package Studio saves to.
+    /// How many takes, and the package.
     pub(super) fn mouths_keep(&mut self) -> Result<(usize, String), String> {
         let (key, ..) = self.sound_key(TagId(0));
         let mut sounds: BTreeMap<TagId, Vec<Slot>> = BTreeMap::new();
@@ -726,8 +740,12 @@ impl App {
         }
         for slot in slots {
             let Some(e) = self.audition.mouth.edits.get(slot) else { continue };
-            // Over one it came with, a shut mouth is said.
-            let said = matches!(&e.place, Place::Package { came: Some(_), .. }) || opens(&e.drawn);
+            // Over one it came with, a shut mouth is said. The one the map
+            // has itself is not.
+            let said = match &e.place {
+                Place::Package { came: Some(came), .. } => own.is_some() || *came != e.drawn,
+                _ => opens(&e.drawn),
+            };
             mouths.put(slot.2, slot.3, said.then_some(&*e.drawn));
         }
         if own.is_some_and(|own| own == mouths.takes) {
@@ -928,13 +946,138 @@ impl App {
         Some(slot)
     }
 
-    /// What the save writes for the redrawn curves: each one a raw patch of
-    /// its bytes in the extra-info resource, handed to the session
+    /// The curves of the map's own that are not as it came: those drawn and
+    /// not saved, and those the package gives. One for each place, where
+    /// takes share it. A mouth the map's file has no place for is said to be
+    /// left out.
+    fn mouths_laid(&mut self) -> Result<Vec<(Slot, MouthSpan, Arc<[u8]>)>, String> {
+        if !self.session.is_open() || !self.kept_in_package() {
+            return Ok(Vec::new());
+        }
+        let package = self.write_target_name();
+        let given = self.sounds_kept(&package)?.sounds.iter().filter(|(_, source)| source.ends_with(EXTENSION));
+        let given: Vec<String> = given.map(|(path, _)| path.clone()).collect();
+        let drawn: Vec<(String, TagId)> = {
+            let edits = self.audition.mouth.edits.iter();
+            let edits = edits.filter(|(_, e)| matches!(e.place, Place::Package { .. }));
+            edits.map(|(slot, _)| (slot.0.clone(), slot.1)).collect()
+        };
+        if given.is_empty() && drawn.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.browsing().is_some() {
+            return Err("another map's tags are shown. Go back to the level, then write it again".into());
+        }
+        let (key, ..) = self.sound_key(TagId(0));
+        let mut sounds: BTreeSet<TagId> = drawn.into_iter().filter(|(of, _)| *of == key).map(|(_, id)| id).collect();
+        let named = given.iter().filter_map(|path| super::audition::sound_named(self.shown_tags(), path));
+        sounds.extend(named);
+        let mut out: Vec<(Slot, MouthSpan, Arc<[u8]>)> = Vec::new();
+        let mut left = 0;
+        for id in sounds {
+            let ranges: Vec<usize> = self.sound_info(id).map_err(refused)?.ranges.iter().map(Vec::len).collect();
+            for (range, takes) in ranges.into_iter().enumerate() {
+                for permutation in 0..takes {
+                    let Some(curve) = self.sound_mouth(id, range, permutation).map_err(refused)? else { continue };
+                    let place = self.sound_mouth_place(id, range, permutation).map_err(refused)?;
+                    if place.as_ref().is_some_and(|(span, _)| *curve == *span.curve) {
+                        continue;
+                    }
+                    let Some((span, _)) = place.filter(|(span, _)| span.resource.file == ResourceFile::Local) else {
+                        left += 1;
+                        continue;
+                    };
+                    if out.iter().any(|(_, s, _)| (s.resource.offset, s.offset) == (span.resource.offset, span.offset)) {
+                        continue;
+                    }
+                    check_writable(&span, &curve)?;
+                    out.push(((key.clone(), id, range, permutation), span, curve));
+                }
+            }
+        }
+        if left > 0 {
+            let mouths = super::frame::plural(left, "mouth", "mouths");
+            self.notice(format!(
+                "The map is written without {mouths} drawn here, for a line that came with none or shares its mouth with other levels. Only a level built with the package has those"
+            ));
+        }
+        Ok(out)
+    }
+
+    /// Says that a whole map is written with the mouths it came with.
+    fn mouths_not_laid(&mut self, why: &str) {
+        self.notice(format!("The map is written with the mouths its own sounds came with, not the ones drawn here: {why}"));
+    }
+
+    /// What Export map writes for the mouths a package keeps: over the map's
+    /// own. They stay the package's, so the session is not handed them.
+    pub(super) fn mouths_exported(&mut self) -> Vec<RawPatch> {
+        match self.mouths_laid() {
+            Ok(laid) => laid.iter().map(|(_, span, curve)| raw_patch(span, curve)).collect(),
+            Err(why) => {
+                self.mouths_not_laid(&why);
+                Vec::new()
+            }
+        }
+    }
+
+    /// Make the mouths a package keeps the map's, which is about to have a
+    /// file of its own. Should that not be written, they go back at the next
+    /// save ([`Self::mouths_settle`]).
+    pub(super) fn mouths_into_map(&mut self) {
+        let laid = match self.mouths_laid() {
+            Ok(laid) => laid,
+            Err(why) => return self.mouths_not_laid(&why),
+        };
+        for slot in self.mouths_over(true) {
+            if self.sound_mouths_shared(slot.1).is_ok_and(|shared| !shared) {
+                self.audition.mouth.edits.remove(&slot);
+            }
+        }
+        for (slot, span, drawn) in laid {
+            self.audition.mouth.edits.insert(slot, Edit { place: Place::Map(span), drawn });
+        }
+        self.hand_sound_changes();
+    }
+
+    /// The redraws of a curve the sound came with that go into the package,
+    /// or those that go into the map.
+    fn mouths_over(&self, package: bool) -> Vec<Slot> {
+        // Asked at every change, of a map with none nearly always.
+        if self.audition.mouth.edits.is_empty() {
+            return Vec::new();
+        }
+        let (key, ..) = self.sound_key(TagId(0));
+        let over = |place: &Place| match place {
+            Place::Map(_) => !package,
+            Place::Package { came, .. } => package && came.is_some(),
+        };
+        let edits = self.audition.mouth.edits.iter();
+        edits.filter(|(slot, e)| slot.0 == key && over(&e.place)).map(|(slot, _)| slot.clone()).collect()
+    }
+
+    /// Have each redraw go where saves go, which a map saved under a name of
+    /// its own changes. One the package cannot have stays the map's.
+    fn mouths_settle(&mut self) {
+        for slot in self.mouths_over(!self.kept_in_package()) {
+            let Ok(place) = self.sound_mouth_room(slot.1, slot.2, slot.3) else { continue };
+            if let Some(e) = self.audition.mouth.edits.get_mut(&slot) {
+                e.place = place;
+            }
+        }
+    }
+
+    /// What the save writes over the map's own curves: each redrawn one a raw
+    /// patch of its bytes in the extra-info resource, handed to the session
     /// (replacing what it held). Nothing redrawn hands an empty set.
     pub(crate) fn push_sound_changes(&mut self) {
-        if !self.session.is_open() {
-            return;
+        if self.session.is_open() {
+            self.mouths_settle();
+            self.hand_sound_changes();
         }
+    }
+
+    fn hand_sound_changes(&mut self) {
         let key = self.sound_key(TagId(0)).0;
         let mut c = GeometryChanges::default();
         for (slot, e) in &self.audition.mouth.edits {
@@ -944,22 +1087,14 @@ impl App {
             // The package's go with it (`Self::mouths_keep`).
             let Place::Map(span) = &e.place else { continue };
             match check_writable(span, &e.drawn) {
-                Ok(()) => c.raw_patches.push(RawPatch {
-                    block: span.resource,
-                    block_size: span.resource_size,
-                    offset: span.offset,
-                    bytes: e.drawn.to_vec(),
-                }),
+                Ok(()) => c.raw_patches.push(raw_patch(span, &e.drawn)),
                 Err(why) => {
                     c.refusal = Some(why);
                     break;
                 }
             }
         }
-        let redrawn = !c.raw_patches.is_empty();
         let r = self.session.set_sound_changes(c);
-        if self.ok_or_log(r).is_some() && redrawn {
-            self.say_beyond_package("a redrawn mouth that came with one of the map's sounds");
-        }
+        self.ok_or_log(r);
     }
 }

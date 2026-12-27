@@ -107,6 +107,7 @@ impl App {
         if let Some(why) = self.save_refusal(&path) {
             return self.error(why);
         }
+        self.mouths_into_map();
         let job = self.session.file_save(&path);
         self.start_save(job, Kind::As(path));
     }
@@ -143,7 +144,7 @@ impl App {
         if let Some(why) = self.save_refusal(path).or_else(|| self.open_map_stays(Way::Export)) {
             return self.error(why);
         }
-        let job = self.session.file_save(path);
+        let job = self.session.file_save(path).map(|job| job.with_mouths(self.mouths_exported()));
         self.start_save(job, Kind::Export(path.to_owned()));
     }
 
@@ -239,6 +240,7 @@ impl App {
                 own = self.session.landed(job, &saved);
                 self.info(self.session.status().to_owned());
                 self.saved_path = Some(path);
+                self.push_sound_changes();
             }
             Kind::As(path) => self.info(format!("saved {} ({n} bytes)", path.display())),
             Kind::Package => {

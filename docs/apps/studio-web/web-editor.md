@@ -173,7 +173,7 @@ Ctrl or Cmd S, or File > **Save into the package**, saves what is edited of the 
 - A level's document has one home. Moved to another package, it is saved there from then on. Taken out, the level is the disc's own when it next opens, and a save while it is still open puts it in the package saves go to (`App::settle_level_home`).
 - A level that places a light or a thing which only a package's build adds is not shown, and the Log says so. Save leaves its document as it is.
 - A map opens with what the packages that are on give its tags, laid under its edits as in `h2studio` (`App::apply_saved_baseline`). Files of the last visit that come after the map are laid when they come, unless a tag is edited already (`App::lay_what_came`).
-- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, and a change of the level that is no placement. A change of a tag the open map lacks is left alone.
+- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, the mouth of a line drawn in Lips, and a change of the level that is no placement. A patched copy lacks those too. A change of a tag the open map lacks is left alone.
 - Tag edits that were not saved are the map's draft, `drafts/<map>.yaml`. A map that opens with one offers **Restore** and **Discard** over its tags.
 
 Save patched copy sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read. The copy has everything the open map has: what is placed, the geometry, and its tags' changes, saved in a package or not. A package that adds a tag of its own to the map is refused with why.

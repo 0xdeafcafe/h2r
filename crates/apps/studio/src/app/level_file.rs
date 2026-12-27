@@ -48,10 +48,6 @@ pub struct LevelFile {
     pub fog: super::level_fog::FogFile,
     /// Where its flocks are kept ([`super::creatures::file`]).
     pub creatures: super::creatures::file::CreaturesFile,
-    /// The kinds of edit said to go into no package
-    /// ([`App::say_beyond_package`]), each once while the map is open.
-    #[cfg(feature = "native")]
-    pub(super) said_beyond: Vec<&'static str>,
 }
 
 impl LevelFile {
