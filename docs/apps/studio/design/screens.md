@@ -13,6 +13,7 @@ Switch: none.
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
+| [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -63,8 +64,8 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Cinematic | A cinematic | Timeline, Curves | Cinematics page, drafts, theatre recordings |
 | Sound | `snd!`, `lsnd` | Wave, Loops, Lips | Sound editor, music, lip sync |
 | Voice | A character's voice | Lines, Training | Voice document, new line, batch |
-| Script | `.rules`, a level's scripts | Script, Events | Game type script, Scripts tab |
-| Game type | A game type, a skull set, a campaign, Firefight, Siege | | Presets, Game content, Game setup, Skulls, Campaigns |
+| Script | A level's scripts | Script, Events | Scripts tab |
+| Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
 | Text | Strings and names the game matches by | Strings, Names | Strings, map notes, string IDs |
 | Package | A package | Contents, Changes, Against disc, History | Package, Changes, History, Patches |
@@ -164,8 +165,9 @@ and the file of the same name.
 | Cinematic | `cinematics.rs`, `cinematic_authored.rs`, `cinematic_curves.rs`, `cinematic_drafts.rs`, `cinematic_frame.rs`, `cinematic_lanes.rs`, `cinematic_marks.rs`, `cinematic_timeline.rs` |
 | Sound | `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
 | Voice | `voices/*` |
-| Script | `game_script.rs`, `rules_slot.rs`, `scripts.rs`, `script_ai.rs` |
-| Game type | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
+| Script | `scripts.rs`, `script_ai.rs` |
+| Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
+| Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
 | Screen | `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
 | Text | `text.rs` |
 | Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |

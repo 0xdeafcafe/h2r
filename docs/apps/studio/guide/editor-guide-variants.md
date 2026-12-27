@@ -18,17 +18,18 @@ A game type script is a `.rules` file in the
 [rules language](../../../formats/rules/rules-engine.md#the-language): the game type's
 own rules, run by the game on top of the engine it rides. An open
 script is a document tab in the bar, named for the file, with a `*` while
-it has unsaved edits; the editor fills the workspace
-(`crates/apps/studio/src/ui/game_script.rs`, over
-`crates/apps/studio/src/app/rules_edit.rs`). Closing the tab keeps the
-text for the next open.
+it has unsaved edits. The [Game types](../design/game-types.md) screen has
+the text over the document, **Options** and **Check** at the right, and
+**Problems**, **Scenarios** and **In the game** along the foot. That page has
+every tool, key and state; this one is the way through them. Closing the tab
+keeps the text for the next open.
 
 - **New** starts a blank script, or one of the built-in game types or
   examples to change. **Open** reads a `.rules` file and brings its
   tab forward. Either one over a script with unsaved edits asks
   **Save**, **Discard** or **Cancel** first and keeps the script until
-  the next one loads. The header's **Save** writes to the edit target, and
-  **Export script...** writes a standalone file. **Format**
+  the next one loads. **Save** writes to the edit target, and
+  **Export > The script…** writes a standalone file. **Format**
   (**Shift+Alt+F**) lays the script out the standard way; it refuses a
   script that does not parse.
 - The text is coloured as the language reads it (its semantic tokens),
@@ -43,35 +44,35 @@ text for the next open.
   it. The list shows the pick's documentation under it.
 - Hover a name for what it is, and a problem's text for the problem.
   The hover wraps at about 60 characters, with code in a monospace
-  font. Inside a call, the line under the text shows the call's
+  font. Inside a call, the status bar shows the call's
   parameters.
 - **Inside a string** where the script wants a `weapon`, `tag` or
   `sound` (a `set_loadout` argument, a `weapon` option's default), the
   list offers tag paths: the open map's weapons, object definitions and
   sounds, with the stock multiplayer weapons and vehicles when no map is
   open (`rules::ide::complete_with`, `TagCatalog`; `sync_tags` in
-  `ui/game_script.rs`). Typing `"` or `/` opens it, and a pick replaces
+  `ui/screens/game_type/text.rs`). Typing `"` or `/` opens it, and a pick replaces
   the string's text up to the cursor.
-- **Open in ▾** **VS Code** and **Zed** save the script and open its
-  file in that editor at the cursor's line; **Default editor** opens it
+- **Open in** **VS Code** and **Zed** save the script and open its
+  file in that editor at the cursor's line; **Your editor** opens it
   in the first editor Studio finds. A script with no file goes to
   `scripts/<name>.rules` under the data root, named after the script
   (`slayer.rules`; `slayer-2.rules` when that name is in use). For
-  **Open in editor** Studio tries, in order: VS Code (`code`) or Zed
+  **Your editor** Studio tries, in order: VS Code (`code`) or Zed
   (`zed`) when it has the rules extension, then `$VISUAL`, `$EDITOR`
   (skipping a terminal editor such as `vim`, which has no terminal to
   run in), VS Code, Zed, and on macOS `open -t` (`editor_launches_at`,
   `extension_installed`). A command that fails within three seconds
   hands over to the next. Studio then checks the file once a second.
   Each save there comes into Studio's text, and into the paired game
-  while **Reload on save** is on; the status row shows how the
+  while **Reload on save** is on; the status bar shows how the
   reload went. Studio's own edits go to the file
   ([Scripts in VS Code and Zed](#scripts-in-vs-code-and-zed)). If
-  Studio's text has unsaved changes too, a row under the toolbar asks:
+  Studio's text has unsaved changes too, a band over the text asks:
   **Keep mine** or **Take the file's**
   (`crates/apps/studio/src/app/rules_edit.rs`, `prepare_external` and
   `poll_disk`).
-- **VS Code and Zed** edit scripts as well as this window does:
+- **VS Code and Zed** edit scripts as well as this screen does:
   highlighting, problems as you type, completion, hover, signature help,
   go to definition, references, rename, quick fixes, formatting and the
   outline, all from `h2 rules lsp`. `h2 rules editors install` puts the
@@ -86,40 +87,31 @@ text for the next open.
 - **Hints and lenses.** After a line's text, faint, the editor reads out
   what the line does without changing it (`rules::ide::inlay_hints`,
   `code_lenses`; `rules_edit::line_notes`, `draw_notes` in
-  `ui/game_script.rs`):
+  `ui/kit/code.rs`):
 
   | Line | Note after it |
   |---|---|
-  | The `rules` header | **Check** (opens the Check pane) and **Run in game** (as **Reload in game**), as links |
+  | The `rules` header | **Check** (opens the Check pane) and **Run in game** (as **Reload into the game**), as links |
   | A call to a `fn`, or to an API entry of two or more parameters | the parameter names in brackets, `(who, amount)`; an argument already called what its parameter is gets none |
   | A `settings { }` value | its row read out: `Respawn Time: 3 s`, a choice's name, `on` or `off` |
   | An `on` handler | `worst case 12 ops, 0.0% of the 100000 op tick budget`, while the script builds |
 
   The notes sit at the line's end rather than between its words, so the
   text stays where the cursor puts it.
-- Under the text, a segmented control switches the pane: **Issues** (the
-  script's own problems; the **Problems** pane is the workspace's),
-  **Check** and, when the script names settings or Quick Options,
-  **Settings**. With no problems the Issues pane folds to its tabs and
-  the code takes the room; the status row's **No problems** says it once.
-  The status row shows the cursor's line and column, the problem count
-  (a press goes to the next problem), the names the cursor is inside,
-  and the call's parameters while typing (else the last reload). The
-  source is in 13 pt mono (`theme::EDITOR_CODE_SIZE`), the size of the
-  toolbar over it.
-- The line under the toolbar names the script, says whether it is a
-  draft, and where it goes: the file **Save** writes and the game
-  **Reload** goes to.
-- **Symbols** (**Cmd+Shift+O**) searches every name the script declares,
+- **Find a name** (**Cmd+Shift+O**) searches every name the script declares,
   with its members indented under it; **Up**, **Down** and **Enter**, or a
   click, go there (`app/rules_edit/outline.rs`). **Back** returns from a
-  jump: a symbol, a problem, a definition.
-- **Issues** lists every error and warning, errors first, one row
-  each: where, what, and each fix the language offers as a button (under
-  the message in a narrow window). Each is underlined in the text, and
-  clicking one puts the cursor on it and scrolls there. **F8** and
-  **Shift+F8** go to the next and previous one.
+  jump: a name, a problem, a definition.
+- **Problems** lists every error and warning, errors first, one row
+  each: what, where, and a fix the language offers. Each is underlined in
+  the text, and clicking one puts the cursor on it and scrolls there. **F8**
+  and **Shift+F8** go to the next and previous one.
   **Cmd+.** lists the fixes at the cursor.
+- **Options** has a row for each option the script declares, and the time of
+  day its matches start at. A change there rewrites that value in the text.
+- **Scenarios** (**F9**) plays the script's scenarios on the fake game, with
+  no disc and no running game, and says which passed. A miss goes to the line
+  it came from. **Keep a match** makes one from a generated match.
 - **Rename** (**F2**) renames the name at the cursor and every use of
   it; the language refuses a keyword or a name the script has already.
   **F12** or **Cmd+click** goes to where a name is declared.
@@ -128,11 +120,10 @@ text for the next open.
 - **Check** is the [workbench](../../../formats/rules/rules-engine.md#workbench)
   report: the worst tick and the size as bars against their limits, each
   handler's cost, the variables used against their limits, the
-  capabilities the script asks for, and its SHA-256 with **Copy**.
-  **Settings** lists the record settings the script's `settings` block
-  names with their values, and the rows its `quick` line marks, in
-  order, each tagged as a setting or an option.
-- **Export ▾ > Script file…** writes the `.rules` file; **Game
+  capabilities the script asks for, what a map must have for it, the record
+  settings its `settings` block names, the rows its `quick` line marks, and
+  its SHA-256 to copy.
+- **Export > The script…** writes the `.rules` file; **A game
   variant…** writes the script's own variant as a
   `.h2variant` file: the record of the script, its options at their
   defaults, and the script with its source
@@ -141,18 +132,13 @@ text for the next open.
   you were given imports as a preset of its game type's `.rules` file
   with `h2 variants port`.
 
-The toolbar groups the file (**New…**, **Open…**, **Save**), the text
-(**Symbols…**, **Back**, **Format**, **Rename**) and where it goes
-(**Export ▾**, **Open in ▾**). A narrow window keeps **Format**,
-**Rename**, the exports and the outside editors under **More ▾**, and
-moves the game controls to a second line.
-**New…** opens a dialog: a search over the blank script, the built-in
+**New** opens a dialog: a search over the blank script, the built-in
 game types and the examples, grouped, with the picked one's source
 beside the list; **Create**, **Enter** or a double-click opens it.
 
-At the right, **Reload in game** compiles the script and queues a
-reload into Studio's own game; it is off while the script does not
-build. With **Reload on save** on, **Save** (Cmd/Ctrl+S) also requests
+**Reload into the game** (**Cmd+Enter**) compiles the script and sends it to
+the paired game, or starts ick's own with it when none is paired. It is off
+while the script does not build. With **Reload on save** on, **Save** (Cmd/Ctrl+S) also requests
 a reload after writing the script. The game chooses how to reload in
 ([Reloading a running script](../../../formats/rules/rules-engine.md#reloading-a-running-script)):
 
@@ -161,12 +147,13 @@ a reload after writing the script. The game chooses how to reload in
   The game carries on: scores, timers and every variable keep their
   values, and the next event runs the new code.
 - **Restart** otherwise: the game starts again on the same map and
-  variant with the new script, and the editor's row says why it could
+  variant with the new script, and **In the game** says why it could
   not go in place.
 
-The segmented control before **Reload in game** picks **Auto** (the
+**How**, in the **In the game** pane, picks **Auto** (the
 above), **In place** (refuse rather than restart) or **Restart**
-(always). The result shows in the status row and in the Game panel. The
+(always). The result shows in the status bar and in that pane, with what the
+game says of the script: whether it runs, its cost and the calls it refused. The
 game refuses a reload in a Theater film, in a matchmade Live game, on a
 guest's machine, and outside a multiplayer game; a Live custom game
 reloads in place only.
@@ -187,16 +174,16 @@ Homebrew's `bin`, or inside the app in `/Applications` or
 `~/Applications` (`editor_launches_at`, `bundled_programs` in
 `crates/apps/studio/src/app/rules_edit.rs`).
 
-**Game type scripts** (the Game type script window):
+**Game type scripts** (the Game types screen):
 
-- **Open in VS Code** or **Open in Zed** opens the script's file at the
+- **Open in > VS Code** or **Zed** opens the script's file at the
   cursor's line. Each save there comes back into Studio, and into the
   paired game while **Reload on save** is ticked.
 - Edits made in Studio go to the file once typing has paused for a
-  second, while **Write edits to the file** is ticked, as it is by
+  second, while **Open in > Write changes here to its file** is ticked, as it is by
   default (`RulesEditor::sync_out`). They are not reloaded into the game
-  until you save or press **Reload**. Nothing is written while the file
-  and Studio's text disagree; the **Keep mine** / **Take the file's** row
+  until you save or press **Reload into the game**. Nothing is written while the file
+  and Studio's text disagree; the **Keep mine** / **Take the file's** band
   settles that first.
 - In VS Code, **H2: Reload Script in Game** (in the editor's right-click
   menu and the command palette) saves the file and has Studio reload it

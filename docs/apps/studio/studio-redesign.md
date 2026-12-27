@@ -550,7 +550,7 @@ them and go when another document is in front; nothing else moves.
 ```
 
 **Scripts.** A `.rules` file opens in the built script editor
-(`app/rules_edit.rs`, `ui/game_script.rs`: completion, rename, the
+(`app/rules_edit.rs`, `ui/screens/game_type/`: completion, rename, the
 formatter, problems), with its options as a form, its check and
 simulation reports (`rules::workbench`) and the header's **In game**
 (`rules.reload` on Studio's own game). The same file is edited in VS Code or Zed through the
