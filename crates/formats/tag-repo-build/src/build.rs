@@ -717,7 +717,8 @@ pub trait SoundAnswer {
     /// The `snd!` `tag`, as `src` holds it (its indices are into the
     /// gestalt of the map `src` was read for), placed in `set`: the rows it
     /// names added to the set's gestalt, its raw resources copied, and the
-    /// tag's 20 bytes returned with the indices rewritten for the set.
+    /// tag's 20 bytes returned with the indices rewritten for the set. What
+    /// a tag holds past them is laid as any tag's.
     fn place(
         &mut self,
         set: &mut TagSet,
@@ -851,12 +852,13 @@ pub fn add_closure(
             let Body::Tree(tree) = &t.body else {
                 unreachable!("aliases are refused above")
             };
+            let l = lay(&t.key, tree)?;
+            let root = cx.root(&t.key, &l)?;
             if t.key.group == SND {
-                heard.push(t);
+                heard.push((t, root));
                 continue;
             }
-            let l = lay(&t.key, tree)?;
-            payloads.push((ids[&t.key], TagPayload::Built(cx.root(&t.key, &l)?)));
+            payloads.push((ids[&t.key], TagPayload::Built(root)));
         }
         if let (Some(ld), Some(id)) = (cx.low_detail.as_mut().filter(|ld| !ld.placed.is_empty()), cx.set.low_detail) {
             cx.set.raw[id.0].bytes = std::mem::take(&mut ld.bytes);
@@ -864,18 +866,21 @@ pub fn add_closure(
         cx.report.raw
     };
     let sound_count = heard.len();
-    for t in heard {
+    for (t, mut root) in heard {
         let answer = sounds.as_mut().ok_or_else(|| {
             Error::Invalid(format!(
                 "{}: a sound needs the sound gestalt of its map, and none was given",
                 t.key
             ))
         })?;
-        let bytes = answer.place(set, src, t)?;
-        payloads.push((
-            ids[&t.key],
-            TagPayload::Built(Block::new(bytes).aligned(4)),
-        ));
+        // The placed header over the tag's own: what a converted game's
+        // sound carries after it, another sound it names among it, stays.
+        let header = answer.place(set, src, t)?;
+        if root.bytes.len() < header.len() {
+            root.bytes.resize(header.len(), 0);
+        }
+        root.bytes[..header.len()].copy_from_slice(&header);
+        payloads.push((ids[&t.key], TagPayload::Built(root.aligned(4))));
     }
     for (id, payload) in payloads {
         set.tag_mut(id).expect("added above").payload = payload;

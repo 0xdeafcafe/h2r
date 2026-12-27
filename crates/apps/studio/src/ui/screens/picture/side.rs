@@ -1,6 +1,7 @@
 //! The Picture band: how large the picture is, what the game keeps it as,
 //! its smaller copies and what it takes; and the ways in and out.
 
+use ::workspace::stored_picture::{Stored, is_even, kept_as};
 use bitmap_edit::MAX_SIZE;
 use dear_imgui_rs::Ui;
 use map::TagId;
@@ -8,19 +9,20 @@ use tags::PixelFormat;
 
 use super::bring;
 use super::see::copies;
+use super::Front;
 use crate::app::pixels::Alpha;
 use crate::app::textures::BitmapAction;
-use crate::app::{Action, App};
-use crate::ui::kit::button::Button;
+use crate::app::{Action, App, Doc};
+use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, Shown};
+use crate::ui::kit::field::{Change, Combo, Shown, TextField};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
-use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::screens::parts::{leaf, opens, words_in};
 use crate::ui::shell::Cx;
 
 /// The ways a save writes a picture, the ones for colour first.
@@ -70,7 +72,7 @@ fn kept(format: PixelFormat, alpha: Alpha) -> (String, &'static str) {
 }
 
 /// `n` bytes in words.
-fn bytes(n: u64) -> String {
+pub(super) fn bytes(n: u64) -> String {
     match n {
         0..1024 => format!("{n} bytes"),
         1024..1_048_576 => format!("{} KB", n / 1024),
@@ -107,6 +109,8 @@ struct Is {
     was_format: PixelFormat,
     /// A cube's sides are square.
     square: bool,
+    /// One flat picture, which is painted at the size it is to have.
+    flat: bool,
 }
 
 impl Is {
@@ -115,9 +119,9 @@ impl Is {
         let info = app.textures.open.get(&tag)?.images.get(image)?;
         let source = info.source.as_ref()?;
         let was = [source.dimensions[0], source.dimensions[1]].map(u32::from);
-        let asked = app.textures.reshape.get(&(tag, image));
+        let asked = app.textures.wanted(tag, image);
         let (size, format) = asked.map_or((was, source.format), |r| ([r.width, r.height], r.format));
-        Some(Is { tag, image, size, was, format, was_format: source.format, square: info.kind == "Cube" })
+        Some(Is { tag, image, size, was, format, was_format: source.format, square: info.kind == "Cube", flat: info.kind == "D2" })
     }
 
     fn ask(&self, size: Option<[u32; 2]>, format: Option<PixelFormat>) -> Action {
@@ -136,7 +140,7 @@ fn side(ui: &Ui, id: &str, name: &str, now: u32, w: f32, bad: bool, off: Option<
     let names: Vec<String> = SIDES.iter().map(u32::to_string).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let at = SIDES.iter().position(|s| *s == nearest(now)).unwrap_or(0);
-    let combo = Combo::new(id, Tip::new(name, "The picture is made this large when it is saved"), &shown, w).off(off);
+    let combo = Combo::new(id, Tip::new(name, "Makes the picture this large. What is painted from then on is as fine"), &shown, w).off(off);
     let combo = if bad { combo.ink(t::ERROR) } else { combo };
     combo.choose(ui, &names, at).map(|n| SIDES[n])
 }
@@ -165,6 +169,9 @@ fn size_row(ui: &Ui, now: [u32; 2], was: [u32; 2], square: bool, wrong: Option<S
     });
     if hit.reset {
         to = Some(is_was);
+    }
+    if !same {
+        words_in(ui, &format!("Was {} by {} on the disc", is_was[0], is_was[1]));
     }
     if let Some(why) = wrong {
         let [x, y] = ui.cursor_screen_pos();
@@ -212,6 +219,7 @@ fn kept_row(ui: &Ui, app: &mut App, is: &Is, off: Option<&str>) -> Option<Action
 }
 
 fn fourth_row(ui: &Ui, app: &mut App, off: Option<&str>) {
+    let off = off.or(on_full_size(app));
     let now = app.pixels.alpha();
     let tip = Tip::new("Fourth channel", "What the picture's fourth channel is for. It says how the brush and the layers treat it, and changes no pixel");
     Property { id: "picture-fourth", tip, off, ..Property::default() }.show(ui, |w, _| {
@@ -225,19 +233,34 @@ fn fourth_row(ui: &Ui, app: &mut App, off: Option<&str>) {
     });
 }
 
+/// Why what is of the whole picture is not changed on a smaller copy.
+fn on_full_size(app: &App) -> Option<&'static str> {
+    (app.pixels.copy > 0).then_some("It is changed on the full size")
+}
+
 /// The band and what is under it. Answers a file that was brought in.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, tag: Option<TagId>, copy: u32, open: &mut bool, off: Option<&str>) -> Option<std::path::PathBuf> {
-    let ui = cx.ui;
+pub(super) fn draw(cx: &mut Cx<'_, '_>, at: Front, copy: u32, open: &mut bool, named: &mut Option<String>, off: Option<&str>) -> Option<std::path::PathBuf> {
+    let (ui, tag) = (cx.ui, at.tag());
     if !opens(ui, "picture-about", "Picture", "", open) {
         return None;
     }
     let why = tag.and_then(|tag| locked(cx.app, tag));
     let fixed = why.as_deref();
+    if let Front::Own(n) = at {
+        name_row(ui, cx.app, Doc::SourceAsset(n), named);
+    }
     match tag.and_then(|tag| Is::of(cx.app, tag)) {
         None if tag.is_none() => own(ui, cx.app, off),
         Some(is) => {
-            let size = size_row(ui, is.size, is.was, is.square, wrong(is.size), fixed);
-            cx.actions.extend(size.map(|size| is.ask(Some(size), None)));
+            let still = fixed.or(on_full_size(cx.app).filter(|_| is.flat));
+            match size_row(ui, is.size, is.was, is.square, wrong(is.size), still) {
+                Some(size) if is.flat => {
+                    if let Err(why) = cx.app.picture_resize(size) {
+                        cx.app.info(why);
+                    }
+                }
+                size => cx.actions.extend(size.map(|size| is.ask(Some(size), None))),
+            }
             cx.actions.extend(kept_row(ui, cx.app, &is, fixed));
             takes(ui, cx.app, &is);
         }
@@ -266,24 +289,119 @@ fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     });
 }
 
-/// How a picture that a package adds is kept: whole, with no smaller
-/// copies (`workspace::bitmap`).
-pub(super) fn own_facts(ui: &Ui, [w, h]: [u32; 2]) {
-    let (words, does) = kept(PixelFormat::Argb8888, Alpha::Clear);
+const SUITS: &str = "What suits it";
+const SUITS_DOES: &str = "The smallest that holds all this picture has";
+const COPIES_DOES: &str = "Drawn from farther away. Without them a picture shimmers there. The interface needs none";
+const TAKES_DOES: &str = "What it and its smaller copies take of the memory of a level that has it";
+
+/// How the picture at `path` is kept once it is made and a package adds it
+/// (`workspace::stored_picture`).
+pub(super) fn own_facts(ui: &Ui, path: &str, size: [u32; 2]) {
+    let usual = Stored::usual(path, size);
+    let (words, does) = usual.format.map_or((SUITS.to_owned(), SUITS_DOES), |f| kept(f, Alpha::Clear));
     shown(ui, "picture-kept", Tip::new("Kept as", does), &words);
-    shown(ui, "picture-copies", Tip::new("Smaller copies", "A picture that a package adds has none: from far away the game draws all of it"), "None");
-    shown(ui, "picture-takes", Tip::new("Takes", "What it takes of the memory of a level that has it"), &bytes(u64::from(w) * u64::from(h) * 4));
+    // The most it can come to, for no pixel is there yet.
+    let most = Stored { format: usual.format.or(Some(PixelFormat::Dxt5)), ..usual };
+    match kept_as(size, most, &[]) {
+        Ok(is) => {
+            shown(ui, "picture-copies", Tip::new("Smaller copies", COPIES_DOES), &some(is.copies));
+            let words = if usual.format.is_some() { bytes(is.bytes) } else { format!("Up to {}", bytes(is.bytes)) };
+            shown(ui, "picture-takes", Tip::new("Takes", TAKES_DOES), &words);
+        }
+        Err(why) => words_in(ui, &why),
+    }
+}
+
+/// `n` smaller copies in words.
+fn some(n: u32) -> String {
+    if n > 0 { n.to_string() } else { "None".to_owned() }
+}
+
+/// How the picture in front, which a package adds, is kept, and the ways to
+/// keep it otherwise. It is said at once, with no save.
+fn own_kept(ui: &Ui, app: &mut App, size: [u32; 2], off: Option<&str>) {
+    let is = app.own_kept();
+    let (now, said) = app.own_stored().unwrap_or((Stored::WHOLE, true));
+    let alpha = app.pixels.alpha();
+    let format = now.format.or(is.as_ref().ok().map(|k| k.format));
+    let (words, does) = format.map_or((SUITS.to_owned(), SUITS_DOES), |f| kept(f, alpha));
+    let mut to = None;
+    let mark = change(!said);
+    let row = Property { id: "picture-kept", tip: Tip::new("Kept as", does), change: mark, was: "As usual", value: &words, off, ..Property::default() };
+    let hit = row.show(ui, |w, _| {
+        Combo::new("picture-format", Tip::new("Kept as", does), &words, w).off(off).list(ui, || {
+            if MenuRow::new("kept-best", SUITS).icon(Icon::Star).does(SUITS_DOES).radio(now.format.is_none()).show(ui) {
+                to = Some(Some(Stored { format: None, ..now }));
+            }
+            menu::rule(ui);
+            for one in KEPT {
+                let (words, does) = kept(one, alpha);
+                if MenuRow::new(&format!("kept-{one:?}"), &words).does(does).radio(now.format == Some(one)).show(ui) {
+                    to = Some(Some(Stored { format: Some(one), ..now }));
+                }
+            }
+        });
+    });
+    if hit.reset {
+        to = Some(None);
+    }
+    let count = some(is.as_ref().map_or(0, |k| k.copies));
+    let off = off.or((!is_even(size) && !now.copies).then_some("Its sides have to be 4, 8, 16 and on"));
+    let tip = Tip::new("Smaller copies", COPIES_DOES);
+    Property { id: "picture-copies", tip, value: &count, off, ..Property::default() }.show(ui, |_, _| {
+        let mut on = now.copies;
+        if button::toggle(ui, "picture-copies-on", &Tip::new(&count, COPIES_DOES), &mut on, false, off) {
+            to = Some(Some(Stored { copies: on, ..now }));
+        }
+    });
+    match is {
+        Ok(is) => shown(ui, "picture-takes", Tip::new("Takes", TAKES_DOES), &bytes(is.bytes)),
+        Err(why) => words_in(ui, &why),
+    }
+    if let Some(stored) = to
+        && let Some(tag) = app.pixels.tag.clone()
+        && let Err(why) = app.own_picture_keep(&tag, stored)
+    {
+        app.info(why);
+    }
+}
+
+/// What a picture that a package adds is called.
+fn name_row(ui: &Ui, app: &mut App, doc: Doc, typed: &mut Option<String>) {
+    let Some(own) = app.own_picture(doc) else { return };
+    let now = leaf(own.tag.split_once(':').map_or(own.tag.as_str(), |(_, path)| path));
+    let does = format!("What it is called, whole {}. What names it in its package follows", own.tag);
+    let tip = Tip::new("Name", &does);
+    let mut to = None;
+    Property { id: "picture-name-row", tip, ..Property::default() }.show(ui, |w, _| {
+        let mut text = typed.take().unwrap_or_else(|| now.to_owned());
+        TextField::new("picture-name", tip, "A name", w).show(ui, &mut text);
+        if ui.is_item_active() {
+            *typed = Some(text);
+        } else if ui.is_item_deactivated_after_edit() && text.trim() != now {
+            to = Some(text);
+        }
+    });
+    if let Some(name) = to {
+        match app.own_picture_rename(doc, &name) {
+            Ok(said) if said.is_empty() => {}
+            Ok(said) => app.info(said),
+            Err(why) => app.error(why),
+        }
+    }
 }
 
 /// The rows of a picture that a package adds.
 fn own(ui: &Ui, app: &mut App, off: Option<&str>) {
-    let Some(size) = app.pixels.doc.as_ref().map(|d| [d.width(), d.height()]) else { return };
-    if let Some([w, h]) = size_row(ui, size, size, false, None, off)
+    let Some((w, h)) = app.picture_whole() else { return };
+    let size = [w, h];
+    let fixed = off.or(on_full_size(app));
+    if let Some([w, h]) = size_row(ui, size, size, false, None, fixed)
         && let Err(why) = app.picture_edit(None, |d| d.resize(w, h))
     {
         app.info(why);
     }
-    own_facts(ui, size);
+    own_kept(ui, app, size, off);
 }
 
 /// The size a new picture is to have.
@@ -297,7 +415,7 @@ fn takes(ui: &Ui, app: &mut App, is: &Is) {
     let shown = |id: &str, tip: Tip<'_>, words: &str| shown(ui, id, tip, words);
     match cost {
         Ok(cost) => {
-            let count = if cost.mips > 0 { cost.mips.to_string() } else { "None".to_owned() };
+            let count = some(cost.mips);
             let all = copies(is.size[0], is.size[1]) - 1;
             let does = format!("Drawn from farther away. A picture this size has up to {all}");
             shown("picture-copies", Tip::new("Smaller copies", &does), &count);

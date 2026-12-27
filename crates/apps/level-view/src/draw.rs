@@ -4,7 +4,8 @@
 //! ```text
 //!  a change, a read level ─> dirty ─┐
 //!  programs still compiling ────────┼─> someone reads? ─> draw ─> publish
-//!  the settle time after a change ──┘        no: sleep
+//!  the settle time after a change ──┤        no: sleep
+//!  mist that drifts ────────────────┘
 //! ```
 //!
 //! A sketch is drawn as soon as it is read; the whole level is drawn out of
@@ -63,6 +64,11 @@ impl Settling {
         if self.until.is_some_and(|t| now >= t) {
             self.until = None;
         }
+    }
+
+    /// Whether the next frame of a settled picture that moves is due.
+    pub fn moves_at(&self, now: Instant) -> bool {
+        self.next.is_none_or(|t| now >= t)
     }
 
     pub fn is_settled(&self) -> bool {
@@ -126,8 +132,9 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         if seen && level.warm(&wanted) {
             settling.change(now);
         }
+        let drifts = seen && wanted.look.fog && wanted.air.as_ref().is_some_and(|a| a.moves());
         if seen
-            && settling.due(now)
+            && (settling.due(now) || drifts && settling.moves_at(now))
             && let Some(new) = level.draw(&wanted)
         {
             // A sketch does not change with the programs the level out of
@@ -191,6 +198,7 @@ pub fn run(ctx: &gfx::GfxContext, shared: &Arc<Shared>, pictures: &Pictures) {
         until = sooner(again, captures.iter().map(|(_, t)| *t).min());
         if seen && ready {
             until = sooner(until, settling.wake());
+            until = sooner(until, settling.next.filter(|_| drifts));
         }
         if seen && level.is_warming() {
             until = sooner(until, Some(now + SETTLE_FRAME));
@@ -255,6 +263,7 @@ mod tests {
         assert!(!s.is_settled(), "a program waited at 1.9 s");
         s.drew(at(4000), 0);
         assert!(s.is_settled() && !s.due(at(9000)) && s.wake().is_none());
+        assert!(!s.moves_at(at(4010)) && s.moves_at(at(4040)), "drifting mist needs no settling");
     }
 
     #[test]

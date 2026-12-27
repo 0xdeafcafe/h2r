@@ -4,6 +4,7 @@
 //! map").
 use content::patch::{OverlayView, Source as _};
 use tags::anim::{DataSizes, INHERITANCE_SIZE};
+use tags::anim_move;
 use tags::anim_sample::AnimationClip;
 
 use super::*;
@@ -13,6 +14,9 @@ pub(crate) struct Found {
     pub clip: AnimationClip,
     /// The frame it goes on from when it starts over.
     pub loops_from: usize,
+    /// What it moves the object by at each frame, empty for one that
+    /// doesn't.
+    pub moves: Vec<anim_move::Step>,
     pub nodes: Vec<anim_edit::Node>,
 }
 
@@ -31,19 +35,87 @@ pub(crate) fn find(cx: &Cx<'_>, graph: TagId, name: &str) -> Result<Option<Found
     Ok(None)
 }
 
+/// The overlay that plays as `action`, where the game looks for a unit's
+/// face: `combat:any:any`, then `any:any:any`. None when the graph has none.
+pub(super) fn find_overlay(
+    cx: &Cx<'_>,
+    graph: TagId,
+    action: &str,
+) -> Result<Option<Found>, String> {
+    let own = cx.read_block(graph)?;
+    let Some((from, index)) = overlay_row(&own, action, &cx.set.strings)? else {
+        return Ok(None);
+    };
+    // A row names a clip of this graph, or of one it inherits from.
+    let graph = match usize::try_from(from) {
+        Err(_) => own,
+        Ok(i) => {
+            let id = inherited_rows(&own)?.get(i).copied();
+            let id = id.filter(|id| *id != TagId::NULL);
+            cx.read_block(id.ok_or_else(|| format!("it inherits from no graph {i}"))?)?
+        }
+    };
+    let at = index * ANIMATION_SIZE;
+    let record = rows(&graph, hdr::ANIMATIONS, ANIMATION_SIZE)?
+        .and_then(|r| r.bytes.get(at..at + ANIMATION_SIZE))
+        .ok_or_else(|| format!("it plays animation {index}, which the graph hasn't got"))?;
+    read(cx, &graph, record, AnimationType::Overlay).map(Some)
+}
+
+/// The graph and the clip an overlay action names.
+fn overlay_row(
+    graph: &Block,
+    action: &str,
+    strings: &[Option<String>],
+) -> Result<Option<(i16, usize)>, String> {
+    // The row called `name`, and the rows `at` in it.
+    let into = |list: &Block, stride: usize, name: &str, at: usize, of: usize| {
+        let Some(row) = named(list, stride, name, strings)? else {
+            return Ok::<_, String>(None);
+        };
+        Ok(rows(list, row + at, of)?.cloned())
+    };
+    let Some(modes) = rows(graph, hdr::MODES, MODE_SIZE)? else {
+        return Ok(None);
+    };
+    for mode in ["combat", "any"] {
+        let Some(classes) = into(modes, MODE_SIZE, mode, 4, CLASS_SIZE)? else {
+            continue;
+        };
+        let Some(types) = into(&classes, CLASS_SIZE, "any", 4, TYPE_SIZE)? else {
+            continue;
+        };
+        let Some(overlays) = into(&types, TYPE_SIZE, "any", 0xc, ACTION_SIZE)? else {
+            continue;
+        };
+        if let Some(at) = named(&overlays, ACTION_SIZE, action, strings)? {
+            let row = &overlays.bytes;
+            return Ok(Some((half(row, at + 4) as i16, half(row, at + 6).into())));
+        }
+    }
+    Ok(None)
+}
+
 /// The graphs a graph takes more animations from.
 pub(crate) fn inherited(graph: &Block) -> Result<Vec<TagId>, String> {
+    let mut ids = inherited_rows(graph)?;
+    ids.retain(|id| *id != TagId::NULL);
+    Ok(ids)
+}
+
+/// The same, with the null ones, by their place in the graph's list.
+fn inherited_rows(graph: &Block) -> Result<Vec<TagId>, String> {
     let Some(list) = rows(graph, hdr::INHERITANCE, INHERITANCE_SIZE)? else {
         return Ok(Vec::new());
     };
     let ids = (0..list.bytes.len())
         .step_by(INHERITANCE_SIZE)
-        .filter_map(|at| match fixup(list, at) {
-            Some(FixupKind::TagRef(id)) => Some(*id),
-            Some(_) => None,
-            None => Some(TagId(word(&list.bytes, at + 4))),
+        .map(|at| match fixup(list, at) {
+            Some(FixupKind::TagRef(id)) => *id,
+            Some(_) => TagId::NULL,
+            None => TagId(word(&list.bytes, at + 4)),
         });
-    Ok(ids.filter(|id| *id != TagId::NULL).collect())
+    Ok(ids.collect())
 }
 
 fn find_in(cx: &Cx<'_>, graph: &Block, name: &str) -> Result<Option<Found>, String> {
@@ -53,16 +125,20 @@ fn find_in(cx: &Cx<'_>, graph: &Block, name: &str) -> Result<Option<Found>, Stri
     for at in (0..records.bytes.len()).step_by(ANIMATION_SIZE) {
         let found = row_name(records, at, &cx.set.strings)?;
         if found.is_some_and(|n| n.eq_ignore_ascii_case(name)) {
-            return read(cx, graph, &records.bytes[at..at + ANIMATION_SIZE]).map(Some);
+            let record = &records.bytes[at..at + ANIMATION_SIZE];
+            return read(cx, graph, record, AnimationType::Base).map(Some);
         }
     }
     Ok(None)
 }
 
-fn read(cx: &Cx<'_>, graph: &Block, record: &[u8]) -> Result<Found, String> {
+fn read(cx: &Cx<'_>, graph: &Block, record: &[u8], want: AnimationType) -> Result<Found, String> {
     let anim = animation(record);
-    if anim.anim_type != AnimationType::Base {
-        return Err("it only goes over another animation".into());
+    if anim.anim_type != want {
+        return Err(match want {
+            AnimationType::Overlay => "it doesn't go over another animation".into(),
+            _ => "it only goes over another animation".into(),
+        });
     }
     if !anim.in_resource() {
         return Err("the animation has inline data".into());
@@ -73,6 +149,7 @@ fn read(cx: &Cx<'_>, graph: &Block, record: &[u8]) -> Result<Found, String> {
         .filter(|r| at + RESOURCE_SIZE <= r.bytes.len())
         .ok_or_else(|| format!("animation resource {} is missing", anim.resource_index))?;
     let len = AnimationClip::declared_len(&anim).map_err(|e| e.to_string())?;
+    let len = len + usize::from(half(record, MOVEMENT_SIZE));
     let end = (anim.data_offset as usize).checked_add(len);
     if end.is_none_or(|end| end > word(&resources.bytes, at + 4) as usize) {
         return Err("its data ends after its resource".into());
@@ -88,6 +165,11 @@ fn read(cx: &Cx<'_>, graph: &Block, record: &[u8]) -> Result<Found, String> {
         _ => return Err("its resource pointer is invalid".into()),
     };
     let bytes = raw_bytes(cx, raw, anim.data_offset, len)?;
+    let own = Animation {
+        data_offset: 0,
+        ..anim.clone()
+    };
+    let moves = anim_move::steps(&own, &bytes).map_err(|e| e.to_string())?;
     let clip = AnimationClip::new(&anim, bytes).map_err(|e| e.to_string())?;
     if clip.is_aim_grid() {
         return Err("it is a grid of aims, which has no time".into());
@@ -104,6 +186,7 @@ fn read(cx: &Cx<'_>, graph: &Block, record: &[u8]) -> Result<Found, String> {
     Ok(Found {
         loops_from: loops_from.min(clip.frame_count() - 1),
         clip,
+        moves,
         nodes,
     })
 }
@@ -133,7 +216,7 @@ fn animation(record: &[u8]) -> Animation {
         sizes: DataSizes {
             static_flags: record[STATIC_FLAGS],
             animated_flags: record[ANIMATED_FLAGS],
-            unknown: [0; 2],
+            unknown: half(record, MOVEMENT_SIZE).to_le_bytes(),
             unknown_4: 0,
             static_size: half(record, STATIC_SIZE),
             unknown_8: 0,
@@ -206,25 +289,39 @@ pub(crate) fn raw_bytes(cx: &Cx<'_>, raw: RawRef, from: u32, len: usize) -> Resu
 }
 
 /// Adds the graph `path`, on the skeleton of the graph `like`, with `doc` as
-/// its only animation.
+/// its only animation, which moves whoever plays it by `moves`, a step a
+/// frame or none at all.
 pub(crate) fn install(
     cx: &mut Cx<'_>,
     path: &str,
     like: TagId,
     doc: &AnimDoc,
+    moves: &[anim_move::Step],
 ) -> Result<(), String> {
     let from = cx.read_owned_block(like)?;
     let mut graph = bare(&from)?;
     let checksum = rows(&from, hdr::ANIMATIONS, ANIMATION_SIZE)?
         .filter(|r| !r.bytes.is_empty())
         .map_or(0, |r| word(&r.bytes, 4));
-    let encoded = encode(doc, ClipKind::Base)?;
+    let mut encoded = encode(doc, ClipKind::Base)?;
+    let (kind, moves) = anim_move::write(moves);
+    let size = u16::try_from(moves.len()).map_err(|_| {
+        let frame = moves.len() / doc.frames();
+        let most = usize::from(u16::MAX) / frame;
+        format!(
+            "its {} frames move the actor, and the game reads the moves of {most} at the most",
+            doc.frames()
+        )
+    })?;
+    encoded.bytes.extend(moves);
     let key = Cx::key(JMAD, path);
     let id = cx.add_tag(&key, Block::zeroed(HEADER_SIZE))?;
     let raw = RawRef::Local(cx.set.add_raw(encoded.bytes.clone(), RAW_ALIGN));
     let resource = install_resource(&mut graph, id, &encoded, raw, None)?;
     let mut record = new_record(doc.name(), checksum, ClipKind::Base);
     install_stream(&mut record, 0, doc, &encoded, resource);
+    record.bytes[FRAME_INFO] = kind;
+    record.put_u16(MOVEMENT_SIZE, size);
     let (count, records) = rows_mut(&mut graph, hdr::ANIMATIONS, ANIMATION_SIZE)?;
     append(count, records, record);
     cx.write_block(id, &key, graph)

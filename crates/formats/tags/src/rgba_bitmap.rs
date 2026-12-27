@@ -16,6 +16,9 @@
 //!   the runtime ID the tag's own datum, no low-detail image.
 //! - **Header** (`0x4c`, schema `BitmapHeader`): no sequences (`+0x3c`),
 //!   one image (`+0x44`).
+//!
+//! [`install_image`] is the same for an image in any format, whose record
+//! and pixels the caller has.
 
 use std::io::{Read, Seek};
 
@@ -160,11 +163,6 @@ pub fn install(
         return Err(Error::Invalid("template records have the wrong size"));
     }
     let pixels = argb8888_linear(width, height, rgba)?;
-    let lod_size = u32::try_from(pixels.len()).map_err(|_| Error::Invalid("LOD over 4 GiB"))?;
-    let slot = set.slots.len();
-    let id = TagId(u32::from(set.salt_base.wrapping_add(slot as u16)) << 16 | slot as u32);
-    let raw = set.add_raw(pixels, BITMAP_RAW_ALIGN);
-
     let mut image = Block::new(template.image.clone());
     image
         .put_u16(at::WIDTH, width)
@@ -173,7 +171,31 @@ pub fn install(
         .put_u16(at::FORMAT, FORMAT_ARGB8888)
         .put_u16(at::REGISTRATION, width / 2)
         .put_u16(at::REGISTRATION + 2, height / 2)
-        .put_u16(at::MIPS, 0)
+        .put_u16(at::MIPS, 0);
+    install_image(set, &template.header, image.bytes, name, pixels)
+}
+
+/// Adds `name`, a bitmap of one 2D image whose record is `image` (its size,
+/// format, flags, registration point and mip count) and whose pixels are
+/// `lod`, the chain from its first mip. Where the pixels are, the handles
+/// and the runtime ID are written here. Returns its datum, as [`install`].
+pub fn install_image(
+    set: &mut TagSet,
+    header: &[u8],
+    image: Vec<u8>,
+    name: &str,
+    lod: Vec<u8>,
+) -> Result<TagId> {
+    if header.len() != HEADER_LEN || image.len() != IMAGE_LEN {
+        return Err(Error::Invalid("the records have the wrong size"));
+    }
+    let lod_size = u32::try_from(lod.len()).map_err(|_| Error::Invalid("LOD over 4 GiB"))?;
+    let slot = set.slots.len();
+    let id = TagId(u32::from(set.salt_base.wrapping_add(slot as u16)) << 16 | slot as u32);
+    let raw = set.add_raw(lod, BITMAP_RAW_ALIGN);
+
+    let mut image = Block::new(image);
+    image
         .put_u32(at::PIXEL_OFFSET, 0)
         .put_u32(at::LOD_SIZES, lod_size)
         .put_u32(at::LOD_SIZES + 4, 0)
@@ -186,7 +208,7 @@ pub fn install(
     image.raw(at::LOD_POINTERS as u32, RawRef::Local(raw));
     image.tag_id(at::RUNTIME_ID as u32, id);
 
-    let mut root = Block::new(template.header.clone());
+    let mut root = Block::new(header.to_vec());
     root.block(at::SEQUENCES, 0, Block::zeroed(0));
     root.block(at::IMAGES, 1, image);
     set.add_group(FourCC(*b"bitm"), None, None);

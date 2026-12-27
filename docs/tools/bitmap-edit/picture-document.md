@@ -1,8 +1,8 @@
 # The picture document, painting and developing
 
 Status: Partly built. Studio's [Picture](../../apps/studio/design/picture.md) screen paints it, flat and on the model; developing and the format output have no tool yet.
-Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
-Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`; `workspace::picture_output::tests`.
+Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `mesh/{stripe,over}.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
+Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`, `src/mesh/stripe_tests.rs`; `workspace::picture_output::tests`.
 Switch: none.
 
 | You have | Use | It changes |
@@ -76,7 +76,10 @@ one, or what the picture shows (`CopyFrom`).
 ## On a model
 
 The caller casts the ray. It gives the faces (`MeshFace`: corners and UVs)
-and the place that was hit (`MeshHit`: a face and its barycentrics).
+and the place that was hit (`MeshHit`: a face and its barycentrics). The
+other way round, `MeshMap::hits_at` has every place that wears a pixel, and
+`MeshMap::worn` how many wear the middle of each face: two on a mirrored
+model.
 
 ```
    model                         picture
@@ -100,6 +103,40 @@ and the place that was hit (`MeshHit`: a face and its barycentrics).
 `Document::pad_islands` fills the padding from inside each island, for a
 picture that came without it.
 
+### A stripe
+
+`Stripe` is bands of one colour across a model, as wide on every piece they
+meet. `Document::add_stripe` gives it a layer that keeps what it is, so
+`set_stripe` moves, widens or colours it until the layer is painted on;
+resizing the picture leaves it a stripe.
+
+| Field | Is |
+|---|---|
+| `along`, `bands`, `wide` | the way the bands follow one another, the middle of each on it, and their width, in units of the model |
+| `around` | `flat`: the faces that look the way `facing` does. `round`: all of them. `through`: that side and the far side |
+| `edge` | how much of a band fades out |
+| `wear` | how much of the light and dark of the lowest layer shows in the colour, without that layer's own colours |
+| `skips` | names of parts it leaves alone. The caller turns them into faces |
+
+`MeshMap::stripe` answers the pixels and the faces, and
+`MeshMap::stripe_lines` the lines round the bands, each on the picture and on
+the model. `MeshMap::way_on` is how far along a way a pixel goes on one face,
+which is how a band is dragged on the picture.
+
+### Onto another model of the same thing
+
+`MeshMap::taken_to` takes paint to the picture of another model that stands in
+the same place, such as the small one a thing has from far away. Each pixel
+there has the mean of what is painted on the nearest part of this model that
+looks its way.
+
+## Its size
+
+`Document::resize` makes every layer another size as one step. When the alpha
+is a channel of its own, the lowest layer's colour is not weighed by it, so a
+part with no shine keeps its colour. `resample_part` does the same to a part of
+a picture: the open map's copy of a larger one follows a stroke with it.
+
 ## How it lies on a model
 
 `unwrap::Unwrap` is the same faces to look at: the caller gives each a name
@@ -113,6 +150,7 @@ one face.
 | `index_of`, `piece_of`, `piece` | a face by its name, and the piece it hangs together with |
 | `outline`, `face_outline`, `piece_outline` | the lines to draw, round every face or round each piece, on the picture (`Lay::OnPicture`) or where the corners say (`Lay::AsItIs`) |
 | `on_picture`, `on_model` | one face's corners on the picture, and the lines round some faces on the model |
+| `ends` | which sides of each face its piece ends at |
 | `in_pixels` | those lines of a picture of one size |
 | `stretches`, `stretch_colour` | how much wider or narrower each face's pixels are than the usual, and a colour for it |
 | `checker` | squares to lay in the picture's place |

@@ -77,8 +77,9 @@ alpha: a one-pixel opaque frame, `0xbf` inside, and a 16-pixel transparent
 triangle cut from the bottom-right corner, its edge opaque.
 `map_list::preview_alpha` draws that shape and the ignored test below
 checks it against all nine Map Pack records. A PNG or JPEG (`png`,
-`zune-jpeg`) is scaled to cover 220x207 (bilinear) and cropped to its
-centre. The frame's colour is in a retail preview's pixels too (the pale
+`zune-jpeg`) is scaled to cover 220x207 and cropped to its centre, each
+pixel the average of the ones it covers (`map_list::picture::window`).
+The frame's colour is in a retail preview's pixels too (the pale
 border Select Map shows), so a preview made from an image or a plain card
 takes the colours of the list's first retail map's preview on that
 one-pixel frame (`map_list::with_frame`), read from the user's disc at

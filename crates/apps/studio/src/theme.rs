@@ -40,7 +40,7 @@ pub const TITLE_SIZE: f32 = 15.0;
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
-/// The Start Page's name and the Agent's setup only: one per screen.
+/// Home's name and the Agent's setup only: one per screen.
 pub const HERO_SIZE: f32 = 30.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
@@ -87,7 +87,7 @@ pub struct Fonts {
     pub pane_title: FontId,
     /// Selawik at [`MICRO_SIZE`]: chip and badge text, key caps.
     pub micro: FontId,
-    /// Selawik Semilight at [`HERO_SIZE`]: the Start Page's name, the Agent's setup.
+    /// Selawik Semilight at [`HERO_SIZE`]: Home's name, the Agent's setup.
     pub hero: FontId,
     /// The Lucide icons on their own (Inter merged in after them), for
     /// glyphs at sizes other than 13 through `push_font_with_size`; its
@@ -388,13 +388,8 @@ pub const fn white(alpha: f32) -> [f32; 4] {
 pub const fn black(alpha: f32) -> [f32; 4] {
     [0.0, 0.0, 0.0, alpha]
 }
-/// The Films page's bars drawn over a picture: the player's bar, a card's
-/// footer and a tooltip, each a near-black wash.
-pub const PICTURE_BAR: [f32; 4] = [0.08, 0.08, 0.09, 0.88];
-pub const PICTURE_CARD: [f32; 4] = [0.07, 0.07, 0.08, 0.86];
+/// A few words over a picture, on a near-black wash.
 pub const PICTURE_TIP: [f32; 4] = [0.05, 0.05, 0.06, 0.92];
-/// A picture drawn dimmed (a poster's still behind its play mark).
-pub const PICTURE_DIM: [f32; 4] = [0.35, 0.35, 0.35, 1.0];
 /// Wells: text inputs, number fields, search, a checkbox's box, a
 /// waveform, the hex dump, the terminal, the code editor, a picture stage.
 pub const INPUT: [f32; 4] = rgb(51, 51, 55);
@@ -619,13 +614,11 @@ pub const BURN_IN_CHIP: [f32; 4] = [0.0, 0.0, 0.0, 0.55];
 /// A cinematic frame's step-out switch at rest, over the picture.
 pub const OVER_PICTURE_SWITCH: [f32; 4] = [0.0, 0.0, 0.0, 0.6];
 pub const HUD_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.45];
-pub const SCREEN_WIDGET: [f32; 4] = [0.35, 0.8, 1.0, 0.55];
 pub const WIDGET_FOCUS: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 pub const WIDGET_ERROR: [f32; 4] = ERROR;
 pub const SAFE_FRAME: [f32; 4] = [0.4, 1.0, 0.45, 0.8];
 pub const HIDDEN_WIDGET: [f32; 4] = [0.6, 0.6, 0.6, 0.5];
 pub const OTHER_HUD: [f32; 4] = [1.0, 0.75, 0.2, 0.5];
-pub const RESERVED_AREA: [f32; 4] = [1.0, 0.75, 0.2, 0.8];
 
 /// The capture callouts' one colour (an orange the theme never uses) and
 /// the ink of their numbers (`headless::draw_callouts`).
@@ -1133,7 +1126,6 @@ pub const SCRIPT_MARK: [f32; 4] = rgba(255, 255, 255, 0.08);
 pub const SCRIPT_LINE: [f32; 4] = rgba(255, 255, 255, 0.035);
 
 /// A semantic token's colour in the script editor.
-#[cfg(feature = "native")]
 pub fn token_colour(kind: rules::ide::TokenKind) -> [f32; 4] {
     use rules::ide::TokenKind as K;
     match kind {
@@ -1895,7 +1887,7 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, Inset::Body, body);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
 }
 
 /// A pane of a fixed `size` at screen position `at`, laid out by the
@@ -1920,7 +1912,7 @@ pub fn placed_pane(
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, Inset::Pane, body);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
@@ -1970,12 +1962,7 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::Pane, body);
-}
-
-enum Inset {
-    Pane,
-    Body,
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
 }
 
 fn inset_pane_with(
@@ -1984,7 +1971,6 @@ fn inset_pane_with(
     size: [f32; 2],
     flags: WindowFlags,
     child_flags: ChildFlags,
-    inset: Inset,
     body: impl FnOnce(),
 ) {
     // A strip can have zero padding. Borderless children also drop the
@@ -2859,30 +2845,8 @@ pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, si
     clicked
 }
 
-/// An [`icon_button_sized`] whose glyph is three dots: the button that
-/// opens a row's menu of its other commands.
-pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
-    let label = format!("{ELLIPSIS}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
-    let open = ui.is_popup_open(&format!("##{id}-menu"));
-    let colour = if open { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: open, hovered, held });
-    let (cx, cy) = (x + size * 0.5, y + size * 0.5);
-    for dx in [-5.0, 0.0, 5.0] {
-        dl.add_circle([(cx + dx).round(), cy.round()], 1.6, ink(colour)).build();
-    }
-    nav_ring(ui);
-    if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
-    }
-    clicked
-}
-
 /// A rail: a column of icon tabs down an edge of the window, whichever
-/// side (the World's tools, the tag library's strip, the Pose page's
-/// tools). Its width.
+/// side (the World's tools, the Pose page's tools). Its width.
 pub const RAIL_W: f32 = 40.0;
 /// One rail tab's square: its hit box. The glyph is [`ICON_BUTTON_SIZE`].
 pub const RAIL_ICON: f32 = 32.0;
@@ -3138,37 +3102,6 @@ pub fn fit_middle(ui: &Ui, text: &str, max: f32) -> String {
         }
     }
     cut(lo)
-}
-
-/// [`fit_middle`] at word edges: the first words and the last words that
-/// fit `max` with an ellipsis between, as many as fit and as even as can
-/// be (`A name that is long…to be cut`), so no word is split. A text of
-/// one word, or whose first and last words alone do not fit, is cut as
-/// [`fit_middle`] cuts it.
-pub fn fit_middle_words(ui: &Ui, text: &str, max: f32) -> String {
-    if ui.calc_text_size(text)[0] <= max {
-        return text.to_owned();
-    }
-    let words: Vec<&str> = text.split(' ').collect();
-    let n = words.len();
-    let mut best: Option<(usize, usize, String)> = None;
-    for head in 1..n {
-        for tail in 1..n - head + 1 {
-            if head + tail >= n {
-                break;
-            }
-            let shown = head + tail;
-            let even = head.abs_diff(tail);
-            if best.as_ref().is_some_and(|(s, e, _)| shown < *s || (shown == *s && even >= *e)) {
-                continue;
-            }
-            let cut = format!("{}{ELLIPSIS}{}", words[..head].join(" "), words[n - tail..].join(" "));
-            if ui.calc_text_size(&cut)[0] <= max {
-                best = Some((shown, even, cut));
-            }
-        }
-    }
-    best.map_or_else(|| fit_middle(ui, text, max), |(_, _, cut)| cut)
 }
 
 /// A key or id (`ge_territories_territory_3`, `ui.menu.back`) cut to fit
@@ -3435,26 +3368,6 @@ pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
     let text = shown(label);
     if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
 }
-
-/// A [`checkbox`]'s 16 pt box at `at`, painted on `dl` for a box whose hit
-/// area is its caller's (a card's on box): `hover` and `held` from it.
-pub(crate) fn paint_tick(dl: &Paint, at: [f32; 2], on: bool, hovered: bool, held: bool) {
-    let [x, top] = at;
-    let h = if hovered { 1.0 } else { 0.0 };
-    let p = if held { 1.0 } else { 0.0 };
-    if on {
-        let fill = motion::blend(motion::blend(PRIMARY, PRIMARY_HOVER, h), PRIMARY_PRESS, p);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
-        dl.add_polyline(tick, ink(PRIMARY_INK)).thickness(1.75).build();
-    } else {
-        let fill = motion::blend(motion::blend(INPUT, WELL_HOVER, h), INPUT, p);
-        let border = motion::blend(BOX_HOVER, DIM, h);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CONTROL_R).build();
-    }
-}
-
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 pub(crate) fn focus_ring(ui: &Ui) {
@@ -5083,7 +4996,7 @@ pub fn caption(ui: &Ui, fonts: &Fonts, text: &str, colour: Option<[f32; 4]>) {
     ui.text_colored(colour.unwrap_or(DIM), text);
 }
 
-/// A hero line: the Start Page's name and the Agent's setup only
+/// A hero line: Home's name and the Agent's setup only
 /// (one per screen).
 pub fn hero(ui: &Ui, fonts: &Fonts, text: &str) {
     let _font = ui.push_font(fonts.hero);
@@ -5898,13 +5811,11 @@ mod tests {
         .unwrap();
     }
 
-    /// One rail: the World's tools, the tag library's strip, the Pose
-    /// page's tools and the tag page's folded aside share a width, a tab,
+    /// One rail: the World's tools, the Pose page's tools and the tag page's folded aside share a width, a tab,
     /// a pitch, an inset and a surface.
     #[test]
     fn every_rail_is_one_rail() {
         assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 36.0, 4.0));
-        assert_eq!(crate::app::frame::LibraryState::STRIP, RAIL_W, "the tag library's strip is a rail wide");
         assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");
         assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
     }
@@ -6324,6 +6235,25 @@ impl Paint {
         }
     }
 
+    /// Triangles from `centre` to each two neighbours of `rim`, washed
+    /// from the middle's colour to theirs.
+    pub(crate) fn add_fan(&self, centre: [f32; 2], middle: [f32; 4], rim: &[([f32; 2], [f32; 4])]) {
+        let Some(count) = i32::try_from(rim.len().saturating_sub(1) * 3).ok().filter(|n| *n > 0) else { return };
+        let middle = u32_colour(middle);
+        // SAFETY: draws on the frame's live draw list, which is given room
+        // for just the corners written, each with its own index.
+        unsafe {
+            let white = dear_imgui_rs::sys::igGetFontTexUvWhitePixel();
+            dear_imgui_rs::sys::ImDrawList_PrimReserve(self.0, count, count);
+            for pair in rim.windows(2) {
+                dear_imgui_rs::sys::ImDrawList_PrimVtx(self.0, v2(centre), white, middle);
+                for (at, colour) in pair {
+                    dear_imgui_rs::sys::ImDrawList_PrimVtx(self.0, v2(*at), white, u32_colour(*colour));
+                }
+            }
+        }
+    }
+
     /// A rectangle filled with one colour at each corner: top left, top
     /// right, bottom right, bottom left.
     pub(crate) fn add_gradient(&self, a: [f32; 2], b: [f32; 2], corners: [[f32; 4]; 4]) {
@@ -6658,11 +6588,6 @@ mod visual_tool_tests {
     }
 
 }
-
-/// A gold skull's tier colour (Game setup's skull cards).
-pub const SKULL_GOLD: [f32; 4] = [0.93, 0.76, 0.32, 1.0];
-/// A silver skull's tier colour.
-pub const SKULL_SILVER: [f32; 4] = [0.78, 0.81, 0.86, 1.0];
 
 // The rule that a disabled control says why, held over the sources.
 #[cfg(test)]

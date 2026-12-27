@@ -65,6 +65,8 @@ use crate::viewport::Gpu;
 pub(crate) use crate::app::panes::Place;
 pub(super) use docks::Go;
 use focus::Part;
+#[cfg(feature = "native")]
+pub(in crate::ui) use foot::show_work;
 
 /// What a screen draws with. `ui`'s cursor is at the top left of the room
 /// it was given.
@@ -107,11 +109,14 @@ pub(crate) struct Pane {
     /// The keys that go to it while it is not docked in front: there it has
     /// Option and its place's number.
     pub key: Bound,
+    /// Its pin lifts it off the page, and does not put it away: the pane
+    /// says how ([`SharedPane::leaves`]).
+    pub floats: bool,
 }
 
 impl Pane {
     pub(crate) const fn new(id: &'static str, words: &'static str, icon: Icon, place: Place) -> Self {
-        Self { id, words, icon, place, size: Self::usual(place), key: Bound::None }
+        Self { id, words, icon, place, size: Self::usual(place), key: Bound::None, floats: false }
     }
 
     /// How big a place starts.
@@ -131,6 +136,11 @@ impl Pane {
 
     pub(crate) const fn key(mut self, key: Bound) -> Self {
         self.key = key;
+        self
+    }
+
+    pub(crate) const fn floats(mut self) -> Self {
+        self.floats = true;
         self
     }
 }
@@ -177,6 +187,25 @@ pub(crate) trait SharedPane {
     fn note(&self, app: &App) -> Option<String> {
         let _ = app;
         None
+    }
+
+    /// What its title says, where that is more than its name.
+    fn title(&self) -> Option<String> {
+        None
+    }
+
+    /// Once a frame on a page with a screen, whether it stands there or not.
+    /// True when it is to come in front.
+    fn follow(&mut self, ui: &Ui) -> bool {
+        let _ = ui;
+        false
+    }
+
+    /// Its cross was pressed, or the pin of one that floats. True when it
+    /// goes by itself: the page does not keep it closed.
+    fn leaves(&mut self, closes: bool) -> bool {
+        let _ = closes;
+        false
     }
 
     /// Its content, under its title.
@@ -278,6 +307,14 @@ pub(crate) struct Shell {
     docked: Vec<Place>,
     /// The pane that fills the window.
     filled: Option<&'static str>,
+    /// Every pane is at the window's edge until one is asked for, on every
+    /// page.
+    folded: bool,
+    /// The window's own pane open at the foot in the last frame.
+    foot: Option<window_panes::WindowPane>,
+    /// The search of the pane at the left is asked for, and for how many
+    /// frames more it is looked for.
+    seek: Option<u8>,
     /// The pane slid out from the window's edge.
     out: Option<&'static str>,
     /// The page last drawn, by its arrangement's key.
@@ -326,6 +363,9 @@ impl Shell {
             stepped: false,
             docked: Vec::new(),
             filled: None,
+            folded: false,
+            foot: None,
+            seek: None,
             out: None,
             page: None,
             picked: None,

@@ -23,7 +23,7 @@ pub(super) fn piece() -> Piece {
         inverse_binds: vec![Matrix::IDENTITY],
         ..Model::default()
     };
-    Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: vec![0, 1], picked: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
+    Piece { model: NativeModel::of_model(TagId(1), model), mode: TagId(1), untextured: vec![0, 1], picked: Vec::new(), left_off: Vec::new(), skeleton: Vec::new(), node_names: Vec::new() }
 }
 
 fn skinned(piece: &Piece) -> Skinned {

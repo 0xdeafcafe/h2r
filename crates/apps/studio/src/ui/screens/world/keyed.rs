@@ -1,0 +1,87 @@
+//! A number or a colour that may have keys over the day, as a row: the key at
+//! its right puts one at the hour, and a change then is for that hour
+//! (docs/apps/studio/design/fog.md, "By the hour").
+
+use dear_imgui_rs::Ui;
+use key_curves::Keyed;
+use sky_edit::day;
+
+use super::land;
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::colour::{Along, ColourField, Gradient, Kept};
+use crate::ui::kit::field::Number;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+
+/// Why what has keys does not change while the day goes by.
+pub(super) const RUNS: &str = "The day runs: let it stand still to change what has keys";
+pub(super) const HAS_KEYS: &str = "It has keys: a change is for this hour";
+
+/// The key at the right of a row. `here` is whether there is one at this hour.
+/// Whether it was pressed.
+pub(super) fn key(ui: &Ui, id: &str, here: bool, keyed: bool, off: Option<&str>) -> bool {
+    let (name, does) = match (here, keyed) {
+        (true, _) => ("Take the key away", "It has a key at this hour. Without its last one it is the same all day"),
+        (false, true) => ("Key it here", "Keeps what it is now at this hour, among its other keys"),
+        (false, false) => ("Change it over the day", "Puts a key at this hour. Go to another hour and change it there, and it goes from one to the other"),
+    };
+    Tool::new(&format!("{id}-key"), Icon::Key, name, does).key(Bound::None).side(size::FIELD).switch(here).off(off).show(ui)
+}
+
+/// The hour rows are at.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct Hour {
+    pub at: f32,
+    /// It is on its way: a key would be put at another each frame.
+    pub runs: bool,
+    /// What reads the values goes by the hour, so keys are offered.
+    pub keys: bool,
+}
+
+impl Hour {
+    /// A row whose field is `field` wide and shows the value of this hour.
+    fn row<V: key_curves::Value>(self, ui: &Ui, id: &str, tip: Tip<'_>, value: &mut Keyed<V>, field: impl FnOnce(Tip<'_>, f32, Option<&str>, &mut V) -> bool) -> bool {
+        let (at, keyed) = (self.at, value.is_keyed());
+        let off = (self.keys && self.runs).then_some(RUNS);
+        let tip = match keyed {
+            true if self.keys => tip.note(HAS_KEYS),
+            true => tip.note("It changes over the day, and the game's own fog has it as it is at one hour"),
+            false => tip,
+        };
+        let mut now = day::at(value, at);
+        let (mut changed, mut flipped) = (false, false);
+        land::property(ui, id, tip, None, |w| {
+            let w = if self.keys { w - size::FIELD - space::ICON } else { w };
+            changed = field(tip, w, off.filter(|_| keyed), &mut now);
+            if self.keys {
+                ui.same_line_with_spacing(0.0, space::ICON);
+                flipped = key(ui, id, day::key_at(value, at).is_some(), keyed, off);
+            }
+        });
+        let next = match (flipped, changed) {
+            (true, _) => day::flipped(value, at),
+            (_, true) => day::turned(value, at, now),
+            _ => None,
+        };
+        next.map(|next| *value = next).is_some()
+    }
+
+    pub(super) fn number(self, ui: &Ui, id: &str, tip: Tip<'_>, value: &mut Keyed<f32>, look: impl FnOnce(Number<'_>) -> Number<'_>) -> bool {
+        self.row(ui, id, tip, value, |tip, w, off, now| look(Number::new(id, tip, w)).off(off).show(ui, now))
+    }
+
+    /// A colour as the screen shows it, and once it has keys all of its day.
+    pub(super) fn colour(self, ui: &Ui, id: &str, tip: Tip<'_>, value: &mut Keyed<[f32; 3]>) -> bool {
+        let mut changed = self.row(ui, id, tip, value, |tip, w, off, now| ColourField::new(id, tip, w, Kept::Screen).off(off).show(ui, now).changed);
+        if self.keys && value.is_keyed() {
+            let id = format!("{id}-day");
+            let tip = Tip::new("Over the day", "Its colour from one midnight to the next. Double click the bar for another stop, and pull one off it to take it out");
+            land::property(ui, &id, tip, None, |w| {
+                let bar = Gradient { along: Along::HOURS, kept: Kept::Screen, ..Gradient::new(&id, tip, w) };
+                changed |= bar.show_as(ui, value, |keyed, hour| day::at(keyed, hour as f32)).changed;
+            });
+        }
+        changed
+    }
+}

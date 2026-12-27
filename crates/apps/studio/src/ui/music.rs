@@ -18,9 +18,11 @@
 //! which `lsnd.*` shares.
 use dear_imgui_rs::Ui;
 use map::TagId;
+use sound_edit::Looping;
 
 use crate::app::music::{self, PIECES, Plan, Sequenced, Span};
-use crate::app::App;
+use crate::app::mixes::MixAction;
+use crate::app::{Action, App};
 use crate::theme::{self, ValueBar, icon};
 use crate::ui::controls::{self, Mark, ToolItem};
 
@@ -465,7 +467,11 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
     controls::readout(ui, &format!("{path}  {length}  {source}"), None);
 
     let swap_item = ToolItem::new(Mark::Font(icon::FOLDER_OPEN), format!("music-swap-{i}-{p}"), "Swap for a WAV or FLAC file");
-    let mut verbs = vec![swap_item];
+    // The three that go together, one after the other, or the way out of the
+    // alternate by itself.
+    let into = if p == 5 { Looping::way_out(i) } else { Looping::track(i, p >= 3) };
+    let tracks = ToolItem::new(Mark::Font(icon::SOUND), format!("music-tracks-{i}-{p}"), "Edit its start, loop and end on the Sound screen");
+    let mut verbs = vec![swap_item, tracks];
     if swap.is_some() {
         verbs.push(ToolItem::new(Mark::Font(icon::UNDO), format!("music-unswap-{i}-{p}"), "Put the original sound back"));
     }
@@ -484,6 +490,7 @@ fn card(ui: &Ui, app: &mut App, st: &mut MusicUi, id: TagId, s: &Sequenced, remi
                 st.stale();
             }
         }
+        Some((_, 1)) => app.dispatch(Action::Mix(MixAction::Loop { tag: id, into, take: 0 })),
         Some((_, _)) => {
             app.lsnd_unswap(id, i, p);
             st.stale();

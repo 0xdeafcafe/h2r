@@ -37,6 +37,7 @@ mod layout;
 mod assets;
 mod bitmaps;
 mod card;
+mod change_page;
 mod change_rows;
 pub(crate) mod blockout;
 mod blockout_doc;
@@ -57,6 +58,7 @@ mod stage;
 mod stage_act;
 pub(crate) mod stage_checks;
 mod collision;
+mod colour_sets;
 mod colours;
 pub(crate) mod command;
 mod campaign_evolved_scan;
@@ -119,10 +121,16 @@ mod profiler;
 mod environment;
 mod sky;
 mod path;
+mod other_games;
+mod level_picture;
 mod palettes;
 mod place;
 mod level_sky;
+mod fog;
 mod level_water;
+mod skybox;
+mod skybox_list;
+mod skybox_place;
 mod terrain;
 mod water;
 mod inspect;
@@ -153,6 +161,7 @@ mod siege;
 mod nav_mesh;
 pub(crate) mod game_link;
 mod vr_bench;
+pub(crate) mod vr_desk;
 mod vr_editor;
 mod params;
 mod perf;
@@ -212,7 +221,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
-pub(crate) use view::preview_picture;
+pub(crate) use view::{preview_picture, still};
 mod voice;
 mod voice_clone;
 #[cfg(test)]
@@ -363,24 +372,38 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SESSION_SAFE_START,
-        "Answer the safe start ick offers after a run that did not end, as the Start page's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
+        "Answer the safe start ick offers after a run that did not end, as Home's buttons do: safe keeps the default layout and starts no game (the held session is dropped and the next clean close writes over it), restore applies the session the crashed run left. REFUSED when no safe start is on offer (session.status safe_start is null)",
         r#"{"choice":"safe|restore"}"#,
         r#"{"choice":"safe|restore","restored":"boolean (a held session was applied)","tool":"string","home":"boolean"}"#,
         r#"{"choice":"safe"}"#,
     ),
     def(
         m::GET_STARTED_READ,
-        "Home as the window shows it: whether it is showing (home), what needs attention (message and repair action per row), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held",
+        "Home as the window shows it: whether it is showing (home), what needs attention (message and repair action per row), where the install stands (looking, empty, installing, missing_content or ready, with the counts), the safe start on offer, and the held session Continue would reopen with its check: ok, the blockers that keep Continue off, the parts left out, and level_check: found (the level is in the saved source's list of maps, the Map Pack or the tag store), unchecked (only its source was found; the level is checked when it opens) or none (no level). continue is null when no session is held. work is Where you were: every document that was in front, the newest first, with what was changed in it",
         "{}",
-        r#"{"home":"boolean","attention":[{"message":"string","action":"string"}],"content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null"}"#,
+        r#"{"home":"boolean","attention":[{"message":"string","action":"string"}],"content":{"state":"looking|empty|installing|missing_content|ready","scanned":"boolean","levels":"integer","to_import":"integer","installing":"null|{source,line}","source_open":"boolean"},"safe_start":"null|{held:boolean}","continue":"null|{title,line,source,level,package,repository,tool,tabs,interrupted,ok,blockers:[string],left_out:[string],level_check:none|found|unchecked}","continue_failed":"string|null","work":[{"id":"string","title":"string","kind":"level|scripts|cinematics|tag|package|thing|game_type|hud|menu|playlists|voice|variant|film|screenshot","map":"string","package":"string","at":"integer (seconds since 1970)","near":"string","unsaved":"boolean","changes":["string"]}]}"#,
         "{}",
     ),
     def(
         m::GET_STARTED_CONTINUE,
-        "The Start page's Carry on: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
+        "Home's Carry on: check the held session and reopen it (App::continue_session). The game is never started and its own window never reopened. REFUSED with the blockers when it does not check out, or when no session is held; the session stays held until its level lands",
         "{}",
         r#"{"continue":"the plan it applied, as get_started.read words it","home":"boolean","tool":"string"}"#,
         "{}",
+    ),
+    def(
+        m::GET_STARTED_OPEN,
+        "Open a row of Home's Where you were (get_started.read work) as a double click does: its level, then its page, with the camera and what was picked as they were left. A level that loads in the background lands after the answer (source.status). REFUSED for an id that is not on the list, or whose level no open disc has",
+        r#"{"id":"string"}"#,
+        r#"{"opening":"string (its title)"}"#,
+        r#"{"id":"world||lockout"}"#,
+    ),
+    def(
+        m::GET_STARTED_FORGET,
+        "Take a row of Home's Where you were off the list. Its files stay as they are. REFUSED for an id that is not on the list",
+        r#"{"id":"string"}"#,
+        r#"{"forgotten":"string (its title)"}"#,
+        r#"{"id":"world||lockout"}"#,
     ),
     def(
         m::SOURCE_OPEN,
@@ -657,7 +680,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHANGE_ROWS,
-        "A local package's rows as the Changes page's Now tab lists them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
+        "A local package's rows, as the Changes page has them: its patches by tag (`row` is the patch id) and its items no patch lowers to (`row` is `item:<source>`). `package` defaults to the working package, else Unsorted (`scratch`)",
         r#"{"package?":"string"}"#,
         r#"{"package":"string","name":"string","tags":"[{tag,name,on,rows:[{row,what,reach,on}]}]","items":"[{row,kind,name,maps}]"}"#,
         r#"{"package":"scratch"}"#,
@@ -668,6 +691,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"from":"string","to?":"string","new_name?":"string","rows":"[string]"}"#,
         r#"{"from":"string","to":"string","rows":"integer","patches":"[string]","left":"[{row,why}]"}"#,
         r#"{"from":"scratch","to":"br","rows":["p-0001"]}"#,
+    ),
+    def(
+        m::CHANGE_PAGE,
+        "What the Changes page shows and has picked, after setting what is given: the `package` shown, its `view`, the words it is narrowed to (`find`), whose changes its history lists (`by`), the rows picked (`pick`, their `row` ids) and the entry of the history that is open (`entry`, \"\" for none; it shows the history). Each row says what it `sets` (the field in `words` and its `path`, the `game`'s value and the `package`'s), which other packages set the same field and whose value `wins`, the levels that skip it with why, and whether it `waits` for a reload. `saves_here`: new saves go to this package",
+        r#"{"package?":"string","view?":"changes|history|levels","find?":"string","by?":"anyone|you|agents","pick?":"[string]","entry?":"string"}"#,
+        r#"{"package":"string","name":"string","saves_here":"boolean","unsaved":"integer","view":"string","find":"string","by":"string","picked":"[string]","entry":"string|null","count":"integer","tags":"[{tag,name,rows:[{row,on,levels,sets:[{words,path,game,package}],over:[{field,package,wins}],skipped:[{level,why}],waits}]}]","items":"[{row,kind,name}]","entries":"[{id,name,by,at,levels}]","error":"string|null"}"#,
+        r#"{"package":"scratch","view":"changes","pick":["p-0001"]}"#,
+    ),
+    def(
+        m::CHANGE_DISC,
+        "A package against the disc (`package`, else the package new changes join), for every level it reaches or for one `level`: the tag fields that end up other than the disc's, with both values, the other changes that reach the level, and the changes the level skips with why. `row` is the change (`change.rows`). `tree` says whether the tag tree was read: without it only the open level and those the changes name are known, and no value was checked. `off` counts the changes that are turned off",
+        r#"{"package?":"string","level?":"string"}"#,
+        r#"{"package":"string","tree":"boolean","off":"integer","errors":"[string]","levels":"[{level,fields:[{row,tag,name,path,disc,package}],others:[{row,name,what}],skipped:[{row,name,what,why}]}]"}"#,
+        r#"{"package":"scratch"}"#,
     ),
     def(
         m::PACKAGE_IMPORT_CHECK,
@@ -825,23 +862,23 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::CHAIN_LAYOUT,
-        "The tag library, the World tool, the divider and the drawer: `library` {open, width, scope} shows, sizes or scopes the tag library sidebar (scope scenario, all, changed or favourites; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` sets the Scenario tags list's filters: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed (Find uses; null lists every tag). Answers the layout, with the Scenario tags list's groups when a level is open; chain.get carries it as `layout`",
-        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,view?:type|path|related|similar,anchor?:tag id or name|null,uses?:tag id or name|null}"}"#,
-        r#"{"library":"{open,width,scope,overlay}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,view,anchor,groups?:[{group,label,count,first}],shown?,total?}"}"#,
+        "The Library, the World tool, the divider and the drawer: `library` {open, width, scope} opens, sizes or scopes the Library pane of the page in front (scope scenario, all, changed or favourites; width null for its usual one; the answer carries `library`); `level_tab` shows a tool of the World beside the level viewport (outliner, environment, geometry, encounters, playtest, scripts, cinematics); `here` sets Here's share of the window against the Bench (75, 50 or 20, as ` steps them), `drawer` opens a drawer tab (console, problems, jobs, patches, review) or closes it with \"\"; `tags` narrows the open level's tags that this answers: `types` the type chips on (bitmap, model, shader, biped, weapon, vehicle, equipment, projectile, scenery, effect, particle, sound, animation, collision, structure; [] is All), `text` words matched against the path, `uses` a tag whose referrers alone are listed and whose placements the viewport outlines (null lists every tag); `maps`, `mode`, `group_by` and `results` narrow and arrange the Library's own list. Answers the layout, with the groups of the level's tags when a level is open; chain.get carries it as `layout`",
+        r#"{"library?":"{open?:boolean,width?:number|null,scope?:scenario|all|changed}","here?":"75|50|20","drawer?":"string","level_tab?":"string","tags?":"{types?:[string],text?:string,uses?:tag id or name|null}"}"#,
+        r#"{"library":"{open,width,scope}","here":"integer","drawer":"string|null","level_tab":"string|null","tags":"{types,text,uses,groups?:[{group,label,count,first}],shown?,total?}"}"#,
         r#"{"here":20,"drawer":"console"}"#,
     ),
     def(
         m::LAYOUT_GET,
-        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the tag library sidebar, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
+        "The panes round the page in front, and the World's fixed regions. `screen` is the key the page's arrangement is kept under; `panes` are its panes: where each sits (`place`: left, right, below, foot), whether it can move (`moves`; the window's own, at the foot of every page, cannot), whether it is `open`, whether its place is `docked` or put away to the window's edge, and whether it was `shown` in the last frame, with its `rect`. `pane_sizes` is how wide a place is (how tall, for below and foot), null for its usual size, and `put_away` the places put away. The regions: the library region (the Library pane, `library_open`, `library_width`), the main region (the world), the side panel (the inspector or a World tool: outliner, environment, geometry, encounters, firefight, siege, playtest, scripts, cinematics) at the `side` edge, `side_open` and its `side_width` (null follows the window). `drawer` is the window's own pane docked at the foot (console, problems, jobs, patches or review; null when they are put away) and `drawer_height` its height, null for the usual one. `world_mode` is the World's tool, `world_beside` the tag head's World beside switch (null keeps the World beside a tag; false parks it). `regions` names the panel each region showed in the last frame and its rect; each panel says its `region`, whether it is `open` and whether it was `shown`, with its `rect`",
         "{}",
-        r#"{"workspace":"map|repository","library":"{open,width,scope,overlay}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
+        r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         "null",
     ),
     def(
         m::LAYOUT_SET,
-        "Set the layout, as View → Layout, View → Panels and the dividers do: `library_open` shows or folds the sidebar, `library_width` sets its width in points (null resets to 280), `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` docks one of the window's own panes at the foot (null puts them away), `drawer_height` pins the height there (null for the usual one), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null keeps the World beside a tag; false parks it). For the page in front, `panes` gives a pane a place (left, right, below, foot), \"open\" or \"closed\", `pane_sizes` a place its size in points (null for the usual one), and `put_away` puts a place away to the window's edge, or docks it again. Any other key is INVALID_PARAMS naming these, as is a pane the page does not have; REFUSED for a move or a size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
+        "Set the layout, as View → Layout, View → Panels and the dividers do: `library_open` opens or closes the Library pane of the page in front, `library_width` sets its width there in points (null for the usual one), `side` puts the side panel at the left or right edge, `side_open` hides or shows it, `side_width` pins its width in points (null follows the window), `drawer` docks one of the window's own panes at the foot (null puts them away), `drawer_height` pins the height there (null for the usual one), `world_mode` picks the World's tool and shows the side panel, `world_beside` sets the tag head's World beside switch (null keeps the World beside a tag; false parks it). For the page in front, `panes` gives a pane a place (left, right, below, foot), \"open\" or \"closed\", `pane_sizes` a place its size in points (null for the usual one), and `put_away` puts a place away to the window's edge, or docks it again. Any other key is INVALID_PARAMS naming these, as is a pane the page does not have; REFUSED for a move or a size change while the layout is locked, and for world_mode with no level open. A request with a bad part changes nothing. Answers layout.get",
         r#"{"library_open?":"boolean","library_width?":"number|null","side?":"left|right","side_open?":"boolean","side_width?":"number|null","drawer?":"console|problems|jobs|patches|review|null","drawer_height?":"number|null","panes?":"{id: left|right|below|foot|open|closed}","pane_sizes?":"{place: number|null}","put_away?":"{place: boolean}","world_mode?":"string","world_beside?":"boolean|null"}"#,
-        r#"{"workspace":"map|repository","library":"{open,width,scope,overlay}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
+        r#"{"workspace":"map|repository","library":"{open,width,scope}","locked":"boolean","side":"left|right","side_open":"boolean","side_width":"number|null","drawer":"string|null","drawer_height":"number|null","world_mode":"string|null","world_beside":"boolean|null","regions":"[{id,panel,rect}]","panels":"[{id,label,region,open,shown,rect}]","screen":"string","panes":"[{id,label,place,moves,open,docked,shown,rect}]","pane_sizes":"{left,right,below,foot}","put_away":"[place]"}"#,
         r#"{"side":"left","drawer":"problems","world_mode":"environment"}"#,
     ),
     def(
@@ -911,7 +948,7 @@ pub const METHODS: &[MethodDef] = &[
         m::SHELL_TABS,
         "The document tabs in order and the one in front (null, with home true, when Home is in front): each tab's id (what doc.* takes), kind, title, the tool it shows in, its editor and `tab` (the tab it opens on: `data` as Tag data, else its kind tab) for a tag, dirty, and its own undo and redo. A tag's tab says whether it is the preview tab (`preview`) and where its edits go (`scope`: `map` for this map only, `all` for every map that uses the tag, null when the map may not write it). A pure read: it syncs nothing and starts nothing (the window's own frame keeps the tabs). `body` is the body the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench` or `dock`; null before any frame). `frame` is the frame's description: the front page's `key` and the `body` it draws, the last frame's body (`drawn`) and whether they `agree`, the `strip` (Home pinned first, World pinned next with a level open), the focus `history` (tab keys, least recent first) and the `mismatches` kept. Each tab answers its stable `key`",
         "{}",
-        r#"{"front":"string|null","home":"boolean","library":"{open,width,scope,overlay}","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
+        r#"{"front":"string|null","home":"boolean","library":"{open,width,scope}","body":"string|null","tool":"string","scope":"string","tabs":"[{doc,key,kind,title,tool,dirty,can_undo,can_redo,front,editor?,tab?,id?,group?,map?,preview?,scope?}]","frame":"{front,body,drawn,agrees,strip:[{key,title,pinned,front}],history,mismatches:{count,kept}}"}"#,
         "null",
     ),
     def(
@@ -937,9 +974,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_OPEN,
-        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Browser does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `tab` `data` a `tag:` asset opens as Tag data: its tab shows the field panel in place of its group's editor (`editor` tag_data_panel and `tab` `data` on the tab, which otherwise names the tag's first tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its key, as shell.tabs lists it under frame.strip, and takes nothing else; it runs the menu rows' and the strip's own command, and there is one of each page, so a page already open comes forward: `home`, `games`, `world`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `vr`, `films`, `packages`, `strings` and `fonts`, `ui` and `hud` (open with no screen or HUD in them), an open tab's key or id, or a tool document's name (`playlists`, a Live admin's alone and else REFUSED with why: not_admin; `rules`, `game-content`, `forge`, `package`) that opens it. `tags` focuses the tag library sidebar and keeps the front page. None needs a game, headset or screen: each page says what it is missing. An unknown key is INVALID_PARAMS with the strip's keys; a page that cannot open now (World with no level) is REFUSED",
+        "Open a tag of the open map as a tab, in the editor its group gets (the scenario tag is the map's own tab), and bring it to the front. With map, that map opens first (refused over unsaved edits unless discard); a map alone brings its tab forward. `asset` takes an asset id: `voice:<id>` opens the voice document (tab `voice:<id>`, on Setup while the voice has no dataset, else Lines), `tag:<group>:<path>` opens the tag as the Library does, `item:<package>:<n>` opens a package item, `package:<id>` opens the package document and `forge:<map>:<file>` a Forge map variant. With `tab` `data` a `tag:` asset opens as Tag data: its tab shows the field panel in place of its group's editor (`editor` tag_data_panel and `tab` `data` on the tab, which otherwise names the tag's first tab) until it is opened without. With `preview` a `tag` opens in the preview tab, as a single click in a tag list does: the next preview takes its place, and an edit or opening it again without `preview` keeps it (`preview` false on the tab). `page` opens a page by its key, as shell.tabs lists it under frame.strip, and takes nothing else; it runs the menu rows' and the strip's own command, and there is one of each page, so a page already open comes forward: `home`, `games`, `world`, `scripts`, `cinematics`, the link pages `session`, `rendering`, `objects`, `devices`, `vr`, `films`, `packages`, `strings` and `fonts`, `ui` and `hud` (open with no screen or HUD in them), an open tab's key or id, or a tool document's name (`playlists`, a Live admin's alone and else REFUSED with why: not_admin; `rules`, `game-content`, `forge`, `package`) that opens it. `tags` focuses the Library pane and keeps the front page. None needs a game, headset or screen: each page says what it is missing. An unknown key is INVALID_PARAMS with the strip's keys; a page that cannot open now (World with no level) is REFUSED",
         r#"{"asset?":"string (voice:<id>, tag:<group>:<path>, item:<package>:<n>, package:<id> or forge:<map>:<file>)","tab?":"data","page?":"string (a page key from shell.tabs frame.strip, home, or a tool document's name)","tag?":"string|integer (an id, group:path, path.group or a group with one tag)","map?":"string","discard?":"boolean","preview?":"boolean"}"#,
-        r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}|null","front":"string|null","page?":"string (with page: the key in front)","home?":"boolean","library?":"{open,width,scope,overlay}","frame?":"object (with page: as shell.tabs frame)","log":"[string]"}"#,
+        r#"{"tab":"{doc,kind,title,tool,dirty,can_undo,can_redo,front,...}|null","front":"string|null","page?":"string (with page: the key in front)","home?":"boolean","library?":"{open,width,scope}","frame?":"object (with page: as shell.tabs frame)","log":"[string]"}"#,
         r#"{"tag":"itmc:objects\\test\\kit"}"#,
     ),
     def(
@@ -1211,14 +1248,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::COMMAND_LIST,
         "What ick's command pane lists for `query`, best first: the open tag's fields, then tags, levels, packages, objects of the open level, commands, settings, keys and the API's methods. The first character narrows it to one kind: # tags, @ objects, : fields of the open tag, = its fields by value alone, > commands, / settings, ? keys. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all there is, every one with no text. A setting's `on` says which way it stands",
-        r#"{"query":"string","in?":"string","limit?":"integer"}"#,
+        r#"{"query":"string","in?":"string","users_of?":"string","limit?":"integer"}"#,
         r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]"}"#,
         r#"{"query":">level"}"#,
     ),
     def(
         m::COMMAND_RUN,
-        "Run a command.list entry by id, with the query (and `in`) it was listed for. Pass the form fields in params.",
-        r#"{"id":"string","query":"string","in?":"string","params?":"object"}"#,
+        "Run a command.list entry by id, with the query (and `in` or `users_of`) it was listed for. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","in?":"string","users_of?":"string","params?":"object"}"#,
         r#"{"result":"the target method's reply or the action log"}"#,
         r#"{"id":"method:shell.front","query":">shell.front","params":{"tab":"home"}}"#,
     ),
@@ -1302,9 +1339,9 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::UI_RENDER,
-        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits",
-        r#"{"out?":"string","before?":"boolean"}"#,
-        r#"{"path":"string","width":"integer","height":"integer","findings":"integer"}"#,
+        "Render the screen shown to a PNG (default: the cache directory's studio/ui/; never into a Git checkout). `before` draws it without the edits. `shapes` draws it at 4:3, 16:9 and 21:9 side by side",
+        r#"{"out?":"string","before?":"boolean","shapes?":"boolean"}"#,
+        r#"{"path":"string","width":"integer","height":"integer","findings":"integer","cells?":"[{window,mode,at:[x,y],size:[w,h],frame:[left,top,right,bottom]}]"}"#,
         r#"{"out":"$OUT/screen.png"}"#,
     ),
     def(
@@ -1355,6 +1392,20 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"lit?":"boolean","mode?":"game|flat|lightmap|lightmap_density|collision"}"#,
         r#"{"lit":"boolean","mode":"string","modes":"[string]","debug_modes":"[string]"}"#,
         r#"{"lit":false}"#,
+    ),
+    def(
+        m::VIEW_OBJECT_LIGHT,
+        "What the pictures of an object are lit by (the Model, Material, Clip and Preview panes, and the card over a tag): the floor of a spot on the open level, by the map's own light rules, or Daylight. With no name it reads; a name of lights picks one, null goes back to the level's first start (Daylight with no level). The level is read on the first ask: waiting says so, and lights has Daylight alone until it is in. page, base and way are the lightmap and base map of the floor and where its light is from",
+        r#"{"name?":"string (of lights, any case)|null"}"#,
+        r#"{"light":"string (the one they are in)","lights":"[{name, kind: daylight|start|camera|world|saved, page, base, way}]","waiting":"string|null (why the level gives none)"}"#,
+        r#"{"name":"Daylight"}"#,
+    ),
+    def(
+        m::VIEW_OBJECT_TIME,
+        "The clock of what moves by itself in the pictures of an object (a glow that swings, a texture that slides), one for the Model, Material, Clip and Preview panes and the card over a tag. With nothing it reads. seconds stands it there, stopped; running runs it on from where it is, or stops it, and with both it runs from there. model.render, anim.pose, anim.sample and anim.port take their own seconds and do not go by it",
+        r#"{"seconds?":"number (0 or more)","running?":"bool"}"#,
+        r#"{"seconds":"number","running":"bool"}"#,
+        r#"{"seconds":2.0}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,
@@ -1563,6 +1614,7 @@ impl Api {
         seams::register(&mut api);
         api.register(Box::new(physics_lab::PhysicsLabApi));
         api.register(Box::new(profiler::ProfilerApi));
+        api.register(Box::new(vr_desk::VrApi));
         api.builtin_count = api.providers.len();
         api
     }
@@ -1682,6 +1734,7 @@ impl Api {
             | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
             && !method.starts_with("session.")
             && !profiler::reads(method)
+            && !vr_desk::reads(method)
         {
             app.packages_changed();
         }
@@ -1693,7 +1746,7 @@ impl Api {
         let p = P(&params);
         match method.split('.').next().unwrap_or("") {
             "session" => self.session(app, method, &p),
-            "get_started" => get_started(app, method),
+            "get_started" => get_started(app, method, &p),
             "rules" if method == m::RULES_VIEW => Ok(app.rules_view.report(self.window)),
             "source" | "doc" => docs::call(app, method, &p),
             "command" => self.command(app, method, &p, &methods.ordered),
@@ -1846,6 +1899,8 @@ impl Api {
             m::VIEW_LAYERS => view::layers(app, p),
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
+            m::VIEW_OBJECT_LIGHT => view::object_light(app, p),
+            m::VIEW_OBJECT_TIME => view::object_time(app, p),
             m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self
@@ -2161,9 +2216,9 @@ impl Api {
     }
 }
 
-/// `get_started.read` and `get_started.continue`: the Start Page's state and
-/// its Carry on (`ui/screens/start/`, `app/restore.rs`).
-fn get_started(app: &mut App, method: &str) -> Reply {
+/// `get_started.*`: Home's state, its Carry on and its **Where you were**
+/// (`ui/screens/home/`, `app/restore.rs`, `app/work.rs`).
+fn get_started(app: &mut App, method: &str, p: &P) -> Reply {
     match method {
         m::GET_STARTED_READ => Ok(json!({
             "home": app.home_front(),
@@ -2174,7 +2229,20 @@ fn get_started(app: &mut App, method: &str) -> Reply {
             "safe_start": app.frame.safe_start.as_ref().map(|offer| offer.json()),
             "continue": app.continue_check().map(|plan| plan.json()),
             "continue_failed": app.continue_failed(),
+            "work": app.work_json(),
         })),
+        m::GET_STARTED_OPEN => {
+            let id = p.str("id")?;
+            let title = app.work_title(id).map_err(|why| err(code::REFUSED, why))?;
+            app.dispatch(crate::app::Action::OpenWork { id: id.to_owned(), landed: false });
+            Ok(json!({"opening": title}))
+        }
+        m::GET_STARTED_FORGET => {
+            let id = p.str("id")?;
+            let title = app.work_title(id).map_err(|why| err(code::REFUSED, why))?;
+            app.work_forget(id).map_err(|why| err(code::REFUSED, why))?;
+            Ok(json!({"forgotten": title}))
+        }
         m::GET_STARTED_CONTINUE => {
             let plan = app.continue_session().map_err(|why| err(code::REFUSED, why))?;
             Ok(json!({"continue": plan.json(), "home": app.home_front(), "tool": tool_name(app.tool)}))
@@ -2183,7 +2251,7 @@ fn get_started(app: &mut App, method: &str) -> Reply {
     }
 }
 
-/// `session.safe_start`: The Start Page's Start safe ([`App::keep_safe_start`]) or
+/// `session.safe_start`: Home's Start safe ([`App::keep_safe_start`]) or
 /// Restore last session ([`App::restore_after_crash`]).
 fn safe_start(app: &mut App, p: &P) -> Reply {
     let choice = p.str("choice")?;

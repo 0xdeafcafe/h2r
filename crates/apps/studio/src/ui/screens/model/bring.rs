@@ -12,6 +12,7 @@ use structure_import::model::{self as file, Take};
 use super::Desk;
 use super::parts::{property, short, thousands, words_in};
 use super::side::names_tag;
+use crate::app::App;
 use crate::app::frame::plural;
 use crate::app::mesh_model::{ENDINGS, Reading};
 use crate::theme;
@@ -57,8 +58,8 @@ fn show(cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId, read: Result<Reading, 
 }
 
 /// Whether a file is shown for `tag`.
-pub(super) fn shows(cx: &Cx<'_, '_>, tag: TagId) -> bool {
-    cx.app.model_view.mesh.as_ref().is_some_and(|(on, _)| *on == tag)
+pub(super) fn shows(app: &App, tag: TagId) -> bool {
+    app.model_view.mesh.as_ref().is_some_and(|(on, _)| *on == tag)
 }
 
 /// `3.2 by 1.4 by 1.1 m`, from the front to the back, side to side, and up.

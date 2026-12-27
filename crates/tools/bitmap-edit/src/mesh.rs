@@ -26,6 +26,11 @@
 //! side of a thin wall. Faces that share pixels (a mirrored model's halves)
 //! are painted together, as the picture has one place for both.
 
+mod copy;
+mod over;
+mod stripe;
+mod worn;
+
 use serde::{Deserialize, Serialize};
 
 use crate::blend::fractions;
@@ -37,6 +42,9 @@ use crate::pad::{MAX_PAD, NONE, apart, homes};
 use crate::painting::Paint;
 use crate::rect::Rect;
 use crate::tiles::check_size;
+
+pub(crate) use copy::{Carry, Taken};
+pub use stripe::{Around, BandLine, Banded, Stripe};
 
 /// How far a face may be turned from the surface under the brush and still
 /// be painted.
@@ -423,18 +431,19 @@ impl MeshMap {
 
     /// The pixels a stamp of the brush covers, `size` across on the model
     /// with its middle at the surface's nearest place to `s`: each pixel
-    /// once, in order, and how much of it.
-    fn stamp(&self, brush: &PaintBrush, size: f64, s: Spot) -> Vec<(u32, u32, f32)> {
+    /// once, in order, how much of it and where it is on the model.
+    fn stamp(&self, brush: &PaintBrush, size: f64, s: Spot) -> (Vec<(u32, u32, f32)>, Vec<On>) {
         let Some((s, scale)) = self.settle(s) else {
-            return Vec::new();
+            return Default::default();
         };
         // Distances in pixels of the face under the brush, for the whole
         // stamp: its soft edge is as wide on both sides of a seam.
         let radius = size * 0.5 * scale;
         let reach = size * 0.5 + 1.0 / scale;
         let pad = f64::from(self.pad);
-        let mut out: Vec<(u32, f32)> = Vec::new();
-        for f in self.faces.iter().flatten() {
+        let mut out: Vec<(u32, f32, On)> = Vec::new();
+        for (n, f) in self.faces.iter().enumerate() {
+            let Some(f) = f else { continue };
             // The padding of a face is as far from it as its pixels are
             // large.
             let more = reach + pad / f.scale;
@@ -469,17 +478,21 @@ impl MeshMap {
                     let far = dot(way, way).sqrt() * scale;
                     let c = round_cover(brush.falloff, radius as f32, brush.hardness, far as f32);
                     if c > 0.0 {
-                        out.push((i, c));
+                        let face = n as u32;
+                        out.push((i, c, On { face, x, y }));
                     }
                 }
             }
         }
         // The most of any face a pixel is on.
-        out.sort_unstable_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
+        out.sort_unstable_by(|a, b| {
+            let first = a.0.cmp(&b.0).then(b.1.total_cmp(&a.1));
+            first.then(a.2.face.cmp(&b.2.face))
+        });
         out.dedup_by_key(|p| p.0);
         out.into_iter()
-            .map(|(i, c)| (i % self.width, i / self.width, c))
-            .collect()
+            .map(|(i, c, on)| ((i % self.width, i / self.width, c), on))
+            .unzip()
     }
 }
 
@@ -489,9 +502,20 @@ fn pixel(w: u32, h: u32, x: i64, y: i64) -> u32 {
     y as u32 * w + x as u32
 }
 
-/// One stamp on the picture: its pixels and how hard the pointer pressed.
+/// A pixel as it lies on a face; one that comes round the picture's edge is
+/// past it.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct On {
+    face: u32,
+    x: i64,
+    y: i64,
+}
+
+/// One stamp on the picture: its pixels, where each is on the model and how
+/// hard the pointer pressed.
 pub(crate) struct MeshStamp {
     pub pixels: Vec<(u32, u32, f32)>,
+    on: Vec<On>,
     pub pressure: f32,
 }
 
@@ -547,14 +571,23 @@ impl Trail {
                     facing: unit(along(from.facing, turn, k)).unwrap_or(to.facing),
                 };
                 let size = f64::from(brush.size_at(pressure));
-                let pixels = if size > 0.0 {
+                let (pixels, on) = if size > 0.0 {
                     map.stamp(brush, size, spot)
                 } else {
-                    Vec::new()
+                    Default::default()
                 };
-                MeshStamp { pixels, pressure }
+                MeshStamp {
+                    pixels,
+                    on,
+                    pressure,
+                }
             })
             .collect())
+    }
+
+    /// Has the next place begin anew: nothing is painted on the way to it.
+    pub fn lift(&mut self) {
+        self.last = None;
     }
 }
 
@@ -564,6 +597,14 @@ impl Document {
     /// model, and it is round. Returns where the layer changed.
     pub fn stroke_on(&mut self, map: &MeshMap, hit: &MeshHit) -> Result<Rect, Error> {
         self.stroke_by(|a, state| a.go_on(state, map, hit))
+    }
+
+    /// Takes the brush off the model: the stroke goes on where it next
+    /// meets it, and nothing between is painted.
+    pub fn stroke_lift(&mut self) {
+        if let Some(a) = &mut self.active {
+            a.lift();
+        }
     }
 
     /// A whole stroke on a model through `hits`: one undo step, all or

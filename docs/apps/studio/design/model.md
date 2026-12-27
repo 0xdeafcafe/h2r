@@ -1,17 +1,19 @@
 # Model
 
-Status: Partly built, in the desktop window. One thing's parts, its looks, what
-damage does to it, its shape and what it bumps into. Looks, Damage, Shape,
-Bumps, the clips, bringing clips and starting from a thing of the game are
-built. Bringing in a model and building one from a box are not: their cards
-rest and say so. Nothing here makes a model from words, since no generator
-Studio can ask makes one.
+Status: Partly built, in the desktop window and in the browser. One thing's
+parts, its looks, what damage does to it, its shape and what it bumps into.
+Looks, Damage, Shape, Bumps, the clips, bringing clips, starting from a thing
+of the game and bringing in a model are built. Building one from a box is not:
+its card rests and says so. Nothing here makes a model from words, since no
+generator Studio can ask makes one. The browser's build has no Shape,
+no Bumps, no Wrap, no health for one look and no bringing in of clips or a model, and a
+thing of a package can't start from another there: each says so where it would be.
 Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/mesh_model.rs` (`App::bring_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`, `api::anim::bench_tests`.
 Switch: none.
 
 ```text
- [Looks|Damage|Shape|Wrap|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Retail]
+ [Looks|Damage|Shape|Wrap|Bumps] | Look [patrol] [+ New from this] | Turret [None]   Show | light [Start 1]
 +--------------------------------------------------------------+  +----------------+
 | the thing itself, the picked part outlined                   |  | the part       |
 | lf_wheel  base  31.3 of 250 health                           |  |  its versions, |
@@ -56,6 +58,8 @@ wear, or none, and what to fit.
 |---|---|
 | Click a heading | The picture wears that look |
 | Hover a version | The picture tries it on, and goes back when the pointer leaves |
+| **Lit from** | The light it stands in: a spot of the level, or Daylight ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)) |
+| Run, the time beside it | What moves by itself in its materials, there when something does ([level-lights.md](../level-lights.md#what-moves-in-it)) |
 | Click a part in the picture | Picks its row. What is fitted is picked the same way |
 | Right click a cell | Copy, paste, same in every look, only this version |
 | Drag a version onto the picture | Puts it on |
@@ -294,6 +298,8 @@ of Undo.
 | ⌘D | New look from this |
 | `[` and `]` | The look before and after |
 | H, ⌥H | Hides the part, shows them all |
+| L, ⇧L | The next light, the one before. Not in Shape |
+| T, ⇧T | What moves in its materials runs or stops, an eighth further. In Shape T alone |
 | F | Fits the part |
 | Z | The game's light, or plain colours |
 
@@ -350,7 +356,7 @@ package, and the row says so. What is made of the file and its limits are in
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
 `model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.wrap.set`, `model.view`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
-`model.render`, `model.physics.shapes`, `model.physics.set`,
+`model.render`, `view.object_light`, `view.object_time`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,
 `tag.block.add`.

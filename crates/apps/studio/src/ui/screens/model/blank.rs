@@ -70,7 +70,7 @@ fn has_words(need: &Need) -> String {
 impl Blank {
     /// The ways to start one, in the middle of the picture's place.
     pub(super) fn document(&mut self, cx: &mut Cx<'_, '_>, desk: &mut Desk, tag: TagId) {
-        if bring::shows(cx, tag) {
+        if bring::shows(cx.app, tag) {
             return bring::draw(cx, desk, tag);
         }
         let ui = cx.ui;

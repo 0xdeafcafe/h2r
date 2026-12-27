@@ -240,22 +240,18 @@ fn rest(app: &mut App, whole: bool) {
     }
 }
 
-/// How wide [`light_tools`] are.
-pub(in crate::ui::screens) const LIGHT_TOOLS_W: f32 = size::TOOL + bar::NEXT + LIGHT_W;
-
-/// The light he stands in, on the Rig screen and the Clip screen: on or
-/// off, and which. `key` steps through them.
-pub(in crate::ui::screens) fn light_tools(cx: &mut Cx<'_, '_>, [on, by]: [&str; 2], key: Bound) {
+/// The lamps he stands in: on or off, and which.
+fn light_tools(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
-    if Tool::new(on, Icon::Light, "Light", "The light picked beside it, or his plain colours").switch(cx.app.lit()).show(ui) {
+    if Tool::new("rig-light", Icon::Light, "Light", "The light picked beside it, or his plain colours").switch(cx.app.lit()).show(ui) {
         cx.actions.push(cx.app.other_light());
     }
     bar::next(ui);
     let light = &mut cx.app.pose.light;
     let names: Vec<&str> = stage_light::PRESETS.iter().map(|p| p.label).collect();
     let shown = light.name();
-    let tip = Tip::new("Lit by", "The light he stands in. The Rig screen changes each lamp").key(key);
-    if let Some(n) = Combo::new(by, tip, &shown, LIGHT_W).bar().choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
+    let tip = Tip::new("Lit by", "The light he stands in. Its pane changes each lamp").key(Bound::Own("L"));
+    if let Some(n) = Combo::new("rig-lit-by", tip, &shown, LIGHT_W).bar().choose(ui, &names, light.preset_shown().unwrap_or(names.len())) {
         light.pick(n);
     }
 }
@@ -476,7 +472,7 @@ impl Rig {
         let tip = Tip::new("Show", "What stands over him, where he is seen from, and what he stands against");
         Combo::new("rig-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx));
         bar::gap(ui);
-        light_tools(cx, ["rig-light", "rig-lit-by"], Bound::Own("L"));
+        light_tools(cx);
     }
 
     /// The tools at the picture's left while his bones are changed.
@@ -655,7 +651,7 @@ impl Screen for Rig {
         pose::dialogs(ui, cx.app, cx.gpu, &mut studio.map_list, &mut studio.pose);
         match who.as_ref() {
             Who::NoSource => {
-                let act = Some(("Open the Start page", "Goes to where a game or a level is opened"));
+                let act = Some(("Open Home", "Goes to where a game or a level is opened"));
                 if feedback::empty(ui, "rig-no-game", Icon::Disc, "No game is open", "Its characters are what is posed here", act, room) {
                     cx.actions.push(Action::ShowHome);
                 }

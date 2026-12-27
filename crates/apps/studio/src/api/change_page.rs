@@ -1,0 +1,133 @@
+//! `change.page` and `change.disc` (docs/apps/studio/agent-api/agent-api-workspace.md,
+//! "Changes"), routed from `api/changes.rs`: what the Changes page shows and
+//! has picked, read and set, and a package against the disc, level by level.
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use super::{P, Reply, err};
+use crate::app::App;
+use crate::app::changes_disc::MapDiff;
+use crate::app::changes_rows::RowKey;
+use crate::app::changes_view::{By, Line, Saved, View};
+
+pub fn call(app: &mut App, method: &str, p: &P) -> Reply {
+    match method {
+        m::CHANGE_PAGE => page(app, p),
+        m::CHANGE_DISC => disc(app, p),
+        _ => Err(err(code::METHOD_NOT_FOUND, format!("no method {method}"))),
+    }
+}
+
+fn bad(why: impl Into<String>) -> agent_proto::RpcError {
+    err(code::INVALID_PARAMS, why.into())
+}
+
+/// `change.page {package?, view?, find?, by?, pick?, entry?}`.
+fn page(app: &mut App, p: &P) -> Reply {
+    app.changes_follow();
+    // Everything given is read before anything is set.
+    let view = p.opt_str("view")?.map(|w| View::parse(w).ok_or_else(|| bad(format!("view {w:?}: changes, history or levels")))).transpose()?;
+    let by = p.opt_str("by")?.map(|w| By::parse(w).ok_or_else(|| bad(format!("by {w:?}: anyone, you or agents")))).transpose()?;
+    if let Some(id) = p.opt_str("package")? {
+        app.changes_show(id).map_err(bad)?;
+    }
+    if let Some(find) = p.opt_str("find")? {
+        app.changes_page.find = find.to_owned();
+    }
+    if let Some(by) = by {
+        app.changes_page.by = by;
+    }
+    let held = app.changes_held();
+    if let Some(pick) = p.get("pick").filter(|v| !v.is_null()) {
+        let words = pick.as_array().ok_or_else(|| bad("pick: a list of row ids (p-0001, item:<source>)"))?;
+        let there = held.keys();
+        let mut keys = Vec::new();
+        for word in words {
+            let key = word.as_str().map(RowKey::parse).ok_or_else(|| bad("pick: each a string"))?;
+            if !there.contains(&key) {
+                return Err(bad(format!("the package has no row {}", key.word())));
+            }
+            keys.push(key);
+        }
+        app.changes_page.pick(None);
+        for key in keys {
+            if !app.changes_page.is_picked(&key) {
+                app.changes_page.pick_also(key);
+            }
+        }
+        app.changes_page.sought += 1;
+    }
+    if let Some(id) = p.opt_str("entry")? {
+        if id.is_empty() {
+            app.changes_page.entry = None;
+        } else if app.changes_history().iter().flatten().any(|e| e.change.id == id) {
+            app.changes_enter(id);
+        } else {
+            return Err(bad(format!("the package has no change {id:?}")));
+        }
+    }
+    if let Some(view) = view {
+        app.changes_page.view = view;
+    }
+    let pkg = app.changes_package();
+    let shown = held.found(&app.changes_page.find);
+    let rows = |app: &App, s: &Saved| {
+        json!({
+            "row": s.row.id,
+            "on": s.row.on,
+            "levels": s.levels,
+            "sets": s.lines.iter().map(line).collect::<Vec<_>>(),
+            "over": s.over.iter().map(|o| json!({"field": o.field, "package": o.package, "wins": o.wins})).collect::<Vec<_>>(),
+            "skipped": s.skipped.iter().map(|(level, why)| json!({"level": level, "why": why})).collect::<Vec<_>>(),
+            "waits": app.changes_waits(&pkg, &s.key()),
+        })
+    };
+    let tags: Vec<Value> = shown
+        .parts
+        .iter()
+        .map(|g| json!({"tag": g.tag, "name": g.name, "rows": g.saved.iter().map(|s| rows(app, s)).collect::<Vec<_>>()}))
+        .collect();
+    let items: Vec<Value> = shown.items.iter().map(|i| json!({"row": i.key.word(), "kind": i.kind, "name": i.name})).collect();
+    let page = &app.changes_page;
+    let mut out = json!({
+        "package": pkg,
+        "name": app.changes_name(&pkg),
+        "saves_here": app.working_summary().id == pkg,
+        "unsaved": app.unsaved_count(),
+        "view": page.view.word(),
+        "find": page.find,
+        "by": page.by.word(),
+        "picked": page.picked().iter().map(RowKey::word).collect::<Vec<_>>(),
+        "entry": page.entry,
+        "count": held.keys().len(),
+        "tags": tags,
+        "items": items,
+        "error": held.error,
+    });
+    let entries = app.changes_entries();
+    let all = app.changes_history();
+    out["entries"] = all.iter().flatten().enumerate().filter(|(n, _)| entries.contains(n)).map(|(_, e)| json!({"id": e.change.id, "name": e.change.name, "by": e.change.by, "at": e.change.at, "levels": e.levels})).collect();
+    Ok(out)
+}
+
+fn line(l: &Line) -> Value {
+    json!({"words": l.words, "path": l.path, "game": l.game, "package": l.package})
+}
+
+/// `change.disc {package?, level?}`.
+fn disc(app: &mut App, p: &P) -> Reply {
+    let pkg = app.patch_package(p.opt_str("package")?);
+    let level = p.opt_str("level")?;
+    let view = app.package_against_disc(&pkg).map_err(|e| err(code::REFUSED, e))?;
+    let levels: Vec<Value> = view.maps.iter().filter(|m| level.is_none_or(|l| m.map.eq_ignore_ascii_case(l))).map(level_json).collect();
+    Ok(json!({"package": pkg, "tree": view.tree, "off": view.off, "errors": view.errors, "levels": levels}))
+}
+
+fn level_json(m: &MapDiff) -> Value {
+    json!({
+        "level": m.map,
+        "fields": m.fields.iter().map(|f| json!({"row": f.patch, "tag": f.tag, "name": f.name, "path": f.path, "disc": f.disc, "package": f.package})).collect::<Vec<_>>(),
+        "others": m.others.iter().map(|o| json!({"row": o.patch, "name": o.name, "what": o.what})).collect::<Vec<_>>(),
+        "skipped": m.skipped.iter().map(|s| json!({"row": s.patch, "name": s.name, "what": s.what, "why": s.why})).collect::<Vec<_>>(),
+    })
+}

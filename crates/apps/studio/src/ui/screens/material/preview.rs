@@ -317,7 +317,7 @@ impl Preview {
         let ui = cx.ui;
         self.stand(cx.app, cx.gpu);
         let hurts = words::hurts(&sheet.graph);
-        let room = self.head(cx, &[], true, hurts);
+        let room = self.head(cx, &[], true, hurts, None);
         let mut words = String::new();
         let mut busy = false;
         let size = texels(ui, room);
@@ -361,12 +361,6 @@ impl Preview {
             };
             let old = built.old.map(|since| words::ago(ui.time() - since));
             words = format!("{name}   {}", old.unwrap_or(on));
-            #[cfg(not(feature = "native"))]
-            if let (Some(painter), Some(program)) = (&self.painter, &built.program)
-                && !painter.lacks(program).is_empty()
-            {
-                words = format!("{name}   Pictures draw grey: the page has none");
-            }
         } else if busy {
             words = "Reading it\u{2026}".to_owned();
         }
@@ -377,20 +371,24 @@ impl Preview {
             self.pick_part(at, size);
         }
         self.look(&hit);
+        if self.playing {
+            crate::perf::keep_drawing("material plays");
+        }
     }
 
-    /// The pane for a material of the disc.
+    /// The pane for a material of the disc. What moves in it goes by the
+    /// clock of every object's picture (`app::object_clock`).
     pub(super) fn disc(&mut self, cx: &mut Cx<'_, '_>, disc: &mut Disc) {
         let ui = cx.ui;
         disc.flat = !cx.app.lit();
         let users = disc.users(cx.app);
-        let plays = disc.plays();
-        let room = self.head(cx, &users, false, false);
+        let swing = disc.swing();
+        let room = self.head(cx, &users, false, false, swing);
         let size = texels(ui, room);
         let turn = self.turn.unwrap_or_else(|| <[f32; 2]>::from(self.on.view()));
         let moving = ui.is_mouse_down(MouseButton::Left);
         // Until it is known what it is on, a ball would only flash by.
-        let look = disc::Look { on: self.on, size, moving, turn, near: self.near, seconds: f64::from(self.seconds) };
+        let look = disc::Look { on: self.on, size, moving, turn, near: self.near, seconds: cx.app.object_clock.now() };
         let mut picture = if self.chosen { disc.paint(cx.app, cx.gpu, &look) } else { None };
         let mut words = if self.chosen { disc.said() } else { "Finding what has it\u{2026}".to_owned() };
         let busy = !self.chosen || disc.busy();
@@ -403,7 +401,9 @@ impl Preview {
         let tip = Tip::new("Preview", "Drawn by the game's own passes. Drag to turn it, wheel to go nearer");
         let hit = Stage { id: "material-stage", tip, picture, icon: Icon::Material, words: &words, busy }.show(ui, room);
         self.look(&hit);
-        self.playing &= plays;
+        if swing.is_some() && cx.app.object_clock.runs() {
+            crate::perf::keep_drawing("material plays");
+        }
     }
 
     /// The object it stands on, each part in its own base map: a read of
@@ -431,23 +431,22 @@ impl Preview {
         if hit.picked {
             (self.turn, self.near) = (None, 1.0);
         }
-        if self.playing {
-            crate::perf::keep_drawing("material plays");
-        }
     }
 
     /// What it is on, whether it plays and what lights it, over the
-    /// picture; the room left for that, the cursor at its corner.
-    fn head(&mut self, cx: &mut Cx<'_, '_>, users: &[(TagId, String)], ours: bool, hurts: bool) -> [f32; 2] {
+    /// picture; the room left for that, the cursor at its corner. `swing` is
+    /// how long what moves in a material of the disc takes to come round.
+    fn head(&mut self, cx: &mut Cx<'_, '_>, users: &[(TagId, String)], ours: bool, hurts: bool, swing: Option<f64>) -> [f32; 2] {
         const LIGHT_W: f32 = 76.0;
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let [w, h] = cx.room;
-        if self.playing {
+        if ours && self.playing {
             self.seconds += ui.io().delta_time();
         }
         let gap = space::ICON;
-        let light = if ours { LIGHT_W + gap } else { 0.0 };
+        // The page has no renderer to light a material of the disc with.
+        let light = if ours || cfg!(feature = "native") { LIGHT_W + gap } else { 0.0 };
         let on_w = (w - 2.0 * gap - size::TOOL - gap - light).max(60.0);
         ui.set_cursor_screen_pos([x + gap, y + gap]);
         let shown = if ours || self.chosen { on_words(cx.app, self.on) } else { "Finding what has it\u{2026}".to_owned() };
@@ -459,12 +458,22 @@ impl Preview {
             (self.chosen, self.by_itself) = (true, false);
         }
         ui.set_cursor_screen_pos([x + gap + on_w + gap, y + (size::PANE_TOOLS - size::TOOL) * 0.5]);
-        let play = if self.playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
-        if Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(self.playing).show(ui) {
-            self.playing = !self.playing;
+        let playing = if ours { self.playing } else { swing.is_some() && cx.app.object_clock.runs() };
+        let play = if playing { ("Stop", Icon::Pause) } else { ("Play", Icon::Play) };
+        let still = (!ours && swing.is_none()).then_some("Nothing in it moves by itself");
+        if Tool::new("material-play", play.1, play.0, "Runs what moves in the material").switch(playing).off(still).show(ui) {
+            if ours {
+                self.playing = !playing;
+            } else {
+                cx.app.object_clock.run(!playing);
+            }
+        }
+        ui.set_cursor_screen_pos([x + w - gap - LIGHT_W, y + gap]);
+        #[cfg(feature = "native")]
+        if !ours {
+            super::super::lit_by::lit_from(cx, "material-lit-from", LIGHT_W, crate::ui::kit::tips::Bound::None, false);
         }
         if ours {
-            ui.set_cursor_screen_pos([x + w - gap - LIGHT_W, y + gap]);
             let on = Light::ALL.iter().position(|l| *l == self.light).unwrap_or(0);
             let tip = Tip::new("Light", "What lights the preview. A level has its own");
             if let Some(n) = Combo::new("material-light", tip, Light::WORDS[on], LIGHT_W).icon(Icon::Light).choose(ui, &Light::WORDS, on) {
@@ -473,6 +482,11 @@ impl Preview {
         }
         let mut top = y + size::PANE_TOOLS;
         if ours && self.parts(ui, [x + gap, top], w - 2.0 * gap) {
+            top += size::PROPERTY;
+        }
+        if let Some(swing) = swing {
+            ui.set_cursor_screen_pos([x + gap, top]);
+            super::super::lit_by::time_field(cx, "material-time", w - 2.0 * gap, swing);
             top += size::PROPERTY;
         }
         if hurts {

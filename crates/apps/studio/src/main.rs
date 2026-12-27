@@ -409,7 +409,7 @@ fn main() -> Result<()> {
         app.begin_run(!explicit_document && args.restore.is_none());
     }
     // A plain start shows the splash first, then opens the sources and
-    // holds the last session for the Start Page, which checks it before it
+    // holds the last session for Home, which checks it before it
     // reopens anything (docs/apps/studio/home.md, "Home"). A start that
     // names what to show (`--map`, `--tool`, ...) skips both and reads it
     // all here; `--restore` (a restart) applies at once.
@@ -894,6 +894,8 @@ impl Win {
         .map_err(imgui_err)?;
         // The exact sRGB curve on an sRGB target, as `theme::clear_colour` decodes.
         renderer.set_gamma_mode(if format.is_srgb() { GammaMode::Srgb } else { GammaMode::Linear });
+        let studio = Studio::new(fonts);
+        studio.can_read_picture();
         Ok(Self {
             #[cfg(all(target_os = "macos", feature = "rules-web"))]
             rules: Default::default(),
@@ -907,7 +909,7 @@ impl Win {
             queue,
             platform,
             renderer,
-            studio: Studio::new(fonts),
+            studio,
             pointer: [0.0; 2],
             title_press: None,
             pads: studio::pads::Pads::default(),
@@ -1122,8 +1124,10 @@ impl Win {
 
         // The frame's own texture, or the capture's: a capture frame is
         // drawn once, into the texture the picture is read back from, and
-        // is not shown (the next frame is).
-        let shot = capture.as_ref().map(|_| {
+        // is not shown (the next frame is). The eyedropper reads one the
+        // same way.
+        let pick = self.studio.wants_picture();
+        let shot = (pick || capture.is_some()).then(|| {
             self.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("h2studio window capture"),
                 size: wgpu::Extent3d {
@@ -1193,6 +1197,9 @@ impl Win {
             picture.after_submit(&self.queue);
         }
         drop(render);
+        if let (true, Some(shot)) = (pick, &shot) {
+            self.studio.read_picture(self.read_capture(shot));
+        }
         if let (Some(out), Some(shot)) = (capture, &shot) {
             match self.read_capture(shot) {
                 Ok((rgba, [w, h])) => {
@@ -1571,6 +1578,9 @@ impl ApplicationHandler for Runner {
             _ => {}
         }
         if self.app.should_quit() {
+            if self.save_session {
+                self.app.note_work_now();
+            }
             if self.save_session && let Err(why) = self.app.save_session_snapshot() {
                 eprintln!("h2studio: the workspace was not saved: {why}");
             }
@@ -1610,6 +1620,9 @@ impl ApplicationHandler for Runner {
         // A level read on its worker, before the agent calls waiting on it.
         if self.app.poll_loads() {
             self.redraw.wake(std::time::Instant::now(), "level loaded");
+        }
+        if self.save_session {
+            self.app.note_work();
         }
         // A Continue whose level did not land returns to Home.
         if self.app.settle_continue() {

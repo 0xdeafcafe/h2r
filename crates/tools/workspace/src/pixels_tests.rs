@@ -195,6 +195,7 @@ fn a_raw_patch_and_its_source_round_trip_bit_for_bit() {
         raw: Some(RawOp {
             image: Some(0),
             source: source_path(&name_of(tag)),
+            inputs: vec!["sources/crate_diffuse.copy1.png".into()],
             was: Some("9b1e".into()),
         }),
         new: None,
@@ -261,4 +262,33 @@ fn a_layers_settings_and_its_mask_come_back_from_the_files() {
     let mask = l.mask.as_ref().unwrap();
     assert!(!mask.enabled && mask.cover.is_empty());
     assert!(!back.is_edited());
+}
+
+/// A stripe laid on a model comes back as one that can be laid again.
+#[test]
+fn a_stripe_stays_a_stripe_in_the_package() {
+    use bitmap_edit::{Around, MeshFace, MeshMap};
+    let face = MeshFace {
+        corners: [[0.0, 0.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0]],
+        uv: [[0.0, 0.0], [1.0, 0.0], [0.0, 1.0]],
+    };
+    let map = MeshMap::new(&[face], 8, 8, 0).unwrap();
+    let stripe = Stripe {
+        around: Around::Round,
+        along: [1.0, 0.0, 0.0],
+        facing: [0.0, 0.0, 1.0],
+        bands: vec![0.25],
+        wide: 0.25,
+        edge: 0.0,
+        colour: [9, 8, 7, 255],
+        wear: 0.5,
+        skips: vec!["grip".into()],
+    };
+    let mut d = doc();
+    d.picture_mut().add_stripe("Stripe", &stripe, &map, &[], Place::Top).unwrap();
+    let files = d.files("skin").unwrap();
+    let read = |name: &str| files.iter().find(|(f, _)| f == name).map(|(_, b)| b.clone());
+    let back = Doc::load("skin", &read).unwrap().unwrap();
+    assert_eq!(back.layers()[1].stripe, Some(stripe));
+    assert_eq!(back.composite(), d.composite());
 }

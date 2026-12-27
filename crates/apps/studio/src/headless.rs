@@ -89,6 +89,7 @@ impl Headless {
             view_formats: &[],
         });
         let mut studio = Studio::new(fonts);
+        studio.can_read_picture();
         studio.dialogs = false;
         studio.play.dialogs = false;
         // Nor may a page reach for one itself (`ui::file_dialog`).
@@ -265,6 +266,10 @@ impl Headless {
                 .map_err(|e| anyhow!("imgui draw: {e}"))?;
         }
         self.queue.submit([enc.finish()]);
+        if self.studio.wants_picture() {
+            let read = self.read(&self.target).map(|rgba| (rgba, Self::pixels(self.size, self.scale)));
+            self.studio.read_picture(read.map_err(|e| format!("{e:#}")));
+        }
         // Dear ImGui's recoverable errors fail the frame, each naming its
         // window (docs/apps/studio/ui-quality-gate.md, "Dear ImGui errors").
         let errors = crate::imgui_errors::take();
@@ -679,6 +684,9 @@ mod tagdata_3;
 mod tagdata_4;
 
 #[cfg(all(test, unix))]
+mod paint_disc;
+
+#[cfg(all(test, unix))]
 mod wrap_disc;
 
 #[cfg(all(test, unix))]
@@ -700,10 +708,10 @@ mod cine_shots;
 mod glyph_shots;
 
 #[cfg(all(test, unix))]
-mod package_shots;
+pub(crate) mod package_shots;
 
 #[cfg(all(test, unix))]
-mod changes_disc_shots;
+mod changes_shots;
 
 #[cfg(all(test, unix))]
 mod launch_shots;
@@ -1137,7 +1145,7 @@ mod tests {
         assert_eq!(app.front_doc(), Some(crate::app::Doc::GameContent));
         let modal = |w: &str| w.contains("game-modes-hub") || w.starts_with("Browse rules");
         assert!(!h.scene.windows.iter().any(|w| modal(&w.name)), "the old dialog is drawn");
-        assert!(h.scene.windows.iter().any(|w| w.name.ends_with("###game-content")), "the page is not drawn");
+        assert!(h.scene.find("win:screen-game-content").is_ok(), "the page is not drawn");
     }
 
     /// Dedicated editor workspaces use the same three regions.
@@ -1149,10 +1157,7 @@ mod tests {
         let mut app = App::new();
         app.set_data_root(source.0.join("data"));
         app.live_account = crate::app::live_account::tests::admin();
-        let workspaces = [
-            (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
-            (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
-        ];
+        let workspaces = [(Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"])];
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
         let mut workspace_keys = std::collections::HashSet::new();
@@ -1562,13 +1567,9 @@ mod tests {
             "##tag-uses-rows",
             "##tag-history-rows",
             "##tag-path-picker",
-            // The Scenario tags list, one scroll, and the editor under it.
-            "##map-tags-tool",
-            "##sidebar-tags-path",
-            "##sidebar-tags-neighbors",
+            // The Library's lists.
             "##library-tree-here",
             "##library-results-here",
-            "##map-tags-form",
             "##tag-form",
             "##tag-kind",
             "##tag-vr",
@@ -1826,15 +1827,14 @@ mod tests {
         assert!(lit > 200, "only {lit} light pixels where the script's first lines are");
     }
 
-    /// The UI Screens tool through its widgets, as a user would: filter the
-    /// tree to the sign-in prompt and pick its code page, press Up and A on the pad,
-    /// hover the picture. The page steps, the picture is on screen, and the
-    /// hovered widget's JSON is found. Skipped without a wgpu adapter.
+    /// A screen of ours as a person goes to it and through it: find the
+    /// sign-in prompt among them all, pick its code page, open it, press Up
+    /// and A on the pad. The page steps and its picture is on screen.
+    /// Skipped without a wgpu adapter.
     #[test]
-    fn the_ui_screens_tool_steps_a_page_through_its_widgets() {
+    fn a_screen_of_ours_is_found_opened_and_stepped_through() {
         use crate::app::{Doc, Pick};
         use crate::script::{Button, Step};
-        // Leave room for the picture between the tree and inspector.
         let Some((_turn, mut h)) = headless_sized([1600.0, 1200.0]) else {
             return;
         };
@@ -1845,19 +1845,21 @@ mod tests {
         h.frames(&mut app, 3).unwrap();
         assert_eq!(app.visible_doc(), Some(Doc::Ui));
         let click = |t: &str| Step::Click(t.into(), Button::Left);
-        // Filter first: unfiltered, the sign-in screen sits far enough down
-        // the list that its states start at the panel's bottom edge, and a
-        // click at a row's middle lands below the panel.
+        let code = crate::app::UiScreens::tree().into_iter().find(|(n, _)| *n == "signin-code").unwrap().1.iter().position(|s| s == "code").unwrap();
+        let state = format!("pane-ui-screens-about>###ui-state-{code}");
         for step in [
-            click("##ui-filter"),
+            click("##ui-find"),
             Step::Type("signin-code".into()),
-            // A state is a tree leaf named by its state alone (d6cf547624).
-            click("code"),
-            click("Up##pad-Up"),
-            click("Right##pad-Right"),
-            click("Up##pad-Up"),
+            click("pane-ui-screens-list>###ui-pick-signin-code"),
+            click(&state),
+            click("pane-ui-screens-about>###ui-about-open"),
         ] {
-            h.step(&mut app, &step).unwrap();
+            h.step(&mut app, &step).unwrap_or_else(|e| panic!("{step:?}: {e}"));
+            h.frames(&mut app, 3).unwrap();
+        }
+        assert!(h.scene.find("win:###screen-hud").is_ok(), "it opens on the screen that changes it");
+        for pad in ["###pad-Up", "###pad-Right", "###pad-Up"] {
+            h.step(&mut app, &click(pad)).unwrap();
         }
         assert_eq!(
             app.ui_screens.pick,
@@ -1870,26 +1872,11 @@ mod tests {
             app.ui_screens.summary().as_deref(),
             Some("Sign in as Chief | 1 [1] 0 - 0 0 0 | -")
         );
-        h.step(&mut app, &click("A##pad-A")).unwrap();
+        h.step(&mut app, &click("###pad-A")).unwrap();
         assert_eq!(
             app.ui_screens.last.as_deref(),
             Some("A: Submit(\"110000\")")
         );
-        // The picture: hover the middle of the title.
-        let (origin, zoom) = h.studio.ui_screens.shown.expect("the picture is shown");
-        let title = {
-            let shot = app.ui_screens.shot().unwrap();
-            let v = shot.view.as_ref().unwrap();
-            v.widgets.iter().find(|w| w.id == "title").unwrap().pixels()
-        };
-        let at = [
-            origin[0] + (title[0] as f32 + title[2] as f32 / 2.0) * zoom,
-            origin[1] + (title[1] as f32 + title[3] as f32 / 2.0) * zoom,
-        ];
-        h.step(&mut app, &Step::Hover(format!("{},{}", at[0], at[1])))
-            .unwrap();
-        let hovered = h.studio.ui_screens.hovered.clone();
-        assert_eq!(hovered.as_deref(), Some("title"));
         assert!(app.ui_screens.widget_json("title").is_some());
         let (rgba, _) = h.capture(&mut app, 2).unwrap();
         let distinct: std::collections::HashSet<[u8; 4]> = rgba
@@ -2084,6 +2071,31 @@ mod tests {
         h.frames(&mut app, 2).unwrap();
         assert!(app.home_front());
         assert!(h.scene.find("win:###palette").is_err());
+    }
+
+    /// What was copied is searched for from the find box's menu: the first
+    /// line of it.
+    #[test]
+    fn the_find_box_pastes_and_searches() {
+        let Some((_turn, mut h)) = headless() else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        struct Copied;
+        impl dear_imgui_rs::ClipboardBackend for Copied {
+            fn get(&mut self) -> Option<String> {
+                Some(">shell.front\nand more".to_owned())
+            }
+            fn set(&mut self, _: &str) {}
+        }
+        h.ctx.set_clipboard_backend(Copied);
+        h.step(&mut app, &Step::Click("##title-row>###bar-studio".into(), Button::Right)).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        h.step(&mut app, &Step::Click("###paste-search".into(), Button::Left)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        // Return runs the first row of that search: the method's form.
+        h.step(&mut app, &Step::Key(dear_imgui_rs::Key::Enter, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        h.scene.find("arg-tab").expect("it searched for the first line");
     }
 
     #[test]
@@ -2844,6 +2856,57 @@ mod tests {
         (app, dir, world)
     }
 
+    /// The keys that work here and that are not on screen, with Option held
+    /// for longer than the labels take.
+    #[cfg(unix)]
+    fn keys_option_leaves_out(h: &mut Headless, app: &mut App) -> (crate::app::shortcuts::Context, Vec<String>) {
+        use crate::app::shortcuts;
+        use crate::ui::interact;
+        use dear_imgui_rs::Key;
+        h.hold(Key::ModAlt, true);
+        h.frames(app, 30).unwrap();
+        let (at, drawn) = (interact::context(), crate::ui::kit::keys::drawn());
+        h.hold(Key::ModAlt, false);
+        h.frames(app, 2).unwrap();
+        assert!(crate::ui::kit::keys::drawn().is_empty(), "letting go takes them away");
+        let rows = shortcuts::here(at, false, |_, _| true).into_iter().flat_map(|(_, rows)| rows);
+        (at, rows.map(|(keys, _)| crate::theme::key_glyphs(&keys)).filter(|k| !drawn.contains(k)).collect())
+    }
+
+    /// Option held shows every key that works where the keyboard is: on the
+    /// parts that have one, and the rest on the card
+    /// (docs/apps/studio/component-kit.md, "Hold ⌥ for shortcuts").
+    #[cfg(unix)]
+    #[test]
+    fn option_shows_every_key_that_works_here() {
+        use crate::app::shortcuts::Context;
+        let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
+        let mut app = App::new();
+        h.frames(&mut app, 3).unwrap();
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Global, Vec::new()), "the start page");
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-option", None);
+        assert_eq!(keys_option_leaves_out(&mut h, &mut app), (Context::Viewport, Vec::new()), "the World");
+    }
+
+    /// Cmd and ; types into the Level pane's search, from folded away too.
+    #[cfg(unix)]
+    #[test]
+    fn the_left_panes_search_has_a_key() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless_sized([1440.0, 900.0]) else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-seek", None);
+        h.step(&mut app, &Step::Key(Key::F11, 1)).unwrap();
+        h.frames(&mut app, 3).unwrap();
+        assert!(h.scene.find("##find-in-level").is_err(), "F11 folds it away");
+        h.hold(Key::ModCtrl, true);
+        h.step(&mut app, &Step::Key(Key::Semicolon, 1)).unwrap();
+        h.hold(Key::ModCtrl, false);
+        h.frames(&mut app, 6).unwrap();
+        h.step(&mut app, &Step::Type("crate".into())).unwrap();
+        h.frames(&mut app, 2).unwrap();
+        assert_eq!(app.filter, "crate");
+    }
+
     /// G, R and S take their tool over the game's picture, and an axis key
     /// then runs it from the keyboard (`viewport/modal.rs`): a click keeps
     /// a move, Esc takes a turn back.
@@ -3085,6 +3148,41 @@ mod tests {
         assert!((now[0] - was[0]).hypot(now[1] - was[1]) > 1.0 && now[2] == was[2], "{was:?} {now:?}");
     }
 
+    /// With the Sky tool in hand a drag over the open sky turns what its bar
+    /// says, and Escape puts a drag back.
+    #[cfg(unix)]
+    #[test]
+    fn one_drag_over_the_sky_turns_it_and_escape_puts_it_back() {
+        use dear_imgui_rs::Key;
+        let Some((_turn, mut h)) = headless() else { return };
+        let (mut app, _dir, _world) = over_the_world(&mut h, "world-sky-drag", None);
+        *app.session.camera_mut() =
+            scenario_edit::geometry::Camera { target: [0.0, 0.0, 40.0], yaw: 0.0, pitch: -0.7, distance: 5.0, ..*app.session.camera() };
+        app.level_sky_start(Some("clear day")).unwrap();
+        app.sky_list.turns = crate::app::sky_list::Turns::Sky;
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        h.frames(&mut app, 6).unwrap();
+        let r = h.studio.viewport.shown().unwrap();
+        let at = |x: f32| Step::Move(format!("{},{}", r[0] + r[2] * x, r[1] + r[3] * 0.4));
+        let turn = |app: &App| app.level_sky().unwrap().turn;
+        let was = turn(&app);
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7)] {
+            h.step(&mut app, &step).unwrap();
+        }
+        assert_ne!(turn(&app), was, "it goes with the pointer");
+        h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+        h.step(&mut app, &Step::Up).unwrap();
+        assert!((turn(&app) - was).abs() < 0.01 && !app.sky_turning(), "Escape puts it back");
+        app.take_world_tool(crate::app::world_tool::WorldTool::Sky).unwrap();
+        for step in [at(0.3), Step::Down, at(0.5), at(0.7), Step::Up] {
+            h.step(&mut app, &step).unwrap();
+        }
+        let now = turn(&app);
+        assert!((now - was).abs() > 1.0 && !app.sky_turning(), "{was} to {now}");
+        app.dispatch(Action::Undo);
+        assert!((turn(&app) - was).abs() < 0.01, "the whole drag is one step");
+    }
+
     /// "Put down a flat plane of water" is one drag, and its pane is there.
     #[cfg(unix)]
     #[test]
@@ -3302,15 +3400,15 @@ mod tests {
             assert!(app.home_front());
             assert_eq!(app.frame.body_drawn, Some("page:home"));
             h.scene.find("##document-tabs>###page-home").unwrap();
-            h.scene.find("win:screen-start").unwrap();
+            h.scene.find("win:screen-home").unwrap();
             h.scene.find("###get-started-open").unwrap();
-            // The library does not stand beside the Start Page until it is asked for.
-            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-start-library")), "the library does not stand beside the Start Page");
+            // The library does not stand beside Home until it is asked for.
+            assert!(!h.scene.windows.iter().any(|w| w.name.contains("pane-home-library")), "the library does not stand beside Home");
             app.show_library(None);
             h.frames(&mut app, 2).unwrap();
             h.scene.find("###library-scope").unwrap();
             assert!(app.home_front(), "showing the library changes no page");
-            app.frame.library.fold();
+            app.close_library();
             h.frames(&mut app, 1).unwrap();
             assert!(h.scene.find("win:bench-empty").is_err());
             assert!(h.scene.find("win:bench-head").is_err());
@@ -3318,10 +3416,10 @@ mod tests {
         }
         // Changing scope alone keeps Home in front. Open an empty editor
         // too, so the state checks above always exercise real panels.
-        app.dispatch(Action::Show(crate::app::Surface::UiScreens));
+        app.dispatch(Action::Show(crate::app::Surface::Hud));
         h.frames(&mut app, 6).unwrap();
         check_panels(&app, &h);
-        for (panel, kind) in [(Panel::ScreenList, Kind::Ready), (Panel::ScreenPreview, Kind::Empty), (Panel::ScreenInspector, Kind::Empty)] {
+        for (panel, kind) in [(Panel::HudList, Kind::Ready), (Panel::HudPreview, Kind::Empty), (Panel::HudInspector, Kind::Empty)] {
             assert!(seen.iter().any(|(_, p)| *p == panel), "{panel:?} was never checked");
             assert_eq!(app.panel_state(panel).kind(), kind);
         }
@@ -3555,7 +3653,7 @@ mod tests {
     /// folder order (In folders) keep the tree to the matches with their
     /// folders open, and clearing them gives back the folders; by default,
     /// and by class, they list ranked hits flat. A click opens the result
-    /// as fields, and the reveal tool opens its folders in the tree and
+    /// as fields, and Go to the open tag opens its folders in the tree and
     /// selects it.
     #[test]
     fn the_library_lists_the_tree_and_a_click_hops_to_a_row() {
@@ -3568,11 +3666,11 @@ mod tests {
         app.set_data_root(data);
         app.start_index();
         app.wait_index();
-        // Nothing is open, so the Start Page is in front, and has the library
-        // as a pane once it is asked for.
+        // Nothing is open, so Home is in front, with the Library
+        // beside it only while it is asked for.
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.scene.find("win:pane-start-library").unwrap();
+        h.scene.find("win:pane-home-library").unwrap();
         assert_eq!(
             shown(&h),
             [
@@ -3625,12 +3723,12 @@ mod tests {
         assert_eq!(link.scope, crate::app::frame::Scope::Everywhere);
         // A plain click opens the primary editor. Here that editor is the field form.
         assert_eq!(link.lens, "primary");
-        // The tag's screen has the library as a pane; over Games it has the
-        // tool that goes to the open tag.
-        app.open_page("games").unwrap();
+        // The filter's menu goes to the open tag, from any page.
+        app.dispatch(Action::ShowHome);
         app.show_library(None);
         h.frames(&mut app, 4).unwrap();
-        h.step(&mut app, &Step::Click("##tag-explorer-reveal".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("##library-filter".into(), Button::Left)).unwrap();
+        h.step(&mut app, &Step::Click("###menu-library-reveal".into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(!app.frame.tags_home.by_type, "the tree it reveals in is by folder");
         assert!(h.studio.library.is_open("objects") && h.studio.library.is_open("objects\\weapons"));

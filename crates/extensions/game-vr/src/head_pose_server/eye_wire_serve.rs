@@ -14,9 +14,9 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 use timeline::host_clock::Instant;
 
-use agent_proto_vr::{VrPerfWire, VrStageMs};
+use agent_proto_vr::{VrFrameEnd, VrPerfWire, VrStageMs};
 
-use super::eye_feedback::{Pacer, WINDOW};
+use super::eye_feedback::Pacer;
 use crate::eye_wire::{self, ClockSync, FromApp, Outcome};
 
 
@@ -31,12 +31,17 @@ fn ns_of(at: Instant) -> u64 {
     wire_now_ns().saturating_sub(now.saturating_duration_since(at).as_nanos() as u64)
 }
 
-/// A send queue this long is stale: drop it all and recover (ALVR's
-/// `max_queued_server_video_frames`).
-const STALE_QUEUE: usize = 3;
+/// The moment `ns` of the wire clock is, a display time ahead of now too.
+fn instant_of(ns: u64) -> Instant {
+    let (now, at) = (Instant::now(), wire_now_ns());
+    if ns >= at {
+        now + Duration::from_nanos(ns - at)
+    } else {
+        now.checked_sub(Duration::from_nanos(at - ns)).unwrap_or(now)
+    }
+}
+
 const PING_EVERY: Duration = Duration::from_millis(250);
-/// The least time between two key requests (ALVR's `minimum_idr_interval_ms`).
-const KEY_GAP: Duration = Duration::from_millis(100);
 /// How long the writer waits for a report or a unit before it looks again.
 const WAKE: Duration = Duration::from_millis(5);
 /// Frames remembered for their `DONE`.
@@ -58,6 +63,8 @@ struct Shared {
 /// What the writer remembers of a frame it sent, for its reports.
 struct SentFrame {
     seq: u64,
+    /// The render record's, for its row in `stream_frames`.
+    frame_id: u64,
     ltr_token: u64,
     /// The pose's `XrTime` (the headset's clock), 0 for none.
     pose_time_ns: i64,
@@ -166,7 +173,9 @@ pub(super) fn serve(stream: &mut TcpStream, reader: BufReader<TcpStream>) {
     head_eyes::set_profile(head_eyes::Profile::Immersive);
     head_eyes::attach();
     crate::stream_perf::route(stream.peer_addr().ok().map(|a| a.ip()));
+    crate::stream_frames::reporting(true);
     let ended = run(stream, &shared, ticket, opened_in);
+    crate::stream_frames::reporting(false);
     crate::stream_perf::route(None);
     crate::stream_perf::wire(None);
     shared.inbound.lock().unwrap_or_else(|e| e.into_inner()).closed.get_or_insert("the writer ended");
@@ -191,10 +200,12 @@ impl Recovery {
         self.pending = Some(key || self.pending == Some(true));
     }
 
-    fn due(&mut self, now: Instant, ltr: bool) -> Option<bool> {
+    /// Whether to ask now, and for a key; `gap` is the least time between two
+    /// keys (`pacing.key_gap_ms`).
+    fn due(&mut self, now: Instant, ltr: bool, gap: Duration) -> Option<bool> {
         let key = self.pending? || !ltr;
         if key {
-            if self.last_key.is_some_and(|at| now.duration_since(at) < KEY_GAP) {
+            if self.last_key.is_some_and(|at| now.duration_since(at) < gap) {
                 return None;
             }
             self.last_key = Some(now);
@@ -228,7 +239,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
     }
     let now = Instant::now();
     let mut pacer = Pacer::new(now);
-    let mut encoder_epoch = head_eyes::restart_immersive(pacer.mbps);
+    let mut encoder_epoch = head_eyes::restart_immersive(pacer.mbps());
     let hello = eye_wire::hello(&eye_wire::Hello {
         codec: eye_wire::CODEC_HEVC,
         bit_depth: if head_eyes::wants_ten_bit() { 10 } else { 8 },
@@ -250,7 +261,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
     let mut await_decodable = true;
     let mut sent: VecDeque<SentFrame> = VecDeque::new();
     let mut samples = Samples::default();
-    let mut totals = VrPerfWire { protocol: Some(eye_wire::UPGRADE.to_owned()), window: WINDOW, ..Default::default() };
+    let mut totals = VrPerfWire { protocol: Some(eye_wire::UPGRADE.to_owned()), ..Default::default() };
     let mut recovery = Recovery::default();
     let mut next_report = now + Duration::from_secs(1);
     let mut key_deadline = now + super::EYES_KEY_TIMEOUT;
@@ -268,10 +279,15 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
         if let Some(why) = closed {
             return why;
         }
+        // A changed tuning holds from here on.
+        if let Some(mbps) = pacer.follow() {
+            head_eyes::set_immersive_rate(mbps);
+        }
         for (message, arrived) in messages {
             match message {
                 FromApp::Hello { version, caps, display_hz, .. } => {
                     eprintln!("head pose: eye wire app v{version}, caps {caps:#x}, display {display_hz} Hz");
+                    crate::stream_frames::refresh(display_hz);
                     // No Main10 bit: the headset cannot decode it, so the
                     // stream is 8-bit Main (`head_eyes::wants_ten_bit`).
                     head_eyes::set_client_eight_bit(caps & eye_wire::APP_CAP_MAIN10 == 0);
@@ -281,6 +297,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                     crate::stream_perf::acked(Some(arrived.saturating_duration_since(at)));
                     if let Some(frame) = sent.iter_mut().find(|f| f.seq == got) {
                         frame.received_ns = Some(t_done_ns);
+                        crate::stream_frames::received(frame.frame_id, clock.to_server(t_done_ns).map_or(arrived, instant_of));
                     }
                     // One way on the shared clock; until the first pong,
                     // the receipt's own arrival (an upper bound).
@@ -319,6 +336,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                         samples.app_queue.push(ms(t_queued_ns - received));
                     }
                     let mut display = None;
+                    let mut photon = None;
                     if outcome == Outcome::Shown && t_display_ns > t_decoded_ns && t_decoded_ns > 0 {
                         display = Some(ms(t_display_ns - t_decoded_ns));
                         samples.display.push(ms(t_display_ns - t_decoded_ns));
@@ -326,8 +344,15 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                             && frame.pose_time_ns > 0
                             && t_display_ns as i64 > frame.pose_time_ns
                         {
-                            samples.pose_to_photon.push(ms(t_display_ns - frame.pose_time_ns as u64));
+                            photon = Some(ms(t_display_ns - frame.pose_time_ns as u64));
+                            samples.pose_to_photon.extend(photon);
                         }
+                    }
+                    if let Some(frame) = frame {
+                        let here = |ns: u64| (ns > 0).then(|| clock.to_server(ns).map(instant_of)).flatten();
+                        let shown = if outcome == Outcome::Shown { t_display_ns } else { 0 };
+                        let stamps = [here(t_queued_ns), here(t_decoded_ns), here(shown)];
+                        crate::stream_frames::done(frame.frame_id, end_of(outcome), stamps, photon);
                     }
                     if decode.is_some() || display.is_some() {
                         head_eyes::note_client(decode.map(|d| d.as_secs_f32() * 1e3), display);
@@ -344,10 +369,12 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                         pings.drain(..=at);
                         if t1 == server_ns {
                             clock.add(t1, client_recv_ns, client_send_ns, ns_of(arrived));
+                            crate::stream_frames::clock(clock.best().map(|(_, rtt)| ms(rtt)));
                         }
                     }
                 }
                 FromApp::Stats { fps, display_hz, displayed, dropped } => {
+                    crate::stream_frames::refresh(display_hz);
                     crate::stream_perf::client(crate::stream_perf::Client {
                         fps: Some(fps),
                         display_hz: (display_hz > 0.0).then_some(display_hz),
@@ -357,7 +384,8 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                 }
             }
         }
-        if let Some(key) = recovery.due(now, head_eyes::ltr_on()) {
+        let key_gap = Duration::from_secs_f32(pacer.pacing().key_gap_ms / 1000.0);
+        if let Some(key) = recovery.due(now, head_eyes::ltr_on(), key_gap) {
             totals.keys_asked += u64::from(key);
             totals.recoveries += 1;
             head_eyes::request_recovery(key);
@@ -392,7 +420,8 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
                 display_ms: stage(&mut samples.display),
                 pose_to_photon_ms: stage(&mut samples.pose_to_photon),
                 in_flight: pacer.in_flight(),
-                rate_mbps: Some(pacer.mbps as f32),
+                window: pacer.pacing().window as usize,
+                rate_mbps: Some(pacer.mbps() as f32),
                 ltr: head_eyes::ltr_on(),
                 ..totals.clone()
             };
@@ -401,7 +430,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
         }
         if now.duration_since(last_unit) >= super::EYES_SILENT {
             eprintln!("head pose: eye wire had no unit from the encoder for {} s; restarting its session", super::EYES_SILENT.as_secs());
-            encoder_epoch = head_eyes::restart_immersive(pacer.mbps);
+            encoder_epoch = head_eyes::restart_immersive(pacer.mbps());
             await_decodable = true;
             last_unit = now;
         }
@@ -418,9 +447,12 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
         }
         // Stale: a queue this deep shows a picture this many frames old.
         // All of it goes, and the encoder recovers with its next frame.
-        if head_eyes::ring_len() >= STALE_QUEUE {
+        if head_eyes::ring_len() >= pacer.pacing().stale_frames as usize {
             let dropped = head_eyes::drain(Duration::ZERO);
             totals.dropped_mac += dropped.len() as u64;
+            for unit in &dropped {
+                crate::stream_frames::gone(unit.frame_id, VrFrameEnd::TooOld);
+            }
             if let Some(newest) = dropped.last() {
                 last_entry = Some(newest.seq);
             }
@@ -430,6 +462,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
         }
         let Some(entry) = head_eyes::take_next(WAKE) else { continue };
         if entry.encoder_epoch < encoder_epoch {
+            crate::stream_frames::gone(entry.frame_id, VrFrameEnd::Orphaned);
             continue;
         }
         last_unit = Instant::now();
@@ -444,6 +477,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
         if await_decodable {
             if !decodable {
                 totals.dropped_mac += 1;
+                crate::stream_frames::gone(entry.frame_id, VrFrameEnd::Orphaned);
                 continue;
             }
             await_decodable = false;
@@ -480,6 +514,7 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
             ltr_token: entry.ltr_token,
             record: record.as_ref().map_or_else(Vec::new, crate::render_record::encode_body),
         };
+        crate::stream_frames::going(entry.frame_id, pacer.mbps(), pacer.in_flight());
         let began = Instant::now();
         if write_frame(stream, &header, hud, au, &ranges).is_err() {
             return "the headset's socket failed";
@@ -491,11 +526,23 @@ fn run(stream: &mut TcpStream, shared: &Shared, ticket: u64, opened_in: u64) -> 
         }
         sent.push_back(SentFrame {
             seq,
+            frame_id: entry.frame_id,
             ltr_token: entry.ltr_token,
             pose_time_ns: record.map_or(0, |r| r.pose.time_ns),
             received_ns: None,
         });
         head_eyes::sent(&entry);
+    }
+}
+
+/// The headset's word for how a frame ended, as its row has it.
+fn end_of(outcome: Outcome) -> VrFrameEnd {
+    match outcome {
+        Outcome::Shown => VrFrameEnd::Shown,
+        Outcome::Stale => VrFrameEnd::Superseded,
+        Outcome::Busy => VrFrameEnd::Busy,
+        Outcome::Error => VrFrameEnd::Refused,
+        Outcome::Skipped => VrFrameEnd::Skipped,
     }
 }
 
@@ -541,17 +588,18 @@ mod tests {
 
     #[test]
     fn a_second_loss_during_key_cooldown_is_retried_once() {
+        const KEY_GAP: Duration = Duration::from_millis(100);
         let mut r = Recovery::default();
         let now = Instant::now();
         r.ask(false);
-        assert_eq!(r.due(now, false), Some(true));
+        assert_eq!(r.due(now, false, KEY_GAP), Some(true));
         r.ask(true);
         r.ask(false);
-        assert_eq!(r.due(now, true), None);
-        assert_eq!(r.due(now + KEY_GAP, true), Some(true));
-        assert_eq!(r.due(now + KEY_GAP, true), None);
+        assert_eq!(r.due(now, true, KEY_GAP), None);
+        assert_eq!(r.due(now + KEY_GAP, true, KEY_GAP), Some(true));
+        assert_eq!(r.due(now + KEY_GAP, true, KEY_GAP), None);
         r.ask(false);
-        assert_eq!(r.due(now + KEY_GAP, true), Some(false));
+        assert_eq!(r.due(now + KEY_GAP, true, KEY_GAP), Some(false));
     }
 
     #[test]

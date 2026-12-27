@@ -38,7 +38,7 @@ impl Shots {
         let mut bare = App::new();
         bare.set_data_root(t.0.join("empty"));
         bare.load_session_snapshot();
-        self.save(h, &mut bare, "home-empty", &["win:screen-start"]);
+        self.save(h, &mut bare, "home-empty", &["win:screen-home"]);
 
         let mut level = frame_sidebar_shots::opened_level(t);
         // Opening a level brings World forward on its first frame. Let
@@ -47,7 +47,7 @@ impl Shots {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
         self.step(h, &mut level, Step::Click("##document-tabs>###page-home".into(), Button::Left));
-        self.save(h, &mut level, "home-level", &["win:screen-start", "###document-Map"]);
+        self.save(h, &mut level, "home-level", &["win:screen-home", "###document-Map"]);
 
         let mut games = games_tab_shots::app(t, "games");
         if let Err(e) = games.open_page("games") {
@@ -69,9 +69,15 @@ impl Shots {
         let context = format!("{:?}", h.size);
         let mut app = history_shots::with_changes(h, &t.0, &context, &mut self.problems);
         history_shots::show_history(h, &mut app);
-        self.save(h, &mut app, "history", &["win:bench-packages", "###history-rename"]);
-        self.step(h, &mut app, Step::Click("###history-rename".into(), Button::Left));
-        self.save(h, &mut app, "dialog", &["##history-change-name"]);
+        self.save(h, &mut app, "history", &["win:screen-changes", "win:pane-changes-did", "##changes-entry-undo"]);
+        app.changes_page.view = crate::app::changes_view::View::Changes;
+        let first = app.changes_held().keys().into_iter().next();
+        app.changes_page.pick(first);
+        if let Err(e) = h.frames(&mut app, 3) {
+            self.problems.push(format!("{context}: {e}"));
+        }
+        self.step(h, &mut app, Step::Click("##changes-move-to".into(), Button::Left));
+        self.save(h, &mut app, "dialog", &["##changes-move-ok"]);
     }
 
     fn tag(&mut self, h: &mut Headless, t: &Temp) {

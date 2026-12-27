@@ -4,7 +4,7 @@
 // FileReaderSync, which only a worker has: the module reads a 7 GB image a
 // few kilobytes at a time and nothing is copied whole or uploaded.
 
-import type { DocOpened, DocSaved, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
+import type { BuildingsCut, DiscFile, DocLaid, DocOpened, DocPatched, DocSaved, FilesRead, Heard, MovieFrame, Request, Reply, ScenarioOpened } from "./protocol";
 
 interface Exports {
   memory: WebAssembly.Memory;
@@ -24,7 +24,14 @@ interface Exports {
   // Studio's disc reader (docs/apps/studio-web/web-editor.md, "How files get in").
   h2w_doc_open(handle: number, ptr: number, len: number): number;
   h2w_scenario_open(ptr: number, len: number): number;
+  h2w_files_read(ptr: number, len: number): number;
   h2w_doc_save(handle: number, pathPtr: number, pathLen: number, patchPtr: number, patchLen: number): number;
+  h2w_doc_lay(handle: number, pathPtr: number, pathLen: number, sumPtr: number, sumLen: number, patchPtr: number, patchLen: number): number;
+  h2w_doc_patch(handle: number, pathPtr: number, pathLen: number, over: number, textPtr: number, textLen: number, changesPtr: number, changesLen: number): number;
+  // A level's buildings (crates/apps/h2-web/src/buildings.rs); absent from a
+  // module built without the `buildings` feature.
+  h2w_buildings_key?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
+  h2w_buildings_cut?(filesPtr: number, filesLen: number, levelPtr: number, levelLen: number): number;
   h2w_saved_ptr(): number;
   h2w_saved_len(): number;
   h2w_saved_free(): void;
@@ -46,6 +53,19 @@ function movieOf(m: Exports) {
   return { open, next, pixelsPtr, pixelsLen, audioPtr, audioLen, close };
 }
 
+/** Run `job`, an export that reads a level's buildings, with `list` held as
+ * the disc while it does. */
+function withDisc(m: Exports, job: Exports["h2w_buildings_cut"], list: DiscFile[], level: string): unknown {
+  if (!job) throw new Error("this build of the site cuts no buildings");
+  const held = list.map(({ name, file, inside }) => ({ name, inside, handle: hold(file) }));
+  const enc = new TextEncoder();
+  try {
+    return callWith(m, ([fp, fl, lp, ll]) => job(fp!, fl!, lp!, ll!), enc.encode(JSON.stringify(held)), enc.encode(level));
+  } finally {
+    for (const { handle } of held) files.delete(handle);
+  }
+}
+
 /** The decoded frame's buffers copied out of the module's memory, once, into
  * buffers of their own that the reply transfers. */
 function movieFrame(m: Exports): MovieFrame {
@@ -62,6 +82,8 @@ let movieFile = 0;
 const files = new Map<number, File>();
 const reader = new FileReaderSync();
 let mod: Exports | null = null;
+/** The request that runs, for what its job says of itself. */
+let asked = 0;
 
 const imports = {
   h2w: {
@@ -74,6 +96,10 @@ const imports = {
     },
     file_size(handle: number): number {
       return files.get(handle)?.size ?? 0;
+    },
+    heard(ptr: number, len: number, done: number, of: number) {
+      const doing = new TextDecoder().decode(new Uint8Array(mod!.memory.buffer, ptr, len));
+      self.postMessage({ id: asked, heard: { doing, done, of } satisfies Heard } as Reply);
     },
   },
 };
@@ -127,6 +153,7 @@ function hold(f: File): number {
 
 self.onmessage = async (ev: MessageEvent<Request>) => {
   const q = ev.data;
+  asked = q.id;
   const reply = (r: Omit<Reply, "id">, transfer: Transferable[] = []) => self.postMessage({ id: q.id, ...r } as Reply, transfer);
   try {
     if (q.op === "decodeMenuAudio") {
@@ -202,11 +229,60 @@ self.onmessage = async (ev: MessageEvent<Request>) => {
         reply({ ok: { ...info, files } satisfies ScenarioOpened }, [files]);
         break;
       }
+      case "files.read": {
+        call(m, (p, n) => m.h2w_files_read(p, n), JSON.stringify(q.files));
+        const files = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { files } satisfies FilesRead }, [files]);
+        break;
+      }
       case "doc.save": {
         const path = new TextEncoder().encode(q.inside ?? "");
         const info = callWith(m, ([pp, pl, xp, xl]) => m.h2w_doc_save(q.handle, pp!, pl!, xp!, xl!), path, new Uint8Array(q.patches)) as Omit<DocSaved, "blob">;
         const blob = new Blob([takeSaved(m)], { type: "application/octet-stream" });
         reply({ ok: { ...info, blob } satisfies DocSaved });
+        break;
+      }
+      case "doc.lay": {
+        const enc = new TextEncoder();
+        const info = callWith(
+          m,
+          ([pp, pl, sp, sl, xp, xl]) => m.h2w_doc_lay(q.handle, pp!, pl!, sp!, sl!, xp!, xl!),
+          enc.encode(q.inside ?? ""),
+          enc.encode(q.sha256),
+          new Uint8Array(q.patch),
+        ) as Omit<DocLaid, "handle">;
+        try {
+          const bytes = new Uint8Array(m.memory.buffer, m.h2w_saved_ptr(), m.h2w_saved_len());
+          reply({ ok: { ...info, handle: hold(new File([bytes], q.name)) } satisfies DocLaid });
+        } finally {
+          m.h2w_saved_free();
+        }
+        break;
+      }
+      case "doc.unlay":
+        files.delete(q.handle);
+        reply({ ok: null });
+        break;
+      case "doc.patch": {
+        const enc = new TextEncoder();
+        const info = callWith(
+          m,
+          ([pp, pl, tp, tl, cp, cl]) => m.h2w_doc_patch(q.handle, pp!, pl!, q.over ?? 0, tp!, tl!, cp!, cl!),
+          enc.encode(q.inside ?? ""),
+          enc.encode(q.text),
+          new Uint8Array(q.changes),
+        ) as Omit<DocPatched, "patch">;
+        const patch = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, patch } satisfies DocPatched }, [patch]);
+        break;
+      }
+      case "buildings.key":
+        reply({ ok: withDisc(m, m.h2w_buildings_key, q.files, q.level) });
+        break;
+      case "buildings.cut": {
+        const info = withDisc(m, m.h2w_buildings_cut, q.files, q.level) as Omit<BuildingsCut, "stock">;
+        const stock = takeSaved(m).buffer as ArrayBuffer;
+        reply({ ok: { ...info, stock } satisfies BuildingsCut }, [stock]);
         break;
       }
       case "movie.open": {

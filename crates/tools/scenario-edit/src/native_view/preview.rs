@@ -72,6 +72,8 @@ pub struct Piece {
     /// The permutation drawn per region of the variant, `(region,
     /// permutation)`; empty for a render model alone (each region's first).
     pub picked: Vec<(String, String)>,
+    /// The regions that look hides, by name.
+    pub left_off: Vec<String>,
     /// The render model's skeleton, model node order: what
     /// [`super::posed_nodes`] poses a graph's animation on.
     pub skeleton: Vec<SkeletonNode>,
@@ -175,6 +177,7 @@ fn object_piece<R: Read + Seek>(
         ));
     }
     let mut picked = Vec::new();
+    let mut left_off = Vec::new();
     let mut variant: Vec<VariantRegion<'_>> = resolved
         .regions
         .iter()
@@ -186,6 +189,7 @@ fn object_piece<R: Read + Seek>(
                 // Omitting the pick alone would draw the first permutation.
                 // Keep the region index but remove its choices from this preview.
                 region.permutations.clear();
+                left_off.extend(v.region.clone());
                 return None;
             }
             picked.push((
@@ -214,6 +218,7 @@ fn object_piece<R: Read + Seek>(
         for region in &mut geo.regions {
             if headwear(region.name.as_deref()) {
                 region.permutations.clear();
+                left_off.extend(region.name.clone());
             }
         }
         variant.retain(|r| !headwear(r.name));
@@ -222,6 +227,7 @@ fn object_piece<R: Read + Seek>(
     let built = model_load::variant_model_any(&geo, &variant).map_err(|e| e.to_string())?;
     let mut piece = finish(map, files, definition, mode, built.model, &geo)?;
     piece.picked = picked;
+    piece.left_off = left_off;
     Ok(piece)
 }
 
@@ -235,6 +241,37 @@ pub fn render_model<R: Read + Seek>(
     let geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
     let built = model_load::variant_model_any(&geo, &[]).map_err(|e| e.to_string())?;
     finish(map, files, mode, mode, built.model, &geo)
+}
+
+/// The render model `mode` as it is drawn from furthest away, each region's
+/// permutation of `picked` (its first without one). `None` when nothing of it
+/// has a copy for far away.
+pub fn from_far<R: Read + Seek>(
+    map: &mut Map<R>,
+    files: &mut ResourceFiles,
+    mode: TagId,
+    picked: &[(String, String)],
+) -> Result<Option<Piece>, String> {
+    let mut geo = RenderModelGeometry::read(map, mode, &mut Files(files)).map_err(|e| e.to_string())?;
+    let mut other = false;
+    for region in &mut geo.regions {
+        let name = region.name.clone().unwrap_or_default();
+        let pick = picked.iter().find(|(r, _)| *r == name).map(|(_, p)| p.clone());
+        for (k, p) in region.permutations.iter_mut().enumerate() {
+            let far = p.lod_sections.iter().flatten().next().copied();
+            let Some((near, far)) = p.best_section().zip(far) else { continue };
+            p.lod_sections = [None; 6];
+            p.lod_sections[5] = Some(far);
+            let drawn = pick.as_ref().map_or(k == 0, |pick| p.name.as_ref() == Some(pick));
+            other |= drawn && near != far;
+        }
+    }
+    if !other {
+        return Ok(None);
+    }
+    let picks: Vec<_> = picked.iter().map(|(region, p)| (region.clone(), Some(p.clone()))).collect();
+    let built = picked_model(&mut geo, &picks)?;
+    finish(map, files, mode, mode, built.model, &geo).map(Some)
 }
 
 /// One region of a render model as Studio's Model tab lists it: its name
@@ -364,6 +401,12 @@ impl Pickable {
         self.geo.sections.len()
     }
 
+    /// Reads the pictures again from the next [`Self::piece`] on: the files
+    /// they were read from were not all here.
+    pub fn forget_decoded(&mut self) {
+        self.decoded.clear();
+    }
+
     /// Draw `edits` in place of the map's sections from the next
     /// [`Self::piece`] on; an empty list draws the map's again. A section
     /// that cannot be drawn edited keeps the map's, and its reason is
@@ -420,37 +463,12 @@ impl Pickable {
         key: TagId,
         picks: &[(String, Option<String>)],
     ) -> Result<Piece, String> {
-        let named = |r: &tags::model::Region, i: usize, want: &str| {
-            r.name.as_deref().map_or_else(|| format!("region {i}") == want, |n| n == want)
-        };
-        // A hidden region's permutations name no section while the model
-        // builds, then get their sections back.
-        let mut kept = Vec::new();
-        for (i, r) in self.geo.regions.iter_mut().enumerate() {
-            if picks.iter().any(|(region, p)| p.is_none() && named(&*r, i, region)) {
-                for (k, p) in r.permutations.iter_mut().enumerate() {
-                    kept.push((i, k, std::mem::take(&mut p.lod_sections)));
-                }
-            }
-        }
-        let variant: Vec<VariantRegion<'_>> = picks
-            .iter()
-            .filter_map(|(region, p)| {
-                Some(VariantRegion {
-                    name: Some(region.as_str()),
-                    permutations: vec![Some(p.as_deref()?)],
-                })
-            })
-            .collect();
         for (i, section) in &mut self.edited {
             std::mem::swap(&mut self.geo.sections[*i], section);
         }
-        let built = model_load::variant_model_any(&self.geo, &variant).map_err(|e| e.to_string());
+        let built = picked_model(&mut self.geo, picks);
         for (i, section) in &mut self.edited {
             std::mem::swap(&mut self.geo.sections[*i], section);
-        }
-        for (i, k, lods) in kept {
-            self.geo.regions[i].permutations[k].lod_sections = lods;
         }
         let built = built?;
         let mut piece = finish_cached(map, files, key, self.mode, built.model, &self.geo, &mut self.decoded)?;
@@ -458,8 +476,44 @@ impl Pickable {
             .iter()
             .filter_map(|(region, p)| Some((region.clone(), p.clone()?)))
             .collect();
+        piece.left_off = picks.iter().filter(|(_, p)| p.is_none()).map(|(region, _)| region.clone()).collect();
         Ok(piece)
     }
+}
+
+/// The model `picks` choose of `geo`, as [`Pickable::piece`] reads them.
+/// The geometry is as it was after.
+pub fn picked_model(
+    geo: &mut RenderModelGeometry,
+    picks: &[(String, Option<String>)],
+) -> Result<model_load::DefaultModel, String> {
+    let named = |r: &tags::model::Region, i: usize, want: &str| {
+        r.name.as_deref().map_or_else(|| format!("region {i}") == want, |n| n == want)
+    };
+    // A hidden region's permutations name no section while the model
+    // builds, then get their sections back.
+    let mut kept = Vec::new();
+    for (i, r) in geo.regions.iter_mut().enumerate() {
+        if picks.iter().any(|(region, p)| p.is_none() && named(&*r, i, region)) {
+            for (k, p) in r.permutations.iter_mut().enumerate() {
+                kept.push((i, k, std::mem::take(&mut p.lod_sections)));
+            }
+        }
+    }
+    let variant: Vec<VariantRegion<'_>> = picks
+        .iter()
+        .filter_map(|(region, p)| {
+            Some(VariantRegion {
+                name: Some(region.as_str()),
+                permutations: vec![Some(p.as_deref()?)],
+            })
+        })
+        .collect();
+    let built = model_load::variant_model_any(geo, &variant).map_err(|e| e.to_string());
+    for (i, k, lods) in kept {
+        geo.regions[i].permutations[k].lod_sections = lods;
+    }
+    built
 }
 
 /// The least mean brightness (0..1) a preview's base map is lifted to. The
@@ -527,6 +581,16 @@ fn bound_base_map<R: Read + Seek>(
             let surface = tags::Image::read(map, bitmap, frame).ok()?;
             (surface.format != tags::PixelFormat::P8Bump).then_some((bitmap, frame))
         })
+}
+
+/// The bitmap that gives the surface of shader `shader` its colour, and
+/// which of its images: what a [`Piece`] is drawn with.
+pub fn base_map_of<R: Read + Seek>(map: &mut Map<R>, shader: TagId) -> Option<(TagId, usize)> {
+    if let Some(id) = load::base_map(map, shader) {
+        return Some((id, 0));
+    }
+    let mut library = tags_material::ShaderLibrary::read(map).ok()?;
+    bound_base_map(map, &mut library, shader)
 }
 
 /// What the preview reads of a material's shader to judge whether its
@@ -807,6 +871,7 @@ fn finish_cached<R: Read + Seek>(
         mode,
         untextured,
         picked: Vec::new(),
+        left_off: Vec::new(),
         node_names: geo.nodes.iter().map(|n| n.name.clone()).collect(),
         skeleton: geo
             .nodes
@@ -1225,6 +1290,16 @@ impl Portrait {
 /// matrix that places it.
 pub type Standing = (usize, NodeMatrix);
 
+/// One of a [`Ghost`]'s models with its bones where a pose has them: which
+/// of its pieces, a matrix for each bone in the level, and the sphere that
+/// holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Acting {
+    pub piece: usize,
+    pub nodes: Vec<NodeMatrix>,
+    pub sphere: ([f32; 3], f32),
+}
+
 /// Models drawn over another picture of the level, seen by that picture's
 /// camera: how a thing looks where it would stand, before it is placed. The
 /// rest of the picture is clear. The models and the targets stay resident,
@@ -1278,6 +1353,17 @@ impl Ghost {
             })
             .collect();
         self.objects.place(&self.models, &markers, &[]);
+        self.draw(device, queue, camera);
+    }
+
+    /// The same of people, each with its bones where `acting` has them.
+    pub fn render_acting(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, acting: &[Acting], camera: &Camera) {
+        let numbers: Vec<TagId> = acting.iter().map(|a| TagId(a.piece as u32)).collect();
+        self.objects.place_posed(numbers.iter().zip(acting).map(|(n, a)| (n, a.nodes.as_slice(), a.sphere)));
+        self.draw(device, queue, camera);
+    }
+
+    fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, camera: &Camera) {
         let view = self.color.create_view(&Default::default());
         // The clear of [`Clear`] is opaque.
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ghost clear") });

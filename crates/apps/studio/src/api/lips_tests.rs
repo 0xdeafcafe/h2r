@@ -5,7 +5,7 @@ use studio_proto::{code, method as m};
 
 use crate::App;
 use crate::api::Api;
-use crate::api::sound::tests::mouth_map;
+use crate::api::sound::tests::{line_map, mouth_map};
 use crate::app::shell_tests::Temp;
 use crate::app::tag_tests;
 
@@ -77,6 +77,21 @@ fn a_call_that_cannot_be_done_says_why() {
     assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, json!({"do": "finish", "gain": 9.0})), refused);
     let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({}));
     assert_eq!((v["edited"].clone(), v["by"].clone()), (json!(false), json!("sound")));
+}
+
+#[test]
+fn a_line_that_came_without_a_mouth_is_given_one_by_calls() {
+    let t = Temp::new("lips-api-give");
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, line_map(), tag_tests::registry());
+    app.audition.headless = true;
+    let mut api = Api::new();
+    assert_eq!(code_of(&mut api, &mut app, m::LIPSYNC_READ, json!({"tag": SND})), code::REFUSED, "there is none yet");
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({"tag": SND}));
+    assert_eq!((v["by"].clone(), v["given"].clone(), v["edited"].clone()), (json!("missing"), json!(true), json!(false)));
+    let did = call(&mut api, &mut app, m::LIPS_DO, json!({"do": "open", "at": 10, "open": 1.0}));
+    assert_eq!((did["by"].clone(), did["edited"].clone()), (json!("hand"), json!(true)));
+    let read = call(&mut api, &mut app, m::LIPSYNC_READ, json!({"tag": SND}));
+    assert_eq!(read["ticks"], v["ticks"]);
 }
 
 #[test]

@@ -72,6 +72,14 @@ capped = true
 | `close` | Openings to cover: `at`, a place in one, and `with`, a place on the flat side of the level to cover it with |
 | `note` | Anything a person should know |
 
+What nobody could stand in, walk on or take cover behind has no row, however
+well it is cut:
+
+| Not kept | How to tell |
+|---|---|
+| A tower of the backdrop | No door, a few plain sides, and only ever seen from afar |
+| A bare slab: a hull plate, a plank, a stretch of pier | One flat piece with nothing on it |
+
 Lengths are world units (3.048 m), +z up. A part of a volume is one of:
 
 | Part | Fields |
@@ -274,9 +282,22 @@ each flat side of the cut by itself:
 | A flat side of the level, laid as often as it takes and cropped to the section | The nearest in size, of the material most of the opening's edges have |
 | The flat side at `with` | The recipe's `close` names it |
 
-A section that does not close into an outline with something solid in it is
-not covered. Any hole that is left is listed, with what was there and why
-nothing fits.
+Outlines that run off at another side of the cut, at the ground or over half
+a unit are closed there. One that still does not close is left out, and the
+rest of the section is covered without it. Where it is over half a unit both
+ways it may be a corridor, so what is solid round it stays open too.
+
+A hole beside something left behind, and not beside the cut, is covered the
+same way when it lies in one upright or level plane.
+
+Any hole that is left is listed, with what was there and why:
+
+| `holes.txt` says | What helps |
+|---|---|
+| No piece fits, or those that fit leave as much open | A cut along a corner or a doorway |
+| Its outline does not close: it ends so far from the next | The cut moved off the thin or half-hidden face there |
+| Its outlines run through each other | The cut moved off two walls that overlap |
+| No flat side of the level can be laid over it | `close` with a place on a larger flat side |
 
 ## Joints
 
@@ -528,7 +549,8 @@ manifest says `built_from_disc = true`. The mark is in the bytes, so a copy, a n
 another package keeps it: a package with one marked file in it is refused as
 the pack itself is. A map built with a structure in it holds the mark too, and
 so does one built with ground: its pictures are made from the levels' own
-([ground.md](ground.md#in-the-built-map)).
+([ground.md](ground.md#in-the-built-map)). So does one with a thing taken
+from a converted Halo 1 or Halo 3 level ([other-games.md](other-games.md)).
 
 A `.glb` that Studio writes of a level or a model of the disc
 (`structure.export`, Extract) has the mark in a chunk of its own at the end,
@@ -579,6 +601,9 @@ mesh with no mark is taken as the player's own: that it is, is their word.
   own `to` height or a `leave` volume.
 - A mass is parted as seen from above, so two floors of one building are one
   part. A person cuts those by hand in the file.
+- A change that makes the same recipe cut or close differently raises
+  `starter_map::VERSION` and `building_chunks::stock::CUTTER`: a shared map is
+  cut again by who receives it. A corrected cut in the recipe file does not.
 - An object of the level comes whole or not at all, so a beam that runs
   through two structures goes with the one it is mostly in.
 - A material whose name says nothing is taken as built. The level's `ground`

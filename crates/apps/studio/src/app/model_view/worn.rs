@@ -11,8 +11,9 @@ use map::{ResourceFile, TagId};
 use tags::PixelFormat;
 
 use crate::app::App;
+use crate::app::flat_picture::bitmap_picture_in;
 use crate::app::map_pack::Picture;
-use crate::app::tag_browse::bitmap_picture_in;
+
 use crate::app::textures::{plane_data, tight_changes};
 
 /// Bytes over a file's own, each run at its place.
@@ -46,8 +47,14 @@ impl App {
     /// pictures over them. One that is new, of another size or can't be
     /// written is as it is stored: its save says why.
     pub(crate) fn painted_raw_files(&mut self) -> Result<ResourceFiles, String> {
+        self.painted_raw_files_of(|_| true)
+    }
+
+    /// The same with the paint of the bitmaps `wanted` alone.
+    pub(crate) fn painted_raw_files_of(&mut self, wanted: impl Fn(TagId) -> bool) -> Result<ResourceFiles, String> {
         let mut files = self.shown_raw_files()?;
-        let painted = self.painted_now();
+        let mut painted = self.painted_now();
+        painted.retain(|(tag, _)| wanted(*tag));
         let table = self.bump_table();
         let mut over: Vec<(ResourceFile, Vec<(u64, Vec<u8>)>)> = Vec::new();
         for open in painted.iter().filter_map(|(tag, _)| self.textures.open.get(tag)) {
@@ -60,7 +67,7 @@ impl App {
                 if dirty.is_empty() || self.textures.reshape.contains_key(&(open.tag, info.index)) {
                     continue;
                 }
-                let Ok((data, depth)) = plane_data(open, info, None) else { continue };
+                let Ok((data, depth)) = plane_data(open, info, None, None) else { continue };
                 let planes: Vec<&[u8]> = data.iter().map(Vec::as_slice).collect();
                 let [width, height] = [0, 1].map(|i| u32::from(src.dimensions[i]));
                 let Ok(spans) = encode_tiles(src, &Planes { width, height, depth, planes: &planes, palette: table.as_ref() }, &dirty) else { continue };

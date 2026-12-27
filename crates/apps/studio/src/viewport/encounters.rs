@@ -7,13 +7,14 @@
 //! a press on neither puts there what the Squad tool has armed. The gizmo
 //! moves and turns the selected one (`ViewportView::encounter_gizmo`).
 use dear_imgui_rs::Ui;
+use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use scenario_edit::encounters::{self as enc, EncounterState, Target};
 use scenario_edit::geometry::{self, Camera, Vec3};
 use scenario_edit::marker_view::game_markers::look;
 
 use super::desk::Desk;
 use super::stage::Stage;
-use super::{GizmoOp, Pointer, Press, StageAction};
+use super::{GizmoAt, GizmoOp, GizmoSurface, Pointer, Press, StageAction, ViewportView, gizmo_look, gizmo_snap};
 use crate::app::encounters::{EncounterAction, Placing, yaw_from};
 use crate::theme::{self, icon};
 
@@ -40,7 +41,7 @@ pub fn area_colour(zone: usize, area: usize) -> [f32; 4] {
 /// A column-major model matrix at `position` turned `yaw` about +Z: the
 /// gizmo's view of a spawn or a firing position.
 pub fn matrix(position: Vec3, yaw: f32) -> [f32; 16] {
-    super::cinematics::matrix(position, [yaw, 0.0, 0.0])
+    gizmo_look::matrix(position, [yaw, 0.0, 0.0])
 }
 
 /// What a gizmo drag sets: a turn only the facing (a spawn's), anything
@@ -281,6 +282,77 @@ fn place(stage: &mut dyn Stage, pointer: &Pointer, double: bool) -> bool {
     };
     stage.dispatch(StageAction::Encounter(action));
     true
+}
+
+impl ViewportView {
+    /// The gizmo on the spawn or firing position selected with the Squad
+    /// tool (docs/apps/studio/encounters.md): it moves either and turns a
+    /// spawn, a whole drag as one undo step.
+    pub(super) fn encounter_gizmo(
+        &mut self,
+        ui: &Ui,
+        stage: &mut dyn Stage,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        let target = stage.desk().encounter_in_hand()?;
+        let raw = stage.desk().session.encounters()?.now.raw(target)?;
+        let (position, yaw, turns) = match target {
+            Target::Start(..) => (enc::start_position(raw), enc::start_facing(raw)[0], true),
+            Target::Position(..) => (enc::position_at(raw), 0.0, false),
+            _ => return None,
+        };
+        let mut model = matrix(position, yaw);
+        let start = model;
+        let gizmo = ui.guizmo();
+        gizmo.set_drawlist_window();
+        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
+        gizmo.set_orthographic(false);
+        let slot = GizmoSurface::Viewport.index();
+        gizmo_look::begin(&gizmo, size, self.handle[slot]);
+        // A firing position has no facing: the gizmo moves it under Rotate too.
+        let kind = if self.op == GizmoOp::Rotate && turns { GizmoOp::Rotate } else { GizmoOp::Translate };
+        let op = match kind {
+            GizmoOp::Rotate => Operation::ROTATE_Z,
+            _ => Operation::TRANSLATE,
+        };
+        let mode = if self.local { Mode::Local } else { Mode::World };
+        let snap = self.snap_now(ui);
+        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
+        if let Some(snap) = gizmo_snap(kind, &snap) {
+            config = config.snap(snap);
+        }
+        let changed = config.build();
+        let r = (gizmo.is_over(), gizmo.is_using());
+        let at = GizmoAt {
+            surface: GizmoSurface::Viewport,
+            camera: *stage.desk().session.camera(),
+            origin,
+            size,
+            aspect: size[0] / size[1].max(1.0),
+        };
+        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
+        if !r.1 {
+            self.drag[slot] = None;
+        }
+        if changed {
+            let (at, facing) = moved(kind, position, yaw, &model);
+            let fields = if turns && facing != yaw {
+                vec![("facing".to_owned(), enc::Val::Float(facing))]
+            } else {
+                vec![("position".to_owned(), enc::Val::Vec3(at))]
+            };
+            stage.dispatch(StageAction::Encounter(EncounterAction::Gesture { target, fields }));
+            self.tools.squad.handles = true;
+        }
+        // Its own drag only: the pane and the pointer drag too.
+        if !r.1 && std::mem::take(&mut self.tools.squad.handles) {
+            stage.dispatch(StageAction::Encounter(EncounterAction::EndGesture));
+        }
+        Some(r)
+    }
 }
 
 /// The encounters in world space, for the game to draw

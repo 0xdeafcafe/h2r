@@ -2,7 +2,7 @@
 use std::path::{Path, PathBuf};
 
 use scenario_edit::fixture::META_FILE;
-use sound_edit::Target;
+use sound_edit::{Target, When};
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
 use sound_edit::{SoundDoc, Wave};
 
@@ -266,7 +266,7 @@ fn a_sound_is_as_loud_at_a_distance_as_the_game_has_it() {
 fn a_sound_of_the_level_is_saved_over_and_opens_again_on_its_tracks() {
     let t = Temp::new("save");
     let mut app = app_on(&t, sound_map());
-    let tag = crate::app::music::sound_named(app.shown_tags(), SND).unwrap();
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
     let id = app.mix_open_sound(tag, 0, 0).unwrap();
     app.mix_finish(id).unwrap();
     assert_eq!((mix(&app, id).title().as_str(), mix(&app, id).rate(), mix(&app, id).end()), ("blaster", 22_050, 38_400));
@@ -310,7 +310,7 @@ fn two_takes() -> Vec<u8> {
 fn saving_one_take_keeps_what_another_was_saved_as() {
     let t = Temp::new("takes");
     let mut app = app_on(&t, two_takes());
-    let tag = crate::app::music::sound_named(app.shown_tags(), SND).unwrap();
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
     let save = |app: &mut App, take: usize, frames: u64| {
         let id = app.mix_open_sound(tag, 0, take).unwrap();
         app.mix_finish(id).unwrap();
@@ -339,12 +339,302 @@ fn a_new_sound_is_one_of_the_package_and_a_bad_place_is_refused() {
     assert_eq!(app.doc_title(Doc::Sound(id)), "door-slam");
     let wav = saved.path.to_string_lossy().replace(".mix.yaml", ".wav");
     assert_eq!(Wave::from_wav(&std::fs::read(wav).unwrap()).unwrap().frames(), 2205);
-    // Its second take is nowhere to go, and a game's own sound needs its level.
-    for target in [Target { permutation: 1, ..Target::new(r"sounds\door-slam") }, Target::new(r"sound\weapons\rifle")] {
+    // A third take before the second is nowhere to go, a new sound has one
+    // pitch range, and a game's own sound needs its level.
+    let own = Target::new(r"sounds\door-slam");
+    for target in [Target { permutation: 2, ..own.clone() }, Target { range: 1, ..own }, Target::new(r"sound\weapons\rifle")] {
         edit(&mut app, id, Edit::Target(Some(target)));
         assert!(app.mix_save(id, None).is_err());
         assert!(app.doc_dirty(Doc::Sound(id)));
     }
+}
+
+#[test]
+fn a_new_sound_is_given_more_takes_and_each_is_saved_by_itself() {
+    let t = Temp::new("more-takes");
+    let mut app = app_with(&t);
+    let to = |app: &mut App, permutation: usize, class: Option<&str>, frames: usize| {
+        let path = file(&t, "a.wav", 1000, frames);
+        let id = open(app, &path);
+        let class = class.map(str::to_owned);
+        edit(app, id, Edit::Target(Some(Target { permutation, class, ..Target::new(r"sounds\knock") })));
+        (id, app.mix_save(id, None))
+    };
+    let (id, first) = to(&mut app, 0, Some("ambient_machinery"), 300);
+    let first = first.unwrap().path;
+    assert_eq!(app.mix_takes(id).count, 1);
+    let (other, second) = to(&mut app, 1, None, 500);
+    let second = second.unwrap().path;
+    assert_eq!((app.mix_takes(id).count, app.mix_takes(other).count), (2, 2), "the first tab knows of it too");
+
+    let wav = |path: &std::path::Path| Wave::from_wav(&std::fs::read(path.to_string_lossy().replace(".mix.yaml", ".wav")).unwrap()).unwrap().frames();
+    let doc = || SoundDoc::from_yaml(&std::fs::read_to_string(first.to_string_lossy().replace(".mix.yaml", ".sound.yaml")).unwrap()).unwrap();
+    assert_eq!((wav(&first), wav(&second)), (300, 500));
+    let stem = first.file_name().unwrap().to_string_lossy().replace(".mix.yaml", "");
+    let files: Vec<String> = doc().permutations.into_iter().map(|p| p.file).collect();
+    assert_eq!(files, [format!("sounds/{stem}-1.wav")]);
+    assert_eq!(doc().class.as_deref(), Some("ambient_machinery"), "the second take left it alone");
+
+    // Each again: the other is as it was, and the document of it opens.
+    assert!(to(&mut app, 1, None, 700).1.is_ok());
+    assert!(to(&mut app, 0, None, 900).1.is_ok());
+    assert_eq!((wav(&first), wav(&second), doc().permutations.len()), (900, 700, 1));
+    assert_eq!(doc().class, None, "the first take says what the sound is");
+    assert!(app.mix_open(&second).is_ok());
+}
+
+/// [`sound_map`] with a second pitch range, of the one take the first has.
+fn two_ranges() -> Vec<u8> {
+    let mut b = sound_map();
+    let g = META_FILE + 0x1200;
+    // Moved to where there is room for two of them, with their count.
+    b.copy_within(g + 0x58..g + 0x64, g + 0x180);
+    b.copy_within(g + 0x58..g + 0x64, g + 0x18c);
+    b[g + 4 * 8] = 2;
+    let at = u32::from_le_bytes(b[g + 4 * 8 + 4..g + 4 * 8 + 8].try_into().unwrap()) + 0x180 - 0x58;
+    b[g + 4 * 8 + 4..g + 4 * 8 + 8].copy_from_slice(&at.to_le_bytes());
+    b[META_FILE + 0x1100 + 0xa] = 2;
+    b
+}
+
+#[test]
+fn a_take_of_another_pitch_range_is_saved_over_and_the_rest_stay() {
+    let t = Temp::new("ranges");
+    let mut app = app_on(&t, two_ranges());
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
+    let save = |app: &mut App, range: usize, frames: u64| {
+        let id = app.mix_open_sound(tag, range, 0).unwrap();
+        app.mix_finish(id).unwrap();
+        let end = mix(app, id).end();
+        stretch(app, id, frames, end);
+        edit(app, id, Edit::Remove { on: None, ripple: Ripple::Tracks });
+        app.mix_save(id, None).unwrap().path
+    };
+    let high = save(&mut app, 1, 700);
+    assert!(high.ends_with("sources/sounds/blaster/blaster-pitch2-0.mix.yaml"), "{}", high.display());
+    let frames = |name: &str| Wave::from_wav(&std::fs::read(high.with_file_name(name)).unwrap()).unwrap().frames();
+    assert_eq!((frames("blaster-0.wav"), frames("blaster-pitch2-0.wav")), (38_400, 700));
+    save(&mut app, 0, 500);
+    assert_eq!((frames("blaster-0.wav"), frames("blaster-pitch2-0.wav")), (500, 700));
+    let doc = std::fs::read_to_string(high.with_file_name("blaster-0.sound.yaml")).unwrap();
+    let doc = SoundDoc::from_yaml(&doc).unwrap();
+    assert_eq!(doc.permutations.iter().map(|p| p.range).collect::<Vec<_>>(), [1]);
+
+    let id = app.mix_open_sound(tag, 0, 0).unwrap();
+    edit(&mut app, id, Edit::Target(Some(Target { range: 2, ..Target::new(SND) })));
+    let why = app.mix_save(id, None).unwrap_err();
+    assert!(why.contains("2 pitch ranges"), "{why}");
+}
+
+#[test]
+fn a_sound_of_the_level_is_given_a_take_more_and_the_rest_stay() {
+    let t = Temp::new("added");
+    let mut app = app_on(&t, sound_map());
+    let to = |app: &mut App, permutation: usize, frames: usize| {
+        let path = file(&t, "a.wav", 1000, frames);
+        let id = open(app, &path);
+        edit(app, id, Edit::Target(Some(Target { permutation, ..Target::new(SND) })));
+        (id, app.mix_save(id, None).map(|saved| saved.path))
+    };
+    // It has one: the next is its second, and there is no third before that.
+    let (early, refused) = to(&mut app, 2, 300);
+    assert!(refused.unwrap_err().contains("so 1 is the next"));
+    assert_eq!(app.mix_takes(early).count, 1);
+    let (second, path) = to(&mut app, 1, 300);
+    let path = path.unwrap();
+    assert!(path.ends_with("sources/sounds/blaster/blaster-1.mix.yaml"), "{}", path.display());
+    let takes = app.mix_takes(second);
+    assert_eq!((takes.count, takes.saved.as_ref()), (2, Some(&path)));
+    let frames = |name: &str| Wave::from_wav(&std::fs::read(path.with_file_name(name)).unwrap()).unwrap().frames();
+    assert_eq!((frames("blaster-0.wav"), frames("blaster-1.wav")), (38_400, 300));
+
+    // Then a third, and the first is saved over: the added ones stay.
+    assert!(to(&mut app, 2, 400).1.is_ok());
+    assert!(to(&mut app, 0, 500).1.is_ok());
+    assert_eq!(["blaster-0.wav", "blaster-1.wav", "blaster-2.wav"].map(frames), [500, 300, 400]);
+    let doc = SoundDoc::from_yaml(&std::fs::read_to_string(path.with_file_name("blaster-0.sound.yaml")).unwrap()).unwrap();
+    assert_eq!(doc.permutations.len(), 2);
+
+    // It opens again as the tracks it was made from.
+    app.dispatch(Action::CloseDoc(Doc::Sound(second)));
+    let tag = crate::app::audition::sound_named(app.shown_tags(), SND).unwrap();
+    let again = app.mix_open_sound(tag, 0, 1).unwrap();
+    assert_eq!(mix(&app, again).path.as_ref(), Some(&path));
+}
+
+/// What package Unsorted has of looping sound `path`: its file.
+fn loop_file(app: &App, path: &str) -> ::workspace::loop_file::LoopFile {
+    let (dir, tags) = crate::app::package_doc::tag_sources(&app.data_root(), "scratch", content::package::Kind::Tag).unwrap();
+    let source = &tags.iter().find(|t| t.0 == path).unwrap().1;
+    ::workspace::loop_file::LoopFile::parse(&std::fs::read_to_string(dir.join(source)).unwrap()).unwrap()
+}
+
+#[test]
+fn a_new_looping_sound_is_made_of_a_marked_loop_and_given_more() {
+    let t = Temp::new("new-loop");
+    let mut app = app_on(&t, sound_map());
+    let into = |track, alternate| Some(Looping::track(track, alternate));
+    let hum = Target { looping: into(0, false), ..Target::new(r"sounds\hum") };
+    let make = |app: &mut App, target: Target, name: &str, marked: Option<Loop>| {
+        let path = file(&t, name, 1000, 6400);
+        let id = open(app, &path);
+        edit(app, id, Edit::Target(Some(target)));
+        if marked.is_some() {
+            edit(app, id, Edit::Repeat(marked));
+        }
+        (id, app.mix_save(id, None))
+    };
+    let middle = Some(Loop { from: 640, to: 3200 });
+    let (_, unmarked) = make(&mut app, hum.clone(), "plain.wav", None);
+    assert!(unmarked.unwrap_err().contains("marked to go round"));
+    let (_, early) = make(&mut app, Target { looping: into(0, true), ..hum.clone() }, "early.wav", middle);
+    assert!(early.unwrap_err().contains("track 1 is new"));
+
+    let (id, saved) = make(&mut app, hum.clone(), "a.wav", middle);
+    let saved = saved.unwrap();
+    assert!(saved.path.ends_with("sources/music/sounds/hum/track0-0.mix.yaml"), "{}", saved.path.display());
+    let made = loop_file(&app, r"sounds\hum");
+    let named = |made: &::workspace::loop_file::LoopFile, field: &str| made.sound(&format!("tracks[0].{field}")).map(str::to_owned);
+    assert_eq!(["sound_in", "sound_loop", "sound_out"].map(|f| named(&made, f)), ["start", "loop", "end"].map(|p| Some(format!(r"sounds\hum_{p}"))));
+    let lengths = |app: &App, path: &str| {
+        let (dir, sounds) = crate::app::package_doc::sound_sources(&app.data_root(), "scratch").unwrap();
+        let source = &sounds.iter().find(|s| s.0 == path).unwrap().1;
+        Wave::from_wav(&std::fs::read(dir.join(source)).unwrap()).unwrap().frames()
+    };
+    assert_eq!([r"sounds\hum_start", r"sounds\hum_loop", r"sounds\hum_end"].map(|p| lengths(&app, p)), [640, 2560, 3200]);
+    let takes = app.mix_takes(id);
+    assert_eq!((takes.count, takes.adds, takes.saved.as_ref()), (1, true, Some(&saved.path)));
+    assert_eq!(takes.places.iter().map(|p| p.1.as_str()).collect::<Vec<_>>(), ["Track 1", "Track 1, a new alternate", "One more track", "One more now and then"]);
+
+    // An alternate, another track and another take, each saved by itself. A
+    // start that is taken away goes, and the others stay.
+    assert!(make(&mut app, Target { looping: into(0, true), ..hum.clone() }, "b.wav", middle).1.is_ok());
+    assert!(make(&mut app, Target { looping: into(1, false), ..hum.clone() }, "c.wav", middle).1.is_ok());
+    assert!(make(&mut app, Target { looping: into(3, false), ..hum.clone() }, "c.wav", middle).1.is_err(), "the game plays three");
+    let whole = Some(Loop { from: 0, to: 6400 });
+    let (_, over) = make(&mut app, hum.clone(), "d.wav", whole);
+    over.unwrap();
+    let made = loop_file(&app, r"sounds\hum");
+    assert_eq!(made.rows("tracks"), 2);
+    assert_eq!(["sound_in", "sound_loop", "sound_out", "sound_alternate_loop"].map(|f| named(&made, f).is_some()), [false, true, false, true]);
+    assert_eq!(made.sound("tracks[1].sound_loop"), Some(r"sounds\hum_track2_loop"));
+    let (id, second) = make(&mut app, Target { permutation: 1, ..hum.clone() }, "e.wav", whole);
+    second.unwrap();
+    assert_eq!(app.mix_takes(id).count, 2);
+
+    // It builds, its sounds before it, and opens again on its tracks.
+    let package = crate::app::package_doc::loaded(&app.data_root(), "scratch").unwrap();
+    assert!(::workspace::check_package(&package).is_empty());
+    let items = &package.package.manifest.items;
+    let place = |kind: content::package::Kind| items.iter().rposition(|i| i.kind == kind).unwrap();
+    assert!(place(content::package::Kind::Tag) > place(content::package::Kind::Sound));
+    app.dispatch(Action::CloseDoc(Doc::Sound(id)));
+    let again = app.mix_open_new_loop(r"sounds\hum", Looping::track(0, true), 0).unwrap();
+    assert_eq!(mix(&app, again).title(), "hum alternate");
+    assert!(app.mix_open_new_loop(r"sounds\hum", Looping::track(2, false), 0).unwrap_err().contains("no looping sound"));
+}
+
+/// A sound of `marked` made and saved into `target`, and its document.
+fn save_into(app: &mut App, t: &Temp, target: Target, marked: Option<Loop>) -> (u64, Result<PathBuf, String>) {
+    let path = file(t, "a.wav", 1000, 6400);
+    let id = open(app, &path);
+    edit(app, id, Edit::Target(Some(target)));
+    if marked.is_some() {
+        edit(app, id, Edit::Repeat(marked));
+    }
+    (id, app.mix_save(id, None).map(|saved| saved.path))
+}
+
+const WHOLE: Option<Loop> = Some(Loop { from: 0, to: 6400 });
+
+#[test]
+fn a_detail_and_a_way_out_are_one_sound_each_and_are_taken_out_again() {
+    let t = Temp::new("loop-detail");
+    let mut app = app_on(&t, sound_map());
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sounds\hum") };
+    let drip = Target { every: Some([2.0, 4.0]), when: Some(When::Usual), ..into(Looping::detail(0)) };
+    let why = save_into(&mut app, &t, drip.clone(), None).1.unwrap_err();
+    assert!(why.contains("a track of it is saved first"), "{why}");
+    save_into(&mut app, &t, into(Looping::track(0, false)), WHOLE).1.unwrap();
+    let why = save_into(&mut app, &t, into(Looping::way_out(0)), None).1.unwrap_err();
+    assert!(why.contains("no alternate"), "{why}");
+    save_into(&mut app, &t, into(Looping::track(0, true)), WHOLE).1.unwrap();
+
+    // Neither needs a loop marked.
+    let path = save_into(&mut app, &t, into(Looping::way_out(0)), None).1.unwrap();
+    assert!(path.ends_with("sources/music/sounds/hum/track0-way-out-0.mix.yaml"), "{}", path.display());
+    let (id, path) = save_into(&mut app, &t, drip, None);
+    let path = path.unwrap();
+    assert!(path.ends_with("sources/music/sounds/hum/detail0-0.mix.yaml"), "{}", path.display());
+    let made = loop_file(&app, r"sounds\hum");
+    assert_eq!(made.sound("tracks[0].sound_alternate_transition_out"), Some(r"sounds\hum_alternate_out"));
+    assert_eq!((made.rows("detail_sounds"), made.sound("detail_sounds[0].sound")), (1, Some(r"sounds\hum_detail1")));
+    assert_eq!(made.pair("detail_sounds[0].random_period_bounds"), Some([2.0, 4.0]));
+    assert_eq!(made.get("detail_sounds[0].flags").and_then(|v| v.as_u64()), Some(1));
+    let takes = app.mix_takes(id);
+    assert_eq!((takes.count, takes.every, takes.when, takes.saved.as_ref()), (1, [2.0, 4.0], When::Usual, Some(&path)));
+    let places: Vec<&str> = takes.places.iter().map(|p| p.1.as_str()).collect();
+    let all = ["Track 1", "Track 1, alternate", "Track 1, out of the alternate", "One more track", "Now and then: hum_detail1", "One more now and then"];
+    assert_eq!(places, all);
+
+    // Taken out, its row is the next one's, which is heard as a new one is.
+    app.mix_loop_out(id).unwrap();
+    assert_eq!(mix(&app, id).project().target, None);
+    let made = loop_file(&app, r"sounds\hum");
+    assert_eq!((made.rows("detail_sounds"), made.sound("detail_sounds[0].sound")), (1, None));
+    assert!(app.mix_loop_out(id).is_err(), "it goes nowhere now");
+    save_into(&mut app, &t, into(Looping::detail(0)), None).1.unwrap();
+    let made = loop_file(&app, r"sounds\hum");
+    assert_eq!((made.rows("detail_sounds"), made.pair("detail_sounds[0].random_period_bounds")), (1, Some([5.0, 15.0])));
+    assert_eq!(made.get("detail_sounds[0].flags").and_then(|v| v.as_u64()), Some(0));
+    let package = crate::app::package_doc::loaded(&app.data_root(), "scratch").unwrap();
+    assert!(::workspace::check_package(&package).is_empty());
+}
+
+#[test]
+fn a_looping_sound_of_the_level_is_given_what_it_has_not_by_patches() {
+    let t = Temp::new("level-loop");
+    let mut app = app_on(&t, crate::api::lsnd::tests::music_map());
+    let into = |looping: Looping| Target { looping: Some(looping), ..Target::new(r"sound\music\test_loop") };
+    let patches = |app: &App| {
+        let all = app.patches_read("scratch").unwrap();
+        all.into_iter().filter(|p| p.tag.starts_with("lsnd:")).collect::<Vec<_>>()
+    };
+    save_into(&mut app, &t, into(Looping::track(0, true)), WHOLE).1.unwrap();
+    let made = patches(&app);
+    assert_eq!(made.len(), 1, "its track is there, and is told of one sound");
+    assert!(made[0].block.is_empty());
+    assert_eq!(made[0].set.iter().map(|l| (l.path.as_str(), l.value.as_str())).collect::<Vec<_>>(), [("tracks[0].sound_alternate_loop", Some(r"snd!:sounds\music\test_loop_alternate_loop"))]);
+    save_into(&mut app, &t, into(Looping::way_out(0)), None).1.unwrap();
+    save_into(&mut app, &t, into(Looping::track(1, false)), WHOLE).1.unwrap();
+    let (id, saved) = save_into(&mut app, &t, Target { when: Some(When::Alternate), ..into(Looping::detail(0)) }, None);
+    saved.unwrap();
+    let made = patches(&app);
+    // The rows are there before what is in them is set.
+    assert_eq!(made.len(), 2);
+    assert_eq!(made[0].block.iter().map(|b| b.path.as_str()).collect::<Vec<_>>(), ["tracks", "detail_sounds"]);
+    let value = |made: &[::workspace::patches::Patch], path: &str| made[1].set.iter().find(|l| l.path == path).map(|l| l.value.clone());
+    assert_eq!(value(&made, "tracks[0].sound_alternate_transition_out").unwrap(), r"snd!:sounds\music\test_loop_alternate_out");
+    assert_eq!(value(&made, "tracks[1].sound_loop").unwrap(), r"snd!:sounds\music\test_loop_track2_loop");
+    assert_eq!(value(&made, "tracks[1].fade_out").unwrap().as_f64(), Some(0.2));
+    assert_eq!(value(&made, "detail_sounds[0].sound").unwrap(), r"snd!:sounds\music\test_loop_detail1");
+    assert_eq!(value(&made, "detail_sounds[0].flags").unwrap().as_u64(), Some(2));
+    assert_eq!(value(&made, "tracks[0].sound_loop"), None, "what it has is left alone");
+    assert_eq!(app.mix_takes(id).when, When::Alternate);
+
+    app.mix_loop_out(id).unwrap();
+    assert!(value(&patches(&app), "detail_sounds[0].sound").unwrap().is_null());
+
+    // Rows that another patch adds would move these.
+    let mut other = made[0].clone();
+    (other.id, other.label) = ("p-0900".to_owned(), None);
+    app.patches_edit("scratch", |list| {
+        list.push(other);
+        Ok(())
+    })
+    .unwrap();
+    let why = save_into(&mut app, &t, into(Looping::detail(0)), None).1.unwrap_err();
+    assert!(why.contains("patch p-0900: revert that first"), "{why}");
 }
 
 #[test]

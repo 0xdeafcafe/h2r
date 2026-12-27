@@ -1,8 +1,6 @@
-//! The Changes page's **Now** tab over one local package
-//! (docs/apps/studio/changes-page.md): its patches by
-//! tag and its items, each a row that can be ticked, and what the ticked
-//! rows can do: **Move to…** another package or a new one, **Revert**, and
-//! on or off. A row is a patch (`p-0001`) or an item no patch lowers to, by
+//! What one local package holds (docs/apps/studio/design/changes.md): its
+//! patches by tag and its items, each a row, and what rows can do: move to
+//! another package or a new one, be taken out, and be turned on or off. A row is a patch (`p-0001`) or an item no patch lowers to, by
 //! its source.
 //!
 //! A move takes the rows' lines out of one package and files them in the
@@ -70,17 +68,6 @@ impl TagGroup {
         self.patches.iter().any(|p| p.on)
     }
 
-    /// `4 fields`: its patches' count in the page's words.
-    pub fn count(&self) -> String {
-        super::frame::plural(self.patches.len(), "change", "changes")
-    }
-
-    /// Where its patches apply: one reach, or `several reaches`.
-    pub fn reach(&self) -> String {
-        let first = self.patches.first().map(|p| p.reach.clone()).unwrap_or_default();
-        if self.patches.iter().all(|p| p.reach == first) { first } else { "several reaches".to_owned() }
-    }
-
     pub fn keys(&self) -> Vec<RowKey> {
         self.patches.iter().map(|p| RowKey::Patch(p.id.clone())).collect()
     }
@@ -98,7 +85,7 @@ pub struct ItemRow {
     pub maps: String,
 }
 
-/// What one local package holds, as the Now tab lists it.
+/// What one local package holds.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct PackageRows {
     pub package: String,
@@ -383,6 +370,13 @@ impl App {
         Ok(out)
     }
 
+    /// Where in package `pkg`'s manifest item `key` is.
+    pub(super) fn item_index(&self, pkg: &str, key: &RowKey) -> Option<usize> {
+        let dir = dir_of(&self.data_root(), pkg).ok()?;
+        let (list, manifest) = super::changes::read_dir(&dir);
+        manifest?.items.iter().position(|i| !patches::is_lowered(&list, i) && item_key(i) == *key)
+    }
+
     /// Take `rows` out of package `pkg`: a patch leaves its list, an item
     /// its manifest (its files stay in the folder). How many went.
     pub fn revert_rows(&mut self, pkg: &str, rows: &[RowKey]) -> Result<usize, String> {
@@ -463,7 +457,6 @@ mod tests {
         assert_eq!(rows.groups[0].tag, TAG);
         assert_eq!(rows.groups[0].keys(), [RowKey::Patch("p-0001".into()), RowKey::Patch("p-0002".into())]);
         assert!(rows.items.is_empty(), "a patch's lowered item is not a row: {:?}", rows.items);
-        assert_eq!(rows.groups[0].reach(), "several reaches");
         assert_eq!(RowKey::parse("item:rules/a.rules"), RowKey::Item("rules/a.rules".into()));
         assert_eq!(RowKey::parse(&RowKey::Patch("p-0003".into()).word()), RowKey::Patch("p-0003".into()));
     }

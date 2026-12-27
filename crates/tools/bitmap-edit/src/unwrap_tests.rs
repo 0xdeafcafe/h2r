@@ -34,6 +34,16 @@ fn square(names: [u32; 2], x: f32, wide: f32, uv: [f32; 2], on: f32) -> [Face; 2
 }
 
 #[test]
+fn a_piece_ends_where_its_edge_lies_elsewhere_on_the_picture() {
+    let mut faces = square([0, 1], 0.0, 1.0, [0.0, 0.0], HALF).to_vec();
+    faces.extend(square([2, 3], 1.0, 1.0, [HALF, HALF], HALF));
+    // The diagonal is the last side of the first half and the first of the
+    // second. The squares meet on the model alone.
+    let ends = Unwrap::new(faces).ends();
+    assert_eq!(ends, [[true, true, false], [false, true, true]].repeat(2));
+}
+
+#[test]
 fn faces_that_share_an_edge_on_both_are_one_piece() {
     let mut faces = square([0, 1], 0.0, 1.0, [0.0, 0.0], HALF).to_vec();
     // Beside it on the model, somewhere else on the picture.

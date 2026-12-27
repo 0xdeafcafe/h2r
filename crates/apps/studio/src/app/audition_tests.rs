@@ -10,6 +10,14 @@ use super::audition::{
     self, Clip, NEEDS_EXECUTABLE, Output, Playback, SoundError, decode, decode_permutation,
 };
 
+#[test]
+fn a_clip_is_a_wave_of_the_same_samples() {
+    let clip = Clip { rate: 22050, channels: 2, pcm: vec![1i16, -1, 2, -2].into() };
+    let w = audition::wave_of(&clip);
+    assert_eq!((w.rate, w.channels, w.frames()), (22050, 2, 2));
+    assert_eq!(w.pcm, [1, -1, 2, -2]);
+}
+
 /// One mono Xbox ADPCM block (36 bytes) whose first sample is `first` and
 /// whose nibbles are all zero.
 fn block(first: i16) -> Vec<u8> {

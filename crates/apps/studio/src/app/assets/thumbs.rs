@@ -14,31 +14,6 @@ use crate::app::map_pack::Picture;
 /// The longer side of a thumbnail, in pixels.
 pub const THUMB_EDGE: u32 = 64;
 
-/// `pic` at most `edge` pixels on its longer side, by the nearest texel.
-/// A picture that fits is returned as it is.
-pub fn shrink(pic: &Picture, edge: u32) -> Picture {
-    let (w, h) = (pic.width, pic.height);
-    let long = w.max(h);
-    if long <= edge || w == 0 || h == 0 || pic.rgba.len() != (w * h * 4) as usize {
-        return pic.clone();
-    }
-    let (nw, nh) = ((w * edge / long).max(1), (h * edge / long).max(1));
-    let mut rgba = Vec::with_capacity((nw * nh * 4) as usize);
-    for y in 0..nh {
-        let sy = (y * h / nh).min(h - 1);
-        for x in 0..nw {
-            let sx = (x * w / nw).min(w - 1);
-            let at = ((sy * w + sx) * 4) as usize;
-            rgba.extend_from_slice(&pic.rgba[at..at + 4]);
-        }
-    }
-    Picture {
-        width: nw,
-        height: nh,
-        rgba,
-    }
-}
-
 /// Whether a Browser row is of a kind that has a picture: a bitmap tag,
 /// or a package's `bitmap` item with a PNG source.
 pub fn has_thumb(row: &Value) -> bool {

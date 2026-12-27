@@ -346,14 +346,14 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
 
 /// What a box is ticked with.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mark {
+pub(super) enum Mark {
     Tick,
     Dot,
     Switch,
 }
 
 /// A box's face at `a`. `hot` is its row's.
-fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: bool, edge: [f32; 4]) {
+pub(super) fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: bool, edge: [f32; 4]) {
     let side = size::CHECK;
     let edge = if changed { t::LINK } else { edge };
     match mark {
@@ -402,6 +402,18 @@ pub(crate) fn check(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, changed: bo
     let hit = boxed(ui, id, tip, *on, changed, off, Mark::Tick);
     *on ^= hit;
     hit
+}
+
+/// A checkbox alone, whose words stand elsewhere: they are its tooltip's.
+/// Whether it was flipped.
+pub(crate) fn tick(ui: &Ui, id: &str, tip: &Tip<'_>, on: &mut bool, off: Option<&str>) -> bool {
+    let _off = theme::off(ui, off);
+    let at = touch(ui, &label(tip.name, id), [size::CHECK, size::BUTTON], tip);
+    let dl = theme::paint();
+    box_face(&dl, [at.min[0], mid(at.min[1], size::BUTTON, size::CHECK)], Mark::Tick, *on, false, at.ease(t::DIM, t::TEXT, t::ACCENT));
+    at.ring(ui, &dl, false);
+    *on ^= at.clicked;
+    at.clicked
 }
 
 /// One choice of a few that are all in view. Whether it was picked.
@@ -481,7 +493,7 @@ pub(crate) fn flags(ui: &Ui, id: &str, value: &mut u32, was: Option<u32>, list: 
         let on = *value & mask != 0;
         let bit = format!("Bit {}", flag.bit);
         let name = if flag.name.is_empty() { &bit } else { flag.name };
-        let tip = Tip::new(name, flag.does).note(if flag.name.is_empty() { "It has no name" } else { &bit }).key(Bound::Own("Space"));
+        let tip = Tip::new(name, flag.does).note(if flag.name.is_empty() { "It has no name" } else { &bit }).key(Bound::Focused("Space"));
         ui.set_cursor_screen_pos([left, top]);
         let at = tight(ui, || touch(ui, &label(name, &format!("{id}-{}", flag.bit)), [cell, size::FLAG], &tip));
         fill(&dl, at.min, at.max, at.ease(theme::FLAT_BUTTON, t::LINE, t::BUTTON_PRESS));

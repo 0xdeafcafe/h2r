@@ -6,7 +6,7 @@
 
 use dear_imgui_rs::Ui;
 
-use super::{Shell, row, tab_menu, tab_words as words};
+use super::{Go, Shell, row, tab_menu, tab_words as words};
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App, Doc};
 use crate::theme;
@@ -46,7 +46,7 @@ fn entries(app: &App) -> Vec<Entry> {
                 Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, format!("The open level. {} closes it", tab_menu::CLOSES_LEVEL)),
                 Page::Scripts => ("document-scripts".to_owned(), "Scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
                 Page::Cinematics => ("document-cinematics".to_owned(), "Cinematics".to_owned(), Icon::Film, "The level's shots, camera and timeline".to_owned()),
-                Page::Tag => ("page-tag".to_owned(), app.page_title(Page::Tag), Icon::Search, "From the tag library. Open it in a tab to keep it".to_owned()),
+                Page::Tag => ("page-tag".to_owned(), app.page_title(Page::Tag), Icon::Search, "From the Library. Open it in a tab to keep it".to_owned()),
                 Page::Doc(doc) => {
                     let name = names.iter().find(|(d, _)| *d == doc).map_or_else(String::new, |(_, name)| name.clone());
                     let name = name.strip_prefix("* ").unwrap_or(&name).to_owned();
@@ -208,6 +208,7 @@ pub(in crate::ui) fn answer(shell: &mut Shell, app: &mut App, actions: &mut Vec<
             None => {}
         },
         (TabHit::Pin, Page::Doc(doc)) => actions.push(Action::PinDoc(doc, asked.preview)),
+        (TabHit::Fill, _) => shell.go(Go::Fold),
         (TabHit::Pin | TabHit::Menu, _) => {}
     }
 }
@@ -278,7 +279,7 @@ pub(in crate::ui) fn link_icon(link: LinkPage) -> Icon {
 /// What a link page is for.
 fn link_tip(link: LinkPage) -> &'static str {
     match link {
-        LinkPage::Home => "Opens a level or a package, and what you had open last",
+        LinkPage::Home => "Where you were, the ways in and what needs you",
         LinkPage::Vr => "Poses and the headset view of the running game",
         LinkPage::Session => "The running game's level, process, code and players",
         LinkPage::Rendering => "The running game's passes, frame timing and GPU memory",

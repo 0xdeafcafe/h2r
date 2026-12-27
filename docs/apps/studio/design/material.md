@@ -86,11 +86,12 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 |---|---|
 | On | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
 | Fit | All of it is in the pane at any width, and keeps its size as it turns |
-| Light, a disc material | This level's sun and sky (`object_picture::level_light`). With no sun: a bright morning |
+| Light, a disc material | **Lit from**: a spot of the open level, or Daylight ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). In the browser: this level's sun and sky, with no sun a bright morning (`object_light::level_light`) |
 | Light, a graph | **Room**, **Sun** or **Night** |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
-| Play | Runs the things that move. Off to start, on when a moving node is picked |
+| Play, a graph | Runs the things that move. Off to start, on when a moving node is picked |
+| Play, a disc material | Runs the clock of every object's picture, with the time under it to drag ([level-lights.md](../level-lights.md#what-moves-in-it)). Off when nothing in it moves |
 
 | A disc material on | Drawn by |
 |---|---|

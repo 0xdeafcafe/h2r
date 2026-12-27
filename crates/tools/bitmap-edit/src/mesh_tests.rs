@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-use crate::{BlendMode, Canvas, Combine, Falloff, Ink, Select, Target, Tip};
+use crate::{BlendMode, Canvas, Combine, Falloff, Ink, Sample, Select, Target, Tip};
 
 const RED: [u8; 4] = [255, 0, 0, 255];
 const WHITE: [u8; 4] = [255, 255, 255, 255];
@@ -375,4 +375,202 @@ fn a_model_stroke_blends_and_erases_as_a_flat_one_does() {
     };
     d.stroke_model(&rub, &map, &on).unwrap();
     assert_eq!(px(&d, id, 32, 32)[3], 0);
+}
+
+/// The hits `a` and `b` are at the same place, about a pixel apart at most.
+fn same_place(a: MeshHit, b: MeshHit) -> bool {
+    let near = |(a, b): (&f32, &f32)| (a - b).abs() < 0.04;
+    a.face == b.face && a.bary.iter().zip(&b.bary).all(near)
+}
+
+#[test]
+fn a_copy_along_a_model_goes_on_over_a_seam() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    let clone = |id, at| Paint {
+        ink: Ink::CloneOn {
+            from: crate::CopyFrom::Picture,
+            at,
+        },
+        ..paint(id, hard(0.5, BLACK))
+    };
+    // On one island it is a copy by whole pixels: 24 of them to the right.
+    let (mut d, id) = doc(128, WHITE);
+    d.write_pixels(id, Rect::new(16, 28, 8, 8), &RED.repeat(64))
+        .unwrap();
+    d.stroke_model(&clone(id, hit(0, 0.26, 0.51)), &map, &[hit(0, 0.76, 0.51)])
+        .unwrap();
+    let row = [39, 40, 47, 48].map(|x| px(&d, id, x, 30));
+    assert_eq!(row, [WHITE, RED, RED, WHITE]);
+    assert_eq!(px(&d, id, 20, 30), RED, "what it read is left");
+
+    // Over the seam it goes on on the other island, which is turned and of
+    // another size.
+    let (mut d, id) = doc(128, WHITE);
+    d.write_pixels(id, Rect::new(26, 8, 30, 48), &RED.repeat(30 * 48))
+        .unwrap();
+    d.stroke_model(&clone(id, hit(0, 0.3, 0.51)), &map, &[hit(0, 0.96, 0.51)])
+        .unwrap();
+    assert_eq!(px(&d, id, 50, 32), WHITE, "from 0.22 along");
+    assert_eq!(px(&d, id, 96, 100), RED, "from 0.44 along");
+    assert_eq!(px(&d, id, 96, 80), WHITE, "past the brush");
+
+    // It is for a model, and for pixels.
+    let on = clone(id, hit(0, 0.3, 0.5));
+    assert!(d.stroke(&on, &[Sample::new(4.0, 4.0, 1.0)]).is_err());
+    let nowhere = clone(id, hit(9, 0.3, 0.5));
+    assert!(d.stroke_model(&nowhere, &map, &[hit(0, 0.5, 0.5)]).is_err());
+    assert!(!d.stroke_active());
+}
+
+#[test]
+fn a_copy_turns_with_the_surface_it_reads() {
+    // The top of a step and the side of it, which looks along x.
+    let at = |x: f32| [[x, 8.0], [x + 48.0, 8.0], [x + 48.0, 56.0], [x, 56.0]];
+    let top = [
+        [0.0, 0.0, 0.0],
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [0.0, 1.0, 0.0],
+    ];
+    let side = [
+        [1.0, 0.0, 0.0],
+        [1.0, 1.0, 0.0],
+        [1.0, 1.0, 1.0],
+        [1.0, 0.0, 1.0],
+    ];
+    let faces = [quad(top, at(8.0), 128.0), quad(side, at(64.0), 128.0)].concat();
+    let map = MeshMap::new(&faces, 128, 128, 2).unwrap();
+    let (was, from) = (hit(0, 0.49, 0.45), hit(1, 0.5, 0.45));
+    let to = map.beside(&was, &from, &hit(0, 0.7, 0.45)).unwrap();
+    assert!(same_place(to, hit(1, 0.5, 0.25)), "{to:?}");
+    // The side ends 0.45 down.
+    assert_eq!(map.beside(&was, &from, &hit(0, 0.99, 0.45)), None);
+
+    let to = map.hit_at([44.5, 32.5]).unwrap();
+    assert!(same_place(to, hit(0, 36.5 / 48.0, 24.5 / 48.0)), "{to:?}");
+    assert_eq!(map.hit_at([60.0, 100.0]), None);
+}
+
+/// A model with a mark on each side that share one place of the picture, and
+/// a top that has its own.
+#[test]
+fn a_pixel_is_found_everywhere_it_is_worn() {
+    let side = |y: f32| [[0.0, y, 0.0], [1.0, y, 0.0], [1.0, y, 1.0], [0.0, y, 1.0]];
+    let top = [
+        [0.0, 0.0, 1.0],
+        [1.0, 0.0, 1.0],
+        [1.0, 1.0, 1.0],
+        [0.0, 1.0, 1.0],
+    ];
+    let at = |x: f32| [[x, 8.0], [x + 48.0, 8.0], [x + 48.0, 56.0], [x, 56.0]];
+    let faces = [
+        quad(side(0.0), at(8.0), 128.0),
+        quad(side(1.0), at(8.0), 128.0),
+        quad(top, at(64.0), 128.0),
+    ];
+    let map = MeshMap::new(&faces.concat(), 128, 128, 2).unwrap();
+    assert_eq!(map.worn(), Some(vec![2, 2, 2, 2, 1, 1]));
+    let faces_at = |at, most| {
+        let hits = map.hits_at(at, most);
+        hits.iter().map(|h| h.face).collect::<Vec<_>>()
+    };
+    assert_eq!(faces_at([48.0, 20.0], 8), [0, 2]);
+    assert_eq!(faces_at([48.0, 20.0], 1), [0]);
+    // The line both faces of a side have is one place of it.
+    assert_eq!(faces_at([32.0, 32.0], 8), [0, 2]);
+    assert_eq!(faces_at([100.0, 20.0], 8), [4]);
+    assert_eq!(faces_at([100.0, 100.0], 8), [0u32; 0]);
+    // Round again is the same place of the picture.
+    assert_eq!(faces_at([48.0 - 128.0, 20.0 + 128.0], 8), [0, 2]);
+
+    // Two sheets that have the picture three times each way.
+    let round = [[0.0, 0.0], [384.0, 0.0], [384.0, 384.0], [0.0, 384.0]];
+    let map = MeshMap::new(&quad(top, round, 128.0), 128, 128, 2).unwrap();
+    assert_eq!(map.hits_at([40.0, 20.0], 64).len(), 9);
+    // The middle of each is a corner of the picture: once more at each end.
+    let worn = map.worn().unwrap();
+    assert!(worn.iter().all(|n| *n >= 9), "{worn:?}");
+}
+
+#[test]
+fn a_stroke_that_is_lifted_paints_nothing_on_the_way() {
+    let map = MeshMap::new(&strip(1.0), 128, 128, 2).unwrap();
+    for lifted in [false, true] {
+        let (mut d, id) = doc(128, WHITE);
+        d.begin_stroke(&paint(id, hard(0.1, BLACK))).unwrap();
+        d.stroke_on(&map, &hit(0, 0.2, 0.5)).unwrap();
+        if lifted {
+            d.stroke_lift();
+        }
+        d.stroke_on(&map, &hit(0, 0.8, 0.5)).unwrap();
+        d.end_stroke().unwrap();
+        let middle = if lifted { WHITE } else { BLACK };
+        assert_eq!(px(&d, id, 32, 32), middle);
+        assert_eq!(px(&d, id, 17, 32), BLACK);
+    }
+}
+
+/// A square with its left half painted, and a small model of it a little off
+/// with a back, whose picture lies the other way round.
+#[test]
+fn paint_is_taken_to_another_model_of_the_same_thing() {
+    let square = |z: f32, back: bool| {
+        let p = [[0.0, 0.0, z], [1.0, 0.0, z], [1.0, 1.0, z], [0.0, 1.0, z]];
+        if back { [p[1], p[0], p[3], p[2]] } else { p }
+    };
+    let whole = [[0.0, 0.0], [16.0, 0.0], [16.0, 16.0], [0.0, 16.0]];
+    let near = MeshMap::new(&quad(square(0.0, false), whole, 16.0), 16, 16, 0).unwrap();
+    // Four pixels wide: the front on the left half, turned end for end, and
+    // the back on the right.
+    let mut faces = quad(
+        square(0.1, false),
+        [[2.0, 0.0], [0.0, 0.0], [0.0, 2.0], [2.0, 2.0]],
+        4.0,
+    )
+    .to_vec();
+    faces.extend(quad(
+        square(-0.1, true),
+        [[2.0, 0.0], [4.0, 0.0], [4.0, 2.0], [2.0, 2.0]],
+        4.0,
+    ));
+    let far = MeshMap::new(&faces, 4, 4, 1).unwrap();
+
+    let mut paint = Vec::new();
+    for _y in 0..16 {
+        for x in 0..16 {
+            paint.extend(if x < 8 { RED } else { [0, 0, 255, 0] });
+        }
+    }
+    let made = near.taken_to(&paint, &far).unwrap();
+    let at = |x: usize, y: usize| <[u8; 4]>::try_from(&made[(y * 4 + x) * 4..][..4]).unwrap();
+    assert_eq!(
+        (at(1, 0), at(1, 1)),
+        (RED, RED),
+        "the painted half is on the right of it"
+    );
+    assert_eq!(
+        (at(0, 0)[3], at(0, 1)[3]),
+        (0, 0),
+        "and what is not painted stays as it was"
+    );
+    // Nothing of this model looks the way the back does: it has what is
+    // nearest, for want of its own.
+    assert_eq!((at(2, 0)[3], at(3, 0)), (0, RED));
+    // Under the pieces the padding goes on with them, and past it is nothing.
+    assert_eq!((at(1, 2), at(1, 3)), (at(1, 1), at(1, 0)));
+
+    // Half of a pixel is half painted, in the whole colour.
+    let one = MeshMap::new(
+        &quad(
+            square(0.0, false),
+            [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
+            1.0,
+        ),
+        1,
+        1,
+        0,
+    )
+    .unwrap();
+    assert_eq!(near.taken_to(&paint, &one).unwrap(), [255, 0, 0, 128]);
+    assert!(near.taken_to(&paint[4..], &one).is_err());
 }

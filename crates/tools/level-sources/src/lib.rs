@@ -161,6 +161,23 @@ pub trait Finder: Send + Sync {
     fn picture(&self, _source: &Found, _stem: &str, _data: &Path) -> Option<Vec<u8>> {
         None
     }
+    /// The things level `stem` of `source` holds that can stand in a level,
+    /// read from the map's own index at run time, before anything of it is
+    /// converted. A game whose things cannot be named so has none. Only
+    /// called for a source of this game, off the UI thread.
+    fn things(&self, _source: &Found, _stem: &str) -> Result<Vec<Thing>, String> {
+        Ok(Vec::new())
+    }
+}
+
+/// A thing of a game's own map, under the name its conversion has.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Thing {
+    /// The Halo 2 group it converts to (`vehi`, `char`).
+    pub group: [u8; 4],
+    /// Its path in the tag store, the game's prefix included
+    /// (`halo1\vehicles\warthog\warthog`).
+    pub path: String,
 }
 
 /// The finders, in registration order.
@@ -181,6 +198,15 @@ impl Registry {
     /// The picture of `stem` of `source` from its game's finder.
     pub fn picture(&self, source: &Found, stem: &str, data: &Path) -> Option<Vec<u8>> {
         self.0.iter().filter(|f| f.game().key == source.game).find_map(|f| f.picture(source, stem, data))
+    }
+
+    /// The things of `stem` of `source` from its game's finder
+    /// ([`Finder::things`]).
+    pub fn things(&self, source: &Found, stem: &str) -> Result<Vec<Thing>, String> {
+        self.0
+            .iter()
+            .find(|f| f.game().key == source.game)
+            .map_or_else(|| Err(format!("no reader for {}", source.game)), |f| f.things(source, stem))
     }
 
     /// The registered games, in tab order.
@@ -319,6 +345,13 @@ pub const EDITIONS: [&str; 7] = ["Xbox", "Xbox 360", "Map pack", "Xbox DLC", "Xb
 /// Where an edition sorts ([`EDITIONS`]).
 pub fn edition_rank(edition: &str) -> usize {
     EDITIONS.iter().position(|e| *e == edition).unwrap_or(EDITIONS.len())
+}
+
+/// The `.map` file of level `stem` in the folder `dir`, whatever the case of
+/// its name.
+pub fn map_file(dir: &Path, stem: &str) -> Option<PathBuf> {
+    let files = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path());
+    files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("map"))).find(|p| stem_of(p).eq_ignore_ascii_case(stem))
 }
 
 /// The lower-case stem of a map path.

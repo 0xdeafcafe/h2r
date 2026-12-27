@@ -2,6 +2,7 @@
 //! looked at there: what the window's tabs and tools change, and
 //! `model.view` (docs/apps/studio/design/model.md).
 
+#[cfg(feature = "native")]
 use bitmap_edit::unwrap::Look;
 
 use super::ViewState;
@@ -52,7 +53,9 @@ impl ViewState {
     }
 }
 
-/// How the way a picture lies is looked at. It is of no one model.
+/// How the way a picture lies is looked at. It is of no one model, and the
+/// browser shows no such way.
+#[cfg(feature = "native")]
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Wearing {
     pub look: Look,
@@ -61,8 +64,10 @@ pub struct Wearing {
 }
 
 /// The looks by the names the page has for them.
+#[cfg(feature = "native")]
 const LOOKS: [(&str, Look); 3] = [("picture", Look::Own), ("squares", Look::Checker), ("stretch", Look::Stretch)];
 
+#[cfg(feature = "native")]
 impl Wearing {
     pub fn look_id(self) -> &'static str {
         LOOKS.iter().find(|(_, l)| *l == self.look).map_or("picture", |(id, _)| id)

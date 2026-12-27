@@ -16,7 +16,11 @@
 //! - [`tag`]: the Halo 2 `sky ` tag naming the model, the day bay's sun as
 //!   its one light, and the sky fill's mean as its fallback colour.
 //! - A map's own sky (`Layout::dome`) has its picture, its colour over the
-//!   horizon as the fallback colour, and its fog as the tag's `fog_a`.
+//!   horizon as the fallback colour, and its fog as the tag's `fog_a`. One
+//!   with pieces standing in it is a model of its own (`skybox::Prepared`),
+//!   and none of the dome's tags are made.
+//! - The game draws only the transparent parts of a sky's model, whose shader
+//!   has a pass in the sky's layer, so the dome is one.
 //! - [`name_sky`]: the scenario's skies block made one element naming it.
 
 use h1_assets::models::h1::{
@@ -35,6 +39,9 @@ use crate::stage::data::{Compass, SkyData, data};
 pub fn sky_data() -> &'static SkyData {
     &data().sky
 }
+
+/// `sky +0x10`: the view is cleared to the sky's colour.
+const CLEARS: i64 = 1 << 5;
 
 /// 5 by 7 glyphs: a row a byte, bit 4 the leftmost column.
 const FONT: [(char, [u8; 7]); 4] = [
@@ -250,7 +257,8 @@ pub fn dome() -> Model {
             }],
         }],
         shaders: vec![ShaderRef {
-            group: h1_map::Group::new(b"soso"),
+            // Not a `soso`, whose parts are written opaque.
+            group: h1_map::Group::new(b"schi"),
             tag: h1_map::TagId::NONE,
             permutation: 0,
         }],
@@ -274,10 +282,11 @@ pub fn convert(shader: TagId) -> Result<h1_assets::models::Converted> {
 }
 
 
-/// The Halo 2 `sky ` tag: the model at `model`, scale 1 (the dome is past
-/// the stage already), the day bay's sun as its one light, and the mean of
-/// the sky fill as its fallback colour, or a map's own sky's colour and fog.
-pub fn tag(layout: &Layout, model: TagId) -> Result<h1_assets::models::Converted> {
+/// The Halo 2 `sky ` tag: `worn` as its model (the stage's dome at scale 1 is
+/// past the stage already), the day bay's sun as its one light, and the mean
+/// of the sky fill as its fallback colour, or a map's own sky's colour and
+/// fog.
+pub fn tag(layout: &Layout, worn: skybox::Installed) -> Result<h1_assets::models::Converted> {
     use tags::defs::{self, Val};
     let fail =
         |what: &str, e: &dyn std::fmt::Display| Error::Build(format!("the sky: {what}: {e}"));
@@ -285,19 +294,26 @@ pub fn tag(layout: &Layout, model: TagId) -> Result<h1_assets::models::Converted
     let set = |r: &mut defs::Record, p: &str, v: Val| r.set(p, v).map_err(|e| fail(p, &e));
     let sun = &layout.lights.sun;
     let mut r = defs::default_record(def);
-    set(&mut r, "model", Val::tag(FourCC(*b"mode"), model))?;
-    set(&mut r, "model_scale", Val::Float(1.0))?;
-    set(&mut r, "camera_translation_scale", Val::Float(1.0))?;
+    set(&mut r, "model", Val::tag(FourCC(*b"mode"), worn.model))?;
+    set(&mut r, "model_scale", Val::Float(worn.scale))?;
+    let pieces = layout.dome.as_ref().and_then(|d| d.sky.as_deref());
+    set(&mut r, "camera_translation_scale", Val::Float(pieces.map_or(1.0, |p| p.follows)))?;
+    if let Some(colour) = pieces.and_then(|p| p.clear) {
+        set(&mut r, "flags", Val::Int(CLEARS))?;
+        set(&mut r, "clear_color", Val::floats(&colour))?;
+    }
     let fallback = layout.dome.as_ref().map_or(layout.lights.fill, |d| d.haze);
     set(&mut r, "fallback_color", Val::floats(&fallback))?;
-    if let Some(fog) = layout.dome.as_ref().and_then(|d| d.fog) {
-        let fdef = def.child("fog_a").ok_or_else(|| fail("fog_a", &"no such block"))?;
+    let fogs = layout.dome.as_ref().map_or([None; 2], |d| [d.fog, d.beyond]);
+    for (name, fog) in ["fog_a", "fog_b"].into_iter().zip(fogs) {
+        let Some(fog) = fog else { continue };
+        let fdef = def.child(name).ok_or_else(|| fail(name, &"no such block"))?;
         let mut f = defs::default_record(fdef);
         set(&mut f, "color", Val::floats(&fog.colour))?;
         set(&mut f, "max_density", Val::Float(fog.thickest))?;
         set(&mut f, "start_distance", Val::Float(fog.starts))?;
         set(&mut f, "opaque_distance", Val::Float(fog.full))?;
-        set(&mut r, "fog_a", Val::Block(vec![f]))?;
+        set(&mut r, name, Val::Block(vec![f]))?;
     }
     let ldef = def
         .child("lights")

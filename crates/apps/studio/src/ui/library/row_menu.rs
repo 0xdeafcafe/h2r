@@ -56,7 +56,7 @@ pub(super) fn show(ui: &Ui, app: &App, at: &Touch, address: &str, id: Option<Tag
     if MenuRow::new("library-row-beside", "Open in a new tab").does("Keeps the tag in front too").icon(Icon::New).off(away).show(ui) {
         asked = id.map(Do::Beside);
     }
-    if MenuRow::new("library-row-uses", "What uses it").does("Opens it with the tags and levels that use it").icon(Icon::Link).show(ui) {
+    if MenuRow::new("library-row-uses", "What uses it").does("Opens it with the tags and levels that use it, and frames its placements in the level's picture").icon(Icon::Link).show(ui) {
         asked = Some(Do::Uses);
     }
     menu::rule(ui);
@@ -104,6 +104,10 @@ pub(super) fn run(ui: &Ui, app: &mut App, st: &mut LibraryUi, address: &str, ask
         Do::Open => return true,
         Do::Uses => {
             st.show_uses = true;
+            // What is placed of it has a frame in the level's picture too.
+            if let Some(&id) = st.level_tags.get(address).filter(|_| app.session.is_open()) {
+                app.outline_uses(id);
+            }
             return true;
         }
         Do::Beside(id) => actions.push(Action::OpenTagBeside(id)),

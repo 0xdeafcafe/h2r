@@ -1,5 +1,5 @@
-//! The Changes page's **Against disc** tab over one local package
-//! (docs/apps/studio/changes-page.md, "Against disc"): for each map, the
+//! The Changes page's **Levels** view over one local package
+//! (docs/apps/studio/design/changes.md, "Levels"): for each map, the
 //! tag fields that end up other than the disc's, the other changes that
 //! reach it, and the changes it skips with why.
 //!
@@ -18,7 +18,7 @@ use content::package::{Item, Maps};
 use serde_yaml_ng::Value;
 
 use super::changes_rows::kind_word;
-use super::patch_store::{tag_words, what_words};
+use super::patch_store::{tag_words, value_words, what_words};
 use crate::App;
 
 /// One tag field a map ends up with.
@@ -33,6 +33,18 @@ pub struct FieldDiff {
     pub package: Value,
     /// The patch that wrote it last.
     pub patch: String,
+}
+
+impl FieldDiff {
+    /// The field, in words.
+    pub fn field(&self) -> String {
+        super::field_addr::FieldPath::new(self.path.as_str()).words()
+    }
+
+    /// The disc's value and the package's, in words.
+    pub fn values(&self) -> (Option<String>, String) {
+        (self.disc.as_ref().map(value_words), value_words(&self.package))
+    }
 }
 
 /// Another change that reaches a map: a block, raw, new or take patch, or

@@ -23,12 +23,15 @@ use scenario_edit::edit::Op;
 use serde_json::{Value, json};
 use serde_yaml_ng::{Mapping, Value as Yaml};
 
+#[cfg(feature = "native")]
 use super::assets::{CopyRefusal, write_tag_item};
-use super::extract::WORLD_UNIT_M;
 use super::lighting::{self, Bake, SHAPES, TagLook, f32_of, field, tag_id_of};
 use super::{App, package_doc};
+use crate::fields::view_as::WORLD_UNIT_METRES as WORLD_UNIT_M;
 
+#[cfg(feature = "native")]
 mod play;
+#[cfg(feature = "native")]
 pub use play::InPlay;
 
 const LIGHTS: BlockKind = BlockKind::LightFixtures;
@@ -439,6 +442,7 @@ pub fn make(app: &mut App, new: &New) -> Result<Value, String> {
     };
     if !wrote.files.is_empty() {
         // The level is saved where its lights' tags are.
+        #[cfg(feature = "native")]
         app.level_file.package.get_or_insert_with(|| wrote.package.clone());
         app.packages_changed();
     }
@@ -484,13 +488,21 @@ impl Wrote {
     }
 }
 
+#[cfg(feature = "native")]
 fn words(e: CopyRefusal) -> String {
     match e {
         CopyRefusal::Params(m) | CopyRefusal::Refused(m) | CopyRefusal::Failed(m) => m,
     }
 }
 
+/// The browser builds no package, which is what gives a map the tag.
+#[cfg(not(feature = "native"))]
+fn write_tags(_app: &mut App, _new: &New, _wrote: &mut Wrote) -> Result<TagId, String> {
+    Err(super::light_hand::NO_PACKAGE.into())
+}
+
 /// Writes the light's own tags and answers the light tag's id in the level.
+#[cfg(feature = "native")]
 fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, String> {
     if !app.level_goes_to_package() {
         return Err("this level is not saved in a package, so a light has nowhere to keep a tag of its own: give tag, a light tag of the map".into());
@@ -555,6 +567,7 @@ fn write_tags(app: &mut App, new: &New, wrote: &mut Wrote) -> Result<TagId, Stri
     Ok(id)
 }
 
+#[cfg(feature = "native")]
 impl Wrote {
     fn write(&mut self, dir: &Path, key: &TagKey, maps: Maps, text: &str) -> Result<String, String> {
         let reply = write_tag_item(dir, &self.package, key, maps, text.as_bytes(), true).map_err(words)?;
@@ -566,6 +579,7 @@ impl Wrote {
 
 /// The light tag's key, `lights\<map>\<name>`. A name that is given is that
 /// one or refused; else the kind's, with the first number no tag has.
+#[cfg(feature = "native")]
 fn free_path(app: &mut App, package: &str, map: &str, new: &New) -> Result<TagKey, String> {
     let mut check = |name: &str| -> Result<TagKey, CopyRefusal> {
         let path = format!(r"lights\{map}\{name}");
@@ -853,6 +867,7 @@ pub(super) fn keep(app: &mut App) -> Result<(), String> {
     failed.map_or(Ok(()), Err)
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// Names the light tags the enabled packages add for the map just opened
     /// and it does not hold, so its level can place them.

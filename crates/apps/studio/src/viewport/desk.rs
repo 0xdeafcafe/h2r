@@ -8,18 +8,28 @@ use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use scenario_edit::{BlockKind, Session};
-#[cfg(feature = "native")]
 use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
+use crate::app::level_tab::LevelTab;
+use crate::app::encounters::EncountersTool;
+use crate::app::lighting::Editor;
 use crate::app::log::Log;
+use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
-    NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans, bsp_areas::BspAreas, bsp_edit::BspEdit, bsp_surgery::Surgery,
-    building::BuildingTool, cinematics::CinematicsTool, creatures::CreaturesTool, encounters::EncountersTool, game_setup::GameSetup, level_tab::LevelTab,
-    lighting::Editor, map_text::MapText, modeling::Modeling, path_tool::PathTool, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
-    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, terrain::TerrainTool, training::Watching, textures::Textures, water::Water,
+    NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans,
+    cinematics::CinematicsTool, creatures::CreaturesTool, game_setup::GameSetup,
+    map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
+    playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
+use crate::app::bsp_areas::BspAreas;
+use crate::app::bsp_edit::BspEdit;
+use crate::app::bsp_surgery::Surgery;
+use crate::app::building::BuildingTool;
+use crate::app::modeling::Modeling;
+use crate::app::terrain::TerrainTool;
+use crate::app::water::Water;
 use scenario_edit::marker_view::game_markers::Palette;
 use super::placing::ToolOptions;
 
@@ -55,17 +65,14 @@ pub(crate) struct Desk<'a> {
     #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
     /// The open level's tab, with a level open.
-    #[cfg(feature = "native")]
     pub(crate) level_tab: Option<LevelTab>,
     /// Forge mode is on: its panel places, not the level's tools.
     #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
-    #[cfg(feature = "native")]
+    /// Water.
     pub(crate) water: &'a Water,
     /// Ground and Paint.
-    #[cfg(feature = "native")]
     pub(crate) terrain: &'a TerrainTool,
-    #[cfg(feature = "native")]
     pub(crate) building: &'a BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
@@ -75,17 +82,12 @@ pub(crate) struct Desk<'a> {
     /// Block-out's plan layer and its drafts.
     #[cfg(feature = "native")]
     pub(crate) plan: &'a Plans,
-    #[cfg(feature = "native")]
     pub(crate) areas: &'a BspAreas,
-    #[cfg(feature = "native")]
     pub(crate) bsp: &'a BspEdit,
     /// The geometry session.
-    #[cfg(feature = "native")]
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
-    #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
-    #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
     pub(crate) creatures: &'a CreaturesTool,
@@ -94,14 +96,12 @@ pub(crate) struct Desk<'a> {
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
-    #[cfg(feature = "native")]
     pub(crate) lighting_tool: &'a Editor,
     /// How new entries land, and the footer's readout.
     pub(crate) tool_options: &'a ToolOptions,
     /// The recorded physics samples, for their trail.
     #[cfg(feature = "native")]
     pub(crate) physics_lab: &'a PhysicsLab,
-    #[cfg(feature = "native")]
     pub(crate) path_tool: &'a PathTool,
     /// Where the ready-made structures stand.
     #[cfg(feature = "native")]
@@ -164,9 +164,8 @@ impl<'a> Desk<'a> {
 }
 
 /// Where a tool keeps its document: the edited package and the files beside
-/// the open map. A build with neither answers that there is nothing, and
-/// the document stays in memory.
-#[cfg(feature = "native")]
+/// the open map. In the browser they are the page's own
+/// (`app::desk::HostStore`).
 pub(crate) trait ToolStore {
     /// The package an edit goes to.
     fn package(&self) -> String;
@@ -186,15 +185,20 @@ pub(crate) trait ToolStore {
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.
+    #[cfg(feature = "native")]
     fn level_paths_file(&self, map: &str) -> Option<PathBuf>;
     /// The text of the recipe file `file`; `None` when there is none.
+    #[cfg(feature = "native")]
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
     /// Writes the block-out document `file`, whose folder is there.
+    #[cfg(feature = "native")]
     fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String>;
     /// The bytes of a package file a block-out step writes; `None` when
     /// there is none.
+    #[cfg(feature = "native")]
     fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String>;
     /// Makes it hold `bytes`, or removes it for `None`.
+    #[cfg(feature = "native")]
     fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String>;
 }
 
@@ -224,19 +228,15 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) nav: &'a NavHistory,
     #[cfg(feature = "native")]
     pub(crate) browsing: Option<&'a str>,
-    #[cfg(feature = "native")]
     pub(crate) level_tab: Option<LevelTab>,
     #[cfg(feature = "native")]
     pub(crate) forge_mode: bool,
     /// The map open in the scenario tool, by the name it was loaded under.
-    #[cfg(feature = "native")]
     pub(crate) loaded_map: Option<&'a str>,
-    #[cfg(feature = "native")]
+    /// Water.
     pub(crate) water: &'a mut Water,
     /// Ground and Paint.
-    #[cfg(feature = "native")]
     pub(crate) terrain: &'a mut TerrainTool,
-    #[cfg(feature = "native")]
     pub(crate) building: &'a mut BuildingTool,
     /// Scatter and the launcher.
     #[cfg(feature = "native")]
@@ -246,17 +246,12 @@ pub(crate) struct DeskMut<'a> {
     /// Block-out's plan layer and its drafts.
     #[cfg(feature = "native")]
     pub(crate) plan: &'a mut Plans,
-    #[cfg(feature = "native")]
     pub(crate) areas: &'a mut BspAreas,
-    #[cfg(feature = "native")]
     pub(crate) bsp: &'a mut BspEdit,
     /// The geometry session.
-    #[cfg(feature = "native")]
     pub(crate) modeling: &'a Modeling,
     /// BSP surgery's settings and its picked instance.
-    #[cfg(feature = "native")]
     pub(crate) surgery: &'a Surgery,
-    #[cfg(feature = "native")]
     pub(crate) encounters: &'a EncountersTool,
     #[cfg(feature = "native")]
     pub(crate) creatures: &'a CreaturesTool,
@@ -265,18 +260,15 @@ pub(crate) struct DeskMut<'a> {
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
     /// The Lighting tool: its selection and the drag of a light.
-    #[cfg(feature = "native")]
     pub(crate) lighting_tool: &'a mut Editor,
     /// How new entries land, and the footer's readout.
     pub(crate) tool_options: &'a mut ToolOptions,
     /// The recorded physics samples, for their trail.
     #[cfg(feature = "native")]
     pub(crate) physics_lab: &'a PhysicsLab,
-    #[cfg(feature = "native")]
     pub(crate) path_tool: &'a mut PathTool,
     #[cfg(feature = "native")]
     pub(crate) standing: &'a Standing,
-    #[cfg(feature = "native")]
     pub(crate) store: Box<dyn ToolStore>,
     pub(crate) log: &'a mut Log,
 }
@@ -304,15 +296,11 @@ impl DeskMut<'_> {
             nav: self.nav,
             #[cfg(feature = "native")]
             browsing: self.browsing,
-            #[cfg(feature = "native")]
             level_tab: self.level_tab,
             #[cfg(feature = "native")]
             forge_mode: self.forge_mode,
-            #[cfg(feature = "native")]
             water: self.water,
-            #[cfg(feature = "native")]
             terrain: self.terrain,
-            #[cfg(feature = "native")]
             building: self.building,
             #[cfg(feature = "native")]
             place_tools: self.place_tools,
@@ -320,15 +308,10 @@ impl DeskMut<'_> {
             blockout: self.blockout,
             #[cfg(feature = "native")]
             plan: self.plan,
-            #[cfg(feature = "native")]
             areas: self.areas,
-            #[cfg(feature = "native")]
             bsp: self.bsp,
-            #[cfg(feature = "native")]
             modeling: self.modeling,
-            #[cfg(feature = "native")]
             surgery: self.surgery,
-            #[cfg(feature = "native")]
             encounters: self.encounters,
             #[cfg(feature = "native")]
             creatures: self.creatures,
@@ -336,12 +319,10 @@ impl DeskMut<'_> {
             cinematics: self.cinematics,
             #[cfg(feature = "native")]
             game_setup: self.game_setup,
-            #[cfg(feature = "native")]
             lighting_tool: self.lighting_tool,
             tool_options: self.tool_options,
             #[cfg(feature = "native")]
             physics_lab: self.physics_lab,
-            #[cfg(feature = "native")]
             path_tool: self.path_tool,
             #[cfg(feature = "native")]
             standing: self.standing,
@@ -349,7 +330,6 @@ impl DeskMut<'_> {
     }
 
     /// The BSP area the ray meets first.
-    #[cfg(feature = "native")]
     pub(crate) fn area_at(&mut self, ray: &Ray) -> Option<geometry_edit::Target> {
         self.areas.hover_at(self.session, ray.origin, ray.dir).map(|(target, _)| target)
     }

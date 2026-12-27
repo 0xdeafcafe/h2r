@@ -20,6 +20,9 @@ pub type Step = [f32; 4];
 /// Bytes a frame for each type, 0 for none.
 const STRIDES: [usize; 4] = [0, 8, 12, 16];
 
+/// Which parts of a [`Step`] each type has, in order.
+const PARTS: [&[usize]; 4] = [&[], &[0, 1], &[0, 1, 3], &[0, 1, 2, 3]];
+
 /// Where the clip's movement starts, from its first data byte: after its
 /// two streams and two flag sets.
 fn start(anim: &Animation) -> usize {
@@ -70,23 +73,45 @@ pub fn steps(anim: &Animation, resource: &[u8]) -> Result<Vec<Step>> {
     Ok(steps)
 }
 
+/// The steps as a clip has them after its flag sets, and the type they are:
+/// the smallest that has all they do. The inverse of [`steps`].
+pub fn write(steps: &[Step]) -> (u8, Vec<u8>) {
+    let any = |of: usize| steps.iter().any(|s| s[of] != 0.0);
+    let kind = match (any(2), any(3), any(0) || any(1)) {
+        (true, ..) => 3,
+        (_, true, _) => 2,
+        (.., true) => 1,
+        _ => 0,
+    };
+    let mut bytes = Vec::with_capacity(steps.len() * STRIDES[kind]);
+    for step in steps {
+        bytes.extend(PARTS[kind].iter().flat_map(|&i| step[i].to_le_bytes()));
+    }
+    (kind as u8, bytes)
+}
+
 /// Where the steps have taken the object by each frame: x, y, z and the way
 /// it faces, from the origin at the first. Each step goes the way the
 /// object faces when it is taken.
 pub fn path(steps: &[Step]) -> Vec<Step> {
     let mut at = [0.0f32; 4];
     let mut out = Vec::with_capacity(steps.len());
-    for [dx, dy, dz, turn] in steps {
+    for step in steps {
         out.push(at);
-        let (s, c) = at[3].sin_cos();
-        at = [
-            at[0] + c * dx - s * dy,
-            at[1] + s * dx + c * dy,
-            at[2] + dz,
-            at[3] + turn,
-        ];
+        at = after(at, *step);
     }
     out
+}
+
+/// Where an object at `at` is after `step`, which goes the way it faces.
+pub fn after(at: Step, [dx, dy, dz, turn]: Step) -> Step {
+    let (s, c) = at[3].sin_cos();
+    [
+        at[0] + c * dx - s * dy,
+        at[1] + s * dx + c * dy,
+        at[2] + dz,
+        at[3] + turn,
+    ]
 }
 
 #[cfg(test)]
@@ -148,6 +173,24 @@ mod tests {
         let climbs = steps(&clip(3, 1, 16), &resource(&[0.5, 0.1, 0.2, 0.3])).unwrap();
         assert_eq!(climbs, [[0.5, 0.1, 0.2, 0.3]]);
         assert!(steps(&clip(0, 9, 0), &[]).unwrap().is_empty());
+    }
+
+    #[test]
+    fn what_is_written_reads_back_in_the_smallest_type() {
+        for (kind, size, moves) in [
+            (0, 0, [[0.0; 4]; 2]),
+            (1, 16, [[0.5, 0.1, 0.0, 0.0], [0.0; 4]]),
+            (2, 24, [[0.5, 0.1, 0.0, 0.0], [0.0, 0.0, 0.0, 0.3]]),
+            (3, 32, [[0.0, 0.0, 0.2, 0.0], [0.5, 0.1, 0.0, 0.3]]),
+        ] {
+            let (made, bytes) = write(&moves);
+            assert_eq!((made, bytes.len()), (kind, usize::from(size)));
+            let mut resource = vec![0xee; 3 + 20 + 40 + 24];
+            resource.extend(bytes);
+            let back = steps(&clip(kind, 2, size), &resource).unwrap();
+            assert_eq!(back, &moves[..if kind == 0 { 0 } else { 2 }]);
+        }
+        assert_eq!(write(&[]), (0, Vec::new()));
     }
 
     #[test]

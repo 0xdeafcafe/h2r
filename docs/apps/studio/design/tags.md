@@ -3,7 +3,7 @@
 Status: Built. The tag document: a form with one value column, its search, its
 bytes, the panes beside it, and its **Drive**, **Fire** and **Damage** in the
 running game.
-Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
+Code: `crates/apps/studio/src/ui/screens/tag/`, `crates/apps/studio/src/play/try_it.rs`, `crates/apps/studio/src/play/try_it/stage.rs`, `crates/apps/studio/src/api/try_it.rs`, `crates/apps/studio/src/ui/screens/library.rs`, `crates/apps/studio/src/ui/tags.rs`, `crates/apps/studio/src/ui/tag_preview.rs`, `crates/apps/studio/src/ui/controls/sheet.rs`, `crates/apps/studio/src/app/tag_view.rs`.
 Switch: none.
 
 ```text
@@ -102,24 +102,31 @@ game on this machine is being played.
 
 | Part | Does |
 |---|---|
-| Pieces, Tags | Things to place, or every tag by folder |
+| Pieces, Tags, Art | Things to place, every tag by folder, or the art bible's cards and articles where there are some |
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
 | Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags. A class's name or code (`weapon`, `weap:`) narrows to it |
 | Follows | The tag in front. On this level's tags, also the tag of what is picked in the World (`LibraryUi::follow_placed`) |
+| Filter | Beside the search: by folder or by class, the classes, the origins, the levels, **Go to the open tag** |
+| New tag | Makes one beside the tag picked |
 
 ## Beside the form
 
 | Pane | Holds |
 |---|---|
-| Preview | A model turned by a drag or a [controller](../component-kit.md#a-controller), a sound, a picture, an effect. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
+| Preview | A model turned by a drag or a [controller](../component-kit.md#a-controller), a sound, a picture, an effect. **Edit on tracks** opens a sound on the Sound screen. Its tabs depend on the kind: **Look**, **Materials**, **Play**, and **Drive**, **Fire**, **Damage** in the running game. **Show in the game** sends the tag there |
 | Changes | What differs, with the old and the new value, blue for every level and gold for the open one. Click goes to the field, the arrow puts it back. **Put in** the package saves this tag's changes and no other's (`App::put_in_package`). Right click: the same, **On in** the package that holds it, and **Levels it is for** |
-| Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field |
+| Used by, Uses | Tags and levels, grouped, with a count on the tab. Double click opens at the field. **Outline in the level** in Used by frames each placement the tag is in ([world.md](world.md#where-a-tag-is-used)) |
 | History | Kept points; a click compares, **Put back** restores. Under them the saved changes that touched the tag |
 
-**Turret** and the like stand over the preview when the model takes parts.
+**Turret** and the like stand over the preview when the model takes parts, and
+**Lit from** under them: the spot of the open level the model is lit from
+([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). A model
+whose materials move has **Run** and the time to drag under that
+([level-lights.md](../level-lights.md#what-moves-in-it)). The card
+over a tag shows its model in the same light at the same time.
 
 **Levels it is for** gives a saved change to the open level, every level with
 the tag, the multiplayer or campaign ones, or those ticked in a list with a
@@ -185,7 +192,7 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 |---|---|
 | Loading | The tab and the bar at once, then the form. The preview says which part it is loading |
 | No preview for this kind | No Preview pane. Changes takes its room |
-| A value out of range | A red edge, the range in the tooltip and the status bar. ⌥Return keeps it anyway |
+| A value out of range | It is not taken: a red edge, why under the row, and the range in the tooltip. ⌥Return opens the row's menu, whose first row is **Keep 1.5 anyway** |
 | A tag that is gone | The reference is red with its old path. Its search opens on near names |
 | A tag from another level | A line over the form: "From zanzibar. Not in coagulation." **Bring it in** |
 | A list that is full | Add is grey, and its tooltip gives the most the game holds |

@@ -1,7 +1,7 @@
 # The Squad tool
 
 Status: Built. No edited level has been played ([Not verified](#not-verified)).
-Code: `crates/apps/studio/src/app/encounters.rs` (`App::encounter_apply`), `app/encounters_live.rs` (`Live`), `ui/screens/world/squads/` (`Squads`, `Form`, `List`, `Sheet`), `viewport/encounters.rs` (`overlay`, `input`), `viewport/level_tools.rs` (`ViewportView::encounter_gizmo`), `api/encounters.rs`; the checks are `scenario_edit::encounters::audit` and `scenario_edit::nav_view` (`reach.rs`). Tests: `ui/screens/world/squads/tests.rs`, `api/tests/encounters_tests.rs`, and the unit tests in those files.
+Code: `crates/apps/studio/src/app/encounters.rs` (`App::encounter_apply`), `app/encounters_live.rs` (`Live`), `ui/screens/world/squads/` (`Squads`, `Form`, `List`, `Sheet`), `viewport/encounters.rs` (`overlay`, `input`, `ViewportView::encounter_gizmo`), `api/encounters.rs`; the checks are `scenario_edit::encounters::audit` and `scenario_edit::nav_view` (`reach.rs`). Tests: `ui/screens/world/squads/tests.rs`, `api/tests/encounters_tests.rs`, and the unit tests in those files.
 Switch: none.
 
 The World screen's **Squad** tool edits a campaign level's squads, their
@@ -198,6 +198,7 @@ generators' layer, not these blocks.
 - What may be removed and when a block may grow are the scenario
   editor's rules ([encounters.md](../../tools/scenario-edit/encounters.md)).
 - The selection clears when another map opens.
+- The browser's tool is this one without **In the game** and **Ask Agent**.
 
 ## Not verified
 

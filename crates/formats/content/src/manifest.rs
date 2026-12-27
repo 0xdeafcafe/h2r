@@ -655,7 +655,7 @@ impl Manifest {
         Ok(())
     }
 
-    pub(crate) fn layer_files(&self) -> impl Iterator<Item = &String> {
+    pub fn layer_files(&self) -> impl Iterator<Item = &String> {
         self.patches
             .iter()
             .chain(&self.packs)

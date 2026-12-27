@@ -1,8 +1,8 @@
-//! Tag types named one way in both "by type" lists, at 1440x900 and
+//! Tag types named one way in the Library by class, at 1440x900 and
 //! 1100x760, one PNG each in `<temp>/studio-frame-shots/tag-types/`:
 //!
-//! - `library-by-type`: All tags, by class;
-//! - `sidebar-by-type`: This scenario scope, Type arrangement.
+//! - `library-by-type`: every level's tags;
+//! - `level-by-type`: the open level's.
 //!
 //! The invented fixture stores `bipd` and `BIPD` (one Biped type; the unit
 //! tests also pass a `bipd ` string with a trailing space), two groups the
@@ -12,8 +12,7 @@
 use super::*;
 
 use crate::app::frame::LibraryScope;
-use crate::app::map_tags::Arrange;
-use crate::app::App;
+use crate::app::{Action, App};
 use crate::script::{Button, Step};
 use map::{
     FourCC,
@@ -144,8 +143,25 @@ fn expect(h: &Headless, id: &str, what: &str, size: [f32; 2], missing: &mut Vec<
     }
 }
 
+/// The Library's list by class: one folder a class, whatever its tags' groups
+/// are spelled as.
+fn by_class(h: &mut Headless, app: &mut App, name: &str, size: [f32; 2], missing: &mut Vec<String>) {
+    app.frame.tags_home.by_type = true;
+    h.frames(app, 5).unwrap();
+    let biped = "##lib-here-dir-Biped  bipd";
+    expect(h, biped, &format!("{name}: the one Biped folder"), size, missing);
+    expect(h, "##lib-here-dir-Breakable surface  bsdt", &format!("{name}: the Breakable surface folder"), size, missing);
+    expect(h, "##lib-here-dir-Light volume  mgs2", &format!("{name}: the Light volume folder"), size, missing);
+    expect(h, "##lib-here-dir-zz", &format!("{name}: the unnamed group's folder"), size, missing);
+    if h.scene.find(biped).is_ok() {
+        let _ = h.step(app, &Step::Click(biped.to_owned(), Button::Left));
+        h.frames(app, 3).unwrap();
+    }
+    snap(h, app, name, size, missing);
+}
+
 #[test]
-fn tag_types_read_one_way_in_both_by_type_lists() {
+fn tag_types_read_one_way_in_the_library() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut missing = Vec::new();
     for size in SIZES {
@@ -153,35 +169,19 @@ fn tag_types_read_one_way_in_both_by_type_lists() {
             return;
         };
 
-        // The sidebar's This scenario scope in the Type arrangement.
-        let dir = temp(&format!("sidebar-{}", size[0]));
+        // The open level's tags, by class, beside Home.
+        let dir = temp(&format!("level-{}", size[0]));
         write_repo(&dir.join("data"));
         let mut app = open_map(&dir);
         app.start_index();
         app.wait_index();
-        // It lies over Games; the World has the library as a pane.
         h.frames(&mut app, 1).unwrap();
-        app.open_page("games").unwrap();
+        app.dispatch(Action::ShowHome);
         app.show_library(Some(LibraryScope::Scenario));
-        app.frame.map_tags.arrange = Arrange::Type;
-        app.frame.map_tags.text.clear();
-        app.frame.map_tags.classes.clear();
-        app.frame.map_tags.uses_of = None;
-        h.frames(&mut app, 5).unwrap();
-        // A class header's row is its plural name; the count is its note
-        // and the code is in its tooltip.
-        let biped_header = "Bipeds###sidebar-tags-bipd";
-        expect(&h, biped_header, "the sidebar's one Biped header", size, &mut missing);
-        expect(&h, "Breakable surfaces###sidebar-tags-bsdt", "the sidebar's Breakable surfaces", size, &mut missing);
-        expect(&h, "Light volumes###sidebar-tags-mgs2", "the sidebar's Light volumes", size, &mut missing);
-        if h.scene.find(biped_header).is_ok() {
-            let _ = h.step(&mut app, &Step::Click(biped_header.to_owned(), Button::Left));
-            h.frames(&mut app, 3).unwrap();
-        }
-        snap(&mut h, &mut app, "sidebar-by-type", size, &mut missing);
+        by_class(&mut h, &mut app, "level-by-type", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
 
-        // The library's All tags scope, by class.
+        // Every level's.
         let dir = temp(&format!("library-{}", size[0]));
         write_repo(&dir.join("data"));
         let mut app = App::new();
@@ -189,17 +189,7 @@ fn tag_types_read_one_way_in_both_by_type_lists() {
         app.start_index();
         app.wait_index();
         app.show_library(Some(LibraryScope::Everything));
-        app.frame.tags_home.by_type = true;
-        h.frames(&mut app, 5).unwrap();
-        expect(&h, "##lib-here-dir-Biped  bipd", "the library's one Biped folder", size, &mut missing);
-        expect(&h, "##lib-here-dir-Breakable surface  bsdt", "the library's Breakable surface folder", size, &mut missing);
-        expect(&h, "##lib-here-dir-Light volume  mgs2", "the library's Light volume folder", size, &mut missing);
-        expect(&h, "##lib-here-dir-zz", "the library's unnamed group folder", size, &mut missing);
-        if h.scene.find("##lib-here-dir-Biped  bipd").is_ok() {
-            let _ = h.step(&mut app, &Step::Click("##lib-here-dir-Biped  bipd".to_owned(), Button::Left));
-            h.frames(&mut app, 3).unwrap();
-        }
-        snap(&mut h, &mut app, "library-by-type", size, &mut missing);
+        by_class(&mut h, &mut app, "library-by-type", size, &mut missing);
         let _ = std::fs::remove_dir_all(&dir);
     }
     assert!(missing.is_empty(), "every shot is in {}; findings:\n{}", out().display(), missing.join("\n"));

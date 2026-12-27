@@ -55,9 +55,9 @@ Keep Simulation open to retain the sample history.
 
 ## Edit assets
 
-The tag library (Cmd+L) searches the current level under the level's name. **Tag → Tag library**
-browses the wider collection. Use **By folder** to find a folder, **Related** for
-direct references and **Similar** to compare candidates. A tag document can
+The Library (Cmd+L) searches the open level's tags on **This level**, and every level's on
+**All levels**. Use **By folder** in its filter to find a folder, and a tag's **Used by** and
+**Uses** panes for what it is tied to. A tag document can
 offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Changes**.
 
 | Task | Where to work |
@@ -69,7 +69,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Play it, drag its bars, and press a curve to open it. [Effect](../design/effect.md) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Tag → UI screens** for [screens](editor-guide-content.md), **Tag → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
-| Find reference material | **Tag → Tag library → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
+| Find reference material | **Tag → Library**, then **Art**, when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |
 | Bring in a level from another game | **File → Imports…** shows conversion status and logs for Halo 1 and Halo 3. [Imports](../imports.md) |
 
 ## Script, play and publish
@@ -83,7 +83,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Organise games | **Game → Game types → Skulls** or **Campaigns** for modifiers or mission order; a Live admin has **Game → Game types → Playlists** for rotations. [Variants and playlists](editor-guide-variants.md) |
 | Run a map or compare setups | Use [Play setup](../editor-play.md) for sandbox and multiplayer loadout. The level's **Playtest** tab offers [readiness and runs](../playtest.md). |
 | Investigate a live problem | Under **Game → Inspect**, use **Session** for the game link, **Objects** for live entities, **Physics** for what moves and what it touches, and **Rendering** for passes; **Game → Pending edits** lists edits awaiting the game. [Real-time edits](../realtime-edits.md) |
-| Inspect a headset or a recording | **Game → VR** for [poses and replay](../vr-editor.md). **Animate → Captures** for [recorded games](../films.md). |
+| Inspect a headset or a recording | **Game → Inspect → VR** for [the headset, holds, buttons and late frames](../design/vr.md). **Animate → Captures** for [recorded games](../films.md). |
 | Branch, stage or commit project files | In a tag inspector, expand **History → Open project history**. Save the drafts you want included before staging. [Project history](../project-history.md) |
 
 Before saving, check the destination in the document header. A draft preview,

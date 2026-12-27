@@ -86,6 +86,15 @@ fn the_wav_importer_makes_a_sound_item_and_says_what_the_build_writes() {
         loud.sidecar,
         Some(("sounds/boing.sound.yaml".into(), "class: weapon_fire\n".into()))
     );
+    assert_eq!(loud.summary["mouth"], false);
+    // A line somebody says has the mouth heard in it too.
+    let said = WavImporter
+        .import(Path::new("hello.wav"), &wav, &options("sounds\\hello", Some("mission_dialog")))
+        .unwrap();
+    assert_eq!(said.summary["mouth"], true);
+    let doc = sound_edit::SoundDoc::from_yaml(&said.sidecar.unwrap().1).unwrap();
+    assert_eq!(doc.class.as_deref(), Some("mission_dialog"));
+    assert!(!doc.mouth.is_none());
 }
 
 #[test]
@@ -126,8 +135,14 @@ fn the_png_importer_makes_a_bitmap_item_of_the_pictures_size() {
     assert_eq!(made.bytes, png);
     assert_eq!(made.summary["width"], 8);
     assert_eq!(made.summary["height"], 4);
-    assert_eq!(made.summary["bytes"], 8 * 4 * 4);
+    // A row is padded to 64 bytes.
+    assert_eq!(made.summary["bytes"], 64 * 4);
     assert_eq!(made.summary["format"], "argb8888");
+    assert_eq!(made.summary["mips"], 1);
+
+    let wall = PngImporter.import(Path::new("pic.png"), &png, &options("walls/pic", None)).unwrap();
+    assert_eq!(wall.summary["mips"], 4);
+    assert!(wall.summary["format"].as_str().unwrap().starts_with("dxt"));
 }
 
 #[test]

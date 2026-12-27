@@ -9,7 +9,7 @@ Sections 5 and 6 of the editor guide: game type scripts and the matchmaking play
 A game type is a script: its rules, options and settings are written in
 the rules language, and the game runs the script on top of the engine.
 Studio's workspace for it opens from **Game > Game types**
-(**Rules script**), from **New** on the Start Page, or from a script item in the
+(**Rules script**), from **New** on Home, or from a script item in the
 Browser's **Game types** kind. A level only picks the mode its game
 starts in: **Launch**'s game type, or the start mode in the Changes
 pane's **Game** fold.
@@ -196,8 +196,8 @@ Homebrew's `bin`, or inside the app in `/Applications` or
 **Scenario scripts** (the Scripts tab, see
 [rich-editors.md, "Scripts"](../rich-editors.md#scripts)):
 
-- **Open in VS Code** or **Open in Zed** writes a working copy and opens
-  it at the definition shown. The working copy holds every global and
+- **Open in** **VS Code** or **Zed** writes a working copy and opens it at
+  the definition shown. The working copy holds every global and
   script of the open map, as the Scripts tab decompiles them, in
   `scripts/<map>/<map>.hsc` under the data root.
 - Beside it, `h2hs.json` holds what `h2 hs lsp` checks the file against:
@@ -222,9 +222,9 @@ Homebrew's `bin`, or inside the app in `/Applications` or
 - Each save comes back to the Scripts tab, which shows which definitions
   differ from the map's (edited, added, removed) and how many errors the
   file has.
-- The map itself is not changed by a save. **Compile working copy** in
-  the Scripts tab compiles the definitions the file changed or added
-  into the map's scripts (one undo step, **Undo compile**); a new
+- The map itself is not changed by a save. **Save to the level** in
+  the Scripts tab's **Working copy** pane compiles the definitions the
+  file changed or added into the map's scripts (one undo step); a new
   script, global or string, or more nodes than the map has free, grows a
   table, which needs **Edit > Allow growing full blocks**. A definition
   removed from the file stays in the map

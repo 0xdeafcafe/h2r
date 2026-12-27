@@ -285,8 +285,16 @@ impl Cx<'_, '_> {
             off,
         };
         let hit = field.show(ui);
-        // The page's own hover card and drop go on the field without its
-        // three tools.
+        for (part, right) in [(1, 3.0), (2, 1.0)] {
+            self.part(r, part, [x + width - right * size::FIELD, y], size::FIELD);
+        }
+        let hit = hit.or(match self.part_pressed(r) {
+            Some(1) if b.open.is_none() => Some(TagHit::Open),
+            Some(2) if b.clear.is_none() => Some(TagHit::Clear),
+            _ => None,
+        });
+        // The page's own hover card goes on the field without its three
+        // tools.
         ui.set_cursor_screen_pos([x, y]);
         ui.dummy([(width - 3.0 * size::FIELD).max(1.0), size::FIELD]);
         if let Some(t) = target {
@@ -296,14 +304,6 @@ impl Cx<'_, '_> {
                 self.actions.push(Action::OpenTagBeside(t.id));
             }
         }
-        // A tag dragged from the Tag Explorer sets the reference, when the
-        // field takes its kind.
-        let tag = self.tag;
-        self.actions.extend(crate::ui::interact::drop_target(
-            ui,
-            |p| matches!(p, crate::app::interact::Payload::Tag(_)).then(|| crate::app::interact::Target::Field { tag, path: r.path.clone() }),
-            |p, t| crate::app::interact::doc_drop_check(doc, p, t),
-        ));
         match hit {
             Some(TagHit::Pick) if b.pick.is_none() => self.open_picker(r, picker::What::Reference),
             Some(TagHit::Open) => {

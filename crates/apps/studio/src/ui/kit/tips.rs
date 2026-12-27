@@ -21,8 +21,11 @@ pub(crate) enum Bound {
     Shell(Command),
     /// A row a panel runs itself, by its label in the table.
     Panel(&'static str),
-    /// Keys the part itself answers (`Return`, `Space`), as they are written.
+    /// Keys the page answers itself, as they are written.
     Own(&'static str),
+    /// Keys the part answers while it has the ring (`Return`, `Space`):
+    /// Option shows them on that part alone.
+    Focused(&'static str),
 }
 
 impl Bound {
@@ -32,7 +35,7 @@ impl Bound {
             Bound::None => String::new(),
             Bound::Shell(command) => shortcuts::text(command),
             Bound::Panel(label) => shortcuts::panel_text(label),
-            Bound::Own(keys) => keys.to_owned(),
+            Bound::Own(keys) | Bound::Focused(keys) => keys.to_owned(),
         })
     }
 }
@@ -49,6 +52,9 @@ pub(crate) struct Tip<'a> {
     pub key: Bound,
     /// A tag reference's picture.
     pub picture: Option<TextureId>,
+    /// It shows beside the window the part is in, level with the part, so
+    /// that what is round the part stays in view.
+    pub beside: bool,
 }
 
 impl<'a> Tip<'a> {
@@ -66,6 +72,11 @@ impl<'a> Tip<'a> {
         self
     }
 
+    pub(crate) fn beside(mut self) -> Self {
+        self.beside = true;
+        self
+    }
+
     pub(crate) fn picture(mut self, picture: Option<TextureId>) -> Self {
         self.picture = picture;
         self
@@ -79,6 +90,8 @@ struct Asked {
     does: String,
     foot: String,
     picture: Option<TextureId>,
+    /// The sides of the window the part is in, and the part's top.
+    beside: Option<([f32; 2], f32)>,
 }
 
 #[derive(Default)]
@@ -108,16 +121,41 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     let (id, visible) = unsafe { (sys::igGetItemID(), sys::igIsItemVisible()) };
     #[cfg(test)]
     super::touch::roll::call(id, tip.name);
-    if visible && tip.key != Bound::None && super::keys::labels() {
-        super::keys::label(tip.key.chord(), min, max);
+    if visible {
+        super::colour::dropper::passes(tip.name, min, max);
+    }
+    if visible && super::keys::labels() {
+        // SAFETY: as above.
+        let ring = || unsafe { sys::igIsItemFocused() };
+        match tip.key {
+            Bound::None => {}
+            Bound::Focused(_) if !ring() => {}
+            Bound::Focused(_) => super::keys::label(tip.key.chord(), min, max, false),
+            _ => super::keys::label(tip.key.chord(), min, max, true),
+        }
     }
     if theme::posed().is_some() || !ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_DISABLED) {
         return;
     }
     let why = theme::off_now().unwrap_or_default();
     let foot = [tip.note, &tip.key.chord(), &why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
-    let asked = Asked { id, name: tip.name.into(), does: tip.does.into(), foot, picture: tip.picture };
+    let beside = tip.beside.then(|| {
+        // SAFETY: reads the window being drawn on the UI thread's context.
+        let (x, w) = unsafe {
+            let window = sys::igGetCurrentWindow();
+            let root = if (*window).RootWindow.is_null() { window } else { (*window).RootWindow };
+            ((*root).Pos.x, (*root).Size.x)
+        };
+        ([x, x + w], min[1])
+    });
+    let asked = Asked { id, name: tip.name.into(), does: tip.does.into(), foot, picture: tip.picture, beside };
     TIPS.with(|s| s.borrow_mut().asked = Some(asked));
+}
+
+/// The tip of the item just drawn by something that is not a part of the
+/// kit: an edge that is dragged, a picture.
+pub(crate) fn last(ui: &Ui, tip: &Tip<'_>) {
+    offer(ui, tip, ui.item_rect_min(), ui.item_rect_max());
 }
 
 /// A page shows a card of its own for what is under the pointer: no tip
@@ -162,13 +200,24 @@ pub(super) fn draw(ui: &Ui) {
     });
     let Some(tip) = asked else { return };
     let style = theme::popup_style(ui);
-    ui.tooltip(|| face(ui, &tip.name, &tip.does, &tip.foot, tip.picture));
+    let mut wide = WIDTH;
+    if let Some(([left, right], y)) = tip.beside {
+        const GAP: f32 = 4.0;
+        const NARROW: f32 = 228.0;
+        wide = NARROW - 2.0 * theme::POPUP_PADDING[0];
+        let (x, pivot) = if left >= NARROW + GAP { (left - GAP, 1.0) } else { (right + GAP, 0.0) };
+        // SAFETY: sets the next window's place on the UI thread's context.
+        unsafe { sys::igSetNextWindowPos(sys::ImVec2_c { x, y }, sys::ImGuiCond_Always, sys::ImVec2_c { x: pivot, y: 0.0 }) };
+    }
+    ui.tooltip(|| face(ui, &tip.name, &tip.does, &tip.foot, tip.picture, wide));
     drop(style);
 }
 
-/// A tip's lines, at the cursor.
-fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<TextureId>) {
-    const WIDTH: f32 = 288.0;
+/// How wide a tip's lines run.
+const WIDTH: f32 = 288.0;
+
+/// A tip's lines, `width` across from the cursor.
+fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<TextureId>, width: f32) {
     const PICTURE: [f32; 2] = [288.0, 170.0];
     if let Some(picture) = picture {
         let [x, y] = ui.cursor_screen_pos();
@@ -176,7 +225,7 @@ fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<TextureId>)
         ui.dummy(PICTURE);
     }
     let _tight = ui.push_style_var(dear_imgui_rs::StyleVar::ItemSpacing([0.0, 2.0]));
-    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + WIDTH);
+    let _wrap = ui.push_text_wrap_pos(ui.cursor_pos()[0] + width);
     {
         let _bold = theme::push_bold(ui);
         ui.text_colored(t::TEXT, name);
@@ -191,7 +240,7 @@ fn face(ui: &Ui, name: &str, does: &str, foot: &str, picture: Option<TextureId>)
 /// A tip drawn in place, for the kit's page.
 pub(crate) fn specimen(ui: &Ui, tip: &Tip<'_>, why: &str) {
     let foot = [tip.note, &tip.key.chord(), why].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" \u{b7} ");
-    super::menu::popup_face(ui, || face(ui, tip.name, tip.does, &foot, tip.picture));
+    super::menu::popup_face(ui, || face(ui, tip.name, tip.does, &foot, tip.picture, WIDTH));
 }
 
 #[cfg(test)]

@@ -24,9 +24,10 @@ use crate::blend::{BlendMode, bytes, composite, fractions, luma};
 use crate::canvas::{Canvas, check_size};
 use crate::error::Error;
 use crate::mask::Mask;
+use crate::mesh::Stripe;
 use crate::painting::Painting;
 use crate::rect::Rect;
-use crate::resample::resample;
+use crate::resample::{resample, resample_part};
 use crate::text::Text;
 
 /// Undo steps kept (the oldest drop first).
@@ -85,6 +86,9 @@ pub struct Node {
     /// What a text layer says. Painting on the layer drops it and keeps the
     /// pixels.
     pub text: Option<Text>,
+    /// What a stripe laid on a model is, for as long as nobody paints on the
+    /// layer.
+    pub stripe: Option<Stripe>,
     pub content: Content,
 }
 
@@ -108,8 +112,15 @@ impl Node {
             fourth: false,
             mask: None,
             text: None,
+            stripe: None,
             content,
         }
+    }
+
+    /// Its pixels are pixels only from here on.
+    pub(crate) fn is_painted(&mut self) {
+        self.text = None;
+        self.stripe = None;
     }
 
     /// Its pixels, when it is a layer of them.
@@ -762,7 +773,10 @@ impl Document {
             return Err(Error::Busy);
         }
         let before = self.state.clone();
-        let (undo, redo) = (std::mem::take(&mut self.undo), std::mem::take(&mut self.redo));
+        let (undo, redo) = (
+            std::mem::take(&mut self.undo),
+            std::mem::take(&mut self.redo),
+        );
         let (saved, made) = (self.saved, self.made);
         let done = f(self);
         // A stroke `f` left open is none of its steps.
@@ -823,19 +837,19 @@ impl Document {
         content: Content,
         place: Place,
     ) -> Result<NodeId, Error> {
-        self.add_with(name, content, None, place)
+        self.add_with(name, content, place, |_| {})
     }
 
     pub(crate) fn add_with(
         &mut self,
         name: &str,
         content: Content,
-        text: Option<Text>,
         place: Place,
+        made: impl FnOnce(&mut Node),
     ) -> Result<NodeId, Error> {
         let id = self.fresh();
         let mut node = Node::new(id, name, content);
-        node.text = text;
+        made(&mut node);
         let node = Arc::new(node);
         self.edit(StepKind::Structure, |s| {
             insert(&mut s.nodes, place, node)?;
@@ -1065,7 +1079,7 @@ impl Document {
             under.blend = blend;
             under.opacity = 1.0;
             under.mask = None;
-            under.text = None;
+            under.is_painted();
             under.visible = true;
             drop(list.splice(i - 1..=i, [Arc::new(under)]));
             Ok(Some(()))
@@ -1118,8 +1132,12 @@ impl Document {
             return Ok(());
         }
         self.edit(StepKind::Structure, |s| {
+            let mut apart = s.apart;
             for n in &mut s.nodes {
-                scale(Arc::make_mut(n), width, height, put.as_ref())?;
+                scale(Arc::make_mut(n), width, height, put.as_ref(), apart)?;
+                // The layers over the lowest have an alpha that says how
+                // clear they are.
+                apart = false;
             }
             if let Some(m) = &mut s.selection {
                 *m = Arc::new(m.resized(width, height)?);
@@ -1218,7 +1236,7 @@ impl Document {
             let before = c.clone();
             f(c)?;
             let changed = c.changed_pixels(&before);
-            n.text = None;
+            n.is_painted();
             Ok((changed > 0).then_some(changed))
         })?;
         Ok(done.unwrap_or(0))
@@ -1255,24 +1273,26 @@ fn scale(
     width: u32,
     height: u32,
     put: Option<&(NodeId, Canvas)>,
+    apart: bool,
 ) -> Result<(), Error> {
     if let Some(m) = &mut n.mask {
         m.cover = m.cover.resized(width, height)?;
     }
+    // A stripe is as long and wide on the model as it was.
     n.text = None;
     match &mut n.content {
         Content::Pixels(c) => {
             *c = match put {
                 Some((id, new)) if *id == n.id => new.clone(),
                 _ => {
-                    let data = resample(&c.to_rgba(), c.width(), c.height(), width, height)?;
+                    let (_, data) = resample_part(c, c.bounds(), (width, height), apart)?;
                     Canvas::from_rgba(width, height, &data)?
                 }
             };
         }
         Content::Group(g) => {
             for n in &mut g.children {
-                scale(Arc::make_mut(n), width, height, put)?;
+                scale(Arc::make_mut(n), width, height, put, false)?;
             }
         }
         Content::Adjustment(_) => {}

@@ -129,6 +129,8 @@ pub enum Item {
     /// One of our UI screens with unsaved edits, by name: its own file
     /// (`content/ui/screens/<screen>.yaml`), saved and dropped alone.
     UiScreen { screen: String },
+    /// The VR page's: the holds, the scopes, the pacing and the buttons.
+    Vr,
 }
 
 impl PendingEdit {
@@ -178,6 +180,7 @@ impl PendingEdit {
                     | Item::Pixels { .. }
                     | Item::Authored { .. }
                     | Item::UiScreen { .. }
+                    | Item::Vr
             ),
             Self::Script(_) => false,
             _ => true,
@@ -274,7 +277,7 @@ fn plural(n: usize) -> &'static str {
 pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
     match action {
         Action::InLevelPanel(inner) => leaves_map(app, inner),
-        Action::OpenSource(_) | Action::OpenContent { .. } | Action::OpenStoreLevel { .. } => true,
+        Action::OpenSource(_) | Action::OpenContent { .. } | Action::OpenStoreLevel { .. } | Action::OpenOwnShape => true,
         Action::DropFile { file, .. } => super::assets::DropKind::of(file).is_none(),
         Action::SelectMap(name) if super::tag_browse::opens_as_tags(name) => false,
         Action::SelectMap(name) => app.loaded.as_deref() != Some(name.as_str()) || app.opened_package.is_some(),
@@ -289,6 +292,7 @@ pub(super) fn leaves_map(app: &App, action: &Action) -> bool {
                     || app.opened_package.is_some()
                     || app.browsing().is_some())
         }
+        Action::OpenWork { id, landed: false } => app.work_opens(id).is_some_and(|open| leaves_map(app, &open)),
         Action::CloseDoc(Doc::Map) => true,
         _ => false,
     }
@@ -450,6 +454,10 @@ impl App {
         let mut out: Vec<PendingEdit> =
             self.pixels.unsaved().map(|tag| row(format!("Picture · {tag}"), None, Item::Pixels { tag: tag.to_owned() })).collect();
         out.extend(self.font_row());
+        if self.vr_desk.dirty() {
+            let label = format!("VR · {}", self.vr_desk.unsaved().join(", "));
+            out.push(row(label, Some("engine-vr".into()), Item::Vr));
+        }
         for (i, source) in self.source_assets.iter().enumerate() {
             let doc = Doc::SourceAsset(i);
             if let Some(source) = source
@@ -753,6 +761,7 @@ impl App {
             Item::Cinematic { .. } => Err(CINEMATIC_SAVE.into()),
             Item::Authored { name, .. } => self.cinematic_save(Some(name)).map(drop).map_err(|e| e.message().to_owned()),
             Item::UiScreen { screen } => self.ui_save_screen(screen).map(drop),
+            Item::Vr => self.save_vr(),
             Item::Tab(_) | Item::Animation { .. } => Err("its own editor saves it: Review opens it".into()),
         }
     }
@@ -816,14 +825,12 @@ impl App {
     pub fn discard_pending(&mut self, edit: &PendingEdit) {
         match edit {
             PendingEdit::Tool(tool) => self.close_tool(*tool),
-            // The file goes back to what was last opened or saved, the
-            // numbers being typed with it: closing the game type page keeps
-            // its editors.
+            // The file goes back to what was last opened or saved: closing
+            // the game type page keeps its editors.
             PendingEdit::Draft(Draft { item: Item::Rules { .. }, .. }) => {
                 if self.rules.dirty() {
                     self.rules.revert();
                 }
-                self.presets_discard();
             }
             PendingEdit::Draft(Draft { item: Item::Cinematic { name, .. }, .. }) => {
                 self.cinematic_drop_draft(name);
@@ -832,6 +839,7 @@ impl App {
                 self.cinematic_authored_revert(name);
             }
             PendingEdit::Draft(Draft { item: Item::UiScreen { screen }, .. }) => self.ui_discard_screen(screen),
+            PendingEdit::Draft(Draft { item: Item::Vr, .. }) => self.vr_desk.discard(),
             // Its editor keeps it until the exit (or the other font) drops it.
             PendingEdit::Draft(_) | PendingEdit::Script(_) => {}
             // The tool starts afresh: the next map reads its own layout.
@@ -954,7 +962,7 @@ impl App {
                 self.anim.review = Some(*doc);
                 return Ok(());
             }
-            Item::Tab(_) => {}
+            Item::Tab(_) | Item::Vr => {}
             // The UI Screens tab on the screen, its first state unless it
             // is shown already.
             Item::UiScreen { screen } => {

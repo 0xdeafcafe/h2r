@@ -173,7 +173,7 @@ field without a range takes its storage type's.
 |---|---|
 | `tag.data` row | `range: {min, max, step, unit, words}` or null; `out_of_range` true when a component of the value lies outside |
 | `tag.set` | refuses a number outside: `<field>: <value> is out of range: <words> (force: true writes it anyway)`; `force: true` writes it |
-| The form | the range in the help line (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
+| The form | the range in the help line (`0 to 1`, `-90 to 90 degrees`); a whole number's box takes only whole numbers inside it (`row::int_bounds`); a typed number outside is refused, the box outlined in the error tone and `1.5 is out of range: must be 0 to 1.` under the row; while that stands the row's menu (⌥Return, a right click) starts with **Keep 1.5 anyway**, which writes it as one undo step (`fields::Keep`), but for a number the storage cannot hold; a stored value outside reads `Outside its range (0 to 1): kept as it is.` in amber |
 | `step` | a slider hint; no value is refused for it |
 
 A value out of range is flagged, never clamped: a retail value outside
@@ -525,7 +525,7 @@ element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 **Rename** changes the journal entry's name. **Move…** files the rows
 written by the Save in another package and takes those rows out of the
 source package. **Show in Changes** opens the entry in
-[the History tab](changes-page.md#the-history-tab).
+[the package's history](design/changes.md#history).
 
 After a save that applied, **Applies to** shows where the tag's saves
 apply. A pick moves the tag's patches in the package to the chosen reach
@@ -534,9 +534,9 @@ tag shows no receipt.
 
 ### Changes
 
-The Changes pane beside the form (`ui/screens/tag/changes.rs`) and the
-Changes page's **Now** are one account (`ui/tags/changes.rs`): the change
-records of `App::tag_records`, never a walk of the form. The `changes` tab
+The Changes pane beside the form (`ui/screens/tag/changes.rs`) is one account
+of the tag (`ui/tags/changes.rs`): the change records of `App::tag_records`,
+never a walk of the form. The `changes` tab
 of a tag is its form with this pane in front. A row is a field, a list
 element or a data payload.
 
@@ -560,7 +560,7 @@ element or a data payload.
 
 Where a tag's saved changes apply is the receipt's **Applies to** and
 `patches.rescope`; what a package holds in full is
-[the Changes page](changes-page.md).
+[the Changes page](design/changes.md).
 
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and
 sync". The Pending tab's headings are the effect sentences, and each row

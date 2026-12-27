@@ -5,8 +5,9 @@
 //! A tag's editor is not among them: a tag opens in the one editor,
 //! whichever home it was found in.
 use super::world_tool::WorldTool;
+use super::App;
 #[cfg(feature = "native")]
-use super::{Action, App, Doc};
+use super::{Action, Doc};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum LevelTab {
@@ -112,6 +113,14 @@ impl LevelTab {
         Self::ALL
             .into_iter()
             .find(|tab| tab.id().eq_ignore_ascii_case(text) || tab.label().eq_ignore_ascii_case(text))
+    }
+}
+
+/// The browser's level has no tabs: which it would be goes by the tool.
+#[cfg(not(feature = "native"))]
+impl App {
+    pub fn level_tab(&self) -> Option<LevelTab> {
+        self.session.is_open().then(|| LevelTab::of_tool(self.world_tool()))
     }
 }
 

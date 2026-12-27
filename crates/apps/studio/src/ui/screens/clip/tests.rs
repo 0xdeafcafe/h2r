@@ -100,6 +100,10 @@ fn the_keys_are_the_buttons() {
         }
         let now = app.anim.bench.hands;
         assert_eq!([now.key_as_i_go, now.hold, now.bones], [!was.key_as_i_go, !was.hold, !was.bones]);
+        for lit in [false, true] {
+            key(h, app, Key::Z);
+            assert_eq!(app.lit(), lit);
+        }
         key(h, app, Key::End);
         assert_eq!(app.anim.bench.frame(), 2, "three frames");
         key(h, app, Key::Home);

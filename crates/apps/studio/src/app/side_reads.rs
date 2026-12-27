@@ -20,6 +20,7 @@ use geometry_edit::{GeometrySession, Target, TargetRead};
 use map::TagId;
 use scenario_edit::geometry::RawFiles;
 
+use super::bsp_whole::{StructureRead, read_structure};
 use super::tag_browse::{self, SharedCacheFiles};
 use super::tag_doc::{TagDoc, TagRead};
 use super::textures::{OpenBitmap, read_bitmap};
@@ -62,7 +63,7 @@ enum Got {
     Tags(TagRead),
     Bitmap(OpenBitmap),
     Model(TargetRead),
-    Structure(Vec<TargetRead>),
+    Structure(StructureRead),
 }
 
 type Job = Box<dyn FnOnce() -> Result<Got, String> + Send>;
@@ -251,11 +252,7 @@ impl App {
                 let source = self.session.source()?.clone();
                 let (tag, instances) = (*tag, *instances);
                 job(format!("Reading the whole of {}", tag_name(tag)), move || {
-                    let mut m = source.open().map_err(|e| e.to_string())?;
-                    let mut raw = RawFiles::open(&source).map_err(|e| e.to_string())?;
-                    GeometrySession::read_structure(&mut m, &mut raw, tag, instances)
-                        .map(Got::Structure)
-                        .map_err(|e| e.to_string())
+                    read_structure(&source, tag, instances).map(Got::Structure)
                 })
             }
         })
@@ -351,7 +348,7 @@ impl App {
         }))
     }
 
-    pub(super) fn take_structure(&mut self, want: &Want) -> Option<Result<Vec<TargetRead>, String>> {
+    pub(super) fn take_structure(&mut self, want: &Want) -> Option<Result<StructureRead, String>> {
         self.take_read(want).map(|r| r.and_then(|got| match got {
             Got::Structure(read) => Ok(read),
             _ => Err(MIXED.into()),

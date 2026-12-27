@@ -198,8 +198,8 @@ Notes on some:
   `replace: true`, and a `raw` patch of the tag, which the package build
   writes over the sound in place as Xbox ADPCM. It answers `package`,
   `patch`, `files`, `permutations`, `duration_ms` and `mouth_ticks` (the
-  new curve of a voiced permutation). A sound of more than one pitch range,
-  or one whose other permutations do not decode here, is `REFUSED` by
+  new curve, when the sound's class speaks). `range` is the pitch range,
+  and the others are written as they are. A sound whose other permutations do not decode here is `REFUSED` by
   name (rich-editors.md, "Replace a permutation"). `sound.mouth` reads one permutation's
   mouth curve from the sound's extra-info resource in the map's `ugh!`:
   `{ticks, curve}` with one aperture value, 0 to 1, per 30 Hz tick, or
@@ -212,10 +212,12 @@ Notes on some:
   `sound.mouth` redraws the curve in place: one undo step, shown by every
   read at once (`edited` is true while it differs from the file), saved
   with the map as a patch of those bytes in the raw data, the checksum
-  aside. `written` is `{ticks, changed, edited}`. It is `REFUSED`, by
-  name, for a sound whose data is in a shared cache, a permutation that
-  is a split chain, an unvoiced one, a curve of another length and a
-  browsed map; `INVALID_PARAMS` for a value outside 0 to 1 or more than
+  aside. An unvoiced permutation is given its mouth by the same calls: as
+  many values as the `ticks` of `lips.view`, saved in the package that is saved to and written by the level's build.
+  `written` is `{ticks, changed, edited}`. It is `REFUSED`, by
+  name, for a sound that can have
+  no mouth ([why](../lips.md#a-line-without-a-mouth)), a curve of another
+  length and a browsed map; `INVALID_PARAMS` for a value outside 0 to 1 or more than
   one of `curve`, `from_sound` and `revert`. The Lips screen
   draws the same curve and writes it the same way. `sound.face`
   is the face preview: the weight the curve gives `at_ms` into a
@@ -243,7 +245,11 @@ Notes on some:
   much?, from?, to?}`, `open {open, at?}`, `keys {keys}`, `unkey`,
   `finish {gain?, softer?}`, `speaker {who?}`. It takes the `tag`, `range` and
   `permutation` of `lips.view` too, else it works on the line shown. A take
-  without a mouth is `REFUSED`. `lips.lines {find?, limit?}` lists the level's
+  that came without a mouth has `by` `missing` until something draws it, and
+  `given` true: its mouth is kept in the package. One whose mouth is in a
+  shared cache has `copied` true: what is drawn is kept in the package, in a
+  copy of the sound's mouths. A sound that can have none is
+  `REFUSED` with the [reason](../lips.md#a-line-without-a-mouth). `lips.lines {find?, limit?}` lists the level's
   dialogue: `{tag, name, scene, who, seconds, text}`.
 - **Lipsync.** `lipsync.read` gives a voiced permutation's mouth curve as
   `keys` (`[{tick, value}]`: the fewest points whose lines redraw it
@@ -257,8 +263,9 @@ Notes on some:
   WAV or FLAC `file`, or a said `line` of the Voices batch. It takes
   `gain`, `smoothing` and `phonemes` (default true; under 8 kHz, energy
   alone), and adds `method` (`phonemes` or `energy`) and the ticks per
-  class (`silence`, `vowel`, `fricative`, `closure`). An unvoiced
-  permutation is `REFUSED`; more than one edit, or a key outside 0 to 1,
+  class (`silence`, `vowel`, `fricative`, `closure`). `lipsync.set`
+  and `lipsync.auto` give an unvoiced permutation its mouth, and
+  `lipsync.read` is `REFUSED` until one does; more than one edit, or a key outside 0 to 1,
   is `INVALID_PARAMS`. `lipsync.read` and `lipsync.set` take `actor` (a
   biped whose face the Lips screen shows for the sound; null or `""`
   goes back to the default) and answer `actor` `{tag, source}`, source

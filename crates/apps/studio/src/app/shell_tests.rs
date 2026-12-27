@@ -680,12 +680,6 @@ fn every_undo_button_runs_undo_doc() {
             if label.ends_with("##px-undo") || label.ends_with("##px-redo") {
                 continue;
             }
-            // The script editor's AI Undo puts back the draft's text from
-            // before the AI's change; the draft is not compiled into the
-            // map yet, so no document's undo stack holds it.
-            if label.ends_with("##script-ai-undo") {
-                continue;
-            }
             *buttons += 1;
             // What the `if` that draws it does, to the line that closes it.
             let line = source[..at].rfind('\n').map_or(0, |n| n + 1);
@@ -1072,7 +1066,7 @@ fn the_frame_description_names_the_front_page_its_body_and_the_strip() {
     assert_eq!(app.page_body(Page::Link(crate::app::shell::LinkPage::Home)), Body::Page(crate::app::shell::LinkPage::Home));
     let view = app.frame_view();
     assert_eq!(view["front"], "home");
-    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Start", "pinned": true, "front": true}));
+    assert_eq!(view["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": true}));
     assert_eq!(view["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": false}));
 }
 
@@ -1133,12 +1127,12 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 
     app.dispatch(Action::OpenEngineVr);
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
-    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Vr));
     let (keys, lit) = strip(&app);
     // The level's scripts and cinematics join the strip once they are opened.
     assert_eq!(keys, ["home", "world", "vr"]);
     assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
-    assert_eq!(app.frame_view()["body"], "bench");
+    assert_ne!(app.frame_view()["body"], "bench");
 
     app.dispatch(Action::FocusDoc(Doc::Map));
     assert_eq!(app.front_page(), Page::World);
@@ -1399,9 +1393,39 @@ fn routes_that_edit_the_level_bring_world_forward() {
     let mut bare = App::new();
     bare.set_data_root(t.0.join("bare"));
     bare.go(Dest::Level).unwrap();
-    // With no level, World is the tag library: the sidebar shows, the front stays Home.
+    // With no level, World is the Library: it shows, the front stays Home.
     assert_eq!(bare.front_page(), Page::Link(crate::app::shell::LinkPage::Home));
-    assert!(bare.frame.library.showing());
+    assert!(bare.library_open());
+}
+
+/// The window is named after the tab in front, whatever page it is and
+/// whatever document was in front before it.
+#[test]
+fn the_window_title_names_the_tab_in_front() {
+    let t = Temp::new("title-pages");
+    let mut app = level_app(&t.0);
+    app.open_page("game-content").unwrap();
+    let titled = |app: &App, name: &str| assert_eq!(app.title(), crate::brand::title(Some(name)));
+    titled(&app, "Game content");
+    for link in LinkPage::ALL {
+        app.open_page(link.key()).unwrap();
+        assert_eq!(app.front_page(), Page::Link(link));
+        titled(&app, link.title());
+    }
+    for (page, name) in [(Page::Scripts, "Scripts"), (Page::Cinematics, "Cinematics")] {
+        let key = app.page_key(page);
+        app.open_page(&key).unwrap();
+        titled(&app, name);
+    }
+    for key in ["playlists", "skulls", "campaigns", "ui"] {
+        app.open_page(key).unwrap();
+        let Page::Doc(doc) = app.front_page() else { panic!("{key} is a document") };
+        titled(&app, &app.doc_title(doc));
+    }
+    app.open_page("world").unwrap();
+    titled(&app, &app.doc_title(Doc::Map));
+    app.open_page("home").unwrap();
+    titled(&app, "Home");
 }
 
 /// The level's Scripts and Cinematics are keyed by the level: the open
@@ -1515,7 +1539,8 @@ fn deep_links_write_no_focus_of_their_own() {
         "ui/level_assets.rs",
         "ui/frame.rs",
         "ui/content_rows.rs",
-        "ui/game_setup.rs",
+        "ui/screens/setup/mod.rs",
+        "ui/screens/setup/campaign.rs",
         "app/game_setup.rs",
         "app/game_setup/game_content.rs",
         "app/game_setup/game_type.rs",

@@ -7,7 +7,7 @@ Tests: `ui::screens::picture`, `ui::kit::easel`, `ui::kit::unwrap`, `native_view
 Switch: none.
 
 ```text
- Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Paint|Wrap|Make|Form]
+ Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Flat|Both|Model] | [Paint|Wrap|Make|Form]
 +--+------------------------------------------------------------+  +---------------+
 |  |                                                            |  | Preview       |
 |to|                 the picture                                |  | on the model  |
@@ -19,8 +19,8 @@ Switch: none.
 
 | View | For |
 |---|---|
-| Paint | The picture flat |
-| Wrap | What wears it beside the picture, each with the other's faces; a stroke on either is on both |
+| Paint | The picture, what wears it, or both, to paint on either |
+| Wrap | How what wears it lies on it: each side with the other's faces |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
 | Form | Every field of the tag, by its name |
 
@@ -42,12 +42,15 @@ Switch: none.
 | S | Copy brush | ⌥ click says where from |
 | G | Fill | Tolerance is in the options bar. ⇧ drags a blend of two colours |
 | R | Smooth | Softens |
+| U | Stripe | Bands round what wears the picture ([A stripe](#a-stripe)) |
 | D | Decal | Puts a mark on: a number, a stripe, an emblem. Corners bend it to the panel |
 | T, P | Text, line | |
 
-`[` and `]` change the size, ⇧ with them the soft edge, 1 to 0 the flow, X
-swaps the two colours. The eight brushes and any picture dropped on the brush
-are in its list. A tablet's pressure sets the flow.
+`[` and `]` change the size, ⇧ with them the soft edge, 1 to 0 the flow (over
+the model, 1 to 4 are [the ways it is seen](#everywhere-it-is-seen)), X swaps the two colours. The eight brushes and any picture dropped on the brush
+are in its list. A pen on a tablet paints as a mouse does, at the flow that is
+set: the window library (winit 0.30) says how hard a trackpad is pressed and
+nothing of a pen.
 
 | Gesture | Does |
 |---|---|
@@ -67,26 +70,124 @@ every disc picture and can't be painted: **Put back** shows it through.
 the picture over squares. When the fourth channel means something it has that
 name: see-through, shine, or team colour.
 
+## Both sides
+
+```text
+ The picture  512 by 512         ||  The model wearing it  rocket_launcher
++--------------------------------+|+--------------------------------------+
+|                                |||                                      |
+|   the picture                  |||   what wears it                      |
+|                                |||                                      |
++--------------------------------+|+--------------------------------------+
+```
+
+| | |
+|---|---|
+| **Flat**, **Both**, **Model** | The picture, both, or what wears it. Tab goes to the next while the pointer is on either. Paint starts flat and Wrap with both, and each keeps its own |
+| A stroke | On either side, into the same layer. What is under the pointer has its ring on both |
+| **Both sides wear these dots** | At the foot of the model: where else the dot under the pointer is worn, and with the pointer on neither side, whether the picture is worn in more places than one. Every other place that wears the dot has a ring too. The pointer on these words outlines all that has another like it |
+| The bar between | Gives either side more room. A double click halves them |
+| A mark that is not put down | Is on the picture, so **Model** has both sides until it is |
+
+## Everywhere it is seen
+
+Under the page while an object wears the picture. A weapon has four cards;
+another object has the last two, **As it stands** and **From far**.
+
+```text
+ 1 weapon, 2 models, 2 pictures          [x] Only in this level   Hands [Spartan]
++------------------+ +------------------+ +------------------+ +------------------+
+|                  | |                  | |                  | |                  |
++------------------+ +------------------+ +------------------+ +------------------+
+| In your hands    | | Held by someone  | | On the ground    | | From far         |
+| 2,390 faces, the | | 1,222 faces, the | | 1,222 faces, the | | 140 faces, its   |
+| same picture     | | same picture     | | same picture     | | own picture      |
++------------------+ +------------------+ +------------------+ +------------------+
+```
+
+| Does | How |
+|---|---|
+| Shows what is painted | Each card is a picture of it with the paint on, a frame or two behind the brush |
+| Paints on it as it is there | A press on the card, or 1 to 4 with the pointer on the model: the page has it that way, held as it is held |
+| Changes who holds it | **Hands**, when more than one can |
+| Says what is missing | A yellow line: no hands, or no way of holding it |
+| Paints its small picture from far too | **Paint it too**, on **From far** while what is painted is not on that one. **Paint it again** after more paint |
+
+`api::models::seen` reads them once, on a worker: the first-person model in
+its rest clip, the weapon in the hand of the player's unit, the model by
+itself, and its sections for the furthest distance. What is painted is what
+differs from the lowest layer. `app::bitmap_preview::far` takes it to the small
+picture by its place on the thing, as the two models lie on their pictures each
+in its own way, and puts it there as one step in a layer called "From" and the
+picture's name. That picture is then unsaved like any other that was painted,
+and Save keeps both. `app::bitmap_preview::ways`
+draws them on the CPU, so paint that no map has yet is on them. What only the
+level wears has no such cards.
+
+## Who sees it
+
+**Changes** says which levels have what is painted, in the side bar and as
+**Only in this level** over the cards.
+
+| | Does |
+|---|---|
+| This level only | The open level gets its own copy. Every other level keeps the game's |
+| Every level | Every level that has the picture changes |
+
+It holds for the saves after it. What the package has of the picture already
+goes with the choice at once, and so does the small picture from far that was
+painted too. Until something is chosen it is what the package's change is for,
+else where edits of the tag go. It is the `maps` of the picture's patch
+(`app::picture_levels`). A picture that a package adds has no such choice.
+
+## A stripe
+
+Bands of one colour across what wears the picture, as wide on it wherever they
+go. Each is cut and turned to fit every piece of the picture it meets
+([picture-document.md](../../../tools/bitmap-edit/picture-document.md)).
+
+```text
+ Lay it [Flat|Round it|Straight through]  Wide [4.0 cm]  Edge [0%]  Along [Barrel]
+```
+
+| Does | How |
+|---|---|
+| Puts a band on | A press on the picture or on the model. With a stripe picked it is one more of that stripe's bands, else a new layer |
+| Slides it | A drag of the band, on either side |
+| Makes it wider | A drag of its edge, or `[` and `]`. The band that was touched last has a grip on each edge |
+| Moves it a centimetre | ← and →, ten with ⇧ |
+| Takes it off | Delete. The last band goes with the layer |
+| Leaves a part alone | **Skips**, by the name of the model's bones, or ⌥ and a press on a piece |
+
+The tool's options and the picked stripe are the same, and **This stripe**
+under the layers has the rest: how many bands, and how much of the old wear
+shows. The layer stays a stripe until something else paints on it. Its outline
+is on both sides, on the model only where it can be seen. At the foot of the
+picture is how many pieces it met: **One stripe, 57 pieces**. The pointer on
+that outlines every one of them whole, on both sides.
+
 ## Wrap
 
 ```text
- outline faces | squares stretch | pick piece      look at it
-+-------------------------------+  +--------------------------+
-|                               |  |  the picture, with the   |
-|     what wears it             |  |  lines of its faces      |
-|                               |  |                          |
-+-------------------------------+  |                          |
-| Models   2                    |  |                          |
-|  warthog                Placed|  |                          |
-| The level   1                 |  |                          |
-|  floor                 canyon |  |                          |
-+-------------------------------+  +--------------------------+
+                                    outline faces | squares stretch | pick piece      look at it
++--------------------------+  +-------------------------------+
+|  the picture, with the   |  |                               |
+|  lines of its faces      |  |     what wears it             |
+|                          |  |                               |
+|                          |  +-------------------------------+
+|                          |  | Models   2                    |
+|                          |  |  warthog                Placed|
+|                          |  | The level   1                 |
+|                          |  |  floor                 canyon |
++--------------------------+  +-------------------------------+
 ```
 
 | Does | How |
 |---|---|
 | Says where the pointer is | The face under it is lit on the other side |
 | Picks a face | **Pick faces**, then a press on either. Again on the picture goes to the next face there: many can share a place. A press on nothing lets go |
+| Paints | The brush, eraser, smooth and copy brush along a drag, the line and the fill. ⇧ goes straight, as it looks from here: only on what is seen, over a gap and not in it |
+| Copies | ⌥ press says where from, on either side. It goes on along the surface: over the seams of the picture, turned as the thing turns, and stops where the thing ends. A second ring says where it reads |
 | Takes the whole piece | **The whole piece**: all that hangs together with the face |
 | Goes there | **Look at it** brings what is picked near on both sides, and back |
 | Shows how it lies | **Squares** in the picture's place; **Stretch** colours a face red where pixels are wider than usual and blue where narrower. Neither is painted on |
@@ -103,7 +204,9 @@ paint.
 | New | Paint it, start from one in the game, bring one in, have one made |
 | Loading | The smallest copy at once, sharper as it comes |
 | Many in one | A row of small pictures under the options bar: one for each frame, side or slice |
-| A smaller copy on show | "This is a smaller copy. Paint on the full size." The tools are grey |
+| Paint on its way to a paired game | "Sending 300 KB to the game" in the status bar, in the place of how the game takes edits |
+| A smaller copy in front | "Copy 3 of 10" in the status bar. Its lowest layer is **As it is made**, and paint goes over it |
+| A smaller copy of a cube, or of a picture that was added | "The smaller copies of a cube of six sides are made from it. Paint on the full size". The tools are grey |
 | Not a size the game takes | The size is red: "The game needs 256, 512 or 1024" and **Fit it** |
 | The model can't be drawn, or nothing wears it | It is on a flat sheet, repeated |
 | Making | Each of the four has its own bar, and Stop. What failed says why and **Try again** |
@@ -112,12 +215,19 @@ paint.
 
 | For | Uses |
 |---|---|
+| A stripe | `pixels.stripe` |
+| Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
+| Paint it too | `paint_far` of `pixels.seen` |
+| Who sees it | `pixels.levels` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
-| Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
+| Its size | `size` of `pixels.mips` |
+| Its size when it is saved alone, and its kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
+| Which view and which sides are in front, and how what wears it is turned | `pixels.view`, then `shell.capture` |
 | Make | `image.generate`, `image.result`, `image.stop`, `image.accept` |
-| A new one | `asset.new.open`, `import.bitmap` |
+| A new one | `asset.new.open`, `import.bitmap`, `pixels.rename`, `pixels.keep` |
+| A smaller copy | `copy` of `pixels.import`, `pixels.stroke` and `pixels.layer` |
 
 ## A picture of a package
 
@@ -125,10 +235,48 @@ paint.
 |---|---|---|
 | Opened from | A tag, a list, the World | The package's list, the New page. No level has to be open |
 | Kept | A layer over the disc's own | Whole, as `sources/<name>.png` and its layers |
-| Its size | One the game takes, resampled at Save | Any, up to what the game takes |
-| Smaller copies, kind | The kind it has | None: one plain picture of 32 bits a pixel |
+| Its size | One the game takes. **Size** makes every layer that large as one step, and what is painted from then on is as fine. The open map and the running game show it at the size it had until the level is built | Any, up to what the game takes |
+| Smaller copies, kind | The kind it has, or the one asked for | What suits it, and every smaller copy its size allows ([How it is kept](#how-it-is-kept)) |
 | In the game | As it is painted, when it runs beside Studio | Once a level is built with the package |
 
 The New page makes the second kind. **Start from one in the game** takes that
 picture's size and use, never its pixels, so nothing of the disc goes into a
 package.
+
+## How it is kept
+
+The game draws a picture from a smaller copy the farther away it is: each
+copy is half as large as the one before. **See**, then **A smaller copy**, has
+one in front.
+
+```
+full size  ── made ──▶  copy 2  ── what is painted on it goes over ──▶  the game's copy 2
+           ── made ──▶  copy 3  ── nothing is painted on it ─────────▶  the game's copy 3
+```
+
+| | |
+|---|---|
+| As it is made | The lowest layer of a copy. Nothing paints it, and it is made again when the full size changes |
+| Undo | A copy's steps are its own. They are gone once the full size was changed, for they were over another picture |
+| Save | Writes the picture and every copy that has paint, whichever is in front |
+| In the game | A copy's paint is there once the level is built. The running game shows the full size's alone |
+| Written out | What is in front, a copy as it is painted |
+
+A picture that a package adds says how it is kept, in the Picture band:
+
+| Row | Is |
+|---|---|
+| Kept as | **What suits it**, the smallest kind that holds all it has, or one that is picked |
+| Smaller copies | On or off. What was painted on them is there when they are on again |
+| Takes | What all of it takes of a level's memory |
+
+It is said at once, with no Save. Usually that is **What suits it** with its
+smaller copies; the interface's (`ui`, `hud`, `font`) and a picture with a side
+that is no power of two are kept whole, at one size. The files are
+`workspace::stored_picture`'s: `<stem>.stored.toml` for what is not usual and
+`<stem>.copy<n>.png` for each painted copy, both in the item's `inputs`.
+
+**Name**, in the Picture band, calls it something else. Its files move with
+it, and every place its own package names it follows: a shader's slot, an
+edit, a patch. What is painted and not saved stays so. When another package
+still uses the old name, Studio says which.

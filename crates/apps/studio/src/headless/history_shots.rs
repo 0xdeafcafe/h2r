@@ -5,6 +5,7 @@ use super::*;
 
 use ::workspace::journal;
 use content::package::{Kind, Maps};
+use crate::app::changes_view::By;
 use crate::app::edit_target::TagsOf;
 use crate::app::graph::{Address, tests::Temp};
 use crate::app::{Action, Doc, TagAction, TagWrite};
@@ -76,7 +77,6 @@ pub(super) fn with_changes(h: &mut Headless, dir: &Path, context: &str, missing:
     let (mut app, ..) = crate::app::tag_tests::app(dir);
     app.frame.world_beside = Some(false);
     app.frame.aside_folded = false;
-    crate::ui::changes_page::reset();
     for (id, name) in [(PACKAGE, "Reach BR"), ("empty", "New tuning")] {
         crate::app::package_doc::new(&app.data_root(), id, name).unwrap();
     }
@@ -113,22 +113,25 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
         }
         click(&mut h, &mut app, "###tag-receipt-move", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "move", size, &mut missing);
-        expect(&h, "###move-go", &context, &mut missing);
-        click(&mut h, &mut app, "Cancel##move-cancel", &context, &mut missing);
+        expect(&h, "##changes-move-ok", &context, &mut missing);
+        click(&mut h, &mut app, "##changes-move-cancel", &context, &mut missing);
+        click(&mut h, &mut app, "###tag-receipt-rename", &context, &mut missing);
+        shot(&mut h, &mut app, &dir, "rename", size, &mut missing);
+        expect(&h, "##changes-rename-name", &context, &mut missing);
+        click(&mut h, &mut app, "##changes-rename-cancel", &context, &mut missing);
         click(&mut h, &mut app, "###tag-receipt-history", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "fields", size, &mut missing);
         if app.frame.chain.current().map(|l| l.lens.as_str()) != Some("change/c-0002") {
             missing.push(format!("{context}: receipt did not open its own change"));
         }
 
-        click(&mut h, &mut app, "###history-rename", &context, &mut missing);
-        shot(&mut h, &mut app, &dir, "rename", size, &mut missing);
-        expect(&h, "##history-change-name", &context, &mut missing);
-        click(&mut h, &mut app, "###history-rename-cancel", &context, &mut missing);
-        click(&mut h, &mut app, "###history-show-1", &context, &mut missing);
+        expect(&h, "win:pane-changes-did", &context, &mut missing);
+        expect(&h, "##changes-entry-name-field", &context, &mut missing);
+        app.changes_page.by = By::Agents;
         shot(&mut h, &mut app, &dir, "by-agents", size, &mut missing);
-        if h.scene.find("##history-c-0001").is_ok() {
-            missing.push(format!("{context}: the owner change is visible with by agents selected"));
+        expect(&h, "##changes-entry-c-0002", &context, &mut missing);
+        if h.scene.find("##changes-entry-c-0001").is_ok() {
+            missing.push(format!("{context}: the owner's change is listed with the agents'"));
         }
 
         // Open the older tag change from its own History pane.
@@ -158,33 +161,30 @@ fn the_package_history_tab_and_tag_links_at_two_windows() {
         let refusal = app.change_read(PACKAGE, "c-0002").ok().and_then(|c| {
             Some(format!("c-0002 (\"{}\") changed {} after c-0001: revert c-0002 first", c.name, c.rows.first()?.what()))
         });
-        click(&mut h, &mut app, "###history-revert", &context, &mut missing);
+        click(&mut h, &mut app, "##changes-entry-undo", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "refused", size, &mut missing);
-        if !refusal.as_ref().is_some_and(|why| h.controls.iter().any(|c| c.label == *why)) {
-            missing.push(format!("{context}: full revert refusal is missing"));
+        if !refusal.as_ref().is_some_and(|why| app.change_revert(PACKAGE, "c-0001").is_err_and(|e| e == *why)) {
+            missing.push(format!("{context}: undoing c-0001 did not say that c-0002 is in the way"));
         }
 
         open_history(&mut h, &mut app, PACKAGE, "c-0004");
         shot(&mut h, &mut app, &dir, "text-diff", size, &mut missing);
-        if !h.controls.iter().any(|c| c.label == "Saved rules/slayer.rules") {
-            missing.push(format!("{context}: the text change's detail is missing"));
-        }
+        expect(&h, "win:##changes-text", &context, &mut missing);
         open_history(&mut h, &mut app, PACKAGE, "c-0002");
-        click(&mut h, &mut app, "###history-revert", &context, &mut missing);
+        click(&mut h, &mut app, "##changes-entry-undo", &context, &mut missing);
         shot(&mut h, &mut app, &dir, "reverted", size, &mut missing);
         if !app.change_list(PACKAGE).is_ok_and(|list| list.last().is_some_and(|c| c.reverts.as_deref() == Some("c-0002"))) {
             missing.push(format!("{context}: the revert did not append its change"));
         }
-        if !h.controls.iter().any(|c| c.label.starts_with("Reverted \"")) {
-            missing.push(format!("{context}: the revert did not open its new detail"));
+        if !app.changes_entry().is_some_and(|e| e.change.reverts.as_deref() == Some("c-0002")) {
+            missing.push(format!("{context}: the change that undoes c-0002 did not open"));
         }
 
         open_history(&mut h, &mut app, "empty", "c-0001");
         shot(&mut h, &mut app, &dir, "empty", size, &mut missing);
-        if h.scene.find("###history-revert").is_ok() {
-            missing.push(format!("{context}: an empty package draws a Revert action"));
+        if h.scene.find("##changes-entry-undo").is_ok() {
+            missing.push(format!("{context}: an empty package has a change to undo"));
         }
-        crate::ui::changes_page::reset();
     }
     assert!(missing.is_empty(), "captures in {}; missing:\n{}", dir.display(), missing.join("\n"));
 }

@@ -309,9 +309,9 @@ impl App {
         self.show_home();
     }
 
-    /// After [`Self::load_session_snapshot`], with the Start Page turned off
+    /// After [`Self::load_session_snapshot`], with Home turned off
     /// ([`super::frame::Frame::start_hidden`]): carry on with the last
-    /// session at once. The Start Page shows all the same after a run that
+    /// session at once. Home shows all the same after a run that
     /// did not end, and when the session does not check out. Whether it was
     /// opened.
     pub fn open_last_session(&mut self) -> bool {
@@ -480,7 +480,7 @@ impl App {
         }
         let held = self.frame.held_session.as_mut().expect("checked above");
         held.continuing = false;
-        held.failed = Some("The last session did not reopen. The log says why; choose Continue to try again or pick something else.".to_owned());
+        held.failed = Some("The last session did not reopen. The log says why; press Carry on to try again, or open something else.".to_owned());
         self.show_home();
         true
     }
@@ -742,13 +742,13 @@ mod tests {
         app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Geometry);
         app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Environment);
         app.frame.drawer = Some(Drawer::Problems);
-        app.frame.library.set_width(330.0);
-        app.frame.library.open = false;
         app.frame.library.scope = crate::app::frame::LibraryScope::Everything;
         app.frame.dock.mirror_main();
         app.frame.dock.side_hidden = true;
         app.frame.dock.set_side_width(410.0);
         app.frame.panes.edit("tag").dock("links", crate::app::panes::Place::Right, crate::app::panes::Place::Below);
+        app.frame.panes.edit("tag").resize(crate::app::panes::Place::Left, Some(330.0));
+        app.frame.panes.edit("world").shut.insert(crate::app::panes::LIBRARY.to_owned());
         app.frame.panel.browser_on_right = true;
         app.frame.panel.locked = true;
         app.frame.widths.map_panel = Some(372.0);
@@ -946,7 +946,7 @@ mod tests {
         assert!(app.continue_check().is_none());
     }
 
-    /// The session a start with the Start Page turned off opens by itself.
+    /// The session a start with Home turned off opens by itself.
     #[test]
     fn with_the_start_page_off_the_last_session_opens_by_itself() {
         let data = tempfile::tempdir().unwrap();

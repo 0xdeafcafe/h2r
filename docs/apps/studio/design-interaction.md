@@ -235,8 +235,7 @@ Every other menu keeps click to open.
 ## Level cards
 
 The Games page shows levels as cards, and a poster stands wherever a level
-has no picture (`theme/welcome.rs`), never a lone glyph. The
-[Start Page](design/start.md) is drawn from the kit.
+has no picture (`theme/welcome.rs`), never a lone glyph. [Home](design/start.md) is drawn from the kit.
 
 | Part | Rule | Tokens |
 |---|---|---|

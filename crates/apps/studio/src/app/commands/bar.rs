@@ -1,9 +1,10 @@
 //! The command pane's rows. The socket and the window ask for the same
 //! ones and run the picked one through the same API.
 use std::cmp::Reverse;
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 
 use serde_json::{Value, json};
+use tags::repo::TagKey;
 
 use super::{
     Action, App, Palette, QuickTags, Selection, assets, catalogue, levels, other_assets,
@@ -293,11 +294,19 @@ fn priority(kind: &str) -> u8 {
     }
 }
 
+/// Where a row stands among rows of its kind: a tag by what it is
+/// ([`super::quick_open::standing`]), every other row the same.
+fn standing(row: &BarEntry) -> u8 {
+    let tag = row.id.strip_prefix("tag:").and_then(|rest| rest.split(':').nth(1));
+    tag.map_or(0, super::quick_open::standing)
+}
+
 fn rank(rows: &mut [(i32, BarEntry)]) {
     rows.sort_by(|(s, a), (t, b)| {
-        (Reverse(s), priority(a.kind), &a.label, &a.id).cmp(&(
+        (Reverse(s), priority(a.kind), standing(a), &a.label, &a.id).cmp(&(
             Reverse(t),
             priority(b.kind),
+            standing(b),
             &b.label,
             &b.id,
         ))
@@ -548,35 +557,55 @@ pub(crate) fn command_rows(
         }
     }
     if mode.includes("tag") {
-        let set = sources
-            .set
-            .get_or_insert_with(|| assets::read_set(&app.data_root()));
-        let tags = sources
-            .tags
-            .get_or_insert_with(|| QuickTags::read(&app.tags_root(), set));
-        let (_, matches) = tags.matches(app, &query, limit, Some(recents));
-        ranked.extend(matches.into_iter().map(|(score, id, mut entry)| {
-            if let Action::OpenAsset { map: Some(map), .. } = &entry.action {
-                entry.detail.push_str(" · ");
-                entry.detail.push_str(map);
-            }
-            (
-                score,
-                BarEntry::new(
-                    id,
-                    "tag",
-                    entry.label,
-                    entry.detail,
-                    BarTarget::Action(entry.action),
-                ),
-            )
-        }));
+        ranked.extend(tag_rows(app, &query, None, recents, limit, sources));
     }
     rank(&mut ranked);
     fields
         .into_iter()
         .chain(ranked.into_iter().take(limit).map(|(_, entry)| entry))
         .collect()
+}
+
+/// The pane's rows for `text` among `users` alone: the tags that use the
+/// one it was asked about.
+pub(crate) fn user_rows(
+    app: &App,
+    text: &str,
+    users: &BTreeSet<TagKey>,
+    recents: &[String],
+    limit: usize,
+    sources: &mut CommandSources,
+) -> Vec<BarEntry> {
+    let query = Query::parse(Mode::parse(text).1, false);
+    let mut ranked = tag_rows(app, &query, Some(users), recents, limit, sources);
+    rank(&mut ranked);
+    ranked.into_iter().map(|(_, entry)| entry).collect()
+}
+
+/// The tags `query` finds, of `only` when it is given.
+fn tag_rows(
+    app: &App,
+    query: &Query,
+    only: Option<&BTreeSet<TagKey>>,
+    recents: &[String],
+    limit: usize,
+    sources: &mut CommandSources,
+) -> Vec<(i32, BarEntry)> {
+    let set = sources
+        .set
+        .get_or_insert_with(|| assets::read_set(&app.data_root()));
+    let tags = sources
+        .tags
+        .get_or_insert_with(|| QuickTags::read(&app.tags_root(), set));
+    let (_, matches) = tags.matches(app, query, only, limit, Some(recents));
+    let row = |(score, id, mut entry): (i32, String, super::Entry)| {
+        if let Action::OpenAsset { map: Some(map), .. } = &entry.action {
+            entry.detail.push_str(" · ");
+            entry.detail.push_str(map);
+        }
+        (score, BarEntry::new(id, "tag", entry.label, entry.detail, BarTarget::Action(entry.action)))
+    };
+    matches.into_iter().map(row).collect()
 }
 
 #[cfg(test)]
@@ -697,6 +726,43 @@ mod tests {
         assert_eq!(filtered[0].label, "blaster");
         assert!(filtered[0].detail.contains("example"));
         assert!(list("#group:weap in:other", &[], 1, &mut sources).is_empty());
+
+        // Among the tags that use one, there are no others.
+        let weap = tags::defs::parse_fourcc("weap").unwrap();
+        let blaster = all.iter().find(|e| e.label == "blaster").unwrap();
+        let path = blaster.id.splitn(4, ':').nth(3).unwrap();
+        let users = BTreeSet::from([TagKey::new(weap, path)]);
+        let found = |text: &str, sources: &mut CommandSources| -> Vec<String> {
+            user_rows(&app, text, &users, &[], 100, sources).into_iter().map(|e| e.label).collect()
+        };
+        assert_eq!(found("", &mut sources), ["blaster"]);
+        assert_eq!(found("#blast", &mut sources), ["blaster"]);
+        assert!(found("nothing", &mut sources).is_empty());
+    }
+
+    /// Tags that the words find as well as each other come by what they
+    /// are: the vehicle before its model, its graph and its shaders.
+    #[test]
+    fn a_thing_comes_before_the_tags_it_is_made_of() {
+        let q = Query::parse("wart", false);
+        let tag = |group: &str, name: &str| {
+            let score = q.score(name, "", group, "").unwrap();
+            let id = format!("tag:some_level:{group}:objects\\{name}");
+            (score, BarEntry::new(id, "tag", name, "", BarTarget::Disabled))
+        };
+        let mut ranked = vec![
+            tag("bitm", "wart"),
+            tag("bitm", "wart_glass"),
+            tag("jmad", "warthog"),
+            tag("hlmt", "warthog"),
+            tag("scen", "warthog"),
+            tag("vehi", "warthog"),
+            tag("weap", "stalwart"),
+        ];
+        rank(&mut ranked);
+        let order: Vec<_> = ranked.iter().map(|(_, row)| row.id.split(':').nth(2).unwrap()).collect();
+        // The whole name is still first, and part of a name last.
+        assert_eq!(order, ["bitm", "vehi", "scen", "hlmt", "bitm", "jmad", "weap"]);
     }
 
     #[test]

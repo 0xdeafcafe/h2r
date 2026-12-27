@@ -1,26 +1,32 @@
-//! Wrap: what wears the picture beside it, to paint on. A stroke on the
-//! thing goes through its skin into the same layers; the skin's outline is
-//! over the picture, a face that is picked on either is lit on both, and
-//! under it is all that wears it (docs/apps/studio/design/picture.md,
-//! "Wrap").
+//! What wears the picture beside it, to paint on. A stroke on the thing goes
+//! through its skin into the same layers, and the brush's ring is on both
+//! sides at once. In Wrap the skin's outline is over the picture as well, a
+//! face that is picked on either is lit on both, and under the thing is all
+//! that wears the picture (docs/apps/studio/design/picture.md, "Both sides"
+//! and "Wrap").
 
 use std::sync::Arc;
 
 use bitmap_edit::unwrap::{Line, Look};
-use dear_imgui_rs::{Key, TextureId};
+use bitmap_edit::{MeshHit, Rect};
+use dear_imgui_rs::{Key, TextureId, Ui};
 
-use super::hand::{Hand, Hold};
-use super::sheet::{How, Sheet, begin_on};
+use super::chip::Chip;
+use super::hand::{Hand, Hold, Source};
+use super::sheet::{How, STILL, Sheet, begin_on, ink, level};
+use super::stripe::{Bands, Pointer, Way};
 use super::worn::Worn;
+use crate::app::App;
 use crate::app::art_reads::Got;
-use crate::app::bitmap_preview::{Marked, Met, Skin};
+use crate::app::bitmap_preview::{Marked, Met, Skin, Subject, User};
+use crate::app::model_view::Orbit;
 use crate::ui::kit::bar::{self, End};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::easel::Mark;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::stage::{Over, Stage};
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::tokens::{self as t, size};
+use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::unwrap::{self, Unwrapped, Ways};
 use crate::ui::screens::parts::texels;
 use crate::ui::shell::Cx;
@@ -31,6 +37,12 @@ const FAR: [f32; 2] = [0.05, 5.0];
 /// The least the thing has, and the most of the room the list takes.
 const LEAST: f32 = 80.0;
 const LIST: f32 = 0.4;
+/// How far apart, in points, a straight line finds the thing again, and how
+/// many times at most.
+const APART: f32 = 3.0;
+const MOST: f32 = 2048.0;
+/// How wide the ring of a tool that has no size is, in pixels.
+const DOT: f32 = 6.0;
 const HINT: &str = "Paint on it or on the picture. Drag beside it, or with Space held, to turn it, wheel to go nearer.";
 const PICKS: &str = "Press a face on the picture or on the model to see it on both. Again on the picture goes to the next one there.";
 
@@ -39,14 +51,61 @@ enum Doing {
     #[default]
     Nothing,
     Stroke,
+    /// A straight line, painted when it is let go. 0 to 1 from the top left.
+    Line { from: [f32; 2] },
+    /// A band of a stripe, which the page drags ([`Wrap::band`]).
+    Band,
     /// It is turned, or the press did all it had to.
     Other,
 }
 
+impl Doing {
+    fn paints(self) -> bool {
+        matches!(self, Doing::Stroke | Doing::Line { .. } | Doing::Band)
+    }
+}
+
+/// Where the copy brush reads.
+#[derive(Clone, Copy)]
+struct Copies {
+    /// The pixel that was picked, and where on the thing that is.
+    pixel: [f32; 2],
+    from: MeshHit,
+    /// Where the first stroke from it began.
+    was: Option<MeshHit>,
+}
+
+/// How the thing is looked at: from where, how large it is drawn, and the
+/// room it has in points.
+#[derive(Clone, Copy)]
+struct Eye {
+    orbit: Orbit,
+    size: [u32; 2],
+    room: [f32; 2],
+}
+
+impl Eye {
+    fn points(&self, at: [f32; 2]) -> [f32; 2] {
+        [0, 1].map(|i| at[i] * self.room[i])
+    }
+
+    /// The end of a line that is held level.
+    fn level(&self, from: [f32; 2], to: [f32; 2]) -> [f32; 2] {
+        let to = level(self.points(from), self.points(to));
+        [0, 1].map(|i| to[i] / self.room[i].max(1.0))
+    }
+}
+
 #[derive(Default)]
 pub(super) struct Wrap {
+    /// It stands beside Paint: none of its faces are shown or picked.
+    pub plain: bool,
     doing: Doing,
     over: bool,
+    /// The thing itself while the pointer is on it.
+    pub under: Option<u32>,
+    /// The ring the picture has while the pointer is on the thing.
+    ring: Option<[f32; 2]>,
     skin: Option<Arc<Skin>>,
     ways: Ways,
     worn: Worn,
@@ -58,8 +117,30 @@ pub(super) struct Wrap {
     /// The lines round the picked face and round the other two, as long as
     /// they stay the same.
     lines: [Option<Marked>; 3],
+    /// Where the last stroke on the thing ended.
+    last: Option<MeshHit>,
+    copies: Option<Copies>,
     /// A pixel of the picture to bring to its middle.
     pub go: Option<[f32; 2]>,
+    /// The pointer on the thing, while the stripe tool is in hand.
+    pub band: Option<(Pointer, Way)>,
+    /// What a chip has shown while the pointer is on it: the lines round the
+    /// pieces its faces are in.
+    outlined: Option<Outlined>,
+}
+
+/// Whose faces are outlined.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Of {
+    Stripe,
+    /// What is worn in more places than one.
+    Shared,
+}
+
+struct Outlined {
+    of: Of,
+    faces: Vec<u32>,
+    lines: Marked,
 }
 
 /// What goes over the picture.
@@ -70,10 +151,24 @@ pub(super) struct Lies {
     checker: Option<TextureId>,
     picked: Vec<Line>,
     lit: Vec<Line>,
+    /// Where the pointer on the thing is on the picture, and how wide the
+    /// brush is there.
+    ring: Option<([f32; 2], f32)>,
+    /// The pieces a chip shows.
+    outlined: Vec<Line>,
 }
 
 impl Lies {
     pub(super) fn marks(&self) -> Vec<Mark<'_>> {
+        let mut marks = self.laid();
+        if !self.outlined.is_empty() {
+            marks.push(Mark::Wires { lines: &self.outlined, ink: t::ACCENT });
+        }
+        marks.extend(self.ring.map(|(at, across)| Mark::Ring { at, across, whole: 1.0 }));
+        marks
+    }
+
+    fn laid(&self) -> Vec<Mark<'_>> {
         let Some(skin) = &self.skin else { return Vec::new() };
         let laid = Unwrapped {
             size: [skin.map.width(), skin.map.height()],
@@ -99,14 +194,24 @@ fn marked<'a>(held: &'a mut Option<Marked>, skin: &Skin, n: Option<u32>, piece: 
 }
 
 impl Wrap {
+    /// What is shown of its faces: nothing beside Paint.
+    fn ways(&self) -> Ways {
+        if self.plain { Ways { lines: false, ..Ways::default() } } else { self.ways }
+    }
+
     /// A press picks a face.
     pub(super) fn picks(&self) -> bool {
-        self.ways.picks && self.skin.is_some()
+        self.ways().picks && self.skin.is_some()
+    }
+
+    /// Its faces show `look`.
+    pub(super) fn shows(&mut self, look: Look) {
+        self.ways.look = look;
     }
 
     /// Why nothing can be painted here.
     pub(super) fn holds(&self) -> Option<&'static str> {
-        match self.ways.look {
+        match self.ways().look {
             Look::Own => None,
             Look::Checker => Some("The squares are in the way. Turn them off to paint"),
             Look::Stretch => Some("The colours of Stretch are in the way. Turn it off to paint"),
@@ -114,7 +219,7 @@ impl Wrap {
     }
 
     pub(super) fn hint(&self) -> &'static str {
-        if self.ways.picks { PICKS } else { HINT }
+        if self.ways().picks { PICKS } else { HINT }
     }
 
     /// Nothing is under way any more: another picture or view comes. How it
@@ -123,7 +228,7 @@ impl Wrap {
         if self.doing == Doing::Stroke {
             let _ = cx.app.picture_end();
         }
-        *self = Self { ways: self.ways, ..Self::default() };
+        *self = Self { ways: self.ways, plain: self.plain, ..Self::default() };
     }
 
     /// Picks the face at `pixel` of the picture: the next one there when one
@@ -133,37 +238,89 @@ impl Wrap {
     }
 
     /// What goes over the picture, once the thing is drawn.
-    pub(super) fn lies(&mut self, cx: &mut Cx<'_, '_>) -> Lies {
-        let Some(skin) = self.skin.clone() else { return Lies::default() };
+    pub(super) fn lies(&mut self, cx: &mut Cx<'_, '_>, hand: &Hand) -> Lies {
+        let ring = self.ring.map(|at| (at, wide(hand)));
+        let outlined = self.outlined.as_ref().map(|o| o.lines.on_picture.clone()).unwrap_or_default();
+        let Some(skin) = self.skin.clone().filter(|_| !self.plain) else { return Lies { ring, outlined, ..Lies::default() } };
         let checker = (self.ways.look == Look::Checker).then(|| {
             let squares = cx.app.bitmap_preview.checker([skin.map.width(), skin.map.height()]);
             cx.studio.map_list.picture(cx.gpu, "picture-squares", &squares)
         });
-        let paints = self.doing == Doing::Stroke;
+        let paints = self.doing.paints();
         let whole = self.ways.whole;
         let on = |m: Option<&Marked>| m.map(|m| m.on_picture.clone()).unwrap_or_default();
         let [picked, here, there] = &mut self.lines;
         let picked = on(marked(picked, &skin, self.picked, whole));
         let mut lit = on(marked(here, &skin, self.here.filter(|_| !paints), whole));
         lit.extend(on(marked(there, &skin, self.there.filter(|_| self.ways.picks), whole)));
-        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit }
+        Lies { ways: self.ways, skin: Some(skin), checker: checker.flatten(), picked, lit, ring, outlined }
     }
 
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, how: &How<'_>) {
+    /// Has every piece that `faces` are in outlined on both sides from the
+    /// next frame on, and with `None` what `of` had is not any more.
+    pub(super) fn outline(&mut self, of: Of, faces: Option<&[u32]>) {
+        let had = self.outlined.as_ref().filter(|o| o.of == of);
+        let Some((skin, faces)) = self.skin.as_ref().zip(faces) else {
+            if had.is_some() {
+                self.outlined = None;
+                crate::perf::keep_drawing(KEY);
+            }
+            return;
+        };
+        if had.is_none_or(|o| o.faces != faces) {
+            self.outlined = Some(Outlined { of, faces: faces.to_vec(), lines: skin.around(faces) });
+            crate::perf::keep_drawing(KEY);
+        }
+    }
+
+    /// The thing's faces on the picture, once they are laid out.
+    pub(super) fn skin(&self) -> Option<&Arc<Skin>> {
+        self.skin.as_ref()
+    }
+
+    /// Has the faces of what wears the picture while the thing itself is not
+    /// drawn.
+    pub(super) fn wears(&mut self, cx: &mut Cx<'_, '_>) {
+        match cx.app.bitmap_skin() {
+            None => crate::perf::keep_drawing(KEY),
+            Some(got) => self.wear(got.ok()),
+        }
+    }
+
+    /// The picture is in front alone, with the lines of the thing's faces
+    /// over it: the row of [`Wrap::draw`], and no thing.
+    pub(super) fn alone(&mut self, cx: &mut Cx<'_, '_>, width: f32, sheet: &Sheet) {
+        self.wears(cx);
+        self.there = self.lit_by(sheet);
+        self.tools(cx, width, sheet);
+    }
+
+    /// The face under the pointer on the picture.
+    fn lit_by(&self, sheet: &Sheet) -> Option<u32> {
+        let at = sheet.pointer().filter(|_| !sheet.busy())?;
+        self.skin.as_ref()?.next_at(at, None)
+    }
+
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
         let [x, y] = ui.cursor_screen_pos();
         let got = cx.app.bitmap_skin();
         let tag = cx.app.pixels.tag.clone().unwrap_or_default();
         let known = cx.app.bitmap_preview_users_known(&tag);
         let users = if known { cx.app.bitmap_users(&tag).unwrap_or_default() } else { Vec::new() };
-        self.tools(cx, room[0], sheet);
-        let list = Worn::height(&users).min((room[1] * LIST).floor());
+        let now = known.then(|| cx.app.bitmap_preview_subject(&users));
+        let list = if self.plain {
+            head(cx, room[0], now.as_ref(), &users);
+            0.0
+        } else {
+            self.tools(cx, room[0], sheet);
+            Worn::height(&users).min((room[1] * LIST).floor())
+        };
         let stage = [room[0], (room[1] - size::PANE_TOOLS - list).max(LEAST)];
         ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS]);
-        self.stage(cx, stage, got, hand, sheet, how);
-        if known {
+        self.stage(cx, stage, got, hand, sheet, bands, how);
+        if let Some(now) = now.filter(|_| !self.plain) {
             ui.set_cursor_screen_pos([x, y + size::PANE_TOOLS + stage[1]]);
-            let now = cx.app.bitmap_preview_subject(&users);
             if let Some(to) = self.worn.draw(cx, [room[0], list], &users, &now) {
                 cx.app.bitmap_preview.pick(&tag, to);
             }
@@ -189,6 +346,7 @@ impl Wrap {
                 }
             }
         });
+        cx.app.pixels.page.look = self.ways.look;
     }
 
     /// Brings what is picked near, or shows the whole thing again.
@@ -209,12 +367,14 @@ impl Wrap {
     }
 
     /// The thing the picture is on.
-    fn stage(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, how: &How<'_>) {
+    #[allow(clippy::too_many_arguments)]
+    fn stage(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], got: Option<Got<Arc<Skin>>>, hand: &mut Hand, sheet: &Sheet, bands: &Bands, how: &How<'_>) {
         let ui = cx.ui;
         let corner = ui.cursor_screen_pos();
         if self.doing != Doing::Nothing {
             crate::perf::keep_drawing(KEY);
         }
+        let ways = self.ways();
         // It is drawn small while it changes, and sharp once it rests.
         let size = if self.doing == Doing::Nothing { texels(ui, room) } else { room.map(|v| (v.round() as u32).clamp(8, 4096)) };
         let (mut words, mut picture) = (String::new(), None);
@@ -225,12 +385,12 @@ impl Wrap {
                 crate::perf::keep_drawing(KEY);
             }
             Some(got) => {
-                match cx.app.bitmap_preview_as(size, self.ways.look) {
+                match cx.app.bitmap_preview_as(size, ways.look) {
                     Ok(shown) => {
                         picture = cx.studio.map_list.picture(cx.gpu, KEY, &shown.picture);
                         words = match shown.notes.first() {
                             Some(why) => why.clone(),
-                            None if self.ways.look == Look::Stretch => "Red has wider pixels than usual here, blue has narrower ones".to_owned(),
+                            None if ways.look == Look::Stretch => "Red has wider pixels than usual here, blue has narrower ones".to_owned(),
                             None => String::new(),
                         };
                     }
@@ -251,45 +411,100 @@ impl Wrap {
         let skin = self.skin.clone();
         let met = skin.as_ref().filter(|_| self.over).and_then(|s| s.met(&orbit, size, at));
         self.here = met.map(|m| m.hit.face);
-        self.there = skin.as_ref().zip(sheet.pointer().filter(|_| !sheet.busy())).and_then(|(s, p)| s.next_at(p, None));
-        let turns = self.ways.picks || (ui.is_key_down(Key::Space) && !ui.io().want_text_input());
-        let ring = match (&skin, &met) {
-            (Some(skin), Some(met)) if !turns && how.off.is_none() && hand.hold.strokes() => skin.ring(&orbit, size, met, hand.size / skin.map.pixels_per_unit().max(1e-6)),
+        self.there = self.lit_by(sheet);
+        let turns = ways.picks || (ui.is_key_down(Key::Space) && !ui.io().want_text_input());
+        // The place under the pointer has its ring on both sides, whichever
+        // of them that is on.
+        let works = !turns && how.off.is_none();
+        self.ring = met.filter(|_| works).map(|m| m.pixel);
+        let there = skin.as_ref().zip(sheet.pointer()).filter(|_| works).and_then(|(s, p)| s.place(&s.map.hit_at(p)?));
+        let ring = match (&skin, met.filter(|_| works && hand.hold.strokes()).or(there)) {
+            (Some(skin), Some(on)) => skin.ring(&orbit, size, &on, wide(hand) / skin.map.pixels_per_unit().max(1e-6)),
+            _ => Vec::new(),
+        };
+        // And everywhere else that wears the same dot.
+        let dot = met.map(|m| m.pixel).or(sheet.pointer()).filter(|_| works);
+        let places = skin.as_ref().zip(dot).map(|(s, dot)| s.worn_at(dot)).unwrap_or_default();
+        let eye = Eye { orbit, size, room };
+        let shift = ui.io().key_shift();
+        let reads = match &skin {
+            Some(skin) if hand.hold == Hold::Copy && how.off.is_none() => self.read_ring(cx.app, hand, skin, &eye, met.as_ref()),
             _ => Vec::new(),
         };
         let mut over = skin.as_ref().map(|s| self.round(s, &orbit, size)).unwrap_or_default();
+        over.extend(bands.on_thing(&orbit, size, room));
+        if let (Some(skin), Some(o)) = (&skin, &self.outlined) {
+            over.extend(skin.seen(&o.lines, &orbit, size).into_iter().map(|[from, to]| Over::Line { from, to, ink: t::ACCENT }));
+        }
+        if let Some(skin) = &skin {
+            let own = met.or(there).map(|m| m.at);
+            let wide = wide(hand) / skin.map.pixels_per_unit().max(1e-6);
+            for place in places.iter().filter(|p| own.is_none_or(|own| apart(own, p.at) > 1.0 / skin.map.pixels_per_unit().max(1e-6))) {
+                let ring = skin.ring(&orbit, size, place, wide);
+                over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::LINK }));
+            }
+        }
         over.extend(ring.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::TEXT }));
+        over.extend(reads.windows(2).map(|p| Over::Line { from: p[0], to: p[1], ink: t::ACCENT }));
+        if let Doing::Line { from } = self.doing {
+            let to = if shift && hand.hold == Hold::Line { eye.level(from, at) } else { at };
+            over.push(Over::Line { from, to, ink: ink(hand.colour()) });
+        }
         let tip = Tip::new("What wears it", "The brush paints on it, through to the picture. Drag beside it, or with Space held, to turn it");
         let hit = Stage { id: KEY, tip, picture, icon: Icon::Picture, words: &words, busy: waits }.show_with(ui, room, &over);
+        if let Some(skin) = &skin {
+            let up = if words.is_empty() { 0.0 } else { size::TOOL + space::ICON };
+            self.shared(ui, skin, &places, [corner[0], corner[1] + room[1] - up], room[0]);
+        }
         self.over = hit.touch.hovered || hit.touch.held;
+        self.under = self.over.then_some(hit.touch.id);
 
-        if let (true, Some(at), Some(skin)) = (self.ways.picks, hit.at, &skin) {
+        if let (true, Some(at), Some(skin)) = (ways.picks, hit.at, &skin) {
             self.picked = skin.met(&orbit, size, at).map(|m| m.hit.face);
         }
         if hit.touch.pressed {
             self.doing = Doing::Other;
             if let (Some(skin), Some(met), false) = (&skin, &met, turns) {
-                match press(cx, hand, sheet, how, skin, met) {
+                match self.press(cx, hand, sheet, how, skin, met, at) {
                     Ok(doing) => self.doing = doing,
                     Err(why) => cx.app.info(why),
                 }
             }
-        } else if self.doing == Doing::Stroke && hit.touch.held {
-            if let (Some(skin), Some(met)) = (&skin, &met)
-                && let Err(why) = cx.app.picture_go(|d| d.stroke_on(&skin.map, &met.hit))
-            {
+        } else if self.doing.paints() && ui.is_key_pressed(Key::Escape) {
+            if self.doing == Doing::Stroke {
                 cx.app.picture_cancel();
-                self.doing = Doing::Other;
+            }
+            self.doing = Doing::Other;
+        } else if self.doing == Doing::Stroke && hit.touch.held {
+            if let (Some(skin), Some(met)) = (&skin, &met) {
+                if let Err(why) = cx.app.picture_go(|d| d.stroke_on(&skin.map, &met.hit)) {
+                    cx.app.picture_cancel();
+                    self.doing = Doing::Other;
+                    cx.app.info(why);
+                } else {
+                    self.last = Some(met.hit);
+                }
+            }
+        } else if !hit.touch.held {
+            let done = match (std::mem::take(&mut self.doing), &skin) {
+                (Doing::Stroke, _) => cx.app.picture_end().map(|_| ()),
+                (Doing::Line { from }, Some(skin)) => {
+                    let to = if shift && hand.hold == Hold::Line { eye.level(from, at) } else { at };
+                    self.straight(cx.app, hand, how, skin, &eye, [from, to])
+                }
+                _ => Ok(()),
+            };
+            if let Err(why) = done {
                 cx.app.info(why);
             }
-        } else if !hit.touch.held
-            && std::mem::take(&mut self.doing) == Doing::Stroke
-            && let Err(why) = cx.app.picture_end()
-        {
-            cx.app.info(why);
         }
+        self.band = (hand.hold == Hold::Stripe).then(|| {
+            let on = self.doing == Doing::Band;
+            let pointer = Pointer { at: eye.points(at), met, point: 1.0, down: on && hit.touch.pressed, held: on && hit.touch.held };
+            (pointer, Way::Thing { orbit, size, room })
+        });
         let orbit = &mut cx.app.bitmap_preview.orbit;
-        if self.doing != Doing::Stroke {
+        if !self.doing.paints() {
             orbit.yaw -= hit.turn[0];
             orbit.pitch = (orbit.pitch + hit.turn[1]).clamp(-1.5, 1.5);
         }
@@ -297,6 +512,17 @@ impl Wrap {
         if hit.picked {
             *orbit = Default::default();
         }
+    }
+
+    /// At its foot, where else what is painted goes: of the dot the pointer
+    /// is on, which is at `places`, or else of the whole picture.
+    fn shared(&mut self, ui: &Ui, skin: &Skin, places: &[Met], corner: [f32; 2], wide: f32) {
+        let Some(shared) = skin.shared() else { return };
+        let (words, more) = if places.is_empty() { shared.words() } else { (skin.worn_words(places), "") };
+        let does = "Places of it that lie on the same part of the picture take the same paint. Outlines every piece that has another like it";
+        let on = Chip { id: "picture-shared", words: &words, more, does }.show(ui, corner, wide);
+        let some = on && !shared.faces.is_empty();
+        self.outline(Of::Shared, some.then_some(&shared.faces));
     }
 
     /// Another thing wears it, or the same one laid out again: its faces
@@ -309,14 +535,18 @@ impl Wrap {
         };
         if !same {
             (self.picked, self.here, self.there, self.lines) = (None, None, None, Default::default());
+            (self.last, self.copies, self.outlined) = (None, None, None);
             self.skin = skin;
         }
     }
 
     /// The lines round what is picked and round what the pointer is on over
     /// the picture, on the thing.
-    fn round(&mut self, skin: &Skin, orbit: &crate::app::model_view::Orbit, size: [u32; 2]) -> Vec<Over> {
-        let (whole, paints) = (self.ways.whole, self.doing == Doing::Stroke);
+    fn round(&mut self, skin: &Skin, orbit: &Orbit, size: [u32; 2]) -> Vec<Over> {
+        if self.plain {
+            return Vec::new();
+        }
+        let (whole, paints) = (self.ways.whole, self.doing.paints());
         let [picked, here, there] = &mut self.lines;
         let all = [
             (marked(picked, skin, self.picked, whole), t::ACCENT),
@@ -326,33 +556,166 @@ impl Wrap {
         let each = all.into_iter().filter_map(|(m, ink)| Some((skin.seen(m?, orbit, size), ink)));
         each.flat_map(|(lines, ink)| lines.into_iter().map(move |[from, to]| Over::Line { from, to, ink })).collect()
     }
-}
 
-/// What the tool in hand does where it went down.
-fn press(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &Sheet, how: &How<'_>, skin: &Skin, met: &Met) -> Result<Doing, String> {
-    let alt = cx.ui.io().key_alt();
-    if hand.hold == Hold::Pick || (alt && (hand.hold.strokes() || hand.hold == Hold::Fill)) {
-        sheet.take(cx.app, hand, how, met.pixel);
-        return Ok(Doing::Other);
-    }
-    if !hand.hold.strokes() && hand.hold != Hold::Fill {
-        // The other tools are for the picture beside it: here they turn it.
-        return Ok(Doing::Other);
-    }
-    if let Some(why) = how.off {
-        return Err(why.to_owned());
-    }
-    match hand.hold {
-        Hold::Fill => sheet.fill(cx.app, hand, how, met.pixel).map(|()| Doing::Other),
-        Hold::Copy => Err("The copy brush works on the picture itself".to_owned()),
-        Hold::Line => Err("A straight line goes on the picture itself".to_owned()),
-        _ => {
-            begin_on(cx.app, hand, how, &skin.map)?;
-            if let Err(why) = cx.app.picture_go(|d| d.stroke_on(&skin.map, &met.hit)) {
-                cx.app.picture_cancel();
-                return Err(why);
+    // ------------------------------------------------------------- the tools
+
+    /// What the tool in hand does where it went down, `at` on the stage.
+    fn press(&mut self, cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &Sheet, how: &How<'_>, skin: &Skin, met: &Met, at: [f32; 2]) -> Result<Doing, String> {
+        let (shift, alt) = (cx.ui.io().key_shift(), cx.ui.io().key_alt());
+        if hand.hold == Hold::Copy && alt {
+            let tag = cx.app.pixels.tag.clone().unwrap_or_default();
+            hand.from = Some(Source { tag, image: cx.app.pixels.at, at: met.pixel, off: None });
+            self.copies = Some(Copies { pixel: met.pixel, from: met.hit, was: None });
+            return Ok(Doing::Other);
+        }
+        if hand.hold == Hold::Pick || (alt && (hand.hold.strokes() || hand.hold == Hold::Fill)) {
+            sheet.take(cx.app, hand, how, met.pixel);
+            return Ok(Doing::Other);
+        }
+        if hand.hold == Hold::Stripe {
+            return how.off.map_or(Ok(Doing::Band), |why| Err(why.to_owned()));
+        }
+        if !hand.hold.strokes() && hand.hold != Hold::Fill {
+            // The other tools are for the picture beside it: here they turn it.
+            return Ok(Doing::Other);
+        }
+        if let Some(why) = how.off {
+            return Err(why.to_owned());
+        }
+        match hand.hold {
+            Hold::Fill => sheet.fill(cx.app, hand, how, met.pixel).map(|()| Doing::Other),
+            hold if hold == Hold::Line || shift => {
+                if hold == Hold::Copy {
+                    self.source(cx.app, hand, skin)?;
+                }
+                Ok(Doing::Line { from: at })
             }
-            Ok(Doing::Stroke)
+            _ => {
+                self.begin(cx.app, hand, how, skin, &met.hit)?;
+                Ok(Doing::Stroke)
+            }
         }
     }
+
+    /// Starts a stroke of the tool in hand at `on`.
+    fn begin(&mut self, app: &mut App, hand: &Hand, how: &How<'_>, skin: &Skin, on: &MeshHit) -> Result<(), String> {
+        let from = if hand.hold == Hold::Copy {
+            let copies = self.source(app, hand, skin)?;
+            let was = *copies.was.get_or_insert(*on);
+            let from = skin.map.beside(&was, &copies.from, on);
+            Some(from.ok_or("What it copies does not go on that far. Option and a press says where to copy from")?)
+        } else {
+            None
+        };
+        begin_on(app, hand, how, &skin.map, from)?;
+        if let Err(why) = app.picture_go(|d| d.stroke_on(&skin.map, on)) {
+            app.picture_cancel();
+            return Err(why);
+        }
+        self.last = Some(*on);
+        Ok(())
+    }
+
+    /// Where the copy brush reads, found on this thing when it was picked on
+    /// the picture.
+    fn source(&mut self, app: &App, hand: &Hand, skin: &Skin) -> Result<&mut Copies, String> {
+        let here = (app.pixels.tag.as_deref(), app.pixels.at);
+        let picked = hand.from.as_ref().filter(|s| (Some(s.tag.as_str()), s.image) == here);
+        let pixel = picked.ok_or("Option and a press says where to copy from")?.at;
+        if self.copies.is_none_or(|c| c.pixel != pixel) {
+            self.copies = None;
+            let from = skin.map.hit_at(pixel);
+            let from = from.ok_or("No face here shows the place it copies from. Option and a press picks another")?;
+            return Ok(self.copies.insert(Copies { pixel, from, was: None }));
+        }
+        self.copies.as_mut().ok_or_else(|| "Option and a press says where to copy from".to_owned())
+    }
+
+    /// The ring round where the copy brush reads for the pointer on `met`.
+    fn read_ring(&mut self, app: &App, hand: &Hand, skin: &Skin, eye: &Eye, met: Option<&Met>) -> Vec<[f32; 2]> {
+        let Ok(copies) = self.source(app, hand, skin) else { return Vec::new() };
+        let at = match (&copies.was, met) {
+            (Some(was), Some(met)) => skin.map.beside(was, &copies.from, &met.hit),
+            _ => Some(copies.from),
+        };
+        let place = at.and_then(|hit| skin.place(&hit));
+        place.map(|p| skin.ring(&eye.orbit, eye.size, &p, across(hand, skin))).unwrap_or_default()
+    }
+
+    /// Paints straight between two places of the stage, on what is seen
+    /// there; what lies between two parts of the thing is left out. A press
+    /// alone goes on from where the last stroke ended.
+    fn straight(&mut self, app: &mut App, hand: &Hand, how: &How<'_>, skin: &Skin, eye: &Eye, [from, to]: [[f32; 2]; 2]) -> Result<(), String> {
+        let (a, b) = (eye.points(from), eye.points(to));
+        let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+        let mut hits: Vec<Option<MeshHit>> = Vec::new();
+        if long < STILL && hand.hold != Hold::Line {
+            hits.extend(self.last.map(Some));
+            hits.push(skin.met(&eye.orbit, eye.size, from).map(|m| m.hit));
+        } else {
+            let steps = (long / APART).ceil().clamp(1.0, MOST) as u32;
+            let at = |n: u32| [0, 1].map(|i| from[i] + (to[i] - from[i]) * n as f32 / steps as f32);
+            let points: Vec<_> = (0..=steps).map(at).collect();
+            let mets = skin.met_along(&eye.orbit, eye.size, &points);
+            hits.extend(mets.into_iter().map(|m| m.map(|m| m.hit)));
+        }
+        let mut on = hits.into_iter().skip_while(Option::is_none);
+        let Some(first) = on.next().flatten() else { return Ok(()) };
+        self.begin(app, hand, how, skin, &first)?;
+        let mut last = first;
+        let went = app.picture_go(|d| {
+            let mut all = Rect::default();
+            for hit in on {
+                match hit {
+                    Some(hit) => {
+                        all = all.union(d.stroke_on(&skin.map, &hit)?);
+                        last = hit;
+                    }
+                    None => d.stroke_lift(),
+                }
+            }
+            Ok(all)
+        });
+        if let Err(why) = went {
+            app.picture_cancel();
+            return Err(why);
+        }
+        self.last = Some(last);
+        app.picture_end().map(|_| ())
+    }
+}
+
+/// The row over the thing beside Paint: what it is.
+fn head(cx: &Cx<'_, '_>, width: f32, now: Option<&Subject>, users: &[User]) {
+    let ui = cx.ui;
+    let user = match now {
+        Some(Subject::User(key)) => users.iter().find(|u| u.key() == *key),
+        _ => None,
+    };
+    let words = match (now, user) {
+        (None, _) => "What wears it",
+        (_, Some(user)) if user.surface.is_some() => "The surface wearing it",
+        (_, Some(_)) => "The model wearing it",
+        _ => "Shown on a shape",
+    };
+    bar::pane_tools(ui, width, 0.0, |end| {
+        if end == End::Left {
+            bar::word(ui, words);
+            bar::said(ui, user.map_or("", User::label));
+        }
+    });
+}
+
+fn apart(a: [f32; 3], b: [f32; 3]) -> f32 {
+    (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt()
+}
+
+/// How wide the ring of the tool in hand is, in pixels of the picture.
+fn wide(hand: &Hand) -> f32 {
+    if hand.hold.strokes() { hand.size } else { DOT }
+}
+
+/// How wide the brush is on the thing.
+fn across(hand: &Hand, skin: &Skin) -> f32 {
+    hand.size / skin.map.pixels_per_unit().max(1e-6)
 }

@@ -30,7 +30,7 @@ const MODEL: MethodDef = def(
 
 const BITMAP: MethodDef = def(
     m::IMPORT_BITMAP,
-    "Import a PNG into a package as a `bitmap` item that writes the new `bitm` `tag`: the file is copied into the package under bitmaps/ and the build decodes it (any bit depth or colour type, to RGBA8) and writes one linear ARGB8888 image with no mips, sized for interface and HUD art. Answers what the build will write. A new tag is a Shape change: a game takes it by a build and a load. Refused for a package that is built in, a tag the package adds already, or a file that is not a PNG",
+    "Import a PNG into a package as a `bitmap` item that writes the new `bitm` `tag`: the file is copied into the package under bitmaps/ and the build decodes it (any bit depth or colour type, to RGBA8) and writes one image: interface art (a path in `ui`, or of the HUD or a font) as linear ARGB8888 with no mips, any other picture with sides that are powers of two as DXT with its mips. `pixels.keep` says otherwise. Answers what the build will write. A new tag is a Shape change: a game takes it by a build and a load. Refused for a package that is built in, a tag the package adds already, or a file that is not a PNG",
     r#"{"file":"string (a PNG path)","package":"string (a local package's id)","tag":"string (the bitm path, e.g. ui\\pogo\\icon)"}"#,
     r#"{"package":"string","tag":"string (tag:bitm:<path>)","source":"string","item":"integer","dir":"string","width":"integer","height":"integer","format":"string","mips":"integer","bytes":"integer","class":"string (shape)"}"#,
     r#"{"file":"$OUT/pic.png","package":"mine","tag":"ui\\pic"}"#,

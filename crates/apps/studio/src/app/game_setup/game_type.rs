@@ -7,16 +7,25 @@
 //! the edit target. Map setup saves on its own, to the open map's map
 //! variant.
 //!
+//! The browser's page has the script and where it is saved: the presets are
+//! text there, and nothing sets a map up (`app/browser/game_type.rs`).
+//!
 //! No toolkit here: `ui::screens::game_type` draws it and
 //! `game_type.*` (`api::game_setup`) reads, switches and saves it.
 
+#[cfg(feature = "native")]
 use std::path::Path;
 
+#[cfg(feature = "native")]
 use serde_json::{Value, json};
 use variants::GameType;
 
-use super::{MapMode, Saved};
-use crate::app::rules_edit::{self, Replacement};
+use super::MapMode;
+#[cfg(feature = "native")]
+use super::Saved;
+#[cfg(feature = "native")]
+use crate::app::rules_edit::Replacement;
+use crate::app::rules_edit;
 use crate::app::{App, Doc};
 
 /// The page's address kind (`game-type:<key>`), for the frame that hosts
@@ -151,6 +160,68 @@ impl App {
         }
     }
 
+    /// The script's answer reached a held request ([`Held`]): a
+    /// replacement that went through opens it on its lens; Cancel, or a
+    /// replacement that failed, puts back the page and lens it came from.
+    pub(crate) fn game_type_settle(&mut self, opened: bool) -> Result<(), String> {
+        let Some(held) = self.game_setup.game_type.held.take() else { return Ok(()) };
+        if !opened {
+            self.game_setup.game_type.lens = held.back_lens;
+            return self.open_page(&held.back);
+        }
+        #[cfg(feature = "native")]
+        {
+            self.game_setup.presets.selected = None;
+        }
+        self.game_setup.game_type.lens = held.lens;
+        self.open_doc(Doc::Rules);
+        Ok(())
+    }
+
+    /// Where the script's Save writes (`App::save_rules_item`): the opened
+    /// file when it is in the save package (the edit target, else Unsorted,
+    /// `App::save_package`), else a new `rules/<name>` there (a copy when it
+    /// was read from elsewhere). Worked out again only when the target, the
+    /// file or the title changes: it reads the packages.
+    pub fn rules_save_place(&mut self) -> RulesPlace {
+        let package = self.patch_package(None);
+        let key = format!("{package}|{:?}|{}", self.rules.path, self.rules.save_name());
+        if let Some((k, place)) = &self.game_setup.game_type.save_place
+            && *k == key
+        {
+            return place.clone();
+        }
+        let dir = crate::app::package_doc::local_dir(&self.data_root(), &package).ok();
+        let place = match (&self.rules.path, dir) {
+            (Some(path), Some(dir)) if path.starts_with(&dir) => {
+                let file = path.strip_prefix(&dir).unwrap_or(path.as_path()).display().to_string();
+                RulesPlace { package, file, copy: false }
+            }
+            (opened, _) => {
+                let name = rules_edit::script_file_name(&self.rules.save_name());
+                let name = if name.contains("..") || name.contains(':') {
+                    format!("{}.rules", crate::app::slug::slug_of(&self.rules.save_name()))
+                } else {
+                    name
+                };
+                RulesPlace { package, file: format!("rules/{name}"), copy: opened.is_some() }
+            }
+        };
+        self.game_setup.game_type.save_place = Some((key, place.clone()));
+        place
+    }
+
+    /// Show `lens` of the page.
+    pub fn game_type_lens(&mut self, lens: Lens) {
+        self.game_setup.game_type.lens = lens;
+        self.open_doc(Doc::Rules);
+    }
+}
+
+/// Another game type in the page's place, what each lens saves, and the page
+/// for the socket.
+#[cfg(feature = "native")]
+impl App {
     /// Open the game type `key` (a starter's label, or a script item's
     /// asset id with its `file`) on `lens`. A different script replaces
     /// the open one through the editor's one dirty check: with unsaved
@@ -190,60 +261,6 @@ impl App {
         Ok(true)
     }
 
-    /// The script's answer reached a held request ([`Held`]): a
-    /// replacement that went through opens it on its lens; Cancel, or a
-    /// replacement that failed, puts back the page and lens it came from.
-    pub(crate) fn game_type_settle(&mut self, opened: bool) -> Result<(), String> {
-        let Some(held) = self.game_setup.game_type.held.take() else { return Ok(()) };
-        if !opened {
-            self.game_setup.game_type.lens = held.back_lens;
-            return self.open_page(&held.back);
-        }
-        self.game_setup.presets.selected = None;
-        self.game_setup.game_type.lens = held.lens;
-        self.open_doc(Doc::Rules);
-        Ok(())
-    }
-
-    /// Where the script's Save writes (`App::save_rules_item`): the opened
-    /// file when it is in the save package (the edit target, else Unsorted,
-    /// `App::save_package`), else a new `rules/<name>` there (a copy when it
-    /// was read from elsewhere). Worked out again only when the target, the
-    /// file or the title changes: it reads the packages.
-    pub fn rules_save_place(&mut self) -> RulesPlace {
-        let package = self.patch_package(None);
-        let key = format!("{package}|{:?}|{}", self.rules.path, self.rules.save_name());
-        if let Some((k, place)) = &self.game_setup.game_type.save_place
-            && *k == key
-        {
-            return place.clone();
-        }
-        let dir = crate::app::sound_import::package_dir(&self.data_root(), &package).ok();
-        let place = match (&self.rules.path, dir) {
-            (Some(path), Some(dir)) if path.starts_with(&dir) => {
-                let file = path.strip_prefix(&dir).unwrap_or(path.as_path()).display().to_string();
-                RulesPlace { package, file, copy: false }
-            }
-            (opened, _) => {
-                let name = rules_edit::script_file_name(&self.rules.save_name());
-                let name = if name.contains("..") || name.contains(':') {
-                    format!("{}.rules", crate::app::edit_target::slug_of(&self.rules.save_name()))
-                } else {
-                    name
-                };
-                RulesPlace { package, file: format!("rules/{name}"), copy: opened.is_some() }
-            }
-        };
-        self.game_setup.game_type.save_place = Some((key, place.clone()));
-        place
-    }
-
-    /// Show `lens` of the page.
-    pub fn game_type_lens(&mut self, lens: Lens) {
-        self.game_setup.game_type.lens = lens;
-        self.open_doc(Doc::Rules);
-    }
-
     /// Why `lens` cannot save now; `None` when it can. Nothing to save is
     /// not a refusal: Save writes what is open.
     pub fn game_type_save_refusal(&mut self, lens: Lens) -> Option<String> {
@@ -257,12 +274,10 @@ impl App {
     }
 
     /// The lens has unsaved edits. Rules and Presets are one file: both
-    /// show its unsaved mark, and Presets a number typed and not yet
-    /// committed too.
+    /// show its unsaved mark.
     pub fn game_type_dirty(&self, lens: Lens) -> bool {
         match lens {
-            Lens::Rules => self.rules.dirty(),
-            Lens::Presets => self.rules.dirty() || !self.game_setup.presets.drafts.is_empty(),
+            Lens::Rules | Lens::Presets => self.rules.dirty(),
             Lens::MapSetup => match self.game_type_info().map_mode {
                 Some(MapMode::Firefight) => self.firefight_dirty(),
                 Some(MapMode::Siege) => self.game_setup.siege.dirty(),
@@ -273,15 +288,14 @@ impl App {
 
     /// Save one lens, to its own place (`SetupAction::SaveLens`,
     /// `game_type.save`). Answers what was written. Rules and Presets save
-    /// the file, rules and presets together, the numbers being typed
-    /// committed first; Map setup saves the map variant alone.
+    /// the file, rules and presets together; Map setup saves the map
+    /// variant alone.
     pub fn game_type_save(&mut self, lens: Lens) -> Result<String, String> {
         if let Some(why) = self.game_type_save_refusal(lens) {
             return Err(why);
         }
         match lens {
             Lens::Rules | Lens::Presets => {
-                self.presets_flush()?;
                 let target = self.save_package(None)?;
                 let path = self.save_rules_item(&target).map_err(|e| e.to_string())?;
                 Ok(format!("saved {}", path.display()))

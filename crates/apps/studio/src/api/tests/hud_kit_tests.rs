@@ -159,6 +159,15 @@ fn an_edit_changes_the_headless_draft_picture() {
     );
     let after = render(&mut api, &mut app, "after");
     assert!(!before.is_empty() && before != after, "the Draft did not change with the edit");
+    let out = t.path("out/shapes.png");
+    let r = call(&mut api, &mut app, m::HUD_KIT_RENDER, json!({"hud": "kit-example", "shapes": true, "centred": true, "out": out.display().to_string()}));
+    let cells = r["cells"].as_array().unwrap();
+    assert_eq!(cells.len(), 9, "{r}");
+    let last = cells.iter().find(|c| c["window"] == "21:9" && c["mode"] == "full").unwrap();
+    assert_eq!(last["size"], json!([1120, 480]));
+    let from = |v: &Value, i: usize| v[i].as_i64().unwrap();
+    assert_eq!(from(&last["frame"], 0) - from(&last["at"], 0), 288, "centred: the 4:3 box is in the middle");
+    assert_eq!(r["mode"], "full");
     // The picture is never written into the checkout.
     let inside = Path::new(env!("CARGO_MANIFEST_DIR")).join("kit.png");
     assert_eq!(
@@ -276,4 +285,54 @@ fn combined_superbounce_preview_uses_registered_moments_without_a_file() {
         code_of(api.call(&mut app, m::HUD_KIT_RENDER, json!({"hud": "superbounce-all", "mode": "half"}))),
         code::INVALID_PARAMS
     );
+}
+
+#[test]
+fn elements_are_copied_moved_and_deleted_as_steps_of_undo() {
+    let t = Temp::new("hud-kit-list");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let checkout = kit_example(&mut api, &mut app, &t);
+    let file = checkout.join("content/ui/huds/kit-example.hud.yaml");
+    let first = std::fs::read_to_string(&file).unwrap();
+    let meter = "kit.example.meter";
+
+    // Words copy nothing of the game's, and go where they are put.
+    let new = json!({"hud": "kit-example", "id": "kit.example.words", "kind": "text", "at": 0});
+    assert_eq!(call(&mut api, &mut app, m::HUD_KIT_NEW, new)["differs"], json!([]));
+    let made = call(&mut api, &mut app, m::HUD_KIT_COPY, json!({"hud": "kit-example", "elements": [meter]}));
+    assert_eq!(made["elements"], json!(["kit.example.meter-2"]));
+    let moved = call(&mut api, &mut app, m::HUD_KIT_MOVE, json!({"hud": "kit-example", "elements": ["kit.example.words"], "at": 3}));
+    assert_eq!(moved["elements"], json!([meter, "kit.example.meter-2", "kit.example.words"]));
+    let left = call(&mut api, &mut app, m::HUD_KIT_DELETE, json!({"hud": "kit-example", "elements": [meter]}));
+    assert_eq!(left["elements"], json!(["kit.example.meter-2", "kit.example.words"]));
+
+    for (method, params) in [
+        (m::HUD_KIT_DELETE, json!({"hud": "kit-example", "elements": [meter]})),
+        (m::HUD_KIT_COPY, json!({"hud": "kit-example", "elements": ["no"]})),
+        (m::HUD_KIT_MOVE, json!({"hud": "kit-example", "elements": ["no"], "at": 0})),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, method, params)), code::REFUSED, "{method}");
+    }
+    let none = json!({"hud": "kit-example", "elements": []});
+    assert_eq!(code_of(api.call(&mut app, m::HUD_KIT_DELETE, none)), code::INVALID_PARAMS);
+
+    for _ in 0..4 {
+        app.package_step("kit-example", true).unwrap();
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), first, "four calls, four steps");
+}
+
+#[test]
+fn an_element_is_copied_into_another_hud() {
+    let t = Temp::new("hud-kit-other");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    kit_example(&mut api, &mut app, &t);
+    let new = json!({"hud": "kit-second", "id": "second.words", "kind": "banner", "package": "ui"});
+    assert_eq!(call(&mut api, &mut app, m::HUD_KIT_NEW, new)["created"], true);
+    let copy = json!({"hud": "kit-example", "elements": ["kit.example.meter"], "to": "kit-second"});
+    assert_eq!(call(&mut api, &mut app, m::HUD_KIT_COPY, copy)["elements"], json!(["kit.example.meter"]));
+    let read = call(&mut api, &mut app, m::HUD_KIT_READ, json!({"hud": "kit-second"}));
+    assert_eq!(read["elements"].as_array().unwrap().len(), 2, "{read}");
 }

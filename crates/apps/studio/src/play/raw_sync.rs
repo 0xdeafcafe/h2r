@@ -47,10 +47,23 @@ use map::TagId;
 use super::tag_sync::{self, Effect};
 use super::*;
 
-/// Raw bytes in one `edit.batch`: well under the game's 1 MiB request
-/// line (`MAX_LINE`) once base64 doubles them with `was`. A larger plan
-/// goes as several batches, the tag writes and evictions with the last.
+/// Raw bytes in one `edit.batch`. A larger plan goes as several batches,
+/// the tag writes and evictions with the last.
 pub(crate) const BATCH_RAW_BYTES: usize = 256 << 10;
+/// The most one batch takes of the game's request line
+/// (`agent_proto::MAX_REQUEST_LINE`): what is left is for the call round it.
+/// Many short runs pass it long before [`BATCH_RAW_BYTES`].
+const BATCH_LINE: usize = agent_proto::MAX_REQUEST_LINE / 8 * 7;
+/// What a raw entry takes of the line beside its owner and its bytes: its
+/// keys, its offset and the hash of a long `was`.
+const ENTRY_LINE: usize = 96;
+/// What a tag write takes beside its two values.
+const WRITE_LINE: usize = 48;
+/// Two runs of pixels with at most this many bytes the same between them go
+/// as one: the bytes between take less of the line than an entry of their own
+/// does. Paint leaves the alpha of most pixels as it was, so a stroke is
+/// otherwise a run for every pixel.
+const PIXEL_GAP: u32 = 32;
 /// A run of `was` bytes longer than this is sent as its FNV-1a 64 hash.
 const WAS_INLINE: usize = 64;
 /// Ids of raw requests: apart from the tag batches' (`Purpose::Edit`).
@@ -597,6 +610,15 @@ impl PixelCache {
             })
             .clone()
     }
+
+    /// The file's byte at `at` of a painted image's LOD.
+    fn file_byte(&self, owner: Owner, at: u32) -> Option<u8> {
+        let Owner::Pixels { tag, image, lod } = owner else {
+            return None;
+        };
+        let chain = self.chains.get(&(tag, image, lod))?.as_ref().ok()?;
+        chain.file.get(at as usize).copied()
+    }
 }
 
 /// The painted layers of the open bitmaps, encoded, as wanted bytes.
@@ -780,6 +802,40 @@ fn runs<K: Copy + Ord, G: Copy + PartialEq>(
     out
 }
 
+/// Runs of pixels that lie near each other, as one with the bytes between
+/// them ([`PIXEL_GAP`]). `known` is `(now, was, file)` of a byte, and `None`
+/// where it is not known or must not go.
+fn join_pixels(
+    all: Vec<(Owner, Run)>,
+    known: impl Fn(Owner, u32) -> Option<(u8, u8, u8)>,
+) -> Vec<(Owner, Run)> {
+    let mut out: Vec<(Owner, Run)> = Vec::with_capacity(all.len());
+    for (owner, run) in all {
+        if let Some((last_owner, last)) = out.last_mut()
+            && *last_owner == owner
+            && !owner.is_section()
+        {
+            let end = last.at + last.now.len() as u32;
+            let between: Option<Vec<_>> = (run.at - end <= PIXEL_GAP)
+                .then(|| (end..run.at).map(|at| known(owner, at)).collect())
+                .flatten();
+            if let Some(between) = between {
+                for (now, was, file) in between {
+                    last.now.push(now);
+                    last.was.push(was);
+                    last.file.push(file);
+                }
+                last.now.extend(run.now);
+                last.was.extend(run.was);
+                last.file.extend(run.file);
+                continue;
+            }
+        }
+        out.push((owner, run));
+    }
+    out
+}
+
 /// The grown sections' part of a plan. A changed block needs its append
 /// first; one the game holds from a play copy (no pointer known) cannot
 /// change live.
@@ -930,14 +986,16 @@ fn plan(
 /// for geometry tag bytes that no section's row covers.
 fn plan_rows(app: &App, plan: &Plan, hold: Option<&Hold>) -> Vec<Value> {
     let mut sections: BTreeSet<Owner> = BTreeSet::new();
-    let mut images: BTreeSet<(u32, u32)> = BTreeSet::new();
-    for (o, _) in &plan.raw {
+    // The images, and how many of their bytes the game has not got yet.
+    let mut images: BTreeMap<(u32, u32), usize> = BTreeMap::new();
+    for (o, run) in &plan.raw {
         match *o {
             Owner::Section { .. } => {
                 sections.insert(*o);
             }
             Owner::Pixels { tag, image, .. } => {
-                images.insert((tag, image));
+                let left = run.now.iter().zip(&run.was).filter(|(n, w)| n != w).count();
+                *images.entry((tag, image)).or_default() += left;
             }
         }
     }
@@ -973,7 +1031,7 @@ fn plan_rows(app: &App, plan: &Plan, hold: Option<&Hold>) -> Vec<Value> {
             "bounds show on the next frame",
         ));
     }
-    for (tag, image) in images {
+    for ((tag, image), left) in images {
         let name = tag_name(app, TagId(tag));
         let mut row = tag_sync::row(
             "bitmaps",
@@ -983,6 +1041,7 @@ fn plan_rows(app: &App, plan: &Plan, hold: Option<&Hold>) -> Vec<Value> {
             "painted pixels show on the next frame",
         );
         row["target"] = json!({"bitmap": format!("{tag:#010x}"), "image": image});
+        row["left_bytes"] = json!(left);
         rows.push(row);
     }
     if let Some(h) = hold {
@@ -1008,13 +1067,19 @@ fn was_json(was: &[u8]) -> Value {
     }
 }
 
+/// How long `n` bytes are as base64.
+fn base64_len(n: usize) -> usize {
+    n.div_ceil(3) * 4
+}
+
 /// The next batch of `plan` and what it acknowledges: raw runs up to
-/// [`BATCH_RAW_BYTES`], and with the last of them the tag writes, the
-/// evictions and the grown sections' new state.
+/// [`BATCH_RAW_BYTES`] and [`BATCH_LINE`], and with the last of them the tag
+/// writes, the evictions and the grown sections' new state.
 fn next_batch(plan: Plan) -> (Value, Ack) {
     let mut ack = Ack::default();
     let mut raw = Vec::new();
     let mut budget = BATCH_RAW_BYTES;
+    let mut line = BATCH_LINE;
     let mut rest = false;
     for (owner, run) in plan.raw {
         if budget == 0 {
@@ -1022,12 +1087,21 @@ fn next_batch(plan: Plan) -> (Value, Ack) {
             break;
         }
         let n = run.now.len().min(budget);
+        let named = owner.json();
+        let was = if n > WAS_INLINE { 0 } else { base64_len(n) };
+        let takes = named.to_string().len() + ENTRY_LINE + base64_len(n) + was;
+        // One entry of a whole budget has room on a line of its own.
+        if takes > line && !raw.is_empty() {
+            rest = true;
+            break;
+        }
+        line = line.saturating_sub(takes);
         if n < run.now.len() {
             rest = true;
         }
         budget -= n;
         raw.push(json!({
-            "owner": owner.json(),
+            "owner": named,
             "offset": run.at,
             "bytes": encode_base64(&run.now[..n]),
             "was": was_json(&run.was[..n]),
@@ -1036,6 +1110,12 @@ fn next_batch(plan: Plan) -> (Value, Ack) {
     }
     let mut writes = Vec::new();
     let mut evict = Vec::new();
+    // Hex is two letters a byte, for the value and for what was there.
+    let last = plan.writes.iter().map(|w| WRITE_LINE + 4 * w.now.len()).sum::<usize>()
+        + plan.evict.len() * ENTRY_LINE;
+    if last > line && !raw.is_empty() {
+        rest = true;
+    }
     if !rest {
         ack.settled = plan.settles;
         for run in plan.writes {
@@ -1083,6 +1163,19 @@ impl Play {
         geometry_want(app, &mut want, true);
         pixel_want(app, &mut raw.pixels, &mut want);
         let mut plan = plan(&raw.base, &raw.appended, &mut want);
+        plan.raw = join_pixels(std::mem::take(&mut plan.raw), |owner, at| {
+            if want.frozen.raw(owner, at) {
+                return None;
+            }
+            let key = (owner, at);
+            let held = raw.base.raw.get(&key).copied();
+            let (now, file) = match (want.raw.get(&key), held) {
+                (Some(&wanted), _) => wanted,
+                (None, Some((_, file))) => (file, file),
+                (None, None) => raw.pixels.file_byte(owner, at).map(|f| (f, f))?,
+            };
+            Some((now, held.map_or(file, |(was, _)| was), file))
+        });
         if want.rows.is_empty() && !raw.busy() && raw.hold.is_none() {
             if plan.is_empty() {
                 raw.settled = Some(state);

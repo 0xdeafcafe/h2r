@@ -157,7 +157,7 @@ fn chain_close_refuses_to_remove_home_directly_or_by_truncation() {
     for index in [1, 0] {
         let refused = api.call(&mut app, m::CHAIN_CLOSE, json!({"index": index})).unwrap_err();
         assert_eq!(refused.code, code::REFUSED);
-        assert!(refused.message.contains("Start is pinned"), "{}", refused.message);
+        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
         assert_eq!(app.frame.chain, before);
         assert!(app.home_front());
     }
@@ -258,7 +258,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
     }
     // The labels the row shows name the tools too; the removed tag-type
     // tabs do not.
-    assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Scenario tags"}))), code::INVALID_PARAMS, "the scenario tags are the library sidebar's scope");
+    assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": "Scenario tags"}))), code::INVALID_PARAMS, "the scenario tags are what the Library lists");
     for gone in ["Scenario", "Bitmaps", "Models", "HUD", "Animations"] {
         assert_eq!(
             code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"level_tab": gone}))),
@@ -266,7 +266,7 @@ fn the_layout_selects_the_same_level_tab_as_the_window() {
             "{gone}",
         );
     }
-    // The tag library is the sidebar: `library` shows, sizes and scopes it; `home` is gone.
+    // The Library is a pane: `library` opens, sizes and scopes it; `home` is gone.
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"library": {"open": true, "width": 300, "scope": "all"}}));
     assert_eq!((v["library"]["open"].clone(), v["library"]["width"].clone(), v["library"]["scope"].clone()), (json!(true), json!(300.0), json!("all")));
     assert_eq!(app.loaded_map(), Some("alpha"));
@@ -335,22 +335,6 @@ fn the_layout_shows_the_maps_tags_and_filters_them() {
     assert!(["matg", "scnr", "weap", "itmc"].iter().all(|g| groups.iter().any(|x| x == g)));
     assert_eq!((v["tags"]["shown"].clone(), v["tags"]["total"].clone()), (json!(4), json!(4)));
     assert_eq!((v["library"]["scope"].clone(), v["library"]["open"].clone()), (json!("scenario"), json!(true)));
-
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"view": "related", "anchor": "scnr"}}));
-    assert_eq!(v["tags"]["view"], "related");
-    assert!(v["tags"]["anchor"].as_str().unwrap().starts_with("scnr:"));
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"view": "similar"}}));
-    let anchor = v["tags"]["anchor"].clone();
-    assert!(anchor.is_string());
-    for bad in [json!({"view": "bad"}), json!({"view": "path", "anchor": "missing-tag"})] {
-        assert_eq!(code_of(api.call(&mut app, m::CHAIN_LAYOUT, json!({"tags": bad}))), code::INVALID_PARAMS);
-        let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({}));
-        assert_eq!(v["tags"]["view"], "similar");
-        assert_eq!(v["tags"]["anchor"], anchor);
-    }
-    let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"view": "path", "anchor": null}}));
-    assert_eq!(v["tags"]["view"], "path");
-    assert!(v["tags"]["anchor"].is_null());
 
     // A type chip, then the path words.
     let v = call(&mut api, &mut app, m::CHAIN_LAYOUT, json!({"tags": {"types": ["Weapon"]}}));

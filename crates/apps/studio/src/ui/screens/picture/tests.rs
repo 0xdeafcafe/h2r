@@ -23,6 +23,8 @@ const SURFACE: &str = r"sbsp:levels\test\floor#levels\test\shaders\floor";
 const WAS: [u8; 4] = [200, 60, 20, 255];
 const PAINT: [u8; 4] = [0x56, 0x63, 0x4a, 255];
 const SHEET: &str = "screen-picture>###picture-sheet";
+/// What wears the picture, in Wrap.
+const WORN: &str = "screen-picture>###picture-wrap";
 
 struct Temp(PathBuf);
 
@@ -58,14 +60,19 @@ fn click(h: &mut Headless, app: &mut App, on: &str) {
 
 /// The map open with its floor in front, once it has read.
 fn opened(dir: &Temp) -> (App, Headless) {
-    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    opened_on(dir, fixture::fixture_with_textured_bsp(), FLOOR)
+}
+
+/// `map` open with its picture `name` in front, once it has read.
+fn opened_on(dir: &Temp, map: Vec<u8>, name: &str) -> (App, Headless) {
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, map, tags::registry::Registry::builtin());
     let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
     let mut actions = Vec::new();
-    open_tag(&mut app, BITM, FLOOR, &mut actions);
+    open_tag(&mut app, BITM, name, &mut actions);
     for action in actions {
         app.dispatch(action);
     }
-    let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{FLOOR}")).unwrap();
+    let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{name}")).unwrap();
     assert_eq!(front(&app, app.front_page()), Some(Front::Picture(tag)));
     for _ in 0..200 {
         frames(&mut h, &mut app, 1);
@@ -120,6 +127,180 @@ fn a_picture_opens_with_its_tools_and_its_layers() {
 
     click(&mut h, &mut app, "tools-picture>###picture-view-3");
     assert_eq!(front(&app, app.front_page()), None, "the tag's own fields are in front");
+}
+
+/// What an agent asks for before it takes a capture.
+#[test]
+fn the_view_is_picked_by_a_call_as_by_the_bar() {
+    use studio_proto::method as m;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("view-call");
+    let (mut app, mut h) = opened(&dir);
+    let mut api = crate::api::Api::new();
+    let mut call = |app: &mut App, p: serde_json::Value| api.call(app, m::PIXELS_VIEW, p).unwrap();
+    let was = call(&mut app, serde_json::json!({}));
+    assert_eq!((&was["view"], &was["in_front"]), (&serde_json::json!("paint"), &serde_json::json!(true)));
+    assert!(h.scene.find(WORN).is_err());
+
+    call(&mut app, serde_json::json!({"view": "wrap", "look": "checker"}));
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.find(WORN).is_ok(), "what wears it is beside it");
+    click(&mut h, &mut app, "screen-picture>##lies-checker");
+    assert_eq!(call(&mut app, serde_json::json!({}))["look"], "own", "the page's own switch is the same one");
+
+    click(&mut h, &mut app, "tools-picture>###picture-view-0");
+    assert_eq!(call(&mut app, serde_json::json!({}))["view"], "paint");
+    assert!(h.scene.find(WORN).is_err());
+
+    // From the tag's fields it brings the page back.
+    click(&mut h, &mut app, "tools-picture>###picture-view-3");
+    assert_eq!(front(&app, app.front_page()), None);
+    call(&mut app, serde_json::json!({"tag": format!("bitm:{FLOOR}"), "view": "wrap"}));
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.find(WORN).is_ok());
+}
+
+/// Paint has the picture alone, with what wears it, or that alone.
+#[test]
+fn paint_has_what_wears_the_picture_beside_it() {
+    use crate::app::pixels::Sides;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("sides");
+    let (mut app, mut h) = opened(&dir);
+    let seen = |h: &Headless| [SHEET, WORN].map(|part| h.scene.find(part).is_ok());
+    assert_eq!(seen(&h), [true, false]);
+    click(&mut h, &mut app, "tools-picture>###picture-sides-1");
+    frames(&mut h, &mut app, 2);
+    assert_eq!(seen(&h), [true, true]);
+    assert!(h.scene.find("screen-picture>##lies-checker").is_err(), "how it lies is Wrap's");
+    let sheet = h.scene.find(SHEET).unwrap().0;
+    let ([a, b, c, d], _) = h.scene.find(WORN).unwrap();
+    assert!(sheet[2] <= a, "the picture is at the left");
+    let said = |h: &Headless| h.scene.items.iter().find_map(|i| i.label.strip_suffix("###picture-shared").map(str::to_owned));
+    assert_eq!(said(&h).as_deref(), Some("Every dot is worn once"));
+    step(&mut h, &mut app, &Step::Move(format!("{},{}", (a + c) * 0.5, (b + d) * 0.5)));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(said(&h).as_deref(), Some("This dot is worn once"));
+
+    // A stroke on either side goes into the picture, a step each.
+    let painted = |app: &App| (0..16).filter(|n| shown(app, [n % 4, n / 4]) != WAS).count();
+    let on = |x: f32| format!("{},{}", a + (c - a) * x, (b + d) * 0.5);
+    drag(&mut h, &mut app, &on(0.48), &on(0.52));
+    assert!(painted(&app) > 0);
+    assert_eq!(names(&app)[1..], ["Paint"]);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(painted(&app), 0);
+    let mid = [(sheet[0] + sheet[2]) * 0.5, (sheet[1] + sheet[3]) * 0.5];
+    drag(&mut h, &mut app, &format!("{},{}", mid[0] - 10.0, mid[1]), &format!("{},{}", mid[0] + 10.0, mid[1]));
+    assert!(painted(&app) > 0);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(painted(&app), 0);
+
+    // Tab goes round the three while the pointer is on either of them.
+    for next in [Sides::Model, Sides::Flat, Sides::Both] {
+        let over = if h.scene.find(WORN).is_ok() { WORN } else { SHEET };
+        step(&mut h, &mut app, &Step::Move(over.into()));
+        step(&mut h, &mut app, &Step::Key(Key::Tab, 1));
+        frames(&mut h, &mut app, 2);
+        assert_eq!(app.pixels.page.sides(), next);
+        assert_eq!(seen(&h), [next != Sides::Model, next != Sides::Flat]);
+    }
+
+    // Wrap has its own.
+    click(&mut h, &mut app, "tools-picture>###picture-view-1");
+    click(&mut h, &mut app, "tools-picture>###picture-sides-0");
+    frames(&mut h, &mut app, 2);
+    assert_eq!(seen(&h), [true, false]);
+    assert!(h.scene.find("screen-picture>##lies-checker").is_ok(), "its lines are over the picture still");
+    click(&mut h, &mut app, "tools-picture>###picture-view-0");
+    assert_eq!(app.pixels.page.sides(), Sides::Both);
+}
+
+/// A press puts a band on what wears the picture, a drag slides it, and what
+/// is said of it goes to the layer.
+#[test]
+fn a_stripe_is_put_on_what_wears_the_picture_and_dragged_on_either() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("stripe");
+    let (mut app, mut h) = opened(&dir);
+    click(&mut h, &mut app, "tools-picture>###picture-sides-1");
+    click(&mut h, &mut app, "strip-picture>##picture-stripe");
+    frames(&mut h, &mut app, 3);
+    let ([a, b, c, d], _) = h.scene.find(WORN).unwrap();
+    let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
+    let steps = |app: &App| app.pixels.doc.as_ref().unwrap().undo_len();
+    let was = steps(&app);
+    // Beside it nothing is put on: that turns it.
+    drag(&mut h, &mut app, &on(0.02, 0.05), &on(0.1, 0.05));
+    assert_eq!(names(&app).len(), 1);
+    let yaw = app.bitmap_preview.orbit.yaw;
+    drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
+    assert_eq!(app.bitmap_preview.orbit.yaw, yaw);
+    assert_eq!(names(&app)[1..], ["Stripe"]);
+    assert_eq!(steps(&app), was + 1, "a band and its first drag are one step");
+    let (_, first) = app.stripe_picked().unwrap();
+    assert_eq!(first.bands.len(), 1);
+    let is = h.scene.items.iter().find(|i| i.label.ends_with("###picture-stripe-is")).map(|i| i.label.clone());
+    assert_eq!(is.as_deref(), Some("One stripe, 1 piece###picture-stripe-is"));
+    // The chip is over the picture: a press on it is not one on that.
+    click(&mut h, &mut app, "screen-picture>###picture-stripe-is");
+    assert_eq!(steps(&app), was + 1);
+
+    // It is taken hold of where it was let go, and slid on the picture too.
+    drag(&mut h, &mut app, &on(0.52, 0.5), &on(0.48, 0.5));
+    let (_, second) = app.stripe_picked().unwrap();
+    assert_eq!(second.bands.len(), 1, "it was on the band");
+    assert_ne!(second.bands, first.bands);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(app.stripe_picked().unwrap().1, first);
+
+    // Escape puts back what a drag did.
+    for one in [Step::Move(on(0.52, 0.5)), Step::Down, Step::Move(on(0.47, 0.5))] {
+        step(&mut h, &mut app, &one);
+    }
+    assert_ne!(app.stripe_picked().unwrap().1, first);
+    step(&mut h, &mut app, &Step::Key(Key::Escape, 1));
+    step(&mut h, &mut app, &Step::Up);
+    frames(&mut h, &mut app, 2);
+    assert_eq!(app.stripe_picked().unwrap().1, first);
+
+    // The tool's options are the layer's.
+    click(&mut h, &mut app, "tools-picture>###stripe-around-0");
+    frames(&mut h, &mut app, 2);
+    let (id, flat) = app.stripe_picked().unwrap();
+    assert_eq!(flat.around, bitmap_edit::Around::Flat);
+    assert_eq!(flat.bands, first.bands);
+    assert!(h.scene.find("pane-picture-layers>##stripe-width-is").is_ok(), "what it is stands under the layers");
+    step(&mut h, &mut app, &Step::Move(SHEET.into()));
+    step(&mut h, &mut app, &Step::Key(Key::RightBracket, 1));
+    frames(&mut h, &mut app, 2);
+    assert!(app.stripe_picked().unwrap().1.wide > flat.wide);
+
+    // The brush makes it pixels.
+    app.picture_edit(None, |d| d.clear(id)).unwrap();
+    assert!(app.stripe_picked().is_none());
+}
+
+#[test]
+fn the_status_says_how_much_paint_the_game_has_still_to_get() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("sending");
+    let (mut app, _h) = opened(&dir);
+    let live = |app: &App| Picture::default().status(app).cells.iter().find(|c| c.id == "live").map(|c| c.words.clone()).unwrap();
+    let tag = app.pixels.live.unwrap().0;
+    let row = |tag: u32, left: u64, effect: &str| serde_json::json!({"doc": "bitmaps", "effect": effect, "left_bytes": left, "target": {"bitmap": format!("{tag:#010x}"), "image": 0}});
+    app.pairing.published = Some(serde_json::json!({"state": "connected"}));
+    *app.pairing.pending = vec![row(tag.0, 300 << 10, "now"), row(tag.0 + 1, 99 << 10, "now")];
+    assert_eq!((app.picture_sending(), live(&app).as_str()), (Some(300 << 10), "Sending 300 KB to the game"));
+
+    *app.pairing.pending = vec![row(tag.0, 300 << 10, "reload")];
+    assert!(app.picture_sending().is_none(), "it is held until the level loads again");
+    *app.pairing.pending = vec![row(tag.0, 300 << 10, "now")];
+    app.pairing.published = Some(serde_json::json!({"state": "connected", "edits_blocked": "View mode"}));
+    assert!(app.picture_sending().is_none(), "nothing goes in View");
+    app.pairing.pending.clear();
+    app.pairing.published = Some(serde_json::json!({"state": "connected"}));
+    assert!(!live(&app).starts_with("Sending"));
 }
 
 #[test]
@@ -187,7 +368,7 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     frames(&mut h, &mut app, 2);
     let stage = "screen-picture>###picture-wrap";
     let ([a, b, c, d], _) = h.scene.find(stage).unwrap();
-    assert!(h.scene.find(SHEET).unwrap().0[0] >= c, "the picture is beside it");
+    assert!(h.scene.find(SHEET).unwrap().0[2] <= a, "the picture is beside it");
     // The level's floor wears it, seen from above.
     let on = |x: f32, y: f32| format!("{},{}", a + (c - a) * x, b + (d - b) * y);
     drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
@@ -196,6 +377,27 @@ fn a_stroke_on_what_wears_it_goes_into_the_picture() {
     assert!(painted(&app));
     assert!(app.pixels_undo(false).unwrap());
     assert!(!painted(&app), "the stroke is one step");
+
+    // A line is painted when it is let go, and nothing turns.
+    let yaw = app.bitmap_preview.orbit.yaw;
+    click(&mut h, &mut app, "strip-picture>##picture-line");
+    step(&mut h, &mut app, &Step::Move(on(0.48, 0.5)));
+    step(&mut h, &mut app, &Step::Down);
+    step(&mut h, &mut app, &Step::Move(on(0.52, 0.5)));
+    assert!(!painted(&app));
+    step(&mut h, &mut app, &Step::Up);
+    frames(&mut h, &mut app, 2);
+    assert!(painted(&app));
+    assert_eq!(app.bitmap_preview.orbit.yaw, yaw);
+    assert!(app.pixels_undo(false).unwrap());
+    assert!(!painted(&app), "the line is one step");
+
+    // The copy brush paints nothing until it is told where from.
+    click(&mut h, &mut app, "strip-picture>##picture-copy");
+    drag(&mut h, &mut app, &on(0.48, 0.5), &on(0.52, 0.5));
+    assert!(!app.pixels.doc.as_ref().unwrap().picture().stroke_active());
+    assert!(!painted(&app));
+    click(&mut h, &mut app, "strip-picture>##picture-brush");
 
     // Beside it a drag turns it, and paints nothing.
     let yaw = app.bitmap_preview.orbit.yaw;
@@ -405,6 +607,11 @@ fn a_size_is_asked_for_and_put_back() {
     assert_eq!((asked.width, asked.height), (8, 8));
     assert!(app.bitmap_save_cost(tag, 0, None).unwrap().asked > app.bitmap_save_cost(tag, 0, None).unwrap().stored);
     assert_eq!(shown(&app, [0, 0]), WAS, "it is painted at the size it has");
+    // The page's own size is the one it is painted at.
+    app.picture_resize([8, 8]).unwrap();
+    frames(&mut h, &mut app, 2);
+    assert_eq!((app.picture_whole(), app.picture_saved_size()), (Some((8, 8)), Some([8, 8])));
+    assert!(!app.textures.reshape.contains_key(&(tag, 0)));
 }
 
 #[test]
@@ -457,16 +664,38 @@ fn a_layers_colours_change_in_one_step() {
 }
 
 #[test]
-fn a_smaller_copy_is_looked_at_and_not_painted() {
+fn a_smaller_copy_is_painted_on_a_layer_of_its_own() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let dir = Temp::new("copy");
-    let (app, _h) = opened(&dir);
+    let (mut app, mut h) = opened(&dir);
     let tag = app.pixels.live.unwrap().0;
+    assert_eq!(tools::first_see(&app), See::Colour, "none of it is clear");
+    let image = &mut app.textures.open.get_mut(&tag).unwrap().images[0];
+    image.source.as_mut().unwrap().mip_count = 2;
+    // One that an agent opens is what the page shows.
+    app.picture_copy_show(1).unwrap();
+    frames(&mut h, &mut app, 3);
+    assert_eq!((app.pixels.copy, names(&app).len()), (1, 1));
+    click(&mut h, &mut app, SHEET);
+    assert_eq!((app.pixels.copy, names(&app).len()), (1, 2));
+    assert!(app.pixels_undo(false).unwrap());
+    app.picture_copy_show(0).unwrap();
+    frames(&mut h, &mut app, 2);
+    assert_eq!((names(&app).len(), in_map(&app, [1, 1])), (1, WAS), "the full size is as it was");
+}
+
+#[test]
+fn a_smaller_copy_of_a_cube_is_only_looked_at() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("copy-cube");
+    let (mut app, _h) = opened(&dir);
+    let tag = app.pixels.live.unwrap().0;
+    app.textures.open.get_mut(&tag).unwrap().images[0].kind = "Cube".to_owned();
     let screen = Picture { state: State::Open, copy: 1, ..Picture::default() };
     let tag = Front::Picture(tag);
-    assert_eq!(screen.why_not(&app, tag).as_deref(), Some("This is a smaller copy. Paint on the full size"));
+    let why = screen.why_not(&app, tag).unwrap();
+    assert!(why.contains("cube of six sides"), "{why}");
     assert_eq!(Picture { copy: 0, ..screen }.why_not(&app, tag), None);
-    assert_eq!(tools::first_see(&app), See::Colour, "none of it is clear");
 }
 
 #[test]
@@ -552,6 +781,71 @@ fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
     let own = app.own_picture(doc).unwrap();
     let png = std::fs::read(dir.0.join("data/packages/mine").join(own.source)).unwrap();
     assert!(::workspace::decode_png(&png).unwrap().rgba.chunks_exact(4).any(|p| p[3] > 0));
+
+    // It is called something else, and stays in front.
+    click(&mut h, &mut app, "pane-picture-layers>##picture-name");
+    step(&mut h, &mut app, &Step::Type("_wet".into()));
+    step(&mut h, &mut app, &Step::Key(Key::Enter, 1));
+    frames(&mut h, &mut app, 3);
+    let tag = app.own_picture(doc).unwrap().tag;
+    assert!(tag.contains("_wet") && tag != own.tag, "{tag}");
+    assert_eq!(app.pixels.tag.as_deref(), Some(tag.as_str()));
+    assert!(h.scene.find(SHEET).is_ok() && !app.doc_dirty(doc));
+}
+
+/// The kit's weapon, in a level with nobody in it.
+#[test]
+fn a_weapon_is_under_the_page_everywhere_it_is_seen_and_a_press_paints_on_it_there() {
+    use crate::api::models::seen::Way;
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("seen");
+    let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let (mut app, mut h) = opened_on(&dir, crate::api::models::tests::with_first_person(), name);
+    let card = |way: &str| format!("pane-picture-seen>###picture-seen-{way}");
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&card("ground")).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    for way in Way::ALL {
+        assert!(h.scene.find(&card(way.id())).is_ok(), "{way:?}");
+    }
+    let way = |app: &mut App| {
+        let users = app.bitmap_users(&format!("bitm:{name}")).unwrap();
+        app.bitmap_way(&users)
+    };
+    assert_eq!((way(&mut app), app.pixels.page.sides()), (Some(Way::Ground), Sides::Flat));
+    click(&mut h, &mut app, &card("hands"));
+    assert_eq!((way(&mut app), app.pixels.page.sides()), (Some(Way::Hands), Sides::Both));
+    assert!(h.scene.find(WORN).is_ok());
+    // It says it changes this level alone, until its box is off.
+    let tag = format!("bitm:{name}");
+    assert!(app.loaded_map().is_none() || !app.picture_changes(&tag).unwrap().everywhere);
+    if app.loaded_map().is_some() {
+        click(&mut h, &mut app, "pane-picture-seen>###picture-seen-only");
+        assert!(app.picture_changes(&tag).unwrap().everywhere);
+    }
+    // Nobody is there to hold it.
+    click(&mut h, &mut app, &card("held"));
+    assert_eq!(way(&mut app), Some(Way::Hands));
+    // Over the model, 3 is its third way.
+    step(&mut h, &mut app, &Step::Move(WORN.into()));
+    frames(&mut h, &mut app, 2);
+    step(&mut h, &mut app, &Step::Key(Key::Key3, 1));
+    frames(&mut h, &mut app, 2);
+    assert_eq!(way(&mut app), Some(Way::Ground));
+}
+
+/// The floor is the level's own: it is seen in one place.
+#[test]
+fn what_only_the_level_wears_has_no_other_ways() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("seen-floor");
+    let (app, h) = opened(&dir);
+    assert!(!app.bitmap_has_ways());
+    assert!(h.scene.find("pane-picture-seen").is_err());
 }
 
 #[test]

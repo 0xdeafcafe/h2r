@@ -1,0 +1,534 @@
+//! Fog and mist (docs/apps/studio/design/fog.md): air to start from, the air
+//! of the level as a curve by distance over its colours, and the mist that
+//! lies on the ground. What the chosen lighting does not draw is not here.
+
+mod starts;
+mod stops;
+
+use dear_imgui_rs::{MouseButton, Ui};
+use content::fog_doc::{DriftSheets, LevelMist};
+use sky_edit::{Fog as SkyFog, Op, Ramp, Ramps, Sky, Tint};
+
+use super::hand::Hand;
+use super::keyed::Hour;
+use super::land;
+use super::sky::Dials;
+use crate::app::environment as env;
+use crate::app::level_fog::{self, Air, NO_SKY, Whose};
+use crate::app::world_tool::WorldTool;
+use crate::app::{App, pools, tag_api};
+use crate::ui::kit::bar;
+use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::colour::{Along, Gradient, Kept, value::display};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::{Combo, Number};
+use crate::ui::kit::form;
+use crate::ui::kit::haze::{HazeLine, Slope, round_past};
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::Row;
+use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::shell::{Cx, Pane, Place, Status};
+use starts::Starts;
+
+const START_W: f32 = 120.0;
+const SIGHT_W: f32 = 104.0;
+/// What a line of the mist's numbers starts at when nothing gives one.
+const SHEETS: (f32, f32, f32) = (0.4, 16.0, 0.4);
+
+fn number(ui: &Ui, id: &str, tip: Tip<'_>, usual: f32, value: &mut f32, ends: [f32; 2], step: f32, unit: &'static str) -> bool {
+    land::number(ui, id, tip, usual, value, |n| n.ends(ends).step(step, if step < 1.0 { 2 } else { 0 }).unit(unit))
+}
+
+/// How far one sees, in words.
+pub(super) fn sight_words(app: &App) -> String {
+    app.level_sight().map_or_else(|| "clear".to_owned(), |s| format!("one sees {:.0} units", s.far))
+}
+
+/// Clear air has no distance to set; the row says so. The distance it was
+/// set to.
+fn sight(ui: &Ui, app: &App, id: &str, off: Option<&str>) -> Option<f32> {
+    let was = app.level_sight()?.far;
+    let mut far = was;
+    let tip = Tip::new("One sees", "How far off a thing is all but gone in the air. Setting it moves all of the fog nearer or further. It is the ring in the picture");
+    land::property(ui, id, tip, None, |w| {
+        Number::new(id, tip, w).step((was * 0.004).max(0.02), 0).unit("units").off(off).show(ui, &mut far);
+    });
+    (far != was && far > 0.0).then_some(far)
+}
+
+/// The fogs of a sky that has several, to pick one and to hide them. The
+/// first of them is what the air mostly is.
+pub(super) fn several(cx: &mut Cx<'_, '_>, sky: &Sky, prefix: &str) -> Option<Op> {
+    if sky.fog.len() < 2 {
+        return None;
+    }
+    let mut asked = None;
+    let on = cx.app.sky_fog().map(|f| f.id.clone());
+    for fog in &sky.fog {
+        let (name, does) = if fog.hidden { ("Show", "Puts it back in the air") } else { ("Hide", "Takes it out of the air and keeps it here") };
+        let row = Row::new(&format!("{prefix}-{}", fog.id), &pools::words(&fog.id))
+            .icon(Icon::Fog)
+            .list()
+            .selected(on.as_ref() == Some(&fog.id), cx.focused)
+            .dim(fog.hidden)
+            .note(if fog.hidden { "hidden" } else { "" })
+            .does("The Fog tool's numbers are of the picked one. Of two, the higher in the list leads")
+            .trail_on_hover(Icon::Show, name, does)
+            .show(cx.ui);
+        if row.trail {
+            asked = Some(Op::PutFog { fog: SkyFog { hidden: !fog.hidden, ..fog.clone() }, at: None });
+        } else if row.clicked {
+            cx.app.fog.picked = Some(fog.id.clone());
+        }
+    }
+    asked
+}
+
+/// The ramps there are, and which of the air's two each is.
+fn slopes(air: &Ramps) -> Vec<(bool, Slope)> {
+    let one = |beyond: bool, r: Option<Ramp>| r.map(|r| (beyond, Slope { starts: r.starts, full: r.full, thickest: r.thickest }));
+    one(false, air.near).into_iter().chain(one(true, air.beyond)).collect()
+}
+
+fn with_slope(air: &Ramps, beyond: bool, to: Slope) -> Ramps {
+    let on = |r: Option<Ramp>| r.map(|r| Ramp { starts: to.starts, full: to.full, thickest: to.thickest, ..r });
+    if beyond { Ramps { beyond: on(air.beyond), ..*air } } else { Ramps { near: on(air.near), ..*air } }
+}
+
+/// The bands of the pane.
+#[derive(Clone, Copy)]
+enum Part {
+    Starts,
+    Air,
+    Mist,
+}
+
+pub(super) struct Fog {
+    open: [bool; 3],
+    starts: Starts,
+    /// Where the curve and the colours under it end. A drag does not move it.
+    far: f32,
+    /// Something of the window was held down in the last frame.
+    held: bool,
+    /// Why the last change was not made.
+    refused: Option<String>,
+}
+
+impl Default for Fog {
+    fn default() -> Self {
+        Self { open: [true; 3], starts: Starts::default(), far: 1.0, held: false, refused: None }
+    }
+}
+
+impl Fog {
+    fn band(&mut self, ui: &Ui, part: Part, id: &str, words: &str, note: &str) -> bool {
+        let open = &mut self.open[part as usize];
+        form::band(ui, id, words, note, open);
+        *open
+    }
+
+    fn told(&mut self, done: Result<(), String>) {
+        self.refused = done.err();
+    }
+
+    fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let held = ui.is_any_item_active();
+        if held && !self.held {
+            self.refused = None;
+        }
+        self.held = held;
+        if let Some(why) = &self.refused {
+            land::say(ui, Level::Error, why);
+        }
+        let refusal = cx.app.air_refusal();
+        if self.band(ui, Part::Starts, "fog-starts", "To start from", "") {
+            if let Some(name) = self.starts.draw(cx, refusal.as_deref()) {
+                let done = cx.app.fog_preset(name);
+                self.told(done);
+            }
+        }
+        let air = cx.app.level_air();
+        let note = match air.whose {
+            Whose::Level => "the level's",
+            Whose::Document => "yours",
+            Whose::Sky => "its sky's",
+        };
+        if self.band(ui, Part::Air, "fog-air", "The air", note) {
+            self.air(cx, &air, refusal.as_deref());
+        }
+        let note = cx.app.mist_now().map_or_else(|| "none".to_owned(), |m| format!("{:.2} high", m.height));
+        if self.band(ui, Part::Mist, "fog-mist", "Mist on the ground", &note) {
+            self.mist(cx);
+        }
+    }
+
+    fn set_air(&mut self, cx: &mut Cx<'_, '_>, to: Ramps) {
+        let done = cx.app.set_level_air(to);
+        self.told(done);
+    }
+
+    fn air(&mut self, cx: &mut Cx<'_, '_>, air: &Air, off: Option<&str>) {
+        let ui = cx.ui;
+        if let Some(why) = off {
+            land::say(ui, Level::Info, why);
+            if why == NO_SKY {
+                let mut go = false;
+                land::acts(ui, |w| go = Button::new("fog-to-sky", "Open the Sky tool", "A sky to start from is there").width(w).show(ui));
+                if go && let Err(why) = cx.app.take_world_tool(WorldTool::Sky) {
+                    cx.app.info(why);
+                }
+                return;
+            }
+        }
+        let sky = cx.app.level_sky().filter(|_| air.whose == Whose::Sky).cloned();
+        if let Some(op) = sky.as_ref().and_then(|sky| several(cx, sky, "fog-air")) {
+            let done = cx.app.level_sky_edit(&op);
+            self.told(done);
+        }
+        let ramps = air.ramps;
+        if let Some(far) = sight(ui, cx.app, "fog-sight", off) {
+            let done = cx.app.set_level_sight(far);
+            self.told(done);
+        }
+        if ramps == Ramps::default() {
+            land::say(ui, Level::Info, "The air is clear");
+        } else {
+            self.curve(cx, &ramps, off);
+            match (&sky, cx.app.sky_fog().cloned()) {
+                (Some(sky), Some(fog)) => self.by_the_hour(cx, sky, &fog),
+                _ => self.numbers(cx, &ramps, off),
+            }
+        }
+        land::acts(ui, |w| {
+            let half = land::half(w);
+            if ramps == Ramps::default() {
+                if Button::new("fog-add", "Add fog", "Thin fog over the whole level, for you to change").width(half).off(off).show(ui) {
+                    let to = cx.app.usual_air();
+                    self.set_air(cx, to);
+                }
+            } else if Button::new("fog-clear", "Clear the air", "Takes this fog out of the level").tone(Tone::Danger).width(half).off(off).show(ui) {
+                self.set_air(cx, Ramps::default());
+            }
+            if air.whose == Whose::Document {
+                ui.same_line_with_spacing(0.0, space::WORD);
+                if Button::new("fog-drop", "As it came", "The level has the air it came with again").width(half).off(off).show(ui) {
+                    let done = cx.app.drop_level_air();
+                    self.told(done);
+                }
+            }
+        });
+    }
+
+    /// How thick the air is by distance, over the colours it has there.
+    fn curve(&mut self, cx: &mut Cx<'_, '_>, air: &Ramps, off: Option<&str>) {
+        let ui = cx.ui;
+        let all = slopes(air);
+        if !self.held {
+            self.far = round_past(all.iter().map(|(_, s)| s.full).fold(0.0, f32::max));
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let width = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        let tip = Tip::new("How thick it is", "How much is hidden, by how far off it is. Drag where a fog starts, and where it is full")
+            .note("The upright line is how far one sees");
+        let first = air.near.or(air.beyond).map_or([0.0; 3], |r| r.colour);
+        let given: Vec<Slope> = all.iter().map(|(_, s)| *s).collect();
+        let (hides, colour) = (|far: f32| air.hides(far), |far: f32| air.colour(far).unwrap_or(first).map(display));
+        let line = HazeLine {
+            id: "fog-curve",
+            tip,
+            width,
+            far: self.far,
+            slopes: &given,
+            hides: &hides,
+            colour: &colour,
+            mark: cx.app.level_sight().map(|s| s.far),
+            off,
+        };
+        let moved = line.show(ui);
+        let foot = ui.cursor_screen_pos()[1];
+        let mut painted = None;
+        if let Some(was) = stops::of(air) {
+            ui.set_cursor_screen_pos([x + space::EDGE, foot + space::ICON]);
+            let tip = Tip::new("Its colours", "The colour of the fog that is full at each stop. A level has one fog, or two");
+            let along = Along::units("Distance", [0.0, f64::from(self.far)]);
+            let mut now = was.clone();
+            if (Gradient { along, kept: Kept::Light, off, ..Gradient::new("fog-colours", tip, width) }).show(ui, &mut now).changed {
+                painted = stops::back(air, &was, &now);
+            }
+        }
+        let foot = ui.cursor_screen_pos()[1];
+        end_at(ui, [x, foot + space::ICON]);
+        if let Some((n, to)) = moved {
+            self.set_air(cx, with_slope(air, all[n].0, to));
+        } else if let Some(to) = painted {
+            self.set_air(cx, to);
+        }
+    }
+
+    /// The same as numbers, of a level whose air is the same all day.
+    fn numbers(&mut self, cx: &mut Cx<'_, '_>, air: &Ramps, off: Option<&str>) {
+        if off.is_some() {
+            return;
+        }
+        let ui = cx.ui;
+        for (beyond, was) in slopes(air) {
+            let (at, name) = if beyond { ("beyond", "The second") } else { ("near", "The first") };
+            let mut now = was;
+            let id = |field: &str| format!("fog-{at}-{field}");
+            let does = format!("{name} fog begins so far off");
+            let mut changed = number(ui, &id("starts"), Tip::new("Starts", &does), was.starts, &mut now.starts, [0.0, was.full * 0.99], self.far * 0.002, "units");
+            let does = format!("{name} fog is at its thickest from here on");
+            changed |= number(ui, &id("full"), Tip::new("Full at", &does), was.full, &mut now.full, [was.starts + 0.01, self.far.max(was.full)], self.far * 0.002, "units");
+            changed |= number(ui, &id("thickest"), Tip::new("Hides", "How much of what is there it hides at its thickest"), was.thickest, &mut now.thickest, [0.0, 1.0], 0.005, "");
+            if changed {
+                self.set_air(cx, with_slope(air, beyond, now));
+            }
+        }
+    }
+
+    /// The numbers of a sky's fog, each with its keys over the day.
+    fn by_the_hour(&mut self, cx: &mut Cx<'_, '_>, sky: &Sky, fog: &SkyFog) {
+        let (hour, runs) = (cx.app.fog_hour(), cx.app.pairing.environment.playing());
+        let dials = Dials::new(sky, hour, runs);
+        let mut asked: Vec<Op> = dials.show(cx, &fog.id, &["starts", "full", "thickest"]).into_iter().collect();
+        let own = matches!(fog.colour, Tint::Own(_));
+        let tip = Tip::new("Takes", "The colour of the sky low over the horizon, whichever way one looks, or one of its own");
+        let picked = land::choice(cx.ui, "fog-takes", tip, &["The sky's colour", "Its own"], usize::from(own));
+        if own {
+            asked.extend(dials.show(cx, &fog.id, &["colour"]));
+        }
+        if let Some(n) = picked {
+            let now = cx.app.level_air().ramps.near.map_or([0.2; 3], |r| r.colour);
+            let colour = if n == 0 { Tint::Sky } else { Tint::Own(now.into()) };
+            asked.push(Op::PutFog { fog: SkyFog { colour, ..fog.clone() }, at: None });
+        }
+        if fog.beyond.is_some() {
+            asked.extend(dials.show(cx, &fog.id, &["beyond_starts", "beyond_full", "beyond_thickest", "beyond_colour"]));
+        }
+        if !asked.is_empty() {
+            let done = cx.app.level_sky_edit_all(&asked);
+            self.told(done);
+        }
+    }
+
+    fn mist(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        if let Some(why) = cx.app.fog_refusal() {
+            land::say(ui, Level::Info, &why);
+            return;
+        }
+        let Some(was) = cx.app.level_mist().cloned() else {
+            land::say(ui, Level::Info, "Mist lies over all the level, up to one height");
+            let mut lay = false;
+            land::acts(ui, |w| lay = Button::new("fog-lay", "Lay mist", "Thin mist over the lowest ground, for you to change").tone(Tone::Primary).width(w).show(ui));
+            if lay {
+                let mist = cx.app.usual_mist();
+                let done = cx.app.set_level_mist(Some(mist));
+                self.told(done);
+            }
+            return;
+        };
+        let volumes = level_fog::no_volumes(cx.app.pairing.engine.lighting_shown());
+        let mut now = was.clone();
+        let usual = cx.app.usual_mist();
+        let hour = Hour { at: cx.app.mist_hour(), runs: cx.app.pairing.environment.playing(), keys: volumes.is_none() };
+        lies(ui, &usual, &mut now, hour);
+        match volumes {
+            // The game's own fog planes, which have sheets.
+            Some(_) => sheets(ui, &cx.app.drifting_fogs(), &mut now),
+            None => body(ui, &usual, &mut now),
+        }
+        if now != was {
+            let done = cx.app.set_level_mist(Some(now));
+            self.told(done);
+        }
+        let mut lift = false;
+        land::acts(ui, |w| lift = Button::new("fog-lift", "Take the mist away", "The level has no mist but its own").tone(Tone::Danger).width(w).show(ui));
+        if lift {
+            let done = cx.app.set_level_mist(None);
+            self.told(done);
+        }
+        if cx.app.mist_waits_for_build() {
+            land::say(ui, Level::Info, "Studio's picture shows it. Build the map to see it in the game");
+        }
+        if let Some(why) = volumes {
+            if was.is_keyed() {
+                land::say(ui, Level::Info, &format!("It is the same all day in the game, as it is at {}", env::clock(hour.at)));
+            }
+            land::say(ui, Level::Info, &format!("Mist in one place, a glow, and patches that drift are not here: {}", lower(why)));
+        }
+    }
+}
+
+
+fn lower(words: &str) -> String {
+    let mut out = words.to_owned();
+    if words.starts_with("The ") {
+        out.replace_range(..1, "t");
+    }
+    out
+}
+
+/// What both the game's plane and a volume take of a mist.
+fn lies(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist, hour: Hour) {
+    let tip = Tip::new("Lies up to", "Everything lower than this is in it. It is the arrow in the picture");
+    hour.number(ui, "fog-height", tip, &mut mist.height, |n| n.step(0.05, 2).unit("units"));
+    hour.colour(ui, "fog-colour", Tip::new("Colour", "What it is seen in. The game has none brighter than white"), &mut mist.colour);
+    let tip = Tip::new("One sees", "How far off a thing is gone, for one who stands in it");
+    hour.number(ui, "fog-in-sight", tip, &mut mist.sight, |n| n.ends([0.5, 200.0]).step(0.05, 2).unit("units"));
+    if hour.keys {
+        let tip = Tip::new("How much", "0 is none of it, 1 all of it. Keys make it come and go over the day");
+        hour.number(ui, "fog-amount", tip, &mut mist.amount, |n| n.ends([0.0, 1.0]).step(0.005, 2));
+    }
+    let tip = Tip::new("Thins over", "It is whole this far under its height, and thins out from there up. More is a softer top");
+    number(ui, "fog-deep", tip, usual.deep, &mut mist.deep, [0.05, 40.0], 0.02, "units");
+    if !hour.keys {
+        // A volume hides by how much of it one looks through alone.
+        let tip = Tip::new("Hides", "How much of a thing it hides at the most");
+        number(ui, "fog-thickest", tip, usual.thickest, &mut mist.thickest, [0.0, 1.0], 0.005, "");
+    }
+}
+
+/// Torn sheets that go by, which look like one of the level's own.
+fn sheets(ui: &Ui, own: &[String], mist: &mut LevelMist) {
+    if own.is_empty() {
+        // The game draws them with a level's own drifting fog alone.
+        return;
+    }
+    let mut words = vec!["None".to_owned()];
+    words.extend(own.iter().map(|tag| tag_api::path_leaf(tag).unwrap_or(tag).replace('_', " ")));
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let on = mist.sheets.as_ref().map_or(0, |s| own.iter().position(|tag| *tag == s.like).map_or(0, |n| n + 1));
+    let tip = Tip::new("Sheets", "Torn sheets of it that drift by, with the look of a fog this level came with");
+    if let Some(n) = land::choice(ui, "fog-sheets", tip, &words, on) {
+        let (amount, far, speed) = mist.sheets.as_ref().map_or(SHEETS, |s| (s.amount, s.far, s.speed));
+        mist.sheets = n.checked_sub(1).map(|n| DriftSheets { like: own[n].clone(), amount, far, speed });
+    }
+    let Some(s) = &mut mist.sheets else { return };
+    number(ui, "fog-sheets-amount", Tip::new("How thick", "How much the sheets hide"), SHEETS.0, &mut s.amount, [0.0, 1.0], 0.005, "");
+    number(ui, "fog-sheets-far", Tip::new("Whole at", "How far off they are whole. Nearer than that they fade"), SHEETS.1, &mut s.far, [0.5, 200.0], 0.05, "units");
+    number(ui, "fog-sheets-speed", Tip::new("Go by at", "How fast they drift"), SHEETS.2, &mut s.speed, [0.0, 20.0], 0.01, "units a second");
+}
+
+/// What a fog volume draws of a mist besides.
+fn body(ui: &Ui, usual: &LevelMist, mist: &mut LevelMist) {
+    let (was, body) = (&usual.body, &mut mist.body);
+    let tip = Tip::new("Glow", "The light it gives by itself, over the light that falls on it");
+    number(ui, "fog-glow", tip, was.glow, &mut body.glow, [0.0, 4.0], 0.01, "");
+    let tip = Tip::new("Takes the light", "How much of the light that falls on it it gives back. 1 is as mist does");
+    number(ui, "fog-takes-light", tip, was.takes, &mut body.takes, [0.0, 4.0], 0.01, "");
+    let tip = Tip::new("Towards the light", "0 is as bright from every side, and more is brighter where one looks towards the sun or the moon");
+    number(ui, "fog-towards-light", tip, was.towards, &mut body.towards, [0.0, 0.9], 0.005, "");
+    let tip = Tip::new("Torn", "0 is even, 1 patches with clear air between them");
+    number(ui, "fog-torn", tip, was.patches.torn, &mut body.patches.torn, [0.0, 1.0], 0.005, "");
+    if body.patches.torn > 0.0 {
+        number(ui, "fog-patch", Tip::new("A patch is", "How large the patches are"), was.patches.size, &mut body.patches.size, [0.5, 100.0], 0.05, "units");
+    }
+    number(ui, "fog-drift", Tip::new("Drifts at", "How fast it goes by"), was.drift.speed, &mut body.drift.speed, [0.0, 20.0], 0.01, "units a second");
+    number(ui, "fog-towards", Tip::new("Drifts towards", "0 is north, 90 west"), was.drift.towards, &mut body.drift.towards, [-360.0, 360.0], 0.5, "\u{b0}");
+}
+
+impl Hand for Fog {
+    fn tool(&self) -> WorldTool {
+        WorldTool::Fog
+    }
+
+    fn icon(&self) -> Icon {
+        Icon::Fog
+    }
+
+    fn name(&self) -> &'static str {
+        "Fog"
+    }
+
+    fn does(&self) -> &'static str {
+        "Sets the fog in the air, and lays mist on the ground"
+    }
+
+    fn options(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let refusal = cx.app.air_refusal();
+        let off = refusal.as_deref();
+        let names = Starts::names();
+        let words: Vec<&str> = names.iter().map(String::as_str).collect();
+        let tip = Tip::new("To start from", "Air and mist in place of the level's. The pane has their pictures");
+        if let Some(n) = Combo::new("fog-start", tip, "To start from", START_W).bar().icon(Icon::Fog).off(off).choose(ui, &words, usize::MAX) {
+            let done = cx.app.fog_preset(sky_edit::fogs::NAMES[n]);
+            self.told(done);
+        }
+        if let Some(was) = cx.app.level_sight() {
+            bar::gap(ui);
+            bar::word(ui, "One sees");
+            let tip = Tip::new("One sees", "How far off a thing is all but gone in the air. It is the ring in the picture");
+            let mut far = was.far;
+            let field = Number::new("fog-bar-sight", tip, SIGHT_W).step((was.far * 0.004).max(0.02), 0).unit("units").off(off);
+            if bar::centred(ui, size::FIELD, || field.show(ui, &mut far)) && far > 0.0 {
+                let done = cx.app.set_level_sight(far);
+                self.told(done);
+            }
+        }
+        bar::gap(ui);
+        let refusal = cx.app.fog_refusal();
+        let lies = cx.app.level_mist().is_some();
+        if Tool::new("fog-mist-on", Icon::Water, "Mist", "Lays mist over the level's low ground. Again, it is taken away").switch(lies).off(refusal.as_deref()).show(ui) {
+            let to = (!lies).then(|| cx.app.usual_mist());
+            let done = cx.app.set_level_mist(to);
+            self.told(done);
+        }
+    }
+
+    fn panes(&self, _app: &App) -> Vec<Pane> {
+        vec![Pane::new("fog", "Fog and mist", Icon::Fog, Place::Right).size(size::RIGHT.0)]
+    }
+
+    fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        scroll(ui, "##fog-pane", room, || self.draw(cx));
+    }
+
+    fn facts(&self, app: &App) -> Option<(String, String)> {
+        let mist = app.mist_now().map(|m| format!(", mist up to {:.2}", m.height)).unwrap_or_default();
+        Some(("The air".to_owned(), format!("{}{mist}", sight_words(app))))
+    }
+
+    fn status(&self, app: &App) -> Status {
+        let hint = match (app.level_sight().is_some(), app.mist_now().is_some()) {
+            (true, true) => "Drag the ring to set how far one sees, and the arrow for how high the mist lies.",
+            (true, false) => "Drag the ring to set how far one sees.",
+            (false, true) => "Drag the arrow for how high the mist lies.",
+            (false, false) => "Pick air and mist to start from in the Fog pane.",
+        };
+        Status { hint: hint.to_owned(), cells: Vec::new() }
+    }
+
+    fn frame(&mut self, cx: &mut Cx<'_, '_>) {
+        // What is let go of was one step of Undo.
+        if !cx.ui.is_mouse_down(MouseButton::Left) && !cx.ui.is_any_item_active() {
+            cx.app.fog_let_go();
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NEAR: Ramp = Ramp { colour: [0.2; 3], starts: 5.0, full: 100.0, thickest: 0.6 };
+
+    #[test]
+    fn a_dragged_ramp_changes_its_own_fog() {
+        let far = Ramp { full: 400.0, ..NEAR };
+        let both = Ramps { near: Some(NEAR), beyond: Some(far) };
+        let to = Slope { starts: 1.0, full: 9.0, thickest: 0.2 };
+        assert_eq!(slopes(&both).iter().map(|(b, s)| (*b, s.full)).collect::<Vec<_>>(), [(false, 100.0), (true, 400.0)]);
+        let next = with_slope(&both, true, to);
+        assert_eq!((next.near, next.beyond), (Some(NEAR), Some(Ramp { starts: 1.0, full: 9.0, thickest: 0.2, ..far })));
+        let alone = Ramps { near: None, beyond: Some(far) };
+        assert_eq!(slopes(&alone).len(), 1);
+        assert_eq!(with_slope(&alone, true, to).near, None);
+    }
+}

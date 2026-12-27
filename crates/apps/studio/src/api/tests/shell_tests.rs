@@ -1000,7 +1000,7 @@ fn shell_tabs_describes_the_frame_and_world_never_closes() {
     call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "map"}));
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     let frame = &tabs["frame"];
-    assert_eq!(frame["strip"][0], json!({"key": "home", "title": "Start", "pinned": true, "front": false}), "{tabs}");
+    assert_eq!(frame["strip"][0], json!({"key": "home", "title": "Home", "pinned": true, "front": false}), "{tabs}");
     assert_eq!(frame["strip"][1], json!({"key": "world", "title": "World", "pinned": true, "front": true}), "{tabs}");
     assert_eq!((frame["front"].clone(), frame["body"].clone()), (json!("world"), json!("dock")));
     assert!(frame["drawn"].is_null() && frame["agrees"].is_null());
@@ -1042,7 +1042,7 @@ fn shell_open_page_opens_each_page_once_and_close_gives_the_front_back() {
         let strip = first["frame"]["strip"].as_array().unwrap();
         assert_eq!(strip.iter().filter(|p| p["key"] == page).count(), 1, "{page}: one of it, {strip:?}");
         assert_ne!(first["frame"]["body"], "dock", "{page}: {first}");
-        assert!(strip.iter().all(|p| p["key"] != "tags"), "Tags belongs to the sidebar");
+        assert!(strip.iter().all(|p| p["key"] != "tags"), "Tags belong to the Library");
         call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "world"}));
     }
 
@@ -1132,7 +1132,7 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     assert_eq!(strip(&tabs)[0], "home");
     let refused = api.call(&mut app, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
     assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("Start is pinned"));
+    assert!(refused.message.contains("Home is pinned"));
     assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
 
     let opened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
@@ -1140,11 +1140,11 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     assert!(app.session.is_open(), "Home leaves the level open");
     let tabs = call(&mut api, &mut app, m::SHELL_TABS, Value::Null);
     assert_eq!((tabs["front"].clone(), tabs["home"].clone()), (Value::Null, json!(true)));
-    assert_eq!(tabs["frame"]["strip"][0], json!({"key":"home","title":"Start","front":true,"pinned":true}));
+    assert_eq!(tabs["frame"]["strip"][0], json!({"key":"home","title": "Home","front":true,"pinned":true}));
     for arg in [json!({"page":"home"}), json!({"tab":"home"}), json!({"doc":"home","discard":true})] {
         let refused = api.call(&mut app, m::SHELL_CLOSE, arg).unwrap_err();
         assert_eq!(refused.code, code::REFUSED);
-        assert!(refused.message.contains("Start is pinned"), "{}", refused.message);
+        assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
         assert_eq!(call(&mut api, &mut app, m::SHELL_TABS, Value::Null), tabs);
     }
     let reopened = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "home"}));
@@ -1157,25 +1157,24 @@ fn home_is_pinned_first_and_refuses_every_shell_close() {
     assert_eq!((strip(&tabs), tabs["home"].clone()), (vec!["home".to_owned()], json!(true)));
     let refused = api.call(&mut blank, m::SHELL_CLOSE, json!({"page": "home"})).unwrap_err();
     assert_eq!(refused.code, code::REFUSED);
-    assert!(refused.message.contains("Start is pinned"), "{}", refused.message);
+    assert!(refused.message.contains("Home is pinned"), "{}", refused.message);
 }
 
-/// `shell.open {page: "tags"}` and `shell.panel` name the tag library
-/// sidebar: it shows (docked open in a wide window), the page in front
-/// stays, and the answer carries `library`. `scenario-tags` and `map-tags`
-/// also set the scope, and need a level.
+/// `shell.open {page: "tags"}` and `shell.panel` name the Library: it
+/// shows, the page in front stays, and the answer carries `library`.
+/// `scenario-tags` and `map-tags` also set the scope, and need a level.
 #[test]
-fn shell_open_tags_shows_the_library_sidebar_and_keeps_the_front() {
+fn shell_open_tags_shows_the_library_and_keeps_the_front() {
     let t = tabbed::Temp::new("shell-library");
     let mut app = tabbed::app(&t.0);
     let mut api = Api::new();
-    app.frame.library.window = 1440.0;
-    app.frame.library.fold();
+    app.close_library();
+    assert!(!app.library_open());
     let front = call(&mut api, &mut app, m::SHELL_TABS, Value::Null)["frame"]["front"].clone();
 
     let v = call(&mut api, &mut app, m::SHELL_OPEN, json!({"page": "tags"}));
     assert_eq!(v["library"]["open"], true, "{v}");
-    assert_eq!(v["page"], front, "the sidebar is no page: the front stays");
+    assert_eq!(v["page"], front, "the Library is no page: the front stays");
     assert!(app.frame.library.focus, "its search takes the keys");
     let keys: Vec<String> = v["frame"]["strip"].as_array().unwrap().iter().map(|p| p["key"].as_str().unwrap().to_owned()).collect();
     assert!(!keys.contains(&"tags".to_owned()), "no Tags tab: {keys:?}");

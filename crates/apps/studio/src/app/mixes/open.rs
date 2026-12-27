@@ -1,59 +1,29 @@
 //! Opening a sound on the Sound screen, and bringing more sound into it.
-//! A file is read once and never written: the document keeps a copy of what
-//! it plays, beside its `.mix.yaml` once that is saved.
-use std::path::{Path, PathBuf};
+//! What comes from a file is [`super::files`]'s.
+use std::path::Path;
 use std::sync::Arc;
 
 use map::TagId;
 use sound_edit::{Edit as FileEdit, Loading, Pool, Project, Target, Wave};
 
-use super::super::shell::Doc;
-use super::super::{Action, App};
-use super::super::lipsync::wave_of;
-use super::super::music::sound_named;
-use super::{Goes, Mix, MixAction, RATE};
+use super::super::App;
+use super::super::audition::{sound_named, wave_of};
+use super::{Goes, Mix, RATE};
 
-/// What a document's file ends in.
-const MIX: &str = ".mix.yaml";
-
-/// The document saved beside the sound `wav`.
-pub(super) fn mix_beside(wav: &Path) -> PathBuf {
-    wav.with_extension("mix.yaml")
-}
-
-/// Whether the package's sound at `wav` was made on the Sound screen.
-pub fn is_made(wav: &Path) -> bool {
-    mix_beside(wav).is_file()
-}
-
-/// The folder of the files the document at `path` plays.
-pub(super) fn parts_of(path: &Path) -> PathBuf {
-    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    path.with_file_name(format!("{}.mix", name.strip_suffix(MIX).unwrap_or(&name)))
-}
-
-fn is_mix(path: &Path) -> bool {
-    path.to_string_lossy().ends_with(MIX)
-}
-
-fn read(path: &Path) -> Result<Wave, String> {
-    let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
-    Wave::import(&bytes).map_err(|e| format!("{}: {e}", path.display()))
-}
-
-fn stem(path: &Path) -> String {
+/// What a sound from the file `path` is called.
+pub(super) fn stem(path: &Path) -> String {
     path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_else(|| "Sound".into())
 }
 
-fn leaf(tag: &str) -> &str {
+pub(super) fn leaf(tag: &str) -> &str {
     tag.rsplit('\\').next().unwrap_or(tag)
 }
 
 /// A document's name for a sound: its own name and a mark of its samples, so
 /// one name is one sound in every document, and a file's name too.
-fn key_of(name: &str, wave: &Wave) -> String {
+pub(super) fn key_of(name: &str, wave: &Wave) -> String {
     let mark = content_hash::Sha256::of(&wave.to_wav()).to_string();
-    format!("{}-{}", super::super::edit_target::slug_of(name), &mark[..8])
+    format!("{}-{}", super::super::slug::slug_of(name), &mark[..8])
 }
 
 impl Mix {
@@ -124,46 +94,8 @@ impl App {
         mix.id
     }
 
-    /// Opens a WAV, a FLAC or a saved document, in front. One that is open
-    /// comes to the front.
-    pub fn mix_open(&mut self, path: &Path) -> Result<u64, String> {
-        if let Some(open) = self.mixes.all().iter().find(|m| m.path.as_deref() == Some(path)).map(|m| m.id) {
-            self.show_mix(open);
-            return Ok(open);
-        }
-        let id = if is_mix(path) { self.mix_load(path)? } else { self.mix_of(&stem(path), read(path)?, &[], None)? };
-        self.show_mix(id);
-        Ok(id)
-    }
-
-    fn mix_load(&mut self, path: &Path) -> Result<u64, String> {
-        let said = |e: String| format!("{}: {e}", path.display());
-        let text = std::fs::read_to_string(path).map_err(|e| said(e.to_string()))?;
-        let project = Project::from_yaml(&text).map_err(said)?;
-        let parts = parts_of(path);
-        let mut arriving = Vec::new();
-        let mut waves = std::collections::BTreeMap::new();
-        for key in project.used_sources() {
-            let file = project.sources.get(key).map(|s| s.file.as_str()).unwrap_or_default();
-            // A document from elsewhere reads nothing outside its folder.
-            if file.is_empty() || file.contains(['/', '\\']) || file.contains("..") {
-                return Err(said(format!("{file:?} is not the name of a file beside it")));
-            }
-            let wave = read(&parts.join(file))?;
-            waves.insert(key.to_owned(), Arc::new(wave.clone()));
-            arriving.push((Loading::load(&project, key, wave).map_err(said)?, Goes::Source));
-        }
-        let name = path.file_name().map(|n| n.to_string_lossy().trim_end_matches(MIX).to_owned()).unwrap_or_default();
-        let mix = self.mixes.add(&name, project, Pool::new());
-        mix.path = Some(path.to_owned());
-        mix.waves = waves;
-        mix.arriving = arriving;
-        mix.settle()?;
-        Ok(mix.id)
-    }
-
     /// `wave` as a document of one clip on one track, at its own rate.
-    fn mix_of(&mut self, name: &str, wave: Wave, edits: &[FileEdit], target: Option<Target>) -> Result<u64, String> {
+    pub(super) fn mix_of(&mut self, name: &str, wave: Wave, edits: &[FileEdit], target: Option<Target>) -> Result<u64, String> {
         // What was done to a file is in the sound that is opened.
         let wave = if edits.is_empty() { wave } else { sound_edit::render(&wave, edits).map_err(|e| e.to_string())? };
         let key = key_of(name, &wave);
@@ -194,47 +126,13 @@ impl App {
             self.show_mix(open);
             return Ok(open);
         }
-        if let Some(saved) = self.mix_saved(&whole, permutation) {
+        if let Some(saved) = self.mix_saved(&whole, range, permutation) {
             return self.mix_open(&saved);
         }
         let clip = self.sound_clip(tag, range, permutation).map_err(|e| e.to_string())?;
         let id = self.mix_of(leaf(&path), wave_of(&clip), &[], Some(target))?;
         self.show_mix(id);
         Ok(id)
-    }
-
-    /// Opens the sound `source` of `package`, in front: the document beside
-    /// it, when it was made from one.
-    pub fn mix_open_item(&mut self, package: &str, source: &str) -> Result<u64, String> {
-        let dir = super::super::sound_replace::package_dir_in(&self.data_root(), package)?;
-        let saved = mix_beside(&dir.join(source));
-        let id = if saved.is_file() {
-            self.mix_open(&saved)?
-        } else {
-            let clip = self.sound_draft_clip(package, source, None).map_err(|e| e.to_string())?;
-            let tag = super::super::package_doc::item_tag(&self.data_root(), package, source);
-            let target = tag.map(|t| Target::new(t.strip_prefix("snd!:").unwrap_or(&t)));
-            let id = self.mix_of(&stem(Path::new(source)), wave_of(&clip), &[], target)?;
-            self.show_mix(id);
-            id
-        };
-        self.mixes.get_mut(id)?.package = Some(package.to_owned());
-        Ok(id)
-    }
-
-    /// Brings a WAV or a FLAC into sound `id`.
-    pub fn mix_import(&mut self, id: u64, file: &Path, track: Option<u64>, at: u64) -> Result<(), String> {
-        let wave = read(file)?;
-        self.mixes.get_mut(id)?.bring(&stem(file), wave, track, at)
-    }
-
-    /// What a file dropped on the window does while a sound is in front: a
-    /// WAV or a FLAC goes in at the playhead, on a track of its own.
-    pub fn mix_file_drop(&self, file: &Path) -> Option<Action> {
-        let Some(Doc::Sound(id)) = self.front_doc() else { return None };
-        let sound = file.extension().is_some_and(|e| ["wav", "flac"].iter().any(|s| e.eq_ignore_ascii_case(s)));
-        let at = self.mixes.get(id).ok().filter(|_| sound)?.head;
-        Some(Action::Mix(MixAction::Import { mix: id, file: file.to_owned(), track: None, at }))
     }
 
     /// Brings the first take of the open level's sound `path` into sound

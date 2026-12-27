@@ -12,22 +12,27 @@ use map::TagId;
 
 use super::looks::{Look, Looks};
 use super::{FALLOFFS, Now, collision, count, sealed, selected, whole};
-use crate::app::assets::shrink;
 use crate::app::bsp_build::{BuildOp, BuildTools, Way};
 use crate::app::bsp_edit::{BspAction, NOTHING_TO_SAVE};
 use crate::app::bsp_surgery::SurgeryAction;
 use crate::app::bsp_whole::{WholeAction, WholeMaterial, WholeSelect, WholeShape, WholeStatus, WholeTools};
+use crate::app::flat_picture::shrink;
 use crate::app::geometry_kind::CollisionView;
+#[cfg(feature = "native")]
 use crate::app::level_tab::LevelTab;
 use crate::app::map_pack::Picture;
+#[cfg(feature = "native")]
 use crate::app::modeling::InGame;
+#[cfg(feature = "native")]
 use crate::app::textures::BitmapAction;
 use crate::app::{Action, App};
 use crate::theme::thousands;
 use crate::ui::kit::button::{self, Button, Tone};
 use crate::ui::kit::card::{self, Card};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{self, Change, Combo, Number, Vector};
+#[cfg(feature = "native")]
+use crate::ui::kit::field::{self, Number};
+use crate::ui::kit::field::{Change, Combo, Vector};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
@@ -290,6 +295,7 @@ fn fill_level(used: usize, most: usize) -> Level {
     }
 }
 
+#[cfg(feature = "native")]
 fn in_game(state: &InGame) -> Level {
     match state {
         InGame::Taken { .. } => Level::Done,
@@ -309,6 +315,20 @@ fn texture(size: f32, degrees: f32) -> MeshOp {
     let k = 1.0 / size.max(0.01);
     let (s, c) = degrees.to_radians().sin_cos();
     MeshOp::UvTransform { matrix: [[k * c, -k * s, 0.0], [k * s, k * c, 0.0]] }
+}
+
+/// The picture of texture `base`, or why it has none. None while a page is
+/// still reading it.
+fn texture_of(app: &App, base: TagId) -> Option<Result<Picture, String>> {
+    #[cfg(feature = "native")]
+    return Some(app.bitmap_picture(base, 0));
+    #[cfg(not(feature = "native"))]
+    match app.disc().read(("geometry picture", u64::from(base.0)), || {
+        crate::app::flat_picture::bitmap_picture(&mut app.open_shown_map()?, &mut app.shown_raw_files()?, base, 0)
+    }) {
+        Err(why) if crate::app::art_reads::is_reading(&why) => None,
+        read => Some(read),
+    }
 }
 
 impl Form {
@@ -407,8 +427,8 @@ impl Form {
     /// The picture of a material's texture, read one a frame.
     fn picture(&mut self, app: &App, base: TagId, read: &mut bool) -> Option<Arc<Picture>> {
         if !self.pictures.contains_key(&base) && !std::mem::replace(read, true) {
-            let picture = app.bitmap_picture(base, 0).ok().map(|p| Arc::new(shrink(&p, PICTURE)));
-            self.pictures.insert(base, picture);
+            let Some(read) = texture_of(app, base) else { return None };
+            self.pictures.insert(base, read.ok().map(|p| Arc::new(shrink(&p, PICTURE))));
         }
         self.pictures.get(&base).cloned().flatten()
     }
@@ -496,9 +516,17 @@ fn closed(cx: &mut Cx<'_, '_>) {
         feedback::empty(ui, "geometry-none", Icon::Mesh, "No level is open", "Open one to work on it", None, room);
         return;
     }
-    if cx.app.reads.opening() {
-        land::say(ui, Level::Info, "Opening the level's geometry");
-        land::progress(ui, None);
+    #[cfg(feature = "native")]
+    let reading = cx.app.reads.opening().then_some(("Opening the level's geometry", None));
+    // A page reads the parts of the level before any of them opens.
+    #[cfg(not(feature = "native"))]
+    let reading = match cx.app.reads.progress() {
+        Some((doing, done)) => Some((doing, Some(done))),
+        None => (!cx.app.areas.have(&cx.app.session)).then_some(("Looking through the level", None)),
+    };
+    if let Some((doing, done)) = reading {
+        land::say(ui, Level::Info, doing);
+        land::progress(ui, done);
         return;
     }
     let groups = cx.app.bsp_groups();
@@ -516,14 +544,32 @@ fn closed(cx: &mut Cx<'_, '_>) {
                 }
             });
         }
+        #[cfg(feature = "native")]
         let left = [room[0], ui.content_region_avail()[1].max(1.0)];
+        #[cfg(feature = "native")]
         parts::old(ui, "##old-geometry", left, || cx.studio.level_tool_body(ui, cx.app, cx.gpu, LevelTab::Geometry, cx.actions));
+        #[cfg(not(feature = "native"))]
+        one_part(cx, area.is_some());
         return;
     }
     let act = ("Open the level's geometry", "Reads the level's own surface, to work on it as one shape");
     if feedback::empty(ui, "geometry-open", Icon::Mesh, "The level's geometry is not open", "It stays as it is until something is changed", Some(act), room) {
         cx.actions.push(open);
     }
+}
+
+/// One part open by itself in a page, or a level with none to open: the
+/// panel that has the part's own tools is h2studio's.
+#[cfg(not(feature = "native"))]
+fn one_part(cx: &mut Cx<'_, '_>, open: bool) {
+    let ui = cx.ui;
+    if !open {
+        land::say(ui, Level::Info, "This level has no surface that can be changed");
+        return;
+    }
+    long(ui, Level::Info, "G moves what is selected, E pulls faces out, I draws a smaller face inside and X deletes. The rest of a single part's tools are in h2studio");
+    let off = cx.app.bsp_save_refusal();
+    save_row(cx, off.as_deref());
 }
 
 fn tiles(cx: &mut Cx<'_, '_>, now: &Now) {
@@ -656,7 +702,13 @@ fn shape(cx: &mut Cx<'_, '_>, some: bool) {
     });
 }
 
+#[cfg(not(feature = "native"))]
+fn paint(cx: &mut Cx<'_, '_>) {
+    long(cx.ui, Level::Info, crate::app::bsp_whole::NO_PAINT);
+}
+
 /// The brush that paints the texture under the pointer.
+#[cfg(feature = "native")]
 fn paint(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let mut tools = cx.app.bsp.whole_tools.clone();
@@ -904,6 +956,7 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
     }
     // Only a level of the user's own is baked again: a disc map keeps the
     // light it shipped with.
+    #[cfg(feature = "native")]
     if s.lightmap_stale > 0 && cx.app.light_bake_custom_map().is_some() {
         land::say(ui, Level::Warning, &format!("{} new light", count(s.lightmap_stale, "face needs", "faces need")));
         land::acts(ui, |room| {
@@ -914,13 +967,29 @@ fn checks(cx: &mut Cx<'_, '_>, now: &Now, s: &WholeStatus) {
             }
         });
     }
+    #[cfg(feature = "native")]
     if let Some(state) = cx.app.geometry_in_game() {
         long(ui, in_game(&state), &state.line());
         if let Some(hint) = state.hint() {
             long(ui, Level::Info, hint);
         }
     }
-    let off = now.save_off.as_deref();
+    if let Some(package) = cx.app.laid_geometry() {
+        let package = crate::app::patch_store::package_label(package);
+        long(ui, Level::Info, &format!("The level is shown with the geometry saved in {package}"));
+        land::acts(ui, |room| {
+            let does = format!("Opens the level again as the disc has it. What is saved stays in {package}");
+            if Button::new("geometry-bare", "Open the disc's own shape", &does).width(room).show(ui) {
+                cx.actions.push(Action::OpenOwnShape);
+            }
+        });
+    }
+    save_row(cx, now.save_off.as_deref());
+}
+
+/// Save, and why it is `off`.
+fn save_row(cx: &mut Cx<'_, '_>, off: Option<&str>) {
+    let ui = cx.ui;
     if let Some(why) = off.filter(|why| *why != NOTHING_TO_SAVE) {
         long(ui, Level::Error, &format!("It cannot be saved: {why}"));
     }

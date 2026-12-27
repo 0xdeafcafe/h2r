@@ -373,7 +373,7 @@ pub fn clamp_range((i, o): (u32, u32), ticks: u32) -> Option<(u32, u32)> {
 
 /// What Studio's play keeps to: the range when it has one, else the
 /// whole cutscene.
-fn bounds(range: Option<(u32, u32)>, ticks: u32) -> (u32, u32) {
+pub(super) fn bounds(range: Option<(u32, u32)>, ticks: u32) -> (u32, u32) {
     range.and_then(|r| clamp_range(r, ticks)).unwrap_or((0, ticks))
 }
 

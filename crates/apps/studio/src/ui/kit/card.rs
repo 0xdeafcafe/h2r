@@ -5,6 +5,7 @@
 
 use dear_imgui_rs::{TextureId, Ui};
 
+use super::button::{Mark, box_face};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
@@ -46,6 +47,10 @@ pub(crate) struct Shot<'a> {
 
 /// The two lines under a [`Shot`]'s picture.
 const SHOT_WORDS: f32 = 34.0;
+/// The same in a grid to pick from, inside its face, and how tall the tag
+/// over its picture is.
+const PICK_WORDS: f32 = 2.0 * size::ROW + 2.0;
+const PICK_TAG: f32 = 16.0;
 
 impl Shot<'_> {
     /// How tall one `width` wide is.
@@ -91,6 +96,40 @@ impl Shot<'_> {
         on.ring(ui, &dl, false);
         on
     }
+
+    /// How tall one of a grid to pick from is, `width` wide.
+    pub(crate) fn pick_height(width: f32) -> f32 {
+        Self::picture_h(width) + PICK_WORDS
+    }
+
+    /// One of a grid to pick from: its picture over its name and its note,
+    /// on a face that says whether it is picked. `tag` (how long it is, how
+    /// big) stands on glass in the corner of the picture.
+    pub(crate) fn pick(&self, ui: &Ui, width: f32, selected: bool, tag: &str) -> Touch {
+        let _off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::pick_height(width)], &self.tip);
+        let dl = theme::paint();
+        let face = if selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) };
+        fill(&dl, on.min, on.max, face);
+        let foot = on.min[1] + Self::picture_h(width);
+        self.face(ui, &on, foot);
+        let (x, room) = (on.min[0] + space::EDGE, width - 2.0 * space::EDGE);
+        text(ui, &dl, x, foot + 3.0, size::ROW, room, t::TEXT, self.tip.name);
+        {
+            let _small = theme::push_caption(ui);
+            text(ui, &dl, x, foot + size::ROW, size::ROW - 2.0, room, t::DIM, self.note);
+            if !tag.is_empty() {
+                let w = ui.calc_text_size(tag)[0].ceil() + 2.0 * space::ICON;
+                let b = [on.max[0] - space::ICON, foot - space::ICON];
+                let a = [b[0] - w, b[1] - PICK_TAG];
+                fill(&dl, a, b, t::GLASS);
+                text(ui, &dl, a[0] + space::ICON, a[1], PICK_TAG, w, t::LABEL, tag);
+            }
+        }
+        line(&dl, on.min, on.max, if selected { t::SELECTED } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
+        on.ring(ui, &dl, false);
+        on
+    }
 }
 
 /// A card, or a row with a picture.
@@ -122,6 +161,8 @@ const ROW_PICTURE: [f32; 2] = [92.0, 52.0];
 pub(crate) const CHOICE: f32 = 50.0;
 const CHOICE_ICON: [f32; 2] = [13.0, 22.0];
 const CHOICE_TIGHT: f32 = 4.0;
+/// The room of the box at the right of a [`Card::member`].
+const MEMBER_BOX: f32 = 32.0;
 
 impl Card<'_> {
     fn picture(&self, ui: &Ui, a: [f32; 2], b: [f32; 2]) {
@@ -141,7 +182,7 @@ impl Card<'_> {
     /// A card of a grid.
     pub(crate) fn show(&self, ui: &Ui) -> Touch {
         let off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), CARD, &self.tip.key(Bound::Own("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), CARD, &self.tip.key(Bound::Focused("Return")));
         let dl = theme::paint();
         let face = if self.selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) };
         fill(&dl, on.min, on.max, face);
@@ -161,27 +202,53 @@ impl Card<'_> {
     /// line about it. The one Return takes is `selected`.
     pub(crate) fn choice(&self, ui: &Ui, width: f32) -> Touch {
         let off = theme::off(ui, self.off);
-        let tip = if self.selected { self.tip.key(Bound::Own("Return")) } else { self.tip };
+        let tip = if self.selected { self.tip.key(Bound::Focused("Return")) } else { self.tip };
         let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
+        self.words(ui, &on, on.max[0], 1.0);
+        on.ring(ui, &theme::paint(), false);
+        drop(off);
+        on
+    }
+
+    /// One of the things a set can have, `width` wide, laid out as a
+    /// [`Self::choice`]. The box at its right says whether the set has it
+    /// (`has`) and has a tip of its own; its picture is faint while it has
+    /// not. The card, and whether the box was pressed.
+    pub(crate) fn member(&self, ui: &Ui, width: f32, has: bool, tick: &Tip<'_>) -> (Touch, bool) {
+        let off = theme::off(ui, self.off);
+        let [x, y] = ui.cursor_screen_pos();
+        let on = touch(ui, &label(self.tip.name, self.id), [width - MEMBER_BOX, CHOICE], &self.tip.key(Bound::Focused("Return")));
+        self.words(ui, &on, x + width, if has { 1.0 } else { 0.4 });
+        ui.set_cursor_screen_pos([x + width - MEMBER_BOX, y]);
+        let boxed = touch(ui, &format!("##{}-has", self.id), [MEMBER_BOX, CHOICE], &tick.key(Bound::Focused("Space")));
         let dl = theme::paint();
-        fill(&dl, on.min, on.max, if self.selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) });
-        line(&dl, on.min, on.max, if self.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
+        let at = [mid(boxed.min[0], MEMBER_BOX, size::CHECK), mid(y, CHOICE, size::CHECK)];
+        box_face(&dl, at, Mark::Tick, has, false, boxed.ease(t::DIM, t::TEXT, t::ACCENT));
+        on.ring(ui, &dl, false);
+        boxed.ring(ui, &dl, false);
+        drop(off);
+        (on, boxed.clicked)
+    }
+
+    /// The face of a [`Self::choice`] and its words, as far as `end`.
+    fn words(&self, ui: &Ui, on: &Touch, end: f32, bright: f32) {
+        let dl = theme::paint();
+        let b = [end, on.max[1]];
+        fill(&dl, on.min, b, if self.selected { t::SELECTED_CARD } else { on.ease(t::PANE, t::WINDOW, t::BUTTON_PRESS) });
+        line(&dl, on.min, b, if self.selected { t::LINK } else { on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT) });
         let x = on.min[0] + CHOICE_ICON[0];
-        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], 1.0);
+        icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], bright);
         let x = x + CHOICE_ICON[1] + space::EDGE;
         let room = on.max[0] - x - space::WORD;
         let y = mid(on.min[1], CHOICE, 2.0 * size::ROW - CHOICE_TIGHT);
         text(ui, &dl, x, y, size::ROW, room, t::TEXT, self.tip.name);
         text(ui, &dl, x, y + size::ROW - CHOICE_TIGHT, size::ROW, room, t::DIM, self.note);
-        on.ring(ui, &dl, false);
-        drop(off);
-        on
     }
 
     /// Its picture alone, as large as `size`.
     pub(crate) fn plain(&self, ui: &Ui, size: [f32; 2]) -> Touch {
         let off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), size, &self.tip.key(Bound::Own("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), size, &self.tip.key(Bound::Focused("Return")));
         self.picture(ui, on.min, on.max);
         let dl = theme::paint();
         line(&dl, on.min, on.max, on.ease(t::LINE, t::BUTTON_LINE, t::ACCENT));
@@ -195,7 +262,7 @@ impl Card<'_> {
     /// its place.
     pub(crate) fn small(&self, ui: &Ui, width: f32, nothing: &str) -> Touch {
         let off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, SMALL[1]], &self.tip.key(Bound::Own("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), [width, SMALL[1]], &self.tip.key(Bound::Focused("Return")));
         let dl = theme::paint();
         let face = if self.selected { t::SELECTED_CARD } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::BUTTON_PRESS) };
         fill(&dl, on.min, on.max, face);
@@ -219,7 +286,7 @@ impl Card<'_> {
     /// A row across `width`, its words beside the picture.
     pub(crate) fn row(&self, ui: &Ui, width: f32) -> Touch {
         let off = theme::off(ui, self.off);
-        let on = touch(ui, &label(self.tip.name, self.id), [width, PICTURE_ROW], &self.tip.key(Bound::Own("Return")));
+        let on = touch(ui, &label(self.tip.name, self.id), [width, PICTURE_ROW], &self.tip.key(Bound::Focused("Return")));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if self.selected { t::SELECTED_IDLE } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::LINE) });
         let a = [on.min[0] + space::ICON, on.min[1] + space::ICON];

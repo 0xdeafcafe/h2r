@@ -73,7 +73,7 @@ the calls before it):
 
 Built. Code: `crates/apps/studio/src/ui/shell/doc_tabs.rs` (the homes'
 tabs), `ui/frame/level_panel.rs` (the Scenario home's tool panel and its rail),
-`app/level_tab.rs` (`LevelTab`), `ui/sidebar_tags.rs` (Scenario tags),
+`app/level_tab.rs` (`LevelTab`), `app/map_tags.rs` (the open map's tags),
 `ui/library.rs` (the tag library), `ui/frame.rs` (`show_map`,
 `show_repository`, `open_in_tags`), `app/interact.rs`
 (`drop_check`, `foreign_tag`), `app/graph.rs` (`sharing_text`). Tests:
@@ -192,7 +192,7 @@ a glyph.
 
 | Shown | Where | From |
 |---|---|---|
-| What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references (`ui::sidebar_tags::Related`) |
+| What uses the tag, and what it uses | Scenario tags: with a row hovered or its tag in front, the rows that reach it read **uses it** and the rows it reaches read **used by it** | `tag_api::uses`, the tag's references |
 | Where it is placed | the viewport: its placements are outlined while the row is hovered | `App::set_highlighted_uses` |
 | Only this map holds it | Scenario tags: **This scenario only** on wide rows and in the hover card; the head's write chip on the sheet (**1 map**) | `Index::reach` (`App::sharing_text`) |
 | Shared | the row's tooltip and every drop's line: **shared by 4 maps** | the same |
@@ -216,7 +216,7 @@ one move a frame (`play::MOVE_EVERY`).
 
 ### The shell
 
-The window keeps **Start** pinned first, followed by the other open
+The window keeps **Home** pinned first, followed by the other open
 pages and documents. The kind of the tab in front picks the window's
 layout, a dock layout with its own panels. The layout is a private
 mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
@@ -224,7 +224,7 @@ it, and no bar names it.
 
 | Tab in front | Layout | Shows |
 |---|---|---|
-| Start | Project | The last level, those before it, the ways in and [what needs an answer](home.md#needs-attention) |
+| Home | Project | Where you were, the ways in and [what needs an answer](home.md#needs-attention) |
 | A level, its scripts, bitmaps or Forge variants | Level | the outliner, scripts, viewport, inspector, Game, Playtest, Cinematics, Pending |
 | A game variant, playlists, screen, HUD, the script editor or a voice | Engine | game types, playlists, screens, HUDs, the script editor, voices, Game |
 | A tag | Disc | every tag field by field, bytes, the sound and animation editors, Game |
@@ -268,7 +268,7 @@ have no right column and no Game):
   their windows draw over. The commands that bring a panel of another
   layout forward (`shell.panel`) switch the layout through
   `App::set_scope`, which is crate-private.
-- **Start** stays pinned first and has no close button. Bringing it
+- **Home** stays pinned first and has no close button. Bringing it
   forward leaves every document open (`Action::ShowHome`, Cmd+1, Go,
   `shell.front`). Click a document tab to return to its editor.
   `App::home_front` says whether Home is in front.
@@ -378,7 +378,10 @@ keys are the kit's ([component-kit.md](component-kit.md#command-pane)).
 
 - **Order.** With a tag open (the Tags tool or a tag document in front) its
   fields come first, then the other kinds by their best row. Recent places
-  and commands that ran rise among fuzzy matches; with several words, each
+  and commands that ran rise among fuzzy matches. Tags that match as well
+  as each other come by what they are (`quick_open::standing`): vehicles,
+  weapons and characters, then other objects, then models, then the rest.
+  With several words, each
   must start a word of the row (fields and tags keep their own matching).
 - **Field rows** (`fields::find`, the field panel's search). Words match
   the label, the name, the path, the description, the type words, choice
@@ -755,6 +758,8 @@ maps = "multiplayer"
 | `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
 | `plants` | the plants laid in one map, `levels/<map>.plants.toml` (`content::plants_doc::PlantsDoc`); `maps` names its map ([plants-document.md](../../tools/scenario-edit/plants-document.md)) | the map's decorator caches with those plants, after every other item (built: `workspace::plants_item`); one for a map | client |
 | `colours` | how a map's own pictures are recoloured, `levels/<map>.colours.toml` (`workspace::colours::ColoursDoc`): a recipe for each; `maps` names its map ([level-colours.md](../../tools/workspace/level-colours.md)) | the map's `bitm` tags with recoloured copies of their pixels, after every other item (built: `workspace::colours`) | client |
+| `fog` | the air of one level and the mist over it, `levels/<map>.fog.toml` (`content::fog_doc::FogDoc`); `maps` names its map ([fog-document.md](../../tools/scenario-edit/fog-document.md)) | the fogs of the level's skies, and a planar fog under one height, after every other item (built: `workspace::fog_item`); one for a map | client |
+| `skybox` | one level's 3D sky, `sources/<map>/sky.json` (`sky_edit::Sky`), with the pictures and meshes it names in `inputs`; `tag` says which sky of a level with several; `maps` names its map ([design/skybox.md](design/skybox.md), "In a game") | the level's `sky ` tag, drawing a model built from the document; its light is the document's and the level's baked light is taken to it, unless `light.keeps_level`; its fog stays the level's (built: `workspace::skybox_item`); one for a sky | client |
 | `creatures` | the flocks of one map, `levels/<map>.creatures.toml` (`content::creatures_doc::CreaturesDoc`), written by Studio's Save; `maps` names its map ([creatures-document.md](../../tools/scenario-edit/creatures-document.md)) | the map's flocks in place of its own, after every other item and the level document (built: `workspace::creatures_item`); no code of its own | sim |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
@@ -861,8 +866,9 @@ changes it. After an error the set is partly changed and is dropped.
   must match it, so a patch made on other bytes is refused too, and the
   tree it writes is read back with every length, index and alignment
   checked. A raw resource the patch names is one the map holds.
-- **`bitmap`**: a PNG (any depth or colour type) as one linear `ARGB8888`
-  `bitm` with no mips, through `tags::rgba_bitmap::install`.
+- **`bitmap`**: a PNG (any depth or colour type) as a `bitm` of one image, in
+  the format and with the mips that `workspace::stored_picture` says; with
+  `like`, painted over that image of the map's own bitmap.
 - **`screens`** (`workspace/src/screens.rs`) takes `design.yaml` as its
   source and names its screen YAML files in `inputs`. The map supplies the
   templates. The builder adds the screens in game ID order and lists them
@@ -896,8 +902,9 @@ changes it. After an error the set is partly changed and is dropped.
   the nearest of 22,050, 32,000 and 44,100 Hz that is not below it,
   encoded as Xbox ADPCM (`audio::adpcm::encode`, whole 64-frame blocks, the
   last padded with its final frame), cut into `CHUNK_LEN` chunks that join
-  the map as raw resources, and given one pitch range of one permutation
-  in the map's `ugh!`. The gestalt is read from the set (or started
+  the map as raw resources, and given one pitch range in the map's
+  `ugh!`, of one permutation for the WAV and one for each of the
+  `permutations` of its sidecar. The gestalt is read from the set (or started
   empty), extended and written back in its own slot, so the rows of every
   sound already in it, and the raw its chunks name, stay as they were; the
   report lists it as changed, or as added when the build made it. The
@@ -1600,7 +1607,8 @@ reads it (built), A3 drives a picked model's `talk` overlay with it
 (needs M1), A4 draws on it and fills it **From the sound**. For a
 package sound the
 curve is part of the `.sound.yaml` and the build writes it with the
-gestalt's extra info; for a disc sound A4's in-place write stands.
+gestalt's extra info. A disc sound's is written in place, and one that came
+without gets it from the package ([lips.md](lips.md#what-is-kept)).
 
 **Import and encode (built).** `import.sound` copies a WAV at any rate
 into a local package under `sounds/` and updates the manifest and lock
@@ -1802,7 +1810,7 @@ waits for the return to World.
 | The arrows, PgUp, PgDn | The viewport | Nudge; with Shift, turn |
 | Shift+A, a middle click | The viewport | The add menu, the pie menu at the cursor |
 | Shift+D | The viewport | Duplicate and grab ([Blender keys](editor-scenario.md#blender-keys)) |
-| Q, G, R, S, A, P, V, W, K, L | A level | Take a tool: Select, Move, Rotate, Scale, Place, Path, Volume, Water, Sky, Light ([the World](design/world.md#tools)). Held, the key only lends it |
+| Q, G, R, S, A, P, V, W, K, E, L | A level | Take a tool: Select, Move, Rotate, Scale, Place, Path, Volume, Water, Sky, Fog, Light ([the World](design/world.md#tools)). Held, the key only lends it |
 | X, Y, Z | A level | After G, R or S, along that axis from the keys; Z otherwise turns the lighting off and on |
 | Alt+X | A level | Local or world axes |
 | Shift+F, Shift+B, Alt+B, Shift+C, Alt+P, O, Shift+G, Shift+N, Shift+O, Shift+P, Shift+V, Alt+L, Alt+V, Alt+C, I, Alt+G, Shift+L, Shift+M, Shift+Cmd+N | A level | The World toolbar's More menu, row by row: Forge, Block-out, Brush, Cut brush, Plan, Select objects, Edit area geometry, Snap, Tool options, Place, Trigger volume, Path, View, Camera, Inspect, Build AI ground, BSPs, Add map text, New scenario tag. Move, Rotate, Snap to ground, Duplicate, Delete and Find keep G, R, End, Cmd+D, Del and Cmd+F. The rows show the key |

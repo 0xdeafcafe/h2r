@@ -129,14 +129,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BITMAP_SAVE,
-        "Save image `image` (default 0; its first face and slice, a 2D image) as painted into `package` (default the edit target, else `scratch`): its pixels as `sources/<name>.png` (`sources/<name>.image<n>.png` for another image) and one `raw` patch for the tag in the edit strip's scope; a second save rewrites the PNG and keeps the patch. The package's `bitmap` builder writes the picture as one ARGB8888 image without mips. The map's own save (doc.save) is apart",
+        "Save image `image` (default 0; its first face and slice, a 2D image) as painted into `package` (default the edit target, else `scratch`): its pixels as `sources/<name>.png` (`sources/<name>.image<n>.png` for another image) and one `raw` patch for the tag in the edit strip's scope; a second save rewrites the PNG and keeps the patch. The package's `bitmap` builder puts the picture in that image's place, in its format while that holds the picture's alpha, with the mips it had. The map's own save (doc.save) is apart",
         r#"{"bitmap":"string","image?":"integer","package?":"string"}"#,
         r#"{"bitmap":"string","image":"integer","package":"string","patch":"string","source":"string","width":"integer","height":"integer"}"#,
         r#"{"bitmap":"floor"}"#,
     ),
     def(
         m::BITMAP_RECOLOUR,
-        "The open level's own pictures in other colours. `set` keeps a recipe for each picture it names, all or none, in the level's package; one with no numbers takes the picture's out. Written at once, no undo step; the package build makes the pixels in the format, mips and alpha the picture has, for this level alone. A recipe: `hue` (degrees), `richness` and `light` (-1 to 1), `tint` ({colour: [r,g,b] 0 to 1, how_far, keep_brightness}), `gradient` ({how_far, stops: [[how bright, [r,g,b]], ...]} darkest first), done in that order. Answers every recipe kept. REFUSED with why for a normal, height, detail or mask picture, a light map, and one kept as greys",
+        "The open level's own pictures in other colours. `set` keeps a recipe for each picture it names, all or none, in the level's package, as one step of Undo; one with no numbers takes the picture's out. Written at once, and the World shows it; the package build makes the pixels in the format, mips and alpha the picture has, for this level alone. A recipe: `hue` (degrees), `richness` and `light` (-1 to 1), `tint` ({colour: [r,g,b] 0 to 1, how_far, keep_brightness}), `gradient` ({how_far, stops: [[how bright, [r,g,b]], ...]} darkest first), done in that order. Answers every recipe kept. REFUSED with why for a normal, height, detail or mask picture, a light map, and one kept as greys",
         r#"{"set?":"[{bitmap,hue?,richness?,light?,tint?,gradient?}]"}"#,
         r#"{"said":"[string]","pictures":"[{bitmap,name,recipe}]"}"#,
         r#"{}"#,
@@ -271,7 +271,7 @@ fn recolour(app: &mut App, set: &Value) -> Result<Vec<String>, RpcError> {
         let how: Recolour = serde_json::from_value(row).map_err(|e| bad(format!("{key}: {e}")))?;
         recipes.push((named(app, key)?, how));
     }
-    app.recolour_keep(&recipes)
+    app.pictures_change(&recipes)
         .map_err(|e| err(code::REFUSED, e))
 }
 

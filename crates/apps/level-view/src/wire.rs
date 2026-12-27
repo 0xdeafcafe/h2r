@@ -5,8 +5,9 @@
 use std::path::PathBuf;
 
 pub use level_picture::LevelLook;
-pub use level_picture::dress::{Haze, Pool};
+pub use level_picture::dress::Pool;
 use serde::{Deserialize, Serialize};
+pub use sky_edit::Veils;
 
 pub mod method {
     /// Reads a map in the background and draws it; a newer open replaces
@@ -22,9 +23,12 @@ pub mod method {
     pub const LIFE: &str = "level.life";
     /// A bitmap's pixels as they are being painted, or none any more.
     pub const IMAGE: &str = "level.image";
-    /// What the map wears over its own picture: a sky, a fog and water, all
-    /// of it each call ([`level_picture::dress`]).
+    /// What the map wears over its own picture: a sky and water, all of it
+    /// each call ([`level_picture::dress`]).
     pub const DRESS: &str = "level.dress";
+    /// The air and the mist over the picture, all of it each call
+    /// ([`level_picture::air`]).
+    pub const AIR: &str = "level.air";
     /// Blocks of the height sheet under the level, and which it has.
     pub const GROUND: &str = "level.ground";
     /// Plants laid on the level that its own structures do not have.
@@ -39,6 +43,7 @@ pub mod method {
         LIFE,
         IMAGE,
         DRESS,
+        AIR,
         GROUND,
         PLANTS,
         agent_proto::method::STATUS,
@@ -225,12 +230,21 @@ pub struct DressParams {
     /// The sky as one picture, twice as wide as high ([`level_picture::dress::Dome`]).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sky: Option<Pixels>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub fog: Option<Haze>,
     /// A file with a JSON list of [`Pool`]s, read before the call is
     /// answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub water: Option<PathBuf>,
+}
+
+/// `level.air`'s params.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AirParams {
+    /// The open it is of; refused for another.
+    pub serial: u64,
+    /// The level's own fog is drawn without it. An empty one is clear air.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub air: Option<Veils>,
 }
 
 /// The bytes of one plant in a [`PlantSet`]'s file: nine little-endian

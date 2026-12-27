@@ -12,7 +12,9 @@
 //! - `shell`: the menu bar, and what goes to and comes from the page,
 //!   platform-independent, so the host tests cover its logic.
 //! - `start`: what there is to open, which Home shows.
-//! - `files`: the open map as a file the documents open.
+//! - `files`: the open map as a file the documents open, and what the
+//!   tools write.
+//! - `kept`: what they wrote, from one visit to the next.
 //! - `editor`: the pages and the map they show
 //!   (docs/apps/studio-web/viewport-desk.md, "The shell"). Where the
 //!   browser build's `app` and `ui` are not compiled, `web/no_editor.rs`
@@ -34,6 +36,7 @@ mod editor;
 mod editor;
 pub mod files;
 pub mod gated;
+pub mod kept;
 pub mod shell;
 pub mod start;
 
@@ -50,8 +53,9 @@ pub use shell::{DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio};
 mod tests {
     use super::gated::{GATED, TOOLS, TOOLS_ROW, find};
     use super::shell::{
-        DiscMap, Incoming, MAX_HELD_BYTES, Request, WebStudio, edited_name, level_too_big, max_level_bytes, too_big,
+        Cut, DiscMap, Incoming, MAX_HELD_BYTES, Request, Tone, WebStudio, cut_too_big, edited_name, file_too_big, level_too_big, max_level_bytes, too_big,
     };
+    use super::start::Lay;
     use map::build::{Block, TagPayload, TagSet};
     use map::{CacheType, FourCC};
     use std::io::Cursor;
@@ -81,6 +85,10 @@ mod tests {
         ranges.encode()
     }
 
+    fn open(path: &str, lay: Option<Lay>) -> Request {
+        Request::OpenMap { path: path.to_owned(), lay }
+    }
+
     fn disc_map(path: &str) -> DiscMap {
         DiscMap {
             path: path.to_owned(),
@@ -94,11 +102,10 @@ mod tests {
     #[test]
     fn a_map_opens_from_the_disc_workers_ranges() {
         let mut s = WebStudio::new();
-        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map")] });
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map")], executable: 0 });
         assert_eq!(s.file(), None);
-        s.ask_map("/maps/tiny.map");
-        assert_eq!(s.take_requests(), [Request::OpenMap("/maps/tiny.map".into())]);
-        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()) });
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)], "a single map needs no pick");
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
         assert_eq!(s.file(), Some("tiny.map"));
         assert_eq!(s.title(), crate::brand::title(Some("tiny.map")));
         // Its file is there for the next document to open, header and all.
@@ -122,7 +129,7 @@ mod tests {
         let mut s = WebStudio::new();
         s.ask_scenario();
         assert!(s.take_requests().is_empty(), "no map is open");
-        s.incoming(Incoming::Opened { file: "level.map".into(), ranges: sent(&map) });
+        s.incoming(Incoming::Opened { file: "level.map".into(), ranges: sent(&map), laid: false });
         assert_eq!(s.take_requests(), [Request::OpenScenario]);
         s.ask_scenario();
         assert!(s.take_requests().is_empty(), "it is being read already");
@@ -154,15 +161,109 @@ mod tests {
         assert_eq!(s.file(), Some("level.map"), "the tags stay until the next map is there");
     }
 
+    /// Geometry that was saved is sent with its map the next time it opens,
+    /// and the disc's own shape is there when it is asked for.
+    #[test]
+    fn saved_geometry_opens_with_its_map() {
+        let mut s = WebStudio::new();
+        let maps = vec![disc_map("/maps/other.map"), disc_map("/maps/tiny.map")];
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps, executable: 0 });
+        assert!(s.take_requests().is_empty(), "two maps wait for a pick");
+        s.ask_map("/maps/tiny.map");
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        let lay = Lay { sha256: "ab".repeat(32), patch: b"BPS1".to_vec() };
+        s.incoming(Incoming::Patched { file: "tiny.map".into(), got: Ok((lay.sha256.clone(), lay.patch.clone())) });
+        s.take_requests();
+
+        s.ask_map("/maps/other.map");
+        assert_eq!(s.take_requests(), [open("/maps/other.map", None)]);
+        s.incoming(Incoming::Opened { file: "other.map".into(), ranges: sent(&tiny()), laid: false });
+        s.incoming(Incoming::Failed("it has no level".into()));
+        s.take_requests();
+        s.ask_map("/maps/tiny.map");
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", Some(lay))]);
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: true });
+        assert!(s.editor().start().laid);
+        s.incoming(Incoming::Failed("it has no level".into()));
+        s.take_requests();
+
+        s.ask_bare();
+        assert_eq!(s.take_requests(), [open("/maps/tiny.map", None)]);
+        s.incoming(Incoming::Unlaid { file: "tiny.map".into(), why: "it was made for another copy of the map".into() });
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        assert!(!s.editor().start().laid);
+        assert!(s.editor().said.iter().any(|(tone, text)| *tone == Tone::Bad && text.contains("tiny.map is not shown: it was made")));
+    }
+
+    /// A picture in a shared cache nothing was sent of: its bytes are asked
+    /// for when it is read, and it is there once the worker has answered.
+    #[test]
+    fn what_a_screen_reads_of_the_disc_comes_when_it_is_asked_for() {
+        use h2_web::on_demand::{Wait, read_parts};
+        use std::io::{Read, Seek, SeekFrom};
+        use std::sync::Arc;
+        let shared: Vec<u8> = (0..200_000u32).map(|i| (i % 251) as u8).collect();
+        let mut s = WebStudio::new();
+        let cache = DiscMap { bytes: shared.len() as u64, ..disc_map("/maps/Shared.map") };
+        s.incoming(Incoming::Disc { name: "halo2.iso".into(), maps: vec![disc_map("/maps/tiny.map"), cache], executable: 0 });
+        assert!(s.bytes().is_none());
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: sent(&tiny()), laid: false });
+        s.take_requests();
+        let mut wait = Wait::default();
+        let picture = |s: &WebStudio, wait: &mut Wait| {
+            let disc = s.bytes().expect("the map is open").clone();
+            s.files().scoped(|| {
+                disc.read(wait, || {
+                    let mut file = hostfs::portable::File::open("/maps/shared.map").unwrap();
+                    let mut out = [0; 4];
+                    file.seek(SeekFrom::Start(100_000)).unwrap();
+                    file.read_exact(&mut out).unwrap();
+                    out
+                })
+            })
+        };
+        assert_eq!(picture(&s, &mut wait), None);
+        s.ask_bytes();
+        let asked = s.take_requests();
+        let [Request::ReadBytes(ask)] = asked.as_slice() else { panic!("{asked:?}") };
+        assert_eq!(ask.files.len(), 1);
+        let got = read_parts(vec![("shared.map".into(), Arc::new(shared.clone()), ask.files[0].runs.clone())]);
+        s.incoming(Incoming::Bytes { id: ask.id, got });
+        assert_eq!(picture(&s, &mut wait), Some(Ok([shared[100_000], shared[100_001], shared[100_002], shared[100_003]])));
+        s.ask_bytes();
+        assert!(s.take_requests().is_empty());
+    }
+
+    #[test]
+    fn the_buildings_of_a_level_come_after_word_of_how_far_they_are() {
+        let mut s = WebStudio::new();
+        let level = || "05a_deltaapproach".to_owned();
+        s.incoming(Incoming::Cutting { level: level(), doing: "Finding its structures".into(), done: 1, of: 3 });
+        s.incoming(Incoming::Cut { level: level(), got: Ok(Cut { bytes: vec![0; 5], kept: false, unkept: None }) });
+        s.incoming(Incoming::Cut { level: level(), got: Err("the disc is not open".into()) });
+        let said: Vec<&str> = s.editor().said.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(
+            said,
+            [
+                "05a_deltaapproach: Finding its structures, 1 of 3",
+                "05a_deltaapproach: 5 bytes",
+                "05a_deltaapproach: the disc is not open"
+            ]
+        );
+        assert_eq!(cut_too_big("one", 64 << 20, 512 << 20), None);
+        assert!(cut_too_big("one", 65 << 20, 512 << 20).unwrap().contains("the most is 64 MiB"));
+    }
+
     #[test]
     fn a_bad_buffer_opens_nothing() {
         let mut s = WebStudio::new();
-        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: b"nope".to_vec() });
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: b"nope".to_vec(), laid: false });
         assert_eq!(s.file(), None);
         // Ranges whose map does not fit the container they name.
         let mut cut = h2_web::ranges::Ranges::decode(&sent(&tiny())).unwrap();
         cut.len += 0x1000;
-        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: cut.encode() });
+        s.incoming(Incoming::Opened { file: "tiny.map".into(), ranges: cut.encode(), laid: false });
         assert_eq!(s.file(), None);
     }
 
@@ -198,6 +299,13 @@ mod tests {
         assert_eq!(disc_map("/maps/zanzibar.map").file(), "zanzibar.map");
         assert_eq!(disc_map("halo2\\maps\\lockout.map").file(), "lockout.map");
         assert_eq!(disc_map("ascension.map").file(), "ascension.map");
+    }
+
+    #[test]
+    fn a_file_that_does_not_fit_beside_the_map_is_refused() {
+        assert_eq!(file_too_big("a.wav", 16 << 20, 256 << 20), None);
+        let why = file_too_big("a.wav", (16 << 20) + 1, 256 << 20).unwrap();
+        assert!(why.contains("17 MiB") && why.contains("16 MiB"), "{why}");
     }
 
     #[test]

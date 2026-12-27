@@ -1,6 +1,7 @@
 //! The keyboard over the whole window: steering (Tab gives a part the
 //! ring, and the arrows, Space and Return are the parts' until the mouse
-//! is used or Escape is pressed), the labels shown while Option is held,
+//! is used or Escape is pressed), the keys shown while Option is held, as
+//! labels on the parts in view and a card of the others ([`super::works`]),
 //! and typing a name in a list to jump to it.
 //!
 //! Dear ImGui's own keyboard navigation is off while nobody steers, so the
@@ -11,6 +12,7 @@ use std::cell::RefCell;
 use dear_imgui_rs::{Key, MouseButton, Ui, sys};
 
 use super::tokens as t;
+use super::works::{self, Works};
 use crate::theme;
 
 /// How long Option is held alone before the labels show, in seconds.
@@ -20,6 +22,8 @@ const TYPING: f64 = 0.8;
 
 struct Label {
     chord: String,
+    /// The keys work from anywhere on the page, so the card leaves them out.
+    works: bool,
     min: [f32; 2],
     max: [f32; 2],
 }
@@ -33,9 +37,15 @@ struct Keys {
     spoiled: bool,
     up: bool,
     labels: Vec<Label>,
+    works: Vec<Works>,
+    /// The keys drawn last, on labels and in the card.
+    #[cfg(test)]
+    drawn: Vec<String>,
     typed: (String, f64),
     /// Tab was a form's last frame ([`hold_tab`]).
     tab_held: bool,
+    /// Tab, and the arrows, were an open window's own last frame ([`own`]).
+    own: [bool; 2],
     /// The part that has the ring and is not drawn, and for how many frames.
     lost: (sys::ImGuiID, u8),
 }
@@ -55,10 +65,25 @@ pub(super) fn labels() -> bool {
     KEYS.with(|k| k.borrow().up)
 }
 
-pub(super) fn label(chord: String, min: [f32; 2], max: [f32; 2]) {
+pub(super) fn label(chord: String, min: [f32; 2], max: [f32; 2], works: bool) {
     if !chord.is_empty() {
-        KEYS.with(|k| k.borrow_mut().labels.push(Label { chord, min, max }));
+        KEYS.with(|k| k.borrow_mut().labels.push(Label { chord, works, min, max }));
     }
+}
+
+/// The keys that work where the keyboard is, asked for only while Option
+/// shows them: those no part in view has go on the card.
+pub(crate) fn here(works: impl FnOnce() -> Vec<Works>) {
+    if labels() {
+        let works = works();
+        KEYS.with(|k| k.borrow_mut().works = works);
+    }
+}
+
+/// The keys on screen in the frame before.
+#[cfg(test)]
+pub(crate) fn drawn() -> Vec<String> {
+    KEYS.with(|k| k.borrow().drawn.clone())
 }
 
 fn steer(on: bool) {
@@ -91,6 +116,12 @@ pub(crate) fn hold_tab() {
     KEYS.with(|k| k.borrow_mut().tab_held = true);
 }
 
+/// A popup has a use of its own for Tab, or for the arrows: they do not
+/// begin steering. Said each frame it is drawn.
+pub(crate) fn own(tab: bool, arrows: bool) {
+    KEYS.with(|k| k.borrow_mut().own = [tab, arrows]);
+}
+
 /// Take the keyboard's ring as the window begins, before its parts draw.
 pub(super) fn begin(ui: &Ui) {
     // Control and Tab go to the next document (`app::shortcuts`), not
@@ -104,12 +135,13 @@ pub(super) fn begin(ui: &Ui) {
     let clicked = [MouseButton::Left, MouseButton::Right, MouseButton::Middle].into_iter().any(|b| ui.is_mouse_clicked(b));
     let popup = ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
     let mods = io.key_ctrl() || io.key_super() || io.key_alt();
-    let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup;
+    let [own_tab, own_arrows] = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().own));
+    let tab_held = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().tab_held)) && !popup || own_tab;
     if steering() {
         if clicked || (ui.is_key_pressed(Key::Escape) && !popup && !io.want_text_input()) {
             steer(false);
         }
-    } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup, tab_held) {
+    } else if !clicked && !mods && !io.want_text_input() && start_key(ui, popup && !own_arrows, tab_held) {
         steer(true);
         // Dear ImGui read this press before it was steering: the press is
         // sent again, so the first Tab already lands on a part.
@@ -127,7 +159,7 @@ pub(super) fn begin(ui: &Ui) {
     // Dear ImGui sends Tab to the next text field of the window even while
     // nobody steers. A page's own Tab is the page's, so it goes there only
     // from a field or in a menu.
-    if !steering() && !popup && !ui.io().want_text_input() {
+    if !steering() && (!popup || own_tab) && !ui.io().want_text_input() {
         // SAFETY: names the key's owner on the UI thread's context; it holds
         // until the key is let go.
         unsafe { sys::igSetKeyOwner(Key::Tab as sys::ImGuiKey, ui.get_id("##keys-tab").raw(), 0) };
@@ -204,19 +236,39 @@ fn find_ring() {
     }
 }
 
-/// The labels over the parts drawn this frame. Called after the last
-/// window.
+/// The labels over the parts drawn this frame, and the card of the keys no
+/// part has. Called after the last window. An open menu shows its own rows'
+/// keys and has the keyboard, so there is no card over it.
 pub(super) fn draw(ui: &Ui) {
     find_ring();
-    let labels = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().labels));
+    let (labels, mut works) = KEYS.with(|k| {
+        let mut k = k.borrow_mut();
+        #[cfg(test)]
+        k.drawn.clear();
+        (std::mem::take(&mut k.labels), std::mem::take(&mut k.works))
+    });
+    if ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
+        works.clear();
+    }
+    let screen = ui.io().display_size();
+    let parts: Vec<works::Labelled<'_>> = labels.iter().map(|l| (if l.works { l.chord.as_str() } else { "" }, [l.min, l.max])).collect();
+    let card = works::lay(&works, &parts, screen);
+    #[cfg(test)]
+    KEYS.with(|k| {
+        let card = card.iter().flat_map(|c| c.keys()).map(str::to_owned);
+        k.borrow_mut().drawn = labels.iter().map(|l| l.chord.clone()).chain(card).collect();
+    });
+    if let Some(card) = &card {
+        card.draw(ui);
+    }
     if labels.is_empty() {
         return;
     }
     let _bold = theme::push_bold(ui);
-    let screen = ui.io().display_size();
     let dl = ui.get_foreground_draw_list();
     let mut placed: Vec<([f32; 2], [f32; 2])> = Vec::new();
-    for l in labels {
+    let covered = |n: usize| card.as_ref().is_some_and(|c| c.covered[n]);
+    for l in labels.iter().enumerate().filter(|(n, _)| !covered(*n)).map(|(_, l)| l) {
         let [w, h] = ui.calc_text_size(&l.chord);
         let (a, b) = place(l.min, l.max, [w + 8.0, h + 2.0], screen, &placed);
         dl.add_rect([a[0] + 1.0, a[1] + 1.0], [b[0] + 1.0, b[1] + 2.0], t::LABEL_SHADE).filled(true).build();

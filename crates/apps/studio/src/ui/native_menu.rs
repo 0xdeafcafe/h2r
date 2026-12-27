@@ -259,13 +259,16 @@ pub(super) fn picture(id: &str) -> Option<Icon> {
         "ground-tool" => Icon::Ground,
         "paint-tool" => Icon::Paint,
         "place-water" => Icon::Water,
-        "light-lens" | "sky-tool" => Icon::Sky,
+        "light-lens" | "sky-tool" | "skybox" => Icon::Sky,
+        "fog-tool" => Icon::Fog,
         "light-tool" => Icon::Light,
         "geometry-tool" => Icon::Mesh,
         "squad-tool" => Icon::Squad,
         "creature-tool" => Icon::Creature,
         "event-tool" => Icon::Event,
         "lightmaps" => Icon::Sun,
+        "level-colours" => Icon::Colour,
+        "level-picture" => Icon::Picture,
         "text" => Icon::Text,
         "play" => Icon::Play,
         "pause" => Icon::Pause,
@@ -796,7 +799,7 @@ mod tests {
             assert_eq!(menu_of(id), Some("Game"), "{id}");
         }
         // View owns Home, the history and the layout; the tabs are Window's.
-        for id in ["home", "back", "forward", "lock-layout", "side-panel", "dock-side", "reset-layout"] {
+        for id in ["home", "back", "forward", "fold-panes", "lock-layout", "side-panel", "dock-side", "reset-layout"] {
             assert_eq!(menu_of(id), Some("View"), "{id}");
         }
         for id in ["next-tab", "previous-tab", "close-page"] {

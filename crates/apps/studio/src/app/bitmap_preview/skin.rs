@@ -4,13 +4,15 @@
 //! ([`bitmap_edit::unwrap`]), and where a point of the drawn preview meets
 //! it.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bitmap_edit::unwrap::{self, FaceName, Lay, Line, Lines, Unwrap};
 use bitmap_edit::{MeshFace, MeshHit, MeshMap};
 use scenario_edit::geometry::{self, Camera};
 
-use super::{App, Mesh, Shape, Subject, shape_mesh};
+use super::shared::Shared;
+use super::{App, GraphKey, Mesh, Shape, Subject, shape_mesh};
 use crate::app::art_reads::Got;
 use crate::app::model_view::{self, Orbit};
 
@@ -25,6 +27,9 @@ const FAR: f32 = 1024.0;
 const BESIDE: [u8; 3] = [64, 64, 64];
 /// How much more than what is looked at is in sight, a share of it.
 const ROUND: f32 = 0.15;
+/// The level, the picture and what it is on, and its size.
+type SkinKey = (GraphKey, String, [u32; 2]);
+
 /// The one material [`Skin::unwrap`] has: all of it shows this picture.
 const OURS: u32 = 0;
 
@@ -38,7 +43,7 @@ struct Face {
 /// A thing that wears the picture, laid on it.
 pub(crate) struct Skin {
     faces: Vec<Face>,
-    bounds: ([f32; 3], [f32; 3]),
+    pub(super) bounds: ([f32; 3], [f32; 3]),
     pub map: MeshMap,
     /// The same faces by the same numbers, laid out.
     pub unwrap: Unwrap,
@@ -54,6 +59,17 @@ pub(crate) struct Skin {
     pub spread: [f32; 2],
     /// The same colours by the mesh's triangles.
     pub(super) tints: Vec<[u8; 3]>,
+    /// Which triangle of the mesh each face is.
+    pub(super) triangles: Vec<usize>,
+    /// The sides each face has alone: where its piece ends.
+    pub(super) ends: Vec<[bool; 3]>,
+    /// The thing's parts, and which of them each face is of
+    /// ([`Skin::named`]).
+    pub(super) parts: Vec<String>,
+    pub(super) part_of: Vec<Option<u16>>,
+    /// What of the picture is worn in more places than one
+    /// ([`Skin::shared`]).
+    pub(super) shared: Option<Shared>,
 }
 
 /// The lines round a face, or round the piece it is in.
@@ -157,17 +173,24 @@ impl Skin {
                 stretched.push((at, colour));
             }
         }
-        Ok(Skin {
+        let mut skin = Skin {
             faces,
             bounds,
             map,
-            unwrap,
             faces_round,
             pieces_round,
             stretched,
             spread,
             tints,
-        })
+            ends: unwrap.ends(),
+            triangles,
+            parts: Vec::new(),
+            part_of: Vec::new(),
+            shared: None,
+            unwrap,
+        };
+        skin.shared = skin.count_shared();
+        Ok(skin)
     }
 
     /// The face at `pixel` of the picture, and with `last` the next one that
@@ -201,6 +224,25 @@ impl Skin {
         }
     }
 
+    /// The lines round every piece that one of `faces` is in.
+    pub(crate) fn around(&self, faces: &[u32]) -> Marked {
+        let of = |n: &u32| self.unwrap.piece_of(*n as usize);
+        let pieces: BTreeSet<u32> = faces.iter().filter_map(of).collect();
+        let size = [self.map.width(), self.map.height()];
+        let mut all = Marked {
+            face: faces.first().copied().unwrap_or_default(),
+            piece: true,
+            ..Marked::default()
+        };
+        for piece in pieces {
+            let lines = self.unwrap.piece_outline(piece, Lay::OnPicture);
+            all.on_picture.extend(unwrap::in_pixels(&lines, size));
+            let on_model = self.unwrap.on_model(self.unwrap.piece(piece));
+            all.on_model.extend(on_model);
+        }
+        all
+    }
+
     /// The lines of `m` on the thing, in the picture of it that is drawn
     /// from `orbit` (0 to 1 from the top left).
     pub(crate) fn seen(&self, m: &Marked, orbit: &Orbit, size: [u32; 2]) -> Vec<Line> {
@@ -232,16 +274,26 @@ impl Skin {
     }
 
     /// The camera a picture of it of `size` is drawn with.
-    fn camera(&self, orbit: &Orbit, size: [u32; 2]) -> Camera {
+    pub(super) fn camera(&self, orbit: &Orbit, size: [u32; 2]) -> Camera {
         orbit.camera(self.bounds, size)
     }
 
     /// Where the point `at` (0 to 1 from the top left) of the picture drawn
     /// from `orbit` meets it, when what is nearest there shows the picture.
     pub(crate) fn met(&self, orbit: &Orbit, size: [u32; 2], at: [f32; 2]) -> Option<Met> {
+        self.met_along(orbit, size, &[at]).pop().flatten()
+    }
+
+    /// Where each of `points` meets it, as [`Skin::met`] says.
+    pub(crate) fn met_along(
+        &self,
+        orbit: &Orbit,
+        size: [u32; 2],
+        points: &[[f32; 2]],
+    ) -> Vec<Option<Met>> {
         let camera = self.camera(orbit, size);
         let aspect = size[0].max(1) as f32 / size[1].max(1) as f32;
-        let mut best: Option<(f32, &Face, [f32; 3])> = None;
+        let mut best: Vec<Option<(f32, &Face, [f32; 3])>> = vec![None; points.len()];
         for face in &self.faces {
             let mut p = [[0.0; 3]; 3];
             let mut whole = true;
@@ -254,13 +306,34 @@ impl Skin {
             if !whole {
                 continue;
             }
-            if let Some((share, far)) = within(p, at)
-                && best.is_none_or(|(b, ..)| far < b)
-            {
-                best = Some((far, face, share));
+            let ends = |i: usize| {
+                let v = p.map(|q| q[i]);
+                (
+                    v[0].min(v[1]).min(v[2]) - 1e-6,
+                    v[0].max(v[1]).max(v[2]) + 1e-6,
+                )
+            };
+            let ((left, right), (top, bottom)) = (ends(0), ends(1));
+            for (at, best) in points.iter().zip(&mut best) {
+                if at[0] >= left
+                    && at[0] <= right
+                    && at[1] >= top
+                    && at[1] <= bottom
+                    && let Some((share, far)) = within(p, *at)
+                    && best.is_none_or(|(b, ..)| far < b)
+                {
+                    *best = Some((far, face, share));
+                }
             }
         }
-        let (_, face, bary) = best?;
+        let found = best.into_iter();
+        found
+            .map(|b| b.and_then(|(_, f, bary)| self.on(f, bary)))
+            .collect()
+    }
+
+    /// The place `bary` of `face`, when that shows the picture.
+    fn on(&self, face: &Face, bary: [f32; 3]) -> Option<Met> {
         let [a, b, c] = face.corners;
         let uv = mix(face.uv, bary);
         let size = [self.map.width() as f32, self.map.height() as f32];
@@ -275,6 +348,12 @@ impl Skin {
             facing,
             pixel: [0, 1].map(|i| (uv[i] - uv[i].floor()) * size[i]),
         })
+    }
+
+    /// Where `hit` is.
+    pub(crate) fn place(&self, hit: &MeshHit) -> Option<Met> {
+        let face = self.faces.iter().find(|f| f.ours == Some(hit.face))?;
+        self.on(face, hit.bary)
     }
 
     /// A ring of `across` round `met`, flat on what it is on, in the picture
@@ -314,14 +393,57 @@ impl App {
     /// is read and worked out (on a worker). One that cannot be drawn is the
     /// flat sheet, as in the preview.
     pub(crate) fn bitmap_skin(&mut self) -> Option<Got<Arc<Skin>>> {
-        let (Some(tag), Some(now)) = (self.pixels.tag.clone(), self.pixels.canvas()) else {
+        let Some(tag) = self.pixels.tag.clone() else {
             return Some(Err("no picture is open".to_owned()));
         };
-        let size = [now.width(), now.height()];
         if self.bitmap_preview_waits(&tag) {
             return None;
         }
-        let users = self.bitmap_users(&tag).unwrap_or_default();
+        let (key, job) = match self.skin_job(&tag) {
+            Ok(work) => work,
+            Err(why) => return Some(Err(why)),
+        };
+        if let Some((k, skin)) = &self.bitmap_preview.skin
+            && *k == key
+        {
+            return Some(skin.clone());
+        }
+        let want = (key.1.clone(), key.2);
+        let skin = self.art_read(&want, |art| &mut art.skins, move |_| Ok(job))?;
+        self.bitmap_preview.skin = Some((key, skin.clone()));
+        Some(skin)
+    }
+
+    /// [`App::bitmap_skin`] worked out here and now, for a call that answers
+    /// at once.
+    pub(crate) fn bitmap_skin_now(&mut self) -> Got<Arc<Skin>> {
+        let tag = self.pixels.tag.clone().ok_or("no picture is open")?;
+        let (key, job) = self.skin_job(&tag)?;
+        if let Some((k, skin)) = &self.bitmap_preview.skin
+            && *k == key
+        {
+            return skin.clone();
+        }
+        let skin = job();
+        self.bitmap_preview.skin = Some((key, skin.clone()));
+        skin
+    }
+
+    /// What lays the picture in front on what wears it, and the name of that
+    /// work.
+    fn skin_job(
+        &mut self,
+        tag: &str,
+    ) -> Result<
+        (
+            SkinKey,
+            impl FnOnce() -> Got<Arc<Skin>> + Send + 'static + use<>,
+        ),
+        String,
+    > {
+        let now = self.pixels.canvas().ok_or("no picture is open")?;
+        let size = [now.width(), now.height()];
+        let users = self.bitmap_users(tag).unwrap_or_default();
         let subject = self.bitmap_preview_subject(&users);
         let mut shape = Shape::Plane;
         let mut worn = None;
@@ -331,35 +453,28 @@ impl App {
                 if let Some(user) = users.iter().find(|u| u.key() == *k)
                     && let Ok(read) = self.bitmap_worn(user)
                 {
-                    worn = Some((k.clone(), read, user.materials.clone()));
+                    worn = Some((k.clone(), read));
                 }
             }
         }
         // Another picture of the same thing is on other faces of it.
-        let on = worn.as_ref().map_or(shape.id(), |(k, ..)| k);
-        let name = format!("{tag} {on}");
-        let key = (self.anim_graph_key(map::TagId::NULL), name, size);
-        if let Some((k, skin)) = &self.bitmap_preview.skin
-            && *k == key
-        {
-            return Some(skin.clone());
+        let on = worn.as_ref().map_or(shape.id(), |(k, _)| k);
+        let mut name = format!("{tag} {on}");
+        if let (Some((way, player)), Some(_)) = (self.bitmap_preview.seen_as(), &worn) {
+            name = format!("{name} {} {player:?}", way.id());
         }
-        let want = (key.1.clone(), size);
-        let skin = self.art_read(
-            &want,
-            |art| &mut art.skins,
-            move |_| {
-                Ok(move || {
-                    let skin = match worn {
-                        Some((_, worn, materials)) => Skin::new(&worn.mesh, &materials, size),
-                        None => Skin::new(&shape_mesh(shape), &[], size),
-                    };
-                    skin.map(Arc::new)
-                })
-            },
-        )?;
-        self.bitmap_preview.skin = Some((key, skin.clone()));
-        Some(skin)
+        let key = (self.anim_graph_key(map::TagId::NULL), name, size);
+        let job = move || {
+            let skin = match worn {
+                Some((_, worn)) => {
+                    let skin = Skin::new(&worn.mesh, &worn.painted, size)?;
+                    skin.named(&worn.mesh, &worn.bones, &worn.names)
+                }
+                None => Skin::new(&shape_mesh(shape), &[], size)?,
+            };
+            Ok(Arc::new(skin))
+        };
+        Ok((key, job))
     }
 }
 
@@ -391,6 +506,9 @@ mod tests {
             "it looks along the way it is seen: {met:?}"
         );
         assert_eq!(skin.met(&orbit, SIZE, [0.01; 2]), None);
+        let along = skin.met_along(&orbit, SIZE, &[[0.01; 2], [0.5; 2]]);
+        assert_eq!(along, [None, Some(met)]);
+        assert_eq!(skin.place(&met.hit), Some(met));
 
         let ring = skin.ring(&orbit, SIZE, &met, 0.5);
         let wide = ring.iter().map(|p| p[0]).fold(0.0, f32::max)
@@ -405,8 +523,8 @@ mod tests {
         let mesh = Mesh {
             positions: [square(1.0), square(-1.0)].concat(),
             uvs: [[0.0, 1.0], [1.0, 1.0], [0.5, 0.0]].repeat(2),
-            normals: Vec::new(),
             triangles: vec![([0, 1, 2], Some(0)), ([3, 4, 5], Some(1))],
+            ..Mesh::default()
         };
         let orbit = Orbit {
             yaw: 0.0,
@@ -456,6 +574,11 @@ mod tests {
         assert!((0..2).all(|k| lo[k] <= -0.5 && hi[k] >= 0.5));
         assert_eq!(skin.tints.len(), 2);
         assert_eq!(skin.stretched.len(), 2);
+        // The piece they are both in is round them once.
+        let both = skin.around(&[first, second]);
+        assert_eq!(both.on_picture, whole.on_picture);
+        assert_eq!(skin.seen(&both, &orbit, SIZE).len(), 4);
+        assert!(skin.around(&[]).on_picture.is_empty());
     }
 
     #[test]
@@ -470,8 +593,8 @@ mod tests {
                 [f32::NAN, 0.0],
                 [9.0e5, 1.0],
             ],
-            normals: Vec::new(),
             triangles: vec![([0, 1, 2], Some(0))],
+            ..Mesh::default()
         };
         let mut wrong = mesh.clone();
         wrong.positions.extend(mesh.positions.clone());

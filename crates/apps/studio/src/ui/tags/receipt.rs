@@ -19,8 +19,9 @@ use crate::app::tag_changes::SaveReceipt;
 use crate::app::tag_doc::TagEntry;
 use crate::app::{Action, App};
 use crate::theme;
-use crate::ui::changes_page::{self, history};
 use crate::ui::controls;
+use crate::ui::kit::button::Button;
+use crate::ui::screens::changes::moving::{Move, Rename};
 
 /// The bands' memory: the receipt closed, and the recovered draft's line
 /// count (read once per file).
@@ -28,8 +29,8 @@ use crate::ui::controls;
 pub struct Bands {
     closed: Option<SaveReceipt>,
     recovered: Option<(PathBuf, usize)>,
-    rename: Option<history::Rename>,
-    moving: Option<changes_page::MoveOpen>,
+    rename: Option<Rename>,
+    moving: Option<Move>,
     error: Option<String>,
 }
 
@@ -114,15 +115,14 @@ fn recovered(ui: &Ui, app: &mut App, b: &mut Bands) {
     let mut answer = None;
     band(ui, || {
         ui.text_colored(theme::WARN, "A run that did not end left a draft of this map.");
-        if controls::action(ui, &format!("Restore {} unsaved", changes(n)), "tag-draft-restore") {
+        let words = format!("Restore {} unsaved", changes(n));
+        if Button::new("tag-draft-restore", &words, "Puts the draft back on the map's tags, one undo step a line").show(ui) {
             answer = Some(true);
         }
-        ui.set_item_tooltip("Apply the draft to the map's tags, one undo step a line");
         ui.same_line();
-        if controls::ghost(ui, "Discard", "tag-draft-discard") {
+        if Button::new("tag-draft-discard", "Discard", "Throws the draft away. The packages stay as they are").show(ui) {
             answer = Some(false);
         }
-        ui.set_item_tooltip("Delete the draft; the packages are as they were");
     });
     match answer {
         Some(true) => match app.restore_draft() {
@@ -196,17 +196,17 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
                 let _colour = ui.push_style_color(dear_imgui_rs::StyleColor::Text, colour);
                 ui.text_wrapped(words);
             }
-            let label = match a {
+            let said = match a {
                 Act::None => None,
-                Act::Show if r.change.is_some() => Some("Show skipped"),
-                Act::Show => Some("Show in Changes"),
-                Act::ExportMap => Some("Export map\u{2026}"),
-                Act::SaveAgain => Some("Save again"),
+                Act::Show if r.change.is_some() => Some(("Show skipped", "Shows in Changes what was left out")),
+                Act::Show => Some(("Show in Changes", "Shows what was saved on the Changes page")),
+                Act::ExportMap => Some(("Export map\u{2026}", "Writes the whole map to a file, with what no package can hold")),
+                Act::SaveAgain => Some(("Save again", "Tries what failed once more")),
             };
-            if let Some(label) = label {
-                if controls::ghost(ui, label, "tag-receipt-act") {
-                    act = Some(a.clone());
-                }
+            if let Some((words, does)) = said
+                && Button::new("tag-receipt-act", words, does).show(ui)
+            {
+                act = Some(a.clone());
             }
         }
         if let Some(error) = &st.bands.error {
@@ -214,12 +214,16 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
             ui.text_wrapped(error);
         }
         controls::action_group(ui, |row| {
+            let mut press = |id: &str, words: &str, does: &str| {
+                let button = Button::new(id, words, does);
+                row.item(button.natural(ui), |ui| button.show(ui))
+            };
             if r.change.is_some() {
-                rename = row.ghost("Rename", "tag-receipt-rename");
-                moving = row.ghost("Move…", "tag-receipt-move");
-                show = row.ghost("Show in Changes", "tag-receipt-history");
+                rename = press("tag-receipt-rename", "Rename", "Gives this change another name");
+                moving = press("tag-receipt-move", "Move…", "Puts this change in another package");
+                show = press("tag-receipt-history", "Show in Changes", "Shows this change on the Changes page");
             }
-            close = row.ghost("Close", "tag-receipt-close");
+            close = press("tag-receipt-close", "Close", "Puts this message away");
         });
         if r.applied > 0 {
             reach = applies_to(ui, app);
@@ -228,22 +232,22 @@ fn receipt(ui: &Ui, app: &mut App, st: &mut super::TagsUi) {
     if let Some(change) = &r.change {
         if rename {
             st.bands.error = None;
-            st.bands.rename = Some(history::Rename::new(change.clone()));
+            st.bands.rename = Some(Rename::new(change.clone()));
         }
         if moving {
             st.bands.error = None;
-            match changes_page::MoveOpen::from_save(app, change) {
+            match Move::save(app, change) {
                 Ok(dialog) => st.bands.moving = Some(dialog),
                 Err(error) => st.bands.error = Some(error),
             }
         }
         if show {
-            changes_page::open_change(app, &change.package, &change.id);
+            app.open_change(&change.package, &change.id);
         }
-        if let Some(renamed) = history::rename_dialog(ui, app, &mut st.bands.rename) {
+        if let Some(renamed) = Rename::ask(&mut st.bands.rename, ui, app) {
             app.rename_save_receipt(change, renamed.name);
         }
-        close |= changes_page::move_dialog(ui, app, &mut st.bands.moving);
+        close |= Move::ask(&mut st.bands.moving, ui, app);
     }
     if let Some((key, from, to)) = reach {
         let tag = ::workspace::edits::key_text(&key);

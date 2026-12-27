@@ -97,8 +97,9 @@ windows, one PNG each beside the frame screens:
 
 | Test | Draws | Also asserts |
 |---|---|---|
-| `captures_keeps_its_search_off_the_title_when_narrow` | Captures (`films`) | |
-| `ui_screens_wraps_its_controls_and_fits_the_picture` | UI Screens with a screen picked (`screens-preview`, `screens-inspector`) | the picture in Fit is whole inside its pane |
+| `captures_fits_its_kinds_order_and_search_when_narrow` | Captures (`captures`) | |
+| `changes_fits_its_views_tools_and_search_when_narrow` | Changes (`changes`) | |
+| `ui_screens_keeps_its_pictures_and_its_properties_in_their_panes` | UI screens with one picked (`screen-ui-screens`, `pane-ui-screens`) | |
 | `environment_shows_every_daylight_speed` | Environment on the invented map (`level-light`) | |
 | `the_strip_names_every_destination_when_it_folds_to_glyphs` | the document strip with every link page open | each link page's control carries its word, shown or hidden |
 
@@ -115,6 +116,9 @@ context's error callback keeps each with the window ImGui was in.
 | The window (`Studio::log_imgui_errors`) | an error line in the Console, `Dear ImGui error in window '<name>': <words>`, once a session for each window and message |
 | A headless frame (`Headless::build`) | the frame fails with the same line, so every headless test fails on one |
 | The browser build | ImGui's debug log (its ImGui has no callback to set) |
+
+The walk below also fails when a part of the kit it draws has no name for its
+tooltip.
 
 The fix for the cursor error is an item after the last cursor move
 (`theme::settle_cursor`, a `dummy`), or content sized to what it holds.

@@ -123,6 +123,7 @@ fn a_patch_is_one_op_with_a_tag_and_a_plain_id() {
         raw: Some(patches::RawOp {
             image: None,
             source: "sources/a.png".into(),
+            inputs: Vec::new(),
             was: None,
         }),
         ..patch("p-0003", Maps::default())
@@ -216,6 +217,27 @@ fn a_take_applies_where_the_tag_is_lacking_and_lowers_to_a_take_file() {
         "take: 'lockout'\n"
     );
     assert_eq!(receipt.maps["midship"].skips[0].why, "the map holds it already");
+}
+
+#[test]
+fn a_taken_vehicles_physics_are_in_its_file() {
+    let take = |tag: &str, drive: &str| {
+        let mut p = Patch::take("p-0001", tag, "halo1_bloodgulch", None, names(&["zanzibar"])).unwrap();
+        p.take.as_mut().unwrap().drive = Some(drive.into());
+        p
+    };
+    let jeep = take("vehi:halo1\\jeep", "vehi:v\\warthog");
+    jeep.check().unwrap();
+    let again = parse(&patches::text(std::slice::from_ref(&jeep)).unwrap()).unwrap();
+    assert_eq!(again[0].take, jeep.take);
+    assert!(take(BR, "vehi:v\\warthog").check().unwrap_err().contains("physics"), "a weapon has none");
+    assert!(take("vehi:halo1\\jeep", BR).check().unwrap_err().contains("physics"));
+
+    let read = |text: &str| crate::tagitem::taken(text.as_bytes());
+    let taken = read("take: 'halo1_bloodgulch'\ndrive: 'vehi:v\\warthog'\n").unwrap().unwrap();
+    assert_eq!(taken.drive.unwrap().path, "v\\warthog");
+    assert!(read("take: 'halo1_bloodgulch'\ndrive: 'weap:v\\gun'\n").unwrap().is_err());
+    assert!(read("like: 'vehi:v\\warthog'\n").is_none());
 }
 
 #[test]
@@ -323,6 +345,7 @@ fn a_raw_scoped_to_some_maps_lowers_to_an_item_for_those_maps_only() {
         raw: Some(patches::RawOp {
             image: Some(0),
             source: "sources/crate_diffuse.png".into(),
+            inputs: vec!["sources/crate_diffuse.copy2.png".into()],
             was: Some("9b".repeat(32)),
         }),
         new: None,
@@ -335,6 +358,9 @@ fn a_raw_scoped_to_some_maps_lowers_to_an_item_for_those_maps_only() {
     assert_eq!(item.tag.as_deref(), Some("objects\\gear\\crate_diffuse"));
     assert_eq!(item.replaces.as_deref(), Some("9b".repeat(32).as_str()));
     assert_eq!(item.source.as_deref(), Some("sources/crate_diffuse.png"));
+    assert_eq!((item.like, item.inputs.len()), (Some(0), 1));
+    assert!(crate::added_tag(item).is_none(), "it is the map's bitmap, painted");
+    assert_eq!(crate::painted_tag(item), Some(bitmap));
     assert!(!is_derived(item), "a raw's source is the author's file");
     assert!(lowered.files.is_empty());
     assert!(receipt.maps.contains_key("lockout"));

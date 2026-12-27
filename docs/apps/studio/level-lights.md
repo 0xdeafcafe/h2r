@@ -1,7 +1,7 @@
 # Lights: what reaches a spot, new lights, lit views and partial bakes
 
-Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), partial bakes. Partial bakes are not yet run on a real level.
-Code: `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
+Status: Built: what reaches a spot (`lighting.at`), new lights (`light.new`), lit and not lit (`view.lighting`), the light and the time of an object's picture (`view.object_light`, `view.object_time`), partial bakes. Partial bakes are not yet run on a real level.
+Code: `crates/apps/studio/src/app/object_lights.rs` and `crates/apps/studio/src/app/object_picture.rs` with `object_picture/` (an object's picture), `crates/apps/cmd-live/src/lighting/probe.rs` (the bake's scene, asked about one spot), `crates/apps/studio/src/app/light_probe.rs` (`lighting.at`), `crates/apps/studio/src/app/new_light.rs` (`light.new`, `light.presets`), `crates/apps/studio/src/app/new_light/play.rs` (the play copy's lights), `crates/apps/studio/src/app/lit.rs` (`App::lit`), `crates/apps/cmd-live/src/lighting/pages.rs` (the pages a light falls on), `crates/apps/studio/src/app/light_bake_auto/reach.rs` (an edited light's bake). Tests: beside each.
 Switch: none.
 
 The core under the [Light tool](lighting-editor.md): it says which lights
@@ -149,16 +149,16 @@ lit.
 |---|---|
 | World, in and out of Play, `view.snapshot` | the renderer's `flat`: base colours, no lightmap, no sun |
 | Pose stage, `pose.render` | the Flat rig; the level's light under the spot is left off |
-| Animation stage, `anim.pose`, the face | base colours alone |
-| Model tab, Textured | base colours alone |
+| Animation stage, the face | base colours alone, with no floor |
+| An object's picture (below), `model.render`, `anim.pose` | base colours and what shines by itself or reflects, with no shadow and no floor |
 | Shader tab, a tag's model preview | base colours alone |
 
 These stay as they are:
 
 - Shaded, Solid and Wireframe in the Model tab and editor. Their shading is
   the shape, not a light.
-- `model.render`, `model.grip_draft` and `shader.preview`, whose pictures are
-  compared with one another. `model.render` takes its own `lit`.
+- `model.grip_draft` and `shader.preview`, whose pictures are compared with
+  one another. `model.render` takes its own `lit`.
 - Thumbnails, a sky's dome and a menu's scene in the UI screens, which show
   the menu as the game draws it.
 - The level behind a character in the Pose stage's Level background.
@@ -166,6 +166,137 @@ These stay as they are:
 It is the World's look underneath: not lit is Flat. Lightmap only, Texel
 density and Collision are debug looks of the World, and every other view stays
 lit under them.
+
+### The light of an object's picture
+
+The Model screen, a disc material's preview, the Clip screen, a tag's Preview
+pane and the card over a tag show an object by the game's own renderer, in the
+light the game gives it over a floor:
+
+```text
+ a spot of the open level ─> the floor under it: lightmap, base map, way ─┐
+ Daylight, no level ──────────────────────────────────────────────────────┴─> the map's gldf rules
+                                                                                  │
+ the object, in its look and its pose ────────────────────────────────────────────┴─> the picture
+```
+
+| Part | As |
+|---|---|
+| Light | `HostObjects::light_over`: the lights and the shadow's strength of the map's `gldf`, for the object's kind ([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md#the-light-over-a-floor)) |
+| Shadow | The game's object shadow, on a flat floor at the object's foot |
+| Pictures | The mips the material asks for, 16 times anisotropic |
+| Edges | Smoothed (`AntiAliasing::Edge`) |
+| Behind it | The pane's colour, and a paler floor that fades into it |
+
+**Lit from**, beside the light button, lists the spots. All these pictures are
+in the one picked.
+
+| Spot | Is |
+|---|---|
+| Daylight | A sandy floor in the open on a clear late morning. The numbers are Studio's own, chosen by eye |
+| Start 1, Start 2 | Where players start |
+| A camera's name | The level's cutscene points |
+| One that was saved | The Rig screen's saved spots |
+| From the World view | What the World view looks at, once it has drawn the level |
+
+Until one is picked the light is the level's own: its first start. When that
+start gives an object less than half the light the level's best spot does, the
+best-lit start or camera point is it. How bright a spot is comes from the
+level's `gldf` rules over its floor, with no list by hand (`object_lights::own`).
+
+A spot with no floor under it is left out. An object faces the way the spot
+does. The level is read on a worker the first time a picture asks; the
+pictures are in Daylight until it is in, and the list's tip says why.
+
+What is not saved shows too. The tags' edits are laid over the map as it is
+read, and the shapes of the Shape tool are written into a copy of the map in
+memory, as a save would write them (`App::model_shape_changes`,
+`bsp_edit::geometry_map`). A model no object of the map has is drawn by
+itself, lit as a piece of scenery is.
+
+**What is painted on them.** Paint shows on the object while the brush is
+down, on every picture a material samples flat: its colour, its glow, its
+bumps, its shine. Nothing is read again for it
+(`object_picture::painted`): the painted pixels are put as a save would store
+them, decoded for each stage that samples them and written over the
+textures of the read. While a stroke is long the writes take half of the time
+at most. Undo and Discard write the stored pixels back. A picture that is
+painted at a size or in a format the level does not have it in, a cube and a
+volume show once they are saved, and the foot of the picture says so of the
+first two. A part whose shader came from Halo 1 or Halo 3 shows its paint once
+it is saved.
+
+The plain picture (base maps, one light from the eye, no shadow, no glow) stands in
+while the object is read and its pipelines compile, and says so at its foot.
+It stays where the game's renderer refuses the object, or a save would refuse
+its shape: the foot of the picture says why. A shape that is worked on is
+plain after each edit until it is read, which goes without saying.
+
+An agent's pictures are drawn the same way, so it sees what the owner sees:
+`model.render`, `anim.sample`, `anim.pose`, `anim.port` and `sound.face`. The
+call waits until the picture is whole. Its answer names the `light`, says in
+`plain` why it is the plain picture, and lists what was `left_out`. With
+`plain: true` a call asks for the plain one, as the Forge palette's small
+pictures and `check.sweep` do.
+
+### What moves in it
+
+A material can move by itself: a glow that swings between two colours, a
+texture that slides. The game's renderer draws it at a time, and Studio has
+one clock for it (`app::object_clock`), so every picture of an object shows
+the same moment.
+
+| Do | Does |
+|---|---|
+| Run, Stop | The clock runs, 30 steps a second as the game's does, or stands. It runs when Studio starts |
+| Drag the time | Stands it there. The number goes from 0 to the longest period in the object, then starts over |
+| T, ⇧T on Model and Clip | Run or stop, an eighth of the period further |
+
+The button and the number are there while something in the picture moves: beside
+the light on Model and Clip, over the picture on Material, under **Lit from** in
+Preview. The card over a tag runs too. The small pictures of a look's versions
+follow the time that was set, and stand while the clock runs.
+
+What the running game drives is as it is at rest: a shield that is hit, a
+light that goes on with an engine
+([native-objects-host.md](../../engine/native-render/objects/native-objects-host.md)).
+The plain picture has no glow and no reflection, so nothing in it moves.
+
+`view.object_time {}` reads the clock, `{"seconds": 2}` stands it there and
+`{"running": true}` runs it on. An agent's pictures do not go by it: each takes
+its own `seconds` (0 when left out), so the same call gives the same picture.
+The answer has the `seconds` drawn and the `swing`, the longest period in the
+picture in seconds, null when nothing in it moves.
+
+### What the pictures share
+
+The pictures of the window share what draws them (`object_picture::shared`):
+
+| Shared by | What |
+|---|---|
+| Every picture | The device, the unsaved shapes, the light picked, the clock |
+| Those of one size | A renderer and its targets, for the four sizes drawn last |
+| Those of the same objects of the same map, in the same state | What was read: geometry, textures, the look each object is in |
+| None: each has its own | The texture that shows it and its size, the objects it follows, what it is of, why it is plain or what it lacks |
+
+A renderer makes its targets again at another size, so pictures of up to four
+sizes run at once at one draw each. A fifth size takes over the renderer not
+used for longest, which keeps its pipelines. A picture is laid into its own
+texture before another of its size is drawn. A read goes when the last picture of
+it does. A picture of a model and one of an object that has it are two reads.
+
+Pictures of one object in different looks share its read. The last eight looks
+of it are kept, so going from one to another each frame makes none again.
+
+An agent's pictures have a device and a renderer of their own
+(`object_picture::offscreen`), made by the first call, and keep the last four
+reads: a call can come while the window has no frame in hand, and there may
+be no window.
+
+`view.object_light {}` lists the lights with their floors, `{"name": "Start
+2"}` picks one and `{"name": null}` goes back to the level's own.
+
+### Retail and Evolve
 
 The lighting itself is **Retail** or **Evolve**, in Studio and in the game's
 Graphics page. Nothing else is offered. Evolve is stored as `dynamic`
@@ -204,6 +335,10 @@ gains little.
   so the time it takes is not measured. The bake still reads the BSP and its
   caches first; with no cache written it bakes the BSP whole and says so.
 - A light in more than one BSP bakes them whole.
+- An object's picture has the change colours of the object's own look, not of
+  another that is shown. Two of one object in a picture wear one look.
+- A spot is lit as its floor is: one in the shade, picked by hand, gives a dark
+  picture.
 
 ## Related
 

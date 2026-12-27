@@ -25,7 +25,9 @@
 //!   level texel is the mean of its `2^k x 2^k` source box, per channel,
 //!   in the stored encoding, depth included for volumes). The same filter
 //!   serves a whole chain and a single dirty region, so a region written
-//!   alone equals the same region of a whole-chain write.
+//!   alone equals the same region of a whole-chain write. A level that was
+//!   painted by hand ([`Painted`], [`encode_lod_painted`]) is stored from
+//!   its own pixels, and the levels after it still from mip 0.
 //! * **`P8Bump`** texels are numbers into the game's own table of 256
 //!   directions ([`Planes::palette`]), which the caller has: the number is
 //!   stored as it is, and a mip's texel is the one nearest to the mean
@@ -152,6 +154,16 @@ pub struct Dirty {
     pub rect: PixelRect,
 }
 
+/// The pixels of one mip level of a 2D image, painted by hand: level
+/// `level` is stored from these rather than from mip 0.
+#[derive(Clone, Copy, Debug)]
+pub struct Painted<'a> {
+    pub level: u32,
+    pub width: u32,
+    pub height: u32,
+    pub rgba: &'a [u8],
+}
+
 /// Whether [`encode_lod`] and [`encode_tiles`] write `format`: the colour
 /// formats of `FORMAT_TABLE` with known channels. The data formats (P8,
 /// bump, V8U8, G8B8) and the float formats are not pictures. `P8Bump` is
@@ -271,6 +283,31 @@ fn box_region(src: &Planes, face: u32, k: u32, z: u32, r: PixelRect) -> Vec<u8> 
         }
     }
     out
+}
+
+/// Level `level` of the 2D picture `rgba` (`width` by `height`) as
+/// [`encode_lod`] makes it: its size and its pixels. A side stops at one.
+pub fn made_level(width: u32, height: u32, rgba: &[u8], level: u32) -> (u32, u32, Vec<u8>) {
+    let level = level.min(31);
+    let (w, h) = ((width >> level).max(1), (height >> level).max(1));
+    let planes = Planes {
+        width,
+        height,
+        depth: 1,
+        planes: &[rgba],
+        palette: None,
+    };
+    let px = box_region(&planes, 0, level, 0, PixelRect::new(0, 0, w, h));
+    (w, h, px)
+}
+
+/// The pixels of `r` out of a picture `width` wide.
+fn cut(rgba: &[u8], width: u32, r: PixelRect) -> Vec<u8> {
+    let row = |y: u32| (y as usize * width as usize + r.x as usize) * 4;
+    (r.y..r.y + r.h)
+        .flat_map(|y| &rgba[row(y)..row(y) + r.w as usize * 4])
+        .copied()
+        .collect()
 }
 
 /// Level `k`'s texels over `r` of an image of numbers into `palette`, as
@@ -505,13 +542,15 @@ pub fn encode_block(kind: BcKind, px: &[[u8; 4]; 16]) -> Vec<u8> {
 
 /// Encodes `region` of level `lv` (absolute mip `mip`, the level's slices
 /// `zs`) of cube face `face`, and hands each unit written to `sink` with
-/// its byte offset in the face. A DXT region grows to whole blocks.
+/// its byte offset in the face. A DXT region grows to whole blocks. The
+/// level's pixels are `painted` when it was, else made from `src`.
 #[allow(clippy::too_many_arguments)]
 fn encode_region(
     desc: &TextureDesc,
     lv: &LevelLayout,
     mip: u32,
     src: &Planes,
+    painted: Option<&[u8]>,
     face: u32,
     zs: std::ops::Range<u32>,
     region: PixelRect,
@@ -522,6 +561,13 @@ fn encode_region(
         return Ok(());
     }
     let texel = desc.format.texel();
+    let read = |z: u32, r: PixelRect| match painted {
+        Some(rgba) => cut(rgba, lv.width, r),
+        None => match src.palette {
+            Some(palette) => number_region(src, palette, face, mip, z, r),
+            None => box_region(src, face, mip, z, r),
+        },
+    };
     match desc.format.layout() {
         Layout::Compressed => {
             let kind = BcKind::from_texel(texel).ok_or_else(|| refuse(desc.format))?;
@@ -535,7 +581,7 @@ fn encode_region(
                 (by1 * 4).min(lv.height) - by0 * 4,
             );
             for z in zs {
-                let pixels = box_region(src, face, mip, z, area);
+                let pixels = read(z, area);
                 let at = |x: u32, y: u32| -> [u8; 4] {
                     let (x, y) = (x.min(area.w - 1), y.min(area.h - 1));
                     let o = (y * area.w + x) as usize * 4;
@@ -574,10 +620,7 @@ fn encode_region(
             };
             let mut unit = [0u8; 4];
             for z in zs {
-                let pixels = match src.palette {
-                    Some(palette) => number_region(src, palette, face, mip, z, region),
-                    None => box_region(src, face, mip, z, region),
-                };
+                let pixels = read(z, region);
                 for ry in 0..region.h {
                     for rx in 0..region.w {
                         let o = (ry * region.w + rx) as usize * 4;
@@ -603,10 +646,34 @@ fn encode_region(
 /// for), so a chain written here reads back through
 /// [`crate::bitmap::decode_image`].
 pub fn encode_lod(image: &Image, lod: u32, planes: &Planes) -> Result<Vec<u8>> {
+    encode_lod_painted(image, lod, planes, &[])
+}
+
+/// [`encode_lod`] with the levels `painted` by hand stored as they were
+/// painted. Only a 2D image has any, each the size of its level.
+pub fn encode_lod_painted(
+    image: &Image,
+    lod: u32,
+    planes: &Planes,
+    painted: &[Painted],
+) -> Result<Vec<u8>> {
     let _scope = mem_watch::scope("assets.encode");
     check_format(image)?;
     let planes = &read_as(image, planes)?;
-    planes.check(&texture_desc(image, 0)?)?;
+    let desc0 = texture_desc(image, 0)?;
+    planes.check(&desc0)?;
+    if !painted.is_empty() && desc0.kind != TextureKind::D2 {
+        return Err(invalid("only a flat image has levels painted by hand"));
+    }
+    for p in painted {
+        let want = [desc0.width, desc0.height].map(|n| (n >> p.level.min(31)).max(1));
+        if [p.width, p.height] != want || p.rgba.len() != p.width as usize * p.height as usize * 4 {
+            return Err(invalid(format!(
+                "level {} is painted at {}x{}, it is {}x{}",
+                p.level, p.width, p.height, want[0], want[1]
+            )));
+        }
+    }
     let desc = texture_desc(image, lod)?;
     let layout = desc.layout()?;
     let mut out = vec![0u8; layout.total_size.next_multiple_of(LOD_ALIGN)];
@@ -619,11 +686,13 @@ pub fn encode_lod(image: &Image, lod: u32, planes: &Planes) -> Result<Vec<u8>> {
             } else {
                 1
             };
+            let own = painted.iter().find(|p| p.level == lod + lv.level);
             encode_region(
                 &desc,
                 lv,
                 lod + lv.level,
                 planes,
+                own.map(|p| p.rgba),
                 face,
                 0..depth,
                 whole,
@@ -690,9 +759,19 @@ pub fn encode_tiles(image: &Image, planes: &Planes, dirty: &[Dirty]) -> Result<V
                     0
                 };
                 let zs = z..z + 1;
-                encode_region(&desc, lv, m, planes, d.face, zs, region, &mut |off, b| {
-                    units.insert((lod, base + off), b.to_vec());
-                })?;
+                encode_region(
+                    &desc,
+                    lv,
+                    m,
+                    planes,
+                    None,
+                    d.face,
+                    zs,
+                    region,
+                    &mut |off, b| {
+                        units.insert((lod, base + off), b.to_vec());
+                    },
+                )?;
             }
         }
     }

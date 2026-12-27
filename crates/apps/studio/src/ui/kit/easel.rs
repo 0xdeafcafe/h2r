@@ -90,6 +90,15 @@ impl View {
         self.fits = false;
     }
 
+    /// Moved by `by` points, as a drag in a screen with no tool in hand
+    /// moves it.
+    pub(crate) fn slide(&mut self, by: [f32; 2]) {
+        if by != [0.0; 2] {
+            self.mid = [0, 1].map(|i| self.mid[i] - by[i] / self.zoom);
+            self.fits = false;
+        }
+    }
+
     /// `by` times as near, with pixel `keep` where it is on the screen.
     fn nearer(&mut self, by: f32, keep: [f32; 2]) {
         let to = (self.zoom * by).clamp(ENDS[0], ENDS[1]);
@@ -247,11 +256,7 @@ impl Easel<'_> {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
         }
         if middle || space && on.held {
-            let by = io.mouse_delta();
-            if by != [0.0; 2] {
-                view.mid = [0, 1].map(|i| view.mid[i] - by[i] / view.zoom);
-                view.fits = false;
-            }
+            view.slide(io.mouse_delta());
         } else if on.focused {
             for (key, along) in [(Key::LeftArrow, [-1.0, 0.0]), (Key::RightArrow, [1.0, 0.0]), (Key::UpArrow, [0.0, -1.0]), (Key::DownArrow, [0.0, 1.0])] {
                 if on.key(ui, key) {
@@ -495,6 +500,20 @@ mod tests {
         view.fit();
         view.settle([4096.0, 4096.0], ROOM);
         assert_eq!(view.zoom, 0.1);
+    }
+
+    #[test]
+    fn a_drag_slides_the_picture_with_the_pointer() {
+        let mut view = View::default();
+        view.settle(SIZE, ROOM);
+        view.slide([0.0; 2]);
+        view.settle(SIZE, [300.0, 200.0]);
+        assert_eq!(view.zoom, 0.75, "at rest it stays fitted");
+        view.settle(SIZE, ROOM);
+        let was = lies(&view, [0.0; 2], ROOM).pixel([400.0, 300.0]);
+        view.slide([30.0, -10.0]);
+        let now = lies(&view, [0.0; 2], ROOM).pixel([430.0, 290.0]);
+        assert!((was[0] - now[0]).abs() < 0.01 && (was[1] - now[1]).abs() < 0.01, "{was:?} {now:?}");
     }
 
     #[test]

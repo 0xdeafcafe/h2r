@@ -2,12 +2,12 @@
 
 Status: Built. One sound as tracks of waveforms: cut it, mix it, put it into
 a sound of the game and hear it there.
-Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,open,play,save}.rs`, `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
+Code: `crates/apps/studio/src/ui/screens/sound/` (`Sound`; `line.rs` has the volume lines), `crates/apps/studio/src/app/mixes.rs` (`Mix`, `MixAction`), `crates/apps/studio/src/app/mixes/{edit,ears,files,look,loop_save,looping,open,play,record,save}.rs`, `crates/platform/audio/src/input.rs` (`Microphone`), `crates/apps/studio/src/api/mix.rs`, `crates/apps/studio/src/ui/kit/timeline.rs` (`Timeline`), `crates/apps/studio/src/ui/kit/timeline/sweep.rs` (`Stretch`, `Wave`), `crates/tools/sound-edit/src/project.rs` (`Project`), `crates/tools/sound-edit/src/mix.rs` (`Mixer`).
 Tests: `crates/apps/studio/src/ui/screens/sound/tests.rs`, `crates/apps/studio/src/app/mixes_tests.rs`, `crates/apps/studio/src/api/tests/mix_tests.rs`.
 Switch: none.
 
 ```text
- [play] [loop]  0:01.284 / 0:04.310 | cut copy paste | silence fade in, out, across | [Change]  new track | snap  fit      [Import]
+ [play] [loop] [record]  0:01.284 / 0:04.310 | cut copy paste | silence fade in, out, across | [Change]  new track | snap  fit      [Import]
 +---------------+--------------------------------------------------------------+  +-----------------------+
 | 1.284 of 4.31 | 0         0.5   v      1.0        1.5         2.0            |  | Goes into             |
 | Voice         | +-door_open_1----|--------+  +-door_open_1-----------------+ |  |  Sound   door_open    |
@@ -22,9 +22,15 @@ Switch: none.
 ```
 
 A sound opens here from its tag, a take at a time, from a package's sound
-(**Edit on tracks** on either) and from a file. The file is never written
+(**Edit on tracks** on either) and from a file. A looping sound opens a track
+at a time ([Looping sounds](#looping-sounds)). The file is never written
 over: a change is a line in a list, and the sound is made again from the file
 each time.
+
+In the browser the screen is the same but for Record, which says the page has
+no microphone, and Save downloads the finished sound
+as a WAV: there is no package to keep its tracks in, and no running game to
+hear it in ([web-editor.md](../../studio-web/web-editor.md#saving)).
 
 ## Hands on it
 
@@ -36,6 +42,8 @@ each time.
 | Drag a clip by its name | Moves it, and to another track up or down |
 | Drag a clip's end | Shows more or less of its file |
 | Drag a clip's top corner | Fades it in or out |
+| Click on a volume line | Adds a point, which the same drag moves. A double click beside the line adds one there |
+| Drag a volume point | Moves it. Shift keeps it level or upright. It stops short of the next one |
 | Click or drag on the ruler | Puts the playhead there. It is heard as it is dragged |
 | Shift and a drag on the ruler | Sets the part that repeats |
 | Right click | Everything that can be done there |
@@ -49,6 +57,9 @@ Every drag is one step of Undo. Escape puts back what is in hand.
 The stretch, when there is one. Else the clips that are picked. Else every
 clip. A clip that is partly in the stretch is cut at its edges first, so the
 rest of it stays as it was.
+
+A gap that closes moves what is later on the same tracks. The part that
+repeats goes with it when no other track has a clip.
 
 | Change | Does | Asks |
 |---|---|---|
@@ -66,12 +77,160 @@ rest of it stays as it was.
 Those that ask open a small panel under the bar. The sound changes as the
 number does, and **Keep** or **Put back** ends it.
 
+## Volume lines
+
+**Volume lines** draws how loud each clip is along its length, or each track,
+over the waveforms. One kind is on show at a time, so a press is never on the
+wrong one.
+
+| Part | Is |
+|---|---|
+| The line | Straight in dB between its points, level before the first and after the last |
+| Up the track | 12 dB at the top, no change four fifths up, -36 dB a fifth up and silence at the foot. A drag catches on no change |
+| A clip's line | On top of its volume and its fades. It moves with the clip and is cut with it, and the waveform is drawn as loud as it is heard |
+| A track's line | On top of its clips' own |
+| Properties | **Volume point** has the picked point's level and time as numbers. Clip and Track say how many points there are and clear them |
+
+## Spectrograms
+
+The switch at the right of a track's name shows which notes are in its sound,
+in place of the waveform: low ones at the foot, loud ones light. Every gesture
+is the same on it, and volume lines are drawn over it.
+
+| Part | Is |
+|---|---|
+| Up the track | The frequencies are written beside it, as many as there is room for. A taller track (drag its name's foot) has more |
+| **Up it goes**, in Track | As they sound (mel), octave by octave, or evenly. It is for every track that shows one |
+| The colours | From -100 dB, dark, to 0 dB, light. A clip's volume, fades and volume line are in it |
+| Dark parts that fill in | It is worked out a few milliseconds a frame, from the left |
+
+How a sound is drawn is not of the sound: it is no step of Undo and is not
+saved.
+
+## Looping sounds
+
+Music, engines and alarms are looping sounds (`lsnd`). Each track of one plays
+a start, a loop round and round, and an end when it is stopped, and each part
+is a sound of its own. Here the three are one sound, laid end to end with the
+loop marked, and Save cuts it there again.
+
+```text
+ 0         1.0        2.0        3.0        4.0
+           [============loop=============]              ruler
+ +-Start---+-Loop------------------------+-End-----+
+ | .:||||: | ||:|||:||:|||:||:|||:||:||| | ||::..  |
+ +---------+-----------------------------+---------+
+```
+
+| Part | Is |
+|---|---|
+| Open one | **Edit on tracks** in its tag's Preview pane, which asks which part when there are several, or **Edit its start, loop and end on the Sound screen** in the Music window |
+| Goes round from, Up to | Where the loop starts and ends: the part that repeats. Dragged on the ruler, typed here, or I and O |
+| **Go round this**, in Change | Makes the stretch the loop |
+| Blend | How many ms of the loop's end turn into its start. It hides a jump |
+| The join | The last 5 ms of the loop beside its first 5 ms, sample by sample, as they are saved, and whether it clicks there |
+| **Hear the join** | The end of the loop into its start, 1.5 s of each, over and over. A change is heard while it plays |
+| Part, in Goes into | Which part of the looping sound this is ([Its parts](#its-parts)) |
+| Start is, Loop is, End is | The sounds the parts are saved over |
+
+The loop is saved in whole blocks of 64 samples, which is what the game's
+codec has, so its end moves by up to 32.
+
+| Refused | Because |
+|---|---|
+| Two different parts whose sound is the same one | One would be written over the other |
+| A looping sound of another level | It is saved over in its own level. Open that one first |
+| A part of a looping sound whose rows another change of the package adds or takes away | Which row is which would be a guess. Revert that change first |
+
+A new one is made of any sound with its loop marked:
+
+| In Goes into | Does |
+|---|---|
+| **It goes round** | Makes the new sound a looping one. It is there once a part is marked |
+| New sound | Its path. Its parts are sounds of the package called `<path>_start`, `<path>_loop` and `<path>_end` |
+| Part | Once it is saved: which part of it this is, or one more |
+| Take | Which take of the loop. **One more** adds one |
+
+With nothing before or after the loop it has no start or no end. Stopped, the
+loop fades out over a fifth of a second while the end plays. The game plays it
+where something names it: a Sound clip of a cinematic, a script, or a tag with
+a looping sound in it.
+
+### Its parts
+
+A looping sound of the level and one of the package are given parts in the
+same way. The sound in front goes into one of them:
+
+```text
+ track 1    start  [ loop ]  end         as it usually goes
+              |        ^
+   a script   v        |  way out
+ alternate  start  [ loop ]  end
+ track 2, track 3   the same, all at once
+ now and then       drip ........ drip .... drip
+```
+
+| Part | Is |
+|---|---|
+| Track 1, 2, 3 | A start, a loop and an end. The game plays three tracks of a looping sound at once |
+| Track 1, alternate | The same three, for when a script of the level turns the sound to its alternate. Its start is the way in |
+| Track 1, out of the alternate | One sound, played as the track goes back to its usual loop |
+| Now and then | One sound of no track, heard again and again after a wait |
+| One more track, a new alternate, a new way out, One more now and then | A part it does not have. Save makes it |
+
+One sound needs no loop marked: all of it is saved. These say how one that is
+heard now and then goes:
+
+| Field | Is |
+|---|---|
+| Once in, And up to | The shortest and the longest it waits, in seconds. A new one waits 5 to 15 |
+| Heard | Always, not in the alternate, or only in it |
+| **Take it out** | The looping sound no longer plays it. Also for a way out. The sound itself stays in the package, and the tracks here stay open |
+
+A part that has no sound is a new sound of the package, called
+`<path>_alternate_loop`, `<path>_track2_start`, `<path>_detail1` and so on. For
+a looping sound in the game's `sound` folder it is in `sounds`. It is heard as
+the loop's other sounds are until its Kind and distances say otherwise. The
+looping sound of the level is told of it by changes in the package, called
+**Sounds of** and its path. Reverting those takes all the added parts out.
+
+## Recording
+
+**Record** turns the microphone on. Its level shows in Properties, and it
+records nothing yet. Pressed again it starts a take at the playhead, and once
+more it ends it.
+
+```text
+ | Recording              A take |
+ |  Microphone  USB headset      |
+ |  Level       -14 dB, loudest -8 dB
+ |  [=================--------]  |
+ |  Meanwhile   [x] Play the rest|
+ |  [End the take] [Turn it off] |
+```
+
+| Part | Is |
+|---|---|
+| Microphone | The system's choice, or one by name. It is remembered while Studio is open |
+| Level | How loud it hears now, and the loudest it has heard. It says when that is near the most there is, and when it hears nothing at all, which is how a Mac refuses a program it has not been told to allow |
+| Play the rest | The sound plays from the playhead as you record. The take is put where it was heard, less what the computer took to hear it |
+| A take | A clip, on the picked track when there is nothing but takes there, else on a track of its own. It is drawn as it grows. Ten minutes is the longest |
+| **Take**, in Clip | Which of the takes that lie over one another is heard. The last one is, until another is picked here or with **Use this take** on it |
+
+Only a person can turn the microphone on, in the window
+(`app::mixes::ByHand`). `mix.record` starts and ends takes while it is on and
+is refused while it is not, and says so. It goes off with **Turn it off** or
+Escape, when another tab comes to the front, and when the sound is closed. A
+take that is under way is kept.
+
 ## Properties
 
 | Band | Has |
 |---|---|
-| Clip | Of the picked clips, else those under the stretch: name, volume, left or right, fades, **Leave it out** and effects |
+| Recording | While the microphone is on ([above](#recording)) |
+| Clip | Of the picked clips, else those under the stretch: name, which take, volume, left or right, fades, **Leave it out** and effects |
 | Track | Of the picked track: name, volume, left or right, **Leave it out**, **Play it alone** and effects |
+| Loop | Of the part that repeats, when there is one: its ends, **Blend**, its join and **Hear the join** |
 | Goes into | The table under this one |
 | In the game | How it is heard at a distance |
 | Finished sound | Volume, its loudest point, **Even out** and effects |
@@ -86,10 +245,10 @@ Longer or shorter, Backwards and Take out noise go on a clip only.
 
 | Field | Is |
 |---|---|
-| Sound | The game's sound this is saved over. Dragged from the Library |
+| Sound | The game's sound, or looping sound, this is saved over. Dragged from the Library |
 | New sound | The path of one that is not in the level. With no path, Save calls it what its tab is |
-| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay |
-| Pitch range | Some sounds have other takes for other pitches. A sound with more than one is not saved over, and it says so |
+| Pitch range | Of a sound with other takes for other pitches: the takes that are saved over are of this one. Every range keeps the pitches it plays |
+| Take | The game picks one of a sound's takes each time it plays. This one is saved over, the others stay. **One more** adds a take. **Open that take** opens its tracks, when it was saved from here |
 | Kind | What kind of sound it is, its class. The game sets how loud it is, what it turns down and how many play at once by it |
 | Full to | How near it is at its loudest |
 | Gone by | How far away it is silent |
@@ -100,9 +259,14 @@ keeps what the sound has.
 
 **From** is a distance. Play in the editor turns the sound down as the game
 does at that distance. **Hear it in the game** plays it from a point that far
-in front of the player. The game has the sounds it was started with, so a
-sound that has changed is saved and the level started with **Play** first,
-and the pane says so.
+in front of the player.
+
+The game has a saved sound only in a level its package was built on.
+**Start the level with it** builds the package on the open level and starts
+the game there (`package.play`). **Play** starts the level as it is open,
+without what packages change. A sound that has changed is saved and the level
+started with it again, and the pane says so. The game Studio starts is silent
+until **Game audio** is on in the Game menu.
 
 ## Saves
 
@@ -112,7 +276,18 @@ and the pane says so.
 | `sources/sounds/<name>/<name>-<take>.mix/` | The files they are made from |
 | `sources/sounds/<name>/<name>-<take>.wav` | The finished take, as the build reads it |
 
-A new sound has the same three in `sounds/`, named after it. The saved tracks
+A looping sound's parts are each saved so, as the finished takes of their own
+sounds, and its tracks are in `sources/music/<path>/track<n>-<take>.mix.yaml`,
+with `-alternate` or `-way-out` after the track for those, and
+`detail<n>-<take>.mix.yaml` for one that is heard now and then. A new looping
+sound's parts are new sounds, and its own tag is `sounds/<name>.lsnd.yaml`.
+
+A take of a pitch range past the first is `<name>-pitch<n>-<take>`.
+
+A new sound has the same three in `sounds/`, named after it, and
+`<name>-<take>` for each take past its first. Its first take says what kind it
+is and how it is heard: another take adds to that, and changes only what it
+sets. The saved tracks
 open again with the sound. Nothing is saved until **Save**.
 
 ## States
@@ -123,6 +298,7 @@ open again with the sound. Nothing is saved until **Save**.
 | A file is being read | "Reading the sound" |
 | A change is being worked out | The clip is heard as it was, and the status bar says how many are left |
 | Too loud | The finished sound would be cut off at its loudest: how many samples, in the status bar. A press on it evens it out |
+| The microphone is on | **Record** is lit, and the status bar says what the next press does |
 | No device to play on | The reason, as an error. Everything else works |
 | Not saved | A dot on the tab |
 
@@ -136,6 +312,8 @@ open again with the sound. Nothing is saved until **Save**.
 | Left, Right | The playhead by a hundredth of a second, or the clips that are picked. With Shift, the edge of the stretch |
 | Home, End | The start, the end |
 | I, O | The start and the end of the part that repeats |
+| Shift+R | Turns the microphone on, then starts a take, then ends it |
+| J | Hears the loop's end into its start, or stops |
 | ⌘A | Picks all of it |
 | ⌘X, ⌘C, ⌘V | Cut, copy, paste at the playhead or over the stretch |
 | ⌘D | Copies what is picked after itself |
@@ -146,13 +324,17 @@ open again with the sound. Nothing is saved until **Save**.
 | X | Fade across |
 | R | Reverse |
 | N | Even out |
+| V | Shows the volume lines of clips, of tracks, or none |
+| G | The picked track's spectrogram, or its waveform again |
+| P | A volume point at the playhead: on the picked clip there, or the picked track |
+| Delete, the arrows | With volume points picked: takes them away, moves them |
 | Up, Down | One dB louder, one quieter |
 | ⌥Up, ⌥Down | The picked clips to the track above, or below |
 | M, S | Mutes the track, plays it alone |
 | T | A new track |
 | ⌘I | Import |
 | F | Fits the stretch, or all of it |
-| Escape | Puts back what is in hand, stops, or picks nothing |
+| Escape | Puts back what is in hand, ends a take, turns the microphone off, stops, or picks nothing |
 
 ## Calls
 
@@ -161,6 +343,6 @@ can undo ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
 
 ## Not here
 
-A sound that loops with a start and an end is the music editor's (`lsnd`). The
-mouth that goes with a line is made again when the take is saved, and drawn by
+All of a looping sound together, and the flags and fades of its tracks, are the
+[Music window's](../rich-editors.md#music-looping-sounds). The mouth that goes with a line is made again when the take is saved, and drawn by
 hand on [Lips](../lips.md), beside the sound's wave.

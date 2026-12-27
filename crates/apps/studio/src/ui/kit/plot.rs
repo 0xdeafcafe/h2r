@@ -147,7 +147,7 @@ impl Plot<'_> {
         let scale = Scale::new(self, [x + VALUES, y + AIR], [b[0] - AIR, (b[1] - FOOT).max(y + AIR + 1.0)]);
         let under = scale.nearest(self.points, ui.io().mouse_pos()[0]);
         let said = under.map(|i| (self.said)(i)).unwrap_or_default();
-        let on = touch(ui, &format!("##{}", self.id), size, &Tip::new(self.name, self.does).note(&said).key(Bound::Own("Left, Right")));
+        let on = touch(ui, &format!("##{}", self.id), size, &Tip::new(self.name, self.does).note(&said).key(Bound::Focused("Left, Right")));
         let mut hit = PlotHit { at: on, ..PlotHit::default() };
         if theme::posed().is_none() {
             if on.held && ui.is_mouse_down(MouseButton::Left) {

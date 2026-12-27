@@ -8,12 +8,18 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod action;
 pub(crate) mod area;
+pub(crate) mod daylight;
 pub(crate) mod desk;
 #[cfg(not(feature = "native"))]
 pub(crate) mod edit_picture;
+#[cfg(any(test, not(feature = "native")))]
+mod edited_surface;
 pub(crate) mod gameplay;
+mod geometry_tool;
 pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;
+#[cfg(not(feature = "native"))]
+mod ground_picture;
 pub(crate) mod live_records;
 pub(crate) mod menus;
 pub(crate) mod mirror;
@@ -24,9 +30,16 @@ pub(crate) mod picture_marks;
 pub(crate) mod placed;
 pub(crate) mod placements;
 pub(crate) mod placing;
+mod pool_tool;
 pub(crate) mod stage;
+pub(crate) mod terrain_tool;
 pub(crate) mod tools;
+mod used_marks;
+#[cfg(any(test, not(feature = "native")))]
+mod water_picture;
+pub(crate) mod water_tool;
 pub(crate) mod world_marks;
+pub(crate) mod worn;
 
 // The tools with documents of their own, and the game's picture.
 #[cfg(feature = "native")]
@@ -39,15 +52,10 @@ mod level_tools;
 pub(crate) mod blockout;
 #[cfg(feature = "native")]
 pub(crate) mod blockout_textured;
-#[cfg(feature = "native")]
 pub(crate) mod brush;
-#[cfg(feature = "native")]
 pub(crate) mod bsp_area;
-#[cfg(feature = "native")]
 mod bsp_build;
-#[cfg(feature = "native")]
 pub(crate) mod bsp_whole;
-#[cfg(feature = "native")]
 pub(crate) mod building_tool;
 #[cfg(feature = "native")]
 pub(crate) mod camera_keys;
@@ -58,13 +66,12 @@ pub(crate) mod cinematics;
 #[cfg(feature = "native")]
 pub(crate) mod creatures;
 #[cfg(feature = "native")]
-pub(crate) mod daylight;
-#[cfg(feature = "native")]
 mod decals;
-#[cfg(feature = "native")]
 pub(crate) mod encounters;
-#[cfg(feature = "native")]
 pub(crate) mod event_tool;
+pub(crate) mod fog_tool;
+#[cfg(feature = "native")]
+pub(crate) mod framing;
 #[cfg(feature = "native")]
 mod game_setup;
 #[cfg(feature = "native")]
@@ -73,15 +80,11 @@ pub(crate) mod ghost;
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
-#[cfg(feature = "native")]
 mod light_tool;
-#[cfg(feature = "native")]
 mod lighting;
-#[cfg(feature = "native")]
 pub(crate) mod mesh_tool;
 #[cfg(feature = "native")]
 mod paint;
-#[cfg(feature = "native")]
 pub(crate) mod path_tool;
 #[cfg(feature = "native")]
 pub(crate) mod place_tools;
@@ -91,20 +94,14 @@ pub(crate) mod playtest;
 pub(crate) mod readiness;
 #[cfg(feature = "native")]
 mod round_marks;
-#[cfg(feature = "native")]
 pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;
+mod sky_tool;
 #[cfg(feature = "native")]
 mod spots_overlay;
 #[cfg(feature = "native")]
-pub(crate) mod terrain_tool;
-#[cfg(feature = "native")]
-mod pool_tool;
-#[cfg(feature = "native")]
 mod structures;
-#[cfg(feature = "native")]
-pub(crate) mod water_tool;
 #[cfg(feature = "native")]
 mod world_pick;
 
@@ -548,6 +545,9 @@ pub struct ViewportView {
     listed: [Option<(ListRow, usize)>; 2],
     /// What the overlays' world marks keep between frames.
     world_marks: world_marks::State,
+    /// The frame a level's picture is taken in, while one is up.
+    #[cfg(feature = "native")]
+    pub(crate) framing: Option<framing::Framing>,
 }
 
 impl Default for ViewportView {
@@ -600,6 +600,8 @@ impl ViewportView {
             picture_marks: Default::default(),
             listed: [None; 2],
             world_marks: Default::default(),
+            #[cfg(feature = "native")]
+            framing: None,
         }
     }
 
@@ -679,6 +681,15 @@ impl ViewportView {
         self.shown = Some(rect);
         let aspect = size[0] / size[1].max(1.0);
         stage.begin_world(aspect);
+        #[cfg(feature = "native")]
+        if self.frame_picture(ui, stage, world) {
+            self.under = None;
+            self.hover = None;
+            if let Some(live) = stage.live_mut() {
+                live.point_ray(None);
+            }
+            return;
+        }
         // The game draws every placement itself: no live object stands
         // for one in Studio's place.
         let linked = BTreeSet::new();
@@ -701,6 +712,7 @@ impl ViewportView {
             self.picture_marks.set_extras(extras);
             live.overlay(ui, &drawn_by, rect, by_game);
             level_tools::under(ui, &desk, &over);
+            used_marks::overlay(ui, &desk, &drawn_by, rect);
             self.picture_marks.draw(ui, &desk, &drawn_by, rect, labelled)
         };
         let over_setup = level_tools::setup_pick(ui, &stage.desk(), &over, hovered && !self.flying, actions);
@@ -815,12 +827,12 @@ impl ViewportView {
         }
         let double =
             hovered && !alt && !over_gizmo && ui.is_mouse_double_clicked(MouseButton::Left);
-        let editing_mesh = level_tools::editing_mesh(&stage.desk());
+        let editing_mesh = geometry_tool::editing_mesh(&stage.desk());
         // Double-click focuses what is under the cursor: a live object or a
         // placement, else the surface. An armed tool takes the click
         // instead.
         // In edit mode it selects the loop under the cursor.
-        let objects = level_tools::objects(&stage.desk());
+        let objects = geometry_tool::objects(&stage.desk());
         if press.pressed && !self.tool_armed() && !stage.forge_armed()
             && !editing_mesh && objects
         {
@@ -900,7 +912,7 @@ impl ViewportView {
                 } else if let Some((_, id)) = structure_hit(stage.desk().session, &ray, stage.desk().layers, &[]) {
                     actions.push(StageAction::SelectStructure(Some(id)));
                     actions.push(StageAction::FocusSelected);
-                } else if let Some(action) = level_tools::area_at(stage, &ray) {
+                } else if let Some(action) = geometry_tool::area_at(stage, &ray) {
                     actions.push(action);
                 } else if let Some(surface) = stage.desk().session.pick_surface(&ray, stage.desk().layers) {
                     actions.push(StageAction::SelectSurface(Some(surface)));
@@ -929,7 +941,7 @@ impl ViewportView {
             return r;
         }
         // The geometry mode has no placement gizmo: only edit mode's own.
-        let objects = level_tools::objects(&stage.desk());
+        let objects = geometry_tool::objects(&stage.desk());
         let session = stage.desk().session;
         let shown = objects
             && (session.selected_stood().is_some()
@@ -1686,7 +1698,9 @@ fn upload_collision(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<
     vp.set_layer_overlay(device, LayerId::ObjectCollision, &[], &lines);
 }
 
-/// `halo1` is a converted map's own source, laid over it.
+/// What a picture made without the World's overlays has of them. `halo1` is
+/// a converted map's own source, laid over it.
+#[cfg(feature = "native")]
 pub(crate) fn upload_overlays(vp: &mut Viewport, device: &wgpu::Device, desk: &desk::Desk<'_>, halo1: &[render::Vertex]) {
     vp.set_layer_overlay(device, LayerId::Halo1, halo1, &[]);
     // `tag.uses highlight`: a square on the ground around each placement

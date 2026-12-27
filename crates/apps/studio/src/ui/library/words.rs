@@ -1,4 +1,4 @@
-//! What the Tag Explorer and the screens beside it say of a tag, and how
+//! What the Library and the screens beside it say of a tag, and how
 //! one opens from a list: shared by the native window and the browser's.
 use crate::app::graph::Address;
 use crate::app::{App, kinds};

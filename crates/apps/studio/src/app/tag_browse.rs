@@ -27,7 +27,7 @@
 //!
 //! [`TagEntry::elsewhere`]: super::tag_doc::TagEntry::elsewhere
 use std::fs::File;
-use std::io::{BufReader, Read, Seek};
+use std::io::BufReader;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -35,8 +35,10 @@ use editor_core::MapSource;
 use editor_core::tag_bundle;
 use game_render::native_objects_glue::host::{MapReader, NativeMap};
 use map::{Map, ResourceFile, TagId};
+use scenario_edit::GeometryChanges;
 use serde_json::{Value, json};
 
+use super::flat_picture::bitmap_picture;
 use super::map_pack::Picture;
 use super::edit_target::TagsOf;
 pub(super) use super::edited_map::open_reader;
@@ -120,9 +122,22 @@ pub(crate) struct ShownMap {
     patches: Vec<(u32, Vec<u8>)>,
     /// The models brought in, built into it.
     models: Option<Arc<BroughtMap>>,
+    /// The unsaved shapes, written into it.
+    shapes: Option<Arc<GeometryChanges>>,
 }
 
 impl ShownMap {
+    /// The map of `source`, as it is there.
+    pub(crate) fn of(source: scenario_edit::MapSource) -> Self {
+        Self { at: At::Open(source), patches: Vec::new(), models: None, shapes: None }
+    }
+
+    /// The same with the geometry `shapes` writes in it, which only the open
+    /// level has.
+    pub(crate) fn with_shapes(self, shapes: Option<Arc<GeometryChanges>>) -> Self {
+        Self { shapes, ..self }
+    }
+
     /// The map, and the files its raw pointers select.
     pub(crate) fn open(self) -> Result<(AnyMap, assets::ResourceFiles), String> {
         let ((r, region, name), files) = self.reader()?;
@@ -148,6 +163,17 @@ impl ShownMap {
                 (edited_reader(reader, self.patches)?, files)
             }
             At::Open(source) => {
+                let source = match &self.shapes {
+                    None => source,
+                    // Both would lie after the map's own data.
+                    Some(shapes) if models.is_some() && !(shapes.raw_appends.is_empty() && shapes.grown.is_empty()) => {
+                        return Err("a model was brought in and a shape has grown: save one of them to see both".to_owned());
+                    }
+                    Some(shapes) => {
+                        let bytes = super::bsp_edit::geometry_map(&source, shapes)?;
+                        scenario_edit::MapSource { bytes: Some(bytes.into()), ..source }
+                    }
+                };
                 let reader = edited_reader(|| with_models(session_reader(&source)?, models), self.patches)?;
                 let mut files = assets::ResourceFiles::new();
                 scenario_edit::scene::set_resource_files(&mut files, &source).map_err(|e| e.to_string())?;
@@ -480,9 +506,18 @@ impl App {
                 let (path, region) = src.location(&b.map).map_err(|e| format!("{e:#}"))?;
                 At::File { path, region, files: source_raw_files(src, &b.map) }
             }
-            None => At::Open(self.session.source().ok_or("no scenario is open")?.clone()),
+            None => {
+                let doc = self.shown_tags();
+                return Ok(ShownMap { patches: doc.patches(), models: doc.brought().cloned(), ..self.level_map()? });
+            }
         };
-        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned() })
+        Ok(ShownMap { at, patches: self.shown_tags().patches(), models: self.shown_tags().brought().cloned(), shapes: None })
+    }
+
+    /// The map of the open level for a worker, as it is on the disc.
+    pub(crate) fn level_map(&self) -> Result<ShownMap, String> {
+        let source = self.session.source().ok_or("no scenario is open")?.clone();
+        Ok(ShownMap::of(source))
     }
 
     /// The shown map's reader, its region in that reader (none for the
@@ -688,48 +723,7 @@ impl Locator {
     }
 }
 
-pub(crate) fn bitmap_picture<R: Read + Seek>(
-    map: &mut Map<R>,
-    files: &mut assets::ResourceFiles,
-    id: TagId,
-    image: usize,
-) -> Result<Picture, String> {
-    bitmap_picture_in(map, files, id, image).map(|(picture, _)| picture)
-}
-
-/// [`bitmap_picture`], and what it is kept as.
-pub(crate) fn bitmap_picture_in<R: Read + Seek>(
-    map: &mut Map<R>,
-    files: &mut assets::ResourceFiles,
-    id: TagId,
-    image: usize,
-) -> Result<(Picture, tags::PixelFormat), String> {
-    let decoded = tags::DecodedTag::read(map, id).map_err(|e| e.to_string())?;
-    let tags::TagData::Bitmap(b) = decoded.data else {
-        return Err("not a bitmap".into());
-    };
-    let img = b
-        .images
-        .get(image)
-        .ok_or_else(|| format!("the bitmap has {} images", b.images.len()))?;
-    let d = assets::decode_image(img, files).map_err(|e| e.to_string())?;
-    let l = d
-        .levels
-        .into_iter()
-        .find(|l| l.level == 0 && l.face == 0)
-        .ok_or("the image has no base level")?;
-    let n = (l.width * l.height * 4) as usize;
-    let rgba = l.rgba.get(..n).ok_or("the base level is short")?.to_vec();
-    let picture = Picture {
-        width: l.width,
-        height: l.height,
-        rgba,
-    };
-    Ok((picture, img.format))
-}
-
 impl App {
-
     /// What tag `id` of the shown map's resources are: for a bitmap its
     /// images, for a sound its pitch ranges, permutations and chunks
     /// (through the map's `ugh!`); `null` for other groups.

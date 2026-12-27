@@ -12,15 +12,22 @@
 //! with no model yet has the ways to start one there ([`blank`]).
 
 mod blank;
+#[cfg(feature = "native")]
 mod bring;
+#[cfg(not(feature = "native"))]
+mod browser;
+#[cfg(feature = "native")]
 mod bumps;
 mod clips;
 mod damage;
+#[cfg(feature = "native")]
 mod lay;
 mod looks;
 pub(super) mod parts;
 mod picture;
+#[cfg(feature = "native")]
 mod port;
+#[cfg(feature = "native")]
 mod shape;
 mod side;
 mod tree;
@@ -31,7 +38,10 @@ use std::sync::Arc;
 use dear_imgui_rs::{Key, StyleVar, Ui};
 use map::TagId;
 
+#[cfg(not(feature = "native"))]
+use self::browser::{bring, bumps, lay, port, shape};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
+use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;
 use crate::app::frame;
 use crate::app::model_damage::edit::Edit;
@@ -334,7 +344,10 @@ impl Model {
             cx.show_pane(pane_of(bench));
         }
         // An agent's call changes it too.
-        self.lay.ways.look = cx.app.model_view.wearing.look;
+        #[cfg(feature = "native")]
+        {
+            self.lay.ways.look = cx.app.model_view.wearing.look;
+        }
         Some(facts)
     }
 
@@ -385,6 +398,15 @@ impl Model {
         }
         if ui.is_key_pressed(Key::Z) {
             cx.actions.push(cx.app.other_light());
+        }
+        if !shaping && ui.is_key_pressed(Key::L) {
+            cx.app.step_object_light(io.key_shift());
+        }
+        if ui.is_key_pressed(Key::T)
+            && let Some(swing) = self.view.swing()
+        {
+            let clock = &mut cx.app.object_clock;
+            if io.key_shift() { clock.step(swing, false) } else { clock.run(!clock.runs()) }
         }
         if ui.is_key_pressed(Key::F) {
             let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
@@ -500,9 +522,10 @@ impl Model {
             Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx, f));
             bar::gap(ui);
         }
-        if Tool::new("model-light", Icon::Light, "Light", "The game's light, or its plain colours").switch(cx.app.lit()).key(Bound::Own("Z")).show(ui) {
-            cx.actions.push(cx.app.other_light());
-        }
+        // A shape that is worked on has the key for what hangs together.
+        let next = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
+        time_tools(cx, ["model-runs", "model-time"], self.view.swing(), Bound::Own("T"));
+        light_tools(cx, ["model-light", "model-lit-from"], [Bound::Own("Z"), next]);
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
             tag::bar::whole(cx, &link, Some(f.tag));
@@ -634,7 +657,10 @@ impl Screen for Model {
             "wrap" => {
                 let material = self.shape.wrapped(cx, &mut self.lay.ways.look);
                 self.lay.beside(cx, f, &self.desk, self.view.piece(), material);
-                cx.app.model_view.wearing.look = self.lay.ways.look;
+                #[cfg(feature = "native")]
+                {
+                    cx.app.model_view.wearing.look = self.lay.ways.look;
+                }
             }
             "clips" => self.clips.draw(cx, f),
             "port" => self.port.draw(cx, f),
@@ -681,7 +707,7 @@ impl Screen for Model {
         let room = cx.room[0];
         let bench = self.bench(cx.app);
         let shows = if bench == Bench::Wrap { lay::Lay::ENDS_W } else { SHOW_W + bar::GAP };
-        let right = shows + size::TOOL + bar::NEXT + size::TOOL;
+        let right = shows + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => {
                 let alone = f.setup.target.hlmt.is_none();
@@ -734,7 +760,7 @@ impl Screen for Model {
         let Some(f) = self.last().filter(|f| f.tag == id) else {
             let mut hint = String::new();
             if blank_tag(app).is_some() {
-                let usual = if app.model_view.mesh.as_ref().is_some_and(|(on, _)| *on == id) { bring::HINT } else { blank::HINT };
+                let usual = if bring::shows(app, id) { bring::HINT } else { blank::HINT };
                 hint = self.desk.refused.clone().unwrap_or_else(|| usual.to_owned());
                 cells.push(Cell { id: "blank", words: blank::CELL.to_owned(), does: "It has no model yet", acts: false });
             }

@@ -385,7 +385,7 @@ fn world_tool_takes_a_tool_as_the_strip_does_and_reads_what_is_in_hand() {
     let tools = v["tools"].as_array().unwrap();
     let off = |id: &str| tools.iter().find(|t| t["id"] == id).unwrap_or_else(|| panic!("{id}"))["off"].clone();
     assert!(off("move").is_null());
-    for id in ["place", "path", "volume", "ground", "paint", "water", "sky", "light"] {
+    for id in ["place", "path", "volume", "ground", "paint", "water", "sky", "fog", "light"] {
         assert_eq!(off(id), json!("Open a level first"), "{id}");
         assert_eq!(code_of(api.call(&mut app, m::WORLD_TOOL, json!({"tool": id}))), code::REFUSED, "{id}");
     }

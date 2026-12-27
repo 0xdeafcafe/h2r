@@ -8,9 +8,10 @@ use dear_imgui_rs::{Key, Ui};
 use super::bring;
 use super::hand::{FACES, Hand, Hold, SIZES, mix_words};
 use super::laid::Decal;
-use super::layers::is_disc;
-use super::see::{See, copies};
+use super::layers::{is_disc, stays};
+use super::see::See;
 use super::sheet::{How, Sheet, ink, picked, put_words, shift_layer};
+use super::stripe::{self, Bands};
 use crate::app::App;
 use crate::app::picture_files;
 use crate::app::pixels::Alpha;
@@ -112,6 +113,7 @@ pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>
             let tip = Tip::new("Selection", "What can be done with what is selected, or to it");
             Combo::new("picture-selection", tip, words, SELECT_W).bar().list(ui, || selection_rows(ui, app, hand));
         }
+        Hold::Stripe => stripe::options(ui, app, hand),
         Hold::Decal => {
             bar::word(ui, "Mark");
             let words = hand.decal.words().to_owned();
@@ -190,25 +192,29 @@ pub(super) fn follow_words(app: &mut App, hand: &mut Hand, said: &mut Said, run:
     said.0 = Some((id, text));
 }
 
-/// **See**: a channel, over squares, or a smaller copy.
+/// **See**: a channel or over squares, and which of its copies.
 pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, copy: &mut u32) {
     let alpha = app.pixels.alpha();
-    let (w, h) = app.pixels.doc.as_ref().map_or((1, 1), |d| (d.width(), d.height()));
-    // A picture that no level has is kept whole, with no smaller ones.
-    let all = if app.pixels.live.is_some() { copies(w, h) } else { 1 };
-    let shown = if *copy > 0 { format!("Copy {} of {all}", *copy + 1) } else { see.words(alpha).to_owned() };
+    let (w, h) = app.picture_whole().unwrap_or((1, 1));
+    let all = app.picture_copies();
+    let shown = match (*copy, *see) {
+        (0, _) => see.words(alpha).to_owned(),
+        (n, See::Colour) => format!("Copy {} of {all}", n + 1),
+        (n, _) => format!("{}, copy {}", see.words(alpha), n + 1),
+    };
     let tip = Tip::new("See", "What of the picture is shown");
     Combo::new("picture-see", tip, &shown, SEE_W).bar().list(ui, || {
         for one in See::ALL {
-            if MenuRow::new(&format!("see-{one:?}"), one.words(alpha)).does(one.does(alpha)).radio(*copy == 0 && one == *see).show(ui) {
-                (*see, *copy) = (one, 0);
+            if MenuRow::new(&format!("see-{one:?}"), one.words(alpha)).does(one.does(alpha)).radio(one == *see).show(ui) {
+                *see = one;
             }
         }
         if all > 1 {
             menu::rule(ui);
-            menu::sub(ui, "picture-copies", "A smaller copy", "What the game draws from farther away", None, || {
-                for n in 1..all {
-                    let words = format!("Copy {} of {all}   {} \u{d7} {}", n + 1, (w >> n).max(1), (h >> n).max(1));
+            menu::sub(ui, "picture-copies", "A smaller copy", "What the game draws from farther away. Each can have paint of its own", None, || {
+                for n in 0..all {
+                    let name = if n == 0 { "The full size".to_owned() } else { format!("Copy {} of {all}", n + 1) };
+                    let words = format!("{name}   {} \u{d7} {}", (w >> n).max(1), (h >> n).max(1));
                     if MenuRow::new(&format!("copy-{n}"), &words).radio(*copy == n).show(ui) {
                         *copy = n;
                     }
@@ -325,7 +331,7 @@ fn selection_rows(ui: &Ui, app: &mut App, hand: &mut Hand) {
     let some = app.pixels.doc.as_ref().is_some_and(|d| d.picture().selection().is_some());
     let none = (!some).then_some("Nothing is selected");
     let disc = app.pixels.active == 0 && is_disc(app);
-    let locked = disc.then_some("The disc's own picture stays as it is");
+    let locked = disc.then_some(stays(app));
     if MenuRow::new("select-all", "Everything").key(Bound::Own("Cmd+A")).show(ui) {
         edit(app, |d| d.select(&Select::All, Combine::Replace, 0.0));
     }
@@ -379,7 +385,7 @@ fn lift(app: &mut App, id: NodeId) {
 fn clear(app: &mut App) {
     let Some(id) = picked(app) else { return };
     if app.pixels.active == 0 && is_disc(app) {
-        app.info("The disc's own picture stays as it is");
+        app.info(stays(app));
         return;
     }
     edit(app, |d| d.clear(id).map(drop));
@@ -413,8 +419,8 @@ fn pressed(ui: &Ui, key: Key) -> bool {
 
 /// The keys of the page. The arrows move what is in hand only while the
 /// picture does not have the ring: then they move the picture.
-pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, how: &How<'_>, run: &mut Run) {
-    const TOOLS: [Key; 12] = [Key::V, Key::M, Key::L, Key::I, Key::B, Key::E, Key::S, Key::G, Key::R, Key::D, Key::T, Key::P];
+pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, bands: &mut Bands, how: &How<'_>, run: &mut Run) {
+    const TOOLS: [Key; 13] = [Key::V, Key::M, Key::L, Key::I, Key::B, Key::E, Key::S, Key::G, Key::R, Key::U, Key::D, Key::T, Key::P];
     const FLOW: [Key; 10] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8, Key::Key9, Key::Key0];
     let ui = cx.ui;
     if !cx.focused || !free(ui) || ui.is_any_item_active() {
@@ -441,11 +447,11 @@ pub(super) fn keys(cx: &mut Cx<'_, '_>, hand: &mut Hand, sheet: &mut Sheet, how:
         }
         return;
     }
-    if sheet.laid_keys(ui, cx.app, run) {
+    if sheet.laid_keys(ui, cx.app, run) || bands.keys(ui, cx.app, hand, run) {
         return;
     }
     for (key, by) in [(Key::LeftBracket, -1), (Key::RightBracket, 1)] {
-        if ui.is_key_pressed(key) {
+        if hand.hold != Hold::Stripe && ui.is_key_pressed(key) {
             if shift { hand.softer(0.05 * by as f32) } else { hand.wider(by) }
         }
     }
@@ -496,6 +502,6 @@ mod tests {
     fn a_key_takes_the_tool_the_strip_says_it_does() {
         // `keys` finds a tool by its place in the strip.
         let keys: String = FACES.iter().copied().flatten().map(|f| f.key).collect();
-        assert_eq!(keys, "VMLIBESGRDTP");
+        assert_eq!(keys, "VMLIBESGRUDTP");
     }
 }

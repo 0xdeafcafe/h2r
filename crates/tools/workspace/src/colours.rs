@@ -323,7 +323,7 @@ fn raw_at(block: &Block, at: usize) -> Result<RawRef, String> {
 }
 
 /// Has the pointer at `at` name `raw`.
-fn set_raw(block: &mut Block, at: usize, raw: RawRef) {
+pub(crate) fn set_raw(block: &mut Block, at: usize, raw: RawRef) {
     block.fixups.retain(|f| f.offset != at as u32);
     block.bytes[at..at + 4].fill(0);
     block.raw(at as u32, raw);

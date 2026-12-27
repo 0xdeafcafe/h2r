@@ -206,6 +206,122 @@ fn a_partial_batch_cannot_settle_the_document() {
     assert!(ack.settled.is_none());
 }
 
+const PAGE: Owner = Owner::Pixels { tag: 0xe100_0007, image: 0, lod: 0 };
+
+/// Sends all that differs from `want`, a batch at a time, and gives how many
+/// it took. Each has to fit the game's request line, and the last alone
+/// settles the document.
+fn send_all(base: &mut RawBaseline, want: &mut Want, file: &[u8], join: bool) -> usize {
+    for n in 0.. {
+        assert!(n < 100, "it never settles");
+        let mut left = plan(base, &BTreeMap::new(), want);
+        if left.is_empty() {
+            return n;
+        }
+        if join {
+            left.raw = join_pixels(left.raw, |owner, at| {
+                let f = *file.get(at as usize)?;
+                let now = want.raw.get(&(owner, at)).map_or(f, |b| b.0);
+                Some((now, base.raw.get(&(owner, at)).map_or(f, |b| b.0), f))
+            });
+        }
+        left.settles = Some(Settled { rev: 1, tag_layout: 0, loaded: None });
+        let (mut params, ack) = next_batch(left);
+        params["epoch"] = json!("0123456789abcdef");
+        params["label"] = json!("editor geometry and pixels");
+        assert!(params.to_string().len() + 512 < agent_proto::MAX_REQUEST_LINE);
+        let settled = ack.settled.is_some();
+        base.apply(ack);
+        assert_eq!(settled, plan(base, &BTreeMap::new(), want).is_empty());
+    }
+    unreachable!()
+}
+
+/// A picture 256 by 256 painted all over in one colour: its alpha is as it
+/// was, so every pixel is three bytes that changed and one that did not.
+#[test]
+fn a_whole_picture_painted_over_goes_in_one_line_and_is_undone_in_one() {
+    let file: Vec<u8> = (0..256 * 256).flat_map(|i: u32| [(i % 200) as u8, 7, 9, 255]).collect();
+    let mut want = Want::default();
+    for (at, &f) in file.iter().enumerate().filter(|(at, _)| at % 4 != 3) {
+        want.raw.insert((PAGE, at as u32), (201, f));
+    }
+    let mut base = RawBaseline::default();
+    assert_eq!(send_all(&mut base, &mut want, &file, true), 1);
+    assert_eq!(base.raw, want.raw, "only what was painted is held as changed");
+    let mut undone = Want::default();
+    assert_eq!(send_all(&mut base, &mut undone, &file, true), 1);
+    assert!(base.is_empty(), "the game holds the file again");
+}
+
+/// Runs too far apart to go as one: the bytes are few, and what goes round
+/// each of them is not.
+#[test]
+fn many_short_runs_go_in_as_many_lines_as_they_need() {
+    let file = vec![0u8; 1 << 20];
+    let mut want = Want::default();
+    for at in (0..file.len() as u32).step_by(64) {
+        want.raw.insert((PAGE, at), (1, 0));
+    }
+    let mut base = RawBaseline::default();
+    let lines = send_all(&mut base, &mut want, &file, true);
+    assert!((2..8).contains(&lines), "{lines}");
+    assert_eq!(base.raw, want.raw);
+    // Nothing is joined that is not known, and it all goes even so.
+    let mut undone = Want::default();
+    assert!(send_all(&mut base, &mut undone, &file, false) > 1);
+    assert!(base.is_empty());
+}
+
+#[test]
+fn runs_are_joined_only_over_bytes_that_may_go() {
+    let run = |at: u32, n: usize| Run { at, now: vec![1; n], was: vec![0; n], file: vec![0; n] };
+    let section = Owner::Section { tag: 1, kind: SectionKind::Cluster, index: 0 };
+    let other = Owner::Pixels { tag: 0xe100_0007, image: 1, lod: 0 };
+    let far = 11 + PIXEL_GAP + 1;
+    let all = vec![
+        (section, run(0, 3)),
+        (section, run(4, 3)),
+        (PAGE, run(0, 3)),
+        (PAGE, run(4, 3)),
+        (PAGE, run(9, 2)),
+        (PAGE, run(far, 1)),
+        (other, run(far + 2, 1)),
+    ];
+    let joined = join_pixels(all, |_, at| (at != 8).then_some((5, 5, 5)));
+    let at: Vec<_> = joined.iter().map(|(o, r)| (*o, r.at, r.now.len())).collect();
+    let expected = [
+        (section, 0, 3),
+        (section, 4, 3),
+        (PAGE, 0, 7),
+        (PAGE, 9, 2),
+        (PAGE, far, 1),
+        (other, far + 2, 1),
+    ];
+    assert_eq!(at, expected);
+    assert_eq!(joined[2].1.now, [1, 1, 1, 5, 1, 1, 1]);
+    assert_eq!(joined[2].1.was, [0, 0, 0, 5, 0, 0, 0]);
+}
+
+/// The writes that go with the last of the pixels wait for a line of their
+/// own when there is no room for them.
+#[test]
+fn tag_writes_go_on_the_next_line_when_the_pixels_fill_one() {
+    let mut want = Want::default();
+    for at in (0..5800 * 64).step_by(64) {
+        want.raw.insert((PAGE, at), (1, 0));
+    }
+    for at in (0..4000 * 8).step_by(8) {
+        want.tags.insert(at, (1, 0));
+    }
+    let mut base = RawBaseline::default();
+    let (first, _) = next_batch(plan(&base, &BTreeMap::new(), &mut want));
+    assert_eq!(first["raw"].as_array().unwrap().len(), 5800);
+    assert!(first["writes"].as_array().unwrap().is_empty());
+    assert_eq!(send_all(&mut base, &mut want, &[], false), 2);
+    assert_eq!((base.raw.len(), base.tags.len()), (5800, 4000));
+}
+
 #[test]
 fn raw_diff_merges_new_changed_and_undone_bytes_and_skips_frozen_ranges() {
     let a = Owner::Pixels { tag: 1, image: 0, lod: 0 };

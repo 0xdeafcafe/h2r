@@ -8,7 +8,7 @@ import type { IsoLayout } from "./discFolder";
 
 /** The Rust module's URL: a blob on live.forbes.red (siteBlobs.ts). */
 let wasm: Promise<string> | null = null;
-const wasmUrl = () => (wasm ??= siteUrl("h2-web.wasm"));
+export const wasmUrl = () => (wasm ??= siteUrl("h2-web.wasm"));
 
 let worker: Worker | null = null;
 let seq = 0;
@@ -22,7 +22,8 @@ export function ask<T>(q: Ask): Promise<T> {
     worker = new Worker(new URL("./worker.ts", import.meta.url), { type: "module" });
     worker.onmessage = (ev: MessageEvent<Reply>) => {
       const w = waiting.get(ev.data.id);
-      if (!w) return;
+      // Only a job in a worker of its own (side.ts) says how far it is.
+      if (!w || "heard" in ev.data) return;
       waiting.delete(ev.data.id);
       if ("error" in ev.data) w.err(new Error(ev.data.error));
       else w.ok(ev.data.ok);
@@ -72,6 +73,8 @@ export interface Opened {
   report: DiscReport;
   tags(map: MapReport): Promise<TagRow[]>;
   where(map: MapReport): Where;
+  /** Where its default.xbe is, and its size; null when it has none. */
+  executable: (Where & { bytes: number }) | null;
   menuAudioSource(part: "intro" | "loop", permutation?: number): Promise<Blob>;
   /** The File the worker holds under `handle` (a `where` handle), for the
    * workers that read the same files themselves. */
@@ -117,6 +120,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
       report: { source: "iso", partition_offset: l.partition_offset, files: l.files, xbe: l.xbe, maps, problems },
       tags: (m) => ask<TagRow[]>({ op: "tags", handle, inside: m.path }),
       where: (m) => ({ handle, inside: m.path }),
+      executable: l.xbe && { handle, inside: l.xbe.path, bytes: l.xbe.bytes },
       menuAudioSource: (part, permutation = 0) => ask({ op: "menuAudioSource", handle, iso: true, part, permutation }),
       file: (h) => (h === handle ? p.image : undefined),
       intro: { handle, inside: INTRO_PATH },
@@ -124,10 +128,13 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
   }
   const problems: Problem[] = [];
   let xbe: XbeReport | null = null;
+  let executable: Opened["executable"] = null;
   if (p.xbe) {
     progress({ step: "executable", done: 0, total: 0, current: pathOf(p.xbe) });
     try {
-      xbe = (await ask<Held<XbeReport>>({ op: "xbe", file: p.xbe, path: pathOf(p.xbe) })).report;
+      const { handle, report } = await ask<Held<XbeReport>>({ op: "xbe", file: p.xbe, path: pathOf(p.xbe) });
+      xbe = report;
+      executable = { handle, bytes: report.bytes };
     } catch (e) {
       problems.push({ path: pathOf(p.xbe), error: (e as Error).message });
     }
@@ -159,6 +166,7 @@ export async function open(files: readonly File[], progress: (p: Progress) => vo
     },
     tags: (m) => ask<TagRow[]>({ op: "tags", handle: handles.get(m.path)! }),
     where: (m) => ({ handle: handles.get(m.path)! }),
+    executable,
     menuAudioSource: async (part, permutation = 0) => {
       const menu = maps.find(m => m.kind === "main menu");
       if (!menu) throw new Error("The menu music needs mainmenu.map.");

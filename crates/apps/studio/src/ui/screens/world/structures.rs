@@ -6,6 +6,7 @@
 use dear_imgui_rs::TextureId;
 use starter_map::placed::{Pack, Row as Structure};
 
+pub(super) use super::metres::size;
 use super::pieces::{Pieces, group};
 use crate::app::Action;
 use crate::app::standing::StandAction;
@@ -20,8 +21,6 @@ use crate::ui::shell::Cx;
 
 const KEY: &str = "structures";
 const NAME: &str = "Structures";
-/// Metres to a world unit.
-pub(super) const METRES: f32 = 3.048;
 
 /// Draw the structures that fit `find`, under a group of their own.
 pub(super) fn draw(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str) {
@@ -113,20 +112,4 @@ fn picture(cx: &mut Cx<'_, '_>, pack: &Pack, key: &str, read: &mut bool) -> Opti
     }
     let picture = cx.app.structure_shelf.picture(key).cloned().flatten()?;
     cx.studio.map_list.picture(cx.gpu, &format!("structure:{key}"), &picture)
-}
-
-/// Its width, depth and height, in metres.
-pub(super) fn size([x, y, z]: [f32; 3]) -> String {
-    let [x, y, z] = [x, y, z].map(|v| (v * METRES).round());
-    format!("{x} \u{d7} {y} \u{d7} {z} m")
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_size_is_in_whole_metres() {
-        assert_eq!(size([10.0, 5.0, 0.98]), "30 \u{d7} 15 \u{d7} 3 m");
-    }
 }

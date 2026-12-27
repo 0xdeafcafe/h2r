@@ -1,7 +1,7 @@
 # The Model tab: model setup, animation player and porting
 
 Status: Partly built. The player samples with the tags sampler, not the engine's; the player does not use the clips' movement data; frame shots wait on a build.
-Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup`, `App::model_view_pose`, `App::model_setup_edit`), `app/model_view/raster.rs` (Shaded and Wireframe), `app/anim/player.rs` (`Chain`, `App::anim_port`), `ui/screens/model/` (the screen, [model.md](design/model.md)), `api/anim/player.rs` (the methods), `crates/tools/scenario-edit/src/native_view/preview.rs` (`Pickable`). Tests: `api/anim/player_tests.rs`, and the unit tests in `app/model_view.rs`, `app/model_view/raster.rs` and `app/anim/player.rs`.
+Code: `crates/apps/studio/src/app/model_view.rs` (`ModelView`, `App::model_setup`, `App::model_view_pose`, `App::model_setup_edit`), `app/model_view/raster.rs` (Shaded and Wireframe), `app/anim/player.rs` (`Chain`), `app/anim/port.rs` (`App::anim_port`), `ui/screens/model/` (the screen, [model.md](design/model.md)), `api/anim/player.rs` (the methods), `crates/tools/scenario-edit/src/native_view/preview.rs` (`Pickable`). Tests: `api/anim/player_tests.rs`, and the unit tests in `app/model_view.rs`, `app/model_view/raster.rs`, `app/anim/player.rs` and `app/anim/port.rs`.
 Switch: none.
 
 An `hlmt` or `mode` tag opens on the Model screen, and a `bipd`, `vehi` or
@@ -221,7 +221,7 @@ The transport is `app::anim::Transport` at 30 Hz: play, pause, stop
 
 | View | Drawn by |
 |---|---|
-| Textured | the native object renderer (`preview::render_posed`) on the GPU |
+| Textured | the game's renderer (`object_picture::ObjectPicture::model`), in the light picked ([level-lights.md](level-lights.md#the-light-of-an-objects-picture)); `preview::render_posed` until that has drawn and where that refuses it. `model.render` and `anim.sample` are drawn the same way, off the window |
 | Shaded | `raster::surface`: the skinned triangles, grey, lit from the eye, depth tested |
 | Wireframe | `raster::surface` with `wire`: the triangles' edges |
 | Bones, Markers | each node to its parent, the markers as dots: draw-list lines in the window, drawn into the PNG by `anim.sample` |
@@ -265,7 +265,7 @@ label rename).
 | `ui/screens/model/` | `App::model_setup`, `model_setup_edit`, `model_damage_edit`, `model_view_pose`, `model_view_animations`, `model_clip_frames`, `anim_port` (the `TAG_VIEWS` row is a placeholder) |
 | `ui/screens/tag/preview.rs` | `fields::model_view::look` and `turn`: the picture of the Preview pane |
 | `api/anim/player.rs` | `App::model_setup`, `model_setup_edit`, `model_view_animations`, `model_view_pose`, `model_graph`, `anim_port`; `model_view::picture` for the PNG |
-| `app/anim/player.rs` | `anim_info`, `anim_open`, `anim_retarget`, `anim_save`, `anim_doc_replaces` |
+| `app/anim/port.rs` | `anim_info`, `anim_open`, `anim_retarget`, `anim_save`, `anim_doc_replaces` |
 
 The methods: [agent-api-models.md](agent-api/agent-api-models.md#the-model-tab-setup-player-and-port).
 

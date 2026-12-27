@@ -30,6 +30,7 @@ use super::place_tools::Item;
 use super::tag_tree::leaf;
 use crate::viewport::scatter::Point;
 
+pub mod physics;
 pub(super) mod play;
 
 /// The label of the takes Save writes. It takes those out again, and no
@@ -59,10 +60,12 @@ pub struct Coming {
 #[derive(Debug, Default)]
 pub(crate) struct PlaceBring {
     coming: BTreeMap<TagId, Coming>,
+    /// The physics its vehicles run.
+    physics: physics::Choices,
 }
 
 /// The tag `asset` names, `tag:<group>:<path>` with or without the `tag:`.
-fn key_of(asset: &str) -> Option<TagKey> {
+pub(super) fn key_of(asset: &str) -> Option<TagKey> {
     let (group, path) = asset.strip_prefix("tag:").unwrap_or(asset).split_once(':')?;
     Some(TagKey::new(parse_fourcc(group)?, path.replace('/', "\\")))
 }
@@ -143,10 +146,12 @@ impl App {
         coming.map_or_else(|| self.desk().brush_radius(item), |c| self.catalogue_radius(&c.key))
     }
 
-    /// How much floor `key` takes by the catalogue, 0 when it does not say.
+    /// How much floor `key` takes by the catalogue, else by its model (a
+    /// Halo 1 or Halo 3 thing is not in the catalogue); 0 when neither says.
     pub(crate) fn catalogue_radius(&self, key: &TagKey) -> f32 {
-        let entry = self.palettes.known().and_then(|c| c.get(&format!("tag:{}", key_text(key))));
-        entry.map_or(0.0, level_palettes::Entry::footprint)
+        let id = format!("tag:{}", key_text(key));
+        let entry = self.palettes.known().and_then(|c| c.get(&id));
+        entry.map(level_palettes::Entry::footprint).or_else(|| self.piece_reach(&id)).unwrap_or(0.0)
     }
 
     /// A take of each of `keys` into the open level, counted. Nothing is
@@ -279,9 +284,7 @@ impl App {
         let used: Vec<Coming> = self.brought_used().into_iter().cloned().collect();
         let pkg = self.level_file.package.clone().unwrap_or_else(|| target.to_owned());
         let list = self.patches_read(&pkg)?;
-        let gives = |p: &Patch, key: &TagKey| {
-            p.on && p.take.is_some() && p.maps.takes(&map) && p.key().is_ok_and(|k| same(&k, key))
-        };
+        let gives = |p: &Patch, key: &TagKey| physics::brings(p, key, &map);
         let elsewhere: Vec<Patch> = self
             .stack_packages()
             .into_iter()
@@ -301,7 +304,10 @@ impl App {
                 continue;
             }
             let id = patches::next_id(&next);
-            let take = Patch::take(&id, &key_text(&c.key), &c.from, None, Maps::Names(vec![map.clone()]))?;
+            let mut take = Patch::take(&id, &key_text(&c.key), &c.from, None, Maps::Names(vec![map.clone()]))?;
+            if let Some(take) = &mut take.take {
+                take.drive = self.drive_of(&c.key).as_ref().map(key_text);
+            }
             next.push(Patch { label: Some(LABEL.to_owned()), ..take });
             came.push(leaf(&c.key.path).to_owned());
         }
@@ -315,6 +321,7 @@ impl App {
         };
         let note = Note { name: Some(said.clone()), ..Note::default() };
         self.patches_write_recorded(&pkg, &next, note, Vec::new())?;
+        self.physics_saved();
         Ok(Some(said))
     }
 }

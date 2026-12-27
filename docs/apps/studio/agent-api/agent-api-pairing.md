@@ -179,7 +179,23 @@ One game session per Studio instance, launched or connected locally or through a
   game, an open map or a pause returns `REFUSED` when that requirement
   is missing. The pill's **Open** action uses the normal map selection
   path (`doc.open {map}` for a map in the source).
-- **VR.** `game.vr {op}` queues one step of the Game panel's VR section
+- **VR page.** `vr.*` works on the [VR page](../design/vr.md) and what it
+  edits, by the state the page draws. The files need no game.
+
+  | Call | Does |
+  |---|---|
+  | `vr.status` | The view, the weapon, the frames shown in a few numbers, what is unsaved |
+  | `vr.show {view?, see?, weapon?, point?, run?, against?, frame?, late?, hold?, page?}` | Sets what is shown. A wrong value changes nothing |
+  | `vr.watch {seconds}` | Reads the eye frames with no page open, 600 s at most |
+  | `vr.frames {limit?, late?}`, `vr.frame {n}` | The frames shown, and one with every hop and why it was late |
+  | `vr.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?, turn_deg?, eye?, stop?}` | Runs the game's stand-in for a headset and keeps what it gives |
+  | `vr.keep`, `vr.runs`, `vr.rename {run, name}`, `vr.delete {run}`, `vr.compare {run, against}` | The measurements kept |
+  | `vr.pacing {set?, usual?}` | The stream's pacing: the page's, the file's and the game's |
+  | `vr.hold {weapon?, points?, amounts?, two_hands?}` | A weapon's points in centimetres, and its scope |
+  | `vr.setting {key, value}` | One of the game's own Video settings |
+  | `vr.undo {redo?}`, `vr.save`, `vr.discard` | The page's steps and its files |
+
+- **VR.** `game.vr {op}` queues one step of the link to the headset
   ([game-view.md](../game-view.md#enable-vr)): `enable {lan?}` and `disable`
   (`vr.stream.start`/`stop`), `pose {yaw_deg?, pitch_deg?, head?: [x, y, z],
   hands?}` (`vr.pose.set`), `capture {view?: eyes|left|right|wide, fov_deg?, projection?, size?, level?, hud?}` (`vr.capture`; the wide settings are
@@ -202,7 +218,7 @@ One game session per Studio instance, launched or connected locally or through a
 - **Saved performance.** `vr.editor.perf {}` lists Studio's local recordings.
   Pass `{"file":"vr-perf-123.jsonl"}` to analyse the full recording with
   no game connected. See [Saved Performance records](../vr-editor.md#saved-performance-records).
-- **VR editor.** `vr.editor.*` drive the VR editor page
+- **VR editor.** `vr.editor.*` drive what is under the VR page
   ([vr-editor.md](../vr-editor.md)) and answer `{"requested":true}`; all but
   the key map's file steps are `REFUSED` with no game session.
   `graphics {key?, value?}` reads the game's Video settings
@@ -221,7 +237,7 @@ One game session per Studio instance, launched or connected locally or through a
   mirror, weapons, equipped, grip, keys: {rows, listening, dirty, path,
   applied}, record: {status, last}, vr, line, error}` and needs the window or
   `--serve`.
-- **VR bench.** `vr.bench.*` queue one step of the Game panel's VR bench
+- **VR bench.** `vr.bench.*` queue one step of the VR bench
   ([game-view.md](../game-view.md#vr-bench)) and answer `{"requested":true}`;
   the controls are `REFUSED` with no game session. `give {weapon}` (a name of
   `weapons` or a `weap` tag path; `sim.give` to `player.0`), `mirror {on}`,
@@ -262,6 +278,7 @@ One game session per Studio instance, launched or connected locally or through a
   `bitmaps` and `collision` rows, `shape` for a block layout or a new map string, `host`
   for a `host` row (a Host change the game has no reload for, or one an attached game
   in View waits to take, with `host` naming its source), else `field`;
+  a `bitmaps` row has `left_bytes`, the painted bytes the game has still to get;
   `effect` is when the change takes effect (`now`, `next_use`,
   `next_spawn`, `reload` or `not_known`, `play::tag_sync::Effect`) and `text` its sentence,
   the game’s existing `journal` from `edit.changes`, and `leaving`.
@@ -909,6 +926,22 @@ One game session per Studio instance, launched or connected locally or through a
   `view` param, or another mode, is `INVALID_PARAMS`. To check a
   map: `h2 studio open mainmenu`, `h2 studio render-stats`, then
   `h2 studio snapshot` and look at the PNG.
+- **An object's light.** `view.object_light {}` returns `{light, lights,
+  waiting}`: the light the Model, Material, Clip and Preview panes and the card
+  over a tag draw an object in, and every one they can: Daylight, the level's
+  starts, camera points and saved spots, each with its floor's `page`, `base`
+  and `way`, and how `bright` an object is there (null for Daylight and the
+  World view's). `{"name": "Start 2"}` picks one for all of them, `{"name":
+  null}` goes back to the level's own: its first start, or its best-lit spot
+  when that start is in the shade. The first ask reads the level on a
+  worker: ask again while `waiting` is a reason
+  ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)).
+- **What moves in an object's picture.** `view.object_time {}` returns
+  `{seconds, running}`: the one clock of the glows and sliding textures in those
+  same panes. `{"seconds": 2}` stands it there, `{"running": true}` runs it on
+  from where it is, and both together run it from there. A number below 0 is
+  `INVALID_PARAMS`. `model.render` and the `anim.*` pictures take `seconds` of
+  their own ([level-lights.md](../level-lights.md#what-moves-in-it)).
 
 ## Previewing in the session
 

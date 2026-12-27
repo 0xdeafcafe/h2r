@@ -198,11 +198,12 @@ the window and the API stay one path.
   and `scrub` are the editor's list, side view and World handles: one
   selection, one undo, one pitch. `preview` writes through `tune.plan` and
   `tune.apply` and is `REFUSED` without a paired game that takes edits.
-- **Films & Screenshots.** `api/films.rs` registers `Films` for
-  `films.list`, `screenshots.list`, `film.open` and `film.control`, over
+- **Captures.** `api/films.rs` registers `Films` for
+  `films.page`, `films.list`, `screenshots.list`, `film.open` and `film.control`, over
   `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
   every data root that exists (or the one `root` names) and take `search`
-  and `sort`. `film.open {path, replace?}` starts the theater player as
+  and `sort`; `films.page` reads and sets what the Captures page shows and
+  has picked. `film.open {path, replace?}` starts the theater player as
   Studio's game session (`pair::Request::Film`) and requires the window or
   `--serve`. It refuses to stop a running Studio game unless `replace` is
   true. An external game must be disconnected first.
@@ -212,7 +213,7 @@ the window and the API stay one path.
   player?, look?, movement?}`, `screenshot`, `state` and `close`, and
   answers with the player: phase, tick, length, speed, camera and, while a
   jump back restarts the film's game, `seeking {target, progress, line}`.
-  `films.clips.list`, `.open`, `.add`, `.rename` and `.delete` read and
+  `films.clips.list`, `.open`, `.add`, `.rename`, `.trim` and `.delete` read and
   edit Theater's saved clips (`<root>/films/theater-clips.json`), each
   found by its film and tick range. `.open` plays the film from the
   clip's in and pauses it at the out ([films.md](../films.md), "Clips").
@@ -239,9 +240,11 @@ the window and the API stay one path.
   step, exactly as the dialog's drags and type picker write.
 - **Colours (rich editors C1).** `api/colours.rs` registers `Colours`
   for `tag.colours`, over the field panel's rows (`fields::find`) and
-  the colour picker's helpers (`fields/colour.rs`); a colour's `tag.set`
+  the field's helpers (`fields/colour.rs`); a colour's `tag.set`
   is `app::tag_api::set_field` with `fields::colour::from_json`, a
-  `TagAction::Write` of the field's own length, as the dialog writes.
+  `TagAction::Write` of the field's own length, as the picker writes.
+  `api/colour_sets.rs` registers `colour.*` over `app::colours`
+  ([colour.md](../design/colour.md#for-agents)).
 - **Shaders (rich editors S1, S2).** `api/shader.rs` registers `Shader` for
   `shader.read`, `shader.set`, `shader.preview`, `shader.code`,
   `shader.override`, `shader.push` and `shader.revert` (S5; the link sends
@@ -358,7 +361,8 @@ the window and the API stay one path.
   [HUD and menu screen](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings, `hud.render` with `before` without the edits.
+  the checks' findings, `hud.render` with `before` without the edits, and with `shapes` in every shape of
+  the window and of the split screen at once, as `hud.kit.render` does for a package's and `ui.render` for a menu.
   While that screen shows a HUD of the open document, an edit is the
   document's, with its undo and its patches. Any other HUD's is a patch
   of the write target: after
@@ -380,12 +384,17 @@ the window and the API stay one path.
   registration, read from the kit's synthetic map), `hud.kit.set {hud,
   element, field, value}` (a dotted path as `at.full` or `why`; the file is
   read as a kit HUD before it is written, so a value the kit refuses is
-  `REFUSED` and the file stays; the comment lines at the top of the file are
-  kept, comments between elements are not), `hud.kit.revert {hud, element}` (the
-  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template,
-  kind?, package?}` (an element made from the template `<hud>:<widget>`,
-  copying its anchor, offsets and registration; no blank element; a new HUD
-  needs `package` and is listed as a `hud` item of its manifest) and
+  `REFUSED` and the file stays; every other line and
+  every comment stays), `hud.kit.revert {hud, element}` (the
+  element as it was when Studio opened its HUD), `hud.kit.new {hud, id, template?,
+  kind?, at?, package?}` (an `icon` or a `meter` made from the template
+  `<hud>:<widget>`, copying its anchor, offsets and registration, so no picture
+  is blank; or a `text`, `message`, `prompt`, `banner`, `training`, `navpoint` or
+  `bar`, which take no template; a new HUD needs `package` and is listed as a
+  `hud` item of its manifest), `hud.kit.copy {hud, elements, to?, at?}` (with
+  their lines and comments, into the same HUD or another; a taken id is
+  numbered), `hud.kit.delete {hud, elements}`, `hud.kit.move {hud, elements, at}`
+  (the order they are drawn in) and
   `hud.kit.render {hud, state?, mode?, layout?, out?}` (the Draft PNG
   outside Git). `layout` accepts `halo1`, `halo2` (default) or `halo3`.
   Each element reports the translated offset for the selected mode,
@@ -393,7 +402,7 @@ the window and the API stay one path.
   (`firefight`) is drawn with a stand-in of the plate under it, its second
   score row and time left faint (`hud_kit_core::plate`). The HUD and menu screen
   ([hud-ui.md](../design/hud-ui.md), "A package's HUD") shows the same named states,
-  and a `set` or a `revert` is a step of its Undo: `doc.undo` takes it back while
+  and every one of these writes is a step of its Undo: `doc.undo` takes it back while
   the HUD is in front. Use `base` with
   `superbounce` for records or `superbounce-all` with `3-primed-targets`
   for the combined fullscreen guide. The synthetic preview translates
@@ -744,13 +753,13 @@ nothing, even when the call made several.
 | `skulls.set` | `skull?` (key or index), `on?`, `dials?` `{key: number}`, `name?` | edits the open set and answers the skull's card |
 | `skulls.open` | `package` and `path`, or `new` | opens a saved set or starts a new one |
 | `skulls.save` | `package?`, `replace?` | writes `skulls/<slug>.skulls.toml`, or the set's own path when it was opened from or saved to that package; when the file holds a different set, `REFUSED` naming it, unless `replace` chooses as the page does: `true` overwrites it, `false` saves a copy under a free name (`Winter-Storm 2`) |
-| `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, empty for none), `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
+| `game_content.list` | `search?`, `origin?` (`built-in`, `example`, `package`) | Game content, a row per game type's `.rules` file: `shown`, `focus` and `rows` (`id`, `origin`, `title`, `source`, `presets` (names), `about` (the script's `about` line, else what its type is), `type`, `handlers`, `ok`, `checks`, `used_by` (the open playlist file's entries naming one of its presets), `game_type`, `map_mode`, `actions`); the search matches the title, source and preset names |
 | `game_content.open` | `id?`, `action?` (`open`, `playtest`, `map-setup`, `reveal`), `lens?` (`rules`, `presets`, `map-setup`), `discard?` | with no `id` shows Game content; else runs the action (default `open`, on `lens`, default `rules`); `UNSAVED` when it would replace a changed script, unless `discard`; answers `{said, front, game_type, lens}` |
 | `game_type.status` | | the game type page: `key`, `title`, `retail_type`, `map_mode`, `lens`, `lenses` (`lens`, `offered`: every lens on every view, Map setup saying so where `map_mode` is null, `dirty`, `save_refused`), its `presets` (`name`, `values`) and `pending_replace` |
 | `game_type.lens` | `lens` (`rules`, `presets`, `map-setup`) | shows that lens; answers as `game_type.status` |
-| `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together (typed numbers committed first), to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |
+| `game_type.save` | `lens`, `package?` | `rules` and `presets` save the one file, rules and presets together, to `package` or the edit target; `map-setup` the open map's map variant; `REFUSED` with the lens's `save_refused`; answers `{lens, package, path}` |
 | `game_type.preset.list` | | the open game type's presets in source order (`name`, `values`, `about`), the `selected` one, `problem` (the first error when the file does not build), `dirty`, `can_undo`, `can_redo`; `REFUSED` with no game type open |
-| `game_type.preset.open` | `name` | shows it in the Presets lens and answers its form: `name`, `about`, `values`, `refused`, `issues`, `pages` (`title`, `settings`: `id`, `title`, `value`, `text`, `set` (the preset sets it), `default` (the game type's own value), `typed`, `choices`) and the script's `options` (`index`, `name`, `label`, `value`, `text`, `default`, `set`) |
+| `game_type.preset.open` | `name` | shows it in the Presets lens and answers its form: `name`, `about`, `values`, `refused`, `issues`, `pages` (`title`, `settings`: `id`, `title`, `value`, `text`, `set` (the preset sets it), `default` (the game type's own value), `choices`) and the script's `options` (`index`, `name`, `label`, `value`, `text`, `default`, `set`) |
 | `game_type.preset.set` | `name?`, `settings?` `{id, script name or title: number, bool, choice label, or null for the game type's own value}`, `options?` `{name: value}`, `about?` | edits the shown preset (`name` shows it first); each change is written into the script's text as one step of the lens's history; every change or none; answers the form |
 | `game_type.preset.new` | `name?`, `duplicate?` | a new preset under a free name with nothing set, or a copy of the shown one; `REFUSED` past 32 presets or when the file does not build; answers as `game_type.preset.list` |
 | `game_type.preset.rename` | `name`, `to` | renames it; `REFUSED` for a name taken or one the language refuses |
@@ -980,7 +989,7 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 
 | Method | Does |
 |---|---|
-| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`never`, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `dials` lists every number and colour by name |
+| `level_sky.state {hour?, dials?}` | `sky`, null on a level with none; `built` (`given` for a level of the disc whose package has it, `never` for one with no sky tag, `yes`, `no`, `drawing`); the `light` at `hour`; `notes` of what a build leaves out, `missing` pictures, and `shows`, how far the game draws each part. `dials` lists every number and colour by name |
 | `level_sky.start {preset?}` | gives the level a sky, from a preset or plain |
 | `level_sky.do {ops}` | 1 to 64 changes as one undo step: all go in or none |
 | `level_sky.picture {file}` | puts a PNG or JPEG in the package and answers the `name` the sky calls it by |
@@ -991,9 +1000,74 @@ The sky and the water the open level has of its own ([water-and-sky.md](../water
 
 No level open is `NO_DOCUMENT`. A change that does not read, or that the document cannot take, is `INVALID_PARAMS`. A level with no sky, and a document whose file does not read, are `REFUSED`.
 
+### Fog and mist of a level
+
+The air of the open level and the mist over it ([design/fog.md](../design/fog.md)). Provider `api/fog.rs` (state `app/level_fog.rs`); tests `api/tests/fog_tests.rs`. Colours are 0 to 1 as a screen shows them, distances are world units.
+
+| Method | Does |
+|---|---|
+| `fog.state {}` | `air`: whose it is (`level`, `document` or `sky`), its fogs `near` and `beyond`, and the `sight`; the `mist`, and the `mist_hour` it is shown at; whether it `mist_waits_for_build`; the package it is `kept_in`; `like`, what sheets can look like; the `ground`; `presets`; and why the air, the mist or its `body` cannot be changed (`air_refused`, `mist_refused`, `volumes_refused`) |
+| `fog.preset {name}` | a preset's air and mist, one undo step |
+| `fog.air {near?, beyond?, sight?, as_it_came?}` | changes what is given of either fog, `false` takes one away; `sight` scales both so that one sees so far; `as_it_came` gives the level its own again |
+| `fog.mist {height?, colour?, sight?, amount?, at?, hidden?, deep?, thickest?, sheets?, body?, off?}` | lays mist or changes what is given of it; `off` takes it away. The first four are one value or `{keys: [{at, value}]}`; with `at` a value is a key at that hour |
+
+Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky. No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body` while the game draws no volumes are `REFUSED`.
+
+### Skybox
+
+The pieces of a level's sky, and the game's own skies to take them from ([design/skybox.md](../design/skybox.md)). The document is `level_sky.*`'s: its numbers change with `level_sky.do` and its steps go back with `level_sky.undo`. Providers `api/skybox.rs`, `api/skybox_list.rs` and `api/skybox_place.rs` (state `app/sky_scene.rs`, `app/sky_list.rs` and `app/sky_place.rs`); tests `api/tests/skybox_tests.rs`.
+
+| Method | Does |
+|---|---|
+| `skybox.library {map?, sort?, find?}` | the disc's `maps`; with one, its `skies` and every piece of them as `{cut, name, sort, triangles, bits, size, at, adds, moves, picture}` |
+| `skybox.open {map?, sky?}` | one of the game's skies as a document of pieces, and `notes` of what did not come across; nothing changes |
+| `skybox.take {to, map?, sky?, keep?, light?, fog?, name?}` | that sky, or its layers `keep` with or without its light and its fog, for the `level` in place of its own, `over` what is there, or among `mine` as `name` |
+| `skybox.mine {do?, name?}` | the maker's own skies, for any level: list, keep the level's, wear one, remove one; `files` are what each names |
+| `skybox.pieces {hour?}` | the level's pieces in the order they are drawn: where each is seen, how far off, how wide, how strong, or why it is `missing` |
+| `skybox.add {cut? \| mesh?, azimuth?, up?, distance?, order?, id?}` | puts a piece in, one undo step; answers its `id` |
+| `skybox.split {id}` | makes a piece one for each of its separate bits, one undo step; answers their `ids` |
+| `skybox.mesh {file}` | puts a `.glb` in the package and answers the `name` a piece calls it by |
+| `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
+| `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
+| `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Sky tool with the list in view |
+| `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
+| `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
+| `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |
+| `skybox.paste {text}` | puts them in this level's sky, before what is picked |
+| `skybox.layer {id}` | where one layer is seen (`azimuth`, `up`, `away`), how `wide` and `tall`, and in `in_game` what a built sky does not do of it |
+| `skybox.put {id, azimuth?, up?, away?}` | puts it there; what is left out stays |
+| `skybox.size {id, wide?, tall?, times?}` | makes it so large, or so many times as large; with one of `wide` and `tall` it keeps its shape |
+| `skybox.face {id, on}` | has a piece turn to the eye wherever it is put |
+| `skybox.check {}` | whether it `fits` in a sky the game draws, or `refused` and why, and `notes` of what a build leaves out |
+
+No level open is `NO_DOCUMENT`, but for `skybox.library`, which needs a disc and no level. No disc, no sky of the level's own, and a map, a piece or a file that is not there are `REFUSED`.
+
 ### Palettes
 
 What a level can be filled with, from every map on the owner's disc ([level-palettes.md](../level-palettes.md)): `palettes.list`, `palettes.similar`, `palettes.favourite`, `palettes.saved` and `palettes.read`. The first call reads the disc in the background: `reading` `{done, total, map}` says how far it is, and is null once the catalogue is kept. An entry's `id` is an item's `tag` in `place.scatter`, which brings in what another map holds ([editor-scenario.md](../editor-scenario.md), "The brush" and "From another map"). Providers `api/palettes.rs` and `api/place.rs`; tests `api/tests/palettes_tests.rs`, `place_tests.rs` and `place_bring_tests.rs`.
+
+### Halo 1 and Halo 3
+
+What the other games have to place, off the owner's own discs ([other-games.md](../other-games.md)). `place.scatter` and `place.brush` place a ready one by its `id` with `bring: true`.
+
+| Method | Answers |
+|---|---|
+| `other_games.list {game, kind?, state?, text?, offset?, limit?}` | the things, each `ready`, `on_disc` or `broken` with why; every kind's count; `missing`, why there is nothing; `converting`, how far the disc is. `reading` is true while the first read runs |
+| `other_games.take {game, id}` | `took`: `in_hand`, `brought` (a character, into the package) or `converting` (its source first, then in hand) |
+| `other_games.physics {id, set?}` | whose physics a Halo 1 vehicle runs, `own` or `halo2`, and `as`, the Halo 2 vehicle it runs as. `REFUSED` for a thing with one physics |
+
+### A level's picture
+
+The picture, the name and the description the game lists the open level by ([level-picture.md](../design/level-picture.md)). Provider `api/level_picture.rs` (state `app/map_picture.rs`); tests `api/tests/level_picture_tests.rs`. All but `render` answer what `get` does.
+
+| Method | Answers |
+|---|---|
+| `level.picture.get {}` | `name`, `description`, whether the picture is its `own`, its `size`, the `package` changes go in, whether there is an `older` one to put back, why it is `fixed`, and the `frame` |
+| `level.picture.frame {on?, at?, tall?}` | the frame over the World, put up, placed or put away. `frame.wait` is null once `set {view: true}` can take what is in it |
+| `level.picture.set {view? \| file? \| back? \| clear?}` | the picture from the frame, from a file, the older one, or none. One undo step |
+| `level.picture.words {name?, description?}` | the words, `REFUSED` over 31 and 127 characters. One undo step |
+| `level.picture.render {shape?, out?}` | the game's `select` and `lobby` screens with the level on them, as PNGs. `REFUSED` with no disc image open |
 
 ### Plan
 

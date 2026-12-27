@@ -15,7 +15,7 @@ use shader_edit::instance::{self, Names, SlotKind};
 use super::preview::FILL;
 use crate::app::App;
 use crate::app::art_reads::{DiscLook, Got, LookKey, MapKey};
-use crate::app::object_picture::{ObjectPicture, Shot, Stands};
+use crate::app::object_picture::{Floor, ObjectPicture, Shot, Stands, Stood};
 use crate::app::shader::{BACKGROUND, PreviewPasses, ShaderRead};
 use crate::app::shader_edit::OpenShader;
 use crate::app::shader_users::{self, User};
@@ -143,7 +143,7 @@ impl Disc {
             self.names = doc.as_ref().map(|d| d.shader.names()).unwrap_or_default();
             (self.doc, self.nodes) = (Some(doc), Some(nodes));
         }
-        let want = (tag, rev, on);
+        let want = (tag, rev, on, app.light_key());
         // One is read at a time: while a value is dragged the next look is
         // the newest one, not every one between. Twice, so the next is
         // asked for in the frame the last comes in.
@@ -200,16 +200,21 @@ impl Disc {
         self.users.is_some() || matches!(self.graph, Some((_, Err(_))))
     }
 
-    /// Whether something in it moves with time.
-    pub(super) fn plays(&self) -> bool {
-        matches!(&self.read, Some(Ok(read)) if !read.animations.is_empty() && read.clock_length() > 0.0)
+    /// How long what moves by itself in the picture takes to come round: in
+    /// the whole object when it stands on one.
+    pub(super) fn swing(&self) -> Option<f64> {
+        if let On::Whole { .. } = self.on {
+            return self.whole.swing();
+        }
+        let Some(Ok(read)) = &self.read else { return None };
+        Some(read.clock_length()).filter(|length| !read.animations.is_empty() && *length > 0.0)
     }
 
     /// The picture `at` asks for. An object is drawn whole by the game's
     /// renderer; one that has none, by the parts that have the material.
-    pub(super) fn paint(&mut self, app: &App, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
+    pub(super) fn paint(&mut self, app: &mut App, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
         self.on = match at.on {
-            Shape::Object(object) => match self.whole.follow(app, object, gpu.ctx) {
+            Shape::Object(object) => match self.whole.follow(app, &[object], gpu.ctx) {
                 Stands::Reading => On::Reading,
                 Stands::Ready { fresh } => On::Whole { fresh },
                 Stands::Refused(why) => On::Parts(why.to_owned()),
@@ -218,15 +223,19 @@ impl Disc {
         };
         match self.on {
             On::Reading => None,
-            On::Whole { .. } => self.paint_whole(app, gpu, at),
+            On::Whole { .. } => match at.on {
+                Shape::Object(object) => self.paint_whole(app, gpu, at, object),
+                _ => None,
+            },
             On::None | On::Parts(_) => self.paint_shape(gpu, at),
         }
     }
 
-    fn paint_whole(&mut self, app: &App, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
+    fn paint_whole(&mut self, app: &mut App, gpu: &mut Gpu<'_>, at: &Look, object: TagId) -> Option<TextureId> {
         let size = self.whole.size().filter(|_| at.moving).unwrap_or(at.size);
         let camera = seen(at.on, self.whole.bounds()?, at.turn, at.near, size);
-        let picture = self.whole.draw(app, gpu, Shot { camera, size, seconds: at.seconds, flat: self.flat, background: BACKGROUND });
+        let shot = Shot { camera, size, seconds: None, flat: self.flat, background: BACKGROUND, floor: Floor::Under };
+        let picture = self.whole.draw(app, gpu, shot, &[Stood::alone(object)]);
         self.whole_left = self.whole.left_out();
         picture
     }
@@ -455,6 +464,6 @@ mod tests {
         disc.take(Err("this map has no such shader".into()));
         assert_eq!(disc.said(), "this map has no such shader");
         assert_eq!(disc.left, ["this map has no such shader"]);
-        assert!(!disc.plays());
+        assert_eq!(disc.swing(), None);
     }
 }

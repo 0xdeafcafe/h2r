@@ -38,7 +38,7 @@ full resolution so their text reads. Section 13 says how they are made.
 4. [Scenario: editing what is on a map](#4-scenario-editing-what-is-on-a-map)
 5. [Game type scripts](#5-game-type-scripts)
 6. [Playlists (hoppers)](#6-playlists-hoppers)
-7. [UI Screens](#7-ui-screens)
+7. [UI screens](#7-ui-screens)
 8. [HUD](#8-hud)
 9. [Tags: every field of a tag](#9-tags-every-field-of-a-tag)
 10. [Undo and redo](#10-undo-and-redo)
@@ -213,8 +213,8 @@ come from it. Press F5 (Play) as usual: the game starts from your Halo 2
 disc. If the map pack is not next to that disc, the game will not install
 it and the Log says so; your edited map still plays.
 
-The **Start Page** opens on first launch. Choose **Every level** to browse the available
-maps, or **New level, tag or game type** to make one. With no disc yet it
+**Home** opens on first launch. Under **Open**, choose **A level** to browse the
+available maps; the rows under **New** each make something. With no disc yet it
 asks where yours is. **Changes** manages packages, their load order and
 patches.
 
@@ -318,8 +318,12 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Keys | Action |
 |---|---|
 | Cmd+O | Open a disc image or map |
+| Cmd+N | Name and build a new scenario |
 | Cmd+S | Save the front document |
-| Shift+Cmd+S | Export the open map |
+| Shift+Cmd+S | Save every document with unsaved work |
+| Shift+Cmd+E | Export the open map |
+| F11 | Fold every pane away, or bring them back |
+| Cmd+; | Search the pane at the left |
 | Cmd+K or Cmd+P | Open the command pane |
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |
@@ -432,7 +436,7 @@ Moved to [editor-guide-variants.md](editor-guide-variants.md#give-an-entry-anoth
 
 Moved to [editor-guide-variants.md](editor-guide-variants.md#publish-it).
 
-## 7. UI Screens
+## 7. UI screens
 
 Moved to [editor-guide-content.md](editor-guide-content.md#7-ui-screens).
 

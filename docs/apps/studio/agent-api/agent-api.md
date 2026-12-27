@@ -106,13 +106,13 @@ After a run that did not end, Studio starts safe and holds the last
 session back ([frame.md](../frame.md#the-session-and-a-safe-start)).
 `session.status` reads the offer as `safe_start`: `null` when there is
 none, else `{held}`, with `held` true when a session waits for Restore.
-`session.safe_start {choice}` answers it as the Start Page's buttons do
+`session.safe_start {choice}` answers it as Home's buttons do
 (`api/mod.rs`, `app/restore.rs`):
 
 | `choice` | Effect | Answer |
 |---|---|---|
 | `safe` | `App::keep_safe_start`: the default layout stays and no game starts; the next clean close writes over the held session | `restored: false` |
-| `restore` | `App::restore_after_crash`: the Start Page's Carry on for the held session, checked first; `REFUSED` with the blockers, the offer still open, when it does not check out | `restored: true` when a session was held |
+| `restore` | `App::restore_after_crash`: Home's Carry on for the held session, checked first; `REFUSED` with the blockers, the offer still open, when it does not check out | `restored: true` when a session was held |
 
 Each answer also gives `tool` and `home` as they stand after it. With no
 offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
@@ -121,12 +121,12 @@ offer the call is `REFUSED`; a `choice` other than `safe` or `restore` is
 
 ## get_started.read and get_started.continue
 
-The Start Page as the window shows it ([home.md](../home.md#home),
+Home as the window shows it ([home.md](../home.md#home),
 `api/mod.rs`). `get_started.read {}` answers `home`, `attention`, `content` (the
 install's `state`: `looking`, `empty`, `installing`, `missing_content` or
 `ready`, with `levels`, `to_import`, `installing` and `source_open`),
 `safe_start` as `session.status` has it, `continue` and
-`continue_failed`. `continue` is `null` when no session is held, else
+`continue_failed` and `work`. `continue` is `null` when no session is held, else
 what **Carry on** reopens (`title`, `line`, `source`, `level`, `package`,
 `repository`, `tool`, `tabs`), `interrupted`, `ok`, the `blockers` that
 keep it off and the parts `left_out`.
@@ -142,6 +142,17 @@ An empty array means no such row shows. Reading it starts no repairs.
 answers the plan it applied with `home` and `tool`. It never starts the
 game. It is `REFUSED`, with the blockers, when the session does not
 check out or none is held. `api/tests/gate1_tests.rs` tests both.
+
+`work` is [Where you were](../home.md#where-you-were), the newest first: `id`,
+`title`, `kind`, `map`, `package`, `at` (seconds since 1970), `near`,
+`unsaved` and `changes`, what was changed in it in words.
+
+| Call | Does |
+|---|---|
+| `get_started.open {id}` | Opens the row where it was left, as a double press does. A level that loads in the background lands after the answer |
+| `get_started.forget {id}` | Takes the row off the list. No file is changed |
+
+Both are `REFUSED` for an `id` that is not on the list.
 
 ## content.list
 
@@ -298,7 +309,7 @@ Each tab has its own undo stack:
 
 | Method | Does |
 |---|---|
-| `shell.tabs` | a pure read: it syncs and starts nothing (the window's frame keeps the tabs). The tabs in order, the `front` one (null when Home is in front, with `home` true), the `scope` shown, the [tag sidebar](agent-api-workspace.md#layout) under `library` (`open`, `width`, `scope`, `overlay`) and the `body` the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench`, `dock` or a page of its own, `page:session`, `page:rendering`, `page:objects`, `page:devices`, `page:imports`, `page:games`, or a tool's `page:make`, `page:history`, `page:clouds`, `page:shortcuts`, `page:new-asset`, `page:generate-lightmaps`; null before any frame; `Frame::body_drawn`, set in `ui/frame.rs`); the frame's description under `frame` ([frame.md](../frame.md#pages-and-focus): the front page, the body it draws and the window draws, the strip with Home (`home`) always pinned first, World pinned next while a level is open and the other link pages (`session`, `rendering`, `objects`, `devices`, `imports`, `games`, `vr`, `films`, `packages`, `strings`, `fonts` and the tools' `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`), the focus history and the frames whose drawn body disagreed); per tab its `doc` id, its stable `key`, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `tab` (the tab it opens on: `data` when opened as Tag data, else the kind tab's id, as `tag.view` names it), `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
+| `shell.tabs` | a pure read: it syncs and starts nothing (the window's frame keeps the tabs). The tabs in order, the `front` one (null when Home is in front, with `home` true), the `scope` shown, the [Library](agent-api-workspace.md#layout) under `library` (`open`, `width`, `scope`) and the `body` the last frame drew under the bar (`page:home`, `scripts`, `cinematics`, `bench`, `dock` or a page of its own, `page:session`, `page:rendering`, `page:objects`, `page:devices`, `page:imports`, `page:games`, or a tool's `page:make`, `page:history`, `page:clouds`, `page:shortcuts`, `page:new-asset`, `page:generate-lightmaps`; null before any frame; `Frame::body_drawn`, set in `ui/frame.rs`); the frame's description under `frame` ([frame.md](../frame.md#pages-and-focus): the front page, the body it draws and the window draws, the strip with Home (`home`) always pinned first, World pinned next while a level is open and the other link pages (`session`, `rendering`, `objects`, `devices`, `imports`, `games`, `vr`, `films`, `packages`, `strings`, `fonts` and the tools' `make`, `history`, `clouds`, `shortcuts`, `new-asset`, `generate-lightmaps`), the focus history and the frames whose drawn body disagreed); per tab its `doc` id, its stable `key`, `kind`, `title`, the `tool` it shows in, `dirty`, `can_undo`, `can_redo`, and for a tag its `editor`, `tab` (the tab it opens on: `data` when opened as Tag data, else the kind tab's id, as `tag.view` names it), `id`, `group`, `map`, `preview` (the preview tab, which the next preview takes) and `scope` (`map`, `all`, or null when the map may not write the tag) |
 | `shell.front {tab?}` | the `front` tab, `home` or a document tab's id, the `home` flag, the `tool` shown, the `scope` (the layout the front tab picks, read only: no call sets it) and every tab's id in `tabs`, `home` first. With `tab` (`doc` names the same), brings that one forward as a click on it does: `home` brings Home forward and leaves every document open; a document id is `shell.focus`. An unknown tab is `INVALID_PARAMS` and lists the open ones |
 | `shell.state` | `tool` (the tool shown) and each panel the window draws for the scope and tool shown, by its window id (`panel`) and tab `title`, with its `state` before its own content: `ready`, `loading`, `empty`, `error` or `stale`. A state that is not `ready` has its one line in `text`; `loading` adds `fraction` (null when the share done is unknown) and `cancel`, `error` adds `why`, an `empty` the window draws as nothing (a panel beside it asks for the same thing) adds `quiet: true`, and `action` is the one command the state offers, as `{id, label}`. Read from the document state alone (`App::panel_state`), so it answers the same headless ([studio-redesign.md](../studio-redesign.md), "States") |
 | `shell.capture {size?, scale?, frames?, out?, chat?, menu?, components?, items?}` | draws the shell for the open state at `size` points (default 1440 x 900) and `scale` (1, 1.5, 2) through the same offscreen frames as the UI quality gate ([ui-quality-gate.md](../ui-quality-gate.md)), waits for the renderer's picture where the World shows it ([level-view.md](../level-view.md#who-reads-the-picture)), writes the PNG (`out`, by default under `studio/shell` in the cache directory; refused inside a Git checkout) and answers `windows` (the windows drawn), `panels` (each docked panel with its `rect` and `width`), `items` (each labelled widget with its `label`, `window` and `rect`; `items: false` leaves them out), `body` (as `shell.tabs`), `widgets` and `findings`: each widget that overlaps another, is cut by its window's or the screen's edge, or lies where nothing scrolls it into view. `chat` (milliseconds, 100 to 20000) opens the Chat in the Console first and draws for that long in real time, so the provider chooser or conversation has painted ([studio-chat.md](../studio-chat.md)). `menu` (`file`, `edit`, `view`, `level`, `tag`, `game`, `animate`, `tools`, `window` or `help`) opens that menu in the capture only ([frame.md](../frame.md#menus)). `REFUSED` in the window (one Dear ImGui context per process): use `h2studio --serve`; `NO_GPU` with no renderer |
@@ -599,6 +610,8 @@ Shapes and every `cine.set` edit: [cinematics.md](../cinematics.md#interfaces).
 | `cine.pick` | `{clip?, track?, point?, flag?}` | `{picked}`: what the properties and the gizmo take; nothing given picks nothing |
 | `cine.mine` | `{name?}` | `{name, cinematic}`: a copy of the level's own cutscene in the package |
 | `cine.shot.here` | `{cinematic?, tick?}` | `{clip, cinematic}`: a shot from the World view, at the playhead by default |
+| `cine.mouth` | `{cinematic?, clip}` | `{clip, actor, by_sound, cinematic}`: the mouth of whoever says the line `clip`, or of the Face clip `clip`, shaped by what is said; `by_sound` names the lines nobody has the words of ([A mouth on the timeline](../cinematics.md#a-mouth-on-the-timeline)) |
+| `cine.people` | `{tick?}` | `{tick, reading, people: [{actor, object, position, drawn, mouth: {by, clip?, sound?, shapes}, notes}]}`: the cast as Studio's picture has them, and what moves each mouth: `face`, `sound` or `shut`. `reading` while a model is read ([People in the picture](../cinematics.md#people-in-the-picture)) |
 
 Each package cinematic edit is one undo step of the cinematic's history.
 `cinematic` (point, flag and title methods) and `name` (`cine.*`) name the
@@ -712,7 +725,7 @@ Moved to [agent-api-workspace.md](agent-api-workspace.md#sound-edits).
 
 ### Pixels
 
-`pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`, `pixels.save` and `bitmap.preview`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
+`pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips`, `pixels.save`, `pixels.rename`, `pixels.keep`, `pixels.view`, `pixels.stripe`, `pixels.seen`, `pixels.levels` and `bitmap.preview`: moved to [agent-api-workspace.md](agent-api-workspace.md#pixels).
 
 ### Pictures into a package
 

@@ -14,13 +14,18 @@
 //! the trim and the loudness are the same. Nothing is written outside
 //! `<data root>/voices` until a save.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
+use content::package::Maps;
 use serde_json::{Value, json};
+use tags::repo::TagKey;
 
 use super::App;
 use super::announcer::{SayParams, Said};
-use crate::voice::{Engine, VoiceError};
+use super::graph::Address;
+use super::voice_takes::{Becomes, Lips};
+use crate::voice::{Engine, VoiceError, dataset};
 
 /// The most a text file imported into the batch may be.
 const MAX_IMPORT: u64 = 1 << 20;
@@ -77,8 +82,9 @@ pub struct Row {
     /// The output name (a clip id: lowercase letters, digits and -), or
     /// empty. Names the saved WAV when the row has no target tag.
     pub clip: String,
-    /// The `snd!` tag this line replaces in the edit target package, or
-    /// `None`. The row is saved as a sound item.
+    /// The `snd!` tag this line is kept as in the edit target package, or
+    /// `None`: a sound of the game is replaced by it, any other path is a
+    /// new line. The row is saved as a sound item.
     pub tag: Option<String>,
     pub state: RowState,
     pub said: Option<Said>,
@@ -424,10 +430,9 @@ impl App {
                     .map(|(to, _)| to.display().to_string())
                     .map_err(|e| e.to_string())
             } else {
-                self.save_package(package).and_then(|target| {
-                    self.save_voice_item(&target, &file, &clip, tag.as_deref())
-                        .map(|path| path.display().to_string())
-                })
+                self.save_package(package)
+                    .and_then(|target| self.keep_line(&target, &file, &clip, tag.as_deref()))
+                    .map(|path| path.display().to_string())
             };
             if let Some(row) = self.voices.batch.rows.iter_mut().find(|x| x.id == id) {
                 row.saved = Some(r.clone());
@@ -435,5 +440,72 @@ impl App {
             out.push((id, r));
         }
         out
+    }
+
+    /// Keeps the line said in `file` as the sound `tag` of `package`, or
+    /// with no tag as its WAV `clip`. In place of a sound of the game it
+    /// keeps that sound's class, on the levels that have it; any other is a
+    /// new line, of the class spoken lines have. A line kept before stays
+    /// the kind it is. Its mouth is the one heard in it.
+    pub(crate) fn keep_line(&mut self, package: &str, file: &Path, clip: &str, tag: Option<&str>) -> Result<PathBuf, String> {
+        let tag = tag.map(|t| t.trim().replace('/', "\\"));
+        let levels = match &tag {
+            Some(tag) => self.levels_with_line(tag)?,
+            None => None,
+        };
+        // The mouth is heard before anything is written.
+        let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
+        let heard = Becomes { lips: Lips::FromSound, ..Becomes::default() };
+        let mouth = heard.mouth(&bytes, "")?;
+        if let Some(tag) = &tag {
+            self.mouths_leave(package, tag)?;
+        }
+        let maps = levels.clone().map(Maps::Names).unwrap_or_default();
+        let path = self.save_voice_item(package, file, clip, tag.as_deref().map(|t| (t, maps)))?;
+        self.keep_settings(package, &path, |old| {
+            let becomes = Becomes { class: old.class.clone(), ..heard.clone() };
+            becomes.settings(old, levels.is_some() || old.replace, mouth.clone(), None)
+        })
+        .map_err(|e| format!("the sound was kept ({}) but its kind and lip movement were not: {e}", path.display()))?;
+        Ok(path)
+    }
+
+    /// The levels where the game has a sound called `tag`, or `None` when
+    /// it has none: every one the Index lists, else (no Index yet) the
+    /// level that is open and those the voices' lines were read from.
+    pub(super) fn levels_with_line(&self, tag: &str) -> Result<Option<Vec<String>>, String> {
+        let name = dataset::norm(tag);
+        let mut levels = BTreeSet::new();
+        match self.index_now() {
+            Some(index) => {
+                let key = |path: &str| Address::tag(&TagKey::new(super::music::SND, path));
+                levels.extend(index.reach(&key(tag)).or_else(|| index.reach(&key(&name))).unwrap_or_default());
+            }
+            None => {
+                if super::audition::sound_named(self.shown_tags(), tag).is_some() {
+                    levels.extend(self.shown_map_name().map(str::to_owned));
+                }
+            }
+        }
+        let mut unread = None;
+        if levels.is_empty()
+            && let Ok(voices) = std::fs::read_dir(self.voices_dir())
+        {
+            let read = voices.flatten().map(|v| v.path().join(dataset::MANIFEST));
+            for manifest in read.filter(|m| m.is_file()) {
+                match dataset::read_manifest(&manifest) {
+                    Ok(lines) => {
+                        let same = lines.into_iter().filter(|l| dataset::norm(&l.source_tag) == name);
+                        levels.extend(same.map(|l| l.map).filter(|m| !m.is_empty()));
+                    }
+                    Err(why) => unread = Some(why.to_string()),
+                }
+            }
+        }
+        match unread {
+            // The line may be one of those that do not read.
+            Some(why) if levels.is_empty() => Err(why),
+            _ => Ok((!levels.is_empty()).then(|| levels.into_iter().collect())),
+        }
     }
 }

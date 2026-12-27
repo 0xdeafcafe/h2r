@@ -3,6 +3,8 @@
 //! page was asked to open. The shell fills it from the page's host and
 //! turns what was asked into requests; Home draws it.
 
+use h2_web::on_demand::DiscBytes;
+
 use super::shell::DiscMap;
 
 /// The open disc image or game folder.
@@ -10,6 +12,8 @@ use super::shell::DiscMap;
 pub struct Disc {
     pub name: String,
     pub maps: Vec<DiscMap>,
+    /// The size of its `default.xbe`, 0 with none.
+    pub executable: u64,
 }
 
 /// What a page asked for, Home's the most of them.
@@ -25,19 +29,49 @@ pub enum Ask {
     Last,
     /// The map at this [`DiscMap::path`].
     Map(String),
+    /// The open map again as the disc has it, without the geometry that was
+    /// saved of it.
+    Bare,
+    /// The picker for a picture.
+    Picture,
+    /// The picker for a game type script.
+    Script,
+    /// The picker for a WAV or a FLAC.
+    Sound,
+    /// The patch from the open map to itself with a level's geometry
+    /// `changes` in it. `text` is its description.
+    Patch { text: String, changes: Vec<u8> },
+    /// The buildings of this level of the disc, kept from before or cut now.
+    Cut(String),
+    /// End the cut that runs.
+    StopCut,
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
+}
+
+/// A map's saved geometry, which is laid over the disc's map as it opens:
+/// the patch, and the SHA-256 of the map it was made for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Lay {
+    pub sha256: String,
+    pub patch: Vec<u8>,
 }
 
 #[derive(Debug, Default)]
 pub struct Start {
     pub disc: Option<Disc>,
+    /// How many were opened, so what is kept of one is not another's.
+    pub discs: u32,
     /// The disc or folder the site remembers.
     pub remembered: Option<String>,
     /// What is being read or written: its name.
     pub reading: Option<String>,
     /// The open map's file name.
     pub file: Option<String>,
+    /// It opened with the geometry that was saved of it ([`Lay`]).
+    pub laid: bool,
+    /// Its files, for what is read of them when a screen needs it.
+    pub bytes: Option<DiscBytes>,
     asks: Vec<Ask>,
 }
 

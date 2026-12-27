@@ -187,8 +187,9 @@ fn night_colour(cx: &Cx<'_, '_>, stem: &str, set: &sky_light::night::Set, asked:
     let mut value = parts.map(|d| set.get(d.name).copied().unwrap_or(d.default));
     let was = parts.iter().any(|d| set.contains_key(d.name)).then_some(PRESET);
     let (id, tip) = (format!("sky-{stem}"), Tip::new(name, does));
+    let most = parts.iter().map(|d| d.max).fold(1.0, f32::max);
     let mut moved = false;
-    let back = land::property(ui, &id, tip, was, |w| moved = swatch::colour_in(ui, &id, tip, &mut value, w, None));
+    let back = land::property(ui, &id, tip, was, |w| moved = swatch::colour_in(ui, &id, tip, &mut value, w, most, None));
     if back || moved {
         asked.extend(parts.iter().zip(value).map(|(d, v)| (d.name, (!back).then_some(v.clamp(d.min, d.max)))));
     }

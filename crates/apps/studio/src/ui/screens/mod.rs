@@ -1,25 +1,31 @@
 //! The window's screens (docs/apps/studio/screens.md), one a file. Add a
 //! new one to [`all`] and take its page out of the old panels.
 
-#[cfg(not(feature = "native"))]
-mod browser_start;
+/// The browser build has no files of films and screenshots.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod captures;
+/// The browser build has no packages to change.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod changes;
 /// The browser build has no cinematics of a package.
 #[cfg(feature = "native")]
 pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod clip;
-#[cfg(feature = "native")]
 mod effect;
 /// The HUD tool and the screens of ours are not in the browser's build.
 #[cfg(feature = "native")]
 mod hud;
 #[cfg(feature = "native")]
+mod game_content;
 pub(in crate::ui) mod game_type;
+pub(in crate::ui) mod home;
+mod colour;
+mod lit_by;
 mod library;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod lips;
 mod material;
-#[cfg(feature = "native")]
 mod model;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod package;
@@ -33,16 +39,23 @@ pub(in crate::ui) mod picture;
 mod profiler;
 #[cfg(feature = "native")]
 mod rig;
+#[cfg(feature = "native")]
+mod script;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod setup;
 mod shortcuts;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod sound;
-#[cfg(feature = "native")]
-mod start;
 pub(in crate::ui) mod tag;
 #[cfg(feature = "native")]
 mod training;
+/// The screens of ours are drawn by the game's own code, which the
+/// browser's build leaves out.
+#[cfg(feature = "native")]
+mod ui_screens;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod voice;
+#[cfg(feature = "native")]
+mod vr;
 pub(super) mod world;
 
 use super::shell::{Screen, SharedPane};
@@ -50,7 +63,7 @@ use super::shell::{Screen, SharedPane};
 #[cfg(feature = "native")]
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
-        Box::new(start::Start::default()),
+        Box::new(home::Home::default()),
         Box::new(world::World::default()),
         Box::new(cinematic::Cinematic::default()),
         Box::new(shortcuts::Shortcuts::default()),
@@ -58,18 +71,26 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(model::Model::default()),
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
+        Box::new(vr::Vr::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
+        Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
         Box::new(package::Package::default()),
+        Box::new(changes::Changes::default()),
+        Box::new(captures::Captures::default()),
         Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
         Box::new(lips::Lips::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
+        Box::new(script::Scripts::default()),
+        Box::new(setup::Skulls::default()),
+        Box::new(setup::Campaigns::default()),
         Box::new(training::Training::default()),
     ]
 }
@@ -79,10 +100,14 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(world::World::default()),
-        Box::new(browser_start::BrowserStart::default()),
+        Box::new(home::Home::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
+        Box::new(model::Model::default()),
+        Box::new(effect::EffectScreen::default()),
+        Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_type::GameType::default()),
     ]
 }
 
@@ -95,5 +120,5 @@ pub(crate) fn world_tools() -> Vec<crate::app::world_tool::WorldTool> {
 
 /// The panes several screens have, in the order of their tabs.
 pub(super) fn shared() -> Vec<Box<dyn SharedPane>> {
-    vec![Box::new(world::Level::default()), Box::new(library::Library::default())]
+    vec![Box::new(world::Level::default()), Box::new(library::Library::default()), Box::new(colour::Colour)]
 }

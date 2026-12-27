@@ -28,6 +28,7 @@ pub struct SharedAsk {
 pub(crate) fn action_tag(a: &TagAction) -> Option<TagId> {
     match a {
         TagAction::Write(w) => Some(w.tag),
+        TagAction::WriteMany(many) => many.writes.first().map(|(tag, _, _)| *tag),
         TagAction::SetPhysicsShape { tag, .. }
         | TagAction::Block { tag, .. }
         | TagAction::SetString { tag, .. }

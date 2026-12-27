@@ -15,10 +15,10 @@ pub struct Gated {
 }
 
 /// The tools of [`TOOLS_ROW`], as the Tools menu lists them.
-pub const TOOLS: [&str; 7] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation", "Sound"];
+pub const TOOLS: [&str; 6] = ["Scripts", "Playlists", "UI Screens", "Textures", "Modeling", "Animation"];
 
 /// The row of [`GATED`] that [`TOOLS`] point at.
-pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools";
+pub const TOOLS_ROW: &str = "Scripts, Playlists, UI Screens, Textures, Modeling and Animation tools";
 
 /// The level's art, the HUD editor and every other part the web build
 /// leaves out. The order is the pane's.
@@ -29,39 +29,54 @@ pub const GATED: &[Gated] = &[
         instead: "the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "Pictures and sounds of a tag",
-        why: "the page reads the map's tags, not the texture, model and sound data beside them",
-        instead: "the tag's form, its bytes and what uses it",
+        name: "A picture and an animation on their own pages",
+        why: "their editors are not built for the page yet",
+        instead: "the tag's form, its bytes and what uses it, with a picture in its Preview pane",
     },
     Gated {
-        name: "Block-out, cinematics, encounters, creatures and lighting in a level",
+        name: "A model's Shape, Bumps, Wrap and Bring clips",
+        why: "what they make is kept in a package, or its pane is not built for the page yet",
+        instead: "the Model page's Looks, Damage and Clips",
+    },
+    Gated {
+        name: "Block-out, cinematics, creatures and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Water, sky, ground, paint, building and geometry in a level",
-        why: "each works on the level's art or on files beside the map",
-        instead: "the World's Select, Move, Rotate, Size, Place and Volume",
+        name: "Standing a building in a level",
+        why: "it stands in a map made in h2studio, which builds that map again out of the whole disc",
+        instead: "Building makes one, changes it and keeps its file, or downloads it for h2studio",
     },
     Gated {
-        name: "A material of the disc drawn on something",
-        why: "the page has neither its pictures nor the models it is on",
-        instead: "its form, its nodes and its code; a material of your own is drawn, its pictures grey",
+        name: "Painting a texture on the level, and a part's own tool panel",
+        why: "a texture is painted in the Picture editor's documents, and the panel is h2studio's older one",
+        instead: "Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
+    },
+    Gated {
+        name: "A light with a look of its own",
+        why: "it is a new tag, which a package's build adds to a map",
+        instead: "Light puts down any light the level has, and changes how they shine",
+    },
+    Gated {
+        name: "Painting with things, and building the ground into the map",
+        why: "both read every map of the disc",
+        instead: "Place puts down what is in the level, and Ground saves its land as a file for h2studio",
     },
     Gated {
         name: "HUD editor",
-        why: "it draws the HUD with the game's textures, which the page does not read",
+        why: "its page is not built for the browser yet",
         instead: "the HUD's tags open from the Library",
     },
     Gated {
         name: TOOLS_ROW,
-        why: "each reads the map's textures, models, animation or sound, or files on the computer, and the page has only the map's tags",
+        why: "each keeps its work in files on the computer, or its page is not built for the browser yet",
         instead: "their tags open from the Library",
     },
     Gated {
-        name: "Game types",
-        why: "the script editor reads and watches files on the computer",
-        instead: "h2 rules checks and runs a script, and the VS Code extension edits one",
+        name: "A game type's presets and map setup",
+        why: "the presets as forms, and Firefight's and Siege's places on a map, are kept with the packages of h2studio",
+        instead: "the script holds its presets as text, and its options, its check and its scenarios are beside it",
     },
     Gated {
         name: "Every map's tags at once",
@@ -99,9 +114,19 @@ pub const GATED: &[Gated] = &[
         instead: "the Log pane shows what was said and done",
     },
     Gated {
-        name: "Sound audition",
-        why: "the page reads no sound data",
-        instead: "none",
+        name: "Every take of a sound, its levels and its lip movements",
+        why: "their page is not built for the browser yet",
+        instead: "a sound's Preview pane plays its first take, and Edit on tracks opens it",
+    },
+    Gated {
+        name: "A sound put into the game",
+        why: "it is kept in a package",
+        instead: "File > Save the sound downloads the finished WAV",
+    },
+    Gated {
+        name: "Recording a sound",
+        why: "the page has no microphone",
+        instead: "File > Open a sound and Import take a WAV or a FLAC",
     },
     Gated {
         name: "Announcer voice and image generation",

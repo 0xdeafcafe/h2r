@@ -1,8 +1,9 @@
 //! A game type (docs/apps/studio/design/game-types.md): its script over the
 //! whole document, what it declares and needs in the panes at the right,
 //! and what is wrong with it, how its scenarios came out and what the game
-//! says of it along the foot. Its presets, drawn by the old panel, and what
-//! it needs of the map are the other two lenses of the page.
+//! says of it along the foot. Its presets and what it needs of the map are
+//! the other two lenses of the page, which the browser's says it has not
+//! got.
 
 mod check;
 mod files;
@@ -10,6 +11,8 @@ mod game;
 mod map;
 mod options;
 mod pick;
+#[cfg(feature = "native")]
+mod presets;
 mod problems;
 mod scenarios;
 mod text;
@@ -18,7 +21,9 @@ mod web;
 
 use dear_imgui_rs::{FocusedFlags, Key, Ui};
 
+#[cfg(feature = "native")]
 pub(in crate::ui) use self::files::poll;
+pub(in crate::ui::screens) use self::pick::New;
 pub(in crate::ui) use self::pick::replace_dialog;
 pub(in crate::ui) use self::text::text_alone;
 
@@ -32,7 +37,10 @@ use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::space;
+#[cfg(not(feature = "native"))]
+use crate::ui::kit::feedback;
 use crate::ui::kit::{bar, menu, tabs};
+#[cfg(feature = "native")]
 use crate::ui::screens::world::mode::Setup;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
@@ -43,15 +51,19 @@ const LENSES: [(&str, &str); 3] = [
     ("Map setup", "What a map has for it. Saved with the map"),
 ];
 const EXPORT: &str = "##rules-export-list";
+#[cfg(feature = "native")]
 const OPEN_IN: &str = "##rules-open-in-list";
 
 #[derive(Default)]
 pub(in crate::ui) struct GameType {
-    new: pick::New,
+    new: New,
     names: pick::Names,
     options: options::Side,
     check: check::Side,
     scenarios: scenarios::Side,
+    #[cfg(feature = "native")]
+    presets: presets::Presets,
+    #[cfg(feature = "native")]
     map: Setup,
     /// Where Save writes, as the last frame worked it out.
     saves: String,
@@ -63,7 +75,11 @@ fn lens(app: &App) -> Lens {
 
 /// The script is in front, as this screen draws it.
 fn scripting(app: &App) -> bool {
-    lens(app) == Lens::Rules && !app.rules_view.enabled
+    #[cfg(feature = "native")]
+    let web = app.rules_view.enabled;
+    #[cfg(not(feature = "native"))]
+    let web = false;
+    lens(app) == Lens::Rules && !web
 }
 
 /// Errors, then the rest of what is wrong with the script.
@@ -110,7 +126,8 @@ impl GameType {
         }
         let pressed = |key| ui.is_key_pressed_with_repeat(key, false);
         match io.key_shift() {
-            false if pressed(Key::S) => app.dispatch(Action::SaveRules),
+            // The browser's window saves what is in front (`web/shell.rs`).
+            false if cfg!(feature = "native") && pressed(Key::S) => app.dispatch(Action::SaveRules),
             true if pressed(Key::O) => self.names.want = true,
             false if pressed(Key::Enter) || pressed(Key::KeypadEnter) => {
                 game::reload(app);
@@ -146,9 +163,7 @@ impl GameType {
             self.new.open();
         }
         bar::next(ui);
-        if Tool::new("rules-open", Icon::FolderOpen, "Open", "Opens a .rules file").show(ui) {
-            files::open(app, dialogs);
-        }
+        files::open(ui, app, dialogs);
         bar::gap(ui);
         let names = Tool::new("rules-names", Icon::List, "Find a name", "Every event, option and function the script declares");
         let pressed = names.key(Bound::Panel("Find a name the script declares")).more().show(ui);
@@ -179,12 +194,18 @@ impl GameType {
             files::export(ui, app, dialogs);
         }
         bar::next(ui);
-        if Tool::new("rules-open-in", Icon::Open, "Open in", "Edits the script in an outside editor. What is saved there comes back here").more().show(ui) {
-            menu::open_below(ui, OPEN_IN, false);
+        let edits = Tool::new("rules-open-in", Icon::Open, "Open in", "Edits the script in an outside editor. What is saved there comes back here").more();
+        #[cfg(feature = "native")]
+        {
+            if edits.show(ui) {
+                menu::open_below(ui, OPEN_IN, false);
+            }
+            if let Some(_list) = menu::popup(ui, OPEN_IN) {
+                files::open_in(ui, app);
+            }
         }
-        if let Some(_list) = menu::popup(ui, OPEN_IN) {
-            files::open_in(ui, app);
-        }
+        #[cfg(not(feature = "native"))]
+        edits.off(Some("Not in the browser: a page cannot start another program")).show(ui);
         bar::gap(ui);
         let why = game::off(app);
         let go = Tool::new("rules-reload", Icon::Play, "Reload into the game", "Puts the script in the running game, or starts ick's own with it");
@@ -218,15 +239,27 @@ impl Screen for GameType {
         }
         match lens(cx.app) {
             Lens::Rules => self.script(cx),
-            Lens::Presets => super::parts::old(cx.ui, "##game-type-presets", cx.room, || {
-                let (fonts, dialogs) = (cx.studio.fonts(), cx.studio.dialogs);
-                crate::ui::game_presets::lens(cx.ui, cx.app, &fonts, &mut cx.studio.game_setup.presets, dialogs, cx.actions);
-            }),
+            #[cfg(not(feature = "native"))]
+            Lens::Presets => {
+                let hint = "They are the preset blocks of the script, and the Rules lens has them as text";
+                feedback::empty(cx.ui, "rules-presets-none", Icon::Rules, "Not in the browser: presets as forms", hint, None, cx.room);
+            }
+            #[cfg(feature = "native")]
+            Lens::Presets => {
+                self.presets.turn(cx.ui, cx.app);
+                self.presets.draw(cx);
+            }
+            #[cfg(feature = "native")]
             Lens::MapSetup => map::draw(cx, &mut self.map),
+            #[cfg(not(feature = "native"))]
+            Lens::MapSetup => map::draw(cx),
         }
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
+        if cfg!(feature = "native") && lens(app) == Lens::Presets {
+            return vec![Pane::new("presets", "Presets", Icon::List, Place::Left)];
+        }
         if !scripting(app) {
             return Vec::new();
         }
@@ -262,6 +295,10 @@ impl Screen for GameType {
     }
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
+        #[cfg(feature = "native")]
+        if id == "presets" {
+            return self.presets.list(cx);
+        }
         self.keys(cx);
         match id {
             "options" => options::draw(cx, &mut self.options),
@@ -282,6 +319,9 @@ impl Screen for GameType {
         let on = lens(cx.app);
         bar::ends(ui, cx.room[0], tabs::switch_width(ui, &LENSES) + space::ICON, |end| match end {
             bar::End::Left if scripting(cx.app) => self.verbs(cx),
+            #[cfg(feature = "native")]
+            bar::End::Left if on == Lens::Presets => self.presets.tools(cx),
+            #[cfg(feature = "native")]
             bar::End::Left if on == Lens::MapSetup => map::tools(cx),
             bar::End::Left => {}
             bar::End::Right => {
@@ -299,6 +339,8 @@ impl Screen for GameType {
         match lens(app) {
             Lens::Rules if scripting(app) => {}
             Lens::MapSetup => return Status { hint: "Saved with the map that is open".to_owned(), cells: Vec::new() },
+            #[cfg(feature = "native")]
+            Lens::Presets => return Status { hint: presets::hint(app).to_owned(), cells: vec![saves] },
             _ => return Status { hint: String::new(), cells: vec![saves] },
         }
         let r = &app.rules;
