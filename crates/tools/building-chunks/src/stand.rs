@@ -455,7 +455,7 @@ mod tests {
         let of = |m: u16| {
             (m == 0).then(|| Drawn {
                 file: "textures/a.png".into(),
-                cut_out: false,
+                cut_out: true,
             })
         };
         let made = styled.standing(&held, "temple-1", "Temple", &of);
@@ -464,6 +464,7 @@ mod tests {
         assert_eq!(p.collision.solids.len(), p.faces.len());
         assert_eq!(p.summary.recipe.key, "temple-1");
         assert_eq!(p.materials[0].picture.as_deref(), Some("textures/a.png"));
+        assert!(p.materials[0].cut_out);
         assert!(p.summary.missing.is_empty());
         let long = p.summary.size[0].max(p.summary.size[1]);
         assert!((long - 3.0 * BAY).abs() < 1e-3);

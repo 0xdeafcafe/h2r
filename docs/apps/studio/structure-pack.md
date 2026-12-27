@@ -217,7 +217,7 @@ geometry.
 
 | Picture | What it shows |
 |---|---|
-| From the front | What someone standing there sees of the structure alone, each material in its own texture's average colour |
+| From the front | What someone standing there sees of the structure alone, each material in its own texture's average colour. A material with holes in its picture is drawn whole |
 | From higher up | Green where ground met it, red round each hole still open, orange round each joint, blue the level's own pieces that close one |
 
 `--no-pictures` writes the lists alone, which takes a fraction of the time.
@@ -404,7 +404,7 @@ A structure is kept on its own: its middle at the origin, the ground at height
 | Run | What it does |
 |---|---|
 | With no level or key | Builds the whole pack, and removes what the recipe file no longer has |
-| With levels, or `--only` | Builds those and leaves the rest as it is |
+| With levels, or `--only` | Builds those and leaves the rest as it is. Refused on a pack an older build cut |
 
 A structure that a level of the player's own uses is built too, when it is not
 in the recipe file: the level brings its recipe. The same disc and recipes
@@ -412,6 +412,11 @@ give the same bytes, and the list is in the recipe file's order whichever way
 the pack was built. The command prints each structure's size, triangles, holes
 closed and left, joints, materials with no picture, and what is wrong with its
 collision. A folder inside a Git checkout is refused.
+
+A pack or a building that an older build kept without something it needs, such
+as `cut_out`, says so and is not drawn (`pack::FORMAT`). `h2 structures pack`
+cuts the pack again. A building is made again when it is next placed with the
+Building tool.
 
 ## In Studio's Library
 

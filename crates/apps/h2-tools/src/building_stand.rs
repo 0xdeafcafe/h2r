@@ -126,6 +126,8 @@ struct Stood {
     out: Vec2,
     way: Option<WayIn>,
     ground: Ground,
+    /// Its map was built just now, so it has no bake or an old one.
+    is_new: bool,
 }
 
 pub(super) fn run(args: Vec<String>) -> Result<()> {
@@ -166,7 +168,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
         let took = start.elapsed().as_secs_f32();
         println!("{}: {} in {took:.1} s", one.name, says.join("; "));
         let bakes = data.join("lightmaps").join(format!("{}-bsp0", one.name));
-        if !bakes.is_dir() {
+        if one.is_new || !bakes.is_dir() {
             unlit.push(one.name.clone());
         }
         stood.push(one);
@@ -180,7 +182,7 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     }
     if !unlit.is_empty() {
         println!(
-            "\nNot lit by a bake yet, so the shade in them is flat: {}\nBake them, then run this again:\n  h2 lighting lightmaps {} --data {}",
+            "\nBuilt since their last bake, or never baked, so the shade in them is flat: {}\nBake them, then run this again:\n  h2 lighting lightmaps {} --data {}",
             unlit.len(),
             unlit.join(" "),
             data.display()
@@ -275,7 +277,8 @@ fn stand(
     add.map_err(|why| anyhow!(why))?;
     let dir = content::store::maps_dir(data).join(&name);
     let had = starter_map::load_placed(&dir, &name)?;
-    if !o.again && had.stands_as(&placements) {
+    let is_there = !o.again && had.stands_as(&placements) && is_of_this_build(&dir);
+    if is_there {
         says.push("its map is there".into());
     } else {
         build(
@@ -313,8 +316,17 @@ fn stand(
         out: vector(out),
         way,
         ground,
+        is_new: !is_there,
     };
     Ok((stood, says))
+}
+
+/// Whether the map in `dir` was built as this build does it. What an older
+/// one built may be cut or drawn another way.
+fn is_of_this_build(dir: &Path) -> bool {
+    let read = std::fs::read(dir.join("report.json")).ok();
+    let report: Option<Value> = read.and_then(|b| serde_json::from_slice(&b).ok());
+    report.is_some_and(|r| r["version"].as_u64() == Some(starter_map::VERSION.into()))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -645,6 +657,7 @@ mod tests {
                 beside: [5.75, 0.75, 0.0],
             }),
             ground: Ground::flat([-3, -3], [6, 6], 0.0).unwrap(),
+            is_new: true,
         }
     }
 
@@ -673,6 +686,20 @@ mod tests {
         let found = files(&[dir.path().to_path_buf(), "c.yaml".into()]).unwrap();
         let names: Vec<String> = found.iter().map(|f| title(f).unwrap()).collect();
         assert_eq!(names, ["a", "b", "c"]);
+    }
+
+    #[test]
+    fn a_map_an_older_build_made_is_built_again() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(!is_of_this_build(dir.path()), "no report");
+        for (version, is_of) in [
+            (starter_map::VERSION, true),
+            (starter_map::VERSION - 1, false),
+        ] {
+            let report = json!({"version": version}).to_string();
+            std::fs::write(dir.path().join("report.json"), report).unwrap();
+            assert_eq!(is_of_this_build(dir.path()), is_of, "{version}");
+        }
     }
 
     #[test]

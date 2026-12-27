@@ -63,6 +63,11 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     let source = MapSource::open(&disc)?;
     // Studio adds to the same pack.
     let _held = pack::hold(&data)?;
+    // What is not built now stays, so it has to be of this build's making.
+    let kept = match o.whole() {
+        true => None,
+        false => Some(pack::had(&dir)?),
+    };
 
     let start = Instant::now();
     let done = side_by_side(wanted.len(), |i| {
@@ -81,13 +86,13 @@ pub(super) fn run(args: Vec<String>) -> Result<()> {
     }
     print!("{}", report(&rows));
     // What did not read keeps the structures it had.
-    let mut index = if o.whole() && failed.is_empty() {
-        Index::default()
-    } else {
-        pack::had(&dir).unwrap_or_else(|why| {
+    let mut index = match kept {
+        Some(kept) => kept,
+        None if failed.is_empty() => Index::default(),
+        None => pack::had(&dir).unwrap_or_else(|why| {
             eprintln!("the pack that is there is left out: {why:#}");
             Index::default()
-        })
+        }),
     };
     index.renew(rows);
     pack::in_order(&mut index, &recipes);
