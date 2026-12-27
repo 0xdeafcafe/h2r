@@ -619,6 +619,20 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let Some(_menu) = menu::popup(ui, ROW_MENU) else { return };
         let f = r.field;
+        if let Some(keep) = self.st.keep.take_if(|k| k.tag == self.tag && k.address == r.address) {
+            let does = format!("The field takes {}. The tag holds it all the same", crate::app::field_range::words(f).unwrap_or_default());
+            if MenuRow::new("keep-anyway", &format!("Keep {} anyway", keep.words)).does(&does).icon(Icon::Warning).off(r.read_only).show(ui) {
+                if let Some(mut bytes) = self.doc.read(self.tag, r.address, f.kind.width()) {
+                    bytes[keep.from..keep.from + keep.number.len()].copy_from_slice(&keep.number);
+                    self.write(r.address, bytes, &f.name);
+                    self.actions.push(Action::Tag(TagAction::Seal));
+                }
+                sheet::forget_refusal();
+            } else {
+                self.st.keep = Some(keep);
+            }
+            menu::rule(ui);
+        }
         match &f.kind {
             Kind::TagRef { .. } | Kind::Datum { .. } => {
                 self.reference_menu(r);

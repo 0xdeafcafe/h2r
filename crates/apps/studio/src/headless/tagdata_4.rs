@@ -169,6 +169,59 @@ fn every_part_of_a_row_is_reached_from_the_keys() -> Result<()> {
     Ok(())
 }
 
+/// A number outside its field's range is refused, and Option and Return,
+/// Return writes it all the same, as one undo step.
+#[test]
+fn a_number_out_of_range_can_be_kept_anyway() -> Result<()> {
+    use tags::registry::Registry;
+    static R: std::sync::OnceLock<Registry> = std::sync::OnceLock::new();
+    let registry = R.get_or_init(|| {
+        let schema = tags::schema::Schema::parse("group scnr 0x10 align 4\ngroup weap 0x40 align 4\n").unwrap();
+        let mut defs = tags::defs::Defs::default();
+        defs.parse_into("ranges", "group weap 0x40
+  0x0 f32[3] place axes=x|y|z min=0 max=1
+  0xc u32 count min=0 max=10
+").unwrap();
+        Registry::build(&schema, &defs)
+    });
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else { return Ok(()) };
+    let temp = crate::app::shell_tests::Temp::new("tagdata-4-ranges");
+    let (mut app, ..) = tag_tests::app_with_registry(&temp.0, tag_tests::map(), registry);
+    let (tag, base) = (tag_tests::weap_id(), tag_tests::WEAP);
+    h.frames(&mut app, 4)?;
+    open_data(&mut h, &mut app, tag, false)?;
+    h.frames(&mut app, 6)?;
+    let press = |h: &mut Headless, app: &mut App, key: Key| -> Result<()> {
+        h.step(app, &Step::Key(key, 1))?;
+        h.frames(app, 2)
+    };
+    let word = |app: &App, at: u32| u32::from_le_bytes(app.tags.read(tag, base + at, 4).unwrap().try_into().unwrap());
+    // How far right and down of the first box, what is typed and what it is.
+    for (at, right, typed, kept) in [(0x4, 1, "1.5", 1.5f32.to_bits()), (0xc, 0, "12", 12)] {
+        press(&mut h, &mut app, Key::DownArrow)?;
+        for _ in 0..right {
+            press(&mut h, &mut app, Key::RightArrow)?;
+        }
+        let (was, x) = (word(&app, at), word(&app, 0));
+        press(&mut h, &mut app, Key::Enter)?;
+        h.step(&mut app, &Step::Type(typed.into()))?;
+        press(&mut h, &mut app, Key::Enter)?;
+        assert_eq!(word(&app, at), was, "{typed} is out of range");
+        h.hold(Key::ModAlt, true);
+        press(&mut h, &mut app, Key::Enter)?;
+        h.hold(Key::ModAlt, false);
+        h.frames(&mut app, 2)?;
+        h.step(&mut app, &Step::Click("###keep-anyway".into(), Button::Left))?;
+        h.frames(&mut app, 3)?;
+        assert_eq!((word(&app, at), word(&app, 0)), (kept, x), "only that number is written");
+        app.dispatch(Action::Undo);
+        h.frames(&mut app, 2)?;
+        assert_eq!(word(&app, at), was, "one undo step");
+    }
+    Ok(())
+}
+
 /// The row outline comes with a key and goes with a click, as on the Games
 /// page. A clicked row stays the cursor's, so the next key moves on from it,
 /// and its help stays in the line.
