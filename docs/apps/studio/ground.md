@@ -272,6 +272,9 @@ meet exactly at any detail.
 | Over it | the tolerance rises to the smallest that fits; `Built.tolerance` and `Built.worst` say what was lost |
 | Refused | when the edges of holes and joins, which are exact, need more on their own; the costliest blocks are named |
 
+The collision's tree has 30 to 50 levels at the default budget
+([The depth of a tree](../../tools/mesh-edit/modeling.md#the-depth-of-a-tree)).
+
 Drawing and collision read the same triangles (`Built::polygons`). The
 live patches are always at full detail, so the running game and the built
 level differ by up to `Built.worst`.

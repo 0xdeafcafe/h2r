@@ -137,6 +137,138 @@ pub fn box_portals(count: usize) -> Vec<Vec<[f32; 3]>> {
         .collect()
 }
 
+/// The two triangles of each square of a sheet of `across` by `along`
+/// corners, facing up when `across` runs along x and `along` along y.
+pub fn grid(across: usize, along: usize, at: impl Fn(usize, usize) -> [f32; 3]) -> Vec<Polygon> {
+    let mut out = Vec::new();
+    for i in 0..across - 1 {
+        for j in 0..along - 1 {
+            let q = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+            out.push(Polygon::new(vec![q[0], q[1], q[2]], 0));
+            out.push(Polygon::new(vec![q[0], q[2], q[3]], 0));
+        }
+    }
+    out
+}
+
+/// The height of uneven ground at corner `(i, j)`: long hills, short ones
+/// across them and a roughness of its own to each corner.
+fn uneven(i: usize, j: usize) -> f32 {
+    let (x, y) = (i as f32, j as f32);
+    let rough = Rng((i * 7919 + j) as u64).range(-0.25, 0.25);
+    3.0 * (x * 0.21).sin() * (y * 0.17).cos() + 1.2 * (x * 0.53 + y * 0.41).sin() + rough
+}
+
+/// A field of hills of `side` by `side` corners a unit apart, about the
+/// origin. No two of its triangles share a plane.
+pub fn hills(side: usize) -> Vec<Polygon> {
+    let half = side as f32 / 2.0;
+    grid(side, side, |i, j| [i as f32 - half, j as f32 - half, uneven(i, j)])
+}
+
+/// [`hills`] with a cliff along the middle, 14 units high: its top stands
+/// two units out over its foot.
+pub fn cliff(side: usize) -> Vec<Polygon> {
+    let half = side as f32 / 2.0;
+    grid(side, side, |i, j| {
+        let (back, up) = if i > side / 2 { (3.0, 14.0) } else { (0.0, 0.0) };
+        [i as f32 - half - back, j as f32 - half, uneven(i, j) + up]
+    })
+}
+
+/// One round hill of `side` by `side` corners: all of it lies behind each
+/// of its planes.
+pub fn dome(side: usize) -> Vec<Polygon> {
+    let half = (side / 2) as f32;
+    grid(side, side, |i, j| {
+        let (x, y) = (i as f32 - half, j as f32 - half);
+        [x, y, -(x * x + y * y) / 40.0]
+    })
+}
+
+/// A winding cave of `long` rings of 24 corners with rough walls, closed
+/// at both ends: open inside, solid outside.
+pub fn cave(long: usize) -> Vec<Polygon> {
+    const ROUND: usize = 24;
+    let half = long as f32 / 2.0;
+    let middle = |i: usize| [i as f32 - half, 6.0 * (i as f32 * 0.12).sin(), 2.0 * (i as f32 * 0.2).sin()];
+    let wall = |i: usize, a: usize| {
+        let a = a % ROUND;
+        let turn = std::f32::consts::TAU * a as f32 / ROUND as f32;
+        let r = 4.0 + 0.5 * (i as f32 * 0.7 + a as f32).sin() + Rng((i * 131 + a) as u64).range(-0.4, 0.4);
+        let m = middle(i);
+        [m[0], m[1] + r * turn.cos(), m[2] + r * turn.sin()]
+    };
+    let mut out = grid(long, ROUND + 1, wall);
+    for a in 0..ROUND {
+        out.push(Polygon::new(vec![middle(0), wall(0, a), wall(0, a + 1)], 0));
+        out.push(Polygon::new(vec![middle(long - 1), wall(long - 1, a + 1), wall(long - 1, a)], 0));
+    }
+    out
+}
+
+/// A ruin on [`hills`]: a flat stone floor in one plane, walls with a
+/// doorway, two rows of round pillars, a stair and slabs over some of them.
+/// Its pieces are closed and stand a little apart.
+pub fn ruin() -> Vec<Polygon> {
+    const GAP: f32 = 0.03;
+    let mut out = hills(49);
+    for p in &mut out {
+        p.points.iter_mut().for_each(|c| c[2] -= 8.0);
+    }
+    // The floor: a slab, its top 24 by 24 flags.
+    let top = 0.0;
+    out.extend(cube([-12.0, -12.0, top - 0.5], [12.0, 12.0, top]).into_iter().take(5));
+    for x in 0..24 {
+        for y in 0..24 {
+            let (x, y) = (x as f32 - 12.0, y as f32 - 12.0);
+            out.push(Polygon::new(vec![[x, y, top], [x + 1.0, y, top], [x + 1.0, y + 1.0, top], [x, y + 1.0, top]], 1));
+        }
+    }
+    let mut stand = |lo: [f32; 3], hi: [f32; 3]| out.extend(cube(lo, hi));
+    let (low, high) = (top + GAP, 5.0);
+    stand([-11.0, -11.0, low], [11.0, -10.0, high]);
+    stand([-11.0, 10.0, low], [-1.5, 11.0, high]);
+    stand([1.5, 10.0, low], [11.0, 11.0, high]);
+    stand([-11.0, -9.9, low], [-10.0, 9.9, high]);
+    for step in 0..8 {
+        let at = step as f32;
+        stand([7.0, at * 0.6 - 5.0, low + at * 0.4], [9.0, at * 0.6 - 4.45, low + at * 0.4 + 0.35]);
+    }
+    for (i, x) in [-6.0f32, -2.0, 2.0, 6.0].into_iter().enumerate() {
+        for y in [-6.0f32, 6.0] {
+            out.extend(pillar([x, y], 0.6, [low, high - GAP]));
+            if i % 2 == 0 {
+                let y = y + if y < 0.0 { -0.8 } else { 0.8 };
+                out.extend(cube([x - 0.9, y - 1.7, high + GAP], [x + 4.9, y + 1.7, high + 0.5]));
+            }
+        }
+    }
+    out
+}
+
+/// A closed eight sided pillar about `at`.
+fn pillar(at: [f32; 2], r: f32, [lo, hi]: [f32; 2]) -> Vec<Polygon> {
+    let ring = |z: f32| -> Vec<[f32; 3]> {
+        (0..8)
+            .map(|k| {
+                let turn = std::f32::consts::TAU * (k as f32 + 0.3) / 8.0;
+                [at[0] + r * turn.cos(), at[1] + r * turn.sin(), z]
+            })
+            .collect()
+    };
+    let (foot, head) = (ring(lo), ring(hi));
+    let mut out: Vec<Polygon> = (0..8)
+        .map(|k| {
+            let l = (k + 1) % 8;
+            Polygon::new(vec![foot[k], foot[l], head[l], head[k]], 2)
+        })
+        .collect();
+    out.push(Polygon::new(foot.iter().rev().copied().collect(), 2));
+    out.push(Polygon::new(head, 2));
+    out
+}
+
 /// A seeded generator (SplitMix64).
 pub struct Rng(pub u64);
 

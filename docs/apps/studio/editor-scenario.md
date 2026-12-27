@@ -71,6 +71,12 @@ game: opening a map that holds one says so, Problems lists each (source
 Checks), and **Fix all flags** there puts them in play in one undo step
 (`app/flag_rules.rs`, `scenario.fix_flags`).
 
+A level made in Studio is also read for collision
+[deeper than the game walks](../../tools/mesh-edit/modeling.md#the-depth-of-a-tree),
+where players have no body. One that has it says so when it opens, is an
+error in Problems, and has to be built again: **Build it in** on the Ground
+page, or the build of its brushes or its mesh (`app/level_tree.rs`).
+
 The agent API covers the same commands: `tool.drop` (Snap to ground),
 `tool.face` (Face camera), `scenario.group` (Select all, Next free) and
 `scenario.get`'s `shipped` (the map's values the mark puts back).

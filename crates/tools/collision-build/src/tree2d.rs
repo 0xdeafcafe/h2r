@@ -3,13 +3,20 @@
 //! takes any point of a surface to it.
 //!
 //! A node's line is an edge of one of its surfaces, facing away from that
-//! surface. A surface goes to a side it reaches past [`LINE_EPS`]; one
-//! that reaches both goes to both, unsplit (the matcher's polygon test
-//! decides). Two convex polygons that do not overlap are separated by an
-//! edge line of one of them, so some line always leaves each side with
-//! fewer surfaces than the node; when none does, the surfaces overlap and
-//! the build is refused. Trees are shared between references naming the
-//! same plane, flip and surfaces.
+//! surface, or with more than [`FEW`] surfaces a line across `u` or `v`
+//! where some of them start or end. A surface goes to a side it reaches
+//! past [`LINE_EPS`]; one that reaches both goes to both, unsplit (the
+//! matcher's polygon test decides). Two convex polygons that do not
+//! overlap are separated by an edge line of one of them, so some line
+//! always leaves each side with fewer surfaces than the node; when none
+//! does, the surfaces overlap and the build is refused. Trees are shared
+//! between references naming the same plane, flip and surfaces.
+//!
+//! The line taken has the fewest surfaces on both sides, then the sides
+//! nearest each other in number. With more than [`FEW`] surfaces it is the
+//! least of that difference and [`BOTH_COST`] for each surface on both
+//! sides: of an uneven floor's many triangles, an edge at the rim leaves
+//! none on both sides and takes one away, a node for each.
 
 use std::collections::HashMap;
 
@@ -24,6 +31,14 @@ use crate::{Error, Limits, Result};
 pub(crate) const LINE_EPS: f64 = 1e-4;
 /// Candidate lines tried per node before trying every one.
 const SAMPLE: usize = 96;
+/// Up to this many surfaces a node's line is taken for the fewest on both
+/// sides alone: the chain that can make is this long.
+const FEW: usize = 16;
+/// How much difference between a node's sides one surface on both is worth.
+const BOTH_COST: usize = 4;
+/// Lines tried across each axis where surfaces start, and as many where
+/// they end, evenly over the surfaces.
+const ACROSS: usize = 9;
 
 pub(crate) type P2 = [f64; 2];
 
@@ -35,6 +50,7 @@ pub(crate) struct Trees2d<'a> {
 }
 
 pub(crate) struct Line {
+    /// The polygon it is an edge of; no index of one for a line of none.
     pub(crate) owner: usize,
     pub(crate) n: P2,
     pub(crate) d: f64,
@@ -84,17 +100,23 @@ impl<'a> Trees2d<'a> {
         if depth > polys.len() + 1 {
             return Err(Error::Invalid("a 2D tree does not shrink".into()));
         }
-        let lines = candidates(polys, &set);
+        let few = set.len() <= FEW;
+        let mut lines = candidates(polys, &set);
         let stride = (lines.len() / SAMPLE).max(1);
+        let edges = lines.len();
+        if !few {
+            lines.extend(across(polys, &set));
+        }
         let pick = |lines: &[Line], step: usize| {
             let mut best: Option<((usize, usize), usize, Vec<usize>, Vec<usize>)> = None;
-            for (i, l) in lines.iter().enumerate().step_by(step) {
+            for (i, l) in (0..edges).step_by(step).chain(edges..lines.len()).map(|i| (i, &lines[i])) {
                 let (front, back) = sides(polys, &set, l);
                 if front.is_empty() || back.is_empty() || front.len() == set.len() || back.len() == set.len() {
                     continue;
                 }
                 let both = front.len() + back.len() - set.len();
-                let score = (both, front.len().abs_diff(back.len()));
+                let uneven = front.len().abs_diff(back.len());
+                let score = if few { (both, uneven) } else { (uneven + BOTH_COST * both, both) };
                 if best.as_ref().is_none_or(|b| score < b.0) {
                     best = Some((score, i, front, back));
                 }
@@ -123,6 +145,32 @@ impl<'a> Trees2d<'a> {
         self.nodes[at].front = f;
         Ok(Child2d::Node(at as u16))
     }
+}
+
+/// Lines across `u` and across `v` where the set's polygons start and end,
+/// [`ACROSS`] of each, belonging to none of them.
+fn across(polys: &[(u32, Vec<P2>)], set: &[usize]) -> Vec<Line> {
+    let mut out = Vec::new();
+    for axis in 0..2 {
+        let mut starts = Vec::with_capacity(set.len());
+        let mut ends = Vec::with_capacity(set.len());
+        for &i in set {
+            let of = polys[i].1.iter().map(|p| p[axis]);
+            starts.push(of.clone().fold(f64::INFINITY, f64::min));
+            ends.push(of.fold(f64::NEG_INFINITY, f64::max));
+        }
+        let mut n = [0.0; 2];
+        n[axis] = 1.0;
+        for mut at in [starts, ends] {
+            at.sort_unstable_by(f64::total_cmp);
+            for k in 1..=ACROSS {
+                let d = at[(at.len() - 1) * k / (ACROSS + 1)];
+                // As the node holds it.
+                out.push(Line { owner: usize::MAX, n, d: f64::from(d as f32) });
+            }
+        }
+    }
+    out
 }
 
 /// Two polygons of the set that no edge line of either separates: the

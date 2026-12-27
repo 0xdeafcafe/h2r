@@ -208,7 +208,7 @@ mod tests {
         let had = volumes(&ed);
 
         ed.open(MapSource::file(dir.join("source.map"))).unwrap();
-        ed.open_level(&level).unwrap();
+        ed.open_level(&level, crate::LevelWrites::default()).unwrap();
         ed.open_creatures(&flocks).unwrap();
         assert!(!ed.is_dirty());
         assert_eq!((volumes(&ed), ed.flocks()), (had, &[gulls_in(2)][..]));

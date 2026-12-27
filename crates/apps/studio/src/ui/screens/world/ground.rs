@@ -274,13 +274,19 @@ fn built(cx: &mut Cx<'_, '_>) {
         land::say(ui, Level::Info, "A map is being built");
         land::progress(ui, None);
         crate::perf::keep_drawing("ground-build");
-    } else if cx.app.terrain.as_built() {
+    } else if cx.app.terrain.as_built() && cx.app.deep_level().is_empty() {
         land::say(ui, Level::Done, "The built map has the ground as it is");
     } else if cx.app.opened_package().is_none() {
         land::say(ui, Level::Info, "Only a map you made can have its ground built in");
     } else {
-        let words = if cx.app.terrain.in_map() { "The ground has changed since the map was built" } else { "The built map does not have this ground yet" };
-        land::say(ui, Level::Info, words);
+        let (level, words) = if !cx.app.deep_level().is_empty() {
+            (Level::Warning, "The game cannot walk this map as it was built: build the ground in again before you play it")
+        } else if cx.app.terrain.in_map() {
+            (Level::Info, "The ground has changed since the map was built")
+        } else {
+            (Level::Info, "The built map does not have this ground yet")
+        };
+        land::say(ui, level, words);
         let unsaved = cx.app.session.is_dirty().then_some("Save the level first: the ground is built into the saved map");
         land::acts(ui, |_| {
             let build = Button::new("ground-build", "Build it in", "Builds the ground into the map, so it is there without Studio");

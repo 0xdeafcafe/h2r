@@ -243,7 +243,7 @@ same bytes, as `forge-shapes` promises for a definition.
 |---|---|---|
 | Faces | `Shape::generate` per brush, turned and moved; the terrain triangulated | a face buried inside another solid is dropped from the render mesh, never from collision |
 | Render mesh | faces grouped by cluster, then by shader, packed by `h1_convert::structure::pack` | one part a shader; the texture coordinates are the shape's, so tiles continue across brushes on the grid |
-| Collision | the terrain compiled as the level (`collision_build::build`), each structure brush merged as a closed solid (`collision_build::merge`), checked by `verify::check` | merging is what keeps touching brushes from giving the compiler coplanar overlapping surfaces, which it refuses |
+| Collision | the terrain compiled as the level (`collision_build::build`), each structure brush merged as a closed solid (`collision_build::merge`), checked by `verify::check` | merging is what keeps touching brushes from giving the compiler coplanar overlapping surfaces, which it refuses. With no terrain, more than four solids are merged into planes that part them (`collision_build::scaffold`), so the tree [stays shallow](../../tools/mesh-edit/modeling.md#the-depth-of-a-tree) |
 | MOPP | `h1_convert::convert::structure_mopp` | as the stage |
 | Clusters, portals | one cluster with no zones; else below | |
 | Lightmap | below, "Lighting" | |

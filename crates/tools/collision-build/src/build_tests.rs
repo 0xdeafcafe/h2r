@@ -3,7 +3,7 @@
 
 use tags::collision::Child;
 
-use crate::fixtures::{Brute, Rng, box_portals, boxes, brute, cube, l_room, ramp, sheet};
+use crate::fixtures::{Brute, Rng, box_portals, boxes, brute, cave, cliff, cube, hills, l_room, ramp, ruin, sheet};
 use crate::query::{locate, vector};
 use crate::{Error, Limits, Options, Polygon, TWO_SIDED, build, build_with, verify};
 
@@ -275,8 +275,10 @@ fn a_structure_takes_references_past_sixteen_bits() {
 fn tree_matches_reference(polys: &[Polygon], portals: &[Vec<[f32; 3]>]) {
     let opts = Options::default();
     let prep = crate::prep::prepare(polys, portals, opts.weld).expect("prepares");
-    let got = crate::tree::build(&prep, &opts.limits).expect("builds");
-    let want = crate::tree::reference::build(&prep, &opts.limits).expect("reference builds");
+    let (mut ours, mut theirs) = (prep.clone(), prep);
+    let got = crate::tree::build(&mut ours, &opts.limits).expect("builds");
+    let want = crate::tree::reference::build(&mut theirs, &opts.limits).expect("reference builds");
+    assert_eq!(ours.planes, theirs.planes);
     assert_eq!(got.nodes, want.nodes);
     assert_eq!(got.leaves, want.leaves);
     assert_eq!(got.refs, want.refs);
@@ -314,6 +316,13 @@ fn the_tree_matches_the_reference_build_on_a_level_of_boxes() {
     assert!(c.bsp.leaves.len() > 100, "{} leaves", c.bsp.leaves.len());
     tree_matches_reference(&polys, &[]);
     tree_matches_reference(&polys, &box_portals(240));
+}
+
+#[test]
+fn the_tree_matches_the_reference_build_on_ground() {
+    for polys in [hills(25), cliff(25), cave(16), ruin()] {
+        tree_matches_reference(&polys, &[]);
+    }
 }
 
 /// A convex polygon of 3 to 9 corners on a random plane about a random
