@@ -25,6 +25,9 @@ pub mod method {
     /// What a run of the simulation has in the level at a moment, all of it,
     /// posed as the run has it: drawn in place of the placements it moves.
     pub const BODIES: &str = "level.bodies";
+    /// The lenses of a headset to draw through, side by side in the picture,
+    /// in place of the one camera; none any more without them.
+    pub const EYES: &str = "level.eyes";
     /// A bitmap's pixels as they are being painted, or none any more.
     pub const IMAGE: &str = "level.image";
     /// What the map wears over its own picture: a sky and water, all of it
@@ -49,6 +52,7 @@ pub mod method {
         PLACE,
         LIFE,
         BODIES,
+        EYES,
         IMAGE,
         DRESS,
         AIR,
@@ -263,6 +267,45 @@ pub struct BodiesParams {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub hides: Vec<String>,
     pub bodies: Vec<Body>,
+}
+
+/// One lens of a headset, where it is in the level.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Eye {
+    pub at: [f32; 3],
+    pub forward: [f32; 3],
+    pub up: [f32; 3],
+    /// How far it sees to the left, right, up and down of `forward`: the
+    /// tangents, the left and the down one negative.
+    pub lens: [f32; 4],
+}
+
+impl Eye {
+    /// Why it cannot be looked through.
+    pub fn problem(&self) -> Option<&'static str> {
+        let all = self.at.iter().chain(&self.forward).chain(&self.up).chain(&self.lens);
+        if !all.clone().all(|v| v.is_finite()) {
+            return Some("a number that is not finite");
+        }
+        let [left, right, up, down] = self.lens;
+        if right - left < 0.01 || up - down < 0.01 {
+            return Some("a lens with no width or no height");
+        }
+        let ([a, b, c], [x, y, z]) = (self.forward, self.up);
+        let across = [b * z - c * y, c * x - a * z, a * y - b * x];
+        (across.iter().map(|v| v * v).sum::<f32>() < 1e-6).then_some("an up along its forward")
+    }
+}
+
+/// `level.eyes`'s params.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct EyesParams {
+    /// The left one first, or one by itself; without any the picture is the
+    /// camera's again.
+    #[serde(default)]
+    pub eyes: Vec<Eye>,
 }
 
 /// `level.image`'s params.

@@ -1,5 +1,6 @@
-//! What the headset shows: the left eye, both, the player from outside or
-//! the wide shot taken last, and the pane that sets the camera and the shot.
+//! What the running game's headset shows: the left eye, both, the player
+//! from outside or the wide shot taken last, and the pane that sets the
+//! camera and the shot. [`super::look`] is the picture with no game.
 
 use std::time::Instant;
 
@@ -63,7 +64,7 @@ pub(super) fn shot(cx: &mut Cx<'_, '_>) -> Result<(), String> {
     let vr = &mut cx.studio.play.play.vr;
     let wide = vr.wide();
     cx.studio.play.play.request(Request::Vr(VrOp::CaptureWide(wide)));
-    (cx.app.vr_desk.view, cx.app.vr_desk.see) = (View::Picture, See::Wide);
+    (cx.app.vr_desk.view, cx.app.vr_desk.see) = (View::Look, See::Wide);
     Ok(())
 }
 
@@ -124,6 +125,7 @@ impl Picture {
         ui.set_cursor_screen_pos([x + ((room[0] - size[0]) * 0.5).floor(), y + ((room[1] - size[1]) * 0.5).floor()]);
         let see = cx.app.vr_desk.see;
         let tip = match see {
+            See::Here => return,
             See::Eye => Tip::new("Left eye", "What the headset's left eye has. The wheel looks closer"),
             See::Both => Tip::new("Both eyes", "What the headset has, the left eye first. The wheel looks closer"),
             See::Body => Tip::new("The player", "Drag to walk round, scroll to come closer"),
@@ -170,7 +172,7 @@ impl Picture {
                     cx.app.info(why);
                 }
             }
-            See::Eye | See::Both | See::Body => {
+            See::Here | See::Eye | See::Both | See::Body => {
                 feedback::empty(ui, "vr-wait", Icon::Clock, "Waiting for the first picture", "A held game draws none: let it run", None, room);
             }
         }

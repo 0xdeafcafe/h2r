@@ -1195,10 +1195,11 @@ headset says them ([One frame at a
 time](../game/vr-head-look.md#one-frame-at-a-time)).
 
 `vr.stream.measure {seconds?, refresh_hz?, link_ms?, link_mbps?, decode_ms?,
-turn_deg?, eye?, stop?}` (act) runs the stream into a stand-in for a headset,
+turn_deg?, still?, eye?, stop?}` (act) runs the stream into a stand-in for a headset,
 10 seconds unless told, and answers `{running, of, from}`: `from` is its first
 row in `vr.stream.frames`. It draws the game's screen for a headset while it
-runs. It is refused while something takes the stream, and `stop: true` ends it
+runs. `still` leaves the head to a recording (`vr.replay`). It is refused while
+something takes the stream, and `stop: true` ends it
 ([Measuring without a
 headset](../game/vr-head-look.md#measuring-without-a-headset)).
 
@@ -1245,6 +1246,20 @@ for real. Plugging a headset in is not a knock and asks nothing. The answers are
 [vr-head-look.md, "Switching from `h2 play`"](../game/vr-head-look.md#switching-from-h2-play).
 Types in `crates/extensions/agent-proto/src/vr_headset.rs`; the methods in
 `crates/extensions/game-core/src/vr_headset.rs`.
+
+#### `vr.fit`: the hold moved with the headset on
+
+`vr.fit {on?, since?}` (act) has the player's left hand fit the weapon in the
+right one: the left trigger moves the gun, X puts the left hand's place, Y takes
+a step back. Ask it again within three seconds or it ends. It is refused with
+`lease` as `vr.grip.set` is.
+
+It answers `{on, moving, at, edits, trouble}`; pass `at` back as `since`. Each edit is
+`{n, did: right|left|undo, weapon, at}`, `at` in the weapon root's frame in
+world units, and the newest 32 are kept. A `right` edit is drawn already, as
+`vr.grip.set` would have it; the other two are the client's to act on. Types in
+`crates/extensions/agent-proto-vr/src/fit.rs`, the method in
+`crates/extensions/game-vr/src/vr_fit.rs`.
 
 #### `vr.grip`, `vr.grip.set` and `vr.grip.reset`: the grip contact, live
 

@@ -154,7 +154,7 @@ session. This section has what stands under it, in `play::vr`.
 `timing`
 ([vr-head-look.md, "Performance profile"](../../extensions/game/vr-head-look.md#performance-profile)).
 The VR page's **Headset** pane has its newest numbers, and each eye frame by
-itself is in its [Frames](design/vr.md#frames).
+itself is in its [Speed](design/vr.md#speed).
 
 | Part | Contract |
 |---|---|
@@ -183,7 +183,7 @@ The first read arms the window, so ask twice.
 
 The bench tunes how a weapon is held while the screen shows the body holding it,
 with no test cycle (`play::vr_bench`, `vr.bench.*`). The VR page has it: the
-reach, its two sets and the verdict in the [Hold](design/vr.md#hold) pane, the
+reach, its two sets and the verdict in the **Hold** pane of its [Weapons](design/vr.md#weapons), the
 body's camera in **Picture** and what moves the body in **Motion**. It sends
 through the one session and never builds anything.
 

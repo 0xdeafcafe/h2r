@@ -3,7 +3,7 @@ Play what you make on your own iPhone, iPad, Apple TV, Quest or Xbox, and see ho
 
 opens: *Tools > Devices*; the box beside *Play*; *Open > A console, phone or headset* on Home
 keys:
-next: playing = try it on this Mac first; packages = what goes with it; wrong = when something fails
+next: playing = try it on this Mac first; headset = how it feels in a headset; packages = what goes with it; wrong = when something fails
 
 ## What is where
 - *Devices*: At the left. Your devices by their own names, those that are here first
@@ -36,3 +36,4 @@ Nothing here is saved with `Cmd+S`. Where Play goes, your disc and who signs the
 ## What ick can't do yet
 - Turn on Developer Mode for you. That is done on the device, and the step says where.
 - Reach your devices from a browser. Use ick on a computer.
+- Move the left hand on a gun in a running headset game.

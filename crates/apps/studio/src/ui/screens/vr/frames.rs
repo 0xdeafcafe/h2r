@@ -12,11 +12,14 @@ use workspace::vr_tuning::Pacing;
 use super::{Does, Num, buttons, ms, note, part, run, words_row};
 use crate::app::App;
 use crate::app::films::date_line;
+use crate::app::vr_desk::View;
+use crate::app::vr_desk::dials::Group;
 use crate::app::vr_desk::frames::{Beside, Entry, Head, Run, Shown, Told, beside};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::chart::{self, Bar, Chart, Rule};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::TextField;
+use crate::ui::kit::field::{Combo, TextField};
+use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clip, Clock, Span, Timeline, Track};
@@ -56,11 +59,12 @@ pub(super) struct Frames {
 struct Open {
     pacing: bool,
     stand_in: bool,
+    edges: bool,
 }
 
 impl Default for Frames {
     fn default() -> Self {
-        Self { strip: None, picked: None, span: Span::default(), rename: None, open: Open { pacing: true, stand_in: true } }
+        Self { strip: None, picked: None, span: Span::default(), rename: None, open: Open { pacing: true, stand_in: true, edges: true } }
     }
 }
 
@@ -110,7 +114,6 @@ fn facts(told: &Told, was: Option<&Told>) -> String {
     out
 }
 
-
 /// Whose the late pictures were.
 fn by_lane(told: &Told) -> String {
     let mut out: Vec<String> = VrLane::ALL
@@ -156,6 +159,7 @@ fn about(head: &Head) -> String {
         out += &format!(" at {hz:.0} Hz");
     }
     if let Some(of) = head.of {
+        out += if of.still { ", its head moved as a recording was" } else { "" };
         out += &format!(", pretending {:.0} ms on the way and {:.0} ms in the decoder", of.link_ms, of.decode_ms);
     }
     if head.ended > 0 {
@@ -203,7 +207,12 @@ impl Frames {
         let told = cx.app.vr_desk.frames.told();
         let was = cx.app.vr_desk.frames.was();
         self.make(cx.app, &run, &told);
-        words_row(ui, &facts(&told, was.as_deref()), t::TEXT, w);
+        let verdict = told.verdict();
+        words_row(ui, &verdict.line, t::TEXT, w);
+        if !verdict.change.is_empty() {
+            words_row(ui, &verdict.change, t::TEXT, w);
+        }
+        words_row(ui, &facts(&told, was.as_deref()), t::LABEL, w);
         self.strip(cx, &told, w);
         self.frame(cx, w);
         let at = ui.cursor_screen_pos();
@@ -386,8 +395,9 @@ impl Frames {
 
     pub(super) fn stream(&mut self, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        let Open { pacing, stand_in } = &mut self.open;
+        let Open { pacing, stand_in, edges } = &mut self.open;
         touch::scroll(ui, "##vr-stream", room, || {
+            super::dials::group(cx, Group::Edges, edges);
             part(ui, "vr-pacing", "Pacing", "", pacing, || pacing_rows(cx));
             part(ui, "vr-stand-in", "Measure without a headset", "", stand_in, || measure_rows(cx));
         });
@@ -419,7 +429,7 @@ impl Frames {
 
 fn show(cx: &mut Cx<'_, '_>, what: Shown) {
     cx.app.vr_desk.frames.show(what);
-    cx.app.vr_desk.view = crate::app::vr_desk::View::Frames;
+    cx.app.vr_desk.view = View::Speed;
 }
 
 fn refreshes(n: u32) -> String {
@@ -433,7 +443,7 @@ fn late_row(cx: &mut Cx<'_, '_>, l: &VrLate) {
     let does = format!("{why}. {} went by with the picture before it", refreshes(l.missed));
     let id = format!("vr-late-{}", l.n);
     if row::Row::new(&id, &why).list().icon(Icon::Clock).note(&gap).does(&does).selected(on, cx.focused).show(cx.ui).clicked {
-        cx.app.vr_desk.view = crate::app::vr_desk::View::Frames;
+        cx.app.vr_desk.view = View::Speed;
         cx.app.vr_desk.frames.pick(Some(l.n));
     }
 }
@@ -482,7 +492,7 @@ fn pacing_rows(cx: &mut Cx<'_, '_>) {
     if usual && let Err(why) = cx.app.vr_desk.put_pacing("Usual pacing", Pacing::default(), false) {
         cx.app.info(why);
     }
-    let said = match (&cx.app.vr_desk.pacing_trouble, desk.in_force) {
+    let said = match (&cx.app.vr_desk.live_trouble, desk.in_force) {
         (Some(why), _) => format!("The game goes by its own: {why}"),
         (None, Some(p)) if p == desk.now => "The running game goes by these.".to_owned(),
         (None, Some(_)) => "The running game takes these in a moment.".to_owned(),
@@ -503,14 +513,37 @@ const PRETEND: [(&str, &str, &str, &str, [f32; 2], Pretend); 6] = [
     ("turn", "Head turns", "How far the head turns to each side. A still picture is easier to encode than a moving one", "\u{b0}", [0.0, VrStreamMeasureParams::TURN], |p| &mut p.turn_deg),
 ];
 
+/// What moves the stand-in's head: its own turning, or a motion recorded
+/// with a headset, played again. Why its own turning is not read.
+fn motion_row(cx: &mut Cx<'_, '_>, busy: Option<&'static str>) -> Option<&'static str> {
+    let ui = cx.ui;
+    let kept = cx.studio.play.play.vr.recordings.clone();
+    let frames = &mut cx.app.vr_desk.frames;
+    let own = "Turns to and fro";
+    let names: Vec<&str> = std::iter::once(own).chain(kept.iter().map(|r| r.name.as_str())).collect();
+    let shown = frames.motion.as_ref().map_or(own, |m| m.name.as_str()).to_owned();
+    let on = names.iter().position(|n| *n == shown).unwrap_or(0);
+    let none = busy.or(kept.is_empty().then_some("The game has kept no motion: the Motion pane says how"));
+    let tip = Tip::new("Head moves as", "The same motion each time, so that two measurements differ only by what was set");
+    let mut to = None;
+    let property = Property { id: "vr-ask-motion", tip, value: &shown, fixed: true, off: none, ..Property::default() };
+    let _ = property.show(ui, |w, _| to = Combo::new("vr-ask-motion", tip, &shown, w).off(none).choose(ui, &names, on));
+    if let Some(n) = to {
+        frames.motion = n.checked_sub(1).map(|n| kept[n].clone());
+    }
+    frames.motion.is_some().then_some("The recorded motion moves the head")
+}
+
 fn measure_rows(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let left = cx.app.vr_desk.frames.left(Instant::now());
     let busy = left.map(|_| "It is measuring");
+    let played = motion_row(cx, busy);
     for (id, name, does, unit, ends, of) in PRETEND {
         let mut to = cx.app.vr_desk.frames.ask;
         let place = of(&mut to);
-        let row = Num { id: &format!("vr-ask-{id}"), name, does, unit, ends, off: busy, ..Num::default() };
+        let off = busy.or(played.filter(|_| id == "turn"));
+        let row = Num { id: &format!("vr-ask-{id}"), name, does, unit, ends, off, ..Num::default() };
         if let Some(v) = row.show(ui, *place) {
             *place = v;
             cx.app.vr_desk.frames.ask = to;

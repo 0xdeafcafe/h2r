@@ -20,6 +20,8 @@ pub mod menu_panel;
 #[cfg(feature = "gpu")]
 pub mod vr_grip;
 #[cfg(feature = "gpu")]
+pub mod vr_fit;
+#[cfg(feature = "gpu")]
 pub mod vr_tuning;
 pub mod head_audio;
 pub mod head_eyes;

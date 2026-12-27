@@ -1368,14 +1368,23 @@ fn vr_status(i: usize) -> agent_proto_vr::VrStreamStatus {
     s
 }
 
-/// The VR page at 1600x1000: no game, then a paired game with the headset
-/// on USB, one shot for each view and for the panes beside it. The eyes come
-/// through the real `vr.capture` path and the frames through
+/// The VR page wide and narrow: each view with no game, where the hands, the
+/// menu and the HUD stand over a stage nothing drew (no renderer's process
+/// runs in a test), then with a paired game and the headset on USB. The eyes
+/// come through the real `vr.capture` path and the frames through
 /// `vr.stream.frames`; the body and wide pictures are invented.
 #[test]
 fn the_vr_page_shots() {
+    for width in [1440.0, 1000.0] {
+        vr_page_shots(width);
+    }
+}
+
+fn vr_page_shots(width: f32) {
     use std::sync::{Arc, Mutex};
 
+    use crate::app::vr_desk::hold::{LookFrom, Moves};
+    use crate::app::vr_desk::wear::Shows;
     use crate::app::vr_desk::{See, View};
     use crate::play::vr_bench::{Class, Hold, Pair, Slot, Weapon};
     use agent::Access;
@@ -1384,9 +1393,10 @@ fn the_vr_page_shots() {
     use serde_json::json;
 
     let turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
-    let Some(mut h) = super::gate::renderer([1600.0, 1000.0], 1.0) else {
+    let Some(mut h) = super::gate::renderer([width, 900.0], 1.0) else {
         return;
     };
+    let shot = |h: &mut Headless, app: &mut App, dir: &Path, name: &str| shot(h, app, dir, &format!("{name}-{width}"));
     let dir = out_dir();
     let _ = std::fs::create_dir_all(&dir);
     let t = crate::app::shell_tests::Temp::new("vr-shots");
@@ -1396,9 +1406,38 @@ fn the_vr_page_shots() {
     app.start_index();
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
+    // A `content/vr` of its own: what the shots set is saved nowhere else.
+    crate::api::vr_desk::test_setup(&mut app, &t.0);
+    app.vr_desk.discard();
+    app.vr_desk.frames.follow(None);
     app.dispatch(Action::OpenEngineVr);
-    shot(&mut h, &mut app, &dir, "vr-0-no-game");
+    shot(&mut h, &mut app, &dir, "vr-0-look");
     assert!(h.scene.find("win:screen-vr").is_ok(), "the VR page is drawn");
+    assert!(app.vr_desk.wear.feet.is_some(), "it stands in the level with no game");
+    app.vr_desk.wear.show(Shows::Menu);
+    app.vr_desk.start_from("seated").unwrap();
+    app.vr_desk.wear.sit(true);
+    shot(&mut h, &mut app, &dir, "vr-1-look-seated-with-the-menu");
+    app.vr_desk.wear.show(Shows::Nothing);
+    app.vr_desk.wear.both = false;
+    shot(&mut h, &mut app, &dir, "vr-2-look-one-eye");
+    app.vr_desk.wear.both = true;
+    app.vr_desk.view = View::Weapons;
+    for from in LookFrom::ALL {
+        app.vr_desk.hold.from = from;
+        shot(&mut h, &mut app, &dir, &format!("vr-3-weapons-{}", from.id()));
+    }
+    app.vr_desk.hold.play(Moves::Reload, std::time::Instant::now());
+    shot(&mut h, &mut app, &dir, "vr-4-weapons-reload");
+    app.vr_desk.hold.play(Moves::Rest, std::time::Instant::now());
+    app.vr_desk.hold.from = LookFrom::Outside;
+    app.vr_desk.view = View::Controls;
+    let (jump, b) = (workspace::vr_tuning::Act::Jump, workspace::vr_tuning::Input::B);
+    app.vr_desk.put_button(workspace::vr_tuning::Place::Foot, jump, b, true).unwrap();
+    shot(&mut h, &mut app, &dir, "vr-5-controls-with-a-clash");
+    app.vr_desk.view = View::Speed;
+    shot(&mut h, &mut app, &dir, "vr-6-speed-of-the-last-game");
+    app.vr_desk.discard();
 
     // A game with VR on and a headset on USB.
     let (eye_w, eye_h) = (640u32, 672u32);
@@ -1480,17 +1519,20 @@ fn the_vr_page_shots() {
     // The page turns the eye stream on, and shows the left eye beside the
     // controllers.
     h.frames(&mut app, 4).unwrap();
-    fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
-    app.vr_desk.view = View::Picture;
+    app.vr_desk.view = View::Look;
     app.vr_desk.see = See::Eye;
-    shot(&mut h, &mut app, &dir, "vr-1-eye-and-controls");
+    h.frames(&mut app, 4).unwrap();
+    fake::until(&mut h.studio.play.play, &mut app, "the eyes", |p, _| p.vr.shot.is_some());
+    shot(&mut h, &mut app, &dir, "vr-7-the-games-eye");
     app.pairing.picture = Some(still(&body));
     app.vr_desk.see = See::Body;
-    shot(&mut h, &mut app, &dir, "vr-2-body");
+    shot(&mut h, &mut app, &dir, "vr-8-body");
     app.pairing.picture = Some(still(&wide));
     app.vr_desk.see = See::Wide;
-    h.studio.play.play.editor.keys.listening = Some(crate::play::vr_keys::SLOTS[1].id.to_owned());
-    shot(&mut h, &mut app, &dir, "vr-3-wide-and-a-button-waited-for");
+    shot(&mut h, &mut app, &dir, "vr-9-wide");
+    app.vr_desk.view = View::Controls;
+    h.studio.play.play.editor.keys.listening = Some((workspace::vr_tuning::Place::Foot, workspace::vr_tuning::Act::Crouch));
+    shot(&mut h, &mut app, &dir, "vr-10-a-button-waited-for");
     h.studio.play.play.editor.keys.listening = None;
 
     // The keyboard in the document, then its views by their keys.
@@ -1500,13 +1542,13 @@ fn the_vr_page_shots() {
         h.frames(app, 3).unwrap();
     };
     press(&mut h, &mut app, Key::Key2);
-    assert_eq!(app.vr_desk.view, View::Hold);
-    shot(&mut h, &mut app, &dir, "vr-4-hold");
-    press(&mut h, &mut app, Key::Key3);
+    assert_eq!(app.vr_desk.view, View::Weapons);
+    shot(&mut h, &mut app, &dir, "vr-11-weapons-with-a-game");
+    press(&mut h, &mut app, Key::Key4);
     fake::until(&mut h.studio.play.play, &mut app, "the eye frames", |_, app| !app.vr_desk.frames.live().rows.is_empty());
     press(&mut h, &mut app, Key::Period);
     assert_eq!(app.vr_desk.frames.picked, Some(10));
-    shot(&mut h, &mut app, &dir, "vr-5-frames-and-a-late-one");
+    shot(&mut h, &mut app, &dir, "vr-12-speed-and-a-late-one");
 
     drop(game);
     drop(turn);
