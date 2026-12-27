@@ -479,6 +479,80 @@ pub fn fixture_with_textured_bsp_last() -> Vec<u8> {
     metadata_last(fixture_with_textured_bsp())
 }
 
+/// The sides of [`fixture_with_smaller_copies`]'s pictures, and of the small
+/// copy each has for far away.
+pub const COPIES_SIDE: u16 = 8;
+pub const COPIES_FAR_SIDE: u16 = 4;
+/// What the full size with its smaller copies takes in the file, the first
+/// smaller one with those below it, and a small copy for far away.
+pub const COPIES_LODS: [usize; 2] = [0x180, 0x80];
+pub const COPIES_FAR_SIZE: usize = 0x80;
+
+/// [`fixture_with_textured_bsp_last`] whose floor's bitmap (`id(7)`) has three
+/// pictures of [`COPIES_SIDE`] texels with all their smaller copies, each
+/// from its full size and again from its half size, as a map keeps those it
+/// draws at any distance. The map has a region of small copies for far away:
+/// the first picture's own, and one that the other two have between them.
+/// All of [`TEX_BASE_RGBA`], and everything invented.
+pub fn fixture_with_smaller_copies() -> Vec<u8> {
+    const PICTURES: usize = 3;
+    // The tag's own part, and one picture's record.
+    const ROOT: usize = 0x50;
+    const RECORD: usize = 0x74;
+    let mut b = fixture_with_textured_bsp();
+    let [r, g, bl, a] = TEX_BASE_RGBA;
+    let mut lay = |size: usize| {
+        let at = b.len();
+        b.extend([bl, g, r, a].repeat(size / 4));
+        at as u32
+    };
+    let far = lay(2 * COPIES_FAR_SIZE);
+    let chains: [[u32; 2]; PICTURES] = std::array::from_fn(|_| COPIES_LODS.map(&mut lay));
+    put(&mut b, 0x158, far);
+    put(&mut b, 0x15c, 2 * COPIES_FAR_SIZE as u32);
+
+    // The bitmap again after the rest of the metadata, which ends the file.
+    let mut b = metadata_last(b);
+    let word = |b: &[u8], at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap());
+    let (index, size) = (word(&b, 0x10) as usize, word(&b, 0x18));
+    let (root, tag_size) = (b.len(), ROOT + PICTURES * RECORD);
+    let address = META + size;
+    b.resize(root + tag_size, 0);
+    let old = META_FILE + TEX_BASE;
+    b.copy_within(old..old + ROOT, root);
+    put(&mut b, root + 0x44, PICTURES as u32);
+    put(&mut b, root + 0x48, address + ROOT as u32);
+    let half = |b: &mut [u8], at: usize, v: u16| b[at..at + 2].copy_from_slice(&v.to_le_bytes());
+    for (n, chain) in chains.into_iter().enumerate() {
+        let i = root + ROOT + n * RECORD;
+        b.copy_within(old + ROOT..old + ROOT + RECORD, i);
+        half(&mut b, i + 4, COPIES_SIDE);
+        half(&mut b, i + 6, COPIES_SIDE);
+        // 4, 2 and 1 texels.
+        half(&mut b, i + 0x14, 3);
+        for (lod, (at, size)) in chain.into_iter().zip(COPIES_LODS).enumerate() {
+            put(&mut b, i + 0x1c + 4 * lod, at);
+            put(&mut b, i + 0x34 + 4 * lod, size as u32);
+        }
+        // Its small copy: where, how long, and its shape.
+        put(&mut b, i + 0x60, (n.min(1) * COPIES_FAR_SIZE) as u32);
+        put(&mut b, i + 0x64, COPIES_FAR_SIZE as u32);
+        for (o, v) in [(0x68, 11), (0x6a, COPIES_FAR_SIDE), (0x6c, COPIES_FAR_SIDE), (0x6e, 1)] {
+            half(&mut b, i + o, v);
+        }
+    }
+    let groups = word(&b, index + 4) as usize;
+    let entry = index + 32 + groups * 12 + 7 * 16;
+    put(&mut b, entry + 8, address);
+    put(&mut b, entry + 12, tag_size as u32);
+    let len = b.len() as u32;
+    put(&mut b, 8, len);
+    for at in [0x18, 0x1c] {
+        put(&mut b, at, size + tag_size as u32);
+    }
+    b
+}
+
 /// [`fixture_with_textured_level`]'s collision room: open inside
 /// `[0, TEX_FLOOR]` by `[0, TEX_FLOOR]` by `[0, TEX_LEVEL_HEIGHT]`.
 pub const TEX_LEVEL_HEIGHT: f32 = 3.0;
