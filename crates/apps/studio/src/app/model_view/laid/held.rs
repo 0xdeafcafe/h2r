@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::Laid;
-use super::pieces::{CELLS, cells, room_on_model};
+use super::pieces::{CELLS, Row, cells, room_on_model};
 
 /// Two opposite corners of a box.
 pub type Ends = [[f32; 2]; 2];
@@ -179,6 +179,10 @@ pub fn shelves(of: &[[f32; 2]], size: [f32; 2], gap: f32) -> Option<(f32, Vec<[f
     best.filter(|(scale, _)| *scale > 1e-3)
 }
 
+/// Evening out makes a piece no more times as large or as small than this,
+/// and leaves one that is this near alone.
+const MOST_EVEN: f32 = 64.0;
+const NEARLY: f32 = 0.02;
 /// The room between two pieces, in pixels.
 pub const GAP: f32 = 4.0;
 
@@ -291,18 +295,45 @@ impl Laid {
     /// Where every piece goes to lie on the picture beside the others: those
     /// that share a place still do.
     pub fn packed(&self) -> Result<Vec<(Held, Map)>, String> {
+        self.arranged(|_| 1.0)
+    }
+
+    /// The same, with the pieces `faces` are of made as sharp as usual here,
+    /// or all of them when there are none.
+    pub fn evened(&self, faces: &[u32]) -> Result<Vec<(Held, Map)>, String> {
+        let of: HashSet<u32> = faces.iter().filter_map(|n| self.piece_of(*n)).collect();
+        let to = |row: &Row| {
+            let picked = of.is_empty() || of.contains(&row.piece);
+            if picked && row.sharp.is_finite() && row.sharp > 0.0 { (1.0 / row.sharp).clamp(1.0 / MOST_EVEN, MOST_EVEN) } else { 1.0 }
+        };
+        if self.survey().rows.iter().all(|r| (to(r) - 1.0).abs() < NEARLY) {
+            return Err(if of.is_empty() { "They are all as sharp as each other already" } else { "It is as sharp as usual here already" }.to_owned());
+        }
+        self.arranged(to)
+    }
+
+    /// Every place on the picture beside the others, each as many times as
+    /// large as `sized` says of its pieces.
+    fn arranged(&self, sized: impl Fn(&Row) -> f32) -> Result<Vec<(Held, Map)>, String> {
         if self.tile.times != [1.0; 2] {
             return Err("Its picture repeats, so nothing has to fit in it".to_owned());
         }
         let survey = self.survey();
-        let mut places: BTreeMap<u32, Vec<u32>> = BTreeMap::new();
+        let mut places: BTreeMap<u32, (f32, Vec<u32>)> = BTreeMap::new();
         for row in &survey.rows {
-            places.entry(row.place).or_default().extend(self.faces_in(row.piece));
+            // Of those that share it, one that changes says for all.
+            let own = sized(row);
+            let (by, faces) = places.entry(row.place).or_insert((own, Vec::new()));
+            if *by == 1.0 {
+                *by = own;
+            }
+            faces.extend(self.faces_in(row.piece));
         }
-        let held: Vec<Held> = places.into_values().filter_map(|faces| self.hold(&faces)).collect();
-        let sizes: Vec<[f32; 2]> = held.iter().map(Held::size).collect();
-        let (scale, at) = shelves(&sizes, self.pixels(), GAP).ok_or("There are more pieces than the picture has room for")?;
-        let to = |held: Held, at: [f32; 2]| {
+        let held: Vec<(Held, f32)> = places.into_values().filter_map(|(by, faces)| Some((self.hold(&faces)?, by))).collect();
+        let sizes: Vec<[f32; 2]> = held.iter().map(|(h, by)| h.size().map(|v| v * by)).collect();
+        let (all, at) = shelves(&sizes, self.pixels(), GAP).ok_or("There are more pieces than the picture has room for")?;
+        let to = |(held, by): (Held, f32), at: [f32; 2]| {
+            let scale = all * by;
             let map = Map([[scale, 0.0, at[0] - scale * held.ends[0][0]], [0.0, scale, at[1] - scale * held.ends[0][1]]]);
             (held, map)
         };

@@ -175,6 +175,7 @@ picked or under the pointer in one of the three views is lit in all of them.
 | **Cut here**, `C` | Cuts the piece along the edges that are picked, or round the faces. Nothing moves: what is cut off is a piece of its own, and **Lay flat** opens a cut that goes only part of the way |
 | **Join**, `Shift+C` | The smaller piece comes to lie along the larger where they are one edge of the model, turned, sized and turned over as that needs. The edge it goes to is lit, dashed |
 | **Pack**, `P` | Every piece beside the others with 4 pixels between, smaller only when they must be. Those that share a place still do |
+| **Even out**, `E` | Gives what is picked, or every piece with nothing picked, the sharpness that is usual here, and packs them again. The new places show as outlines first: `E` or Return keeps them, Escape leaves them |
 | **Give this its own** | One of several on a place goes to where nothing lies. The pane says how much it needs and how much is free |
 
 - Points, edges and faces go alone, and the faces beside them stretch after
@@ -339,7 +340,7 @@ In Wrap:
 | ⇧1, ⇧2, ⇧3, ⇧4 | A press picks points, edges, faces, pieces |
 | Click, ⇧ click, drag, ⇧ drag | Pick, add or take away, pick in a box, add what is in it |
 | G, R, S | Move, turn, size with the pointer. X, Y keep it to a line |
-| U, P | Lay flat, pack |
+| U, P, E | Lay flat, pack, even out |
 | C, ⇧C | Cut along the edges that are picked, join them |
 | Tab, N, with ⇧ back | The next piece, the next thing wrong |
 | Q, V, ⇧V | The next look, the next picture, two at once |

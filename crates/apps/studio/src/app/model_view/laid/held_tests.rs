@@ -51,6 +51,27 @@ fn what_is_held_has_its_box_and_how_far_it_leans() {
 }
 
 #[test]
+fn pieces_are_made_as_sharp_as_each_other() {
+    let mut piece = piece();
+    piece.model.model.draws[1].material = 0;
+    // One square is four times as wide on the picture as the other.
+    for (n, v) in piece.model.model.vertices.iter_mut().enumerate() {
+        v.uv = if n < 4 { v.uv.map(|v| v * 0.8) } else { v.uv.map(|v| 0.8 + v * 0.2) };
+    }
+    let laid = Laid::new(&piece, 0, Tile::default(), [128, 128]);
+    let wide = |to: &[(super::held::Held, Map)]| -> Vec<f32> { to.iter().map(|(h, map)| h.size()[0] * map.0[0][0]).collect() };
+    let all = wide(&laid.evened(&[]).unwrap());
+    assert!((all[0] - all[1]).abs() < 0.5, "{all:?}");
+    let small = (0..4).find(|n| laid.survey().row(laid.piece_of(*n).unwrap()).unwrap().1.sharp < 1.0).unwrap();
+    let one = wide(&laid.evened(&[small]).unwrap());
+    let (least, most) = (one[0].min(one[1]), one[0].max(one[1]));
+    assert!(most / least < 4.0 && most / least > 1.05, "one alone comes to the usual: {one:?}");
+    let packed = wide(&laid.packed().unwrap());
+    assert!((packed[0] / packed[1] - 4.0).abs() < 0.05 || (packed[1] / packed[0] - 4.0).abs() < 0.05, "{packed:?}");
+    assert!(Laid::new(&super::tests::piece(), 0, Tile::default(), [64, 32]).evened(&[]).is_err(), "one piece is as sharp as itself");
+}
+
+#[test]
 fn a_piece_gets_a_place_nothing_lies_on() {
     let mut piece = piece();
     piece.model.model.draws[1].material = 0;

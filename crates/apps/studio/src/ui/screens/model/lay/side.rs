@@ -160,7 +160,26 @@ impl Lay {
     /// Where what is held lies, and what moves it.
     fn place(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
         let ui = cx.ui;
-        let (Some(held), Some(shows)) = (Hold::of(&self.loose, &self.held), &self.shows) else { return };
+        let others = self.also.as_ref().and_then(|(_, a)| a.many()).filter(|_| self.paint != Paint::Stays);
+        let pack = format!("{PACK}{}", others.map_or_else(String::new, |many| format!(". Its pictures are painted anew, and {many} wear them too")));
+        let even = if self.plan.is_some() { "Keep it" } else { "Even out" };
+        let (Some(held), Some(shows)) = (Hold::of(&self.loose, &self.held), &self.shows) else {
+            // With nothing picked they are all moved at once.
+            if !bands.band(ui, "lay-place", "Place", "every piece", true) {
+                return;
+            }
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let off = self.off.as_deref();
+            let packs = Button::new("lay-pack", "Pack", &pack).key(Bound::Own("P")).off(off).show(ui);
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let evens = Button::new("lay-even", even, "Makes every piece as sharp as the others, and packs them again. The new places show as outlines first").key(Bound::Own("E")).off(off).show(ui);
+            end_at(ui, [x, y + 2.0 * space::ICON + size::BUTTON]);
+            if packs || evens {
+                self.change(cx, if packs { WrapOp::Pack } else { WrapOp::Even });
+            }
+            return;
+        };
         let what = self.loose.as_ref().map_or_else(String::new, |_| shows.several.words());
         if !bands.band(ui, "lay-place", "Place", &what, true) {
             return;
@@ -168,8 +187,6 @@ impl Lay {
         let off = self.off.as_deref();
         let one = off.or((!held.spreads()).then_some(ONE_POINT));
         let ends = held.ends();
-        let others = self.also.as_ref().and_then(|(_, a)| a.many()).filter(|_| self.paint != Paint::Stays);
-        let pack = format!("{PACK}{}", others.map_or_else(String::new, |many| format!(". Its pictures are painted anew, and {many} wear them too")));
         let size = shows.laid.size.map(|v| v.max(1) as f32);
         let mut asked = None;
         for (i, id, name, does) in [
@@ -202,7 +219,10 @@ impl Lay {
                 ("lay-straighten", "Straighten", "The least turn of the whole piece that lines the edge that is picked up with the picture, or else its longest side", None, WrapOp::Straighten),
                 ("lay-pack", "Pack", &pack, Some("P"), WrapOp::Pack),
             ],
-            &[("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend and where you cut", Some("U"), WrapOp::Flat)],
+            &[
+                ("lay-flat", "Lay flat", "Lays the picked faces out again from the model, as sharp as the rest, cut where they bend and where you cut", Some("U"), WrapOp::Flat),
+                ("lay-even", even, "Makes what is picked as sharp as usual here, or every piece when nothing is, and packs them all again. The new places show as outlines first", Some("E"), WrapOp::Even),
+            ],
             &[
                 ("lay-cut", "Cut here", "Cuts the piece along the edges that are picked, or round the faces. Nothing moves yet: what is cut off is a piece of its own", Some("C"), WrapOp::Cut),
                 ("lay-join", "Join", "Lays the smaller piece along the larger where they are one edge of the model, with its paint. The edge it goes to is lit, dashed", Some("Shift+C"), WrapOp::Join),

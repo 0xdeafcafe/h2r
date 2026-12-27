@@ -57,6 +57,7 @@ use crate::ui::shell::Cx;
 const HINT: &str = "Drag a piece on the picture to move it on every picture of the material, or press G, R or S to move, turn or size it. Tab goes to the next piece, N to the next thing wrong.";
 const HINT_EDGE: &str = "Drag an edge on the picture, or press G, R or S. C cuts the piece along what is picked, Shift and C joins it to what is beside it on the model. Shift and a press adds.";
 const HINT_LOOSE: &str = "Drag what is picked on the picture, or press G, R or S. Shift and a press adds, a drag beside it all goes round some. Shift with 1, 2, 3 or 4 picks points, edges, faces or pieces.";
+const PLANNED: &str = "The outlines are where the pieces would go. Return keeps them, Escape leaves it all as it is.";
 const GRABS: &str = "X or Y keeps it to a line. Type a number, then click or Return. Escape takes it back.";
 /// Why one point is not turned.
 const ONE_POINT: &str = "One point has no size. Pick two or more to turn or size them";
@@ -378,6 +379,9 @@ pub(super) struct Lay {
     drag: Option<Drag>,
     /// Where a box round some of it began, and whether it was dragged yet.
     boxed: Option<([f32; 2], bool)>,
+    /// The lines round every piece where Even out would lay it, until that is
+    /// kept or left, and what it is done to.
+    plan: Option<(Vec<Line>, String)>,
     /// Escape took back what the button that is held did.
     spent: bool,
     /// What a key began.
@@ -429,6 +433,7 @@ impl Default for Lay {
             press: None,
             drag: None,
             boxed: None,
+            plan: None,
             spent: false,
             grab: None,
             draft: Draft::default(),
@@ -579,7 +584,7 @@ impl Lay {
             if n == PICKED {
                 self.held = what.and_then(|w| shows.laid.hold(&shows.whole(w)));
                 self.loose = what.and_then(|w| shows.loose(w));
-                (self.own, self.why, self.grab) = (OnceCell::new(), None, None);
+                (self.own, self.why, self.grab, self.plan) = (OnceCell::new(), None, None, None);
             }
             self.marks[n] = what.and_then(|w| match n {
                 SHARED => shows.shares(w),
@@ -592,7 +597,7 @@ impl Lay {
     fn let_go(&mut self) {
         (self.of, self.marks) = ([None; 3], [None, None, None]);
         (self.held, self.loose, self.press, self.drag) = (None, None, None, None);
-        (self.grab, self.boxed) = (None, None);
+        (self.grab, self.boxed, self.plan) = (None, None, None);
     }
 
     /// A key began something that is still under way.
@@ -665,6 +670,9 @@ impl Lay {
         if self.grabs() {
             return GRABS.to_owned();
         }
+        if self.plan.is_some() {
+            return PLANNED.to_owned();
+        }
         let usual = match self.mode {
             Mode::Piece => HINT,
             Mode::Edge => HINT_EDGE,
@@ -681,9 +689,34 @@ impl Lay {
         if picks.mode == Mode::Face { shows.laid.round(&picks.faces) } else { picks.sides.clone() }
     }
 
+    /// Where Even out would lay every piece, to look at first.
+    fn plan(&self) -> Result<(Vec<Line>, String), String> {
+        let shows = self.shows.as_ref().ok_or("Nothing it shows has a material")?;
+        let faces = self.picked.map_or_else(Vec::new, |w| shows.whole(w));
+        let mut lines = Vec::new();
+        for (held, map) in shows.laid.evened(&faces)? {
+            let of: Vec<u32> = held.parts.iter().flat_map(|p| p.faces.iter().copied()).collect();
+            lines.extend(shows.laid.rim_of(&of).into_iter().map(|l| l.map(|p| map.at(p))));
+        }
+        let picked: BTreeSet<u32> = faces.iter().filter_map(|n| shows.laid.piece_of(*n)).collect();
+        let what = if picked.is_empty() { "every piece".to_owned() } else { plural(picked.len(), "piece", "pieces") };
+        Ok((lines, format!("{what}, and all of them packed")))
+    }
+
     /// Does `op` to what is picked, or says why not.
     fn change(&mut self, cx: &mut Cx<'_, '_>, op: WrapOp) {
         self.refresh();
+        // New sizes are looked at before they are kept.
+        if self.plan.take().is_none() && op == WrapOp::Even && self.off.is_none() {
+            match self.plan() {
+                Ok(plan) => (self.plan, self.why) = (Some(plan), None),
+                Err(why) => {
+                    cx.app.info(why.clone());
+                    self.why = Some(why);
+                }
+            }
+            return;
+        }
         let (Some(tag), Some(shows)) = (self.tag, &self.shows) else { return };
         let laid = shows.laid.clone();
         let picked = self.marks[PICKED].as_ref().map(|m| m.faces.clone()).filter(|f| !f.is_empty());
@@ -1121,6 +1154,9 @@ impl Lay {
             } else {
                 marks.extend(lies.marks(&ways).into_iter().chain(points).chain(lit_dots(dots[0])));
             }
+            if let Some((lines, _)) = &self.plan {
+                marks.push(Mark::Rim { lines, ink: t::KEYFRAME, dashed: true });
+            }
             if let Some(from) = from {
                 let boxed: &Boxed = boxed.get_or_init(|| Boxed::new(from, hit.at));
                 marks.push(Mark::Wash { faces: &boxed.faces, ink: t::MESH_UNDER });
@@ -1165,6 +1201,7 @@ impl Lay {
         }
         let mut asked = None;
         let said = grab.as_ref().zip(held).map(|(g, h)| g.words(h.ends()));
+        let said = said.or(self.plan.as_ref().map(|(_, what)| ("Even out".to_owned(), what.clone())));
         if let (Some(g), Some(held)) = (grab, held) {
             let map = g.map(held.ends());
             if done && !back {
@@ -1277,7 +1314,9 @@ impl Lay {
         }
         if ui.is_key_pressed(Key::Escape) {
             self.press = None;
-            if self.drag.take().is_some() || self.boxed.take().is_some() {
+            if self.plan.take().is_some() {
+                // It is all left as it was, what is picked too.
+            } else if self.drag.take().is_some() || self.boxed.take().is_some() {
                 self.spent = true;
             } else {
                 self.picked = None;
@@ -1286,7 +1325,10 @@ impl Lay {
         if ui.is_key_pressed_with_repeat(Key::C, false) {
             self.change(cx, if back { WrapOp::Join } else { WrapOp::Cut });
         }
-        for (key, op) in [(Key::U, WrapOp::Flat), (Key::P, WrapOp::Pack)] {
+        if self.plan.is_some() && [Key::Enter, Key::KeypadEnter].iter().any(|k| ui.is_key_pressed_with_repeat(*k, false)) {
+            self.change(cx, WrapOp::Even);
+        }
+        for (key, op) in [(Key::U, WrapOp::Flat), (Key::P, WrapOp::Pack), (Key::E, WrapOp::Even)] {
             if ui.is_key_pressed(key) && !back {
                 self.change(cx, op);
             }

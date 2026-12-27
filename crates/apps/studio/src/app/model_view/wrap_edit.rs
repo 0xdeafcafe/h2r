@@ -56,6 +56,9 @@ pub(crate) enum WrapOp {
     Own,
     /// Every piece of the material, beside each other.
     Pack,
+    /// The same, with the pieces that are picked, or all of them, as sharp as
+    /// usual.
+    Even,
     /// Along sides of it ([`App::wrap_cut`], [`App::wrap_join`]).
     Cut,
     Join,
@@ -277,9 +280,10 @@ fn plan(laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Doing>, String> {
         let each = held.parts.iter().map(|p| (p.faces.clone(), vec![MeshOp::UvTransform { matrix: laid.of_corners(&map, p) }]));
         Ok::<Vec<Doing>, String>(each.collect())
     };
-    if op == WrapOp::Pack {
+    if matches!(op, WrapOp::Pack | WrapOp::Even) {
         let mut out = Vec::new();
-        for (held, map) in laid.packed()? {
+        let all = if op == WrapOp::Pack { laid.packed() } else { laid.evened(faces) };
+        for (held, map) in all? {
             out.extend(moved(&held, map)?);
         }
         return Ok(out);
