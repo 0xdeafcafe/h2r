@@ -92,7 +92,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
         if picked {
             ui.close_current_popup();
         }
-        if controls::action(ui, "Cancel", "create-tag-group-cancel") || ui.is_key_pressed(Key::Escape) {
+        if tips::told(ui, controls::action(ui, "Cancel", "create-tag-group-cancel"), "Closes this without making a tag") || ui.is_key_pressed(Key::Escape) {
             ui.close_current_popup();
         }
     }
@@ -102,12 +102,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     ui.set_next_item_width(width);
     // The prefilled folder stays: the caret goes after it, so the first
     // key starts the name rather than replacing the folder.
-    let enter = ui.input_text("##create-tag-path", &mut draft.path)
-        .hint("Tag path")
-        .enter_returns_true(true)
-        .callback(super::kit::field::CaretEnd(&mut draft.caret_end))
-        .callback_flags(InputTextCallback::ALWAYS)
-        .build();
+    let enter = tips::told(ui, ui.input_text("##create-tag-path", &mut draft.path).hint("Tag path").enter_returns_true(true).callback(super::kit::field::CaretEnd(&mut draft.caret_end)).callback_flags(InputTextCallback::ALWAYS).build(), "Tag path: the folders and name of the new tag, with \\ between them");
     draft.destination.draw(ui, app, width, &mut draft.package);
     let path = new_tag_path(&draft.path, draft.group);
     let blocked = draft.destination.blocked(&draft.package);
@@ -142,8 +137,8 @@ pub(super) fn modal(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     }
     let submit = if draft.failure.is_some() { "Retry" } else { "Create tag" };
     let (cancel, create) = controls::action_group(ui, |row| {
-        (row.action_off("Cancel", "create-tag-cancel", None),
-         row.primary_action_off(submit, "create-tag-submit", off))
+        (tips::told(row.ui(), row.action_off("Cancel", "create-tag-cancel", None), "Closes this without making a tag"),
+         tips::told(row.ui(), row.primary_action_off(submit, "create-tag-submit", off), "Writes the tag to the package and opens it"))
     });
     if cancel || (!choosing && ui.is_key_pressed(Key::Escape)) {
         ui.close_current_popup();
@@ -201,11 +196,11 @@ fn applies_to(ui: &Ui, app: &App, draft: &mut NewTagDraft) {
     let labels: Vec<String> = choices.iter().map(NewTagScope::choice_label).collect();
     let labels: Vec<&str> = labels.iter().map(String::as_str).collect();
     let at = choices.iter().position(|c| *c == draft.scope).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &labels, "create-tag-scope", at) {
+    if let Some(i) = controls::segmented_tips(ui, &labels, &["Which maps the tag is put in when the package is built"], "create-tag-scope", at) {
         // The next frame's check runs on the new scope before Create.
         draft.scope = choices[i].clone();
     }
-    tips::says(ui, "Every scenario, or only one map's");
+
 }
 
 /// A tag Create wrote that did not open: its package and file, why, then
@@ -217,9 +212,9 @@ fn written_view(ui: &Ui, app: &mut App, draft: &mut NewTagDraft, written: &NewTa
     crate::ui::states::failed(ui, "It did not open", &written.why);
     let (open, reveal, close) = controls::action_group(ui, |row| {
         (
-            row.primary_action_off("Open again", "create-tag-open-again", None),
-            row.action_off("Reveal in package", "create-tag-reveal", None),
-            row.action_off("Close", "create-tag-close", None),
+            tips::told(row.ui(), row.primary_action_off("Open again", "create-tag-open-again", None), "Tries to open the tag once more"),
+            tips::told(row.ui(), row.action_off("Reveal in package", "create-tag-reveal", None), "Shows the tag's file in the package"),
+            tips::told(row.ui(), row.action_off("Close", "create-tag-close", None), "Closes this. The tag stays in the package"),
         )
     });
     if reveal {

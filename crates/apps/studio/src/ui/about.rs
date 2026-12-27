@@ -55,6 +55,7 @@ use crate::app::App;
 use crate::app::map_pack::Picture;
 use crate::app::shortcuts::{self, Command};
 use crate::theme::{self, ButtonKind, Fonts};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// The popup's title and id.
@@ -314,12 +315,12 @@ fn footer_row(ui: &Ui, width: f32) -> bool {
     let copied = ui.time() - COPIED_AT.with(Cell::get) < COPIED_FOR;
     let label = if copied { "Copied###about-copy" } else { "Copy version info###about-copy" };
     let copy_w = theme::action_width(ui, "Copy version info", ButtonKind::Secondary);
-    if ButtonKind::Secondary.draw_sized(ui, label, copy_w) {
+    if tips::told(ui, ButtonKind::Secondary.draw_sized(ui, label, copy_w), "Copies the version, the commit and this Mac's details, to paste in a report") {
         interact::set_system_text(ui, &version_text());
         COPIED_AT.with(|t| t.set(ui.time()));
     }
     ui.same_line_with_spacing(0.0, (width - copy_w - OK_W).max(theme::space().item_spacing[0]));
-    let ok = ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W);
+    let ok = tips::told(ui, ButtonKind::Primary.draw_sized(ui, "OK###about-ok", OK_W), "Closes this window");
     theme::enter_ring(ui);
     ok || controls::enter_pressed(ui)
 }

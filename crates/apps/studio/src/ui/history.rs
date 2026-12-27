@@ -152,7 +152,7 @@ fn body(ui: &Ui, app: &App, st: &mut HistoryUi, actions: &mut Vec<Action>) {
             ),
         );
     }
-    if controls::ghost(ui, "Refresh", "history-refresh") {
+    if tips::told(ui, controls::ghost(ui, "Refresh", "history-refresh"), "Reads the project's branches, commits and changed files again") {
         command(actions, m::HISTORY_STATUS, json!({}));
     }
     ui.separator();
@@ -168,16 +168,14 @@ fn start(ui: &Ui, st: &mut HistoryUi, actions: &mut Vec<Action>) {
     ui.text_wrapped(
         "Keep a project's history in Git: a folder of its own (never the data root). ick writes the ignore rules for built maps and the LFS attributes for art. No account or remote is needed.",
     );
-    ui.input_text("Folder", &mut st.folder)
-        .hint("/path/to/project")
-        .build();
+    tips::told(ui, ui.input_text("Folder", &mut st.folder).hint("/path/to/project").build(), "Folder: where the project is kept, as a full path on this Mac");
     let folder = st.folder.trim().to_owned();
     let _disabled = theme::off_if(ui, folder.is_empty(), "Enter a folder first");
-    if crate::theme::ButtonKind::Secondary.draw(ui, "Start history here") {
+    if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, "Start history here"), "Makes a new Git history in this folder") {
         command(actions, m::HISTORY_START, json!({"root": folder}));
     }
     ui.same_line();
-    if crate::theme::ButtonKind::Secondary.draw(ui, "Open existing") {
+    if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, "Open existing"), "Uses the Git history this folder has already") {
         command(actions, m::HISTORY_OPEN, json!({"root": folder}));
     }
 }
@@ -219,14 +217,12 @@ fn refs(
     // Fork: from the pick, or HEAD.
     let (from, from_label) = fork_from(st.pick.as_ref());
     ui.set_next_item_width(-1.0);
-    ui.input_text("##history-fork-name", &mut st.fork_name)
-        .hint(format!("New branch from {from_label}"))
-        .build();
-    theme::checkbox(ui, "Switch to it", &mut st.fork_switch);
+    tips::told(ui, ui.input_text("##history-fork-name", &mut st.fork_name).hint(format!("New branch from {from_label}")).build(), "Branch name: what the new line of work is called");
+    tips::told(ui, theme::checkbox(ui, "Switch to it", &mut st.fork_switch), "Moves to the new branch as soon as it is made");
     let name = st.fork_name.trim().to_owned();
     {
         let _off = theme::off(ui, if name.is_empty() { Some("Name the new branch first") } else if status.head.is_none() { Some("Commit once before forking a branch") } else { None });
-        if controls::action(ui, "Fork", "history-fork") {
+        if tips::told(ui, controls::action(ui, "Fork", "history-fork"), "Makes a branch with the name above, from the commit shown") {
             let mut p = json!({"name": name, "switch": st.fork_switch});
             if let Some(from) = &from {
                 p["from"] = json!(from);
@@ -247,7 +243,7 @@ fn refs(
         ui.same_line();
         {
             let _off = theme::off(ui, why.as_deref());
-            if controls::action(ui, &format!("Switch to {}", to.name), "history-switch") {
+            if tips::told(ui, controls::action(ui, &format!("Switch to {}", to.name), "history-switch"), "Changes the project's files to that branch's") {
                 edit(actions, status, m::HISTORY_SWITCH, json!({"name": to.name}));
             }
         }
@@ -266,14 +262,14 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
     ui.same_line();
     {
         let _off = theme::off_if(ui, unstaged == 0, "Nothing unstaged");
-        if controls::ghost(ui, "Stage all", "history-stage-all") {
+        if tips::told(ui, controls::ghost(ui, "Stage all", "history-stage-all"), "Puts every changed file in the next commit") {
             edit(actions, status, m::HISTORY_STAGE, json!({}));
         }
     }
     ui.same_line();
     {
         let _off = theme::off_if(ui, staged == 0, "Nothing staged");
-        if controls::ghost(ui, "Unstage all", "history-unstage-all") {
+        if tips::told(ui, controls::ghost(ui, "Unstage all", "history-unstage-all"), "Takes every file back out of the next commit. The changes stay") {
             edit(actions, status, m::HISTORY_UNSTAGE, json!({}));
         }
     }
@@ -331,13 +327,11 @@ fn changes(ui: &Ui, app: &App, status: &Status, st: &mut HistoryUi, actions: &mu
     }
     ui.separator();
     ui.set_next_item_width(-1.0);
-    ui.input_text("##history-message", &mut st.message)
-        .hint("What changed")
-        .build();
+    tips::told(ui, ui.input_text("##history-message", &mut st.message).hint("What changed").build(), "Message: what changed and why, kept with the commit");
     {
         let _off = theme::off(ui, if staged == 0 { Some("Stage a change first") } else if st.message.trim().is_empty() { Some("Write what changed first") } else { None });
         let label = format!("Commit {staged} staged");
-        if controls::action(ui, &label, "history-commit") {
+        if tips::told(ui, controls::action(ui, &label, "history-commit"), "Keeps the staged changes in the history, under the message above") {
             edit(
                 actions,
                 status,
@@ -428,12 +422,12 @@ fn restore_dialog(ui: &Ui, status: &Status, drafts: &[String], st: &mut HistoryU
             ui.text_wrapped("Save or close unsaved ick drafts first.");
         }
         let mut close = false;
-        if controls::ghost(ui, "Cancel", "history-restore-cancel") {
+        if tips::told(ui, controls::ghost(ui, "Cancel", "history-restore-cancel"), "Leaves the files as they are") {
             close = true;
         }
         ui.same_line();
         let _off = theme::off(ui, if stale { Some("The files changed: cancel and review the changes again") } else if !drafts.is_empty() { Some("Save or close unsaved drafts first") } else { None });
-        if controls::action(ui, "Restore", "history-restore-ok") {
+        if tips::told(ui, controls::action(ui, "Restore", "history-restore-ok"), "Puts these files back as they were in the last commit. The changes to them are lost") {
             edit(actions, status, m::HISTORY_RESTORE, json!({"paths": restore.clone()}));
             close = true;
         }

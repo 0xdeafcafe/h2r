@@ -125,6 +125,7 @@ use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
+use crate::ui::kit::tips;
 use crate::viewport::menus::Ask;
 use crate::viewport::modal::{Axis as ModalAxis, Kind as ModalKind};
 use crate::app::{Action, Answer, App, Doc, EditChoice, NavAction, SaveTarget, Surface};
@@ -1411,11 +1412,11 @@ impl Studio {
             ),
             None => (Some("Select a placement"), Some("Select a placement")),
         };
-        if controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add) {
+        if tips::told(ui, controls::action_off(ui, &format!("{} Duplicate", icon::COPY), "outline-duplicate", add), "Adds a copy of each selected placement beside it") {
             actions.push(Action::Duplicate);
         }
         ui.same_line();
-        if controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove) {
+        if tips::told(ui, controls::action_off(ui, &format!("{} Delete", icon::TRASH), "outline-delete", remove), "Takes the selected placements out of the map") {
             actions.push(Action::Delete);
         }
         if many {
@@ -1424,7 +1425,7 @@ impl Studio {
         }
         ui.separator();
         areas::picker(ui, app, "outliner", actions);
-        controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty);
+        tips::told(ui, controls::toggle(ui, "Show empty kinds", "outline-show-empty", &mut self.outline_empty), "Lists the kinds of placement that this map has none of");
         theme::panel_body(ui, "##outliner-body", || self.placement_tree(ui, app, actions, false));
     }
 
@@ -1906,7 +1907,7 @@ impl Studio {
                     if has_run {
                         controls::strip_rule(ui);
                     }
-                    if controls::picker(ui, "Find placements", "find-placements")
+                    if tips::told(ui, controls::picker(ui, "Find placements", "find-placements"), "Searches this map's placements by name or tag and moves the view to one")
                         || app.session.is_open() && interact::find_requested(interact::Panel::Outliner)
                     {
                         crate::ui::controls::open_popup_below(ui, "viewport-placements");
@@ -2089,22 +2090,22 @@ impl Studio {
             let enter = controls::enter_pressed(ui);
             let saves = !matches!(tool, Surface::UiScreens | Surface::Tags | Surface::Scripts | Surface::Package);
             let answer = controls::action_group(ui, |row| {
-                let cancel = row.button("Cancel", Ghost) || ui.is_key_pressed(Key::Escape);
-                let discard = row.button("Discard", Danger);
+                let cancel = tips::told(row.ui(), row.button("Cancel", Ghost), "Goes back to your work. Nothing is saved or lost") || ui.is_key_pressed(Key::Escape);
+                let discard = tips::told(row.ui(), row.button("Discard", Danger), "Carries on without these changes, which are lost");
                 let save = match tool {
                     Surface::Scene if beyond.is_none() && matches!(app.save_target(), SaveTarget::File(_) | SaveTarget::Package(_) | SaveTarget::EditTarget(_)) => {
-                        (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save)
+                        (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save)
                     }
                     Surface::Scene => {
-                        if row.button(&format!("{} Export map...", icon::SAVE), Primary) || enter {
+                        if tips::told(row.ui(), row.button(&format!("{} Export map...", icon::SAVE), Primary), "Writes the whole map to a file you pick, then carries on") || enter {
                             self.save_path_dialog(app).map(Answer::SaveAs)
                         } else {
                             None
                         }
                     }
-                    Surface::Playlists => (row.button(&format!("{} Save", icon::SAVE), Primary) || enter).then_some(Answer::Save),
+                    Surface::Playlists => (tips::told(row.ui(), row.button(&format!("{} Save", icon::SAVE), Primary), "Saves the changes, then carries on") || enter).then_some(Answer::Save),
                     Surface::Hud => {
-                        if row.button(&format!("{} Save as...", icon::SAVE), Primary) || enter {
+                        if tips::told(row.ui(), row.button(&format!("{} Save as...", icon::SAVE), Primary), "Writes the HUD to a file you pick, then carries on") || enter {
                             hud::save_dialog(self.dialogs, app).map(Answer::SaveAs)
                         } else {
                             None
@@ -2152,11 +2153,7 @@ impl Studio {
                     }
                     ui.set_next_item_width(width);
                     let before = picker.new_name.clone();
-                    let enter = ui
-                        .input_text("##new-package-name", &mut picker.new_name)
-                        .hint("New package name")
-                        .enter_returns_true(true)
-                        .build();
+                    let enter = tips::told(ui, ui.input_text("##new-package-name", &mut picker.new_name).hint("New package name").enter_returns_true(true).build(), "New package: its name, and the name of its folder in the repository");
                     if picker.new_name != before {
                         picker.error = None;
                     }
@@ -2171,19 +2168,19 @@ impl Studio {
                     } else if let crate::app::edit_target::NewPackage::Taken { id, name, local, free } = &check {
                         controls::note(ui, &format!("Package ID {id} already exists"), Some(theme::ERROR));
                         controls::action_group(ui, |row| {
-                            if *local && row.ghost(&format!("Use existing {name}"), "edit-target-existing") {
+                            if *local && tips::told(row.ui(), row.ghost(&format!("Use existing {name}"), "edit-target-existing"), "Saves into the package that has this name already") {
                                 answer = Some(EditChoice::Existing(id.clone()));
                             }
-                            if row.ghost(&format!("Create as {free}"), "edit-target-free") {
+                            if tips::told(row.ui(), row.ghost(&format!("Create as {free}"), "edit-target-free"), "Makes the package under a name nothing else has") {
                                 answer = Some(EditChoice::NewAs(picker.new_name.clone(), free.clone()));
                             }
                         });
                     }
                     controls::action_group(ui, |row| {
-                        if row.ghost("Cancel", "edit-target-cancel") || ui.is_key_pressed(Key::Escape) {
+                        if tips::told(row.ui(), row.ghost("Cancel", "edit-target-cancel"), "Closes this without choosing a package") || ui.is_key_pressed(Key::Escape) {
                             answer = Some(EditChoice::Cancel);
                         }
-                        if row.primary_action_off("Create and use package", "edit-target-new", off.as_deref())
+                        if tips::told(row.ui(), row.primary_action_off("Create and use package", "edit-target-new", off.as_deref()), "Makes the package, and saves what you change into it")
                             || (enter && off.is_none())
                         {
                             answer = Some(EditChoice::New(picker.new_name.clone()));
@@ -2373,9 +2370,7 @@ fn volume_menu(ui: &Ui, session: &scenario_edit::Session, actions: &mut Vec<Acti
 fn placement_filter(ui: &Ui, app: &mut App) {
     ui.set_next_item_width(-1.0);
     interact::find_here(ui, interact::Panel::Outliner);
-    ui.input_text("##outliner-filter", &mut app.filter)
-        .hint(format!("{} Filter placements", icon::SEARCH))
-        .build();
+    tips::told(ui, ui.input_text("##outliner-filter", &mut app.filter).hint(format!("{} Filter placements", icon::SEARCH)).build(), "Filter: shows only the placements whose name or tag has these words");
 }
 
 /// The tree of a Halo 1 map shown read-only: its placements by kind.

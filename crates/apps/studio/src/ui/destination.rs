@@ -83,12 +83,12 @@ impl PackageDraft {
                     controls::note(ui, &label(id, name), Some(theme::TEXT));
                     controls::action_group(ui, |row| {
                         if locals.len() > 1
-                            && row.action_off("Change package", "package-change", None)
+                            && tips::told(row.ui(), row.action_off("Change package", "package-change", None), "Chooses another package on this Mac to save into")
                         {
                             self.choosing = true;
                             self.query.clear();
                         }
-                        if row.ghost("New package", "package-new") {
+                        if tips::told(row.ui(), row.ghost("New package", "package-new"), "Makes an empty package to save into") {
                             self.creating = true;
                         }
                     });
@@ -147,10 +147,10 @@ impl PackageDraft {
             );
         }
         controls::action_group(ui, |row| {
-            if row.action_off("New package", "package-new", None) {
+            if tips::told(row.ui(), row.action_off("New package", "package-new", None), "Makes an empty package to save into") {
                 self.creating = true;
             }
-            if !selected.is_empty() && row.ghost("Back", "package-back") {
+            if !selected.is_empty() && tips::told(row.ui(), row.ghost("Back", "package-back"), "Goes back to the package chosen before") {
                 self.choosing = false;
             }
         });
@@ -159,10 +159,7 @@ impl PackageDraft {
     fn new_package(&mut self, ui: &Ui, app: &App, selected: &mut String, locals: &[Local]) {
         controls::readout(ui, "New local package", None);
         ui.set_next_item_width(ui.content_region_avail()[0].max(1.0));
-        if ui
-            .input_text("##destination-name", &mut self.name)
-            .hint("Package name")
-            .build()
+        if tips::told(ui, ui.input_text("##destination-name", &mut self.name).hint("Package name").build(), "Package: its name, and the name of its folder in the repository")
         {
             self.error = None;
             self.creating = true;
@@ -185,10 +182,10 @@ impl PackageDraft {
             controls::note(ui, error, Some(theme::ERROR));
         }
         controls::action_group(ui, |row| {
-            if row.action_off("Create package", "package-create", off) {
+            if tips::told(row.ui(), row.action_off("Create package", "package-create", off), "Makes the package and saves into it from here on") {
                 self.create(app, selected);
             }
-            if !locals.is_empty() && row.ghost("Back", "package-back") {
+            if !locals.is_empty() && tips::told(row.ui(), row.ghost("Back", "package-back"), "Goes back to the packages without making one") {
                 self.creating = false;
                 self.error = None;
             }
