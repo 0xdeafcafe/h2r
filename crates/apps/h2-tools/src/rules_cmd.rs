@@ -814,8 +814,8 @@ pub fn build_blob(label: &str, src: &str) -> Result<(Vec<u8>, String), String> {
     Ok((bytes, hash))
 }
 
-/// What `h2 rules run` prints, and whether the run ended without a
-/// script error.
+/// What `h2 rules run` prints, and whether the run passed: no script error,
+/// and everything the scenario's `expect` asks for (`rules::expect`).
 pub fn run_text(
     label: &str,
     src: &str,
@@ -825,11 +825,25 @@ pub fn run_text(
     let (ir, _) = compile(label, src)?;
     let scenario: Scenario =
         serde_json::from_str(scenario_json).map_err(|e| format!("scenario: {e}\n"))?;
+    let built = ir.clone();
     let result = scenario::run(ir, &scenario).map_err(|e| match e {
         scenario::RunError::Map(problems) => map_problems(label, &problems),
         scenario::RunError::Refused(r) => format!("{label}: refused: {r}\n"),
     })?;
-    Ok((result.printout(trace), result.script_error.is_none()))
+    let misses = rules::expect::judge(src, &built, &scenario, &result);
+    let mut text = result.printout(trace);
+    if scenario.expect.is_some() {
+        for m in &misses {
+            let _ = match m.line {
+                Some(line) => writeln!(text, "FAIL {label}:{line}: {}", m.words),
+                None => writeln!(text, "FAIL {label}: {}", m.words),
+            };
+        }
+        if misses.is_empty() {
+            let _ = writeln!(text, "pass: the run came out as the scenario expects");
+        }
+    }
+    Ok((text, misses.is_empty()))
 }
 
 /// The capability list and the API entry table.
@@ -996,6 +1010,16 @@ on kill(victim, killer) {
         assert!(text.contains("player 0: team 0, score 1"), "{text}");
         assert!(text.contains("team 0: score 1"), "{text}");
         assert!(text.contains("round was still running"), "{text}");
+    }
+
+    #[test]
+    fn run_fails_a_scenario_whose_expectation_is_missed_and_names_the_line() {
+        let expecting = |expect: &str| SCENARIO.replacen('{', &format!(r#"{{"expect":{expect},"#), 1);
+        let (text, ok) = run_text("x", GOOD, &expecting(r#"{"scores":{"0":1}}"#), false).unwrap();
+        assert!(ok && text.contains("pass: "), "{text}");
+        let (text, ok) = run_text("x", GOOD, &expecting(r#"{"scores":{"0":5}}"#), false).unwrap();
+        assert!(!ok && text.contains(": player 0 scored 1, not 5"), "{text}");
+        assert!(text.contains("FAIL x:"), "{text}");
     }
 
     #[test]

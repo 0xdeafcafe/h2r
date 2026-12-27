@@ -493,6 +493,18 @@ fn a_click_takes_the_whole_piece_and_a_second_one_with_extend_lets_it_go() {
 }
 
 #[test]
+fn a_room_is_selected_by_its_number() {
+    let t = Temp::new("bsp-whole-room");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let s = call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"room": 0}));
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("face"), json!(2)), "{s}");
+    let r = api.call(&mut app, m::BSP_WHOLE_SELECT, json!({"room": 7}));
+    assert_eq!(code_of(r), code::REFUSED);
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["selected"], 2, "and the selection stays");
+}
+
+#[test]
 fn an_operation_is_one_step_and_its_numbers_become_the_tools() {
     let t = Temp::new("bsp-whole-build");
     let (mut api, mut app) = level(&t);
@@ -583,6 +595,23 @@ fn a_hole_is_said_by_the_check_and_the_undo_closes_it() {
     assert_eq!(h["open_edges"].as_array().unwrap().len(), 4);
     call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
     assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}))["sealed"], true);
+}
+
+#[test]
+fn a_try_that_opens_the_level_says_so_before_it_is_kept() {
+    let t = Temp::new("bsp-whole-check-try");
+    let (mut api, mut app) = level(&t);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
+    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}))["sealed"], true);
+    // Half the floor goes, and the cut is left open.
+    let half = json!({"op": "slice", "axis": "x", "keep": "front", "fill": false, "try": true});
+    call(&mut api, &mut app, m::BSP_WHOLE_BUILD, half);
+    let h = call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}));
+    assert_eq!(h["sealed"], false, "{h}");
+    app.dispatch(Action::StepOut);
+    assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}))["sealed"], true, "put back, it is whole again");
 }
 
 #[test]

@@ -222,6 +222,30 @@ fn a_camera_follows_who_it_looks_at() {
 }
 
 #[test]
+fn a_camera_goes_along_with_somebody() {
+    let p = player(|l| {
+        let shot = Camera::new(Stand::With {
+            actor: "chief".into(),
+            offset: [-2.0, 0.0, 1.0],
+            turn: [0.5, -0.1, 0.0],
+        });
+        add(l, MAIN, 0, 60, What::Camera(shot));
+        let walk = Move {
+            travel: travel([5.0, 0.0, 0.0], [5.0, 5.0, 0.0], 30.0),
+            yaw: None,
+        };
+        add(l, MAIN, 10, 30, What::Move(walk));
+    });
+    for (t, y) in [(10.0, 0.0), (25.0, 2.5), (50.0, 5.0)] {
+        let v = p.at(t).camera.unwrap();
+        for (got, want) in v.position.into_iter().zip([3.0, y, 1.0]) {
+            near(&format!("beside them at {t}"), got, want, 1e-9);
+        }
+        assert_eq!(v.turn, [0.5, -0.1, 0.0], "it keeps its own turn");
+    }
+}
+
+#[test]
 fn a_shake_stays_within_its_limits_and_has_no_jumps() {
     let shaken = |seed, shift| {
         player(|l| {

@@ -1,7 +1,7 @@
 //! `pose.lights` and `pose.light` (docs/apps/studio/agent-api/
 //! agent-api-pose.md, "Lighting"): the stage's light rig, its presets and
 //! the rigs saved under the data root, through the `app::stage_light`
-//! functions the Look tab's Lighting card calls.
+//! functions the Light and background pane's Lighting card calls.
 
 use serde_json::{Map, Value, json};
 use studio_proto::{code, method as m};
@@ -12,7 +12,7 @@ use crate::app::stage_light::{PRESETS, Rig};
 
 pub(super) const LIGHTS: MethodDef = def(
     m::POSE_LIGHTS,
-    "The stage's light as the Look tab's Lighting card shows it: the fixed presets (each its id, label, tip and rig), the rigs saved under the data root (studio/pose-lights.json), and the stage's rig: `name` the preset or saved rig it came from, `(changed)` after it once edited, and `record` the lighting record the game's object shaders take from it at the stage's camera (the ambient and two lights; null with no character drawn). A rig: `key`, `fill`, `rim` each {yaw, pitch (degrees, yaw 0 from the right, 90 from behind, 180 from the left, 270 from the camera), colour [r,g,b] 0..1, strength (key and rim 0 to 4, fill 0 to 2)}, `ambient` {sky, ground, strength 0 to 2}, `follow_camera`, `exposure` (-3 to 3 stops)",
+    "The stage's light as the Light and background pane's Lighting card shows it: the fixed presets (each its id, label, tip and rig), the rigs saved under the data root (studio/pose-lights.json), and the stage's rig: `name` the preset or saved rig it came from, `(changed)` after it once edited, and `record` the lighting record the game's object shaders take from it at the stage's camera (the ambient and two lights; null with no character drawn). A rig: `key`, `fill`, `rim` each {yaw, pitch (degrees, yaw 0 from the right, 90 from behind, 180 from the left, 270 from the camera), colour [r,g,b] 0..1, strength (key and rim 0 to 4, fill 0 to 2)}, `ambient` {sky, ground, strength 0 to 2}, `follow_camera`, `exposure` (-3 to 3 stops)",
     "{}",
     r#"{"presets":"[{id,label,tip,rig}]","saved":"[{name,rig}]","current":"{name,preset,changed,rig,record}"}"#,
     "{}",

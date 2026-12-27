@@ -72,6 +72,8 @@ pub struct Built {
 
 /// How much a sample that must be kept matters.
 const MUST: i32 = i32::MAX;
+/// How much one asked for matters: as much as a bend a unit high.
+const ASKED: i32 = 2 * Z_UNITS as i32;
 
 impl Built {
     pub fn count(&self) -> usize {
@@ -103,6 +105,12 @@ impl Ground {
     /// The ground as triangles under `budget`. Refused when the edges of
     /// holes and joins, which are kept exact, alone need more.
     pub fn triangles(&self, budget: &Budget) -> Result<Built> {
+        self.triangles_keeping(budget, &[])
+    }
+
+    /// [`Self::triangles`] with a corner at each of the samples `keep`, by
+    /// their places in the sheet's rows, while the budget allows it.
+    pub fn triangles_keeping(&self, budget: &Budget, keep: &[usize]) -> Result<Built> {
         within("tolerance", budget.tolerance, 0.0, 1_024.0)?;
         if budget.triangles > MOST_TRIANGLES {
             let why = format!("{} triangles; a level holds {MOST_TRIANGLES}", budget.triangles);
@@ -110,7 +118,7 @@ impl Ground {
         }
         let strips = self.strips()?;
         let fixed = 2 * self.blocks()[0] * self.blocks()[1] + strips.iter().map(|s| s.triangles.len()).sum::<usize>();
-        let matters = self.matters();
+        let matters = self.matters(keep);
         // Differences are held doubled, so they stay whole numbers.
         let asked = (f64::from(budget.tolerance) * Z_UNITS * 2.0).floor() as i32;
         let limit = self.fit(&matters, asked, fixed, budget.triangles)?;
@@ -127,11 +135,14 @@ impl Ground {
     /// How much each sample matters: twice its distance from the middle of
     /// the long side it cuts, in height units, or the most of any sample that
     /// needs it, if more. So a sample is never kept without those it needs.
-    fn matters(&self) -> Vec<i32> {
+    fn matters(&self, keep: &[usize]) -> Vec<i32> {
         let [w, h] = self.cells();
         let cols = self.columns();
         let at = |x: usize, y: usize| y * cols + x;
         let mut m = vec![0i32; cols * self.rows()];
+        for &i in keep {
+            m[i] = ASKED;
+        }
         // The edge of a hole is drawn cell for cell.
         for r in 0..h {
             for c in 0..w {

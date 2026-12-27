@@ -1,7 +1,7 @@
 # Buildings from the game's own pieces
 
-Status: Partly built. Pieces, modules, fitting, the disc report, chunks and making buildings of them are built. Studio's page is not.
-Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/report.rs`, `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-kit/src/picture.rs`, `crates/tools/level-read/src/chunks.rs` (`Ready`), `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::report::tests`, `building_chunks::grow::tests`, `building_chunks::step::tests`, `building_chunks::wing::tests`, `building_chunks::stairs::tests`, `building_chunks::hold::tests`, `level_read::chunks::tests`, and each module's own.
+Status: Partly built. Pieces, modules, fitting, the disc report, chunks, making buildings of them and Studio's `building.*` calls are built. Studio's page is not.
+Code: `crates/tools/building-kit/src/pieces.rs` (`Library::read`), `crates/tools/building-kit/src/cut.rs`, `crates/tools/building-kit/src/profile.rs`, `crates/tools/building-kit/src/role.rs`, `crates/tools/building-kit/src/group.rs`, `crates/tools/building-kit/src/modules.rs`, `crates/tools/building-kit/src/fit.rs` (`fit`, `fits`), `crates/tools/building-kit/src/edge.rs`, `crates/tools/building-kit/src/style.rs`, `crates/tools/building-kit/src/plan.rs` (`Plan`), `crates/tools/building-kit/src/report.rs`, `crates/tools/building-chunks/src/source.rs` (`Source`), `crates/tools/building-chunks/src/section.rs` (`Section`), `crates/tools/building-chunks/src/wing.rs` (`Cuts`, `Place`), `crates/tools/building-chunks/src/chunk.rs` (`chunks`), `crates/tools/building-chunks/src/stairs.rs` (`stairs`), `crates/tools/building-chunks/src/step.rs` (`apply`, `unmet`), `crates/tools/building-chunks/src/judge.rs` (`judge`), `crates/tools/building-chunks/src/grow.rs` (`Styled`), `crates/tools/building-chunks/src/form.rs` (`Form`), `crates/tools/building-chunks/src/body.rs` (`bodies`), `crates/tools/building-chunks/src/glow.rs` (`unlit`), `crates/tools/building-chunks/src/stock.rs` (`Stock`), `crates/tools/building-chunks/src/hold.rs` (`Held`, `Handle`), `crates/tools/building-chunks/src/card.rs` (`Card`), `crates/tools/building-kit/src/picture.rs`, `crates/tools/building-chunks/src/outline.rs` (`outline`), `crates/tools/building-chunks/src/stand.rs` (`footing`, `Frame`), `crates/tools/level-read/src/chunks.rs` (`Ready`, `styles`), `crates/apps/studio/src/app/building.rs`, `crates/apps/studio/src/app/building/stand.rs`, `crates/apps/studio/src/api/building.rs`, `crates/apps/h2-tools/src/building_cmd.rs`, `crates/apps/h2-tools/src/building_make.rs`, `crates/tools/level-read/src/building.rs` (`level`), `crates/apps/h2-tools/src/building_sheet.rs`. Tests: `building_kit::pieces::tests`, `building_kit::modules::tests`, `building_kit::fit::tests`, `building_kit::edge::tests`, `building_kit::plan::tests`, `building_kit::report::tests`, `building_chunks::grow::tests`, `building_chunks::step::tests`, `building_chunks::wing::tests`, `building_chunks::stairs::tests`, `building_chunks::hold::tests`, `level_read::chunks::tests`, `crates/apps/studio/src/app/building/tests.rs`, `crates/apps/studio/src/api/tests/building_tests.rs`, and each module's own.
 Switch: none.
 
 Buildings are made of chunks: a whole structure of the game, its bays,
@@ -201,7 +201,63 @@ sound stairs, and within the 32,767 triangles a level can hold.
 
 `Styled::attempt_from` tries buildings that go on from one, for "more like
 this". `Card` draws a building in its materials' average colours, from its
-front or from higher up.
+front or from higher up. `outline` gives its longest folds and ends as
+lines, and `Styled::frame` where its own space lies once it stands.
+
+### In Studio
+
+`App::building` (`app/building.rs`) holds one building in hand, the cards
+offered last and the steps for Undo. Reading a style, making an offer,
+changing the building and looking for what fits all run on a thread of their
+own, one at a time (`building/work.rs`), so the window goes on. The status
+bar shows how far it is.
+
+| Call | Does |
+|---|---|
+| `building.styles` | the styles of the disc at hand (`level_read::chunks::styles`) |
+| `building.offer {style?, seed?, count?, wish?, like?}` | tries 1,500 seeds and keeps the best as cards; `like` goes on from a card; `stop` ends it |
+| `building.open {card}` or `{file}` | puts one in hand |
+| `building.handles` | what can be pulled, which way and how far |
+| `building.step {handle, times}` or `{handle, with}` | repeats or leaves out, or takes what fits; `{undo}` and `{redo}` step back and forth |
+| `building.fits {handle}` | what else goes there, with pictures |
+| `building.checks` | what is right and wrong with it, in sentences |
+| `building.place {at, turn?, id?}` | stands it in the open map |
+| `building.save {name?}` | writes its file |
+| `building.get {file?}` | the tool as it stands, and a file's document |
+
+A call that starts work waits up to five seconds for it. While it goes on,
+the answer has `working`, and `building.get` gives what came of it.
+
+A building's file is `sources/<map>/<name>.building.yaml` in the open
+package. It names the structures and the steps, and holds no geometry.
+
+#### Standing one in a map
+
+`building.place` is refused while any check fails. It then does the
+following as one undo step:
+
+1. writes the building's file
+2. makes the ground sheet level round the building, and joins the two
+3. builds the map again with the building in it, and opens it as it was seen
+
+`building_chunks::footing` says how the ground meets a building. Round a
+part with a floor of its own the ground stops, at a join
+([ground](ground.md#joins)). Where the ground is the floor, it is made level
+and runs through.
+
+The ground eases to the foot over 3 units. A map with no ground sheet keeps
+its own floor, and the call says so in `ground`.
+
+The building stands as a structure of the pack does
+([in a level](structure-pack.md#in-a-level)): `placed.toml` has its place and
+a `[[building]]` row, `structure.placed` lists it, and `structure.place`
+moves it or takes it away, with its joins. Its geometry is kept in
+`studio/buildings` of the data directory, marked as made from the disc.
+Another machine makes it again from the building's file.
+
+With `id` the building in hand takes the place of one that stands there.
+Others of the same file follow. The far end stays where it is while an end
+is pulled.
 
 ### Making from the disc
 

@@ -4,7 +4,6 @@
 //! [`App`] as [`Action`]s.
 
 mod about;
-mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
@@ -97,12 +96,8 @@ mod play_setup;
 pub(crate) use play::vr_shots;
 mod playlists;
 mod cinematic_drafts;
-pub mod cinematic_curves;
-pub mod cinematic_frame;
-pub mod cinematic_lanes;
-pub mod cinematic_marks;
-pub mod cinematic_timeline;
-pub mod cinematics;
+/// The menu over a camera point or a mark of a cinematic in the picture.
+pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub mod playtest;
 pub mod simulation;
 pub mod render_passes;
@@ -319,7 +314,7 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
-    /// The Pose page (`LinkPage::Pose`): its stage and dials.
+    /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
@@ -862,6 +857,9 @@ impl Studio {
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
         let map = app.surface().is_map() && level_shown;
+        if screens::cinematic::has_keys(app) {
+            return Context::Cinematic;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -1135,10 +1133,9 @@ impl Studio {
                         && self.native_menu
                         && app.visible_doc() == Some(crate::app::Doc::Rules);
                     if app.pose_in_front() {
-                        // Pose saves the pose: the Poses tab's name takes the keys.
-                        app.pose.panels.left = crate::app::pose::LeftTab::Poses;
-                        app.pose.panels.drawer = app.pose.panels.drawer.map(|_| crate::app::pose::LeftTab::Poses);
-                        app.pose.panels.save_asked = true;
+                        // The pose is kept: its name takes the keys.
+                        app.pose.asked = Some(crate::app::pose::RigPane::Poses);
+                        app.pose.save_asked = true;
                     } else if !rules_menu {
                         match app.save_action() {
                             Ok(action) => actions.push(action),
@@ -1155,12 +1152,11 @@ impl Studio {
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::LightLens => {
                     if map {
-                        bsp_edit::open_light_lens(app);
+                        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
                     }
                 }
                 // The tag page's side panel, the user's setting on every tag.
-                // Pose's right column when Pose is in front.
-                C::ToggleAside if app.pose_in_front() => app.pose.panels.right_folded = !app.pose.panels.right_folded,
+
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {
@@ -1340,6 +1336,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
+            && context != Context::Cinematic
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

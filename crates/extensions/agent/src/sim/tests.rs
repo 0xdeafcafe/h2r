@@ -2223,8 +2223,20 @@ fn audio_play_queues_the_sound_start_at_the_players_unit_and_refuses_what_is_no_
     assert_eq!(r["result"]["sound"]["group"], "snd!");
     assert_eq!(r["result"]["instance"], "00cc0001");
     assert_eq!(r["result"]["player"], "player.0");
+    // At a point the call needs no unit, so the answer names no player.
+    h.deferred(&mut game, method::AUDIO_PLAY, json!({"sound": "sound\\pogo\\spring", "pos": [1.5, -2.0, 0.0]}));
+    let calls = the_game_makes(&q, |c| {
+        assert_eq!(*c, super::calls::Call::SoundAt { sound: SND_TAG, at: [1.5, -2.0, 0.0] });
+        Ok(json!({"instance": "00cc0002"}))
+    });
+    assert_eq!(calls.len(), 1);
+    h.agent.on_tick(&mut game);
+    let r = h.reply();
+    assert_eq!(r["result"]["pos"], json!([1.5, -2.0, 0.0]), "{r}");
+    assert!(r["result"].get("player").is_none(), "{r}");
     // A weapon is not a sound; an unknown name is not a tag.
     for (p, want) in [
+        (json!({"sound": "sound\\pogo\\spring", "player": "player.0", "pos": [0, 0, 0]}), code::INVALID_PARAMS),
         (json!({"sound": "0xe1000010"}), code::INVALID_PARAMS),
         (json!({"sound": "nothing"}), code::INVALID_PARAMS),
         (json!({"sound": "0xe4000040", "player": "player.1"}), code::GONE),

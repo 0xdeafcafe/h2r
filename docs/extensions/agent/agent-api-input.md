@@ -235,6 +235,7 @@ h2 agent audio.play '{"sound": "sound\\pogo\\spring"}'
 | Params | Result |
 |---|---|
 | `{sound, player?}`: a `snd!` tag by datum or name (as `edit.tags` lists them); `player.<n>` or `sim.<n>`, default `player.0` | `{player, sound: {tag, group, name}, instance}` |
+| `{sound, pos: [x, y, z]}`: at a point of the world, so it is as loud as it is from there | `{pos, sound, instance}` |
 
 - **The call.** The game's own `sound_start_at_marker`
   (`SOUND_START_AT_MARKER`, `0x1891d0`) with the unit's head marker, the
@@ -242,6 +243,10 @@ h2 agent audio.play '{"sound": "sound\\pogo\\spring"}'
   like `sim.give` ([`sim`](agent-api-sim.md#sim-simulated-players-and-direct-state)).
   Presentation only: nothing is filed, sent or recorded, so a co-op
   session may ask. `instance` is the sound instance the game made.
+- **At a point.** `sound_start_at_point` (`SOUND_START_AT_POINT`,
+  `0x1895f0`), the call a breaking pane makes and the rules' `sound_at`
+  ([rules](../../formats/rules/rules-world-api.md#audio)). The game starts
+  none for a point too far from every player to hear.
 - **Errors.** A tag that is not a `snd!` or is not found is
   `INVALID_PARAMS`; a player with no unit is `GONE`; a sound the game
   starts no instance for (a tag with no permutation, or a full sound

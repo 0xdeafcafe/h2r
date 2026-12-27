@@ -821,7 +821,7 @@ fn studio_json(app: &App) -> Value {
         "follow": c.follow,
         "props": props,
         "picked": c.picked.as_ref().map(target_json),
-        "view": {"zoom": c.view.zoom, "pan": c.view.pan, "snap": c.view.snap},
+        "view": {"sight": c.view.sight, "snap": c.view.snap, "range": c.view.range.map(|(a, z)| [a, z]), "speed": c.view.speed},
     })
 }
 
