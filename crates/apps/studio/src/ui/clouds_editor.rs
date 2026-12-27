@@ -29,7 +29,8 @@ use super::controls;
 use crate::app::App;
 use crate::fields::colour::STRONGEST;
 use crate::ui::kit::colour::{ColourField, Hit, Kept};
-use crate::ui::kit::tips::Tip;
+use crate::ui::kit::tips;
+use tips::Tip;
 use crate::app::clouds;
 use crate::app::clouds_render::{self, CloudPreview, SETTLE};
 use crate::app::clouds_style::{self, STYLES};
@@ -178,7 +179,7 @@ fn no_clouds(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudT
         (None, None) => format!("{} has no clouds", t.map),
     };
     controls::readout(ui, &line, None);
-    if t.item.is_none() && controls::action(ui, CLDS.add, "sky-clouds-add") {
+    if t.item.is_none() && tips::told(ui, controls::action(ui, CLDS.add, "sky-clouds-add"), "Gives this map a cloud layer to shape here") {
         st.said = Some(clouds::add(app).unwrap_or_else(|why| why));
     }
 }
@@ -207,7 +208,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
     if room > 140.0 {
         ui.set_cursor_pos_x(ui.cursor_pos_x() + room - 140.0);
     }
-    if controls::ghost(ui, "Undo", "clouds-editor-undo") && !clouds::undo(app) {
+    if tips::told(ui, controls::ghost(ui, "Undo", "clouds-editor-undo"), "Takes back the last change to the clouds") && !clouds::undo(app) {
         st.said = Some("Nothing to undo".into());
     }
     ui.same_line();
@@ -218,7 +219,7 @@ fn head(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, t: &clouds::CloudTag) {
         }
     }
     if let Ok((file, fields)) = &pending {
-        ui.set_item_tooltip(format!("Write {} into {}", fields.join(", "), file.display()));
+        tips::says(ui, format!("Write {} into {}", fields.join(", "), file.display()));
     }
 }
 
@@ -287,7 +288,7 @@ fn styles(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, la
         let tw = ui.calc_text_size(s.label)[0];
         dl.add_text([origin[0] + (w[0] - tw) * 0.5, pic_max[1] + 1.0], if on { theme::TEXT } else { theme::DIM }, s.label);
         drop(dl);
-        ui.set_item_tooltip(s.about);
+        tips::says(ui, s.about);
         if clicked {
             st.said = clouds_style::apply(app, s.name).err();
         }
@@ -333,7 +334,7 @@ fn picture(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, gpu: &mut Gpu<'_>, l
     }
 
     let origin = ui.cursor_screen_pos();
-    ui.invisible_button("##clouds-picture", size);
+    tips::told(ui, ui.invisible_button("##clouds-picture", size), "Clouds: drag a handle to shape them. The right button turns the view, the wheel zooms");
     let hovered = ui.is_item_hovered();
     let mouse = ui.io().mouse_pos();
     let uv = [((mouse[0] - origin[0]) / size[0]).clamp(0.0, 1.0), ((mouse[1] - origin[1]) / size[1]).clamp(0.0, 1.0)];
@@ -444,7 +445,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
         next = Some(lo + (hi - lo) * x);
         ui.tooltip_text(format!("{:.3}", next.unwrap_or(v)));
     } else if !about.is_empty() {
-        ui.set_item_tooltip(about);
+        tips::says(ui, about);
     }
     let popup = format!("##{id}-exact");
     if hovered && ui.is_mouse_double_clicked(MouseButton::Left) {
@@ -477,7 +478,7 @@ fn bar(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds, field
         if ui.is_window_appearing() {
             ui.set_keyboard_focus_here();
         }
-        if ui.input_float("##exact", &mut x) && x.is_finite() {
+        if tips::told(ui, ui.input_float("##exact", &mut x), format!("Exact value: type it, from {lo} to {hi}")) && x.is_finite() {
             next = Some(x.clamp(lo, hi));
         }
         if ui.is_key_pressed(Key::Enter) || ui.is_key_pressed(Key::KeypadEnter) || ui.is_key_pressed(Key::Escape) {
@@ -571,12 +572,12 @@ fn wind(ui: &Ui, app: &mut App, st: &mut CloudsEditorUi, layer: &SkyClouds) {
     let mut v = speed;
     let turn = controls::Dial { label: "Heading", lo: 0.0, hi: 360.0, unit: "\u{b0}", decimals: 0, compass: true };
     let turned = controls::dial(ui, "clouds-wind-heading", &mut h, turn);
-    ui.set_item_tooltip("Where the clouds drift to, degrees from +x");
+    tips::says(ui, "Where the clouds drift to, degrees from +x");
     st.end(ui, "clouds-wind-heading");
     ui.same_line();
     let pace = controls::Dial { label: "Speed", lo: 0.0, hi: WIND_MAX, unit: "", decimals: 1, compass: false };
     let sped = controls::dial(ui, "clouds-wind-speed", &mut v, pace);
-    ui.set_item_tooltip("How fast the clouds drift, world units a second");
+    tips::says(ui, "How fast the clouds drift, world units a second");
     st.end(ui, "clouds-wind-speed");
     if turned || sped {
         let id = if turned { "clouds-wind-heading" } else { "clouds-wind-speed" };
@@ -605,14 +606,14 @@ fn wind_xy(heading: f32, speed: f32) -> [f32; 2] {
 /// and the last word.
 fn footer(ui: &Ui, st: &mut CloudsEditorUi, over: Option<Grab>) {
     let word = if st.playing { "Pause wind" } else { "Play wind" };
-    if controls::ghost(ui, word, "clouds-editor-play") {
+    if tips::told(ui, controls::ghost(ui, word, "clouds-editor-play"), "Moves the clouds along the wind in this picture, or stops them") {
         st.playing = !st.playing;
         if !st.playing {
             st.seconds = 0.0;
         }
     }
     ui.same_line();
-    if controls::ghost(ui, "Reset view", "clouds-editor-view") {
+    if tips::told(ui, controls::ghost(ui, "Reset view", "clouds-editor-view"), "Puts the camera back where it started") {
         st.orbit = Orbit::default();
     }
     ui.same_line();

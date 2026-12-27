@@ -22,6 +22,7 @@ use crate::app::concepts::{CellState, ConceptAction, Outcome};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 /// The tallest a clay or a painting is drawn on the board.
@@ -133,7 +134,7 @@ pub(super) fn draw(
                         ""
                     }
                 ));
-                if is_pick && crate::theme::ButtonKind::Ghost.draw(ui, format!("Clear pick##concept-clear-pick-{}", v.name)) {
+                if is_pick && tips::told(ui, crate::theme::ButtonKind::Ghost.draw(ui, format!("Clear pick##concept-clear-pick-{}", v.name)), "Leaves this view with no painting chosen for it") {
                     actions.push(Action::Concept(ConceptAction::Pick {
                         set: id.to_owned(),
                         view: v.name.clone(),
@@ -147,14 +148,14 @@ pub(super) fn draw(
                     let dispatch = set.dispatch_id(&at);
                     settled.push(dispatch.clone());
                     ui.text_colored(theme::WARN, "Billing unknown: was this call billed?");
-                    if crate::theme::ButtonKind::Secondary.draw(ui, format!("Charged##concept-charged-{at}")) {
+                    if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("Charged##concept-charged-{at}")), "Counts this call's price against the budget: the provider did bill it") {
                         actions.push(Action::Concept(ConceptAction::Settle {
                             dispatch: dispatch.clone(),
                             outcome: Outcome::Charged,
                         }));
                     }
                     ui.same_line();
-                    if crate::theme::ButtonKind::Secondary.draw(ui, format!("Not billed##concept-released-{at}")) {
+                    if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("Not billed##concept-released-{at}")), "Gives this call's price back to the budget: the provider did not bill it") {
                         actions.push(Action::Concept(ConceptAction::Settle { dispatch, outcome: Outcome::Released }));
                     }
                 }
@@ -169,19 +170,19 @@ pub(super) fn draw(
                     continue;
                 }
                 if is_key {
-                    if crate::theme::ButtonKind::Danger.draw(ui, format!("Clear key##concept-clear-key-{at}")) {
+                    if tips::told(ui, crate::theme::ButtonKind::Danger.draw(ui, format!("Clear key##concept-clear-key-{at}")), "Leaves the board with no painting to make the material look from") {
                         actions.push(Action::Concept(ConceptAction::Key { set: id.to_owned(), cell: None }));
                     }
                     continue;
                 }
-                if crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Key##concept-key-{at}", icon::CHECK)) {
+                if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("{} Key##concept-key-{at}", icon::CHECK)), "Makes the material look follow this painting, and keeps it") {
                     actions.push(Action::Concept(ConceptAction::Key { set: id.to_owned(), cell: Some(at.clone()) }));
                 }
                 // A pick overrides the key in another view, so it waits
                 // for a key.
                 if key_view.is_some() && key_view.as_deref() != Some(v.name.as_str()) && !is_pick {
                     ui.same_line();
-                    if crate::theme::ButtonKind::Primary.draw(ui, format!("Pick##concept-pick-{at}")) {
+                    if tips::told(ui, crate::theme::ButtonKind::Primary.draw(ui, format!("Pick##concept-pick-{at}")), "Chooses this painting for its view, in place of the board's key, and keeps it") {
                         actions.push(Action::Concept(ConceptAction::Pick {
                             set: id.to_owned(),
                             view: v.name.clone(),
@@ -196,7 +197,7 @@ pub(super) fn draw(
                     } else {
                         format!("Keep##concept-keep-{at}")
                     };
-                    if crate::theme::ButtonKind::Secondary.draw(ui, label) {
+                    if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, label), "Whether Accept saves this painting in the package") {
                         actions.push(Action::Concept(ConceptAction::Keep {
                             set: id.to_owned(),
                             cell: at.clone(),
@@ -213,11 +214,11 @@ pub(super) fn draw(
         theme::section(ui, "Paid holds to settle");
         for r in others {
             ui.text(format!("{} · {} · ${:.3} held", r.id, r.provider, r.usd));
-            if crate::theme::ButtonKind::Secondary.draw(ui, format!("Charged##concept-hold-charged-{}", r.id)) {
+            if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("Charged##concept-hold-charged-{}", r.id)), "Counts this call's price against the budget: the provider did bill it") {
                 actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Charged }));
             }
             ui.same_line();
-            if crate::theme::ButtonKind::Secondary.draw(ui, format!("Not billed##concept-hold-released-{}", r.id)) {
+            if tips::told(ui, crate::theme::ButtonKind::Secondary.draw(ui, format!("Not billed##concept-hold-released-{}", r.id)), "Gives this call's price back to the budget: the provider did not bill it") {
                 actions.push(Action::Concept(ConceptAction::Settle { dispatch: r.id.clone(), outcome: Outcome::Released }));
             }
         }

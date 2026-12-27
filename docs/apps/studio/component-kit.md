@@ -201,6 +201,24 @@ A tag reference's tooltip adds a picture and the full path. A list row cut
 short shows its whole name. `tips::last` gives one to an item the kit did not
 draw.
 
+The words say what the thing does and its unit or range, and never repeat its
+name. They are one line of at most 90 characters with no full stop at the end.
+
+A control of the old panels (`ui::controls`, `theme`, Dear ImGui's own) takes
+its tooltip from the kit too:
+
+| Call | Gives |
+|---|---|
+| `tips::told(ui, control, does)` | The control and its tooltip in one expression |
+| `tips::told_key(ui, control, does, key)` | The same, with the keys that do it |
+| `tips::says(ui, does)`, after the control | The same, as a line of its own |
+| `controls::segmented_tips` | A tooltip for each option of a segmented control |
+
+The words on the control are the tooltip's name. A control that shows only an
+icon or a value starts `does` with a name and a colon: `Search: shows only the
+maps with these letters`. A value bar adds its range, and a control that is off
+adds why.
+
 ## The parts
 
 | Part | Click | Drag | Keys |
@@ -737,6 +755,10 @@ come and go (wheels, a windscreen) have a tick each. The preview's tabs depend o
 
 - A test counts raw drawing calls outside the kit in each file. The count is
   checked in and may only fall.
+- A test counts the controls of the old panels in each file that give no
+  tooltip (`ui/kit/told.rs`, against `untold_counts.txt`). A file that is not
+  listed may have none, so a new control needs one. A control whose tooltip is
+  given elsewhere says where in a comment on its line, `// tip: the caller's`.
 - A test walks the Kit page by keyboard and fails on a part that can't be
   reached.
 - The Kit page's picture is taken for every state after each change to a part.

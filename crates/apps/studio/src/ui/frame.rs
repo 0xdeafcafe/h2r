@@ -13,6 +13,7 @@ use crate::app::graph::Address;
 use crate::app::shell::{Body, LinkPage, Page};
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
+use crate::ui::kit::tips;
 use crate::viewport::Gpu;
 
 pub(crate) mod docking;
@@ -107,6 +108,7 @@ fn tags_empty(ui: &Ui, app: &App, state: &crate::app::tags_side::TagsEmpty) -> O
             if ui.selectable_config(format!("{text}###tags-recent-{}", id.0)).size([w, 0.0]).build() {
                 picked = Some(id);
             }
+            tips::says(ui, format!("{text}: opens this tag, which you had open before"));
         }
         return picked.map(EmptyBench::OpenTag);
     }
@@ -260,6 +262,38 @@ fn views_width(ui: &Ui, labels: &[&str]) -> f32 {
     labels.iter().map(|label| ui.calc_text_size(label)[0] + padding).sum::<f32>() + 2.0 * labels.len() as f32
 }
 
+/// What a view of the thing in front shows, by its word: a tag's tabs and
+/// the inspector's views.
+pub(super) fn view_does(label: &str) -> &'static str {
+    match label {
+        "Tag data" => "Every field of the tag, to read and change",
+        "Bytes" => "The tag as the raw bytes of its file",
+        "Live" => "What the running game holds for it now",
+        "Changes" => "What is changed and not saved, with each value before and after",
+        "Place" => "Where it stands in the level, and its values there",
+        "Face" => "The surface picked in the running game",
+        "VR" => "The headset's session with the running game",
+        "Session" => "The running game: its level, its time and its players",
+        "Render" => "The steps the game draws its picture in, each on or off",
+        "Objects" => "Every object in the running game, and how much room is left for more",
+        "Timeline" => "The cutscene, with what happens at each moment",
+        "Wave" => "The sound's shape, to hear and cut it",
+        "Music" => "The looping sound's tracks and when each plays",
+        "Lines" => "Who says what, and the sound of each line",
+        "Picture" => "The picture itself, and each smaller size of it",
+        "Model" => "The model, to turn round and look at from any side",
+        "Shader" => "The surface, on a ball or on the thing that wears it",
+        "Animation" => "The model as it moves, clip by clip",
+        "Scenario" => "The level: what is in it and where",
+        "Weapon" | "Vehicle" | "Biped" => "The thing itself, on its model",
+        "Effect" => "What the effect throws out, and when",
+        "Sky" => "The sky as the level sees it",
+        "HUD" | "Screen" => "The screen as the player sees it",
+        "Strings" => "Each line of text, in every language",
+        _ => "Its own page, where it is seen and changed",
+    }
+}
+
 fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usize> {
     if labels.len() < 2 {
         return None;
@@ -267,12 +301,15 @@ fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usiz
     let padding = ui.clone_style().frame_padding()[0] * 2.0;
     let width: f32 = labels.iter().map(|label| ui.calc_text_size(label)[0] + padding).sum();
     if width <= ui.content_region_avail()[0] {
-        return controls::segmented(ui, labels, id, on);
+        let does: Vec<&str> = labels.iter().map(|l| view_does(l)).collect();
+        return controls::segmented_tips(ui, labels, &does, id, on);
     }
     let current = controls::fit_text(ui, labels[on], (ui.content_region_avail()[0] - 34.0).max(0.0));
     let _picker = controls::menu(ui, &current, id, "Inspector view")?;
     labels.iter().enumerate().find_map(|(i, label)| {
-        ui.selectable_config(label).selected(i == on).build().then_some(i)
+        let clicked = ui.selectable_config(label).selected(i == on).build();
+        tips::says(ui, format!("{label}: {}", view_does(label)));
+        clicked.then_some(i)
     })
 }
 
@@ -381,7 +418,7 @@ pub(super) fn chip(ui: &Ui, app: &mut App, a: &Address, id: &str) -> bool {
     let clicked = theme::chip(ui, theme::type_glyph::address(a), &frame::short_name(a), id);
     if ui.is_item_hovered() {
         app.frame.hovered = Some(a.clone());
-        ui.set_item_tooltip(format!("Opens in {}: Enter or a click; Space peeks", t.destination));
+        tips::says(ui, format!("Opens in {}: Enter or a click; Space peeks", t.destination));
     }
     clicked
 }
@@ -656,7 +693,7 @@ impl Studio {
                         controls::readout(ui, &text, Some(theme::TEXT));
                     }
                     if text != name {
-                        ui.set_item_tooltip(&name);
+                        tips::says(ui, &name);
                     }
                     let place = place_facts(&s("reach_text"), &s("origin")).join(" \u{b7} ");
                     if bring.is_some() {
@@ -748,7 +785,7 @@ impl Studio {
             let shown = controls::fit_text(ui, name, (width - glyph_w - views - gap).max(0.0));
             controls::readout(ui, &shown, Some(theme::TEXT));
             if shown != name {
-                ui.set_item_tooltip(name);
+                tips::says(ui, name);
             }
         }
         if labels.len() < 2 {
@@ -918,7 +955,7 @@ impl Studio {
                 let window = pinned(ui.window("Cinematics###bench-cine"), r, WindowFlags::empty());
                 window.build(|| {
                     theme::empty_card(ui, &self.fonts, "Cutscenes open on the Cinematics page", || {
-                        if controls::action(ui, "Open Cinematics", "bench-cine-open") {
+                        if tips::told(ui, controls::action(ui, "Open Cinematics", "bench-cine-open"), "Leaves this page for the one with the level's cutscenes") {
                             if let Some((_, name)) = rest.split_once('/') {
                                 actions.push(Action::Cinematic(crate::app::cinematics::CinematicAction::Select(
                                     name.to_owned(),
@@ -1022,7 +1059,7 @@ fn scope_caption(ui: &Ui, text: &str, warn: bool, room: f32) {
     let fitted = controls::fit_text(ui, text, room.max(0.0));
     controls::readout(ui, &fitted, None);
     if fitted != text {
-        ui.set_item_tooltip(text);
+        tips::says(ui, text);
     }
 }
 

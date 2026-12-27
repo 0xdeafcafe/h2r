@@ -6,6 +6,7 @@ use dear_imgui_rs::{MouseButton, Ui, WindowFlags};
 use crate::app::App;
 use crate::app::frame;
 use crate::app::level_catalog::{Entry, OpenWith, What};
+use crate::ui::kit::tips;
 use super::controls;
 use super::map_list::MapListUi;
 use crate::viewport::Gpu;
@@ -185,17 +186,13 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     let open_w = controls::button_width(ui, "Open");
     ui.set_next_item_width((ui.content_region_avail()[0] - open_w - ui.clone_style().item_spacing()[0]).max(64.0));
     let before = state.source.clone();
-    let enter = ui
-        .input_text("##here-source-path", &mut state.source)
-        .hint("Path to a disc image, map or maps folder")
-        .enter_returns_true(true)
-        .build();
+    let enter = tips::told(ui, ui.input_text("##here-source-path", &mut state.source).hint("Path to a disc image, map or maps folder").enter_returns_true(true).build(), "Path: a disc image, a map or a folder of maps on this Mac. Enter opens it");
     if state.source != before {
         state.source_error = None;
     }
     ui.same_line();
     let path = state.source.trim();
-    if (controls::action_off(ui, "Open", "here-source-open", path.is_empty().then_some("Enter a path")) || enter)
+    if (tips::told(ui, controls::action_off(ui, "Open", "here-source-open", path.is_empty().then_some("Enter a path")), "Opens the disc image, map or folder at this path") || enter)
         && !path.is_empty()
     {
         let path = std::path::PathBuf::from(path);
@@ -212,7 +209,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
     if ui.is_window_appearing() {
         ui.set_keyboard_focus_here();
     }
-    if controls::picker(ui, "Choose disc or map", "here-source-choose")
+    if tips::told(ui, controls::picker(ui, "Choose disc or map", "here-source-choose"), "Picks a disc image or a map file on this Mac and opens it")
         && let Some(p) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Open a disc image or map")
             .add_filter("Disc image or map", &["iso", "xiso", "map"])
@@ -221,7 +218,7 @@ fn source_setup(ui: &Ui, app: &App, state: &mut LevelPicker) -> Option<Pick> {
         pick = Some(Pick::Source(p));
     }
     ui.same_line();
-    if controls::picker(ui, "Choose maps folder", "here-source-folder")
+    if tips::told(ui, controls::picker(ui, "Choose maps folder", "here-source-folder"), "Picks a folder on this Mac and lists the maps in it")
         && let Some(p) = crate::ui::file_dialog::FileDialog::new().set_title("Open a folder of maps").pick_folder()
     {
         pick = Some(Pick::Source(p));
@@ -296,7 +293,7 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
     if catalog.tabs.len() > 1 {
         ui.same_line();
         let labels: Vec<&str> = catalog.tabs.iter().map(|t| t.label.as_str()).collect();
-        if let Some(i) = controls::segmented(ui, &labels, "here-tabs", at) {
+        if let Some(i) = controls::segmented_tips(ui, &labels, &["Lists the levels from this game or folder only"], "here-tabs", at) {
             state.tab = Some(catalog.tabs[i].key.clone());
         }
     }
@@ -306,14 +303,14 @@ fn picker_body(ui: &Ui, app: &App, state: &mut LevelPicker, pictures: &mut MapLi
         if controls::ghost(ui, stage, "vr-scene-stage") {
             pick = Some(Pick::Content);
         }
-        ui.set_item_tooltip(if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" });
+        tips::says(ui, if chosen.is_none() { "In use: a flat stage with nothing but the content" } else { "A flat stage with nothing but the content" });
     } else if here.is_some() || h1.is_some() {
         let close = "Close level";
         ui.same_line_with_pos(full - controls::button_width(ui, close) + ui.clone_style().item_spacing()[0] + ui.clone_style().window_padding()[0]);
         if controls::ghost(ui, close, "here-repository") {
             pick = Some(Pick::Content);
         }
-        ui.set_item_tooltip("Close the level and work on tags and packages in Content");
+        tips::says(ui, "Close the level and work on tags and packages in Content");
     }
     let Some(tab) = catalog.tabs.get(at) else {
         ui.dummy([0.0, 8.0]);
@@ -432,7 +429,7 @@ fn card(ui: &Ui, game: &str, e: &Entry<'_>, current: bool, scene: bool, pictures
     };
     let clicked = theme::map_card(ui, &format!("{}###{}", e.title, e.id), &look);
     if let Some(tip) = e.tooltip() {
-        ui.set_item_tooltip(controls::tooltip(&tip));
+        tips::says(ui, controls::tooltip(&tip));
     }
     if clicked { entry_pick(e, scene) } else { None }
 }

@@ -15,6 +15,7 @@ use starter_map::{Kind, Template};
 use super::{controls, states};
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
+use crate::ui::kit::tips;
 
 pub(super) const POPUP: &str = "New scenario###new-map";
 
@@ -107,12 +108,13 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
 
     theme::section(ui, "Name (required)");
     ui.set_next_item_width(width);
-    ui.input_text("##new-map-name", &mut form.title).hint("Hill").build();
+    tips::told(ui, ui.input_text("##new-map-name", &mut form.title).hint("Hill").build(), "Name: what the map is called in the game's menus");
 
     theme::section(ui, "Kind");
     let labels: Vec<&str> = KINDS.iter().map(|k| k.1).collect();
+    let does: Vec<&str> = KINDS.iter().map(|k| k.2).collect();
     let mut at = KINDS.iter().position(|k| k.0 == form.kind).unwrap_or(0);
-    if let Some(i) = controls::segmented(ui, &labels, "new-map-kind", at) {
+    if let Some(i) = controls::segmented_tips(ui, &labels, &does, "new-map-kind", at) {
         at = i;
         form.kind = KINDS[i].0;
     }
@@ -150,7 +152,7 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
                             &template.title,
                             form.template == *name,
                         );
-                        ui.set_item_tooltip(controls::tooltip(short(&template.description)));
+                        tips::says(ui, controls::tooltip(short(&template.description)));
                         if clicked {
                             form.template = *name;
                         }
@@ -190,9 +192,9 @@ pub(super) fn modal(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     // Cancel, then Build map: the primary on the right. The build cannot
     // stop once it runs, so Cancel is off until it ends.
     let building = running.is_some().then_some("The map is building");
-    let cancel = (controls::action_off(ui, "Cancel", "new-map-cancel", building) || ui.is_key_pressed(Key::Escape)) && running.is_none();
+    let cancel = (tips::told(ui, controls::action_off(ui, "Cancel", "new-map-cancel", building), "Closes this without making a map") || ui.is_key_pressed(Key::Escape)) && running.is_none();
     ui.same_line();
-    let build = controls::primary_action_off(ui, "Build map", "new-map-build", building.or(reason.as_deref()));
+    let build = tips::told(ui, controls::primary_action_off(ui, "Build map", "new-map-build", building.or(reason.as_deref())), "Makes the map in a package of yours and opens it");
     if build {
         actions.push(Action::NewMap { title: form.title.clone(), kind: form.kind, template: form.template });
         form.built = true;

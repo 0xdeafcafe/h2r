@@ -19,6 +19,7 @@ use reference_kit::encyclopedia::{Article, Linked};
 use crate::app::App;
 use crate::app::reference::state_name;
 use crate::theme::{self, Fonts};
+use crate::ui::kit::tips;
 use crate::ui::states;
 
 /// How old a page's read may be before the page reads again.
@@ -138,7 +139,7 @@ fn draw_words(ui: &Ui, fonts: &Fonts, words: &[Word], click: &mut Option<String>
             let Some(slug) = &w.link else { continue };
             if ui.is_item_hovered() {
                 ui.set_mouse_cursor(Some(MouseCursor::Hand));
-                ui.set_item_tooltip(if w.broken { format!("No article {slug}") } else { format!("Open {slug}") });
+                tips::says(ui, if w.broken { format!("No article {slug}") } else { format!("Open {slug}") });
             }
             if ui.is_item_clicked() && !w.broken {
                 *click = Some(slug.clone());
@@ -391,7 +392,7 @@ fn sources(ui: &Ui, a: &Article) {
         let by = [s.author.as_str(), s.date.as_str()].iter().filter(|x| !x.is_empty()).copied().collect::<Vec<_>>().join(", ");
         theme::kv(ui, &s.title, &by);
         if ui.is_item_hovered() && !s.url.is_empty() {
-            ui.set_item_tooltip(theme::fit(ui, &s.url, 520.0));
+            tips::says(ui, theme::fit(ui, &s.url, 520.0));
         }
     }
 }

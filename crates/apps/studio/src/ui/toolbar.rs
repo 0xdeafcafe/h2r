@@ -12,6 +12,7 @@ use crate::app::{Action, App};
 use crate::camera::{MAX_SPEED, MIN_SPEED};
 use crate::play::{Play, presence::CameraMode};
 use crate::theme::{self, icon};
+use crate::ui::kit::tips;
 use crate::viewport::tools::PLACEABLE;
 use crate::viewport::{ANGLE_STEPS, GRID_STEPS, GizmoOp, ViewportView};
 
@@ -749,7 +750,7 @@ fn draw_tool_base(
     match tool {
         Tool::Forge => {
             let on = app.forge_mode_on();
-            if controls::named_tool(ui, "Forge", "forge-mode", on) {
+            if tips::told(ui, controls::named_tool(ui, "Forge", "forge-mode", on), "Shows the pieces of a Forge map and lets you place, move and change them") {
                 if let Err(e) = app.forge_mode_set(!on) {
                     app.error(format!("Forge mode: {e}"));
                 }
@@ -946,14 +947,14 @@ fn snap_body(ui: &Ui, app: &mut App, viewport: &mut ViewportView, actions: &mut 
         snap.grid = !snap.grid;
     }
     step_row(ui, width);
-    if step(ui, hint, "Grid step", "", &mut snap.grid_step, &GRID_STEPS) {
+    if step(ui, hint, "Grid step", "how far a move jumps, in world units", "", &mut snap.grid_step, &GRID_STEPS) {
         snap.grid = true;
     }
     if controls::rich_row(ui, &angle, width) {
         snap.angle = !snap.angle;
     }
     step_row(ui, width);
-    if step(ui, hint, "Angle step", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS) {
+    if step(ui, hint, "Angle step", "how far a turn jumps, in degrees", "\u{b0}", &mut snap.angle_step, &ANGLE_STEPS) {
         snap.angle = true;
     }
     // The ground: one action and two switches, each with its key.
@@ -1123,7 +1124,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     {
         actions.push(Action::SetFlySpeed(speed));
     }
-    ui.set_item_tooltip("How fast the free camera flies, in world units a second");
+    tips::says(ui, "How fast the free camera flies, in world units a second");
     theme::menu_group(ui, "Field of view", width);
     let mut fov = app.camera_fov();
     ui.set_next_item_width(width);
@@ -1135,7 +1136,7 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
     {
         actions.push(Action::SetCameraFov(fov));
     }
-    ui.set_item_tooltip("Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
+    tips::says(ui, "Camera lens across a 4:3 view, as the game measures it; 70 is the game's own");
     if in_play(app) {
         use crate::play::camera::Mode;
         theme::menu_group(ui, "Play", width);
@@ -1143,23 +1144,30 @@ fn camera_body(ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
         let options: Vec<&str> = Mode::PLAY.iter().map(|m| m.label()).collect();
         let at = Mode::PLAY.iter().position(|m| *m == mode).unwrap_or(1);
         let off = theme::off_if(ui, app.pairing.input.captured(), "The game has the mouse and keys: release them first");
-        if let Some(i) = controls::segmented(ui, &options, "camera-play", at) {
+        if let Some(i) = controls::segmented_tips(ui, &options, &Mode::PLAY.map(Mode::does), "camera-play", at) {
             app.pairing.view.choose(Mode::PLAY[i], None);
         }
         drop(off);
-        ui.set_item_tooltip("Spartan: his own view; Free cam: fly the editor camera while it runs");
     } else if following_offered(app) {
         theme::menu_group(ui, "Follow", width);
         let mode = app.pairing.camera.mode;
         let at = CameraMode::ALL.iter().position(|m| *m == mode).unwrap_or(0);
         let options: Vec<&str> = labels.iter().map(String::as_str).collect();
-        if let Some(i) = controls::segmented(ui, &options, "camera-mode", at)
+        if let Some(i) = controls::segmented_tips(ui, &options, &CAMERA_DOES, "camera-mode", at)
             && let Err(why) = Play::set_camera_mode(app, CameraMode::ALL[i])
         {
             app.error(why);
         }
     }
 }
+
+/// What each of `CameraMode::ALL` does with the view.
+const CAMERA_DOES: [&str; 4] = [
+    "Moves only with your mouse and keys",
+    "Keeps the player in the middle, and turns with your mouse",
+    "Looks out of the player's head",
+    "Moves exactly as the running game's own camera does",
+];
 
 /// A camera mode's glyph on its segment.
 fn camera_glyph(mode: CameraMode) -> &'static str {
@@ -1192,7 +1200,7 @@ fn tool_button(
     active: bool,
     opens: bool,
 ) -> bool {
-    let clicked = controls::tool(ui, glyph, id, active, opens);
+    let clicked = controls::tool(ui, glyph, id, active, opens); // tip: describe gives it
     describe(ui, hint, tip);
     clicked
 }
@@ -1201,11 +1209,12 @@ fn step(
     ui: &Ui,
     hint: &mut Option<String>,
     name: &str,
+    does: &str,
     suffix: &str,
     value: &mut f32,
     steps: &[f32],
 ) -> bool {
-    let combo = theme::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0);
+    let combo = theme::combo(ui, &format!("##{name}"), &format!("{value}{suffix}"), 72.0); // tip: describe gives it
     let mut changed = false;
     if let Some(_combo) = combo {
         for &s in steps {
@@ -1217,9 +1226,10 @@ fn step(
                 *value = s;
                 changed = true;
             }
+            tips::says(ui, format!("{s}{suffix}: {does}"));
         }
     }
-    describe(ui, hint, name);
+    describe(ui, hint, &format!("{name}: {does}"));
     changed
 }
 
@@ -1227,7 +1237,7 @@ fn describe(ui: &Ui, hint: &mut Option<String>, text: &str) {
     if ui.is_item_hovered() {
         *hint = Some(text.to_owned());
     }
-    ui.set_item_tooltip(text);
+    tips::says(ui, text);
 }
 
 #[cfg(test)]
