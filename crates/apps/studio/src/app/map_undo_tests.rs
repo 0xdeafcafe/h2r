@@ -273,3 +273,70 @@ fn a_models_page_steps_its_meshes_and_its_tags_in_the_order_made() {
     app.dispatch(Action::Redo);
     assert_eq!((radius(&app), app.edit_owner(false)), (grown, None));
 }
+
+/// Images that were added with an edit of a tag go back and again with it,
+/// from the bitmap too, and one that was painted since keeps it.
+#[test]
+fn images_that_were_added_with_a_tags_step_go_with_it() {
+    use super::super::textures::BitmapAction;
+    use bitmap_edit::{BitmapOp, LayerId};
+    use scenario_edit::fixture;
+
+    let t = Temp::new("map-undo-images");
+    let path = t.0.join("textured.map");
+    std::fs::write(&path, fixture::fixture_with_textured_bsp_last()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.edits_to_target();
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(path));
+    app.sync_tags();
+    let floor = fixture::id(7);
+    let made = app.copy_images(&[(floor, 0), (floor, 0)]).unwrap();
+    assert_eq!(made, [1, 2]);
+    let edit = set_field(&app.tags, floor, "bump_height", &json!(3.0)).unwrap();
+    app.dispatch(Action::Tag(edit));
+    app.carry_with(app.tags.newest_step().unwrap(), 2);
+
+    let state = |app: &App| {
+        let open = &app.textures.open[&floor];
+        (open.images.len(), read_tag(&app.tags, floor).unwrap()["fields"]["bump_height"].clone())
+    };
+    let was = json!(0.0);
+    assert_eq!(state(&app), (3, json!(3.0)));
+    let pixels = |app: &App, image| app.textures.open[&floor].bitmap.layer(LayerId::new(image, 0, 0)).unwrap().canvas.to_rgba();
+    assert_eq!(pixels(&app, 2), pixels(&app, 0), "it is as it is painted");
+    app.dispatch(Action::UndoIn(ToolKind::Tags));
+    assert_eq!(state(&app), (1, was.clone()), "one step");
+    app.dispatch(Action::RedoIn(ToolKind::Tags));
+    assert_eq!(state(&app), (3, json!(3.0)));
+    assert!(app.textures_undo_in(floor, true));
+    assert_eq!(state(&app), (1, was), "from the bitmap it is the same step");
+    assert!(app.textures_undo_in(floor, false));
+    assert_eq!(state(&app), (3, json!(3.0)));
+
+    let fill = BitmapOp::Fill { layer: LayerId::new(1, 0, 0), at: None, rect: None, color: [5; 4], tolerance: 0.0, channels: Default::default() };
+    app.dispatch(Action::Bitmap(BitmapAction::Apply { tag: floor, op: fill }));
+    assert!(app.map_tags_step(app.tags.newest_step().unwrap(), true));
+    assert_eq!(state(&app), (3, json!(3.0)), "it was painted since");
+    assert!(app.textures_undo_in(floor, true) && app.textures_undo_in(floor, true));
+    assert_eq!(state(&app).0, 1);
+}
+
+#[test]
+fn one_image_that_cannot_be_copied_copies_none() {
+    use scenario_edit::fixture;
+
+    let t = Temp::new("map-undo-no-images");
+    let path = t.0.join("textured.map");
+    std::fs::write(&path, fixture::fixture_with_textured_bsp_last()).unwrap();
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.session.build_scenes = false;
+    app.dispatch(Action::OpenSource(path));
+    app.sync_tags();
+    let floor = fixture::id(7);
+    assert!(app.copy_images(&[(floor, 0), (floor, 9)]).is_err());
+    assert_eq!(app.textures.open[&floor].images.len(), 1);
+    assert!(!app.textures.can_undo() && !app.textures.is_edited());
+}

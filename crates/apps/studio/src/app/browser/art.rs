@@ -98,8 +98,12 @@ impl App {
         false
     }
 
-    pub(crate) fn painted_raw_files(&mut self) -> Result<assets::ResourceFiles, String> {
-        self.shown_raw_files()
+    pub(super) fn grown_now(&self) -> u64 {
+        0
+    }
+
+    pub(crate) fn painted_shown_map(&mut self) -> Result<ShownMap, String> {
+        self.shown_map()
     }
 
     /// No picture goes with a step of the meshes here.

@@ -730,8 +730,16 @@ impl App {
         let mut undone = 0;
         let mut stopped = None;
         while self.tags.step_serial(tag).is_some_and(|s| ours.contains(&s)) {
+            let serial = self.tags.step_serial(tag).unwrap_or(0);
+            if let Some(why) = self.carried_refusal(serial, true) {
+                stopped = Some(why);
+                break;
+            }
             match self.tags.undo_tag(tag) {
-                Ok(Some(_)) => undone += 1,
+                Ok(Some(_)) => {
+                    self.carried_follow(serial, true);
+                    undone += 1;
+                }
                 Ok(None) => break,
                 Err(why) => {
                     stopped = Some(why);

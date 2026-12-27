@@ -51,6 +51,21 @@ impl ViewState {
         let is = |b| bench == b;
         (self.shape, self.wrap, self.bumps, self.show_damage) = (is(Bench::Shape), is(Bench::Wrap), is(Bench::Bumps), is(Bench::Damage));
     }
+
+    /// Goes to the model a weapon has in the player's `hands`, or to the
+    /// one everybody else sees.
+    pub fn show_hands(&mut self, hands: bool) {
+        if std::mem::replace(&mut self.hands, hands) != hands {
+            // What was looked at is a part of the other.
+            (self.orbit.on, self.far) = (None, None);
+        }
+    }
+
+    /// Whether a weapon shows the model it has in the player's hands: Wrap
+    /// alone is about either.
+    pub fn in_hands(&self) -> bool {
+        self.hands && self.bench() == Bench::Wrap
+    }
 }
 
 /// How the way a picture lies is looked at. It is of no one model, and the
@@ -93,6 +108,19 @@ mod tests {
         }
         assert_eq!(Bench::parse("paint"), None);
         assert_eq!(Bench::of(true), [Bench::Looks, Bench::Shape, Bench::Wrap]);
+    }
+
+    #[test]
+    fn what_is_in_the_hands_shows_on_wrap_alone() {
+        let mut state = ViewState { hands: true, ..ViewState::default() };
+        let on: Vec<Bench> = Bench::ALL
+            .into_iter()
+            .filter(|bench| {
+                state.set_bench(*bench);
+                state.in_hands()
+            })
+            .collect();
+        assert_eq!(on, [Bench::Wrap]);
     }
 
     #[test]

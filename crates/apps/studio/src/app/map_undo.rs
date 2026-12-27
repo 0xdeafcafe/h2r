@@ -180,6 +180,13 @@ impl App {
         if undo { self.map_top() } else { self.map_redo() }
     }
 
+    /// Step `serial` of the tags back (`undo`) or again, with the images that
+    /// were added with it.
+    #[cfg(feature = "native")]
+    pub(super) fn map_tags_step(&mut self, serial: u64, undo: bool) -> bool {
+        self.map_step_of(Stack::Tags, serial, undo)
+    }
+
     fn map_step_of(&mut self, stack: Stack, serial: u64, undo: bool) -> bool {
         match stack {
             Stack::Placements => {
@@ -234,10 +241,17 @@ impl App {
                 true
             }
             Stack::Tags => {
+                #[cfg(feature = "native")]
+                if let Some(why) = self.carried_refusal(serial, undo) {
+                    self.error(why);
+                    return true;
+                }
                 let step = if undo { self.tags.undo_step(serial) } else { self.tags.redo_step(serial) };
                 self.push_tag_patches();
                 match step {
                     Ok(label) => {
+                        #[cfg(feature = "native")]
+                        self.carried_follow(serial, undo);
                         self.info(format!("{} {label}", if undo { "undid" } else { "redid" }));
                         true
                     }

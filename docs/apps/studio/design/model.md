@@ -217,6 +217,14 @@ picked or under the pointer in one of the three views is lit in all of them.
   their names are in its tip (`app/model_view/wearers.rs`). **Pack**'s tip says
   it too. They show what is painted for this one. It is not said with
   **Stays**, which paints nothing.
+- **Give it its own picture**, under that, adds a copy of each picture others
+  wear to its bitmap, as it is painted, and the material shows the copy
+  (`app/model_view/wrap_own.rs`). What is painted then shows on nothing else.
+  It is one step of Undo, from the model, the material and the bitmap alike. A
+  save writes the bitmap whole
+  ([modeling.md](../../../tools/mesh-edit/modeling.md), "Adding images"). It
+  is off, with why, when the material itself is on another model or on the
+  level.
 - What other faces show is never painted over, those of versions that are not
   shown among them, and what was painted at the old place is left there. The
   status bar says how much was in the way. A picture that repeats over the
@@ -227,12 +235,32 @@ picked or under the pointer in one of the three views is lit in all of them.
 - The model and the flat picture show what is painted on the level's
   pictures, saved or not (`app/model_view/worn.rs`). Bumps kept as numbers
   are shown as the directions they stand for.
+- The model is drawn from the level as it will be once it is saved
+  (`App::painted_shown_map`): with what is edited in its materials and
+  bitmaps, and with images a bitmap gained, laid where a save lays them. It is
+  read again when one of those changes (`App::edits_now`), not with each
+  stroke.
 - The copies of a part that are drawn from further away go along, in the same
   step (`app/model_view/wrap_far.rs`). A face of one goes with the piece its
   middle lies on, and where several lie there with the nearest on the model.
   A copy another version of the part shows too, and one in a file every level
   shares, stay as they are, and the pane says so. So it does of faces that lie
   where the near copy has none, when other paint has come there.
+- A weapon can have two models, one in the player's hands and one everybody
+  else sees. **In your hands** and **Held**, in **Its two models** at the top
+  of the pane, go from one to the other. The other benches are about the held
+  one, which has the looks. The one in your hands stands at rest
+  (`ViewState::in_hands` in `app/model_view/bench.rs`).
+- A piece moved on one of the two is not moved on the other, though both can
+  wear one picture. **Match the held one**, or **Match the one in your
+  hands**, lays the other as this one is, in one step, with its copies for
+  further away (`app/model_view/wrap_held.rs`). Its faces go where those went
+  that they lay on, found as for those copies. The pictures stay: what was
+  moved took its paint along already.
+- What is matched is what was moved since the level was opened. Where it lay
+  before that is not known. The button is off, with why, when nothing was
+  moved or the two wear different pictures, and a pinned point on the other
+  refuses it.
 - A shape in a file every level shares can be looked at. The pane says why
   before anything is dragged, and the same with no level open to edit.
 
@@ -264,7 +292,8 @@ of the pieces `app/model_view/laid/pieces.rs`, what a move is to their corners
 and where there is room `app/model_view/laid/held.rs`, cuts and joins
 `app/model_view/laid/points/seams.rs`, how faces lie as they are seen
 `app/model_view/laid/points/project.rs`, the change of the
-meshes `app/model_view/wrap_edit.rs`, the bench
+meshes `app/model_view/wrap_edit.rs`, the two models of a weapon
+`app/model_view/wrap_held.rs`, the bench
 `crates/apps/studio/src/ui/screens/model/lay.rs`.
 
 ## Shape

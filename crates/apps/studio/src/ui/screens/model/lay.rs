@@ -312,6 +312,10 @@ impl Shows {
     }
 }
 
+/// Who else wears the pictures of a material, and why it can't be given its
+/// own.
+type Also = (Wearers, Option<String>);
+
 /// The places what is lit has, in the order they are drawn: what else lies
 /// where it does, what is picked, and what the pointer is on.
 const SHARED: usize = 0;
@@ -371,9 +375,9 @@ pub(super) struct Lay {
     paint: Paint,
     /// Which material names which picture, of the map that is shown.
     graph: Option<(MapKey, Got<Graph>)>,
-    /// Who else wears the pictures of a material, with the tags as they
-    /// were.
-    also: Option<((TagId, u16, u64), Wearers)>,
+    /// Who else wears the pictures of a material, and why it can't be given
+    /// its own, with the tags as they were.
+    also: Option<((TagId, u16, u64), Also)>,
     /// The piece that is picked, or all that is, to take hold of, and
     /// whether there is room for it somewhere else.
     held: Option<Held>,
@@ -650,9 +654,9 @@ impl Lay {
         (done || ui.is_mouse_released(MouseButton::Left), back)
     }
 
-    /// Who else wears the pictures of the material that shows, once that is
-    /// read.
-    fn others(&mut self, app: &mut App) -> Option<Result<&Wearers, &str>> {
+    /// Who else wears the pictures of the material that shows, and why it
+    /// can't be given its own, once that is read.
+    fn others(&mut self, app: &mut App) -> Option<Result<&Also, &str>> {
         let map = app.art_map();
         if self.graph.as_ref().is_none_or(|(of, _)| *of != map) {
             self.also = None;
@@ -666,9 +670,26 @@ impl Lay {
         let made = read.made.iter().find(|m| Some(m.material) == self.material)?;
         let key = (read.piece.mode, made.material, read.tags);
         if self.also.as_ref().is_none_or(|(of, _)| *of != key) {
-            self.also = Some((key, app.also_worn(graph, key.0, made)));
+            self.also = Some((key, (app.also_worn(graph, key.0, made), app.own_pictures_off(graph, key.0, made))));
         }
         self.also.as_ref().map(|(_, also)| Ok(also))
+    }
+
+    /// Gives the material that shows pictures of its own.
+    fn own_picture(&mut self, cx: &mut Cx<'_, '_>) {
+        let Some((_, Ok(graph))) = &self.graph else { return };
+        let Some(read) = &self.read else { return };
+        let Some(made) = read.made.iter().find(|m| Some(m.material) == self.material) else { return };
+        match cx.app.own_pictures(graph, read.piece.mode, made) {
+            Ok(many) => {
+                self.why = None;
+                cx.app.info(format!("It has {} of its own now. What is painted on one shows on nothing else", plural(many, "picture", "pictures")));
+            }
+            Err(why) => {
+                cx.app.info(why.clone());
+                self.why = Some(why);
+            }
+        }
     }
 
     /// What the line at the foot of the window says.
@@ -908,11 +929,19 @@ impl Lay {
                 (self.picked, self.lit, self.next, self.shows) = (None, None, None, None);
                 self.again = self.kept.is_some();
             }
+            // Of a weapon's two models the other's faces go by other names,
+            // and its materials by other numbers.
+            let shader = self.read.as_ref().filter(|r| r.piece.mode != piece.mode).map(|r| r.made.iter().find(|m| Some(m.material) == self.material).map(|m| m.shader.clone()));
             // The same model lies as it did, but its pictures are read anew.
             if let Some(shows) = &mut self.shows {
                 (shows.flat.bitmap, shows.under) = (None, None);
             }
-            self.read = Some(Read { piece: piece.clone(), tags, made: cx.app.model_materials(piece) });
+            let made = cx.app.model_materials(piece);
+            if let Some(shader) = shader {
+                self.material = made.iter().find(|m| Some(&m.shader) == shader.as_ref()).map(|m| m.material);
+                (self.kept, self.again) = (None, false);
+            }
+            self.read = Some(Read { piece: piece.clone(), tags, made });
         }
         if self.part != desk.part {
             self.part.clone_from(&desk.part);

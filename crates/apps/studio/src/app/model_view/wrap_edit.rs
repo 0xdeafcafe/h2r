@@ -25,7 +25,7 @@ use super::wrap_pins;
 use crate::app::App;
 
 /// Why nothing of it can be changed.
-const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
+pub(super) const NO_LEVEL: &str = "Open a level that has it. How its pictures lie is changed in a level that is open to edit";
 const SHARED: &str = "Its shape is in a file every level shares, so it can be looked at and not saved. Make the model your own to change it";
 const NOWHERE: &str = "These faces are not in a part that can be changed";
 pub(crate) const PINNED: &str = "It has pinned points, which stay where they are. Unpin them first";
@@ -98,6 +98,9 @@ pub(crate) struct Wraps {
     /// Where it is cut and pinned, with the meshes, the model as it is drawn
     /// and the parts that was found for.
     cuts: Option<(u64, Arc<Piece>, Vec<MeshTarget>, [Cuts; 2])>,
+    /// Whether two models wear one picture, with the level and the tags as
+    /// they were.
+    pub(super) two: Option<((u64, u64, TagId, TagId), bool)>,
 }
 
 impl Wraps {

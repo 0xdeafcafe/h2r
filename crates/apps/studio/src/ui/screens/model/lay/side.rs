@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use dear_imgui_rs::Ui;
 
 use super::super::parts::{property, thousands, tidy, words_in};
+use super::super::Facts;
 use super::super::side::Side;
 use super::hand::Hold;
 use super::{Lay, ONE_POINT, What, Wrong, repeats, sheet_of};
@@ -34,6 +35,14 @@ const ROWS: usize = 3;
 const PIN: &str = "What is picked stays where it lies: a move goes without it, and Lay flat brings the rest to it. It is known while the level is open";
 const UNPIN: &str = "It can be moved again";
 const PACK: &str = "Puts every piece on the picture beside the others. Those that share a place still do";
+const OWN_PICTURE: &str = "Its material gets a copy of each picture others wear, as it is painted now. Those others keep theirs";
+/// The two models of a weapon, as the switch has them.
+const MODELS: [(&str, &str); 2] = [
+    ("In your hands", "The model of it that you see when you hold it"),
+    ("Held", "The model of it that everybody else sees, and that lies on the ground"),
+];
+const TWO: &str = "A weapon has one model in your hands and one for everybody else, and each lies on its pictures in a way of its own";
+const MATCH: &str = "What was moved here since the level was opened goes to the same place there, with the copies drawn from further away. The pictures are left as they are";
 /// What becomes of the paint, as the switch has it.
 const PAINT: [(&str, &str); 2] = [
     ("Moves with it", "What it shows is painted where it goes, on every picture of the material, so it looks as it did"),
@@ -143,8 +152,9 @@ fn fact(ui: &Ui, id: &str, name: &str, does: &str, words: &str) {
 
 impl Lay {
     /// Draws the pane at the right.
-    pub(in crate::ui::screens::model) fn side(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
+    pub(in crate::ui::screens::model) fn side(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bands: &mut Side) {
         let ui = cx.ui;
+        self.two(cx, f, bands);
         if self.shows.is_none() {
             return words_in(ui, "Nothing it shows has a material. Pick a version of a part that draws something.");
         }
@@ -158,6 +168,37 @@ impl Lay {
         self.worn(cx, bands);
         self.check(ui, bands);
         self.cards(cx, bands);
+    }
+
+    /// Which of the two models of a weapon this is about, and how the other
+    /// lies.
+    fn two(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bands: &mut Side) {
+        let ui = cx.ui;
+        let Some(two) = cx.app.wrap_two(&f.setup.target) else { return };
+        if !bands.band(ui, "lay-two", "Its two models", "", true) {
+            return;
+        }
+        let tip = Tip::new("Shows", TWO);
+        let mut to = None;
+        property(ui, "lay-hands-row", tip, "", None, |_| to = tabs::switch(ui, "lay-hands", &MODELS, usize::from(!two.hands)));
+        let other = if two.hands { "Held" } else { "In your hands" };
+        fact(ui, "lay-other", other, "What the other one wears", if two.same { "The same picture" } else { "Other pictures" });
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+        let words = if two.hands { "Match the held one" } else { "Match the one in your hands" };
+        let matches = Button::new("lay-match", words, MATCH).off(two.off.as_deref()).show(ui);
+        end_at(ui, [x, y + size::BUTTON + space::ICON]);
+        if two.same {
+            words_in(ui, "A piece moved on one is not moved on the other. Until they match, the other shows what is painted at its old place.");
+        }
+        if let Some(n) = to {
+            cx.app.model_view.state.show_hands(n == 0);
+        }
+        if matches {
+            let done = cx.app.wrap_match(f.tag);
+            cx.app.info(done.as_ref().map_or_else(Clone::clone, |said| said.join(". ")));
+            self.why = done.err();
+        }
     }
 
     /// Where what is held lies, and what moves it.
@@ -282,17 +323,25 @@ impl Lay {
         if !bands.band(ui, "lay-after", "After a move", "", true) {
             return;
         }
+        let mut own = false;
         if self.off.is_none() && self.paint != Paint::Stays {
             match self.others(cx.app) {
-                Some(Ok(also)) => {
+                Some(Ok((also, off))) => {
                     if let Some(many) = also.many() {
                         fact(ui, "lay-also", "Also worn by", &also.names(), &many);
                         words_in(ui, "What is painted for this one shows there too. With Stays, its pictures are left as they are.");
+                        let [x, y] = ui.cursor_screen_pos();
+                        ui.set_cursor_screen_pos([x + space::EDGE, y]);
+                        own = Button::new("lay-own-picture", "Give it its own picture", OWN_PICTURE).off(off.as_deref()).show(ui);
+                        end_at(ui, [x, y + size::BUTTON + space::ICON]);
                     }
                 }
                 Some(Err(why)) => words_in(ui, &format!("Who else wears its pictures can't be read: {why}.")),
                 None => words_in(ui, "Finding who else wears its pictures."),
             }
+        }
+        if own {
+            self.own_picture(cx);
         }
         let off = self.off.as_deref();
         let stays = self.paint == Paint::Stays;

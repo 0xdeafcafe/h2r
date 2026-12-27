@@ -204,7 +204,7 @@ pub(super) mod lay {
 
         pub(in super::super) fn tab(&mut self, _: &Ui) {}
 
-        pub(in super::super) fn side(&mut self, cx: &mut Cx<'_, '_>, _: &mut Side) {
+        pub(in super::super) fn side(&mut self, cx: &mut Cx<'_, '_>, _: &Facts, _: &mut Side) {
             let why = "How a picture lies on the model is in the app you install";
             feedback::empty(cx.ui, "model-lay-none", Icon::Picture, "Not in the browser", why, None, cx.room);
         }

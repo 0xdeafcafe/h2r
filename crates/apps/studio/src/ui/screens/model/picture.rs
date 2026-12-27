@@ -374,7 +374,7 @@ impl View {
                 } else if shaping && shape.holds() {
                     self.whole.last().filter(|_| self.lit)
                 } else {
-                    self.whole.model(cx.app, cx.gpu, (f.tag, f.setup.picks()), &d.posed, d.camera, size)
+                    self.whole.model(cx.app, cx.gpu, (f.setup.target.drawn(), f.setup.picks()), &d.posed, d.camera, size)
                 };
                 self.lit = whole.is_some();
                 // The words of a part take the place of what the picture lacks,
@@ -608,8 +608,9 @@ impl View {
     /// The picture of `region`'s version called `name`, once it is made:
     /// one a frame, all of a part from the same place.
     pub(super) fn version(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, region: &str, name: &str) -> Option<TextureId> {
-        if self.small_of != Some(f.tag) {
-            self.small_of = Some(f.tag);
+        let of = f.setup.target.drawn();
+        if self.small_of != Some(of) {
+            self.small_of = Some(of);
             self.forget_small(cx);
         }
         let lit = cx.app.lit();
