@@ -41,6 +41,8 @@ pub enum Context {
     Sound,
     /// The Clip screen: a clip's bones and its timeline.
     Clip,
+    /// The Lips screen: a line, its words and the mouth that says them.
+    Lips,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -57,7 +59,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 16] = [
+    pub const ALL: [Context; 17] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -69,6 +71,7 @@ impl Context {
         Context::Cinematic,
         Context::Sound,
         Context::Clip,
+        Context::Lips,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -87,6 +90,7 @@ impl Context {
             | Context::Cinematic
             | Context::Sound
             | Context::Clip
+            | Context::Lips
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -129,6 +133,7 @@ impl Context {
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
             Context::Clip => "clip",
+            Context::Lips => "lips",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -151,6 +156,7 @@ impl Context {
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
             Context::Clip => "Clip",
+            Context::Lips => "Lips",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -629,6 +635,23 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Left"), X::Clip, "The bone beside it, or the picked keys earlier"),
     panel(key("Right"), X::Clip, "The bone on its other side, or the picked keys later"),
     panel(key("Escape"), X::Clip, "Let go of the keys picked, then the bones"),
+    // The Lips screen (`ui::screens::lips`). The kit's timeline answers
+    // some of these while it has the keyboard, and the page the rest.
+    panel(key("1"), X::Lips, "The sound itself"),
+    panel(key("2"), X::Lips, "The mouth that says it, from its wave"),
+    over(panel(key("Space"), X::Lips, "Play it here, or stop")),
+    panel(key("Home"), X::Lips, "To the start"),
+    panel(key("End"), X::Lips, "To the end"),
+    panel(key(","), X::Lips, "A tick back"),
+    panel(key("."), X::Lips, "A tick on"),
+    panel(key("J"), X::Lips, "The key before"),
+    panel(key("L"), X::Lips, "The key after"),
+    panel(key("K"), X::Lips, "Key how open it is here"),
+    panel(key("I"), X::Lips, "The part that repeats starts here"),
+    panel(key("O"), X::Lips, "The part that repeats ends here"),
+    panel(key("F"), X::Lips, "Show all of it"),
+    panel(key("Delete"), X::Lips, "Take away the keys picked"),
+    panel(key("Escape"), X::Lips, "Let go of the keys, the shape, then the word"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

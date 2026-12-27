@@ -187,7 +187,7 @@ const fn thing(id: &'static str, label: &'static str) -> KindTab {
 /// own (Tag data is its first tab).
 pub fn kind_tab(group: map::FourCC) -> Option<KindTab> {
     Some(match &group.0 {
-        b"snd!" => kind("wave", "Wave"),
+        b"snd!" => KindTab { views: &[("primary", "Wave"), ("mouth", "Lips")], ..kind("wave", "Wave") },
         b"lsnd" => kind("music", "Music"),
         b"udlg" => kind("lines", "Lines"),
         b"bitm" => kind("bitmap", "Bitmap"),

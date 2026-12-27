@@ -580,7 +580,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
-        m::SOUND_MOUTH => {
+        m::SOUND_MOUTH | m::LIPS_VIEW | m::LIPS_DO | m::LIPS_LINES => {
             // The same sound with a mouth curve on permutation 0.
             let map = t.path("mouth.map");
             std::fs::write(&map, super::sound::tests::mouth_map()).unwrap();

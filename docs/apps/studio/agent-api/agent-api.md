@@ -930,7 +930,8 @@ Moved to [agent-api-models.md](agent-api-models.md#tests).
   `app/anim/document.rs`, and `api/anim/view.rs`: `clip.view` and
   `clip.do` over `app/anim/bench.rs`. The Clip screen
   (`ui/screens/clip/`) draws the same poses and edits the same
-  `anim-edit::AnimDoc` tracks.
+  `anim-edit::AnimDoc` tracks. `api/lips.rs`: `lips.*` over
+  `app/lips.rs`, which the Lips screen (`ui/screens/lips/`) works on too.
   `api/playtest.rs`: the playtest checks (`app/playtest_static.rs`) and
   the runner's methods (`app/playtest.rs`). `api/workspace.rs` (with
   `app/workspace.rs`: the tree's root, the plan, the extraction thread,

@@ -28,6 +28,7 @@ pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
 pub mod sound_mouth;
+pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
 pub mod music;
@@ -1222,6 +1223,8 @@ pub struct App {
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
     /// The sounds open on the Sound screen.
     pub(crate) mixes: mixes::Mixes,
+    /// The Lips screen's line and what is in hand on it.
+    pub(crate) lips: lips::Bench,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
@@ -1561,6 +1564,7 @@ impl App {
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
             mixes: mixes::Mixes::default(),
+            lips: lips::Bench::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -2097,6 +2101,12 @@ impl App {
                 }
                 if !browsed || self.tool_dirty(ToolKind::Scenario) {
                     self.save_map();
+                }
+                // The words of its lines are no part of the map.
+                match self.lips_keep() {
+                    Ok(0) => {}
+                    Ok(n) => self.info(format!("saved the words of {}", frame::plural(n, "line", "lines"))),
+                    Err(why) => self.error(format!("the words of the lines were not saved: {why}")),
                 }
             }
             Action::SaveMapAs(path) => {

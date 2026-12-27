@@ -1032,7 +1032,7 @@ impl Studio {
             (Address::Tag { key, .. }, "primary") if t == NodeType::SOUND => {
                 next(r);
                 match &key.group.0 {
-                    b"snd!" => super::sound::window(ui, app, gpu, &mut self.sound, key),
+                    b"snd!" => super::sound::window(ui, app, &mut self.sound, key),
                     b"lsnd" => super::music::window(ui, app, &mut self.music, key),
                     // A dialogue tag is a list of its lines' sounds.
                     _ => {

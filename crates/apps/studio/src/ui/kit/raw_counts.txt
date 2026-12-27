@@ -54,8 +54,6 @@
 1 ui/light_env.rs
 1 ui/light_env/clusters.rs
 1 ui/light_inspect.rs
-6 ui/lipsync.rs
-3 ui/lipsync_face.rs
 2 ui/mesh_ask.rs
 2 ui/message.rs
 22 ui/model_edit.rs
@@ -93,7 +91,7 @@
 1 ui/script_ai.rs
 13 ui/scripts.rs
 10 ui/simulation.rs
-13 ui/sound.rs
+9 ui/sound.rs
 1 ui/source_view.rs
 2 ui/states.rs
 10 ui/tag_preview.rs

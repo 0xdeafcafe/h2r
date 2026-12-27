@@ -1,0 +1,99 @@
+//! `lips.*` over the invented voiced sound (a 52-tick curve on its first
+//! take, none on its second). No game data.
+use serde_json::{Value, json};
+use studio_proto::{code, method as m};
+
+use crate::App;
+use crate::api::Api;
+use crate::api::sound::tests::mouth_map;
+use crate::app::shell_tests::Temp;
+use crate::app::tag_tests;
+
+const SND: &str = r"snd!:objects\test\blaster";
+
+fn open(t: &Temp) -> (App, Api) {
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, mouth_map(), tag_tests::registry());
+    app.audition.headless = true;
+    (app, Api::new())
+}
+
+fn call(api: &mut Api, app: &mut App, method: &str, params: Value) -> Value {
+    match api.call(app, method, params.clone()) {
+        Ok(v) => v,
+        Err(e) => panic!("{method} {params}: {e}"),
+    }
+}
+
+fn code_of(api: &mut Api, app: &mut App, method: &str, params: Value) -> i64 {
+    match api.call(app, method, params.clone()) {
+        Ok(v) => panic!("{method} {params} went through: {v}"),
+        Err(e) => e.code,
+    }
+}
+
+#[test]
+fn a_line_is_worked_on_by_calls_alone() {
+    let t = Temp::new("lips-api");
+    let (mut app, mut api) = open(&t);
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({"tag": SND, "at": 0.5}));
+    assert_eq!((v["takes"].clone(), v["ticks"].clone(), v["by"].clone()), (json!([[0, 0]]), json!(52), json!("sound")));
+    assert_eq!((v["at"].clone(), v["why"].clone(), v["edited"].clone()), (json!(0.5), Value::Null, json!(false)));
+    let did = call(&mut api, &mut app, m::LIPS_DO, json!({"do": "words", "text": "Open up"}));
+    assert_eq!((did["words"].clone(), did["by"].clone()), (json!(2), json!("sound")));
+    let did = call(&mut api, &mut app, m::LIPS_DO, json!({"do": "from_words"}));
+    assert_eq!((did["by"].clone(), did["edited"].clone()), (json!("words"), json!(true)));
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({"word": 0, "piece": 1}));
+    assert_eq!((v["words"][0]["text"].clone(), v["word"].clone(), v["piece"].clone()), (json!("Open"), json!(0), json!(1)));
+    assert_eq!(v["words"][0]["pieces"][1]["shape"], "closed", "the p of Open");
+    // A key it makes is one it can pick and take away.
+    call(&mut api, &mut app, m::LIPS_DO, json!({"do": "keys", "keys": [{"tick": 0, "value": 0.0}, {"tick": 20, "value": 1.0}, {"tick": 40, "value": 0.0}]}));
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({"keys": [20]}));
+    assert_eq!((v["picked"].clone(), v["by"].clone()), (json!([20]), json!("hand")));
+    let did = call(&mut api, &mut app, m::LIPS_DO, json!({"do": "unkey"}));
+    assert_eq!(did["keys"], 2);
+}
+
+/// What is asked for that is not there is refused, and nothing is changed.
+#[test]
+fn a_call_that_cannot_be_done_says_why() {
+    let t = Temp::new("lips-api-no");
+    let (mut app, mut api) = open(&t);
+    let invalid = code::INVALID_PARAMS;
+    let refused = code::REFUSED;
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, json!({"do": "from_sound"})), invalid, "no line is shown yet");
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_VIEW, json!({"tag": SND, "permutation": 1})), refused, "it has no mouth");
+    call(&mut api, &mut app, m::LIPS_VIEW, json!({"tag": SND, "permutation": 0}));
+    for params in [
+        json!({"word": 0}),
+        json!({"keys": [3]}),
+        json!({"repeat": [1.0, 0.5]}),
+        json!({"seen": {"roll": 4}}),
+        json!({"seen": {"zoom": 0}}),
+    ] {
+        assert_eq!(code_of(&mut api, &mut app, m::LIPS_VIEW, params.clone()), invalid, "{params}");
+    }
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, json!({"do": "sing"})), invalid);
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, json!({"do": "from_words"})), refused, "it has no words");
+    assert_eq!(code_of(&mut api, &mut app, m::LIPS_DO, json!({"do": "finish", "gain": 9.0})), refused);
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({}));
+    assert_eq!((v["edited"].clone(), v["by"].clone()), (json!(false), json!("sound")));
+}
+
+#[test]
+fn what_is_looked_at_is_set_and_read_back() {
+    let t = Temp::new("lips-api-view");
+    let (mut app, mut api) = open(&t);
+    let v = call(
+        &mut api,
+        &mut app,
+        m::LIPS_VIEW,
+        json!({"tag": SND, "repeat": [0.25, 1.0], "loop": true, "seen": {"yaw": 90, "zoom": 2}, "show": {"words": false}}),
+    );
+    assert_eq!((v["repeat"].clone(), v["loop"].clone()), (json!([0.25, 1.0]), json!(true)));
+    assert!((v["seen"]["yaw"].as_f64().unwrap() - 90.0).abs() < 1e-3, "{}", v["seen"]);
+    assert_eq!((v["seen"]["zoom"].clone(), v["show"].clone()), (json!(2.0), json!({"words": false, "open": true})));
+    let v = call(&mut api, &mut app, m::LIPS_VIEW, json!({"repeat": null, "loop": false}));
+    assert_eq!((v["repeat"].clone(), v["show"]["words"].clone()), (Value::Null, json!(false)), "what is not given stays");
+    // The invented sound is no line of anybody's.
+    assert_eq!(call(&mut api, &mut app, m::LIPS_LINES, json!({}))["found"], 0);
+}

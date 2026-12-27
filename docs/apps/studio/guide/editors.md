@@ -13,7 +13,7 @@ a result. Two tags can have the same short name.
 |---|---|---|
 | Time a cutscene | **Cinematics** on the workspace strip | Pick a scene, select a camera shot and scrub the ruler. Compare the shot with the dialogue and script tracks. [Cinematics](../cinematics.md#the-screen) |
 | Pose a model | **Tags → Animation graphs** (`jmad`) → **Motion** | Pick a clip and a bone. Drag a ring to turn it: it keys as you go. **K** keys what is picked, or the whole body. [Animation](../animation-editor.md) |
-| Match a mouth to a line | Open a dialogue sound (`snd!`) → **Wave** and pick a take with mouth data | Find the mouth track under the waveform. Choose an actor for a face preview, then adjust a key at a syllable. [Lip sync](../rich-editors.md#lipsync) |
+| Match a mouth to a line | Open a dialogue sound (`snd!`) → **Lips** (2) | Read the words in **The words**, press **From the words**, then drag a word to where it is said. [Lips](../lips.md) |
 | Hear a sound change | **Tags → Sounds** (`snd!`) → **Wave** | Select a take, drag across the waveform and loop the region. Use **Play draft** in a package source to hear edits. [Sound](../rich-editors.md#sounds-and-facial-animation) |
 | Reshape a level | **World → Geometry → BSP areas** | Expand the structure that contains the area. Select a face in the World and check the collision setting before moving it. [BSP editing](../bsp-editing.md) |
 | Inspect a contact | **Playtest → Physics → Simulation** on the open level | Follow a body in the paired game. In Edit, step one tick and inspect its velocity and contacts. Use **Shapes** to change its physics model. [Physics](../physics-lab.md) |
@@ -29,13 +29,13 @@ Keep Simulation open to retain the sample history.
    look for `c03_intro_scene_01`. Select a shot in the left outline. The
    centre stage shows the paired game and the inspector describes the selection.
 2. To inspect an example dialogue take from this map, search for
-   `c03_1030_jon` in the command pane. Open the sound and line up the waveform,
-   mouth curve and keys. Only takes with mouth ticks show the actor and face.
-   Choose the speaker by name or path in **Actor**. Drag to orbit, scroll
-   to zoom and double-click the portrait to return to the front.
-3. Click a mouth key to select it, double-click empty space to add one,
-   or drag a key and release to apply the move. Escape cancels a drag.
-   For a schematic jaw preview, open `jackal\dth_mjr` and choose **jackal** as the actor.
+   `c03_1030_jon` in the command pane. Open the sound and press **2** for its
+   **Lips**: the speaker's face, the words and the curve of the mouth. Only a
+   take with a mouth has them. Choose the face in **Speaker**. Drag to orbit,
+   scroll to zoom and double-click the face to return to the front.
+3. Click a key on **Mouth open** to select it, double-click the curve to add
+   one, or drag it. **Undo** takes a drag back in one step. For a face whose jaw
+   alone moves, open `jackal\dth_mjr` and choose **jackal** as the speaker.
 4. For a rig on the same map, search for `pelican` and choose the
    **animation graph**. Open its 120-frame clip in **Motion** and look at
    the timeline keys. The model tag opens a different editor.
