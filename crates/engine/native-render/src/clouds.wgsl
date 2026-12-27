@@ -182,6 +182,23 @@ const TOWER_LOSS: f32 = 0.09;
 // G_BACK.
 const G_FORWARD: f32 = 0.85;
 const G_BACK: f32 = -0.25;
+// The light that comes through a cloud seen against its lamp (`sun_through`).
+// A drop throws most of its light on near the way it came, so a sheet is lit
+// from behind over far more of the sky than the silver lining, the wider the
+// deeper the cloud: the lobe goes from G_THROUGH to G_SPREAD, half way at
+// SPREAD_DEPTH. It is THROUGH of the lamp at a thin edge, for the item's
+// `silver`, and falls by 1 / (1 + THROUGH_LOSS d).
+const G_THROUGH: f32 = 0.7;
+const G_SPREAD: f32 = 0.4;
+const SPREAD_DEPTH: f32 = 15.0;
+const THROUGH: f32 = 0.2;
+const THROUGH_LOSS: f32 = 0.11;
+// Near the lamp a cloud may be brighter than the sky behind it allows
+// (`tone_cap`): as bright as THROUGH_CAP of the lamp's light, to THROUGH_MOST,
+// by the THROUGH_FOCUS power of the cosine to it.
+const THROUGH_CAP: f32 = 3.0;
+const THROUGH_MOST: f32 = 0.75;
+const THROUGH_FOCUS: f32 = 24.0;
 // The exposure of the cloud's light before it is stored: `1 - e^(-k x)`.
 const EXPOSURE: f32 = 1.6;
 // The stored colour's luma is held under a cap: TONE_CAP times the painted
@@ -392,6 +409,13 @@ fn sun_scatter(d: f32, cos_sun: f32, multi: f32, forward: f32, single: f32, towe
     return sum;
 }
 
+// The sun's light through a cloud from behind, over the sun's, at a point
+// under optical depth `d` towards it, `forward` the item's `silver`.
+fn sun_through(d: f32, cos_sun: f32, forward: f32) -> f32 {
+    let g = mix(G_THROUGH, G_SPREAD, d / (d + SPREAD_DEPTH));
+    return forward * THROUGH / (1.0 + THROUGH_LOSS * d) * 4.0 * PI * henyey_greenstein(cos_sun, g);
+}
+
 // The powder term (Schneider, Horizon Zero Dawn): a point with little cloud
 // round it (`c` here, `d` towards the sun) has had little light scattered
 // into it, so the cracks between billows are darker, by `amount` (the
@@ -467,14 +491,17 @@ fn white_of(sun: f32, open_sky: f32, multi: f32) -> f32 {
 
 // The stored colour of a cloud's light `x` seen along `dir`, whose like in
 // the open is `white` (`white_of`), with its luma held under `tone_cap`
-// (none with no cube). What the cap rolls off is a rim against the sun: it
+// (none with no cube), and by the lamp under the lamp's own light where that
+// is more. What the cap rolls off is a rim against the sun: it
 // takes the light's own hue, so a low sun's lining is gold and not white.
 fn tone_capped(x: vec3f, dir: vec3f, white: f32) -> vec3f {
     let c = tone(x);
     if !sky_valid() {
         return c;
     }
-    let cap = tone_cap(dir);
+    let behind = tone_cap(dir);
+    let lit = min(1.0 - exp(-EXPOSURE * THROUGH_CAP * luma_of(sun_colour())), THROUGH_MOST);
+    let cap = mix(behind, max(behind, lit), pow(max(dot(dir, to_sun()), 0.0), THROUGH_FOCUS));
     let scaled = c * min(1.0, cap / max(white, 1e-5));
     let l = luma_of(scaled);
     let held = capped_luma(l, cap);
@@ -578,6 +605,15 @@ fn glowing(c: vec3f, dir: vec3f) -> vec3f {
     return mix(c, luma_of(c) * hue_of(cp.now_toward.rgb), SUNSET_GLOW * side * sunset());
 }
 
+// The sky's `light` (linear) times `gain`, and at least what stores as bright
+// as the sky it came from: under a dim sky the exposure would leave a cloud a
+// black shape on it.
+fn seen_as_sky(light: vec3f, gain: f32) -> vec3f {
+    let l = luma_of(light);
+    let open = -log(1.0 - min(sqrt(l), 0.9)) / EXPOSURE;
+    return light * max(gain, open / max(l, 1e-5));
+}
+
 // The sky's light from above on a cloud seen along `dir`: LOCAL_SKY of it
 // the sky cube's about the cloud (the ray lifted LOCAL_UP towards the
 // zenith, blurred to LOCAL_LEVEL), the rest the upper hemisphere's mean,
@@ -591,7 +627,7 @@ fn sky_light_at(dir: vec3f) -> vec3f {
     let at = normalize(vec3f(dir.xy, max(dir.z, 0.0) + LOCAL_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), LOCAL_LEVEL).rgb;
     let light = glowing(whitened(local_light(sky.ambient.rgb, near_sky, LOCAL_SKY) * hour_hue(at)), dir);
-    return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_SKY, sunset());
+    return seen_as_sky(light, cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_SKY, sunset()));
 }
 
 // The light from below on a cloud seen along `dir` (the bounce's): the sky
@@ -608,7 +644,7 @@ fn ground_light_at(dir: vec3f) -> vec3f {
     let at = normalize(vec3f(dir.xy / max(low, 1e-3), GROUND_UP));
     let near_sky = textureSampleLevel(sky_cube, edge_smp, vec3f(at.xy, -at.z), GROUND_LEVEL).rgb;
     let light = glowing(whitened(local_light(sky.bounce.rgb, near_sky, LOCAL_SKY * low) * hour_hue(at)), dir);
-    return light * cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_GROUND, sunset());
+    return seen_as_sky(light, cp.light3.x * SKY_SHARE * mix(1.0, SUNSET_GROUND, sunset()));
 }
 
 // The haze's colour along `dir` (a display value): the painted sky there,
@@ -701,9 +737,16 @@ fn erode(c: f32, d: vec4f, hn: f32, strength: f32, style: f32) -> f32 {
 // eroded edge whose strands stand out crisp; high (0.8 to 1) a soft shell
 // whose optical depth rises over the whole cloud, the blurred rim of a
 // painted veil. Where the cloud is thin the thinning (`thinned`) takes its
-// density down.
+// density down. A soft layer's rim (RIM_CRISP to RIM_SOFT of `softness`) is
+// thinner again, up to RIM_DEEP of the cloud in, so it ends in a haze with no
+// line and no specks; a crisp one is as it is.
+const RIM_DEEP: f32 = 1.2;
+const RIM_CRISP: f32 = 0.4;
+const RIM_SOFT: f32 = 0.9;
 fn soften(c: f32) -> f32 {
-    return smoothstep(0.0, max(cp.light3.y, 1e-3), c);
+    let s = max(cp.light3.y, 1e-3);
+    let whole = smoothstep(0.0, s, c);
+    return whole * mix(1.0, smoothstep(0.0, RIM_DEEP, c), smoothstep(RIM_CRISP, RIM_SOFT, s));
 }
 
 // ---------------------------------------------------------------- the paint grade
@@ -1446,7 +1489,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             part = min(part * FACE_GROWTH, 1.0);
             let sigma = c.x * cp.layer.w;
             let od = light_depth(w, sun_dir, wc, large, foot, near);
-            let sun = sun_scatter(od, cos_sun, cp.light2.y, cp.light2.w, powder_dim(c.x, od, cos_sun, cp.light2.x), tower);
+            let sun = sun_scatter(od, cos_sun, cp.light2.y, cp.light2.w, powder_dim(c.x, od, cos_sun, cp.light2.x), tower) + sun_through(od, cos_sun, cp.light2.w);
             // The sky's light, darker low in the layer, in a cloud's base
             // and under the cloud above; and the ground's bounce from below.
             let hl = height_of(w.z);

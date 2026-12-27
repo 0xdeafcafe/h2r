@@ -251,8 +251,11 @@ impl LevelPicture {
         let mist = mist.filter(|_| look.view == View::Game && look.fog);
         let _one = mist::in_force();
         native_render::mist::set(mist.map(|(volumes, seconds)| mist::drifted(volumes, seconds, tick)));
+        // As a map load puts it in force in the game.
+        native_render::own_light::set(look.own_light);
         let frame = frame.draw(self.renderer(ctx, (width, height)), (width, height), tick);
         native_render::mist::set(None);
+        native_render::own_light::set(None);
         Drawn {
             frame,
             names,

@@ -344,6 +344,8 @@ fn a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in() {
     assert_eq!(app.level_sky_built(), level_sky::Built::No, "it was built under none");
     draw_all(&mut app);
     let inputs = super::super::level_inputs(&mut app, Instant::now());
+    let own = app.pairing.environment.draft.own_light;
+    assert!(own.is_some() && inputs.own_light == own, "its clouds and its mist have its light: {own:?}");
     let worn = inputs.dressing.0.expect("Studio's picture has it");
     assert!(worn.sky.is_some() && app.pairing.environment.own.built_air().is_some());
     assert_eq!(worn.check(), Ok(()));

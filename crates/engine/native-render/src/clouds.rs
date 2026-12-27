@@ -442,6 +442,27 @@ pub mod light {
     /// forward one's weight is the item's `silver`.
     pub const G_FORWARD: f32 = 0.85;
     pub const G_BACK: f32 = -0.25;
+    /// The light through a cloud seen against its lamp ([`sun_through`]): its
+    /// lobe's eccentricity at a thin edge and deep in, the depth it is half way
+    /// at, its share of the lamp and how fast it falls (`G_THROUGH`,
+    /// `G_SPREAD`, `SPREAD_DEPTH`, `THROUGH`, `THROUGH_LOSS`).
+    pub const G_THROUGH: f32 = 0.7;
+    pub const G_SPREAD: f32 = 0.4;
+    pub const SPREAD_DEPTH: f32 = 15.0;
+    pub const THROUGH: f32 = 0.2;
+    pub const THROUGH_LOSS: f32 = 0.11;
+    /// The cap by the lamp ([`lit_cap`]): the share of its light it goes by, the
+    /// most it is, and how close about the lamp (`THROUGH_CAP`, `THROUGH_MOST`,
+    /// `THROUGH_FOCUS`).
+    pub const THROUGH_CAP: f32 = 3.0;
+    pub const THROUGH_MOST: f32 = 0.75;
+    pub const THROUGH_FOCUS: f32 = 24.0;
+    /// A soft layer's rim ([`soften`]): how far in it is thinner, and the
+    /// `softness` it starts at and is whole at (`RIM_DEEP`, `RIM_CRISP`,
+    /// `RIM_SOFT`).
+    pub const RIM_DEEP: f32 = 1.2;
+    pub const RIM_CRISP: f32 = 0.4;
+    pub const RIM_SOFT: f32 = 0.9;
     /// The exposure of the cloud's light (`EXPOSURE`).
     pub const EXPOSURE: f32 = 1.6;
     /// The stored colour's luma cap over the painted sky's luma behind the
@@ -784,6 +805,15 @@ pub mod light {
         sum
     }
 
+    /// The sun's light through a cloud from behind, over the sun's, under
+    /// optical depth `d` towards it: a drop throws most of its light on near the
+    /// way it came, and the deeper the cloud the wider. `forward` is the item's
+    /// `silver`.
+    pub fn sun_through(d: f32, cos_sun: f32, forward: f32) -> f32 {
+        let g = mix(G_THROUGH, G_SPREAD, d / (d + SPREAD_DEPTH));
+        forward * THROUGH / (1.0 + THROUGH_LOSS * d) * 4.0 * PI * henyey_greenstein(cos_sun, g)
+    }
+
     /// How far the light march goes through a layer `thickness` deep under
     /// a sun of elevation sine `up`.
     pub fn light_reach(thickness: f32, up: f32) -> f32 {
@@ -874,6 +904,20 @@ pub mod light {
     /// `TONE_CAP` times the sky behind, at least `TONE_FLOOR` of the peak.
     pub fn tone_cap(behind: f32, peak: f32) -> f32 {
         (TONE_CAP * behind).max(TONE_FLOOR * peak)
+    }
+
+    /// The cap `behind` ([`tone_cap`]) at cosine `cos_sun` to a lamp of luma
+    /// `sun`: by the lamp a cloud may be as bright as the light that comes
+    /// through it, however dark the sky.
+    pub fn lit_cap(behind: f32, sun: f32, cos_sun: f32) -> f32 {
+        let lit = tone(THROUGH_CAP * sun).min(THROUGH_MOST);
+        mix(behind, behind.max(lit), cos_sun.max(0.0).powf(THROUGH_FOCUS))
+    }
+
+    /// The gain on a sky's light of linear luma `l` (`seen_as_sky`): `gain`, and
+    /// at least what stores as bright as that sky.
+    pub fn seen_as_sky(l: f32, gain: f32) -> f32 {
+        gain.max(-(1.0 - l.sqrt().min(0.9)).ln() / EXPOSURE / l.max(1e-5))
     }
 
     /// The stored luma of a cloud in the open (`white_of`): the sun's light
@@ -1107,9 +1151,11 @@ pub mod light {
     /// `softness` in (`smoothstep(0, softness, c)`). Low (0.3) is a body
     /// solid to its eroded edge whose strands stand out crisp; high (0.8 to 1)
     /// a soft shell whose optical depth rises over the whole cloud, the
-    /// blurred rim of a painted veil.
+    /// blurred rim of a painted veil. A soft layer's rim is thinner again
+    /// (`RIM_DEEP`), so it ends in a haze with no line; a crisp one's is not.
     pub fn soften(c: f32, softness: f32) -> f32 {
-        smoothstep(0.0, softness.max(1e-3), c)
+        let s = softness.max(1e-3);
+        smoothstep(0.0, s, c) * mix(1.0, smoothstep(0.0, RIM_DEEP, c), smoothstep(RIM_CRISP, RIM_SOFT, s))
     }
 
     /// The extinction per world unit the march runs `look` at: the item's
@@ -3039,6 +3085,17 @@ mod tests {
             ("EXPOSURE", EXPOSURE),
             ("G_FORWARD", G_FORWARD),
             ("G_BACK", G_BACK),
+            ("G_THROUGH", G_THROUGH),
+            ("G_SPREAD", G_SPREAD),
+            ("SPREAD_DEPTH", SPREAD_DEPTH),
+            ("THROUGH", THROUGH),
+            ("THROUGH_LOSS", THROUGH_LOSS),
+            ("THROUGH_CAP", THROUGH_CAP),
+            ("THROUGH_MOST", THROUGH_MOST),
+            ("THROUGH_FOCUS", THROUGH_FOCUS),
+            ("RIM_DEEP", RIM_DEEP),
+            ("RIM_CRISP", RIM_CRISP),
+            ("RIM_SOFT", RIM_SOFT),
             ("DETAIL_GAIN", DETAIL_GAIN),
             ("EDGE_REACH", EDGE_REACH),
             ("CIRRUS_BROAD", CIRRUS_BROAD),
@@ -3255,6 +3312,38 @@ mod tests {
         assert!(bare < scatter(0.0, -1.0));
     }
 
+    /// A cloud before its lamp glows through: most by the lamp and at a thin
+    /// edge, and over more of the sky the deeper it is.
+    #[test]
+    fn light_comes_through_a_cloud_from_behind() {
+        let through = |d: f32, cos: f32| sun_through(d, cos, 0.5);
+        for cos in [0.6, 0.9, 1.0] {
+            assert!([0.0, 1.0, 5.0, 20.0, 60.0].windows(2).all(|w| through(w[1], cos) < through(w[0], cos)), "{cos}");
+        }
+        assert!(through(0.0, 1.0) > 30.0 * through(0.0, 0.0), "little of it to the side");
+        assert!(through(10.0, 1.0) > 0.15 * through(0.0, 1.0), "a deep cloud still glows");
+        let spread = |d: f32| through(d, 0.5) / through(d, 1.0);
+        assert!(spread(40.0) > 3.0 * spread(0.0), "{} {}", spread(40.0), spread(0.0));
+        assert_eq!(sun_through(1.0, 1.0, 0.0), 0.0, "none with no silver");
+    }
+
+    /// Under a dark sky a cloud may be as bright as the light through it by the
+    /// lamp, and elsewhere as the sky allows.
+    #[test]
+    fn a_cloud_by_its_lamp_is_not_held_to_a_dark_sky() {
+        assert!((lit_cap(0.1, 0.2, 1.0) - tone(0.6)).abs() < 1e-5);
+        assert_eq!(lit_cap(0.1, 0.2, 0.0), 0.1);
+        assert_eq!(lit_cap(0.1, 0.2, -1.0), 0.1);
+        assert!((lit_cap(0.1, 10.0, 1.0) - THROUGH_MOST).abs() < 1e-5, "never white");
+        assert!((lit_cap(0.9, 10.0, 1.0) - 0.9).abs() < 1e-5, "a bright sky's own cap stays");
+        let beside = lit_cap(0.1, 0.2, 0.9);
+        assert!(beside > 0.1 && beside < 0.2, "{beside}");
+        // A cloud under a dim sky stores as bright as that sky, not black, and a
+        // bright one keeps the tag's own gain.
+        assert!((tone(0.01 * seen_as_sky(0.01, 1.0)) - 0.1).abs() < 1e-4);
+        assert_eq!(seen_as_sky(0.25, 2.0), 2.0);
+    }
+
     /// The light march spans the layer whatever its depth, its first
     /// samples short enough for a billow to shade itself.
     #[test]
@@ -3467,7 +3556,9 @@ mod tests {
         // cloud.
         assert_eq!((soften(0.0, 0.3), soften(0.3, 0.3), soften(1.0, 0.3)), (0.0, 1.0, 1.0));
         assert!(soften(0.05, 0.3) < 0.25 && soften(0.05, 0.3) < soften(0.1, 0.3), "{}", soften(0.05, 0.3));
-        assert!(soften(0.3, 0.9) < 0.5 && soften(0.9, 0.9) == 1.0, "a veil's shell thins over the whole cloud");
+        assert!(soften(0.3, 0.9) < 0.5 && soften(0.9, 0.9) > 0.8, "a veil's shell thins over the whole cloud");
+        assert_eq!(soften(1.2, 0.9), 1.0, "and a core is whole");
+        assert!(soften(0.1, 0.9) < 0.002, "its rim ends in nothing: {}", soften(0.1, 0.9));
         for c in [0.1, 0.3, 0.6] {
             assert!(soften(c, 0.9) < soften(c, 0.3), "{c}: softer is thinner at the rim");
         }

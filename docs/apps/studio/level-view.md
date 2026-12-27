@@ -45,7 +45,7 @@ Without it the crate is the layers of a level's scene (`scene.rs`,
 | `Level`: the worlds, the objects for the model pass, the collision, the fog, the camera | the caller's reading of the map |
 | `Level::scene`: layers of the caller's own | Studio's viewport and the process add the sky model and the lit objects (`level-objects`), and the browser the lit objects by the process's own layer |
 | `Level::dressing`: a sky and water the map does not have yet, drawn over it in the Game look (`dress.rs`; [water and sky](water-and-sky.md#in-studios-picture)) | `level_inputs` in Studio, `level.dress` in the process |
-| `LevelLook`: sun, its strength, the sky tag's sun, clouds, Lighting row, Lighting look, and whether the world, its transparent geometry, the objects, the fog and the sky model are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
+| `LevelLook`: sun, its strength, the sky tag's sun, clouds, the light a sky of the level's own gives its clouds and mist (`own_light`), Lighting row, Lighting look, and whether the world, its transparent geometry, the objects, the fog and the sky model are drawn | `Inputs::with_layers` in Studio, `level.look` in the process |
 
 Out come the renderer's frame, the names of its stages and what they could
 not draw. `level_picture::GAPS` is what every level lacks; `NO_SKY_GAP`,
@@ -448,7 +448,7 @@ again, as does an edited copy.
 | Edit | To `level-view` | To the game |
 |---|---|---|
 | Moving, adding, removing a placement | `level.place`: the whole list, newest wins | the live link, as today |
-| Time of day, sun, clouds, Lighting look | `level.look`. Clouds only `content/sky` has are drawn too, as Studio's game is sent them (`play::env_sync`) | `render.*`, as today |
+| Time of day, sun, clouds, the light of the level's own sky, Lighting look | `level.look`. Clouds only `content/sky` has are drawn too, as Studio's game is sent them (`play::env_sync`) | `render.*`, as today |
 | Layers | `level.look` | the viewport's own |
 | The ground's shape and paint | `level.ground`: the blocks that changed, in the next frame | `world.patch.set` |
 | A paint stroke | `level.image`: the first image's pixels, in the next frame | `pair.preview` |
@@ -577,7 +577,7 @@ and answers one JSON-RPC line per request.
 | `level.open` | reads a map in the background; a newer one replaces it. Answers the open's `serial`. `keep` reads the open level again from an edited copy: its picture, camera, placements, images and ground stay, for good if the copy does not read. `custom` marks a map people made, whose lighting is baked. `objects` names tags to read besides those the level places (`group:path`), for `level.place` to place |
 | `level.status` | the level, `opening`, `ready` (there is a picture) or `failed` with the reason; `reading`, more of the level is on its way, and `stage`, what is being read; frames drawn, whether the whole level is up and has settled, the gaps; `first_ms` and `whole_ms`, how long the open took to its first and to its whole picture; `kept`, the levels kept decoded; `shown`, the open in the picture; `undrawn`, the images sent that no surface of the world uses; `unread`, the placed objects whose models the level was read without; `plants`, the sets of `level.plants` that are drawn |
 | `level.image` | a bitmap's first image from a file of RGBA pixels, for the open its `serial` names; without `pixels` it lets the bitmap go |
-| `level.look` | sun, clouds, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
+| `level.look` | sun, clouds, the light on the clouds and the mist, Lighting look and the layers shown: a whole `LevelLook`, where a field left out is its default |
 | `level.dress` | what the map wears over it, for the open its `serial` names: `sky`, a file of RGBA pixels twice as wide as high, and `water`, a file with a JSON list of bodies. With none of them the level is drawn as the map has it |
 | `level.air` | the air and the mist drawn in place of the level's own fog, for the open its `serial` names: `air`, a `sky_edit::Veils`. Without it the level has its own, and with an empty one the air is clear. `mist`, a `level_mist::Shown`, is the level's mists and the hour they are drawn at, as volumes. Retail's lighting draws none of them |
 | `level.ground` | blocks of the height sheet under the level, for the open its `serial` names: at most 16 `blocks`, painted with `materials`, and `cells`, every block the sheet has. Answers how many `blocks` it holds |

@@ -117,7 +117,9 @@ fn a_look_that_is_pointed_at_is_in_the_picture_alone() {
     assert_ne!(app.pairing.environment.own.dressing(), bare, "its sky is over the level's");
     let haze = app.level_haze();
     assert!(haze != air && haze.mist.is_some_and(|m| m.fog.mist.is_some()));
-    assert!(matches!(app.pairing.environment.own.look().unwrap().light.0, SunAt::Angles(_)), "and its sun lights it");
+    let worn = app.pairing.environment.own.look().unwrap();
+    assert!(matches!(worn.light.0, SunAt::Angles(_)), "and its sun lights it");
+    assert!(worn.own_light.is_some() && worn.own_light != app.pairing.environment.draft.own_light, "its clouds and its mist too");
     assert!(app.pairing.environment.cloud_look.is_some_and(|(l, _)| clouds_style::matching(&l) == Some("torn")));
     assert_eq!((app.level_sky().cloned(), app.session.fog().cloned(), layer(&mut app)), (sky, fog, had));
     assert!(!app.pairing.environment.history.can_undo());

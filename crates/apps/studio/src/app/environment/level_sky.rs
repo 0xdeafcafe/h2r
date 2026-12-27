@@ -231,16 +231,17 @@ pub(super) fn given_by(now: &Now<'_>) -> Option<([f32; 3], OwnLight)> {
     own.check().is_ok().then_some((way, own))
 }
 
-/// Where the light would stand, and how strong it would be, with `sky`, which
-/// names no file, as the level's own.
-pub(super) fn light_under(own: &Own, sky: &Sky) -> (SunAt, f32) {
+/// Where the light would stand and how strong it would be, and what the clouds
+/// and the mist would have of it, with `sky`, which names no file, as the
+/// level's own.
+pub(super) fn light_under(own: &Own, sky: &Sky) -> ((SunAt, f32), Option<OwnLight>) {
     let doc = Light::under(own, sky, &built::Loaded::default()).0;
     let at = match (doc.sun, doc.kind) {
         (Some(angles), _) => SunAt::Angles(angles),
         (None, CycleKind::Cycle) => SunAt::Hour(doc.start_hour),
         (None, _) => SunAt::Own,
     };
-    (at, doc.strength)
+    ((at, doc.strength), doc.own_light)
 }
 
 /// `doc` as the game is to read it: the sky tag a level of the disc gets has
