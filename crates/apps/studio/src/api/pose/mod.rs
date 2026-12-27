@@ -23,6 +23,7 @@ mod background;
 mod brow;
 mod controls;
 mod lights;
+mod matching;
 mod thumbnail;
 
 const OPEN: MethodDef = def(
@@ -168,6 +169,7 @@ impl Provider for PoseApi {
             CLIPS,
             CLIP_APPLY,
             animation::SAVE,
+            matching::MATCH,
             MOUTH,
             brow::BROW,
             LIPSYNC,
@@ -191,6 +193,7 @@ impl Provider for PoseApi {
             m::POSE_CLIPS => clips(app, &p),
             m::POSE_CLIP_APPLY => clip_apply(app, &p),
             m::POSE_ANIMATION_SAVE => animation::save(app, &p),
+            m::POSE_MATCH => matching::matching(app, &p),
             m::POSE_MOUTH => mouth(app, &p),
             m::POSE_BROW => brow::brow(app, &p),
             m::POSE_LIPSYNC => lipsync(app, &p),

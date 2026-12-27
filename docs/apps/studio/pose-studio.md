@@ -75,6 +75,9 @@ The screen's parts, their sizes and what is not built are in
 | **Light and background** | right | a **Background** card ([Background](#background)) and a **Lighting** card ([Lighting](#lighting)) |
 | **Poses** | below | the poses kept and the clips' first frames ([Presets](#presets)) |
 
+The bench **Match** has a table beside the picture for a clip of another
+skeleton's, matched to him ([rig.md](design/rig.md#match)).
+
 What an edit did, or why it was refused, is at the left of the status bar.
 `App::pose.asked` (`pose::RigPane`) brings a pane in front, as `pose.panel`
 does.
@@ -544,7 +547,7 @@ from it ([Background](#background)).
 `pose.open`, `pose.characters`, `pose.thumbnail`, `pose.get`, `pose.set`, `pose.ik`,
 `pose.look`, `pose.select`, `pose.reset`, `pose.mirror`, `pose.undo`,
 `pose.camera`, `pose.panel`, `pose.presets`, `pose.preset.save`, `pose.preset.apply`,
-`pose.preset.delete`, `pose.clips`, `pose.clip.apply`, `pose.animation.save`,
+`pose.preset.delete`, `pose.clips`, `pose.clip.apply`, `pose.animation.save`, `pose.match`,
 `pose.mouth`, `pose.brow`, `pose.lipsync`, `pose.render`, `pose.lights`, `pose.light`,
 `pose.background`, `pose.skies`
 ([agent-api-pose.md](agent-api/agent-api-pose.md)). They

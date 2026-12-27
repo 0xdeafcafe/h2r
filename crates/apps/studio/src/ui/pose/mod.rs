@@ -56,6 +56,8 @@ struct PictureKey {
     /// Which draft of his bones ([`App::bones_mark`]).
     bones: u64,
     bench: pose::RigBench,
+    /// Which frame of which clip (`Matching::mark`).
+    clip: (u64, u32),
     weight: u32,
 }
 
