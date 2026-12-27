@@ -29,6 +29,7 @@ use tags::sound::MOUTH_HZ;
 use crate::app::App;
 use crate::app::anim::ShapeFrom;
 use crate::app::anim::player::{Chain, remap, rest};
+use crate::app::art_reads::is_reading;
 use crate::app::audition::sound_named;
 use crate::app::piece_models::Model;
 use crate::app::tag_api::find_tag;
@@ -41,7 +42,7 @@ pub struct Acted {
     pub object: Option<String>,
     /// Where he stands.
     pub position: [f64; 3],
-    /// None while his model is read, or when it can't be.
+    /// None while his model or his clip is read, or when it can't be.
     pub piece: Option<Arc<Piece>>,
     /// Each of his bones, in the level.
     pub nodes: Vec<Matrix>,
@@ -59,7 +60,7 @@ pub struct Acted {
 pub struct People {
     /// In the cast's order.
     pub cast: Vec<Acted>,
-    /// A model is still read.
+    /// A model, a clip or a line is still read.
     pub reading: bool,
 }
 
@@ -166,6 +167,11 @@ impl Troupe {
         let fresh = |rig: &Result<Rig, String>| rig.as_ref().map_or(true, |r| r.drafts == drafts);
         if !self.rigs.get(object).is_some_and(fresh) {
             let rig = self.read_rig(app, files, graph, names, drafts);
+            if let Err(why) = &rig
+                && is_reading(why)
+            {
+                return Err(why.clone());
+            }
             self.rigs.insert(object.to_owned(), rig);
         }
         self.rigs[object].as_ref().map_err(String::clone)
@@ -213,6 +219,11 @@ impl Troupe {
                 let now = (app.package_sets.rev(), app.write_target_name());
                 if self.curves.get(path).is_none_or(|(was, _)| *was != now) {
                     let read = app.sound_mouth(id, 0, 0).map_err(|e| e.to_string());
+                    if let Err(why) = &read
+                        && is_reading(why)
+                    {
+                        return Err(why.clone());
+                    }
                     self.curves.insert(path.to_owned(), (now, read));
                 }
                 self.curves[path].1.clone()?
@@ -294,7 +305,7 @@ impl Troupe {
     }
 
     /// Puts `him` where he is at `tick`, as he is there. Whether his model
-    /// is still read.
+    /// or a clip of his is still read.
     fn act(&mut self, app: &mut App, actor: &Actor, acting: &Acting, tick: u32, him: &mut Acted) -> Result<bool, String> {
         let key = (actor.tag.clone(), actor.object.clone());
         let object = match self.objects.get(&key) {
@@ -314,6 +325,9 @@ impl Troupe {
         let mut files = app.shown_raw_files()?;
         let names = &piece.node_names;
         let pose = self.body(app, &mut files, acting, tick, names, him);
+        if him.notes.iter().any(|why| is_reading(why)) {
+            return Ok(true);
+        }
         let mut pose = pose.merged(&defaults(&piece)).map_err(|e| e.to_string())?;
         if let Err(why) = self.mouth(app, &mut files, &mut pose, names, him) {
             him.notes.push(format!("The mouth doesn't move: {why}"));
@@ -348,6 +362,9 @@ impl App {
                 Ok(reading) => people.reading |= reading,
                 Err(why) => him.notes.push(why),
             }
+            let said = him.notes.len();
+            him.notes.retain(|why| !is_reading(why));
+            people.reading |= him.notes.len() < said;
             people.cast.push(him);
         }
         troupe.notes = people.cast.iter().map(|him| (him.actor.clone(), him.notes.clone())).collect();

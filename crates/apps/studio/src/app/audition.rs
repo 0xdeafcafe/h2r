@@ -168,6 +168,20 @@ pub fn wave_of(clip: &Clip) -> Wave {
     }
 }
 
+/// The peak of each of `n` even slices of `pcm`, as 0 to 255.
+pub fn envelope(pcm: &[i16], n: usize) -> Vec<u8> {
+    if pcm.is_empty() || n == 0 {
+        return vec![0; n];
+    }
+    (0..n)
+        .map(|i| {
+            let (a, b) = (i * pcm.len() / n, ((i + 1) * pcm.len() / n).max(i * pcm.len() / n + 1));
+            let peak = pcm[a..b.min(pcm.len())].iter().map(|s| s.unsigned_abs()).max().unwrap_or(0);
+            (u32::from(peak) * 255 / 32768) as u8
+        })
+        .collect()
+}
+
 /// The `snd!` called `path` in the document (any case).
 pub fn sound_named(doc: &TagDoc, path: &str) -> Option<TagId> {
     let path = path.strip_prefix("snd!:").unwrap_or(path);

@@ -97,10 +97,8 @@ pub(super) fn add(cx: &mut Cx<'_, '_>, at: u32) {
         cx.actions.push(act(CinematicAction::NewForm(Some(NewForm::default()))));
     }
     let theirs = off.or((!cx.studio.dialogs).then_some("There is no file dialog here: cine.shot.import takes the path"));
-    if row("cine-add-jma", "A camera from another tool", "Reads a camera animation, a JMA file, as one shot at the end").icon(Icon::Download).off(theirs).show(ui)
-        && let Some(file) = start::jma()
-    {
-        cx.actions.extend(cx.app.cinematic_bring(file, false));
+    if row("cine-add-jma", "A camera from another tool", "Reads a camera animation, a JMA file, as one shot at the end").icon(Icon::Download).off(theirs).show(ui) {
+        start::bring(cx);
     }
     if row("cine-add-draft", "A script draft", "Writes a cinematic as a script by hand, beside this one").icon(Icon::Script).off(closed).show(ui) {
         cx.app.new_cinematic_draft();

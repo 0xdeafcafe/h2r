@@ -223,6 +223,7 @@ impl Editor {
         self.app.level_came_back();
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
+        self.app.cinematics_came();
         self.came_back = true;
         if self.app.terrain.sheet().is_none() {
             self.app.desk_mut().terrain_forget();
@@ -298,6 +299,21 @@ impl Editor {
         if let Err(why) = self.app.open_page("scripts") {
             self.app.error(why);
         }
+    }
+
+    pub fn show_cinematics(&mut self) {
+        if let Err(why) = self.app.open_page("cinematics") {
+            self.app.error(why);
+        }
+    }
+
+    /// Whether the file `name` is a camera for the cinematic in front.
+    pub fn takes_camera(&self, name: &str) -> bool {
+        self.app.takes_camera(name)
+    }
+
+    pub fn camera_came(&mut self, name: &str, bytes: &[u8]) {
+        self.app.camera_came(name, bytes);
     }
 
     /// A picture was picked, for what asked for one.

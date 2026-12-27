@@ -608,40 +608,50 @@ impl World {
     /// The level drawn by the page, and the viewport over it. False when
     /// there is none.
     fn picture(&mut self, cx: &mut Cx<'_, '_>) -> bool {
-        let ui = cx.ui;
         // A framing keeps the lens.
         cx.app.apply_camera_lens();
-        let camera = *cx.app.session.camera();
-        let scale = ui.io().display_framebuffer_scale();
-        let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
-        let level = cx.app.level;
-        let dug = std::mem::take(&mut cx.app.terrain.undrawn);
-        let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
-        let land = Land {
-            art: cx.app.read_level_art(cx.gpu.ctx),
-            objects: cx.app.read_level_objects(cx.gpu.ctx),
-            scenery: cx.app.read_level_scenery(cx.gpu.ctx),
-            lit: cx.app.lit(),
-            dug: &dug,
-            worn: cx.app.pairing.environment.own.dressing(),
-            air: cx.app.level_veils(),
-            day,
-        };
-        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
-            feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
+        if !level_picture(cx) {
             return false;
-        };
-        ui.image(picture, cx.room);
+        }
         self.gaps = cx.studio.picture.gaps.len();
-        let world = crate::viewport::World::of_item(ui, camera);
-        cx.studio.viewport.unseen = cx.app.marked_objects();
-        let mut asked = Vec::new();
-        cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
-        cx.actions.extend(queued(asked));
         let view = &cx.studio.viewport;
         self.moving = view.modal.is_some().then(|| view.tool_hint()).flatten();
         true
     }
+}
+
+/// The level drawn by the page from its camera, and the viewport over it, in
+/// all the room there is. False when there is no picture, which it says.
+#[cfg(not(feature = "native"))]
+pub(super) fn level_picture(cx: &mut Cx<'_, '_>) -> bool {
+    let ui = cx.ui;
+    let camera = *cx.app.session.camera();
+    let scale = ui.io().display_framebuffer_scale();
+    let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
+    let level = cx.app.level;
+    let dug = std::mem::take(&mut cx.app.terrain.undrawn);
+    let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+    let land = Land {
+        art: cx.app.read_level_art(cx.gpu.ctx),
+        objects: cx.app.read_level_objects(cx.gpu.ctx),
+        scenery: cx.app.read_level_scenery(cx.gpu.ctx),
+        lit: cx.app.lit(),
+        dug: &dug,
+        worn: cx.app.pairing.environment.own.dressing(),
+        air: cx.app.level_veils(),
+        day,
+    };
+    let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
+        feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
+        return false;
+    };
+    ui.image(picture, cx.room);
+    let world = crate::viewport::World::of_item(ui, camera);
+    cx.studio.viewport.unseen = cx.app.marked_objects();
+    let mut asked = Vec::new();
+    cx.studio.viewport.draw(ui, cx.app, cx.gpu, &world, &mut asked);
+    cx.actions.extend(queued(asked));
+    true
 }
 
 #[cfg(feature = "native")]

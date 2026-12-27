@@ -167,6 +167,7 @@ Ctrl or Cmd S saves what is edited of the open map where it goes (`WebStudio::sa
 | a clip of a character's graph, and one brought to it | the same package, as an `animation` item (`App::save_clips` in `crates/apps/studio/src/app/anim/kept.rs`) | Save the tags, shapes and clips into the package |
 | what is placed on the level | nothing to press: it is kept as it changes ([What is kept](#what-is-kept)) | Save patched copy |
 | what no package holds: squads, their orders and the lists the scenario's tag resizes | the patched copy, a download | Save patched copy |
+| a cinematic | the same package: `cinematics/<map>/<script>.cine.yaml` (`App::cinematic_save`) | nothing: Ctrl or Cmd S with it in front, or **Save** in the list of what is not saved |
 | the mouth of a line, and its words | the same package: `sources/mouths/*.mouth.yaml` with a `raw` patch of the sound, and `lips/*.yaml` (`App::mouths_keep`, `App::lips_keep`; [lips.md](../studio/lips.md)). The patched copy keeps the mouth the sound came with | Save the tags, shapes and clips into the package |
 | a sound's take replaced by a file | the same package, at once (`App::sound_replace`) | **Replace…** on the sound's **Wave** |
 | the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | the same package, as one patch of the map (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > Allow unverified geometry writes on. Geometry's **Save the geometry** saves them alone | Save the tags, shapes and clips into the package |
@@ -252,7 +253,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save the tags, shapes and clips into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Scripts, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Save the tags, shapes and clips into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (Game type script, Scripts, Cinematics, Changes, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, the guide, the level, Keyboard shortcuts, and a tab for each open tag, material of your own and sound, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Library | the open map's tags by folder, by words or by class, and the changed ones, beside every page but Home, the guide and Keyboard shortcuts |
@@ -262,6 +263,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | An animation | the native Clip screen ([animation-editor.md](../studio/animation-editor.md#in-a-browser)): one clip on the body that wears it, over its keys |
 | A picture | the native Picture screen ([picture.md](../studio/design/picture.md)): Paint, Wrap and Form for a bitmap of the disc or a picture of your own. What wears it is drawn plainly beside it, and Make says why it is empty |
 | A sound of the level | its **Wave**: every take with its length, its loudness, its peak and its mouth, played and repeated, opened on tracks or replaced by a WAV or a FLAC of your own. A line has **Lips** beside it ([lips.md](../studio/lips.md)): the face of who says it, the words, their shapes and the curve |
+| The level's cinematics | the native Cinematic screen ([cinematic.md](../studio/design/cinematic.md#in-the-browser)): the level's own and the package's on one timeline, made, changed and played in the page's picture with their people and sounds |
 | A sound on tracks | the native Sound screen ([sound.md](../studio/design/sound.md)): a take of the disc or a track of a looping sound, opened by **Edit on tracks** in a tag's Preview pane, or a WAV or a FLAC of your own, with its volume lines and spectrograms |
 | The level | the native World screen: picking, Move, Rotate, Size, Place, Volume, Ground, Paint, Water, Sky, Fog, Light, Squad, Creature, Event, Building and Geometry, the Level pane's rows, and Properties for what is selected ([viewport-desk.md](viewport-desk.md#the-shell)) |
 | Foot | **Log**: each open, write, undo, save, refusal and failure. **Not in the browser**: the table of `gated::GATED` |
@@ -291,7 +293,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Part | Why not in the browser | Instead |
 |---|---|---|
 | The level's art as the game draws it | the live light is the game's world, which the page does not read ([viewport-desk.md](viewport-desk.md#the-levels-art)) | the level's materials in their baked light as far as 128 MiB go, and its base maps for the rest, with its sky, fog, decals and plants, the models of its placements as far as 96 MiB go, and marks for the rest |
-| Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
+| Block-out and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | the page draws the level with the disc's pictures, so paint on it would not show, and the panel is `h2studio`'s older one | the Picture page paints any of its textures; Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |

@@ -39,11 +39,14 @@ pub mod bsp_surgery;
 pub mod bsp_whole;
 pub(crate) mod building;
 pub mod byte_place;
+pub mod camera_keys;
 pub mod changes;
 pub mod changes_disc;
 pub mod changes_history;
 pub mod changes_rows;
 pub mod changes_view;
+pub mod cinematic_drafts;
+pub mod cinematics;
 /// What a cloud cover does to the light.
 pub mod clouds {
     mod weather;
@@ -254,6 +257,8 @@ pub(crate) mod tag_browse {
     pub(crate) use super::art::ShownMap;
     pub use super::edited_map::AnyMap;
 }
+#[path = "browser/cinematics.rs"]
+mod cinematic_files;
 #[path = "browser/disc.rs"]
 pub mod disc;
 #[path = "browser/disc_reads.rs"]
@@ -284,6 +289,8 @@ pub(crate) mod packages;
 mod pages;
 #[path = "browser/pending_edits.rs"]
 pub mod pending_edits;
+#[path = "browser/piece_models.rs"]
+pub(crate) mod piece_models;
 #[path = "browser/pictures.rs"]
 mod pictures;
 #[path = "browser/game_type.rs"]
@@ -308,6 +315,7 @@ pub mod map_pack {
     }
 }
 
+pub use cinematics::{CinematicAction, CinematicsTool};
 pub use creatures::{CreatureAction, CreaturesTool};
 pub use encounters::{EncounterAction, EncountersTool};
 pub use events::{EventAction, EventsTool};
@@ -381,6 +389,7 @@ pub enum Action {
     Encounter(EncounterAction),
     Creature(CreatureAction),
     Event(EventAction),
+    Cinematic(CinematicAction),
     GameSetup(game_setup::SetupAction),
     SaveRules,
     Script(ScriptAction),
@@ -498,6 +507,10 @@ pub struct App {
     pub creatures: CreaturesTool,
     /// The level's scripts, and what is typed of them.
     pub scripts: ScriptsTool,
+    /// The level's cinematics, its own and those of the package saves go to.
+    pub cinematics: CinematicsTool,
+    pub cinematic_drafts: cinematic_drafts::Drafts,
+    pub(crate) piece_models: piece_models::PieceModels,
     /// Where the open level is kept.
     pub level_file: level_file::LevelFile,
     level_kept: level_kept::LevelKept,
@@ -636,6 +649,9 @@ impl App {
             events: Default::default(),
             rules: Default::default(),
             scripts: Default::default(),
+            cinematics: Default::default(),
+            cinematic_drafts: Default::default(),
+            piece_models: Default::default(),
             game_setup: Default::default(),
             pairing: Default::default(),
             frame: Default::default(),
@@ -730,6 +746,9 @@ impl App {
         }
         if self.front_page() == shell::Page::Scripts {
             return self.scripts.edit.as_ref().map_or((false, false), |d| (d.depth().0 > 0, d.depth().1 > 0));
+        }
+        if self.front_page() == shell::Page::Cinematics {
+            return self.cinematic_can();
         }
         if let Some(id) = self.front_sound() {
             return self.mixes.get(id).map_or((false, false), |m| m.can());
@@ -943,6 +962,9 @@ impl App {
                 }
             }
             Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.front_page() == shell::Page::Cinematics => {
+                self.run_cinematic(CinematicAction::Undo { redo: action == Action::Redo });
+            }
             Action::Undo | Action::Redo if self.front_page() == shell::Page::Scripts => {
                 self.run_script(ScriptAction::CompileUndo { redo: action == Action::Redo });
             }
@@ -1071,6 +1093,7 @@ impl App {
             Action::GameSetup(action) => self.run_game_setup(action),
             Action::SaveRules => self.save_rules(),
             Action::Script(action) => self.run_script(action),
+            Action::Cinematic(action) => self.run_cinematic(action),
             Action::Sky(action) => {
                 if let Err(why) = self.sky_act(&action) {
                     self.error(why);
@@ -1084,6 +1107,10 @@ impl App {
                 if let Err(why) = self.run_disc(action) {
                     self.error(why);
                 }
+            }
+            // The one shown goes into the package by itself.
+            Action::Save if self.front_page() == shell::Page::Cinematics && self.cinematics.shown_authored().is_some() => {
+                self.run_cinematic(CinematicAction::Save(None));
             }
             Action::Save => {
                 if let Err(why) = self.save_map_tags() {
@@ -1176,6 +1203,7 @@ impl App {
             lighting_tool: &self.lighting_tool,
             path_tool: &self.path_tool,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             creatures: &self.creatures,
             level_tab: self.level_tab(),
             tool_options: &self.tool_options,
@@ -1207,6 +1235,7 @@ impl App {
             lighting_tool: &mut self.lighting_tool,
             path_tool: &mut self.path_tool,
             encounters: &self.encounters,
+            cinematics: &self.cinematics,
             creatures: &self.creatures,
             tool_options: &mut self.tool_options,
             level_tab,
@@ -1217,6 +1246,10 @@ impl App {
 }
 
 impl Stage for App {
+    fn authored_menu(&mut self, ui: &dear_imgui_rs::Ui, id: &str) {
+        crate::ui::cinematic_menu(ui, self, id);
+    }
+
     fn desk(&self) -> Desk<'_> {
         App::desk(self)
     }

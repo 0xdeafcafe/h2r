@@ -76,6 +76,8 @@ web = [
     "dep:anim-edit", "dep:structure-import",
     # Pieces laid along a curve.
     "dep:path-array",
+    # A camera that another tool animated.
+    "dep:jma",
     # A game type's script, and the events of a level, which are lines of one.
     "dep:rules", "dep:firefight",
     # A level's own scripts.

@@ -2,7 +2,7 @@
 
 Status: Partly built. Shots, people, sound and titles over time, played in the
 level. The screen, its tracks and its calls are in; [Limits](#limits) has what
-is drawn and not there.
+is drawn and not there, and [In the browser](#in-the-browser) what a page does.
 Code: `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line,authored}.rs`, `crates/tools/cine-edit/src/change.rs` ([Changes](../../../tools/cine-edit/cinematic-timeline.md#changes)).
 Switch: none.
 
@@ -112,6 +112,23 @@ The timeline's keys, and:
 
 They work with the picture, the timeline or either pane in hand
 (`app::shortcuts`, "Cinematic").
+
+## In the browser
+
+The same page, over the visitor's disc: Tools > Cinematics, or **Find**. The
+level's scripts, the people, their clips and the sounds come off the disc as
+they are needed. A level's own cinematics say they are being read until its
+scripts are here; one of the package can be made meanwhile, and stays shown
+(`App::sync_cinematics`).
+
+| Part | In the browser |
+|---|---|
+| The picture | the page's own drawing of the level, through the shot's lens, with the people in their poses over it |
+| Play | here, with the lines and the sounds. It starts once the sounds it needs are off the disc |
+| Save | writes the cinematic into the package saves go to. Edits that no package has are in the list of what is not saved |
+| A shot of the level's own | compiles into the open level, as a script does. File > Save patched copy downloads the level with it, so closing the level warns |
+| **Bring in a camera** | the page's picker takes the `.jma`, and one dropped on the window comes in too (`crates/apps/studio/src/app/browser/cinematics.rs`) |
+| Plays in the game, looking through a shot there, taking hold of somebody and recording a take | not there: a page has no running game, and each says so |
 
 ## Limits
 

@@ -385,11 +385,9 @@ impl super::App {
 
     /// What else is read of the tables is read again.
     fn scripts_compiled(&mut self) {
+        self.cinematics.for_rev = None;
         #[cfg(feature = "native")]
-        {
-            self.cinematics.for_rev = None;
-            self.working_copy_follows();
-        }
+        self.working_copy_follows();
     }
 
     /// Tell the session what the compiled scripts name, so that nothing is

@@ -188,6 +188,7 @@ impl App {
             Page::World | Page::Doc(Doc::Map) => "world".to_owned(),
             Page::Link(link) => link.key().to_owned(),
             Page::Scripts => "scripts".to_owned(),
+            Page::Cinematics => "cinematics".to_owned(),
             Page::Doc(Doc::Tag(id)) => match self.tags.tag(id) {
                 Some(t) => Address::tag(&TagKey::new(t.group, &t.name)).to_string(),
                 None => format!("tag:{:#010x}", id.0),
@@ -581,6 +582,9 @@ impl App {
         }
         if key == "scripts" {
             return self.open_level_page(Page::Scripts);
+        }
+        if key == "cinematics" {
+            return self.open_level_page(Page::Cinematics);
         }
         if let Some(id) = key.strip_prefix("material:").and_then(|id| id.parse().ok()) {
             self.open_doc(Doc::Material(id));

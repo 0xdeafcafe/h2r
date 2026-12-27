@@ -73,12 +73,12 @@ A function takes the least it needs:
 
 ### The tools
 
-A tool with a document of its own builds under `native`: block-out, sculpt, paint, cinematics, decals, Forge. The ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
+A tool with a document of its own builds under `native`: block-out, sculpt, paint, decals, Forge. The cinematics, the ground, the water, the sky, the lights, the squads, the creatures, the events, the paths and the level's geometry build in both. `ViewportView::draw` calls them through one module with two files, and `viewport.rs` names neither.
 
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), the cinematics (`viewport/cinematics.rs`, `ghost.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -117,6 +117,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Lips | the native one, on the page's own device. A save reads nothing of the disc: the mouths a sound shares with other levels are read before one of them is drawn (`App::sound_mouths_copied`) |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
+| Cinematic | the native one: the level's cinematics and the package's, their timeline, people and sounds, over the page's picture (`app::cinematics`). What needs a game is `ui/screens/cinematic/game.rs`, with `no_game.rs` in its place ([cinematic.md](../studio/design/cinematic.md#in-the-browser)) |
 | Scripts | the native one: the level's scripts read, compiled and undone by the native build's code (`app::{scripts, script_edit}`), and a file each way for an editor on the computer (`app/browser/scripts.rs`; [scripts.md](../studio/design/scripts.md#in-the-browser)) |
 | Changes | the native one: the packages in the page's own files, what each changes, its history and the levels it reaches, with the dialogs that make and open one (`app::changes_view`, `app::package_stack`, `ui::package_dialogs`, `app/browser/{packages,pending_edits}.rs`; [web-editor.md](web-editor.md#packages)). **Show its folder** says that a page has none |
 | Package | the native one: what is in a package as cards, its words and its picture (`ui/screens/package/`). Send to a game, Sharing and Build every level say "Not in the browser" (`ui/screens/package/browser.rs`) |
@@ -144,10 +145,10 @@ What each waits for:
 | World: the structure, a structure of the player's pack | what a press picks of the structure is the running game's answer; the pack is a package |
 | Light: the baked light and how it is drawn, two looks compared, the light of a room, one light alone, the surfaces that glow | a bake works on files beside the map; the rest are numbers of the game's picture or answers of a running game, and each band says so. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
-| Properties: the level's name and cinematics | the level cards and the Cinematics tool's document |
+| Properties: the level's name | the level cards |
+| Cinematic: played in the game, a look through a shot there, a take | a running game |
 | Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
-| Clip: how long a sound of it lasts | the native `app::cinematic_heard`. A sound stands where it starts, with no length |
 | Preview: Drive, Fire and Damage | the running game |
 
 ### Geometry in a page
@@ -211,7 +212,7 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `lighting_tool` | `lighting`, `light_tool` | `drag`, `grab`, `said` | nothing: `app/lighting.rs` edits the level and its tags in both builds. `app/new_light.rs` writes a package only natively |
 | `lighting` | `level` | no | nothing: `scenario_edit::native_view::Lighting` |
 | `encounters` | `viewport.rs`, `encounters` | no | nothing |
-| `cinematics` | `viewport.rs`, `cinematics` | no | `app/cinematics.rs` names `crate::api` and `crate::play` |
+| `cinematics` | `viewport.rs`, `cinematics` | no | nothing: what names `crate::play` is in `app/cinematics/{game,seek}.rs`, with `no_game.rs` in their place |
 | `game_setup` (`siege`, `firefight`) | `game_setup` | no | host calls in `app/game_setup.rs`, `crate::play` in `firefight.rs` |
 | `playtest`, `readiness` | `placements`, `playtest`, `readiness` | no | host calls in `app/playtest_static.rs` |
 | `map_text` | `picture_marks`, `placements` | by `sync_map_text` | reads its file through `hostfs` |

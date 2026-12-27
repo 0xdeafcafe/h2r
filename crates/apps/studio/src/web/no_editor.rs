@@ -204,6 +204,14 @@ impl Editor {
 
     pub fn show_scripts(&mut self) {}
 
+    pub fn show_cinematics(&mut self) {}
+
+    pub fn takes_camera(&self, _name: &str) -> bool {
+        false
+    }
+
+    pub fn camera_came(&mut self, _name: &str, _bytes: &[u8]) {}
+
     pub fn save_script(&mut self) -> bool {
         false
     }

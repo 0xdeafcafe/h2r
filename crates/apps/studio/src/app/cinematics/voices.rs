@@ -9,8 +9,8 @@
 
 use std::collections::HashMap;
 use std::sync::Arc;
-use std::time::Instant;
 
+use ::timeline::host_clock::Instant;
 use ::workspace::cinematic::Player;
 use ::workspace::cinematic::play::Audible;
 use hs::cinematic::TICKS_PER_SECOND;
@@ -18,6 +18,7 @@ use map::TagId;
 
 use super::timeline;
 use crate::app::App;
+use crate::app::art_reads::is_reading;
 use crate::app::audition::Clip;
 use crate::app::audition::stream::Source;
 
@@ -35,6 +36,14 @@ struct Plan {
     to: u32,
     looping: bool,
     speed: f32,
+}
+
+impl Plan {
+    /// The parts that sound in the ticks it keeps to.
+    fn heard(&self) -> impl Iterator<Item = &Audible> {
+        let (from, to) = (f64::from(self.from), f64::from(self.to));
+        self.parts.iter().filter(move |p| p.to > from && p.from < to)
+    }
 }
 
 #[derive(Default)]
@@ -119,7 +128,8 @@ fn lay(part: &Audible, clip: &Clip, at: u64, out: &mut [f32]) {
 }
 
 impl App {
-    /// The first permutation of the `snd!` `path`, decoded once a map.
+    /// The first permutation of the `snd!` `path`, decoded once a map. What
+    /// is still read from the disc is not kept.
     pub(super) fn cinematic_sound(&mut self, path: &str) -> Result<Arc<Clip>, String> {
         let of = (self.sound_key(TagId::NULL).0, self.session.world_rev());
         let voices = &mut self.cinematics.voices;
@@ -134,6 +144,9 @@ impl App {
             Some(id) => self.sound_clip(id, 0, 0).map_err(|e| e.to_string()),
             None => Err("the level hasn't got it".into()),
         };
+        if clip.as_ref().is_err_and(|why| is_reading(why)) {
+            return clip;
+        }
         self.cinematics.voices.sounds.insert(path.to_owned(), clip.clone());
         clip
     }
@@ -159,7 +172,9 @@ impl App {
         let plan = self.cinematic_plan();
         if plan != self.cinematics.voices.plan {
             self.cinematic_hush();
-            if let Some(plan) = plan {
+            if let Some(plan) = plan
+                && self.cinematic_sounds_here(&plan)
+            {
                 self.cinematics.voices.turn = self.cinematic_speak(&plan);
                 self.cinematics.voices.plan = Some(plan);
             }
@@ -175,11 +190,20 @@ impl App {
         Some(at? as f64 / TICK as f64)
     }
 
+    /// Whether none of what `plan` plays is still read from the disc. Its
+    /// play holds until then: the clock starts over each time it is asked.
+    fn cinematic_sounds_here(&mut self, plan: &Plan) -> bool {
+        let sounds: Vec<&str> = plan.heard().map(|p| p.sound.as_str()).collect();
+        // Every one is asked for, so that they come together.
+        let lacking = sounds.into_iter().filter(|path| self.cinematic_sound(path).is_err_and(|why| is_reading(&why))).count();
+        lacking == 0
+    }
+
     /// Plays `plan` from the playhead. What can't be heard is said once.
     fn cinematic_speak(&mut self, plan: &Plan) -> Option<u64> {
         let mut why = None;
         let mut parts = Vec::new();
-        for part in plan.parts.iter().filter(|p| p.to > f64::from(plan.from) && p.from < f64::from(plan.to)) {
+        for part in plan.heard() {
             match self.cinematic_sound(&part.sound) {
                 Ok(clip) => parts.push((part.clone(), clip)),
                 Err(e) => why = why.or(Some(format!("{} isn't heard: {e}", part.sound))),

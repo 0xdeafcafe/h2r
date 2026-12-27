@@ -9,13 +9,10 @@ use scenario_edit::nav_view::NavPick;
 use scenario_edit::session::{SlideOffsets, SlideOpts};
 use scenario_edit::{BlockKind, LabelKind, geometry, volumes};
 
-use crate::app::{Action, App, CreatureAction, EncounterAction, EventAction, Refused};
+use crate::app::{Action, App, CinematicAction, CreatureAction, EncounterAction, EventAction, Refused};
 use crate::app::{bsp_areas::AreaAction, bsp_edit::BspAction, modeling::ModelAction};
 #[cfg(feature = "native")]
-use crate::app::{
-    CinematicAction,
-    interact::{Payload, Target},
-};
+use crate::app::interact::{Payload, Target};
 
 /// One command the viewport makes. Each does what the [`Action`] of its
 /// name does.
@@ -62,7 +59,6 @@ pub enum StageAction {
     Encounter(EncounterAction),
     Creature(CreatureAction),
     Event(EventAction),
-    #[cfg(feature = "native")]
     Cinematic(CinematicAction),
 }
 
@@ -101,7 +97,6 @@ impl From<StageAction> for Action {
             S::Encounter(action) => Self::Encounter(action),
             S::Creature(action) => Self::Creature(action),
             S::Event(action) => Self::Event(action),
-            #[cfg(feature = "native")]
             S::Cinematic(action) => Self::Cinematic(action),
         }
     }

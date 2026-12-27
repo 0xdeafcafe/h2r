@@ -331,7 +331,7 @@ impl App {
 
     /// The clips of the graph read last that a face is posed from: what
     /// moves the mouth, and what is under it.
-    fn face_clips(&self, overlay: Option<usize>, portrait: bool) -> Vec<usize> {
+    pub(super) fn face_clips(&self, overlay: Option<usize>, portrait: bool) -> Vec<usize> {
         let Some(loaded) = self.anim.loaded.as_ref() else { return Vec::new() };
         let own = |e: &TreeEntry| usize::try_from(e.animation).ok().filter(|_| e.graph_index == -1);
         let talk = overlay.or_else(|| find(&loaded.tree, LOOKUP, TALK, true).and_then(own));

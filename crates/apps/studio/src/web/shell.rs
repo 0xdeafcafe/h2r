@@ -352,6 +352,7 @@ impl WebStudio {
             Incoming::Cut { level, got } => self.editor.building_cut(&level, got),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
             Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
+            Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if self.editor.takes_camera(&name) => self.editor.camera_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if Editor::takes_text(&name) => self.editor.text_came(&name, &bytes),
             Incoming::File { name, bytes } | Incoming::Dropped { name, bytes } if is_package(&name) => self.editor.package_came(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
@@ -837,6 +838,9 @@ impl WebStudio {
             if theme::menu_item(ui, "Scripts", None, false, no_level) {
                 self.editor.show_scripts();
             }
+            if theme::menu_item(ui, "Cinematics", None, false, no_level) {
+                self.editor.show_cinematics();
+            }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);
             }
@@ -867,13 +871,15 @@ pub struct Unsaved {
     pub clips: bool,
     /// The mouths of its lines, and their words.
     pub mouths: bool,
+    /// Its cinematics.
+    pub cinematics: bool,
     pub tags: bool,
 }
 
 /// What is not saved of the open map `file` when the map at `path` takes its
 /// place, or nothing. The tags' edits are kept as a draft; the rest goes.
 pub fn left_behind(file: &str, path: &str, unsaved: Unsaved) -> Option<String> {
-    let lost = [(unsaved.placed, "what of the level only a patched copy holds"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed"), (unsaved.mouths, "the mouths you drew")];
+    let lost = [(unsaved.placed, "what of the level only a patched copy holds"), (unsaved.made, "the tags you made"), (unsaved.shapes, "the shapes you changed"), (unsaved.clips, "the clips you changed"), (unsaved.mouths, "the mouths you drew"), (unsaved.cinematics, "the cinematics you changed")];
     let lost: Vec<&str> = lost.into_iter().filter(|(is, _)| *is).map(|(_, what)| what).collect();
     let mut said = Vec::new();
     if !lost.is_empty() {

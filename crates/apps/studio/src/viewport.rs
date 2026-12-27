@@ -57,11 +57,9 @@ pub(crate) mod bsp_area;
 mod bsp_build;
 pub(crate) mod bsp_whole;
 pub(crate) mod building_tool;
-#[cfg(feature = "native")]
 pub(crate) mod camera_keys;
 #[cfg(feature = "native")]
 pub(crate) mod camera_track;
-#[cfg(feature = "native")]
 pub(crate) mod cinematics;
 pub(crate) mod creatures;
 #[cfg(feature = "native")]
@@ -73,7 +71,6 @@ pub(crate) mod fog_tool;
 pub(crate) mod framing;
 #[cfg(feature = "native")]
 mod game_setup;
-#[cfg(feature = "native")]
 pub(crate) mod ghost;
 #[cfg(feature = "native")]
 pub(crate) mod launch;

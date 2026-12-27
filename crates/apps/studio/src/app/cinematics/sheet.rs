@@ -220,7 +220,7 @@ fn said(prop: &str, v: f64) -> String {
 
 /// The game's own lens, for a shot that sets none.
 fn lens() -> f64 {
-    f64::from(crate::play::camera::DEFAULT_FOV)
+    f64::from(crate::camera::DEFAULT_FOV)
 }
 
 const PROP: u32 = 1 << 30;

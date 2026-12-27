@@ -17,8 +17,8 @@ use super::super::face::{self, Drive};
 use super::super::{AnimError, AnimSummary, App, Raw};
 use super::rig::{branch, node_label};
 use super::{AnimationDocument, doc_index, document_frame, unknown_doc};
+use crate::app::anim::MAX_FRAMES;
 use crate::app::lipsync_face::head_node;
-use crate::app::pose_clip::MAX_FRAMES;
 
 /// Where a shape's pose comes from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +130,7 @@ impl App {
         if shape != Shape::Open {
             return Ok((ShapeFrom::None, why, None));
         }
+        self.clips_here(self.face_clips(None, true))?;
         let mut files = self
             .shown_raw_files()
             .map_err(|e| AnimError::Failed(format!("the map's resource files: {e}")))?;

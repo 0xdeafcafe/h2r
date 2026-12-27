@@ -442,7 +442,7 @@ impl Properties {
     fn level_facts(&self, cx: &mut Cx<'_, '_>) {
         const NO_SHAPE: &str = "The level's shape has not been read yet";
         const NO_SCRIPTS: &str = if cfg!(feature = "native") { "The level's scripts did not read" } else { "Not read. They need the game's own file, default.xbe, which a disc or a game folder has" };
-        const NO_SCENES: &str = if cfg!(feature = "native") { "The level's cinematics did not read" } else { "Not in the browser: the cinematics have no page there" };
+        const NO_SCENES: &str = if cfg!(feature = "native") { "The level's cinematics did not read" } else { "Not read. They are in the level's scripts, which need the game's own file, default.xbe" };
         let counts = cx.app.level_counts();
         #[cfg(feature = "native")]
         if let Some(c) = cx.app.compare() {

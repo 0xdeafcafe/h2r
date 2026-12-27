@@ -18,6 +18,7 @@ use path_array::ControlPoint;
 use super::authored::{Edit, Pick, Template};
 use super::line::{self, free_name, put, set, travels};
 use super::sheet::{On, leaf};
+use crate::app::art_reads::is_reading;
 use crate::app::shell::Page;
 use crate::app::{Action, App, CinematicAction};
 
@@ -528,7 +529,7 @@ pub fn key_on(line: &Timeline, track: u64, prop: &str, tick: u32, value: Option<
     let now = match clip.what.props().iter().find(|(p, _)| *p == prop) {
         Some((_, v)) => v.value(clip.content(f64::from(tick))),
         None if prop == "fov" => {
-            let usual = f64::from(crate::play::camera::DEFAULT_FOV);
+            let usual = f64::from(crate::camera::DEFAULT_FOV);
             changes.extend(lens(clip, tick, usual));
             vec![usual]
         }
@@ -591,6 +592,8 @@ pub struct Heard {
     pub ticks: u32,
     /// How loud over its length, 0 to 1. Empty when it did not decode.
     pub wave: Vec<f32>,
+    /// The wave is still read from the disc: ask again.
+    pub reading: bool,
 }
 
 /// The parts of a wave a second: enough for a bar across the screen.
@@ -628,20 +631,21 @@ impl App {
     }
 
     /// How long the first permutation of `snd!` `path` is, and its wave.
-    /// Decodes it: ask once and keep the answer.
+    /// Decodes it: keep the answer once it isn't `reading`.
     pub fn cinematic_heard(&mut self, path: &str) -> Option<Heard> {
         match self.cinematic_sound(path) {
             Ok(clip) => {
                 let ms = clip.duration_ms();
                 let parts = (ms as usize * WAVE / 1000).clamp(8, 4000);
-                let wave = crate::app::voices::envelope(&clip.pcm, parts).into_iter().map(|v| f32::from(v) / 255.0).collect();
-                Some(Heard { ticks: ticks_of(ms), wave })
+                let wave = crate::app::audition::envelope(&clip.pcm, parts).into_iter().map(|v| f32::from(v) / 255.0).collect();
+                Some(Heard { ticks: ticks_of(ms), wave, reading: false })
             }
             // Its header says how long it is, without the game's codec.
-            Err(_) => {
+            Err(why) => {
                 let id = crate::app::audition::sound_named(self.shown_tags(), path)?;
                 let ms = self.sound_info(id).ok()?.max_play_time_ms;
-                (ms > 0).then(|| Heard { ticks: ticks_of(u64::from(ms)), wave: Vec::new() })
+                let reading = is_reading(&why);
+                (ms > 0 || reading).then(|| Heard { ticks: ticks_of(u64::from(ms)), wave: Vec::new(), reading })
             }
         }
     }

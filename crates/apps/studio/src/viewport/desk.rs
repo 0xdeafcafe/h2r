@@ -11,6 +11,7 @@ use scenario_edit::geometry::Ray;
 use scenario_edit::layers::Layers;
 
 use crate::app::level_tab::LevelTab;
+use crate::app::cinematics::CinematicsTool;
 use crate::app::creatures::CreaturesTool;
 use crate::app::encounters::EncountersTool;
 use crate::app::lighting::Editor;
@@ -19,7 +20,7 @@ use crate::app::path_tool::PathTool;
 #[cfg(feature = "native")]
 use crate::app::{
     NavHistory, NavLocation, blockout::Blockout, blockout_plan::Plans,
-    cinematics::CinematicsTool, game_setup::GameSetup,
+    game_setup::GameSetup,
     map_text::MapText, physics_lab::PhysicsLab, place_tools::PlaceTools, playtest_shown::Shown,
     playtest_static::Readiness, standing::Standing, tag_doc::TagDoc, textures::Textures, training::Watching,
 };
@@ -90,7 +91,6 @@ pub(crate) struct Desk<'a> {
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
     pub(crate) creatures: &'a CreaturesTool,
-    #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
@@ -138,10 +138,7 @@ impl<'a> Desk<'a> {
 
     /// The camera looks through a cinematic's shot, and shows no handles.
     pub(crate) fn in_shot(&self) -> bool {
-        #[cfg(feature = "native")]
-        return self.cinematics.in_shot;
-        #[cfg(not(feature = "native"))]
-        false
+        self.cinematics.in_shot
     }
 
     /// The open map's marker colours.
@@ -251,7 +248,6 @@ pub(crate) struct DeskMut<'a> {
     pub(crate) surgery: &'a Surgery,
     pub(crate) encounters: &'a EncountersTool,
     pub(crate) creatures: &'a CreaturesTool,
-    #[cfg(feature = "native")]
     pub(crate) cinematics: &'a CinematicsTool,
     #[cfg(feature = "native")]
     pub(crate) game_setup: &'a GameSetup,
@@ -310,7 +306,6 @@ impl DeskMut<'_> {
             surgery: self.surgery,
             encounters: self.encounters,
             creatures: self.creatures,
-            #[cfg(feature = "native")]
             cinematics: self.cinematics,
             #[cfg(feature = "native")]
             game_setup: self.game_setup,

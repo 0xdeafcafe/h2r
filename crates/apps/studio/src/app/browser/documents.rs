@@ -82,7 +82,37 @@ impl App {
             shapes: self.meshes_unsaved(),
             clips: !self.clips_unsaved().is_empty(),
             mouths: self.lines_unsaved(None),
+            cinematics: self.cinematics_unsaved(),
             tags: self.tags.has_edits() || self.pictures_edited(),
+        }
+    }
+
+    /// Whether a cinematic of the level has edits that no package has, or a
+    /// shot of the level's own that did not compile into it.
+    pub(crate) fn cinematics_unsaved(&self) -> bool {
+        !self.cinematic_authored_unsaved().is_empty() || !self.cinematic_drafts().is_empty()
+    }
+
+    /// The level goes, or another one is open. The package's cinematics stay
+    /// as they are edited when it is the same map read again.
+    fn forget_cinematics(&mut self) {
+        self.cinematic_hush();
+        self.piece_models = Default::default();
+        let was = std::mem::take(&mut self.cinematics);
+        let same = self.session.is_open() && self.loaded_map().is_some() && was.authored.map.as_deref() == self.loaded_map();
+        if same {
+            self.cinematics.want = was.selected;
+            self.cinematics.authored = was.authored;
+            self.cinematics.authored.rev = Some(self.session.world_rev());
+        }
+    }
+
+    /// The packages of the last visit are in: their cinematics are read,
+    /// unless one is changed already.
+    pub(crate) fn cinematics_came(&mut self) {
+        if self.cinematic_authored_unsaved().is_empty() {
+            self.cinematics.authored.map = None;
+            self.cinematics.for_rev = None;
         }
     }
 
@@ -157,6 +187,7 @@ impl App {
         self.forget_level_file();
         self.events = Default::default();
         self.scripts.forget_level();
+        self.forget_cinematics();
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
@@ -179,6 +210,7 @@ impl App {
         self.forget_level_file();
         self.events = Default::default();
         self.scripts.forget_level();
+        self.forget_cinematics();
         self.sync_tags();
         self.drop_level();
     }
@@ -224,6 +256,7 @@ impl App {
         self.forget_level_file();
         self.events = Default::default();
         self.scripts.forget_level();
+        self.forget_cinematics();
         self.recent.clear();
         // Edits that were not saved stay in the map's draft, which is
         // offered when it opens again.
