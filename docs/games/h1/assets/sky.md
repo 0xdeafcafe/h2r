@@ -154,7 +154,7 @@ crisp rims or strands, coloured by the sun's and the sky's light
 | `shape_size`, `detail_size` | the base's height over the ground | the shape's tile as wide as it (`SHEET_TILE` 1, **Design**: a soft patch about 14° overhead, the picture's broad mottling), the detail a sixth of that |
 | `sun_strength` | the tile's mean colour | `sheet_sun`: a puff's lit rim at the tile's own brightness, held to 0.2 to 1.2 |
 | `weather_size`, `max_distance` | the defaults | scaled by `(altitude - ground) / 600` |
-| `deck`, `opacity`, `softness`, `thin`, `detail`, `style`, `cloud_type`, `curl`, `edge`, `multi`, `silver`, `bounce`, `sky_strength`, `ambient_bottom`, `powder`, `shafts`, `paint`, `contrast` | the sheet's look | `sheet`: all deck (1), a fullest column half opaque (`opacity` 0.5), a soft shell (`softness` 0.9, `thin` 0.6), few strands (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2), a glow towards the sun (`silver` 0.65, `shafts` 0.6, `multi` 0.55), the horizon lighting it from below (`bounce` 0.75), no grade |
+| `deck`, `opacity`, `softness`, `thin`, `detail`, `style`, `cloud_type`, `curl`, `edge`, `multi`, `silver`, `bounce`, `sky_strength`, `ambient_bottom`, `powder`, `shafts`, `paint`, `contrast` | the sheet's look | `sheet`: all deck (1), a fullest column half opaque (`opacity` 0.5), a soft shell (`softness` 0.65, `thin` 0.6), few strands (`detail` 0.3, `style` 0, `curl` 0.3, `edge` 0.2), a glow towards the sun (`silver` 0.65, `shafts` 0.6, `multi` 0.55), the horizon lighting it from below (`bounce` 0.75), no grade |
 
 Of several cloud shaders on one sky, the one covering most of the sky is
 drawn. Everything else keeps `SkyClouds::default`. The file's header names
