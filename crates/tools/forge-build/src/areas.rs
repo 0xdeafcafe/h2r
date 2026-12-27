@@ -1,29 +1,23 @@
-//! The areas and shown flags a document gives the map it builds, as the
-//! areas record Studio saves in a map's tail
-//! (`game_markers::record`, docs/formats/game-markers/gametype-markers.md, "Areas saved
-//! with a map"). A netgame flag has no bytes for either, so the record
-//! carries them to the game that loads the map: it attaches each row to
-//! its flag (`game::map_areas::attach`), so a match on the variant draws
+//! What the areas and the shown flags of a built map need its flags'
+//! labels for: which flags a document shows, and whether a hill with
+//! corners has an area. Both are for the areas record
+//! Studio saves in a map's tail (`forge_doc::tail`,
+//! docs/formats/game-markers/gametype-markers.md, "Areas saved with a map").
+//! A netgame flag has no bytes for an area or for being shown, so the
+//! record carries them to the game that loads the map: it attaches each row
+//! to its flag (`game::map_areas::attach`), so a match on the variant draws
 //! the play form of every flag the document shows
 //! (docs/formats/game-markers/gametype-marker-forms.md, "When a form shows").
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
-use forge_doc::{BlockKind, ForgeDoc};
-use game_markers::record::{self, Row};
+use forge_doc::tail::Tail;
+use forge_doc::{BlockKind, ForgeDoc, Label, Refusal, Resolved, builtin_label};
 use game_markers::{Form, Kind};
 use scenario_edit::Scenario;
 
 use crate::Error;
 
 const FLAGS: BlockKind = BlockKind::NetgameFlags;
-
-fn invalid(field: &str) -> Error {
-    Error::Scenario(scenario_edit::Error::Invalid(match field {
-        "type" => "a netgame flag has no type",
-        "identifier" => "a netgame flag has no identifier",
-        _ => "a netgame flag has no position",
-    }))
-}
 
 /// Whether a flag labelled `text` has a play form to show: a flag whose
 /// marker draws nothing in play (a drop, a base, a cover mark, a siege
@@ -40,63 +34,75 @@ fn has_play_form(text: &str, area: bool) -> bool {
     })
 }
 
-/// The record of `doc`'s areas and shown flags over the finished
-/// `scenario`: one row for each flag with an area, or shown and with a play
-/// form to show, in flag order. None when there is no such flag, so a
-/// document with none builds the bytes it always did.
-pub(crate) fn record(
+/// The label of every netgame flag of the finished `scenario`: `doc`'s
+/// own, or that of the flag's type.
+pub(crate) fn labels(
     doc: &ForgeDoc,
     base_counts: &BTreeMap<BlockKind, u32>,
     scenario: &Scenario,
-) -> Result<Option<Vec<u8>>, Error> {
-    let areas = doc.areas(base_counts)?;
-    let labels = doc.labels(base_counts)?;
-    let labelled = |index: u32| {
-        labels
-            .active
-            .iter()
-            .find(|l| l.block == FLAGS && l.index == index)
-            .map(|l| l.label.text.clone())
-    };
-    let shown = doc.shown_flags(base_counts)?;
-    let indices: BTreeSet<u32> = areas.keys().chain(shown.iter()).copied().collect();
-    let flags = scenario.block(FLAGS).len() as u32;
-    let mut rows = Vec::new();
-    for index in indices.into_iter().filter(|&i| i < flags) {
-        let int = |field: &str| {
-            scenario
-                .get(FLAGS, index as usize, field)
+) -> Result<Vec<Option<Label>>, Error> {
+    let own = doc.labels(base_counts)?;
+    (0..scenario.block(FLAGS).len())
+        .map(|index| {
+            let mut own = own.active.iter();
+            if let Some(l) = own.find(|l| l.block == FLAGS && l.index as usize == index) {
+                return Ok(Some(l.label.clone()));
+            }
+            let flag_type = scenario
+                .get(FLAGS, index, "type")
                 .ok()
                 .and_then(|v| v.as_int())
-                .and_then(|v| i16::try_from(v).ok())
-                .ok_or_else(|| invalid(field))
-        };
-        let at = scenario
-            .get(FLAGS, index as usize, "position")
-            .ok()
-            .and_then(|v| v.as_vec3())
-            .ok_or_else(|| invalid("position"))?;
-        let flag_type = int("type")?;
-        let area = areas.get(&index).cloned();
-        let text = labelled(index).or_else(|| {
-            u16::try_from(flag_type)
-                .ok()
-                .and_then(forge_doc::builtin_label)
-                .map(|l| l.text)
-        });
-        let show = shown.contains(&index)
-            && text.is_some_and(|text| has_play_form(&text, area.is_some()));
-        if area.is_none() && !show {
-            continue;
+                .ok_or(scenario_edit::Error::Invalid("a netgame flag has no type"))?;
+            Ok(u16::try_from(flag_type).ok().and_then(builtin_label))
+        })
+        .collect()
+}
+
+/// Refuse a hill of three flags or more, which are its corners, with an
+/// area on one of them. The document's own areas passed this when it was
+/// validated (`forge_doc::validate`), which does not see the base map's.
+pub(crate) fn check_hills(labels: &[Option<Label>], tail: &Tail) -> Result<(), Error> {
+    let mut hills = BTreeMap::new();
+    for (index, label) in labels.iter().enumerate() {
+        if let Some(label) = label
+            && label.text == "hill_corner"
+        {
+            let (count, shaped) = hills.entry(label.number).or_insert((0, None));
+            *count += 1;
+            if tail.area(index as u32).is_some() {
+                *shaped = Some(index);
+            }
         }
-        rows.push(Row {
-            index,
-            flag_type,
-            identifier: int("identifier")?,
-            at,
-            area,
-            show,
-        });
     }
-    Ok((!rows.is_empty()).then(|| record::encode(&rows)))
+    match hills.into_values().find(|&(count, shaped)| count >= 3 && shaped.is_some()) {
+        Some((_, Some(index))) => Err(Error::Document(Refusal::Area(format!(
+            "a hill with corners takes no area, and netgame flag {index} of the map has one"
+        )))),
+        _ => Ok(()),
+    }
+}
+
+/// Say in `tail`, which has `doc`'s areas over its base map's already, the
+/// flags that `doc` shows, each with a play form to show, and those it
+/// hides. A flag of the base map it says nothing of stays as the map was
+/// saved. `resolved` is where the document's entries are, `labels` the
+/// built map's flags ([`labels`]).
+pub(crate) fn show(
+    doc: &ForgeDoc,
+    base_counts: &BTreeMap<BlockKind, u32>,
+    resolved: &Resolved,
+    labels: &[Option<Label>],
+    tail: &mut Tail,
+) -> Result<(), Error> {
+    for (end, on) in doc.show_targets(base_counts)? {
+        if let (false, Some(index)) = (on, resolved.index(end)) {
+            tail.show(index, false);
+        }
+    }
+    for index in doc.shown_flags(base_counts)? {
+        let Some(label) = labels.get(index as usize) else { continue };
+        let on = label.as_ref().is_some_and(|l| has_play_form(&l.text, tail.area(index).is_some()));
+        tail.show(index, on);
+    }
+    Ok(())
 }

@@ -10,7 +10,6 @@ use std::io::{self, Cursor, Read, Seek, SeekFrom};
 
 use content_hash::Sha256;
 use content::patch::Source;
-use forge_doc::game_markers::record::tail_len;
 use map::Map;
 
 /// The base map's bytes.
@@ -78,11 +77,9 @@ impl<'a> Base<'a> {
     /// its flags and what Forge says of its spawners): a map saved from
     /// Studio, made in Forge or built here before has them, and
     /// [`map::build::TagSet`] takes apart only a map that ends its file. The
-    /// build puts them back ([`crate::map_tail`]).
+    /// build puts them back ([`forge_doc::tail`]).
     pub fn map(self) -> map::Result<Map<BaseReader<'a>>> {
-        let mut reader = self.reader();
-        let tail = tail_len(&mut reader, self.len());
-        Map::from_region(reader, 0, self.len() - tail)
+        forge_doc::tail::map_of(self.reader())
     }
 
     /// The file's SHA-256, read a megabyte at a time.

@@ -282,7 +282,7 @@ reads them from
 ([gametype-markers.md](../../formats/game-markers/gametype-markers.md#areas-saved-with-a-map),
 `Report::tail`). Every build, with a level item or without, keeps the areas
 and the Forge record the map it is made over has, each with the row it is of
-(`workspace`'s `map_tail.rs`), and lays the document's areas over them. A
+(`forge_doc::tail`), and lays the document's areas over them. A
 record that does not read is left out and noted.
 
 A decal the document adds, takes off or moves is changed in the structures

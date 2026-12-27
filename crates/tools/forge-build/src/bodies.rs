@@ -140,12 +140,14 @@ impl Copier for Tree<'_> {
 /// Copies every body into `base` within `headroom` bytes of tag memory
 /// (`crate::blockout::headroom`), in order, each into a copy of the set so
 /// a refused one leaves nothing. The map with those that went in, or none
-/// when none did, and the report.
+/// when none did, and the report. What follows the map in `base` (the areas
+/// of its flags, its Forge record) follows the map it gives.
 pub fn install(
     base: &[u8],
     headroom: u64,
     copier: &mut impl Copier,
 ) -> Result<(Option<Vec<u8>>, Report), Error> {
+    let (base, after) = forge_doc::tail::split(base);
     let mut map = Map::from_reader(Cursor::new(base))?;
     let mut report = Report {
         headroom,
@@ -203,7 +205,9 @@ pub fn install(
     if !carried {
         return Ok((None, report));
     }
-    let (bytes, _) = set.build()?;
+    let (mut bytes, _) = set.build()?;
+    // A body is tags alone: the rows it names are where they were.
+    bytes.extend_from_slice(after);
     Ok((Some(bytes), report))
 }
 
@@ -294,6 +298,55 @@ mod tests {
         assert!(map.tag(TagQuery::NameInGroup(monitor.path, FourCC(monitor.group))).is_ok());
         let prophet = Body::Prophet.spec().unit;
         assert!(map.tag(TagQuery::NameInGroup(prophet.path, FourCC(prophet.group))).is_err());
+    }
+
+    /// A kit build puts the bodies in, then the pieces over what that gives:
+    /// neither may lose what follows the map in its file, nor refuse it.
+    #[test]
+    fn the_bodies_and_the_pieces_go_in_before_the_maps_areas_and_its_forge_record() {
+        use forge_doc::{record::ForgeRecord, tail};
+        use game_markers::{Area, record};
+        let areas = vec![record::Row {
+            index: 0,
+            flag_type: 11,
+            identifier: 0,
+            at: [1.0, 2.0, 3.0],
+            area: Some(Area::sphere(2.0)),
+            show: true,
+        }];
+        let forge = ForgeRecord { spare_clips: [(4, 3)].into(), held_back: [1].into(), ..ForgeRecord::default() };
+        let alone = base();
+        let mut whole = alone.clone();
+        whole.extend(forge.encode());
+        whole.extend(record::encode(&areas));
+        let kept = |file: &[u8]| {
+            assert_eq!(record::read_tail(&mut Cursor::new(file)).unwrap().as_ref(), Some(&areas));
+            assert_eq!(ForgeRecord::read_tail(&mut Cursor::new(file)).unwrap().as_ref(), Some(&forge));
+        };
+        kept(&whole);
+
+        let copy = |base: &[u8]| {
+            let mut fake = Fake(vec![(Body::Monitor, Ok(0x400))]);
+            install(base, 0x2000, &mut fake).unwrap().0.expect("the Monitor goes in")
+        };
+        let bodied = copy(&whole);
+        kept(&bodied);
+        assert!(tail::split(&bodied).0 == copy(&alone), "the map is the one it was with nothing after it");
+
+        let piece = forge_shapes::PieceDef::dev(forge_shapes::Shape::Block, [96, 96, 96], 0);
+        let build = |base: &[u8]| {
+            let made = crate::blockout::install(base, std::slice::from_ref(&piece), true, u64::MAX).unwrap();
+            made.bytes.expect("the piece goes in")
+        };
+        let built = build(&bodied);
+        kept(&built);
+        assert!(tail::split(&built).0 == build(&copy(&alone)), "and with the pieces in it");
+
+        let mut map = tail::map_of(Cursor::new(built.as_slice())).unwrap();
+        let monitor = Body::Monitor.spec().unit;
+        assert!(map.tag(TagQuery::NameInGroup(monitor.path, FourCC(monitor.group))).is_ok());
+        assert!(map.tag(TagQuery::NameInGroup(&piece.tag_path(), FourCC(*b"bloc"))).is_ok());
+        TagSet::from_map(&mut map).expect("and it can be built on again");
     }
 
     /// A base the tag set cannot take apart (its index is not at the retail

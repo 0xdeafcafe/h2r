@@ -27,7 +27,7 @@ use crate::cinematic::install::{Scripts, group_of};
 use crate::edits::{key_text, parse_key};
 use crate::level_recordings;
 use crate::level_scripts;
-use crate::map_tail::{LISTS, Laid};
+use forge_doc::tail::{LISTS, Laid};
 use crate::structures::structures;
 use tags::decal_rows::{self, Row, StructureDecals};
 use tags::repo::TagKey;
@@ -163,7 +163,7 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 // -------------------------------------------------------------- areas
 
 /// The areas `doc` changes, by flag of the level it makes. A flag has no
-/// bytes for one: they follow the map in its file ([`crate::map_tail`]).
+/// bytes for one: they follow the map in its file ([`forge_doc::tail`]).
 fn areas_of(doc: &LevelDoc, now: &Level) -> Result<Vec<(usize, Option<Area>)>, String> {
     let area = |(flag, text): (usize, Option<&str>)| {
         let area = text.map(str::parse::<Area>).transpose();

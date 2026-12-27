@@ -337,3 +337,62 @@ fn territory_markers_of_one_identifier_are_one_territory() {
     assert_eq!(things.len(), 4);
     assert_eq!(things.iter().map(|t| t.index).collect::<Vec<_>>(), [0, 3, 5, 7]);
 }
+
+/// Over what the base map was saved with, the document says the last word on
+/// what it names, and the rest stays, each with its entry.
+#[test]
+fn a_documents_areas_and_properties_lie_over_the_base_maps() {
+    use crate::tail::{Laid, Tail};
+    const ITEMS: BlockKind = BlockKind::NetgameEquipment;
+    let radius = |r| Area::try_from(&MarkerArea::radius(r)).unwrap();
+    let mut saved = Tail::default();
+    saved.lay(&Laid {
+        areas: [1.0, 2.0, 3.0].into_iter().map(|r| Some(MarkerArea::radius(r))).enumerate().collect(),
+        ..Laid::default()
+    });
+    saved.forge.spare_clips = [(0, 1), (1, 2), (2, 3)].into();
+    saved.forge.held_back = [0, 2].into();
+    let counts = BTreeMap::from([(FLAGS, 3), (ITEMS, 3), (BlockKind::StartingLocations, 0)]);
+    let over = |ops: Vec<Op>| {
+        let mut tail = saved.clone();
+        tail.lay_document(&doc(ops), &counts).unwrap();
+        tail
+    };
+    let clips = |id, item, clips| {
+        entry(id, EntryOp::Property { target: target(ITEMS, item), property: Property::SpareClips(clips) })
+    };
+
+    assert_eq!(over(vec![]), saved, "a document that says nothing");
+
+    // Flag 0 goes, and the last flag takes its row.
+    let tail = over(vec![
+        area_op(1, target(FLAGS, 1), Some(radius(7.0))),
+        area_op(2, target(FLAGS, 2), Some(radius(8.0))),
+        area_op(3, target(FLAGS, 2), None),
+        entry(4, EntryOp::Remove { target: target(FLAGS, 0) }),
+        clips(5, 0, None),
+        clips(6, 1, Some(5)),
+        entry(7, EntryOp::Property { target: target(ITEMS, 0), property: Property::PlaceAtStart(None) }),
+    ]);
+    assert_eq!(tail.area(0), None, "an area cleared is the base map's gone too");
+    assert_eq!(tail.area(1), Some(&MarkerArea::radius(7.0)));
+    assert_eq!(tail.area(2), None);
+    assert_eq!(tail.forge.spare_clips, [(1, 5), (2, 3)].into());
+    assert_eq!(tail.forge.held_back, [2].into());
+
+    // A row that only moves takes what it had with it.
+    let tail = over(vec![
+        entry(1, EntryOp::Remove { target: target(FLAGS, 0) }),
+        entry(2, EntryOp::Remove { target: target(ITEMS, 0) }),
+    ]);
+    assert_eq!([0, 1, 2].map(|i| tail.area(i).cloned()), [Some(MarkerArea::radius(3.0)), Some(MarkerArea::radius(2.0)), None]);
+    assert_eq!(tail.forge.spare_clips, [(0, 3), (1, 2)].into());
+    assert_eq!(tail.forge.held_back, [0].into());
+
+    // A reset gives the base map's back.
+    let tail = over(vec![
+        area_op(1, target(FLAGS, 1), Some(radius(7.0))),
+        entry(2, EntryOp::Reset { target: target(FLAGS, 1) }),
+    ]);
+    assert_eq!(tail, saved);
+}

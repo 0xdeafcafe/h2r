@@ -336,10 +336,33 @@ trailer = length:u32le "H2FE"
 | 3 body refused | the Forge body's code (0 Monitor, 1 Sentinel, 2 Prophet) | why the kit left it out: 0 no donor, 1 cannot copy, 2 no room | `forge_map::kit_bodies` ([forge-design-slices.md](../../game/forge-design-slices.md), "The monitor body") |
 
 `crc` is the FNV-1a of the bytes before it. Rows name entries by their
-index in the built map, which `ForgeRecord::of` resolves from the
-document (`forge_doc::resolve`); a removed entry has no row. A kit
-build writes a field 3 row for each body it left out. A build with no
-such property and no refused body writes no record.
+index in the built map, which `forge_doc::tail` resolves from the
+document (`forge_doc::resolve_following`); a removed entry has no row. A
+kit build writes a field 3 row for each body it left out. A build with no
+such property and no refused body, on a map with no record, writes none.
+
+**A base map with records.** A map saved from Studio or built by Forge has
+the areas of its flags and a Forge record after it. The build takes the
+map alone, and so do `blockout::install` and `bodies::install`
+(`forge_doc::tail::split`); the records go after the built map, each row
+with the entry it is of. The document can name a flag, a spawner or a
+starting point the base's records name too:
+
+| The document | The built map has |
+|---|---|
+| says nothing of it | the base's |
+| sets an area or a property | the document's |
+| sets an area and then clears it, or clears a property | none |
+| resets the entry | the base's |
+| removes the entry | no row |
+| shows a flag, or hides it | as the document says |
+| adds the third flag of a hill whose area is the base's | no build: a hill with corners takes no area |
+
+The document wins because it was made on that map, after the map was
+saved. It cannot clear an area it did not set: the check of a document
+(`forge_doc::validate`) does not read the base's records. A kit build's
+field 3 rows replace the base's. A base whose records do not read is
+refused (`forge_tail`), as is a map of more than 256 flags with rows.
 
 A reader walks the tail's
 records from the end (`game_markers::record::{tail_record, TAIL_ENDS}`),
