@@ -106,7 +106,10 @@ fn steer(on: bool) {
 /// down or let go, nothing is carried and no key's label is up. The pointer
 /// and the wheel stay, so it scrolls and its tips show.
 pub(crate) fn seen<T>(draw: impl FnOnce() -> T) -> T {
-    let up = KEYS.with(|k| std::mem::take(&mut k.borrow_mut().up));
+    let (up, tab_held, own) = KEYS.with(|k| {
+        let k = &mut *k.borrow_mut();
+        (std::mem::take(&mut k.up), k.tab_held, k.own)
+    });
     let carried = super::drag::set_down();
     // SAFETY: edits the current context's IO on the UI thread, inside a
     // frame. Dear ImGui reads all of it from here as parts draw, and it is
@@ -132,7 +135,10 @@ pub(crate) fn seen<T>(draw: impl FnOnce() -> T) -> T {
         (io.MouseDown, io.MouseClicked, io.MouseReleased, io.MouseDoubleClicked, io.MouseClickedCount, io.MouseDownDuration) = buttons;
     }
     super::drag::pick_up(carried);
-    KEYS.with(|k| k.borrow_mut().up = up);
+    KEYS.with(|k| {
+        let k = &mut *k.borrow_mut();
+        (k.up, k.tab_held, k.own) = (up, tab_held, own);
+    });
     out
 }
 
