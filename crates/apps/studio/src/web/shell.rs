@@ -712,6 +712,9 @@ impl WebStudio {
             if theme::MenuEntry::new("Game type script").show(ui) {
                 self.editor.show_script();
             }
+            if theme::MenuEntry::new("Skybox").show(ui) {
+                self.editor.show_skybox();
+            }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);
             }

@@ -11,9 +11,13 @@ use crate::app::App;
 use crate::app::shortcuts::Command;
 use crate::app::sky_list::{Arrange, SkyAction};
 use crate::ui::kit::bar::{self, End};
-use crate::ui::kit::button::{Button, Tone, Tool};
+use crate::ui::kit::button::Tool;
+#[cfg(feature = "native")]
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::colour::{Stop, Upright};
-use crate::ui::kit::feedback::{self, Level};
+#[cfg(feature = "native")]
+use crate::ui::kit::feedback;
+use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -23,6 +27,8 @@ use crate::ui::kit::field;
 use crate::ui::screens::world::land;
 use crate::ui::screens::world::sky::dials::Dials;
 use crate::ui::screens::world::sky::layers::{self, List};
+#[cfg(not(feature = "native"))]
+use crate::ui::screens::world::sky::skies::Skies;
 use crate::ui::shell::Cx;
 
 /// How high the bar of colours is, and how many of them it has.
@@ -59,6 +65,8 @@ pub(super) struct Left {
     mark: Mark,
     /// The frame the colours last had the keyboard in.
     focused: Option<usize>,
+    #[cfg(not(feature = "native"))]
+    skies: Skies,
 }
 
 /// The marks of `gradient` at `hour`, from the top down.
@@ -75,14 +83,19 @@ impl Left {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, open: &mut Open) {
-        let Some(sky) = cx.app.level_sky().cloned() else { return made_with(cx, open) };
+        let Some(sky) = cx.app.level_sky().cloned() else {
+            #[cfg(feature = "native")]
+            return made_with(cx, open);
+            #[cfg(not(feature = "native"))]
+            return start(cx, &mut self.skies);
+        };
         let (ui, [w, h]) = (cx.ui, cx.room);
         let [x, y] = ui.cursor_screen_pos();
         bar::pane_tools(ui, w, size::TOOL, |end| match end {
             End::Left => tools(ui, cx.app),
             End::Right => {
                 let does = "Any level's sky of the disc, to take whole or a piece of";
-                if Tool::new("skybox-open", Icon::Open, "Open one of the game's skies", does).key(Bound::Panel("Open one of the game's skies")).show(ui) {
+                if Tool::new("skybox-open", Icon::Open, "Open one of the game's skies", does).key(Bound::Panel("Open one of the game's skies")).off(super::open::OFF).show(ui) {
                     open.ask();
                 }
             }
@@ -216,8 +229,25 @@ fn tools(ui: &Ui, app: &mut App) {
     }
 }
 
+/// The level has the sky it was made with. The page cannot take that one
+/// apart, so it has the skies to start from.
+#[cfg(not(feature = "native"))]
+fn start(cx: &mut Cx<'_, '_>, skies: &mut Skies) {
+    let ui = cx.ui;
+    scroll(ui, "##skybox-start", cx.room, || {
+        land::say(ui, Level::Info, "The level has the sky it was made with, which is not drawn here. Pick one of these to have each part of it");
+        if let Some(name) = skies.draw(cx, None) {
+            let done = cx.app.level_sky_start(Some(name));
+            told(cx.app, done);
+            cx.app.sky_pick(Vec::new());
+        }
+        land::say(ui, Level::Info, crate::app::sky_scene::NO_DISC);
+    });
+}
+
 /// The level has the sky it was made with: no part of it can be changed until
 /// it is the author's.
+#[cfg(feature = "native")]
 fn made_with(cx: &mut Cx<'_, '_>, open: &mut Open) {
     let (ui, room) = (cx.ui, cx.room);
     let [x, y] = ui.cursor_screen_pos();

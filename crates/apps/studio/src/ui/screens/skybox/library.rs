@@ -4,6 +4,7 @@
 //! press takes its place.
 
 use dear_imgui_rs::MouseButton;
+#[cfg(feature = "native")]
 use rfd::FileDialog;
 use sky_edit::Kind;
 use skybox::Sort;
@@ -40,6 +41,9 @@ const KINDS: [(&str, &str); 9] = [
     ("Mine", "Meshes of your own, in this package"),
 ];
 const MINE: usize = 8;
+/// Why no mesh is brought in, in the page.
+const NO_IMPORT: Option<&str> =
+    if cfg!(feature = "native") { None } else { Some("Not in the browser: h2studio checks a mesh as it brings it in. One that is in the package is here") };
 /// How wide the search is, and a card.
 const FIND_W: f32 = 200.0;
 const CARD_W: f32 = 112.0;
@@ -108,10 +112,7 @@ impl Library {
             self.swaps = None;
         }
         // It begins to read when it is first looked at.
-        if let Err(why) = cx.app.sky_shelve() {
-            feedback::empty(ui, "sky-library-none", Icon::Mesh, "The pieces of the game's skies", &why, None, [w, h]);
-            return;
-        }
+        let none = cx.app.sky_shelve().err();
         ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
         if let Some(kind) = tabs::switch(ui, "sky-library-kind", &KINDS, self.kind) {
             self.kind = kind;
@@ -137,6 +138,11 @@ impl Library {
         let top = y + size::TOOL + 2.0 * space::ICON;
         ui.set_cursor_screen_pos([x, top]);
         let room = [w, (y + h - top).max(1.0)];
+        if let Some(why) = none.filter(|_| self.kind != MINE) {
+            feedback::empty(ui, "sky-library-none", Icon::Mesh, "The pieces of the game's skies", &why, None, room);
+            end_at(ui, [x, y + h]);
+            return;
+        }
         let mut asked = None;
         scroll(ui, "##sky-library", room, || {
             asked = if self.kind == MINE { self.mine(cx) } else { self.cards(cx, room) };
@@ -235,15 +241,18 @@ impl Library {
         let does = "Brings in a model of your own as a .glb file. It goes in the package, and is a piece like any other";
         let no_sky = cx.app.level_sky().is_none().then_some("Make the level's sky yours first");
         ui.set_cursor_screen_pos(slot([x, y], 0, across));
-        let add = Card { id: "sky-add-mesh", tip: Tip::new("Add a mesh", does), note: ".glb", picture: None, icon: Icon::Add, selected: false, off: no_sky };
-        if add.small(ui, CARD_W, "").clicked
-            && let Some(file) = FileDialog::new().set_title("A mesh for the sky").add_filter("glTF", &["glb"]).pick_file()
-        {
+        let add = Card { id: "sky-add-mesh", tip: Tip::new("Add a mesh", does), note: ".glb", picture: None, icon: Icon::Add, selected: false, off: NO_IMPORT.or(no_sky) };
+        let pressed = add.small(ui, CARD_W, "").clicked;
+        #[cfg(feature = "native")]
+        if pressed && let Some(file) = FileDialog::new().set_title("A mesh for the sky").add_filter("glTF", &["glb"]).pick_file() {
             match cx.app.sky_add_mesh(&file) {
                 Ok(name) => asked = Some(Ask::Add(New::Own(name))),
                 Err(why) => cx.app.error(why),
             }
         }
+        // The page's card is off, so it is never pressed.
+        #[cfg(not(feature = "native"))]
+        let _ = pressed;
         let typed = self.typed.trim().to_lowercase();
         let names: Vec<String> = cx.app.sky_own_meshes().into_iter().filter(|n| n.to_lowercase().contains(&typed)).collect();
         for (at, name) in names.iter().enumerate() {

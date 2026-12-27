@@ -342,11 +342,28 @@ impl App {
     pub fn sky_spots(&mut self) -> &[(String, [f32; 3], f32)] {
         let map = self.session.map_name().map(str::to_owned);
         if self.sky_screen.spots.0 != map {
-            let read = map.as_deref().and_then(|map| self.pose_level_spots(map).ok()).unwrap_or_default();
-            let spots = read.into_iter().map(|s| (s.name, s.position, s.facing)).collect();
+            let spots = map.as_deref().map(|map| self.sky_spots_of(map)).unwrap_or_default();
             self.sky_screen.spots = (map, spots);
         }
         &self.sky_screen.spots.1
+    }
+
+    #[cfg(feature = "native")]
+    fn sky_spots_of(&self, map: &str) -> Vec<(String, [f32; 3], f32)> {
+        let read = self.pose_level_spots(map).unwrap_or_default();
+        read.into_iter().map(|s| (s.name, s.position, s.facing)).collect()
+    }
+
+    /// The page has the open level's starts alone: it reads no camera points.
+    #[cfg(not(feature = "native"))]
+    fn sky_spots_of(&self, _map: &str) -> Vec<(String, [f32; 3], f32)> {
+        let markers = self.session.markers();
+        let starts = markers.iter().filter(|m| m.block == scenario_edit::BlockKind::StartingLocations);
+        let named = starts.enumerate().map(|(n, m)| {
+            let [x, y, _] = m.axes[0];
+            (format!("Start {}", n + 1), m.position, y.atan2(x).to_degrees())
+        });
+        named.collect()
     }
 
     fn sky_drag_next(&mut self) -> u64 {

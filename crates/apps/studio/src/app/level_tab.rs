@@ -126,7 +126,8 @@ impl LevelTab {
 #[cfg(not(feature = "native"))]
 impl App {
     pub fn level_tab(&self) -> Option<LevelTab> {
-        self.session.is_open().then(|| LevelTab::of_tool(self.world_tool()))
+        let sky = self.front_page() == super::shell::Page::Sky;
+        self.session.is_open().then(|| if sky { LevelTab::Sky } else { LevelTab::of_tool(self.world_tool()) })
     }
 }
 

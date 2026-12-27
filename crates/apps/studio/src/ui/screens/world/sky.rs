@@ -21,7 +21,7 @@ mod own {
         pub(super) fn settle(&mut self, _held: bool) {}
     }
 }
-mod skies;
+pub(in crate::ui::screens) mod skies;
 #[cfg(feature = "native")]
 pub(in crate::ui::screens) mod volume;
 #[cfg(not(feature = "native"))]
@@ -383,6 +383,13 @@ impl Sky {
             let does = "The sky the level was made with, each part of it a piece to move, hide, tint or take out";
             if Button::new("sky-take-apart", "Take the level's own apart", does).width(w).show(ui) {
                 let done = cx.app.sky_act(&SkyAction::Take { map: None, path: None });
+                self.told(done);
+            }
+        });
+        land::acts(ui, |w| {
+            let does = "The whole sky on a screen of its own, from the level and from outside, with all of its day";
+            if Button::new("sky-skybox", "Open the Skybox", does).width(w).show(ui) {
+                let done = cx.app.sky_act(&SkyAction::Open);
                 self.told(done);
             }
         });

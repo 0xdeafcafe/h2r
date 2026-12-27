@@ -44,7 +44,6 @@ mod rig;
 #[cfg(feature = "native")]
 mod script;
 mod shortcuts;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod skybox;
 pub(in crate::ui) mod sound;
 #[cfg(feature = "native")]
@@ -103,6 +102,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
 pub(super) fn all() -> Vec<Box<dyn Screen>> {
     vec![
         Box::new(world::World::default()),
+        Box::new(skybox::Skybox::default()),
         Box::new(browser_start::BrowserStart::default()),
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),

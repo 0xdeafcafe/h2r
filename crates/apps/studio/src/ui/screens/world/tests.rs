@@ -564,6 +564,10 @@ fn a_level_with_no_sky_of_its_own_has_the_parts_it_was_made_with() {
             assert!(there(h, part), "{part}");
         }
         assert!(!there(h, "sky-layers") && !there(h, "sky-save"), "nothing is changed yet");
+        press(h, app, "pane-world-sky>###sky-skybox");
+        assert_eq!(app.front_page(), crate::app::shell::Page::Sky, "the whole sky has a page of its own");
+        app.open_world().unwrap();
+        frames(h, app, 3);
         press(h, app, "pane-world-sky>###sky-start-clear-day");
         assert!(there(h, "sky-layers") && !there(h, "sky-far") && !there(h, "sky-clouds"), "its own sky has its own");
         assert!(there(h, "sky-air") && there(h, "sky-night"), "these are over any sky");

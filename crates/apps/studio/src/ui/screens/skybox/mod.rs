@@ -12,6 +12,10 @@
 mod day;
 mod left;
 mod library;
+#[cfg(feature = "native")]
+mod open;
+#[cfg(not(feature = "native"))]
+#[path = "no_open.rs"]
 mod open;
 mod picture;
 mod side;
@@ -26,7 +30,9 @@ use crate::app::environment::level_sky::Built;
 use crate::app::shell::Page;
 use crate::app::sky_list::{Arrange, SkyAction, Turns};
 use crate::app::sky_screen::{From, Hand};
-use crate::app::{App, dock};
+use crate::app::App;
+#[cfg(feature = "native")]
+use crate::app::dock;
 use crate::ui::interact;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
@@ -53,8 +59,26 @@ const SHELF: &str = "sky-shelf";
 const LOOKED: &str = "sky-looked";
 const OWN: &str = "sky-own";
 
+#[cfg(feature = "native")]
 fn shows(app: &App) -> bool {
     app.front_page() == Page::Sky && app.loaded_halo1().is_none() && app.campaign_evolved_view().is_none()
+}
+
+/// The page opens Halo 2's levels alone.
+#[cfg(not(feature = "native"))]
+fn shows(app: &App) -> bool {
+    app.front_page() == Page::Sky
+}
+
+/// Whether the keys go to a running game.
+#[cfg(feature = "native")]
+fn game_has_keys(app: &App) -> bool {
+    app.pairing.input.captured()
+}
+
+#[cfg(not(feature = "native"))]
+fn game_has_keys(_: &App) -> bool {
+    false
 }
 
 /// Whether the keyboard is the Skybox's: it is in front, and none of the
@@ -111,7 +135,7 @@ impl Skybox {
         let busy = io.want_text_input()
             || ui.is_any_item_active()
             || ui.is_popup_open_with_flags("", PopupQueryFlags::ANY_POPUP)
-            || cx.app.pairing.input.captured()
+            || game_has_keys(cx.app)
             || drag::carrying()
             || cx.studio.viewport.modal.is_some();
         if busy || self.picture.drags() || !has_keys(cx.app) || io.key_alt() {
@@ -241,11 +265,13 @@ impl Screen for Skybox {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
-        let [w, h] = cx.room;
         // What is set over the level is read from its file the first time.
         let _ = env::ensure(cx.app);
-        cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
+        #[cfg(feature = "native")]
+        {
+            let ([x, y], [w, h]) = (ui.cursor_screen_pos(), cx.room);
+            cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
+        }
         self.keys(cx);
         self.settle(cx);
         let wears = self.open.wears(cx.app);
@@ -319,7 +345,8 @@ fn built(built: Built) -> (&'static str, &'static str) {
         Built::Never => ("Studio only", "The level has no sky of its own to change, so the game keeps what it has"),
         Built::Given => ("In the game at the next load", "The package has this sky, and the game puts it in when it loads the level"),
         Built::Yes => ("In the game", "The map was built with this sky"),
-        Built::No => ("Not in the game yet", "Build puts this sky in the map"),
+        Built::No if cfg!(feature = "native") => ("Not in the game yet", "Build puts this sky in the map"),
+        Built::No => ("Not in the game yet", "h2studio puts this sky in the map, when it builds the package"),
         Built::Drawing => ("Being drawn for the game", "It is drawn finely once nothing has changed for a moment"),
     }
 }
@@ -333,7 +360,8 @@ impl Skybox {
             return hint;
         }
         if app.level_sky().is_none() {
-            return "This is the sky the level was made with. Make it mine to change it, or open another".to_owned();
+            let to_do = if cfg!(feature = "native") { "Make it yours to change it, or open another" } else { "Pick one at the left to change" };
+            return format!("This is the sky the level was made with. {to_do}");
         }
         match app.sky_screen.from {
             From::Level => "Click what is in the sky to pick it, and again for what is behind it. Drag nothing to look round.".to_owned(),

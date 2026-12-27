@@ -50,6 +50,9 @@ const NAME_W: f32 = 220.0;
 /// How high the foot with the buttons is.
 const FOOT: f32 = size::DIALOG_BUTTON[1] + 2.0 * space::WORD;
 
+/// Why nothing opens the window: the page's build has a reason.
+pub(super) const OFF: Option<&str> = None;
+
 const ALL: usize = 0;
 const MULTIPLAYER: usize = 1;
 const CAMPAIGN: usize = 2;
