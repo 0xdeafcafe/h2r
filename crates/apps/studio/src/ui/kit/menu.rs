@@ -614,7 +614,7 @@ pub(crate) fn bar(ui: &Ui, id: &str, heads: &[&str], ask: Option<usize>, mut row
     }
 
     let dl = theme::paint();
-    let mnemonics = alt || focused.is_some() || (active.is_some() && super::keys::steering());
+    let mnemonics = io.key_alt() || focused.is_some() || (active.is_some() && super::keys::steering());
     let inset = (size::MENU_BAR - HEAD_H) * 0.5;
     for (n, (words, letter, on)) in labels.iter().enumerate() {
         let a = [on.min[0], on.min[1] + inset];

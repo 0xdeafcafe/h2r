@@ -424,6 +424,7 @@ pub(crate) fn sort_by(sorted: &mut Option<(usize, bool)>, by: usize) {
 
 pub(super) fn cell(ui: &Ui, c: &Column<'_>, [x, y]: [f32; 2], w: f32, h: f32, ink: [f32; 4], words: &str) {
     let room = w - 2.0 * space::EDGE;
+    let ink = if c.right && ink == t::TEXT { t::DIM } else { ink };
     let shown = theme::fit(ui, words, room);
     let at = if c.right { x + w - space::EDGE - ui.calc_text_size(&shown)[0] } else { x + space::EDGE };
     text(ui, &theme::paint(), at.round(), y, h, room + 1.0, ink, &shown);

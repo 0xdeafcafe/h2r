@@ -58,7 +58,7 @@ impl Property<'_> {
             Change::Everywhere => t::INFO,
             Change::Level => t::GOLD,
         };
-        fill(&theme::paint(), [x, y + size::FORM_FIELD], [x + BAR_W, y + h - size::FORM_FIELD], ink);
+        fill(&theme::paint(), [x, y + 2.0], [x + BAR_W, y + h - 2.0], ink);
     }
 
     /// The start of a form's row, for a page that lays its rows out itself:

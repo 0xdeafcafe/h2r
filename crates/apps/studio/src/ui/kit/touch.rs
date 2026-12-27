@@ -247,6 +247,8 @@ pub(crate) fn hair(ui: &Ui) -> f32 {
 /// `a`..`b` filled.
 pub(crate) fn fill(dl: &Paint, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
     if colour[3] > 0.0 && b[0] > a[0] && b[1] > a[1] {
+        let rule = b[0] - a[0] == 1.0 || b[1] - a[1] == 1.0;
+        let (a, b) = if rule { (theme::pixel_edge(a), theme::pixel_edge(b)) } else { (a, b) };
         dl.add_rect(a, b, theme::ink(colour)).filled(true).build();
     }
 }

@@ -2184,8 +2184,8 @@ impl Paint {
     /// A one point square rule, wholly inside the box. Four filled strips
     /// avoid the half-point inset and AA fringe of ImDrawList::AddRect.
     pub(crate) fn outline(&self, a: [f32; 2], b: [f32; 2], colour: [f32; 4]) {
-        let [x, y] = a.map(f32::round);
-        let [r, foot] = b.map(f32::round);
+        let [x, y] = pixel_edge(a);
+        let [r, foot] = pixel_edge(b);
         if r <= x || foot <= y || colour[3] <= 0.0 {
             return;
         }
@@ -6695,4 +6695,16 @@ mod off_tests {
         assert_eq!(last_arg("label,\n    selected,\n    !a && f(b),\n) {"), "!a && f(b)");
         assert_eq!(last_arg("x, true)"), "true");
     }
+}
+
+/// A half point is a whole pixel on a 2× framebuffer. Keep that precision
+/// for rules whose ends come from a fractional column or centred grip.
+pub(crate) fn pixel_edge(at: [f32; 2]) -> [f32; 2] {
+    if at[0].fract() == 0.0 && at[1].fract() == 0.0 {
+        return at;
+    }
+    // SAFETY: called from the current frame while painting a draw list.
+    let scale = unsafe { (*dear_imgui_rs::sys::igGetIO_Nil()).DisplayFramebufferScale };
+    let snap = |p: f32, s: f32| (p * s.max(1.0)).round() / s.max(1.0);
+    [snap(at[0], scale.x), snap(at[1], scale.y)]
 }

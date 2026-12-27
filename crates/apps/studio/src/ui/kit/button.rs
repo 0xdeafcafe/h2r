@@ -366,7 +366,7 @@ fn tool_face(on: &Touch, selected: bool, switched: bool, over_accent: bool, off:
 
 /// The five point triangle, a point inside the tool's transparent border.
 fn corner(dl: &Paint, b: [f32; 2]) {
-    let [x, y] = b.map(|v| v - 2.0);
+    let [x, y] = b.map(|v| v - BORDER);
     dl.add_poly(&[[x - 5.0, y], [x, y], [x, y - 5.0]], theme::ink(t::DIM));
 }
 
