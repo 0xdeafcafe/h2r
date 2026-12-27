@@ -14,7 +14,8 @@
 //! map ──> Library::choose ──> none: the disc's map ──────────────────> refused
 //!                         └─> its manifest.toml ──> unreadable ─────> refused
 //!                                               └─> custom_manifest: tool = studio, derived,
-//!                                                   no variants, no mode, no forge ──> bakes
+//!                                                   no copy, no variants, no mode,
+//!                                                   no forge ──> bakes
 //! ```
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -46,6 +47,9 @@ pub fn custom_manifest(m: &content::Manifest) -> Result<(), &'static str> {
     // Modes always use a retail base. Give the more specific reason first.
     if m.package.mode.is_some() {
         return Err("is a mode of another map");
+    }
+    if m.package.copy_of.is_some() {
+        return Err("is a copy of another level");
     }
     if !m.base.derived {
         return Err("patches a disc map");

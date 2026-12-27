@@ -189,6 +189,22 @@ fn a_level_that_is_picked_can_be_converted_by_itself() {
 }
 
 #[test]
+fn a_level_is_started_from_another_once_it_has_a_name() {
+    page("games-start-page", three(), |h, app, _| {
+        key(h, app, K::RightArrow);
+        assert!(has(h, "###games-level-start"), "its details offer it");
+        press(h, app, "###games-level-start", Button::Left);
+        assert!(has(h, "###games-start-ok"));
+        press(h, app, "###games-start-cancel", Button::Left);
+        assert!(!has(h, "###games-start-ok") && app.new_map_running().is_none(), "nothing was made");
+        // The disc of this list is not there, which is said in the dialog.
+        press(h, app, "###games-level-start", Button::Left);
+        press(h, app, "###games-start-ok", Button::Left);
+        assert!(has(h, "###games-start-ok") && app.new_map_running().is_none(), "it stays open, with the reason");
+    });
+}
+
+#[test]
 fn try_again_is_only_what_failed() {
     let t = Temp::new("games-again");
     let mut app = App::new();

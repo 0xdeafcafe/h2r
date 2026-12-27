@@ -27,8 +27,11 @@ use crate::app::{Action, App};
 use crate::ui::controls;
 use crate::ui::file_dialog::FileDialog;
 use crate::ui::interact;
+use crate::ui::kit::feedback;
+use crate::ui::kit::field::TextField;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu;
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::kit::words::paragraph;
@@ -45,6 +48,7 @@ const LEVELS_H: f32 = 238.0;
 /// is there stands under the list, beside its levels.
 const NARROW: f32 = 900.0;
 const TAKE_OFF: &str = "Take it off the list###games-take-off-ask";
+const START: &str = "Start a level###games-start-ask";
 
 /// The page is in front, so its keys are the keyboard's.
 pub(in crate::ui) fn has_keys(app: &App) -> bool {
@@ -94,6 +98,8 @@ enum Ask {
     Do(String, Next),
     /// A level of it, or the one that was open last.
     Open(String, Option<String>),
+    /// Make a level of one's own from this one.
+    Start(String, String),
     /// Convert this much of it.
     Convert(String, What),
     TakeOff(String),
@@ -124,6 +130,21 @@ struct Asked {
     ask: bool,
 }
 
+/// A level that is about to be started from another.
+#[derive(Debug)]
+struct Starting {
+    id: String,
+    stem: String,
+    /// What it is started from.
+    from: String,
+    /// What it will be called.
+    name: String,
+    /// Why it did not start.
+    why: Option<String>,
+    /// It is still to be asked.
+    ask: bool,
+}
+
 #[derive(Default)]
 pub(in crate::ui) struct Games {
     /// The frame the rest was read in.
@@ -143,6 +164,7 @@ pub(in crate::ui) struct Games {
     shut: BTreeSet<&'static str>,
     reasons: BTreeSet<String>,
     asked: Option<Asked>,
+    starting: Option<Starting>,
     /// Half the window's height, while it is [`NARROW`].
     half: Option<f32>,
 }
@@ -287,6 +309,11 @@ impl Games {
             }
             Ask::Do(id, next) => self.do_next(cx, id, next),
             Ask::Open(id, stem) => self.open(cx, &id, stem),
+            Ask::Start(id, stem) => {
+                let Some(from) = self.row(&id).and_then(|r| r.level(&stem)).map(|l| l.title.clone()) else { return };
+                let name = cx.app.games_start_title(&from);
+                self.starting = Some(Starting { id, stem, from, name, why: None, ask: true });
+            }
             Ask::Convert(id, what) => {
                 if let Err(why) = cx.app.games_convert(&id, what) {
                     cx.app.games.said = Some(crate::app::games::Said::Refused(why));
@@ -364,6 +391,55 @@ impl Games {
         }
     }
 
+    /// Asks what a level started from another is called.
+    fn start(&mut self, cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let Some(starting) = &mut self.starting else { return };
+        let fresh = std::mem::take(&mut starting.ask);
+        if fresh {
+            ui.open_popup(START);
+        }
+        let mut answer = Some(false);
+        if let Some(_dialog) = controls::auto_dialog(ui, START, None) {
+            let w = controls::dialog_width(ui, size::FORM_W);
+            let gap = |by: f32| {
+                let [x, y] = ui.cursor_screen_pos();
+                end_at(ui, [x, y + by]);
+            };
+            let words = format!(
+                "Makes a level of your own that begins as {}, all of it, with its lighting. It opens in the World and saves go to it. {0} stays as it is.",
+                starting.from
+            );
+            paragraph(ui, &words, t::TEXT, w);
+            gap(space::WORD);
+            if fresh {
+                ui.set_keyboard_focus_here();
+            }
+            if TextField::new("games-start-name", Tip::new("Name", "What the new level is called, here and in the game"), "The new level's name", w)
+                .show(ui, &mut starting.name)
+            {
+                starting.why = None;
+            }
+            if let Some(why) = &starting.why {
+                gap(space::WORD);
+                feedback::explain(ui, feedback::Level::Error, why, w);
+            }
+            gap(space::WORD);
+            let off = starting.name.trim().is_empty().then_some("Give it a name first");
+            answer = menu::dialog_foot(ui, "games-start", "Start it", false, off);
+            if answer == Some(true) {
+                starting.why = cx.app.games_start(&starting.id, &starting.stem, &starting.name).err();
+                answer = starting.why.is_none().then_some(true);
+            }
+            if answer.is_some() {
+                ui.close_current_popup();
+            }
+        }
+        if answer.is_some() {
+            self.starting = None;
+        }
+    }
+
     /// Asks before a game goes off the list.
     fn question(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
@@ -416,6 +492,7 @@ impl Screen for Games {
             self.answer(cx, ask);
         }
         self.question(cx);
+        self.start(cx);
     }
 
     /// A narrow window's panes are kept apart, so that moving one there

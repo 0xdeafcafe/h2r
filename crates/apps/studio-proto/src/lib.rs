@@ -141,6 +141,7 @@ pub mod method {
     pub const GAMES_TAKE_OFF: &str = "games.take_off";
     pub const GAMES_CONVERT: &str = "games.convert";
     pub const GAMES_LEAVE_ALONE: &str = "games.leave_alone";
+    pub const GAMES_START_LEVEL: &str = "games.start_level";
 
     /// What was converted of Halo 1 and Halo 3: each map's state, gaps and
     /// log (docs/apps/studio/imports.md).

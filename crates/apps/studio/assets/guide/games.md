@@ -18,8 +18,9 @@ next: level = change one of the levels; playing = play one; packages = where you
 2. *Open a level*: Pick its game and double-click its picture, or drag it onto the tabs over the page.
 3. *Convert Halo or Halo 3*: Press *Convert* in its row, or `U`. It is done once, and you can work while it runs.
 4. *Convert one level*: Pick its picture and press *Convert it*, or `U`.
-5. *See what went wrong*: Press `N` for the next game that needs you. *Details* says why, and what to do about it.
-6. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
+5. *Start a level from one that is there*: Pick its picture and press `S`. The copy is yours, and the one it is from stays as it is.
+6. *See what went wrong*: Press `N` for the next game that needs you. *Details* says why, and what to do about it.
+7. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
 
 ## What is kept
 - *What was converted*: Stays when you take the game off the list or move the disc.

@@ -265,6 +265,7 @@ the call.
 | `games.take_off` | `{id}` | Takes a game off the list. Its disc, its converted levels and the packages stay. `REFUSED` while it is converted, and for one that is only open or only kept. |
 | `games.convert` | `{id, levels?, force?}` | Converts what is left of a game, or only the `levels` named, by map name, which also tries again one that failed. With `force` it is done from the start though it is done. While another is converted it waits its turn. `REFUSED` for a game that needs no conversion |
 | `games.leave_alone` | `{game, map, back?}` | Leaves a level that failed out of what needs somebody, or counts it again |
+| `games.start_level` | `{id, map, name?}` | Makes a level of one's own that begins as this one, and opens it. Answers `{name, package, map_id, dir}` when it is written |
 
 ## Imports
 

@@ -706,6 +706,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Left"), X::Games, "The level before, or back to the games"),
     panel(key("Enter"), X::Games, "The one thing the game needs next, or open the level"),
     panel(key("U"), X::Games, "Convert the game, or update it"),
+    panel(key("S"), X::Games, "Start a level of your own from the one that is picked"),
     panel(key("R"), X::Games, "Try again what failed"),
     panel(key("N"), X::Games, "The next one that needs you"),
     panel(key("L"), X::Games, "The conversion's log"),

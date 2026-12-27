@@ -275,6 +275,8 @@ impl Games {
             Button::new("games-level-open", "Open", "Opens the level").tone(Tone::Primary).key(Bound::Own("Return")).off(shut),
             Ask::Open(row.id.clone(), Some(level.stem.clone())),
         )];
+        let start = cx.app.games_start_off(row, &level.stem);
+        acts.push((Button::new("games-level-start", levels::START.0, levels::START.1).key(Bound::Own("S")).off(start), Ask::Start(row.id.clone(), level.stem.clone())));
         if let Some((words, does, what)) = levels::convert_one(row, level) {
             let button = Button::new("games-level-convert", words, does).key(levels::convert_key(level));
             acts.push((button, Ask::Convert(row.id.clone(), what)));

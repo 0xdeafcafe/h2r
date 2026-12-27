@@ -23,6 +23,7 @@ const GROUPS: [(Option<Group>, &str, &str); 3] = [
     (Some(Group::Campaign), "Campaign", "The levels of its story"),
     (Some(Group::Multiplayer), "Multiplayer", "The levels people play against each other in"),
 ];
+pub(super) const START: (&str, &str) = ("Start a level from it\u{2026}", "Makes a level of your own that begins as this one. This one stays as it is");
 pub(super) const SHUT: &str = "It opens once it is converted";
 const KEPT: &str = "The ones you had stay open while the new ones are made";
 /// The room there is for it beside the switch.
@@ -81,6 +82,9 @@ impl Levels {
             && let Some((_, _, what)) = convert_one(row, level)
         {
             return Some(Ask::Convert(row.id.clone(), what));
+        }
+        if pressed(ui, K::S) && cx.app.games_start_off(row, &level.stem).is_none() {
+            return Some(Ask::Start(row.id.clone(), level.stem.clone()));
         }
         pressed(ui, K::Enter).then(|| Ask::Open(row.id.clone(), Some(level.stem.clone())))
     }
@@ -194,6 +198,10 @@ impl Games {
             let shut = cx.app.games_open(row, &level.stem).is_none().then_some(SHUT);
             if MenuRow::new("games-level-open", "Open").icon(Icon::Level).does("Opens the level").key(Bound::Own("Return")).off(shut).show(ui) {
                 ask = Some(open());
+            }
+            let off = cx.app.games_start_off(row, &level.stem);
+            if MenuRow::new("games-level-start", START.0).icon(Icon::New).key(Bound::Own("S")).does(START.1).off(off).show(ui) {
+                ask = Some(Ask::Start(row.id.clone(), level.stem.clone()));
             }
             if let Some((words, does, what)) = convert_one(row, level) {
                 if MenuRow::new("games-level-convert", words).icon(Icon::Repeat).does(does).key(convert_key(level)).show(ui) {

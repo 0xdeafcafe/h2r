@@ -57,11 +57,21 @@ impl Provider for GamesApi {
                 LIST,
                 r#"{"game":"halo1","map":"infinity"}"#,
             ),
+            def(
+                m::GAMES_START_LEVEL,
+                "Make a level of one's own called `name` that begins as the level `map` of the game `id`: a whole copy in a map package under the data root, opened as doc.open opens it. The answer comes when it is written. `package` is its folder and what doc.open and project calls take. `name` is `<the level's> 2` when none is given. REFUSED for a level that does not open yet, with no Halo 2 disc, and while another level is made",
+                r#"{"id":"string","map":"string","name?":"string"}"#,
+                r#"{"name":"string","package":"string","map_id":"string","dir":"string"}"#,
+                r#"{"id":"halo2:/discs/halo2.iso","map":"lockout","name":"Lockout at night"}"#,
+            ),
         ]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
+        if method == m::GAMES_START_LEVEL {
+            return Some(start_level(app, &p));
+        }
         let done = match method {
             m::GAMES_LIST => Ok(()),
             m::GAMES_ADD => add(app, &p),
@@ -95,6 +105,18 @@ fn convert(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
     let levels = p.0["levels"].as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(Value::as_str).map(str::to_lowercase);
     let what = What { levels: levels.collect(), again: p.bool("force")? };
     app.games_convert(id, what).map_err(|why| err(code::REFUSED, why))
+}
+
+fn start_level(app: &mut App, p: &P<'_>) -> Reply {
+    let (id, stem) = (p.str("id")?, p.str("map")?);
+    let level = app.games_rows().iter().find(|r| r.id == id).and_then(|r| r.level(stem)).map(|l| l.title.clone());
+    let level = level.ok_or_else(|| err(code::REFUSED, format!("games.list has no level {stem} in {id}")))?;
+    let name = p.opt_str("name")?.map_or_else(|| app.games_start_title(&level), str::to_owned);
+    app.games_start(id, stem, &name).map_err(|why| err(code::REFUSED, why))?;
+    app.wait_new_map();
+    let written = app.new_map_written().filter(|_| app.new_map_error().is_none());
+    let w = written.ok_or_else(|| err(code::FAILED, app.new_map_error().unwrap_or("nothing was written")))?;
+    Ok(json!({"name": name.trim(), "package": w.name, "map_id": w.map_id, "dir": w.dir.display().to_string()}))
 }
 
 fn leave_alone(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
