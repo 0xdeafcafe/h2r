@@ -107,6 +107,7 @@ pub mod level_catalog;
 mod level_names;
 pub(crate) mod campaign_evolved_scan;
 pub mod device_hub;
+pub mod device_machine;
 pub mod store_levels;
 pub mod map_cards;
 pub(crate) mod map_picture;

@@ -147,9 +147,11 @@ fn a_held_game_takes_its_files_and_then_starts() {
         level: Some("lockout".into()),
         play: true,
         set: vec![("video.fps".into(), "60".into())],
+        variant: Some("[variant]".into()),
     };
     client.start(how.clone()).unwrap();
     assert_eq!(host.next(), Next::Go(how.clone()));
+    assert_eq!(client.status().unwrap().start, how);
     assert!(client.start(how).is_err(), "it has started");
     assert!(
         client

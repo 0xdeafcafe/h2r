@@ -4,7 +4,7 @@
 
 use std::fmt::Display;
 use std::path::PathBuf;
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -33,6 +33,31 @@ const ANSWERS: Duration = Duration::from_secs(180);
 /// Between two looks at a device that is not ready.
 const LOOKS: Duration = Duration::from_millis(300);
 
+/// What is left to do to a copy before it goes, on the run's own thread.
+#[derive(Clone)]
+pub struct Left {
+    /// `Putting Night into the level`.
+    pub words: String,
+    /// Says why it can't, as a sentence.
+    pub does: Arc<dyn Fn() -> Result<(), String> + Send + Sync>,
+    /// What the person does then.
+    pub or: String,
+}
+
+impl std::fmt::Debug for Left {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("Left").field(&self.words).finish()
+    }
+}
+
+impl PartialEq for Left {
+    fn eq(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.does, &other.does)
+    }
+}
+
+impl Eq for Left {}
+
 /// The level that is open, as it is played.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Front {
@@ -40,12 +65,20 @@ pub struct Front {
     pub words: String,
     /// The map's name.
     pub level: String,
-    /// A copy of the map with the edits that are not saved. Without one the
-    /// disc's own is played.
+    /// A copy of the map with the edits that are not saved, called as the
+    /// game asks for it. Without one the disc's own is played. The mark
+    /// beside it ([`MARK`]) goes with it.
     pub copy: Option<PathBuf>,
+    pub left: Option<Left>,
     /// Settings of this game only.
     pub set: Vec<(String, String)>,
+    /// The game type, as the text of its file; the level's own without one.
+    pub variant: Option<String>,
 }
+
+/// The file beside a copy that says it is played as it was written
+/// (`workspace::serve::mark_preview_map`).
+const MARK: &str = "studio-package-map";
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum What {
@@ -519,9 +552,24 @@ impl Does<'_> {
         out.push(Parcel::new(Set::Disc, disc, whole));
         let play = match copy.and_then(|f| Some((f, f.copy.as_ref()?))) {
             Some((front, copy)) => {
-                let name = format!("{}.map", front.level);
-                let piece = hashes.file(copy, &name, &mut told("Reading the level"))?;
-                Some(Parcel::new(Set::Play, vec![piece], true))
+                if let Some(left) = &front.left {
+                    self.progress.tell(&left.words, None);
+                    (left.does)().map_err(|what| Trouble {
+                        what,
+                        todo: left.or.clone(),
+                        mend: Some(Mend::Again),
+                        said: String::new(),
+                    })?;
+                }
+                // The map is the first of them.
+                let mut pieces = Vec::new();
+                for path in [copy.clone(), copy.with_file_name(MARK)] {
+                    if path == *copy || path.is_file() {
+                        let name = path.file_name().unwrap_or_default().to_string_lossy();
+                        pieces.push(hashes.file(&path, &name, &mut told("Reading the level"))?);
+                    }
+                }
+                Some(Parcel::new(Set::Play, pieces, true))
             }
             None => None,
         };
@@ -574,7 +622,9 @@ impl Does<'_> {
             return Ok(false);
         };
         let map = status.pointer("/at/map").and_then(|m| m.as_str());
-        Ok(map.is_some_and(|m| m.eq_ignore_ascii_case(&front.level)) && has(client, parcels)?)
+        Ok(map.is_some_and(|m| m.eq_ignore_ascii_case(&front.level))
+            && client.status()?.start == self.how()
+            && has(client, parcels)?)
     }
 
     fn send(&self, client: &mut Client, parcels: &[Parcel]) -> Result<(), Wrong> {
@@ -594,6 +644,19 @@ impl Does<'_> {
         Ok(())
     }
 
+    /// How the game is started.
+    fn how(&self) -> Start {
+        match &self.order.what {
+            What::Game => Start::default(),
+            What::Front(front) => Start {
+                level: Some(front.level.clone()),
+                play: front.copy.is_some(),
+                set: front.set.clone(),
+                variant: front.variant.clone(),
+            },
+        }
+    }
+
     fn start(&self, way: &Way, runs: Runs) -> Result<Status, Wrong> {
         let link = |e| Wrong::Trouble(no_link(&self.order.device, e));
         if let Runs::Opens(file) = runs {
@@ -604,15 +667,7 @@ impl Does<'_> {
             return Ok(status);
         }
         self.progress.tell("Starting the game", None);
-        let how = match &self.order.what {
-            What::Game => Start::default(),
-            What::Front(front) => Start {
-                level: Some(front.level.clone()),
-                play: front.copy.is_some(),
-                set: front.set.clone(),
-            },
-        };
-        self.client(way).map_err(link)?.start(how)?;
+        self.client(way).map_err(link)?.start(self.how())?;
         let began = Instant::now();
         let mut missed = 0;
         loop {
@@ -689,6 +744,8 @@ impl Does<'_> {
 /// that is being read is not replaced. Those before the last one go.
 fn beside(client: &mut Client, play: &mut Parcel) -> Result<String, Wrong> {
     play.only = false;
+    // It is opened by its path: no mark says which it is.
+    play.pieces.truncate(1);
     let Some(piece) = play.pieces.first_mut() else {
         return Ok(String::new());
     };

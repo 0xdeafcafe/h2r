@@ -241,6 +241,7 @@ impl Host {
             log: self.0.tail.next(),
             agent: now.agent.as_ref().is_some_and(|p| p.exists()),
             module: now.module.clone(),
+            start: now.start.clone(),
         }
     }
 

@@ -93,14 +93,13 @@ impl Job<'_> {
 
     pub fn iso(&self) -> PathBuf {
         let iso = self.sends.iso.trim();
-        let iso = if iso.is_empty() {
-            "disc/halo2.iso"
-        } else {
-            iso
-        };
+        let iso = if iso.is_empty() { DISC } else { iso };
         self.places.root.join(iso)
     }
 }
+
+/// Where the disc image is in the checkout when no other was chosen.
+pub const DISC: &str = "disc/halo2.iso";
 
 /// An app that is built.
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -75,7 +75,7 @@ impl Desk {
             words: "Coagulation".into(),
             level: "coagulation".into(),
             copy: Some(copy),
-            set: Vec::new(),
+            ..Front::default()
         })
     }
 
@@ -143,15 +143,38 @@ fn the_first_time_does_all_and_the_second_only_what_changed() {
     assert_eq!(of(Stage::Install).stands, Stands::Done(None));
     assert!(of(Stage::Install).last_s.is_some(), "the last time it had");
 
+    // Another game type is no other level: the game starts anew with it.
+    let What::Front(mut front) = desk.front(2) else {
+        unreachable!()
+    };
+    front.variant = Some("[variant]".into());
+    // What is left of the copy is done on the way, and its mark goes along.
+    let mark = desk.temp.0.join("studio-package-map");
+    let to = mark.clone();
+    front.left = Some(crate::run::Left {
+        words: "Putting Night into the level".into(),
+        does: Arc::new(move || fs::write(&to, "coagulation").map_err(|e| e.to_string())),
+        or: String::new(),
+    });
+    desk.go(&desk.order(What::Front(front)))
+        .1
+        .expect("it plays");
+    assert_eq!(desk.count(), [1, 1, 2]);
+    let start = desk.device.started.lock().unwrap().clone().unwrap();
+    assert_eq!(start.variant.as_deref(), Some("[variant]"));
+    let there = fs::read_to_string(desk.there("play/studio-package-map"));
+    assert_eq!(there.unwrap(), "coagulation");
+    fs::remove_file(mark).unwrap();
+
     // The sources changed: the app is new, and its files stay.
     desk.device.version.store(2, Ordering::Relaxed);
     desk.go(&desk.order(desk.front(2))).1.expect("it plays");
-    assert_eq!(desk.count(), [2, 2, 2]);
+    assert_eq!(desk.count(), [2, 2, 3]);
 
     // The game itself brings the rest of the disc.
     desk.go(&desk.order(What::Game)).1.expect("it plays");
     assert!(desk.there("disc/maps/zanzibar.map").is_file());
-    assert_eq!(desk.count(), [2, 2, 3]);
+    assert_eq!(desk.count(), [2, 2, 4]);
 }
 
 #[test]

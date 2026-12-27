@@ -193,6 +193,25 @@ mod linked {
             .collect()
     }
 
+    /// The level of this start with its game type. Nothing where the
+    /// environment says all there is to it.
+    pub fn level(layout: &Layout) -> anyhow::Result<Option<boot::level_boot::Request>> {
+        let Some(Next::Go(start)) = link().map(|l| l.host.next()) else {
+            return Ok(None);
+        };
+        let (Some(level), Some(variant)) = (start.level, start.variant) else {
+            return Ok(None);
+        };
+        let mut request = boot::level_boot::resolve_in(
+            &layout.disc,
+            Some(&layout.data),
+            &level,
+            Default::default(),
+        )?;
+        request.set_variant(&variant)?;
+        Ok(Some(request))
+    }
+
     pub fn runs(module: &str) {
         if let Some(link) = link() {
             link.host.runs(link.at.agent.clone(), module.to_owned());
@@ -237,6 +256,10 @@ mod linked {
 
     pub fn flags() -> Vec<settings::Flag> {
         Vec::new()
+    }
+
+    pub fn level(_: &Layout) -> anyhow::Result<Option<boot::level_boot::Request>> {
+        Ok(None)
     }
 
     pub fn runs(_: &str) {}

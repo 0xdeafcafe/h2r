@@ -8,7 +8,7 @@ use device_link::pairing;
 
 use crate::apple;
 use crate::board::{Kind, Met, Need, Reach, Sends, SetUp, Trouble};
-use crate::build::Places;
+use crate::build::{DISC, Places};
 use crate::driver;
 use crate::find::{Found, address};
 use crate::kept::Memory;
@@ -16,8 +16,6 @@ use crate::quest::{self, Sdk};
 use crate::terminal::show;
 use crate::tools::{Call, Fail, Stop, Tools};
 
-/// `<Disc>` where nothing is set (`crate::build::Job::iso`).
-const ISO: &str = "disc/halo2.iso";
 const LICENCES: &str = "The licences of Android's tools are not accepted yet";
 
 pub struct With<'a> {
@@ -120,7 +118,7 @@ fn met(with: &With, kind: Kind, need: Need, id: Option<&str>) -> Met {
             let iso = with
                 .places
                 .root
-                .join(if iso.is_empty() { ISO } else { iso });
+                .join(if iso.is_empty() { DISC } else { iso });
             match iso.file_name() {
                 Some(name) if iso.is_file() => Met::Yes(name.to_string_lossy().into_owned()),
                 _ => Met::No,

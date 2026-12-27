@@ -82,7 +82,7 @@ fn guest(layout: Layout, store: Arc<settings::Store>, xbe: Vec<u8>) -> app::work
             discoverable_agent: false,
             settings: Some(store),
             trace_limit: Some(TRACE_LIMIT),
-            level: None,
+            level: link::level(&layout).context("the level the computer asked for")?,
             input,
             keyboard,
             icons: Some(boot::icons::IconOptions {
