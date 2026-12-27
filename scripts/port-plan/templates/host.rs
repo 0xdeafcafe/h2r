@@ -161,9 +161,16 @@ impl Bridge<'_> {
             return Err(UNSUPPORTED);
         };
         let mask = tail.first().copied().unwrap_or(0);
-        if N != 7
-            || tail.len() > 2
-            || mask & !(1 << 5) != 0
+        // A wide frame names the return slot and supplies the low word
+        // first in each XMM register. Without a verified callee read set,
+        // every lane must be present. Reject x87 and tail transfers here.
+        let lanes = match (N, tail) {
+            (7, [] | [_] | [_, _]) => None,
+            (39, [_, _, 0x10000, slot, u32::MAX, words @ ..])
+                if *slot == esp && words.len() == 32 => Some(words),
+            _ => return Err(UNSUPPORTED),
+        };
+        if mask & !(1 << 5) != 0
             || pop > u16::MAX as u32
             // Only the generator's hook-free edges authorize a direct call.
             || !self.targets.contains(&(target, pop))
@@ -191,6 +198,11 @@ impl Bridge<'_> {
             *c = before;
             return Err(UNSUPPORTED);
         }
+        if let Some(words) = lanes {
+            for (bytes, word) in c.xmm.as_flattened_mut().chunks_exact_mut(4).zip(words) {
+                bytes.copy_from_slice(&word.to_le_bytes());
+            }
+        }
         // Keep the innermost CPU on failure. Site::invoke publishes the
         // original exception once the outer memory guard has dropped.
         let transfer = callee(target, c, self.ram).map_err(Failure::Memory)?;
@@ -211,7 +223,12 @@ impl Bridge<'_> {
         c.esp = before.esp;
         c.eip = before.eip;
         let result = [c.eax, c.ecx, c.edx, c.ebx, c.ebp, c.esi, c.edi];
-        Ok(std::array::from_fn(|i| result[i]))
+        let mut answer = [0; N];
+        answer[..7].copy_from_slice(&result);
+        for (word, bytes) in answer[7..].iter_mut().zip(c.xmm.as_flattened().chunks_exact(4)) {
+            *word = u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+        }
+        Ok(answer)
     }
 }
 
@@ -266,6 +283,10 @@ mod tests {
             site(4, 1, 0, run, &[5]),
             site(6, 1, 0, run, &[]),
             site(6, 1, 0, run, &[]),
+            site(8, 1, 0, |_, c, m| {
+                c.xmm[3][8..12].copy_from_slice(&0xffc0_1234_u32.to_le_bytes());
+                m.ret(c, 8)
+            }, &[]),
         ];
         ram.map_zeroed(FRAME[4], 4096, Permissions::RW).unwrap();
         ram.set_u32(FRAME[4], FRAME[8]).unwrap();
@@ -299,6 +320,36 @@ mod tests {
             Err(Failure::Memory(fault)) if fault.addr == 0xfffc
         ));
         assert_eq!((h.cpu.eip, h.cpu.esp), (5, 0xfffc));
+    }
+
+    #[test]
+    fn wide_results_preserve_supplied_bits_except_the_lane_written_by_the_target() {
+        let mut cpu = CpuAbi::default();
+        let mut ram = Guest::new();
+        let routes = fixture(&mut cpu, &mut ram);
+        let before = cpu;
+        let mut h = Bridge { ram: &mut ram, cpu: &mut cpu, targets: &[(8, 8)] };
+        let mut args = [0; 47];
+        args[..12].copy_from_slice(&FRAME);
+        args[12..15].copy_from_slice(&[0x10000, FRAME[4], u32::MAX]);
+        for (index, word) in args[15..].iter_mut().enumerate() {
+            *word = 0x8000_0000 | index as u32;
+        }
+        for (i, value) in [(12, 0), (12, 0x10001), (12, 0x10100), (12, 0x30000),
+                           (13, FRAME[4] + 4), (14, 0x7fff_ffff)] {
+            let mut bad = args;
+            bad[i] = value;
+            assert!(h.dispatch_frame::<39>(8, &bad, &routes).is_err());
+        }
+        assert!(h.dispatch_frame::<39>(8, &args[..46], &routes).is_err());
+        assert!(h.dispatch_frame::<42>(8, &args, &routes).is_err());
+        assert_eq!(*h.cpu, before);
+        let Ok(answer) = h.dispatch_frame::<39>(8, &args, &routes) else {
+            panic!("complete XMM frame rejected");
+        };
+        assert_eq!(&answer[..7], &[1, 2, 3, 4, 5, 6, 7]);
+        args[15 + 14] = 0xffc0_1234;
+        assert_eq!(&answer[7..], &args[15..]);
     }
 
     #[test]

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// Bridge::dispatch_frame accepts exactly seven result words. The public
+// The pinned converter is approved for seven result words only. The public
 // signature alone cannot establish that every host call in the body fits.
 // Only accept the emitter's known spelling, including on lines with two calls.
 func supportedDispatch(line string) bool {
