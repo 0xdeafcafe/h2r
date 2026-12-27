@@ -1090,6 +1090,7 @@ pub mod method {
     pub const BSP_MESH_SNIP: &str = "bsp.mesh.snip";
     pub const BSP_MESH_TRANSFORM: &str = "bsp.mesh.transform";
     pub const BSP_MESH_SEALED: &str = "bsp.mesh.sealed";
+    pub const BSP_MESH_SETTLE: &str = "bsp.mesh.settle";
 
     // The whole BSP as one editable mesh (docs/apps/studio/bsp-editing.md,
     // "The whole BSP"). Undo and save are `bsp.mesh.undo` and `bsp.mesh.save`.

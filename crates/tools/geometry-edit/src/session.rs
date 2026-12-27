@@ -1498,9 +1498,6 @@ impl GeometrySession {
             }
             let mesh = self.mesh(o.target).expect("open");
             let (class, mut refused, export) = self.classify(o);
-            if self.state.snipped.iter().any(|s| s.from == o.target) {
-                refused = Some(surgery::SNIPPED_SAVE_REFUSAL.into());
-            }
             if refused.is_none() && class != WriteClass::Unchanged {
                 refused = match &o.source {
                     Source::Structure { .. } => self.target_patches(o, &export, class).err(),
@@ -1543,7 +1540,7 @@ impl GeometrySession {
         self.opened.iter().any(|o| {
             (self.state.get(o.target).is_some() && self.classify(o).0 != WriteClass::Unchanged)
                 || self.state.lower_lods.contains(&o.target)
-        }) || !self.state.snipped.is_empty()
+        }) || self.placed_pieces() > 0
     }
 
     /// The patches of one structure target (a model section's are the
@@ -1856,7 +1853,7 @@ impl GeometrySession {
             target: t.id(),
             reason,
         };
-        if let Some(s) = self.state.snipped.first() {
+        if let Some(s) = self.state.snipped.iter().find(|s| !s.placements.is_empty()) {
             return Err(refuse(s.from, surgery::SNIPPED_SAVE_REFUSAL.into()));
         }
         let mut models: Vec<Arc<ModelSource>> = Vec::new();

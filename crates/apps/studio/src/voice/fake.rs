@@ -89,6 +89,10 @@ pub struct FakeLauncher {
     pub calls: Arc<Mutex<Vec<(String, Value)>>>,
     /// Make `say` fail with this.
     pub fail_say: Option<String>,
+    /// It hears words and says none, as Studio's own does.
+    pub mute: bool,
+    /// While set, `say` waits (a take that is still being made).
+    pub hold_say: Arc<AtomicBool>,
     /// While set, `train` waits (a job that is still running).
     pub hold: Arc<AtomicBool>,
     /// Set by a sidecar's stopper (a cancelled job): a waiting `train`
@@ -119,6 +123,10 @@ impl FakeLauncher {
 impl Launcher for FakeLauncher {
     fn installed(&self, _b: Backend) -> bool {
         self.installed.load(Ordering::SeqCst)
+    }
+
+    fn speaks(&self, _b: Backend) -> Result<(), VoiceError> {
+        if self.mute { Err(VoiceError::Setup(super::sidecar::NO_MODEL.into())) } else { Ok(()) }
     }
 
     fn install(&self, _b: Backend, progress: &mut dyn FnMut(&Progress)) -> Result<(), VoiceError> {
@@ -177,6 +185,13 @@ impl Sidecar for FakeSidecar {
             "say" => {
                 if let Some(e) = &self.launcher.fail_say {
                     return Err(VoiceError::Model(e.clone()));
+                }
+                let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+                while self.launcher.hold_say.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+                    if self.launcher.stopped.load(Ordering::SeqCst) {
+                        return Err(VoiceError::Model("the voice sidecar stopped".into()));
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(1));
                 }
                 let out = PathBuf::from(params["out"].as_str().unwrap());
                 std::fs::write(&out, audio::write_wav(&clone_signal(), 24_000)).unwrap();

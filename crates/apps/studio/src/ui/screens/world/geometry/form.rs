@@ -833,6 +833,16 @@ fn piece(cx: &mut Cx<'_, '_>, now: &Now, some: bool) {
             cx.actions.push(act(SurgeryAction::Snip { to: SnipKind::Instance, matrix: still, role: None, landmark: false }));
         }
     });
+    let placed = cx.app.modeling.session.placed_pieces();
+    if placed > 0 {
+        long(ui, Level::Info, "Saving makes placed pieces part of the room they were cut from. Undo takes them out again");
+        land::acts(ui, |room| {
+            let does = "Joins every placed piece to the level where it stands, as Save does";
+            if Button::new("geometry-piece-set", "Set them into the level", does).width(room).show(ui) {
+                cx.actions.push(act(SurgeryAction::Settle));
+            }
+        });
+    }
     let snipped: Vec<(usize, usize, usize)> = cx.app.modeling.session.snipped().iter().enumerate()
         .flat_map(|(d, s)| (0..s.placements.len()).map(move |p| (d, p, s.mesh.face_count())))
         .collect();

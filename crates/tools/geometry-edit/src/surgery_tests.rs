@@ -178,10 +178,49 @@ fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed() {
     // The level was rebuilt with it: the trunk is out of the collision.
     assert!(matches!(s.collision_state(cluster()), CollisionState::InStep { .. }));
     assert!(floor_at(&s, 1.0, 2.0).expect("the floor").abs() < 1e-3);
-    // A save says it cannot write the instance yet, by name.
-    let check = s.check(Some(cluster())).remove(0);
-    assert_eq!(check.refused.as_deref(), Some(SNIPPED_SAVE_REFUSAL));
-    assert!(matches!(s.changes(), Err(Error::Refused { .. })));
+    // A save waits for the piece to be set into the level, by name.
+    assert_eq!(s.check(Some(cluster())).remove(0).refused, None);
+    let Err(Error::Refused { reason, .. }) = s.changes() else { panic!("saved without the piece") };
+    assert_eq!(reason, SNIPPED_SAVE_REFUSAL);
+}
+
+#[test]
+fn placed_pieces_set_into_the_level_are_its_own_faces_and_save() {
+    let (mut s, tree) = with_tree();
+    let before = s.sealed(structure());
+    select(&mut s, tree);
+    s.snip(cluster(), SnipKind::Instance, Affine::IDENTITY.rows).unwrap();
+    // A second one over the floor's other half, in the air and turned.
+    s.place(0, 0, move_matrix([2.0, 0.0, 0.5], 90.0), true).unwrap();
+    assert_eq!((s.placed_pieces(), s.settle_refusal()), (2, None));
+    assert_eq!(s.settle_pieces().unwrap(), 2);
+    // The first stands in the floor as it did, the second is closed by its
+    // foot.
+    assert_eq!((faces(&s), s.placed_pieces()), (10 + 7, 0));
+    assert_eq!(s.sealed(structure()), before);
+    assert!((floor_at(&s, 1.0, 2.0).expect("the first") - 1.0).abs() < 1e-3);
+    assert!((floor_at(&s, 3.0, 2.0).expect("the second") - 1.5).abs() < 1e-3);
+    assert!(s.changes().is_ok(), "{:?}", s.changes().err());
+    // One step: the pieces are placed ones again.
+    assert!(s.undo());
+    assert_eq!((faces(&s), s.placed_pieces()), (5, 2));
+    assert!(s.redo());
+    assert_eq!((faces(&s), s.placed_pieces()), (17, 0));
+    assert_eq!(s.settle_pieces().unwrap(), 0, "nothing is left to set");
+}
+
+#[test]
+fn two_pieces_in_one_place_are_not_set_into_the_level() {
+    let (mut s, tree) = with_tree();
+    select(&mut s, tree);
+    s.snip(cluster(), SnipKind::Instance, Affine::IDENTITY.rows).unwrap();
+    s.place(0, 0, Affine::IDENTITY.rows, true).unwrap();
+    let count = faces(&s);
+    let Err(Error::Refused { reason, .. }) = s.settle_pieces() else { panic!("they coincide") };
+    assert!(reason.contains("would not stay sealed"), "{reason}");
+    assert_eq!(s.settle_refusal().map(|why| why.contains(&reason)), Some(true));
+    assert!(!s.surgery_refusal().unwrap().non_manifold.is_empty(), "the edges to draw");
+    assert_eq!((faces(&s), s.placed_pieces()), (count, 2));
 }
 
 #[test]

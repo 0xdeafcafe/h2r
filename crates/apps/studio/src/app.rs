@@ -3145,6 +3145,9 @@ impl App {
     }
 
     fn save_map(&mut self) {
+        if let Err(why) = self.settle_pieces() {
+            return self.error(why);
+        }
         match self.save_target() {
             SaveTarget::File(path) => {
                 if let Some(why) = Self::map_output_refusal(&path) {

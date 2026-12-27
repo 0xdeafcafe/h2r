@@ -516,9 +516,10 @@ the window and the API stay one path.
   rotate?, copy?, role?, landmark?}` snips the selection to a new instance (default) or
   within the structure. With `to:"instance", copy:true`, Studio checks the
   closed piece and builds its collision while leaving the source intact.
-  The definition lasts for this session. `bsp.mesh.transform {translate?, rotate?, copy?,
-  instance?}` moves or copies the selected piece within the structure,
-  or a snipped instance's placement; `bsp.mesh.sealed` gives the open and
+  The instance is one until a save, or `bsp.mesh.settle`.
+  `bsp.mesh.transform {translate?, rotate?, copy?, instance?}` moves or copies the selected piece within the structure,
+  or a snipped instance's placement; `bsp.mesh.settle` makes the instances
+  part of the rooms they were cut from, as a save does; `bsp.mesh.sealed` gives the open and
   non-manifold edges, the edges the last refused step would have opened
   (`refused`) and the snipped instances with their placements, pivot-local
   `bounds` (`min`, `max`), `materials`, generated `caps` and [sources](../bsp-surgery.md).
