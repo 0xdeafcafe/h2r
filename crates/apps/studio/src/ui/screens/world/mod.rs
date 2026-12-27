@@ -307,6 +307,12 @@ impl World {
         let beside = aside::here(cx.app);
         if let Some(new) = beside.iter().find(|a| !self.beside.contains(a)) {
             self.bring = Some(new.id());
+        } else if let Some(gone) = self.beside.iter().find(|a| a.tab().is_none() && !beside.contains(a) && cx.app.frame.panes.rect(a.id()).is_some()) {
+            // The one in front was put away: another that is still there has
+            // its place, before what is picked does. One that went with its
+            // tab leaves the place to the tool that was taken.
+            let place = gone.pane().place;
+            self.bring = beside.iter().rfind(|a| a.pane().place == place).map(|a| a.id());
         }
         self.beside = beside;
     }
