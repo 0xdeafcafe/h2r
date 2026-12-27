@@ -25,13 +25,10 @@ on:
         description: Profile under scripts/port-plan
         type: string
         default: max-budget.toml
-      cut:
-        description: Private input cut (empty for unsigned image discovery)
-        type: string
       typing:
         description: Converter check inputs
         type: choice
-        options: [unsigned, signatures, owners]
+        options: [unsigned, signatures, owners, inputs]
         default: unsigned
 
 permissions:
@@ -103,7 +100,6 @@ jobs:
     env:
       REV: ${{ inputs.converter_sha }}
       PROFILE: ${{ inputs.profile }}
-      CUT: ${{ inputs.cut }}
       TYPING: ${{ inputs.typing }}
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -111,7 +107,15 @@ jobs:
           persist-credentials: false
       - name: Validate inputs
         run: scripts/ci/converter-check.sh validate
+      - name: Check existing private symbol inputs
+        if: inputs.typing != 'unsigned'
+        env:
+          AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
+          AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
+          ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: scripts/ci/converter-check.sh symbols
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        if: inputs.typing != 'inputs'
         with:
           repository: 0xdeafcafe/0xidise
           ref: main
@@ -119,14 +123,17 @@ jobs:
           persist-credentials: false
           path: .converter
       - name: Build verified main revision
+        if: inputs.typing != 'inputs'
         run: scripts/ci/converter-check.sh prepare
       - name: Fetch private inputs
+        if: inputs.typing != 'inputs'
         env:
           AWS_ACCESS_KEY_ID: ${{ secrets.H2_CI_R2_ACCESS_KEY_ID }}
           AWS_SECRET_ACCESS_KEY: ${{ secrets.H2_CI_R2_SECRET_ACCESS_KEY }}
           ACCOUNT: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: scripts/ci/converter-check.sh fetch
       - name: Export, check wiring and type-check every crate
+        if: inputs.typing != 'inputs'
         run: scripts/ci/converter-check.sh check
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always() && !cancelled()

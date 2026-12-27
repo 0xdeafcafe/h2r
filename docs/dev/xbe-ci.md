@@ -140,13 +140,16 @@ dispatches. Select a checked-in profile from `scripts/port-plan/`.
 gh workflow run xbe.yml --ref port/zero -f job=converter -f converter_sha="$SHA" -f profile=max-budget.toml
 ```
 
-With no cut, the converter discovers its own entries. This population
-differs from the game target list. To compare the same targets, pass
-`-f cut=NAME` for a private directory under `s3://h2-host-data/ci/oxidise/`
-containing `target.txt`. Add `-f typing=signatures` for `signatures.tsv` or
-`-f typing=owners` for signatures plus `owners.tsv`, `fields.tsv`,
-`globals.tsv`, `modules.tsv` and `variants.tsv`. Each cut uses a separate
-directory. The workflow has read-only access.
+With no typing option, the converter discovers its own entries. This
+population differs from the game target list produced by `h2 graph discover`.
+Use `-f typing=inputs` to check availability of the matching signature file
+and count possible linker maps without building. `-f typing=signatures`
+requires the verified demangled signatures in read-only storage.
+`-f typing=owners` first exports with signatures, ranks the entries in that
+export, runs `scripts/port-plan/tables/generate.sh` against repository layouts
+and exports again with the resulting tables. This omits the optional local
+knowledge and annotation inputs. Typed jobs fail explicitly when the
+signature file is unavailable. No table upload is required.
 
 `scripts/ci/converter-check.sh` runs the export, `oxidise check` and an
 offline workspace type-check with one Cargo job. The Actions summary
