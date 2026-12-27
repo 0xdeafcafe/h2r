@@ -63,7 +63,7 @@ Each kind of item has one place, and none is listed in two (a test in
 | Item | Place |
 |---|---|
 | Commands | the menus; the ones used all the time are on the toolbar too, as the same command |
-| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document tabs: the link pages first, then the documents, each in open order |
+| Open maps and documents (a tag, a script, a package), and the link pages (Session, Rendering, Objects, Devices, Imports, VR, Captures, Packages, Strings, Fonts) | the document tabs: the link pages first, then the documents, each in open order, until a tab is dragged to another place |
 | Documents that do not fit | the list at the end of the tabs, which names every open one; no tab is drawn past the window's edge |
 | Where you have been | the list beside **Back** ([The chain](#the-chain)) |
 | Work running, a device build among it | the status bar |
@@ -987,6 +987,7 @@ A document tab's right-click menu opens under the tab
 | History | **Reopen closed tab** ⇧⌘T: the tag tab closed last (`App::reopen_closed`) |
 | Tag | **Copy path** (`path.group`), **Show in the Library** |
 | Keep | **Pin** keeps a preview tab; **Unpin** lets the next preview replace it (`App::unpin_doc`) |
+| Place | **Move left**, **Move right**: as a drag along the strip does (`App::move_tab`). Start and the level stay first. A tab opened later goes last |
 
 The Window menu has **Close others** and **Reopen closed tab** with the same
 keys.

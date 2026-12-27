@@ -426,6 +426,9 @@ pub struct Tabs {
     /// HUD opened from the View menu with no screen or HUD picked
     /// ([`Self::hold`]). Closing the tab lets go.
     held: Vec<Doc>,
+    /// The strip as the player set it out ([`App::move_tab`]); empty until
+    /// a tab is moved.
+    order: Vec<Page>,
     /// The tag tabs closed, the latest last: **Reopen closed tab** takes
     /// the latest that is still a tag of the map.
     closed: Vec<map::TagId>,
@@ -501,6 +504,9 @@ impl Tabs {
             Some(i) => {
                 let replaced = self.open[i].doc;
                 self.history.retain(|&d| d != replaced);
+                for page in self.order.iter_mut().filter(|p| **p == Page::Doc(replaced)) {
+                    *page = Page::Doc(tab.doc);
+                }
                 self.open[i] = tab;
             }
             None => self.open.push(tab),
@@ -1044,15 +1050,16 @@ impl App {
     /// tabs' after `doc`, `Saved` every tab's, `doc` included.
     pub fn batch_close(&self, doc: Doc, batch: CloseBatch) -> Vec<Doc> {
         let open = self.tabs.list();
-        let at = open.iter().position(|t| t.doc == doc);
+        let strip = self.strip_pages();
+        let place = |doc| strip.iter().position(|p| *p == if doc == Doc::Map { Page::World } else { Page::Doc(doc) });
+        let at = place(doc);
         open.iter()
-            .enumerate()
-            .filter(|&(i, t)| match batch {
-                CloseBatch::Others => t.doc != doc,
-                CloseBatch::Right => at.is_some_and(|at| i > at),
+            .map(|t| t.doc)
+            .filter(|&d| match batch {
+                CloseBatch::Others => d != doc,
+                CloseBatch::Right => at.is_some() && place(d) > at,
                 CloseBatch::Saved => true,
             })
-            .map(|(_, t)| t.doc)
             .filter(|&d| d != Doc::Map && !self.doc_dirty(d))
             .collect()
     }

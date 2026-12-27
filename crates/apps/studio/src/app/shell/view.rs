@@ -385,7 +385,13 @@ impl App {
             pages.push(Page::Tag);
         }
         pages.extend(self.tabs.list().iter().filter(|t| t.doc != Doc::Map).map(|t| Page::Doc(t.doc)));
-        pages
+        super::page::arranged(pages, &self.tabs.order)
+    }
+
+    /// Put `page`'s tab in the gap `slot` of the strip, counted with the
+    /// tab still where it is. Home and the level stay first.
+    pub fn move_tab(&mut self, page: Page, slot: usize) {
+        self.tabs.order = super::page::moved(self.strip_pages(), page, slot);
     }
 
     /// Keep the link pages in step with the chain: a link page's link in
