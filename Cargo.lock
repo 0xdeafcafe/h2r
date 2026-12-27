@@ -8388,6 +8388,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "perf-recording"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pest"
 version = "2.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -11376,6 +11384,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "path-array",
  "pathfind",
+ "perf-recording",
  "plan-gen",
  "png 0.18.1",
  "pollster",
