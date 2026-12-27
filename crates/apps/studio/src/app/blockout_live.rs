@@ -200,6 +200,9 @@ pub struct Blocks {
 /// What a build comes to in collision bytes.
 pub trait Encoder {
     fn collision(&self, doc: &Document, built: &Built) -> Result<Blocks, String>;
+    /// The collision of a map whose last brush is gone: the game takes no
+    /// empty one.
+    fn nothing(&self) -> Result<Blocks, String>;
 }
 
 /// The encoder of the game's own formats.
@@ -207,7 +210,17 @@ pub struct StructureEncoder;
 
 impl Encoder for StructureEncoder {
     fn collision(&self, _: &Document, built: &Built) -> Result<Blocks, String> {
-        let bsp = &built.brushed.collision;
+        Blocks::of(&built.brushed.collision)
+    }
+
+    fn nothing(&self) -> Result<Blocks, String> {
+        Blocks::of(&starter_map::ground::nothing_solid().map_err(|e| e.to_string())?)
+    }
+}
+
+impl Blocks {
+    /// `bsp` in the game's own formats, every leaf in cluster 0.
+    pub fn of(bsp: &tags::collision::Bsp) -> Result<Blocks, String> {
         let staged = geometry_edit::collision_build::coll::stage_blocks(bsp);
         let mut blocks = Vec::new();
         for name in COLLISION_BLOCKS.iter().copied() {
@@ -369,31 +382,60 @@ fn send(s: &mut Sender<'_>, enc: &dyn Encoder, p: &Pending, plan: &Plan) -> Resu
         s.call("world.instance.remove", json!({"ids": plan.remove}))?;
     }
     if plan.collision {
-        let new = p.new.as_ref().ok_or("the block-out does not build, so its collision cannot be committed")?;
-        let blocks = enc.collision(&p.after, new)?;
-        let epoch = s.call("edit.map", json!({}))?["epoch"].clone();
-        let tags = s.call("edit.tags", json!({"group": "sbsp", "limit": 16}))?;
-        let list = tags["tags"].as_array().cloned().unwrap_or_default();
-        let tag = list
-            .iter()
-            .find(|t| t["name"].as_str().is_some_and(|n| n.contains(p.after.map.as_str())))
-            .or_else(|| list.first())
-            .map(|t| t["tag"].clone())
-            .ok_or("the game's map has no structure BSP")?;
-        let target = json!({"structure": tag});
-        let held = s.call("edit.collision.pairs", json!({"target": target}))?;
-        let params = stage_params(s, &epoch, &target, &blocks)?;
-        let staged = s.call("edit.collision.stage", params)?;
-        s.call(
-            "edit.collision.commit",
-            json!({
-                "epoch": epoch,
-                "stage": staged["stage"],
-                "mode": "rebuild",
-                "keep_pathfinding": true,
-                "was": held["pairs"],
-            }),
-        )?;
+        let blocks = match &p.new {
+            Some(new) => enc.collision(&p.after, new)?,
+            None if !p.after.has_structure() => enc.nothing()?,
+            None => return Err("the block-out does not build, so its collision cannot be committed".to_owned()),
+        };
+        commit(s, &p.after.map, &blocks)?;
+    }
+    Ok(())
+}
+
+/// Makes `blocks` the collision of the structure of the game's map `map`.
+fn commit(s: &mut Sender<'_>, map: &str, blocks: &Blocks) -> Result<(), String> {
+    let epoch = s.call("edit.map", json!({}))?["epoch"].clone();
+    let tags = s.call("edit.tags", json!({"group": "sbsp", "limit": 16}))?;
+    let list = tags["tags"].as_array().cloned().unwrap_or_default();
+    let tag = list
+        .iter()
+        .find(|t| t["name"].as_str().is_some_and(|n| n.contains(map)))
+        .or_else(|| list.first())
+        .map(|t| t["tag"].clone())
+        .ok_or("the game's map has no structure BSP")?;
+    let target = json!({"structure": tag});
+    let held = s.call("edit.collision.pairs", json!({"target": target}))?;
+    let params = stage_params(s, &epoch, &target, blocks)?;
+    let staged = s.call("edit.collision.stage", params)?;
+    s.call(
+        "edit.collision.commit",
+        json!({
+            "epoch": epoch,
+            "stage": staged["stage"],
+            "mode": "rebuild",
+            "keep_pathfinding": true,
+            "was": held["pairs"],
+        }),
+    )?;
+    Ok(())
+}
+
+/// Takes the ground the map was built with out of the game, which has it as
+/// live patches from here on (docs/apps/studio/ground.md, "In the built map"):
+/// `solid` is what else is solid, `None` when the game's collision is without
+/// the ground already, and `parts` are what the ground is drawn as.
+pub fn take_ground_out(
+    game: &mut dyn GameLink,
+    map: &str,
+    solid: Option<&Blocks>,
+    parts: &[[usize; 2]],
+) -> Result<(), String> {
+    let mut s = Sender { game, calls: Vec::new() };
+    if let Some(solid) = solid {
+        commit(&mut s, map, solid)?;
+    }
+    for [cluster, part] in parts {
+        s.call("render.toggle", json!({"name": format!("structure.cluster{cluster}.part{part}"), "on": false}))?;
     }
     Ok(())
 }

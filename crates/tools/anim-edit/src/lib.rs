@@ -9,6 +9,7 @@ use tags::anim_keys::{self, Keys, Kind};
 use tags::anim_sample::{NodeTransform, Pose};
 
 mod angles;
+mod carry;
 mod check;
 mod clip;
 mod fit;
@@ -17,6 +18,7 @@ mod gltf;
 pub mod graph;
 pub mod ik;
 mod layers;
+mod matching;
 pub mod mirror;
 pub mod mouth;
 mod retarget;
@@ -29,11 +31,13 @@ mod worn;
 pub use angles::{
     angles_near, angles_to_rotation, rotation_to_angles, tangent_from_angles, tangent_to_angles,
 };
+pub use carry::{Carried, Fit, carry};
 pub use check::{Check, FootContact, NodeCheck};
 pub use clip::{Body, Bone, ClipEdit, Outcome, Planted};
 pub use foot::{Contact, contacts};
 pub use gltf::{GltfClip, gltf_clips, read_gltf};
 pub use layers::{How, Layer};
+pub use matching::{Match, Matched, Skeleton, Why, is_finger, match_bones, moving, neighbour};
 pub use retarget::{DroppedChannel, NodeMapping, RetargetReport, retarget, retarget_report};
 pub use rig::{Limit, Limits};
 pub use source::{
@@ -127,6 +131,34 @@ pub struct AnimDoc {
     /// Numbers the steps: this document's own counter until the host
     /// shares its ([`Self::share_steps`]).
     steps: Arc<AtomicU64>,
+    /// What it held before the skeleton lost bones, and its revision then
+    /// ([`Self::follow`]).
+    held: Option<(State, u64)>,
+}
+
+impl State {
+    /// This with nothing for a bone past `nodes`, and whether there was
+    /// something.
+    fn within(mut self, nodes: usize) -> (Self, bool) {
+        let mut cut = false;
+        let mut keep = |node: usize| {
+            cut |= node >= nodes;
+            node < nodes
+        };
+        self.tracks.retain(|&(node, _), _| keep(node));
+        if self.limits.keys().any(|&node| node >= nodes) {
+            Arc::make_mut(&mut self.limits).retain(|&node, _| keep(node));
+        }
+        if self.layers.iter().any(|l| l.check(nodes).is_err()) {
+            for layer in Arc::make_mut(&mut self.layers) {
+                layer.tracks.retain(|&(node, _), _| keep(node));
+                if let Some(on) = &mut layer.nodes {
+                    on.retain(|&node| keep(node));
+                }
+            }
+        }
+        (self, cut)
+    }
 }
 
 impl AnimDoc {
@@ -149,6 +181,7 @@ impl AnimDoc {
             revision: 0,
             next_gesture: 0,
             steps: Arc::new(AtomicU64::new(0)),
+            held: None,
         })
     }
 
@@ -226,6 +259,23 @@ impl AnimDoc {
         Ok(())
     }
 
+    /// Go on with the skeleton as it is by now: a bone added at its end, or
+    /// one of another name or parent. It is no step and no edit of the
+    /// clip's own, so the revision stays: the skeleton's edit is one. What
+    /// it holds for a bone that is gone is kept aside, and comes back with
+    /// the bone if nothing was edited in between.
+    pub fn follow(&mut self, nodes: Vec<Node>) {
+        if self.nodes == nodes {
+            return;
+        }
+        let held = self.held.take().filter(|(_, revision)| *revision == self.revision);
+        let all = held.map_or_else(|| self.state(), |(all, _)| all);
+        self.nodes = nodes;
+        let (state, cut) = all.clone().within(self.nodes.len());
+        self.set_state(state);
+        self.held = cut.then_some((all, self.revision));
+    }
+
     fn state(&self) -> State {
         State {
             frames: self.frames,
@@ -236,6 +286,7 @@ impl AnimDoc {
     }
 
     fn set_state(&mut self, state: State) {
+        let (state, _) = state.within(self.nodes.len());
         self.frames = state.frames;
         self.tracks = state.tracks;
         self.layers = state.layers;

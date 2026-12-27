@@ -4926,6 +4926,7 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "asf",
+ "assets",
  "audio",
  "blockout-build",
  "building-chunks",
@@ -11064,6 +11065,7 @@ dependencies = [
 name = "starter-map"
 version = "0.1.0"
 dependencies = [
+ "assets",
  "blockout-build",
  "building-kit",
  "collision-build",
@@ -11072,6 +11074,7 @@ dependencies = [
  "forge-build",
  "forge-doc",
  "forge-shapes",
+ "ground-edit",
  "h1-convert",
  "hostfs",
  "map",

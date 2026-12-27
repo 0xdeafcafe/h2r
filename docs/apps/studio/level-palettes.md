@@ -189,6 +189,7 @@ Console, and the rest is kept.
 
 ### Pictures
 
+The Library's Pieces and Place show a thing by the same picture as Paint does.
 Paint shows the things of a palette as tiles: a picture, the name, and the
 level it is from. Its second view is a list of the same words. A thing with no
 picture (a sound, or a tag that does not read) has its palette's icon.

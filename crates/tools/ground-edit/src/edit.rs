@@ -47,6 +47,11 @@ impl Edit {
             && self.paint.is_none()
     }
 
+    /// Whether any of the ground goes up or down.
+    pub fn moves_ground(&self) -> bool {
+        !self.heights.is_empty()
+    }
+
     /// The edit that takes this one back.
     pub fn inverse(&self) -> Edit {
         let back = |v: &[(u32, bool)]| v.iter().map(|&(i, on)| (i, !on)).collect();

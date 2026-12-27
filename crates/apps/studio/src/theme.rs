@@ -1095,7 +1095,7 @@ pub fn link_colour(tone: LinkTone) -> [f32; 4] {
 
 /// The script editor's text widget draws its glyphs and its frame in this
 /// (nothing): the window draws the frame and the coloured text under the
-/// widget's own child window (`ui::game_script`).
+/// widget's own child window (`ui::kit::code`).
 pub const HIDDEN_TEXT: [f32; 4] = rgba(0, 0, 0, 0.0);
 
 /// A button with no fill of its own: the breadcrumb's segments
@@ -2669,7 +2669,7 @@ pub fn thousands(n: usize) -> String {
 
 /// `text` broken into lines no wider than `width` in the current font, at
 /// spaces and at its own line breaks. A word wider than the line is cut.
-fn wrap_lines(ui: &Ui, text: &str, width: f32) -> Vec<String> {
+pub(crate) fn wrap_lines(ui: &Ui, text: &str, width: f32) -> Vec<String> {
     let mut out = Vec::new();
     for para in text.split('\n') {
         let mut line = String::new();

@@ -1,5 +1,5 @@
 //! The Cinematics timeline as tracks of items (docs/apps/studio/cinematics.md,
-//! "The timeline panel"): what the panel draws and `cine.read`'s `tracks`, made
+//! "The timeline"): what the panel draws and `cine.read`'s `tracks`, made
 //! from the set piece and the scenario's cutscene blocks alone. No UI: what is
 //! in sight, the snap and the in and out range ([`View`]), the times
 //! ([`time_in`]) and Studio's play in a range ([`play_at`]) are numbers the

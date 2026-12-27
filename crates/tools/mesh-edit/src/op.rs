@@ -291,6 +291,9 @@ pub enum MeshOp {
         #[serde(default)]
         pivot: Option<[f32; 3]>,
     },
+    /// Faces of another mesh added, sharing no corner with what is there
+    /// (`ops/add.rs`, `Mesh::as_piece`): a placed piece set into its room.
+    AddPiece { points: Vec<[f32; 3]>, faces: Vec<crate::ops::PieceFace> },
     /// Skin weights measured from bones along the surface
     /// (`ops/weights.rs`). Weight ops keep the selection and move nothing.
     BindWeights(crate::ops::Bind),
@@ -460,6 +463,7 @@ impl Mesh {
             }
             MeshOp::Simplify { ratio, faces } => self.simplify(*ratio, *faces)?,
             MeshOp::Snip { to, matrix, pivot } => self.snip(*to, *matrix, *pivot)?,
+            MeshOp::AddPiece { points, faces } => self.add_piece(points, faces)?,
             MeshOp::SetMaterial { material } => {
                 let faces = self.selected_faces();
                 if faces.is_empty() {

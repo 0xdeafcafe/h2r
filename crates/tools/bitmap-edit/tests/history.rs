@@ -570,3 +570,23 @@ fn ops_round_trip_through_json() {
         other => panic!("{other:?}"),
     }
 }
+
+#[test]
+fn what_a_picture_shows_is_one_step_when_it_ends() {
+    let mut b = Bitmap::new();
+    b.add_layer(L0, Canvas::new(8, 8, [0; 4]).unwrap(), None);
+    let (one, two) = (Rect::new(1, 1, 1, 1), Rect::new(5, 5, 1, 1));
+    assert!(b.show(one, &[9; 4]).is_err(), "nothing has begun");
+    b.begin_show(L0).unwrap();
+    b.show(one, &[9; 4]).unwrap();
+    b.show(two, &[7; 4]).unwrap();
+    assert!(!b.end_stroke().unwrap().dirty.is_empty());
+    assert_eq!(b.undo_len(), 1);
+    b.undo();
+    let c = &b.layer(L0).unwrap().canvas;
+    assert_eq!((c.pixel(1, 1), c.pixel(5, 5)), ([0; 4], [0; 4]));
+    b.begin_show(L0).unwrap();
+    b.show(one, &[0; 4]).unwrap();
+    assert!(b.end_stroke().unwrap().dirty.is_empty(), "it shows what is there");
+    assert_eq!(b.undo_len(), 0);
+}

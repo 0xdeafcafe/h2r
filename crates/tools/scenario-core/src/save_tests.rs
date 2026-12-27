@@ -338,6 +338,79 @@ fn a_play_copy_holds_the_new_tags_it_is_given() {
     assert!(save_as(&source, &s, &t.0.join("kept.map")).is_err());
 }
 
+/// What a carried save writes: the bytes of the save itself.
+#[test]
+fn carried_changes_write_the_bytes_of_a_save() {
+    let t = Temp::new("carried");
+    let src = fixture_at_end();
+    let (_, source) = t.map("source.map", &src);
+    let mut s = read(&source);
+    let written = |bytes: &[u8]| {
+        let mut out = Cursor::new(Vec::new());
+        let n = carry::write_carried(&mut source.open().unwrap(), bytes, &mut out).unwrap();
+        assert_eq!(n, out.get_ref().len() as u64);
+        out.into_inner()
+    };
+    assert_eq!(written(&carry::carry(&s).unwrap()), src, "no edits: the source");
+
+    let at = Value::Vec3([10.0, 11.5, 12.0]);
+    s.set(BlockKind::Weapons, 1, "position", at).unwrap();
+    let e = s.new_entry(BlockKind::NetgameEquipment, Some(0), Some([4.0, 5.0, 6.0])).unwrap();
+    s.add(BlockKind::NetgameEquipment, e).unwrap();
+    let kept = t.0.join("kept.map");
+    save_as(&source, &s, &kept).unwrap();
+    let carried = carry::carry(&s).unwrap();
+    assert!(carry::is_carried(&carried));
+    assert_eq!(written(&carried), std::fs::read(&kept).unwrap());
+
+    // Cut short anywhere, or with more after it, it writes nothing.
+    for n in 0..carried.len() {
+        let mut out = Cursor::new(Vec::new());
+        assert!(carry::write_carried(&mut source.open().unwrap(), &carried[..n], &mut out).is_err(), "{n}");
+        assert!(out.get_ref().is_empty());
+    }
+    let more = [carried.as_slice(), &[0]].concat();
+    assert!(carry::write_carried(&mut source.open().unwrap(), &more, &mut Cursor::new(Vec::new())).is_err());
+}
+
+/// The structures' lists of the decals go with a carried save too.
+#[test]
+fn a_carried_save_takes_a_decal_out_of_its_structure() {
+    let t = Temp::new("carried-decals");
+    let (bytes, _) = crate::fixture::fixture_with_decals();
+    let (_, source) = t.map("source.map", &bytes);
+    let mut s = read(&source);
+    s.remove(BlockKind::Decals, 0).unwrap();
+    let kept = t.0.join("kept.map");
+    save_as(&source, &s, &kept).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    carry::write_carried(&mut source.open().unwrap(), &carry::carry(&s).unwrap(), &mut out).unwrap();
+    assert_eq!(out.into_inner(), std::fs::read(&kept).unwrap());
+}
+
+/// The tag editor's changes with no scenario read.
+#[test]
+fn carried_tag_changes_need_no_level() {
+    let t = Temp::new("carried-tags");
+    let (_, source) = t.map("source.map", &fixture_at_end());
+    let mut map = source.open().unwrap();
+    let scenario = map.scenario().unwrap();
+    let (tag, at) = (scenario.id, scenario.location.unwrap());
+    let changes = Changes { patches: vec![(at.address + 8, vec![1, 2, 3, 4])], ..Changes::default() };
+    let carried = carry::carry_changes(tag, at.address, at.size, changes.clone()).unwrap();
+    let mut out = Cursor::new(Vec::new());
+    carry::write_carried(&mut map, &carried, &mut out).unwrap();
+    let mut e = map.edit();
+    e.patch_metadata(at.address + 8, &[1, 2, 3, 4]).unwrap();
+    let mut want = Cursor::new(Vec::new());
+    e.write_to(&mut want).unwrap();
+    assert_eq!(out.into_inner(), want.into_inner());
+
+    let refused = Changes { level_refusal: Some("it names a tag the map has not got".into()), ..changes };
+    let why = carry::carry_changes(tag, at.address, at.size, refused).unwrap_err().to_string();
+    assert!(why.contains("names a tag"), "{why}");
+}
+
 /// The rows a map's structure has, and each cluster's run of them.
 fn structure_decals(path: &Path, bsp: map::TagId) -> (Vec<Row>, Vec<[u8; 4]>) {
     let mut map = Map::open(path).unwrap();

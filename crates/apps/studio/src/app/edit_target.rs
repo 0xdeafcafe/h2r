@@ -1096,6 +1096,33 @@ impl App {
         Ok(out)
     }
 
+    /// Why the changes of tag `id` of the document shown cannot go in the
+    /// package.
+    pub fn put_refusal(&self, id: TagId) -> Option<&'static str> {
+        if !self.edits.uses_target() {
+            Some("Edits do not go to a package here")
+        } else if !self.shown_tags().is_changed(id) {
+            Some("The tag has no unsaved change")
+        } else {
+            None
+        }
+    }
+
+    /// **Put in the package**: save tag `id`'s changes in the package edits
+    /// go to, and leave every other tag's unsaved. The receipt says what a
+    /// Save's does.
+    pub fn put_in_package(&mut self, id: TagId) {
+        if let Some(why) = self.put_refusal(id) {
+            return self.error(why);
+        }
+        let (of, package) = (self.shown_of(), self.patch_package(None));
+        match self.save_tags(of, &package, Some(id), None) {
+            Ok(receipt) if receipt.clean() => self.info(receipt.line()),
+            Ok(receipt) => self.error(receipt.line()),
+            Err(why) => self.error(why),
+        }
+    }
+
     /// The last Save's receipt for the document the Tags tool shows.
     pub fn save_receipt(&self) -> Option<&SaveReceipt> {
         match &self.tag_browse {

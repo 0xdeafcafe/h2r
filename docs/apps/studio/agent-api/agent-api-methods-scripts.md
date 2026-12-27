@@ -100,6 +100,10 @@ Notes on some:
   in_place | restarted, hash, tick, reasons}` or `{state: refused, why}`
   (not paired, a game without `rules.reload`, or the game's refusal;
   [Rules scripts](../../../extensions/agent/agent-api-modes.md#rules-scripts)).
+  `rules.get`'s `game` is what the game says of the script it plays:
+  `state`, its own `rules.state` as it last answered, and `why` when it
+  could not. Each `rules.get` has Studio ask the game again, at most once
+  a second, so read it a moment after a reload.
   `rules.reload {path}` is an outside editor's save: when `path` is the
   open script's file it is read first (`UNSAVED` when Studio has other
   unsaved edits; the window then asks which to keep); another file is

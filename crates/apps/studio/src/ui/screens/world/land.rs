@@ -8,9 +8,9 @@ use crate::app::terrain::{Bristles, LEAST, a_climber, no_sheet};
 use crate::app::world_tool::WorldTool;
 use crate::app::App;
 use crate::ui::kit::bar;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::{Change, Combo, Number};
+use crate::ui::kit::field::{Change, Combo, Number, Vector};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::{Bound, Tip};
@@ -80,14 +80,22 @@ pub(in crate::ui::screens) fn maybe(
     }
 }
 
-/// One of a few, with the first the usual. The one that was picked.
+/// One of a few, with the first the usual. The other one that was picked.
 pub(in crate::ui::screens) fn choice(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
     let was = (on != 0).then(|| words[0]);
     let mut picked = None;
     if property(ui, id, tip, was, |w| picked = Combo::new(id, tip, words[on], w).choose(ui, words, on)) {
         picked = Some(0);
     }
-    picked
+    picked.filter(|n| *n != on)
+}
+
+/// One of a few, with none of them the usual one. The other one that was
+/// picked.
+pub(super) fn one_of(ui: &Ui, id: &str, tip: Tip<'_>, words: &[&str], on: usize) -> Option<usize> {
+    let mut picked = None;
+    property(ui, id, tip, None, |w| picked = Combo::new(id, tip, words.get(on).copied().unwrap_or(""), w).choose(ui, words, on));
+    picked.filter(|n| *n != on)
 }
 
 /// Buttons under the fields, in their column. `draw` has the column's width.
@@ -100,13 +108,42 @@ pub(in crate::ui::screens) fn acts(ui: &Ui, draw: impl FnOnce(f32)) {
     end_at(ui, [x, y + size::BUTTON + 2.0 * space::ICON]);
 }
 
-/// Words across the pane, with its inset.
+/// One of two buttons side by side in `w`, [`space::WORD`] between them.
+pub(in crate::ui::screens) fn half(w: f32) -> f32 {
+    ((w - space::WORD) * 0.5).floor().max(1.0)
+}
+
+/// Words across the pane, with its inset, on as many lines as they need.
 pub(in crate::ui::screens) fn say(ui: &Ui, level: Level, words: &str) {
     let [x, y] = ui.cursor_screen_pos();
-    let w = ui.content_region_avail()[0];
+    let w = ui.content_region_avail()[0] - 2.0 * space::ICON;
     ui.set_cursor_screen_pos([x + space::ICON, y]);
-    feedback::message(ui, level, words, w - 2.0 * space::ICON);
-    end_at(ui, [x, y + size::ROW]);
+    if ui.calc_text_size(words)[0] <= w - size::ICON - space::ICON {
+        feedback::message(ui, level, words, w);
+        end_at(ui, [x, y + size::ROW]);
+        return;
+    }
+    ui.set_cursor_screen_pos([x + space::ICON, y + space::ICON]);
+    ui.group(|| feedback::explain(ui, level, words, w));
+    let foot = ui.item_rect_max()[1].max(y + size::ROW);
+    end_at(ui, [x, foot + space::ICON]);
+}
+
+/// Two numbers side by side: a place, or a size. Whether one changed.
+pub(super) fn pair(ui: &Ui, id: &str, tip: Tip<'_>, value: &mut [f32; 2]) -> bool {
+    let mut changed = false;
+    property(ui, id, tip, None, |width| {
+        let field = Vector { id, tip, width, speed: 0.05, decimals: 2, unit: "", steers: false, change: Change::None, off: None };
+        changed = field.show(ui, value).changed;
+    });
+    changed
+}
+
+/// `words` to tick, in the row of `name`. Whether it was flipped.
+pub(super) fn tick(ui: &Ui, id: &str, name: &str, words: &str, does: &str, on: &mut bool) -> bool {
+    let mut changed = false;
+    property(ui, id, Tip::new(name, does), None, |_| changed = button::check(ui, id, &Tip::new(words, does), on, false, None));
+    changed
 }
 
 /// A line of progress across the pane.
@@ -201,12 +238,16 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
     if cx.app.terrain.sheet().is_none() {
         let words = format!("{} has no ground sheet", level(cx.app));
         let room = [ui.content_region_avail()[0], 7.0 * size::ROW];
-        let lay = ("Lay a ground sheet", "Puts level ground under the whole level, to shape and paint");
-        if feedback::empty(ui, "land-lay", Icon::Ground, &words, "Its ground is structure", Some(lay), room) {
-            let first = cx.app.desk_mut().terrain_first();
-            if let Err(why) = cx.app.desk_mut().terrain_lay(first) {
-                cx.app.error(why);
-            }
+        let what = if cx.app.terrain_plates().is_empty() {
+            "Puts level ground under the whole level, to shape and paint"
+        } else {
+            "Puts level ground in place of the floor plate, to shape and paint. Starts and items on the plate stand on it"
+        };
+        let lay = ("Lay a ground sheet", what);
+        if feedback::empty(ui, "land-lay", Icon::Ground, &words, "Its ground is structure", Some(lay), room)
+            && let Err(why) = cx.app.terrain_lay_first(true)
+        {
+            cx.app.error(why);
         }
         let [x, y] = ui.cursor_screen_pos();
         let edit = Button::new("land-geometry", "Edit as geometry", "Changes the level's own ground, corner by corner");
@@ -221,6 +262,9 @@ pub(super) fn ready(cx: &mut Cx<'_, '_>) -> bool {
     }
     if let Some(why) = &cx.app.terrain.game_refused {
         say(ui, Level::Warning, &format!("The game does not show it: {why}"));
+    }
+    if let Some(why) = &cx.app.terrain.built_stays {
+        say(ui, Level::Warning, &format!("The game still shows the ground its map was built with: {why}"));
     }
     true
 }

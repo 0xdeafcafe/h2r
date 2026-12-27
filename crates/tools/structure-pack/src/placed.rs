@@ -268,6 +268,36 @@ impl Placements {
         self.placed.iter().find(|p| p.id == id)
     }
 
+    /// What a person calls structure or building `key`.
+    pub fn name(&self, key: &str) -> Option<&str> {
+        let recipe = self.recipe(key).map(|r| r.name.as_str());
+        recipe.or_else(|| self.building(key).map(|b| b.name.as_str()))
+    }
+
+    /// Stands another of what `from` stands as number `id`.
+    pub fn add_as(&mut self, from: &Placements, id: u32, stand: Stand) -> Result<u32, String> {
+        let gone = || format!("no structure {id} stands in the map");
+        let key = &from.get(id).ok_or_else(gone)?.key;
+        match (from.recipe(key), from.building(key)) {
+            (Some(recipe), _) => Ok(self.add(recipe, stand)),
+            (None, Some(building)) => self.add_building(building, stand, None),
+            (None, None) => Err(gone()),
+        }
+    }
+
+    /// Stands number `id` here as it does in `from`, in place of any that
+    /// has the number.
+    pub fn put(&mut self, from: &Placements, id: u32) -> Result<(), String> {
+        let gone = || format!("no structure {id} stands in the map");
+        let p = from.get(id).ok_or_else(gone)?.clone();
+        self.remove(id);
+        let new = self.add_as(from, id, p.stand())?;
+        if let Some(at) = self.get_mut(new) {
+            *at = p;
+        }
+        Ok(())
+    }
+
     /// What the level says of structure `key`.
     pub fn recipe(&self, key: &str) -> Option<&Recipe> {
         self.recipes.iter().find(|r| r.key == key)
@@ -280,8 +310,12 @@ impl Placements {
         self.placed.len() == other.placed.len()
             && self.placed.iter().all(|p| {
                 let same = |q: &Placed| q.key == p.key && q.stand() == p.stand();
-                let cut = self.recipe(&p.key).zip(other.recipe(&p.key));
-                other.get(p.id).is_some_and(same) && cut.is_some_and(|(a, b)| a.cuts_as(b))
+                let cut = match (self.recipe(&p.key), other.recipe(&p.key)) {
+                    (Some(a), Some(b)) => a.cuts_as(b),
+                    // A building's key says what it is made of.
+                    _ => self.building(&p.key).is_some() && other.building(&p.key).is_some(),
+                };
+                other.get(p.id).is_some_and(same) && cut
             })
     }
 
@@ -415,6 +449,17 @@ mod tests {
                 .is_err()
         );
         assert!(p.add_building(&temple("a"), stand(f32::NAN), None).is_err());
+        assert_eq!(p.name("temple-2"), Some("The \"old\" temple"));
+        assert!(p.stands_as(&p.clone()), "a building stands as itself");
+        let mut two = p.clone();
+        assert_eq!(two.add_as(&p, 2, stand(20.0)), Ok(4));
+        assert!(!two.stands_as(&p) && two.buildings.len() == 1);
+        assert!(two.add_as(&p, 9, stand(20.0)).is_err());
+        two.remove(1).unwrap();
+        two.put(&p, 2).unwrap();
+        two.put(&p, 1).unwrap();
+        assert_eq!((two.get(1), two.get(2)), (p.get(1), p.get(2)));
+        assert_eq!((two.placed.len(), two.recipes.len()), (4, 1));
         p.remove(2).unwrap();
         p.remove(3).unwrap();
         assert!(p.buildings.is_empty() && p.recipes.len() == 1);

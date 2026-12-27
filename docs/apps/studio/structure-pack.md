@@ -1,7 +1,7 @@
 # Ready-made structures
 
-Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack, placing its structures in a level, their list in Studio's Library and the refusals that keep all of it on the player's machine are built. Moving, turning and taking away a placed one by hand in the window is not: `structure.place` does it.
-Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/cap.rs` (`cap`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/tools/structure-pack/src/placed.rs` (`Placements`), `crates/tools/starter-map/src/placed.rs` (`Pack`, `load_placed`), `crates/tools/starter-map/src/build.rs` (`place_structures`, `write_again`), `crates/apps/studio/src/api/structure.rs`, `crates/apps/studio/src/app/structure_shelf.rs`, `crates/apps/studio/src/ui/screens/world/structures.rs`, `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/tools/level-read/src/looks.rs`. Tests: each module's own, `crates/tools/structure-pack/src/find_tests.rs` and `crates/tools/structure-pack/src/cap_tests.rs`.
+Status: Partly built. The recipe file, the finder, the cut, the ground line, closing holes, collision, the things that come along, the split into pieces, the picture sheets, the pack, placing its structures in a level, their list in Studio's Library, moving, turning and removing them by hand in the World, and the refusals that keep all of it on the player's machine are built. None of it is checked in the window with a level open.
+Code: `crates/tools/structure-pack/src/recipe.rs` (`Recipes`), `crates/formats/content/src/disc_mark.rs`, `crates/apps/studio/src/app/disc_mark.rs`, `crates/tools/structure-pack/src/find.rs` (`find`, `choose`, `stand_alone`, `number`), `crates/tools/structure-pack/src/shell.rs`, `crates/tools/structure-pack/src/settle.rs` (`moved`, `settle`), `crates/tools/structure-pack/src/take.rs` (`take`), `crates/tools/structure-pack/src/rim.rs` (`rim`), `crates/tools/structure-pack/src/foot.rs` (`foot`), `crates/tools/structure-pack/src/close.rs` (`close`), `crates/tools/structure-pack/src/cap.rs` (`cap`), `crates/tools/structure-pack/src/snap.rs` (`snap`), `crates/tools/structure-pack/src/joint.rs` (`of`, `Joint`), `crates/tools/structure-pack/src/hang.rs`, `crates/tools/structure-pack/src/collide.rs` (`collide`), `crates/tools/structure-pack/src/along.rs` (`along`), `crates/tools/structure-pack/src/pieces.rs` (`pieces`), `crates/tools/structure-pack/src/pack.rs` (`Packed`, `Index`), `crates/tools/structure-pack/src/placed.rs` (`Placements`), `crates/tools/starter-map/src/placed.rs` (`Pack`, `load_placed`), `crates/tools/starter-map/src/build.rs` (`place_structures`, `write_again`), `crates/apps/studio/src/api/structure.rs`, `crates/apps/studio/src/app/structure_shelf.rs`, `crates/apps/studio/src/app/standing.rs` (`Standing`, `Stage`), `crates/tools/scenario-edit/src/session/stood.rs` (`Stood`), `crates/tools/structure-pack/src/sketch.rs` (`Sketch`), `crates/apps/studio/src/viewport/structures.rs`, `crates/apps/studio/src/ui/screens/world/properties/structure.rs`, `crates/apps/studio/src/ui/screens/world/structures.rs`, `crates/apps/h2-tools/src/structures_pack.rs`, `crates/tools/structure-pack/src/volume.rs`, `crates/tools/structure-pack/src/matter.rs`, `crates/tools/level-read/src/building.rs` (`level`, `lit`), `crates/tools/level-read/src/structures.rs` (`level`), `crates/apps/h2-tools/src/structures_cmd.rs`, `crates/apps/h2-tools/src/structures_sheet.rs`, `crates/tools/level-read/src/looks.rs`. Tests: each module's own, `crates/tools/structure-pack/src/find_tests.rs` and `crates/tools/structure-pack/src/cap_tests.rs`.
 Switch: none.
 
 A base, a tower or a bridge is cut whole out of one of the game's levels, to
@@ -339,7 +339,7 @@ device group with one that is left behind (`parted`).
 
 `pieces` splits a structure into walls, floors, roofs, stairs and the rest,
 each with its role and its open edges, as
-[the building tool](building-tool.md) reads a whole level. Each piece says
+[`building-kit`](../../tools/building-kit/building-pieces.md) reads a whole level. Each piece says
 which faces of the structure it is made of, and `loose` counts those in none.
 
 ## The pack
@@ -365,7 +365,7 @@ One that Studio cut has no picture until `pack` builds it again. The two hold
 
 A structure is kept on its own: its middle at the origin, the ground at height
 0 and its front facing +x. `Packed::structure` gives its faces to
-[the building tool](building-tool.md), for its walls, floors and roofs.
+[`building-kit`](../../tools/building-kit/building-pieces.md), for its walls, floors and roofs.
 
 | Run | What it does |
 |---|---|
@@ -397,18 +397,74 @@ pack.
 | Do | What happens |
 |---|---|
 | Search | Finds by name, level, style, kind and `tags`, every word at once |
-| Drag one onto the level | It stands where it is let go, on the ground or a wall, its front to the camera to the nearest 15 degrees. The map is built again with it, saved and opened |
+| Drag one onto the level | It stands where it is let go, on the ground or a wall, its front to the camera to the nearest 15 degrees, and is selected. The map is then [built with it](#moved-by-hand) |
 | Rest on one | Its triangles and the level it is from |
 
 | Why it can't be dragged | What to do |
 |---|---|
 | No pack | Run `h2 structures pack` |
 | The map was not made by New map | Open one that was |
-| Unsaved edits | Save first: the structure is built into the saved map |
-| A map is being built | Wait for it |
+| No disc is open | Open your Halo 2 disc |
+| Forge mode is on | Turn it off |
 
 `App::structure_shelf` keeps the list and the pictures, and reads them again
 when the pack is built again.
+
+## Moved by hand
+
+A structure in the map is picked, moved, turned and removed as any other
+thing is. The picture follows at once. The map is built with it afterwards.
+
+```
+a drop, the gizmo, the pane, Undo
+        │
+        ├─► the picture: the structure where it is to stand, seen through
+        ├─► placing.toml
+        └─► 1.2 s with no other change, no unsaved edits ─► the build ─► the map opens anew
+```
+
+| Do | What happens |
+|---|---|
+| Click it, or its row under **Structure** in the Level pane | Selects it. Another click there, or **Alt**-click, picks what is behind it, its own walls too |
+| **G**, **R**, or a drag on an arrow or the ring | Moves it, turns it about its upright. It has no other turn and no scale |
+| Position and Turn in Properties | The same, by number |
+| **Cmd+D**, **Delete** | Another one beside it, takes it away |
+| **Cmd+Z** | One step for each drag, typed number, drop, copy and removal, in one order with the map's other edits ([click-to-edit.md](click-to-edit.md#undo-save-and-live-apply)) |
+
+| In the picture | What it is |
+|---|---|
+| See-through faces with pale edges | A structure where the map is not built with it yet |
+| A red box | Where the map still has one that was moved or removed |
+| A white box | The one selected |
+
+Properties has a part called **In the map**, and the Level pane a row, that
+say how far the map is (`Stage`):
+
+| It says | When |
+|---|---|
+| It is built into the map | Nothing waits |
+| Building the map again, 12 s | The build runs. The bar goes by how long the last one took |
+| ... once more with what changed since | Something moved during the build. That build is not written, and another follows |
+| Built again once its edits are saved | The map has unsaved edits. **Save and build** is there and over the picture |
+| Built once you stop playing, the World is in front, or the rocks are built in | Opening the map anew would be in the way |
+| Built once the ground has stopped changing | A building of the player's own moved, and the ground is opening or being worked on |
+| The map was not built, and why | **Try again**, and **Use my pack's cut** when the pack cuts one another way than the map has it |
+
+The build runs beside the window, and nothing of the map is locked. It asks
+before it writes (`App::structures_wanted`): a map that was edited or whose
+structures moved in the meantime is left as it is. The map that opens
+afterwards is seen from the same place, with the same structure selected. Undo
+of the structures goes on past it; that of the placements begins anew, as with
+every map that opens.
+
+A [building of the player's own](building-tool.md#standing-one-in-a-map) takes the
+ground with it: just before the build the ground lets go of it where it stood
+and meets it where it stands. The ground goes back if that build is not
+written. What the Building tool or the rocks of the brush build into the map
+meanwhile is taken over as it is, in every step of Undo.
+
+`structure.place` makes the same changes through the API, and its change is one
+step of Undo when the map is open.
 
 ## In a level
 
@@ -429,6 +485,11 @@ its doors, lights and the like ─► rows of the map's scenario
 | `structure.pack` | Lists the pack: key, name, tags, size, triangles, holes left, what comes along, a picture |
 | `structure.placed` | Lists what stands in a map, buildings of [the Building tool](building-tool.md#in-studio) with their `file`, and what the last build left out |
 | `structure.place` | Adds, moves and removes any number of them in one build. The ground follows a building that is moved or removed. `renew` takes the pack's cut of those that stand there |
+
+`placing.toml`, beside it, has the same form. It is there while the structures
+are to stand another way than the map is built with, so that closing the map
+loses nothing, and goes once the map is built. `structure.placed` gives it as
+`waiting`. A build outside the window reads `placed.toml` alone.
 
 `placed.toml` has a `[[placed]]` row for each one (`id`, `key`, `at`, `turn`
 and the things it brought) and the `[[structure]]` recipe of each key. `at` is
@@ -465,7 +526,9 @@ mark, 48 bytes that no other file has (`content::disc_mark::MARK`). A picture
 has the mark in a chunk of its own and still opens as a picture. The package's
 manifest says `built_from_disc = true`. The mark is in the bytes, so a copy, a new name or
 another package keeps it: a package with one marked file in it is refused as
-the pack itself is. A map built with a structure in it holds the mark too.
+the pack itself is. A map built with a structure in it holds the mark too, and
+so does one built with ground: its pictures are made from the levels' own
+([ground.md](ground.md#in-the-built-map)).
 
 | Way out | A marked file or map | Code |
 |---|---|---|

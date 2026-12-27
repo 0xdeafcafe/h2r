@@ -38,7 +38,8 @@
 //! row's gain, gain spread, pitch bounds and distances. A drag on the
 //! waveform selects a part; **Loop** repeats the selection (or the whole
 //! permutation) until **Stop** (`App::sound_play_region`, `sound.play`'s
-//! `loop`). **Replace…** puts a WAV or FLAC file in the permutation's place
+//! `loop`). **Edit on tracks** opens the permutation on the Sound screen
+//! (`super::screens::sound`). **Replace…** puts a WAV or FLAC file in its place
 //! as a package patch (`App::sound_replace`, `sound.replace`), **Play
 //! replacement** hears it here, and **Preview in game** plays the sound on
 //! the paired game (`Action::PreviewInGame`, `game.preview` with
@@ -55,6 +56,7 @@ use map::TagId;
 use tags::sound::MOUTH_HZ;
 
 use crate::app::audition::{Clip, HeldRead, SoundError, SoundInfo, SoundRead, SoundRow};
+use crate::app::mixes::MixAction;
 use crate::app::tag_doc::Access;
 use crate::app::{Action, App, Doc};
 use tags::repo::TagKey;
@@ -437,19 +439,21 @@ pub(super) fn source(ui: &Ui, app: &mut App, doc: Doc) {
     ui.dummy([width, WAVE_HEIGHT]);
     draw_waveform(ui, origin, width, peaks);
     ui.text_disabled("Source waveform · playback includes saved edits");
-    let (play, looping, stop) = controls::action_group(ui, |row| {
+    let (play, looping, stop, tracks) = controls::action_group(ui, |row| {
         let play = row.primary_action_off("Play draft", "draft-play", None);
         let looping = row.action_off("Loop draft", "draft-loop", None);
         let stop = row.action_off("Stop", "draft-stop", (!app.sound_state().playing).then_some("Nothing is playing"));
-        (play, looping, stop)
+        let tracks = row.action_off("Edit on tracks", "draft-tracks", None);
+        (play, looping, stop, tracks)
     });
-    if play || looping {
+    if play || looping || tracks {
         let source = index.and_then(|index| {
             let dir = crate::app::sound_import::package_dir(&app.data_root(), &package).ok()?;
             let loaded = ::workspace::Loaded::from_dir(&dir).ok()?;
             loaded.package.manifest.items.get(index)?.source.clone()
         });
         match source {
+            Some(source) if tracks => app.dispatch(Action::Mix(MixAction::Item { package, source })),
             Some(source) => if let Err(e) = app.sound_play_draft(&package, &source, None, looping) {
                 app.error(e.to_string());
             },
@@ -556,17 +560,22 @@ fn play_from(app: &mut App, st: &mut SoundUi, id: TagId, from: u64, duration: u6
     }
 }
 
-/// **Replace…**, **Play replacement** and **Preview in game**.
+/// **Edit on tracks**, **Replace…**, **Play replacement** and **Preview in
+/// game**.
 fn replace_row(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId) {
     let (range, permutation) = st.pick;
     let ready = super::preview_switch::in_game(app, Some(Doc::Tag(id)));
     let replacement = app.sound_replacement(id, range, permutation);
-    let (replace, listen, preview) = controls::action_group(ui, |row| {
+    let (tracks, replace, listen, preview) = controls::action_group(ui, |row| {
+        let tracks = row.action_off("Edit on tracks", "sound-tracks", None);
         let replace = row.action_off("Replace…", "sound-replace", None);
         let listen = replacement.is_some() && row.action_off("Play replacement", "sound-replacement", None);
         let preview = row.action_off("Preview in game", "sound-in-game", ready.as_ref().err().map(String::as_str));
-        (replace, listen, preview)
+        (tracks, replace, listen, preview)
     });
+    if tracks {
+        app.dispatch(Action::Mix(MixAction::Sound { tag: id, range, permutation }));
+    }
     if replace
         && let Some(path) = crate::ui::file_dialog::FileDialog::new()
             .set_title("Replace this permutation with a WAV or FLAC file")

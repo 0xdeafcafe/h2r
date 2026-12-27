@@ -216,6 +216,7 @@ fn say(app: &mut App, p: &P) -> Reply {
         fresh: flag(p, "fresh", false)?,
         engine: Engine::Clone,
         reference: p.opt_str("reference")?.map(str::to_owned),
+        seed: 0,
     };
     let said = app.voice_say(params).map_err(|e| clone_error(app, e))?;
     let mut v = said_json(&said);
@@ -224,7 +225,7 @@ fn say(app: &mut App, p: &P) -> Reply {
     let reference = if said.cached {
         None
     } else {
-        app.voices.clone.last_reference.as_ref()
+        app.voices.clone.last_reference()
     };
     v["engine"] = json!("clone");
     v["character"] = json!(character);

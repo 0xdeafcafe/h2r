@@ -153,7 +153,7 @@ A remembered disc whose boot broke is never started by itself again
 | `h2w_boot_summary()` | what the boot load read (`boot::Summary`) |
 | `h2w_boot_end()` | drops the boot load |
 | `h2w_doc_open(handle, path)` | Studio's open: `{name, scenario, tags, held, map}`, and the byte ranges the document's load read in the binary buffer (`h2_web::ranges`; [web-editor.md](../studio-web/web-editor.md), "How files get in") |
-| `h2w_doc_save(handle, path, patches)` | the map with Studio's patches written into its metadata, in the binary buffer; `{bytes, patches}` |
+| `h2w_doc_save(handle, path, patches)` | the map with Studio's changes written into it (a level's, `scenario::save_carried`, or the tag document's, `ranges::encode_patches`), in the binary buffer; `{bytes}` |
 | `h2w_saved_ptr`, `h2w_saved_len`, `h2w_saved_free` | the binary buffer (`h2w_menu_music`, `h2w_doc_open`, `h2w_doc_save`), until the page copies it |
 | `h2w_alloc`, `h2w_free` | memory for a string or byte argument |
 

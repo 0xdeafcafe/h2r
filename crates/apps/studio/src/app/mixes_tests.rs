@@ -1,0 +1,352 @@
+//! The Sound screen's documents over invented sounds (no game data).
+use std::path::{Path, PathBuf};
+
+use sound_edit::Target;
+use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
+use sound_edit::{SoundDoc, Wave};
+
+use super::*;
+use crate::app::Action;
+use crate::api::sound::tests::{mouth_map, sound_map};
+use crate::app::tag_tests;
+
+/// The invented map's sound.
+const SND: &str = r"objects\test\blaster";
+
+struct Temp(PathBuf);
+impl Temp {
+    fn new(tag: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("h2studio-mix-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        Temp(dir)
+    }
+}
+impl Drop for Temp {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn app_with(t: &Temp) -> App {
+    let mut app = App::new();
+    app.set_data_root(t.0.join("data"));
+    app.audition.headless = true;
+    app
+}
+
+fn app_on(t: &Temp, map: Vec<u8>) -> App {
+    let (mut app, ..) = tag_tests::app_with_registry(&t.0, map, tag_tests::registry());
+    app.audition.headless = true;
+    app
+}
+
+/// A WAV of `frames` at 22,050 Hz, all at `level`.
+fn file(t: &Temp, name: &str, level: i16, frames: usize) -> PathBuf {
+    let path = t.0.join(name);
+    let wave = Wave { channels: 1, rate: 22_050, pcm: vec![level; frames] };
+    std::fs::write(&path, wave.to_wav()).unwrap();
+    path
+}
+
+fn open(app: &mut App, path: &Path) -> u64 {
+    let id = app.mix_open(path).unwrap();
+    app.mix_finish(id).unwrap();
+    id
+}
+
+fn mix(app: &App, id: u64) -> &Mix {
+    app.mixes.get(id).unwrap()
+}
+
+/// Each clip of the first track as its start and its end.
+fn places(app: &App, id: u64) -> Vec<(u64, u64)> {
+    mix(app, id).project().tracks[0].clips.iter().map(|c| (c.at, c.end())).collect()
+}
+
+fn stretch(app: &mut App, id: u64, from: u64, to: u64) {
+    let mix = app.mixes.get_mut(id).unwrap();
+    mix.stretch = Some(Selection { from, to, tracks: vec![mix.project().tracks[0].id] });
+}
+
+fn edit(app: &mut App, id: u64, edit: Edit) -> Vec<u64> {
+    app.mix_edit(id, edit, None).unwrap()
+}
+
+#[test]
+fn a_file_opens_as_a_tab_in_front_with_nothing_to_save() {
+    let t = Temp::new("open");
+    let mut app = app_with(&t);
+    let path = file(&t, "door.wav", 1000, 2205);
+    let id = open(&mut app, &path);
+    let doc = Doc::Sound(id);
+    assert_eq!(app.front_doc(), Some(doc));
+    assert_eq!((app.doc_title(doc).as_str(), app.doc_dirty(doc), app.doc_can(doc)), ("door", false, (false, false)));
+    assert_eq!(places(&app, id), [(0, 2205)]);
+    app.dispatch(Action::CloseDoc(doc));
+    assert!(app.mixes.all().is_empty() && app.pending().is_none());
+}
+
+#[test]
+fn a_change_is_on_the_stretch_then_the_picked_clips_then_all() {
+    let t = Temp::new("on");
+    let mut app = app_with(&t);
+    let id = {
+        let path = file(&t, "a.wav", 1000, 1000);
+        open(&mut app, &path)
+    };
+    stretch(&mut app, id, 200, 500);
+    edit(&mut app, id, Edit::Remove { on: None, ripple: Ripple::Off });
+    assert_eq!(places(&app, id), [(0, 200), (500, 1000)]);
+    // Silence leaves the stretch. Let go of, and a clip picked, the change
+    // is on that.
+    let second = mix(&app, id).project().tracks[0].clips[1].id;
+    let m = app.mixes.get_mut(id).unwrap();
+    m.stretch = None;
+    m.picked = vec![second];
+    edit(&mut app, id, Edit::Change { on: None, change: Change::Volume { db: -6.0 } });
+    let gains = |app: &App| mix(app, id).project().tracks[0].clips.iter().map(|c| c.gain_db).collect::<Vec<_>>();
+    assert_eq!(gains(&app), [0.0, -6.0]);
+    app.mixes.get_mut(id).unwrap().picked.clear();
+    edit(&mut app, id, Edit::Change { on: None, change: Change::Volume { db: 1.0 } });
+    assert_eq!(gains(&app), [1.0, -5.0]);
+    // Each is a step of the tab's own undo.
+    app.dispatch(Action::UndoDoc(Doc::Sound(id)));
+    app.dispatch(Action::UndoDoc(Doc::Sound(id)));
+    assert_eq!(gains(&app), [0.0, 0.0]);
+    assert_eq!(app.doc_can(Doc::Sound(id)), (true, true));
+}
+
+#[test]
+fn a_cut_goes_into_another_sound_with_what_it_plays() {
+    let t = Temp::new("paste");
+    let mut app = app_with(&t);
+    let (a, b) = (file(&t, "a.wav", 1000, 1000), file(&t, "b.wav", 2000, 600));
+    let (a, b) = (open(&mut app, &a), open(&mut app, &b));
+    stretch(&mut app, a, 100, 400);
+    edit(&mut app, a, Edit::Cut(None));
+    assert_eq!(places(&app, a), [(0, 100), (100, 700)]);
+    assert_eq!((mix(&app, a).head, mix(&app, a).stretch.is_none()), (100, true));
+    app.mixes.get_mut(b).unwrap().head = 200;
+    let new = edit(&mut app, b, Edit::Paste { at: None, track: None, ripple: Ripple::Tracks });
+    assert_eq!(places(&app, b), [(0, 200), (200, 500), (500, 900)]);
+    assert_eq!((mix(&app, b).picked.clone(), mix(&app, b).head), (new.clone(), 500));
+    app.mix_finish(b).unwrap();
+    // Asking for a waveform is what has it worked out.
+    let columns = |app: &mut App| app.mixes.get_mut(b).unwrap().columns(new[0], 0.0, 300.0, 3);
+    columns(&mut app);
+    app.mix_finish(b).unwrap();
+    let heard = columns(&mut app);
+    assert_eq!(heard.len(), 3);
+    assert!((heard[1][1] - 1000.0 / 32768.0).abs() < 1e-3, "{heard:?}");
+}
+
+#[test]
+fn a_drag_is_one_step_and_escape_takes_it_back() {
+    let t = Temp::new("drag");
+    let mut app = app_with(&t);
+    let path = file(&t, "a.wav", 1000, 1000);
+    let id = open(&mut app, &path);
+    let clip = mix(&app, id).project().tracks[0].clips[0].id;
+    let moved = |by| Edit::Move { clips: vec![clip], by, rows: 0, ripple: Ripple::Off };
+    for by in [10, 60, 40] {
+        app.mix_edit(id, moved(by), Some(7)).unwrap();
+    }
+    assert_eq!(places(&app, id), [(40, 1040)]);
+    assert_eq!(mix(&app, id).steps().collect::<Vec<_>>(), ["Move"]);
+    let trimmed = |to| Edit::Trim { clip, edge: Edge::End, to, ripple: Ripple::Off };
+    app.mix_edit(id, trimmed(500), Some(8)).unwrap();
+    assert_eq!(places(&app, id), [(40, 500)]);
+    app.dispatch(Action::Mix(MixAction::PutBack { mix: id, run: 8 }));
+    assert_eq!(places(&app, id), [(40, 1040)]);
+    assert_eq!(app.doc_can(Doc::Sound(id)), (true, false));
+}
+
+#[test]
+fn a_file_is_brought_in_on_a_track_of_its_own_and_an_empty_sound_takes_its_rate() {
+    let t = Temp::new("import");
+    let mut app = app_with(&t);
+    let id = app.mix_new();
+    assert_eq!(mix(&app, id).rate(), 44_100);
+    let (a, b) = (file(&t, "a.wav", 1000, 1000), file(&t, "Hum Low.wav", 500, 300));
+    app.mix_import(id, &a, None, 0).unwrap();
+    assert!(app.mix_play(id).is_err(), "nothing is read yet");
+    app.mix_finish(id).unwrap();
+    assert_eq!(mix(&app, id).rate(), 22_050);
+    app.mix_import(id, &b, None, 50).unwrap();
+    // The same again is one sound twice.
+    app.mix_import(id, &b, None, 400).unwrap();
+    app.mix_finish(id).unwrap();
+    let p = mix(&app, id).project();
+    let names: Vec<&str> = p.tracks.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, ["a", "Hum Low", "Hum Low"]);
+    assert_eq!((p.sources.len(), p.tracks[1].clips[0].at), (2, 50));
+    assert!(app.mix_import(id, &t.0.join("none.wav"), None, 0).is_err());
+}
+
+#[test]
+fn a_file_dropped_on_the_window_goes_into_the_sound_in_front() {
+    let t = Temp::new("drop");
+    let mut app = app_with(&t);
+    let path = file(&t, "a.WAV", 1000, 1000);
+    assert!(app.mix_file_drop(&path).is_none(), "with none in front it goes where it always did");
+    let id = open(&mut app, &path);
+    app.mixes.get_mut(id).unwrap().head = 600;
+    assert!(app.mix_file_drop(Path::new("a.png")).is_none());
+    let import = app.mix_file_drop(&path).unwrap();
+    app.dispatch(import);
+    app.mix_finish(id).unwrap();
+    let p = mix(&app, id).project();
+    assert_eq!((p.tracks.len(), p.tracks[1].clips[0].at), (2, 600));
+}
+
+#[test]
+fn a_part_too_loud_for_the_file_is_counted() {
+    let t = Temp::new("loud");
+    let mut app = app_with(&t);
+    let path = file(&t, "a.wav", 20_000, 500);
+    let id = open(&mut app, &path);
+    let level = mix(&app, id).level().unwrap();
+    assert!((level.peak - 20_000.0 / 32768.0).abs() < 1e-3 && level.over == 0, "{level:?}");
+    edit(&mut app, id, Edit::Change { on: None, change: Change::Volume { db: 12.0 } });
+    assert_eq!(mix(&app, id).level(), None);
+    app.mix_finish(id).unwrap();
+    assert!(mix(&app, id).level().unwrap().over > 0);
+    edit(&mut app, id, Edit::Change { on: None, change: Change::Level { dbfs: -1.0 } });
+    app.mix_finish(id).unwrap();
+    assert_eq!(mix(&app, id).level().unwrap().over, 0);
+}
+
+#[test]
+fn it_plays_from_the_playhead_and_goes_back_there() {
+    let t = Temp::new("play");
+    let mut app = app_with(&t);
+    // Ten seconds, so it plays for as long as the test looks.
+    let path = file(&t, "a.wav", 1000, 220_500);
+    let id = open(&mut app, &path);
+    app.mix_seek(id, 1_000, false).unwrap();
+    app.mix_play(id).unwrap();
+    assert_eq!(app.mix_playing(), Some(id));
+    assert!(app.mix_head(id) >= 1_000);
+    // Sought as it plays, it goes on from there and back to there.
+    app.mix_seek(id, 100_000, true).unwrap();
+    assert!(app.mix_stop(false));
+    assert_eq!((app.mix_playing(), app.mix_head(id)), (None, 100_000));
+    assert!(!app.mix_stop(false));
+    // Another sound takes its turn.
+    app.mix_play(id).unwrap();
+    app.sound_play_stereo(vec![0.0; 96_000].into(), 0, None).unwrap();
+    assert_eq!(app.mix_playing(), None);
+}
+
+#[test]
+fn what_repeats_is_the_marked_part_then_the_stretch_then_all() {
+    let t = Temp::new("repeat");
+    let mut app = app_with(&t);
+    let path = file(&t, "a.wav", 1000, 1000);
+    let id = open(&mut app, &path);
+    assert_eq!(mix(&app, id).repeats(), (0, 1000));
+    stretch(&mut app, id, 100, 300);
+    assert_eq!(mix(&app, id).repeats(), (100, 300));
+    edit(&mut app, id, Edit::Repeat(Some(Loop { from: 50, to: 90 })));
+    assert_eq!(mix(&app, id).repeats(), (50, 90));
+}
+
+#[test]
+fn a_sound_is_as_loud_at_a_distance_as_the_game_has_it() {
+    assert_eq!(heard_at([1.0, 10.0], 0.5), 1.0);
+    assert!((heard_at([1.0, 10.0], 5.5) - 0.5 / 5.5).abs() < 1e-12);
+    assert_eq!(heard_at([1.0, 10.0], 12.0), 0.0);
+    // A sound with no near distance still has a loudest point.
+    assert_eq!(heard_at([0.0, 10.0], 0.0), 1.0);
+}
+
+#[test]
+fn a_sound_of_the_level_is_saved_over_and_opens_again_on_its_tracks() {
+    let t = Temp::new("save");
+    let mut app = app_on(&t, sound_map());
+    let tag = crate::app::music::sound_named(app.shown_tags(), SND).unwrap();
+    let id = app.mix_open_sound(tag, 0, 0).unwrap();
+    app.mix_finish(id).unwrap();
+    assert_eq!((mix(&app, id).title().as_str(), mix(&app, id).rate(), mix(&app, id).end()), ("blaster", 22_050, 38_400));
+    assert!(!app.doc_dirty(Doc::Sound(id)));
+    // The same take is the same tab.
+    assert_eq!(app.mix_open_sound(tag, 0, 0), Ok(id));
+
+    let target = mix(&app, id).project().target.clone().unwrap();
+    edit(&mut app, id, Edit::Target(Some(Target { distance: Some([2.0, 30.0]), class: Some("ui".into()), ..target })));
+    stretch(&mut app, id, 1_000, 38_400);
+    edit(&mut app, id, Edit::Remove { on: None, ripple: Ripple::Tracks });
+    let saved = app.mix_save(id, None).unwrap();
+    assert_eq!((saved.tag.as_str(), saved.clipped), (SND, 0));
+    assert!(saved.path.ends_with("sources/sounds/blaster/blaster-0.mix.yaml"), "{}", saved.path.display());
+    assert!(!app.doc_dirty(Doc::Sound(id)));
+    let read = |name: &str| std::fs::read(saved.path.with_file_name(name)).unwrap();
+    assert_eq!(Wave::from_wav(&read("blaster-0.wav")).unwrap().frames(), 1_000);
+    let doc = SoundDoc::from_yaml(&String::from_utf8(read("blaster-0.sound.yaml")).unwrap()).unwrap();
+    assert_eq!((doc.replace, doc.distance, doc.class.as_deref()), (true, Some([2.0, 30.0]), Some("ui")));
+
+    // Closed and opened from the tag, it is the document and not the take.
+    app.dispatch(Action::CloseDoc(Doc::Sound(id)));
+    let again = app.mix_open_sound(tag, 0, 0).unwrap();
+    app.mix_finish(again).unwrap();
+    assert_ne!(again, id);
+    let clip = &mix(&app, again).project().tracks[0].clips[0];
+    assert_eq!((clip.len, mix(&app, again).project().sources[&clip.source].frames), (1_000, 38_400));
+    assert_eq!(mix(&app, again).path, Some(saved.path));
+}
+
+#[test]
+fn saving_one_take_keeps_what_another_was_saved_as() {
+    let t = Temp::new("takes");
+    let mut app = app_on(&t, mouth_map());
+    let tag = crate::app::music::sound_named(app.shown_tags(), SND).unwrap();
+    let save = |app: &mut App, take: usize, frames: u64| {
+        let id = app.mix_open_sound(tag, 0, take).unwrap();
+        app.mix_finish(id).unwrap();
+        let end = mix(app, id).end();
+        stretch(app, id, frames, end);
+        edit(app, id, Edit::Remove { on: None, ripple: Ripple::Tracks });
+        app.mix_save(id, None).unwrap().path
+    };
+    let first = save(&mut app, 0, 500);
+    save(&mut app, 1, 700);
+    let frames = |name: &str| Wave::from_wav(&std::fs::read(first.with_file_name(name)).unwrap()).unwrap().frames();
+    assert_eq!((frames("blaster-0.wav"), frames("blaster-1.wav")), (500, 700));
+}
+
+#[test]
+fn a_new_sound_is_one_of_the_package_and_a_bad_place_is_refused() {
+    let t = Temp::new("new");
+    let mut app = app_with(&t);
+    let path = file(&t, "Door Slam.wav", 1000, 2205);
+    let id = open(&mut app, &path);
+    let tracks = vec![mix(&app, id).project().tracks[0].id];
+    let on = Some(On::Range(Selection { from: 0, to: 100, tracks }));
+    edit(&mut app, id, Edit::Change { on, change: Change::Reverse });
+    let saved = app.mix_save(id, None).unwrap();
+    assert_eq!(saved.tag, r"sounds\door-slam");
+    assert_eq!(app.doc_title(Doc::Sound(id)), "door-slam");
+    let wav = saved.path.to_string_lossy().replace(".mix.yaml", ".wav");
+    assert_eq!(Wave::from_wav(&std::fs::read(wav).unwrap()).unwrap().frames(), 2205);
+    // Its second take is nowhere to go, and a game's own sound needs its level.
+    for target in [Target { permutation: 1, ..Target::new(r"sounds\door-slam") }, Target::new(r"sound\weapons\rifle")] {
+        edit(&mut app, id, Edit::Target(Some(target)));
+        assert!(app.mix_save(id, None).is_err());
+        assert!(app.doc_dirty(Doc::Sound(id)));
+    }
+}
+
+#[test]
+fn a_document_reads_nothing_outside_its_folder() {
+    let t = Temp::new("outside");
+    let mut app = app_with(&t);
+    let path = file(&t, "a.wav", 1000, 100);
+    let id = open(&mut app, &path);
+    let text = mix(&app, id).project().to_yaml();
+    let key = mix(&app, id).project().sources.keys().next().unwrap().clone();
+    let bad = t.0.join("bad.mix.yaml");
+    std::fs::write(&bad, text.replace(&format!("{key}.wav"), "../a.wav")).unwrap();
+    assert!(app.mix_open(&bad).unwrap_err().contains("beside it"));
+    assert_eq!(app.mixes.all().len(), 1);
+}

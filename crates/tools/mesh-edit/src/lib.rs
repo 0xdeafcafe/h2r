@@ -65,5 +65,6 @@ pub use modal::{Constraint, Modal, ModalKind, ModalView};
 pub use op::{DeleteWhat, MergeAt, MeshOp, OpResult, PolygonFace};
 pub use ops::{Projection, Affine, Brush, Falloff, MAX_PASSES, MAX_REMESH_FACES, MAX_VERTS, RayHit, SliceKeep, SnipTo, Stroke, closest_on_triangle};
 pub use ops::{Bind, BoneLine, WeightBrush, WeightStroke, WeightsOn};
+pub use ops::{PieceCorner, PieceFace};
 pub use select::{SelectHow, SelectMode, Selection};
 pub use triangulate::triangulate;

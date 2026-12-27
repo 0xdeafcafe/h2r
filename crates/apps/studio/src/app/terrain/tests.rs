@@ -116,6 +116,23 @@ fn a_stroke_is_one_step_of_undo_and_of_the_file() {
 }
 
 #[test]
+fn a_map_made_here_keeps_its_ground_where_a_build_reads_it() {
+    let t = Temp::new("terrain-home");
+    let mut app = level_app(&t.0);
+    app.opened_package = Some("yard".into());
+    app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 1.0, steps: Vec::new() }).unwrap();
+    opened(&mut app);
+    hill(&mut app, 3.0);
+    let folder = content::store::maps_dir(&app.data_root()).join("yard").join("sources").join("yard");
+    let built = starter_map::ground::read(&folder).unwrap().expect("the build finds it");
+    assert_eq!(&built, app.terrain.sheet().unwrap().recipe());
+    // The level as the disc has it is another level, with no ground here.
+    app.opened_package = None;
+    app.desk_mut().terrain_tick();
+    assert!(app.terrain.sheet().is_none() && app.terrain.opening().is_none());
+}
+
+#[test]
 fn control_digs_and_shift_smooths() {
     let t = Temp::new("terrain-held");
     let mut app = on_ground(&t);

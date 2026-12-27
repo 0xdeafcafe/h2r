@@ -299,6 +299,12 @@ icons! {
         r##"<path fill='#d0d0d0' d='M1 1h8v8H1z'/><path fill='#e8685c' d='M7 7h8v8H7z'/>"##
     Wave "A sound's wave."
         r##"<path fill='#d0d0d0' d='M0 7h1.500v2H0zM2.500 5H4v6H2.500zM5 2h1.500v12H5zM7.500 4H9v8H7.500zM12.500 5H14v6h-1.500zM15 7h1v2h-1z'/><path fill='#4ea6ea' d='M10 1h1.500v14H10z'/>"##
+    FadeIn "From silence."
+        r##"<path fill='#d0d0d0' d='M0 14L13 3v11z'/><path fill='#7cc36e' d='M14 1h2v14h-2z'/>"##
+    FadeOut "To silence."
+        r##"<path fill='#d0d0d0' d='M16 14L3 3v11z'/><path fill='#e8685c' d='M0 1h2v14H0z'/>"##
+    FadeAcross "One turns into the other."
+        r##"<path fill='#d0d0d0' d='M0 2l16 12H0z'/><path fill='#4ea6ea' d='M16 2L0 14h16z'/><path fill='#2d2d30' d='M8 8l8 6H0z'/>"##
     Mic "Record a voice."
         r##"<path fill='#d0d0d0' d='M8 1a2.500 2.500 0 0 1 2.500 2.500v4a2.500 2.500 0 0 1-5 0v-4A2.500 2.500 0 0 1 8 1zM3 7h1.500c0 5 7 5 7 0H13c0 3-1.500 5-4.200 5.400V15H7.200v-2.600C4.500 12 3 10 3 7z'/>"##
     Mouth "Lips."

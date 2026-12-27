@@ -23,6 +23,10 @@ content-kit = { path = "../content-kit" }
 forge-shapes = { path = "../../formats/forge-shapes" }
 # The structure: brushes built to faces, materials and collision.
 blockout-build = { path = "../blockout-build" }
+# The map's own ground: its sheet, and the pictures of the levels it is
+# made of.
+ground-edit = { path = "../ground-edit" }
+assets.workspace = true
 # The map's own sky, drawn to the dome's picture and the lightmap's light.
 sky-edit = { path = "../sky-edit" }
 # The structure from a mesh file: the scene, its build and its record.

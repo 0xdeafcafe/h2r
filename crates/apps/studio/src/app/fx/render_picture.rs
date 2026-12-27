@@ -16,9 +16,8 @@ use std::io::{Read, Seek};
 
 use frame_scene::RenderCamera;
 use map::{FourCC, Map, TagId};
-use native_render::particle_system::Spawn;
 
-use super::{FOV, Stage, births_by_particle, orbit_camera, strip, strip_camera, uses};
+use super::{Batch, FOV, Look, Stage, births_by_particle, orbit_camera, particles, strip, strip_camera, uses};
 use crate::App;
 use crate::app::fx::{self, Bytes, Effect, Particle, preview};
 use crate::app::tag_browse::{AnyMap, Locator};
@@ -77,11 +76,11 @@ impl Default for Orbit {
     }
 }
 
-/// What the picture will draw: each particle tag's births and the camera,
+/// What the picture will draw: each batch of births and the camera,
 /// with the clock and what an agent should know about the result.
 #[derive(Clone, Debug)]
 pub struct Plan {
-    pub draws: Vec<(TagId, Vec<Spawn>)>,
+    pub draws: Vec<Batch>,
     /// The clock in seconds (alone: the age, 0 to 1, the strip marks in
     /// the tab; the picture is the whole life).
     pub time: f32,
@@ -99,7 +98,7 @@ pub struct Plan {
 impl Plan {
     /// The particles drawn.
     pub fn particles(&self) -> usize {
-        self.draws.iter().map(|(_, b)| b.len()).sum()
+        self.draws.iter().map(|b| b.births.len()).sum()
     }
 }
 
@@ -130,10 +129,10 @@ pub fn alone_spacing(p: &Particle) -> f32 {
 /// The orbit distance that holds every birth of `draws` in the picture's
 /// height (the tabs' [`DISTANCE`] when there are none), never nearer than
 /// a tenth of it.
-pub fn fit_distance(draws: &[(TagId, Vec<Spawn>)]) -> f32 {
+pub fn fit_distance(draws: &[Batch]) -> f32 {
     let reach = draws
         .iter()
-        .flat_map(|(_, b)| b)
+        .flat_map(|b| &b.births)
         .map(|s| s.position.iter().map(|x| x * x).sum::<f32>().sqrt())
         .filter(|r| r.is_finite())
         .fold(0.0f32, f32::max);
@@ -141,7 +140,8 @@ pub fn fit_distance(draws: &[(TagId, Vec<Spawn>)]) -> f32 {
         return DISTANCE;
     }
     // A margin for the quads themselves, then the half-height's angle.
-    let d = (reach * 1.15 + 0.25) / (FOV / 2.0).tan() + reach;
+    let largest = draws.iter().map(|b| b.look.size).fold(0.0f32, f32::max);
+    let d = (reach * 1.15 + (0.5 * largest).max(0.05)) / (FOV / 2.0).tan() + reach;
     d.clamp(DISTANCE * 0.1, 10_000.0)
 }
 
@@ -158,7 +158,7 @@ pub fn plan(subject: &Subject, time: Option<f32>, orbit: Orbit, size: [u32; 2]) 
         };
         let spacing = alone_spacing(read);
         return Plan {
-            draws: vec![(*particle, strip(ALONE, ALONE_LIFE, spacing))],
+            draws: vec![Batch { particle: *particle, look: Look::ONE, births: strip(ALONE, ALONE_LIFE, spacing) }],
             time: time.unwrap_or(0.0).clamp(0.0, 1.0),
             length: ALONE_LIFE,
             first_burst: None,
@@ -354,10 +354,10 @@ pub fn render<R: Read + Seek>(
 ) -> Result<Picture, String> {
     let mut built = Vec::new();
     let mut refused = Vec::new();
-    for (t, _) in &plan.draws {
-        match super::build(map, files, *t) {
+    for t in particles(&plan.draws) {
+        match super::build(map, files, t) {
             Ok(s) => built.push(s),
-            Err(why) => refused.push((*t, why)),
+            Err(why) => refused.push((t, why)),
         }
     }
     let mut stage = gpu.map(|(device, _)| Stage::new(device, size));
@@ -371,7 +371,7 @@ pub fn render<R: Read + Seek>(
         }
         drawn.push(Drawn {
             particle: s.particle,
-            births: plan.draws.iter().find(|(t, _)| *t == s.particle).map_or(0, |(_, b)| b.len()),
+            births: plan.draws.iter().filter(|b| b.particle == s.particle).map(|b| b.births.len()).sum(),
             template: s.template,
             blend: format!("{:?}", s.blend).to_lowercase(),
             bitmap: s.bitmap,

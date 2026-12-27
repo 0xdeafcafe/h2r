@@ -145,11 +145,6 @@ fn a_bitmap_is_decoded_on_the_worker_and_the_last_one_picked_is_shown() {
     // Open now: picking it again reads nothing.
     app.dispatch(Action::Bitmap(BitmapAction::Select { tag, image: 0 }));
     assert!(!app.reads.busy());
-
-    app.dispatch(Action::TagPreview(tag));
-    assert!(app.tag_picture(tag).is_none());
-    app.wait_loads();
-    assert!(app.tag_picture(tag).is_some_and(Result::is_ok));
 }
 
 #[test]

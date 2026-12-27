@@ -22,11 +22,6 @@ pub const GATED: &[Gated] = &[
         instead: "Tools > Scenario draws the level's shape in grey, with its placements, volumes and gizmo",
     },
     Gated {
-        name: "Saving a level",
-        why: "the copy that is saved is the map with the tag document's changes, and a level's changes are the scenario document's",
-        instead: "they stay in the page until another map opens",
-    },
-    Gated {
         name: "Block-out, cinematics, encounters and lighting in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
@@ -40,6 +35,11 @@ pub const GATED: &[Gated] = &[
         name: "Scripts, Playlists, UI Screens, Textures, Modeling, Animation and Sound tools",
         why: "their panels are part of the native editor, and the open map's file has only the bytes the tag and scenario documents read (docs/apps/studio-web/studio-crates.md, \"Opening a map in a document\")",
         instead: "their tags open in Tag data",
+    },
+    Gated {
+        name: "Game types",
+        why: "the script's language, check and scenarios are the rules crate, which builds for the browser, but its editor reads and watches files and its screen is drawn from the native editor (docs/apps/studio/design/game-types.md, \"In a browser\")",
+        instead: "h2 rules checks and runs a script, and the VS Code extension edits one",
     },
     Gated {
         name: "Packages and projects",

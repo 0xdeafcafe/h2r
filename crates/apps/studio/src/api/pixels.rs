@@ -1,4 +1,4 @@
-//! `pixels.import`, `pixels.stroke`, `pixels.mips` and `pixels.save`
+//! `pixels.import`, `pixels.stroke`, `pixels.layer`, `pixels.mips` and `pixels.save`
 //! ([`super::Provider`], registered in [`super::seams`]): the Pixels bench's
 //! document over `app::pixels` and `workspace::pixels`, the same calls the
 //! bench's pointer makes. `bitmap.preview` draws the document on an object
@@ -8,9 +8,11 @@
 
 use std::path::Path;
 
+use bitmap_edit::{BlendMode, Change, LayerId, MaskStart, Place};
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
+use super::structure::opt_bool;
 use super::{MethodDef, P, Provider, Reply, RpcError, def, err};
 use crate::App;
 use crate::app::bitmap_preview::{Mode, RENDERED_UNAVAILABLE, Shape, Subject, role_json};
@@ -37,6 +39,13 @@ const STROKE: MethodDef = def(
     r#"{"tag":"string","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
     r##"{"tag":"bitm:ui\\test\\pixels","op":"brush","points":[[1.5,1.5],[4.5,1.5]],"color":"#ff0000","size":1,"hardness":1,"read":[[1,1]]}"##,
 );
+const LAYER: MethodDef = def(
+    m::PIXELS_LAYER,
+    "Change how a layer of the document sits in the picture, or read them all. `op` read (the default) changes nothing; set: any of `name`, `opacity` (0 to 1), `mix` (normal, multiply, screen, overlay and the rest `mixes` lists), `lock` (its clear pixels stay clear) and `alpha` (its paint goes into the picture's own alpha, by how light it is, not into its colours), one undo step each; move: to place `to` in the stack (1 is just over the image); duplicate; join: into the layer under it; mask: hide nothing yet (`hide` true: hide it all); unmask; clear: all its pixels. `layer` is the active one by default, 0 is the image, which is not moved or joined. `apart` true or false says whether the picture's alpha is a channel of its own (shine, team colour) or how clear it is. `image` picks another image of the bitmap with `tag`. Edits are steps of the bitmap's undo list and reach the paired game as strokes do",
+    r#"{"op?":"read|set|move|duplicate|join|mask|unmask|clear","tag?":"string (opened if it is not the document)","image?":"integer (with tag)","layer?":"integer","name?":"string","opacity?":"number","mix?":"string","lock?":"boolean","alpha?":"boolean","to?":"integer","hide?":"boolean","apart?":"boolean"}"#,
+    r#"{"tag":"string","image":"integer","layer":"integer","apart":"boolean","layers":"[{index,name,visible,opacity,mix,lock,alpha,mask}]","mixes":"[string]","history":"{undo,redo}","live":"boolean"}"#,
+    r#"{"tag":"bitm:ui\\test\\pixels","op":"set","layer":0,"name":"Picture"}"#,
+);
 const MIPS: MethodDef = def(
     m::PIXELS_MIPS,
     "Regenerate the mip chain of the composite (each level the mean of the 2 x 2 above it, down to 1 x 1) and answer it; with `size` or `format` the document is resized (every layer resampled) or given the format first, one undo step each, and the patch reloads the map instead of reaching the game. `level` also answers that level's texels as hex RGBA (at most 16,384)",
@@ -62,7 +71,7 @@ const PREVIEW: MethodDef = def(
 
 impl Provider for Pixels {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![IMPORT, STROKE, MIPS, SAVE, PREVIEW]
+        vec![IMPORT, STROKE, LAYER, MIPS, SAVE, PREVIEW]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -70,6 +79,7 @@ impl Provider for Pixels {
         Some(match method {
             m::PIXELS_IMPORT => import(app, &p),
             m::PIXELS_STROKE => stroke(app, &p),
+            m::PIXELS_LAYER => layer(app, &p),
             m::PIXELS_MIPS => mips(app, &p),
             m::PIXELS_SAVE => save(app, &p),
             m::BITMAP_PREVIEW => preview(app, &p),
@@ -258,6 +268,122 @@ fn stroke(app: &mut App, p: &P) -> Reply {
         }
         out["texels"] = json!(texels);
     }
+    Ok(out)
+}
+
+/// The mixes' names, as `mix` takes them.
+fn mix_name(m: BlendMode) -> String {
+    m.name().to_ascii_lowercase()
+}
+
+fn layer(app: &mut App, p: &P) -> Reply {
+    if let Some(tag) = p.opt_str("tag")? {
+        let image = p.opt_usize("image")?.unwrap_or(0);
+        app.picture_open(tag, LayerId::new(image as u32, 0, 0), None).map_err(bad)?;
+    }
+    let count = app.pixels_doc().map_err(no_doc)?.layers().len();
+    let at = p.opt_usize("layer")?.unwrap_or(app.pixels.active);
+    if at >= count {
+        return Err(bad(format!("layer {at}: the document has {count}")));
+    }
+    app.pixels.active = at;
+    if let Some(apart) = opt_bool(p, "apart")? {
+        app.picture_edit(None, |d| {
+            if d.is_apart() != apart {
+                d.set_apart(apart);
+            }
+            Ok(())
+        })
+        .map_err(bad)?;
+    }
+    let ids: Vec<_> = app.pixels_doc().map_err(no_doc)?.layers().iter().map(|l| l.id).collect();
+    let id = ids[at];
+    let over_the_image = || if at == 0 { Err(bad("the image is layer 0: it stays under the others")) } else { Ok(()) };
+    match p.opt_str("op")?.unwrap_or("read") {
+        "read" => {}
+        "set" => {
+            let mut changes = Vec::new();
+            if let Some(name) = p.opt_str("name")? {
+                changes.push(Change::Name(name.to_owned()));
+            }
+            if let Some(v) = p.opt_f32("opacity")? {
+                if !(0.0..=1.0).contains(&v) {
+                    return Err(bad("opacity: 0 to 1"));
+                }
+                changes.push(Change::Opacity(v));
+            }
+            if let Some(name) = p.opt_str("mix")? {
+                let mix = BlendMode::ALL.into_iter().find(|m| mix_name(*m) == name.to_ascii_lowercase());
+                changes.push(Change::Blend(mix.ok_or_else(|| bad(format!("mix {name:?}: one of `mixes`")))?));
+            }
+            if let Some(on) = opt_bool(p, "lock")? {
+                changes.push(Change::LockAlpha(on));
+            }
+            if let Some(on) = opt_bool(p, "alpha")? {
+                changes.push(Change::Fourth(on));
+            }
+            if changes.is_empty() {
+                return Err(bad("set: name, opacity, mix, lock or alpha"));
+            }
+            for change in changes {
+                app.picture_edit(None, |d| d.set(id, change)).map_err(bad)?;
+            }
+        }
+        "move" => {
+            over_the_image()?;
+            let to = p.opt_usize("to")?.filter(|to| (1..count).contains(to));
+            let to = to.ok_or_else(|| bad(format!("to: 1 to {}", count - 1)))?;
+            let under: Vec<_> = ids.iter().copied().filter(|i| *i != id).collect();
+            app.picture_edit(None, |d| d.move_layer(id, Place::Above(under[to - 1]))).map_err(bad)?;
+            app.pixels.active = to;
+        }
+        "duplicate" => {
+            app.picture_edit(None, |d| d.duplicate(id)).map_err(bad)?;
+            app.pixels.active = at + 1;
+        }
+        "join" => {
+            over_the_image()?;
+            app.picture_edit(None, |d| d.merge_down(id)).map_err(bad)?;
+            app.pixels.active = at - 1;
+        }
+        "mask" => {
+            let start = if opt_bool(p, "hide")?.unwrap_or(false) { MaskStart::HideAll } else { MaskStart::RevealAll };
+            app.picture_edit(None, |d| d.add_mask(id, start)).map_err(bad)?;
+        }
+        "unmask" => app.picture_edit(None, |d| d.set_mask(id, None)).map_err(bad)?,
+        "clear" => {
+            app.picture_edit(None, |d| {
+                let r = d.bounds();
+                d.write_pixels(id, r, &vec![0; r.w as usize * r.h as usize * 4]).map(drop)
+            })
+            .map_err(bad)?;
+        }
+        op => return Err(bad(format!("op {op:?}: read, set, move, duplicate, join, mask, unmask or clear"))),
+    }
+    let mut out = shape(app)?;
+    let image = app.pixels.at.image;
+    let d = app.pixels_doc().map_err(no_doc)?;
+    let layers: Vec<Value> = d
+        .layers()
+        .iter()
+        .enumerate()
+        .map(|(i, l)| {
+            json!({
+                "index": i,
+                "name": l.name,
+                "visible": l.visible,
+                "opacity": l.opacity,
+                "mix": mix_name(l.blend),
+                "lock": l.lock_alpha,
+                "alpha": l.fourth,
+                "mask": l.mask.is_some(),
+            })
+        })
+        .collect();
+    out["image"] = json!(image);
+    out["apart"] = json!(d.picture().is_apart());
+    out["layers"] = json!(layers);
+    out["mixes"] = json!(BlendMode::ALL.map(mix_name).to_vec());
     Ok(out)
 }
 

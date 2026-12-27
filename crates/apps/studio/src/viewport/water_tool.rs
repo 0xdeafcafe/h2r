@@ -1,12 +1,11 @@
-//! The Water tool over the World (docs/apps/studio/water.md): drag a
-//! rectangle on the ground, drag its height by the handle over its centre
-//! (Shift and the wheel raise and lower it too), drag a corner to resize it,
-//! drag its body to move it, Delete removes it. The list of them and what
-//! the picked one looks like are the World's Water pane
-//! (`ui::screens::world`). The state and the writes are `app::water`; the
-//! water itself is the game's picture: a gesture lets go into a package
-//! write and a reload of the level's world, so this draws only the outline
-//! and the handles.
+//! The Water tool over the rectangles of `water.add`
+//! (docs/apps/studio/water.md): drag one's height by the handle over its
+//! centre (Shift and the wheel raise and lower it too), drag a corner to
+//! resize it, drag its body to move it, Delete removes it. New water is the
+//! level's own ([`super::pool_tool`]). The state and the writes are
+//! `app::water`; the water itself is the game's picture: a gesture lets go
+//! into a package write and a reload of the level's world, so this draws only
+//! the outline and the handles.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use scenario_edit::geometry::{Camera, Vec3};
@@ -19,7 +18,6 @@ use crate::ui::controls;
 
 const ACCENT: [f32; 4] = crate::theme::ACCENT;
 const OUTLINE: [f32; 4] = [0.45, 0.80, 1.0, 0.95];
-const GHOST: [f32; 4] = [0.45, 0.80, 1.0, 0.55];
 /// How near a handle the pointer is to take it, pixels.
 const HANDLE_REACH: f32 = 10.0;
 /// How far one notch of Shift and the wheel moves the height, world units.
@@ -64,9 +62,6 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
             if let Some(done) = desk.water.drag.take() {
                 if counts(desk.water, &done) {
                     desk.water_finish(done);
-                } else if matches!(done, Drag::Rect { .. }) {
-                    // A click that made no water may be on the level's own.
-                    desk.water.pick_ray = Some(pointer.ray);
                 }
             }
         }
@@ -99,8 +94,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         return false;
     }
 
-    // A press: a handle of the picked surface, its body, another surface,
-    // or bare ground for a new rectangle.
+    // A press: a handle of the picked surface, its body, or another surface.
     let on = |p: Vec3| {
         pointer
             .camera
@@ -131,24 +125,13 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         }
         return true;
     }
-    desk.water.deselect();
-    if let Some(g) = desk.session.surface_hit_visible(&pointer.ray, desk.layers) {
-        let from = [snap(g[0]), snap(g[1]), snap(g[2])];
-        desk.water.drag = Some(Drag::Rect { from, to: from });
-    } else {
-        desk.water.pick_ray = Some(pointer.ray);
-    }
-    true
+    false
 }
 
 /// `drag` moved to where the pointer is now; `None` when the pointer meets
 /// nothing to move it to.
 fn follow(desk: &Desk<'_>, pointer: &Pointer, drag: &Drag) -> Option<Drag> {
     match drag {
-        Drag::Rect { from, .. } => {
-            let g = desk.session.surface_hit_visible(&pointer.ray, desk.layers)?;
-            Some(Drag::Rect { from: *from, to: [snap(g[0]), snap(g[1]), from[2]] })
-        }
         Drag::Height { id, .. } => {
             let s = desk.water.doc().get(id)?;
             let t = axis_param(&pointer.ray, s.centre(), [0.0, 0.0, 1.0])?;
@@ -167,11 +150,9 @@ fn follow(desk: &Desk<'_>, pointer: &Pointer, drag: &Drag) -> Option<Drag> {
     }
 }
 
-/// Whether letting go of `drag` changes anything: a rectangle needs both
-/// sides, the others a move.
+/// Whether letting go of `drag` changes anything.
 fn counts(water: &w::Water, drag: &Drag) -> bool {
     match drag {
-        Drag::Rect { from, to } => (to[0] - from[0]).abs() >= level_packs::water_authored::MIN_SIDE && (to[1] - from[1]).abs() >= level_packs::water_authored::MIN_SIDE,
         Drag::Height { id, height } => water.doc().get(id).is_some_and(|s| (s.height - height).abs() >= LEAST),
         Drag::Corner { id, corner, at } => water
             .doc()
@@ -203,20 +184,18 @@ pub(crate) fn overlay(ui: &Ui, desk: &mut DeskMut<'_>, camera: &Camera, origin: 
     let list = ui.get_window_draw_list();
     let _clip = list.push_clip_rect(origin, [origin[0] + size[0], origin[1] + size[1]], true);
     let shown = desk.water.shown();
-    let making = matches!(desk.water.drag, Some(Drag::Rect { .. }));
-    for (i, surface) in shown.iter().enumerate() {
+    for surface in &shown {
         let picked = desk.water.selected.as_deref() == Some(surface.id.as_str());
-        let ghost = making && i + 1 == shown.len();
         if !by_game {
             let ring: Vec<[f32; 2]> = surface.ring().into_iter().filter_map(|p| s.at(p)).collect();
-            let colour = if ghost { GHOST } else if picked { ACCENT } else { OUTLINE };
+            let colour = if picked { ACCENT } else { OUTLINE };
             if ring.len() == 4 {
                 for k in 0..4 {
                     list.add_line(ring[k], ring[(k + 1) % 4], colour).thickness(2.0).build();
                 }
             }
         }
-        if picked && !ghost {
+        if picked {
             for c in w::corners(surface) {
                 if let Some(p) = s.at(c) {
                     list.add_rect([p[0] - 4.0, p[1] - 4.0], [p[0] + 4.0, p[1] + 4.0], ACCENT).filled(true).build();

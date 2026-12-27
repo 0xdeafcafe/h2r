@@ -482,10 +482,21 @@ pub struct Template {
     pub volume: Option<Volume>,
     pub multiplayer: Multiplayer,
     pub campaign: Campaign,
+    /// The ground a new map has, as a sheet to shape ([`crate::ground`]). A
+    /// map with one needs no floor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub land: Option<crate::ground::Land>,
+    /// The sky a new map starts under: one of `sky_edit::presets`, which its
+    /// package then keeps as its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sky_preset: Option<String>,
     /// The map's own sky ([`crate::sky`]), from its package and not from a
     /// template's file.
     #[serde(skip)]
     pub worn: Option<crate::sky::Dressed>,
+    /// `land` with its materials read ([`Template::prepared`]).
+    #[serde(skip)]
+    pub laid: Option<crate::ground::Ready>,
 }
 
 /// What both kinds share: the base, the biped and the scenario path.
@@ -537,6 +548,14 @@ fn name31(what: &str, s: &str) -> Result<()> {
         return Err(Error::Template(format!("{what} {s:?}: 1 to 31 ASCII characters")));
     }
     Ok(())
+}
+
+/// The sky a template names.
+fn preset(name: &str) -> Result<sky_edit::Sky> {
+    sky_edit::presets::named(name).ok_or_else(|| {
+        let known: Vec<&str> = sky_edit::presets::all().into_iter().map(|(name, _)| name).collect();
+        Error::Template(format!("sky_preset {name:?}: one of {}", known.join(", ")))
+    })
 }
 
 /// The map name a title gives: lower case, a space or a dot an
@@ -675,6 +694,73 @@ impl Template {
         self
     }
 
+    /// The same template with the ground of a package, or with none.
+    pub fn with_land(mut self, recipe: Option<crate::ground::Recipe>) -> Template {
+        self.land = recipe.map(crate::ground::Land::of);
+        self.laid = None;
+        self
+    }
+
+    /// The template as the package that keeps `sources` (`sources/<map>`)
+    /// has changed it: its ground and its sky are the package's, as they are
+    /// now, and not what a new map starts with.
+    pub fn of_package(self, sources: &std::path::Path, kind: Kind) -> Result<Template> {
+        let mut own = self.with_land(crate::ground::read(sources)?);
+        own.sky_preset = None;
+        let worn = crate::sky::from_package(sources, own.eye(kind))?;
+        Ok(own.with_sky(worn))
+    }
+
+    /// The template ready to build: the sky it starts under drawn, and the
+    /// materials of its ground read from the levels `disc` gives by file
+    /// stem. The sky comes back too when it is the template's own.
+    pub fn prepared(
+        &self,
+        kind: Kind,
+        disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+    ) -> Result<(Template, Option<sky_edit::Sky>)> {
+        let mut out = self.clone();
+        let sky = self.sky_preset.as_deref().filter(|_| self.worn.is_none()).map(preset).transpose()?;
+        if let Some(sky) = &sky {
+            let none = crate::sky::Loaded::default();
+            out.worn = Some(crate::sky::dress(sky, &none, self.eye(kind), crate::sky::ROWS)?);
+        }
+        if let (Some(land), None) = (&self.land, &self.laid) {
+            out.laid = Some(crate::ground::ready(&land.recipe()?, self.common(kind).base, disc)?);
+        }
+        Ok((out, sky))
+    }
+
+    /// The ground to build, when there is one. One whose materials are not
+    /// read is refused.
+    pub(crate) fn ground_ready(&self) -> Result<Option<&crate::ground::Ready>> {
+        match (&self.land, &self.laid) {
+            (Some(_), None) => Err(Error::Ground("its materials are not read yet (Template::prepared)".into())),
+            (_, laid) => Ok(laid.as_ref()),
+        }
+    }
+
+    /// A template's place in the map: its height is over the ground when
+    /// there is any, and over the origin plane when there is none.
+    pub(crate) fn stood(&self, at: [f32; 3]) -> [f32; 3] {
+        self.laid.as_ref().map_or(at, |ground| ground.over(at))
+    }
+
+    /// The campaign's AI with every place [`Template::stood`].
+    pub(crate) fn stood_ai(&self) -> Ai {
+        let mut ai = self.campaign.ai.clone();
+        ai.squad.at = self.stood(ai.squad.at);
+        for at in &mut ai.zone.firing_positions {
+            *at = self.stood(*at);
+        }
+        ai
+    }
+
+    /// The unit way to the sun the map is lit by.
+    pub(crate) fn to_sun(&self) -> Result<[f32; 3]> {
+        Ok(self.lit_layout(STAND_IN)?.lights.sun.direction())
+    }
+
     /// A player's eye where the first one starts, where a sky's fog is taken.
     pub fn eye(&self, kind: Kind) -> [f32; 3] {
         /// A player's eye over the ground, world units.
@@ -720,17 +806,18 @@ impl Template {
         match &self.structure {
             Some(doc) => {
                 doc.check().map_err(|e| Error::Template(e.to_string()))?;
-                if !doc.has_structure() {
+                if !doc.has_structure() && self.land.is_none() {
                     return Err(Error::Template(
                         "structure: no structure or clip brush".into(),
                     ));
                 }
             }
-            None if self.pieces.is_empty() => {
+            None if self.pieces.is_empty() && self.land.is_none() => {
                 return Err(Error::Template("no pieces".into()));
             }
             None => {}
         }
+        self.sky_preset.as_deref().map(preset).transpose()?;
         let mut names = BTreeSet::new();
         for p in &self.crates() {
             if !names.insert(p.name.as_str()) {

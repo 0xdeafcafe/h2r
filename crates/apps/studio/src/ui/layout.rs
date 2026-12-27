@@ -62,8 +62,6 @@ pub(super) struct Keys {
     pub bench: WindowKey,
     pub cinematics: WindowKey,
     pub bytes: WindowKey,
-    /// The game type script editor.
-    pub rules: WindowKey,
     pub package: WindowKey,
     pub playlists: ToolWindows,
     pub screens: ToolWindows,
@@ -87,7 +85,6 @@ impl Keys {
             bench: key("bench", icon::RUN, "Bench"),
             cinematics: key("cinematics", icon::RUN, "Cinematics"),
             bytes: key("bench-bytes", icon::INFO, "Bytes"),
-            rules: key("rules-script", icon::FILE, "Game type script"),
             playlists: ToolWindows::new(
                 ("playlists-list", "Playlists"),
                 ("playlists-entries", "Entries"),
@@ -141,7 +138,6 @@ mod tests {
             &keys.bench,
             &keys.cinematics,
             &keys.bytes,
-            &keys.rules,
             &keys.package,
         ];
         let tools = tools.into_iter().flat_map(|t| [&t.list, &t.center, &t.inspector]);

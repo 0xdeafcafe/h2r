@@ -571,21 +571,37 @@ fn child<R: Read + Seek>(
             .ok_or_else(|| format!("the render model has no marker {:?}", o.marker))?;
         place = at.compose(&preview::marker_frame(parent, marker));
     }
-    let (definition, model) = scenario_edit::object_collision::resolve(ctx, o.object)?;
+    hung(map, ctx, files, o.object, &o.child_marker, (place, depth + 1), notes)
+}
+
+/// `object`, and what it carries itself, hung by its own marker
+/// `child_marker` (empty: its origin) on `at`, each piece with its place.
+/// `depth` is how many objects down it is.
+pub(crate) fn hung<R: Read + Seek>(
+    map: &mut Map<R>,
+    ctx: &Context,
+    files: &mut assets::ResourceFiles,
+    object: TagId,
+    child_marker: &str,
+    (at, depth): (Matrix, usize),
+    notes: &mut Vec<String>,
+) -> Result<Vec<(Piece, Matrix)>, String> {
+    let mut place = at;
+    let (definition, model) = scenario_edit::object_collision::resolve(ctx, object)?;
     let model = model.ok_or("it names no model")?;
-    if !o.child_marker.is_empty() {
+    if !child_marker.is_empty() {
         let mode = model.render_model.as_ref().ok_or("its hlmt names no render model")?.id;
         let own = preview::markers(ctx, mode)?;
         let marker = own
             .iter()
-            .find(|m| m.name == o.child_marker)
-            .ok_or_else(|| format!("its render model has no marker {:?}", o.child_marker))?;
+            .find(|m| m.name == child_marker)
+            .ok_or_else(|| format!("its render model has no marker {child_marker:?}"))?;
         let piece = preview::render_model(map, files, mode)?;
         place = place.compose(&invert(&preview::marker_frame(&piece, marker)));
     }
     let authored = authored(ctx, model.id)?;
     let groups = authored.groups(model.variant.index());
-    draw(map, ctx, files, (definition, &model), &authored, &groups, (place, depth + 1), notes)
+    draw(map, ctx, files, (definition, &model), &authored, &groups, (place, depth), notes)
 }
 
 #[cfg(test)]

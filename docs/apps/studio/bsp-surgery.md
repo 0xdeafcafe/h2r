@@ -1,7 +1,7 @@
 # BSP surgery: snip a piece of the level, move it or copy it
 
-Status: Partly built. Saving a snipped instance (slice 6) is not built.
-Code: `crates/tools/mesh-edit/src/seal.rs` (`seal`, `Seal::added_since`), `crates/tools/mesh-edit/src/connected.rs` (`connected_faces`, `lasso_faces`), `crates/tools/mesh-edit/src/ops/snip.rs` (`MeshOp::Snip`, `SnipTo`, `Mesh::piece`, `Mesh::snip_rim`), `crates/tools/geometry-edit/src/surgery.rs` (`GeometrySession::sealed`, `apply_sealed`, `snip`, `place`, `Placement`), `crates/apps/studio/src/app/bsp_surgery.rs` (`SurgeryAction`, `Modeling::seal_status`), `crates/apps/studio/src/ui/screens/world/geometry/form.rs` (`piece`), `crates/apps/studio/src/viewport/mesh_tool.rs` (`mesh_overlay`, `about_pivot`), `crates/apps/studio/src/api/bsp_mesh.rs`. Tests: `mesh_edit::seal::tests`, `mesh_edit::connected::tests`, `mesh_edit::ops::snip::tests`, `geometry_edit::session::surgery::tests`, `app::bsp_surgery::tests`, `api::tests::bsp_mesh_tests`.
+Status: Partly built. A snipped instance saves as part of the room it was cut from; saving it as Halo 2's own instanced geometry (slice 6) is not built.
+Code: `crates/tools/mesh-edit/src/seal.rs` (`seal`, `Seal::added_since`), `crates/tools/mesh-edit/src/connected.rs` (`connected_faces`, `lasso_faces`), `crates/tools/mesh-edit/src/ops/snip.rs` (`MeshOp::Snip`, `SnipTo`, `Mesh::piece`, `Mesh::snip_rim`), `crates/tools/geometry-edit/src/surgery.rs` (`GeometrySession::sealed`, `apply_sealed`, `snip`, `place`, `settle_pieces`, `Placement`), `crates/tools/mesh-edit/src/ops/add.rs` (`MeshOp::AddPiece`, `Mesh::as_piece`), `crates/apps/studio/src/app/bsp_surgery.rs` (`SurgeryAction`, `Modeling::seal_status`), `crates/apps/studio/src/ui/screens/world/geometry/form.rs` (`piece`), `crates/apps/studio/src/viewport/mesh_tool.rs` (`mesh_overlay`, `about_pivot`), `crates/apps/studio/src/api/bsp_mesh.rs`. Tests: `mesh_edit::seal::tests`, `mesh_edit::connected::tests`, `mesh_edit::ops::snip::tests`, `geometry_edit::session::surgery::tests`, `app::bsp_surgery::tests`, `api::tests::bsp_mesh_tests`.
 Switch: none.
 
 Surgery takes a piece of the structure BSP (a tree, a rock, a pillar) off
@@ -33,7 +33,8 @@ every step ─► GeometrySession::apply_sealed
                ─► anything added? REFUSED, edges kept (surgery_refusal)
                ─► GeometrySession::apply: one undo step, collision in step
                   (level BSP, portals, pathfinding rebuilt; a refusal refuses)
-Save ─► the existing geometry patch; refused while a snipped instance is unsaved
+Save ─► settle_pieces ─► every placement as faces of its room
+     ─► the existing geometry patch
 ```
 
 ### Selection
@@ -119,6 +120,25 @@ piece may have a cap across what used to be a doorway.
 a placement stays rigid with one scale (`Placement::moved` refuses shear,
 stretch and mirror).
 
+### Set into the level
+
+A save writes no instance of its own. `GeometrySession::settle_pieces`
+first puts each placement into the cluster its piece was cut from, as one
+undo step: `Mesh::as_piece` gives the piece's faces where the placement
+stands, `MeshOp::AddPiece` adds them with their materials, draw parts and
+texture coordinates.
+
+| Part | Rule |
+|---|---|
+| Foot | flat in a face, it is stitched into it as a moved piece's is; anywhere else the piece stays a closed shell |
+| Seal, collision | as every surgery step: the level stays sealed and its collision is rebuilt, or nothing changes and the edges are drawn |
+| Room | the one the piece was cut from, wherever it stands: a face stays in its cluster ([bsp-editing.md](bsp-editing.md)) |
+| Reopened | the piece is faces of its room and no placed piece; **Take the rest of the piece** picks it |
+| Copies | each is written out in full, and counts against the room's 65,535 corners |
+
+`bsp.mesh.settle` and **Set them into the level** do it without a save. A
+save the format or the switch refuses leaves the placed pieces as they were.
+
 ### Join two copies
 
 `bsp.mesh.sealed` lists the generated `caps` of each definition in index
@@ -172,7 +192,7 @@ edge ([bsp-editing.md](bsp-editing.md#whether-the-game-takes-it));
 |---|---|
 | Undo | one step per surgery: the cluster's mesh, its rebuilt level and the snipped definitions are in one undo state |
 | Save, in structure | the cluster's grown raw write through the existing geometry patch (`geometry_map`, `put_map_patch`) |
-| Save, to instance | refused by name (`SNIPPED_SAVE_REFUSAL`) until slice 6 grows the definition and placement blocks |
+| Save, to instance | the pieces are [set into the level](#set-into-the-level) first; `GeometrySession::changes` refuses by name (`SNIPPED_SAVE_REFUSAL`) while one is not |
 | Lightmap | caps, rings and moved faces are flagged stale: "Needs rebake" ([bsp-editing.md](bsp-editing.md) "Lightmaps") |
 | Collision | the cluster's level BSP, portals and pathfinding rebuild in step (`stroke_collision`); a rebuild the compiler refuses refuses the surgery |
 
@@ -185,6 +205,7 @@ edge ([bsp-editing.md](bsp-editing.md#whether-the-game-takes-it));
 | `bsp.mesh.snip` | `to?` (`instance`, default, or `structure`), `translate?`, `rotate?` (degrees about up), `copy?`, `role?`, `landmark?` | copy keeps the source in place. The piece must seal |
 | `bsp.mesh.join` | `first`, `first_cap`, `second`, `second_cap` (zero-based indices) | snap and weld two single-placement definitions |
 | `bsp.mesh.transform` | `translate?`, `rotate?`, `copy?`, `instance?` (`{definition, placement}`) | move or copy the selected piece within the structure, or a snipped placement |
+| `bsp.mesh.settle` | | every placed piece set into its room, one step |
 | `bsp.mesh.sealed` | | `{sealed, open, non_manifold, open_edges, non_manifold_edges, refused, instances}` |
 
 Each but `sealed` answers `bsp.mesh.state`, which carries `sealed`
@@ -197,6 +218,7 @@ Each but `sealed` answers `bsp.mesh.state`, which carries `sealed`
 | Moved by, Turned by | number fields | the matrix Move and Copy use |
 | Move the piece, Copy the piece | button | `Snip { structure }` on the piece, or `Place` on the picked placement |
 | Make it a placed piece | button | `Snip { instance }` |
+| Set them into the level | button | `Settle` |
 | Placed piece N, copy M | list row | `PickInstance` |
 | Alt-drag on the gizmo | gizmo | a ghost of the copy follows; the release sends `Snip { structure, copy }` about the foot's centre (`about_pivot`) |
 
@@ -229,6 +251,9 @@ open or the whole level.
 | 6 | Save of new definitions and placements: the definition block grown (`GrownBlock`), its section appended (`RawAppend`), its collision BSP compiled into the definition's `+0x70` blocks, the placement block grown, the cluster's instance index list, and what "What slice 6 needs" lists | not built |
 
 ### What slice 6 needs
+
+With it a placed piece stays one when it is saved, and its copies share one
+definition.
 
 The game reads a placement through more than its two blocks. A saved
 instance needs each of these, or it is drawn and not solid, or read past

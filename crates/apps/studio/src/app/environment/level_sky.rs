@@ -324,6 +324,26 @@ pub(super) fn stand_at(app: &mut App, hour: f32) -> Result<Option<Sent>, String>
     edit(app, &Op::Day { day: Day { clock, ..day } })
 }
 
+pub(super) const NO_SCRIPT: &str = "this level has a sky of its own: its clock stands or runs, and no script moves its sun";
+
+/// What of the clock is given, in one step: whether it runs, its hour, and
+/// the minutes its day takes.
+pub(super) fn set_clock(app: &mut App, runs: Option<bool>, hour: Option<f32>, minutes: Option<f32>) -> Result<Option<Sent>, String> {
+    let day = day(app)?;
+    let env = &app.pairing.environment;
+    let hour = hour.unwrap_or_else(|| env.hour_now(timeline::host_clock::Instant::now())).clamp(0.0, sky_edit::day::HOURS);
+    let (ran, was) = match day.clock {
+        Clock::Runs { minutes, .. } => (true, minutes),
+        Clock::Still { .. } => (false, env.draft.period_minutes),
+    };
+    let minutes = minutes.unwrap_or(was);
+    let clock = if runs.unwrap_or(ran) { Clock::Runs { from: hour, minutes } } else { Clock::Still { hour } };
+    let sent = edit(app, &Op::Day { day: Day { clock, ..day } })?;
+    // A clock that stands takes the length when it runs.
+    app.pairing.environment.draft.period_minutes = minutes;
+    Ok(sent)
+}
+
 /// The clock running from the hour it stands at, or standing there.
 pub(super) fn run(app: &mut App, on: bool) -> Result<Option<Sent>, String> {
     let day = day(app)?;

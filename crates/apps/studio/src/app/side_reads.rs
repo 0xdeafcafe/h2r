@@ -1,6 +1,6 @@
-//! The reads beside a level's: another map's tags, a bitmap, a bitmap's
-//! preview, a mesh of the level or of a model, each on a worker thread so
-//! the window never waits on the disc
+//! The reads beside a level's: another map's tags, a bitmap, a
+//! mesh of the level or of a model, each on a worker thread so the window
+//! never waits on the disc
 //! (docs/apps/studio/loading.md, "Beside a level").
 //!
 //! An action that needs one asks for it ([`App::read_waits`]). While the
@@ -20,7 +20,6 @@ use geometry_edit::{GeometrySession, Target, TargetRead};
 use map::TagId;
 use scenario_edit::geometry::RawFiles;
 
-use super::map_pack::Picture;
 use super::tag_browse::{self, SharedCacheFiles};
 use super::tag_doc::{TagDoc, TagRead};
 use super::textures::{OpenBitmap, read_bitmap};
@@ -34,9 +33,6 @@ pub(super) enum Want {
     Tags { library: PathBuf, map: String },
     /// A bitmap of the open level, every image decoded.
     Bitmap { rev: u64, tag: TagId },
-    /// The first image of a bitmap of the map the Tags tool shows: the
-    /// open level's, or browsed map `map`'s.
-    Picture { rev: u64, map: Option<String>, tag: TagId },
     /// A mesh to edit.
     Model { rev: u64, target: Target },
     /// Every area of a structure BSP.
@@ -49,7 +45,6 @@ pub(super) enum Want {
 pub(super) enum Kind {
     Tags,
     Bitmap,
-    Picture,
     Model,
 }
 
@@ -58,7 +53,6 @@ impl Want {
         match self {
             Want::Tags { .. } => Kind::Tags,
             Want::Bitmap { .. } => Kind::Bitmap,
-            Want::Picture { .. } => Kind::Picture,
             Want::Model { .. } | Want::Structure { .. } => Kind::Model,
         }
     }
@@ -67,7 +61,6 @@ impl Want {
 enum Got {
     Tags(TagRead),
     Bitmap(OpenBitmap),
-    Picture(Picture),
     Model(TargetRead),
     Structure(Vec<TargetRead>),
 }
@@ -245,24 +238,6 @@ impl App {
                 let tag = *tag;
                 job(format!("Reading {}", tag_name(tag)), move || read_bitmap(&source, tag, name).map(Got::Bitmap))
             }
-            Want::Picture { map: Some(map), tag, .. } => {
-                let files = tag_browse::Locator::new(self.source.as_ref()?, std::slice::from_ref(map));
-                let (map, tag) = (map.clone(), *tag);
-                job(format!("Reading {}", tag_name(tag)), move || {
-                    let (mut m, mut raw) = files.open_map(&map)?;
-                    tag_browse::bitmap_picture(&mut m, &mut raw, tag, 0).map(Got::Picture)
-                })
-            }
-            Want::Picture { map: None, tag, .. } => {
-                let source = self.session.source()?.clone();
-                let tag = *tag;
-                job(format!("Reading {}", tag_name(tag)), move || {
-                    let mut m = source.open().map_err(|e| e.to_string())?;
-                    let mut raw = ::assets::ResourceFiles::new();
-                    scenario_edit::scene::set_resource_files(&mut raw, &source).map_err(|e| e.to_string())?;
-                    tag_browse::bitmap_picture(&mut m, &mut raw, tag, 0).map(Got::Picture)
-                })
-            }
             Want::Model { target, .. } => {
                 let source = self.session.source()?.clone();
                 let target = *target;
@@ -290,9 +265,6 @@ impl App {
     fn read_fits(&self, want: &Want) -> bool {
         match want {
             Want::Tags { library, .. } => self.source.as_ref().is_some_and(|s| s.path() == library),
-            Want::Picture { rev, map, .. } => {
-                *rev == self.session.world_rev() && map.as_deref() == self.browsing()
-            }
             Want::Bitmap { rev, .. } | Want::Model { rev, .. } | Want::Structure { rev, .. } => {
                 *rev == self.session.world_rev()
             }
@@ -368,13 +340,6 @@ impl App {
     pub(super) fn take_bitmap(&mut self, want: &Want) -> Option<Result<OpenBitmap, String>> {
         self.take_read(want).map(|r| r.and_then(|got| match got {
             Got::Bitmap(read) => Ok(read),
-            _ => Err(MIXED.into()),
-        }))
-    }
-
-    pub(super) fn take_picture(&mut self, want: &Want) -> Option<Result<Picture, String>> {
-        self.take_read(want).map(|r| r.and_then(|got| match got {
-            Got::Picture(read) => Ok(read),
             _ => Err(MIXED.into()),
         }))
     }

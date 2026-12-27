@@ -788,6 +788,7 @@ fn write_file(
     result
 }
 
+pub mod carry;
 #[cfg(unix)]
 mod over;
 

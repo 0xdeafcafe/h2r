@@ -240,7 +240,7 @@ fn doc_icon(app: &App, doc: Doc) -> Icon {
         Doc::Playlists | Doc::Skulls | Doc::Campaigns => Icon::Flag,
         Doc::Ui | Doc::Hud => Icon::Picture,
         Doc::Rules | Doc::GameContent => Icon::Script,
-        Doc::Voice => Icon::Sound,
+        Doc::Voice | Doc::Sound(_) => Icon::Sound,
         Doc::Forge | Doc::SourceAsset(_) => Icon::Crate,
         Doc::Material(_) => Icon::Paint,
         Doc::Package => Icon::Package,

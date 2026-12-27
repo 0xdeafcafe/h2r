@@ -12,8 +12,8 @@
 //! element. A path to a field is written with `+0x` steps
 //! ([`path`]), which `tag.set` takes ([`super::tag_api`]).
 //!
-//! Nothing here draws or writes: the views (`fields::fx`) draw and push
-//! the same `tag.set` and curve writes the field panel does, and
+//! Nothing here draws or writes: the Effect screen
+//! (`ui::screens::effect`) and the sky's view (`fields::fx::sky`) draw it, and
 //! `fx.read` (`api/fx.rs`) answers [`json`].
 
 use map::{FourCC, TagId};
@@ -172,6 +172,15 @@ impl Prop {
             .map_or(0.0, |f| self.record.evaluate(f, inputs))
     }
 
+    /// The colour it reads as over the input table `inputs`, packed ARGB:
+    /// its raw output picks along the function's colour stops
+    /// (`Function::output_colour`). None without a function.
+    pub fn colour(&self, inputs: &[f32]) -> Option<u32> {
+        let f = self.function.as_ref().ok()?;
+        let input = |i: i16| usize::try_from(i).ok().and_then(|i| inputs.get(i)).copied().unwrap_or(0.0);
+        Some(f.output_colour(f.evaluate(input(self.record.input), input(self.record.range_input))))
+    }
+
     /// The output range: the function's mapped range, else 0..1 for a
     /// raw output.
     pub fn range(&self) -> [f32; 2] {
@@ -206,9 +215,9 @@ pub const EMITTER_PROPS: [(u32, &str); 9] = [
     (0x18, "Lifespan (s)"),
     (0x28, "Initial speed"),
     (0x38, "Spin (degrees/s)"),
-    (0x48, "Property +0x48"),
-    (0x58, "Property +0x58"),
-    (0x68, "Property +0x68"),
+    (0x48, "Particle size"),
+    (0x58, "Particle tint"),
+    (0x68, "Particle alpha"),
     (0x7c, "Shape radius"),
     (0x8c, "Shape angle (degrees)"),
 ];
@@ -299,6 +308,42 @@ fn mid([a, b]: [f32; 2]) -> f32 {
     if m.is_finite() { m.max(0.0) } else { 0.0 }
 }
 
+/// A location the game knows by its own name, looked up before the object's
+/// markers: a way out of where the effect is
+/// (docs/games/h1/objects/rebuild-effects.md, "Effect locations").
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Way {
+    pub name: &'static str,
+    pub words: &'static str,
+    /// Which way a source there sends its particles in the picture: what it
+    /// hits is the ground, what flies comes along x.
+    pub along: [f32; 3],
+}
+
+pub const WAYS: [Way; 6] = [
+    Way { name: "up", words: "upwards", along: [0.0, 0.0, 1.0] },
+    Way { name: "gravity", words: "downwards", along: [0.0, 0.0, -1.0] },
+    Way { name: "normal", words: "out of what it hits", along: [0.0, 0.0, 1.0] },
+    Way { name: "forward", words: "the way it flies", along: [1.0, 0.0, 0.0] },
+    Way { name: "backward", words: "back where it came from", along: [-1.0, 0.0, 0.0] },
+    Way { name: "reflection", words: "the way it bounces", along: [0.0, 0.0, 1.0] },
+];
+
+/// The way `name` is, if it is one of the game's own.
+pub fn way(name: &str) -> Option<&'static Way> {
+    WAYS.iter().find(|w| w.name == name)
+}
+
+impl Way {
+    /// `v`, of a source that sends along x, turned this way.
+    pub fn turned(&self, [x, y, z]: [f32; 3]) -> [f32; 3] {
+        match self.along {
+            [_, _, k] if k != 0.0 => [-k * z, y, k * x],
+            [k, ..] => [k * x, k * y, z],
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub struct Effect {
     pub locations: Vec<String>,
@@ -323,6 +368,11 @@ impl Effect {
                 [start, end]
             })
             .collect()
+    }
+
+    /// The way `system` goes, where its location is one of the game's own.
+    pub fn way(&self, system: &System) -> Option<&'static Way> {
+        way(self.locations.get(usize::try_from(system.location).ok()?)?)
     }
 
     /// The timeline's length in seconds (at least a tick).

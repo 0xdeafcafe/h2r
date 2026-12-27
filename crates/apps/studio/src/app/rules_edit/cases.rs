@@ -88,6 +88,15 @@ impl Cases {
     pub fn run_of(&self, name: &str) -> Option<&CaseRun> {
         self.runs.get(name)
     }
+
+    pub fn ran(&self) -> usize {
+        self.runs.len()
+    }
+
+    /// How many of those run did not pass.
+    pub fn failed(&self) -> usize {
+        self.runs.values().filter(|r| !r.passed()).count()
+    }
 }
 
 fn why(e: RunError) -> String {

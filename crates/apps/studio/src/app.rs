@@ -23,6 +23,7 @@ pub mod pose_background;
 pub mod pose_level;
 pub mod pose_spots;
 pub mod pose_stage;
+pub(crate) mod piece_models;
 pub mod pose_thumbs;
 pub mod stage_light;
 pub mod audition;
@@ -42,6 +43,7 @@ pub(crate) mod disc_mark;
 pub mod disc_search;
 pub mod disc_values;
 pub mod byte_map;
+pub mod byte_place;
 pub mod field_addr;
 pub mod game_window;
 pub mod window_capture;
@@ -49,6 +51,7 @@ mod favourites;
 mod kept;
 pub(crate) mod building;
 pub(crate) mod palettes;
+pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
@@ -56,6 +59,8 @@ pub mod structure;
 pub mod history;
 mod restore;
 pub mod hud;
+pub mod hud_doc;
+pub mod pieces;
 pub mod kinds;
 pub mod live;
 pub mod live_account;
@@ -114,6 +119,7 @@ pub mod look;
 pub mod inspect;
 pub mod level_file;
 mod level_patches;
+pub mod light_hand;
 pub mod light_inspect;
 mod lit;
 pub mod lighting;
@@ -138,6 +144,8 @@ pub mod sky_library;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod place_piece;
+pub mod pools;
 pub mod place_tools;
 pub mod plants;
 pub mod rocks;
@@ -179,8 +187,10 @@ pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub(crate) mod object_picture;
 pub(crate) mod art_reads;
 pub mod material;
+pub mod mixes;
 pub mod shader_edit;
 pub(crate) mod shader_users;
 pub mod shader_override;
@@ -544,6 +554,10 @@ pub enum Action {
     /// Select a level collision surface by index (clearing the placements
     /// and the volume), or none. Read only.
     SelectSurface(Option<usize>),
+    /// Select a ready-made structure that stands in the map, by its number.
+    SelectStructure(Option<u32>),
+    /// Move, copy or take away one of them.
+    Stand(standing::StandAction),
     /// Select a pathfinding sector, bot polygon, bot link or spot
     /// (clearing the placements, the volume and the surface), or none.
     /// Read only.
@@ -825,6 +839,11 @@ pub enum Action {
     HudSet(hud_edit::WidgetKey, String, hud_edit::Value, bool),
     /// Move a widget in the screen mode shown (a drag merges its moves).
     HudMove(hud_edit::WidgetKey, (i16, i16), bool),
+    /// Set several fields of a widget as one step, by their keys. Steps
+    /// with the same number are one.
+    HudPut(hud_edit::WidgetKey, Vec<(&'static str, hud_edit::Value)>, String, Option<u64>),
+    /// Put a widget back as its map has it.
+    HudPutBack(hud_edit::WidgetKey),
     /// The state the HUD is drawn at.
     HudState(Box<hud_edit::HudState>),
     /// Write the map with the HUD edits as a new `.map`.
@@ -849,8 +868,6 @@ pub enum Action {
     /// shared cache), or (`None`) the open map again.
     BrowseTags(Option<String>),
     Disc(disc::DiscAction),
-    /// Decode a bitmap tag of the map the Tags tool shows for its preview.
-    TagPreview(map::TagId),
     /// Write tags of the map the Tags tool shows as a tag bundle: to
     /// `out`, else under the data root's `tag-bundles/`.
     TagExport {
@@ -882,6 +899,8 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// A command of the Material screen (`app::material`).
     Material(material::MaterialAction),
+    /// A command of the Sound screen (`app::mixes`).
+    Mix(mixes::MixAction),
     /// A command of the Effect screen (`app::effect_edit`).
     Effect(effect_edit::EffectAction),
 
@@ -962,7 +981,7 @@ impl Action {
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
                 Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_)
-                | Doc::Material(_),
+                | Doc::Material(_) | Doc::Sound(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
@@ -1135,8 +1154,12 @@ pub struct App {
     pub(crate) place_bring: place_bring::PlaceBring,
     /// The disc's things by palette, favourites and last placed.
     pub(crate) palettes: palettes::Palettes,
+    /// The models of the pieces Place shows in the level.
+    pub(crate) piece_models: piece_models::PieceModels,
     pub(crate) building: building::BuildingTool,
     pub(crate) structure_shelf: structure_shelf::StructureShelf,
+    /// The ready-made structures of the open map, moved by hand.
+    pub(crate) standing: standing::Standing,
     pub(crate) thing_pictures: thing_pictures::ThingPictures,
     /// The Water tool: surfaces placed on the open level (`app::water`).
     pub water: water::Water,
@@ -1195,6 +1218,8 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// The sounds open on the Sound screen.
+    pub(crate) mixes: mixes::Mixes,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
@@ -1251,6 +1276,8 @@ pub struct App {
     /// The Bench stage's Draft, Game and Diff switch and the one capture
     /// behind Game and Diff (`app::bench_stage`).
     pub bench_stage: bench_stage::BenchStage,
+    /// What the picture of the HUD or menu in front shows.
+    pub board: pieces::Board,
     /// The fan-out of every write to the Preview, the own game and an
     /// attached game (docs/apps/studio/live-editors.md).
     pub live: live::Fanout,
@@ -1337,9 +1364,6 @@ pub struct App {
     nav: NavHistory,
     /// The documents brought to the front, for the header's Back and Forward.
     doc_trail: navigation::DocTrail,
-    /// The bitmap preview of the open map's document (the browsed map's
-    /// is its own): the tag and the picture, or why there is none.
-    tag_preview: Option<(map::TagId, Result<std::sync::Arc<map_pack::Picture>, String>)>,
     /// The levels last opened, for the Tags home's Continue (`app::tags_side`).
     recent_levels: tags_side::RecentLevels,
     /// A level is being opened by [`Action::OpenContent`], whose own `SelectMap`
@@ -1439,6 +1463,7 @@ impl App {
             sim: Default::default(),
             preview: Default::default(),
             bench_stage: Default::default(),
+            board: Default::default(),
             fly_speed: crate::camera::DEFAULT_SPEED,
             camera_fov: crate::camera::DEFAULT_FOV,
             agent_socket: None,
@@ -1501,8 +1526,10 @@ impl App {
             place_tools: Default::default(),
             place_bring: Default::default(),
             palettes: Default::default(),
+            piece_models: Default::default(),
             building: Default::default(),
             structure_shelf: Default::default(),
+            standing: Default::default(),
             thing_pictures: Default::default(),
             water: Default::default(),
             terrain: Default::default(),
@@ -1530,6 +1557,7 @@ impl App {
             effect_clip: None,
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            mixes: mixes::Mixes::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -1578,7 +1606,6 @@ impl App {
             interact: Default::default(),
             nav: NavHistory::default(),
             doc_trail: Default::default(),
-            tag_preview: None,
             recent_levels: Default::default(),
             recent_nested: false,
             last_tag_export: None,
@@ -2154,12 +2181,8 @@ impl App {
             // switch is instant, the game stays booted.
             Action::NewMap { title, kind, template } => {
                 self.dialogs.land = true;
-                let built = if template == "courtyard" {
-                    self.start_new_map(&title, kind, false)
-                } else {
-                    starter_map::Template::named(template).map_err(|why| why.to_string())
-                        .and_then(|selected| self.start_new_map_with(&title, kind, false, selected))
-                };
+                let built = starter_map::Template::named(template).map_err(|why| why.to_string())
+                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
@@ -2233,7 +2256,10 @@ impl App {
                 self.gesture(|s| s.slide_selection(&ray, grab, &offsets, opts));
             }
             Action::GestureScale(scale) => self.gesture(|s| s.gesture_scale(scale)),
-            Action::EndGesture => self.session.end_gesture(),
+            Action::EndGesture => {
+                self.session.end_gesture();
+                self.take_moved_structure();
+            }
             Action::MovePlacement {
                 block,
                 index,
@@ -2245,6 +2271,8 @@ impl App {
             Action::SelectVolume(index) => self.pick_volume(index),
             Action::SelectSurface(index) => self.pick_surface(index),
             Action::SelectNav(pick) => self.pick_nav(pick),
+            Action::SelectStructure(id) => self.pick_structure(id),
+            Action::Stand(action) => self.run_stand(action),
             Action::SelectLive { object, tag } => crate::play::select::select_live(self, object, tag),
             Action::VolumeGesture(frame) => self.gesture(|s| s.volume_gesture(&frame)),
             Action::SetVolumeFrame {
@@ -2454,11 +2482,25 @@ impl App {
                 let mode = self.hud.state.mode;
                 self.hud_move(key, mode, to, merge);
             }
+            Action::HudPut(key, fields, label, run) => {
+                if let Err(why) = self.hud_put(key, &fields, &label, run) {
+                    self.error(why);
+                }
+            }
+            Action::HudPutBack(key) => {
+                if let Err(why) = self.hud_put_back(key) {
+                    self.error(why);
+                }
+            }
             Action::HudState(st) => {
                 self.hud.state = *st;
                 self.hud.redraw();
             }
             Action::HudSaveAs(path) => self.hud_save_as(&path),
+            Action::HudWrite(w) if self.hud.follows.is_some() => {
+                self.run_tag(TagAction::Write(w));
+                self.hud_follow();
+            }
             Action::HudWrite(w) => {
                 let r = match self.hud.session.as_mut() {
                     Some(s) => s.write(w.address, &w.bytes, &w.label, w.merge).map(drop),
@@ -2478,6 +2520,7 @@ impl App {
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
+            Action::Mix(a) => self.run_mix(a),
             Action::Effect(a) => self.run_effect(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();
@@ -2492,7 +2535,6 @@ impl App {
                     self.error(why);
                 }
             }
-            Action::TagPreview(id) => self.preview_tag(id),
             Action::TagExport { tags, out, options } => {
                 self.last_tag_export = None;
                 match self.export_tags(&tags, out.as_deref(), &options) {
@@ -2683,7 +2725,6 @@ impl App {
                 self.error(format!("tags: {e}"));
             }
         }
-        self.tag_preview = None;
     }
 
     /// Hand the tag editor's changed runs to the session, which saves them
@@ -2763,7 +2804,10 @@ impl App {
             action => {
                 let doc = self.tags_of_mut(of);
                 let mark = doc.undo_len();
-                if action != TagAction::Seal {
+                // The end of a step moves nothing: where the step before it
+                // put a list's entries stays to be asked, and was followed.
+                let edits = action != TagAction::Seal;
+                if edits {
                     doc.sorted.clear();
                 }
                 let was = (mark, doc.rev());
@@ -2782,7 +2826,9 @@ impl App {
                 });
                 if done.is_ok() {
                     self.note_reach(of, was);
-                    self.follow_order(of);
+                    if edits {
+                        self.follow_order(of);
+                    }
                 }
                 done
             }
@@ -3126,6 +3172,9 @@ impl App {
     }
 
     fn save_map(&mut self) {
+        if let Err(why) = self.settle_pieces() {
+            return self.error(why);
+        }
         match self.save_target() {
             SaveTarget::File(path) => {
                 if let Some(why) = Self::map_output_refusal(&path) {
@@ -3194,6 +3243,15 @@ impl App {
                 Err(e) => missed.push(format!("the level geometry ({e})")),
             }
             self.push_geometry_changes();
+        }
+        if self.edits.uses_target() {
+            let (kept, not) = self.save_pictures(id);
+            match kept.as_slice() {
+                [] => {}
+                [one] => held.push(format!("the picture {one}")),
+                many => held.push(format!("{} pictures", many.len())),
+            }
+            missed.extend(not);
         }
         // What the level places of other maps goes in before the level,
         // which names it.

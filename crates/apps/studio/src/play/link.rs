@@ -77,6 +77,8 @@ pub enum Purpose {
     Moment(u32),
     /// The script editor's `rules.reload`.
     Rules,
+    /// What the game says of its script, for the Game pane (`rules.state`).
+    RulesState,
     /// The Environment tool's `lighting.reload` after a bake (`play::light_reload`).
     LightingReload,
     /// `host.memory`, for what the game still compiles (`play::level_view::handover`).

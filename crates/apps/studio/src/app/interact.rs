@@ -1638,6 +1638,11 @@ impl App {
                 }
                 let mut does = Vec::new();
                 for file in files {
+                    if let Some(mix) = self.drops_into(file) {
+                        let name = file.file_name().unwrap_or_default().to_string_lossy();
+                        does.push(format!("add {name} to {}", self.doc_title(super::shell::Doc::Sound(mix))));
+                        continue;
+                    }
                     does.push(match FileDrop::of(file) {
                         FileDrop::Mesh => self.mesh_drop_does(file)?,
                         other => other.does(file)?,
@@ -1773,6 +1778,13 @@ impl App {
                     _ => None,
                 };
                 for file in files {
+                    // Into the sound in front, on a track of its own where it
+                    // plays from.
+                    if let Some(mix) = self.drops_into(file) {
+                        let at = self.mix_head(mix);
+                        self.run(Action::Mix(super::mixes::MixAction::Import { mix, file: file.clone(), track: None, at }));
+                        continue;
+                    }
                     match FileDrop::of(file) {
                         FileDrop::Item(_) | FileDrop::Source => self.run(Action::DropFile {
                             file: file.clone(),
@@ -1924,7 +1936,7 @@ impl App {
         }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
-            if self.water.drag.take().is_some() || self.water.picker {
+            if self.water.drag.take().is_some() || self.water.pools.let_go() || self.water.picker {
                 self.water.picker = false;
             } else if !self.water.deselect() {
                 let _ = self.desk_mut().water_set_tool(false);
@@ -1964,6 +1976,9 @@ impl App {
         if self.session.selected_volume().is_some() {
             return self.run(Action::SelectVolume(None));
         }
+        if self.session.selected_stood().is_some() {
+            return self.run(Action::SelectStructure(None));
+        }
         if self.areas.selected.is_some() {
             return self.run(Action::Area(super::bsp_areas::AreaAction::Select(None)));
         }
@@ -1982,6 +1997,10 @@ impl App {
             return;
         }
         if std::mem::take(&mut self.world.structure) {
+            return;
+        }
+        // Building: the work that runs first.
+        if self.world_tool() == WorldTool::Building && self.building_stop() {
             return;
         }
         // Nothing picked and nothing open: the tool itself goes.

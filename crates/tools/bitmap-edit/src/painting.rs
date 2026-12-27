@@ -12,6 +12,7 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
+use crate::adjust::{MAX_RADIUS, box_blur};
 use crate::blend::{BlendMode, bytes, composite, fractions, luma, scatter};
 use crate::canvas::Canvas;
 use crate::document::{Content, Document, NodeId, Place, State, StepKind, find_mut};
@@ -27,7 +28,7 @@ use crate::selection::wand;
 use crate::text::{GlyphSource, Text};
 use crate::warp::{Warp, warped, warped_mask};
 
-/// What a clone or healing stroke reads.
+/// What a clone, a healing or a softening stroke reads.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CopyFrom {
@@ -61,6 +62,13 @@ pub enum Ink {
         #[serde(default)]
         from: CopyFrom,
         at: [f32; 2],
+    },
+    /// The pixels as they were, each the mean of those up to `radius` from
+    /// it: what the stroke goes over is softer.
+    Soften {
+        #[serde(default)]
+        from: CopyFrom,
+        radius: u32,
     },
 }
 
@@ -129,6 +137,8 @@ enum Base {
 enum Put {
     Colour([f32; 4]),
     Erase,
+    /// The pixels of another picture, each in its own place.
+    Same(Canvas),
     Copy {
         source: Canvas,
         at: [f32; 2],
@@ -204,6 +214,7 @@ impl Painting {
                 Put::Colour(c) => self.over(old, *c, k, at),
                 Put::Erase if self.lock || !self.brush.channels.a => old,
                 Put::Erase => [old[0], old[1], old[2], old[3] * (1.0 - k)],
+                Put::Same(source) => self.over(old, fractions(source.pixel(at.0, at.1)), k, at),
                 Put::Copy { source, offset, .. } => {
                     let src = fractions(Painting::copied(source, *offset, at.0, at.1));
                     self.over(old, src, k, at)
@@ -393,6 +404,7 @@ impl Document {
             Ink::Erase => Put::Erase,
             Ink::Clone { from, at } => self.copy_from(paint, from, at, false)?,
             Ink::Heal { from, at } => self.copy_from(paint, from, at, true)?,
+            Ink::Soften { from, radius } => self.softer(paint, from, radius)?,
         };
         self.active = Some(Box::new(Painting {
             layer: id,
@@ -406,6 +418,27 @@ impl Document {
             dirty: Rect::default(),
         }));
         Ok(())
+    }
+
+    fn softer(&self, paint: &Paint, from: CopyFrom, radius: u32) -> Result<Put, Error> {
+        if paint.target == Target::Mask {
+            return Err(Error::Params(
+                "a mask takes a colour, not a copy".to_owned(),
+            ));
+        }
+        if !(1..=MAX_RADIUS).contains(&radius) {
+            return Err(Error::Params(format!(
+                "a radius of {radius} is not in 1 to {MAX_RADIUS}"
+            )));
+        }
+        let c = self.source(paint, from)?;
+        let soft = box_blur(&c, c.bounds(), radius, paint.brush.across.repeat);
+        let rgba: Vec<u8> = soft
+            .iter()
+            .flatten()
+            .map(|v| (v + 0.5).clamp(0.0, 255.0) as u8)
+            .collect();
+        Ok(Put::Same(Canvas::from_rgba(c.width(), c.height(), &rgba)?))
     }
 
     fn copy_from(
@@ -423,17 +456,21 @@ impl Document {
         if at.iter().any(|v| !v.is_finite()) {
             return Err(Error::Params("the source is not a point".to_owned()));
         }
-        let source = match from {
-            CopyFrom::Own => self.canvas(paint.layer)?.clone(),
-            CopyFrom::Layer(id) => self.canvas(id)?.clone(),
-            CopyFrom::Picture => self.composite_canvas()?,
-        };
         Ok(Put::Copy {
-            source,
+            source: self.source(paint, from)?,
             at,
             offset: None,
             heal,
         })
+    }
+
+    /// What a stroke that puts pixels down reads.
+    fn source(&self, paint: &Paint, from: CopyFrom) -> Result<Canvas, Error> {
+        match from {
+            CopyFrom::Own => self.canvas(paint.layer).cloned(),
+            CopyFrom::Layer(id) => self.canvas(id).cloned(),
+            CopyFrom::Picture => self.composite_canvas(),
+        }
     }
 
     /// Goes on with the stroke to `s`. Returns where the layer changed; a
@@ -602,6 +639,18 @@ impl Document {
             let n = find_mut(&mut s.nodes, id).ok_or(Error::NoNode(id))?;
             n.content = Content::Pixels(drawn);
             n.text = Some(text.clone());
+            Ok(Some(()))
+        })?;
+        Ok(())
+    }
+
+    /// Says that a layer's pixels are `text`, as a file that was read has
+    /// it: it can be set again, and is not drawn here.
+    pub fn say(&mut self, id: NodeId, text: Text) -> Result<(), Error> {
+        self.canvas(id)?;
+        self.edit(StepKind::Structure, |s| {
+            let n = find_mut(&mut s.nodes, id).ok_or(Error::NoNode(id))?;
+            n.text = Some(text);
             Ok(Some(()))
         })?;
         Ok(())

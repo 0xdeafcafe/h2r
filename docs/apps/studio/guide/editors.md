@@ -66,7 +66,7 @@ offer a specialised editor alongside **Tag data**, **Bytes**, **Live** and **Cha
 | Find an ID or edit displayed text | Use [String ID suggestions](../string-ids.md) in a field. Use **Tag → Strings** for player-facing text and **Tag → Fonts** for [glyphs](../fonts.md). |
 | Inspect a model or change its mesh | Open a model or render model. Use the [Model tab](../model-tab.md) for a preview and the [mesh editor](../model-editor.md) for geometry. |
 | Paint a texture or check a material | Open a bitmap (`bitm`) for [Pixels](../pixels.md), or a shader (`shad`) to see its [material on a model](../rich-editors.md#shaders). |
-| Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Compare Rendered and Schematic. [Effects](../rich-editors.md#effects-particles-decals-and-sky) |
+| Inspect a burst or sprite | Open an effect (`effe`) or particle (`prt3`). Play it, drag its bars, and press a curve to open it. [Effect](../design/effect.md) |
 | Edit looping audio or voice lines | Open a looping sound (`lsnd`) for [music](../rich-editors.md#music-looping-sounds). Search for a character or `announcer` for **Setup** and **Lines**. [Voices](editor-guide-content.md#announcer-lines) |
 | Edit menus and in-game graphics | **Tag → UI screens** for [screens](editor-guide-content.md), **Tag → HUD** for [meters and text](../../../tools/hud-edit/hud-editor.md). |
 | Find reference material | **Tag → Tag library → Art bible** when [references](../visual-bible.md) are available. Open a [concept board](../concepts.md) or material proposal from **Review**. |

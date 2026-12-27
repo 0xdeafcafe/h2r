@@ -243,7 +243,6 @@ the level, and everything on show, stays as it is (`app::side_reads`).
 |---|---|---|
 | Another map's tags | `BrowseTags`, `BrowseSharedTag`, a tag of another map in Disc, a shared cache in the Maps list, a level that did not open, a character of another map in Pose | the tag document, its shared-cache lookups |
 | A bitmap | `BitmapAction::Select` | every image decoded |
-| A bitmap's preview | `TagPreview` | its first image |
 | A mesh | `ModelAction::Open`, `BspAction::Open`, a pick on another cluster | the section, its mesh |
 | A whole BSP | `WholeAction::Open` | every area's section and mesh |
 

@@ -19,7 +19,7 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::app::bsp_edit::{BspAction, BspStatus, mode_name};
-use crate::app::bsp_surgery::SurgeryAction;
+use crate::app::bsp_surgery::{SealStatus, SurgeryAction};
 use geometry_edit::mesh_edit::seal::Seal;
 use geometry_edit::{SnipKind, move_matrix};
 use crate::app::modeling::ModelAction;
@@ -94,7 +94,7 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         m::BSP_MESH_SNIP,
-        "BSP surgery: snip the selected piece. `to` `instance` (default) makes it a new instanced geometry definition placed where it stood, then moved by `translate` and turned `rotate` degrees about up, and caps the hole. With `copy` the source stays intact. Both instance modes require a closed piece with compilable collision. Give an instance its original role and mark a distinctive landmark with landmark:true. Instances live only in this session. `structure` moves it (with `copy`, copies it) within the cluster, caps the old hole and its foot, and stitches a foot landing flat in one face into that face. Edits to the structure keep it sealed and rebuild its collision in step, or the snip is REFUSED with the reason and changes nothing; bsp.mesh.sealed then lists the edges that would have opened. One undo step",
+        "BSP surgery: snip the selected piece. `to` `instance` (default) makes it a new instanced geometry definition placed where it stood, then moved by `translate` and turned `rotate` degrees about up, and caps the hole. With `copy` the source stays intact. Both instance modes require a closed piece with compilable collision. Give an instance its original role and mark a distinctive landmark with landmark:true. An instance is a piece of its own until bsp.mesh.settle or a save makes it part of the level. `structure` moves it (with `copy`, copies it) within the cluster, caps the old hole and its foot, and stitches a foot landing flat in one face into that face. Edits to the structure keep it sealed and rebuild its collision in step, or the snip is REFUSED with the reason and changes nothing; bsp.mesh.sealed then lists the edges that would have opened. One undo step",
         r#"{"role?":"string (original function)","landmark?":"boolean","to?":"instance|structure","translate?":"[x,y,z]","rotate?":"number","copy?":"boolean"}"#,
         STATE,
         r#"{"to":"instance"}"#,
@@ -114,8 +114,15 @@ const METHODS: &[MethodDef] = &[
         r#"{"translate":[0,0,0.5]}"#,
     ),
     def(
+        m::BSP_MESH_SETTLE,
+        "BSP surgery: set every placed piece (bsp.mesh.snip `to` `instance`, bsp.mesh.join) into the room it was cut from, as faces of it with their materials and texture coordinates. A piece standing flat in a face is stitched into it, any other stays a closed shell. What bsp.mesh.save does first, for the format's own instances are not written. The level collision is rebuilt in step. REFUSED with the reason when there is none or the level would not stay sealed (bsp.mesh.sealed then lists the edges). One undo step, which gives the placed pieces back",
+        "{}",
+        STATE,
+        "{}",
+    ),
+    def(
         m::BSP_MESH_SEALED,
-        "BSP surgery's seal checker over the open area's structure (its open clusters, welded by position): `open` edges (one face) and `non_manifold` edges (three or more), each as two end points; `refused`, the edges the last refused surgery would have opened; and the pieces snipped to instances with local bounds, material slots and placements",
+        "BSP surgery's seal checker over the structure of the open area or the whole BSP (its open clusters, welded by position): `open` edges (one face) and `non_manifold` edges (three or more), each as two end points; `refused`, the edges the last refused surgery would have opened; and the pieces snipped to instances with local bounds, material slots and placements",
         "{}",
         r#"{"sealed":"boolean","open":"integer","non_manifold":"integer","open_edges":"[[[x,y,z],[x,y,z]]]","non_manifold_edges":"[[[x,y,z],[x,y,z]]]","refused":"{open_edges,non_manifold_edges}|null","instances":"[{definition,from,sources:[{map,from,pivot,role,landmark}],faces,bounds:{min,max},materials,crossing,caps:[{center,normal,corners}],placements:[{position,basis,scale}]}]"}"#,
         "{}",
@@ -181,7 +188,7 @@ pub fn state_json(s: Option<&BspStatus>, keep: bool) -> Value {
 fn state(app: &mut App) -> Value {
     let s = app.bsp_status();
     let mut v = state_json(s.as_ref(), app.bsp.keep_collision);
-    if let Some(seal) = app.modeling.seal_status() {
+    if let Some(seal) = seal_status(app) {
         let s = &seal.seal;
         v["sealed"] = json!({"sealed": s.is_sealed(), "open": s.open.len(), "non_manifold": s.non_manifold.len()});
     }
@@ -196,11 +203,14 @@ fn edges_json(s: &Seal) -> Value {
     json!({"open_edges": s.open, "non_manifold_edges": s.non_manifold})
 }
 
+/// The seal of the structure of the open area, or of the whole BSP.
+fn seal_status(app: &App) -> Option<SealStatus> {
+    app.modeling.seal_status().or_else(|| Some(app.modeling.seal_of(app.bsp.whole.as_ref()?.tag)))
+}
+
 /// `bsp.mesh.sealed`'s answer.
 fn sealed(app: &App) -> Result<Value, RpcError> {
-    let seal = app
-        .modeling
-        .seal_status()
+    let seal = seal_status(app)
         .ok_or_else(|| err(code::NO_DOCUMENT, "no area of the level is open (bsp.mesh.pick or area.select)"))?;
     let s = &seal.seal;
     let instances: Vec<Value> = app
@@ -275,6 +285,11 @@ fn open(app: &App) -> Result<geometry_edit::Target, RpcError> {
         .active
         .filter(|t| matches!(t.kind, geometry_edit::TargetKind::Cluster | geometry_edit::TargetKind::InstanceDef))
         .ok_or_else(|| err(code::NO_DOCUMENT, "no area of the level is open (bsp.mesh.pick or area.select)"))
+}
+
+/// Whether a piece can be cut out: an area is open, or the whole BSP is.
+fn can_cut(app: &App) -> Result<(), RpcError> {
+    if app.bsp.whole.is_some() { Ok(()) } else { open(app).map(|_| ()) }
 }
 
 /// `ops` on the open area as one undo step.
@@ -366,7 +381,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(state(app))
         }
         m::BSP_MESH_SELECT_CONNECTED => {
-            open(app)?;
+            can_cut(app)?;
             let c = &mut app.surgery.connected;
             if p.0.get("angle").is_some_and(Value::is_null) {
                 c.angle = None;
@@ -383,7 +398,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             Ok(state(app))
         }
         m::BSP_MESH_SNIP => {
-            open(app)?;
+            can_cut(app)?;
             let matrix = moved(p)?;
             let to = match p.opt_str("to")?.unwrap_or("instance") {
                 "instance" if p.bool("copy")? => SnipKind::InstanceCopy,
@@ -422,10 +437,14 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
                     surgery(app, SurgeryAction::Place { definition, placement, matrix, copy })?;
                 }
                 None => {
-                    open(app)?;
+                    can_cut(app)?;
                     surgery(app, SurgeryAction::Snip { to: SnipKind::Structure { copy }, matrix, role: None, landmark: false })?;
                 }
             }
+            Ok(state(app))
+        }
+        m::BSP_MESH_SETTLE => {
+            surgery(app, SurgeryAction::Settle)?;
             Ok(state(app))
         }
         m::BSP_MESH_SEALED => sealed(app),

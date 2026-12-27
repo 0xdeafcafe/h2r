@@ -1,57 +1,64 @@
-# The Lighting tool: every light of a level
+# The Light tool: every light of a level
 
 Status: Partly built. Placement edits reach the game when the level loads again; a light's look is live.
-Code: `crates/apps/studio/src/app/lighting.rs` (`rows`, `placed`, `edit`, `add`, `duplicate`, `delete`, `switch`, `tick`, `rebake`), `crates/apps/studio/src/ui/lighting.rs` (`draw`), `crates/apps/studio/src/viewport/lighting.rs` (`lighting_gizmo`), `crates/apps/studio/src/play/light_tools.rs` (`lighting_pump`), `crates/apps/studio/src/api/lighting.rs` (`light.list`, `light.edit`, `light.place`). Tests: `app::lighting::tests`, `api::tests::lighting_tests`.
+Code: `crates/apps/studio/src/ui/screens/world/light.rs` (`Light`, with `light/{look,baked,all}.rs`), `crates/apps/studio/src/app/light_hand.rs` (`Next`, `Grab`, `light_pick`, `light_lay`), `crates/apps/studio/src/app/lighting.rs` (`rows`, `placed`, `edit`, `add`, `give_tag`, `duplicate`, `delete`, `switch`, `tick`), `crates/apps/studio/src/viewport/light_tool.rs` (`light_input`, `overlay`), `crates/apps/studio/src/viewport/lighting.rs` (`lighting_gizmo`), `crates/apps/studio/src/play/light_tools.rs` (`lighting_pump`), `crates/apps/studio/src/api/lighting.rs` (`light.list`, `light.edit`, `light.place`). Tests: `app::lighting::tests`, `app::light_hand::tests`, `viewport::light_tool::tests`, `ui::screens::world::tests`, `api::tests::lighting_tests`.
 Switch: none.
 
-The **Lighting** tool lists every light of the open level in one place:
-the scenario's light placements, the map's light tags, the game's glow
-emitters, and the sun and sky. The selected light's look is edited with
-visual controls in the sidebar beside the World, and the World shows the
-change. A light's look is a field of its tag, so every placement, object
-and effect that uses the tag changes with it.
+**Light** (L) in the World's strip puts lights in the level and changes how
+they shine. Its pane is of the light that is picked, or, with none, of the
+light a press puts down; under that are the baked light and a list of every
+light there is: the scenario's light placements, the map's light tags, the
+game's glow emitters, and the sun and sky. A light's look is a field of its
+tag, so every placement, object and effect that uses the tag changes with it,
+and the status bar says how many places that is.
 
 ## How it works
 
-Open a level and pick **Lighting** in the Scenario home's tool row, next to
-**Environment** ([studio-redesign.md](studio-redesign.md#two-homes)). The
-World stays beside it; nothing switches page.
-
 ```text
- Lights
- [Pick in World] [All on]
- (Placed lights 12) (Light tags 40) (Emitters 6) (Sun and sky 2)  ( ) In view
- Placed lights
-  ■ lamp_blue   2.00  live + baked
-  ■ torch       1.20  live
- Light tags
-  ■ flashlight  1.00  live
- Emitters
-  ■ temple_glow 0.80  live          Structure glow · shaders\temple region 1
- Sun and sky
-  ■ Sun         1.50  live + baked
- ┌ lamp_blue ───────────────────────────────────────┐
- │ light_fixtures[3] · ligh:objects\lights\lamp_blue │
- │ [Dynamic|Both|Baked]                              │  baked or live
- │ ■ Colour                                          │  swatch, its picker
- │ [Intensity ▓▓▓░░░]  [Radius ▓▓░░]  [Falloff ▓░]   │  drag the bars
- │ (Cone)   Gel: caustic [Take off]   [Steady]       │  dial; a cone only
- │ [Frame] [Solo] [Mute]  Rebake this area           │
- │ [Move] Duplicate  Delete                          │  a placement
- └───────────────────────────────────────────────────┘
+ [snap 0.25 15°] | (Point) (Spot) | Copy  Remove | Only this light  Without it
+ +--------------------------------------+  +- Light ----------------------+
+ |        . - ~ - .                     |  | v stair_lamp            Spot |
+ |      '     ●     '   a dot at each   |  |   Tag, Go to it              |
+ |     '    / | \    '  light, in its   |  | v Light                      |
+ |      '  /  |  \  '   colour          |  |   Colour Strength Reaches    |
+ |        ' - ~ - '     the picked      |  |   Fades from  Cone  Pattern  |
+ |                      one's reach     |  | v When it shines             |
+ |                                      |  | v Bloom and flare            |
+ | stair_lamp | Reaches 6.0 units       |  | v Used by           6 places |
+ +--------------------------------------+  | v Baked light                |
+  stair_lamp is used in 6 places. ...      | v In this level           41 |
+                                           +------------------------------+
 ```
 
 | Part | What it does |
 |---|---|
-| The list | `app::lighting::rows`, grouped by kind. Each row has a colour swatch, its intensity and whether it is baked, live or both; hovering it shows where it comes from. The kind chips and **In view** filter it (`lighting::shown`; in view is in front of the World's camera, inside its picture, within 250 world units) |
-| Pick in World | arms the Environment tool's inspector pick ([light-lens.md](light-lens.md#per-light-inspector)): the next click in the World asks `render.pick {lights: true}`, and the row of the strongest light there is selected (`ui::lighting::follow_pick`) |
-| Baked, Dynamic, Both | a placement's `lightmap_type`, else its tag's `default_lightmap_setting` |
-| Colour, Intensity, Radius, Falloff, Cone | the tag's `diffuse_colour_upper` (the lower colour keeps its share), `intensity_bounds` (the lower bound keeps its share), `radius` (a cone's `cutoff_distance`), `falloff_distance` and `field_of_view`. A drag is one undo step |
-| Gel, Steady | the tag's `bitmap` taken off; its brightness and colour animation cleared |
-| Frame | brings the World's camera round to the light |
-| Solo, Mute, All on | [Solo and mute](#solo-and-mute) |
-| Rebake this area | the light's BSP (a placement's `origin_bsp_index`, else BSP 0) as a draft bake through the bake queue ([light-lens.md](light-lens.md#bake)); a custom map only |
-| Move, Duplicate, Delete | [Placements](#placements); a light tag has **Place in level** |
+| Tag | the light a placement is; another takes its place as one step of Undo (`lighting::give_tag`). **Put one down**, on a light tag, makes it what the next press puts down |
+| Colour, Strength, Reaches, Fades from, Cone | the tag's `diffuse_colour_upper` (the lower colour keeps its share), `intensity_bounds` (the lower bound keeps its share), `radius` (a cone's `cutoff_distance`), `falloff_distance` and `field_of_view`. A drag is one undo step |
+| Pattern, Flare | the tag's `bitmap` and `lens_flare` |
+| Lights | a placement's `lightmap_type`, else its tag's `default_lightmap_setting`: moving things and the level, moving things, or the level once it is baked |
+| Flicker | whether the tag animates its brightness or colour. **Make it steady** clears both |
+| Used by | the placements of the same tag. A press picks one, a double click goes to it |
+| Baked light | what is out of date, a card for each area that has a bake, **Bake this area** (the pressed card's, else the picked light's `origin_bsp_index`, else the first), **Bake the level**, a running bake with **Stop**, how the last one ended, and the recipe's sun size, sky light and density ([light-lens.md](light-lens.md#bake)); a custom map only. They bake through the queue |
+| In this level | `app::lighting::rows`, by kind. A kind folds (`tool.hidden`); **Only those in the picture** leaves out what is not in front of the World's camera, inside its picture, within 250 world units |
+| Only this light, Without this light | [Solo and mute](#solo-and-mute) |
+
+### In the picture
+
+Each placed light and each emitter has a dot in its colour. The picked one
+shows how far it reaches: two rings round a point, the cone of a spot.
+
+| Do | What happens |
+|---|---|
+| Press a dot | it is picked, here and in the level (`App::light_pick`), so Properties, Delete and the Move tool are of it too |
+| Drag a dot | the light moves level with where it was, in steps of the grid while snap is on; the arrows of the picked one move it any way. Letting go is one step of Undo |
+| Press nothing, with Point | the next light goes one unit off what was pressed, towards the camera |
+| Press nothing, with Spot | it goes three units over what was pressed, and shines down on it |
+
+What a press puts down (`light_hand::Next`) is made in the pane: its colour,
+strength, reach, cone, what it lights, its flicker and its shadows, or one of
+the kinds of light the game has, by place ([level-lights.md](level-lights.md#new-lights)).
+It gets a light tag of its own in the level's package. **Same as** uses a light
+the level has; a level that is saved in no package takes only those.
 
 ### Where each kind comes from
 
@@ -60,7 +67,7 @@ World stays beside it; nothing switches page.
 | Placed lights | the scenario's `light_fixtures` and `light_fixture_palette`, as the open level has them (`lighting::placed`) | its look: its `ligh` tag. Its move, its bake and its own shape (light flags bit 0: cutoff, which is a sphere's radius, falloff and cone): its row in the open level |
 | Light tags | every `ligh` tag of the map; `placed` counts its placements, `live` the game's lights of it (`sim.lights` `definition`) | the tag |
 | Emitters | the paired game's `sim.lights` `glow` rows: `structure` (a BSP surface's glow, such as the Regret temple's light) and `glow` (an object's model) | nothing: the glow is its shader's, and the row says so |
-| Sun and sky | each of the scenario's `skies`, each sky's `lights` | the sky tag's `lights[i].parameters[0].color` and `power`. The direction and the time of day are the Environment tool's ([light-lens.md](light-lens.md#sun)) |
+| Sun and sky | each of the scenario's `skies`, each sky's `lights` | the sky tag's `lights[i].parameters[0].color` and `power`. The direction and the time of day are the Sky tool's ([light-lens.md](light-lens.md#sun)) |
 
 A tag edit goes through the open map's tag document, as `tag.set` does
 (`tag_api::set_field`), so the game gets it live through the fan-out
@@ -76,10 +83,11 @@ the level. The tool writes no patches:
 
 | Action | What the level gets |
 |---|---|
-| Move | the row's position. **Move** gives the selected placement a translate gizmo in the World (`viewport::lighting`); letting go moves the light |
-| Duplicate | a copy of the row with no name, half a unit along x |
-| Delete | the row removed; the last row takes its place in the list |
-| Place in level | a copy of a placement of the tag when there is one, else a new row, with a palette entry when the palette lacks the tag; at the World camera's focus |
+| Move | the row's position, and with it the point it is aimed at, so that it shines the same way. The picked placement has a translate gizmo in the World (`viewport::lighting`); letting go moves the light |
+| Another tag | the row's palette index, with a palette entry when the palette lacks the tag |
+| Copy | a copy of the row with no name, half a unit along x |
+| Remove | the row removed; the last row takes its place in the list |
+| **Same as**, `light.place {action: "add"}` | a new row, with a palette entry when the palette lacks the tag; the call copies a placement of the tag when there is one |
 
 A package that keeps light placements as patches has them read into the
 level as it opens
@@ -95,7 +103,7 @@ first:
 
 ```mermaid
 sequenceDiagram
-    participant T as Lighting tool
+    participant T as Light tool
     participant W as World camera
     participant G as Game
     T->>W: Frame the light
@@ -146,19 +154,19 @@ The rows and refusals are in
   the numbers up over a long run.
 - Solo and mute need the light in the World's picture: the pick at the
   centre finds no light that lights nothing there.
-- Picking a light by its source in the World (`world.pick`) is a separate
-  lane. Until it lands, **Pick in World** uses the inspector's light pick.
+- A light the game is asked for (`render.pick`, the Inspect tool) is picked
+  here once (`App::light_frame`).
 
 ## Not verified
 
 - That the H2 game reads a scenario light placement's own shape (light
   flags bit 0) over its tag's.
-- A placement made by **Place in level** with no placement of its tag to
+- A placement made by **Same as** or `light.place` with no placement of its tag to
   copy (`Scenario::new_entry`): only a game load shows that the game makes
   its light.
 
 ## Related
 
-- [light-lens.md](light-lens.md): the Environment tool, its per-light inspector and its bake.
+- [light-lens.md](light-lens.md): what the bake does, the sky's light and the per-light inspector.
 - [cluster-light.md](cluster-light.md): each cluster's ambient, bounce and lights under Dynamic.
 - [design-standards.md](design-standards.md): "Visual tools".

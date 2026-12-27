@@ -114,7 +114,6 @@ What each waits for:
 | World | the screen itself (`ui/screens/world`): its `Hand` tools name the native `App`'s water, palettes and level tabs, and each pane needs its document (the outliner and Properties read `TagDoc`, the Library reads files and packages) |
 | the squads tool | `App::frame_selection` (`app/editing.rs`) frames the squad in hand in the native build alone: `encounter_in_hand` and `run_encounter` are the native `App`'s. They edit the scenario, which the browser has, so they belong in both |
 | Tag | the screen itself (`ui/screens/tag`). `TagDoc` reads files and starts threads; the browser has `h2_web::doc::WebDoc`. The two need one trait, or `TagDoc` in a crate without a host (slice 2 of [web-editor.md](web-editor.md#slices)) |
-| saving a level | the copy is written from the tag document's patches; the `Session`'s changes have no way to the worker |
 
 ### In a screen
 

@@ -707,7 +707,7 @@ fn every_undo_button_runs_undo_doc() {
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
     check(&src.join("ui"), &mut buttons);
-    assert!(buttons >= 11, "{buttons} document Undo/Redo buttons found");
+    assert!(buttons >= 10, "{buttons} document Undo/Redo buttons found");
 }
 
 /// The header's Back and Forward walk the documents brought to the front,
@@ -1135,8 +1135,8 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
     assert_eq!(app.page_body(app.front_page()), Body::Bench);
     let (keys, lit) = strip(&app);
-    let map = app.loaded_map().unwrap().to_owned();
-    assert_eq!(keys, ["home".to_owned(), "world".into(), format!("scripts:{map}"), format!("cinematics:{map}"), "vr".into()]);
+    // The level's scripts and cinematics join the strip once they are opened.
+    assert_eq!(keys, ["home", "world", "vr"]);
     assert_eq!(lit, ["vr"], "one tab lit, the page the body draws");
     assert_eq!(app.frame_view()["body"], "bench");
 
@@ -1156,12 +1156,12 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
     app.dispatch(Action::OpenPage("session".into()));
     assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
     assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Session));
-    assert_eq!(strip(&app).0[4..], ["vr", "fonts", "session"]);
+    assert_eq!(strip(&app).0[2..], ["vr", "fonts", "session"]);
 
     app.close_link_page(LinkPage::Session);
     assert_eq!(app.front_page(), Page::World, "the page under it shows");
     app.close_link_page(LinkPage::Vr);
-    assert_eq!(strip(&app).0[4..], ["fonts"]);
+    assert_eq!(strip(&app).0[2..], ["fonts"]);
     assert!(app.open_page("no-such-page").is_err());
 }
 

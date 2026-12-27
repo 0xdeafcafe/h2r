@@ -1827,3 +1827,33 @@ fn one_upload_draws_every_look_and_names_the_gap() {
         assert_eq!(n > 100, drawn, "{look:?}: {n} pixels drawn");
     }
 }
+
+/// A ghost is opaque where its model stands and clear everywhere else, and
+/// two pieces with one tag number are still two.
+#[test]
+fn a_ghost_is_clear_but_for_what_stands() {
+    use super::preview::{Ghost, Piece};
+    let Some((device, queue)) = device() else { return };
+    let piece = |colour: [u8; 4]| Piece {
+        model: NativeModel { object: TagId(7), model: quad_model(0.0), base: HashMap::from([(0u16, Image::solid(colour))]) },
+        mode: TagId(7),
+        untextured: Vec::new(),
+        picked: Vec::new(),
+        skeleton: Vec::new(),
+        node_names: Vec::new(),
+    };
+    let (red, green) = (piece([230, 20, 20, 255]), piece([20, 220, 40, 255]));
+    let mut ghost = Ghost::new(&device, &queue, &[&red, &green], [64, 64]);
+    let camera = Camera { target: [0.0; 3], yaw: 0.0, pitch: 1.3, distance: 8.0, ..Camera::default() };
+    let upright = turned(1.0, [0.0; 3], [0.0; 3]);
+    for (n, brightest) in [(0, 0), (1, 1)] {
+        ghost.render(&device, &queue, &[(n, upright)], &camera);
+        let pixels = read_pixels(&device, &queue, ghost.texture());
+        let middle = pixels[32 * 64 + 32];
+        assert_eq!(middle[3], 255, "{middle:?}");
+        assert!((0..3).all(|k| k == brightest || middle[k] < middle[brightest]), "{middle:?}");
+        assert_eq!(pixels[0], [0; 4], "the corner is clear");
+    }
+    ghost.render(&device, &queue, &[], &camera);
+    assert!(read_pixels(&device, &queue, ghost.texture()).iter().all(|p| *p == [0; 4]));
+}

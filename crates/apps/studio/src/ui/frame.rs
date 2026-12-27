@@ -1009,7 +1009,8 @@ impl Studio {
                     && !repository(app)
                     && (app.session.selected_volume().is_some()
                         || app.session.selected_surface().is_some()
-                        || app.session.selected_nav().is_some()) =>
+                        || app.session.selected_nav().is_some()
+                        || app.session.selected_stood().is_some()) =>
             {
                 self.place_window(ui, app, gpu, r, actions)
             }
@@ -1050,14 +1051,8 @@ impl Studio {
                 next(r);
                 super::anim::window(ui, app, gpu, &mut self.anim);
             }
-            // The HUD and the Screen benches: the stage with Draft, Game and
-            // Diff, and the parts of what is open.
-            (Address::Tag { .. }, "primary") if t == NodeType::HUD || t == NodeType::SCREEN => {
-                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
-            }
-            (Address::Other { kind, .. }, "primary") if kind == "hud" || kind == "screen" => {
-                self.stage_lens(ui, app, gpu, &l.address, t, r, actions)
-            }
+            // A HUD of a package. The game's and the menus are `ui::screens::hud`'s.
+            (Address::Other { kind, .. }, "primary") if kind == "hud" => self.stage_lens(ui, app, gpu, &l.address, r),
             (Address::Other { kind, .. }, _) if kind == "place" => self.place_window(ui, app, gpu, r, actions),
             (Address::Other { kind, rest }, "primary")
                 if kind == "game" && crate::app::inspect::place_of(rest) != crate::app::inspect::Place::Other =>
@@ -1213,7 +1208,6 @@ impl Studio {
                 let key = self.keys.package.clone();
                 super::package::window(ui, app, &key, &mut self.package, self.dialogs, actions);
             }
-            (Some(Doc::Rules), _) => self.rules_window(ui, app, r),
             (Some(Doc::GameContent), _) => self.game_content_window(ui, app, r, actions),
             (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
                 self.game_setup_windows(ui, app, doc, three, actions);
