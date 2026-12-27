@@ -51,6 +51,8 @@ impl App {
                 self.package_document.reveal_item = false;
                 self.package_document.result = None;
                 self.open_doc(Doc::Package);
+                #[cfg(feature = "native")]
+                self.focus_document_bench(Doc::Package);
             }
             Err(e) => self.error(e.to_string()),
         }

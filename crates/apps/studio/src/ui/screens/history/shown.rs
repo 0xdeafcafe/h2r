@@ -121,7 +121,11 @@ fn verbs(entry: &Entry) -> Vec<Verb> {
         let tone = if entry.stands == Stands::Undone { Tone::Plain } else { Tone::Primary };
         out.push(Verb { id: "history-keep", words, does, icon, tone, key: Bound::Panel(KEEP_KEY), ask });
     }
-    if let Some(ask) = undo(entry) {
+    #[cfg(feature = "native")]
+    let discard_in_detail = entry.review.is_some_and(|(kind, _)| kind != crate::app::review::Kind::ChangeSet);
+    #[cfg(not(feature = "native"))]
+    let discard_in_detail = false;
+    if !discard_in_detail && let Some(ask) = undo(entry) {
         let (words, does, icon) = taken_back(entry);
         out.push(Verb { id: "history-undo", words, does, icon, tone: Tone::Plain, key: Bound::Panel(UNDO_KEY), ask });
     }
@@ -206,8 +210,7 @@ impl History {
             if self.review_detail || !compares {
                 let top = ui.cursor_screen_pos()[1];
                 let room = [wide, (foot - PAD - top).max(1.0)];
-                let has_keep = item.kind == Kind::ChangeSet && compares;
-                crate::ui::review::draw(cx, &mut self.review, &item, room, !has_keep);
+                crate::ui::review::draw(cx, &mut self.review, &item, room, item.kind != Kind::ChangeSet);
                 return;
             }
         }

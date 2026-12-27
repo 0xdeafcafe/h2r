@@ -247,7 +247,7 @@ impl Studio {
             _ if screens::playlists::has_keys(app) => Context::Playlists,
             _ if screens::fonts::has_keys(app) => Context::Fonts,
             Page::Doc(_) => Context::TagData,
-            // The Changes screen answers its own.
+            // History answers its own keys.
             Page::Link(LinkPage::History) => Context::History,
             _ => Context::Global,
         };

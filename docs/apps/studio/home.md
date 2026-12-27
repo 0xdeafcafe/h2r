@@ -96,7 +96,7 @@ something from being opened or played, then the rest. Five show, and
 | The problems below | Repairs it, or goes to it |
 | No tag tree yet (`App::no_tag_library`) | **Set up**: asks for the disc |
 | Sources that can be converted | **Show**: [Games](design/games.md), with the first of them picked |
-| Things to look over | **Review** |
+| Things to look over | **Review** opens the proposals waiting for you in History |
 | An update of ick or of the game that waits for a restart | **Restart** |
 
 The page reads the same reports and checks as the pages that can put things

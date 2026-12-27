@@ -1,7 +1,7 @@
 # Packages
 A package is a folder of your changes that go out together. Turn it off and the game is as it was. Here you see what is in it, undo a save, and share it.
 
-opens: *Saves to > Open package*; *New* in the Packages pane; *Your packages* on Home
+opens: *Saves to > Open package*; *New* in the Packages pane; *Open > A package* on Home; *Your packages* in the browser
 keys: package, history
 next: playing = try what is in it; level = make something to put in; wrong = when the game ignores it
 

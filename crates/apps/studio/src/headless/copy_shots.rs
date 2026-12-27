@@ -36,7 +36,7 @@ fn offered(app: &mut App) -> u64 {
 }
 
 #[test]
-fn a_change_set_is_looked_at_and_taken_in_the_review_drawer() {
+fn a_change_set_is_looked_at_and_taken_in_history() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     for size in SIZES {
         let Some(mut h) = super::gate::renderer(size, 1.0) else {
@@ -48,6 +48,8 @@ fn a_change_set_is_looked_at_and_taken_in_the_review_drawer() {
         h.frames(&mut app, 4).unwrap();
         let review = offered(&mut app);
         app.dispatch(Action::Review(ReviewAction::Open(review)));
+        h.frames(&mut app, 4).unwrap();
+        click(&mut h, &mut app, "##history-review-detail");
         h.screenshot(&mut app, 6, &shots().join(format!("copy-review-{w}.png"))).unwrap();
         assert!(h.scene.find("##change-set-1").is_err(), "{w}: only a clash is chosen on");
         click(&mut h, &mut app, "##change-set-0");

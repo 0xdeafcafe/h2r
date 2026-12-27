@@ -411,6 +411,9 @@ impl App {
     /// The level's Scripts or Cinematics in front joins the strip too, and
     /// stays until it is closed.
     pub fn sync_pages(&mut self) {
+        if self.follow_package_link() {
+            return;
+        }
         let front = self.front_page();
         if matches!(front, Page::Scripts | Page::Cinematics | Page::Sky)
             && let Some(key) = self.level_tab_key()

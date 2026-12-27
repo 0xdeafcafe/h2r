@@ -195,7 +195,10 @@ impl Saves {
                     self.refused = None;
                     cx.app.changes_enter(&made.id);
                 }
-                Err(why) => self.refused = Some((save, why)),
+                Err(why) => {
+                    cx.app.error(why.clone());
+                    self.refused = Some((save, why));
+                }
             }
         }
         let Some(entry) = cx.app.changes_entry() else { return };
@@ -221,6 +224,7 @@ impl Saves {
             && n.words.trim() != n.before
             && let Err(why) = cx.app.change_rename(&n.package, &n.id, &n.words)
         {
+            cx.app.error(why.clone());
             self.refused = Some((n.id, why));
         }
         let facts = format!("{} · {} · {} · {} rows", author(&c.by), dates::date_line(entry.ms), entry.levels, c.rows.len());

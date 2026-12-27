@@ -492,6 +492,9 @@ impl App {
     /// A link reached on the chain (a reference followed, a step back) brings
     /// its tag's tab to the front. Run once a frame, before the page draws.
     pub(crate) fn sync_chain(&mut self) {
+        if self.follow_package_link() {
+            return;
+        }
         let Some(link) = self.frame.chain.current() else { return };
         if let Some(doc) = own_doc(&link.address).filter(|&doc| self.tabs.front != Some(doc) && self.screens_off().is_none()) {
             self.add_tag(doc, false);

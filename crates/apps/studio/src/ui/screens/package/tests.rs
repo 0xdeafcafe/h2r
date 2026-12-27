@@ -141,6 +141,20 @@ fn another_package_and_its_history_are_a_press_away() {
 }
 
 #[test]
+fn a_package_starts_its_own_repository_from_about() {
+    page("package-repository", |h, app| {
+        let root = app.data_root().join(::workspace::PACKAGES_DIR).join("mine");
+        press(h, app, "##package-keep-in-git", Button::Left);
+        assert!(h.scene.find("win:###package-repository").is_ok());
+        press(h, app, "##versions-start", Button::Left);
+        assert_eq!(app.history.root, Some(root.canonicalize().unwrap()));
+        assert!(root.join(".git").is_dir());
+        assert_eq!(app.front_page(), Page::Doc(Doc::Package));
+        assert!(h.scene.find("##versions-stage-all").is_ok());
+    });
+}
+
+#[test]
 fn the_page_has_its_tools_its_cards_and_its_panes() {
     page("package-parts", |h, app| {
         for part in [

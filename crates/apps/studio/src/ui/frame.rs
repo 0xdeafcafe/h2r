@@ -448,14 +448,6 @@ pub(super) fn hop(app: &mut App, a: Address) {
     app.hop_to(a, "primary");
 }
 
-/// Open `a` fresh: the chain becomes that one link (a pick in a list, Cmd+K,
-/// Go to, a Problems row).
-pub(super) fn open(app: &mut App, a: Address) {
-    app.leave_home();
-    let scope = frame::scope_for(&app.frame.chain, app.loaded_map(), None);
-    app.frame.chain.open(frame::Link { address: a, lens: "primary".into(), selection: None, scope });
-}
-
 impl Studio {
     /// The page in front and all that is round it, under the bar's rows
     /// (`ui::shell`).

@@ -4,7 +4,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bitmap_edit::LayerId;
-use dear_imgui_rs::{TextureId, Ui};
+use dear_imgui_rs::{Key, TextureId, Ui};
 use map::TagId;
 
 use super::small_picture::{picture, sample};
@@ -85,7 +85,11 @@ pub(in crate::ui) fn draw(cx: &mut Cx<'_, '_>, st: &mut ReviewUi, item: &Item, r
             if verdicts_here && !item.state.closed() {
                 let [keeps, drops] = verdicts(item);
                 let off = (!ready).then_some("Its picture or its draft is not ready");
-                if Button::new("review-accept", "Accept", keeps).icon(Icon::Done).tone(Tone::Primary).off(off).show(ui) {
+                let io = ui.io();
+                let keep_key = cx.focused && ready && !io.want_text_input() && !ui.is_any_item_active()
+                    && !io.key_super() && !io.key_ctrl() && !io.key_alt() && !io.key_shift()
+                    && ui.is_key_pressed_with_repeat(Key::K, false);
+                if Button::new("review-accept", "Accept", keeps).icon(Icon::Done).tone(Tone::Primary).off(off).show(ui) || keep_key {
                     cx.actions.push(resolve(item.id, State::Accepted, None));
                 }
                 ui.same_line_with_spacing(0.0, space::ICON);

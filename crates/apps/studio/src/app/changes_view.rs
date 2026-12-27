@@ -418,6 +418,19 @@ impl App {
         }
     }
 
+    /// Follow an older package link when the saved chain or Back and
+    /// Forward brings it into view.
+    pub(in crate::app) fn follow_package_link(&mut self) -> bool {
+        let link = self.frame.chain.current().filter(|link| {
+            matches!(&link.address, Address::Other { kind, .. } if matches!(kind.as_str(), "pkg" | "patch"))
+        }).cloned();
+        if let Some(link) = link {
+            self.frame.chain.restore(None);
+            return self.open_package_link(&link.address, &link.lens);
+        }
+        false
+    }
+
     pub(in crate::app) fn open_package_link(&mut self, address: &Address, lens: &str) -> bool {
         let Address::Other { kind, rest } = address else { return false };
         if !matches!(kind.as_str(), "pkg" | "patch") {
