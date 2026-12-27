@@ -2,7 +2,7 @@
 use anyhow::{Result, bail, ensure};
 use burn::tensor::backend::Backend;
 use std::{fs, path::Path, time::Instant};
-use voice_f5::{Model, audio};
+use voice_f5::{Line, Model, audio, serve, train};
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
@@ -13,10 +13,45 @@ fn main() -> Result<()> {
         Some("cpu") => run::<burn::backend::NdArray>(&args[1..]),
         #[cfg(feature = "cuda")]
         Some("cuda") => run::<burn::backend::Cuda>(&args[1..]),
+        Some("serve") => {
+            let [dir] = &args[1..] else {
+                bail!("expected serve BUNDLE")
+            };
+            answer(Path::new(dir))
+        }
         _ => bail!(
-            "select a compiled backend (cpu, wgpu or cuda) followed by the bundle and command"
+            "select a compiled backend (cpu, wgpu or cuda) followed by the bundle and command, or serve followed by the bundle"
         ),
     }
+}
+/// Answers requests on the fastest device this was built for.
+#[allow(clippy::needless_return)]
+fn answer(dir: &Path) -> Result<()> {
+    #[cfg(feature = "cuda")]
+    return answer_on::<burn::backend::Cuda>(dir, "cuda");
+    #[cfg(all(feature = "wgpu", not(feature = "cuda")))]
+    return answer_on::<burn::backend::Wgpu>(dir, "wgpu");
+    #[cfg(all(feature = "cpu", not(any(feature = "wgpu", feature = "cuda"))))]
+    return answer_on::<burn::backend::NdArray>(dir, "cpu");
+    #[cfg(not(any(feature = "cpu", feature = "wgpu", feature = "cuda")))]
+    bail!(
+        "{} can't be used: this was built for no device",
+        dir.display()
+    )
+}
+#[cfg(any(feature = "cpu", feature = "wgpu", feature = "cuda"))]
+fn answer_on<B: Backend>(dir: &Path, on: &'static str) -> Result<()> {
+    let input = std::io::BufReader::new(std::io::stdin());
+    // Whoever asked is gone once its end closes, and so is any use for what
+    // is being made.
+    serve::run::<B>(
+        dir,
+        B::Device::default(),
+        on,
+        input,
+        std::io::stdout(),
+        || std::process::exit(0),
+    )
 }
 fn floats(path: &str) -> Result<Vec<f32>> {
     let bytes = fs::read(path)?;
@@ -56,13 +91,15 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
         };
         let mut model = Model::<burn::backend::Autodiff<B>>::load(Path::new(dir), device)?;
         eprintln!("loaded in {:.2}s", start.elapsed().as_secs_f32());
-        return model.train(
-            Path::new(manifest),
-            steps.parse()?,
-            lr.parse()?,
-            seed.parse()?,
-            Path::new(out),
-        );
+        let fit = train::Fit {
+            manifest: Path::new(manifest),
+            steps: steps.parse()?,
+            lr: lr.parse()?,
+            seed: seed.parse()?,
+            out: Path::new(out),
+            strict: true,
+        };
+        return model.train(&fit, &mut |_| {});
     }
     let mut model = Model::<B>::load(Path::new(dir), device)?;
     let (cmd, tail) = if cmd == "adapted" {
@@ -85,7 +122,7 @@ fn run<B: Backend>(args: &[String]) -> Result<()> {
             }
             Ok(())
         }
-        _ => bail!("expected say, batch, train, adapted or vocode"),
+        _ => bail!("expected say, batch, train, adapted, vocode or serve"),
     }
 }
 fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
@@ -99,11 +136,14 @@ fn say<B: Backend>(model: &Model<B>, args: &[String]) -> Result<()> {
     let start = Instant::now();
     let speech = model.synthesize(
         &audio::read(Path::new(reference))?,
-        prompt,
-        text,
-        steps,
-        seed,
-        noise.as_deref(),
+        &Line {
+            prompt,
+            text,
+            steps,
+            seed,
+            speed: 1.,
+            initial: noise.as_deref(),
+        },
     )?;
     audio::write(Path::new(out), &speech.samples)?;
     let bytes: Vec<u8> = speech.mel.iter().flat_map(|x| x.to_le_bytes()).collect();

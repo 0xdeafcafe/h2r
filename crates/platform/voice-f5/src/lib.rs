@@ -4,6 +4,7 @@ pub mod audio;
 mod dit;
 mod layers;
 mod noise;
+pub mod serve;
 pub mod train;
 mod vocos;
 
@@ -63,7 +64,7 @@ impl Vocab {
                 self.0
                     .get(&c)
                     .copied()
-                    .with_context(|| format!("unsupported vocabulary symbol {c:?}"))
+                    .with_context(|| format!("no way to say {c:?}: write it in letters"))
             })
             .collect()
     }
@@ -74,6 +75,21 @@ pub struct Model<B: Backend> {
     vocos: Vocos<B>,
     vocab: Vocab,
     device: B::Device,
+}
+
+/// A line to say after the reference.
+#[derive(Clone, Copy, Debug)]
+pub struct Line<'a> {
+    /// The words of the reference, as they are said in it.
+    pub prompt: &'a str,
+    pub text: &'a str,
+    /// Euler steps, 1 to 128.
+    pub steps: usize,
+    pub seed: u64,
+    /// How fast it is said: 1 is the pace of the reference.
+    pub speed: f32,
+    /// The noise it starts from instead of the seed's.
+    pub initial: Option<&'a [f32]>,
 }
 
 /// Output before and after Vocos. The flat mel array has 100 values per frame.
@@ -148,15 +164,19 @@ impl<B: Backend> Model<B> {
             device,
         })
     }
-    pub fn synthesize(
-        &self,
-        reference: &[f32],
-        prompt: &str,
-        text: &str,
-        steps: usize,
-        seed: u64,
-        initial: Option<&[f32]>,
-    ) -> Result<Speech> {
+    pub fn synthesize(&self, reference: &[f32], line: &Line<'_>) -> Result<Speech> {
+        let Line {
+            prompt,
+            text,
+            steps,
+            seed,
+            speed: pace,
+            initial,
+        } = *line;
+        ensure!(
+            (0.25..=4.).contains(&pace),
+            "expected a speed of 0.25 to 4, got {pace}"
+        );
         ensure!(
             (1..=128).contains(&steps) && !text.trim().is_empty() && !prompt.trim().is_empty(),
             "expected text, prompt and 1..128 steps"
@@ -166,11 +186,16 @@ impl<B: Backend> Model<B> {
             "invalid reference duration"
         );
         let prompt = reference_text(prompt);
-        let ids = self.vocab.encode(&format!("{prompt}{text}"))?;
+        let mut ids = self
+            .vocab
+            .encode(&prompt)
+            .context("the words of the line it copies")?;
+        ids.extend(self.vocab.encode(text).context("the words to say")?);
         let (input, gain) = level(reference)?;
         let raw = reference.len() / 256;
         let cond_len = raw + 1;
-        let speed = if text.len() < 10 { 0.3 } else { 1. };
+        let own = if text.len() < 10 { 0.3 } else { 1. };
+        let speed = own * pace;
         let n = (raw + (raw as f32 / prompt.len() as f32 * text.len() as f32 / speed) as usize)
             .max(cond_len + 1)
             .max(ids.len() + 1);

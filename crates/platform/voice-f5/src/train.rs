@@ -5,7 +5,7 @@ use crate::{
     layers::{Seq, Weights},
     level, noise,
 };
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use burn::tensor::{
     ElementConversion, Tensor, TensorData,
     backend::{AutodiffBackend, Backend},
@@ -22,6 +22,33 @@ type Matrix<B> = Tensor<B, 2>;
 struct Clip {
     mel: Vec<f32>,
     ids: Vec<i32>,
+}
+
+/// What a fit is made from, and where it goes.
+#[derive(Clone, Copy, Debug)]
+pub struct Fit<'a> {
+    /// A JSONL training split, with `path` and `text` per row.
+    pub manifest: &'a Path,
+    pub steps: usize,
+    pub lr: f32,
+    pub seed: u64,
+    pub out: &'a Path,
+    /// A row that can't be used ends the fit. It is left out otherwise.
+    pub strict: bool,
+}
+
+/// What a fit has come to.
+#[derive(Clone, Copy, Debug)]
+pub enum Event<'a> {
+    /// The rows are read: how many are used, and why each other isn't.
+    Read {
+        clips: usize,
+        left_out: &'a [String],
+    },
+    Step {
+        step: usize,
+        loss: f32,
+    },
 }
 
 // SplitMix64 supplies a separate seed for each draw of the Gaussian tensor.
@@ -142,6 +169,13 @@ impl<B: Backend> Model<B> {
         Ok(())
     }
 
+    /// Speak as the base does again.
+    pub fn drop_adapter(&mut self) {
+        for (_, layer) in self.dit.targets() {
+            layer.lora = None;
+        }
+    }
+
     fn save_adapter(&mut self, path: &Path, step: usize) -> Result<()> {
         let mut tensors = Vec::new();
         for (key, layer) in self.dit.targets() {
@@ -180,25 +214,42 @@ impl<B: Backend> Model<B> {
         Ok(())
     }
 
-    fn clips(&self, path: &Path) -> Result<Vec<Clip>> {
+    fn clip(&self, dir: &Path, line: &str) -> Result<Clip> {
+        let row: serde_json::Value = serde_json::from_str(line)?;
+        let file = row["path"].as_str().context("missing path")?;
+        let text = row["text"].as_str().context("missing text")?.trim();
+        ensure!(!text.is_empty(), "empty text for {file}");
+        let samples = audio::read(&dir.join(file))?;
+        ensure!(
+            (512..=24_000 * 20).contains(&samples.len()),
+            "invalid duration for {file}"
+        );
+        let mel = audio::mel(&level(&samples).with_context(|| file.to_owned())?.0);
+        let ids = self.vocab.encode(text).with_context(|| file.to_owned())?;
+        ensure!(ids.len() <= mel.len() / 100, "too few frames for {file}");
+        Ok(Clip { mel, ids })
+    }
+
+    /// The rows of the split that can be used, and why each other can't.
+    fn clips(&self, path: &Path, strict: bool) -> Result<(Vec<Clip>, Vec<String>)> {
+        let dir = path.parent().unwrap_or(Path::new("."));
         let mut clips = Vec::new();
+        let mut left_out = Vec::new();
         for line in fs::read_to_string(path)?.lines() {
-            let row: serde_json::Value = serde_json::from_str(line)?;
-            let file = row["path"].as_str().context("missing path")?;
-            let text = row["text"].as_str().context("missing text")?.trim();
-            ensure!(!text.is_empty(), "empty text for {file}");
-            let samples = audio::read(&path.parent().unwrap_or(Path::new(".")).join(file))?;
-            ensure!(
-                (512..=24_000 * 20).contains(&samples.len()),
-                "invalid duration for {file}"
+            match self.clip(dir, line) {
+                Ok(clip) => clips.push(clip),
+                Err(why) if strict => return Err(why),
+                Err(why) => left_out.push(format!("{why:#}")),
+            }
+        }
+        if let (true, Some(why)) = (clips.is_empty(), left_out.first()) {
+            bail!(
+                "none of the {} training clips can be used: {why}",
+                left_out.len()
             );
-            let mel = audio::mel(&level(&samples)?.0);
-            let ids = self.vocab.encode(text)?;
-            ensure!(ids.len() <= mel.len() / 100, "too few frames for {file}");
-            clips.push(Clip { mel, ids });
         }
         ensure!(!clips.is_empty(), "no training clips");
-        Ok(clips)
+        Ok((clips, left_out))
     }
     fn loss(&self, clip: &Clip, rng: &mut Rng) -> Tensor<B, 1> {
         let e = example(&clip.mel, rng);
@@ -218,20 +269,24 @@ impl<B: Backend> Model<B> {
 
 impl<B: AutodiffBackend> Model<B> {
     /// A fresh LoRA fit. Each epoch shuffles all supplied rows without replacement.
-    /// The caller supplies a JSONL training split, with 'path' and 'text' per row.
-    pub fn train(
-        &mut self,
-        manifest: &Path,
-        steps: usize,
-        lr: f32,
-        seed: u64,
-        out: &Path,
-    ) -> Result<()> {
+    pub fn train(&mut self, fit: &Fit<'_>, on: &mut dyn FnMut(Event<'_>)) -> Result<()> {
+        let Fit {
+            manifest,
+            steps,
+            lr,
+            seed,
+            out,
+            strict,
+        } = *fit;
         ensure!(
             steps > 0 && lr.is_finite() && lr > 0.,
             "invalid steps or learning rate"
         );
-        let clips = self.clips(manifest)?;
+        let (clips, left_out) = self.clips(manifest, strict)?;
+        on(Event::Read {
+            clips: clips.len(),
+            left_out: &left_out,
+        });
         let mut rng = Rng(seed);
         let mut optim = Vec::new();
         for (_, layer) in self.dit.targets() {
@@ -278,6 +333,7 @@ impl<B: AutodiffBackend> Model<B> {
                     *p = Matrix::<B>::from_inner(next).require_grad();
                 }
             }
+            on(Event::Step { step, loss: scalar });
             if step == 1 || step % 10 == 0 || step == steps {
                 eprintln!(
                     "step={step} loss={scalar:.6} seconds={:.2}",

@@ -3,7 +3,8 @@
 Local English F5-TTS v1 Base and Vocos on Burn. The binary reads local files,
 and the library exposes `Model::load`, `Model::synthesize`, `Model::train`
 and `Model::load_adapter`. No server, language runtime or Studio process is
-needed for training or synthesis.
+needed for training or synthesis. Studio runs the binary as a process of its
+own ([Answer requests](#answer-requests)) and doesn't link the model.
 
 ## Build
 
@@ -21,13 +22,21 @@ Use the Metal feature on macOS. This enables native MSL matrix kernels.
 The generic WGSL path can request 40 KiB of workgroup memory on a device
 with a 32 KiB limit. Use `--release` for sustained CPU work.
 
+Studio says and learns voices with a release build of it, which it looks for
+beside its own program, then on the `PATH`, then in Cargo's `bin` folder:
+
+```sh
+cargo build --release -p voice-f5 --no-default-features --features metal
+```
+
 ## Inputs
 
 Supply the three files below from the
 [F5TTS-v1-Base-MLX-fp16 bundle](https://huggingface.co/aufklarer/F5TTS-v1-Base-MLX-fp16/tree/685e88161a2841a5f102a6f8094613ba7131e350).
 The runner reads safetensors directly, expands the weights to float32 and
 uses the v1 Base architecture. It expects untransposed convolution weights
-and the bundle's exact tensor names. Check the model terms before distribution.
+and the bundle's exact tensor names. The base weights are CC-BY-NC-4.0: not
+for commercial use. Check the model terms before distribution.
 
 - `model.safetensors` contains the DiT and text layers.
 - `vocos.safetensors` contains the Vocos decoder.
@@ -95,6 +104,37 @@ the feed-forward down projection of blocks 18–21, and the final mel
 projection. The 34 float32 tensors use `.lora_A.weight` [rank, input] and
 `.lora_B.weight` [output, rank]. The base and Vocos stay frozen. Checkpoints
 contain the adapter only. Training starts fresh and does not resume Adam state.
+
+## Answer requests
+
+`voice-f5 serve BUNDLE` reads one JSON request a line on standard input and
+answers on standard output, on the fastest device it was built for (`cuda`,
+then `wgpu`, then `cpu`). Requests are answered in turn. Lines before an answer
+tell how far it is. What goes wrong with a request is its answer, and the next
+one is read.
+
+```json
+{"op": "say", "params": {"text": "New line.", "speed": 1.0, "seed": 0, "reference": {"path": "ref.wav", "text": "Reference transcript."}, "checkpoint": "voice.safetensors", "out": "out.wav"}}
+{"op": "train", "params": {"manifest": "train.jsonl", "out": "model", "steps": 300}}
+```
+
+```json
+{"progress": {"stage": "train", "done": 12, "total": 300, "text": "loss 0.6312"}}
+{"ok": {"checkpoint": "model/voice-1767225600.safetensors", "steps": 300, "clips": 212, "left_out": 1, "on": "wgpu"}}
+{"error": "ref.wav must be 24 kHz mono PCM16, got ..."}
+```
+
+| Op | Asked with | Answered with |
+|---|---|---|
+| `hello` | nothing | `model`, `on` (the device) |
+| `say` | `text`, `reference`, `out`; `speed` (0.25 to 4, default 1), `seed` (default 0), `checkpoint` | `out`, `on`. 32 steps. A take past full scale is made quieter, where `say` on the command line cuts it off |
+| `train` | `manifest`, `out` (a folder); `steps`, `rate` (default 0.0002), `seed` (default 42) | `checkpoint`, a file of its own in that folder, `steps`, `clips` and how many lines were `left_out` |
+
+`train` leaves out a line it can't use, and says how many and why the first
+was. With no `steps` it makes one update for each line, 120 at least and 600 at
+most. That number is a reckoning: nobody has listened to what others give. The
+base stays loaded between lines, and the process ends after ten minutes with
+nothing asked, or at once when standard input closes, whatever it is making.
 
 ## Re-export a loud take
 
