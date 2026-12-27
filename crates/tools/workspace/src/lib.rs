@@ -90,6 +90,7 @@ pub(crate) fn register_games() {
 mod animation;
 pub mod assets;
 pub mod base;
+pub mod brought;
 pub mod authored;
 mod bitmap;
 mod bitmap_images;

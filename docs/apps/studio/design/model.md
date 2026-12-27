@@ -6,7 +6,7 @@ Bumps, the clips, bringing clips and starting from a thing of the game are
 built. Bringing in a model and building one from a box are not: their cards
 rest and say so. Nothing here makes a model from words, since no generator
 Studio can ask makes one.
-Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
+Code: `crates/apps/studio/src/ui/screens/model/` (`Model`), `crates/apps/studio/src/app/model_view.rs` (`App::model_setup_edit`), `crates/apps/studio/src/app/model_view/own_health.rs`, `crates/apps/studio/src/app/model_view/shape.rs` (`App::sync_shape`), `crates/apps/studio/src/app/model_view/bumps.rs` (`App::model_bumps`), `crates/apps/studio/src/app/model_view/blank.rs` (`App::start_model`), `crates/apps/studio/src/app/mesh_model.rs` (`App::bring_model`), `crates/apps/studio/src/app/model_view/laid.rs` (`App::model_materials`), `crates/apps/studio/src/app/model_damage.rs`.
 Tests: `ui::screens::model`, `app::model_view`, `app::model_damage`, `api::anim::own_health_tests`, `api::anim::bumps_tests`, `api::anim::start_tests`, `api::anim::wrap_tests`.
 Switch: none.
 
@@ -266,10 +266,26 @@ model as the other, since a map file can't name a copy: a change to it changes
 both, and ick says so. It starts with the look the other does, and it is one
 step of Undo.
 
+**Bring in a model** asks for a `.glb`, `.gltf` or `.obj` and shows it where
+the three ways were (`ui/screens/model/bring.rs`). Nothing changes until
+**Bring it in**, which is one step of Undo.
+
+| Row | Is |
+|---|---|
+| Size, Shape, Materials | From front to back, side to side and up; triangles and parts; how many |
+| Up | Which axis of the file points up |
+| One unit is | How long 1 is in the file |
+| Bones of | A model whose bones and clips it gets, matched by name. Unset is its own |
+| What is changed | A line for each thing changed to make it a model, or why it can't be one |
+
+It is for a thing you made: one of the level's own can't name a model of a
+package, and the row says so. What is made of the file and its limits are in
+[structure-import.md](../structure-import.md#a-model-of-its-own).
+
 ## Calls
 
 `model.parts`, `model.read`, `model.setup.read`, `model.setup.set`,
-`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.needs`, `model.start`, `model.attachments`, `model.colors`, `model.check`,
+`model.damage.read`, `model.damage.set`, `model.damage.hit`, `model.look.own_health`, `model.look.users`, `model.bumps.read`, `model.bumps.make`, `model.wrap.read`, `model.needs`, `model.start`, `model.file.read`, `model.file.take`, `model.attachments`, `model.colors`, `model.check`,
 `model.render`, `model.physics.shapes`, `model.physics.set`,
 `model.collision_from_render`, `mesh.open`, `mesh.mode`, `mesh.select`,
 `mesh.op`, `mesh.transform`, `mesh.stats`, `mesh.save`, `tag.set`,

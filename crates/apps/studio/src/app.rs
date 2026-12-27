@@ -159,6 +159,7 @@ pub mod mesh_tool;
 pub mod model_damage;
 pub mod model_edit;
 pub mod model_view;
+pub(crate) mod mesh_model;
 pub mod modeling;
 pub mod playlist_live;
 pub mod playlist_table;
@@ -2772,6 +2773,8 @@ impl App {
         }
         self.tags.close();
         self.tags.for_rev = rev;
+        // The file that was looked at was for a tag of the map before.
+        self.model_view.mesh = None;
         let Some(source) = self.session.source().cloned() else {
             return;
         };

@@ -64,6 +64,9 @@ impl App {
         if !self.kept_in_package() {
             return Some("The copy goes in a package, and this map is saved as a file of its own".into());
         }
+        if setup.target.hlmt.is_some_and(|h| doc.brought_as(h).is_some()) {
+            return Some("Its model was brought in from a file, and one file is one model: bring the file in again for a thing of its own".into());
+        }
         let own = doc.copied(setup.target.tag).is_some() && setup.target.hlmt.is_some_and(|h| doc.copied(h).is_some());
         let usual = super::looks::usual_name(doc, &setup.target).is_some_and(|n| n == look.name);
         (own && usual).then(|| "This is the one with its own health".into())

@@ -260,9 +260,19 @@ pub fn plan(source: &Source, name: &str, skeleton: Option<&Skeleton>) -> Result<
     Ok(Plan { model, up, scale: space.scale(), size, matched, notes })
 }
 
+/// World units in metres.
+pub fn metres(units: f32) -> f32 {
+    units * crate::build::METRES_PER_UNIT
+}
+
+/// Metres in world units.
+pub fn units(metres: f32) -> f32 {
+    metres / crate::build::METRES_PER_UNIT
+}
+
 /// A length in world units, in metres or centimetres.
 pub fn length(units: f32) -> String {
-    let metres = units * crate::build::METRES_PER_UNIT;
+    let metres = metres(units);
     if metres < 1.0 { format!("{:.0} cm", metres * 100.0) } else { format!("{metres:.1} m") }
 }
 

@@ -383,6 +383,40 @@ Every change is a line of `Plan::notes`, and what can't be taken is an error
 that says why. The package's file is the source of the build: a rebuild makes
 the same tags.
 
+### In Studio
+
+**Bring in a model** on the Model page
+([design/model.md](design/model.md#states)) and `model.file.read` and
+`model.file.take` ([agent-api-models.md](agent-api/agent-api-models.md)) are
+`App::read_mesh`, `App::retake_mesh` and `App::bring_model`
+(`app/mesh_model.rs`).
+
+```
+file -> Reading { glb, take, plan }      looked at, nothing changed
+            |  bring_model               one undo step
+            v
+ workspace::brought::build               the open map with the model built in
+            |                 \
+            v                  v
+ TagDoc::lay_brought        BroughtMap   what the picture reads: the model's
+ its tags in the document                meshes and pictures are in no tag tree
+            |  Save
+            v
+ models/<name>.glb + a `new` patch with it as `source`, the edits after it
+```
+
+| Item | Rule |
+|---|---|
+| What can take one | An object a package adds (`tag.new_from`). A map file can't name a package's model, so one of the level's own is refused |
+| What is set on it | `model`, `bounding_radius`, `bounding_offset`, and no look by name |
+| Path | The object's own, or that with a number when something of a model has it |
+| Ids | By the order the models came in. One that is undone keeps its place, so the ids after it stay |
+| Opening the level again | `App::open_brought` builds the packages' models in before their edits are read |
+| Playing | The play copy is built with the file and the edits after it (`app/place_bring/play.rs`) |
+| Later edits | The model's tags are edited as any others. The picture on the Model page is of the file as it came in |
+| On the level | A placed object draws as what it was copied from until the package is built |
+| File size | 64 MB, a package's limit for one file |
+
 ## Package files
 
 | File | Holds |

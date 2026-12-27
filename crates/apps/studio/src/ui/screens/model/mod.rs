@@ -11,6 +11,7 @@
 //! with no model yet has the ways to start one there ([`blank`]).
 
 mod blank;
+mod bring;
 mod bumps;
 mod clips;
 mod damage;
@@ -721,7 +722,8 @@ impl Screen for Model {
         let Some(f) = self.last().filter(|f| f.tag == id) else {
             let mut hint = String::new();
             if blank_tag(app).is_some() {
-                hint = self.desk.refused.clone().unwrap_or_else(|| blank::HINT.to_owned());
+                let usual = if app.model_view.mesh.as_ref().is_some_and(|(on, _)| *on == id) { bring::HINT } else { blank::HINT };
+                hint = self.desk.refused.clone().unwrap_or_else(|| usual.to_owned());
                 cells.push(Cell { id: "blank", words: blank::CELL.to_owned(), does: "It has no model yet", acts: false });
             }
             cells.extend(tag::cells(app, id));

@@ -75,13 +75,13 @@ fn path_of(job: &Job<'_>) -> Result<String, String> {
 }
 
 /// The last of a tag path: what a model is called.
-fn leaf(path: &str) -> &str {
+pub(crate) fn leaf(path: &str) -> &str {
     path.rsplit('\\').next().unwrap_or(path)
 }
 
 /// The mesh file `source` planned as the model at `path`, on the bones
 /// `skeleton` finds when it is taken with a game model's.
-fn planned(source: &[u8], path: &str, skeleton: impl FnOnce(&str) -> Result<Skeleton, String>) -> Result<(Plan, Option<Skeleton>), String> {
+pub(crate) fn planned(source: &[u8], path: &str, skeleton: impl FnOnce(&str) -> Result<Skeleton, String>) -> Result<(Plan, Option<Skeleton>), String> {
     let source = file::read(source).map_err(|e| e.to_string())?;
     let skeleton = source.take.bones.as_deref().map(skeleton).transpose()?;
     let plan = file::plan(&source, leaf(path), skeleton.as_ref()).map_err(|e| e.to_string())?;
@@ -199,4 +199,4 @@ pub fn apply(cx: &mut Cx<'_>, job: &Job<'_>) -> Result<(), Failure> {
 
 #[cfg(test)]
 #[path = "model_brought_tests.rs"]
-mod tests;
+pub(crate) mod tests;

@@ -1,0 +1,127 @@
+//! A map with models brought in as mesh files built into it, for an editor
+//! to show before a package's build has them
+//! (docs/apps/studio/structure-import.md, "In Studio"). It is the `model`
+//! builder's work ([`crate::model`]) on one map with nothing else: the same
+//! tags, under ids that go by the order the models are given in.
+use content::patch::Overlay;
+use map::build::TagSet;
+use map::{FourCC, Map, TagId};
+use structure_import::model::{Plan, Skeleton};
+
+use crate::base::Base;
+use crate::build::{Shading, Unpin};
+use crate::model::{leaf, planned};
+use crate::onto::over;
+use crate::unpin::MapUnpin;
+
+/// A mesh file and the path of the model it is.
+#[derive(Clone, Copy, Debug)]
+pub struct Mesh<'a> {
+    pub path: &'a str,
+    pub glb: &'a [u8],
+}
+
+/// The map with the models in it.
+#[derive(Debug)]
+pub struct Built {
+    /// The set it was laid out from: the tags of the models are blocks in it.
+    pub set: TagSet,
+    /// Where each raw resource of the set is in the file.
+    pub raw: Vec<u32>,
+    pub overlay: Overlay,
+    /// The tags of each model: group, path and id.
+    pub models: Vec<Vec<(FourCC, String, TagId)>>,
+}
+
+/// The skeleton of the model `tag` (`hlmt:<path>`) of a map, found with
+/// `find` and laid out with `tree`.
+fn skeleton(
+    tag: &str,
+    find: impl FnOnce(FourCC, &str) -> Option<TagId>,
+    tree: impl FnOnce(TagId) -> Result<map::build::Block, String>,
+) -> Result<Skeleton, String> {
+    let (group, path) = crate::edit::parse_group_ref(tag)?;
+    let id = find(group, &path).ok_or_else(|| format!("its bones are those of {tag}, which this map does not have"))?;
+    Skeleton::of(leaf(&path), &tree(id)?).map_err(|e| e.to_string())
+}
+
+/// What `mesh` is as a model of the map `base`: its size, and what is
+/// changed to make it one.
+pub fn plan(base: Base<'_>, mesh: Mesh<'_>) -> Result<Plan, String> {
+    let (plan, _) = planned(mesh.glb, mesh.path, |tag| {
+        let mut map = Map::from_reader(base.reader()).map_err(|e| format!("not a map: {e}"))?;
+        let unpin = MapUnpin::new(&mut map)?;
+        let find = |group: FourCC, path: &str| map.tags().iter().find(|t| t.group == group && t.name.as_deref() == Some(path)).map(|t| t.id);
+        skeleton(tag, find, |id| unpin.tree(id))
+    })?;
+    Ok(plan)
+}
+
+/// `base` with `meshes` built into it, in order.
+pub fn build(base: Base<'_>, meshes: &[Mesh<'_>]) -> Result<Built, String> {
+    let mut map = Map::from_reader(base.reader()).map_err(|e| format!("not a map: {e}"))?;
+    let shading = Shading::read(&mut map).map_err(|e| format!("what the map lends a model: {e:#}"))?;
+    let unpin = MapUnpin::new(&mut map);
+    let mut set = TagSet::from_map_streamed(&mut map).map_err(|e| format!("decomposing the map: {e}"))?;
+    // It is looked at and never loaded by the game: the package's build is
+    // what the limits are for.
+    set.check_tag_memory = false;
+    set.file_size_limit = Some(u64::from(map::writer::NATIVE_CAMPAIGN_FILE_LIMIT));
+    if let Some(p) = set.pinned.as_mut() {
+        p.clear_index_tail();
+    }
+    content_kit::kit::make_index_room(&mut set);
+    let mut models = Vec::new();
+    for mesh in meshes {
+        let (plan, skeleton) = planned(mesh.glb, mesh.path, |tag| {
+            skeleton(tag, |group, path| set.find(group, path), |id| match set.tag(id).map(|t| &t.payload) {
+                Some(map::build::TagPayload::Built(root)) => Ok(root.clone()),
+                _ => unpin.as_ref().map_err(Clone::clone)?.tree(id),
+            })
+        })?;
+        let animation = skeleton.and_then(|s| s.animation);
+        let (added, _) = content_kit::brought::install(&mut set, &shading, mesh.path, &plan.model, animation).map_err(|e| format!("{}: {e:#}", mesh.path))?;
+        models.push(added.tags);
+    }
+    let (built, layout) = set.build_streamed(&mut base.reader()).map_err(|e| format!("building the map: {e}"))?;
+    Ok(Built { overlay: over(base.len(), built), raw: layout.raw.clone(), set, models })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Cursor;
+
+    use content_kit::fixture::fixture;
+
+    use super::*;
+    use crate::model::tests::{kept, plain};
+
+    #[test]
+    fn the_map_has_the_models_and_keeps_its_own_where_it_was() {
+        let bytes = fixture(0);
+        let glb = kept(&plain());
+        let one = build(Base::Bytes(&bytes), &[Mesh { path: r"mine\crate", glb: &glb }]).unwrap();
+        let both = build(Base::Bytes(&bytes), &[Mesh { path: r"mine\crate", glb: &glb }, Mesh { path: r"mine\box", glb: &glb }]).unwrap();
+        // An id goes by the order: the first model has the same with one after it.
+        assert_eq!(one.models[0], both.models[0]);
+        let out = both.overlay.materialise(bytes.clone());
+        let (was, now) = (Map::from_reader(Cursor::new(&bytes)).unwrap(), Map::from_reader(Cursor::new(&out)).unwrap());
+        for (_, name, id) in both.models.iter().flatten() {
+            assert_eq!(now.tags().iter().find(|t| t.id == *id).and_then(|t| t.name.as_ref()), Some(name));
+        }
+        for t in was.tags() {
+            let same = now.tags().iter().find(|n| n.id == t.id).unwrap();
+            assert_eq!((same.group, &same.name, same.location.map(|l| l.address)), (t.group, &t.name, t.location.map(|l| l.address)));
+        }
+    }
+
+    #[test]
+    fn a_plan_is_made_on_the_bones_of_a_model_of_the_map() {
+        let bytes = fixture(0);
+        let glb = kept(&plain());
+        let plan_of = |glb: &[u8]| plan(Base::Bytes(&bytes), Mesh { path: r"mine\crate", glb });
+        assert_eq!(plan_of(&glb).unwrap().size, [1.0; 3]);
+        let take = structure_import::model::Take { bones: Some(r"hlmt:mine\nobody".into()), ..plain() };
+        assert!(plan_of(&kept(&take)).unwrap_err().contains("does not have"));
+    }
+}

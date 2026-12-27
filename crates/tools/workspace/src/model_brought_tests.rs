@@ -31,11 +31,11 @@ f 3 4 8 7
 f 4 1 5 8
 ";
 
-fn kept(take: &Take) -> Vec<u8> {
+pub(crate) fn kept(take: &Take) -> Vec<u8> {
     keep_bytes(CRATE, "obj", None, take).unwrap()
 }
 
-fn plain() -> Take {
+pub(crate) fn plain() -> Take {
     Take { up: Some(Up::Z), scale: Some(1.0), ..Take::default() }
 }
 
