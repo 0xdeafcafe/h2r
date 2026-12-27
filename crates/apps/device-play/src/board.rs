@@ -101,6 +101,10 @@ pub struct Device {
     pub kind: Kind,
     /// `iPhone 18 Pro`, `Quest 3`; empty when it doesn't say.
     pub model: String,
+    /// The model's exact code, as its maker has it: `AppleTV14,1`,
+    /// `Quest 3S`, `Xbox Series X`. A picture of it is found by this; empty
+    /// when the device doesn't say.
+    pub code: String,
     /// `iOS 27.1`.
     pub os: String,
     pub reach: Reach,

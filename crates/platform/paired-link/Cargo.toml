@@ -1,0 +1,17 @@
+[package]
+name = "paired-link"
+description = "A connection between two machines of one person that were paired: TLS 1.3 with a pinned raw key on one end, a keyed answer to a fresh challenge from the other (docs/platform/paired-link/paired-link.md)"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[package.metadata.h2]
+doc = ["platform/paired-link/paired-link.md"]
+
+[dependencies]
+anyhow.workspace = true
+ring = "0.17"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
+
+[lints]
+workspace = true
