@@ -147,6 +147,7 @@ its weapons and player. **See its files** lists what is in its containers in a
 | Where | Changes |
 |---|---|
 | A narrow list | The number of levels and the size go under the name, and the heads of the columns go |
+| A window under 900 points wide | There is no column at the right. The lower half is one part, with Levels, Details, Left out and Log as its tabs. Moving or closing a pane there leaves the wide window as it was |
 | Browser | The disc or folder that is open, its levels as on Home, and a row that says Halo and Halo 3 need ick on the computer. One disc is open at a time, so there is no list to keep. A pane at the right says that the disc stays on the computer, and what is only in the app |
 
 ## How it works

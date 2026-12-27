@@ -41,6 +41,9 @@ const DETAILS: &str = "details";
 const LEFT_OUT: &str = "left-out";
 /// Two rows of cards, under their tools.
 const LEVELS_H: f32 = 238.0;
+/// Under this wide the window has no room for a column at the right: what
+/// is there stands under the list, beside its levels.
+const NARROW: f32 = 900.0;
 const TAKE_OFF: &str = "Take it off the list###games-take-off-ask";
 
 /// The page is in front, so its keys are the keyboard's.
@@ -140,6 +143,8 @@ pub(in crate::ui) struct Games {
     shut: BTreeSet<&'static str>,
     reasons: BTreeSet<String>,
     asked: Option<Asked>,
+    /// Half the window's height, while it is [`NARROW`].
+    half: Option<f32>,
 }
 
 impl Games {
@@ -151,6 +156,8 @@ impl Games {
             return;
         }
         self.frame = Some(now);
+        let [wide, tall] = cx.ui.io().display_size();
+        self.half = (wide < NARROW).then(|| (tall * 0.5).floor());
         cx.app.poll_content();
         self.read(cx.app);
         if cx.app.games_adding().is_some() || cx.app.content_scanning() {
@@ -411,17 +418,23 @@ impl Screen for Games {
         self.question(cx);
     }
 
+    /// A narrow window's panes are kept apart, so that moving one there
+    /// leaves the wide window's where they were.
+    fn kept_as(&self, _app: &App) -> &'static str {
+        if self.half.is_some() { "games-narrow" } else { self.id() }
+    }
+
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let evolved = app.campaign_evolved_scan().is_some();
-        let mut panes = vec![
-            Pane::new(LEVELS, "Levels", Icon::Level, Place::Foot).size(LEVELS_H),
-            Pane::new(LOG, "Log", Icon::Console, Place::Foot).size(LEVELS_H),
-            Pane::new(DETAILS, "Details", Icon::Info, Place::Right).size(size::RIGHT.0),
-            Pane::new(LEFT_OUT, "Left out", Icon::Remove, Place::Right).size(size::RIGHT.0),
-        ];
-        if evolved {
-            panes.insert(1, Pane::new(FILES, "Files", Icon::Bytes, Place::Foot).size(LEVELS_H));
+        let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(self.half.unwrap_or(LEVELS_H));
+        let side = |id, words, icon| match self.half {
+            Some(_) => foot(id, words, icon),
+            None => Pane::new(id, words, icon, Place::Right).size(size::RIGHT.0),
+        };
+        let mut panes = vec![foot(LEVELS, "Levels", Icon::Level)];
+        if app.campaign_evolved_scan().is_some() {
+            panes.push(foot(FILES, "Files", Icon::Bytes));
         }
+        panes.extend([side(DETAILS, "Details", Icon::Info), side(LEFT_OUT, "Left out", Icon::Remove), foot(LOG, "Log", Icon::Console)]);
         panes
     }
 

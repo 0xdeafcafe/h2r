@@ -225,7 +225,7 @@ fn a_folder_dropped_on_the_page_is_one_more_game() {
 }
 
 #[test]
-fn in_a_narrow_window_the_rows_take_two_lines_and_still_say_everything() {
+fn in_a_narrow_window_the_details_are_under_the_list() {
     let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let mut h = Headless::new([700.0, 780.0], 1.0).unwrap();
     let t = Temp::new("games-narrow");
@@ -236,5 +236,14 @@ fn in_a_narrow_window_the_rows_take_two_lines_and_still_say_everything() {
     app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources, unknown: vec![] }, vec![]));
     app.open_page("games").unwrap();
     frames(&mut h, &mut app, 4);
-    assert!(has(&h, &format!("###games-row-{id}")) && has(&h, &format!("###games-row-{id}-act")));
+    assert!(has(&h, &format!("###games-row-{id}")) && has(&h, &format!("###games-row-{id}-act")), "two lines still say everything");
+    let at = |h: &Headless, part: &str| h.scene.find(part).unwrap().0;
+    let list = at(&h, LIST);
+    let foot = at(&h, "win:pane-games-narrow-levels");
+    assert!(foot[1] >= list[3], "under the list, not beside it: {foot:?} {list:?}");
+    assert!(list[2] - list[0] > 650.0, "which has the whole width: {list:?}");
+    for (n, pane) in ["levels", "details", "left-out", "log"].iter().enumerate().rev() {
+        press(&mut h, &mut app, &format!("###games-narrow-foot-{n}"), Button::Left);
+        assert_eq!(at(&h, &format!("win:pane-games-narrow-{pane}")), foot, "they are tabs of one part: {pane}");
+    }
 }
