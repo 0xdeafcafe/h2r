@@ -424,12 +424,12 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("export-hud", M::File, "Export", i::SAVE, "Export map with HUD edits...", "Write a .map file with the HUD's edits in it", R::Window(W::ExportHud)),
     def("export-structure", M::File, "Export", i::SAVE, "Export structure as GLB...", "Write the level's structure as a GLB mesh", R::Window(W::ExportStructure)),
     def("export-png", M::File, "Export", i::SAVE, "Export PNG...", "Write the selected bitmap layer as a PNG", R::Window(W::ExportPng)),
-    // The New picture dialog's Codex rows: agent methods.
+    // Codex's rows: agent methods.
     def("codex-status", M::File, "New picture", i::SPARKLES, "Codex status", "Whether Codex is signed in and ready", R::Methods(&["codex.status"])),
     def("codex-sign-in", M::File, "New picture", i::SPARKLES, "Codex: Sign in", "Sign Codex in for picture generation", R::Methods(&["codex.sign_in"])),
     def("codex-sign-out", M::File, "New picture", i::SPARKLES, "Codex: Sign out", "Sign Codex out on this Mac", R::Methods(&["codex.sign_out"])),
     def("codex-test", M::File, "New picture", i::SPARKLES, "Codex: Test", "Make one small picture to test Codex", R::Methods(&["codex.test"])),
-    def("codex", M::File, "New picture", i::SPARKLES, "Codex", "The New picture dialog's Codex settings", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
+    def("codex", M::File, "New picture", i::SPARKLES, "Codex", "Codex's settings, for the pictures it makes", R::Methods(&["codex.status", "codex.model", "codex.sign_in", "codex.sign_out", "codex.test", "asset.new.open"])),
     // Edit: follows the keyboard's focus.
     def("undo", M::Edit, "", i::UNDO, "Undo", "Undo the last edit of the focused document", R::Command(MenuCommand::Undo)).key(K::Undo),
     def("redo", M::Edit, "", i::REDO, "Redo", "Redo the edit undone last", R::Command(MenuCommand::Redo)).key(K::Redo),

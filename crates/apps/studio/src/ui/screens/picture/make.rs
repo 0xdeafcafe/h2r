@@ -6,12 +6,12 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bitmap_edit::LayerId;
 use dear_imgui_rs::Ui;
-use map::TagId;
 
-use super::bring;
+use super::{Front, bring};
 use crate::app::App;
 use crate::app::image_gen::{GenInput, RefInput};
 use crate::app::map_pack::Picture;
@@ -22,12 +22,13 @@ use crate::theme;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::area;
+use crate::ui::kit::field::{Combo, area};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tile::Small;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{scroll, text};
+use crate::ui::screens::parts::named;
 use crate::ui::shell::Cx;
 
 const KEY: &str = "picture-make";
@@ -43,7 +44,7 @@ pub(super) const HINT: &str = "Say what the picture is, or bring in one of your 
 /// Pictures that were asked for together.
 #[derive(Clone, Debug, PartialEq)]
 struct Batch {
-    of: (TagId, LayerId),
+    of: (Front, LayerId),
     jobs: Vec<u64>,
 }
 
@@ -55,7 +56,16 @@ pub(super) struct Make {
     /// What came, by its job.
     came: HashMap<u64, Result<(Arc<Picture>, Clip), String>>,
     why: Option<String>,
+    /// What makes them, when it is not the one that is set.
+    by: Option<&'static str>,
+    /// The art brief they hold to, by its sha256.
+    brief: Option<String>,
+    /// The briefs there are, and when they were read.
+    briefs: Option<(Instant, Vec<(String, String)>)>,
 }
+
+/// How often the briefs are read again.
+const BRIEFS_EVERY: Duration = Duration::from_secs(5);
 
 /// What was pressed under one of the four.
 enum Press {
@@ -84,7 +94,12 @@ fn as_png(app: &App, n: usize, file: &Path) -> Result<PathBuf, String> {
 impl Make {
     /// The view, over all of `room`. The one that was chosen, with a name
     /// for its layer.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], of: (TagId, LayerId), off: Option<&str>) -> Option<(String, Clip)> {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], of: (Front, LayerId), off: Option<&str>) -> Option<(String, Clip)> {
+        if let Some(from) = cx.app.pixels.make_from.take() {
+            (self.words, self.brief) = (from.words, from.brief);
+            self.from.clear();
+            self.why = None;
+        }
         cx.app.imagegen.poll();
         if cx.app.imagegen.busy() {
             crate::perf::keep_drawing(KEY);
@@ -114,7 +129,7 @@ impl Make {
     }
 
     /// What it is made from.
-    fn ask(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, of: (TagId, LayerId), off: Option<&str>) {
+    fn ask(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, of: (Front, LayerId), off: Option<&str>) {
         let ui = cx.ui;
         let next = |gap: f32| {
             let [_, y] = ui.cursor_screen_pos();
@@ -150,21 +165,90 @@ impl Make {
         {
             self.add(path);
         }
-        bar::next(ui);
-        let [x, _] = ui.cursor_screen_pos();
-        let by = match cx.app.imagegen.source_name() {
-            "codex" => "Codex makes them: the words and your pictures go to it",
-            "claude" => "Claude draws them from the words, which go to it",
-            "openai" => "OpenAI makes them: the words and your pictures go to it",
-            _ => "Made on this Mac",
-        };
-        text_row(ui, left + w - x, t::DIM, by);
+        next(space::WORD);
+        self.how(cx, left, w);
         next(space::ICON);
         if let Some(why) = &self.why {
             feedback::explain(ui, Level::Error, why, w);
             next(space::ICON);
         }
         next(space::WORD);
+    }
+
+    /// Who makes them, and the look they hold to.
+    fn how(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32) {
+        let ui = cx.ui;
+        let [_, y] = ui.cursor_screen_pos();
+        let set = cx.app.imagegen.source_name();
+        let mut makers = vec![("codex", "Codex"), ("claude", "Claude, as shapes")];
+        if !makers.iter().any(|(id, _)| *id == set) {
+            makers.push((set, set));
+        }
+        let now = self.by.unwrap_or(set);
+        let at = makers.iter().position(|(id, _)| *id == now).unwrap_or(0);
+        let half = ((w - space::WORD) * 0.5).floor();
+        named(ui, "Made by", half, |w| {
+            let names: Vec<&str> = makers.iter().map(|(_, name)| *name).collect();
+            let tip = Tip::new("Made by", "What makes these pictures. Others go on being made as they were");
+            if let Some(n) = Combo::new("make-by", tip, names[at], w).choose(ui, &names, at) {
+                self.by = Some(makers[n].0).filter(|id| *id != set);
+            }
+        });
+        ui.set_cursor_screen_pos([left + half + space::WORD, y]);
+        named(ui, "Art brief", half, |w| self.brief_field(ui, cx.app, w));
+        ui.set_cursor_screen_pos([left, y + size::FIELD + space::ICON]);
+        let goes = match now {
+            "codex" => "The words, the brief and your pictures go to Codex",
+            "claude" => "The words and the brief go to Claude, which draws them as shapes. It takes no pictures",
+            "openai" => "The words, the brief and your pictures go to OpenAI",
+            _ => "Made on this Mac",
+        };
+        text_row(ui, w, t::DIM, goes);
+        if now == "codex" && cx.studio.dialogs {
+            self.sign_in(cx, left, w);
+        }
+    }
+
+    fn brief_field(&mut self, ui: &Ui, app: &App, w: f32) {
+        if self.briefs.as_ref().is_none_or(|(at, _)| at.elapsed() > BRIEFS_EVERY) {
+            self.briefs = Some((Instant::now(), app.new_asset_briefs()));
+        }
+        let briefs = self.briefs.as_ref().map_or(&[][..], |(_, b)| b.as_slice());
+        let names: Vec<&str> = std::iter::once("None").chain(briefs.iter().map(|(_, name)| name.as_str())).collect();
+        let at = self.brief.as_ref().and_then(|sha| briefs.iter().position(|(s, _)| s == sha)).map_or(0, |n| n + 1);
+        let tip = Tip::new("Art brief", "The look they hold to: cards of the art bible, put before your words");
+        if let Some(n) = Combo::new("make-brief", tip, names[at], w).choose(ui, &names, at) {
+            self.brief = n.checked_sub(1).map(|n| briefs[n].0.clone());
+        }
+    }
+
+    /// Codex is not ready, and what to do about that.
+    fn sign_in(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32) {
+        let ui = cx.ui;
+        cx.app.codex_settings();
+        cx.app.codex.refresh_if_stale();
+        let Some((st, _)) = cx.app.codex.status_cached().filter(|(st, _)| !st.ready()) else { return };
+        let [_, y] = ui.cursor_screen_pos();
+        let going = cx.app.codex.signing_in();
+        let (words, does) = if going { ("Cancel", "Gives the sign-in up") } else { ("Sign in", "Opens your browser for ChatGPT's sign-in") };
+        let button = Button::new("make-sign-in", words, does);
+        let room = if st.installed { button.natural(ui) + space::WORD } else { 0.0 };
+        let why = match going {
+            true => "Finish signing in, in your browser".to_owned(),
+            false => st.fix().unwrap_or_else(|| "Codex is signed out".to_owned()),
+        };
+        feedback::message(ui, if going { Level::Info } else { Level::Warning }, &why, w - room);
+        if st.installed {
+            ui.set_cursor_screen_pos([left + w - room + space::WORD, y]);
+            if button.show(ui) {
+                if going {
+                    cx.app.codex.cancel_sign_in();
+                } else if let Err(e) = cx.app.codex.sign_in() {
+                    self.why = Some(e.message);
+                }
+            }
+        }
+        ui.set_cursor_screen_pos([left, y + size::BUTTON + space::ICON]);
     }
 
     fn why_not(&self, app: &App, off: Option<&str>) -> Option<String> {
@@ -174,16 +258,26 @@ impl Make {
         if app.imagegen.busy() {
             return Some("Pictures are being made. Stop them or wait".to_owned());
         }
+        if self.by.unwrap_or(app.imagegen.source_name()) == "claude" && !self.from.is_empty() {
+            return Some("Claude draws from words alone. Take the pictures off, or have another make them".to_owned());
+        }
         self.words.trim().is_empty().then(|| "Say what the picture is first".to_owned())
     }
 
-    fn start(&mut self, app: &mut App, of: (TagId, LayerId)) -> Result<(), String> {
+    fn start(&mut self, app: &mut App, of: (Front, LayerId)) -> Result<(), String> {
         let d = app.pixels.doc.as_ref().ok_or("No picture is open")?;
         let size = Some((d.width(), d.height()));
         let files = self.from.iter().enumerate().map(|(n, f)| as_png(app, n, f));
         let references = files.collect::<Result<Vec<_>, _>>()?.into_iter().map(RefInput::File).collect();
-        let input = GenInput { prompt: self.words.trim().to_owned(), references, slot: None, size, alpha: Alpha::Auto, out: None, from: None };
-        let jobs = app.image_generate_set(input, 4, None)?;
+        let by = self.by.map_or(Ok(None), |id| app.image_source(id))?;
+        let brief = self.brief.as_deref().map(|sha| app.new_asset_brief(sha)).transpose()?;
+        let words = self.words.trim();
+        let prompt = match &brief {
+            Some((text, _)) if !text.is_empty() => format!("{text}\n\nThe picture: {words}"),
+            _ => words.to_owned(),
+        };
+        let input = GenInput { prompt, references, slot: None, size, alpha: Alpha::Auto, out: None, from: None };
+        let jobs = app.image_generate_set_by(input, 4, brief.map(|(_, stamp)| stamp), by)?;
         self.came.clear();
         self.batch = Some(Batch { of, jobs });
         Ok(())
@@ -203,7 +297,7 @@ impl Make {
     }
 
     /// The four that were asked for last for this picture, two by two.
-    fn four(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, tall: f32, of: (TagId, LayerId), off: Option<&str>) -> Option<(String, Clip)> {
+    fn four(&mut self, cx: &mut Cx<'_, '_>, left: f32, w: f32, tall: f32, of: (Front, LayerId), off: Option<&str>) -> Option<(String, Clip)> {
         let batch = self.batch.clone().filter(|b| b.of == of)?;
         let ui = cx.ui;
         let top = ui.cursor_screen_pos()[1];

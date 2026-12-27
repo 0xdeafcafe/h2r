@@ -194,7 +194,8 @@ pub(super) fn follow_words(app: &mut App, hand: &mut Hand, said: &mut Said, run:
 pub(super) fn sees(ui: &Ui, app: &App, see: &mut See, copy: &mut u32) {
     let alpha = app.pixels.alpha();
     let (w, h) = app.pixels.doc.as_ref().map_or((1, 1), |d| (d.width(), d.height()));
-    let all = copies(w, h);
+    // A picture that no level has is kept whole, with no smaller ones.
+    let all = if app.pixels.live.is_some() { copies(w, h) } else { 1 };
     let shown = if *copy > 0 { format!("Copy {} of {all}", *copy + 1) } else { see.words(alpha).to_owned() };
     let tip = Tip::new("See", "What of the picture is shown");
     Combo::new("picture-see", tip, &shown, SEE_W).bar().list(ui, || {

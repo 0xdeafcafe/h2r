@@ -127,8 +127,7 @@ mod ui_screens;
 mod hud;
 mod image_gen;
 mod asset_maker;
-mod codex_menu;
-mod new_asset;
+mod destination;
 mod textures;
 mod game_setup;
 mod game_content;
@@ -300,7 +299,6 @@ pub struct Studio {
     level_picker: chain_row::LevelPicker,
     image_editor: image_gen::Editor,
     /// The New asset window's picture on the GPU (`ui::new_asset`).
-    new_asset_ui: new_asset::Pictures,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
     music: music::MusicUi,
@@ -487,7 +485,6 @@ impl Studio {
             rebuild: Default::default(),
             level_picker: Default::default(),
             image_editor: Default::default(),
-            new_asset_ui: Default::default(),
             sound: sound::SoundUi::new(),
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),

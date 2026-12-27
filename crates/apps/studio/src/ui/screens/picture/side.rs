@@ -141,28 +141,30 @@ fn side(ui: &Ui, id: &str, name: &str, now: u32, w: f32, bad: bool, off: Option<
     combo.choose(ui, &names, at).map(|n| SIDES[n])
 }
 
-fn size_row(ui: &Ui, is: &Is, off: Option<&str>) -> Option<Action> {
+/// How large a picture is, of `was`. The size that was asked for.
+fn size_row(ui: &Ui, now: [u32; 2], was: [u32; 2], square: bool, wrong: Option<String>, off: Option<&str>) -> Option<[u32; 2]> {
     let mut to = None;
-    let wrong = wrong(is.size);
-    let was = format!("{} \u{d7} {}", is.was[0], is.was[1]);
-    let value = format!("{} \u{d7} {}", is.size[0], is.size[1]);
+    let same = now == was;
+    let is_was = was;
+    let was = format!("{} \u{d7} {}", was[0], was[1]);
+    let value = format!("{} \u{d7} {}", now[0], now[1]);
     let tip = Tip::new("Size", "How large the picture is, in pixels, across and down");
-    let row = Property { id: "picture-side", tip, change: change(is.size == is.was), was: &was, value: &value, off, ..Property::default() };
+    let row = Property { id: "picture-side", tip, change: change(same), was: &was, value: &value, off, ..Property::default() };
     let hit = row.show(ui, |w, _| {
         let each = ((w - space::FIELD) * 0.5).floor();
         for (n, name) in ["Across", "Down"].into_iter().enumerate() {
             if n > 0 {
                 ui.same_line_with_spacing(0.0, space::FIELD);
             }
-            if let Some(side) = side(ui, ["picture-across", "picture-down"][n], name, is.size[n], each, wrong.is_some(), off) {
-                let mut size = is.size;
+            if let Some(side) = side(ui, ["picture-across", "picture-down"][n], name, now[n], each, wrong.is_some(), off) {
+                let mut size = now;
                 size[n] = side;
-                to = Some(if is.square { [side; 2] } else { size });
+                to = Some(if square { [side; 2] } else { size });
             }
         }
     });
     if hit.reset {
-        to = Some(is.was);
+        to = Some(is_was);
     }
     if let Some(why) = wrong {
         let [x, y] = ui.cursor_screen_pos();
@@ -173,11 +175,11 @@ fn size_row(ui: &Ui, is: &Is, off: Option<&str>) -> Option<Action> {
         feedback::message(ui, Level::Error, &why, (room - wide - space::WORD).max(1.0));
         ui.set_cursor_screen_pos([x + space::EDGE + room - wide, y]);
         if fit.show(ui) {
-            to = Some(is.size.map(nearest));
+            to = Some(now.map(nearest));
         }
         end_at(ui, [x, y + size::PROPERTY]);
     }
-    to.map(|size| is.ask(Some(size), None))
+    to
 }
 
 fn kept_row(ui: &Ui, app: &mut App, is: &Is, off: Option<&str>) -> Option<Action> {
@@ -224,16 +226,18 @@ fn fourth_row(ui: &Ui, app: &mut App, off: Option<&str>) {
 }
 
 /// The band and what is under it. Answers a file that was brought in.
-pub(super) fn draw(cx: &mut Cx<'_, '_>, tag: TagId, copy: u32, open: &mut bool, off: Option<&str>) -> Option<std::path::PathBuf> {
+pub(super) fn draw(cx: &mut Cx<'_, '_>, tag: Option<TagId>, copy: u32, open: &mut bool, off: Option<&str>) -> Option<std::path::PathBuf> {
     let ui = cx.ui;
     if !opens(ui, "picture-about", "Picture", "", open) {
         return None;
     }
-    let why = locked(cx.app, tag);
+    let why = tag.and_then(|tag| locked(cx.app, tag));
     let fixed = why.as_deref();
-    match Is::of(cx.app, tag) {
+    match tag.and_then(|tag| Is::of(cx.app, tag)) {
+        None if tag.is_none() => own(ui, cx.app, off),
         Some(is) => {
-            cx.actions.extend(size_row(ui, &is, fixed));
+            let size = size_row(ui, is.size, is.was, is.square, wrong(is.size), fixed);
+            cx.actions.extend(size.map(|size| is.ask(Some(size), None)));
             cx.actions.extend(kept_row(ui, cx.app, &is, fixed));
             takes(ui, cx.app, &is);
         }
@@ -256,14 +260,41 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, tag: TagId, copy: u32, open: &mut bool, 
     from
 }
 
+fn shown(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
+    Property { id, tip, value: words, fixed: true, ..Property::default() }.show(ui, |w, _| {
+        Shown::new(&format!("{id}-is"), tip, words, w).show(ui);
+    });
+}
+
+/// How a picture that a package adds is kept: whole, with no smaller
+/// copies (`workspace::bitmap`).
+pub(super) fn own_facts(ui: &Ui, [w, h]: [u32; 2]) {
+    let (words, does) = kept(PixelFormat::Argb8888, Alpha::Clear);
+    shown(ui, "picture-kept", Tip::new("Kept as", does), &words);
+    shown(ui, "picture-copies", Tip::new("Smaller copies", "A picture that a package adds has none: from far away the game draws all of it"), "None");
+    shown(ui, "picture-takes", Tip::new("Takes", "What it takes of the memory of a level that has it"), &bytes(u64::from(w) * u64::from(h) * 4));
+}
+
+/// The rows of a picture that a package adds.
+fn own(ui: &Ui, app: &mut App, off: Option<&str>) {
+    let Some(size) = app.pixels.doc.as_ref().map(|d| [d.width(), d.height()]) else { return };
+    if let Some([w, h]) = size_row(ui, size, size, false, None, off)
+        && let Err(why) = app.picture_edit(None, |d| d.resize(w, h))
+    {
+        app.info(why);
+    }
+    own_facts(ui, size);
+}
+
+/// The size a new picture is to have.
+pub(super) fn new_size(ui: &Ui, size: [u32; 2], was: [u32; 2]) -> Option<[u32; 2]> {
+    size_row(ui, size, was, false, None, None)
+}
+
 /// Its smaller copies, and what all of it takes.
 fn takes(ui: &Ui, app: &mut App, is: &Is) {
     let cost = app.bitmap_save_cost(is.tag, is.image, None);
-    let shown = |id: &str, tip: Tip<'_>, words: &str| {
-        Property { id, tip, value: words, fixed: true, ..Property::default() }.show(ui, |w, _| {
-            Shown::new(&format!("{id}-is"), tip, words, w).show(ui);
-        });
-    };
+    let shown = |id: &str, tip: Tip<'_>, words: &str| shown(ui, id, tip, words);
     match cost {
         Ok(cost) => {
             let count = if cost.mips > 0 { cost.mips.to_string() } else { "None".to_owned() };

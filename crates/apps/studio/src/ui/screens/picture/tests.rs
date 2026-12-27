@@ -10,6 +10,7 @@ use super::hand::Hold;
 use super::*;
 use crate::app::Action;
 use crate::app::bitmap_preview::{Shape, Subject};
+use crate::app::shell::LinkPage;
 use crate::app::textures::BitmapAction;
 use crate::app::{tag_api, tag_tests};
 use crate::headless::{Headless, ONE_CONTEXT};
@@ -399,6 +400,7 @@ fn a_smaller_copy_is_looked_at_and_not_painted() {
     let (app, _h) = opened(&dir);
     let tag = app.pixels.live.unwrap().0;
     let screen = Picture { state: State::Open, copy: 1, ..Picture::default() };
+    let tag = Front::Picture(tag);
     assert_eq!(screen.why_not(&app, tag).as_deref(), Some("This is a smaller copy. Paint on the full size"));
     assert_eq!(Picture { copy: 0, ..screen }.why_not(&app, tag), None);
     assert_eq!(tools::first_see(&app), See::Colour, "none of it is clear");
@@ -409,7 +411,7 @@ fn the_disc_s_picture_stays_and_what_is_lifted_from_it_moves() {
     let dir = Temp::new("move");
     let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
     app.pixels_open(FLOOR, None).unwrap();
-    let how = |app: &App| How { see: See::Colour, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), off: None };
+    let how = |app: &App| How { see: See::Colour, copy: 0, around: false, grid: false, mask: false, disc: is_disc(app), cut: None, skin: &[], off: None };
     let disc = how(&app);
     assert!(disc.disc);
     assert!(sheet::shift_layer(&mut app, &disc, None, [1.0, 0.0]).is_err());
@@ -445,4 +447,82 @@ fn words_are_a_layer_that_says_what_the_tool_does() {
     app.pixels_undo(false).unwrap();
     tools::follow_words(&mut app, &mut hand, &mut said, &mut run);
     assert_eq!((hand.words.as_str(), words(&app).text.as_str()), ("Hog", "Hog"));
+}
+
+const NEW: &str = "screen-new-picture";
+
+/// The New picture page over the open map, with a package of one's own.
+fn beginning(dir: &Temp) -> (App, Headless) {
+    let (mut app, ..) = tag_tests::app_with_registry(&dir.0, fixture::fixture_with_textured_bsp(), tags::registry::Registry::builtin());
+    let mine = dir.0.join("data/packages/mine");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("package.toml"), "[package]\nformat = 1\nid = \"mine\"\nname = \"mine\"\n").unwrap();
+    app.packages_changed();
+    app.new_asset.form.package = "mine".to_owned();
+    app.open_tool_page(LinkPage::NewPicture);
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    frames(&mut h, &mut app, 4);
+    (app, h)
+}
+
+#[test]
+fn a_new_picture_is_painted_from_nothing_and_kept_in_its_package() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new");
+    let (mut app, mut h) = beginning(&dir);
+    assert_eq!(app.new_asset.form.name, "new_picture", "it has a name to begin with");
+    app.new_asset.form.name = "temple_moss".to_owned();
+    frames(&mut h, &mut app, 2);
+    click(&mut h, &mut app, &format!("{NEW}>new-picture-way-0"));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\temple_moss"));
+    let doc = app.visible_doc().unwrap();
+    assert_eq!(app.doc_title(doc), "temple_moss");
+    assert!(!app.link_page_open(LinkPage::NewPicture), "the page has done its work");
+    assert_eq!(shown(&app, [0, 0]), [0; 4]);
+    // It is painted as any picture is, and saved into its own item.
+    let ([a, b, c, d], _) = h.scene.find(SHEET).unwrap();
+    click(&mut h, &mut app, &format!("{},{}", (a + c) * 0.5, (b + d) * 0.5));
+    assert!(app.doc_dirty(doc));
+    app.dispatch(app.save_action().unwrap());
+    assert!(!app.doc_dirty(doc));
+    let own = app.own_picture(doc).unwrap();
+    let png = std::fs::read(dir.0.join("data/packages/mine").join(own.source)).unwrap();
+    assert!(::workspace::decode_png(&png).unwrap().rgba.chunks_exact(4).any(|p| p[3] > 0));
+}
+
+#[test]
+fn a_new_picture_begins_from_the_game_s_size_or_from_a_file() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new-from");
+    let (mut app, mut h) = beginning(&dir);
+    click(&mut h, &mut app, &format!("{NEW}>new-picture-way-1"));
+    let tag = tag_api::find_tag(app.shown_tags(), &format!("bitm:{FLOOR}")).unwrap();
+    click(&mut h, &mut app, &format!("pick-{:x}", tag.0));
+    frames(&mut h, &mut app, 3);
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\floor"));
+    let d = app.pixels.doc.as_ref().unwrap();
+    assert_eq!((d.width(), d.height()), (4, 4));
+    assert_eq!(shown(&app, [0, 0]), [0; 4], "none of the disc's pixels go into a package");
+    // A file that is dropped on the page is the picture.
+    app.open_tool_page(LinkPage::NewPicture);
+    frames(&mut h, &mut app, 3);
+    let file = dir.0.join("Red Rust.png");
+    std::fs::write(&file, bitmap_edit::encode_png(2, 1, &PAINT.repeat(2)).unwrap()).unwrap();
+    assert!(app.picture_drop(&file));
+    frames(&mut h, &mut app, 4);
+    assert_eq!(app.pixels.tag.as_deref(), Some(r"bitm:textures\red_rust"));
+    assert_eq!(shown(&app, [1, 0]), PAINT);
+}
+
+#[test]
+fn one_that_is_to_be_made_opens_on_make_with_its_words() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("new-make");
+    let (mut app, mut h) = beginning(&dir);
+    app.new_asset.form.prompt = "wet moss on stone".to_owned();
+    click(&mut h, &mut app, &format!("{NEW}>new-picture-way-3"));
+    frames(&mut h, &mut app, 3);
+    assert!(h.scene.find("picture-make>make-four").is_ok());
+    assert!(app.pixels.make_from.is_none(), "Make has taken the words");
 }

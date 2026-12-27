@@ -69,6 +69,7 @@ pub mod image_gen;
 pub mod asset_maker;
 pub mod dialogs;
 pub mod new_asset;
+mod own_picture;
 pub mod env_tab;
 pub mod lightmaps_view;
 pub mod slot_art;
@@ -416,6 +417,8 @@ pub enum Action {
     Save,
     SaveRules,
     SaveVrGrip(Doc),
+    /// Write a package's own picture back to its item.
+    SavePicture(Doc),
     SaveAnimation { doc: u64, placement: Option<anim::DraftPlacement> },
     SaveVoiceLines(Vec<u64>),
 
@@ -2118,6 +2121,7 @@ impl App {
             Action::SaveRules | Action::SaveAnimation { .. } | Action::SaveVoiceLines(_)
             | Action::KeepNewLine { .. } => self.save_to_target(action),
             Action::SaveVrGrip(doc) => self.save_vr_grip(doc),
+            Action::SavePicture(doc) => self.save_own_picture(doc),
             Action::ChooseEditTarget(choice) => self.choose_edit_target(choice),
             Action::PickEditTarget => self.edits.open_picker(),
             Action::OpenPackageEntry(key) => self.open_package_entry(&key),

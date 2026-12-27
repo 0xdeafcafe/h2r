@@ -186,15 +186,41 @@ impl App {
         n: usize,
         brief: Option<reference_kit::brief::Stamp>,
     ) -> Result<Vec<u64>, String> {
+        self.image_generate_set_by(input, n, brief, None)
+    }
+
+    /// As [`Self::image_generate_set`], made by `source` in place of the one
+    /// that is set ([`Self::image_source`]).
+    pub(crate) fn image_generate_set_by(
+        &mut self,
+        input: GenInput,
+        n: usize,
+        brief: Option<reference_kit::brief::Stamp>,
+        source: Option<std::sync::Arc<dyn crate::imagegen::ImageSource>>,
+    ) -> Result<Vec<u64>, String> {
         let mut ids = Vec::with_capacity(n);
         for _ in 0..n {
-            match self.start_image(input.clone(), None, !ids.is_empty(), brief.clone(), None) {
+            match self.start_image(input.clone(), None, !ids.is_empty(), brief.clone(), source.clone()) {
                 Ok(id) => ids.push(id),
                 Err(e) if ids.is_empty() => return Err(e),
                 Err(e) => return Err(format!("candidates {ids:?} started; the rest could not: {e}")),
             }
         }
         Ok(ids)
+    }
+
+    /// What makes pictures by the name `id`: `None` when that is what is set
+    /// already.
+    pub(crate) fn image_source(
+        &self,
+        id: &str,
+    ) -> Result<Option<std::sync::Arc<dyn crate::imagegen::ImageSource>>, String> {
+        match id {
+            id if id == self.imagegen.source_name() => Ok(None),
+            "claude" => Ok(Some(std::sync::Arc::new(crate::imagegen::claude::ClaudeCli::default()))),
+            "codex" => Ok(Some(std::sync::Arc::new(crate::codex_link::Linked(self.codex.clone())))),
+            id => Err(format!("unknown picture source {id:?}, choose codex or claude")),
+        }
     }
 
     pub fn image_edit(&mut self, input: GenInput, mask: EditMask) -> Result<u64, String> {

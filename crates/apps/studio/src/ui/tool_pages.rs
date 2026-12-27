@@ -18,7 +18,7 @@ use dear_imgui_rs::{Ui, WindowFlags};
 
 use super::controls;
 use super::frame::{Rect, pinned};
-use super::{Studio, asset_maker, clouds_editor, history, image_gen, light_dialog, model_edit, new_asset};
+use super::{Studio, asset_maker, clouds_editor, history, image_gen, light_dialog, model_edit};
 use crate::app::shell::LinkPage;
 use crate::app::{Action, App};
 use crate::viewport::Gpu;
@@ -54,7 +54,6 @@ impl Studio {
                 LinkPage::History => history::page(ui, app, &mut self.history, actions),
                 LinkPage::Clouds => clouds_editor::page(ui, app, &mut self.tags.clouds, gpu),
                 LinkPage::Kit => super::kit::page::draw(ui, &self.fonts),
-                LinkPage::NewPicture => new_asset::page(ui, app, &mut self.new_asset_ui, gpu),
                 LinkPage::GenerateLightmaps => light_dialog::page(ui, app),
                 _ => {}
             });

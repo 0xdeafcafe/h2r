@@ -736,7 +736,10 @@ impl App {
             }
             // The game type page: its script, its variant and its map setup.
             Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
-            Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
+            Doc::SourceAsset(_) => match self.own_picture(doc) {
+                Some(own) => self.pixels.is_edited(&own.tag),
+                None => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),
+            },
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),
             // Lines that are said and not kept are the batch's, not a
@@ -821,6 +824,11 @@ impl App {
                     mix.discard();
                 }
             }
+            Doc::SourceAsset(_) => {
+                if let Some(own) = self.own_picture(doc) {
+                    self.pixels.forget(&own.tag);
+                }
+            }
             _ => {}
         }
     }
@@ -858,6 +866,7 @@ impl App {
             }
             Doc::Rules => self.rules.form.can(&self.rules.text),
             // A camera track's is its editor's (`app::assets::camera_track`).
+            Doc::SourceAsset(_) if self.own_picture(doc).is_some() => self.own_picture_can(doc),
             Doc::SourceAsset(_) => match self.camera_track_tab(doc) {
                 Some(asset) => self.camera_track_can(&asset),
                 None => self.vr_grip(doc).map_or((false, false), |grip| grip.can()),
@@ -1668,6 +1677,15 @@ impl App {
                 _ => self.edit_nothing(undo),
             };
         }
+        if self.own_picture(doc).is_some() {
+            let done = self.own_picture_show(doc).and_then(|()| self.pixels_undo(!undo));
+            match done {
+                Ok(true) => {}
+                Ok(false) => self.edit_nothing(undo),
+                Err(why) => self.error(why),
+            }
+            return;
+        }
         if matches!(doc, Doc::SourceAsset(_)) {
             if let Some(grip) = self.vr_grip_mut(doc) {
                 grip.undo_redo(undo);
@@ -1786,6 +1804,7 @@ impl App {
                 super::assets::SourceView::Tag(_) => "tag_source",
                 super::assets::SourceView::Sound { .. } => "audition",
                 super::assets::SourceView::Model(_) => "modeling",
+                super::assets::SourceView::Picture(_) => "picture",
                 super::assets::SourceView::VrGrip(_) => "vr_grip",
                 super::assets::SourceView::CampaignEvolved { .. } => "campaign_evolved_source",
             });

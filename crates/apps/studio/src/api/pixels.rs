@@ -57,7 +57,7 @@ const SAVE: MethodDef = def(
     m::PIXELS_SAVE,
     "Save the document into a local package: the flattened PNG as `sources/<name>.png`, the layers beside it (`<name>.pixels.json` and a PNG per layer, which pixels.import reads back), and one `raw` patch for the tag (`image` 0, `source` the PNG) in `maps` (the edit strip's scope by default), updating the patch of the same tag and maps. `effect` is live when nothing but texels changed, else reload",
     r#"{"package?":"string (the write target by default)","maps?":"all|multiplayer|campaign|[map]"}"#,
-    r#"{"package":"string","patch":"string","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the PNG's FNV-1a hash)"}"#,
+    r#"{"package":"string","patch":"string|null (null when the package adds the bitmap itself: its own PNG is written)","tag":"string","source":"string","files":"[string]","effect":"live|reload","sha":"string (the PNG's FNV-1a hash)"}"#,
     r#"{"package":"mine"}"#,
 );
 
@@ -472,14 +472,16 @@ fn save(app: &mut App, p: &P) -> Reply {
         .map_err(|e| err(code::REFUSED, e))?;
     let tag = app.pixels.tag.clone().unwrap_or_default();
     let name = ::workspace::pixels::name_of(&tag);
+    let own = app.own_picture_saved(&tag, &id);
+    let source = own.clone().unwrap_or_else(|| ::workspace::pixels::source_path(&name));
     let live = argb && app.pixels.live.is_some_and(|(_, s)| s == sized);
     Ok(json!({
         "package": pkg,
-        "patch": id,
+        "patch": own.is_none().then_some(id),
         "tag": tag,
-        "source": ::workspace::pixels::source_path(&name),
+        "source": source,
         "files": [
-            ::workspace::pixels::source_path(&name),
+            source,
             format!("sources/{name}.pixels.json"),
         ],
         "effect": if live { "live" } else { "reload" },
