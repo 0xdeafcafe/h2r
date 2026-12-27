@@ -311,6 +311,11 @@ fn a_disc_that_went_away_keeps_its_row_and_can_be_found() {
 fn a_failure_is_a_sentence_with_what_to_do() {
     let (why, then) = failure(&["scnr levels/a: could not open bitmaps.map".to_owned()], false);
     assert!(why.contains("bitmaps.map") && then.starts_with("Put bitmaps.map beside it"), "{why} {then}");
+    let both = "scnr x: Yoyo.map: needs bitmaps.map (4 bitmap tags) and sounds.map (3 sound tags) in one folder; none has them (looked in /discs/custom)".to_owned();
+    let (why, then) = failure(std::slice::from_ref(&both), false);
+    assert!(why.contains("bitmaps.map and sounds.map") && then.starts_with("Put bitmaps.map and sounds.map beside it"), "{why} {then}");
+    assert_eq!(lacks(&[both]), ["bitmaps.map", "sounds.map"]);
+    assert!(lacks(&["scnr levels/a: could not open bitmaps.map".to_owned()]).is_empty(), "it is there, and something else is wrong");
     let (why, _) = failure(&["shader halo3\\glass: no template".to_owned()], true);
     assert!(why.contains("glass"), "{why}");
 }

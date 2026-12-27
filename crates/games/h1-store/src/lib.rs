@@ -26,6 +26,7 @@ pub mod inputs;
 pub mod key;
 pub mod memo;
 pub mod picture;
+pub mod shared_maps;
 pub mod sources;
 mod store;
 

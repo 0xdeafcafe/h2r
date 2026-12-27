@@ -1,5 +1,5 @@
 # Games
-Every disc and folder ick reads levels from, what is in each, and whether it opens. They are read where they are and never changed.
+Every disc and folder ick reads levels from, what is in each, and whether it opens. They are read where they are, and what is there is never changed.
 
 opens: *File > Sources > Games*; *Games* at the foot of Home; a disc, a folder or a .map dropped on the page
 keys: games
@@ -20,7 +20,8 @@ next: level = change one of the levels; playing = play one; packages = where you
 4. *Convert one level*: Pick its picture and press *Convert it*, or `U`.
 5. *Start a level from one that is there*: Pick its picture and press `S`. The copy is yours, and the one it is from stays as it is.
 6. *See what went wrong*: Press `N` for the next game that needs you. *Details* says why, and what to do about it.
-7. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
+7. *Copy in a missing file*: Press *Copy it in...* and pick the folder or the disc of Halo for Windows. ick checks the file first, then tries the level again.
+8. *Tell ick where a disc has gone*: Press *Find* in its row. What was converted from it still opens until you do.
 
 ## What is kept
 - *What was converted*: Stays when you take the game off the list or move the disc.

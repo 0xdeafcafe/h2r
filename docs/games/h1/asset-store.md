@@ -100,6 +100,10 @@ The Brute's bare arms and legs have no guard geometry. For those empty `honor_of
 
 A PC or CE map reads `bitmaps.map` and `sounds.map` from its own folder when it has those its tags use, else from another `--ce` folder's (Halo PC's), borrowed, its tags found there by path ([map-format.md](assets/map-format.md#custom-edition)). Its text tags come from the folder's `loc.map`, else from the inline copies in each folder's `ui.map`, then the Xbox disc's `ui.map`, by path. Per map the import prints one line counting where its references resolved, and names each that resolved nowhere once; reading one is a named error.
 
+A file that does not open is refused in the store for its reason, under the `scnr` key of its stem, until it opens (`import.rs`, `unopened_key`). A level converted before stays listed.
+
+`h1_store::shared_maps::bring` copies a missing `bitmaps.map` or `sounds.map` in beside the maps that use it. A map reads its own folder's by offset too, so one is copied only when each map's tags are in it by path and each local bitmap's pixels lie in a `__pixels` resource of it.
+
 A tag no converter handles is a named error and every level reaching it is left out of the store. An error belongs to the level that met it and carries the converters' version:
 
 | Case | Result |

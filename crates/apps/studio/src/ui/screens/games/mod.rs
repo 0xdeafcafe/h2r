@@ -107,6 +107,8 @@ enum Ask {
     Reveal(PathBuf),
     /// Say where it is now.
     Find(String),
+    /// Copy in the files its levels lack.
+    Copy(String),
     /// The next one that needs somebody.
     NextNeed,
     /// Leave a level that failed alone, or with true count it again.
@@ -182,7 +184,7 @@ impl Games {
         self.half = (wide < NARROW).then(|| (tall * 0.5).floor());
         cx.app.poll_content();
         self.read(cx.app);
-        if cx.app.games_adding().is_some() || cx.app.content_scanning() {
+        if cx.app.games_adding().is_some() || cx.app.games_copying().is_some() || cx.app.content_scanning() {
             crate::perf::keep_drawing("games");
         }
     }
@@ -329,6 +331,14 @@ impl Games {
             Ask::PutBack => cx.app.games_put_back(),
             Ask::Reveal(path) => cx.actions.push(Action::RevealPath(path.display().to_string())),
             Ask::Find(id) => self.find(cx, &id),
+            Ask::Copy(id) => {
+                let folder = picker.then(|| FileDialog::new().set_title("Choose the folder or the disc of Halo for Windows").pick_folder()).flatten();
+                if let Some(folder) = folder
+                    && let Err(why) = cx.app.games_copy_in(&id, &folder)
+                {
+                    cx.app.games.said = Some(crate::app::games::Said::NotCopied(why));
+                }
+            }
             Ask::NextNeed => match self.next_need().map(|r| r.id.clone()) {
                 Some(id) => {
                     (cx.app.imports.show, cx.app.imports.query) = (Show::All, String::new());

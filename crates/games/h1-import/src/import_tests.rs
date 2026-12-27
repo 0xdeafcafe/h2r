@@ -230,6 +230,27 @@ fn a_community_map_borrows_the_halo_pc_folders_resource_maps() {
     assert!(why[0].contains("none has them"), "{why:?}");
 }
 
+/// A level that did not open has its reason in the store until it does.
+#[test]
+fn a_level_that_does_not_open_says_why_in_the_store_until_it_opens() {
+    let ce = ce_folder("alpha");
+    let shared = ce.path().join("bitmaps.map");
+    std::fs::remove_file(&shared).unwrap();
+    let data = tempfile::tempdir().unwrap();
+    let h2 = data.path().join("no-halo2.iso");
+    let dirs = [ce.path().to_owned()];
+    let of_opening = |store: &Store| store.errors_in("alpha").iter().any(|(_, why)| why.contains("needs bitmaps.map"));
+    let run = || {
+        import(&request(data.path(), &dirs, &h2), &mut |_| {}).unwrap();
+        Store::open(content::store::tags_root(data.path())).unwrap()
+    };
+    let store = run();
+    assert!(of_opening(&store) && store.refused_levels().contains_key("alpha"));
+    std::fs::write(shared, b"x").unwrap();
+    let store = run();
+    assert!(!of_opening(&store) && !store.refused_levels()["alpha"].contains(&unopened_key("alpha").unwrap()));
+}
+
 /// Halo PC's maps take Halo 1's Xbox bump palette from the disc; with no
 /// disc a PC map opens with the reason, which its P8 bump image's
 /// conversion fails with, and a palette given clears it.

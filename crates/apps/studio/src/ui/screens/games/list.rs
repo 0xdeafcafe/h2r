@@ -259,6 +259,12 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
         Banner { level: Meant::Info, words: "Looking at it", amount: "", bar: Some(None), about: &about, note: "", acts: &[] }.show(ui, width);
         return None;
     }
+    if let Some(files) = cx.app.games_copying() {
+        let words = format!("Looking for {files}");
+        let about = "Each one found is checked against the levels that use it, then copied in beside them. The levels are tried again after that.";
+        Banner { level: Meant::Info, words: &words, amount: "", bar: Some(None), about, note: "", acts: &[] }.show(ui, width);
+        return None;
+    }
     let off = (!cx.studio.dialogs).then_some(NO_WINDOW);
     let close = Button::new("games-heard", "Close", "Puts this away");
     match cx.app.games.said.clone()? {
@@ -270,8 +276,9 @@ fn said(cx: &mut Cx<'_, '_>) -> Option<Ask> {
             let banner = Banner { level: Meant::Error, words: &words, amount: "", bar: None, about: &about, note: "", acts: &acts };
             banner.show(ui, width).map(|n| if n == 0 { Ask::Add } else { Ask::Heard })
         }
-        Said::Refused(why) => {
-            let banner = Banner { level: Meant::Warning, words: "That did not start", amount: "", bar: None, about: &why, note: "", acts: &[close] };
+        Said::Refused(why) | Said::NotCopied(why) => {
+            let words = if matches!(cx.app.games.said, Some(Said::NotCopied(_))) { "It is still missing" } else { "That did not start" };
+            let banner = Banner { level: Meant::Warning, words, amount: "", bar: None, about: &why, note: "", acts: &[close] };
             banner.show(ui, width).map(|_| Ask::Heard)
         }
     }

@@ -627,12 +627,7 @@ fn write_menu_picture(ui: &H1Map, game_dir: &Path, stem: &str) -> Result<()> {
     content::store::write_atomic(&path, &png).with_context(|| path.display().to_string())
 }
 
-/// The folder a Custom Edition path holds its maps in: the folder, or its
-/// `maps` folder.
-pub fn ce_dir(dir: &Path) -> PathBuf {
-    let maps = dir.join("maps");
-    if maps.fs_is_dir() { maps } else { dir.to_owned() }
-}
+pub use h1_store::sources::ce_dir;
 
 /// The import of the discs [`Request::iso`] and [`Request::h2_disc`] name.
 /// `Err` only when nothing could start (a disc unreadable, Halo 2 not
@@ -790,6 +785,14 @@ pub fn import_discs_progress(
             Err(e) => {
                 let why = format!("{e:#}");
                 say(format!("{}: {why}", s.stem));
+                // Kept with the store, so that what lists its levels can say
+                // why this one is not there. One converted before stays.
+                if store.level(&s.stem).is_none()
+                    && let Some(k) = unopened_key(&s.stem)
+                {
+                    let _ = store.record_error(&s.stem, &k, &why);
+                    let _ = store.refuse_level(&s.stem, std::slice::from_ref(&k));
+                }
                 sum.sources.push(SourceReport {
                     stem: s.stem.clone(),
                     kind: s.kind,
@@ -802,6 +805,9 @@ pub fn import_discs_progress(
                 return Ok(());
             }
         };
+        if let Some(k) = unopened_key(&s.stem) {
+            store.clear_errors(&k);
+        }
         // Where a PC-format map's resource references resolve, once, each
         // unresolved one by name.
         if s.kind.is_pc_file() {
@@ -1481,6 +1487,12 @@ impl<'a> Cx<'a> {
         }
         LevelResult::Refused(vec![text])
     }
+}
+
+/// The key a level whose file did not open has its error under: its
+/// scenario's is in the file.
+fn unopened_key(stem: &str) -> Option<TagKey> {
+    key::key(FourCC(*b"scnr"), stem).ok()
 }
 
 /// Whether a tag the level conversion built is put with the level: the

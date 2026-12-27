@@ -155,6 +155,23 @@ what to do. **Try again** converts the levels that failed and no others.
 grey, and **Count it again** takes that back. **Show the log** brings the Log
 pane to the front at the level.
 
+### A file that is missing
+
+A Custom Edition level keeps its pictures and sounds in `bitmaps.map` and
+`sounds.map` beside it. One whose conversion found neither there nor in
+another folder of the list has **Copy it in...** in its banner, which picks a
+folder, or a disc as the computer shows it.
+
+| Step | |
+|---|---|
+| Looks | in the folder and three deep in it, for a file of that name |
+| Checks | that the file is whole, and that every level that lacks it finds its parts in it. A picture a level reads by its place in the file has to be a picture at that place, since one from another version of Halo gives wrong pictures and no error |
+| Copies | under another name first, then to its own. One that is there already is never written over |
+| Tries again | the levels that lacked it, once a look at the folder has the file |
+
+What does not fit is not copied, and the page says why. This is the one time
+ick writes in a folder of games.
+
 ## Campaign Evolved
 
 Its row's details have what can be brought in: the level e10 as a grey box, and
@@ -199,7 +216,8 @@ App::games_rows() -> ui::screens::games
 | `App::games_add`, `games_moved`, `games_take_off`, `games_put_back` | the places |
 | `App::games_convert`, `games_leave_alone`, `games_open` | what is done with a game or a level |
 | `App::games_start` (`app/games_start.rs`) | a level of one's own from another |
-| `games.list`, `games.add`, `games.take_off`, `games.convert`, `games.leave_alone`, `games.start_level` | the same as [socket calls](../agent-api/agent-api-workspace.md#games) |
+| `App::games_copy_in` (`app/games_shared.rs`), `h1_store::shared_maps` | a missing file, looked for, checked and copied |
+| `games.list`, `games.add`, `games.take_off`, `games.convert`, `games.leave_alone`, `games.start_level`, `games.copy_in` | the same as [socket calls](../agent-api/agent-api-workspace.md#games) |
 | `content.sources`, `content.install`, `content.list` | the disc folder and the package cards ([The disc folder](../agent-api/agent-api-workspace.md#the-disc-folder)) |
 
 A source's id is its kind's slug and its path (`ce:/disc/ce`); a kind's slug
@@ -213,6 +231,6 @@ levels share the store's.
 |---|---|
 | Taking away what was converted | The tag store has no way to remove one game's levels |
 
-| Copying a missing `bitmaps.map` in | The banner names the file and the folder it belongs in |
+
 | Choosing which games of a folder to list | All are listed, and each can be taken off |
 

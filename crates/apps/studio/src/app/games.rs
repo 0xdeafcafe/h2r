@@ -29,6 +29,7 @@ use serde_json::{Value, json};
 
 use super::content_sources::{Found, Places, Progress, by_level, opens, source_id};
 use super::frame::plural;
+use super::games_shared::Copying;
 use super::imports::{GameRead, MapRow, kind_name, stem_in, store_game};
 use super::imports_titles::{Group, title_of};
 use super::kept::Kept;
@@ -175,13 +176,15 @@ pub struct Level {
     pub state: LevelState,
     /// Why it failed, in a sentence, and what to do about it.
     pub why: Option<(String, String)>,
+    /// The files it needs beside it that are not there.
+    pub lacks: Vec<&'static str>,
     /// How many things the conversion left out of it.
     pub left_out: usize,
 }
 
 impl Level {
     fn new(stem: &str, title: &str, group: Group, state: LevelState) -> Self {
-        Self { stem: stem.to_owned(), file: stem.to_owned(), title: title.to_owned(), group, state, why: None, left_out: 0 }
+        Self { stem: stem.to_owned(), file: stem.to_owned(), title: title.to_owned(), group, state, why: None, lacks: Vec::new(), left_out: 0 }
     }
 
     /// Whether it has the `words` that are searched for in its name.
@@ -448,7 +451,7 @@ impl Row {
             "needs_you": self.needs(),
             "levels": self.levels.iter().map(|l| json!({
                 "map": l.stem, "title": l.title, "group": l.group.id(), "state": l.state.id(),
-                "left_out": l.left_out, "why": l.why.as_ref().map(|w| &w.0),
+                "left_out": l.left_out, "why": l.why.as_ref().map(|w| &w.0), "lacks": l.lacks,
             })).collect::<Vec<_>>(),
         })
     }
@@ -461,6 +464,8 @@ pub enum Said {
     NoGame(PathBuf, String),
     /// What was asked for could not be done.
     Refused(String),
+    /// A file a level needs was not copied in, and why.
+    NotCopied(String),
 }
 
 /// Why a level lacks something: the reason, and each thing it is true of.
@@ -512,6 +517,8 @@ pub struct Games {
     /// What was added last, until a look has been in it.
     adding: Option<PathBuf>,
     pub said: Option<Said>,
+    /// The files that are copied in beside a game's levels.
+    pub(super) copying: Option<Copying>,
     /// Goes up as anything above changes.
     rev: u64,
     read: Option<Read>,
@@ -526,7 +533,7 @@ impl Default for Games {
 
 impl Games {
     fn with(list: Kept<List>) -> Self {
-        Self { list, pick: Pick::First, queue: Vec::new(), adding: None, said: None, rev: 0, read: None, left_out: None }
+        Self { list, pick: Pick::First, queue: Vec::new(), adding: None, said: None, copying: None, rev: 0, read: None, left_out: None }
     }
 
     pub(super) fn at(root: &Path) -> Self {
@@ -638,6 +645,16 @@ fn named_in<'a>(line: &str, stems: impl Iterator<Item = &'a String>) -> Option<S
     stems.filter(|s| line.contains(&s.to_lowercase())).max_by_key(|s| s.len()).cloned()
 }
 
+/// The files that parts of a level can be in.
+const SECOND: [&str; 4] = ["bitmaps.map", "sounds.map", "loc.map", "shared.map"];
+
+/// The files a Custom Edition level has not got beside it, of those that
+/// can be copied in (`h1_store::shared_maps`), by what its conversion said.
+fn lacks(errors: &[String]) -> Vec<&'static str> {
+    let of = errors.iter().find(|e| e.contains("none has them")).map(|e| e.to_lowercase()).unwrap_or_default();
+    SECOND.into_iter().take(2).filter(|f| of.contains(f)).collect()
+}
+
 /// What went wrong with a level, in a sentence, and what to do. `file` is
 /// the disc or the folder it is from.
 fn failure(errors: &[String], disc: bool) -> (String, String) {
@@ -652,9 +669,12 @@ fn failure(errors: &[String], disc: bool) -> (String, String) {
     if lower.contains("disc lacks") || lower.contains("not found") {
         return (format!("It is not on this {source}."), "Another copy of the game may have it.".to_owned());
     }
-    for file in ["bitmaps.map", "sounds.map", "loc.map", "shared.map"] {
-        if lower.contains(file) {
-            return (format!("Part of it is in a second file, {file}, which should be in the same folder."), format!("Put {file} beside it, then try again."));
+    match SECOND.into_iter().filter(|f| lower.contains(f)).collect::<Vec<_>>()[..] {
+        [] => {}
+        [file] => return (format!("Part of it is in a second file, {file}, which should be in the same folder."), format!("Put {file} beside it, then try again.")),
+        ref files => {
+            let files = files.join(" and ");
+            return (format!("Parts of it are in other files, {files}, which should be in the same folder."), format!("Put {files} beside it, then try again."));
         }
     }
     let (kind, rest) = first.split_once(' ').unwrap_or(("", first));
@@ -851,6 +871,7 @@ impl App {
                 group,
                 state,
                 why: (state == LevelState::Failed).then(|| failure(map.map_or(&[][..], |m| m.errors.as_slice()), row.disc)),
+                lacks: map.filter(|_| s.kind == Kind::Halo1Ce && state == LevelState::Failed).map_or_else(Vec::new, |m| lacks(&m.errors)),
                 left_out: map.map_or(0, MapRow::gaps),
             });
         }
@@ -1301,12 +1322,13 @@ impl App {
             "games": rows.iter().map(Row::json).collect::<Vec<_>>(),
             "picked": self.games_picked(&rows).map(|r| &r.id),
             "adding": self.games.adding,
+            "copying": self.games_copying(),
             "waiting": self.games.queue.iter().map(|w| &w.id).collect::<Vec<_>>(),
             "time_left": self.games_time_left(),
             "taken_off": self.games.list.now().away,
             "said": self.games.said.as_ref().map(|s| match s {
                 Said::NoGame(path, why) => format!("{}: {why}", path.display()),
-                Said::Refused(why) => why.clone(),
+                Said::Refused(why) | Said::NotCopied(why) => why.clone(),
             }),
         })
     }

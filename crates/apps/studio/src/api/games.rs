@@ -58,6 +58,13 @@ impl Provider for GamesApi {
                 r#"{"game":"halo1","map":"infinity"}"#,
             ),
             def(
+                m::GAMES_COPY_IN,
+                "Copy in beside the Custom Edition levels of the folder `id` the shared files they lack (`lacks` of a level in games.list: bitmaps.map, sounds.map), from `from`: the file, or a folder it is looked for in, three deep. Each is checked against every level that lacks it, never written over, and the levels are converted again when they are in. It is done beside the page: `copying` of games.list has the files while it runs, and `said` why one was not copied",
+                r#"{"id":"string","from":"path"}"#,
+                r#"{"games":[],"copying":"string?","said":"string?"}"#,
+                r#"{"id":"ce:/discs/custom","from":"/Volumes/HALO"}"#,
+            ),
+            def(
                 m::GAMES_START_LEVEL,
                 "Make a level of one's own called `name` that begins as the level `map` of the game `id`: a whole copy in a map package under the data root, opened as doc.open opens it. The answer comes when it is written. `package` is its folder and what doc.open and project calls take. `name` is `<the level's> 2` when none is given. REFUSED for a level that does not open yet, with no Halo 2 disc, and while another level is made",
                 r#"{"id":"string","map":"string","name?":"string"}"#,
@@ -78,6 +85,7 @@ impl Provider for GamesApi {
             m::GAMES_TAKE_OFF => p.str("id").and_then(|id| app.games_take_off(id).map_err(|why| err(code::REFUSED, why))),
             m::GAMES_CONVERT => convert(app, &p),
             m::GAMES_LEAVE_ALONE => leave_alone(app, &p),
+            m::GAMES_COPY_IN => copy_in(app, &p),
             _ => return None,
         };
         Some(done.map(|()| {
@@ -105,6 +113,10 @@ fn convert(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
     let levels = p.0["levels"].as_array().map_or(&[][..], Vec::as_slice).iter().filter_map(Value::as_str).map(str::to_lowercase);
     let what = What { levels: levels.collect(), again: p.bool("force")? };
     app.games_convert(id, what).map_err(|why| err(code::REFUSED, why))
+}
+
+fn copy_in(app: &mut App, p: &P<'_>) -> Result<(), RpcError> {
+    app.games_copy_in(p.str("id")?, &PathBuf::from(p.str("from")?)).map_err(|why| err(code::REFUSED, why))
 }
 
 fn start_level(app: &mut App, p: &P<'_>) -> Reply {

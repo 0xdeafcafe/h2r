@@ -70,6 +70,7 @@ fn stopped(why: &str) -> String {
 }
 
 const MAKE: &str = "It is done once, and you can keep working meanwhile. Halo 2's own files are made first, if they were not yet.";
+const COPY: &str = "Picks the folder or the disc of Halo for Windows, finds the file there, checks that it is the right one and copies it in beside the level. The levels that need it are tried again after that";
 const RUNNING: &str = "It can't stop part way, but you can keep working. If you close ick, what is done is kept, and converting it again goes on from there.";
 
 impl Games {
@@ -126,8 +127,16 @@ impl Games {
                 let of = if failed.len() > 1 { format!("{}: ", one.title) } else { String::new() };
                 let rest = if row.open() > 0 { format!(" The other {} open.", row.open()) } else { String::new() };
                 let (words_alone, does) = levels::leave(false);
-                Told::new(Meant::Error, words, format!("{of}{why} {fix}{rest}"))
-                    .act(retry, Ask::Convert(id(), super::again(row)))
+                let told = Told::new(Meant::Error, words, format!("{of}{why} {fix}{rest}"));
+                // With a file missing, trying again would only fail again.
+                let (told, retry) = if one.lacks.is_empty() {
+                    (told, retry)
+                } else {
+                    let busy = app.games_copying().map(|_| "ick is looking for it now");
+                    let copy = Button::new("games-copy-in", "Copy it in\u{2026}", COPY).tone(Tone::Primary).off(busy.or(no_window));
+                    (told.act(copy, Ask::Copy(id())), retry.tone(Tone::Plain))
+                };
+                told.act(retry, Ask::Convert(id(), super::again(row)))
                     .act(Button::new("games-leave", words_alone, does), Ask::Alone(one.stem.clone(), false))
                     .act(log, Ask::Show(super::LOG))
             }

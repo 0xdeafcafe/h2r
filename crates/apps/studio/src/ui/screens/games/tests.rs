@@ -205,6 +205,28 @@ fn a_level_is_started_from_another_once_it_has_a_name() {
 }
 
 #[test]
+fn a_level_that_lacks_a_file_can_have_it_copied_in() {
+    let ready = |t: &Temp, app: &mut App| {
+        let store = ::content::store::tags_root(&t.0.join("data")).join("halo1");
+        std::fs::create_dir_all(&store).unwrap();
+        let why = "timberland.map: needs bitmaps.map (4 bitmap tags) in one folder; none has them (looked in /discs/custom)";
+        std::fs::write(store.join("errors.txt"), format!("error\ttimberland\tscnr\ttimberland\t{why}\n")).unwrap();
+        app.imports_forget();
+        app.set_content_for_shot(Found::for_test(t.0.join("disc"), Scan { sources: three(), unknown: vec![] }, vec![]).with_state(Kind::Halo2Xbox, Install::UpToDate));
+        source_id(&three()[1])
+    };
+    with("games-copy-in-page", ready, |h, app, id| {
+        assert!(!has(h, "###games-copy-in"), "Halo 2 lacks nothing");
+        press(h, app, &format!("###games-row-{id}"), Button::Left);
+        assert!(has(h, "###games-copy-in") && has(h, "###games-retry"));
+        app.games.said = Some(crate::app::games::Said::NotCopied("There is no bitmaps.map at /halo".to_owned()));
+        frames(h, app, 3);
+        press(h, app, "###games-heard", Button::Left);
+        assert!(app.games.said.is_none());
+    });
+}
+
+#[test]
 fn try_again_is_only_what_failed() {
     let t = Temp::new("games-again");
     let mut app = App::new();
