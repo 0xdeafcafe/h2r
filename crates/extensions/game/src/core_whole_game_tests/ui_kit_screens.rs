@@ -105,6 +105,7 @@ fn preview_and_check_against_the_disc() {
     }
     for base in [
         crate::ui_kit::dialog::DialogBase::Large,
+        crate::ui_kit::dialog::DialogBase::Small,
         crate::ui_kit::dialog::DialogBase::QuickOptions,
         crate::ui_kit::dialog::DialogBase::ValuePicker,
     ] {

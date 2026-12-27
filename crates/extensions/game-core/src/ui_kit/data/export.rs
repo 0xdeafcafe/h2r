@@ -229,6 +229,7 @@ fn kind_and_layout(s: &ScreenSpec) -> (&'static str, &'static str) {
         ),
         Kind::Dialog(DialogBase::QuickOptions) => ("dialog", "settings"),
         Kind::Dialog(DialogBase::Large) => ("dialog", "large"),
+        Kind::Dialog(DialogBase::Small) => ("dialog", "small"),
         Kind::List => (
             "list",
             match s.list {
@@ -262,6 +263,7 @@ fn row_doc(r: &crate::ui_kit::spec::RowSpec) -> RowDoc {
             d.values = Some(values.clone());
             d.current = Some(*current);
         }
+        (RowKind::Info { .. }, _) if r.heading => d.kind = "heading".into(),
         // `components::row::disabled`: a label alone, never pressed.
         (RowKind::Info { value }, Press::Nothing) if value.is_empty() => {
             d.kind = "disabled".into();
@@ -314,6 +316,7 @@ fn screen_doc(name: &str, states: &[(String, ScreenSpec)], design: &mut Design) 
         settings: None,
         widgets: IndexMap::new(),
         rows: IndexMap::new(),
+        blank: IndexMap::new(),
         props: IndexMap::new(),
         cards: None,
         floating: None,
@@ -326,6 +329,7 @@ fn screen_doc(name: &str, states: &[(String, ScreenSpec)], design: &mut Design) 
                 cursor: s.dialog.as_ref().and_then(|d| d.cells.as_ref()).and_then(|c| c.cursor),
                 slide: None,
                 point: None,
+                tab: None,
             },
         );
     }

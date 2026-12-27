@@ -18,4 +18,4 @@ widgets:
     digits: "000000"
     gap_after: 2
   legend:
-    prompts: [[[Up, Down], "DIGIT"], [[Left, Right], "MOVE"], [A, "DONE"], [B, "BACK"]]
+    prompts: [[A, "DONE"], [B, "BACK"]]

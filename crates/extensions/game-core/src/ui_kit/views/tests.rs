@@ -153,12 +153,12 @@ fn a_wrong_mix_is_refused_with_its_line_and_what_to_write() {
         (
             "  colour: red\n",
             "",
-            "assets/ui/screens/t.yaml:4 options.colour: the list view has no option \"colour\": it has place, description, picture, rows, table, heading",
+            "assets/ui/screens/t.yaml:4 options.colour: the list view has no option \"colour\": it has place, description, picture, rows, table, heading, columns, tabs",
         ),
         (
             "",
             "    at: [1, 2]\n",
-            "assets/ui/screens/t.yaml:10 widgets.title.at: the list view places title: take this out, and move it with options (place, description, picture, rows, table, heading)",
+            "assets/ui/screens/t.yaml:10 widgets.title.at: the list view places title: take this out, and move it with options (place, description, picture, rows, table, heading, columns, tabs)",
         ),
         (
             "",
@@ -189,6 +189,123 @@ fn a_wrong_mix_is_refused_with_its_line_and_what_to_write() {
     }
     let e = read("kind: list\noptions:\n  place: left\n").unwrap_err();
     assert_eq!(e.at, "options");
+}
+
+/// What else a view refuses: each says where, and what to write.
+#[test]
+fn a_views_own_rules_are_refused_with_what_to_write() {
+    let row = |n: usize, kind: &str| {
+        let more = if kind == "value" { "    values: [\"1\", \"2\"]\n    current: 0\n" } else { "" };
+        format!("  row.{n}:\n    kind: {kind}\n    text: \"R\"\n{more}")
+    };
+    let on = |view: &str, options: &str, rest: &str| {
+        read(&format!("view: {view}\n{options}backing: shell\nstates:\n  s:\n    focus: 0\nwidgets:\n  title:\n    text: \"T\"\n{rest}"))
+    };
+    let refused = |view: &str, options: &str, rest: &str, at: &str, says: &str| {
+        let e = on(view, options, rest).err().unwrap_or_else(|| panic!("{view} takes {options}{rest}"));
+        assert_eq!(e.at, at, "{e}");
+        assert!(e.what.contains(says), "{e}");
+    };
+    refused("list", "options:\n  place: left\n  columns: 2\n", "", "options.columns", "write place: full");
+    refused("list", "options:\n  tabs: 1\n", "", "options.tabs", "write tabs: 2 or more");
+    refused("list", "options:\n  columns: 2\n  tabs: 2\n", "", "options.columns", "write columns: 1");
+    let value = format!("rows:\n{}", row(0, "value"));
+    refused("list", "options:\n  tabs: 2\n", &value, "rows.row.0.kind", "write kind: pick");
+    // Headings.
+    let rows = |kinds: &[&str]| format!("rows:\n{}", kinds.iter().enumerate().map(|(n, k)| row(n, k)).collect::<String>());
+    refused("list", "", &rows(&["heading", "action"]), "rows.row.0", "opens on its first row");
+    refused("list", "", &rows(&["action", "heading"]), "rows.row.1", "nothing under it");
+    assert!(on("list", "", &rows(&["action", "heading", "action"])).is_ok());
+    // What stands in for the rows.
+    let blank = "blank:\n  loading:\n    text: \"Loading\"\n";
+    refused("list", "", blank, "blank.loading", "no state shows it");
+    refused("form", "", blank, "blank.loading", "take blank out");
+    // A form, a scoreboard, progress.
+    refused("form", "", &rows(&["action"]), "rows", "a field to fill in");
+    refused("form", "", &rows(&["value", "value"]), "rows.row.1", "the row that sends it");
+    refused("form", "", &rows(&["value"; 9]), "rows", "room for 8");
+    refused("scoreboard", "options:\n  lines: 13\n", "", "options.lines", "write lines: 12 or fewer");
+    let short = "rows:\n  row.0:\n    kind: action\n    text: \"P\"\n    values: [\"1\"]\n";
+    refused("scoreboard", "", short, "rows.row.0.values", "1 figures where the scoreboard has 3 columns");
+    refused("notice", "", &rows(&["action"]), "rows", "write view: message");
+    // The cards view names their layout.
+    let cards = "cards:\n  layout: grid\n  items:\n    card.0:\n      name: \"A\"\n    card.1:\n      name: \"B\"\n";
+    refused("cards", "", cards, "cards.layout", "show: row, carousel or grid");
+}
+
+/// A message's answers are at the foot of the dialog, and its words have the
+/// lines they leave.
+#[test]
+fn answers_are_at_the_foot_of_the_dialog() {
+    for size in ["large", "small"] {
+        let (two, three) = (placed("message", &[("size", size), ("answers", "2")]), placed("message", &[("size", size), ("answers", "3")]));
+        let last = |p: &Placed| p.list().anchor[1] - 22 * (p.list().visible - 1);
+        assert_eq!(last(&two), last(&three), "{size}: the last answer stays");
+        assert!(two.lines("body") > three.lines("body"), "{size}");
+        assert!(two.rect("body").unwrap()[2] > first_label(two.list())[0], "{size}");
+        assert!(two.rect("status").is_none() && placed("message", &[("size", size)]).rect("status").is_some());
+    }
+}
+
+/// Left and right cross two columns, the shorter one's last row standing in
+/// for a row that is not there.
+#[test]
+fn two_columns_are_crossed_level() {
+    let p = placed("list", &[("columns", "2"), ("rows", "4")]);
+    assert_eq!(p.shown(), Some(8));
+    assert_eq!([p.across(1, 7, true), p.across(3, 7, true), p.across(5, 7, false)], [Some(5), Some(6), Some(1)]);
+    assert_eq!([p.across(1, 4, true), p.across(1, 7, false), p.across(5, 7, true)], [None; 3]);
+    let ([x, y], at) = (p.second.unwrap(), p.list().anchor);
+    assert_eq!(y, at[1], "level");
+    assert!(x > rows_of(p.list()).right, "clear of the first");
+}
+
+/// The focus passes over a heading, both ways.
+#[test]
+fn the_focus_passes_over_a_heading() {
+    use crate::ui_kit::spec::step_over;
+    use components::row;
+    let rows = [row::action("A"), row::heading("two"), row::action("B")];
+    assert_eq!(rows[1].label, "TWO");
+    assert_eq!((step_over(&rows, 0, true), step_over(&rows, 2, false)), (Some(2), Some(0)));
+}
+
+/// A state of a list that is loading, empty or failed has one row that says
+/// so, and only a failed one is asked for again.
+#[test]
+fn a_list_says_what_stands_in_for_its_rows() {
+    let doc = data::require("layout.list.states").unwrap();
+    let states = states_of(&doc).unwrap();
+    assert_eq!(states.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>(), BLANKS);
+    for (name, s) in &states {
+        assert_eq!(s.rows.len(), 1, "{name}");
+        assert_eq!(s.rows[0].label, doc.blank[name.as_str()].text);
+        let prompts = s.rows[0].prompts.as_ref().unwrap();
+        assert_eq!(prompts.len(), if name == "failed" { 2 } else { 1 }, "{name}");
+    }
+}
+
+/// The tab that is on is white, whichever a state says, and the legend says
+/// how to turn.
+#[test]
+fn one_tab_is_on() {
+    let doc = data::require("layout.list.tabs").unwrap();
+    let states = states_of(&doc).unwrap();
+    for (n, (name, s)) in states.iter().enumerate() {
+        let on: Vec<&str> = s.texts.iter().filter(|t| t.colour == [1.0; 3] && t.id.starts_with("tab.")).map(|t| t.id.as_str()).collect();
+        assert_eq!(on, [format!("tab.{n}")], "{name}");
+        assert!(s.rows[0].prompts.as_ref().unwrap().iter().any(|p| p.text.eq_ignore_ascii_case("tab")), "{name}");
+    }
+}
+
+/// An optional text a screen fills stays in its doc.
+#[test]
+fn a_named_optional_text_is_kept_when_written() {
+    for page in ["layout.form", "layout.dialog.small"] {
+        let d = data::require(page).unwrap();
+        assert_eq!(ScreenDoc::parse(page, &data::to_yaml(&d), data::design()).unwrap(), *d, "{page}");
+    }
+    assert!(data::to_yaml(&data::require("layout.form").unwrap()).contains("text: \"{error}\""));
 }
 
 /// More rows than show need `scrolls`, or the focus runs off the end.

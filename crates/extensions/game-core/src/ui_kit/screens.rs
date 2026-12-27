@@ -280,7 +280,7 @@ pub fn account_spec(a: &crate::account_screen::AccountScreen, now: i64) -> Scree
 
 /// The screens `h2 ui preview` knows, including the design specimens
 /// and layout gallery. Append new screens to preserve existing ids.
-pub const NAMES: [&str; 101] = [
+pub const NAMES: [&str; 112] = [
     "forge.objects",
     "forge.properties",
     "forge.tools",
@@ -382,6 +382,17 @@ pub const NAMES: [&str; 101] = [
     "layout.list.top",
     "layout.list.table",
     "layout.detail",
+    "layout.dialog.small",
+    "layout.dialog.notice",
+    "layout.dialog.progress",
+    "layout.list.columns",
+    "layout.list.tabs",
+    "layout.list.sections",
+    "layout.list.states",
+    "layout.form",
+    "layout.scoreboard",
+    "layout.cards.grid",
+    "layout.floating",
 ];
 
 /// The value picker as the Map Variant row opens it, with two usable map
@@ -577,7 +588,7 @@ pub fn dialog_example(
             crate::ui_kit::settings::Bindings::new(),
         )
         .unwrap_or_else(|e| panic!("{e}")),
-        DialogBase::Large | DialogBase::ValuePicker => crate::ui_kit::screen::KitScreen::new(
+        DialogBase::Large | DialogBase::Small | DialogBase::ValuePicker => crate::ui_kit::screen::KitScreen::new(
             "kit-dialog-large",
             "kit.dialog.large",
             crate::ui_kit::ids::family("kit.dialog.large"),

@@ -162,6 +162,15 @@ impl Page for ListPage {
             }
             Route::Controls => {}
         }
+        if matches!(input, Input::Up | Input::Down)
+            && let Some(to) = b.rows.vertical_focus(row, input == Input::Down)
+        {
+            if to == focus.0 {
+                return ListEffect::None;
+            }
+            focus.0 = to;
+            return ListEffect::Focus(to);
+        }
         match input {
             Input::Up if focus.0 > 0 => {
                 focus.0 -= 1;
