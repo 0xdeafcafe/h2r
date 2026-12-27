@@ -64,14 +64,14 @@ jobs:
   # Live selects this exact job even if documentation fails on a push.
   linux:
     name: Linux
-    needs: [changes, repo]
-    if: "!cancelled() && (github.event_name == 'push' || (github.event_name != 'schedule' && needs.repo.result == 'success'))"
+    needs: [changes, types]
+    if: "!cancelled() && (github.event_name == 'push' || (github.event_name != 'schedule' && needs.types.result == 'success'))"
     uses: ./.github/workflows/linux.yml
 
   pages:
     name: Pages
-    needs: [changes, repo]
-    if: "!cancelled() && needs.changes.outputs.pages == 'true' && (github.event_name == 'push' || needs.repo.result == 'success')"
+    needs: [changes, types]
+    if: "!cancelled() && needs.changes.outputs.pages == 'true' && (github.event_name == 'push' || needs.types.result == 'success')"
     uses: ./.github/workflows/pages.yml
 
   types:
@@ -132,6 +132,8 @@ jobs:
     needs: [changes, types]
     if: github.event_name == 'push' && needs.changes.outputs.studio == 'true'
     uses: ./.github/workflows/studio.yml
+    with:
+      preflight: true
 
   # Native fail-fast spans the test compilers on all three systems.
   archives:
@@ -151,6 +153,7 @@ jobs:
       suite: ${{ matrix.suite }}
       parts: ${{ matrix.parts }}
       docs: ${{ matrix.docs }}
+      preflight: true
       stage: build
       all: ${{ needs.changes.outputs.full == 'true' }}
 

@@ -34,6 +34,13 @@ jobs:
           sccache: 'true'
       - name: Check the lock file and compile xtask
         run: cargo build --locked -p xtask
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: linux-xtask
+          path: target/debug/xtask
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
       - name: Crate layers
         run: target/debug/xtask crate-graph layers --check
       - name: Crate table

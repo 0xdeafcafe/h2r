@@ -87,6 +87,7 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       suite: branch
+      preflight: true
       packages: ${{ inputs.packages }}
       commit: ${{ inputs.commit }}
       filter: ${{ inputs.filter }}

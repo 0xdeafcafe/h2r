@@ -3,6 +3,10 @@ name: Package tests
 on:
   workflow_call:
     inputs:
+      preflight:
+        description: The caller has already built xtask on Linux
+        type: boolean
+        default: false
       stage:
         description: Build all platforms together before running their parts, or do both for a standalone check
         type: string
@@ -75,6 +79,11 @@ jobs:
           path: ${{ runner.temp }}/proof/ledger.json
           key: passes-v1-${{ inputs.suite }}-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: passes-v1-${{ inputs.suite }}-
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        if: inputs.preflight && runner.os == 'Linux'
+        with:
+          name: linux-xtask
+          path: target/debug
       - id: plan
         name: Resolve the selected packages
         env:
@@ -82,7 +91,11 @@ jobs:
           MODE: ${{ inputs.filter != '' && 'filtered' || (inputs.all || vars.CI_LEDGER_VERIFIED != 'true' || github.event_name == 'pull_request') && 'all' || 'select' }}
         shell: pwsh
         run: |
-          cargo build --locked -p xtask
+          if ($IsLinux -and (Test-Path target/debug/xtask)) {
+            chmod +x target/debug/xtask
+          } else {
+            cargo build --locked -p xtask
+          }
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $dir = "$env:RUNNER_TEMP/proof"
           $tool = if ($IsWindows) { 'xtask.exe' } else { 'xtask' }
@@ -212,10 +225,10 @@ jobs:
           path: target/cargo-timings/cargo-timing.html
           overwrite: true
           retention-days: 7
-      # Reuse the builder's target directory for doctests, even after a failure.
+      # Reuse the builder's target directory for doctests.
       - id: docs
         name: Doctests
-        if: inputs.docs && env.DOCS != ''
+        if: "!cancelled() && inputs.docs && env.DOCS != '' && (steps.archive.outcome == 'success' || steps.run.outcome == 'success' || steps.run.outcome == 'failure')"
         shell: bash
         run: scripts/ci/test-packages.sh docs
       - name: Cache statistics

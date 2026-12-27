@@ -3,6 +3,9 @@ name: Studio checks
 on:
   workflow_call:
     inputs:
+      preflight:
+        type: boolean
+        default: false
       all:
         type: boolean
         default: false
@@ -67,8 +70,9 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       suite: studio
+      preflight: ${{ inputs.preflight }}
       parts: 4
-      all: ${{ inputs.all || github.event_name == 'push' }}
+      all: ${{ inputs.all || startsWith(github.ref, 'refs/heads/checks/studio/') }}
 
   apple:
     needs: check
@@ -76,7 +80,7 @@ jobs:
     uses: ./.github/workflows/tests.yml
     with:
       suite: apple
-      all: ${{ inputs.all || github.event_name == 'push' }}
+      all: ${{ inputs.all || startsWith(github.ref, 'refs/heads/checks/studio/') }}
 
   check:
     name: Native launcher and web

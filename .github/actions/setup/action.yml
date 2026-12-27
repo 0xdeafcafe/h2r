@@ -14,7 +14,7 @@ inputs:
     description: Cargo cache (registry, dependencies or none)
     default: registry
   sccache:
-    description: Cache Linux rustc invocations
+    description: Cache public rustc invocations
     default: 'false'
   nextest:
     description: Install the pinned test runner
@@ -53,7 +53,7 @@ runs:
       if: inputs.sccache == 'true'
       shell: bash
       env:
-        MODE: ${{ github.ref == 'refs/heads/master' && 'READ_WRITE' || 'READ_ONLY' }}
+        MODE: ${{ github.ref == 'refs/heads/master' && !github.event.inputs.commit && 'READ_WRITE' || 'READ_ONLY' }}
       run: |
         {
           echo RUSTC_WRAPPER=sccache
@@ -67,7 +67,7 @@ runs:
         shared-key: ${{ inputs.cache }}
         env-vars: RUSTUP_TOOLCHAIN
         cache-targets: ${{ inputs.cache == 'dependencies' }}
-        save-if: ${{ github.ref == 'refs/heads/master' }}
+        save-if: ${{ github.ref == 'refs/heads/master' && !github.event.inputs.commit }}
     - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2
       if: inputs.nextest == 'true'
       with:
