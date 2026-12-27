@@ -67,6 +67,8 @@ pub(super) struct Layers {
     pub mask: bool,
     /// Why nothing paints the lowest layer.
     stays: &'static str,
+    /// It is a picture of bumps, and paint can be pressed into it.
+    reliefs: bool,
 }
 
 /// What a layer's menu, a tool or a drop asks of the layers.
@@ -105,6 +107,7 @@ impl Layers {
         }
         let disc = is_disc(cx.app);
         self.stays = stays(cx.app);
+        self.reliefs = doc(cx.app).is_some_and(|d| d.has_reliefs());
         let mut ask = self.tools(cx.ui, &nodes, now, disc, off);
         let y = cx.ui.cursor_screen_pos()[1];
         self.laid(cx, &nodes, now, run, disc, off);
@@ -173,7 +176,8 @@ impl Layers {
         let at = BlendMode::ALL.iter().position(|m| *m == node.blend).unwrap_or(0);
         let all = self.all(nodes, now);
         let tip = Tip::new("Mix", "How the layer meets what is under it");
-        if let Some(n) = Combo::new("layer-mix", tip, names[at], MIX_W).off(off).choose(ui, &names, at) {
+        let mixes = off.or(node.relief.then_some("It is pressed in, so it mixes with nothing"));
+        if let Some(n) = Combo::new("layer-mix", tip, names[at], MIX_W).off(mixes).choose(ui, &names, at) {
             set_all(cx.app, None, &all, &Change::Blend(BlendMode::ALL[n]));
         }
         ui.set_cursor_screen_pos([x + space::EDGE + MIX_W + space::WORD, y]);
@@ -361,6 +365,10 @@ impl Layers {
             let (words, does) = if alpha == Alpha::Team { ("Paints the team colour", "White of the layer takes the player's colour") } else { ("Paints the shine", "White of the layer shines and black is dull") };
             row(MenuRow::new("layer-fourth", words).check(node.fourth).does(does), lowest, Ask::Set(node.id, Change::Fourth(!node.fourth)));
         }
+        if self.reliefs || node.relief {
+            let does = "White of the layer stands out and black sinks in. Off, its pixels are the bumps themselves";
+            row(MenuRow::new("layer-relief", "Pressed in").check(node.relief).does(does), fixed, Ask::Set(node.id, Change::Relief(!node.relief)));
+        }
         menu::rule(ui);
         row(MenuRow::new("layer-clear", "Clear").does("Takes off what is selected, or all that is on it"), fixed, Ask::Clear);
         row(MenuRow::new("layer-remove", "Delete").icon(Icon::Delete).key(Bound::Own("Delete")).danger(), lowest, Ask::Remove);
@@ -485,6 +493,9 @@ fn note(node: &Node, disc: bool, alpha: Alpha) -> String {
     }
     if node.fourth {
         words.push(alpha.label());
+    }
+    if node.relief {
+        words.push("Pressed in");
     }
     if node.mask.is_some() {
         words.push("Masked");

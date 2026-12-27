@@ -9,8 +9,6 @@
 //! a little past an edge. What other faces show is never painted over, and
 //! what lies at the old place is left there.
 
-use std::collections::HashMap;
-
 use crate::canvas::check_size;
 use crate::error::Error;
 use crate::pad::{MAX_PAD, NONE, homes};
@@ -32,13 +30,11 @@ pub struct Moved {
 
 /// What the numbers of a picture are.
 #[derive(Clone, Copy, Debug)]
-pub enum Holds<'a> {
+pub enum Holds {
     /// Colours, or any that mean the same whichever way a face lies.
     Colours,
     /// Which way the surface looks, along the picture: these turn with it.
     Bumps,
-    /// The same, each the number (in every channel) of one of these.
-    Table(&'a [[u8; 4]; 256]),
 }
 
 /// A picture with what moved painted at its new place.
@@ -129,9 +125,7 @@ struct Source<'a> {
     w: i64,
     h: i64,
     rgba: &'a [u8],
-    holds: Holds<'a>,
-    /// The number in the table nearest to a colour, once it was looked up.
-    known: HashMap<[u8; 4], u8>,
+    holds: Holds,
 }
 
 impl Source<'_> {
@@ -141,12 +135,7 @@ impl Source<'_> {
     }
 
     fn value(&self, x: i64, y: i64) -> [f64; 4] {
-        let p = self.stored(x, y);
-        match self.holds {
-            Holds::Table(of) => of[usize::from(p[0])],
-            _ => p,
-        }
-        .map(f64::from)
+        self.stored(x, y).map(f64::from)
     }
 
     fn between(&self, p: P) -> [f64; 4] {
@@ -166,7 +155,7 @@ impl Source<'_> {
 
     /// What the pixel at `x`, `y` of a face shows that is read through
     /// `back`.
-    fn read(&mut self, back: &Back, turn: &[[f64; 2]; 2], x: i64, y: i64) -> [u8; 4] {
+    fn read(&self, back: &Back, turn: &[[f64; 2]; 2], x: i64, y: i64) -> [u8; 4] {
         let reads = back.reads();
         let middle = back.at([x as f64 + 0.5, y as f64 + 0.5]);
         let turns = !matches!(self.holds, Holds::Colours) && (turn[0][0] - 1.0).abs() + turn[0][1].abs() + (turn[1][1] - 1.0).abs() > 1e-6;
@@ -189,28 +178,15 @@ impl Source<'_> {
             let n = if long > 1e-3 { n.map(|c| c / long) } else { [0.0, 0.0, 1.0] };
             (0..3).for_each(|c| v[c] = (n[c] + 1.0) * 127.5);
         }
-        let v = v.map(|c| c.round().clamp(0.0, 255.0) as u8);
-        match self.holds {
-            Holds::Table(of) => [*self.known.entry(v).or_insert_with(|| nearest(of, v)); 4],
-            _ => v,
-        }
+        v.map(|c| c.round().clamp(0.0, 255.0) as u8)
     }
-}
-
-/// The number in `of` of what is nearest to `v`, and as clear as it is.
-pub fn nearest(of: &[[u8; 4]; 256], v: [u8; 4]) -> u8 {
-    let far = |e: &[u8; 4]| {
-        let apart: u32 = (0..3).map(|c| u32::from(e[c].abs_diff(v[c])).pow(2)).sum();
-        apart + if (e[3] < 128) == (v[3] < 128) { 0 } else { 1 << 20 }
-    };
-    (0..=255u8).min_by_key(|n| far(&of[usize::from(*n)])).unwrap_or(0)
 }
 
 /// `rgba`, a picture of `w` by `h`, with what the `moved` faces showed at
 /// their old places painted at their new ones, and `room` rings of pixels
 /// round it. `stay` are the other faces that show the picture: what they
 /// show stays.
-pub fn carry(w: u32, h: u32, rgba: &[u8], moved: &[Moved], stay: &[[[f32; 2]; 3]], room: u32, holds: Holds<'_>) -> Result<Carried, Error> {
+pub fn carry(w: u32, h: u32, rgba: &[u8], moved: &[Moved], stay: &[[[f32; 2]; 3]], room: u32, holds: Holds) -> Result<Carried, Error> {
     check_size(w, h)?;
     let cells = w as usize * h as usize;
     if rgba.len() != cells * 4 {
@@ -244,7 +220,7 @@ pub fn carry(w: u32, h: u32, rgba: &[u8], moved: &[Moved], stay: &[[[f32; 2]; 3]
         });
     }
 
-    let mut source = Source { w: i64::from(w), h: i64::from(h), rgba, holds, known: HashMap::new() };
+    let source = Source { w: i64::from(w), h: i64::from(h), rgba, holds };
     let mut out = rgba.to_vec();
     let mut kept = 0;
     let mut paint = vec![None; cells];

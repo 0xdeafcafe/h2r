@@ -506,6 +506,21 @@ impl Tabs {
             None => self.open.push(tab),
         }
     }
+    /// `to` has the tab of `from` from here on, where that is. One that is
+    /// open already keeps its own.
+    fn turn(&mut self, from: Doc, to: Doc) {
+        if self.has(to) {
+            return;
+        }
+        let Some(tab) = self.open.iter_mut().find(|t| t.doc == from) else { return };
+        (tab.doc, tab.bench) = (to, None);
+        for d in self.history.iter_mut().filter(|d| **d == from) {
+            *d = to;
+        }
+        if self.front == Some(from) {
+            self.front = Some(to);
+        }
+    }
     /// Set or clear the package item a tool document's tab was opened
     /// from, with the file it came from.
     fn set_item(&mut self, doc: Doc, item: Option<String>, path: Option<String>) {
@@ -1414,6 +1429,20 @@ impl App {
         }
     }
 
+    /// Has tag `to` in the place of the tag in front: its tab, the page it
+    /// is looked at in and the way that was come by stay.
+    pub(crate) fn turn_tag(&mut self, to: TagId) -> Result<(), String> {
+        let address = self.tag_address(to).ok_or("no such tag")?;
+        let Some(from @ Doc::Tag(_)) = self.front_doc() else { return Err("no tag is in front".to_owned()) };
+        let chain = &mut self.frame.chain;
+        let link = chain.cursor.and_then(|c| chain.links.get_mut(c)).ok_or("no tag is in front")?;
+        (link.address, link.selection) = (address, None);
+        self.tabs.turn(from, Doc::Tag(to));
+        self.open_doc(Doc::Tag(to));
+        self.frame.front_seen = self.front_doc();
+        Ok(())
+    }
+
     /// A tab clicked in the strip or focused by shell.focus. Internal tag
     /// navigation already has a chain link and calls focus_doc directly.
     pub(super) fn focus_tab(&mut self, doc: Doc) {
@@ -1871,5 +1900,29 @@ mod front_tests {
         assert!(app.tabs.has(Doc::Map));
         assert_eq!(app.front_doc(), Some(Doc::Tag(kit_id())));
         assert!(app.as_fields(kit_id()));
+    }
+
+    /// The tag that comes in another's place has its tab and the way that was
+    /// come by; one with a tab of its own is shown in that.
+    #[test]
+    fn a_tag_comes_in_the_place_of_the_one_in_front() {
+        let t = Temp::new("turn-tag");
+        let mut app = app(&t.0);
+        app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
+        app.sync_bench();
+        let other = app.tags.tags().iter().find(|t| t.id != kit_id() && t.group.0 != *b"scnr").map(|t| t.id).unwrap();
+        let strip = |app: &App| app.tabs().iter().map(|t| t.doc).collect::<Vec<_>>();
+        let (was, links) = (strip(&app), app.frame.chain.links.len());
+        app.turn_tag(other).unwrap();
+        let now: Vec<Doc> = was.iter().map(|d| if *d == Doc::Tag(kit_id()) { Doc::Tag(other) } else { *d }).collect();
+        assert_eq!((strip(&app), app.front_doc()), (now.clone(), Some(Doc::Tag(other))));
+        assert_eq!(app.frame.chain.links.len(), links);
+        app.sync_bench();
+        assert_eq!((strip(&app), app.front_doc()), (now, Some(Doc::Tag(other))), "it stays there");
+        app.dispatch(Action::OpenDoc(Doc::Tag(kit_id())));
+        app.sync_bench();
+        let both = strip(&app);
+        app.turn_tag(other).unwrap();
+        assert_eq!((strip(&app), app.front_doc()), (both, Some(Doc::Tag(other))));
     }
 }

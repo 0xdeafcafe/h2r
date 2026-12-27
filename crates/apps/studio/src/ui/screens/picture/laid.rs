@@ -212,7 +212,14 @@ impl Laid {
                         d.set(id, Change::Name(name.clone()))?;
                         id
                     }
-                    None => d.add_layer(name, over.filter(|id| d.node(*id).is_some()).map_or(Place::Top, Place::Above))?,
+                    None => {
+                        let id = d.add_layer(name, over.filter(|id| d.node(*id).is_some()).map_or(Place::Top, Place::Above))?;
+                        // A piece of bumps is directions. A mark is pressed in.
+                        if !bitmap_edit::is_grey(&rgba) {
+                            d.set(id, Change::Relief(false))?;
+                        }
+                        id
+                    }
                 };
                 d.write_pixels(id, Rect::new(0, 0, r.w, r.h), &rgba)?;
                 d.transform(id, &warp)?;

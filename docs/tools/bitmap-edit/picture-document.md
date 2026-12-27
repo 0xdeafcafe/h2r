@@ -45,6 +45,25 @@ where the player's colour goes. `Document::set_apart` keeps such an alpha
 out of the blending. Paint over the image leaves it as it was, and only a
 layer marked `fourth` changes it, by how light its paint is.
 
+### Relief
+
+The pixels of a picture of bumps are directions: red along the picture, green
+down it, blue out of it. `Document::set_reliefs` says a picture is one, and
+then a layer added to it is `relief`: its paint is how far a place stands out,
+and it leans the directions under it (`relief.rs`).
+
+| Paint | Does |
+|---|---|
+| white | stands out by two pixels |
+| black | sinks in as far |
+| mid grey, clear | nothing |
+
+Only an edge leans anything, so what is evenly painted has the bumps that were
+there. Opacity and the mask change how far it stands out. A layer of coloured
+pixels put in from elsewhere holds directions of its own and lies over the
+rest, and `Change::Relief` makes either of the other. Two layers of relief
+merge into one; a layer of directions does not merge into one of relief.
+
 An undo step is the state before the edit. Pixels are in tiles of 256 that
 states share, so a step costs only the tiles its edit wrote
 (`Document::history_bytes`). `Document::as_one` makes the steps of several
@@ -55,7 +74,8 @@ wrote to the same picture, and is no step.
 
 `begin_stroke`, `stroke_to` or `stroke_on` as the pointer moves, then
 `end_stroke` or `cancel_stroke`. Until it ends, every other edit is refused
-with `Error::Busy`.
+with `Error::Busy`. After `keep_cover`, `take_cover` has what the stroke
+covered, and `put_through` puts a colour on another picture as far as that.
 
 | Setting | Means |
 |---|---|
@@ -174,8 +194,7 @@ the picture.
 | where another face lies, and the pixel beside that | nothing: `Carried::kept` counts those a moved face wanted |
 | the old place | nothing |
 
-`Holds` says what the numbers are. `Bumps` turn with the face. A `Table` is a
-picture of numbers into 256 of them, which takes the nearest that is as clear.
+`Holds` says what the numbers are. `Bumps` turn with the face.
 `Bitmap::repaint` puts the result in as one step, in a layer that can't be
 painted too.
 

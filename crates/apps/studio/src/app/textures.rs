@@ -54,6 +54,7 @@ struct OwnSize {
     made: bool,
 }
 /// The 256 ways a `P8Bump` picture's numbers stand for ([`App::bump_table`]).
+/// Its canvas has those, and what it is written by has the table.
 pub(crate) type BumpTable = [[u8; 4]; 256];
 
 /// Why an export is refused inside a Git checkout.
@@ -183,7 +184,9 @@ pub struct OpenBitmap {
 
 /// Bitmap `tag` of `source`, named `name`, every image decoded. Touches no
 /// app state, so a worker can run it (`app::side_reads`).
-pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String) -> Result<OpenBitmap, String> {
+/// The bumps of a `P8Bump` image are read as the directions its numbers stand
+/// for in `table`; without one they are shown and not edited.
+pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String, table: Option<&BumpTable>) -> Result<OpenBitmap, String> {
     let mut map = source.open().map_err(|e| e.to_string())?;
     let mut files = assets::ResourceFiles::new();
     scenario_edit::scene::set_resource_files(&mut files, source).map_err(|e| e.to_string())?;
@@ -219,7 +222,7 @@ pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String) -> Resu
                 |r| format!("{:?}", r.pointer.file).to_lowercase(),
             ),
             layers: Vec::new(),
-            locked: locked_reason(img.format),
+            locked: locked_reason(img.format, table.is_some()),
             error: None,
             source: Some(img.clone()),
             added: None,
@@ -241,7 +244,9 @@ pub(super) fn read_bitmap(source: &EditSource, tag: TagId, name: String) -> Resu
                             info.error = Some("a depth slice is short".to_owned());
                             continue;
                         };
-                        match Canvas::from_rgba(l.width, l.height, px) {
+                        let ways = table.filter(|_| img.format == PixelFormat::P8Bump);
+                        let ways = ways.map(|t| px.chunks_exact(4).flat_map(|p| t[usize::from(p[0])]).collect::<Vec<u8>>());
+                        match Canvas::from_rgba(l.width, l.height, ways.as_deref().unwrap_or(px)) {
                             Ok(c) => {
                                 let id = LayerId::new(i as u32, l.face, s);
                                 bitmap.add_layer(id, c, info.locked.clone());
@@ -442,6 +447,9 @@ pub struct Textures {
     /// The bitmaps that were repainted with a step of a model's meshes, by
     /// its number, which their steps have too: the two are one step.
     carried: HashMap<u64, Vec<TagId>>,
+    /// The steps of another bitmap that go back and again with a step, by
+    /// its number: a stroke that sank into the bumps too.
+    along: HashMap<u64, (TagId, u64)>,
     /// The last edit's outcome, for the API.
     pub last: Option<(TagId, Applied)>,
     for_rev: Option<u64>,
@@ -486,6 +494,7 @@ impl Default for Textures {
             history: Vec::new(),
             redo: Vec::new(),
             carried: HashMap::new(),
+            along: HashMap::new(),
             last: None,
             for_rev: None,
             reshape: HashMap::new(),
@@ -531,7 +540,7 @@ impl Textures {
             _ => Some(Reshape {
                 width: sized.canvas.width(),
                 height: sized.canvas.height(),
-                format: asked.map_or(src.format, |r| r.format),
+                format: asked.map_or(assets::write::made_as(src.format), |r| r.format),
             }),
         }
     }
@@ -603,6 +612,12 @@ impl Textures {
             EditKind::Picture { tag, painted: true, .. } => Some(*tag),
             EditKind::Shape(..) | EditKind::Picture { .. } => None,
         }
+    }
+
+    /// Has step `its` of bitmap `tag` go back and again with step `serial` of
+    /// another one.
+    pub(super) fn goes_with(&mut self, serial: u64, tag: TagId, its: u64) {
+        self.along.insert(serial, (tag, its));
     }
 
     /// The number of bitmap `tag`'s newest step not undone. `None` while a
@@ -690,6 +705,7 @@ impl Textures {
         self.history.clear();
         self.redo.clear();
         self.carried.clear();
+        self.along.clear();
         self.last = None;
     }
 }
@@ -923,7 +939,8 @@ impl App {
         self.sync_tags();
         let (source, name) = self.bitmap_source(tag)?;
         let want = Want::Bitmap { rev: self.session.world_rev(), tag };
-        self.take_bitmap(&want).unwrap_or_else(|| read_bitmap(&source, tag, name))
+        let table = self.bump_table();
+        self.take_bitmap(&want).unwrap_or_else(|| read_bitmap(&source, tag, name, table.as_ref()))
     }
 
     /// The open map's source and the name of its bitmap `tag`, or why it
@@ -1112,6 +1129,7 @@ impl App {
         dirty: &[(LayerId, Rect)],
     ) -> Result<Vec<Span>, String> {
         self.ensure_bitmap(tag)?;
+        let table = self.bump_table();
         let open = &self.textures.open[&tag];
         let info = open
             .images
@@ -1133,7 +1151,7 @@ impl App {
             height: u32::from(src.dimensions[1]),
             depth,
             planes: &refs,
-            palette: None,
+            palette: table.as_ref(),
         };
         let dirty: Vec<Dirty> = dirty
             .iter()
@@ -1170,6 +1188,9 @@ impl App {
         }
         let src = info.source.as_ref().ok_or("the image has no record")?;
         let current = asked.map_or(src.format, |r| r.format);
+        if current == PixelFormat::P8Bump && size.is_none_or(|(w, h)| [w, h] == [0, 1].map(|i| u32::from(src.dimensions[i]))) {
+            return Ok(current);
+        }
         let (w, h) = size
             .or_else(|| asked.map(|r| (r.width, r.height)))
             .unwrap_or((u32::from(src.dimensions[0]), u32::from(src.dimensions[1])));
@@ -1412,7 +1433,7 @@ impl App {
         let want = Reshape {
             width: width.unwrap_or(u32::from(src.dimensions[0])),
             height: height.unwrap_or(u32::from(src.dimensions[1])),
-            format: format.unwrap_or(src.format),
+            format: format.unwrap_or(assets::write::made_as(src.format)),
         };
         bitmap_edit::check_size(want.width, want.height).map_err(|e| e.to_string())?;
         let (mut record, img) = bitmap_grow::added_image(&record, &src)?;
@@ -1863,17 +1884,18 @@ impl App {
                     format: src.format,
                 });
                 let (w, h) = (width.unwrap_or(current.width), height.unwrap_or(current.height));
+                let its_size = [w, h] == [0, 1].map(|i| u32::from(src.dimensions[i]));
                 let want = Reshape {
                     width: w,
                     height: h,
-                    format: format.unwrap_or(current.format),
+                    format: format.unwrap_or(if its_size { current.format } else { assets::write::made_as(current.format) }),
                 };
+                let same = its_size && want.format == src.format;
                 // Refuse now what the save would refuse later.
-                assets::write::reshaped(&src, want).map_err(|e| e.to_string())?;
-                bitmap_edit::check_size(w, h).map_err(|e| e.to_string())?;
-                let same = want.width == u32::from(src.dimensions[0])
-                    && want.height == u32::from(src.dimensions[1])
-                    && want.format == src.format;
+                if !same {
+                    assets::write::reshaped(&src, want).map_err(|e| e.to_string())?;
+                    bitmap_edit::check_size(w, h).map_err(|e| e.to_string())?;
+                }
                 let now = (!same).then_some(want);
                 if was == now {
                     return Ok(());
@@ -2088,7 +2110,15 @@ impl App {
         }
         let list = if undo { &mut self.textures.history } else { &mut self.textures.redo };
         let step = list.remove(i);
-        self.textures_take(step, undo)
+        let done = self.textures_take(step, undo);
+        // What went with it goes too, unless more was done there since.
+        if done && let Some((other, its)) = self.textures.along.get(&serial).copied() {
+            let next = if undo { self.textures.step_serial(other) } else { self.textures.redo_serial(other) };
+            if next == Some(its) {
+                self.textures_undo_in(other, undo);
+            }
+        }
+        done
     }
 
     /// Move `step` to the other stack, taking the bitmap with it: a pixel
@@ -2239,9 +2269,7 @@ fn plan_for(
     if reshape.is_none() && !layers.iter().any(|l| l.is_edited()) {
         return Ok(None);
     }
-    // No tool paints one of numbers, but its own can be moved in it.
-    let numbers = src.format == PixelFormat::P8Bump && reshape.is_none();
-    if let Some(why) = info.locked.as_ref().filter(|_| !numbers).or(info.error.as_ref()) {
+    if let Some(why) = info.locked.as_ref().or(info.error.as_ref()) {
         return Err(format!("image {}: not written: {why}", info.index));
     }
     let (data, depth) = plane_data(open, info, full, reshape)?;
@@ -2278,10 +2306,13 @@ fn plan_for(
         .map_err(|e| format!("image {}: {e}", info.index))
 }
 
-/// Why a format's image is shown but not edited, or `None`.
-fn locked_reason(format: PixelFormat) -> Option<String> {
+/// Why a format's image is shown but not edited, or `None`. Bumps kept as
+/// numbers are when the game's `table` of them is there.
+fn locked_reason(format: PixelFormat, table: bool) -> Option<String> {
     match format {
-        PixelFormat::P8 | PixelFormat::P8Bump | PixelFormat::V8U8 | PixelFormat::G8B8 => Some(
+        PixelFormat::P8Bump if table => None,
+        PixelFormat::P8Bump => Some("its bumps are numbers into a list in the game's program, which is not open".to_owned()),
+        PixelFormat::P8 | PixelFormat::V8U8 | PixelFormat::G8B8 => Some(
             format!("{format:?} is data, not colour: its channels are not decoded as a picture"),
         ),
         _ => None,

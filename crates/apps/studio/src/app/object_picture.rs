@@ -47,6 +47,7 @@ mod painted;
 mod shared;
 
 pub(crate) use offscreen::{ASKED_PLAIN, Asked, Still, told};
+use painted::Laid;
 use shared::{Missed, Read, Taken, Whole};
 
 /// How many reads are kept besides the one that shows. Each holds its models
@@ -378,7 +379,7 @@ impl ObjectPicture {
     /// refuses them, which the next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
         let (Some((_, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else { return None };
-        app.paint_objects(whole, &ctx.queue, false);
+        app.paint_objects(whole, &ctx.queue, Laid { at_once: false, fresh: self.fresh });
         let floor = app.object_light().floor;
         let (number, painted, swing) = {
             let whole = lock(whole);

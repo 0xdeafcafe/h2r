@@ -27,6 +27,7 @@ use crate::mask::Mask;
 use crate::mesh::Stripe;
 use crate::painting::Painting;
 use crate::rect::Rect;
+use crate::relief;
 use crate::resample::{resample, resample_part};
 use crate::text::Text;
 
@@ -81,6 +82,9 @@ pub struct Node {
     /// It paints the alpha of a picture whose alpha is a channel of its own
     /// ([`Document::set_apart`]): white 255 and black 0, by its luma.
     pub fourth: bool,
+    /// Its paint is how far a place stands out, on a picture of bumps: it
+    /// leans the directions under it. White stands out and black sinks in.
+    pub relief: bool,
     /// What of it shows, on top of its opacity.
     pub mask: Option<LayerMask>,
     /// What a text layer says. Painting on the layer drops it and keeps the
@@ -110,6 +114,7 @@ impl Node {
             blend: BlendMode::Normal,
             lock_alpha: false,
             fourth: false,
+            relief: false,
             mask: None,
             text: None,
             stripe: None,
@@ -156,6 +161,7 @@ impl Node {
             && self.visible == other.visible
             && self.opacity == other.opacity
             && self.fourth == other.fourth
+            && self.relief == other.relief
             && self.blend == other.blend;
         if !same {
             return all;
@@ -236,6 +242,8 @@ pub enum Change {
     LockAlpha(bool),
     /// Whether it paints the picture's own alpha.
     Fourth(bool),
+    /// Whether it is pressed into a picture of bumps. A layer of pixels'.
+    Relief(bool),
     /// A group's.
     PassThrough(bool),
     /// An adjustment layer's.
@@ -368,6 +376,7 @@ pub(crate) fn render(nodes: &[Arc<Node>], r: Rect, out: &mut [[f32; 4]]) {
             None => n.opacity,
         };
         match &n.content {
+            Content::Pixels(c) if n.relief => relief::press(n, c, r, out),
             Content::Pixels(c) => {
                 let (_, px) = c.read_rect(r);
                 for (i, p) in px.chunks_exact(4).enumerate() {
@@ -521,6 +530,12 @@ pub struct Document {
     rev: u64,
     made: u64,
     dirty: Rect,
+    /// It is a picture of bumps ([`Document::set_reliefs`]).
+    reliefs: bool,
+    /// Whether what the next stroke covers is kept, and what the last one
+    /// did.
+    pub(crate) keeps: bool,
+    pub(crate) covered: Option<Mask>,
     pub(crate) active: Option<Box<Painting>>,
 }
 
@@ -544,6 +559,9 @@ impl Document {
             rev: 0,
             made: 0,
             dirty: Rect::default(),
+            reliefs: false,
+            keeps: false,
+            covered: None,
             active: None,
         })
     }
@@ -567,6 +585,9 @@ impl Document {
             rev: 0,
             made: 0,
             dirty: Rect::default(),
+            reliefs: false,
+            keeps: false,
+            covered: None,
             active: None,
         }
     }
@@ -721,6 +742,10 @@ impl Document {
 
     pub(crate) fn note(&mut self, r: Rect) {
         self.rev += 1;
+        // Relief leans the pixels beside it too.
+        let mut pressed = false;
+        walk(&self.state.nodes, &mut |n| pressed |= n.relief);
+        let r = r.expand(u32::from(pressed)).intersect(self.bounds());
         self.dirty = self.dirty.union(r);
     }
 
@@ -849,6 +874,7 @@ impl Document {
     ) -> Result<NodeId, Error> {
         let id = self.fresh();
         let mut node = Node::new(id, name, content);
+        node.relief = self.reliefs && node.canvas().is_some();
         made(&mut node);
         let node = Arc::new(node);
         self.edit(StepKind::Structure, |s| {
@@ -865,7 +891,8 @@ impl Document {
     }
 
     /// A layer of the picture's size holding `rgba` (`width * height`),
-    /// resampled when that is another size.
+    /// resampled when that is another size. On a picture of bumps it is
+    /// relief when it is all grey, and directions otherwise.
     pub fn add_pixels(
         &mut self,
         name: &str,
@@ -876,7 +903,9 @@ impl Document {
     ) -> Result<NodeId, Error> {
         let data = resample(rgba, width, height, self.width(), self.height())?;
         let c = Canvas::from_rgba(self.width(), self.height(), &data)?;
-        self.add(name, Content::Pixels(c), place)
+        self.add_with(name, Content::Pixels(c), place, |n| {
+            n.relief = n.relief && relief::is_grey(&data);
+        })
     }
 
     pub fn add_adjustment(
@@ -1021,6 +1050,10 @@ impl Document {
             (Change::Blend(v), _) => *v == node.blend,
             (Change::LockAlpha(v), _) => *v == node.lock_alpha,
             (Change::Fourth(v), _) => *v == node.fourth,
+            (Change::Relief(v), Content::Pixels(_)) => *v == node.relief,
+            (Change::Relief(_), _) => {
+                return Err(Error::Params(format!("layer {id} holds no pixels")));
+            }
             (Change::PassThrough(v), Content::Group(g)) => *v == g.pass_through,
             (Change::Adjustment(v), Content::Adjustment(a)) => v == a,
             (Change::PassThrough(_), _) => {
@@ -1041,7 +1074,9 @@ impl Document {
                 (Change::Opacity(v), _) => n.opacity = v,
                 (Change::Blend(v), _) => n.blend = v,
                 (Change::LockAlpha(v), _) => n.lock_alpha = v,
-                (Change::Fourth(v), _) => n.fourth = v,
+                // It is one or the other.
+                (Change::Fourth(v), _) => (n.fourth, n.relief) = (v, n.relief && !v),
+                (Change::Relief(v), _) => (n.relief, n.fourth) = (v, n.fourth && !v),
                 (Change::PassThrough(v), Content::Group(g)) => g.pass_through = v,
                 (Change::Adjustment(v), Content::Adjustment(a)) => *a = v,
                 // Refused above.
@@ -1058,6 +1093,7 @@ impl Document {
         let (w, h) = (self.width(), self.height());
         self.edit(StepKind::Structure, |s| {
             let apart = s.apart;
+            let lowest = s.nodes.get(1).is_some_and(|n| n.id == id);
             let (list, i) = siblings(&mut s.nodes, id).ok_or(Error::NoNode(id))?;
             if i == 0 || list[i - 1].canvas().is_none() {
                 return Err(Error::Params(format!(
@@ -1067,7 +1103,12 @@ impl Document {
             let mut under = Node::clone(&list[i - 1]);
             let blend = std::mem::take(&mut under.blend);
             let pair = [Arc::new(under.clone()), Arc::clone(&list[i])];
-            under.content = Content::Pixels(if apart && i == 1 {
+            if !lowest {
+                relief::apart(&pair[0], &pair[1])?;
+            }
+            under.content = Content::Pixels(if pair[0].relief {
+                canvas_of(w, h, |r| relief::join(&pair[0], &pair[1], r))?
+            } else if apart && i == 1 {
                 canvas_of(w, h, |r| draw_apart(&pair, r))?
             } else if apart && pair[0].fourth != pair[1].fourth {
                 return Err(Error::Params(format!(
@@ -1183,6 +1224,17 @@ impl Document {
         self.state.apart = apart;
     }
 
+    /// Whether the picture is one of bumps, whose pixels are directions. Then
+    /// a layer added to it is relief from the start: the brush says what
+    /// stands out. Its owner says so when it opens it; no step.
+    pub fn set_reliefs(&mut self, reliefs: bool) {
+        self.reliefs = reliefs;
+    }
+
+    pub fn has_reliefs(&self) -> bool {
+        self.reliefs
+    }
+
     /// As [`Document::set_format`], part of opening the picture: no step.
     pub fn open_format(&mut self, format: &str) {
         self.state.format = format.to_owned();
@@ -1209,12 +1261,15 @@ impl Document {
             whole && n.mask.is_none() && n.canvas().is_some()
         };
         let top = self.nodes().last().filter(|n| plain(n));
-        let own = top.filter(|n| self.nodes().len() == 1 || n.name == name);
+        let own = top.filter(|n| self.nodes().len() == 1 || (n.name == name && !n.relief));
         let own = own.map(|n| n.id);
         let (undo, redo, made) = (self.undo.clone(), std::mem::take(&mut self.redo), self.made);
         let done = match own {
             Some(id) => Ok(id),
-            None => self.add_layer(name, Place::Top),
+            None => self.add_layer(name, Place::Top).and_then(|id| {
+                self.set(id, Change::Relief(false))?;
+                Ok(id)
+            }),
         }
         .and_then(|id| self.write_pixels(id, r, rgba));
         (self.undo, self.redo, self.made, self.saved) = (undo, redo, made, None);

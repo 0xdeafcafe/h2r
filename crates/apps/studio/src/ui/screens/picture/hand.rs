@@ -84,6 +84,11 @@ impl Hold {
         FACES.iter().copied().flatten().find(|f| f.hold == self).unwrap_or(&FACES[1][0])
     }
 
+    /// Whether what it puts down is read from the picture.
+    pub(super) fn copies(self) -> bool {
+        matches!(self, Hold::Copy | Hold::Smooth)
+    }
+
     /// Whether it is dragged along the picture and leaves a mark.
     pub(super) fn strokes(self) -> bool {
         matches!(self, Hold::Brush | Hold::Eraser | Hold::Copy | Hold::Smooth | Hold::Line)
@@ -193,7 +198,9 @@ impl On {
             return On::Mask(node.id);
         }
         let pixels = matches!(node.content, Content::Pixels(_));
-        if !locked && pixels && node.fourth == wants_fourth {
+        // What is copied from bumps is directions, not how far they stand out.
+        let fits = !(node.relief && hold.copies());
+        if !locked && pixels && fits && node.fourth == wants_fourth {
             return On::Pixels(node.id);
         }
         // The nearest one over it that does take the paint.
@@ -233,6 +240,10 @@ pub(super) struct Hand {
     pub brush: usize,
     /// The one that paints, and the one behind it.
     pub colours: [[u8; 3]; 2],
+    /// The same two while what they paint is greys alone (a glow, bumps),
+    /// or while it is not: they are put away for each other.
+    pub others: [[u8; 3]; 2],
+    pub greys: bool,
     /// How unlike the pixel pressed on the fill still fills, 0 to 1, and
     /// whether only what is joined to it.
     pub unlike: f32,
@@ -261,6 +272,8 @@ impl Default for Hand {
             brushes: brushes(),
             brush: 0,
             colours: [[0x56, 0x63, 0x4a], [0x1e, 0x1e, 0x1e]],
+            others: [[0xff; 3], [0; 3]],
+            greys: false,
             unlike: 0.1,
             joined: true,
             from: None,
@@ -276,6 +289,15 @@ impl Default for Hand {
 impl Hand {
     pub(super) fn swap(&mut self) {
         self.colours.swap(0, 1);
+    }
+
+    /// Has the two greys in hand, or the two colours: white and black at
+    /// first, and then what was chosen last.
+    pub(super) fn paints_greys(&mut self, greys: bool) {
+        if self.greys != greys {
+            self.greys = greys;
+            std::mem::swap(&mut self.colours, &mut self.others);
+        }
     }
 
     /// One step wider or narrower, as `]` and `[` go.
@@ -437,6 +459,31 @@ mod tests {
         let hand = Hand::default();
         assert!(!hand.paint(&d, base, Target::Pixels, None).brush.channels.a);
         assert!(hand.paint(&d, paint, Target::Pixels, None).brush.channels.a);
+    }
+
+    #[test]
+    fn what_is_copied_of_bumps_goes_on_no_relief() {
+        let (mut d, _, paint) = doc();
+        d.set(paint, Change::Relief(true)).unwrap();
+        assert_eq!(On::of(Hold::Brush, &seen(&d, 1)), On::Pixels(paint));
+        assert_eq!(On::of(Hold::Eraser, &seen(&d, 1)), On::Pixels(paint));
+        for hold in [Hold::Copy, Hold::Smooth] {
+            assert_eq!(On::of(hold, &seen(&d, 1)), On::New { fourth: false });
+        }
+    }
+
+    #[test]
+    fn the_colours_wait_while_greys_are_painted() {
+        let mut hand = Hand::default();
+        let colours = hand.colours;
+        hand.paints_greys(true);
+        assert_eq!(hand.colours, [[0xff; 3], [0; 3]]);
+        hand.swap();
+        hand.paints_greys(false);
+        hand.paints_greys(false);
+        assert_eq!(hand.colours, colours);
+        hand.paints_greys(true);
+        assert_eq!(hand.colours, [[0; 3], [0xff; 3]], "as they were left");
     }
 
     #[test]
