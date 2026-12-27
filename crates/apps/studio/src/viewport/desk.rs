@@ -4,7 +4,6 @@
 //! `App`'s fields have. A file that takes a [`Desk`] or a [`DeskMut`] names
 //! no `App`, so any holder of these pieces can draw and edit with it.
 use std::collections::BTreeSet;
-#[cfg(feature = "native")]
 use std::path::{Path, PathBuf};
 
 use scenario_edit::{BlockKind, Session};

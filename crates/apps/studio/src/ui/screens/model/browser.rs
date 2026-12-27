@@ -134,7 +134,7 @@ pub(super) mod lay {
     use super::{Cx, Facts, Icon, feedback};
     use crate::ui::kit::marks::Over;
 
-    pub(in super::super) const HINT: &str = "Not in the browser. How a picture lies on the model is in the app you install.";
+    const HINT: &str = "Not in the browser. How a picture lies on the model is in the app you install.";
 
     /// The model has one look here, its own.
     #[derive(Default)]
@@ -168,6 +168,15 @@ pub(super) mod lay {
         pub(in super::super) fn over(&mut self, _: Option<Met>) {}
 
         pub(in super::super) fn press(&mut self, _: Option<Met>, _: bool, _: Option<&str>) {}
+
+        /// Nothing is taken hold of.
+        pub(in super::super) fn grabs(&self) -> bool {
+            false
+        }
+
+        pub(in super::super) fn hint(&self) -> String {
+            HINT.to_owned()
+        }
 
         pub(in super::super) fn on_model(&mut self, _: &Over, _: &Skinned, _: &Camera, _: f32) {}
 

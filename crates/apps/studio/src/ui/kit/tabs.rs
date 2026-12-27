@@ -114,7 +114,7 @@ impl DocTab<'_> {
             drag::carry(ui, &on, || Carried {
                 what: Cargo::Entry { of: TAB.into(), key: self.id.to_owned() },
                 name: self.words.to_owned(),
-                icon: self.icon.unwrap_or(Icon::Document),
+                icon: self.icon.unwrap_or(Icon::Text),
                 picture: None,
                 count: 1,
             });

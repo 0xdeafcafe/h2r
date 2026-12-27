@@ -157,6 +157,11 @@ pub(crate) mod object_light;
 pub mod package_journal;
 pub mod package_set;
 pub mod package_stack;
+/// What a state of the window's panels offers. The states are h2studio's.
+pub mod panel_state {
+    mod fix;
+    pub use fix::{Fix, action_does};
+}
 pub mod panes;
 pub mod path_tool;
 pub mod patch_store;
