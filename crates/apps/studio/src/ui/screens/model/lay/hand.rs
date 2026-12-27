@@ -2,6 +2,8 @@
 //! of that, of a corner or of beside one does. Places are in the pixels of
 //! the picture.
 
+use geometry_edit::mesh_edit::{Constraint, Modal, ModalKind, ModalView};
+
 use crate::app::model_view::laid::held::{Ends, Map};
 use crate::ui::kit::easel::{Corners, Lies};
 
@@ -47,6 +49,92 @@ pub(super) fn grip(ends: Ends, lies: &Lies, at: [f32; 2], on: bool) -> Option<Gr
     (beside && !inside).then_some(Grip::Turn)
 }
 
+/// The picture as the pointer moves on it: across, and up it, looked at from
+/// the front.
+const FLAT: ModalView = ModalView { right: [1.0, 0.0, 0.0], up: [0.0, -1.0, 0.0], toward: [0.0, 0.0, -1.0], units_per_px: 1.0 };
+/// A size with Shift goes in steps of so much of it.
+const SIZES: f32 = 0.1;
+
+/// `by`, so that the edges of `ends` come to whole pixels, along the way it
+/// goes.
+fn whole(ends: Ends, by: [f32; 2]) -> Map {
+    Map::shift([0, 1].map(|i| if by[i] == 0.0 { 0.0 } else { (ends[0][i] + by[i]).round() - ends[0][i] }))
+}
+
+/// A move, turn or size that a key began: it follows the pointer with no
+/// button held, and takes a number.
+#[derive(Clone, Debug)]
+pub(super) struct Grab {
+    pub modal: Modal,
+    from: Option<[f32; 2]>,
+}
+
+impl Grab {
+    pub(super) fn new(kind: ModalKind, ends: Ends) -> Self {
+        let [x, y] = [0, 1].map(|i| (ends[0][i] + ends[1][i]) * 0.5);
+        Self { modal: Modal::new(kind, [x, y, 0.0], FLAT.toward), from: None }
+    }
+
+    /// Keeps it to the way across (0) or down (1), or frees it again. A turn
+    /// has one way to go.
+    pub(super) fn keep(&mut self, axis: usize) {
+        if self.modal.kind != ModalKind::Rotate {
+            self.modal.axis_key(axis, false);
+        }
+    }
+
+    /// The pointer is at `at`.
+    pub(super) fn follow(&mut self, at: [f32; 2], shift: bool) {
+        self.modal.step = match self.modal.kind {
+            ModalKind::Move => None,
+            ModalKind::Rotate => shift.then_some(STEP),
+            ModalKind::Scale => shift.then_some(SIZES),
+        };
+        let from = *self.from.get_or_insert(at);
+        let [x, y, _] = self.modal.pivot;
+        self.modal.pointer(&FLAT, [x, y], from, at);
+    }
+
+    /// What it does to the box `ends`.
+    pub(super) fn map(&self, ends: Ends) -> Map {
+        let ([x, y, _], typed, rows) = (self.modal.pivot, self.modal.typed(), self.modal.affine().rows);
+        match self.modal.kind {
+            ModalKind::Move => {
+                let by = [rows[0][3], rows[1][3]];
+                if typed.is_some() { Map::shift(by) } else { whole(ends, by) }
+            }
+            // A number turns it clockwise, as the pane's own does.
+            ModalKind::Rotate => Map::turn([x, y], typed.unwrap_or_else(|| rows[1][0].atan2(rows[0][0]).to_degrees())),
+            ModalKind::Scale => Map::size([x, y], [rows[0][0], rows[1][1]].map(|v| if typed.is_some() { v } else { v.max(LEAST) })),
+        }
+    }
+
+    /// What it does, and by how much.
+    pub(super) fn words(&self, ends: Ends) -> (String, String) {
+        let name = ["Move", "Turn", "Size"][self.modal.kind as usize];
+        let along = match self.modal.constraint {
+            Constraint::Axis(0) => " across",
+            Constraint::Axis(_) => " down",
+            _ => "",
+        };
+        let unit = [" dots", "\u{b0}", "\u{d7}"][self.modal.kind as usize];
+        let typed = self.modal.typed_text();
+        if !typed.is_empty() {
+            return (format!("{name}{along}"), format!("{typed}{unit}"));
+        }
+        let [[a, c, x], [b, d, y]] = self.map(ends).0;
+        let by = match (self.modal.kind, self.modal.constraint) {
+            (ModalKind::Move, Constraint::Axis(0)) => format!("{x:.0}"),
+            (ModalKind::Move, Constraint::Axis(_)) => format!("{y:.0}"),
+            (ModalKind::Move, _) => format!("{x:.0}, {y:.0}"),
+            (ModalKind::Rotate, _) => format!("{:.1}", b.atan2(a).to_degrees()),
+            (ModalKind::Scale, Constraint::Axis(1)) => format!("{d:.2}"),
+            (ModalKind::Scale, _) => format!("{:.2}", a.hypot(c)),
+        };
+        (format!("{name}{along}"), format!("{by}{unit}"))
+    }
+}
+
 /// The keys that are held with a drag.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Held {
@@ -70,8 +158,7 @@ impl Drag {
                 if keys.shift {
                     by[usize::from(by[0].abs() >= by[1].abs())] = 0.0;
                 }
-                // Its edges come to whole pixels, along the way it moved.
-                Map::shift([0, 1].map(|i| if by[i] == 0.0 { 0.0 } else { (ends[0][i] + by[i]).round() - ends[0][i] }))
+                whole(ends, by)
             }
             Grip::Size(n) => {
                 let all = handles(ends);
@@ -169,6 +256,56 @@ mod tests {
         assert!(near(to.at([30.0, 40.0]), [20.0, 50.0]), "a quarter, clockwise");
         let to = drag(Grip::Turn, [40.0, 40.0], [40.0, 42.0], Held { shift: true, alt: false });
         assert!(near(to.at([30.0, 60.0]), [30.0, 60.0]), "under half a step is none");
+    }
+
+    fn grab(kind: ModalKind, from: [f32; 2], to: [f32; 2]) -> Grab {
+        let mut g = Grab::new(kind, BOX);
+        g.follow(from, false);
+        g.follow(to, false);
+        g
+    }
+
+    fn typed(g: &mut Grab, number: &str) {
+        number.chars().for_each(|c| {
+            g.modal.type_char(c);
+        });
+    }
+
+    #[test]
+    fn a_key_moves_it_with_the_pointer_and_by_a_number() {
+        let mut g = grab(ModalKind::Move, [0.0; 2], [5.3, 7.0]);
+        assert!(near(g.map(BOX).at([10.0, 20.0]), [15.0, 27.0]), "down the picture is down");
+        assert_eq!(g.words(BOX), ("Move".to_owned(), "5, 7 dots".to_owned()));
+        g.keep(1);
+        assert!(near(g.map(BOX).at([10.0, 20.0]), [10.0, 27.0]));
+        typed(&mut g, "2.5");
+        assert!(near(g.map(BOX).at([10.0, 20.0]), [10.0, 22.5]), "a number is as it is typed");
+        assert_eq!(g.words(BOX), ("Move down".to_owned(), "2.5 dots".to_owned()));
+        g.keep(1);
+        assert!(near(g.map(BOX).at([10.0, 20.0]), [12.5, 20.0]), "freed, a number goes across");
+    }
+
+    #[test]
+    fn a_turn_goes_the_way_the_pointer_does_and_clockwise_by_a_number() {
+        // From the right of the middle to under it.
+        let mut g = grab(ModalKind::Rotate, [40.0, 40.0], [20.0, 60.0]);
+        assert!(near(g.map(BOX).at([30.0, 40.0]), [20.0, 50.0]));
+        assert_eq!(g.words(BOX).1, "90.0\u{b0}");
+        g.keep(0);
+        assert!(near(g.map(BOX).at([30.0, 40.0]), [20.0, 50.0]), "a line means nothing to it");
+        typed(&mut g, "-90");
+        assert!(near(g.map(BOX).at([30.0, 40.0]), [20.0, 30.0]));
+    }
+
+    #[test]
+    fn a_size_is_by_how_far_the_pointer_is_from_the_middle() {
+        let mut g = grab(ModalKind::Scale, [30.0, 40.0], [40.0, 40.0]);
+        assert!(near(g.map(BOX).at([30.0, 60.0]), [40.0, 80.0]));
+        g.keep(0);
+        assert!(near(g.map(BOX).at([30.0, 60.0]), [40.0, 60.0]));
+        assert_eq!(g.words(BOX), ("Size across".to_owned(), "2.00\u{d7}".to_owned()));
+        let gone = grab(ModalKind::Scale, [30.0, 40.0], [20.0, 40.0]);
+        assert!(gone.map(BOX).at([30.0, 40.0])[0] > 20.0, "something is left of it");
     }
 
     #[test]
