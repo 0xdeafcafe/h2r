@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use map::{FourCC, TagId};
-use sound_edit::Mixer;
+use sound_edit::mixdown::LoopParts;
+use sound_edit::{Mixer, Wave};
 
 use super::super::audition::{SoundInfo, sound_named};
 use super::super::audition::stream::Source;
@@ -14,6 +15,10 @@ use super::super::App;
 use super::super::tag_doc::TagDoc;
 use super::Mix;
 
+/// What is heard of a loop on each side of where its end meets its start, s.
+const ROUND_S: f64 = 1.5;
+/// How long it takes to come in and to go before the next time round, s.
+const SOFT_S: f64 = 0.03;
 /// What a dragged playhead plays of the sound under it, ms.
 const MOMENT_MS: u64 = 90;
 /// The flags of a sound that takes its class's nearest and furthest
@@ -50,6 +55,8 @@ pub(super) struct Playing {
     /// Where the playhead goes back to.
     began: u64,
     wants: Arc<Wants>,
+    /// The loop's join is what plays, cut out of these.
+    round: Option<Arc<Mutex<Arc<LoopParts>>>>,
 }
 
 /// A mixer as the audition's output takes one.
@@ -114,6 +121,88 @@ impl Source for Player {
     }
 }
 
+/// The end of a loop and then its start, over and over, as the audition's
+/// output takes them.
+struct Join {
+    parts: Arc<Mutex<Arc<LoopParts>>>,
+    wants: Arc<Wants>,
+    rate: u32,
+    /// How far through a time round it is, frames.
+    at: usize,
+    /// Frames of the document in one of the loop.
+    times: f64,
+}
+
+/// How much of a loop of `frames` is heard on each side of its join, and
+/// whether that is not all of it.
+fn sides(frames: usize, rate: u32) -> (usize, bool) {
+    let side = (f64::from(rate) * ROUND_S) as usize;
+    if frames <= 2 * side { (frames / 2, false) } else { (side, true) }
+}
+
+/// Frame `at` of a time round: which of the loop's `body` it is, and how loud.
+/// What is heard is the body's last `side` frames and then its first. Only
+/// where that jumps from one time round to the next, which the game does not,
+/// it is faded.
+fn placed(body: usize, side: usize, part: bool, soft: usize, at: usize) -> (usize, f32) {
+    let place = if at < side { body - side + at } else { at - side };
+    let edge = at.min((2 * side).saturating_sub(at + 1));
+    let gain = if part && edge < soft { edge as f32 / soft as f32 } else { 1.0 };
+    (place, gain)
+}
+
+impl Join {
+    fn body(&self) -> Arc<LoopParts> {
+        self.parts.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    }
+
+    /// One frame of `wave`, left and right.
+    fn frame(wave: &Wave, at: usize) -> [f32; 2] {
+        let ch = usize::from(wave.channels.max(1));
+        [0, ch.min(2) - 1].map(|side| wave.pcm.get(at * ch + side).map_or(0.0, |&s| f32::from(s) / 32768.0))
+    }
+}
+
+impl Source for Join {
+    fn rate(&self) -> u32 {
+        self.rate
+    }
+
+    fn pull(&mut self, out: &mut [f32]) -> usize {
+        if self.wants.over.load(Relaxed) {
+            return 0;
+        }
+        let parts = self.body();
+        let frames = parts.body.frames();
+        let (side, part) = sides(frames, self.rate);
+        if side == 0 {
+            return 0;
+        }
+        if self.at >= 2 * side {
+            self.at = 0;
+        }
+        // Up to the next jump and not over it.
+        let until = if self.at < side { side } else { 2 * side };
+        let count = (until - self.at).min(out.len() / 2);
+        let soft = (f64::from(self.rate) * SOFT_S) as usize;
+        let loud = f32::from_bits(self.wants.gain.load(Relaxed));
+        for frame in out.as_chunks_mut::<2>().0.iter_mut().take(count) {
+            let (place, gain) = placed(frames, side, part, soft, self.at);
+            *frame = Join::frame(&parts.body, place).map(|s| s * gain * loud);
+            self.at += 1;
+        }
+        count
+    }
+
+    fn at(&self) -> u64 {
+        let frames = self.body().body.frames();
+        let (side, part) = sides(frames, self.rate);
+        let at = if self.at >= 2 * side { 0 } else { self.at };
+        let place = if side == 0 { 0 } else { placed(frames, side, part, 0, at).0 };
+        self.wants.from.load(Relaxed) + (place as f64 * self.times) as u64
+    }
+}
+
 /// The game's sound a document goes into, as the open level has it.
 #[derive(Clone)]
 pub struct Own {
@@ -147,15 +236,19 @@ impl App {
     /// The game's sound that sound `id` goes into, when the open level has
     /// it.
     pub fn mix_own(&mut self, id: u64) -> Option<Own> {
-        let path = self.mixes.get(id).ok()?.project().target.as_ref()?.tag.clone();
+        let target = self.mixes.get(id).ok()?.project().target.clone()?;
         // Asked every frame: read once for a sound of a map, there or not.
-        let key = format!("{}|{path}", self.shown_map_name().unwrap_or_default());
+        let key = format!("{}|{}|{:?}", self.shown_map_name().unwrap_or_default(), target.tag, target.looping);
         if let Some((k, own)) = &self.mixes.get(id).ok()?.own
             && *k == key
         {
             return own.clone();
         }
-        let tag = sound_named(self.shown_tags(), &path);
+        // Of a looping one it is the sound that goes round.
+        let tag = match target.looping {
+            Some(_) => self.loop_round(&target).ok().and_then(|round| round.pieces[1]),
+            None => sound_named(self.shown_tags(), &target.tag),
+        };
         let info = tag.map(|tag| (tag, self.sound_info(tag)));
         if let Some((_, Err(why))) = &info
             && super::super::art_reads::is_reading(&why.to_string())
@@ -265,11 +358,41 @@ impl App {
         }
         let player = Player { mixer, wants: wants.clone(), rate: mix.rate(), gain: gain as f32 };
         let turn = self.sound_stream(Box::new(player)).map_err(|e| e.to_string())?;
-        self.mixes.playing = Some(Playing { mix: id, turn, began, wants });
+        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: None });
         if let Ok(mix) = self.mixes.get_mut(id) {
             mix.head = began;
         }
         Ok(())
+    }
+
+    /// Plays the end of sound `id`'s loop into its start, over and over, as
+    /// it is saved. What is changed is heard as soon as it is worked out.
+    pub fn mix_join(&mut self, id: u64) -> Result<(), String> {
+        let gain = self.mix_loudness(id);
+        let mix = self.mixes.get_mut(id)?;
+        let points = mix.project().loop_points.ok_or("no part of it is marked to go round: Shift and a drag on the ruler marks it")?;
+        let parts = mix.parts().ok_or("the loop is still being worked out")?;
+        let (began, rate, times) = (mix.head, parts.body.rate, f64::from(mix.rate()) / f64::from(parts.body.rate));
+        if let Some(last) = &self.mixes.playing {
+            last.wants.over.store(true, Relaxed);
+        }
+        let wants = Arc::new(Wants {
+            from: AtomicU64::new(points.from),
+            to: AtomicU64::new(0),
+            until: AtomicU64::new(u64::MAX),
+            gain: AtomicU32::new((gain as f32).to_bits()),
+            over: AtomicBool::new(false),
+        });
+        let round = Arc::new(Mutex::new(parts));
+        let join = Join { parts: round.clone(), wants: wants.clone(), rate, at: 0, times };
+        let turn = self.sound_stream(Box::new(join)).map_err(|e| e.to_string())?;
+        self.mixes.playing = Some(Playing { mix: id, turn, began, wants, round: Some(round) });
+        Ok(())
+    }
+
+    /// Whether what plays is sound `id`'s loop where it joins.
+    pub fn mix_joining(&self, id: u64) -> bool {
+        self.mix_playing() == Some(id) && self.mixes.playing.as_ref().is_some_and(|p| p.round.is_some())
     }
 
     /// How loud sound `id` is at the distance it is heard from.
@@ -294,6 +417,10 @@ impl App {
     /// Puts the playhead of sound `id` at `at`. What plays goes on from
     /// there; when nothing does, `heard` plays a moment of it.
     pub fn mix_seek(&mut self, id: u64, at: u64, heard: bool) -> Result<(), String> {
+        if self.mix_joining(id) {
+            // It is at its own place. Somewhere else is the end of it.
+            self.mix_stop(false);
+        }
         let playing = self.mix_playing() == Some(id);
         let mix = self.mixes.get_mut(id)?;
         let at = at.min(mix.end());
@@ -326,7 +453,26 @@ impl App {
         }
         let gain = self.mix_loudness(id);
         if let (Some(p), Ok(mix)) = (&self.mixes.playing, self.mixes.get(id)) {
-            mix.wants(&p.wants, gain);
+            match (&p.round, mix.project().loop_points) {
+                (Some(_), Some(points)) => {
+                    p.wants.from.store(points.from, Relaxed);
+                    p.wants.gain.store((gain as f32).to_bits(), Relaxed);
+                }
+                // Nothing goes round any more.
+                (Some(_), None) => p.wants.over.store(true, Relaxed),
+                (None, _) => mix.wants(&p.wants, gain),
+            }
+        }
+    }
+
+    /// Gives the join that plays the loop as it is cut now.
+    pub(super) fn mix_follow_join(&mut self) {
+        let Some((id, round)) = self.mixes.playing.as_ref().and_then(|p| Some((p.mix, p.round.clone()?))) else { return };
+        if let Some(parts) = self.mixes.get_mut(id).ok().and_then(Mix::parts) {
+            let mut held = round.lock().unwrap_or_else(PoisonError::into_inner);
+            if !Arc::ptr_eq(&held, &parts) && held.body.rate == parts.body.rate {
+                *held = parts;
+            }
         }
     }
 
@@ -337,5 +483,24 @@ impl App {
         {
             p.wants.over.store(true, Relaxed);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_join_is_the_end_and_then_the_start_and_soft_only_where_the_game_does_not_jump() {
+        // Ten seconds: a second and a half on each side.
+        let (side, part) = sides(441_000, 44_100);
+        assert_eq!((side, part), (66_150, true));
+        let at = |n| placed(441_000, side, part, 1_323, n);
+        assert_eq!((at(0), at(side - 1), at(side)), ((441_000 - side, 0.0), (440_999, 1.0), (0, 1.0)));
+        assert_eq!(at(2 * side - 1), (side - 1, 0.0));
+        // One no longer than that is all of it, with nothing to hide.
+        let (side, part) = sides(1_000, 44_100);
+        assert_eq!((side, part), (500, false));
+        assert!((0..1_000).all(|n| placed(1_000, side, part, 1_323, n) == ((n + 500) % 1_000, 1.0)));
     }
 }

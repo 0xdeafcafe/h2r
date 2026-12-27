@@ -313,6 +313,9 @@ impl Sound {
         if pressed(ui, Key::L) {
             repeat(cx.app, id);
         }
+        if pressed(ui, Key::J) {
+            side::join(cx, id);
+        }
         if pressed(ui, Key::T) {
             ask(cx, id, Edit::AddTrack { name: None });
         }

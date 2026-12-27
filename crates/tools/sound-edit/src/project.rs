@@ -257,6 +257,10 @@ pub struct Project {
     pub marks: Vec<Mark>,
     #[serde(default, rename = "loop", skip_serializing_if = "Option::is_none")]
     pub loop_points: Option<Loop>,
+    /// How long the end of the loop turns into its start, ms
+    /// ([`crate::mixdown::LoopMix::cut`]).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub seam_ms: f64,
     /// The whole mix's, after every track: effects, then gain and line.
     #[serde(default, skip_serializing_if = "Chain::is_empty")]
     pub effects: Chain,
@@ -280,6 +284,7 @@ impl Project {
             tracks: Vec::new(),
             marks: Vec::new(),
             loop_points: None,
+            seam_ms: 0.0,
             effects: Chain::default(),
             gain_db: 0.0,
             volume: Envelope::default(),
@@ -366,6 +371,7 @@ impl Project {
         if self.loop_points.is_some_and(|l| l.from >= l.to) {
             return Err("the loop ends before it starts".into());
         }
+        crate::mixdown::check_seam(self.seam_ms)?;
         level(self.gain_db, 0.0)?;
         self.volume.check()?;
         self.effects.check().map_err(|e| format!("the mix: {e}"))?;

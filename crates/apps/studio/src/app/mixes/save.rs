@@ -7,6 +7,10 @@
 //! <name>-<take>.mix/       the sounds it plays, as they came
 //! ```
 //!
+//! A track of a looping sound the open level has is written over a part at a
+//! time, each as below, and its document is `track<n>-<take>.mix.yaml` in
+//! `sources/music/<its path>/`.
+//!
 //! A sound the open level has is written over (`app::sound_replace`), in
 //! `sources/sounds/<name>/`. Any other is a sound of the package's own
 //! (`package_doc::put_sound`), in `sounds/`.
@@ -60,6 +64,54 @@ impl App {
         path.is_file().then_some(path)
     }
 
+    /// Where the document of the parts `target` says is kept, in a package.
+    fn loop_file(target: &Target) -> String {
+        let into = target.looping.unwrap_or_default();
+        let which = if into.alternate { "-alternate" } else { "" };
+        format!("sources/music/{}/track{}{which}-{}.mix.yaml", target.tag.replace('\\', "/"), into.track, target.permutation)
+    }
+
+    /// The document the parts `target` says were last made with, in the
+    /// package Studio saves to.
+    pub(super) fn loop_saved(&self, target: &Target) -> Option<PathBuf> {
+        let package = self.patch_package(None);
+        let dir = self.data_root().join(::workspace::PACKAGES_DIR).join(&package);
+        let path = dir.join(Self::loop_file(target));
+        path.is_file().then_some(path)
+    }
+
+    /// Saves sound `id` over the sounds of a looping one: its start, its loop
+    /// and its end.
+    fn mix_save_loop(&mut self, id: u64, target: &Target, package: Option<&str>) -> Result<Saved, String> {
+        let goes = self.loop_goes(id, target)?;
+        let parts = self.mixes.get_mut(id)?.parts().ok_or("the loop could not be made")?;
+        // What a sound can't have is refused before the first is written.
+        let mut takes = Vec::new();
+        for (part, sound, _) in &goes {
+            self.sound_takes(*sound)?;
+            takes.push(self.loop_take(part, *sound, target.permutation)?);
+        }
+        let package = self.save_package(package)?;
+        for ((_, sound, wave), take) in goes.into_iter().zip(takes) {
+            self.sound_replace_with(sound, take, NewTake { wave, edits: Vec::new(), placing: None }, Some(&package))?;
+        }
+        let dir = super::super::sound_replace::package_dir_in(&self.data_root(), &package)?;
+        let path = dir.join(Self::loop_file(target));
+        self.mix_write(id, &package, &dir, &path)?;
+        self.mix_written(id, &package, &path)?;
+        Ok(Saved { package, tag: target.tag.clone(), path, duration_ms: parts.body.duration_ms(), clipped: parts.clipped })
+    }
+
+    /// Sound `id` is what the document at `path` of `package` has.
+    fn mix_written(&mut self, id: u64, package: &str, path: &Path) -> Result<(), String> {
+        self.packages_changed();
+        let mix = self.mixes.get_mut(id)?;
+        mix.saved = mix.project().clone();
+        mix.path = Some(path.to_owned());
+        mix.package = Some(package.to_owned());
+        Ok(())
+    }
+
     /// Saves sound `id` into `package`, or the one it came from, or the one
     /// Studio saves to. One with no sound to go into is a new one, called
     /// what its tab is.
@@ -78,6 +130,9 @@ impl App {
             }
         };
         let package = package.map(str::to_owned).or_else(|| mix.package.clone());
+        if target.looping.is_some() {
+            return self.mix_save_loop(id, &target, package.as_deref());
+        }
         let made = {
             // A copy, so what plays goes on.
             let mixer = mix.mixer().map(|m| m.clone()).ok_or("its sounds are still being read")?;
@@ -103,11 +158,7 @@ impl App {
         let dir = super::super::sound_replace::package_dir_in(&data, &package)?;
         let path = mix_beside(&dir.join(&wav));
         self.mix_write(id, &package, &dir, &path)?;
-        self.packages_changed();
-        let mix = self.mixes.get_mut(id)?;
-        mix.saved = mix.project().clone();
-        mix.path = Some(path.clone());
-        mix.package = Some(package.clone());
+        self.mix_written(id, &package, &path)?;
         Ok(Saved { package, tag: target.tag, path, duration_ms, clipped: made.clipped })
     }
 

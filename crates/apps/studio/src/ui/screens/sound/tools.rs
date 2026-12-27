@@ -4,7 +4,7 @@
 
 use sound_edit::Project;
 use sound_edit::envelope::Shape;
-use sound_edit::project::{Change, On, Ripple};
+use sound_edit::project::{Change, Loop, On, Ripple};
 
 use super::{EVEN, Held, SPECTROGRAM, act, ask, edit, heard, import, line, look, needs, on, picked, play, remove, repeat, says_time, tracks};
 use crate::app::mixes::{ClipSet, Edit, LineOp, Lines, MixAction, TrackSet, Whose};
@@ -222,6 +222,10 @@ impl Tools {
         let only = (!swept).then_some("Pick a stretch of time first");
         if row("sound-keep", "Keep only this", "Takes everything else out of those tracks", Icon::Marquee).key(Bound::Panel("Keep only the stretch")).off(only).show(ui) {
             ask(cx, id, Edit::Keep(None));
+        }
+        if row("sound-round", "Go round this", "Marks it as the part that repeats. What is before it is the start and what is after it the end", Icon::Repeat).off(only).show(ui) {
+            let part = cx.app.mixes.get(id).ok().and_then(|m| m.stretch.as_ref()).map(|s| Loop { from: s.from, to: s.to });
+            ask(cx, id, Edit::Repeat(part));
         }
         if row("sound-split", "Cut in two here", "Cuts the clips at the playhead", Icon::Knife).key(Bound::Panel("Cut the clips at the playhead")).off(nothing).show(ui) {
             ask(cx, id, Edit::Split { clips: None, at: None });

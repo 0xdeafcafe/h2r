@@ -584,6 +584,7 @@ pub const TABLE: &[Shortcut] = &[
     over(panel(key("Space"), X::Sound, "Play it, or stop")),
     panel(shift("Space"), X::Sound, "Stop, and leave the playhead there"),
     panel(key("L"), X::Sound, "Repeat, or not"),
+    panel(key("J"), X::Sound, "Hear the loop join, or stop"),
     panel(key("Left"), X::Sound, "The playhead or the picked clips earlier"),
     panel(key("Right"), X::Sound, "The playhead or the picked clips later"),
     panel(shift("Left"), X::Sound, "The end of the stretch earlier"),

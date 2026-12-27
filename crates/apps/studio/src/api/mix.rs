@@ -8,7 +8,7 @@ use std::path::Path;
 use agent_proto::RpcError;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
-use sound_edit::Target;
+use sound_edit::{Looping, Target};
 use sound_edit::envelope::{Point, Shape};
 use sound_edit::fx::Effect;
 use sound_edit::fx::presets::Voice;
@@ -25,8 +25,8 @@ const MAX_BINS: usize = 4096;
 
 const OPEN: MethodDef = def(
     m::MIX_OPEN,
-    "Open a sound on the Sound screen, in front: file (a WAV, a FLAC or a saved .mix.yaml), a sound of a package (package and source), a take of a sound of the open level (tag, range, permutation), which opens on the tracks it was last made with when the package has them, or with none of these a new sound with nothing in it. One that is open comes to the front. Files are read in the background: reading counts them, and wait holds the answer until they are read. The other mix methods are on the sound in front unless mix names one",
-    r#"{"file?":"string (a path)","package?":"string","source?":"string (a file of the package)","tag?":"string (a snd! path)","range?":"integer","permutation?":"integer","wait?":"boolean"}"#,
+    "Open a sound on the Sound screen, in front: file (a WAV, a FLAC or a saved .mix.yaml), a sound of a package (package and source), a take of a sound of the open level (tag, range, permutation) or a track of a looping one (an lsnd: tag, track, alternate for what a script turns it to, permutation), its start, its loop and its end one after the other with the loop marked, which opens on the tracks it was last made with when the package has them, or with none of these a new sound with nothing in it. One that is open comes to the front. Files are read in the background: reading counts them, and wait holds the answer until they are read. The other mix methods are on the sound in front unless mix names one",
+    r#"{"file?":"string (a path)","package?":"string","source?":"string (a file of the package)","tag?":"string (a snd! or lsnd: path)","range?":"integer","permutation?":"integer","track?":"integer (of a looping sound)","alternate?":"boolean","wait?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","rate":"integer","frames":"integer","reading":"integer"}"#,
     r#"{"file":"$OUT/clip.wav","wait":true}"#,
 );
@@ -41,7 +41,7 @@ const READ: MethodDef = def(
 
 const SAVE: MethodDef = def(
     m::MIX_SAVE,
-    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. clipped counts the samples that were too loud for the file. The game has it once the level is built again. REFUSED for a sound with more than one pitch range",
+    "Save a sound into a package (default: the one it came from, else the one Studio saves to): the finished take as a WAV the build reads, the document as <name>-<take>.mix.yaml and the files it plays beside it. A target the open level has is saved over, that take alone. Any other is a new sound of the package. One that goes into a looping sound is cut at its loop, and the start, the loop and the end are each saved over the sound that has it: REFUSED when one of them has none. clipped counts the samples that were too loud for the file. The game has it once the level is built again. REFUSED for a sound with more than one pitch range",
     r#"{"mix?":"integer","package?":"string"}"#,
     r#"{"package":"string","tag":"string","file":"string (the document)","duration_ms":"integer","clipped":"integer"}"#,
     r#"{"package":"mine"}"#,
@@ -65,8 +65,8 @@ const UNDO: MethodDef = def(
 
 const PLAY: MethodDef = def(
     m::MIX_PLAY,
-    "Play a sound in Studio, at once: what is behind is heard as it was. from and to are the part, else it is the picked stretch or from the playhead. repeat plays the part of mix.mark over and over, else the stretch, else all of it; with to it plays once. away turns it down as the game does at that many world units (null is close up); heard_db is by how much, null close up, where it is silent and with no open level to say how far the sound goes. To hear it in the game, game.preview takes doc mix:<id>",
-    r#"{"mix?":"integer","from?":"integer","to?":"integer","repeat?":"boolean","away?":"number|null"}"#,
+    "Play a sound in Studio, at once: what is behind is heard as it was. from and to are the part, else it is the picked stretch or from the playhead. repeat plays the part of mix.mark over and over, else the stretch, else all of it; with to it plays once. join plays the end of the loop into its start over and over, as it is saved. away turns it down as the game does at that many world units (null is close up); heard_db is by how much, null close up, where it is silent and with no open level to say how far the sound goes. To hear it in the game, game.preview takes doc mix:<id>",
+    r#"{"mix?":"integer","from?":"integer","to?":"integer","repeat?":"boolean","join?":"boolean","away?":"number|null"}"#,
     r#"{"mix":"integer","playing":"boolean","behind":"integer","heard_db":"number|null"}"#,
     r#"{"from":0,"to":320}"#,
 );
@@ -145,25 +145,25 @@ const LINE: MethodDef = def(
 
 const MARK: MethodDef = def(
     m::MIX_MARK,
-    "Mark the part of a sound that repeats, from from up to to, or take the mark away with op unloop. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","op":"loop|unloop","from?":"integer","to?":"integer"}"#,
-    r#"{"mix":"integer","revision":"integer","changed":"boolean","loop":"{from,to}|null"}"#,
+    "Mark the part of a sound that repeats, from from up to to, or take the mark away with op unloop. blend is how many ms of its end turn into its start, so the jump back is not heard. Saved as a looping sound, what is before it is the start and what is after it the end, and the loop is brought to whole blocks of 64 frames. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","op":"loop|unloop|blend","from?":"integer","to?":"integer","ms?":"number"}"#,
+    r#"{"mix":"integer","revision":"integer","changed":"boolean","loop":"{from,to}|null","blend_ms":"number"}"#,
     r#"{"op":"loop","from":100,"to":500}"#,
 );
 
 const TARGET: MethodDef = def(
     m::MIX_TARGET,
-    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. clear takes the target away. reach is the distances in effect, null with no level open to say. One undo step",
-    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean"}"#,
+    "Set the sound of the game a sound goes into: tag (a snd! path, one of the level's or a new one), permutation (which of its takes), class (what kind of sound it is, by name or number), distance ([near, far] in world units: as loud as it gets up to the first, silent past the second) and pitch_cents ([lower, higher], how far each playing may differ). A field left out stays, and one that is null is as the game's sound has it. Another tag starts with all of them so. looping ({track, alternate}) says tag is a looping sound, an lsnd: path, and which of its tracks. clear takes the target away. reach is the distances in effect, null with no level open to say. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","tag?":"string","permutation?":"integer","looping?":"{track,alternate?}|null","class?":"string|null","distance?":"[number,number]|null","pitch_cents?":"[integer,integer]|null","clear?":"boolean"}"#,
     r#"{"mix":"integer","revision":"integer","changed":"boolean","target":"object|null","in_level":"boolean","reach":"[number,number]|null"}"#,
     r#"{"tag":"sounds\\clip","class":"ui","distance":[2,30]}"#,
 );
 
 const MEASURE: MethodDef = def(
     m::MIX_MEASURE,
-    "How loud a sound is once everything is worked out: peak_db of its loudest point (0 is the most a file can hold, null is silence) and over, how many samples are past that and would be cut off. With clip, peaks are the lowest and highest of bins columns of it as it is heard, from from to to of its own frames. NOT_YET while it is being worked out: wait holds the answer until it is",
-    r#"{"mix?":"integer","clip?":"integer","from?":"integer","to?":"integer","bins?":"integer (default 64)","wait?":"boolean"}"#,
-    r#"{"mix":"integer","revision":"integer","peak_db":"number|null","over":"integer","peaks":"[[low,high]]|null"}"#,
+    "How loud a sound is once everything is worked out: peak_db of its loudest point (0 is the most a file can hold, null is silence) and over, how many samples are past that and would be cut off. With clip, peaks are the lowest and highest of bins columns of it as it is heard, from from to to of its own frames. With join, join is how the end of the loop meets its start: jump is the step from the last sample to the first, usual the largest step in the 5 ms on either side, clicks whether that is heard, and start_ms, loop_ms and end_ms how long the parts are as they are saved. NOT_YET while it is being worked out: wait holds the answer until it is",
+    r#"{"mix?":"integer","clip?":"integer","from?":"integer","to?":"integer","bins?":"integer (default 64)","join?":"boolean","wait?":"boolean"}"#,
+    r#"{"mix":"integer","revision":"integer","peak_db":"number|null","over":"integer","peaks":"[[low,high]]|null","join":"{jump,usual,clicks,start_ms,loop_ms,end_ms}|null"}"#,
     r#"{"wait":true}"#,
 );
 
@@ -329,7 +329,12 @@ fn open(app: &mut App, p: &P) -> Reply {
         (None, None, true) => {
             let (range, permutation) = (p.opt_usize("range")?.unwrap_or(0), p.opt_usize("permutation")?.unwrap_or(0));
             let tag = super::tag_fields::resolve(app, p)?;
-            app.mix_open_sound(tag, range, permutation).map_err(failed)?
+            if app.shown_tags().tag(tag).is_some_and(|t| t.group.0 == *b"lsnd") {
+                let into = Looping { track: p.opt_usize("track")?.unwrap_or(0), alternate: p.bool("alternate")? };
+                app.mix_open_loop(tag, into, permutation).map_err(failed)?
+            } else {
+                app.mix_open_sound(tag, range, permutation).map_err(failed)?
+            }
         }
         (None, None, false) if p.has("package") => return Err(invalid("package needs source, the sound's file in it")),
         (None, None, false) => {
@@ -452,7 +457,16 @@ fn play(app: &mut App, p: &P) -> Reply {
     let mix = app.mixes.get_mut(id).map_err(refused)?;
     mix.away = away.unwrap_or(mix.away);
     mix.repeat = repeat.unwrap_or(mix.repeat);
-    app.mix_play_part(id, from, to).map_err(refused)?;
+    if p.bool("join")? {
+        if from.is_some() || to.is_some() {
+            return Err(invalid("join plays the loop's own end and start: from and to go without it"));
+        }
+        // What it is cut from is worked out first.
+        app.mix_finish(id).map_err(|e| err(code::FAILED, e))?;
+        app.mix_join(id).map_err(refused)?;
+    } else {
+        app.mix_play_part(id, from, to).map_err(refused)?;
+    }
     let heard = heard(app, id);
     let behind = app.mixes.get(id).map_or(0, |m| m.behind());
     Ok(json!({"mix": id, "playing": app.mix_playing() == Some(id), "behind": behind, "heard_db": heard}))
@@ -653,29 +667,37 @@ fn effect(app: &mut App, p: &P) -> Reply {
 
 fn mark(app: &mut App, p: &P) -> Reply {
     let id = mine(app, p)?;
+    let marked = |app: &mut App, _: Vec<u64>| {
+        let project = app.mixes.get(id).ok().map(|m| m.project());
+        json!({ "loop": project.and_then(|p| p.loop_points), "blend_ms": project.map_or(0.0, |p| p.seam_ms) })
+    };
     let part = match p.str("op")? {
+        "blend" => return edit(app, id, Edit::Seam(needed(p, "ms")?), marked),
         "loop" => Some(Loop { from: p.u64("from")?, to: p.u64("to")? }),
         "unloop" => None,
-        other => return Err(invalid(format!("op: {other:?} is not loop or unloop"))),
+        other => return Err(invalid(format!("op: {other:?} is not loop, unloop or blend"))),
     };
     if part.is_some_and(|l| l.from >= l.to) {
         return Err(invalid("from is before to"));
     }
-    edit(app, id, Edit::Repeat(part), |app, _| json!({ "loop": app.mixes.get(id).ok().and_then(|m| m.project().loop_points) }))
+    edit(app, id, Edit::Repeat(part), marked)
 }
 
 fn target(app: &mut App, p: &P) -> Reply {
-    const KEYS: [&str; 5] = ["tag", "permutation", "class", "distance", "pitch_cents"];
+    const KEYS: [&str; 6] = ["tag", "permutation", "looping", "class", "distance", "pitch_cents"];
     let id = mine(app, p)?;
     let to = if p.bool("clear")? {
         None
     } else {
         let was = app.mixes.get(id).map_err(refused)?.project().target.clone();
-        let tag = p.opt_str("tag")?.map(|t| t.strip_prefix("snd!:").unwrap_or(t));
+        let tag = p.opt_str("tag")?.map(|t| t.strip_prefix("snd!:").or(t.strip_prefix("lsnd:")).unwrap_or(t));
+        // An lsnd: path is of a looping sound with nothing more said, and a
+        // snd! path of none.
+        let looping = p.opt_str("tag")?.map(|t| t.starts_with("lsnd:"));
         let start = match (was, tag) {
             (Some(was), None) => was,
-            (Some(was), Some(tag)) if was.tag == tag => was,
-            (_, Some(tag)) => Target::new(tag),
+            (Some(was), Some(tag)) if was.tag == tag && looping.is_none_or(|l| l == was.looping.is_some()) => was,
+            (_, Some(tag)) => Target { looping: looping.filter(|l| *l).map(|_| Looping::default()), ..Target::new(tag) },
             (None, None) => return Err(invalid("tag is required: the sound goes into none yet")),
         };
         // Null is told from left out: it is as the game's sound has it.
@@ -716,11 +738,20 @@ fn measure(app: &mut App, p: &P) -> Reply {
     let columns = |app: &mut App| part.and_then(|(clip, from, to)| Some(app.mixes.get_mut(id).ok()?.columns(clip, from, to, bins)));
     columns(app);
     wait(app, id, p)?;
-    let mix = app.mixes.get(id).map_err(refused)?;
+    let joined = p.bool("join")?;
+    let mix = app.mixes.get_mut(id).map_err(refused)?;
     if mix.is_busy() {
         return Err(err(code::NOT_YET, "the sound is still being worked out: ask again, or with wait"));
     }
     let (level, revision) = (mix.level(), mix.revision);
+    let join = if joined {
+        let parts = mix.parts().ok_or_else(|| refused("no part of it is marked to go round: mix.mark"))?;
+        let join = parts.join(5.0);
+        let ms = |w: &Option<sound_edit::Wave>| w.as_ref().map_or(0, |w| w.duration_ms());
+        json!({"jump": join.jump, "usual": join.usual, "clicks": join.clicks(), "start_ms": ms(&parts.start), "loop_ms": parts.body.duration_ms(), "end_ms": ms(&parts.end)})
+    } else {
+        Value::Null
+    };
     let peak = level.map(|l| f64::from(l.peak)).filter(|peak| *peak > 0.0).map(|peak| 20.0 * peak.log10());
-    Ok(json!({"mix": id, "revision": revision, "peak_db": peak, "over": level.map_or(0, |l| l.over), "peaks": columns(app)}))
+    Ok(json!({"mix": id, "revision": revision, "peak_db": peak, "over": level.map_or(0, |l| l.over), "peaks": columns(app), "join": join}))
 }

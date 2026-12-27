@@ -43,6 +43,8 @@ pub enum Edit {
     Line(Vec<(Whose, LineOp)>),
     /// The part that repeats.
     Repeat(Option<Loop>),
+    /// How long the end of that part turns into its start, ms.
+    Seam(f64),
     Target(Option<Target>),
 }
 
@@ -394,6 +396,13 @@ impl Mix {
             Edit::Repeat(part) => {
                 self.step("Repeat", run, |p| {
                     p.loop_points = part;
+                    Ok(())
+                })?;
+                Ok(Vec::new())
+            }
+            Edit::Seam(ms) => {
+                self.step("Blend", run, |p| {
+                    p.seam_ms = ms;
                     Ok(())
                 })?;
                 Ok(Vec::new())
