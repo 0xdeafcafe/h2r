@@ -115,7 +115,7 @@ impl Games {
                 let open = if row.open() == count { "Every level opens".to_owned() } else { format!("{} of {count} open", row.open()) };
                 let about = format!("{open}. Update makes them again with what this ick has learned. Your own levels stay as they are.");
                 Told::new(Meant::Warning, "An older ick converted it", about)
-                    .act(convert("Update", "Makes its levels again. The ones you have open until then"), Ask::Convert(id(), false))
+                    .act(convert("Update", "Makes its levels again. The ones you have open until then"), Ask::Convert(id(), What::rest()))
             }
             State::Failed => {
                 let failed: Vec<&Level> = row.failed().collect();
