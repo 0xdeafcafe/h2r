@@ -27,6 +27,7 @@ mist on its ground. It shows no control that the chosen lighting ignores.
 |---|---|---|
 | of the disc | the [fog document](../../../tools/scenario-edit/fog-document.md) of a package | the same |
 | made here | its sky document's fog, with keys over the day | `sources/<map>/fog.toml` in its own package, with keys, [built into the map](../../../tools/scenario-edit/fog-document.md#on-a-map-made-here) |
+| in the browser | its sky document's fog, once it has a sky of its own | the fog document `h2studio` saves, in Unsorted |
 
 A level that was never changed has its own tags' air, and the tool shows that:
 the first change makes a document from it. **As it came** takes the air out of
@@ -35,6 +36,12 @@ document, and the tool is off with the reason. The mist of a map made here is
 written half a second after its last change, as its sky is
 (**Test** `the_mist_of_a_map_made_here_is_written_as_it_goes_and_a_preset_is_one_step`),
 and the pane says so while its built map has another.
+
+The browser writes mist half a second after its last change, and lays it over
+the level again when that opens (`keep_mist` and `lay_kept_mist` in
+`app/environment/level_docs.rs`, **Test**
+`the_mist_a_page_keeps_is_the_level_s_fog_document_in_unsorted`). A document
+that does not open is left as it is: the Log says why, and the mist is off.
 
 The Sky pane has no fog of its own. Its **Fog** band says how far one sees,
 lists a sky's fogs with an eye each, and opens this tool.

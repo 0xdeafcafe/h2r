@@ -16,12 +16,14 @@
 //!
 //! The mist of a map made here (`starter_map::fog`) is changed as any level's
 //! is, in its session ([`crate::app::level_fog`]), and written here as it goes.
+//! So is every level's in the browser, which has no Save for it: there it is
+//! the fog document `h2studio` saves, in Unsorted ([`keep_mist`]).
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use content::fog_doc::{FogDoc, LevelFog};
+use content::fog_doc::{self, FogDoc, LevelFog};
 use content::package::{Item, Kind, Maps};
 use ground_edit::Ground;
 use hostfs::{self as fs, PathExt};
@@ -210,7 +212,7 @@ pub struct Own {
     key: Option<Key>,
     pub(super) sky: Kept<Sky>,
     pub(super) water: Kept<Waters>,
-    /// The mist of a map made here, as the session last had it.
+    /// The mist that is written as it goes, as the session last had it.
     mist: Kept<FogDoc>,
     /// The mist in its built map.
     mist_built: Option<LevelFog>,
@@ -253,6 +255,18 @@ impl Own {
     /// The level's own map, which a build puts under its own sky.
     pub fn made_here(&self) -> bool {
         self.made.is_some()
+    }
+
+    /// The level's mist is written as it goes: a map's made here, and in the
+    /// browser every level's.
+    fn keeps_mist(&self) -> bool {
+        cfg!(not(feature = "native")) || self.made_here()
+    }
+
+    /// Why the mist the page keeps for the level is not shown.
+    #[cfg(not(feature = "native"))]
+    pub(in crate::app) fn mist_unread(&self) -> Option<&str> {
+        self.mist.unread.as_deref()
     }
 
     pub(in crate::app) fn loaded(&self) -> &Arc<starter_map::sky::Loaded> {
@@ -327,6 +341,8 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
     // The light the sky sets goes over what is saved for this map.
     super::ensure(app)?;
     let sources = key.sources(&app.data_root());
+    #[cfg(not(feature = "native"))]
+    let unread = lay_kept_mist(app, &key).err();
     let (tags, power) = match key.home {
         Home::Map(_) => Default::default(),
         Home::Edits(_) => tagged(app),
@@ -343,6 +359,11 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
         own.mist_built = own.made.as_ref().and_then(|_| starter_map::fog::read_built(sources));
     }
     mist_opened(app);
+    #[cfg(not(feature = "native"))]
+    if let Some(why) = unread {
+        app.error(format!("{}: the fog kept for it is not shown ({why}). It is left as it is", key.map));
+        app.pairing.environment.own.mist.unread = Some(why);
+    }
     level_sky::opened(app, sources.as_deref());
     Ok(())
 }
@@ -375,11 +396,45 @@ pub(in crate::app) fn mist_opened(app: &mut App) {
     app.pairing.environment.own.mist = Kept { doc, ..Kept::default() };
 }
 
-/// Notes what the session did with the mist of a map made here, an edit or an
-/// Undo.
+/// Lays the fog the page keeps for the level just opened over it. One it has
+/// already stays: the files of the last visit came after it was laid.
+#[cfg(not(feature = "native"))]
+fn lay_kept_mist(app: &mut App, key: &Key) -> Result<(), String> {
+    let Home::Edits(package) = &key.home else { return Ok(()) };
+    if app.session.fog().is_none_or(|fog| !fog.is_empty()) {
+        return Ok(());
+    }
+    let Some(doc) = kept_mist(&app.data_root(), package, &key.map)? else { return Ok(()) };
+    app.session.open_fog(&doc).map_err(|e| e.to_string())?;
+    app.info(format!("{}: with the fog this browser keeps for it", key.map));
+    Ok(())
+}
+
+/// The fog document `package` has for the disc's level `map`.
+#[cfg(any(test, not(feature = "native")))]
+fn kept_mist(data: &Path, package: &str, map: &str) -> Result<Option<FogDoc>, String> {
+    if package_doc::local_dir(data, package).is_err() {
+        // The first edit makes it.
+        return Ok(None);
+    }
+    let text = package_doc::item_file(data, package, Kind::Fog, &fog_doc::file(map)).map_err(|e| e.to_string())?;
+    text.map(|text| FogDoc::parse(&text)).transpose()
+}
+
+/// Has `package` keep `doc` for the disc's level `map`, as a save of
+/// `h2studio` does (`App::save_fog`), or keep none.
+fn keep_mist(data: &Path, package: &str, map: &str, doc: Option<&FogDoc>) -> Result<(), String> {
+    let text = doc.map(FogDoc::to_toml).transpose()?.unwrap_or_default();
+    let maps = Maps::Names(vec![map.to_owned()]);
+    let put = package_doc::put_item_file(data, package, Kind::Fog, &fog_doc::file(map), maps, &text);
+    put.map(drop).map_err(|e| e.to_string())
+}
+
+/// Notes what the session did with mist that is written as it goes, an edit
+/// or an Undo.
 fn note_mist(app: &mut App) {
     let own = &app.pairing.environment.own;
-    if !own.made_here() || own.key != open_key(app) {
+    if !own.keeps_mist() || own.mist.unread.is_some() || own.key != open_key(app) {
         return;
     }
     let Some(now) = app.session.fog() else { return };
@@ -432,7 +487,10 @@ fn write(app: &mut App) -> Result<(), String> {
         write_doc(&sources.join(level_water::FILE), own.water.doc.as_ref())?;
     }
     if mist {
-        starter_map::fog::write(&sources, own.mist.doc.as_ref()).map_err(|e| e.to_string())?;
+        match &key.home {
+            Home::Map(_) => starter_map::fog::write(&sources, own.mist.doc.as_ref()).map_err(|e| e.to_string())?,
+            Home::Edits(package) => keep_mist(&data, package, &key.map, own.mist.doc.as_ref())?,
+        }
         if still_open {
             app.session.mark_fog_saved();
         }
@@ -564,8 +622,8 @@ pub(crate) fn tick(app: &mut App, now: Instant) {
     if new {
         own.dressing = dress(own.sky_drawn.made.as_ref(), own.water_drawn.made.as_ref());
     }
-    if busy || !sky_rests || !water_rests || own.sky.unwritten || own.water.unwritten {
-        crate::perf::keep_drawing("the level's sky and water");
+    if busy || !sky_rests || !water_rests || own.sky.unwritten || own.water.unwritten || own.mist.unwritten {
+        crate::perf::keep_drawing("the level's sky, water and mist");
     } else if own.to_game && own.water_drawn.failed.is_none() {
         app.pairing.environment.own.to_game = false;
         if let Err(why) = give_game(app) {

@@ -31,8 +31,8 @@ enum Stack {
     #[cfg(feature = "native")]
     Structures,
     /// Many colours of the level's sky, water and lights, in the
-    /// Environment tool's history ([`super::environment_undo`]).
-    #[cfg(feature = "native")]
+    /// Environment tool's history ([`super::environment_undo`]), or its air
+    /// and its mist together.
     Colours,
     /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
     #[cfg(feature = "native")]
@@ -48,7 +48,6 @@ impl App {
             (Stack::Events, self.events_newest()),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
-            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(true)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
@@ -72,7 +71,6 @@ impl App {
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_undone(floor)),
-            #[cfg(feature = "native")]
             (Stack::Colours, self.level_colours_next(false).filter(|serial| *serial > floor)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_undone(floor)),
@@ -193,7 +191,6 @@ impl App {
                 }
                 label.is_some()
             }
-            #[cfg(feature = "native")]
             Stack::Colours => self.environment_undo_redo(undo),
             #[cfg(feature = "native")]
             Stack::Pictures => {
