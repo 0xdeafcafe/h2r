@@ -610,7 +610,7 @@ fn entries_table(
         edits.push(PlaylistEdit::MapVariant { playlist, entry, variant });
     }
     if add {
-        edits.push(PlaylistEdit::Add { playlist });
+        edits.push(PlaylistEdit::Add { playlist, map: None });
     }
     if let Some(op) = op {
         edits.push(match op {

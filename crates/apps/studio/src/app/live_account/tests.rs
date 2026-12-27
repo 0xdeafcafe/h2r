@@ -140,6 +140,18 @@ pub(crate) fn admin() -> LiveAccount {
     live
 }
 
+/// [`admin`], and the Live it is on serving the built-in playlists.
+pub(crate) fn serving() -> (LiveAccount, Arc<Fake>) {
+    let (mut live, _, fake) = account();
+    *fake.admin.lock().unwrap() = true;
+    let mut lineup = hopper_edit::HopperSession::new();
+    lineup.new_default_set();
+    let (bytes, table) = lineup.to_serve().unwrap();
+    *fake.playlists.lock().unwrap() = Served { bytes, table };
+    live.sign_in("Maker", "123456", "https://live.test").unwrap();
+    (live, fake)
+}
+
 #[test]
 fn an_admin_sign_in_reports_admin_and_sign_out_clears_it() {
     let (mut live, vault, fake) = account();

@@ -558,6 +558,7 @@ pub fn apply(h: &EditHopper, r: &Resolution) -> EditHopper {
             *slot = v;
         }
     }
+    crate::players::follow(&mut out, h.ranges);
     out.title = clip(&r.title, MAX_TITLE);
     out.description = clip(&r.description, MAX_DESCRIPTION);
     if !r.records.is_empty() {

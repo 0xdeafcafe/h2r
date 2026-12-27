@@ -211,6 +211,21 @@ impl Choices {
         Ok(&self.files[at])
     }
 
+    /// What a playlist can play, each with the group it is shown in: the
+    /// variants that run a rules script or name a built-in Firefight set.
+    /// The disc's own run none, so they are not offered.
+    pub fn offered(&self) -> impl Iterator<Item = (&'static str, &Choice)> {
+        [
+            ("Matchmaking", &self.matchmaking),
+            ("Firefight", &self.firefight),
+            ("Saved in the game", &self.saved),
+            ("From files", &self.files),
+        ]
+        .into_iter()
+        .flat_map(|(group, list)| list.iter().map(move |c| (group, c)))
+        .filter(|(_, c)| model::needs_script(&c.variant).is_none())
+    }
+
     /// Every choice: the matchmaking variants, the Firefight sets, the
     /// disc's built-ins, then saves, then files.
     pub fn all(&self) -> impl Iterator<Item = &Choice> {

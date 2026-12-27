@@ -151,6 +151,7 @@ use dear_imgui_rs::{
 use scenario_edit::BlockKind;
 
 use crate::app::panel_state::{Fix, Panel};
+use crate::app::playlist_live::PlaylistLiveAction;
 use crate::app::shell::{Dest, Scope};
 use crate::app::shortcuts::{self, Context};
 use crate::app::world_tool::WorldTool;
@@ -198,6 +199,12 @@ fn slow_step(action: &Action, background: bool) -> Option<String> {
         }
         Action::SelectEvolvedMap { map, .. } => Some(format!("Opening {map}")),
         Action::RefreshProblems(_) => Some("Checking every source".to_owned()),
+        Action::PlaylistLive(PlaylistLiveAction::Open | PlaylistLiveAction::Compare) => {
+            Some("Reading the playlists on Live".to_owned())
+        }
+        Action::PlaylistLive(PlaylistLiveAction::Publish | PlaylistLiveAction::PutBack) => {
+            Some("Sending the playlists to Live".to_owned())
+        }
         _ => None,
     }
 }
@@ -2160,6 +2167,7 @@ impl Studio {
                     Some("opening another source")
                 }
                 Some(Action::OpenHopper(_)) => Some("opening another playlist file"),
+                Some(Action::PlaylistLive(_)) => Some("opening the playlists Live serves"),
                 Some(Action::NewHopper | Action::NewDefaultHopper) => {
                     Some("starting a new playlist file")
                 }
