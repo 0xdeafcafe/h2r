@@ -52,6 +52,7 @@ pub mod rich;
 pub mod row;
 mod rows;
 pub mod shader;
+mod steer;
 mod string_id;
 pub mod table;
 pub mod titles;
@@ -409,6 +410,9 @@ pub struct PanelState {
     pub(crate) copy_to: Option<CopyTo>,
     /// **Find who else sets it**: what to look for in every tag.
     pub(crate) find_others: Option<String>,
+    /// **Steer in 3D**: the tag and the field asked for, until the Tag
+    /// screen opens its dialog.
+    pub(crate) steer: Option<(TagId, String)>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits
     /// for [`PanelState::store`].
     pub settings: Settings,
@@ -1371,6 +1375,8 @@ impl Cx<'_, '_> {
     fn float(&mut self, r: &Row, b: &[u8], count: u32, hint: Hint, width: f32) -> Option<(String, [f32; 4])> {
         let ui = self.ui;
         let (a, f) = (r.address, r.field);
+        let steer = self.steer_room(r, width, count as f32 * (RUN_MIN + RUN_GAP) - RUN_GAP);
+        let (width, from) = (steer.map_or(width, |s| s.width), ui.cursor_screen_pos());
         let mut v: Vec<f32> = (0..count as usize).map(|i| f32::from_bits(le(b, 4 * i, 4) as u32)).collect();
         let run = view_as::eligible(count as usize);
         let chosen = if run { self.chosen_view(f, count as usize) } else { None };
@@ -1421,6 +1427,9 @@ impl Cx<'_, '_> {
                 refused = refused.or(sheet::checked(ui, verdict));
                 self.after();
             }
+        }
+        if let Some(room) = steer {
+            self.steer_beside(r, from, room);
         }
         if run {
             self.view_as_popover(a, f, &v, chosen, open_math);

@@ -205,6 +205,7 @@ pub mod tag_structure;
 pub mod index_links;
 pub mod tag_rows;
 pub mod string_ids;
+pub mod steer;
 pub mod tag_view;
 pub mod assets;
 pub mod content_tree;

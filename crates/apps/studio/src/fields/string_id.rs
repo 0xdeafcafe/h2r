@@ -12,6 +12,9 @@ use crate::app::tag_doc::strings;
 use crate::app::{Action, TagAction, TagDoc};
 use crate::ui::kit::string_id::{Found, Known, StringField, StringHit};
 
+/// The least a name has beside **Steer in 3D**.
+const NAME_MIN: f32 = 200.0;
+
 /// The names of `doc` that fit `text`, with how many places use each.
 fn find(doc: &TagDoc, uses: &Kept, text: &str) -> Found {
     let found = doc.string_matches(text, strings::SHOWN);
@@ -35,6 +38,8 @@ impl Cx<'_, '_> {
             crate::perf::keep_drawing("string uses");
         }
         let facts = self.facts(r);
+        let steer = self.steer_room(r, width, NAME_MIN);
+        let (width, from) = (steer.map_or(width, |s| s.width), self.ui.cursor_screen_pos());
         let field = StringField {
             id: "v",
             tip: rows::tip(r, &facts),
@@ -45,7 +50,11 @@ impl Cx<'_, '_> {
             change: self.change(r),
             off: r.read_only,
         };
-        let set = match field.show(self.ui, &mut self.st.typing, |text| find(doc, &uses, text)) {
+        let hit = field.show(self.ui, &mut self.st.typing, |text| find(doc, &uses, text));
+        if let Some(room) = steer {
+            self.steer_beside(r, from, room);
+        }
+        let set = match hit {
             None => return,
             Some(StringHit::Open) => {
                 let off = r.read_only.map(str::to_owned);

@@ -608,6 +608,12 @@ impl Cx<'_, '_> {
             }
             _ => {}
         }
+        if self.steers(r) {
+            if MenuRow::new("steer", "Steer in 3D\u{2026}").does("Places it and turns it over the model").icon(Icon::Steer).off(r.read_only).show(ui) {
+                self.ask_steer(r);
+            }
+            menu::rule(ui);
+        }
         if MenuRow::new("copy-value", "Copy value").does("Copies the value as text").icon(Icon::Copy).key(keys::bound("copy")).show(ui) {
             let value = row::value_text(self.doc, self.tag, at, f);
             self.actions.push(Action::Clipboard(ClipAction::Copy(Source::Text(value))));

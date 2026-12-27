@@ -44,7 +44,7 @@ pub struct Marker {
     pub permutation: i8,
     /// Which list of the tag it is in.
     #[serde(skip)]
-    group: usize,
+    pub(crate) group: usize,
 }
 
 fn no_turn() -> [f32; 4] {
