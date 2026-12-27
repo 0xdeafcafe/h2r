@@ -110,6 +110,23 @@ impl Over {
         }
     }
 
+    /// The lines round something else that lies where what is picked does.
+    pub(crate) fn dashed(&self, lines: &[Edge], ink: [f32; 4]) {
+        const DASH: f32 = 4.0;
+        let dl = theme::paint();
+        let _clip = dl.clip(self.min, self.max);
+        for [a, b] in lines {
+            let (a, b) = (self.at(*a), self.at(*b));
+            let long = (b[0] - a[0]).hypot(b[1] - a[1]).max(1.0);
+            let along = |d: f32| [0, 1].map(|i| a[i] + (b[i] - a[i]) * (d / long).min(1.0));
+            // A side is longer than this on no screen.
+            for n in 0..((long / (2.0 * DASH)).ceil() as usize).min(1000) {
+                let from = n as f32 * 2.0 * DASH;
+                dl.add_line(along(from), along(from + DASH), theme::ink(ink)).thickness(LINE).build();
+            }
+        }
+    }
+
     /// How many points the nearest of `lines` is from `p`, where that is on
     /// the screen. Something far away for none.
     pub(crate) fn off_lines(&self, lines: &[Edge], p: [f32; 2]) -> f32 {

@@ -58,6 +58,8 @@ pub(super) struct Boards {
     /// the card picked under them.
     line: f32,
     line_held: bool,
+    level: f32,
+    level_held: bool,
     piece: usize,
 }
 
@@ -96,6 +98,8 @@ impl Default for Boards {
             sound_at: 0.0,
             line: 0.5,
             line_held: false,
+            level: 0.8,
+            level_held: false,
             piece: 0,
             sound: Span::sweeping(),
         }
@@ -115,6 +119,7 @@ fn worked_on(ui: &Ui, over: &Over) {
     over.lines(&shape([0.7, 0.86], [0.05, 0.08]), t::BUMP_BODY, true);
     over.lines(&shape([0.7, 0.86], [0.07, 0.11]), t::BUMP_SKIN, false);
     over.boxed([0.02, 0.82], [0.1, 0.94]);
+    over.dashed(&[[[0.02, 0.76], [0.1, 0.76]], [[0.1, 0.76], [0.1, 0.8]]], t::MARK);
     over.measure(ui, [0.16, 0.92], [0.28, 0.9], "0.42 units");
 }
 
@@ -269,10 +274,16 @@ impl Boards {
         let over = Over::new(from, size);
         let mouse = ui.io().mouse_pos();
         let near = touch.hovered && over.on_line(self.line, mouse);
+        let on_level = touch.hovered && !near && over.on_level(self.level, mouse);
         self.line_held = touch.held && (self.line_held || touch.pressed && near);
+        self.level_held = touch.held && !self.line_held && (self.level_held || touch.pressed && on_level);
+        if self.level_held {
+            self.level = over.down(mouse);
+        }
         if self.line_held {
             self.line = over.along(mouse);
         }
+        over.level(ui, self.level, "Bumps", on_level || self.level_held);
         over.divide(ui, self.line, ["Stretch", "Squares"], near || self.line_held);
         over.scale(ui, ["Coarse", "Sharp"], &[t::ERROR, t::LABEL, t::LINK]);
         end_at(ui, [from[0], from[1] + size[1]]);

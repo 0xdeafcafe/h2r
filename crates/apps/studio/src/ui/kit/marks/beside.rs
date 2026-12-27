@@ -15,6 +15,9 @@ const LINE_W: f32 = 3.0;
 /// The knob on it, and how far down it stands.
 const KNOB: f32 = 7.0;
 const KNOB_AT: f32 = 0.72;
+/// How far in the knob of a level line stands, in points, after the name of
+/// what is under it.
+const KNOB_IN: f32 = 14.0;
 /// The colours of a [`Over::scale`]: how wide and how tall.
 const SCALE: [f32; 2] = [90.0, 6.0];
 
@@ -50,6 +53,38 @@ impl Over {
         let top = self.min[1] + space::WORD;
         self.chip(ui, [self.min[0] + space::WORD, top], left, t::TEXT);
         self.chip(ui, [self.max[0], top], right, t::TEXT);
+    }
+
+    /// Whether the pointer takes the level line that lies `down` the picture.
+    pub(crate) fn on_level(&self, down: f32, p: [f32; 2]) -> bool {
+        let inside = (0..2).all(|i| (self.min[i]..=self.max[i]).contains(&p[i]));
+        inside && (p[1] - self.at([0.0, down])[1]).abs() <= LINE_HIT
+    }
+
+    /// How far down the picture `p` is, 0 to 1.
+    pub(crate) fn down(&self, p: [f32; 2]) -> f32 {
+        ((p[1] - self.min[1]) / (self.max[1] - self.min[1]).max(1.0)).clamp(0.0, 1.0)
+    }
+
+    /// The level line `down` the picture, with the name of what is under it
+    /// on it at the left.
+    pub(crate) fn level(&self, ui: &Ui, down: f32, under: &str, hot: bool) {
+        let ink = if hot { t::KEYFRAME } else { t::MARK };
+        let y = self.at([0.0, down])[1].round();
+        let left = self.min[0] + space::WORD + ui.calc_text_size(under)[0].ceil() + 2.0 * space::WORD;
+        {
+            let dl = theme::paint();
+            let _clip = dl.clip(self.min, self.max);
+            fill(&dl, [self.min[0], y - LINE_W * 0.5], [self.max[0], y + LINE_W * 0.5], ink);
+            let knob = [left + KNOB_IN, y];
+            dl.add_circle(knob, KNOB + 1.0, theme::ink(t::MARK_EDGE)).build();
+            dl.add_circle(knob, KNOB, theme::ink(ink)).build();
+            for out in [-1.0, 1.0] {
+                let at = knob[1] + out * 2.0;
+                dl.add_poly(&[[knob[0], at + out * 3.0], [knob[0] - 3.0, at], [knob[0] + 3.0, at]], theme::ink(t::DOCUMENT));
+            }
+        }
+        self.chip(ui, [self.min[0] + space::WORD, y - size::TOOL * 0.5], under, t::TEXT);
     }
 
     /// What the colours go from and to, in a chip at the foot on the left.
@@ -89,5 +124,8 @@ mod tests {
         assert!(!over.on_line(0.5, [200.0, 160.0]), "under the picture");
         assert_eq!(over.along([150.0, 0.0]), 0.25);
         assert_eq!((over.along([0.0, 0.0]), over.along([900.0, 0.0])), (0.0, 1.0));
+        assert!(over.on_level(0.5, [120.0, 104.0]) && !over.on_level(0.5, [120.0, 110.0]));
+        assert!(!over.on_level(0.5, [90.0, 100.0]), "beside the picture");
+        assert_eq!((over.down([0.0, 75.0]), over.down([0.0, 900.0])), (0.25, 1.0));
     }
 }
