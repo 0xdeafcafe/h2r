@@ -742,13 +742,13 @@ mod tests {
         app.frame.level_tabs.insert("h2/ascension".into(), super::super::level_tab::LevelTab::Geometry);
         app.frame.level_tabs.insert("h2/lockout".into(), super::super::level_tab::LevelTab::Environment);
         app.frame.drawer = Some(Drawer::Problems);
-        app.frame.library.set_width(330.0);
-        app.frame.library.open = false;
         app.frame.library.scope = crate::app::frame::LibraryScope::Everything;
         app.frame.dock.mirror_main();
         app.frame.dock.side_hidden = true;
         app.frame.dock.set_side_width(410.0);
         app.frame.panes.edit("tag").dock("links", crate::app::panes::Place::Right, crate::app::panes::Place::Below);
+        app.frame.panes.edit("tag").resize(crate::app::panes::Place::Left, Some(330.0));
+        app.frame.panes.edit("world").shut.insert(crate::app::panes::LIBRARY.to_owned());
         app.frame.panel.browser_on_right = true;
         app.frame.panel.locked = true;
         app.frame.widths.map_panel = Some(372.0);

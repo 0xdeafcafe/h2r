@@ -697,7 +697,7 @@ fn rows(ui: &Ui, s: &mut Sample) {
     ui.dummy([1.0, space::EDGE]);
     tabs::scope_tabs(ui, "kit-scope", &[("All tags", None), ("coagulation", None), ("Changed 2", None)], 1, Some(1), 284.0);
     ui.dummy([1.0, space::EDGE]);
-    tabs::foot_tabs(ui, "kit-foot", &["Tag Explorer", "Level Explorer", "Package"], 0, 284.0);
+    tabs::foot_tabs(ui, "kit-foot", &["Library", "Level", "Package"], 0, 284.0);
     ui.dummy([1.0, space::EDGE]);
     tabs::edge_tabs(ui, "kit-edge", &[("problems", "Problems"), ("output", "Output"), ("changes", "Changes"), ("review", "Review"), ("console", "Console")], Some(2));
     heading(ui, "What a search found");

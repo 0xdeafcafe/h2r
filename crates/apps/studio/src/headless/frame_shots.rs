@@ -365,7 +365,7 @@ fn the_frame_screens_render_with_one_shape() {
     let kept = app.frame.chain.cursor;
     app.show_library(Some(crate::app::frame::LibraryScope::Everything));
     shot(&mut h, &mut app, &dir, "6-tags-home");
-    assert!(rect(&h, "tag-library").is_some());
+    assert!(h.scene.find("##library-text-here").is_ok());
     assert!(!h.studio.library.shown().is_empty(), "the Tags home lists the tree");
     assert_eq!(app.loaded_map(), Some("example"));
     let foot: Vec<_> = h.scene.items.iter()
@@ -763,15 +763,14 @@ fn the_repository_is_a_tree_with_the_tags_fields_and_links() {
 /// This scenario lists the map's tags by type. Filter, reveal a placement,
 /// find uses and preview and keep tags beside the World.
 #[test]
-fn the_map_home_lists_the_maps_tags_by_type() {
-    use scenario_edit::BlockKind;
+fn the_library_lists_the_levels_tags_and_a_click_previews_one() {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     let Some(mut h) = super::gate::renderer([1440.0, 900.0], 1.0) else {
         return;
     };
     let dir = out_dir();
     let _ = std::fs::create_dir_all(&dir);
-    let t = crate::app::shell_tests::Temp::new("frame-shots-sidebar-tags");
+    let t = crate::app::shell_tests::Temp::new("frame-shots-level-tags");
     super::tests::browser_tree(&t.0.join("data"));
     let (mut app, _, _) = crate::app::tag_tests::opened_with_registry(
         &t.0,
@@ -782,106 +781,69 @@ fn the_map_home_lists_the_maps_tags_by_type() {
     app.wait_index();
     h.frames(&mut app, 4).unwrap();
     let click = |target: &str| Step::Click(target.into(), Button::Left);
-    let rows = |h: &Headless| -> Vec<String> {
-        h.scene
-            .items
-            .iter()
-            .filter(|i| i.label.contains("###sidebar-tag-"))
-            .map(|i| crate::ui::controls::visible(&i.label).to_owned())
-            .collect()
+    let shown = |h: &Headless| -> Vec<String> {
+        let mut classes: Vec<String> = h.studio.library.shown().iter().filter_map(|a| a.split(':').nth(1).map(str::to_owned)).collect();
+        classes.sort();
+        classes
     };
 
-    // The scenario scope lives in the sidebar, separate from the Outliner.
-    assert!(h.scene.find("###level-sidebar-0").is_err());
     app.show_library(Some(crate::app::frame::LibraryScope::Scenario));
     h.frames(&mut app, 3).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-tool");
-    assert!(rect(&h, "tag-library").is_some());
-    assert!(h.scene.find("##sidebar-tags-filter").is_ok());
+    shot(&mut h, &mut app, &dir, "0g-level-tags");
+    assert!(rect(&h, "pane-world-library").is_some());
+    assert_eq!(shown(&h), ["itmc", "matg", "scnr", "weap"]);
 
-    // The search has the keyboard. Type into its live input buffer so
-    // ImGui and the filters see the same words.
+    // The search has the keyboard.
     h.step(&mut app, &Step::Type("test".into())).unwrap();
-    assert_eq!(app.frame.map_tags.text, "test");
     h.frames(&mut app, 3).unwrap();
-    let mut shown = rows(&h);
-    shown.sort();
-    assert_eq!(shown, ["blaster.weapon", "fixture.scenario", "kit.item_collection"]);
-    // The filter's menu narrows to a class; All classes lists every tag again.
-    h.step(&mut app, &click("##tag-explorer-filter")).unwrap();
+    assert_eq!(shown(&h), ["itmc", "scnr", "weap"]);
+    // The filter's menu narrows to a class; All types lists every match again.
+    h.step(&mut app, &click("##library-filter")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    shot(&mut h, &mut app, &dir, "0g-map-tags-filter");
-    assert!(h.scene.find("###menu-sidebar-tags-type-vehicle").is_err(), "no row for a class the map lacks");
-    h.step(&mut app, &click("###menu-sidebar-tags-type-weapon")).unwrap();
-    h.frames(&mut app, 2).unwrap();
-    assert_eq!(rows(&h), ["blaster.weapon"]);
-    h.step(&mut app, &click("###menu-sidebar-tags-type-all")).unwrap();
-    assert!(app.frame.map_tags.classes.is_empty());
-    h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
-
-    // A placement selected in the view opens and marks its tag's group.
-    app.dispatch(Action::Select(Some((BlockKind::Weapons, 0))));
-    shot(&mut h, &mut app, &dir, "0h-map-tags-selected");
-    assert!(rows(&h).iter().any(|r| r == "blaster.weapon"), "{:?}", rows(&h));
-
-    // Find uses from the row's menu lists the referrers and outlines the
-    // placements; Show all lists every tag again.
-    let row = format!("###sidebar-tag-{:08x}", crate::app::tag_tests::weap_id().0);
-    h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
-    assert!(h.scene.find("Copy path").is_ok() && h.scene.find("Open in Tags").is_ok());
-    h.step(&mut app, &click("Find uses")).unwrap();
-    assert_eq!(app.frame.map_tags.uses_of, Some(crate::app::tag_tests::weap_id()));
-    assert!(app.highlighted.contains(&(BlockKind::Weapons, 0)));
-    h.frames(&mut app, 2).unwrap();
-    assert!(!rows(&h).iter().any(|r| r == "blaster.weapon"), "the tag is not its own use");
-    h.step(&mut app, &click("###tag-explorer-every")).unwrap();
-    assert_eq!(app.frame.map_tags.uses_of, None);
-    app.dispatch(Action::Select(None));
+    shot(&mut h, &mut app, &dir, "0g-level-tags-filter");
+    h.step(&mut app, &click("###menu-library-type-4")).unwrap();
     h.frames(&mut app, 3).unwrap();
-
-    // A click previews the tag in the editor beside the World.
-    h.step(&mut app, &click("##sidebar-tags-filter")).unwrap();
-    h.step(&mut app, &Step::Type("blaster".into())).unwrap();
+    assert!(shown(&h).is_empty(), "the level has no bitmap");
+    h.step(&mut app, &click("##library-filter")).unwrap();
     h.frames(&mut app, 2).unwrap();
-    h.step(&mut app, &click(&row)).unwrap();
+    h.step(&mut app, &click("###menu-library-type-0")).unwrap();
+    h.frames(&mut app, 3).unwrap();
+    assert_eq!(shown(&h).len(), 3);
+
+    // A click previews the tag, with the Library still beside it.
+    let row = "###library-result-tag:weap:objects\\test\\blaster";
+    h.step(&mut app, &click(row)).unwrap();
     h.frames(&mut app, 3).unwrap();
     let weap = crate::app::Doc::Tag(crate::app::tag_tests::weap_id());
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && t.preview));
     assert_eq!(app.tags.selected, Some(crate::app::tag_tests::weap_id()));
-    assert!(rect(&h, "viewport").is_some() && rect(&h, "bench-head").is_some());
-    assert!(h.scene.find("win:##map-tags-form").is_err(), "only one editor");
-    shot(&mut h, &mut app, &dir, "0i-level-tag-edit");
+    assert!(rect(&h, "pane-tag-library").is_some());
+    shot(&mut h, &mut app, &dir, "0i-level-tag-preview");
 
-    // Open in a tab keeps the same preview and its package chip.
-    h.step(&mut app, &Step::Click(row.clone(), Button::Right)).unwrap();
-    h.step(&mut app, &click("Open in a tab")).unwrap();
+    // Open keeps its tab.
+    h.step(&mut app, &Step::Click(row.into(), Button::Right)).unwrap();
+    h.step(&mut app, &click("###menu-library-row-open")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.front_doc(), Some(weap));
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview), "the tab is kept");
     let link = app.frame.chain.current().expect("the tag's link");
     assert!(matches!(&link.address, Address::Tag { key, .. } if key.group.0 == *b"weap"), "{}", link.address);
-    assert!(rect(&h, "bench-map-tags").is_none(), "a tag page has no Scenario tags column");
     let words = super::package_shots::label_of(&h, "###bar-writes");
     assert!(words.starts_with("Unsorted"), "the toolbar says where edits go: {words}");
     h.scene.find("###tag-reach").expect("the tag's bar says which levels they change");
     shot(&mut h, &mut app, &dir, "0j-level-tag-tab");
 
     // The next preview leaves the kept tag in the strip.
-    app.open_page("world").unwrap();
-    h.frames(&mut app, 3).unwrap();
-    h.step(&mut app, &click("##sidebar-tags-filter-clear")).unwrap();
-    h.step(&mut app, &click("##sidebar-tags-filter")).unwrap();
-    h.step(&mut app, &Step::Type("kit".into())).unwrap();
-    h.frames(&mut app, 3).unwrap();
     let kit = crate::app::shell_tests::kit_id();
-    h.step(&mut app, &click(&format!("###sidebar-tag-{:08x}", kit.0))).unwrap();
+    let row = h.studio.library.shown().into_iter().find(|a| a.starts_with("tag:itmc:")).expect("the item collection");
+    h.step(&mut app, &click(&format!("###library-result-{row}"))).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert_eq!(app.tags.selected, Some(kit));
     assert_eq!(app.front_doc(), Some(crate::app::Doc::Tag(kit)));
     assert!(app.tabs().iter().any(|t| t.doc == crate::app::Doc::Tag(kit) && t.preview));
     assert!(app.tabs().iter().any(|t| t.doc == weap && !t.preview));
-    shot(&mut h, &mut app, &dir, "0k-level-tag-edit-replaced");
+    shot(&mut h, &mut app, &dir, "0k-level-tag-preview-replaced");
 }
 
 /// The World through a level's life: a source open with no level picked

@@ -160,7 +160,7 @@ pub(crate) struct Found {
     pub verb: &'static str,
     /// It can be opened beside what is in front.
     pub beside: bool,
-    /// The tree that shows it (`Tag Explorer`), and whether it can be
+    /// The tree that shows it (`the Library`), and whether it can be
     /// searched inside.
     pub tree: &'static str,
     pub inside: bool,

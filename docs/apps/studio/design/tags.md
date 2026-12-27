@@ -56,12 +56,14 @@ alone, and the grey words after the field say what it is everywhere else.
 
 | Part | Does |
 |---|---|
-| Pieces, Tags | Things to place, or every tag by folder |
+| Pieces, Tags, Art | Things to place, every tag by folder, or the art bible's cards and articles where there are some |
 | All levels | All levels, this level, changed, favourites. Changed is your own: edits not saved and what your packages change. A tag changed by a package that ships with the game has the package's name on its row |
 | Click, double click | Selects and shows its card, opens it |
 | Drag | To the World, a field, a folder, a package |
 | Right click | Open, open in a new tab, what uses it, make a copy, bring into the open level, **Put in** the package, take out as a file, favourite, copy its path. What needs a level that has the tag is off and says so |
 | Search | Names and paths; `h1` and `h3` bring those games' tags |
+| Filter | Beside the search: by folder or by class, the classes, the origins, the levels, **Go to the open tag** |
+| New tag | Makes one beside the tag picked |
 
 ## Beside the form
 

@@ -46,7 +46,7 @@ fn entries(app: &App) -> Vec<Entry> {
                 Page::World => (format!("document-{:?}", Doc::Map), app.doc_title(Doc::Map), Icon::Level, format!("The open level. {} closes it", tab_menu::CLOSES_LEVEL)),
                 Page::Scripts => ("document-scripts".to_owned(), "Scripts".to_owned(), Icon::Script, "The level's HaloScript".to_owned()),
                 Page::Cinematics => ("document-cinematics".to_owned(), "Cinematics".to_owned(), Icon::Film, "The level's shots, camera and timeline".to_owned()),
-                Page::Tag => ("page-tag".to_owned(), app.page_title(Page::Tag), Icon::Search, "From the tag library. Open it in a tab to keep it".to_owned()),
+                Page::Tag => ("page-tag".to_owned(), app.page_title(Page::Tag), Icon::Search, "From the Library. Open it in a tab to keep it".to_owned()),
                 Page::Doc(doc) => {
                     let name = names.iter().find(|(d, _)| *d == doc).map_or_else(String::new, |(_, name)| name.clone());
                     let name = name.strip_prefix("* ").unwrap_or(&name).to_owned();

@@ -31,7 +31,7 @@ pub(crate) enum Menu {
     View,
     /// The open level: which one, its light, and what is made on it.
     Level,
-    /// The tag library, and the game's words, fonts and screens.
+    /// The Library, and the game's words, fonts and screens.
     Tag,
     /// Running the game, and what it is played as.
     Game,
@@ -487,8 +487,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("creature-tool", M::Level, "Match", i::USERS, "Creature", "Puts flocks and herds in the level: how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
     def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when a player enters an area, say", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
-    def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
-    def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
+    def("tags", M::Tag, "Library", i::TREE, "Library", "Every tag of every level, beside the page in front", R::Page("tags")),
+    def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show every tag in the Library", R::Row(Row::All)),
     def("extract", M::Tag, "Library", i::PACKAGE_OPEN, "Extract", "Write tags out as glb, wav, png and json", R::Page("extract")),
     def("text", M::Tag, "Screens", i::LANGUAGES, "Strings", "Search and edit the maps' strings and labels", R::Page("strings")),
     def("fonts", M::Tag, "Screens", i::TYPE, "Fonts", "Edit the game's fonts, glyph by glyph", R::Page("fonts")),

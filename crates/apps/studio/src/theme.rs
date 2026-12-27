@@ -2879,8 +2879,7 @@ pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
 }
 
 /// A rail: a column of icon tabs down an edge of the window, whichever
-/// side (the World's tools, the tag library's strip, the Pose page's
-/// tools). Its width.
+/// side (the World's tools, the Pose page's tools). Its width.
 pub const RAIL_W: f32 = 40.0;
 /// One rail tab's square: its hit box. The glyph is [`ICON_BUTTON_SIZE`].
 pub const RAIL_ICON: f32 = 32.0;
@@ -5865,13 +5864,11 @@ mod tests {
         .unwrap();
     }
 
-    /// One rail: the World's tools, the tag library's strip, the Pose
-    /// page's tools and the tag page's folded aside share a width, a tab,
+    /// One rail: the World's tools, the Pose page's tools and the tag page's folded aside share a width, a tab,
     /// a pitch, an inset and a surface.
     #[test]
     fn every_rail_is_one_rail() {
         assert_eq!((RAIL_W, RAIL_ICON, RAIL_STEP, RAIL_INSET), (40.0, 32.0, 36.0, 4.0));
-        assert_eq!(crate::app::frame::LibraryState::STRIP, RAIL_W, "the tag library's strip is a rail wide");
         assert_eq!(crate::ui::controls::dock::RAIL, RAIL_W, "a folded column is a rail wide");
         assert_eq!(crate::ui::frame::docking::RAIL_W, RAIL_W, "the World's tool rail");
     }

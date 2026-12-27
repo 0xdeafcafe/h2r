@@ -50,7 +50,7 @@ question, and the first level opens at the end. **The tags are not read
 yet**, **Find it** and the library's **Set up tag library** bring the same
 question back, with **Back to the levels**.
 
-The [tag library](frame.md#the-tag-library-sidebar) does not stand beside
+The [Library](frame.md#the-library) does not stand beside
 the page. Cmd+L brings it as a pane at its left until it is closed or a tag
 is opened.
 
@@ -473,7 +473,7 @@ Keys (the page draws its own focus ring, `theme::key_ring`: a row the mouse pick
 | Up, Down | in the list, the previous or next source; in the cards, a row up or down, across groups by column |
 | Left, Right | in the cards, the previous or next card |
 | Enter | move from a source to its cards, run the focused button or open the focused card |
-| Cmd+F | focus the Games search unless the tag sidebar has the keyboard |
+| Cmd+F | focus the Games search unless the Library has the keyboard |
 | typing | in the list or cards, jump to the name starting with the typed letters |
 | Escape | clear the search first. With an empty search, return from the field, button or cards to the source list |
 | Cmd+W | closes the tab |

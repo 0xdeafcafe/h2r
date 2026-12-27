@@ -519,8 +519,8 @@ belong to that level alone.
 - A value set for one level has a gold bar and says what it is everywhere else.
   A blue bar is a change everywhere. Clicking the grey value takes the level's
   own value away again.
-- The Tag Explorer has **All tags**, the open level's own tags, and
-  **Changed**. A tag with values for this level has a gold dot in all three.
+- The Library lists every level's tags, the open level's or the changed ones.
+  A tag with values for this level has a gold dot in each.
 - The row's menu moves one value from the level to everywhere, or back.
 
 ## Command pane

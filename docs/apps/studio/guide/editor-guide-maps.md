@@ -466,7 +466,7 @@ and `game.edit` ([agent-api.md](../agent-api/agent-api.md)).
 
 ### Edit a map's textures
 
-Open a bitmap from the tag library, or press a picture wherever Studio names
+Open a bitmap from the Library, or press a picture wherever Studio names
 one. Its page is the picture with its tools on the left and its layers on the
 right.
 
