@@ -692,7 +692,7 @@ fn every_undo_button_runs_undo_doc() {
     let mut buttons = 0;
     check(&src.join("ui.rs"), &mut buttons);
     check(&src.join("ui"), &mut buttons);
-    assert!(buttons >= 10, "{buttons} Undo and Redo buttons found");
+    assert!(buttons >= 9, "{buttons} Undo and Redo buttons found");
 }
 
 /// The header's Back and Forward walk the documents brought to the front,

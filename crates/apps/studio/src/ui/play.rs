@@ -1055,7 +1055,7 @@ impl PlayUi {
         if named {
             app.rebuild.use_found();
         }
-        tips::says(ui, 
+        tips::says(ui,
             "The h2 binary Play runs; empty finds the one beside the editor or on the PATH",
         );
         if let Some(log) = &p.log_path {
