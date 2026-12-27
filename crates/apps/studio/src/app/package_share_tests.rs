@@ -1,6 +1,8 @@
 //! What keeps a package on this Mac, in words, and a share over the fake
 //! Live, which runs the server's own check over what arrives.
 
+use std::sync::atomic::Ordering;
+
 use super::*;
 use crate::app::live_account::tests as live;
 use crate::play::testing::Temp;
@@ -142,12 +144,124 @@ fn a_share_lands_on_live_and_the_same_one_again_adds_nothing() {
     assert_eq!(fake.packages.lock().unwrap().len(), 1);
     assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
 
-    // A changed package is another one beside it.
-    package(&t.0, "description = \"Better\"", EDIT_ITEM);
+    // The second share sent nothing.
+    assert_eq!(fake.published.load(Ordering::Relaxed), 1);
+
+    // A package with something else in it is another one beside it.
+    std::fs::write(t.0.join("packages/mine/edits/kit.yaml"), EDITS.replace("value: 1", "value: 2")).unwrap();
     let older = app.shared("mine").unwrap();
     assert_eq!((older["on_live"].as_str(), older["count"].as_u64()), (Some("older"), Some(1)));
     assert!(app.share_now("mine").unwrap().created);
     assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+}
+
+#[test]
+fn words_and_a_picture_changed_after_a_share_are_newer_here() {
+    use crate::app::package_doc::picture;
+    let t = Temp::new("share-words");
+    let head = "description = \"Good\"\nimage = \"picture.png\"";
+    let toml = t.0.join("packages/mine/package.toml");
+    package(&t.0, head, EDIT_ITEM);
+    let shot = t.0.join("packages/mine/picture.png");
+    std::fs::write(&shot, png()).unwrap();
+    let (mut app, fake) = app(&t);
+    let first = app.share_now("mine").unwrap();
+    let was = std::fs::read_to_string(&toml).unwrap();
+
+    let credited = format!("{was}\n[credit]\nauthors = [\"Someone\"]\n");
+    let changes = [
+        ("title", was.replace("\"Mine\"", "\"Mine too\"")),
+        ("description", was.replace("Good", "Better")),
+        ("description", was.replace("description = \"Good\"\n", "")),
+        ("picture", was.replace("image = \"picture.png\"\n", "")),
+        ("credit", credited),
+    ];
+    for (part, text) in changes {
+        std::fs::write(&toml, text).unwrap();
+        let on = app.shared("mine").unwrap();
+        assert_eq!((on["on_live"].as_str(), &on["newer"]), (Some("words"), &json!([part])), "{on}");
+        assert_eq!(on["package_id"], json!(first.package_id), "the contents are the same");
+        assert!(on["words"].as_str().unwrap().starts_with(&format!("Its {part} is newer here. ")), "{on}");
+        let why = app.share_now("mine").unwrap_err();
+        assert_eq!(on["words"], json!(why));
+    }
+
+    // Another picture in the same file. The same one in another file is not newer.
+    std::fs::write(&toml, &was).unwrap();
+    let from = t.0.join("shot.png");
+    std::fs::write(&from, png()).unwrap();
+    std::fs::rename(&shot, t.0.join("packages/mine/view.png")).unwrap();
+    std::fs::write(&toml, was.replace("picture.png", "view.png")).unwrap();
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    picture(&t.0, "mine", Some(&from)).unwrap();
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    let mut other = png();
+    other.extend_from_slice(b"more");
+    std::fs::write(&from, other).unwrap();
+    picture(&t.0, "mine", Some(&from)).unwrap();
+    assert_eq!(app.shared("mine").unwrap()["newer"], json!(["picture"]));
+
+    // Nothing was sent for any of it, and Live has the first words.
+    assert_eq!(fake.published.load(Ordering::Relaxed), 1);
+    assert_eq!(fake.packages.lock().unwrap()[0].description.as_deref(), Some("Good"));
+
+    // They go with a change to what is in it.
+    std::fs::write(&toml, was.replace("Good", "Better")).unwrap();
+    std::fs::write(t.0.join("packages/mine/picture.png"), png()).unwrap();
+    std::fs::write(t.0.join("packages/mine/edits/kit.yaml"), EDITS.replace("value: 1", "value: 2")).unwrap();
+    assert!(app.share_now("mine").unwrap().created);
+    assert_eq!(app.shared("mine").unwrap()["on_live"], "same");
+    assert_eq!(fake.packages.lock().unwrap()[1].description.as_deref(), Some("Better"));
+}
+
+#[test]
+fn the_page_compares_the_words_once_they_are_read() {
+    fn looked(app: &mut App) -> Option<OnLive> {
+        let c = app.share_shown("mine");
+        app.live_account.look_at_packages(c.live_id());
+        for _ in 0..5000 {
+            app.live_account.poll();
+            if let Some(on) = app.on_live(&c) {
+                return Some(on);
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1));
+        }
+        None
+    }
+    let t = Temp::new("share-look");
+    package(&t.0, "", EDIT_ITEM);
+    let (mut app, _) = app(&t);
+    // The list is read while Live has none of it, then again after the share.
+    assert_eq!(looked(&mut app), Some(OnLive::Nothing));
+    app.share_now("mine").unwrap();
+    assert!(matches!(looked(&mut app), Some(OnLive::Same { .. })));
+
+    package(&t.0, "description = \"Better\"", EDIT_ITEM);
+    app.package_document.revision += 1;
+    let Some(OnLive::Words { newer, .. }) = looked(&mut app) else { panic!("not newer") };
+    assert_eq!(newer, [Part::Description]);
+
+    // Other contents here, then the shared ones again.
+    let edits = t.0.join("packages/mine/edits/kit.yaml");
+    std::fs::write(&edits, EDITS.replace("value: 1", "value: 2")).unwrap();
+    app.package_document.revision += 1;
+    assert!(matches!(looked(&mut app), Some(OnLive::Older { count: 1, .. })));
+    package(&t.0, "", EDIT_ITEM);
+    app.package_document.revision += 1;
+    assert!(matches!(looked(&mut app), Some(OnLive::Same { .. })));
+}
+
+#[test]
+fn several_newer_parts_are_one_sentence() {
+    let start = |parts: &[Part]| kept_words(parts).split(". ").next().unwrap().to_owned();
+    assert_eq!(start(&[Part::Description]), "Its description is newer here");
+    assert_eq!(start(&[Part::Title, Part::Picture]), "Its title and picture are newer here");
+    assert_eq!(
+        start(&[Part::Title, Part::Description, Part::Credit]),
+        "Its title, description and credit are newer here"
+    );
+    assert!(kept_words(&[Part::Title]).contains(WORDS_STAY));
+    assert!(WORDS_STAY.chars().count() <= 90);
 }
 
 #[test]

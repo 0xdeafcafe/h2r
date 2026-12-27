@@ -10,7 +10,9 @@ use std::time::Duration;
 use live_hle::account_setup::{self, LocalEntry};
 use live_proto::hopper::map_variants::{EntryVariant, Table, VariantsDoc};
 use live_proto::hopper::{FULL_HOPPER_QUERY, HALO_2_HOPPER_FILE};
-use live_proto::packages::{self, PACKAGE_PUBLISHED, PackageDocument, PackageList, PackageSummary};
+use live_proto::packages::{
+    self, PACKAGE_PUBLISHED, PackageAnswer, PackageDocument, PackageId, PackageList, PackageSummary,
+};
 use live_proto::{HALO_2_TITLE_ID, lxm};
 use serde::Deserialize;
 
@@ -112,8 +114,12 @@ impl<'a> Caller<'a> {
         self.agent.request(verb, &format!("{}/{path}", self.api)).set("authorization", &format!("Bearer {token}"))
     }
 
+    fn ask(&self, path: &str) -> Result<ureq::Response, Box<ureq::Error>> {
+        patient(std::thread::sleep, || self.signed("GET", path, lxm::READ).call().map_err(Box::new))
+    }
+
     fn get(&self, path: &str) -> Result<ureq::Response, String> {
-        patient(std::thread::sleep, || self.signed("GET", path, lxm::READ).call().map_err(Box::new)).map_err(refusal)
+        self.ask(path).map_err(refusal)
     }
 
     fn put(&self, path: &str, scope: &str, kind: &str, body: &[u8]) -> Result<ureq::Response, String> {
@@ -159,6 +165,15 @@ pub(super) fn publish(entry: &LocalEntry, p: &Publish, sent: &AtomicUsize) -> Re
 /// Every package on Live.
 pub(super) fn list(entry: &LocalEntry) -> Result<Vec<PackageSummary>, String> {
     Ok(read::<PackageList>(Caller::of(entry)?.get("packages")?)?.items)
+}
+
+/// Package `id` on Live in full; `None` when Live does not have it.
+pub(super) fn one(entry: &LocalEntry, id: &PackageId) -> Result<Option<PackageAnswer>, String> {
+    match Caller::of(entry)?.ask(&format!("packages/{id}")) {
+        Ok(reply) => read(reply).map(Some),
+        Err(e) if matches!(*e, ureq::Error::Status(404, _)) => Ok(None),
+        Err(e) => Err(refusal(e)),
+    }
 }
 
 /// The part of `GET /v1/titles/{title}/hopper` that is not in the file.

@@ -85,9 +85,20 @@ picture, no description, nobody named as its maker, packages it needs that
 don't come with the game, and models, which Live takes only from accounts an
 admin approved.
 
-A shared package is never changed. Sharing it again after a change adds
-another beside it, and the pane says which one Live has. Files Live holds
-already are not sent again.
+A shared package is never changed. Sharing it again after a change to what is
+in it adds another beside it. The pane says which one Live has:
+
+| Live has | It says | Share |
+|---|---|---|
+| None of it | Not on Live | Sends its files, then the document |
+| The same contents, words and picture | On Live as it is here, and since when | Sends nothing |
+| The same contents with another title, description, picture or credit | Its description is newer here, naming each part that is | Off: Live can't change them yet |
+| Only other contents | How many older ones, and the last one's day | Sends its files, then the document |
+
+A `PackageId` leaves out the title, description, picture and credit, so Studio
+compares those with Live's own copy (`GET /v1/packages/{id}`). Live answers a
+second document for the same id with the first one's words and has no call that
+changes them. They go along with the next change to what is in the package.
 
 A package built from the disc is shared as its recipe, which others build
 from their own disc. `recipe_of` is where a recipe comes from. It has none to
