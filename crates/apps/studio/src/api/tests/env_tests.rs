@@ -391,7 +391,7 @@ fn clouds_style_shapes_the_clds_tag_and_render_draws_it() {
     let refused = api.call(&mut app, m::CLOUDS_RENDER, json!({"path": out, "size": [96, 54]}));
     assert!(matches!(code_of(refused), code::REFUSED | code::NO_GPU), "no clds tag");
     let v = call(&mut api, &mut app, m::CLOUDS_STYLE, json!({}));
-    assert_eq!(v["styles"].as_array().map(Vec::len), Some(9), "{v}");
+    assert_eq!(v["styles"].as_array().map(Vec::len), Some(10), "{v}");
     assert_eq!(v["styles"][1]["label"], "Nimbus");
 
     call(&mut api, &mut app, m::CLOUDS_SAVE, json!({"add": true, "write": true}));

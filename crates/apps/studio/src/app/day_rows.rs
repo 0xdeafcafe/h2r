@@ -22,6 +22,7 @@ use super::environment;
 use super::level_fog::shown;
 use super::mist_places::{RUNS, key_there};
 use super::pools::words;
+use super::sky_screen::has_key;
 
 /// How many hours a row goes over, and the last that can be stood at: the next
 /// is the first.
@@ -539,6 +540,18 @@ impl App {
             Line::Level => self.level_mist().cloned().map(Kept::Level),
             Line::Place(id) => self.placed_mists().iter().find(|p| p.id == *id).cloned().map(Kept::Place),
             Line::Air | Line::Sky(_) => None,
+        }
+    }
+
+    /// Whether the row `of` has a key at `hour`.
+    pub(super) fn day_has_key(&self, of: &Of, hour: f32) -> bool {
+        match self.day_part(&of.line) {
+            Ok(Some(part)) => {
+                let dials = self.day_dials(&part, of, false);
+                self.level_sky().is_some_and(|sky| dials.iter().any(|name| has_key(sky, name, hour)))
+            }
+            Ok(None) => self.day_mist(&of.line).is_some_and(|kept| kept.hours(of.value.as_deref()).iter().any(|at| near(*at, hour))),
+            Err(_) => false,
         }
     }
 

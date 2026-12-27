@@ -227,7 +227,7 @@ mod tests {
         let floor = fixture::id(7);
         let fill = |app: &mut App, image| {
             let layer = LayerId::new(image, 0, 0);
-            let op = BitmapOp::Fill { layer, at: None, rect: None, color: [9, 8, 7, 255], tolerance: 0.0, channels: Default::default() };
+            let op = BitmapOp::Fill { layer, at: Some([0, 0]), rect: None, color: [9, 8, 7, 255], tolerance: 1.0, channels: Default::default() };
             app.bitmap_action(BitmapAction::Apply { tag: floor, op }).unwrap();
         };
         let shows = |app: &mut App, image| {

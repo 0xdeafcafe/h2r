@@ -174,10 +174,10 @@ impl App {
     fn game_colours_file(&mut self) -> Option<PathBuf> {
         self.palettes_turn();
         let disc = self.palettes.disc()?;
-        if cfg!(test) {
-            return None;
-        }
-        Some(agent_proto::cache_dir().join("studio").join("colour-sets").join(format!("{disc}.json")))
+        let name = format!("{disc}.json");
+        // A test keeps nothing outside its own folder.
+        let cache = if cfg!(test) { self.data_root() } else { agent_proto::cache_dir() };
+        Some(cache.join("studio").join("colour-sets").join(name))
     }
 
     /// The sets of the disc at hand; none until it was read for them.
