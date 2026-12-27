@@ -174,11 +174,8 @@ light pass runs.
 `lights_with_constants` per view in `render.scene`. The extraction counters
 report views attempted, elapsed nanoseconds and unread batches.
 
-On a replayable game view the render thread draws one sealed scene into a private target with either mode. A completed native draw publishes its own report.
-
-- `render.capture` takes `lighting: "retail" | "vibey"`: the same sealed scene
-  drawn in that mode into a private target, the setting untouched. A retail
-  and a Vibey capture of one tick go to `render.compare`.
+- `settings.set` on `graphics.lighting` puts either mode on a running game. A
+  `render.capture` under each goes to `render.compare`.
 - `render.frame` reports five lighting stages under the completed Vibey
   graph's `vibey.passes`: `vibey.tiles`, `vibey.sun_tiles`, `vibey.sun`, `vibey.marks` and
   `vibey.lights`. Each has its submitted draw count and an optional GPU
@@ -187,7 +184,7 @@ On a replayable game view the render thread draws one sealed scene into a privat
   the caster draws into the sun's tiles and `vibey.sun` their receivers. `vibey.lights`
   counts the ranges of the chosen lights' stages beyond the guest's. No stage has a timestamp query yet, so `gpu_ns` is null.
 - `render.stats` and `render.scene` expose the Vibey graph's per-draw
-  counters under `display_frame.vibey` and `private_frame.vibey`:
+  counters under `display_frame.vibey`:
   `lights_lit`, `lights_shadowed`, `lights_over_cap`, `lights_beyond_guest`, `sun_tiles`,
   `sun_tiles_redrawn`, `sun_tiles_offscreen`, `atlas_halved`, `tiles_refused`,
   `cones_shadowed`, `cones_flagged_off`, `flashlight_shadowed`,
@@ -248,7 +245,7 @@ Nothing is built on the tenant path or on `d3d::scaled`. Every picture check is 
 | L0 | Static research (`h2 disasm`, `h2 shader`, `h2 lights`): the object-shadow chain, template coverage on layers 10 and 11, the receiver programs' vertex gate, `0x000c17f0`'s context, the candidate list and its trim, which attachment lights are flashlights and headlights | Built | each **S** becomes **R** or the design changes; readers of any new record tested on invented bytes | counts per map, in the notes |
 | L1 | `shaders::psh::shadow` provides Sharp beside Retail and Hard; `PixelOptions::sharp_shadow` selects it per stage | Built | golden WGSL for the three forms; a GPU test with a slanted caster at map-to-screen ratios 1:1, 1:2 and 1:4: the lit-to-dark ramp is at most 1.5 pixels wide and its centre within a texel of the caster's outline; retail's golden file unchanged | none |
 | L2 | `frame_scene::Light` holds each candidate and both constant sets; `scene_extract::lights` reads the view's visibility gather; `render.scene` reports the counts | Built | a synthetic guest with 20 lights gives 20 candidates with the guest's five marked; the scene hash and `sim.hashes` do not change with `H2_LIGHTING` | sim-thread extraction time, both modes |
-| L3 | The mode as a render-thread parameter; `render.capture {lighting}`; the pass rows and counters | Built | with no Vibey pass, a retail and a Vibey capture of one tick are identical (`max_channel == 0`) | none |
+| L3 | The mode as a render-thread parameter; the pass rows and counters | Built | with no Vibey pass, a retail and a Vibey draw of one scene are identical (`max_channel == 0`) | none |
 | L4 | Local-light shadows: the guest's shadow maps as tiles at `shadow_scale`, the Sharp edge on layer 11 | Built | `render_scale::vibey_tiles_give_a_replayed_shadow_the_sharp_edge`; the plan's tests in `tiles.rs`. Game: the Vibey capture differs from retail's only within eight pixels of retail's shadow edges, `vibey.tiles` and `vibey.marks` have draws, `lights_shadowed` is one per shadowed light, `tiles_refused` is 0 | frame and render-thread time of Vibey against retail at 1x and 4x; the first numbers for the budget |
 | L5 | Sun tiles: plan, cache, atlas, caster and receiver draws, the models and world receivers, the frame graph's object-shadow stage ([vibey-lighting-sun.md](vibey-lighting-sun.md)). The materials' layer-10 and layer-11 programs are not used yet | Built; live check pending | `a_box_on_a_plane_casts_a_hard_shadow`, `a_box_shadows_the_structure_it_stands_on`, `an_l_shaped_caster_shadows_itself`, `nonpositive_normal_terms_keep_rgb_and_mixed_terms_interpolate`, `a_still_casters_tile_is_not_redrawn_and_a_moved_one_is` (`tests/world_layers_gpu/sun_tiles.rs`); `a_caster_seen_only_by_the_right_eye_gets_a_tile_sized_by_that_eye`, `the_walks_of_a_two_eye_draw_share_one_plan` (`frame_graph/shadows.rs`). Game: "VR: two eyes", L5 | GPU ms with 8, 16 and 32 casters (`sim.spawn`) at 1x and 4x; `sun_tiles_redrawn` at 60 fps |
 | L6 | The renderer's light choice and the first-person pass (removed with Evolved). Lights on third-person objects are drawn over the open view's object parts, and a part with subparts or auxiliary depth draws its spans and its view's rows and clip. A headset view scores through its eyes | Built; live check pending | `twenty_candidates_draw_the_sixteen_highest_in_score_order_every_run`, `the_first_person_set_the_guest_did_not_record_is_drawn_over_the_eye`, `a_no_shadow_cone_beyond_the_guest_casts_and_a_sphere_never_does`, `a_headset_view_ranks_its_lights_by_the_eyes_not_the_hand_aimed_camera`. Game: "VR: two eyes", L6 | GPU ms of `vibey.lights` against `lights_lit` |
@@ -269,18 +266,21 @@ for mode in retail evolved; do
 done
 ```
 
-Read fps, p50 and p99 frame time and the render thread's time per display frame; repeat at `H2_RENDER_SCALE=1` and with `--env H2_FPS=60`. For one frame, on a serve:
+Read fps, p50 and p99 frame time and the render thread's time per display frame; repeat at `H2_RENDER_SCALE=1` and with `--env H2_FPS=60`. For one view, on a serve, with the camera held by `render.view` where nothing moves (the two frames are of different ticks):
 
 ```sh
-retail=$(h2 agent render.capture '{"lighting":"retail"}')
-tick=$(printf '%s\n' "$retail" | jq -r '.tick')
-h2 agent render.frame '{"source":"private","arm":true}'
-vibey=$(h2 agent render.capture "$(jq -nc --argjson t "$tick" '{tick:$t,lighting:"vibey"}')")
-retail_path=$(printf '%s\n' "$retail" | jq -r '.path')
-vibey_path=$(printf '%s\n' "$vibey" | jq -r '.path')
-h2 agent render.compare "$(jq -nc --arg a "$retail_path" --arg b "$vibey_path" '{a:$a,b:$b}')"
-h2 agent render.frame '{"source":"private"}'   # frame.private_frame.vibey.passes
-h2 agent render.stats                        # private_frame.vibey
+under() {
+  h2 agent settings.set "$(jq -nc --arg v "$1" '{key:"graphics.lighting",value:$v}')" > /dev/null
+  h2 agent wait '{"ticks":30}' 10000 > /dev/null
+  h2 agent render.capture '{}' | jq -r .path
+}
+retail_path=$(under retail)
+dynamic_path=$(under dynamic)
+h2 agent render.compare "$(jq -nc --arg a "$retail_path" --arg b "$dynamic_path" '{a:$a,b:$b}')"
+h2 agent render.frame '{"arm":true}'
+h2 agent wait '{"ticks":2}' 10000
+h2 agent render.frame '{}'                     # frame.passes, frame.display_frame
+h2 agent render.stats                        # display_frame
 ```
 
 Each slice adds a dated entry to [notes/vibey-lighting.md](../notes/vibey-lighting.md) with its commit and these numbers.
@@ -378,7 +378,6 @@ h2 agent session.resume
 |---|---|
 | D3D path ([vibey-lighting-setting.md](../../../graphics/vibey-lighting-setting.md)) | the scaled backend keeps a copy of each guest shadow map at the nearest integral vertical render scale (at least 2x, `d3d::scaled::shadow_scale`) and compares it with one nearest tap (`PixelOptions::hard_shadow`): the Hard form of "The edge". The guest sees retail; only the edge of retail's own dynamic-light shadows changes |
 | Native frame graph, at the display frame | the row supplies the mode; a scaled display hands the frame to the graph on any grid `RenderScale::replayable_display` accepts, whole or fractional, otherwise the D3D path draws it |
-| An explicit private capture | supplies its own mode |
 
 In Vibey mode the graph's draws on fresh attachments draw the guest's shadow maps as tiles with the Sharp edge.
 

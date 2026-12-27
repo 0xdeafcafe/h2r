@@ -447,7 +447,7 @@ The game ([agent-api.md](../../../extensions/agent/agent-api.md)):
 |---|---|---|---|
 | `lighting.state` | read | none | per loaded BSP: `source` (`bundle`, `stale`, `retail`) with `why`, `hash` (or `hash_error`), the drawn bundle's `bundle_hash`, `tier`, `path` and `bytes`, the `recipe`, and `installed` and `refused` (whether the world bound the bundle); `drawn`, the last walk's world draws of lightmapped parts by source. The game has no `lighting.bake`: its process never bakes |
 | `lighting.rebuild` | act | `{pause?}` | pauses (`true`) or resumes (`false`) the rebuild at launch; answers `lighting.state`'s `rebuild` ([Rebuild at launch](#rebuild-at-launch)); refused `UNAVAILABLE` when no rebuild runs |
-| `render.capture`, `render.compare` | read | `options: {lighting, lightmaps}` | one sealed scene under each arm |
+| `render.capture`, `render.compare` | read | none, two PNGs | the shown frame under each arm, with `settings.set` on `graphics.lighting` and `render.param` `lightmap.source` between |
 
 - **Shipped lighting.** The renderer keeps each game's shipped pages in
   every lighting mode. Only custom maps can install Studio bundles.

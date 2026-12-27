@@ -400,36 +400,24 @@ graph's own pass observer.
   (`constants 0..3,5`), implies `draws`, and `max N` sets `max_draws`.
 - **Snapshots.** `snap` (at most 4 pass numbers): when such a pass ends,
   its colour target is read back and written as a PNG under the
-  cache directory's `frames/`, with a `display-` or `private-` prefix.
+  cache directory's `frames/`, with a `display-` prefix.
   Read the path or error in `snaps`. A snapshot incurs a GPU round trip.
 
 There is no per-draw display raster or texture-coordinate view: the
 native stages own their transforms, and a displaced lookup is found from
 the stage's `entry`, its constants and a pass `snap`.
 
-A private capture has its own recorder. When the private scene renderer
-is installed, arm the recorder before requesting a lighting capture,
-then read its result:
+There is one recorder, of the displayed frame. Each row of its report
+covers draws and clears on the same attachments, with their view/slot
+pairs in `slots` and typed stage names in `stages`. A copy ends a row
+even when the following draw uses the same attachments. The `draws` list
+and vertex totals describe carried guest draws, and `snaps` reads the
+chosen passes before the following graph operations.
 
-```sh
-h2 agent render.frame '{"source":"private","arm":true,"draws":true,"snap":[0]}'
-h2 agent render.capture '{"lighting":"retail"}'
-h2 agent render.frame '{"source":"private"}'
-```
-
-The next completed private draw supplies the report. Each row covers
-draws and clears on the same attachments, with their view/slot pairs
-in `slots` and typed stage names in `stages`. A copy ends a row even
-when the following draw uses the same attachments. The `draws` list and
-vertex totals describe carried guest draws, and `snaps` reads the chosen
-passes before the following graph operations. `private_frame` identifies
-the source scene, present and lighting mode. Its `passes` counts logical
-attachment runs. The backend's `render_passes`, `backend_draws` and
-`submits` include work caused by requested snapshots. The private
-recorder measures wall time from graph entry to final readback.
-Omitting `source` or specifying `"display"` reads or arms the display
-recorder independently. A request for `"private"` returns `UNAVAILABLE`
-when the host has no private scene renderer.
+`display_frame` identifies the source scene, present and lighting mode.
+Its `passes` counts logical attachment runs. The backend's
+`render_passes`, `backend_draws` and `submits` include work caused by
+requested snapshots.
 
 ### GPU time per stage
 
@@ -486,15 +474,16 @@ reason. The app window's copy of the presented frame and its overlays
 renderer's frame, and are not timed.
 
 A display walk's timestamps resolve on the present's encoder, after its
-blit; a private capture's (`render.capture`, screenshots) on its own last
-encoder, and its frames are tagged `private` and kept apart. The
+blit; any other walk's (a stereo frame's first eye, a draw hosted by
+Studio) on its own last encoder, and its frames are tagged `private` and
+kept apart. The
 readback buffer is mapped without waiting and a later walk collects what
 has completed, so a frame is read a few frames late and never waits on
 it. Each frame read back goes to the process's history, 256 frames
 (about 2 s at 120 fps), which `profile.gpu` drains as it goes.
 
-`render.frame`'s `display_frame` and `private_frame`, and `render.stats`'
-`display_frame`, carry `gpu`: the newest timed frame's stages.
+`render.frame`'s and `render.stats`' `display_frame` carries `gpu`: the
+newest timed frame's stages.
 
 ```json
 "gpu": {
@@ -514,8 +503,8 @@ it. Each frame read back goes to the process's history, 256 frames
   `no timestamps` (the adapter lacks `TIMESTAMP_QUERY`; `reason` names
   it). A stage that could not be timed has `reason` and no `us`; a missing
   time is never a zero.
-- `measured_frame` and `frames_late` count the renderer's draws (a private
-  capture is one). `skipped_frames` counts draws that went untimed because
+- `measured_frame` and `frames_late` count the renderer's draws (a
+  private draw is one). `skipped_frames` counts draws that went untimed because
   all eight query sets were still in flight. At most 1024 passes are
   timed per frame.
 - `us` is the stage's span, its first GPU work to its last, so stages
@@ -788,12 +777,6 @@ when the worker's latest presentation used the native graph. An
 original presentation clears it. The frame recorder can stay unarmed
 for these counters. `render.scene` includes them when the map epoch,
 frame and tick match its sealed scene.
-
-`private_frame` reports the counts and identity of the most recent
-completed private target draw. It is absent before the first capture and
-after a renderer reset. `render.scene` includes the same field when its
-sealed scene matches the private capture's map epoch, frame, tick and
-summary hash.
 
 The guest's light selections are in `render.scene.views`.
 

@@ -8,7 +8,7 @@
 //! [`FrameProbe`] holds the recorder's arming and its last report. The
 //! producer is the native frame graph: when the frame owner draws a sealed
 //! frame (`native_render::frame_graph`), the game's observer begins a
-//! [`private_graph::GraphRecording`] if the probe is armed, tells it each
+//! [`graph_recording::GraphRecording`] if the probe is armed, tells it each
 //! pass, slot, stage, draw, clear and copy of the walk, reads the passes
 //! asked for as they end, and publishes the report when the walk is done.
 //! Unarmed, a frame costs one relaxed load ([`FrameProbe::armed`]). A pass
@@ -53,17 +53,17 @@ use std::sync::{Arc, Mutex};
 use timeline::host_clock::Instant;
 
 use agent_proto::{RpcError, code};
-use agent_proto_render::{CaptureCamera, CaptureLighting, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams, FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RenderObject, RenderObjectParams, RenderPickParams, SceneParams, SceneReply, method};
+use agent_proto_render::{CaptureCamera, CaptureReply, CaptureSource, CompareParams, DrawRecord, FrameCaptureParams, FrameParams, FrameRecord, FrameReply, ParityParams, PassRecord, RenderStats, RenderObject, RenderObjectParams, RenderPickParams, SceneParams, SceneReply, method};
 use live_proto::maps::{MapId, Sha256};
 use serde_json::{Map, Value};
 
 use agent::{Access, Agent};
 
 pub mod clip;
-pub mod private_graph;
+pub mod graph_recording;
 
 /// One draw, as the walk of the frame graph describes it
-/// ([`private_graph::GraphRecording::draw`]).
+/// ([`graph_recording::GraphRecording::draw`]).
 #[derive(Debug, Clone, Default)]
 pub struct DrawInfo {
     pub color: String,
@@ -134,7 +134,7 @@ struct Recording {
     arming: Arming,
     // Snapshots become public with their report. A rearm or a reset
     // discards any files still held by this recording.
-    files: Vec<private_capture::Written>,
+    files: Vec<graph_recording::Written>,
     began: Instant,
     rec: FrameRecord,
     targets: BTreeSet<String>,
@@ -348,14 +348,6 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
                 serde_json::from_value(v)
                     .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?
             };
-            let probe = if p.source == Some(agent_proto_render::frame_graph::Source::Private) {
-                if !private_capture_available() {
-                    return Err(RpcError::new(code::UNAVAILABLE, "no private-target scene renderer registered"));
-                }
-                &private_graph::PROBE
-            } else {
-                probe
-            };
             let r = if p.arm {
                 probe
                     .arm(&p)
@@ -380,8 +372,7 @@ pub fn add_methods(agent: &Agent, probe: &'static FrameProbe, sources: RenderSou
             ));
         }
         let s = RenderStats {
-            display_frame: private_graph::display_stats(),
-            private_frame: private_graph::last_stats(),
+            display_frame: graph_recording::display_stats(),
             display_rate: (sources.display_rate)(),
             ui: (sources.ui)(),
             effects: (sources.effects)(),
@@ -874,11 +865,8 @@ pub fn set_parity_source(source: Option<ParitySource>) {
 
 // ---- render.capture ----
 
-mod private_capture;
-pub use private_capture::{PrivateCaptureScene, PrivateCaptureSource, PrivateCaptureWrite, private_capture_available, set_private_capture_source};
-
 fn capture_interrupted() -> RpcError {
-    RpcError::new(code::INTERRUPTED, "a later render.capture or a renderer reset replaced this one")
+    RpcError::new(code::INTERRUPTED, "a later render.capture replaced this one")
 }
 
 /// `render.capture`'s state: the frame of a tick, by tick. One per process
@@ -912,7 +900,6 @@ struct CaptureState {
     writer: bool,
     next_seq: u64,
     job: Option<CaptureJob>,
-    private: private_capture::PrivateState,
 }
 
 struct CaptureJob {
@@ -976,7 +963,6 @@ impl FrameCapture {
                 writer: false,
                 next_seq: 1,
                 job: None,
-                private: private_capture::PrivateState::new(),
             }),
         }
     }
@@ -1026,30 +1012,6 @@ impl FrameCapture {
                 "game_id must be a valid Live id and can only accompany a whole-frame capture",
             ));
         }
-        if p.is_private() {
-            if p.pass.is_some() {
-                return Err(RpcError::new(code::INVALID_PARAMS, "lighting and options select a whole scene and cannot be combined with pass"));
-            }
-            if p.game_id.is_some() {
-                return Err(RpcError::new(code::INVALID_PARAMS, "game_id captures the displayed frame and cannot be combined with lighting or options"));
-            }
-            let options = p.options.clone().unwrap_or_default();
-            options.check().map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
-            // The mode the capture draws: `lighting`, else the options'
-            // own, else retail.
-            let named = options.lighting.as_deref().map(|name| {
-                serde_json::from_value::<CaptureLighting>(serde_json::Value::String(name.into()))
-                    .map_err(|e| RpcError::new(code::INVALID_PARAMS, format!("options.lighting: {e}")))
-            });
-            let lighting = match (p.lighting, named.transpose()?) {
-                (Some(a), Some(b)) if a != b => {
-                    return Err(RpcError::new(code::INVALID_PARAMS, "lighting and options.lighting name different modes"));
-                }
-                (Some(l), _) | (None, Some(l)) => l,
-                (None, None) => CaptureLighting::Retail,
-            };
-            return self.arm_private(lighting, p.options.is_some().then_some(options), p.tick, dir);
-        }
         let target = if let Some(last) = self.hosted.last_tick() {
             let target = p.tick.unwrap_or(last + 1);
             if target <= last {
@@ -1098,7 +1060,6 @@ impl FrameCapture {
             outcome: None,
         };
         self.probe.cancel_capture_pass(s.job.as_ref());
-        s.private.active = None;
         s.job = Some(job);
         self.want.store(0, Ordering::Relaxed);
         self.source_armed.store(p.game_id.is_some(), Ordering::Relaxed);
@@ -1233,13 +1194,6 @@ impl FrameCapture {
     /// The answer for arming `seq`; `None` while it waits.
     pub fn finish(&self, seq: u64) -> Option<Result<CaptureReply, RpcError>> {
         let mut s = self.lock();
-        if let Some((active, job)) = &s.private.active
-            && *active == seq
-        {
-            let job = Arc::clone(job);
-            drop(s);
-            return self.finish_private(seq, job);
-        }
         let out = {
             let Some(j) = s.job.as_ref().filter(|j| j.seq == seq) else {
                 return Some(Err(capture_interrupted()));
@@ -1286,8 +1240,6 @@ impl FrameCapture {
                     tick,
                     present,
                     pass: None,
-                    lighting: None,
-                    options: None,
                     scene_hash: j.scene_hash.clone(),
                     source,
                 }))
@@ -1330,8 +1282,6 @@ impl FrameCapture {
                     tick,
                     present,
                     pass: Some(pass),
-                    lighting: None,
-                    options: None,
                     scene_hash: j.scene_hash.clone(),
                     source: None,
                 })),
@@ -1433,12 +1383,7 @@ pub fn add_frame_methods(agent: &Agent, capture: &'static FrameCapture, hosted: 
         };
         let seq = capture.arm(&p, &agent_proto::cache_dir().join("frames"))?;
         let encode = move |result: Result<CaptureReply, RpcError>| result.and_then(|r| reply(serde_json::to_value(r)));
-        if p.is_private() {
-            let lease = private_capture::Lease::new(capture, seq);
-            ctx.defer_host(move || lease.finish().map(encode));
-        } else {
-            ctx.defer_host(move || capture.finish(seq).map(encode));
-        }
+        ctx.defer_host(move || capture.finish(seq).map(encode));
         Ok(Value::Null)
     });
     agent.add_method(method::RENDER_SCENE, Access::Read, move |v| {
@@ -2028,7 +1973,7 @@ mod frame_scene_tests {
 
     #[test]
     fn a_pass_capture_reads_the_pass_of_that_presents_frame_through_the_frame_recorder() {
-        let _guard = private_graph::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = graph_recording::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let (probe, _, c) = rigs();
         c.tick_ended(20);
         let p = FrameCaptureParams {
@@ -2046,10 +1991,10 @@ mod frame_scene_tests {
         assert!(probe.armed());
         assert_eq!(c.finish(seq), None, "the frame is not walked yet");
         // The frame of an earlier present still in the pipeline is not it.
-        assert!(!private_graph::test_walk(probe, 61, |_| {}));
+        assert!(!graph_recording::test_walk(probe, 61, |_| {}));
         assert!(probe.armed());
         // The walk of present 62's frame: pass 1 is asked for and fails.
-        assert!(private_graph::test_walk(probe, 62, |g| {
+        assert!(graph_recording::test_walk(probe, 62, |g| {
             g.pass(|| "SceneColour".into(), || None);
             g.draw(|| draw("SceneColour"));
             g.pass(|| "Aux(0)".into(), || None);
@@ -2092,7 +2037,7 @@ mod frame_scene_tests {
             .unwrap();
         c.tick_ended(24);
         c.present(64);
-        assert!(private_graph::test_walk(probe, 64, |g| {
+        assert!(graph_recording::test_walk(probe, 64, |g| {
             g.pass(|| "SceneColour".into(), || None);
             g.draw(|| draw("SceneColour"));
         }));
@@ -2683,26 +2628,19 @@ mod frame_scene_tests {
     }
 
     #[test]
-    fn a_lighting_capture_needs_a_private_renderer_even_with_a_present_writer() {
+    fn a_capture_is_of_the_displayed_frame_and_takes_no_light_of_its_own() {
         let r = Rig::new();
         r.capture.set_writer();
         r.capture.tick_ended(7);
-        for (tick, params, code) in [
-            (7, json!({"lighting": "vibey"}), code::UNAVAILABLE),
-            (8, json!({"pass": 1, "lighting": "retail"}), code::INVALID_PARAMS),
-            (9, json!({"lighting": "sharp"}), code::INVALID_PARAMS),
+        for (tick, params) in [
+            (7, json!({"lighting": "retail"})),
+            (8, json!({"options": {"shadows": "ultra"}})),
         ] {
             let out = r.call(method::RENDER_CAPTURE, params, tick);
-            assert_eq!(out["error"]["code"], code, "{out}");
+            assert_eq!(out["error"]["code"], code::INVALID_PARAMS, "{out}");
         }
         r.capture.present(30);
-        assert!(r.capture.wanted(30).is_none());
-
-        // The renderer can answer while the guest is held on this
-        // boundary. A private draw should not need a simulation step.
-        r.capture.set_private_source(Some(|_| Err(RpcError::new(code::UNAVAILABLE, "tick expired"))));
-        let out = r.call(method::RENDER_CAPTURE, json!({"lighting": "retail", "tick": 3}), 10);
-        assert_eq!(out["error"]["message"], "tick expired", "{out}");
+        assert!(r.capture.wanted(30).is_none(), "nothing was armed");
     }
 
     #[test]

@@ -869,7 +869,7 @@ pub fn shot_stems(bay: &str, first: bool) -> Result<Vec<String>, String> {
     }
     Ok(names
         .iter()
-        .flat_map(|n| LIGHTINGS.iter().map(move |(l, _)| format!("{bay}-{n}-{l}")))
+        .flat_map(|n| LIGHTINGS.iter().map(move |l| format!("{bay}-{n}-{}", l.name())))
         .collect())
 }
 
