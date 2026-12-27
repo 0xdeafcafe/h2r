@@ -413,9 +413,12 @@ writes a JUnit report. Rerun the builder if its archive expires.
 |---|---|---:|---|
 | Workspace | Linux | 10 | Packages outside the other suites |
 | Studio | Linux | 4 | Portable Studio, Director, protocol, Incursion and content tools |
-| Apple | macOS | 1 | Studio GPU and Apple modules, level-view, map loading, background and timing |
-| Mac | macOS | 1 | Other GPU, device and Apple system tests |
+| Mac | macOS | 2 | GPU and Apple tests, level-view, map loading, background and timing |
 | Windows | Windows | 3 | Studio, protocol and level-view with the disc and slow drawing exclusions |
+
+A Studio-only run uses one Mac part with Studio GPU and Apple modules,
+level-view, map loading, background and timing. Full CI builds these
+with the other Mac tests, sharing the dependencies.
 
 `scripts/ci/test-packages.sh` shares the drawing filter in
 `scripts/ci/studio-gpu.filter`. Linux and Mac Studio selections are

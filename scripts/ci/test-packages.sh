@@ -27,12 +27,12 @@ case $1 in
     run)
         opts=(--profile xtask --no-fail-fast --no-tests=warn)
         case $SUITE in
-            apple|studio|windows)
+            mac|apple|studio|windows)
                 drawn=$(cat scripts/ci/studio-gpu.filter)
                 # The macOS modules include tests compiled only on Apple.
                 apple="($drawn) | test(/^(device_build|play::(picture|pane_size)|ui::console::terminal)::/) | test(/::(asset_maker_tests|jobs_tests)::/)"
                 case $SUITE in
-                    apple) FILTER="not package(=studio) | ($apple)" ;;
+                    mac|apple) FILTER="not package(=studio) | ($apple)" ;;
                     studio) FILTER="not (package(=studio) & ($apple))" ;;
                     windows)
                         export H2_STUDIO_NO_GPU=1

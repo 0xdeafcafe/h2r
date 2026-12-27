@@ -149,8 +149,7 @@ jobs:
         include:
           - {suite: workspace, parts: 10, docs: true}
           - {suite: studio, parts: 4, docs: true}
-          - {suite: apple, parts: 1, docs: true}
-          - {suite: mac, parts: 1, docs: true}
+          - {suite: mac, parts: 2, docs: true}
           - {suite: windows, parts: 3, docs: false}
     uses: ./.github/workflows/tests.yml
     with:

@@ -27,7 +27,14 @@ fn packages(ws: &Workspace, suite: &str, requested: &str) -> Result<Names> {
             }
             return Ok(names);
         }
-        "mac" => MAC,
+        "mac" => {
+            let mut names = packages(ws, "apple", "")?;
+            for name in MAC.split(',') {
+                ensure!(ws.packages.contains_key(name), "unknown suite package {name}");
+                names.insert(name.to_owned());
+            }
+            return Ok(names);
+        }
         "studio" => STUDIO,
         "apple" => APPLE,
         "windows" => "studio,studio-proto,level-view",
