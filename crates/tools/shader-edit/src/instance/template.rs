@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use tags::defs::{self, Defs, Record};
 use tags::repo::{LooseTag, TagKey};
 
-use super::read::{block, int, named, part, range};
+use super::read::{block, int, leaf, named, part, range};
 use crate::{Refused, Result, refuse};
 
 /// The template group.
@@ -72,6 +72,8 @@ pub struct Use {
     pub word: u16,
     /// A colour's lane mask.
     pub lanes: u8,
+    /// The texture stages that sample a picture here.
+    pub stages: Vec<u8>,
     /// In words: `texture stage 1`, `final combiner c0`.
     pub reads: String,
 }
@@ -101,6 +103,9 @@ pub struct Template {
     uses: BTreeMap<Slot, Vec<Use>>,
     /// Each pass's tag.
     passes: BTreeMap<PassAt, String>,
+    /// The vertex program of each implementation, by the last part of
+    /// its path.
+    programs: BTreeMap<(PassAt, usize), String>,
     /// The implementations of each pass.
     implementations: BTreeMap<PassAt, usize>,
     /// The layers of each level of detail, drawn or not.
@@ -125,11 +130,12 @@ impl Template {
             key: tag.key.clone(),
             uses: BTreeMap::new(),
             passes: BTreeMap::new(),
+            programs: BTreeMap::new(),
             implementations: BTreeMap::new(),
             layers: Vec::new(),
             problems: Vec::new(),
         };
-        let mut stages: BTreeMap<TagKey, Option<Vec<Stages>>> = BTreeMap::new();
+        let mut stages: BTreeMap<TagKey, Option<Vec<Program>>> = BTreeMap::new();
         let mut rows = 0;
         let layers = block(compiled, "layers")?;
         let passes = block(compiled, "passes")?;
@@ -156,7 +162,7 @@ impl Template {
                     let found = match &key {
                         Some(k) => stages
                             .entry(k.clone())
-                            .or_insert_with(|| match pass(k).map(|t| Stages::read(&t)) {
+                            .or_insert_with(|| match pass(k).map(|t| Program::read(&t)) {
                                 Some(Ok(s)) => Some(s),
                                 Some(Err(e)) => {
                                     out.problems.push(format!("{k}: {e}"));
@@ -179,6 +185,10 @@ impl Template {
                     )?;
                     out.implementations.insert(at, of_pass.len());
                     for (implementation, i) in of_pass.iter().enumerate() {
+                        let program = found.as_ref().and_then(|f| f.get(implementation));
+                        if let Some(p) = program {
+                            out.programs.insert((at, implementation), p.name.clone());
+                        }
                         for (kind, field) in [
                             (SlotKind::Bitmap, "bitmaps"),
                             (SlotKind::Colour, "pixel_constants"),
@@ -192,9 +202,15 @@ impl Template {
                                 let word = int(b, "target")? as u16;
                                 let lanes = int(b, "lane_mask")? as u8;
                                 let slot = Slot::new(kind, int(b, "source")? as usize);
+                                let stages = match kind {
+                                    SlotKind::Bitmap => {
+                                        program.map(|p| p.stages(word as u8)).unwrap_or_default()
+                                    }
+                                    _ => Vec::new(),
+                                };
                                 let reads = match kind {
                                     SlotKind::Bitmap => {
-                                        stage_words(found.as_deref(), implementation, word as u8)
+                                        stage_words(found.is_some(), &stages, word as u8)
                                     }
                                     SlotKind::Colour => colour_words(word),
                                     SlotKind::Vector => vector_words(word),
@@ -204,6 +220,7 @@ impl Template {
                                     implementation,
                                     word,
                                     lanes,
+                                    stages,
                                     reads,
                                 });
                             }
@@ -223,6 +240,19 @@ impl Template {
     /// The passes and their tags, in drawing order.
     pub fn passes(&self) -> impl Iterator<Item = (PassAt, &str)> {
         self.passes.iter().map(|(at, name)| (*at, name.as_str()))
+    }
+
+    /// The tag of a pass.
+    pub fn pass(&self, at: PassAt) -> Option<&str> {
+        self.passes.get(&at).map(String::as_str)
+    }
+
+    /// The vertex program an implementation of a pass runs, by the last
+    /// part of its path. Empty when it is not known.
+    pub fn program(&self, at: PassAt, implementation: usize) -> &str {
+        self.programs
+            .get(&(at, implementation))
+            .map_or("", String::as_str)
     }
 
     /// The implementations a pass has.
@@ -262,11 +292,22 @@ pub(super) fn decoded(tag: &LooseTag) -> Result<Record> {
     defs::decode(def, tag).map_err(|e| Refused(format!("{}: {e}", tag.key)))
 }
 
-/// The (slot, stage) pairs of one implementation of a pass.
+/// One implementation of a pass: its vertex program, and the stage each
+/// texture slot is sampled at.
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct Stages(Vec<(u8, u8)>);
+struct Program {
+    name: String,
+    /// The (slot, stage) pairs.
+    pairs: Vec<(u8, u8)>,
+}
 
-impl Stages {
+impl Program {
+    /// The stages that sample texture slot `slot`.
+    fn stages(&self, slot: u8) -> Vec<u8> {
+        let of = self.pairs.iter().filter(|(from, _)| *from == slot);
+        of.map(|(_, stage)| *stage).collect()
+    }
+
     fn read(tag: &LooseTag) -> Result<Vec<Self>> {
         let record = decoded(tag)?;
         let Some(compiled) = block(&record, "postprocess")?.first() else {
@@ -276,29 +317,26 @@ impl Stages {
         block(compiled, "implementations")?
             .iter()
             .map(|i| {
-                part(textures, range(i, "textures")?, "the pass's textures")?
+                let pairs = part(textures, range(i, "textures")?, "the pass's textures")?
                     .iter()
                     .map(|t| Ok((int(t, "slot")? as u8, int(t, "stage")? as u8)))
-                    .collect::<Result<Vec<_>>>()
-                    .map(Stages)
+                    .collect::<Result<Vec<_>>>()?;
+                let name = named(i.get("vertex_shader")).unwrap_or_default();
+                Ok(Self {
+                    name: leaf(&name).to_owned(),
+                    pairs,
+                })
             })
             .collect()
     }
 }
 
-/// What reads a texture slot, in words.
-fn stage_words(stages: Option<&[Stages]>, implementation: usize, slot: u8) -> String {
-    let Some(stages) = stages else {
+/// What reads a texture slot, in words. `known`: its pass was read.
+fn stage_words(known: bool, stages: &[u8], slot: u8) -> String {
+    if !known {
         return format!("texture slot {slot}");
-    };
-    let of: Vec<String> = stages
-        .get(implementation)
-        .map(|s| s.0.as_slice())
-        .unwrap_or_default()
-        .iter()
-        .filter(|(from, _)| *from == slot)
-        .map(|(_, stage)| stage.to_string())
-        .collect();
+    }
+    let of: Vec<String> = stages.iter().map(u8::to_string).collect();
     match of.as_slice() {
         [] => format!("texture slot {slot}, which no stage samples"),
         [one] => format!("texture stage {one}"),

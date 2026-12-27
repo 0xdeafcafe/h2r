@@ -178,6 +178,44 @@ fn the_end_script_has_a_name_of_its_own() {
 }
 
 #[test]
+fn the_player_and_the_bars_are_put_back() {
+    let mut c = invented();
+    let plain = c.compiled();
+    assert!(plain.world.is_empty());
+    c.watching = Watching {
+        player: Watcher::Hidden,
+        bars: true,
+    };
+    for doc in [c.clone(), c.with_timeline(c.to_timeline())] {
+        let made = doc.compiled();
+        let lines: Vec<&str> = made.source.lines().map(str::trim).collect();
+        let on = [
+            "(cinematic_show_letterbox true)",
+            "(player_enable_input false)",
+            "(object_hide (list_get (players) 0) true)",
+            "(object_hide (list_get (players) 1) true)",
+        ];
+        assert_eq!(lines[3..7], on);
+        let off = [
+            "(cinematic_show_letterbox false)",
+            "(player_enable_input true)",
+            "(object_hide (list_get (players) 0) false)",
+            "(object_hide (list_get (players) 1) false)",
+        ];
+        for source in [&made.source, &made.end_source] {
+            let lines: Vec<&str> = source.lines().map(str::trim).collect();
+            let at = lines.len() - 3 - off.len();
+            assert_eq!(lines[at..at + off.len()], off, "{source}");
+        }
+        // The bars are only seen. The rest changes a match.
+        let world: Vec<&str> = made.world.iter().map(|(_, call)| call.as_str()).collect();
+        assert_eq!(world, on[1..]);
+    }
+    let read = Cinematic::parse(&c.to_yaml()).unwrap();
+    assert_eq!(read, c);
+}
+
+#[test]
 fn a_long_wait_is_more_than_one_call() {
     let mut c = invented();
     c.titles.clear();

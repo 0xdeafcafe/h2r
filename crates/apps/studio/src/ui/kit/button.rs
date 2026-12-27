@@ -132,6 +132,23 @@ impl<'a> Button<'a> {
     }
 }
 
+/// A link that opens a page of the web, in the browser the window's
+/// platform has for it. Its tooltip is the address.
+pub(crate) fn web_link(ui: &Ui, id: &str, words: &str, url: &str) {
+    if !Button::new(id, words, url).tone(Tone::Link).show(ui) {
+        return;
+    }
+    let Ok(url) = std::ffi::CString::new(url) else { return };
+    // SAFETY: the handler the window's own context holds, called on its
+    // thread with a string that outlives the call.
+    ui.with_bound_context(|| unsafe {
+        let ctx = dear_imgui_rs::sys::igGetCurrentContext();
+        if let Some(open) = dear_imgui_rs::sys::igGetPlatformIO_Nil().as_ref().and_then(|io| io.Platform_OpenInShellFn) {
+            open(ctx, url.as_ptr());
+        }
+    });
+}
+
 /// What was done to a [`Tool`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ToolHit {

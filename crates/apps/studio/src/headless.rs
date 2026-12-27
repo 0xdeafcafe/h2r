@@ -35,8 +35,6 @@ pub struct Headless {
     /// The controls the last frame drew, with their kinds
     /// (docs/apps/studio/frame.md, "Controls").
     pub controls: Vec<crate::ui::controls::Drawn>,
-    /// The row chips the last frame drew, with their groups' types.
-    pub chips: Vec<crate::ui::controls::Chip>,
     /// The text the World overlay drew, with its rectangles.
     pub overlay: Vec<crate::ui::controls::OverlayText>,
     /// Duplicate IDs Dear ImGui counted under the mouse in any frame since
@@ -120,7 +118,6 @@ impl Headless {
             target,
             scene: Scene::default(),
             controls: Vec::new(),
-            chips: Vec::new(),
             overlay: Vec::new(),
             id_conflicts: Vec::new(),
             callouts: Vec::new(),
@@ -226,7 +223,6 @@ impl Headless {
             windows: probe::windows(),
         };
         self.controls = crate::ui::controls::drawn();
-        self.chips = crate::ui::controls::chips();
         self.overlay = crate::ui::controls::overlay_texts();
         Self::note_id_conflict(&mut self.id_conflicts, &self.scene, self.mouse);
         draw_callouts(ui, &self.scene, &self.callouts);
@@ -1180,11 +1176,11 @@ mod tests {
         app.reviews.focus = true;
         h.frames(&mut app, 4).unwrap();
         assert_eq!(app.frame.drawer, Some(crate::app::frame::Drawer::Review));
-        let review = h.scene.find("win:review").expect("the Review panel shows").0;
+        let review = h.scene.find("win:pane-window-review").expect("the Review pane shows").0;
         let world = h.scene.find("win:screen-world").expect("the World shows").0;
-        assert!(review[1] >= world[3], "the Review panel sits under the World: {review:?} {world:?}");
+        assert!(review[1] >= world[3], "the Review pane sits under the World: {review:?} {world:?}");
         let tops: Vec<_> = h.scene.windows.iter().filter(|w| w.name.ends_with("review")).collect();
-        assert_eq!(tops.len(), 1, "one Review panel, docked, none floating");
+        assert_eq!(tops.len(), 1, "one Review pane, docked, none floating");
     }
 
     #[test]
@@ -1570,10 +1566,28 @@ mod tests {
             "##browser-rows",
             // The Playtest lens's readiness report (`ui/playtest.rs`).
             "##playtest-readiness",
-            // The Console's panes, each its own scroll (`theme::panel_pane`).
-            "##console-jobs",
-            "##console-view",
+            // The foot panes' lists, each its own scroll, and the panes
+            // themselves.
+            "##pane-problems",
+            "##pane-jobs",
+            "##pane-patches",
+            "##pane-review",
+            "##pane-console",
+            "##pane-chat",
+            "##problems",
+            "##problem-rows",
+            "##output-list",
+            "##output-task",
             "##job-lines",
+            "##waiting",
+            "##director",
+            "##waiting-game",
+            "##review-rows",
+            "##review-item",
+            "##review-comment",
+            "##review-prompt",
+            "##chat-sheet",
+            "##agent-messages",
         ];
         let check = |h: &Headless, what: &str| {
             for window in &h.scene.windows {
@@ -1951,12 +1965,9 @@ mod tests {
         h.scene.find("win:###console-run-job").unwrap();
         h.step(&mut app, &Step::Click("###job-cancel".into(), Button::Left)).unwrap();
         h.frames(&mut app, 2).unwrap();
-        for tab in ["Terminal###console-view-0", "Agent###console-view-1", "Job output###console-view-2"] {
-            assert!(h.scene.find(tab).is_err());
-        }
+        assert!(h.scene.find("###console-view-0").is_err(), "the Console's views are not the Output pane's");
         h.scene.find("###console-run-job").unwrap();
         assert!(h.scene.find("win:##studio-pty").is_err());
-        assert!(h.scene.find("##job-row-shell").is_err());
         assert!(h.scene.find("win:###console-run-job").is_err());
     }
 
@@ -3476,19 +3487,17 @@ mod tests {
         app.frame.drawer = Some(crate::app::frame::Drawer::Problems);
         // Tall enough to show a row.
         app.frame.widths.drawer = Some(360.0);
-        h.studio.problems.focus = 4;
         h.frames(&mut app, 6).unwrap();
         assert_eq!(h.studio.problems.shown, [0, 1]);
         // The list is worst first, then by source: the HUD's row is first.
-        h.step(&mut app, &Step::Click("##problem-0".into(), Button::Double))
+        h.step(&mut app, &Step::Click("###problem-0".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 2).unwrap();
         assert_eq!(app.tool, crate::ToolKind::Hud);
-        h.studio.problems.focus = 4;
         // Past the double-click time: the rows moved a few points, and a
         // click this soon after would count as the third.
         h.frames(&mut app, 30).unwrap();
-        h.step(&mut app, &Step::Click("##problem-1".into(), Button::Double))
+        h.step(&mut app, &Step::Click("###problem-1".into(), Button::Double))
             .unwrap();
         h.frames(&mut app, 3).unwrap();
         // A package finding names its item: the Library holds tags only.

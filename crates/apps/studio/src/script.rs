@@ -130,8 +130,8 @@ impl Scene {
         let rect = if let Some([x, y]) = point(what) {
             [x, y, x, y]
         } else if let Some(name) = what.strip_prefix("win:") {
-            // A docked panel (`###log`) rather than its child windows
-            // (`###log/##log-lines`); else the front-most.
+            // A pane (`###screen-world`) rather than its child windows
+            // (`###screen-world/##rows`); else the front-most.
             let mut found = self.windows.iter().rev().filter(|w| w.name.contains(name));
             let first = found.clone().next();
             found

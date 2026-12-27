@@ -198,6 +198,16 @@ impl crate::app::App {
         Ok(())
     }
 
+    /// How fast Studio's own play goes. One that is playing goes on from
+    /// where it is.
+    pub fn cinematic_speed(&mut self, speed: f32) {
+        let [slow, fast] = super::timeline::SPEEDS;
+        self.cinematics.view.speed = if speed.is_finite() { speed.clamp(slow, fast) } else { 1.0 };
+        if self.cinematics.preview.is_some() {
+            self.cinematics.preview = Some((Instant::now(), self.cinematics.playhead));
+        }
+    }
+
     /// Move a playing preview's playhead to now. A continuous script
     /// (the main menu's flythrough), or any with Loop on, loops; any other
     /// stops at its end. With an in and out range on the ruler, play keeps
@@ -215,7 +225,9 @@ impl crate::app::App {
             self.cinematics.length().max(1),
             row.kind == "continuous" || self.cinematics.loop_play,
         );
-        let elapsed = now.saturating_duration_since(started).as_secs_f64() * f64::from(hs::cinematic::TICKS_PER_SECOND);
+        let elapsed = now.saturating_duration_since(started).as_secs_f64()
+            * f64::from(hs::cinematic::TICKS_PER_SECOND)
+            * f64::from(self.cinematics.view.speed);
         let (tick, on) = super::timeline::play_at(from, elapsed, self.cinematics.view.range, ticks, looping);
         if !on {
             self.cinematics.preview = None;

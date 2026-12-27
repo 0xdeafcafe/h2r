@@ -719,6 +719,10 @@ impl App {
         }
         self.forget_library_state();
         self.rocks_left();
+        self.building_left(match open {
+            Open::Derived { key, .. } => Some(key.as_str()),
+            _ => None,
+        });
         self.store_loaded = None;
         self.store_card = None;
         self.saved_path = None;

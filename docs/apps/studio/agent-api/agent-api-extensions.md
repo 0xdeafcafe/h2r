@@ -481,7 +481,7 @@ the window and the API stay one path.
   mesh. `bsp.whole.open {bsp?, instances?}`, `bsp.whole.close`,
   `bsp.whole.state`; `bsp.whole.pick {origin, dir, mode?, extend?}` clicks
   across clusters (`mode` `piece` takes the whole piece); `bsp.whole.select` takes `all`, `none`, `invert`,
-  `linked`, `grow`, `shrink`, `normal {dir?, angle?, linked?}`,
+  `linked`, `grow`, `shrink`, `room` (a cluster's number), `normal {dir?, angle?, linked?}`,
   `sphere {centre, radius, add?, remove?}`, `box {lo, hi, op?, mode?}` or
   `screen {shape, aspect?, op?, mode?, facing?}` (a box or lasso on the
   session camera's picture); `bsp.whole.op {op | ops, merge?}` runs a
@@ -886,8 +886,10 @@ A mesh file in as a map's structure, and a structure BSP out as a GLB ([structur
 | `structure.get {map?}` | the package's `sources/<map>/structure.yaml` as `document`, and `imported`, the report's import section |
 | `structure.export {file, bsp?, collision?, portals?}` | writes structure BSP `bsp` (default 0) of the open map, as saved on disk, to a `.glb`: metres, Y up, each distinct shader a material named by its tag path with its base map as the picture; `collision` and `portals` (default true) leave the collision geometry and the portals out when false, and a non-boolean is `INVALID_PARAMS`; answers `{file, bsp, meshes, triangles, drawn_triangles, collision_triangles, portals, materials, pictures, bytes, notes, seconds, timings}`, `triangles` the scene's total and the three counts what the export carried; `timings` has `read`, `export`, `write` and `total` |
 | `structure.pack {}` | the structures of the [player's own pack](../structure-pack.md), built by `h2 structures pack`: `{dir, structures: [{key, name, from, part_of, style, kind, tags, state, size, triangles, holes_left, joints, things, missing, picture}]}` |
-| `structure.placed {map?}` | the structures that stand in a package: `{map, path, structures: [{id, key, name, at, turn, things}], built}`, `built` what the last build brought and left out |
+| `structure.placed {map?}` | the structures that stand in a package: `{map, path, structures: [{id, key, name, file, at, turn, things}], built}`, `file` a building's own file, `built` what the last build brought and left out |
 | `structure.place {map?, add?, move?, remove?, renew?, bake?}` | adds (`[{key, at, turn?}]`), moves (`[{id, at?, turn?}]`) and removes (`[id]`) structures in one build of the package's map, or changes nothing; `renew` takes the pack's cut of those that stand there; answers as `structure.import` does, with `added` (the new ids) and `built`. The built map is marked [built from the player's disc](../structure-pack.md#built-from-your-disc) |
+
+`building.*` makes buildings out of the disc's whole structures, changes one in hand and stands it in the open map: [building-tool.md](../building-tool.md#in-studio). Provider `api/building.rs`; tests `api/tests/building_tests.rs`.
 
 `structure.pack` and `structure.place` are `NO_DOCUMENT` with no pack. `structure.place` is `INVALID_PARAMS` for a key or an id that is not there, and `REFUSED` for a package with unsaved edits or one `map.new` did not make, a pack with a structure cut another way than the map has it, no open source or a build that is running.
 

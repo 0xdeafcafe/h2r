@@ -136,6 +136,11 @@ impl SideReads {
         !self.pending.is_empty()
     }
 
+    /// Whether a mesh or a structure is being read, to open once it is here.
+    pub(crate) fn opening(&self) -> bool {
+        self.pending.iter().any(|p| p.want.kind() == Kind::Model && p.then.is_some())
+    }
+
     /// Changes whenever something waits on a read.
     pub fn asked(&self) -> u64 {
         self.asked

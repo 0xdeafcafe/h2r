@@ -40,7 +40,7 @@ const NEAR: [f32; 2] = [0.2, 20.0];
 /// The least height of the picture.
 const LEAST: f32 = 80.0;
 /// A small picture's texels: a node's well, and a card's.
-const SMALL: [u32; 2] = [280, 128];
+pub(super) const SMALL: [u32; 2] = [280, 128];
 const CARD: [u32; 2] = [264, 156];
 
 /// What lights it. The retail look is the disc material's own.

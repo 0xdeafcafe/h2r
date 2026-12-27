@@ -15,7 +15,7 @@ use dear_imgui_rs::{Key as Shortcut, MouseButton, Ui};
 use map::TagId;
 use sound_edit::lipsync::{AutoOptions, Key, Shape};
 
-use super::cinematic_curves::{delete_pressed, pointer_allowed};
+use super::interact::{delete_pressed, pointer_allowed};
 use crate::app::App;
 use crate::app::lipsync::AutoSource;
 use crate::theme;

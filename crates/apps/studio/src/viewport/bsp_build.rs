@@ -12,9 +12,11 @@ use dear_imgui_rs::{DrawListMut, Key, MouseButton, Ui};
 use geometry_edit::mesh_edit::ModalView;
 use geometry_edit::mesh_edit::math::{self, Vec3};
 use geometry_edit::mesh_edit::seal::Seal;
+use geometry_edit::{Health, Target};
 
 use super::StageAction;
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
+use super::desk::Desk;
 use super::stage::Stage;
 use crate::app::bsp_build::{BuildOp, BuildTools, Trying, Way};
 use crate::app::bsp_edit::BspAction;
@@ -224,6 +226,45 @@ pub(super) fn draw_opened(list: &DrawListMut<'_>, seal: &Seal, px: &impl Fn(Vec3
     }
 }
 
+/// Why the game would not take the level, beside what it is about: the
+/// first opened edge in the picture, and each room or placed piece a save
+/// would refuse.
+fn notes(health: &Health, middle: impl Fn(Target) -> Option<Vec3>, px: &impl Fn(Vec3) -> Option<[f32; 2]>) -> Vec<([f32; 2], String)> {
+    let edges = || health.seal.open.iter().chain(&health.seal.non_manifold);
+    let mut notes = Vec::new();
+    if let Some(at) = edges().take(OPENED_LIMIT).find_map(|[a, b]| px(math::scale(math::add(*a, *b), 0.5))) {
+        let n = edges().count();
+        notes.push((at, format!("Not sealed: {n} open {}", if n == 1 { "edge" } else { "edges" })));
+    }
+    for (target, why) in &health.refused {
+        if let Some(at) = middle(*target).and_then(px) {
+            notes.push((at, format!("The game would refuse this: {why}")));
+        }
+    }
+    notes
+}
+
+/// [`notes`], drawn.
+pub(super) fn draw_notes(ui: &Ui, list: &DrawListMut<'_>, desk: &Desk<'_>, health: &Health, px: &impl Fn(Vec3) -> Option<[f32; 2]>) {
+    let middle = |t: Target| {
+        let mesh = desk.modeling.session.mesh(t)?;
+        let points: Vec<Vec3> = mesh.vert_ids().map(|v| mesh.position(v)).collect();
+        (!points.is_empty()).then(|| math::centroid(&points))
+    };
+    for (at, text) in notes(health, middle, px) {
+        chip(ui, list, [at[0] + BESIDE[0], at[1] + BESIDE[1]], &text, OPENED);
+    }
+}
+
+/// A line of words on a dark ground. How tall it is.
+fn chip(ui: &Ui, list: &DrawListMut<'_>, at: [f32; 2], text: &str, colour: [f32; 4]) -> f32 {
+    let [w, h] = ui.calc_text_size(text);
+    list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
+    list.add_text(at, colour, text);
+    crate::ui::controls::record_overlay(text, at, [w, h]);
+    h
+}
+
 /// The plane `trying` works across, as a square round the selection.
 pub(super) fn draw_plane(list: &DrawListMut<'_>, tools: &BuildTools, trying: &Trying, px: &impl Fn(Vec3) -> Option<[f32; 2]>) {
     if !trying.op.has_plane() {
@@ -256,16 +297,15 @@ pub(super) fn draw_chip(ui: &Ui, list: &DrawListMut<'_>, mouse: [f32; 2], says: 
     let mut at = [mouse[0] + BESIDE[0], mouse[1] + BESIDE[1]];
     let below = error.unwrap_or("Type a number, or move the pointer. Return keeps it.");
     for (text, colour) in [(says, CHIP_TEXT), (below, if error.is_some() { OPENED } else { CHIP_TEXT })] {
-        let [w, h] = ui.calc_text_size(text);
-        list.add_rect([at[0] - 5.0, at[1] - 3.0], [at[0] + w + 5.0, at[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
-        list.add_text(at, colour, text);
-        crate::ui::controls::record_overlay(text, at, [w, h]);
-        at[1] += h + 6.0;
+        at[1] += chip(ui, list, at, text, colour) + 6.0;
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use geometry_edit::TargetKind;
+    use map::TagId;
+
     use super::*;
 
     const VIEW: ModalView = ModalView { right: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], toward: [0.0, -1.0, 0.0], units_per_px: 0.01 };
@@ -295,6 +335,23 @@ mod tests {
         axis_key(BuildOp::Slice, 1, &mut t);
         assert_eq!((t.plane.axis, t.way), (1, Way::Out));
         assert_eq!(along(BuildOp::Inset, &t, [1.0, 0.0, 0.0]), None);
+    }
+
+    #[test]
+    fn why_the_game_would_refuse_it_stands_beside_the_piece() {
+        let room = Target::new(TargetKind::Cluster, TagId(4), 1);
+        let gone = Target::new(TargetKind::Cluster, TagId(4), 2);
+        let seal = Seal { open: vec![[[-9.0, 0.0, 0.0], [-9.0, 0.0, 2.0]], [[1.0, 0.0, 0.0], [3.0, 0.0, 0.0]]], ..Seal::default() };
+        let refused = vec![(room, "it has too many corners".to_owned()), (gone, "it is flat".to_owned())];
+        let health = Health { seal, refused, ..Health::default() };
+        // What is behind the eye has no place in the picture.
+        let px = |p: Vec3| (p[0] >= 0.0).then_some([p[0], p[1]]);
+        let notes = notes(&health, |t| (t == room).then_some([5.0, 6.0, 0.0]), &px);
+        assert_eq!(notes, [
+            ([2.0, 0.0], "Not sealed: 2 open edges".to_owned()),
+            ([5.0, 6.0], "The game would refuse this: it has too many corners".to_owned()),
+        ]);
+        assert!(super::notes(&Health::default(), |_| None, &px).is_empty());
     }
 
     #[test]

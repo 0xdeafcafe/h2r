@@ -91,7 +91,7 @@ impl ToolStore for HostStore {
 /// Where a package keeps the ground of `map` (docs/apps/studio/ground.md, "In
 /// the editor").
 fn terrain_file(package: &Path, map: &str) -> PathBuf {
-    package.join("sources").join(map).join("terrain.json")
+    package.join("sources").join(map).join(ground_edit::recipe::FILE)
 }
 
 impl App {

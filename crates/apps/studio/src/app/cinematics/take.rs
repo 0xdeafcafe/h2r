@@ -16,7 +16,12 @@
 //! ([`super::set_piece::edit::insert_at`]), compiled as `cine.set`'s
 //! other edits are. A retake of a recording the cutscene already plays
 //! replaces its stream and leaves the script as it is.
+//!
+//! A package cinematic's cast is possessed by the objects that play them,
+//! and a take of one is a bar on their track in its timeline.
 
+use ::workspace::cinematic::timeline::{Actor, Body, Clip, Fade, What};
+use ::workspace::cinematic::{Change, Edge, Ripple};
 use serde_json::{Value, json};
 
 use super::set_piece::edit;
@@ -129,13 +134,16 @@ impl crate::app::App {
         }
     }
 
-    /// Possess actor `name` of the shown cutscene in the paired game.
-    pub fn cinematic_possess(&mut self, name: &str) -> Result<Value, Refusal> {
-        self.sync_cinematics();
-        self.cinematic_paired()?;
-        if self.cinematics.take.is_some() {
-            return Err(Refusal::Refused("a take is recording: stop it first".into()));
-        }
+    /// Somebody in the cast of the shown package cinematic, by their name
+    /// or by the object that plays them.
+    fn cinematic_cast(&self, name: &str) -> Option<Actor> {
+        let doc = self.cinematics.authored.docs.get(self.cinematics.shown_authored()?)?;
+        let is = |a: &Actor| a.name.eq_ignore_ascii_case(name) || a.object.eq_ignore_ascii_case(name);
+        doc.to_timeline().cast.into_iter().find(is)
+    }
+
+    /// The unit script name of actor `name` of the shown script.
+    fn cinematic_scripted_actor(&self, name: &str) -> Result<String, Refusal> {
         let piece = self
             .cinematics
             .piece()
@@ -150,7 +158,28 @@ impl crate::app::App {
                 "{name} is not an object name (a squad or an expression): only a named unit can be possessed"
             )));
         }
-        let actor = actor.name.clone();
+        Ok(actor.name.clone())
+    }
+
+    /// Possess actor `name` of the shown cutscene in the paired game: an
+    /// actor of the level's script, or somebody in a package cinematic's
+    /// cast.
+    pub fn cinematic_possess(&mut self, name: &str) -> Result<Value, Refusal> {
+        self.sync_cinematics();
+        self.cinematic_paired()?;
+        if self.cinematics.take.is_some() {
+            return Err(Refusal::Refused("a take is recording: stop it first".into()));
+        }
+        let actor = match self.cinematic_cast(name) {
+            Some(a) if a.tag.is_some() => {
+                return Err(Refusal::Params(format!(
+                    "{} is made by the cinematic when it plays: only a named unit of the level can be possessed",
+                    a.name
+                )));
+            }
+            Some(a) => a.object,
+            None => self.cinematic_scripted_actor(name)?,
+        };
         let answer = crate::api::cinematics::game_call(self, agent_proto::possess::POSSESS, json!({"name": actor}))
             .map_err(game)?;
         self.cinematics.possessed = Some(Possession {
@@ -256,6 +285,10 @@ impl crate::app::App {
         let slot = self
             .recording_take(&take.recording, |version| hs::recording_capture::encode(&samples, version))
             .map_err(from_recordings)?;
+        if let Some(actor) = self.cinematic_cast(&take.actor) {
+            let cue = self.cinematic_cast_take(&actor.name, &slot.name, take.tick, samples.len())?;
+            return Ok(Landing { samples: samples.len(), slot, cue, stopped });
+        }
         let name = self.cinematic_selected_name()?;
         let piece = self.cinematic_piece(&name)?;
         let cued = piece.actors.iter().any(|a| {
@@ -274,6 +307,38 @@ impl crate::app::App {
         };
         self.cinematic_read_piece();
         Ok(Landing { samples: samples.len(), slot, cue, stopped })
+    }
+
+    /// Recording `recording` on the track of `actor` in the shown package
+    /// cinematic, from `tick`. Another take of one that is there already
+    /// makes its bar as long as the take.
+    fn cinematic_cast_take(&mut self, actor: &str, recording: &str, tick: u32, ticks: usize) -> Result<Option<Landed>, Refusal> {
+        let len = u32::try_from(ticks).unwrap_or(u32::MAX).max(1);
+        let doc = self.cinematics.shown_authored().and_then(|i| self.cinematics.authored.docs.get(i));
+        let line = doc.map(|d| d.to_timeline()).ok_or_else(|| Refusal::Refused("no cutscene is shown".into()))?;
+        let is = |c: &Clip| matches!(&c.what, What::Body(Body::Recording { recording: r }) if r.eq_ignore_ascii_case(recording));
+        let tracks = line.main.tracks.iter().filter(|t| line.main.actor_of(t.id).is_some_and(|a| a.eq_ignore_ascii_case(actor)));
+        if let Some(there) = tracks.flat_map(|t| &t.clips).find(|c| is(c)) {
+            let end = Change::Trim { clip: there.id, edge: Edge::End, to: there.at.saturating_add(len), ripple: Ripple::Off };
+            self.cinematic_line(None, &[end])?;
+            return Ok(None);
+        }
+        let made = self.cinematic_line(
+            None,
+            &[Change::AddClip {
+                track: None,
+                actor: Some(actor.to_owned()),
+                name: None,
+                at: tick,
+                len,
+                fade_in: Fade::default(),
+                fade_out: Fade::default(),
+                ripple: Ripple::Off,
+                what: What::Body(Body::Recording { recording: recording.to_owned() }),
+            }],
+        )?;
+        self.cinematic_pick_made(&made);
+        Ok(Some(Landed::Document))
     }
 }
 

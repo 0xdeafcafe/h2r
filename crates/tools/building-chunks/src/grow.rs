@@ -337,7 +337,7 @@ impl Styled {
                 miss = Miss::Open;
                 continue;
             }
-            if !self.fits(&next) {
+            if !self.is_sized(&next) {
                 miss = Miss::Size;
                 continue;
             }
@@ -386,7 +386,7 @@ impl Styled {
         })
     }
 
-    fn fits(&self, mass: &Mass) -> bool {
+    fn is_sized(&self, mass: &Mass) -> bool {
         let [low, high] = mass.bounds();
         let (x, y) = (high[0] - low[0], high[1] - low[1]);
         mass.skins.len() <= FACES

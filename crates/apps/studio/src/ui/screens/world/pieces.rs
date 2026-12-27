@@ -43,12 +43,34 @@ enum Did {
 fn icon(palette: Palette) -> Icon {
     match palette {
         Palette::Rocks => Icon::Rock,
+        Palette::Plants | Palette::Cover => Icon::Scenery,
+        Palette::Animals => Icon::Bone,
         Palette::Vehicles => Icon::Vehicle,
         Palette::Weapons => Icon::Weapon,
         Palette::Lights => Icon::Light,
-        Palette::Plants | Palette::Animals => Icon::Scenery,
+        Palette::Game => Icon::Flag,
+        Palette::Decals => Icon::Decal,
+        Palette::Human | Palette::Covenant | Palette::Forerunner | Palette::Flood | Palette::Wreckage => Icon::Crate,
+    }
+}
+
+/// The icon of `entry`'s palette.
+pub(super) fn icon_of(entry: &Entry) -> Icon {
+    match entry.place {
+        Spot::Palette(palette) => icon(palette),
         _ => Icon::Crate,
     }
+}
+
+/// What a tip says of `entry`: its tag, or what a level's own thing is, how
+/// large it is and the maps it is in.
+pub(super) fn does(entry: &Entry) -> String {
+    let path = match &entry.source {
+        Source::Tag { path, .. } => path.as_str(),
+        Source::Level(_) => entry.why.as_str(),
+    };
+    let size = entry.extents.map_or_else(String::new, |[x, y, z]| format!(" {x:.1} \u{d7} {y:.1} \u{d7} {z:.1} units."));
+    format!("{path}.{size} In {}", entry.maps.join(", "))
 }
 
 /// Why `entry` cannot be put down, if it cannot.
@@ -57,14 +79,6 @@ fn off(entry: &Entry) -> Option<&'static str> {
         (_, Kind::Decorator) => Some("It is painted over the ground: use Paint"),
         (Source::Level(_), _) => Some("It is part of another level's ground, which Place cannot bring over"),
         _ => None,
-    }
-}
-
-/// How large it is, for the end of its row.
-fn note(entry: &Entry) -> String {
-    match entry.extents {
-        Some([x, y, z]) => format!("{x:.1} \u{d7} {y:.1} \u{d7} {z:.1}"),
-        None => String::new(),
     }
 }
 
@@ -185,7 +199,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
             let kept: Vec<&Entry> = ids.iter().filter_map(|id| catalogue.get(id)).collect();
             if group(cx, state, key, words, icon, kept.len(), false) {
                 for entry in kept {
-                    row(cx, entry, key, did);
+                    row(cx, entry, &catalogue.from(entry), key, did);
                 }
             }
         }
@@ -200,7 +214,7 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
         }
         let whole = found.len() <= FEW || state.whole.contains(palette.key());
         for n in found.iter().take(if whole { found.len() } else { FEW }) {
-            row(cx, &entries[*n], palette.key(), did);
+            row(cx, &entries[*n], &catalogue.from(&entries[*n]), palette.key(), did);
         }
         let all = format!("Show all {}", theme::thousands(found.len()));
         if !whole && Row::new(&format!("{}-all", palette.key()), &all).tree(1, None).dim(true).does("Shows the rest of them here").show(cx.ui).clicked {
@@ -213,23 +227,14 @@ fn palettes(cx: &mut Cx<'_, '_>, state: &mut Pieces, find: &str, did: &mut Vec<D
     }
 }
 
-/// One piece, in the group `of`.
-fn row(cx: &Cx<'_, '_>, entry: &Entry, of: &str, did: &mut Vec<Did>) {
+/// One piece, in the group `of`, from the level `from`.
+fn row(cx: &Cx<'_, '_>, entry: &Entry, from: &str, of: &str, did: &mut Vec<Did>) {
     let id = entry.id();
     let on = cx.app.world.piece.as_deref() == Some(id.as_str());
     let kept = cx.app.palettes.shelf().is_favourite(&id);
-    let path = match &entry.source {
-        Source::Tag { path, .. } => path.as_str(),
-        Source::Level(_) => entry.why.as_str(),
-    };
-    let does = format!("{path}. In {}", entry.maps.join(", "));
-    let icon = match entry.place {
-        Spot::Palette(palette) => icon(palette),
-        _ => Icon::Crate,
-    };
-    let large = note(entry);
+    let (does, icon) = (does(entry), icon_of(entry));
     let line = format!("{of}-{id}");
-    let part = Row::new(&line, &entry.name).icon(icon).note(&large).tree(1, None).selected(on, cx.focused).does(&does).off(off(entry));
+    let part = Row::new(&line, entry.own_name()).icon(icon).note(from).tree(1, None).selected(on, cx.focused).does(&does).off(off(entry));
     let part = if kept {
         part.trail(Icon::Star, "Not a favourite", "Takes it off your favourites")
     } else {

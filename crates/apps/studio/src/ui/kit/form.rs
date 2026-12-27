@@ -43,6 +43,9 @@ pub(crate) struct Property<'a> {
     /// The value as text, as the mark carries it to another row.
     pub value: &'a str,
     pub selected: bool,
+    /// It says something nothing changes, a length or an offset: in an
+    /// inspector it has no mark and takes no value.
+    pub fixed: bool,
     pub off: Option<&'a str>,
 }
 
@@ -153,8 +156,19 @@ impl Property<'_> {
         ui.set_cursor_screen_pos([x + label_w, top]);
         ui.group(|| field((room - label_w - trail).max(1.0), &name));
         let foot = (ui.item_rect_max()[1] + top - y).max(y + size::PROPERTY);
+        if !self.fixed {
+            self.mark(ui, x + room, y, &mut hit);
+            self.take_value(ui, [x, y], [x + room, foot], &mut hit);
+        }
+        end_at(ui, [x, foot]);
+        hit
+    }
+
+    /// The square that says it was changed, its right at `right`: pressed it
+    /// puts the value back, dragged it carries it.
+    fn mark(&self, ui: &Ui, right: f32, y: f32, hit: &mut RowHit) {
         let side = size::MARKER + 6.0;
-        ui.set_cursor_screen_pos([x + room - side, mid(y, size::PROPERTY, side)]);
+        ui.set_cursor_screen_pos([right - side, mid(y, size::PROPERTY, side)]);
         let changed = self.change != Change::None;
         let as_was = format!("It was {}", self.was);
         let tip = match self.change {
@@ -177,9 +191,6 @@ impl Property<'_> {
         if changed {
             self.carry_value(ui, &on);
         }
-        self.take_value(ui, [x, y], [x + room, foot], &mut hit);
-        end_at(ui, [x, foot]);
-        hit
     }
 
     /// Draw it as a tag's form does: a bar in the change's colour, the

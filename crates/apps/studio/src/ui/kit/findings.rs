@@ -29,11 +29,6 @@ fn count_width(ui: &Ui, count: usize) -> f32 {
     (2.0 * space::WORD + size::ICON + space::ICON + ui.calc_text_size(count.to_string())[0]).ceil()
 }
 
-/// How wide [`levels`] is.
-pub(crate) fn levels_width(ui: &Ui, all: &[(Level, usize, bool)]) -> f32 {
-    all.iter().map(|(_, count, _)| count_width(ui, *count)).sum()
-}
-
 /// Each level, how many findings it has and whether they are listed. The
 /// one pressed.
 pub(crate) fn levels(ui: &Ui, id: &str, all: &[(Level, usize, bool)]) -> Option<usize> {
