@@ -8,7 +8,7 @@ use studio_proto::{code, method as m};
 use crate::App;
 use crate::api::Api;
 use crate::app::model_view::bench::Bench;
-use crate::app::{Action, tag_tests};
+use crate::app::tag_tests;
 
 const BIPED: &str = r"bipd:invented\stickman";
 const MODE: &str = r"mode:invented\stickman";

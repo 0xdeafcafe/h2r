@@ -407,14 +407,17 @@ pub(super) fn sound_sources(data: &Path, id: &str) -> Res<(PathBuf, Vec<(String,
     Ok((dir.clone().unwrap_or_else(|| root(data).join(id)), sounds))
 }
 
-/// Sounds have an identity even across sessions: their target tag or clip id.
+/// Sounds have an identity even across sessions: their target tag or clip
+/// id. A tag comes with the maps it is for; an item that was for every map
+/// and gets named ones is for those from then on.
 pub(super) fn put_sound(
     data: &Path,
     id: &str,
     clip: &str,
-    tag: Option<&str>,
+    tag: Option<(&str, Maps)>,
     bytes: &[u8],
 ) -> Res<PathBuf> {
+    let (tag, maps) = tag.unzip();
     let tag = tag.map(|t| t.trim().replace('/', "\\"));
     if let Some(t) = &tag
         && (t.is_empty() || t.contains("..") || t.starts_with('\\') || t.contains('\0'))
@@ -432,7 +435,17 @@ pub(super) fn put_sound(
     let wav = ::workspace::import::read_wav(bytes).map_err(|e| Refused(e.to_string()))?;
     ::workspace::import::encode(&wav).map_err(|e| Refused(e.to_string()))?;
     let dir = known(data).local(id)?.1;
-    put_source(data, id, Kind::Sound, Some(&dir.join(&source)), &source, tag.map(|t| (t, Maps::default())), bytes).map(|(path, _)| path)
+    put_source(data, id, Kind::Sound, Some(&dir.join(&source)), &source, tag.zip(maps), bytes).map(|(path, _)| path)
+}
+
+/// The sound item whose file is `source` is for `maps`.
+pub(super) fn sound_maps(data: &Path, id: &str, source: &str, maps: Maps) -> Res<()> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let mut manifest = loaded.package.manifest.clone();
+    let item = manifest.items.iter_mut().find(|i| i.kind == Kind::Sound && i.source.as_deref() == Some(source));
+    item.ok_or_else(|| Refused(format!("package {id:?} has no sound item with source {source}")))?.maps = maps;
+    commit(data, &dir, &manifest).map(drop)
 }
 
 fn put_source(
@@ -489,7 +502,15 @@ fn put_source(
             Err(e) => return Err(Failed(format!("{}: {e}", entry.display()))),
         }
     }
-    let added = existing.is_none().then(|| Item {
+    let new = existing.is_none();
+    if let Some(i) = at
+        && kind == Kind::Sound
+        && manifest.items[i].maps == Maps::default()
+        && let Some(maps) = &maps
+    {
+        manifest.items[i].maps = maps.clone();
+    }
+    let added = new.then(|| Item {
         kind, source: Some(source.clone()), inputs: Vec::new(), tag,
         maps: maps.unwrap_or_default(), replaces: None, was: None, like: None, preset: None,
     });

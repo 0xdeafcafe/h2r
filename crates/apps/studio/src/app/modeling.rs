@@ -8,7 +8,7 @@ use super::side_reads::{Kind, Then, Want};
 use std::sync::Arc;
 
 use geometry_edit::mesh_edit::{Brush, Falloff, Mesh, MeshOp, Stroke};
-use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind};
+use geometry_edit::{GeometrySession, Target, TargetInfo, TargetKind, WriteClass};
 use scenario_edit::geometry::RawFiles;
 use scenario_edit::{BspPatch, GeometryChanges, GeometryGrown, RawPatch, Session};
 use tags::collision::shape_edit::{self, ShapeEdit};
@@ -463,6 +463,8 @@ impl App {
     }
 
     fn open_model_target(&mut self, t: Target) -> Result<(), String> {
+        // The page has no Model screen for a mesh to bring forward.
+        #[cfg(feature = "native")]
         self.shape_opened(t);
         let source = self.session.source().cloned().ok_or("no scenario is open")?;
         let read = self.take_model(&Want::Model { rev: self.session.world_rev(), target: t });

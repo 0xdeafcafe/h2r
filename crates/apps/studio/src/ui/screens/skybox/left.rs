@@ -34,7 +34,6 @@ use crate::ui::shell::Cx;
 /// How high the bar of colours is, and how many of them it has.
 const HIGH: f32 = 172.0;
 const COLOURS: usize = 46;
-const FIND_TIP: Tip<'_> = Tip { name: "Search this sky", does: "Shows only what has this in its name", note: "", key: Bound::Shell(Command::Find), picture: None };
 
 /// A colour of the way up.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -103,7 +102,8 @@ impl Left {
         if std::mem::take(&mut self.find) {
             ui.set_keyboard_focus_here();
         }
-        field::search(ui, "skybox-find", FIND_TIP, "Search this sky", &mut self.typed, w);
+        let find = Tip::new("Search this sky", "Shows only what has this in its name").key(Bound::Shell(Command::Find));
+        field::search(ui, "skybox-find", find, "Search this sky", &mut self.typed, w);
         let top = ui.cursor_screen_pos()[1];
         let room = [w, (y + h - top).max(1.0)];
         scroll(ui, "##skybox-left", room, || {

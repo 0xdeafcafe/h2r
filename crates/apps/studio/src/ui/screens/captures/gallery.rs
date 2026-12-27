@@ -171,8 +171,9 @@ impl Gallery {
         let high = Shot::pick_height(one) + GAP;
         let top = ui.window_pos()[1];
         let tall = ui.window_size()[1];
-        let rows = keys.len().div_ceil(self.across);
-        let place = |n: usize| [x + GAP + (n % self.across) as f32 * (one + GAP), y + GAP + (n / self.across) as f32 * high];
+        let across = self.across;
+        let rows = keys.len().div_ceil(across);
+        let place = |n: usize| [x + GAP + (n % across) as f32 * (one + GAP), y + GAP + (n / across) as f32 * high];
         if self.go
             && let Some(n) = keys.iter().position(|k| cx.app.films.selected() == Some(k))
         {
@@ -186,7 +187,7 @@ impl Gallery {
         let from = (((top - y) / high).floor() - 1.0).max(0.0) as usize;
         let to = (((top + tall - y) / high).ceil() + 1.0).max(0.0) as usize;
         let mut ask = None;
-        for n in from.min(rows) * self.across..(to.min(rows) * self.across).min(keys.len()) {
+        for n in from.min(rows) * across..(to.min(rows) * across).min(keys.len()) {
             ui.set_cursor_screen_pos(place(n));
             ask = self.one(cx, &keys[n], first + n, one).or(ask.take());
         }
