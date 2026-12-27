@@ -203,7 +203,8 @@ paint.
 | Everywhere it is seen | `pixels.seen`, and `way` of `pixels.view` and `bitmap.preview` |
 | Paint it too | `paint_far` of `pixels.seen` |
 | Painting | `bitmap.paint`, `bitmap.fill`, `bitmap.move`, `bitmap.turn`, `bitmap.adjust` |
-| Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
+| Its size | `size` of `pixels.mips` |
+| Its size when it is saved alone, and its kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
 | Which view and which sides are in front, and how what wears it is turned | `pixels.view`, then `shell.capture` |
@@ -217,7 +218,7 @@ paint.
 |---|---|---|
 | Opened from | A tag, a list, the World | The package's list, the New page. No level has to be open |
 | Kept | A layer over the disc's own | Whole, as `sources/<name>.png` and its layers |
-| Its size | One the game takes, resampled at Save | Any, up to what the game takes |
+| Its size | One the game takes. **Size** makes every layer that large as one step, and what is painted from then on is as fine. The open map and the running game show it at the size it had until the level is built | Any, up to what the game takes |
 | Smaller copies, kind | The kind it has, or the one asked for | What suits it, and every smaller copy its size allows ([How it is kept](#how-it-is-kept)) |
 | In the game | As it is painted, when it runs beside Studio | Once a level is built with the package |
 

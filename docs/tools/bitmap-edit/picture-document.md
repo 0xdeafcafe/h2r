@@ -130,6 +130,13 @@ the same place, such as the small one a thing has from far away. Each pixel
 there has the mean of what is painted on the nearest part of this model that
 looks its way.
 
+## Its size
+
+`Document::resize` makes every layer another size as one step. When the alpha
+is a channel of its own, the lowest layer's colour is not weighed by it, so a
+part with no shine keeps its colour. `resample_part` does the same to a part of
+a picture: the open map's copy of a larger one follows a stroke with it.
+
 ## How it lies on a model
 
 `unwrap::Unwrap` is the same faces to look at: the caller gives each a name

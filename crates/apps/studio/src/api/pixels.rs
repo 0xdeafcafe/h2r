@@ -58,7 +58,7 @@ const LAYER: MethodDef = def(
 );
 const MIPS: MethodDef = def(
     m::PIXELS_MIPS,
-    "Regenerate the mip chain of the composite (each level the mean of the 2 x 2 above it, down to 1 x 1) and answer it; with `size` or `format` the document is resized (every layer resampled) or given the format first, one undo step each, and the patch reloads the map instead of reaching the game. `level` also answers that level's texels as hex RGBA (at most 16,384)",
+    "Regenerate the mip chain of the composite (each level the mean of the 2 x 2 above it, down to 1 x 1) and answer it; with `size` or `format` the document is resized (every layer resampled, and what is painted from then on as fine; a size the game takes no picture of is refused) or given the format first, one undo step each, and the patch reloads the map instead of reaching the game: until then the open map shows it at the size it had. `level` also answers that level's texels as hex RGBA (at most 16,384)",
     r#"{"size?":"[w, h]","format?":"argb8888|dxt1|dxt3|dxt5|a8|y8","level?":"integer"}"#,
     r#"{"width":"integer","height":"integer","format":"string","effect":"live|reload","levels":"[{level,width,height,first}]","rgba?":"string"}"#,
     r#"{"size":[4,4],"format":"dxt1","level":1}"#,
@@ -457,7 +457,7 @@ fn mips(app: &mut App, p: &P) -> Reply {
         }
         let d = app.pixels_doc().map_err(no_doc)?;
         reload |= (w, h) != (d.width(), d.height());
-        d.resize(w, h).map_err(bad)?;
+        app.picture_resize([w, h]).map_err(bad)?;
     }
     if let Some(f) = p.opt_str("format")? {
         let d = app.pixels_doc().map_err(no_doc)?;

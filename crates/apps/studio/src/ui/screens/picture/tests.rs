@@ -606,6 +606,11 @@ fn a_size_is_asked_for_and_put_back() {
     assert_eq!((asked.width, asked.height), (8, 8));
     assert!(app.bitmap_save_cost(tag, 0, None).unwrap().asked > app.bitmap_save_cost(tag, 0, None).unwrap().stored);
     assert_eq!(shown(&app, [0, 0]), WAS, "it is painted at the size it has");
+    // The page's own size is the one it is painted at.
+    app.picture_resize([8, 8]).unwrap();
+    frames(&mut h, &mut app, 2);
+    assert_eq!((app.picture_whole(), app.picture_saved_size()), (Some((8, 8)), Some([8, 8])));
+    assert!(!app.textures.reshape.contains_key(&(tag, 0)));
 }
 
 #[test]
