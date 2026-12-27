@@ -194,7 +194,6 @@ pub fn plan(ws: &Workspace, args: &[String]) -> Result<()> {
     let docs = crate::doc_packages(ws, &run);
     let matrix: Vec<_> = (1..=parts).collect();
     let output = format!("packages={}\ndocs={}\nmatrix={}\n", joined(&run), joined(&docs), serde_json::to_string(&matrix)?);
-    fs::write(dir.join("selection.txt"), &output)?;
     fs::OpenOptions::new().append(true).open(std::env::var("GITHUB_OUTPUT")?)?.write_all(output.as_bytes())?;
     let libraries = docs.iter().filter_map(|p| ws.packages[p].lib_name.clone().map(|lib| (lib, p.clone()))).collect();
     fs::write(dir.join("plan.json"), serde_json::to_vec(&Plan { previous, keys, libraries, parts })?)?;

@@ -7,10 +7,6 @@ on:
         description: The caller has already built xtask on Linux
         type: boolean
         default: false
-      stage:
-        description: Build all platforms together before running their parts, or do both for a standalone check
-        type: string
-        default: both
       suite:
         type: string
         required: true
@@ -39,7 +35,6 @@ permissions:
 env:
   SUITE: ${{ inputs.suite }}
   PARTS: ${{ inputs.parts }}
-  STAGE: ${{ inputs.stage }}
   FILTER: ${{ inputs.filter }}
   DOCTESTS: ${{ inputs.docs }}
   CARGO_BUILD_JOBS: 4
@@ -54,7 +49,6 @@ env:
 jobs:
   plan:
     name: Plan
-    if: inputs.stage != 'run'
     runs-on: &runner ${{ inputs.suite == 'windows' && 'windows-latest' || (inputs.suite == 'mac' || inputs.suite == 'apple') && 'macos-latest' || 'ubuntu-latest' }}
     timeout-minutes: 20
     outputs:
@@ -106,29 +100,11 @@ jobs:
         with:
           name: ${{ inputs.suite }}-plan
           path: |
-            ${{ runner.temp }}/proof/selection.txt
             ${{ runner.temp }}/proof/plan.json
             ${{ runner.temp }}/proof/xtask*
           if-no-files-found: error
           overwrite: true
           retention-days: 1
-
-  selection:
-    name: Read the build plan
-    if: inputs.stage == 'run'
-    runs-on: ubuntu-latest
-    timeout-minutes: 3
-    outputs:
-      packages: ${{ steps.read.outputs.packages }}
-      matrix: ${{ steps.read.outputs.matrix }}
-    steps:
-      - &proof
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          name: ${{ inputs.suite }}-plan
-          path: ${{ runner.temp }}/proof
-      - id: read
-        run: cat "$RUNNER_TEMP/proof/selection.txt" >> "$GITHUB_OUTPUT"
 
   build:
     name: Build and test
@@ -165,11 +141,11 @@ jobs:
             'CXX=clang++' >> $env:GITHUB_ENV
           }
       - name: Compile once
-        if: inputs.parts > 1 || inputs.stage == 'build'
+        if: inputs.parts > 1
         shell: bash
         run: scripts/ci/test-packages.sh archive
       - id: archive
-        if: inputs.parts > 1 || inputs.stage == 'build'
+        if: inputs.parts > 1
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ inputs.suite }}-tests
@@ -178,10 +154,14 @@ jobs:
           if-no-files-found: error
           overwrite: true
           retention-days: 1
-      - *proof
+      - &proof
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: ${{ inputs.suite }}-plan
+          path: ${{ runner.temp }}/proof
       - id: run
         name: Run tests
-        if: inputs.parts == 1 && inputs.stage == 'both'
+        if: inputs.parts == 1
         shell: bash
         env:
           H2_STUDIO_SHOT_DIR: ${{ runner.temp }}/shots
@@ -251,14 +231,14 @@ jobs:
 
   test:
     name: tests (${{ matrix.part }} of ${{ inputs.parts }})
-    needs: [plan, selection, build]
-    if: "!cancelled() && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.build.result == 'success' && needs.build.outputs.archive != ''))"
+    needs: [plan, build]
+    if: needs.build.outputs.archive != ''
     runs-on: *runner
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part: ${{ fromJSON(needs.selection.outputs.matrix || needs.plan.outputs.matrix) }}
+        part: ${{ fromJSON(needs.plan.outputs.matrix) }}
     env:
       PART: ${{ matrix.part }}
     steps:
@@ -288,8 +268,10 @@ jobs:
 
   record:
     name: Verify the ledger
-    needs: [plan, selection, build, test]
-    if: "!cancelled() && (inputs.filter == '' || inputs.docs) && (needs.selection.outputs.packages != '' || (inputs.stage == 'both' && needs.plan.outputs.packages != ''))"
+    needs: [plan, build, test]
+    if: >-
+      !cancelled() && (inputs.filter == '' || inputs.docs) && needs.plan.outputs.packages != '' &&
+      (needs.test.result != 'skipped' || needs.build.outputs.run == 'success' || needs.build.outputs.run == 'failure')
     runs-on: *runner
     timeout-minutes: 5
     steps:
