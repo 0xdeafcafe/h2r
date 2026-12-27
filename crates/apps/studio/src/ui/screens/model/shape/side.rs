@@ -380,7 +380,7 @@ impl Shape {
             return;
         }
         if !local {
-            words_in(ui, "Its shape is in a file every level shares. A save gives this level a copy of its own, and the others keep the game's.");
+            words_in(ui, "Its shape is in a file every level shares. A save gives this level a copy of its own, and the others keep the game's. The package has the game's shape in it then, so it can't be shared.");
         }
         if let Some(why) = refused {
             words_in(ui, &why);

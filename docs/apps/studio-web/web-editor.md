@@ -184,7 +184,7 @@ Save patched copy sends the changes to the disc worker, which has the map's byte
 
 | Open | The buffer | What it carries | Written by |
 |---|---|---|---|
-| the level | `"H2SC"`, version 2 (`scenario-core`'s `save/carry.rs`, through `SaveJob::carried`) | the whole save: new strings, patches to the metadata, the structures and the raw data, grown lists and geometry, moved tags, the areas record, the decals the save writes into the structures. The tag document's edits are among them (`Session::set_tag_patches`) | `h2_web::scenario::save_carried`, with the native save's own writer |
+| the level | `"H2SC"`, version 3 (`scenario-core`'s `save/carry.rs`, through `SaveJob::carried`) | the whole save: new strings, patches to the metadata, the structures and the raw data, grown lists and geometry, moved tags, whether it holds geometry of the disc's, the areas record, the decals the save writes into the structures. The tag document's edits are among them (`Session::set_tag_patches`) | `h2_web::scenario::save_carried`, with the native save's own writer |
 | the tags alone | `"H2RP"` (`h2_web::ranges::encode_patches`) | each metadata address, its length and its bytes | `h2_web::ranges::save_patched` |
 
 - `h2w_doc_save` reads the map from the disc again and writes it through the lossless `MapEditor`. The copy is made in the worker's memory and comes back as a `Blob`, which the host downloads as `<map>.edited.map`.

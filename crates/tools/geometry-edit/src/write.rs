@@ -258,6 +258,20 @@ fn write_part_bounds(
     Ok(())
 }
 
+/// Whether `data` has other bytes for where a vertex of `src` is that none of
+/// `corners` changed: its model's box or its bones moved, not the vertex. A
+/// patch copies a vertex that is as it was from the map, and holds this one.
+pub(crate) fn rewrites_untouched(src: &SectionSource, data: &SectionData, corners: &[Corner]) -> bool {
+    let field = src.layout.vertex_buffers;
+    let untouched = |i: &usize| corners.get(*i).is_none_or(|c| c.dirty == 0);
+    src.streams.iter().filter(|s| s.kind.is_position()).any(|s| {
+        let rows = [&src.data, data].map(|d| d.resource(ResourceKind::VertexBuffer, field, s.slot).unwrap_or(&[]));
+        // A row of another length puts every one after it elsewhere.
+        let [old, new] = rows.map(|r| move |i: usize| r.get(i * s.stride..(i + 1) * s.stride));
+        (0..src.vertex_count()).filter(untouched).any(|i| old(i) != new(i))
+    })
+}
+
 /// The block for `data`. Refused when it is not the source's size.
 pub(crate) fn whole_block(src: &SectionSource, data: &SectionData) -> Result<Vec<u8>, String> {
     let e = encode_section(&src.layout, data).map_err(|e| e.to_string())?;

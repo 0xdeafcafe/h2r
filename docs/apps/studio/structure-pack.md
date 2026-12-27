@@ -565,6 +565,13 @@ so does one built with ground: its pictures are made from the levels' own
 ([ground.md](ground.md#in-the-built-map)). So does one with a thing taken
 from a converted Halo 1 or Halo 3 level ([other-games.md](other-games.md)).
 
+So does a map saved with a model's shape in it that nobody changed, and the
+patch a package keeps of it: a part copied from a file every level shares, or
+one written again whole
+([modeling-targets.md](../../tools/mesh-edit/modeling-targets.md)). Before it
+is saved, the open level is refused as one with the mark is
+(`App::open_map_stays`).
+
 A level's document with lines of a map's own script in it is the disc's in part
 ([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)).
 It is text, so it has the mark as words in a comment on its first line

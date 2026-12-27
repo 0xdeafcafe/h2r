@@ -17,9 +17,13 @@ use super::extract::{Item, Kind};
 pub struct OpenMap(Mutex<Option<(u64, bool)>>);
 
 impl App {
-    /// Whether the open map holds something built from the disc. The map is
-    /// read once for each open.
+    /// Whether the open map holds something built from the disc, or its
+    /// edits do and no save has marked it yet. The map is read once for each
+    /// open.
     fn open_map_marked(&self) -> Result<bool, String> {
+        if self.session.scenario().is_some_and(|s| s.geometry_changes().from_disc) {
+            return Ok(true);
+        }
         let Some(source) = self.session.source() else {
             return Ok(false);
         };

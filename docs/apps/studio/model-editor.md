@@ -57,7 +57,7 @@ h2 studio mesh.save '{}'
 ## Rules and limits
 
 - One section is in edit mode at a time; the model's other sections are listed by `mesh.open` and opened by `section`, or by **Seen from** on the bench. The copies for further away keep their old geometry until **Further away** or **Make the plainer copies** on the bench ([modeling-targets.md](../../tools/mesh-edit/modeling-targets.md), "Render models").
-- The save writes what the map's save writes and refuses what it refuses: a strip part of a sky model, a face in a new material, more than 65,535 vertices, a map that cannot take raw data, and any edit while **Allow unverified geometry writes** is off. A section in `shared.map` or another cache is saved as a copy of the level's own.
+- The save writes what the map's save writes and refuses what it refuses: a strip part of a sky model, a face in a new material, more than 65,535 vertices, a map that cannot take raw data, and any edit while **Allow unverified geometry writes** is off. A section in `shared.map` or another cache is saved as a copy of the level's own. The package has the game's shape in it then, as it has after an edit that reaches past the model's box, so it has the mark of what is [built from your disc](structure-pack.md#built-from-your-disc) and can't be shared.
 - The patch is of the open level only: the same model in another level is unchanged. It is refused for a map opened from a map package, whose edits save as that package's layer.
 - The patch holds the geometry edits alone. Tag field edits stay lines in the edit target's patches, as the tag editor writes them.
 - Skinning follows the kernel: copies and cuts copy or blend a vertex's nodes and weights; there is no weight painting.
