@@ -103,6 +103,9 @@ fn read_lock(text: &str) -> Result<BTreeMap<String, String>> {
         }
         id.push_str(&p.version);
         let stamp = format!("{source} {}", p.checksum.unwrap_or_default());
+        // Cargo's documented unit graph also uses display IDs.
+        ids.insert(format!("{} {} ({source})", p.name, p.version), stamp.clone());
+        ids.insert(format!("{} {} ({url})", p.name, p.version), stamp.clone());
         ensure!(ids.insert(id.clone(), stamp).is_none(), "ambiguous Cargo.lock entry for {id}");
     }
     Ok(ids)
@@ -111,6 +114,9 @@ fn read_lock(text: &str) -> Result<BTreeMap<String, String>> {
 // Keep absolute checkout paths out of keys. Other units retain their
 // complete registry or git package IDs.
 fn local(id: &str) -> Option<(&str, &str)> {
+    if let Some((package, _)) = id.split_once(" (path+file:") {
+        return package.split_once(' ');
+    }
     let (path, suffix) = id.strip_prefix("path+file:")?.rsplit_once('#')?;
     Some(suffix.split_once('@').unwrap_or((path.rsplit('/').next()?, suffix)))
 }
@@ -216,6 +222,14 @@ mod tests {
         }
         assert_eq!(before["a"], keys(&g, &LOCK.replace("unrelated", "new"))["a"]);
         assert!(g.keys(&BTreeMap::new(), &BTreeSet::from(["a".into()])).is_err());
+    }
+
+    #[test]
+    fn display_ids_preserve_package_ownership_and_lock_inputs() {
+        let mut g = graph();
+        g.units[0].pkg_id = "a 0.1.0 (path+file:///repo/crates/a)".into();
+        g.units[1].pkg_id = "used 1.0.0 (registry+https://example/index)".into();
+        assert_ne!(keys(&g, LOCK)["a"], keys(&g, &LOCK.replace("first", "second"))["a"]);
     }
 
     #[test]

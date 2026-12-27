@@ -87,7 +87,11 @@ fn changed(old: &Map, new: &Map) -> Option<String> {
 fn summary(rows: &[(String, Names)]) -> Result<()> {
     let mut text = "| Decision | Packages | Names |\n|---|---:|---|\n".to_string();
     for (label, names) in rows {
-        let list = names.iter().cloned().collect::<Vec<_>>().join(", ");
+        let mut list = names.iter().take(12).cloned().collect::<Vec<_>>().join(", ");
+        if names.len() > 12 {
+            list.push_str(&format!(" and {} more", names.len() - 12));
+            println!("{label}: {}", joined(names));
+        }
         text.push_str(&format!("| {label} | {} | {list} |\n", names.len()));
     }
     print!("{text}");
@@ -174,7 +178,10 @@ pub fn plan(ws: &Workspace, args: &[String]) -> Result<()> {
     if hits.is_empty() { rows.push((reused.into(), Names::new())); }
     for (id, names) in hits { rows.push((format!("{reused} in {id}"), names)); }
     rows.push(("Not reached".into(), ws.packages.keys().filter(|n| !eligible.contains(*n)).cloned().collect()));
-    if run.is_empty() { println!("Nothing to run. All selected packages already passed."); }
+    if run.is_empty() {
+        println!("Nothing to run. All selected packages already passed.");
+        rows[0].0 = "Nothing to run".to_owned();
+    }
     summary(&rows)?;
     let docs = crate::doc_packages(ws, &run);
     let matrix: Vec<_> = (1..=parts).collect();
@@ -214,7 +221,7 @@ pub fn failure_summary(args: &[String]) -> Result<()> {
     let [path, plan] = args else { bail!("ci-summary JUNIT PLAN"); };
     let plan: Plan = serde_json::from_slice(&fs::read(plan)?)?;
     let cases = report::junit_cases(&xml::parse(&fs::read_to_string(path)?)?);
-    let mut out = fs::OpenOptions::new().append(true).open(std::env::var("GITHUB_STEP_SUMMARY")?)?;
+    let mut out = fs::OpenOptions::new().append(true).create(true).open(std::env::var("GITHUB_STEP_SUMMARY")?)?;
     for case in cases.iter().filter(|c| c.failed) {
         writeln!(out, "### {} {}\n", case.package, case.name)?;
         if let Some(pass) = plan.previous.passed.get(&case.package)
