@@ -2,8 +2,8 @@
 //! how it goes down as a scatter over an area, and along a path. One at a
 //! press is `viewport::placing`.
 
-use scenario_edit::{BlockKind, Role};
 use scenario_edit::edit::Command;
+use scenario_edit::{BlockKind, Role};
 
 use super::App;
 use super::place_tools::{AreaKind, Item};
