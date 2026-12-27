@@ -36,8 +36,15 @@ pub(super) fn kind_of_group(group: &str) -> Kind {
     }
 }
 
+/// The ends of the files that say how a sound is played: its takes, its
+/// mouths, its loop and its mix.
+const SOUND_SETTINGS: [&str; 4] = [".sound.yaml", ".mouth.yaml", ".lsnd.yaml", ".mix.yaml"];
+
 /// The sort of thing a file is, by its name.
 pub(super) fn kind_of_file(file: &str) -> Kind {
+    if SOUND_SETTINGS.iter().any(|end| file.ends_with(end)) {
+        return Kind::Sound;
+    }
     match extension(file).as_str() {
         "png" | "jpg" | "jpeg" | "tga" | "dds" => Kind::Texture,
         "wav" | "flac" | "ogg" | "opus" | "mp3" => Kind::Sound,
@@ -259,10 +266,30 @@ fn many(kind: Kind) -> &'static str {
     }
 }
 
+/// Whether `row` is said with another of `rows`: the settings of a sound
+/// that is there itself, and the files a sound of the game was replaced with.
+fn is_part(row: &Row, rows: &[&Row]) -> bool {
+    let file = match row {
+        Row::File(f) => f.file.as_str(),
+        Row::Item(i) => i.label(),
+        _ => return false,
+    };
+    if kind_of_file(file) != Kind::Sound {
+        return false;
+    }
+    let replaced = |r: &&Row| matches!(r, Row::Patch(p) if kind_of_group(p.key.split(':').next().unwrap_or("")) == Kind::Sound);
+    if file.starts_with("sources/") && rows.iter().any(replaced) {
+        return true;
+    }
+    let wav = SOUND_SETTINGS.iter().find_map(|end| file.strip_suffix(end)).map(|stem| format!("{stem}.wav"));
+    wav.is_some_and(|wav| rows.iter().any(|r| matches!(r, Row::File(f) if f.file == wav)))
+}
+
 /// `rows` in a sentence, and the sort of thing most of them are of.
 pub(super) fn of<'a>(rows: impl IntoIterator<Item = &'a Row>) -> (String, Kind) {
     let mut things: Vec<(Of, Vec<String>)> = Vec::new();
-    for row in rows {
+    let rows: Vec<&Row> = rows.into_iter().collect();
+    for row in rows.iter().copied().filter(|row| !is_part(row, &rows)) {
         let (of, did) = (of_row(row), row_did(row));
         match things.iter_mut().find(|(o, _)| o.id == of.id) {
             Some((_, all)) if all.contains(&did) => {}
@@ -334,6 +361,16 @@ mod tests {
         assert_eq!(of(&[moved(3), field(LEVEL, "crates[3].position.y", 1.0, 4.0)]), ("Crate 3 moved".into(), Kind::Object));
         assert_eq!(of(&[moved(3), moved(4)]).0, "Crate 3 and Crate 4 moved");
         assert_eq!(of(&[moved(3), moved(4), moved(5)]).0, "3 objects moved");
+    }
+
+    #[test]
+    fn a_sound_and_what_says_how_it_plays_are_one() {
+        let wav = |op| file("sources/sounds/boing/boing.wav", op);
+        let settings = file("sources/sounds/boing/boing.sound.yaml", Op::Replace);
+        assert_eq!(of(&[wav(Op::Replace), settings.clone()]), ("Boing changed".into(), Kind::Sound));
+        assert_eq!(of(std::slice::from_ref(&settings)).0, "Boing changed", "its settings alone");
+        let patch = PatchRow { patch: "p-0001".into(), key: "snd!:sound\\pogo".into(), op: Op::Add, before: None, after: None };
+        assert_eq!(of(&[Row::Patch(patch), wav(Op::Add), settings]), ("Pogo changed".into(), Kind::Sound));
     }
 
     #[test]

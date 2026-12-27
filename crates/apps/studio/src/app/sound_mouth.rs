@@ -46,7 +46,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use ::workspace::import;
-use ::workspace::patches::{self, Patch, RawOp};
+use ::workspace::patches::{Patch, RawOp};
 use map::{FourCC, ResourceFile, TagId};
 use scenario_edit::{GeometryChanges, RawPatch};
 use sound_edit::Mouths;
@@ -56,8 +56,9 @@ use tag_writers::sounds::mouth::MOST_PERMUTATIONS;
 use tags::sound::{MOUTH_HZ, MouthSpan};
 
 use super::audition::{Clip, SoundError};
-use super::into_package::{package_dir_in, write_file};
+use super::into_package::{Puts, package_dir_in};
 use super::lips::{Sheet, file_stem, refused};
+use super::patch_store::patches_replace;
 use super::tag_doc::TagDoc;
 use super::{App, edit_lines, package_doc};
 
@@ -773,30 +774,27 @@ impl App {
             mouths.takes.clear();
         }
         let some = !mouths.takes.is_empty();
+        let mut puts = Puts::new(&package_dir_in(&self.data_root(), package)?);
         if some {
             mouths.check()?;
-            let dir = package_dir_in(&self.data_root(), package)?;
-            write_file(&dir, &source, mouths.to_yaml().as_bytes())?;
+            puts.file(&source, mouths.to_yaml().as_bytes())?;
         }
         let maps = self.default_maps(&tag);
-        self.patches_edit(package, |list| {
+        self.patches_edit_with(package, puts, |list| {
             let maps = list.iter().find(|p| gives(p, &tag)).map_or(maps, |p| p.maps.clone());
-            list.retain(|p| !gives(p, &tag));
-            if some {
-                let id = patches::next_id(list);
-                list.push(Patch {
-                    id,
-                    label: Some(format!("mouth {tag}")),
-                    tag: tag.clone(),
-                    maps,
-                    on: true,
-                    block: Vec::new(),
-                    set: Vec::new(),
-                    raw: Some(RawOp { image: None, source, inputs: Vec::new(), was: None }),
-                    new: None,
-                    take: None,
-                });
-            }
+            let new = some.then(|| Patch {
+                id: String::new(),
+                label: Some(format!("mouth {tag}")),
+                tag: tag.clone(),
+                maps,
+                on: true,
+                block: Vec::new(),
+                set: Vec::new(),
+                raw: Some(RawOp { image: None, source, inputs: Vec::new(), was: None }),
+                new: None,
+                take: None,
+            });
+            patches_replace(list, |p| gives(p, &tag), new.into_iter().collect());
             Ok(())
         })?;
         Ok(())
