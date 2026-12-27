@@ -18,10 +18,12 @@ next: playing = try what is in it; level = make something to put in; wrong = whe
 2. *Send it to a game*: Press *Send to a game* or `Cmd+Enter`.
 3. *Undo a save*: In *History*, pick it and press *Undo this change*.
 4. *Move a change*: Pick it and press `M`. `O` turns it on or off.
-5. *Hand it on*: Press *Export* for one file, or *Share* to put it on Xbox Live.
+5. *Hand it on*: Press *Export* for one file, or *Share* to put it on Live.
 
 ## What Cmd+S keeps
 Every save goes into one package. If you chose none, it goes into *Unsorted*, which cannot be exported until you move the changes out.
+
+- `Cmd+Z` takes back a step of what is in front of you. Each level, tag and picture has its own steps, and a save does not end them.
 
 ## What the game can't do
 - Where two packages set the same thing, the one that loads last wins. `Alt+Up` and `Alt+Down` change the order.

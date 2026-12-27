@@ -4,8 +4,8 @@
 //! commands at its right, and the rule under it. Every part is centred on
 //! the band's one centre line; the title and the subtitle share a
 //! baseline. The head holds only what does not change while the page is
-//! open: live counts and facts go in the body's [`stat_line`], so nothing
-//! in the head moves when a number changes.
+//! open: live counts and facts go in the body, so nothing in the head
+//! moves when a number changes.
 //!
 //! ```text
 //! ┌ band: 56 pt                    ─────────────────────────────────────────┐
@@ -108,7 +108,7 @@ pub struct Band<'ui> {
 /// `title` in the title face, `subtitle` dim on the title's baseline ("" for
 /// none), cut to leave `right_w` for the controls and commands the caller
 /// places next. Static words only: a count or a state that changes goes in
-/// the body's [`stat_line`].
+/// the body.
 pub fn page_head<'ui>(ui: &'ui Ui, glyph: Glyph, title: &str, subtitle: &str, right_w: f32) -> Band<'ui> {
     page_head_with_body_padding(ui, glyph, title, subtitle, right_w, [0.0; 2])
 }
@@ -260,43 +260,6 @@ impl Band<'_> {
         ui.set_cursor_screen_pos([self.left - self.body_padding[0], y + 0.5 + gap]);
         ui.dummy([0.0, 0.0]);
         keep(ui, self.drawn);
-    }
-}
-
-/// The facts of a page that change while it is open (counts, states, the
-/// last message), dot separated in their tones at the top of its body: a
-/// line of its own, so the head never moves when they do. Nothing when
-/// `parts` is empty.
-pub fn stat_line(ui: &Ui, parts: &[(String, [f32; 4])]) {
-    let parts: Vec<&(String, [f32; 4])> = parts.iter().filter(|(t, _)| !t.is_empty()).collect();
-    if parts.is_empty() {
-        return;
-    }
-    let sep = " \u{b7} ";
-    let whole = parts.iter().map(|(t, _)| t.as_str()).collect::<Vec<_>>().join(sep);
-    let room = ui.content_region_avail()[0].max(1.0);
-    let h = ui.text_line_height();
-    let [x, y] = ui.cursor_screen_pos();
-    ui.dummy([room, h]);
-    record(Kind::Readout, &whole);
-    if ui.is_item_hovered() {
-        tips::says(ui, &whole);
-    }
-    let dl = theme::paint();
-    let sep_w = ui.calc_text_size(sep)[0];
-    let mut at = x;
-    for (i, (text, tone)) in parts.iter().enumerate() {
-        if i > 0 {
-            dl.add_text([at, y], theme::FAINT, sep);
-            at += sep_w;
-        }
-        let left = (x + room - at).max(0.0);
-        let shown = super::fit_text(ui, text, left);
-        dl.add_text([at, y], *tone, &shown);
-        at += ui.calc_text_size(&shown)[0];
-        if at >= x + room {
-            break;
-        }
     }
 }
 

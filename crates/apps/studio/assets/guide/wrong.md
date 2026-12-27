@@ -14,10 +14,13 @@ next: packages = undo a save; playing = start the game again; keys = every key
 - *A playlist file is too big to download*: Remove some entries.
 
 ## The level and the game
-- *Duplicate or Add new is grey*: Hold the pointer over it to read why. Usually that kind is full.
+- *Duplicate or Place a new one is grey*: Hold the pointer over it to read why. When that kind is full, see that *Edit > Allow growing full blocks* is on, or remove one.
+- *A shape will not save*: Turn on *Edit > Allow unverified geometry writes*.
 - *Parts of a level are plain, or a thing is only a marker*: ick cannot draw them. You can still edit them.
 - *A level looks flat*: Some levels have no baked lighting. The main menu's is one.
 - *The game stopped*: Press *Restart game*, or *Details* to see why.
+- *A change does not show in the game*: Press *Reload map* in the toolbar, or start the game again.
+- *The game has no sound*: Press *Turn on* beside *Game audio is off* in the toolbar.
 - *The panels are in a mess*: Use *View > Layout > Reset layout*.
 - *Variants can be edited but not created*: Open the full disc image, not only a folder of maps.
 - *The save's signature does not match*: Save it again and it is signed for this program.

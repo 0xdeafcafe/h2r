@@ -307,9 +307,8 @@ row below the first.
 | Rule | under the band, then an 8 pt gap before the body |
 
 The head holds only what stays put while the page is open: its title,
-subtitle and actions. A count, a share or a state that changes (Pose's last
-result) is the body's stat line (`controls::stat_line`) at the top of
-the body, so nothing in the head moves when a number does. A filter's
+subtitle and actions. A count, a share or a state that changes is at the
+top of the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
 `controls::page_head::tests::page_heads_centre_every_part_on_one_line`

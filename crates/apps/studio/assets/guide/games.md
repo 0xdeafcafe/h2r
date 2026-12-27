@@ -1,7 +1,7 @@
 # Games
 Every disc and folder ick reads levels from, what is in each, and whether it opens. They are read where they are and never changed.
 
-opens: *File > Sources > Games*; *Games* at the foot of Home; a disc, a folder or a .map dropped on the page
+opens: *File > Games*; *Games* at the foot of Home; a disc, a folder or a .map dropped on the page
 keys: games
 next: level = change one of the levels; playing = play one; packages = where your changes are kept
 
@@ -28,6 +28,7 @@ next: level = change one of the levels; playing = play one; packages = where you
 ## What the game can't do
 - Halo and Halo 3 levels are not read as they are. They are made into Halo 2's own form first, and that copy is what opens.
 - What Halo 2 has no such thing for is left out of them.
+- The Multiplayer Map Pack has no pictures of its own for much of what it shows. Add your Halo 2 disc too.
 
 ## What ick can't do yet
 - Stop a conversion part way, or run two at once. The second waits its turn.
