@@ -28,7 +28,7 @@ It is an experiment: the Graphics row Clouds (`graphics.clouds`, Off or On) defa
 | Sky cube | the first frame, a cut, and every 600 frames (`SKY_REFRESH`) | the view's sky stages drawn into six 32² faces, their mips, and one compute invocation for the numbers | `Walk::sky_cube`, `SkyCube::finish`, `clouds_sky.wgsl` |
 | Paint cube | with `paint_shape` over 0: all six faces on the first frame and a cut, then one face a frame in turn (`PAINT_FACES`, `PaintCube::due`) | the sky's painted cloud layers alone drawn over black into the cube's 512² faces, the drawn faces' mips, and one workgroup for the numbers and the painting's 32-bin histogram ([The painted mask](#the-painted-mask)) | `Walk::paint_cube`, `PaintCube::finish`, `clouds_paint.wgsl` |
 | Noise | the first frame a target set draws clouds | five compute passes: shape 128³, detail 64³, weather 256² (`Rgba8Unorm`), then each volume's mip chain, each level the mean of the one above | `Clouds::make_noise`, `clouds_make.wgsl` (`cs_down`) |
-| March | every frame, one texel of each 2x2 of the history (half width by half height, full size with `full_res`) in a Bayer order over four frames (`march_phase`), into a target a quarter of the history's size (`sparse_size`) | each marched texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud, at most 192 samples; 6 towards the sun at a step in cloud; reads the sky cube's numbers and its blurred texel along the ray; then the cirrus behind what the layer lets by. Under a painted mask each weather lookup reads the paint cube twice ([The painted mask](#the-painted-mask)) | `fs_march`, `march`, `march_layer`, `cirrus` |
+| March | every frame, one texel of each 2x2 of the history (half width by half height, full size with `full_res`) in a Bayer order over four frames (`march_phase`), into a target a quarter of the history's size (`sparse_size`) | each marched texel's ray through the layer's slab: coarse steps in clear sky, fine steps in cloud, at most 128 samples; 6 towards the sun at a step in cloud; reads the sky cube's numbers and its blurred texel along the ray; then the cirrus behind what the layer lets by. Under a painted mask each weather lookup reads the paint cube twice ([The painted mask](#the-painted-mask)) | `fs_march`, `march`, `march_layer`, `cirrus` |
 | Resolve | the history's size | last frame's result reprojected, clamped to the march's 3x3 neighbourhood in YCoCg; a texel marched this frame blends in its march at `HISTORY_WEIGHT`, the rest the march upsampled at a quarter of it | `fs_resolve`, `sparse_of` |
 | Shaft source | the march's size, into the march's colour (free after the resolve) | each texel's clear sky (the resolved transmittance) by the share of its scene pixels that are sky by the glow round the sun | `fs_shaft_source`, `shaft_line` |
 | Shafts | the march's size | 24 filtered taps of the source from each texel towards the sun's place on the screen (one channel, `R16Float`) | `fs_shafts` |
@@ -97,9 +97,9 @@ At a world point, with `h` its height in the layer (0 base, 1 top; outside the l
 | Thinning | times `mix(1, smoothstep(0, 0.9, k), thin)`, `k` the scaled coverage times the profile: where little is kept (a sheet's rim, a small cloud, the top of the profile) the cloud is thinner, so thin cloud is see-through and only the fuller banks are solid | `thinned`, `light::thinned` |
 | Extinction | the cloud times `density` per world unit (at 0.06 a full cloud's optical depth reaches 1 in about 17 units, so its edge is a surface, not a haze); with an `opacity` set, `-ln(1 - opacity) / (thickness · 0.567)` in its place, so the layer's fullest column (a deck the whole layer deep, its profile integrating to `FULL_COLUMN`) hides that share of the sky | `march`, `light::density_of` |
 
-`light::cloud` is the CPU twin of `cloud_in` (the edge noise left out: it only eats cloud), and `light::column` gives a column's densest cloud and optical depth near the eye (no distance end). Every Halo 2 veil's procedural weather and Valhalla's cumulus leave over 30% of the columns of a weather tile clear and have no cloud below the base, and the cloudy columns are see-through (their mean optical depth under its full column's): `decks_and_towers_leave_gaps_and_a_deck_covers_more` (the CPU's noise, which also holds a deck layer's cover and optical depth over the same layer as towers') and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures). `a_deck_is_a_sheet_with_a_soft_base` holds the deck's profile, `the_opacity_sets_a_full_columns_depth` the opacity's density.
+`light::cloud` is the CPU twin of `cloud_in` (the edge noise left out: it only eats cloud), and `light::column` gives a column's densest cloud and optical depth near the eye (no distance end). Every Halo 2 veil's procedural weather and Valhalla's cumulus leave over 30% of the columns of a weather tile clear and have no cloud below the base, and the cloudy columns are see-through (their mean optical depth under its full column's): `decks_and_towers_leave_gaps` (the CPU's noise, which also holds a deep slab to about half the sky whatever its share of deck) and `both_styles_leave_clear_sky_and_nothing_below_the_base` (the GPU's textures). `a_deck_is_a_sheet_with_a_soft_base` holds the deck's profile, `the_opacity_sets_a_full_columns_depth` the opacity's density.
 
-The weather map, a tile of `weather_size` over ten times the shape's, places the clouds; the larger sample breaks the shape's repeat between them. The weather map and the shape drift with `wind` from the tag's `offset`; the detail drifts half as fast again.
+The weather map, a tile of `weather_size` over ten times the shape's, places the clouds; the larger sample breaks the shape's repeat between them. Each point looks the weather up as much as an eighth of a shape tile aside, as the shape itself says there at a level down (`CELL_PUSH`, `CELL_FINE`), so a cell of the weather has no straight upright side; a full deck or a whole painted mask has no such sides and takes no push. The weather map and the shape drift with `wind` from the tag's `offset`; the detail drifts half as fast again.
 
 ### The light
 
@@ -181,7 +181,7 @@ change is the sun's direction and colour in the block.
                           └─ back one ┘
 ```
 
-A fine step is the longer of the tag's shortest (`fine_step`: a 28th of the layer's thickness, `FINE_STEPS_ACROSS`, and no more than 0.5 of optical depth through a full cloud, `STEP_OD`) and 1% of the distance (`DT_GROWTH`), so a cloud is sampled as a volume near the eye and far cloud takes longer steps. The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch and strides two coarse steps, `CLEAR_STRIDE`); one that finds cloud backs up a coarse step and goes on fine, with the larger sample, the detail, the light and the cloud above; six fine steps without cloud go back to coarse. A ray takes at most 192 samples.
+A fine step is the longer of the tag's shortest (`fine_step`: a 28th of the layer's thickness, `FINE_STEPS_ACROSS`, and no more than 0.5 of optical depth through a full cloud, `STEP_OD`) and 3.5% of the distance (`DT_GROWTH`), so a cloud is sampled as a volume near the eye and far cloud takes longer steps. The ray starts a coarse step times the dither into the slab. A coarse step samples weather and shape only (clear weather costs one fetch, two where the weather is pushed aside, and strides two coarse steps, `CLEAR_STRIDE`); one that finds cloud backs up a coarse step and goes on fine, with the larger sample, the detail, the light and the cloud above; six fine steps without cloud go back to coarse. A ray takes at most 128 samples.
 
 It ends at the transmittance floor (`transmittance_floor`: 0.01 for cumulus up to 0.05 for wisps, and a step never takes it lower), at `max_distance` along the ray, and where the coverage is gone (0.8 of `max_distance` across the ground). The cover fades below `horizon_fade_deg` of elevation (4 to 10 degrees on the shipped tags), so the painted horizon stays, by the haze's share, and, where the sky faded a painted cloud layer this frame, in over the blend band (`volume_share`, [The painted clouds](#the-painted-clouds)). The cirrus fades the same way.
 
@@ -201,7 +201,7 @@ A ray's `t` is view depth (`clouds::rays` scales each ray to a unit component al
 
 ### Temporal reprojection
 
-The resolve takes the march's cloud point (or, with no cloud, the march's far end) through this eye's last world-to-clip, samples last frame's result there, clamps it to the box of the march's 3x3 neighbourhood in YCoCg (luma and two chroma axes, so a clamped colour keeps its hue rather than drifting green as a per-channel RGB box lets it) and blends in the march: at `HISTORY_WEIGHT` (0.4) for the one texel of each 2x2 marched this frame, at a quarter of that for the rest, which take the march upsampled (bilinear over the march target). A texel waits four frames for its own march, so over them it keeps about 88% a frame, as a march of every texel at 0.12 does. A new size, a new game view or the first frame resolves from the march upsampled alone.
+The resolve takes the march's cloud point (or, with no cloud, the march's far end) through this eye's last world-to-clip, samples last frame's result there, clamps it to the box of the march's 3x3 neighbourhood in YCoCg (luma and two chroma axes, so a clamped colour keeps its hue rather than drifting green as a per-channel RGB box lets it) and blends in the march: at `HISTORY_WEIGHT` (0.18) for the one texel of each 2x2 marched this frame, at a quarter of that for the rest, which take the march upsampled (bilinear over the march target). A texel waits four frames for its own march, so over them it keeps about 92% a frame, as a march of every texel at 0.08 does: the grain of a march with few samples goes in some thirty frames, and the clamp keeps a turning view from smearing. A new size, a new game view or the first frame resolves from the march upsampled alone.
 
 ## Both eyes
 
@@ -603,18 +603,15 @@ CLOUDS_PREVIEW_OUT=$TMPDIR/clouds CLOUDS_PREVIEW_ITEM=content/sky/tags/delta.cld
 
 ## Cost
 
-Estimate, **S** (verify with `profile.gpu` on the lab Mac: the stage is `clouds`, its passes `Clouds march`, `Clouds resolve`, `Clouds shaft source`, `Clouds shafts`, `Clouds composite`), per eye at 3840x2160 on an M1 Max-class GPU:
+Measured with `air-view` on an M1 Max at 2560x1440 (history 1280x720, 640x360 rays a frame), least of 24 frames ([the note](../notes/2026-12-27-cloud-march-cost.md)); the game's own frame is not timed yet (`profile.gpu`, the stage `clouds`):
 
-| Pass | Work | Estimate |
-|---|---|---|
-| March | 2.07 M rays; coarse samples of 1 or 2 fetches across clear sky and the empty slab round a deck, and at a fine step in cloud 6 fetches (the edge noise one of them) and 6 light samples of 1, the first two of 2 (14 fetches, and a few dozen ALU ops for the four octaves); 4 fetches a ray for the depth footprint, 2 of the sky cube and 3 of the cirrus where it is. A dense layer (0.06) takes fine steps of 8 units against 22 near the eye, and ends its rays sooner in cloud; neither is counted yet. The first decks pass counted 28 to 56 fetches a texel, at most 0.12 G a frame ([the note](../notes/2026-12-06-clouds-decks.md)); the deeper layer, shorter steps and larger sample are not counted yet; the estimate allows 0.31 G | 2.5 to 4 ms |
-| Resolve | 2.07 M texels, 11 fetches | 0.1 to 0.2 ms |
-| Shaft source | 2.07 M texels, 1 fetch and 4 depth loads | 0.1 to 0.2 ms |
-| Shafts | 2.07 M texels, 24 filtered taps of 1 fetch | 0.3 to 0.5 ms |
-| Composite | 8.3 M pixels, 4 fetches and a blend | 0.2 to 0.3 ms |
-| **Frame** | | **about 3 to 5 ms per eye; 6 to 10 ms a headset frame** |
+| Pass | GPU |
+|---|---|
+| March: scattered cumulus | 1.1 to 1.4 ms |
+| March: a closed deck over the whole view | 1.7 ms |
+| Resolve, shaft source, shafts and composite together | 0.5 ms |
 
-A dense deck ends its rays early (the transmittance floor within a few fine steps); a whole view of thin overcast with a low sun takes every ray's 192 samples fine and no early exit: about 3 G fetches, 12 to 16 ms per eye. A `full_res` layer costs about four times the march; no shipped tag sets it. The sky's local light adds two cube fetches a ray.
+A dense deck ends its rays early (the transmittance floor within a few fine steps); a thin overcast with a low sun takes the most samples. A `full_res` layer costs about four times the march; no shipped tag sets it. A headset draws each eye.
 
 The painted mask (`paint_shape` over 0), estimated, not measured:
 

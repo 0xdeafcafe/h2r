@@ -123,7 +123,7 @@ struct PaintStats {
 // coarse ones.
 const COARSE: f32 = 3.0;
 const MAX_STEPS: i32 = 128;
-const DT_GROWTH: f32 = 0.02;
+const DT_GROWTH: f32 = 0.035;
 const EMPTY_RUN: i32 = 6;
 // A sample's footprint is the march texel's cone at its distance, or
 // FOOT_STEP of the step if that is longer: the volumes' mip levels follow
@@ -932,7 +932,13 @@ const RAG: f32 = 0.05;
 const FRAY: f32 = 0.55;
 const HOLLOW: f32 = 0.5;
 // How far the shape leans a tower's thin rim, so it is no upright wall.
-const LEAN: f32 = 0.9;
+const LEAN: f32 = 1.0;
+// The weather is looked up so far aside (shape tiles), one way and the other,
+// as the shape at CELL_FINE of its scale and level CELL_MIP says, so that no
+// cell of it has a straight side.
+const CELL_PUSH: f32 = 0.25;
+const CELL_FINE: f32 = 1.1;
+const CELL_MIP: f32 = 1.0;
 // The sun's light over the sky's.
 const SUNLIT: f32 = 1.6;
 // A closed deck: its body under the noise, the light under its rolls and its
@@ -999,7 +1005,13 @@ fn weather_at(w: vec3f, foot: f32) -> Weather {
     if fade <= 0.0 || (k >= 1.0 && p.x <= 0.0) {
         return Weather(vec3f(0.0, 1.0, 0.0), 1.0, 0.0);
     }
-    let weather = textureSampleLevel(weather_tex, tile_smp, along_wind(w.xy + cp.wind.xy, cp.ray0.w) * cp.scale.z, 0.0);
+    let place = along_wind(w.xy + cp.wind.xy, cp.ray0.w);
+    var push = vec2f(0.0);
+    // Sheets and whole masks have no upright sides to break.
+    if cp.march.w < 1.0 && k < 1.0 {
+        push = textureSampleLevel(shape_tex, tile_smp, vec3f(place, w.z) * cp.scale.x * CELL_FINE, CELL_MIP).gb - 0.5;
+    }
+    let weather = textureSampleLevel(weather_tex, tile_smp, place * cp.scale.z + push * CELL_PUSH * cp.scale.z / cp.scale.x, 0.0);
     let c = masked_weather(cp.layer.z, cp.march.w, cp.sun_light.w, weather, vec2f(p.x, k));
     let base = base_of(weather.g, c.z);
     let top = min(c.y * rim_top(c.x, c.z), 1.0 - base) * mix(1.0, paint_top(p.y, cp.paint_map.w), k);
@@ -1270,7 +1282,7 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             // and under the cloud above; and the ground's bounce from below.
             let hl = height_of(w.z);
             // The way up to this cloud's top, and how full it is.
-            let rise = (hl / max(c.y, 1e-3) - hl) * (cp.layer.y - cp.layer.x);
+            let rise = (1.0 - c.y) * wc.c.y * (cp.layer.y - cp.layer.x);
             let above = cloud_in(w + vec3f(0.0, 0.0, AMBIENT_PROBE * rise), wc, large, SHADE, max(foot, 0.25 * rise), 0.0).x;
             let roof = 0.5 * (c.x + above) * rise * cp.layer.w;
             let lift = bounce(hl, cp.light2.z);

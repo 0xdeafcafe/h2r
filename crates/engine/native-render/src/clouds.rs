@@ -131,8 +131,9 @@ pub const NOISE_PASSES: u64 = 5;
 /// The current march's share of a resolved texel marched this frame (one
 /// of each 2x2 a frame, `clouds.wgsl`'s `march_phase`); the others take
 /// the march upsampled at a quarter of it. The rest is history. Over the
-/// four frames a texel waits for its march, about 0.88 a frame.
-pub const HISTORY_WEIGHT: f32 = 0.4;
+/// four frames a texel waits for its march, about 0.92 a frame:
+/// low, for the march's grain is then lost in some thirty frames of it.
+pub const HISTORY_WEIGHT: f32 = 0.18;
 
 const NOISE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const CLOUD_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
@@ -507,14 +508,18 @@ pub mod light {
     /// share of its height below which a tower is its slice there drawn
     /// down (`BASE_SHARE`); the most a base's broad lumps and its small ones
     /// lift it and the detail eats of it (`HANG`, `RAG`, `FRAY`); how far
-    /// the shape leans a tower's thin rim (`LEAN`); a closed deck's body
+    /// the shape leans a tower's thin rim (`LEAN`) and pushes the place the
+    /// weather is looked up at, in its tiles, read at so much of its scale
+    /// (`CELL_PUSH`, `CELL_FINE`); a closed deck's body
     /// under its noise (`DECK_BODY`).
     pub const BASES: f32 = 0.22;
     pub const BASE_SHARE: f32 = 0.14;
     pub const HANG: f32 = 0.11;
     pub const RAG: f32 = 0.05;
     pub const FRAY: f32 = 0.55;
-    pub const LEAN: f32 = 0.9;
+    pub const LEAN: f32 = 1.0;
+    pub const CELL_PUSH: f32 = 0.25;
+    pub const CELL_FINE: f32 = 1.1;
     pub const DECK_BODY: f32 = 0.65;
     /// The sky's own light about a cloud (`sky_light_at`, `ground_light_at`
     /// in `clouds.wgsl`): `LOCAL_SKY` of the light from above is the sky
@@ -1311,17 +1316,20 @@ pub mod light {
         let a = wind_dir(look.wind);
         let (along, fine) = (along_wind(xy, a, look.stretch), along_wind(xy, a, look.streak));
         let tile = |v: f32, size: f32| (v / size).rem_euclid(1.0);
-        let w = weather([tile(along[0], look.weather_size), tile(along[1], look.weather_size)]);
         let layer = layer_of(look);
-        if weather_cloud(look.coverage, look.deck, look.cloud_type, w)[0] <= 0.0 {
-            return (0.0, 0.0);
-        }
         let (mut peak, mut depth) = (0.0f32, 0.0f32);
         let density = density_of(look);
         for i in 0..heights {
             let h = (i as f32 + 0.5) / heights as f32;
             let tiled = |h: f32| [along[0], along[1], look.altitude + h * look.thickness].map(|v| v / look.shape_size);
             let p = tiled(h);
+            // The shader reads the shape a level down here.
+            let push = if look.deck < 1.0 { shape(p.map(|v| (v * CELL_FINE).rem_euclid(1.0))) } else { [0.5; 4] };
+            let aside = |k: usize| tile(along[k] + (push[k + 1] - 0.5) * CELL_PUSH * look.shape_size, look.weather_size);
+            let w = weather([aside(0), aside(1)]);
+            if weather_cloud(look.coverage, look.deck, look.cloud_type, w)[0] <= 0.0 {
+                continue;
+            }
             let big = shape(std::array::from_fn(|k| (p[k] * LARGE + LARGE_OFFSET[k]).rem_euclid(1.0)));
             let Some(point) = point_of(w, big, layer, h) else { continue };
             let p = tiled(point.read_at());
@@ -2864,6 +2872,8 @@ mod tests {
             ("RAG", RAG),
             ("FRAY", FRAY),
             ("LEAN", LEAN),
+            ("CELL_PUSH", CELL_PUSH),
+            ("CELL_FINE", CELL_FINE),
             ("DECK_BODY", DECK_BODY),
             ("EXPOSURE", EXPOSURE),
             ("G_FORWARD", G_FORWARD),
@@ -3367,10 +3377,10 @@ mod tests {
     /// Every veil item's procedural weather, and Valhalla's cumulus, leave
     /// gaps: over 30% of the columns have no cloud (the GPU test holds the
     /// same on the GPU's textures), and a cloudy column is see-through, its
-    /// mean optical depth under the fullest column's. A deck layer covers
-    /// more of the sky and is thicker than the same layer as towers.
+    /// mean optical depth under the fullest column's. A deep slab of
+    /// heaped bodies covers about half the sky whatever its share of deck.
     #[test]
-    fn decks_and_towers_leave_gaps_and_a_deck_covers_more() {
+    fn decks_and_towers_leave_gaps() {
         let mut all = sheets();
         all.push(("valhalla", valhalla()));
         for (name, look) in all {
@@ -3383,7 +3393,7 @@ mod tests {
             let full = -(1.0 - look.opacity).ln();
             assert!(cloudy < full, "{name}: a cloudy column's mean {cloudy} under the full column's {full}");
         }
-        // Heaped bodies in a deep slab, as decks and as towers.
+        // Heaped bodies in a deep slab, from towers to a deck.
         let deck = SkyClouds {
             coverage: 0.65,
             deck: 0.5,
@@ -3403,9 +3413,11 @@ mod tests {
             thin: 0.6,
             ..Default::default()
         };
-        let (as_deck, as_towers) = (sky(&deck, 24), sky(&SkyClouds { deck: 0.0, ..deck }, 24));
-        assert!(as_deck.0 + 0.04 < as_towers.0, "decks {as_deck:?} against towers {as_towers:?}");
-        assert!(as_deck.1 > as_towers.1);
+        for share in [0.0, 0.5, 1.0] {
+            let (clear, depth) = sky(&SkyClouds { deck: share, ..deck }, 24);
+            assert!(clear > 0.4 && clear < 0.7, "deck {share}: clear share {clear}");
+            assert!(depth > 3.0 && depth < 6.0, "deck {share}: mean depth {depth}");
+        }
     }
 
     /// A full deck column's profile integrates to `FULL_COLUMN`, so an item's
