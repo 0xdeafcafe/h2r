@@ -18,6 +18,7 @@ use crate::app::frame::{self, Link};
 use crate::app::graph::Address;
 use crate::app::level_tab::LevelTab;
 use crate::app::panes::{LIBRARY, Place};
+use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, ToolKind};
 
 pub use super::page::{Dest, LinkPage, Page};
@@ -951,6 +952,9 @@ impl App {
             (Page::Scripts, _) => LevelTab::Scripts,
             (Page::Cinematics, _) => LevelTab::Cinematics,
             (Page::Sky, _) => LevelTab::Sky,
+            // The Skybox is opened with the Sky tool in hand, which the World
+            // has again after it.
+            (_, LevelTab::Sky) if self.world_tool() == WorldTool::Sky => LevelTab::Environment,
             (_, LevelTab::Scripts | LevelTab::Cinematics | LevelTab::Sky) => LevelTab::Outliner,
             (_, kept) => kept,
         };
