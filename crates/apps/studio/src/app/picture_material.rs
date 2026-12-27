@@ -292,6 +292,7 @@ mod tests {
             materials: vec![0, 1],
             shaders: vec!["a\\head".into(), "a\\haft".into()],
             in_scenario: false,
+            weapon: None,
             surface: None,
         };
         let is = |kept, from: &[&str]| which(&user, kept, &from.iter().map(|s| (*s).to_owned()).collect::<Vec<_>>()).cloned().unwrap();

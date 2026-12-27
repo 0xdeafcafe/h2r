@@ -202,15 +202,24 @@ fn others(ctx: &Context, weapon: TagId) -> Vec<(TagId, String)> {
     all
 }
 
+/// The render models that weapons of `ctx` have in their holder's hands,
+/// each once, with its weapon.
+pub(crate) fn in_hands(ctx: &Context) -> Vec<(TagId, TagId)> {
+    let mut all = Vec::new();
+    for tag in ctx.catalog.tags.values().filter(|t| t.group == FourCC(*b"weap")) {
+        let Some(data) = tag_data(ctx, tag.id) else { continue };
+        let models = elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE);
+        all.extend(models.iter().filter_map(|e| Some((tag_ref(e, 0)?, tag.id))));
+    }
+    all.sort_unstable_by_key(|(mode, weapon)| (mode.0, weapon.0));
+    all.dedup_by_key(|(mode, _)| mode.0);
+    all
+}
+
 /// The weapon of `ctx` that has the render model `mode` in its holder's
 /// hands.
 fn weapon_with(ctx: &Context, mode: TagId) -> Option<TagId> {
-    let holds = |id: TagId| {
-        let Some(data) = tag_data(ctx, id) else { return false };
-        elements(ctx, data, WEAP_FIRST_PERSON, FIRST_PERSON_SIZE).iter().any(|e| tag_ref(e, 0) == Some(mode))
-    };
-    let weapons = ctx.catalog.tags.values().filter(|t| t.group == FourCC(*b"weap"));
-    weapons.map(|t| t.id).filter(|id| holds(*id)).min_by_key(|id| id.0)
+    in_hands(ctx).into_iter().find(|(held, _)| *held == mode).map(|(_, weapon)| weapon)
 }
 
 /// Said of a weapon that is made for nobody's hands.
