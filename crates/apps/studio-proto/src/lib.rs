@@ -1039,6 +1039,8 @@ pub mod method {
     pub const SKYBOX_FACE: &str = "skybox.face";
     pub const SKYBOX_TAKE: &str = "skybox.take";
     pub const SKYBOX_MINE: &str = "skybox.mine";
+    // What its screen shows (app/sky_screen.rs).
+    pub const SKYBOX_VIEW: &str = "skybox.view";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
     // Ground and Paint (api/terrain.rs; docs/apps/studio/ground.md).

@@ -118,7 +118,9 @@ struct Drawn {
 }
 
 pub(super) struct Open {
+    /// It opens, or closes, in the next frame.
     wanted: bool,
+    leave: bool,
     tab: usize,
     typed: String,
     /// The level whose sky is taken apart.
@@ -146,6 +148,7 @@ impl Default for Open {
     fn default() -> Self {
         Self {
             wanted: false,
+            leave: false,
             tab: ALL,
             typed: String::new(),
             picked: None,
@@ -198,6 +201,11 @@ impl Open {
             self.typed.clear();
             self.pick(&map);
         }
+        match cx.app.sky_screen.window_ask.take() {
+            Some(true) => self.wanted = true,
+            Some(false) => self.leave = true,
+            None => {}
+        }
         if std::mem::take(&mut self.wanted) {
             cx.app.sky_mine_again();
             cx.app.sky_look_again();
@@ -207,6 +215,7 @@ impl Open {
             ui.open_popup(POPUP);
         }
         let opened = find::window(ui, POPUP, SIZE, || self.window(cx));
+        (self.leave, cx.app.sky_screen.window) = (false, opened);
         if !opened {
             self.over = None;
         }
@@ -220,7 +229,7 @@ impl Open {
     fn window(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         // A piece that is carried goes out of the window into the picture.
-        if drag::carrying() {
+        if drag::carrying() || self.leave {
             self.close(ui);
             return;
         }

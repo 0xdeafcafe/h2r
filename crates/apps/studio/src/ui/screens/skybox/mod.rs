@@ -219,6 +219,10 @@ impl Skybox {
                 cx.show_pane(PICKED);
             }
         }
+        // `skybox.view` asked for one.
+        if let Some(pane) = cx.app.sky_screen.pane.take() {
+            cx.show_pane(pane);
+        }
         if interact::find_requested(interact::Panel::Page) {
             cx.show_pane(LAYERS);
             self.left.find = true;

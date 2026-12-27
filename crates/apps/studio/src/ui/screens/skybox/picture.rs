@@ -11,14 +11,14 @@ use sky_edit::{Cut, Kind, angles, apart, way};
 use skybox::Camera;
 
 use super::library::Library;
-use super::{LOOKED, OWN, SHELF, act, arrange, told, tools};
+use super::{LOOKED, OWN, SHELF, act, arrange, told};
 use crate::app::cinematics::authored::look_at;
 use crate::app::cinematics::camera_at;
 use crate::app::environment as env;
 use crate::app::sky_list::{Arrange, Item, Press, SkyAction};
 use crate::app::sky_outside::{from_the_eye, onto};
 use crate::app::sky_scene::{Goes, New};
-use crate::app::sky_screen::{ACROSS, FAR, From, Hand, Pull};
+use crate::app::sky_screen::{From, Hand, Pull};
 use crate::app::sky_shelf::Looked;
 use crate::app::{App, pools};
 use crate::camera::Controller;
@@ -491,7 +491,7 @@ impl Picture {
     /// view it had.
     fn aim(&self, cx: &mut Cx<'_, '_>, aspect: f32) {
         let stand = cx.app.sky_screen.stand.clone();
-        let spot = stand.and_then(|name| tools::spots(cx.app).iter().find(|s| s.0 == name).map(|s| s.1));
+        let spot = stand.and_then(|name| cx.app.sky_spots().iter().find(|s| s.0 == name).map(|s| s.1));
         let app = &mut *cx.app;
         let at = spot.map_or_else(
             || {
@@ -858,15 +858,15 @@ fn begin(app: &mut App, on: Option<&Item>) -> bool {
 /// over 1.
 fn looked(app: &mut App, by: [f32; 2], nearer: f32) {
     let screen = &mut app.sky_screen;
-    screen.look = [(screen.look[0] + by[0]).rem_euclid(360.0), (screen.look[1] + by[1]).clamp(-85.0, 89.0)];
-    screen.across = (screen.across / nearer).clamp(ACROSS[0], ACROSS[1]);
+    let [round, up] = screen.look;
+    screen.look_to([round + by[0], up + by[1]], screen.across / nearer);
 }
 
 /// The same from outside.
 fn turned_round(app: &mut App, by: [f32; 2], nearer: f32) {
     let screen = &mut app.sky_screen;
-    screen.orbit = [(screen.orbit[0] + by[0]).rem_euclid(360.0), (screen.orbit[1] + by[1]).clamp(-20.0, 85.0)];
-    screen.far = (screen.far / nearer).clamp(FAR[0], FAR[1]);
+    let [round, up] = screen.orbit;
+    screen.orbit_to([round + by[0], up + by[1]], screen.far / nearer);
 }
 
 /// A drag on nothing: the sky stays under the pointer.

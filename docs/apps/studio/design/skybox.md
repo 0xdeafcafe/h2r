@@ -323,12 +323,12 @@ A level made here is baked under its own sky and needs none of this.
 `skybox.split`, `skybox.mesh`, `skybox.render`, `skybox.pick`,
 `skybox.check`, `skybox.list`, `skybox.select`, `skybox.arrange`,
 `skybox.turn`, `skybox.copy`, `skybox.paste`, `skybox.layer`, `skybox.put`,
-`skybox.size`, `skybox.face`, `skybox.take` and `skybox.mine` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
+`skybox.size`, `skybox.face`, `skybox.take`, `skybox.mine` and `skybox.view` ([the agent API](../agent-api/agent-api-extensions.md#skybox)),
 and `level_sky.do` for each edit.
 
-Opening this page is `shell.open {page: "sky"}`. Where the screen looks from,
-which hand it has and which of its panes are in front are a window's own and
-have no call: `skybox.render` gives the picture from anywhere.
+`skybox.view` brings this page in front and says where it looks from, its hand,
+its pane and its window, which `shell.capture` has from the next frame.
+`skybox.render` gives the picture alone, from anywhere.
 
 ## What the screen lacks
 

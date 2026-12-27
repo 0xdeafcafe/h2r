@@ -129,6 +129,7 @@ mod level_water;
 mod skybox;
 mod skybox_list;
 mod skybox_place;
+mod skybox_view;
 mod terrain;
 mod water;
 mod inspect;

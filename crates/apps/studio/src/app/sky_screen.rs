@@ -25,6 +25,9 @@ pub const ACROSS: [f32; 2] = [10.0, 110.0];
 /// The least and the most a piece is off the eye.
 const OFF: [f32; 2] = [1.0, 100_000.0];
 
+/// The panes of the screen by their ids: the left, the right and the foot.
+pub const PANES: [&str; 5] = ["layers", "picked", "sky", "day", "pieces"];
+
 /// Where the large picture is seen from.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum From {
@@ -125,6 +128,12 @@ pub struct State {
     pub spots: (Option<String>, Vec<(String, [f32; 3], f32)>),
     /// What the pointer is over, in the list or in a picture.
     pub over: Option<Item>,
+    /// The one of [`PANES`] to bring in front, once.
+    pub pane: Option<&'static str>,
+    /// The window of the game's skies is open, and whether it is asked to be,
+    /// once.
+    pub window: bool,
+    pub window_ask: Option<bool>,
     /// The same of a row of the list.
     row: Option<Item>,
     held: Option<Held>,
@@ -147,6 +156,9 @@ impl Default for State {
             stand: None,
             spots: (None, Vec::new()),
             over: None,
+            pane: None,
+            window: false,
+            window_ask: None,
             row: None,
             held: None,
             run: None,
@@ -154,6 +166,21 @@ impl Default for State {
             seen: None,
             outsides: Outsides::default(),
         }
+    }
+}
+
+impl State {
+    /// Looks from the level so many degrees round and up, seeing so many
+    /// across.
+    pub fn look_to(&mut self, [round, up]: [f32; 2], across: f32) {
+        self.look = [round.rem_euclid(360.0), up.clamp(-85.0, 89.0)];
+        self.across = across.clamp(ACROSS[0], ACROSS[1]);
+    }
+
+    /// Looks from outside, from so far off.
+    pub fn orbit_to(&mut self, [round, up]: [f32; 2], far: f32) {
+        self.orbit = [round.rem_euclid(360.0), up.clamp(-20.0, 85.0)];
+        self.far = far.clamp(FAR[0], FAR[1]);
     }
 }
 
@@ -310,6 +337,18 @@ fn placed(kind: &Kind) -> &'static [&'static str] {
 }
 
 impl App {
+    /// The places of the open level the sky can be looked at from: its
+    /// starts, read once a map.
+    pub fn sky_spots(&mut self) -> &[(String, [f32; 3], f32)] {
+        let map = self.session.map_name().map(str::to_owned);
+        if self.sky_screen.spots.0 != map {
+            let read = map.as_deref().and_then(|map| self.pose_level_spots(map).ok()).unwrap_or_default();
+            let spots = read.into_iter().map(|s| (s.name, s.position, s.facing)).collect();
+            self.sky_screen.spots = (map, spots);
+        }
+        &self.sky_screen.spots.1
+    }
+
     fn sky_drag_next(&mut self) -> u64 {
         self.sky_list.next_drag()
     }

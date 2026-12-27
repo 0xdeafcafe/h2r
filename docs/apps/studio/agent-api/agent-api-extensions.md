@@ -998,6 +998,7 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.open {map?, sky?}` | one of the game's skies as a document of pieces, and `notes` of what did not come across; nothing changes |
 | `skybox.take {to, map?, sky?, keep?, light?, fog?, name?}` | that sky, or its layers `keep` with or without its light and its fog, for the `level` in place of its own, `over` what is there, or among `mine` as `name` |
 | `skybox.mine {do?, name?}` | the maker's own skies, for any level: list, keep the level's, wear one, remove one; `files` are what each names |
+| `skybox.view {from?, look?, across?, orbit?, far?, stand?, hand?, pane?, window?}` | what the Skybox screen shows, for `shell.capture`: from the level or from outside and which way, the hand, the pane in front and the window of the game's skies. With nothing it is only read |
 | `skybox.pieces {hour?}` | the level's pieces in the order they are drawn: where each is seen, how far off, how wide, how strong, or why it is `missing` |
 | `skybox.add {cut? \| mesh?, azimuth?, up?, distance?, order?, id?}` | puts a piece in, one undo step; answers its `id` |
 | `skybox.split {id}` | makes a piece one for each of its separate bits, one undo step; answers their `ids` |

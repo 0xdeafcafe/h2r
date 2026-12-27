@@ -37,17 +37,6 @@ const HANDS: [(Hand, Icon, &str, &str, &str); 4] = [
     (Hand::Size, Icon::Scale, "Size", "A drag out from what is picked makes it larger, and in smaller", "Size"),
 ];
 
-/// What the level has to stand on: nothing where it is not read.
-pub(super) fn spots(app: &mut App) -> &[(String, [f32; 3], f32)] {
-    let map = app.session.map_name().map(str::to_owned);
-    if app.sky_screen.spots.0 != map {
-        let read = map.as_deref().and_then(|map| app.pose_level_spots(map).ok()).unwrap_or_default();
-        let spots = read.into_iter().map(|s| (s.name, s.position, s.facing)).collect();
-        app.sky_screen.spots = (map, spots);
-    }
-    &app.sky_screen.spots.1
-}
-
 pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     let (ui, w) = (cx.ui, cx.room[0]);
     bar::ends(ui, w, RIGHT, |end| match end {
@@ -82,7 +71,7 @@ fn left(cx: &mut Cx<'_, '_>) {
     }
     bar::gap(ui);
     bar::word(ui, "Standing at");
-    let names: Vec<String> = spots(cx.app).iter().map(|s| s.0.clone()).collect();
+    let names: Vec<String> = cx.app.sky_spots().iter().map(|s| s.0.clone()).collect();
     let words: Vec<&str> = std::iter::once("The middle").chain(names.iter().map(String::as_str)).collect();
     let on = cx.app.sky_screen.stand.as_ref().and_then(|at| names.iter().position(|n| n == at)).map_or(0, |n| n + 1);
     let tip = Tip::new("Standing at", "The start or the place in the level the sky is seen from. A sky is the same from all of it, and what stands before it is not");

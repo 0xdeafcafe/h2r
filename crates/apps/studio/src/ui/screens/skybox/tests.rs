@@ -154,3 +154,23 @@ fn a_key_brings_the_pieces_up_in_the_foot() {
         assert!(h.scene.find("win:pane-skybox-pieces").is_ok());
     });
 }
+
+#[test]
+fn the_panes_a_call_can_name_are_the_ones_there_are_and_each_comes_in_front() {
+    let ids: Vec<&str> = Skybox::default().panes(&App::new()).iter().map(|p| p.id).collect();
+    assert_eq!(ids, crate::app::sky_screen::PANES);
+    page("sky-view", Some("harvest moon"), |h, app| {
+        for pane in crate::app::sky_screen::PANES {
+            app.sky_screen.pane = Some(pane);
+            frames(h, app, 3);
+            assert!(h.scene.find(&format!("win:pane-skybox-{pane}")).is_ok(), "{pane}");
+            assert_eq!(app.sky_screen.pane, None, "it is asked for once");
+        }
+        app.sky_screen.window_ask = Some(true);
+        frames(h, app, 4);
+        assert!(app.sky_screen.window && h.scene.find("win:###skybox-open-window").is_ok(), "it is open");
+        app.sky_screen.window_ask = Some(false);
+        frames(h, app, 3);
+        assert!(!app.sky_screen.window && h.scene.find("win:###skybox-open-window").is_err(), "it is closed");
+    });
+}
