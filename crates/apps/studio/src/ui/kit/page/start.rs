@@ -5,12 +5,13 @@ use dear_imgui_rs::Ui;
 use super::{COLUMN, State, heading, states};
 use crate::theme::Fonts;
 use crate::ui::kit::art::Art;
-use crate::ui::kit::button::Button;
+use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::splash::Splash;
 use crate::ui::kit::start::{self, Found, Link, Running, Topic, Want, Was};
+use crate::ui::kit::things::{self, Banner, Columns, Dot, Grid, Level as LevelCard, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::touch::end_at;
 
@@ -31,7 +32,14 @@ pub(super) fn draw(ui: &Ui, fonts: &Fonts) {
                 .show(ui, one);
         });
         row("Picture to pick", &mut |state| {
-            let shot = Shot { id: "pick", tip: Tip::new("Ascension", "Opens the film"), note: "Slayer, 14:32", picture: Art::Splash.picture(), icon: Icon::Film, off: state.off() };
+            let shot = Shot {
+                id: "pick",
+                tip: Tip::new("Ascension", "Opens the film"),
+                note: "Slayer, 14:32",
+                picture: Art::Splash.picture(),
+                icon: Icon::Film,
+                off: state.off(),
+            };
             shot.pick(ui, 140.0, state == State::Selected, "10:12");
         });
         row("No picture", &mut |state| {
@@ -168,6 +176,91 @@ fn second(ui: &Ui, fonts: &Fonts) {
     );
     ui.dummy([1.0, 8.0]);
     start::outcome(ui, Level::Error.icon(), "holiday.iso is not a Halo disc", "It opened, but there are no maps in it.", 540.0);
+    games(ui);
     heading(ui, "The splash");
     Splash { picture: Art::Splash.picture(), light: Some(fonts.hero), step: "Reading halo2.iso: 38,412 tags", done: Some(0.63), version: "0.9   3a1f2c0" }.show(ui);
+}
+
+/// A list of games, wide and narrow, and the levels of one.
+fn games(ui: &Ui) {
+    heading(ui, "A list of games");
+    let states = ["Ready", "Converting, 37%", "Not converted", "From an older ick. All 6 open", "9 ready, The Storm failed", "Not a game ick reads"];
+    let acts = [
+        Some(("Open", "Opens the level of it you had open last")),
+        None,
+        Some(("Convert", "Makes its levels ones ick opens")),
+        Some(("Update", "Makes its levels again")),
+        Some(("Fix", "Shows what went wrong")),
+        None,
+    ];
+    let ids: [[String; 6]; 2] = [0, 6].map(|from| std::array::from_fn(|n| format!("kit-game-{}", from + n)));
+    for (ids, width) in ids.iter().zip([WIDE, 360.0]) {
+        let rows: Vec<Thing<'_>> = Dot::ALL
+            .into_iter()
+            .enumerate()
+            .map(|(n, dot)| Thing {
+                id: &ids[n],
+                icon: Icon::Disc,
+                tip: Tip::new("Halo 3", "Shows its levels"),
+                place: "Downloads/halo3.iso",
+                has: "9 campaign, 11 multiplayer",
+                dot,
+                state: states[n],
+                size: "7.3 GB",
+                act: acts[n],
+                off: None,
+            })
+            .collect();
+        let columns = Columns::of(ui, &rows, width);
+        things::heads(ui, &columns, width);
+        things::group(ui, "Halo 3", "Converted once, then opens like the rest", width);
+        for (n, row) in rows.iter().enumerate() {
+            row.show(ui, &columns, width, n == 1, true);
+        }
+        ui.dummy([1.0, 8.0]);
+    }
+    Banner {
+        level: Level::Info,
+        words: "Converting",
+        amount: "37%",
+        bar: Some(Some(0.37)),
+        about: "The Storm now, then Halo 3 downloaded maps.",
+        note: "It can't stop part way, but you can keep working.",
+        acts: &[],
+    }
+    .show(ui, LIST);
+    ui.dummy([1.0, 8.0]);
+    let acts = [
+        Button::new("kit-banner-0", "Try again", "Converts all of it again").tone(Tone::Primary),
+        Button::new("kit-banner-1", "Leave it out", "It stays in the list, and is not counted"),
+    ];
+    Banner {
+        level: Level::Error,
+        words: "Infinity could not be converted",
+        amount: "",
+        bar: None,
+        about: "Part of it is in a second file, bitmaps.map, which should be in the same folder.",
+        note: "",
+        acts: &acts,
+    }
+    .show(ui, LIST);
+    ui.dummy([1.0, 8.0]);
+    let names = ["Sierra 117", "Tsavo Highway", "The Storm", "Crow's Nest", "The Ark", "Floodgate"];
+    let grid = Grid::of(ui, names.into_iter(), WIDE);
+    let [x, y] = ui.cursor_screen_pos();
+    for (n, (name, dot)) in names.into_iter().zip(Dot::ALL).enumerate() {
+        let (at, _) = grid.place(n);
+        ui.set_cursor_screen_pos([x + at[0], y + at[1]]);
+        let (id, picture) = (format!("kit-game-level-{n}"), Art::Splash.picture().filter(|_| n < 3));
+        LevelCard {
+            id: &id,
+            tip: Tip::new(name, "Opens the level"),
+            picture,
+            icon: Icon::Level,
+            dot,
+            state: ["Opens", "Now", "Not converted", "Older", "Failed", "Left alone"][n],
+        }
+        .show(ui, &grid, n == 1);
+    }
+    end_at(ui, [x, y + grid.height(names.len())]);
 }

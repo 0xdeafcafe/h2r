@@ -266,14 +266,14 @@ fn home_shows_only_current_repairs_and_opens_the_failed_import() {
         snap(&mut h, &mut app, &mut found, "home-failed-import");
         assert_eq!(repairs(&h), 1);
         h.scene.find("##start-disc").expect("there is still no disc");
-        let target = "Open Imports###home-attention-0";
+        let target = "Show it###home-attention-0";
         assert!(h.controls.iter().any(|c| c.label == target));
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         h.frames(&mut app, 3).unwrap();
         assert!(app.imports_visible());
         assert_eq!(h1_store::key::Game::all()[app.imports.tab].dir(), "halo3");
         assert_eq!(app.imports.picked.as_deref(), Some("010_jungle"));
-        assert!(app.imports.only_problems);
+        assert_eq!(app.imports.show, crate::app::games::Show::Needs);
         assert!(app.imports.query.is_empty());
     }
     found.done();
@@ -367,12 +367,11 @@ fn home_names_unconverted_sources_and_opens_just_those_in_games() {
         h.step(&mut app, &Step::Click(target.into(), Button::Left)).unwrap();
         snap(&mut h, &mut app, &mut found, "games-from-home");
         assert_eq!(strip(&app).1, "games");
-        assert_eq!(h.studio.workspace.games.probe().3, Some(format!("source-{}", ids[1])));
-        for (i, id) in ids.iter().enumerate() {
-            assert_eq!(h.scene.find(&format!("###games-row-source-{id}")).is_ok(), matches!(i, 1 | 2));
+        let rows = app.games_rows();
+        assert_eq!(app.games_picked(&rows).map(|r| &r.id), Some(&ids[1]), "the first that can be converted");
+        for id in &ids {
+            h.scene.find(&format!("##games-row-{id}")).unwrap();
         }
-        h.step(&mut app, &Step::Click("###games-show-all-sources".into(), Button::Left)).unwrap();
-        h.scene.find(&format!("###games-row-source-{}", ids[0])).unwrap();
         assert!(app.session.is_open() && app.content_progress().is_none());
     }
     found.done();
@@ -381,11 +380,6 @@ fn home_names_unconverted_sources_and_opens_just_those_in_games() {
 /// Whether the Library is a pane of page `screen`, and where it ends.
 fn library_of(h: &Headless, screen: &str) -> Option<f32> {
     h.scene.find(&format!("win:###pane-{screen}-library")).ok().map(|r| r.0[2])
-}
-
-/// Where the page window `title` starts.
-fn page_left(h: &Headless, title: &str) -> f32 {
-    h.scene.windows.iter().find(|w| w.name == title).unwrap_or_else(|| panic!("{title} is not drawn")).rect[0]
 }
 
 /// The Library is one pane, whatever page is in front: beside the World, a
@@ -442,18 +436,20 @@ fn the_library_is_one_pane_beside_every_page() {
         app.dispatch(Action::ShowHome);
         snap(&mut h, &mut app, &mut found, "app-home");
         assert_eq!(library_of(&h, "home"), None);
-        for (key, title) in [("games", "Games###page-body-games"), ("devices", "Devices###page-body-devices")] {
+        for key in ["games", "devices"] {
             app.open_page(key).unwrap();
             snap(&mut h, &mut app, &mut found, &format!("app-{key}"));
-            assert!(library_of(&h, "page").is_none() && page_left(&h, title) < 1.0, "{key} has the whole width");
+            let left = |h: &Headless| h.scene.find(&format!("win:screen-{key}")).unwrap().0[0];
+            assert_eq!(library_of(&h, key), None, "{key} is without it");
+            let whole = left(&h);
             app.show_library(None);
             snap(&mut h, &mut app, &mut found, &format!("beside-{key}"));
-            let end = library_of(&h, "page").unwrap_or_else(|| panic!("shown beside {key}"));
-            assert!(page_left(&h, title) >= end - 0.5, "{key} starts where the Library ends");
+            let end = library_of(&h, key).unwrap_or_else(|| panic!("shown beside {key}"));
+            assert!(left(&h) >= end - 0.5 && left(&h) > whole, "{key} starts where the Library ends");
             assert!(app.library_open() && app.frame.panes.rect("library").is_some());
             app.close_library();
             snap(&mut h, &mut app, &mut found, &format!("closed-{key}"));
-            assert!(library_of(&h, "page").is_none() && page_left(&h, title) < 1.0);
+            assert_eq!((library_of(&h, key), left(&h)), (None, whole));
         }
 
         // A tag tool starts with it, and closed there it stays closed there.

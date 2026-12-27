@@ -1270,15 +1270,6 @@ pub fn toggle_button(ui: &Ui, glyph: Option<&str>, text: &str, id: &str, on: boo
     clicked
 }
 
-#[cfg(any(feature = "native", not(test)))]
-pub fn link_badge(ui: &Ui, tone: LinkTone, text: &str) {
-    let ink = match tone {
-        LinkTone::Idle | LinkTone::View => DIM,
-        _ => TEXT,
-    };
-    badge(ui, ink, text);
-}
-
 /// A badge at the cursor: h 18, caption text inside a hairline outline
 /// with no fill, so a passive fact (a type, a source) reads quieter than
 /// the controls beside it and the same as the write chip's outline. It
@@ -3389,14 +3380,6 @@ fn focus_ring_at_radius(ui: &Ui, colour: [f32; 4], radius: f32) {
         .rounding(radius)
         .thickness(FOCUS_RING_W)
         .build();
-}
-
-/// The focus stroke on the last item, for a page whose own keys move the
-/// focus (`ui::games_page`): Dear ImGui's keyboard navigation is off, so a
-/// row or card the page's keys moved the cursor to shows it through here,
-/// until the mouse clicks.
-pub(crate) fn key_ring(ui: &Ui) {
-    focus_ring(ui);
 }
 
 /// A primary button needs the same contrast for page keys and native navigation.

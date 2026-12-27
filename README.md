@@ -136,7 +136,7 @@ See [device recipes](docs/apps/cli/building.md) for every target.
 
 ## Halo 1 and Halo 3 in Halo 2
 
-Got the other discs? Stick the images next to `disc/halo2.iso`. The next time you run `h2 play` it'll pick them up. [Imports in Studio](docs/apps/studio/imports.md) tells you what converted, what got left out and lets you retry a single map.
+Got the other discs? Stick the images next to `disc/halo2.iso`. The next time you run `h2 play` it'll pick them up. [Games in Studio](docs/apps/studio/design/games.md) tells you what converted and what got left out, and tries again what failed.
 
 | Image | What it adds |
 |---|---|

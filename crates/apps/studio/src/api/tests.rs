@@ -2644,6 +2644,9 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/imports_tests.rs checks the refusals).
                         | m::IMPORTS_CONVERT
                         | m::IMPORTS_OPEN
+                        // Nor a game in the list (app/games_tests.rs).
+                        | m::GAMES_CONVERT
+                        | m::GAMES_TAKE_OFF
                         // Nor a converted thing to take
                         // (api/tests/other_games_tests.rs takes them).
                         | m::OTHER_GAMES_TAKE

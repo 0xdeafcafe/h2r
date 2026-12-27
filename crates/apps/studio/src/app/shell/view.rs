@@ -26,7 +26,7 @@ pub use super::page::{Dest, LinkPage, Page};
 const KEPT: usize = 32;
 
 impl LinkPage {
-    /// The body it draws: the Engine pages, Devices, Imports, Pose and
+    /// The body it draws: the Engine pages, Devices, Games, Pose and
     /// Extract draw their own page ([`Body::Page`]); the others draw their link on the
     /// full-width Bench. None draws in the dock, whose Bench can be hidden.
     pub fn body(self) -> Body {
@@ -39,7 +39,6 @@ impl LinkPage {
             | LinkPage::Profiler
             | LinkPage::Vr
             | LinkPage::Devices
-            | LinkPage::Imports
             | LinkPage::Games
             | LinkPage::Pose
             | LinkPage::Films
@@ -91,7 +90,6 @@ impl Body {
             Body::Page(LinkPage::Profiler) => "page:profiler",
             Body::Page(LinkPage::Vr) => "page:vr",
             Body::Page(LinkPage::Devices) => "page:devices",
-            Body::Page(LinkPage::Imports) => "page:imports",
             Body::Page(LinkPage::Games) => "page:games",
             Body::Page(LinkPage::Make) => "page:make",
             Body::Page(LinkPage::History) => "page:history",

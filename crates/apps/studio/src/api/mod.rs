@@ -156,6 +156,7 @@ mod scenery;
 mod game;
 mod game_wait;
 mod ground;
+mod games;
 mod guide;
 mod jobs;
 mod siege;
@@ -1311,7 +1312,7 @@ pub const METHODS: &[MethodDef] = &[
     ),
     def(
         m::SHELL_DIALOGS,
-        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Imports, New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
+        "Every dialog and picker ick opens over its window, with whether it is open now: New map, New asset, Generate lightmaps, Games (`imports`), New tag, and the window's own Scenarios picker and Open package. `window` marks the ones only the ick window draws",
         "{}",
         r#"{"dialogs":"[{id,label,about,open,window}]"}"#,
         "{}",

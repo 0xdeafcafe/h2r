@@ -71,7 +71,7 @@ fn weapon_on(h: &mut Headless, app: &mut App, lens: &str) {
 }
 
 /// Still pages draw the same pixels frame after frame: a tag open on each
-/// of its tabs, Imports, Devices, the command pane (a dialog) and the bar's
+/// of its tabs, Games, Devices, the command pane (a dialog) and the bar's
 /// content menu (a popup). A difference is a flicker source: a layout
 /// measured a frame late, a list re-keyed, a picture dropped and uploaded
 /// again, a state toggling.
@@ -88,7 +88,7 @@ fn still_pages_draw_the_same_frame_again() {
         weapon_on(&mut h, &mut app, lens);
         still(&mut h, &mut app, &format!("tag on {lens}"), &mut found);
     }
-    for page in [LinkPage::Imports, LinkPage::Devices] {
+    for page in [LinkPage::Games, LinkPage::Devices] {
         app.dispatch(Action::OpenPage(page.key().into()));
         still(&mut h, &mut app, page.key(), &mut found);
     }

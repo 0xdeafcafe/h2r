@@ -65,7 +65,7 @@ impl Tabs {
 /// Why the browser does not open link page `page`, if it does not.
 fn page_off(page: LinkPage) -> Option<String> {
     match page {
-        LinkPage::Home | LinkPage::Guide | LinkPage::Shortcuts => None,
+        LinkPage::Home | LinkPage::Guide | LinkPage::Games | LinkPage::Shortcuts => None,
         other => Some(format!("{} is not in the browser: open it in h2studio", other.title())),
     }
 }

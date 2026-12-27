@@ -2,7 +2,7 @@
 //! that opens and closes them (docs/apps/studio/agent-api/agent-api.md,
 //! "Dialogs"). The window's buttons and `shell.dialog` run the same
 //! switches, so an agent sees what a click sees. A dialog whose state the
-//! app holds (New map, Imports, New tag) is switched here at once; a popup
+//! app holds (New map, Games, New tag) is switched here at once; a popup
 //! only the window draws (the Scenarios picker, Open package, About) is
 //! queued for its next frame, and the window reports what it shows. A tool
 //! (New picture, Make, History, Clouds,
@@ -30,7 +30,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New scenario", about: "Name a scenario, pick a starter and build it", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
-    DialogInfo { id: "imports", label: "Imports", about: "The Imports page: Halo 1, Halo 3 and Campaign Evolved conversions, failures and gaps", window: false },
+    DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
     DialogInfo { id: "new-tag", label: "New tag", about: "Make a tag in a package", window: false },
     // The tools: each opens its page of the strip (docs/apps/studio/frame.md, "Tool pages").
     DialogInfo { id: "make", label: "Make", about: "The Make page: each kind's Classic and AI makers", window: false },

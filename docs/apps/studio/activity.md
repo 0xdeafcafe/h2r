@@ -45,7 +45,7 @@ sweeping the track (`drawer::bar`).
 1. The work: the lead task (the opening first, then the list's order),
    `name · step`, its share or count and `and n more`, over a bar. A press
    opens Output at the lead task (`Jobs::focus`), or the
-   [Imports page](imports.md) when the lead is a conversion: a content
+   [Games page](design/games.md) when the lead is a conversion: a content
    install or a Campaign Evolved import (`App::imports_task`), or the
    [Extract page](extract.md) when the lead is an Extract run. The tooltip
    lists every task.

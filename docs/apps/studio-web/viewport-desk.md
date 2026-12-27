@@ -91,7 +91,8 @@ The browser build has an `app` and a `ui` of the same names, so the viewport, th
 | `app` | `app.rs` | `app/browser.rs`: the native files of the level's edits, the tags (`tag_doc`, `tag_api`, `tag_run`), the log, the panes and the chain, and an `App` of one `Session` and one `TagDoc`. It is the `Stage`. `app/browser/` has what differs: the open map (`documents.rs`), the tabs and pages (`pages.rs`), the script's files (`game_type.rs`) |
 | `app::Action` | every command | the level's, the tags', the script's and the tabs' |
 | `ui` | `ui.rs` | `ui/browser.rs`: the native `kit`, `shell`, `screens`, `tags`, `library`, `interact` and what they use, and a `Studio` of the viewport, the picture, the Library, the tag form and the shell |
-| Home | `ui/workspace.rs` | `ui/screens/home/browser.rs`: what to open, and the disc's maps |
+| Home | `ui/screens/home/mod.rs` | `ui/screens/home/browser.rs`: what to open, and the disc's maps |
+| Games | `ui/screens/games/mod.rs` | `ui/screens/games/browser.rs`: the disc that is open, its maps, and what is only in the app |
 | the foot panes | `ui/shell/window_panes.rs`: Problems, Output, Console | `ui/shell/browser_panes.rs`: Log, Not in the browser |
 | the status bar | `ui/shell/foot.rs` | `ui/shell/browser_chrome.rs`: the screen's line and cells, what is being read, the error nobody has seen |
 | the window | `ui/frame.rs`, `ui/shell/chrome.rs` | `crates/apps/studio/src/web/shell.rs`: the menu bar and the page's events, over `crates/apps/studio/src/web/editor.rs`, which holds the `App` and the `Studio` |
@@ -108,6 +109,7 @@ A screen builds in the browser when it names only what these two files have. The
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `home/browser` |
+| Games | `games/browser` ([games.md](../studio/design/games.md#narrow-and-in-the-browser)) |
 | Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures, models and sounds (`ui::tags::preview`, `app::model_view`, `app::audition`). A part that needs the running game or a package says "Not in the browser" where it would show |
 | Material | the native one: a material of the disc as its form, its nodes, its curves and its code, and one of our own (`app::shader_edit`) as nodes or a form, with its problems. The page's own device draws its preview, its pictures and the object it stands on (`app::graph_picture`, `app::object_picture`). Code has no Override |
 | Model | the native one: the picture with its parts picked in it, Looks, Damage, and the clips it plays, all from the disc's own files (`app::model_view`). Shape, Bumps, Wrap and Bring clips say "Not in the browser" (`ui/screens/model/browser.rs`) |

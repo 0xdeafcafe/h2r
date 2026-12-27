@@ -3,7 +3,7 @@
 //! disc, extraction on a worker thread (the first start's every map, and
 //! the stale parts of a later start in the background), the sizes the
 //! status line and `workspace.status` account, and prune. The start page
-//! (`ui/workspace.rs`) and the agent API's `workspace.*`
+//! (`ui/screens/home/`) and the agent API's `workspace.*`
 //! (`api/workspace.rs`) are this state's two views.
 //!
 //! The tree is the extractor's cache (docs/formats/tags/tag-repo.md): game

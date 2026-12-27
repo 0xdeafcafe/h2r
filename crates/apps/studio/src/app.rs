@@ -278,6 +278,7 @@ pub mod rebuild;
 pub mod jobs;
 pub mod extract;
 pub mod imports;
+pub mod games;
 pub mod home_attention;
 pub mod campaign_evolved_import;
 pub mod imports_titles;
@@ -1364,7 +1365,7 @@ pub struct App {
     pub mesh_ask: Option<structure::MeshAsk>,
     /// What a field asked of the names' window, until it takes it.
     pub(crate) string_ids_asked: Option<string_ids::Ask>,
-    /// The Imports view: Halo 1 and Halo 3 conversions (`imports`).
+    /// What was converted of Halo 1 and Halo 3 (`imports`).
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
     pub extract: extract::Extract,
@@ -1493,6 +1494,8 @@ pub struct App {
     recent_levels: tags_side::RecentLevels,
     /// Every document that was in front (`app::work`).
     work: work::Work,
+    /// The list of the Games page (`games`).
+    pub games: games::Games,
     /// A level is being opened by [`Action::OpenContent`], whose own `SelectMap`
     /// is not a second one to remember.
     recent_nested: bool,
@@ -1758,6 +1761,7 @@ impl App {
             doc_trail: Default::default(),
             recent_levels: Default::default(),
             work: Default::default(),
+            games: Default::default(),
             recent_nested: false,
             last_tag_export: None,
             last_tag_import: None,
@@ -1794,6 +1798,7 @@ impl App {
         self.favourites = favourites::Favourites::at(root.clone());
         self.palettes = palettes::Palettes::at(&root);
         self.work = work::Work::at(&root);
+        self.games = games::Games::at(&root);
         self.world_show = world_show::WorldShow::at(root.clone());
         self.world_show.apply(&mut self.layers);
         self.map_text = map_text::MapText::default();
@@ -3145,7 +3150,7 @@ impl App {
         let _scope = mem_watch::scope("studio.map");
         if self.campaign_evolved_scan_request.is_some() || campaign_evolved_scan::detects(path) {
             let definitions = self.campaign_evolved_scan_request.take().flatten().or_else(|| self.campaign_evolved_definitions());
-            self.set_content_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path }.to_owned());
+            self.games_folder(if path.is_file() { path.parent().unwrap_or(path) } else { path });
             self.campaign_evolved_scan = Some(campaign_evolved_scan::Scan::start(path.to_owned(), definitions));
             self.imports_show(true, Some(::campaign_evolved_import::game()));
             self.imports.picked = None;
@@ -3164,17 +3169,13 @@ impl App {
         if path.is_dir() {
             let facts = level_sources::Facts::gather(path);
             let no_maps = facts.dirs.iter().all(|dir| dir.maps.is_empty());
-            let has_evolved = level_catalog::registry().find(&facts).iter().any(|source| {
-                source.game == campaign_evolved_view::GAME && !source.levels.is_empty()
-            });
-            if no_maps && has_evolved {
-                self.set_content_folder(path.to_owned());
+            let evolved = level_catalog::registry().find(&facts).into_iter().filter(|source| source.game == campaign_evolved_view::GAME);
+            let levels: usize = evolved.map(|source| source.levels.len()).sum();
+            if no_maps && levels > 0 {
+                self.games_folder(path);
                 if !self.content_wait(std::time::Duration::from_secs(60)) {
                     return Err(format!("{}: Campaign Evolved source scan did not finish", path.display()));
                 }
-                let levels = self.content().map_or(0, |found| {
-                    found.levels.iter().filter(|source| source.game == campaign_evolved_view::GAME).map(|source| source.levels.len()).sum::<usize>()
-                });
                 self.info(format!("opened Campaign Evolved source {} ({levels} levels)", path.display()));
                 return Ok(());
             }

@@ -49,15 +49,15 @@ impl Shots {
         self.step(h, &mut level, Step::Click("##document-tabs>###page-home".into(), Button::Left));
         self.save(h, &mut level, "home-level", &["win:screen-home", "###document-Map"]);
 
-        let mut games = games_tab_shots::app(t, "games");
+        let mut games = App::new();
+        games.set_data_root(t.0.join("games"));
+        crate::app::home_attention::failed_import_fixture(&mut games);
         if let Err(e) = games.open_page("games") {
             self.problems.push(e);
         }
-        self.save(h, &mut games, "games", &["win:page-body-games", "###games-row-source-"]);
-        let mut imports = imports_shots::mixed(t);
-        self.save(h, &mut imports, "imports", &["win:page-body-imports"]);
-        imports.frame.drawer = Some(Drawer::Console);
-        self.save(h, &mut imports, "drawer", &["log-copy-all"]);
+        self.save(h, &mut games, "games", &["win:screen-games", "##games-row-"]);
+        games.frame.drawer = Some(Drawer::Console);
+        self.save(h, &mut games, "drawer", &["log-copy-all"]);
         if let Err(e) = h.frames(&mut level, 3) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
