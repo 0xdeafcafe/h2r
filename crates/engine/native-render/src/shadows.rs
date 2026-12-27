@@ -102,11 +102,11 @@ pub fn items(mem: &dyn GuestRead, list: u32, layer: u32) -> Option<Vec<Item>> {
 }
 
 /// 0x00044408 and 0x00044478 select the attachment and its clear.
-pub use sim_core::light_pass_selection::colour_mask;
+pub use frame_scene::light_pass_selection::colour_mask;
 
 /// Geometry chooser 0x00030cd0, after the template has a layer-10 pass.
 pub fn generation(flags: u32, object: bool, record_bit_10: bool) -> Option<usize> {
-    use sim_core::light_pass_selection::{self, ShadowGenerationInput};
+    use frame_scene::light_pass_selection::{self, ShadowGenerationInput};
 
     light_pass_selection::shadow_generation(record_bit_10, |input| {
         Ok::<_, std::convert::Infallible>(match input {
@@ -126,7 +126,7 @@ pub fn application(
     int4: bool,
     record_bit_10: bool,
 ) -> Option<usize> {
-    use sim_core::light_pass_selection::{self, ShadowApplicationInput};
+    use frame_scene::light_pass_selection::{self, ShadowApplicationInput};
 
     light_pass_selection::shadow_application(flags, |input| {
         Ok::<_, std::convert::Infallible>(match input {

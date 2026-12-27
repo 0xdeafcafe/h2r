@@ -6,6 +6,7 @@ license.workspace = true
 description = "Shared math, exact SSE-order lanes and float rules for the native simulation subsystems"
 
 [dependencies]
+wave = { path = "../wave" }
 # The Pentium III reciprocal and reciprocal square root estimates.
 simd.workspace = true
 # The x87 model for `det::x87_neg_quotient_under` off the fast path.

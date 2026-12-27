@@ -1,7 +1,7 @@
 use engine::light_passes::global::{DEFINITION as LIGHT_DEFINITION, PASS_FLAGS};
 use guest_callback::site::{add_flags, byte, logic_flags, read, ret};
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
-use sim_core::light_pass_selection::{
+use engine::light_passes::light_pass_selection::{
     self, DiffuseImplementation, DiffuseInput, ShadowApplication, ShadowApplicationInput,
     ShadowGeneration, ShadowGenerationInput,
 };

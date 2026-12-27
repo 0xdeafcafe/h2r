@@ -13,7 +13,7 @@
 //! - Structure and model geometry build with `0x0004cbf0`; its render
 //!   record (`0x004ba138 + 0x20 · index`) has `+4` an object's render
 //!   model tag datum, `-1` for BSP clusters and instanced geometry (not the
-//!   object handle: [`crate::layout::objects::record_owner`] finds that).
+//!   object handle: `crate::layout::objects::record_owner` finds that).
 //! - Which BSP geometry a structure item draws (the build `0x0004cbf0`,
 //!   `0x0004cec1`..`0x0004cf21`): the record's `+0` bit 12 clear, a cluster
 //!   (`+0xc` bits 9..17, the structure BSP's clusters at `+0xa0`, `0xb0`
@@ -86,12 +86,14 @@ impl GeometryItem {
         }
     }
 
+    #[cfg(any(feature = "frame-step", test))]
     pub(crate) fn structure(mem: &dyn GuestRead, item: u32) -> Option<Self> {
         let geometry = Self::read(mem, item)?;
         (mem.read_u32(geometry.record_address() + super::object_nodes::RECORD_MODEL)? == u32::MAX)
             .then_some(geometry)
     }
 
+    #[cfg(any(feature = "frame-step", test))]
     pub(crate) fn structure_part(self, mem: &dyn GuestRead) -> Option<(Owner, u32)> {
         let base = self.record_address();
         let packed = mem.read_u32(base + super::object_nodes::RECORD_KEY)?;

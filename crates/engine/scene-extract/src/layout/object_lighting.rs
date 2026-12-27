@@ -6,7 +6,7 @@
 //!
 //! - The object geometry draw `0x0004d0b0` calls `0x0004d9c0`, which hands
 //!   the render record's lighting pointer (`+0x10`, a cache record's
-//!   `+0x44`; [`crate::layout::objects::record_owner`]) to `0x0001bd50`. That stores
+//!   `+0x44`; `crate::layout::objects::record_owner`) to `0x0001bd50`. That stores
 //!   it as the current lighting `[0x00485a58]` and marks the engine inputs
 //!   that read it dirty; the shader draw `0x0001bbf0` then evaluates the
 //!   implementation's dirty inputs (`0x0001ae70`): scalars through the
@@ -36,7 +36,7 @@
 //! | vector 35 | the same times 0.5, clamped |
 //! | vector 24 | `L+0x10` (or `D`) times 1 plus `shad +0x48` (`[0x00485a70]`), clamped |
 //! | vector 3, 4, 21, 22 and 42..45 | colour slot 0, 1, 2, 3 and 0..3: the packed `0x00RRGGBB` word at `L+0x64 + 4·slot` over 255 when the slot is below the count byte `L+0x74`, else the default colour `[0x00468710]` (`0x00131bb0` unpacks) |
-//! | vector 40 (all three), scalar 37 | the root object's `+0x2b0` clamped to 0..1, the object whose handle is `L+0` walked up its parents (`0x00033670`, [`root_value`]); 0 when a handle does not resolve |
+//! | vector 40 (all three), scalar 37 | the root object's `+0x2b0` clamped to 0..1, the object whose handle is `L+0` walked up its parents (`0x00033670`, `root_value`); 0 when a handle does not resolve |
 //! | scalar 23 | `0.299·(L+0x10 + L+0x30) + 0.587·(…+4) + 0.114·(…+8)`, summed blue, green, red in that order, clamped to 0..1; 1 without a lighting |
 //!
 //! What the inputs mean (which is ambient, which a light's colour or
@@ -61,6 +61,7 @@ pub const SCALAR_INPUTS: u32 = 0x0003_36f0;
 pub const VECTOR_INPUTS: u32 = 0x0003_3980;
 /// Bytes of the lighting the inputs read, from `+0`.
 pub const LIGHTING_BYTES: u32 = frame_scene::LIGHTING_BYTES;
+#[cfg(any(feature = "simulation-readers", test))]
 const WORDS: usize = frame_scene::LIGHTING_WORDS;
 
 /// Vector inputs that read the lighting (bit `n`: input `n`).
@@ -99,6 +100,7 @@ pub const OBJECT_PARENT: u32 = 0x14;
 pub const OBJECT_ROOT_VALUE: u32 = 0x2b0;
 /// Parents walked before the port gives up (the game has no bound; a
 /// longer chain is a cycle or garbage).
+#[cfg(feature = "simulation-readers")]
 const MAX_PARENTS: usize = 64;
 
 /// The lighting copy and the inputs' defaults are the scene's types
@@ -107,20 +109,28 @@ const MAX_PARENTS: usize = 64;
 pub use frame_scene::{Defaults, Lighting};
 
 /// Reads an object's [`Lighting`].
+#[cfg(feature = "simulation-readers")]
 pub trait LightingRead: Sized {
     /// Copies the lighting at `at` (a cache record's `+0x44`) and its
     /// object's [`root_value`].
     fn read(mem: &dyn GuestRead, at: u32) -> Option<Self>;
 }
 
+#[cfg(feature = "simulation-readers")]
 impl LightingRead for Lighting {
     fn read(mem: &dyn GuestRead, at: u32) -> Option<Self> {
-        let mut words = [0u32; WORDS];
-        for (i, w) in words.iter_mut().enumerate() {
-            *w = mem.read_u32(at.checked_add(4 * i as u32)?)?;
-        }
+        let words = lighting_words(mem, at)?;
         Some(Self { words, root: root_value(mem, words[0]), functions: Default::default() })
     }
+}
+
+#[cfg(any(feature = "simulation-readers", test))]
+fn lighting_words(mem: &dyn GuestRead, at: u32) -> Option<[u32; WORDS]> {
+    let mut words = [0u32; WORDS];
+    for (i, w) in words.iter_mut().enumerate() {
+        *w = mem.read_u32(at.checked_add(4 * i as u32)?)?;
+    }
+    Some(words)
 }
 
 /// Reads the inputs' [`Defaults`].
@@ -189,12 +199,14 @@ fn bits(v: [f32; 3]) -> [u32; 3] {
 /// `+0x2b0`, clamped to 0..1 (NaN stays). 0 when the handle does not
 /// resolve, a parent is -1, or a parent's element holds no object.
 /// `None` when memory does not read or the chain does not end.
+#[cfg(feature = "simulation-readers")]
 pub fn root_value(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
     root_word(mem, handle).map(|v| clamp01(f32::from_bits(v)).to_bits())
 }
 
 /// Root object input before the evaluator's two COMISS instructions.
 /// The live material binder applies them under the current guest MXCSR.
+#[cfg(feature = "simulation-readers")]
 pub fn root_word(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
     use guest_layout::Off;
     let zero = Some(0.0f32.to_bits());
@@ -331,7 +343,7 @@ mod tests {
         m.w(L + 0x64, 0x00ff_8000);
         m.w(L + 0x68, 0x0000_00ff);
         m.w(L + 0x74, 0x00ff_0002);
-        Lighting::read(m, L).unwrap()
+        Lighting { words: lighting_words(m, L).unwrap(), root: None, functions: Default::default() }
     }
 
     fn defaults() -> Defaults {
@@ -474,11 +486,14 @@ mod tests {
             assert_eq!(ported, LIGHTING_SCALARS & (1u64 << input) != 0, "scalar input {input}");
         }
     }
+    #[cfg(feature = "simulation-readers")]
     const ARRAY: u32 = 0x0071_0000;
+    #[cfg(feature = "simulation-readers")]
     const ELEMENTS: u32 = 0x0071_1000;
 
     /// An object array of 12-byte elements; `objects[i]` = (salt, object,
     /// attached, parent, value).
+    #[cfg(feature = "simulation-readers")]
     fn objects(m: &mut Mem, objects: &[(u16, u32, bool, u32, f32)]) {
         m.w(OBJECT_ARRAY, ARRAY);
         m.w(ARRAY + 0x24, 12);
@@ -498,11 +513,13 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "simulation-readers")]
     fn handle(salt: u16, index: u32) -> u32 {
         u32::from(salt) << 16 | index
     }
 
     #[test]
+    #[cfg(feature = "simulation-readers")]
     fn the_root_value_walks_attached_objects_to_their_root() {
         let mut m = Mem::default();
         objects(
@@ -539,6 +556,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "simulation-readers")]
     fn a_parent_cycle_is_not_given() {
         let mut m = Mem::default();
         objects(

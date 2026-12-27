@@ -55,13 +55,13 @@ crates = [
 about = "Rust that replaces a guest subsystem: the native simulation, FrameScene, the native renderer, ported engine functions, and the bridge that installs each one"
 uses = ["formats", "recompiler", "runtime", "platform", "hooking"]
 crates = [
-    "engine", "frame-scene", "game-registry", "hud-kit-core", "level-frame", "level-geo", "level-light", "native-render", "physics-bridge", "render-bridge", "scene-extract", "screen-bridge", "sim-ai", "sim-anim", "sim-bridge", "sim-collision", "sim-collision-bridge", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-havok", "sim-net", "sim-players", "sim-script", "sim-section", "sim-state", "sim-tags", "sim-world", "ui-prim",
+    "engine", "frame-scene", "game-registry", "hud-kit-core", "level-frame", "level-geo", "level-light", "native-render", "physics-bridge", "render-bridge", "scene-extract", "screen-bridge", "sim-ai", "sim-anim", "sim-bridge", "sim-collision", "sim-collision-bridge", "sim-core", "sim-effects", "sim-objects", "sim-sound", "sim-game", "sim-havok", "sim-net", "sim-players", "sim-script", "sim-section", "sim-state", "sim-tags", "sim-world", "ui-prim", "wave",
 ]
 # Guest-free: these take typed values and may use only `formats`,
 # `platform` and each other (in any domain). No guest memory, no hook, no
 # lifted code. `scene-extract` is not: it is the one render crate that
 # reads guest offsets, through `engine`, to fill a FrameScene.
-guest_free = ["frame-scene", "game-registry", "hud-kit-core", "level-frame", "level-geo", "level-light", "native-render", "sim-anim", "sim-collision", "sim-core", "sim-script", "sim-section"]
+guest_free = ["frame-scene", "game-registry", "hud-kit-core", "level-frame", "level-geo", "level-light", "native-render", "sim-anim", "sim-collision", "sim-core", "sim-script", "sim-section", "wave"]
 
 [live]
 about = "Live, co-op transport, bots, films, cloud saves, the dedicated host's data, the service itself (another session owns this domain)"

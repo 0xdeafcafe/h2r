@@ -313,3 +313,17 @@ or changing its purpose, then regenerate the table. The command's
 
 [Architecture](../ARCHITECTURE.md), [developer checks](build-speed.md),
 [feature engine](../hooking/hooks/feature-engine.md).
+
+## Independent engine builds
+
+The Engine isolation workflow runs `scripts/ci/engine-domain.sh` separately
+for the default GPU renderer, simulation libraries and simulator utilities
+(`sim-bench`). Each job checks normal and build dependencies transitively,
+then compiles the libraries with only that job’s features. The simulator
+check covers pacing, metrics and batch configuration. Running a level
+also requires the host.
+
+The `wave` crate owns water displacement and tick conversion. Light pass
+selection belongs with frame data in `frame-scene`. The renderer’s default
+build has no simulation dependency. The game’s render bridge and differential
+tests opt into `simulation-readers` for the live tag and lighting paths.

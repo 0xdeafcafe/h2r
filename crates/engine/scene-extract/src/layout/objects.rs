@@ -29,13 +29,15 @@
 //!   body `+0xcc` holds the record's handle (`0x0003ddd0` checks
 //!   `[data + 0x100 · (body[+0xcc] & 0xffff) + 4] == handle`). So an object
 //!   geometry record names its object through `+0x10`, `-0x44`, `+4`, and
-//!   the owner's `+0xcc` confirms it ([`record_owner`]).
+//!   the owner's `+0xcc` confirms it (`record_owner`).
 //! - The object lookup `0x000badc0`: slot `handle & 0xffff` below `[H+0x38]`,
 //!   header `[H+0x24] · slot + [H+0x44]` (`0x0003ddd0` indexes the same
 //!   array with a fixed `0xc`), salt non-zero and equal to `handle >> 16`.
 
 use crate::GuestRead;
+#[cfg(feature = "simulation-readers")]
 use frame_scene::{NODE_MATRIX_SIZE, NodeMatrix};
+#[cfg(feature = "simulation-readers")]
 use crate::layout::object_lighting::{Defaults, DefaultsRead, Lighting, LightingRead};
 use crate::layout::object_nodes::{RECORD_IMPLEMENTATION, RECORD_KEY, Row, node_rows, record_implementation};
 use crate::layout::skip::{GeometryItem, RENDER_RECORD_SIZE, RENDER_RECORDS};
@@ -66,6 +68,7 @@ pub const BODY_RENDER_STATE: u32 = 0xcc;
 pub const MAX_NODES: usize = 256;
 
 /// The body of the live object `handle`, if any, from the sim's pool.
+#[cfg(feature = "simulation-readers")]
 pub fn body(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
     crate::guest::with_object(mem, handle, |_, view| Some(view.body().addr))
 }
@@ -75,13 +78,14 @@ pub fn body(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
 pub const CREATURE: u8 = 12;
 
 /// The type byte (header `+3`) of the live object `handle`, if any.
+#[cfg(feature = "simulation-readers")]
 pub fn kind(mem: &dyn GuestRead, handle: u32) -> Option<u8> {
     crate::guest::with_objects(mem, |pool| {
         sim_state::object(pool, sim_state::ObjectId(handle)).ok()?.and_then(|v| v.kind_byte().ok())
     })
 }
 
-/// Most object slots [`object_meets_sphere`] walks; past it the answer is
+/// Most object slots `object_meets_sphere` walks; past it the answer is
 /// yes.
 pub const MAX_SLOTS: u32 = 1 << 13;
 
@@ -91,6 +95,7 @@ pub const MAX_SLOTS: u32 = 1 << 13;
 /// do not yet. Every live object with a body counts. Conservative: a
 /// sphere or slot that cannot be read, or an object past [`MAX_SLOTS`],
 /// answers yes; no object pool answers no.
+#[cfg(feature = "simulation-readers")]
 pub fn object_meets_sphere(mem: &dyn GuestRead, centre: [f32; 3], radius: f32) -> bool {
     crate::guest::with_objects(mem, |pool| {
         let Ok(objects) = sim_state::objects(pool) else { return true };
@@ -174,11 +179,13 @@ pub fn object_lighting(mem: &dyn GuestRead, handle: u32, state: u32) -> Option<u
 }
 
 /// The render-state cache handle of the live object `handle`.
+#[cfg(feature = "simulation-readers")]
 pub fn render_state(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
     crate::guest::with_object(mem, handle, |m, v| v.body().render_state(m).ok())
 }
 
 /// The definition datum of the live object `handle`.
+#[cfg(feature = "simulation-readers")]
 pub fn definition(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
     crate::guest::with_object(mem, handle, |_, v| v.definition().ok().map(|d| d.raw()))
 }
@@ -186,6 +193,7 @@ pub fn definition(mem: &dyn GuestRead, handle: u32) -> Option<u32> {
 /// The definition datum of every live object with a body, in slot order,
 /// from the sim's pool; empty when no object pool reads. An object whose
 /// definition does not read is left out.
+#[cfg(feature = "simulation-readers")]
 pub fn live_definitions(mem: &dyn GuestRead) -> Vec<u32> {
     crate::guest::with_objects(mem, |pool| {
         let Ok(objects) = sim_state::objects(pool) else { return Vec::new() };
@@ -202,6 +210,7 @@ pub fn live_definitions(mem: &dyn GuestRead) -> Vec<u32> {
 /// Reads object `handle`: its definition, its node matrices (`None` when
 /// the block is empty, misaligned, too long or not finite), its sphere,
 /// and a copy of its lighting.
+#[cfg(feature = "simulation-readers")]
 pub fn read_object(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame> {
     let state = crate::guest::with_object(mem, handle, |m, v| v.body().render_state(m).ok())?;
     let mut frame = read_object_unlit(mem, handle)?;
@@ -213,6 +222,7 @@ pub fn read_object(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame> {
 /// that holds the object's lighting record itself
 /// (`render_bridge::native_scene_lists`'s frame path): the render-state
 /// cache is not read.
+#[cfg(feature = "simulation-readers")]
 pub fn read_object_unlit(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame> {
     let (definition, nodes, sphere) = crate::guest::with_object(mem, handle, |m, v| {
         let sphere = v.bounding_sphere().ok()?;
@@ -229,6 +239,7 @@ pub fn read_object_unlit(mem: &dyn GuestRead, handle: u32) -> Option<ObjectFrame
 }
 
 /// A body's node matrices, as [`read_object`] takes them.
+#[cfg(feature = "simulation-readers")]
 pub(super) fn read_nodes(m: &dyn guest_layout::Mem, body: guest_layout::Object) -> Option<Vec<NodeMatrix>> {
     let size = usize::from(body.nodes_size(m).ok()?);
     let offset = body.nodes_offset(m).ok()?;
@@ -264,6 +275,7 @@ pub enum RecordOwner {
 }
 
 /// What render record `record` draws; `None` when it cannot be read.
+#[cfg(feature = "simulation-readers")]
 pub fn record_owner(mem: &dyn GuestRead, record: u16) -> Option<RecordOwner> {
     let at = RENDER_RECORDS + RENDER_RECORD_SIZE * u32::from(record);
     if mem.read_u32(at + RECORD_MODEL)? == u32::MAX {
@@ -276,6 +288,7 @@ pub fn record_owner(mem: &dyn GuestRead, record: u16) -> Option<RecordOwner> {
 /// The live object whose render-state cache record holds `lighting` (a
 /// pointer to the record's `+0x44`), confirmed by the owner's body `+0xcc`
 /// naming that record.
+#[cfg(feature = "simulation-readers")]
 pub fn lighting_owner(mem: &dyn GuestRead, lighting: u32) -> Option<u32> {
     let (index, owner) = cache_record(mem, lighting)?;
     let state = render_state(mem, owner)?;
@@ -311,7 +324,7 @@ fn cache_record(mem: &dyn GuestRead, lighting: u32) -> Option<(u32, u32)> {
     Some((index, mem.read_u32(record + CACHE_OWNER)?))
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "simulation-readers"))]
 mod tests {
     use super::*;
     use crate::layout::skip::{GEOMETRY_BUILD, ITEM_SIZE};
@@ -558,6 +571,7 @@ mod node_row_tests {
     /// memory, for everything the extraction reads of an object: the kind,
     /// the definition, the frame (sphere, nodes), the sphere test and the
     /// root value, for live, stale, freed, absent and malformed handles.
+    #[cfg(feature = "simulation-readers")]
     mod sim_parity {
         use super::*;
         use crate::layout::object_lighting::root_value;

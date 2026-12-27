@@ -19,18 +19,21 @@ pub trait GuestRead {
     /// Runs `f` over the simulation's object pool as `sim-state` reads it
     /// (`sim_objects::PoolMem`) and answers true; false, without running
     /// `f`, reads the pool out of this memory.
+    #[cfg(feature = "simulation-readers")]
     fn with_sim_objects(&self, _f: &mut dyn FnMut(&dyn guest_layout::Mem)) -> bool {
         false
     }
 
     /// [`Self::with_sim_objects`] for the players, their globals and the
     /// first-person blocks (`sim_players::PlayersMem`).
+    #[cfg(feature = "simulation-readers")]
     fn with_sim_players(&self, _f: &mut dyn FnMut(&dyn guest_layout::Mem)) -> bool {
         false
     }
 
     /// Runs `f` over the process's typed tag store and answers true; false,
     /// without running `f`, decodes each tag afresh ([`crate::tags::record`]).
+    #[cfg(feature = "simulation-readers")]
     fn with_tag_store(&self, _f: &mut dyn FnMut(&mut sim_tags::TagStore)) -> bool {
         false
     }
@@ -60,8 +63,10 @@ pub fn read_words(mem: &(impl GuestRead + ?Sized), addr: u32, buf: &mut [u8]) ->
 
 /// Any byte range of word-readable memory, as the `sim-state` views read
 /// it: the pools out of the arena when the memory gives no sim state.
+#[cfg(any(feature = "simulation-readers", test))]
 pub struct WordMem<'a>(pub &'a dyn GuestRead);
 
+#[cfg(any(feature = "simulation-readers", test))]
 impl guest_layout::Mem for WordMem<'_> {
     fn read_bytes(&self, addr: u32, buf: &mut [u8]) -> Result<(), guest_layout::Fault> {
         self.0
@@ -71,6 +76,7 @@ impl guest_layout::Mem for WordMem<'_> {
 }
 
 /// Runs `f` over the sim's object pool, or over `mem` when it gives none.
+#[cfg(feature = "simulation-readers")]
 pub fn with_objects<R>(mem: &dyn GuestRead, f: impl FnOnce(&dyn guest_layout::Mem) -> R) -> R {
     let (mut f, mut out) = (Some(f), None);
     if !mem.with_sim_objects(&mut |pool| out = f.take().map(|f| f(pool))) {
@@ -82,6 +88,7 @@ pub fn with_objects<R>(mem: &dyn GuestRead, f: impl FnOnce(&dyn guest_layout::Me
 /// Runs `f` over the live object `handle` names, with the memory its view
 /// reads: `None` for a stale or absent handle, an object with no body or a
 /// fault, else what `f` answers.
+#[cfg(feature = "simulation-readers")]
 pub fn with_object<R>(
     mem: &dyn GuestRead,
     handle: u32,

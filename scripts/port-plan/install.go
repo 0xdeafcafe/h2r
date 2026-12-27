@@ -88,7 +88,10 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 	var arms, sites, ledger bytes.Buffer
 	installed := map[string]bool{}
 	fmt.Fprintln(&ledger, "entry\tstatus\tsymbol\treason")
-	cache := map[string][]string{}
+	declarations, unsupported, err := screenDispatch(root, index, entries)
+	if err != nil {
+		return err
+	}
 	candidates := map[string]bindingCandidate{}
 	retained := map[string]string{}
 	order := slices.Sorted(maps.Keys(inv.Methods))
@@ -140,26 +143,11 @@ func generateInstall(discovery, export, tree, out string, subset bool) error {
 			retained[va] = "stack delta mismatch"
 			continue
 		}
-		lines, ok := cache[m.File]
-		if !ok {
-			data, err := root.Open(m.File)
-			if err != nil {
-				return err
-			}
-			var buf bytes.Buffer
-			_, err = buf.ReadFrom(data)
-			data.Close()
-			if err != nil {
-				return err
-			}
-			lines = strings.Split(buf.String(), "\n")
-			cache[m.File] = lines
+		if unsupported[va] {
+			retained[va] = "unsupported host dispatch width"
+			continue
 		}
-		line, _ := strconv.Atoi(m.Line)
-		if line > len(lines) {
-			return fmt.Errorf("%s: line beyond source", va)
-		}
-		call, err := invocation(idx[1], row[7], strings.Join(lines[line-1:min(len(lines), line-1+32)], " "))
+		call, err := invocation(idx[1], row[7], declarations[va])
 		if err != nil {
 			retained[va] = err.Error()
 			continue

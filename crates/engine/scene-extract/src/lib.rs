@@ -1,9 +1,9 @@
 //! Guest memory to `FrameScene` (docs/engine/frame-scene/frame-scene.md, section 4.1).
 //!
 //! [`layout`] holds the record readers shared with renderer hooks.
-//! The default `frame-step` feature adds the simulation's view builders,
-//! visibility walk and per-stage extraction. A renderer on its own uses
-//! the record readers without compiling the full game engine.
+//! The renderer alone uses plain records. `simulation-readers` adds live
+//! object lookups and the simulation's tag store. The default `frame-step`
+//! feature also enables view builders, visibility and stage extraction.
 //!
 //! ## Writes the tick reads
 //!

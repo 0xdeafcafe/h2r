@@ -27,7 +27,7 @@ timeline = { path = "../../runtime/timeline" }
 # Structured logging (docs/runtime/logging/logging.md).
 logging.workspace = true
 # The world skip and camera read (pure: no GPU, no map reader).
-native-render = { path = "../../engine/native-render", default-features = false, optional = true }
+native-render = { path = "../../engine/native-render", default-features = false, features = ["simulation-readers"], optional = true }
 # The frame step's scene (docs/engine/frame-scene/frame-scene.md).
 frame-scene = { path = "../../engine/frame-scene", optional = true }
 scene-extract = { path = "../../engine/scene-extract", optional = true }

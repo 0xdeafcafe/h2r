@@ -18,7 +18,7 @@ The guest side of the native renderer: the stage hooks, admissions and the frame
 
 ## Features
 
-- `native-render` (default): builds the renderer crates and the hooks that use them.
+- `native-render` (default) enables the stage hooks and `native-render/simulation-readers` for live object, material and HUD reads. The application selects GPU support separately.
 
 ## Tests
 

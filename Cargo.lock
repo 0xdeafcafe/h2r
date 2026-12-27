@@ -8873,7 +8873,6 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "shaders",
- "sim-core",
  "sky-clouds",
  "sky-light",
  "tags",
@@ -8881,6 +8880,7 @@ dependencies = [
  "timeline",
  "vr-grip",
  "vr-tuning",
+ "wave",
  "wgpu 30.0.2",
  "xbe",
  "xiso",
@@ -12450,6 +12450,7 @@ name = "sim-core"
 version = "0.1.0"
 dependencies = [
  "simd",
+ "wave",
  "x87",
 ]
 
@@ -15193,6 +15194,10 @@ dependencies = [
  "serde_json",
  "thiserror 2.0.21",
 ]
+
+[[package]]
+name = "wave"
+version = "0.1.0"
 
 [[package]]
 name = "wayland-backend"
