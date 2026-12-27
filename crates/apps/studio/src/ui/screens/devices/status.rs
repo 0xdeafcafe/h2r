@@ -1,17 +1,16 @@
-//! What the Devices page knows about each device without running a job:
+//! What the Devices screen knows about each device without running a job:
 //! whether it is connected (the last look), what is on it (this session's
 //! installs, the build output's time against the checkout's last commit),
-//! whether its tools are set up, and the step to take next. Read on open
-//! and after each job, never every frame. See
-//! docs/apps/studio/home.md#device-builds.
+//! and whether its tools are set up. Read as the page opens and after each
+//! job, never every frame.
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use crate::device_build::{DeviceBuild, Target};
 use crate::device_discovery::Found;
-use crate::theme;
+use crate::ui::kit::feedback::Level;
 
-use super::PLATFORMS;
+use super::plan::{PLATFORMS, product};
 
 /// A tool a target's recipes need, as far as a quick look can tell.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -53,7 +52,7 @@ impl Probe {
             return;
         };
         for (i, &target) in PLATFORMS.iter().enumerate() {
-            self.built[i] = std::fs::metadata(root.join(super::product(target))).and_then(|m| m.modified()).ok();
+            self.built[i] = std::fs::metadata(root.join(product(target))).and_then(|m| m.modified()).ok();
         }
         // Tests never run git or xcode-select.
         if whole && !cfg!(test) {
@@ -132,7 +131,7 @@ pub(super) fn ago(time: SystemTime) -> String {
 /// Whether a target's destination is there, as the last look saw it.
 pub(super) struct Link {
     pub(super) words: String,
-    pub(super) tone: [f32; 4],
+    pub(super) level: Option<Level>,
     /// A job can go to it now (or the look cannot tell).
     pub(super) ready: bool,
 }
@@ -140,41 +139,41 @@ pub(super) struct Link {
 /// The connection of `target` from the last look; `typed` is the page's
 /// destination for it.
 pub(super) fn link(found: Option<&Found>, scanning: bool, target: Target, typed: &str) -> Link {
-    let words = |w: &str, tone, ready| Link { words: w.to_owned(), tone, ready };
+    let words = |w: &str, level, ready| Link { words: w.to_owned(), level, ready };
     match target {
         Target::Quest | Target::QuestViewer => {
             return match typed.trim() {
-                "" => words("USB headset · not listed", theme::DIM, true),
-                serial => words(&format!("Headset {serial}"), theme::DIM, true),
+                "" => words("USB headset, not listed", None, true),
+                serial => words(&format!("Headset {serial}"), None, true),
             };
         }
         Target::Xbox => {
             let console = found.and_then(|f| f.devices.iter().find(|d| d.target == Some(Target::Xbox)));
             return match (typed.trim(), console) {
-                ("", Some(c)) => words(&format!("Console {}", c.name), theme::OK, true),
-                ("", None) => words("No console address", theme::WARN, false),
-                (ip, _) => words(&format!("Console {ip}"), theme::OK, true),
+                ("", Some(c)) => words(&format!("Console {}", c.name), Some(Level::Done), true),
+                ("", None) => words("No console address", Some(Level::Warning), false),
+                (ip, _) => words(&format!("Console {ip}"), Some(Level::Done), true),
             };
         }
         Target::Ios | Target::Tvos => {}
     }
     let Some(found) = found else {
-        return if scanning { words("Looking…", theme::FAINT, false) } else { words("Not looked for", theme::FAINT, false) };
+        return if scanning { words("Looking…", None, false) } else { words("Not looked for", None, false) };
     };
     if !found.apple_listed {
-        return words("Devices not listed", theme::WARN, true);
+        return words("Devices not listed", Some(Level::Warning), true);
     }
     let of: Vec<_> = found.devices.iter().filter(|d| d.target == Some(target) && !d.simulator).collect();
     let ready: Vec<_> = of.iter().filter(|d| d.unavailable.is_none()).collect();
     match (ready.as_slice(), of.first()) {
-        ([one], _) => words(&format!("{} · {}", one.name, one.state), theme::OK, true),
+        ([one], _) => words(&format!("{}, {}", one.name, one.state), Some(Level::Done), true),
         ([], Some(d)) => {
             let why = d.unavailable.as_deref().unwrap_or("unavailable");
             let short = why.split([':', '.']).next().unwrap_or(why);
-            words(&format!("{} · {}", d.name, short.to_lowercase()), theme::WARN, false)
+            words(&format!("{}, {}", d.name, short.to_lowercase()), Some(Level::Warning), false)
         }
-        ([], None) => words("Not found", theme::FAINT, false),
-        (many, _) => words(&format!("{} devices", many.len()), theme::OK, true),
+        ([], None) => words("Not found", None, false),
+        (many, _) => words(&format!("{} devices", many.len()), Some(Level::Done), true),
     }
 }
 
@@ -239,10 +238,10 @@ mod tests {
         assert_eq!(link(Some(&found), false, Target::Ios, "").words, "Not found");
         found.devices.push(phone(None));
         let l = link(Some(&found), false, Target::Ios, "");
-        assert_eq!((l.words.as_str(), l.ready), ("Pocket · connected", true));
+        assert_eq!((l.words.as_str(), l.ready), ("Pocket, connected", true));
         found.devices[0] = phone(Some("Not paired: trust this Mac on the device, then Refresh"));
         let l = link(Some(&found), false, Target::Ios, "");
-        assert_eq!((l.words.as_str(), l.ready), ("Pocket · not paired", false));
+        assert_eq!((l.words.as_str(), l.ready), ("Pocket, not paired", false));
         assert!(!link(None, false, Target::Xbox, "").ready);
         assert!(link(None, false, Target::Xbox, "10.0.0.2").ready);
         assert_eq!(ago(SystemTime::now() - Duration::from_secs(7200)), "2 h ago");

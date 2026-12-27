@@ -79,7 +79,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Playlists | The playlists, Live's or a file's | | Playlists |
 | [Bots and training](training.md) | A clanker's training, the open level's matches | Training, Playtest, Superbounce | Playtest, Simulations, Director, Incursion |
 | VR | The headset and the weapons in it | Picture, Hold, Frames | VR workspace, VR bench |
-| Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing |
+| [Devices](devices.md) | A phone, an Apple TV, a Quest or an Xbox | | Devices, signing |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
 | Games and imports | A disc folder | Games, Imports, Take out | Games, Imports, Extract, Campaign Evolved scan |
@@ -183,7 +183,8 @@ and the file of the same name.
 | Package | `screens/package/`, `screens/changes/`, `patches.rs`, `history.rs` |
 | Playlists | `screens/playlists/`, `playlist_table.rs` |
 | Bots and training | `training/`; the Director is still `console/director.rs` |
-| Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
+| Devices | `screens/devices/` |
+| VR | `screens/vr/`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
 | Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |
 | Pictures | `screens/captures/` |
 | Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |

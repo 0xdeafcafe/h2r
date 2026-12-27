@@ -261,6 +261,7 @@ draw.
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
+| Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |

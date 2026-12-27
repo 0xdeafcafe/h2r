@@ -20,6 +20,7 @@ use super::lines;
 use super::list::{BlockList, Entry, Picked};
 use super::menu::{self, MenuRow};
 use super::pane::{self, Splitter, Title};
+use super::portrait::{self, Portrait};
 use super::row::{self, Column, Row};
 use super::string_id::{self, Known, StringField, StringHit};
 use super::tabs::{self, DocTab};
@@ -688,6 +689,11 @@ fn rows(ui: &Ui, s: &mut Sample) {
         row("Card", &mut |state| {
             let tip = Tip::new("warthog_gauss", "A model of 4 variants");
             Card { id: "card", tip, note: "vehicles\\warthog", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.show(ui);
+        });
+        row("Card of hardware", &mut |state| {
+            let tip = Tip::new("Quest", "The game in the headset, with no Mac");
+            let card = Card { id: "hardware", tip, note: "Built 2 h ago", picture: None, icon: Icon::Headset, selected: state.on(), off: state.off() };
+            card.drawn(ui, COLUMN - 8.0, 48.0, |at, room| portrait::draw(ui, Portrait::Headset, at, room, state.on()));
         });
         row("Card in a set", &mut |state| {
             let tip = Tip::new("Low gravity", "Everything falls slowly");

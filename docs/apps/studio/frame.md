@@ -238,7 +238,7 @@ package or a file brings it in front of the Start Page.
 | World | `world` | the dock. Pinned after Start while a level is open. The map's tab is this page |
 | Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
-| Devices | `devices` | its own page (`page:devices`): device builds |
+| Devices | `devices` | its own screen (`page:devices`): [Devices](design/devices.md) |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
 | Imports | `imports` | its own page (`page:imports`): the Halo 1, Halo 3 and Campaign Evolved conversions, the maps on the left and the picked map beside them ([imports.md](imports.md)) |
 | Bots and training | `training` | its own page (`page:training`): [a clanker's training](design/training.md), and the open level's matches and superbounces |
@@ -284,7 +284,7 @@ of each page; opening one that is open brings it forward.
 | Game > VR | `vr` | no headset: the VR page's own state |
 | Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
 | Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
-| Tools > Devices | `devices` | no device: the Devices panel says what is missing |
+| Tools > Devices | `devices` | no device: the page says what is missing |
 | File > Imports... | `imports` | no disc folder or store: its list says the folder and the store hold no maps |
 | Animate > Pose | `pose` | with no map the page offers **Open the Start page**, with no character the list of them (`ui::screens::rig`) |
 | Tag > Extract | `extract` | no map in front: the list says there is nothing to extract |

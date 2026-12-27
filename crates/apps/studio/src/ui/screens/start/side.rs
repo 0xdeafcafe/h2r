@@ -98,7 +98,7 @@ fn ways_in(cx: &mut Cx<'_, '_>, pen: &mut Pen) {
     }
     let does = if cx.app.device_build.busy() { "A build is running. See how far it is, or stop it" } else { "Builds and starts the game on a phone, an Apple TV, a Quest or an Xbox" };
     if pen.put(ui, |w| Link::new("start-devices", Icon::Device, Tip::new("Connect a device", does)).show(ui, w)) {
-        cx.studio.workspace.device_builds(cx.app);
+        super::super::devices::open(cx.app);
     }
 }
 
