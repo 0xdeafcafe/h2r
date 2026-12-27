@@ -130,6 +130,7 @@ window. Until then its place in the list is grey and says so.
 | Voice and lips | Lines and mouths | Voices, takes, the mouth by hand, what was measured | [voice.md](voice.md), [lips.md](../lips.md) |
 | Cinematic | One timeline | Shots, people, face, camera, sound, subtitles | [cinematic.md](cinematic.md) |
 | HUD and menus | What is flat over the game | Pieces, states, shapes, menus, packages | [hud-ui.md](hud-ui.md) |
+| The game in a headset | How it feels to wear it | Looking round, comfort, holding a gun, the buttons, whether it is smooth | [vr.md](vr.md) |
 | Game types | Scripts | Words of the language, options, tests, publishing | [game-types.md](game-types.md) |
 | Tags | Every field | Units, names, lists, links, changing it in 3D, Preview, a command pane | [tags.md](tags.md) |
 | **Keeping and sharing** | | | |

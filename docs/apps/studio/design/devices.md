@@ -84,7 +84,8 @@ A stop says what went wrong, what to do, and has the button that does it
 signs, or all of it anew. **What the tool said** has the tool's own words.
 
 What plays is the tag in front, where the game runs there and takes edits; else
-the level that is open; else the game from its start (`App::what_plays`).
+the level that is open; else the game from its start (`App::what_plays`). An Xbox
+always gets the game from its start: its recipe takes only the whole app.
 
 | A device that is | Does |
 |---|---|

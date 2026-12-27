@@ -1,130 +1,163 @@
 # VR
 
 Status: Built, in the desktop window, but for what [its list](#not-in-it-yet)
-names. The headset and its link, what it shows, how a weapon is held in it, its
-buttons and comfort, and every eye frame with the late ones and why.
-Code: `crates/apps/studio/src/ui/screens/vr/` (`Vr`), `crates/apps/studio/src/app/vr_desk.rs`, `crates/apps/studio/src/play/vr_desk.rs`, `crates/apps/studio/src/api/vr_desk.rs`, `crates/apps/studio/src/ui/kit/pads.rs`, `crates/extensions/agent-proto-vr/src/frames.rs`, `crates/platform/vr-tuning/src/pacing.rs`, `crates/extensions/game-vr/src/stand_in.rs`.
-Tests: `ui::screens::vr`, `app::vr_desk`, `api::vr_desk`, `ui::kit::pads`, `headless::frame_shots::the_vr_page_shots`, `agent_proto_vr::frames`, `vr_tuning::pacing`.
+names. The open level through a headset that is not there, how each weapon is
+held, the buttons, comfort, and whether the stream to a headset is smooth.
+Code: `crates/apps/studio/src/ui/screens/vr/` (`Vr`), `crates/apps/studio/src/app/vr_desk.rs` and `app/vr_desk/`, `crates/apps/studio/src/play/vr_desk.rs`, `crates/apps/studio/src/api/vr_desk.rs`, `crates/apps/studio/src/api/vr_look.rs`, `crates/apps/studio/src/ui/kit/pads.rs`, `crates/platform/vr-tuning/src/controls.rs`, `crates/extensions/game-vr/src/vr_fit.rs`, `crates/extensions/game-vr/src/stand_in.rs`, `crates/extensions/agent-proto-vr/src/frames.rs`.
+Tests: `ui::screens::vr`, `app::vr_desk`, `api::vr_desk`, `api::vr_look`, `play::grip_tests`, `ui::kit::pads`, `headless::frame_shots::the_vr_page_shots`, `game_vr::vr_fit`, `agent_proto_vr::frames`, `vr_tuning::controls`.
 Switch: none.
 
 ```text
- [Picture|Hold|Frames] | start stream | the view's own tools      [Against ...]
-+--------------+-------------------------------------------+------------------+
-| Headset      | 71.8 pictures a second   panel 72 Hz ...   | Controls         |
-|  Found       | . . . . . . . . . . . . . . . . . . . late |   /--\    /--\   |
-|  Streaming   | |||||||||||#||||||||||||||||||||#||| refresh|   |oo|    |oo|   |
-|  Paired      | Refreshes with no new picture: Encoder 2  |  Fire  [R trig]  |
-| Link         |-------------------------------------------|  Jump  [A]      |
-|  On the way  | Frame 110. Late by 2 refreshes. Encoder ...| Comfort          |
-|  Head to ... | Game     [draw][ GPU ]                     | Picture          |
-| Scene        | Encoder              [   encode   ]        | Hold             |
-| Quest apps   | Network                            [way]   | Stream           |
-|--------------| Headset                                [dec| Late pictures    |
-| Motion       |-------------------------------------------|                  |
-| Measurements | Part        Whose    Middle   Was   Change |                  |
-+--------------+-------------------------------------------+------------------+
+ [Look|Weapons|Controls|Speed] | start stream | the view's own tools
++-------------------------------------------+-----------------------+
+|                                           | Headset               |
+|        left eye     |     right eye       |  how far it has come  |
+|                     |                     | Comfort               |
+|      .-- menu --.   |   .-- menu --.      |  Start from [Seated]  |
+|      '----------'   |   '----------'      |  Turning  Walking     |
+|          (L)   (R)==|=     (L)   (R)==    |  Height               |
+|                                           | Menu and HUD          |
++-------------------------------------------+-----------------------+
+| Drag to look. Up and Down walk ...                  Not saved: .. |
++-------------------------------------------------------------------+
 ```
 
-It is Game > Inspect > VR. The open document stays as it is: a VR test has a
-scene of its own, on the one game session. Opening the page starts nothing and
-turns nothing on.
+It is Game > Inspect > VR. **Look**, **Weapons** and **Controls** work with no
+game and no headset: Studio's own renderer has the level, and the files have
+the rest. A game is started by **Start VR test**, and by nothing else here. The
+open document stays as it is.
 
-| Size | Points |
+| View | Panes that come with it |
 |---|---|
-| The pictures' strip | 112 high |
-| A picked frame | Four tracks, one for each that has it |
-| A controller | 150 high, its words beside it, at least 104 |
+| Look | **Headset**, **Comfort** |
+| Weapons | **Weapons**, **Hold** |
+| Controls | **Headset**, **Controls** |
+| Speed | **Measurements**, **Late pictures** |
 
-## Headset
+**Menu and HUD**, **Motion**, **Picture** and **Stream** stand behind them as
+tabs.
 
-**Headset** says how far it has come: found on USB, the stream on, a headset
-taking it, and its head and hands coming in. **Look on USB** changes nothing on
-the headset. **Stream over the network** waits for one on the same network.
+## Look
 
-**Link** has the panel's rate, the picture sent, the rate used of what the
-pacing allows, and the middle and the 95th of 100 of the time on the way, in the
-decoder and from the head to the panel. A value nobody reported is said to be
-missing. The two clocks are matched by an exchange, so a time across the link is
-out by half its round trip at most. The lines stand with no headset too, so one
-that comes moves no button.
-
-**Scene** is what a test opens: the content stage or a level of the disc.
-**Quest apps** has what is installed and the next command
-([Quest apps on USB](../vr-editor.md#quest-apps-on-usb)). **The game** has its
-own rates and what it uses.
-
-**Motion** picks what moves the head and the hands: the headset, a recording, or
-nothing. It keeps the last minutes, replays a recording at a speed and says how
-far the aim was off. **Test pose** sends a head and hands with no headset on.
-
-## Picture
-
-| E | Shows | From |
-|---|---|---|
-| Eye | The left eye | `vr.capture` |
-| Both | Both eyes, side by side | `vr.capture` |
-| Body | The player from outside. A drag walks round, scrolling comes closer | `render.view` |
-| Wide | The wide shot taken last | `vr.capture` |
-
-The **Picture** pane sets the body's camera and the wide shot, saves the eyes,
-and says how many pictures a second Studio asks for. Asking costs the game a
-little, and it stops when the page is away.
-
-## Hold
-
-The gun from the open level in the player's hands, still, with the points it is
-held by. A weapon has a grip in `content/vr/grips`, and may have a scope in
-`content/vr/sights`.
+The open level at a player's height, drawn through two lenses of the size the
+tuning's `bench` has (`level.eyes`, [level-view.md](../level-view.md)). The
+width of an eye's view there is a guess and not a headset's own number.
 
 | Do | Does |
 |---|---|
-| Drag a point | Moves it across the picture. One drag is one step of Undo |
-| Drag a point with Shift | Moves it along the barrel only |
-| Drag beside it | Turns the gun |
-| Scroll | Goes nearer |
-| Arrows, Page Up, Page Down | Moves the picked point 0.5 cm: along the barrel, up and down, to the side. With Shift 0.1 cm |
+| Drag | Turns the head. The body follows it past the angle the game has |
+| Up, Down, Left, Right | Walks and turns, as the left and right sticks do |
+| Shift with Left, Right | Steps aside |
+| A controller | Its sticks, as in the game |
+| Drag a hand | Moves it across the picture. Scroll reaches out with it, Shift turns it |
+| Drag the menu | Lifts and lowers its panel. Its lower right corner sets the width, scrolling the distance |
+| Drag the HUD's corner | Sets how wide it hangs. Scrolling sets how far |
 
-The **Hold** pane has the same points as numbers, in centimetres from the gun's
-root: ahead, to the left, up. A point shows what its file has while it differs.
+The right hand holds the weapon in front. Bring the left one to it and the gun
+turns by both, as far as the reach allows. Walls and floors of the level stop a
+walk; its objects do not.
 
-| Part | When the game shows a change |
+**In play**, **Menu** and **Cutscene** choose what the game would have on the
+headset. The menu stands where it was opened, a cutscene in front, and the HUD
+goes with the head.
+
+With a game on the stream, **E** goes on to its own pictures: the left eye, both
+eyes, the player from outside, and the wide shot taken last. They cost the game
+a little, and stop when the page is away.
+
+### Comfort
+
+Every row changes the picture at once and is a step of Undo.
+
+| Part | Sets |
+|---|---|
+| Start from | As shipped, Gentle, Seated or Quick: several rows as one step |
+| Turning | Smoothly or in steps, the step, the speed, how far the stick goes first |
+| Walking | Where the head looks or the hand points, and how small a turn is let go |
+| Height | How far the eyes are raised, and how far a head may go up and down |
+| Menu, HUD | Distance, width and drop of the panel, distance and width of the HUD |
+| Lens of the stand-in | What each eye takes in, and how far apart they are |
+
+As shipped, the stick turns smoothly and walking goes where the head looks. A
+seated player needs no mode of their own: Menu held down makes the head's place
+the standing one, which **Sit** and then **Centre** show.
+
+The rows are `content/vr/tuning.vr.yaml`. A solo game takes each one while it
+runs (`vr.tuning.set`), and Save writes the file. Beneath them are the running
+game's own VR and Video settings, which the game keeps.
+
+## Weapons
+
+The gun with the hands on it, from the tags alone. A weapon has a grip in
+`content/vr/grips`, and may have a scope in `content/vr/sights`.
+
+| Seen from | Is |
+|---|---|
+| Outside | Walked round by dragging, with every point as a handle |
+| Eye | From the headset's left eye, with the hands as they are held |
+| Original | The headset's eye beside the game's own first person, at its own field of view |
+
+| Do | Does |
+|---|---|
+| Drag a point | Moves it across the picture. With Shift, along the barrel |
+| Drag the ring | Turns the gun about its barrel |
+| Arrows, Page Up, Page Down | Moves the picked point 0.5 cm, with Shift 0.1 cm |
+| Reload, Melee, Throw | Plays the game's own movement of hands and gun |
+| One hand, Two hands, Shoulder | Changes the way it is held |
+| Copy to like weapons | Every weapon held the same way gets the right hand, the turn and the settling. The ends of each gun stay its own |
+
+**Weapons** lists those of the open level with no hold yet. One press gives a
+weapon a grip file of its own, begun from the one in front.
+
+| Part | When the running game shows a change |
 |---|---|
 | Right hand | At once, in a solo game that Studio may edit |
-| Left hand, stock, muzzle, the turn about the barrel, how soon it follows | When a level loads |
-| The scope: its lens, zoom, and how near an eye opens and shuts it | From the next build. The renderer has the sights built in |
+| Left hand, stock, muzzle, the turn, the settling | When a level loads |
+| The scope | From the next build. The renderer has the sights built in |
 | Reach and steadying | At once |
 
-**Two hands** gives the gun a left hand where the game's own left hand rests on
-it. A gun with no scope file cannot get one here.
+### Fitting with the headset on
 
-**Reach** is for the kind of weapon in the player's hands: one hand, two hands
-or the shoulder. Each kind has two sets, **A** and **B**, one in force.
-**Better**, **The same** and **Worse** write a line for whoever tunes them next
-([VR bench](../game-view.md#vr-bench)).
+**Fit in the headset** gives the job to the player's left hand (`vr.fit`):
+
+| Button | Does |
+|---|---|
+| Left trigger, held | The gun follows the left hand, and the right one stays where it is |
+| X | The left hand's place on the gun is where that hand is |
+| Y | Takes the last step back |
+
+Each is a step here, with the page hidden too, and Y undoes a setting changed in
+the game's menu as well. The three buttons do nothing else meanwhile. It ends
+with the game, and three seconds after Studio goes away. The left hand's new
+place is felt after a level load.
+
+The turn about the barrel is not fitted this way. For a gun at the shoulder the
+stock stays on the shoulder as it was when the level loaded.
 
 ## Controls
 
-Both controllers, each button with what it does. Press a button and then
-another, and the two actions change places. **Press it on the controller** waits
-for the press itself. A changed button has a white edge.
+Both controllers with what each button does. Drag an action onto a button and
+the two change places. With Option it is put beside what is there, and the
+button shows both with a warning. **Press it on the controller** waits for the
+press itself.
 
-The map is `content/vr/bindings.yaml`. The running game does not take a map
-live, and the pane says so. Walking, turning and the menu are fixed: walking goes
-where the head looks, turning is smooth, and holding Menu centres the screen.
+**On foot**, **In a vehicle** and **Two weapons** each have their own set, begun
+from the one on foot. The game knows no more places than these: a set for one
+vehicle or one weapon cannot be made.
 
-**Comfort** has the game's own VR and Video settings as it lists them, comfort
-first. The game keeps them, and a row says when its change shows.
+The buttons are `controls` of `content/vr/tuning.vr.yaml`, so a solo game takes
+them at once and they are saved with the package. The sticks and Menu are the
+headset app's and stay.
 
-## Frames
+## Speed
 
-Each eye frame has a row in the game with a stamp for each thing done to it, in
-milliseconds after the head's position arrived (`vr.stream.frames`). The page
-reads them four times a second while the **Frames** view shows, while a
-measurement runs and while a call asks, and at no other time.
+One line says whether it is smooth and, if it is not, whose fault it is and what
+to change (`Told::verdict`). It takes twenty pictures to say. It calls a stream
+smooth when at most one refresh in a hundred showed an old picture; that limit
+is Studio's own and has not been tried on players.
 
-The strip has the time from each picture to the next. A bar is a refresh long
-when all is well, and red when a refresh went by with the old picture. Press one
-for the frame's own time by who had it:
+Beneath it, a bar has the time from each picture to the next, red when a refresh
+went by with the old one. Press a bar for the frame's own time by who had it:
 
 | Who | Parts |
 |---|---|
@@ -133,8 +166,10 @@ for the frame's own time by who had it:
 | Network | Send, On the way |
 | Headset | Wait for the decoder, Decode, Wait for the panel |
 
-A picture is late over one and a half refreshes, as a panel's own times jitter.
-The reason is the first of these that holds (`agent_proto_vr::judged`):
+The game stamps each frame as things are done to it (`vr.stream.frames`). They
+are read four times a second while this view shows, a measurement runs or a call
+asks. A picture is late over one and a half refreshes, and the reason is the
+first of these that holds (`agent_proto_vr::judged`):
 
 1. A frame that would have filled the gap was let go: replaced, too old,
    refused, or passed over by the headset.
@@ -143,54 +178,51 @@ The reason is the first of these that holds (`agent_proto_vr::judged`):
 3. The game began no frame.
 
 A client that reports nothing is judged where its frames left the Mac, and the
-page says so over the strip. The rate is taken for 72 Hz when the client did not
-say, and the page says that too.
+page says so. So it does when 72 Hz is only taken for the panel's rate.
 
-**Late pictures** lists them, the newest first, with how many refreshes each
-missed and whose fault it was. **Measurements** has the live frames and those
-kept, a file each (`studio/vr-frames` in the app's folder). Held against
-another, every time has the other's beside it.
+### Measuring
 
-## Stream
+**Measure** runs the game's stand-in for a headset (`vr.stream.measure`). The
+drawing, the encoder and the socket are real. The way, the decoder and the panel
+are pretended, with the numbers given.
 
-**Pacing** is how the stream keeps to what the way and the decoder carry: how
-many frames are on the way at once, when they count as late, how far and how
-soon the rate steps down and up, its ends, and when a frame is too old to send.
-A solo game takes a change at once. **Save** writes it to
-`content/vr/tuning.vr.yaml`.
+**Head moves as** picks a recording in place of a head that turns by itself, so
+two measurements see the same thing. **Compare with what is saved** makes both:
+first with the pacing and the tuning as they are saved, then as they are set,
+one held against the other. Measurements are kept as files (`studio/vr-frames`
+in the app's folder).
 
-**Measure without a headset** runs the game's stand-in
-(`vr.stream.measure`): it sends head positions at a panel's rate and takes the
-stream, so the game draws and encodes as it does for a headset, and the frames
-are kept when it ends.
+The **Stream** pane has the pacing, which is how the stream keeps to what the
+way and the decoder carry, and **Edge detail**, how sharp the picture is away
+from its middle. The middle has a number of its own that no row here lowers.
 
-| Measured | Pretended, with the numbers given |
-|---|---|
-| Drawing both eyes, the GPU, handing over, the encoder, the pacing's waits, the socket | The time on the way and what it carries, the decoder, the panel |
+## Headset
 
-A change to the pacing is tried by a measurement before and one after with the
-same numbers, one held against the other.
+**Headset** says how far it has come: found on USB, the stream on, a headset
+taking it, and its head and hands coming in. **Look on USB** changes nothing on
+the headset. **Scene** is what a test opens. **Quest apps** has what is
+installed ([Quest apps on USB](../vr-editor.md#quest-apps-on-usb)). **Motion**
+keeps the last minutes and replays a recording.
 
 ## Not in it yet
 
-These numbers do not exist. The page leaves them out and never guesses one.
-
-| Number | What stands in its way |
+| Missing | What stands in its way |
 |---|---|
-| A frame the renderer skipped, at its two eye frames under way | The renderer counts them and names none, so they show as "no frame was begun" |
-| What the GPU did in an eye frame, pass by pass | Its passes are timed for the game's picture, not for the eyes |
-| What the game's tick did in a late eye frame | An eye frame does not carry the number of the frame it was drawn in, so the [Profiler](profiler.md)'s frames cannot be put beside it |
-| Refreshes with no picture between two that were both on time | Only the headset's own runtime knows |
-| Frames between two reads the game let go | The status bar counts them. No picture is judged across them |
+| A vignette, darker edges while moving | The renderer has no such pass, so there is no row for it |
+| A left-handed player's gun | Only the pointer in a menu can be the left hand's |
+| A set of buttons for one vehicle or one weapon | The game tells on foot, a vehicle and two weapons apart |
+| Parts of the HUD that stay behind the head | The whole HUD goes with it |
+| Moving the left hand, stock, muzzle or turn in the running game | Only the right hand's contact has a live call |
+| A scope tried in the running game, or a weapon's first scope | The renderer has the sights built in |
+| The arms in Look | They are lines, not the player's arms. Weapons has the arms |
+| Frames skipped in the renderer, its passes for the eyes, the tick beside an eye frame | The renderer does not say them |
 
-And these cannot be done from here:
+The browser has no such page: what draws the level for it and the files it
+writes are the desktop's. On Windows it is the same page, and has not been tried
+there.
 
-| Action | What stands in its way |
-|---|---|
-| Move the left hand, the stock or the muzzle in the running game | Only the right hand's contact has a live call |
-| Try a scope in the running game | The renderer has the sights built in |
-| Try a button map in the running game | It reads a fixed table |
-| Give a weapon its first scope | The renderer's list of sights is fixed |
+In Look the gun is the one that lies on the ground, whose root may not be where
+the first person's is. The hold is judged in Weapons.
 
 ## What the engine must give
 
@@ -199,70 +231,67 @@ needs of them:
 
 | Where | Request |
 |---|---|
+| `native_render::immersive` | `set_vignette(strength: f32, inner_deg: f32)`: the edges of both eyes darkened by that much from that angle out |
+| `native_render::hand_pose` | `set_grip` to take a whole `Grip`: the left palm, the stock, the muzzle, the turn and the settling |
+| `native_render::sight::spec_for` | A sight set while it runs and put back, read as `vr_grip::sight::VrSightDoc` |
+| `native_render`'s HUD draw | Which parts go with the head and which follow it slowly |
 | `native_render::eye_flight` | Beside `take_skipped`, each skipped eye frame: its pose's id, when, and why |
-| `native_render`'s eye frame | The GPU's time for each of its passes, on the frame it belongs to |
-| `native_render`'s eye frame | The number of the game's frame it was drawn in |
-| `native_render::sight::spec_for` | A sight set while it runs and put back, checked and read as `vr_grip::sight::VrSightDoc`, and the sights read from the package and not built in |
-| `native_render::hand_pose` | The left palm, the stock, the muzzle, the turn and the settling time set while it runs, as the right hand's contact is |
-
-The live button map needs none of them: `input_hands::headset::BINDINGS` and the
-`vr.*` methods in `crates/extensions/game-vr` are where it goes.
+| `native_render`'s eye frame | The GPU's time for each of its passes, and the number of the game's frame it was drawn in |
 
 ## States
 
 | State | Shows |
 |---|---|
-| No game | What a test does, and **Start VR test**. Holds, buttons and pacing can still be edited |
-| VR is off | "VR is off", with the way to turn it on |
-| No level open | Hold says to open one that has the weapon. Its numbers work |
+| No level open | Look says to open one. Weapons, Controls and every row still work |
+| The renderer has no picture yet, or failed | The words, with the hands and panels still there to drag |
+| No game | Speed shows the measurements that were kept. What needs a game says so where it is pressed |
 | Hands the level lacks | The gun by itself, and why |
-| No eye frames | Where they come from |
-| The game does not say | Its own words |
+| The game refuses a change | Its own words, over the view |
 | A file changed on the disk | Save says so, and writes nothing over it |
 
 ## Keyboard
 
-| Key | Does |
-|---|---|
-| 1, 2, 3 | Picture, Hold, Frames |
-| S | Starts the VR test |
-| V | The stream, on and off |
-| L | Waits for a press on the controller for the picked action |
-| M | Measures without a headset, and stops |
-| F12 | A wide shot |
-| E | The next picture |
-| W | The next weapon |
-| P | The next point |
-| T | Two hands, one hand |
-| G | Gives the weapon to the player |
-| B | The other of the sets A and B |
-| F | Fits the gun |
-| H | Holds the frames, lets them go on |
-| K | Keeps these frames |
-| A | Against another measurement, or nothing |
-| Comma, full stop | The late one before, the late one after |
-| Left, Right, Home, End | Along the frames |
-| Esc | Stops waiting, then lets the action, the frame and the measurement go |
-| F2, Delete | Rename and delete, in **Measurements** |
+| Key | Where | Does |
+|---|---|---|
+| 1, 2, 3, 4 | Everywhere | Look, Weapons, Controls, Speed |
+| S, V, M, F12 | Everywhere | Start the test, the stream, measure, a wide shot |
+| L | Everywhere | Waits for a press on the controller for the picked action |
+| Esc | Everywhere | Stops waiting, then lets go of what is picked |
+| E | Look | The next picture |
+| N, O, H | Look | Nothing, menu, cutscene; both eyes; the HUD |
+| J, C, R, U | Look | Sit, centre, hands back, stand where the World looks |
+| W, P, T | Weapons | The next weapon, point, way it is held |
+| O, R | Weapons | The next place to look from, the next movement |
+| C, G, H | Weapons | Copy to like weapons, give it to the player, fit in the headset |
+| B, F | Weapons | The other set of the reach, fit the gun in the view |
+| X | Controls | On foot, in a vehicle, two weapons |
+| T | Speed | Compare with what is saved |
+| H, K, A | Speed | Hold the frames, keep them, against another |
+| Comma, full stop | Speed | The late one before, the late one after |
+| Left, Right, Home, End | Speed | Along the frames |
 
 Undo, Redo and Save are the window's own, and undo what was done on this page.
 
 ## Calls
 
-`vr.status`, `vr.show`, `vr.watch`, `vr.frames`, `vr.frame`, `vr.measure`,
-`vr.keep`, `vr.runs`, `vr.rename`, `vr.delete`, `vr.compare`, `vr.pacing`,
-`vr.hold`, `vr.setting`, `vr.undo`, `vr.save`, `vr.discard`.
-
-`vr.show` sets all the page can be set to. A pacing is tried like this:
+| Call | Has |
+|---|---|
+| `vr.status`, `vr.show` | What is shown, and setting it |
+| `vr.look` | The headset that is not there: its place, head and hands |
+| `vr.comfort`, `vr.controls` | The rows and the starting sets; the buttons and the clashes |
+| `vr.hold` | A weapon's hold, its copies, a new one, and fitting in the headset |
+| `vr.trial`, `vr.measure`, `vr.pacing` | The two measurements, one, and the pacing |
+| `vr.watch`, `vr.frames`, `vr.frame` | The live frames |
+| `vr.keep`, `vr.runs`, `vr.rename`, `vr.delete`, `vr.compare` | The measurements kept |
+| `vr.setting`, `vr.undo`, `vr.save`, `vr.discard` | The game's settings, the steps and the files |
 
 ```sh
-h2 studio vr.measure '{"seconds":20,"link_ms":5,"decode_ms":10}'
-h2 studio vr.pacing '{"set":{"window":3}}'
-h2 studio vr.measure '{"seconds":20,"link_ms":5,"decode_ms":10}'
-h2 studio vr.runs
-h2 studio vr.compare '{"run":"2","against":"1"}'
+h2 studio vr.look '{"stand":"world","shows":"menu"}'
+h2 studio vr.comfort '{"start":"seated"}'
+h2 studio vr.controls '{"place":"vehicle","set":{"jump":"x"}}'
+h2 studio vr.trial
 ```
 
-The stream, the sets A and B, the body's camera, the recordings and the button
-map keep the calls they have: `game.vr`, `vr.bench.*` and `vr.editor.*`
+The stream, the sets A and B, the body's camera and the recordings keep the
+calls they have: `game.vr`, `vr.bench.*` and `vr.editor.*`
 ([agent-api-pairing.md](../agent-api/agent-api-pairing.md)).

@@ -15,7 +15,9 @@ use hud_edit::{Hud, Value, WidgetKey, WidgetKind, checks};
 use super::graph::Address;
 use super::map_pack::Picture;
 use super::package_hud::PackageHudAction;
+use super::screen_kit::ui_kit::data::ScreenDoc;
 use super::screen_kit::ui_kit::findings::{self, Found};
+use super::screen_kit::ui_kit::icons;
 use super::screen_kit::ui_kit::preview::{RetailField, inspect, retail_field};
 use super::screen_kit::ui_kit::view::{Kind as Drawn, View, Widget};
 use super::shell::Doc;
@@ -28,6 +30,8 @@ use super::{Action, App, Pick, frame};
 pub const SIZE: [f32; 2] = [640.0, 480.0];
 /// Half the box of a piece with nothing to draw.
 const EMPTY: f32 = 6.0;
+/// Why a piece its view places is not moved by hand.
+const BY_VIEW: &str = "The view of its screen says where it is. Change the view's options";
 /// Words of a text that name it.
 const WORDS: usize = 40;
 
@@ -110,6 +114,9 @@ pub struct Piece {
     pub text: Option<String>,
     /// What the picture does not show of it.
     pub notes: Vec<String>,
+    /// The part or the icon of the kit it is of, which moves and goes as
+    /// one, by its id on the screen.
+    pub part: Option<String>,
 }
 
 /// An edge of a box.
@@ -379,9 +386,51 @@ fn of_view(view: &View, was: Option<&View>, ours: bool) -> Vec<Piece> {
             anchor: Anchor::Centre,
             text,
             notes: Vec::new(),
+            part: None,
         }
     };
     inspect::painted(view).into_iter().map(piece).collect()
+}
+
+/// What the file of a screen of ours says of its piece `p`: whether it is of
+/// a part, or of the view it is on.
+fn of_doc(p: &mut Piece, doc: &ScreenDoc) {
+    let Some(id) = doc.part_of(&p.id) else {
+        if p.stays.is_none() && doc.placed.as_ref().is_some_and(|v| v.piece_named(&p.id).is_some()) {
+            (p.stays, p.keeps) = (Some(BY_VIEW), Some(BY_VIEW));
+        }
+        return;
+    };
+    (p.stays, p.keeps) = (None, Some("The part it is of sets its size"));
+    if let Some(icon) = doc.parts.get(id).and_then(|u| u.icon.as_deref()) {
+        // A mark of the font is written as a text, and is none to type over.
+        (p.sort, p.text, p.keeps) = (Sort::Picture, None, Some("An icon has one size"));
+        p.name = icons::named(icon).map_or_else(|| icon.to_owned(), |i| i.words.clone());
+    }
+    p.part = Some(id.to_owned());
+}
+
+/// A corner for a thing of `size` among `pieces`, in pixels of the picture:
+/// inside `safe` with nothing under it, on a panel where there is one, and
+/// near the middle.
+pub(crate) fn room([wide, tall]: [f32; 2], pieces: &[Piece], safe: [f32; 4]) -> Option<[f32; 2]> {
+    const STEP: f32 = 8.0;
+    const GAP: f32 = 4.0;
+    let holds = |a: [f32; 4], b: [f32; 4]| a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3];
+    // A picture with words on it is what they stand on.
+    let ground = |p: &Piece| p.sort == Sort::Picture && p.part.is_none() && pieces.iter().any(|q| q.drawn && q.text.is_some() && holds(p.at, q.at));
+    let (grounds, taken): (Vec<&Piece>, Vec<&Piece>) = pieces.iter().filter(|p| p.drawn).partition(|p| ground(p));
+    let steps = |from: f32, to: f32| (0..).map(move |n| from + n as f32 * STEP).take_while(move |v| *v <= to);
+    let all = steps(safe[1], safe[3] - tall).flat_map(|y| steps(safe[0], safe[2] - wide).map(move |x| [x, y]));
+    let free = all.filter(|[x, y]| taken.iter().all(|p| x + wide + GAP <= p.at[0] || p.at[2] + GAP <= *x || y + tall + GAP <= p.at[1] || p.at[3] + GAP <= *y));
+    let far = |[x, y]: [f32; 2]| {
+        let on = grounds.iter().any(|p| holds(p.at, [x, y, x + wide, y + tall]));
+        (!on, (x + wide * 0.5 - SIZE[0] * 0.5).hypot(y + tall * 0.5 - SIZE[1] * 0.5))
+    };
+    free.min_by(|a, b| {
+        let ((a_off, a), (b_off, b)) = (far(*a), far(*b));
+        a_off.cmp(&b_off).then(a.total_cmp(&b))
+    })
 }
 
 /// The pieces of the HUD `now` as `picture` has them; `was` is it before
@@ -406,6 +455,7 @@ pub(super) fn of_hud(picture: &HudPicture, now: &Hud, was: Option<&Hud>) -> Vec<
             anchor: p.held,
             text: p.text.clone(),
             notes: p.notes.clone(),
+            part: None,
         })
     };
     picture.placed.iter().filter(|p| p.hud == 0).filter_map(piece).collect()
@@ -492,14 +542,19 @@ impl App {
                     _ => None,
                 };
                 let view = self.ui_screens.edit_view()?;
-                let mut pieces = of_view(view, was.as_ref(), matches!(front, Front::Ours(_)));
-                // What is typed over is all of a text the picture cut.
-                for piece in pieces.iter_mut().filter(|p| p.text.is_some()) {
-                    if let Some(all) = doc.as_ref().zip(view.widget(&piece.id)).and_then(|(doc, w)| ours::whole(doc, w)) {
-                        piece.text = Some(all);
+                let mut all = of_view(view, was.as_ref(), matches!(front, Front::Ours(_)));
+                if let Some(doc) = &doc {
+                    for piece in &mut all {
+                        // What is typed over is all of a text the picture cut.
+                        if piece.text.is_some()
+                            && let Some(whole) = view.widget(&piece.id).and_then(|w| ours::whole(doc, w))
+                        {
+                            piece.text = Some(whole);
+                        }
+                        of_doc(piece, doc);
                     }
                 }
-                pieces
+                all
             }
         });
         self.board.read = Some((at, pieces.clone()));
@@ -544,6 +599,10 @@ impl App {
         if let Front::Package(name) = front {
             let by = [to[0] - piece.at[0], to[1] - piece.at[1]];
             let fields = vec![self.package_moved(name, &piece.id, by)?];
+            if piece.part.is_some() {
+                let by = by.map(|v| v.round() as i16);
+                return (by != [0, 0]).then(|| Action::PackageHud(name.clone(), PackageHudAction::MovePart { piece: piece.id.clone(), by: (by[0], by[1]), run }));
+            }
             return Some(Action::PackageHud(name.clone(), PackageHudAction::Set { piece: piece.id.clone(), fields, run }));
         }
         if front.is_menu() {
@@ -688,6 +747,39 @@ mod tests {
         let [stays, keeps] = held_menu("bitmap.1");
         assert!(stays.is_none() && keeps.is_some());
         assert!(held_menu("title").iter().all(Option::is_some));
+    }
+
+    #[test]
+    fn a_thing_is_put_near_the_middle_where_nothing_is() {
+        let piece = |id: &str, sort, at, text: Option<&str>| Piece {
+            id: id.into(),
+            name: id.into(),
+            sort,
+            at,
+            drawn: true,
+            changed: false,
+            stays: None,
+            keeps: None,
+            held: None,
+            anchor: Anchor::Centre,
+            text: text.map(Into::into),
+            notes: Vec::new(),
+            part: None,
+        };
+        let safe = [48.0, 36.0, 592.0, 444.0];
+        let size = [100.0, 20.0];
+        let near = |at: [f32; 2], to: [f32; 2]| (at[0] - to[0]).abs() <= 8.0 && (at[1] - to[1]).abs() <= 8.0;
+        assert!(near(room(size, &[], safe).unwrap(), [270.0, 230.0]));
+        let word = piece("word", Sort::Text, [200.0, 200.0, 440.0, 280.0], Some("Words"));
+        let at = room(size, std::slice::from_ref(&word), safe).unwrap();
+        assert!(at[1] + size[1] <= 200.0 || at[1] >= 280.0 || at[0] + size[0] <= 200.0 || at[0] >= 440.0, "{at:?}");
+        // On a panel, even one further off.
+        let panel = piece("panel", Sort::Picture, [60.0, 40.0, 220.0, 120.0], None);
+        let on_it = piece("on-it", Sort::Text, [64.0, 44.0, 200.0, 60.0], Some("Title"));
+        let at = room(size, &[panel, on_it, word], safe).unwrap();
+        assert!(at[0] >= 60.0 && at[0] + size[0] <= 220.0 && at[1] >= 60.0 && at[1] + size[1] <= 120.0, "{at:?}");
+        let full = piece("full", Sort::Text, [0.0, 0.0, 640.0, 480.0], Some("All of it"));
+        assert_eq!(room(size, &[full], safe), None);
     }
 
     #[test]

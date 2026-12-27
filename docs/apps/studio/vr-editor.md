@@ -1,18 +1,18 @@
 # The VR editor's calls
 
-Status: Built to the game's seams. The page is [VR](design/vr.md); this one has the calls and files under it. The game does not take a key map live (`vr.bindings.set`), and the headset stream and the replay's motion need a headset or a recording to show anything.
-Code: `crates/apps/studio/src/play/vr_editor.rs` (the calls and state), `src/play/vr_keys.rs` (the key map), `src/play/vr_bench.rs` (`Orbit`, the body camera), `src/play/vr_perf.rs` (the minute of samples), `src/api/vr_editor.rs` (`vr.editor.*`); `settings.list {screen}` in `crates/extensions/agent/src/menu.rs`. Tests: `studio::play::vr_keys::tests`, `studio::play::vr_editor::tests`, `studio::play::vr_editor_tests`, `agent::menu::tests::settings_list_takes_a_screen_and_answers_it_in_menu_order`.
+Status: Built to the game's seams. The page is [VR](design/vr.md); this one has the calls and files under it. The headset stream and the replay's motion need a headset or a recording to show anything.
+Code: `crates/apps/studio/src/play/vr_editor.rs` (the calls and state), `src/play/vr_keys.rs` (a button waited for), `src/play/vr_bench.rs` (`Orbit`, the body camera), `src/play/vr_perf.rs` (the minute of samples), `src/api/vr_editor.rs` (`vr.editor.*`); `settings.list {screen}` in `crates/extensions/agent/src/menu.rs`. Tests: `studio::play::vr_keys::tests`, `studio::play::vr_editor::tests`, `studio::play::vr_editor_tests`, `agent::menu::tests::settings_list_takes_a_screen_and_answers_it_in_menu_order`.
 Switch: none.
 
 | Part of the page | Game calls |
 |---|---|
-| Picture: Eye, Both | `vr.capture {view: "eyes"}` after each answer, into one file |
-| Picture: Body | the body camera's `render.view` ([game-view.md](game-view.md#vr-bench)) |
-| Hold | `sim.give`, `vr.tuning.set`, `vr.grip.set`, and the grip and sight files |
-| Controls | `vr.hands` while listening; `vr.bindings.set` when the game offers it |
+| Look: Eye, Both | `vr.capture {view: "eyes"}` after each answer, into one file |
+| Look: Body | the body camera's `render.view` ([game-view.md](game-view.md#vr-bench)) |
+| Weapons | `sim.give`, `vr.tuning.set`, `vr.grip.set`, `vr.fit`, and the grip and sight files |
+| Controls | `vr.hands` while listening, `vr.tuning.set` |
 | Comfort | `settings.list {screen: "video"}`, `settings.set {key, value}` |
 | Motion | `vr.record.status`, `vr.record.save`, `vr.recordings`, `vr.replay`, `vr.replay.stop` |
-| Frames | `vr.stream.frames`, `vr.stream.measure` |
+| Speed | `vr.stream.frames`, `vr.stream.measure` |
 
 ## Quest apps on USB
 
@@ -53,15 +53,13 @@ While an eye view is shown, the headset service is on and no other VR call is wa
 
 The body view is the bench's mirror camera with an orbit: `azimuth_deg` left of where the player faces (35 at the start), `distance_m` along the ground (0.8 to 8, 2.5 at the start) and `height_m` of the eye (0.2 to 3, 1.5 at the start), looking at the chest. It follows the player and replaces the game's own view while on; turning it off sends `render.view {reset: true}`.
 
-**Give it to the player** gives the weapon in front to `player.0`. The page's own edits of a grip and its sight are `app::vr_desk`'s ([Hold](design/vr.md#hold)): the right hand's contact is sent with `vr.grip.set` while the session holds the edit lease. `game.grip` and `vr.editor.weapon` open `content/vr/grips/<weapon>.grip.yaml` for the calls that drive it by themselves ([the grip edit](game-view.md#the-grip-edit)). The reach and the steadying are the [VR bench](game-view.md#vr-bench)'s.
+**Give it to the player** gives the weapon in front to `player.0`. The page's own edits of a grip and its sight are `app::vr_desk`'s ([Hold](design/vr.md#weapons)): the right hand's contact is sent with `vr.grip.set` while the session holds the edit lease. `game.grip` and `vr.editor.weapon` open `content/vr/grips/<weapon>.grip.yaml` for the calls that drive it by themselves ([the grip edit](game-view.md#the-grip-edit)). The reach and the steadying are the [VR bench](game-view.md#vr-bench)'s.
 
 ## Keys
 
-A **slot** is one row of the headset's control map (`input_hands::headset::BINDINGS`): jump, crouch, fire, reload and use, melee, grenade, switch weapon, flashlight, grenade type, and the left stick's crouch. The Menu rows belong to the headset app and are not listed. A rebind puts a slot on an input; the slot that held that input takes the one the first slot leaves, so every input drives one slot (`KeyMap::bind`).
+The buttons are `controls` of the VR tuning (`vr_tuning::controls`), edited by [the page](design/vr.md#controls) and `vr.controls`. An action goes on one input, on foot, in a vehicle and with two weapons apart; the headset app has the Menu button and the sticks. The game reads them where it makes the pad (`input_hands::headset::state_with`), so `vr.tuning.set` changes them while a solo game runs.
 
-Listening requires a paired game; reset and save remain available offline. Listening reads the game's pad (`vr.hands`) every 80 ms and takes the first input pressed. An input already down when listening starts counts after it is let go.
-
-The map is `content/vr/bindings.yaml`; a save keeps its other lines and comments, and a slot the file does not name keeps its factory input. `vr.bindings.set {bindings: {slot: input}}` sends the map to a game that offers it. The game's pad conversion reads the fixed table today, so the **Controls** pane says the map is saved for later and the saved file waits for that method.
+Listening needs a paired game. It reads the game's pad (`vr.hands`) every 80 ms and takes the first input pressed (`play::vr_keys`). An input already down when listening starts counts after it is let go.
 
 ## Record
 
@@ -86,4 +84,4 @@ In the **Motion** pane, choosing a recording selects it as the bench motion sour
 
 ## For agents
 
-`vr.*` drives the page ([its calls](design/vr.md#calls)). `vr.editor.*` drives what is under it and `vr.editor.status` reads it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)). The controls answer `{requested: true}` and the window acts; the key map's `bind`, `reset`, `cancel` and `save` need no game.
+`vr.*` drives the page ([its calls](design/vr.md#calls)). `vr.editor.*` drives what is under it and `vr.editor.status` reads it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)). The controls answer `{requested: true}` and the window acts.

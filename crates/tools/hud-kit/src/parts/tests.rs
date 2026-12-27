@@ -212,3 +212,24 @@ fn rows_of_words_are_a_line_apart() {
     }
     assert_eq!(close, ["siege"]);
 }
+
+#[test]
+fn another_of_a_part_is_one_of_it_and_a_moved_piece_goes_back() {
+    let parts = builtin();
+    let (one, _) = put(FILE, 0, named(parts, "counter").unwrap(), "t.left", Some(&at(30, 0))).unwrap();
+    let worded = pieces::set(&one, "t.left.count", "longest", "\"9\"").unwrap();
+    let (two, id) = again(&worded, 3, &uses(&read(&worded), parts)[0]).unwrap();
+    assert_eq!(id, "t.left-2");
+    let hud = read(&two);
+    let all = uses(&hud, parts);
+    assert_eq!(all.iter().filter(|u| u.part == "counter").map(|u| u.id.as_str()).collect::<Vec<_>>(), ["t.left", "t.left-2"]);
+    let (first, copy) = (hud.element("t.left.count").unwrap(), hud.element("t.left-2.count").unwrap());
+    assert_eq!((copy.at, &copy.kind, copy.over), (first.at, &first.kind, Some("t.left-2.pill")));
+
+    let moved = pieces::set(&one, "t.left.count", "at.full", "[33, 1]").unwrap();
+    let drifted = uses(&read(&moved), parts).remove(0);
+    assert_eq!(drifted.drift.len(), 1, "{:?}", drifted.drift);
+    let back = read(&straight(&moved, &drifted).unwrap());
+    assert_eq!(full(&back, "t.left.count"), (30, 0));
+    assert!(uses(&back, parts)[0].drift.is_empty());
+}

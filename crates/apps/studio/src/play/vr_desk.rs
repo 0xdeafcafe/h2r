@@ -2,22 +2,27 @@
 //! frames read into `app::vr_desk`, the pacing kept as the page has it, and
 //! each thing the page asks for done, once a frame.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use agent_proto::RpcError;
-use agent_proto_vr::{VrStreamFramesParams, VrStreamFramesReply, VrStreamMeasureReply, method};
+use agent_proto_vr::{VrFitParams, VrFitReply, VrReplayParams, VrStreamFramesParams, VrStreamFramesReply, VrStreamMeasureParams, VrStreamMeasureReply, method};
 use serde_json::{Value, json};
-use workspace::vr_tuning::Pacing;
+use workspace::vr_tuning::{Pacing, Tuning};
 
 use super::Play;
 use super::link::Purpose;
 use super::vr_bench::{BenchOp, HoldPatch};
-use super::vr_editor::{EditorOp, KeysOp, plain_words};
+use super::vr_editor::{EditorOp, plain_words};
 use crate::app::App;
-use crate::app::vr_desk::{Ask, See, View};
+use crate::app::vr_desk::{Ask, Fitting, See, View};
 
 /// How often the frames are read. The game keeps some seconds of them.
 const FRAMES_EVERY: Duration = Duration::from_millis(250);
+/// How often the game's settings are read again while the page shows.
+const SETTINGS_EVERY: Duration = Duration::from_secs(2);
+/// How often the game is asked what the hands did to a hold.
+const FIT_EVERY: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
 pub(super) struct State {
@@ -30,12 +35,29 @@ pub(super) struct State {
     tuning_asked: bool,
     /// What the game was last sent as pacing.
     sent: Option<Pacing>,
-    /// The page knows the key map the file has.
-    keys_read: bool,
+    /// The tuning the game was last sent the changes of, and which of its
+    /// values it was ever sent: one put back is sent too.
+    tuned: Option<Tuning>,
+    told: BTreeSet<(String, String)>,
+    settings_at: Option<Instant>,
     /// The page turned the body's camera on, and turns it off.
     body: bool,
     /// The page asked for the eyes' picture.
     eyes: bool,
+    /// A recorded motion plays for the stand-in.
+    motion: bool,
+    fit: Fit,
+}
+
+/// The hands that fit a hold in the headset, as the game was asked for them.
+#[derive(Default)]
+struct Fit {
+    /// The game was told they do.
+    told: bool,
+    asked_at: Option<Instant>,
+    reading: bool,
+    /// The last edit read.
+    since: Option<u64>,
 }
 
 impl Play {
@@ -44,9 +66,11 @@ impl Play {
         let session = self.is_paired().then(|| app.pairing.resolver.current().map(|s| s.nonce)).flatten();
         app.vr_desk.frames.follow(session);
         if self.vr_desk.session != session {
-            self.vr_desk = State { session, keys_read: self.vr_desk.keys_read, ..State::default() };
+            self.vr_desk = State { session, ..State::default() };
             app.vr_desk.pacing.in_force = None;
-            app.vr_desk.pacing_trouble = None;
+            app.vr_desk.live_trouble = None;
+            app.vr_desk.fitting = Fitting::default();
+            app.vr_desk.stop_trial();
         }
         let looked_at = app.vr_desk.looked_at(now);
         if looked_at {
@@ -54,13 +78,21 @@ impl Play {
             self.vr.perf.touch(now);
         }
         app.vr_desk.frames.runs.open(&app.data_root().join("studio").join("vr-frames"));
+        if let Err(why) = app.vr_desk.trial_step(now) {
+            app.error(why);
+        }
         self.vr_desk_asks(app);
         self.vr_desk_mirror(app);
         self.vr_desk_view(app, looked_at);
+        self.vr_desk_fit(app, now);
         if session.is_none() {
             return;
         }
         self.vr_desk_pacing(app, looked_at);
+        if looked_at && self.vr_desk.settings_at.is_none_or(|t| now >= t + SETTINGS_EVERY) {
+            self.vr_desk.settings_at = Some(now);
+            self.editor_settings_again();
+        }
 
         let due = self.vr_desk.asked_at.is_none_or(|t| now >= t + FRAMES_EVERY);
         if app.vr_desk.wants_frames(now) && due && !self.vr_desk.reading {
@@ -75,6 +107,32 @@ impl Play {
         }
     }
 
+    /// Why the hands cannot fit a hold in the headset, if they cannot.
+    pub fn vr_fit_blocked(&self, app: &App) -> Option<String> {
+        self.grip_preview_blocked(app).or_else(|| self.require_method(method::VR_FIT).err()).map(|why| plain_words(&why))
+    }
+
+    /// Have the player's left hand fit the hold while the page has it on. It
+    /// goes on with the page hidden: whoever wears the headset sees neither.
+    fn vr_desk_fit(&mut self, app: &mut App, now: Instant) {
+        if app.vr_desk.fitting.on
+            && let Some(why) = self.vr_fit_blocked(app)
+        {
+            app.info(why.clone());
+            app.vr_desk.fitting = Fitting { trouble: Some(why), ..Fitting::default() };
+        }
+        let (on, fit) = (app.vr_desk.fitting.on, &mut self.vr_desk.fit);
+        let due = fit.asked_at.is_none_or(|t| now >= t + FIT_EVERY);
+        // Turned off, it is told so once, and says what was done last.
+        if fit.reading || !due || !(on || fit.told) || !self.is_paired() {
+            return;
+        }
+        let fit = &mut self.vr_desk.fit;
+        (fit.told, fit.reading, fit.asked_at) = (on, true, Some(now));
+        let params = VrFitParams { on, since: fit.since };
+        self.call(method::VR_FIT, json!(params), Purpose::VrDesk("fit"));
+    }
+
     /// Do what the page asked for.
     fn vr_desk_asks(&mut self, app: &mut App) {
         for ask in app.vr_desk.take_asks() {
@@ -85,8 +143,7 @@ impl Play {
                         self.grip_preview(app, &doc);
                     }
                 }
-                Ask::Keys(map) => self.editor_request(app, EditorOp::Keys(KeysOp::Put(map))),
-                Ask::KeysSaved(map) => self.editor.keys.saved = map,
+
                 Ask::Setting { key, value } => self.editor_request(app, EditorOp::Graphics(Some((key, value)))),
                 Ask::Reach { class, slot, hold } => {
                     let patch = HoldPatch {
@@ -98,30 +155,47 @@ impl Play {
                     };
                     self.bench_request(app, BenchOp::Hold { class: Some(class), slot: Some(slot), patch });
                 }
-                Ask::Measure(params) => match self.require_method(method::VR_STREAM_MEASURE) {
-                    Ok(()) if self.is_paired() => self.call(method::VR_STREAM_MEASURE, json!(params), Purpose::VrDesk("measure")),
-                    Ok(()) => app.info("No game is running to measure"),
-                    Err(why) => app.info(plain_words(&why)),
-                },
+                Ask::Measure(params) => {
+                    let motion = app.vr_desk.frames.motion.as_ref().filter(|_| !params.stop);
+                    let params = motion.map_or(params, |m| VrStreamMeasureParams {
+                        still: true,
+                        seconds: params.seconds.min(m.span_s as f32).max(VrStreamMeasureParams::SECONDS[0]),
+                        ..params
+                    });
+                    let off = match self.require_method(method::VR_STREAM_MEASURE) {
+                        Ok(()) if self.is_paired() => None,
+                        Ok(()) => Some("No game is running to measure".to_owned()),
+                        Err(why) => Some(plain_words(&why)),
+                    };
+                    match off {
+                        None => self.call(method::VR_STREAM_MEASURE, json!(params), Purpose::VrDesk("measure")),
+                        Some(why) => {
+                            app.vr_desk.stop_trial();
+                            app.info(why);
+                        }
+                    }
+                }
             }
+        }
+    }
+
+    /// Play the recorded motion for the stand-in from its beginning, or end it.
+    fn vr_desk_motion(&mut self, name: Option<String>) {
+        if name.is_none() && !self.vr_desk.motion {
+            return;
+        }
+        self.vr_desk.motion = name.is_some();
+        // The game refuses a second one beside one that plays.
+        self.call(method::VR_REPLAY_STOP, Value::Null, Purpose::VrDesk("motion-stop"));
+        if let Some(file) = name {
+            self.call(method::VR_REPLAY, json!(VrReplayParams { file, ..VrReplayParams::default() }), Purpose::VrDesk("motion"));
         }
     }
 
     /// What the game's side holds that the page shows and edits.
     fn vr_desk_mirror(&mut self, app: &mut App) {
         let desk = &mut app.vr_desk;
-        let keys = &self.editor.keys;
-        if std::mem::replace(&mut self.vr_desk.keys_read, true) {
-            desk.keys_moved(&keys.map);
-        } else {
-            desk.keys = keys.map.clone();
-        }
-        if desk.keys_saved != keys.saved {
-            desk.keys_saved = keys.saved.clone();
-        }
-        if desk.settings != self.editor.graphics.rows {
-            desk.settings.clone_from(&self.editor.graphics.rows);
-        }
+        desk.settings_are(&self.editor.graphics.rows);
         desk.reach_is(self.bench.current().map(|(_, pair)| pair.get(pair.active)));
         desk.pacing.in_force = self.bench.pacing_in_force;
         if let Some(root) = desk.root().filter(|_| self.bench.root.is_none()) {
@@ -131,7 +205,7 @@ impl Play {
 
     /// The eyes' picture and the body's camera run while the page shows them.
     fn vr_desk_view(&mut self, app: &mut App, looked_at: bool) {
-        let shows = |see: &[See]| looked_at && app.vr_desk.view == View::Picture && see.contains(&app.vr_desk.see);
+        let shows = |see: &[See]| looked_at && app.vr_desk.view == View::Look && see.contains(&app.vr_desk.see);
         let (eyes, body) = (shows(&[See::Eye, See::Both]), shows(&[See::Body]));
         let can = self.is_paired() && self.has_method(agent_proto_render::method::RENDER_VIEW);
         if body != self.vr_desk.body && (can || !body) {
@@ -149,7 +223,7 @@ impl Play {
         }
     }
 
-    /// Keep the game's pacing as the page has it.
+    /// Keep the game's pacing and its tuning as the page has them.
     fn vr_desk_pacing(&mut self, app: &mut App, looked_at: bool) {
         let can = self.has_method(method::VR_TUNING) && self.has_method(method::VR_TUNING_SET);
         if !can {
@@ -159,15 +233,37 @@ impl Play {
             self.bench_read_quietly();
         }
         if let Some(why) = self.bench.refused.take() {
-            app.vr_desk.pacing_trouble = Some(plain_words(&why));
+            app.vr_desk.live_trouble = Some(plain_words(&why));
         }
-        let to = app.vr_desk.pacing.now;
+        self.vr_desk_tuning(app);
+        let to = app.vr_desk.wanted().0;
         // A game goes by its own package until something is changed here.
-        let edited = app.vr_desk.pacing_dirty() || self.vr_desk.sent.is_some();
+        let edited = app.vr_desk.pacing_dirty() || app.vr_desk.trial.is_some() || self.vr_desk.sent.is_some();
         if edited && self.vr_desk.sent != Some(to) && self.bench.pacing_in_force != Some(to) {
             self.vr_desk.sent = Some(to);
             self.bench_request(app, BenchOp::Pacing(to));
         }
+    }
+
+    /// Send what of comfort, the menu, the HUD and the buttons differs from
+    /// the file, and what did and went back.
+    fn vr_desk_tuning(&mut self, app: &mut App) {
+        let desk = app.vr_desk.wanted().1;
+        let state = &mut self.vr_desk;
+        if state.tuned.unwrap_or(desk.saved) == desk.now {
+            return;
+        }
+        let mut laid = desk.changed();
+        state.told.extend(laid.iter().map(|(s, k, _)| (s.clone(), k.clone())));
+        let now = serde_json::to_value(desk.now).unwrap_or_default();
+        for (section, key) in &state.told {
+            if !laid.iter().any(|(s, k, _)| s == section && k == key) {
+                let of = &now[section.as_str()];
+                laid.push((section.clone(), key.clone(), if key.is_empty() { of.clone() } else { of[key.as_str()].clone() }));
+            }
+        }
+        state.tuned = Some(desk.now);
+        self.bench_request(app, BenchOp::Tuning(laid));
     }
 
     pub(super) fn vr_desk_answer(&mut self, app: &mut App, what: &'static str, result: Result<Value, RpcError>) {
@@ -179,19 +275,65 @@ impl Play {
                 let said = said.and_then(|v| serde_json::from_value::<VrStreamFramesReply>(v).map_err(|e| format!("The frames do not read: {e}")));
                 match said {
                     Ok(reply) => match app.vr_desk.frames.take(reply, self.bench.pacing_in_force, now) {
-                        Some(Ok(_)) => app.info("The measurement is kept"),
-                        Some(Err(why)) => app.error(why),
+                        Some(Ok(id)) => {
+                            self.vr_desk_motion(None);
+                            if app.vr_desk.trial.is_none() {
+                                app.info("The measurement is kept");
+                            } else if app.vr_desk.trial_kept(&id, now) {
+                                app.info("Measured as it is set, beside what is saved");
+                            }
+                        }
+                        Some(Err(why)) => {
+                            self.vr_desk_motion(None);
+                            app.vr_desk.stop_trial();
+                            app.error(why);
+                        }
                         None => {}
                     },
                     Err(why) => app.vr_desk.frames.trouble = Some(why),
                 }
             }
             "measure" => match said.and_then(|v| serde_json::from_value::<VrStreamMeasureReply>(v).map_err(|e| e.to_string())) {
-                Ok(reply) if reply.running => app.vr_desk.frames.measure(&reply, now),
+                Ok(reply) if reply.running => {
+                    app.vr_desk.frames.measure(&reply, now);
+                    if reply.of.is_some_and(|of| of.still) {
+                        self.vr_desk_motion(app.vr_desk.frames.motion.as_ref().map(|m| m.name.clone()));
+                    }
+                }
                 // It ends by itself: its last frames are read first.
                 Ok(_) => {}
-                Err(why) => app.error(why),
+                Err(why) => {
+                    app.vr_desk.stop_trial();
+                    app.error(why);
+                }
             },
+            "fit" => {
+                self.vr_desk.fit.reading = false;
+                match said.and_then(|v| serde_json::from_value::<VrFitReply>(v).map_err(|e| e.to_string())) {
+                    Ok(reply) => {
+                        self.vr_desk.fit.since = Some(reply.at);
+                        let fitting = &mut app.vr_desk.fitting;
+                        (fitting.moving, fitting.trouble) = (reply.moving, reply.trouble.map(|t| plain_words(&t)));
+                        for edit in &reply.edits {
+                            if let Err(why) = app.vr_desk.fitted(edit) {
+                                app.info(why);
+                            }
+                        }
+                    }
+                    Err(why) => {
+                        self.vr_desk.fit.told = false;
+                        app.vr_desk.fitting = Fitting { trouble: Some(why.clone()), ..Fitting::default() };
+                        app.error(why);
+                    }
+                }
+            }
+            "motion" => {
+                if let Err(why) = said {
+                    self.vr_desk.motion = false;
+                    app.vr_desk.stop_trial();
+                    app.error(format!("The recorded motion does not play: {why}"));
+                }
+            }
             _ => {}
         }
     }

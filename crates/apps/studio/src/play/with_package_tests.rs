@@ -111,3 +111,31 @@ fn a_game_at_rest_loads_the_package_and_play_waits_for_it() {
     assert_eq!(calls.len(), 2, "one reload for each change");
     assert!(has_tag(Path::new(calls[1]["file"].as_str().unwrap()), "rain"));
 }
+
+#[test]
+fn a_device_gets_the_level_with_its_edits_and_the_package() {
+    let (t, mut app, mut play) = on_disc("with-package-device", STORM);
+    let dir = t.0.join("device");
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("before.map"), b"the level before it").unwrap();
+    move_flag(&mut app, [5.0, 6.0, 7.0]);
+    let front = Play::front_for(&mut app, &dir).unwrap();
+    assert_eq!((front.words.as_str(), front.level.as_str()), ("example", "example"));
+    assert_eq!(front.variant, None);
+    let copy = front.copy.unwrap();
+    assert_eq!(std::fs::read_to_string(dir.join("studio-package-map")).unwrap(), "example", "played as it was written");
+    assert!(!dir.join("before.map").exists());
+    let left = front.left.expect("the package is still to go in");
+    assert_eq!(left.words, "Putting Mine into the level");
+    assert!(!has_tag(&copy, "storm"));
+    (left.does)().unwrap();
+    assert!(has_tag(&copy, "storm"));
+
+    // It is the level a start here plays.
+    assert!(play.package_first(&mut app, None, &mut None, Then::Keep).unwrap());
+    built(&mut play, &mut app);
+    assert!(std::fs::read(started(&mut play, &mut app)).unwrap() == std::fs::read(&copy).unwrap());
+
+    app.set_play_with(false).unwrap();
+    assert_eq!(Play::front_for(&mut app, &dir).unwrap().left, None);
+}

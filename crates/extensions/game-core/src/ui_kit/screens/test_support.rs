@@ -140,9 +140,11 @@ pub fn assert_lobby_inside(from: &crate::ui_kit::preview::From<'_>) {
             "fact {k}"
         );
     }
-    // The facts and the ticks share the right column's left edge.
-    let column = text("page.fact.0.label").0[1];
+    // The facts are beside the panel; the ticks, under it, have the whole
+    // right column.
+    let column = crate::ui_kit::data::active_design().spacing("column_right").unwrap() as i16;
     assert_eq!([text("page.check.heading").0[1], text("page.check.0.0").0[1]], [column; 2]);
+    assert!(text("page.fact.0.label").0[1] > text("page.body").0[3], "beside the words");
     assert!(text("page.body").0[2] > l::status().rect[0]);
     for w in v.widgets.iter().filter(|w| w.id.starts_with("page.")) {
         let r = w.rect;

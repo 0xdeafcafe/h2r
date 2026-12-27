@@ -19,7 +19,7 @@ use std::time::{Duration, Instant};
 
 use agent_proto::{CallError, Client, Endpoint};
 use ::level_view::wire::{
-    self, AirParams, Bakes, BodiesParams, DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
+    self, AirParams, Bakes, BodiesParams, DressParams, Eye, EyesParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, Placement, State, Status, StoreAt,
 };
 use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
@@ -144,6 +144,8 @@ struct Wanted {
     /// The plants laid on the level that opened at this `world_rev`.
     plants: Option<(u64, plants::Laid)>,
     pose: Option<Value>,
+    /// The lenses it is drawn through, or none for the camera.
+    eyes: Option<Vec<Eye>>,
     /// What it keeps only to be quick again is to go.
     spare: bool,
     closed: bool,
@@ -167,6 +169,7 @@ impl Wanted {
             || self.air.is_some()
             || self.ground.is_some()
             || self.plants.is_some()
+            || self.eyes.is_some()
             || !self.images.is_empty()
             || self.spare
     }
@@ -178,6 +181,7 @@ impl Wanted {
             if !open.1.params.keep {
                 (self.place, self.life, self.dress, self.air) = (None, None, None, None);
                 (self.ground, self.plants, self.pose, self.bodies) = (None, None, None, None);
+                self.eyes = None;
                 self.images.clear();
             }
             self.open = Some(open);
@@ -205,6 +209,7 @@ impl Wanted {
             (waits, laid) => laid.or(waits),
         };
         self.pose = newer.pose.or(self.pose.take());
+        self.eyes = newer.eyes.or(self.eyes.take());
         self.spare |= newer.spare;
     }
 }
@@ -406,6 +411,9 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
                 };
                 let _ = call(&mut client, control, wire::method::IMAGE, json!(ImageParams { serial, tag, pixels }))?;
             }
+        }
+        if let Some(eyes) = wanted.eyes {
+            let _ = call(&mut client, control, wire::method::EYES, json!(EyesParams { eyes }))?;
         }
         if let Some(pose) = wanted.pose {
             let _ = call(&mut client, control, agent_proto_render::method::RENDER_VIEW, pose)?;
@@ -631,6 +639,9 @@ struct Sent {
     plants: plants::Sets,
     size: Option<[u32; 2]>,
     pose: Option<Pose>,
+    eyes: Vec<Eye>,
+    /// What a page that looks through lenses has in its hand.
+    held: Option<wire::Body>,
     /// It was told to let go of what it can spare, and nothing was read since.
     spare: bool,
 }
@@ -638,6 +649,23 @@ struct Sent {
 /// How long the window is not seen before the process lets go of what it can
 /// spare.
 const HIDDEN: Duration = Duration::from_secs(10);
+/// How long after a page last looked through a headset's lenses the picture
+/// is the camera's again.
+const LENSES_FOR: Duration = Duration::from_millis(250);
+/// How long a frame that may still be of the other is waited past: a
+/// picture at rest gives no second one.
+const TURNS: Duration = Duration::from_millis(400);
+
+/// A page looks at the level through a headset's lenses: the two of them
+/// side by side in one picture of `size`, or one.
+#[derive(Clone, Debug, PartialEq)]
+struct Lenses {
+    eyes: Vec<Eye>,
+    /// A thing in the hand, drawn while no run is.
+    held: Option<wire::Body>,
+    size: [u32; 2],
+    at: Instant,
+}
 
 /// The renderer's process as Studio keeps it.
 #[derive(Debug)]
@@ -679,6 +707,11 @@ pub struct LevelView {
     run_seen: bool,
     /// `view.compare_renderers`.
     pub(crate) compare: Comparison,
+    lenses: Option<Lenses>,
+    /// The frame in hand when the picture last went from the camera to
+    /// lenses or back: up to it, and one that was being drawn, it is of the
+    /// other. And when that was.
+    turned: Option<(u64, Instant)>,
 }
 
 impl Default for LevelView {
@@ -702,6 +735,8 @@ impl Default for LevelView {
             missing_said: false,
             run_seen: false,
             compare: Comparison::default(),
+            lenses: None,
+            turned: None,
         }
     }
 }
@@ -722,6 +757,53 @@ impl LevelView {
         let picture = self.picture_mut()?;
         picture.show(now);
         Some(picture)
+    }
+
+    /// A page looks through `eyes` with `held` in the hand, once a frame
+    /// while it does. Its picture is [`Self::through`].
+    pub fn look_through(&mut self, eyes: Vec<Eye>, held: Option<wire::Body>, size: [u32; 2], now: Instant) {
+        self.lenses = Some(Lenses { eyes, held, size, at: now });
+        self.send_eyes(now);
+    }
+
+    /// The picture through the lenses a page looks through, once it is drawn.
+    pub fn through(&self) -> Option<&Picture> {
+        let picture = self.picture()?;
+        (!self.sent.eyes.is_empty() && self.frame_is_new(picture)).then_some(picture)
+    }
+
+    /// The frame in hand is of the camera, not of the lenses a page looked
+    /// through a moment ago.
+    pub fn by_camera(&self) -> bool {
+        self.sent.eyes.is_empty() && self.picture().is_none_or(|p| self.frame_is_new(p))
+    }
+
+    fn frame_is_new(&self, picture: &Picture) -> bool {
+        let Some((rev, at)) = self.turned else { return true };
+        let newer = |by| picture.frame().is_some_and(|f| f.rev > rev + by);
+        newer(1) || at.elapsed() >= TURNS && newer(0)
+    }
+
+    fn send_eyes(&mut self, now: Instant) {
+        let Some(world) = self.sent.world else { return };
+        let eyes = self.lenses.as_ref().map(|l| l.eyes.clone()).unwrap_or_default();
+        // A run has the things of the level: they are not mixed.
+        let held = self.lenses.as_ref().and_then(|l| l.held.clone()).filter(|_| self.sent.run.is_none());
+        let (looks, holds) = (eyes != self.sent.eyes, held != self.sent.held && self.sent.run.is_none());
+        if !looks && !holds {
+            return;
+        }
+        let Some(process) = &mut self.process else { return };
+        if eyes.is_empty() != self.sent.eyes.is_empty() {
+            self.turned = process.picture.as_ref().and_then(Picture::frame).map(|f| (f.rev, now));
+        }
+        // Both at once: a gun that came a frame after the eyes would shake.
+        let bodies = holds.then(|| (world, BodiesParams { bodies: held.iter().cloned().collect(), ..BodiesParams::default() }));
+        process.control.put(Wanted { eyes: looks.then(|| eyes.clone()), bodies, ..Default::default() });
+        (self.sent.eyes, self.sent.held) = (eyes, held);
+        if let Some(picture) = &mut process.picture {
+            picture.note_input(now);
+        }
     }
 
     /// A frame of the window is drawn, or is not because nobody would see it.
@@ -1015,7 +1097,11 @@ impl LevelView {
             self.due = None;
         }
         self.said = self.process.as_ref().map(|p| p.control.said().clone()).unwrap_or_default();
+        // A comparison is of the camera's picture.
+        self.lenses.take_if(|l| now.saturating_duration_since(l.at) >= LENSES_FOR || self.compare.view().is_some());
+        let size = self.lenses.as_ref().map(|l| l.size).or(size);
         self.tell(app, world, self.compare.view().map(|(_, size)| size).or(size), now);
+        self.send_eyes(now);
         if self.said.connected
             && let Some(process) = &mut self.process
         {
@@ -1056,10 +1142,13 @@ impl LevelView {
             // The open clears the process's camera, placements, images,
             // ground and what the level wears.
             (self.sent.placements, self.sent.pose, self.sent.dress) = (None, None, Worn::default());
+            self.sent.eyes.clear();
+            self.turned = None;
             self.sent.air = Haze::default();
             self.sent.ground = false;
             self.sent.life = None;
             (self.sent.run, self.sent.run_at) = (None, None);
+            self.sent.held = None;
             self.sent.spare = false;
             self.sent.plants.clear();
             self.edits = Edits::default();
@@ -1093,6 +1182,8 @@ impl LevelView {
         }
         if let Some((key, bodies)) = run(app.run_now(), self.sent.run, self.sent.run_at, now, || app.run_bodies()) {
             (self.sent.run, self.sent.run_at) = (key, Some(now));
+            // It takes the place of what was in the hand.
+            self.sent.held = None;
             wanted.bodies = Some((world, bodies));
         }
         if let Some(size) = size.filter(|s| self.sent.size != Some(*s)) {

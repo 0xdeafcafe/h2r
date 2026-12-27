@@ -21,7 +21,7 @@ use tags::decorators::Plant;
 
 use crate::bodies::Moment;
 use crate::wire::{
-    AirParams, BODIES_OVER, BodiesParams, DressParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES,
+    AirParams, BODIES_OVER, BodiesParams, DressParams, Eye, EyesParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, PLANT_BYTES,
     Pixels, PlaceParams, PlantsParams, State, Status,
 };
 
@@ -175,6 +175,8 @@ pub struct Wanted {
     pub built: Arc<Built>,
     /// None draws from the level's opening camera.
     pub pose: Option<Pose>,
+    /// The lenses it is seen through in place of the camera, left first.
+    pub eyes: Vec<Eye>,
     pub size: (u32, u32),
     /// Moves on with each change to any of the above.
     pub rev: u64,
@@ -229,6 +231,7 @@ impl Default for Shared {
                     plants: Arc::default(),
                     built: Arc::default(),
                     pose: None,
+                    eyes: Vec::new(),
                     size: DEFAULT_SIZE,
                     rev: 0,
                 },
@@ -349,6 +352,7 @@ impl Shared {
             w.plants = Arc::default();
             w.built = Arc::default();
             w.pose = None;
+            w.eyes = Vec::new();
             *status = Status {
                 serial: w.serial,
                 name: Some(params.name.clone()),
@@ -603,6 +607,18 @@ impl Shared {
         Ok(())
     }
 
+    /// `level.eyes`: two eyes, one, or the camera again.
+    pub fn eyes(&self, params: EyesParams) -> Result<(), RpcError> {
+        if params.eyes.len() > 2 {
+            return Err(invalid(format!("{} eyes: a headset has two", params.eyes.len())));
+        }
+        if let Some((n, why)) = params.eyes.iter().enumerate().find_map(|(n, e)| Some((n, e.problem()?))) {
+            return Err(invalid(format!("eye {n} has {why}")));
+        }
+        self.change(|inner| inner.wanted.eyes = params.eyes);
+        Ok(())
+    }
+
     pub fn resize(&self, size: (u32, u32)) {
         self.change(|inner| {
             inner.wanted.size = size;
@@ -746,6 +762,31 @@ mod tests {
         assert!(!s.take_spare());
         s.spare();
         assert!(s.take_spare() && !s.take_spare());
+    }
+
+    #[test]
+    fn a_headsets_eyes_are_looked_through_until_there_are_none() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let eye = |x| Eye { at: [x, 0.0, 1.0], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], lens: [-1.2, 0.9, 1.0, -1.1] };
+        s.eyes(EyesParams { eyes: vec![eye(0.0), eye(0.02)] }).unwrap();
+        assert_eq!(s.wait(0, None).wanted.eyes.len(), 2);
+        for bad in [
+            vec![eye(0.0); 3],
+            vec![Eye { lens: [0.5, 0.5, 1.0, -1.0], ..eye(0.0) }],
+            vec![Eye { up: [2.0, 0.0, 0.0], ..eye(0.0) }],
+            vec![Eye { at: [f32::NAN, 0.0, 0.0], ..eye(0.0) }],
+        ] {
+            assert!(s.eyes(EyesParams { eyes: bad }).is_err());
+        }
+        assert_eq!(s.wait(0, None).wanted.eyes.len(), 2, "a refused call changes nothing");
+        s.open(OpenParams { keep: true, ..open("first") }).unwrap();
+        assert_eq!(s.wait(0, None).wanted.eyes.len(), 2);
+        s.eyes(EyesParams::default()).unwrap();
+        assert!(s.wait(0, None).wanted.eyes.is_empty());
+        s.eyes(EyesParams { eyes: vec![eye(0.0)] }).unwrap();
+        s.open(open("second")).unwrap();
+        assert!(s.wait(0, None).wanted.eyes.is_empty(), "another level is not looked at from there");
     }
 
     /// The open level's edited copy keeps all that was given for it, and

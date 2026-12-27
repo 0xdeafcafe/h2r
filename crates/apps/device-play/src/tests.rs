@@ -1,0 +1,358 @@
+//! A whole run on a device that is nobody's ([`crate::stand_in`]).
+
+use std::fs;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+use std::time::{Duration, Instant};
+
+use device_link::pairing::{Listens, new};
+
+use crate::board::{Ask, Beside, Board, Kind, Mend, Need, Play, Sends, Sort, Stage, Stands, View};
+use crate::build::Places;
+use crate::build::tests::{device, places};
+use crate::content::Hashes;
+use crate::content::tests::disc;
+use crate::kept::Memory;
+use crate::machine::{Config, Machine};
+use crate::run::{Front, Order, Progress, Reached, What, With, go};
+use crate::stand_in::{Drives, StandIn};
+use crate::temp::Temp;
+use crate::tools::acted::Acted;
+
+struct Desk {
+    temp: Temp,
+    places: Places,
+    memory: Memory,
+    hashes: Hashes,
+    device: Arc<StandIn>,
+}
+
+const ID: &str = "00008110-001";
+
+fn desk(name: &str) -> Desk {
+    let temp = Temp::new(name);
+    let places = places(&temp);
+    fs::create_dir_all(places.root.join("disc")).unwrap();
+    fs::write(places.root.join("Cargo.toml"), b"[workspace]").unwrap();
+    let big: Vec<u8> = (0..3_000_000u32).map(|i| (i / 9) as u8).collect();
+    let files: &[(&str, &[u8])] = &[
+        ("default.xbe", b"XBEH"),
+        ("maps/mainmenu.map", b"menu"),
+        ("maps/coagulation.map", &big),
+        ("maps/zanzibar.map", b"other"),
+    ];
+    fs::write(places.root.join("disc/halo2.iso"), disc(files)).unwrap();
+    let memory = Memory::open(&temp.0);
+    let made = new("Desk", Listens::Inside).unwrap();
+    memory.change(ID, |of| of.pairing = Some(made)).unwrap();
+    Desk {
+        hashes: Hashes::open(&places.work),
+        device: StandIn::new(&temp),
+        temp,
+        places,
+        memory,
+    }
+}
+
+impl Desk {
+    fn order(&self, what: What) -> Order {
+        Order {
+            device: device(Kind::Quest),
+            sends: Sends::default(),
+            what,
+            clean: false,
+        }
+    }
+
+    /// The open level, with `edit` in the middle of it.
+    fn front(&self, edit: u8) -> What {
+        let copy = self.temp.0.join("coagulation.map");
+        let mut bytes: Vec<u8> = (0..3_000_000u32).map(|i| (i / 9) as u8).collect();
+        bytes[1_500_000] = edit;
+        fs::write(&copy, bytes).unwrap();
+        What::Front(Front {
+            words: "Coagulation".into(),
+            level: "coagulation".into(),
+            copy: Some(copy),
+            ..Front::default()
+        })
+    }
+
+    fn go(&self, order: &Order) -> (Progress, Result<Reached, Option<crate::board::Trouble>>) {
+        let progress = Progress::new(order, &self.memory);
+        let drives = Drives(Arc::clone(&self.device));
+        let tools = Acted::default();
+        let with = With {
+            tools: &tools,
+            driver: &drives,
+            places: &self.places,
+            hashes: &self.hashes,
+            memory: &self.memory,
+        };
+        let done = go(&progress, order, &with);
+        (progress, done)
+    }
+
+    fn count(&self) -> [usize; 3] {
+        let c = &self.device.counts;
+        [&c.builds, &c.installs, &c.starts].map(|n| n.load(Ordering::Relaxed))
+    }
+
+    fn there(&self, path: &str) -> PathBuf {
+        self.device.path("c").join(path)
+    }
+}
+
+#[test]
+fn the_first_time_does_all_and_the_second_only_what_changed() {
+    let desk = desk("run-twice");
+    let (progress, done) = desk.go(&desk.order(desk.front(1)));
+    let reached = done.expect("it plays");
+    assert_eq!(reached.status.commit, "abc1234");
+    let run = progress.run();
+    assert!(
+        run.steps
+            .iter()
+            .all(|s| matches!(s.stands, Stands::Done(_))),
+        "{:?}",
+        run.steps
+    );
+    assert_eq!(desk.count(), [1, 1, 1]);
+    assert!(desk.there("disc/maps/coagulation.map").is_file());
+    assert!(!desk.there("disc/maps/zanzibar.map").exists(), "later");
+    assert!(desk.there("seed/analysis.h2a").is_file());
+    let start = desk.device.started.lock().unwrap().clone().unwrap();
+    assert_eq!(
+        (start.level.as_deref(), start.play),
+        (Some("coagulation"), true)
+    );
+
+    // The level is edited while the game runs: it opens the new one.
+    let (progress, done) = desk.go(&desk.order(desk.front(2)));
+    done.expect("it plays on");
+    assert_eq!(
+        desk.count(),
+        [1, 1, 1],
+        "no build, no install, no new start"
+    );
+    assert_eq!(desk.device.asked("map.reload"), 1);
+    let steps = progress.run().steps;
+    let of = |stage| steps.iter().find(|s| s.stage == stage).unwrap();
+    assert_eq!(of(Stage::Build).stands, Stands::Done(None), "nothing to do");
+    assert_eq!(of(Stage::Install).stands, Stands::Done(None));
+    assert!(of(Stage::Install).last_s.is_some(), "the last time it had");
+
+    // Another game type is no other level: the game starts anew with it.
+    let What::Front(mut front) = desk.front(2) else {
+        unreachable!()
+    };
+    front.variant = Some("[variant]".into());
+    // What is left of the copy is done on the way, and its mark goes along.
+    let mark = desk.temp.0.join("studio-package-map");
+    let to = mark.clone();
+    front.left = Some(crate::run::Left {
+        words: "Putting Night into the level".into(),
+        does: Arc::new(move || fs::write(&to, "coagulation").map_err(|e| e.to_string())),
+        or: String::new(),
+    });
+    desk.go(&desk.order(What::Front(front)))
+        .1
+        .expect("it plays");
+    assert_eq!(desk.count(), [1, 1, 2]);
+    let start = desk.device.started.lock().unwrap().clone().unwrap();
+    assert_eq!(start.variant.as_deref(), Some("[variant]"));
+    let there = fs::read_to_string(desk.there("play/studio-package-map"));
+    assert_eq!(there.unwrap(), "coagulation");
+    fs::remove_file(mark).unwrap();
+
+    // The sources changed: the app is new, and its files stay.
+    desk.device.version.store(2, Ordering::Relaxed);
+    desk.go(&desk.order(desk.front(2))).1.expect("it plays");
+    assert_eq!(desk.count(), [2, 2, 3]);
+
+    // The game itself brings the rest of the disc.
+    desk.go(&desk.order(What::Game)).1.expect("it plays");
+    assert!(desk.there("disc/maps/zanzibar.map").is_file());
+    assert_eq!(desk.count(), [2, 2, 4]);
+}
+
+#[test]
+fn a_copy_that_is_stopped_goes_on() {
+    let desk = desk("run-stop");
+    let order = desk.order(What::Game);
+    let progress = Progress::new(&order, &desk.memory);
+    progress.end();
+    let drives = Drives(Arc::clone(&desk.device));
+    let tools = Acted::default();
+    let with = With {
+        tools: &tools,
+        driver: &drives,
+        places: &desk.places,
+        hashes: &desk.hashes,
+        memory: &desk.memory,
+    };
+    assert_eq!(go(&progress, &order, &with).unwrap_err(), None);
+    assert!(progress.run().stopping);
+    assert_eq!(desk.count(), [0, 0, 0]);
+    desk.go(&order).1.expect("the next one does all of it");
+}
+
+#[test]
+fn what_is_wrong_is_said_in_a_sentence_with_what_mends_it() {
+    let desk = desk("run-wrong");
+    desk.device.locked.store(true, Ordering::Relaxed);
+    let (progress, done) = desk.go(&desk.order(What::Game));
+    let trouble = done.unwrap_err().unwrap();
+    assert_eq!(
+        trouble.mend,
+        Some(Mend::SetUp(Kind::Quest, Need::UsbDebugging))
+    );
+    let run = progress.run();
+    assert_eq!(run.at().unwrap().stage, Stage::Check);
+    assert_eq!(run.trouble, Some(trouble));
+
+    desk.device.locked.store(false, Ordering::Relaxed);
+    desk.device.ends.store(true, Ordering::Relaxed);
+    let (progress, done) = desk.go(&desk.order(What::Game));
+    let trouble = done.unwrap_err().unwrap();
+    assert!(trouble.what.contains("ended while it started"));
+    assert_eq!(trouble.said, "no picture");
+    assert_eq!(progress.run().at().unwrap().stage, Stage::Start);
+
+    desk.memory.change(ID, |of| of.pairing = None).unwrap();
+    let trouble = desk.go(&desk.order(What::Game)).1.unwrap_err().unwrap();
+    assert_eq!(trouble.mend, Some(Mend::SetUp(Kind::Quest, Need::Link)));
+
+    fs::remove_file(desk.places.root.join("disc/halo2.iso")).unwrap();
+    let made = new("Desk", Listens::Inside).unwrap();
+    desk.memory
+        .change(ID, |of| of.pairing = Some(made))
+        .unwrap();
+    let trouble = desk.go(&desk.order(What::Game)).1.unwrap_err().unwrap();
+    assert_eq!(trouble.mend, Some(Mend::ChooseDisc));
+}
+
+/// Asks `machine` again and again until `is` holds of the board.
+fn until(machine: &mut Machine, board: &mut Board, what: &str, is: impl Fn(&Board) -> bool) {
+    let end = Instant::now() + Duration::from_secs(60);
+    loop {
+        machine.poll(board, &|_| Sends::default());
+        if is(board) {
+            return;
+        }
+        assert!(Instant::now() < end, "never {what}: {:?}", board.runs);
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+// The machine makes its drivers from a function, which holds nothing.
+static DEVICE: std::sync::Mutex<Option<Arc<StandIn>>> = std::sync::Mutex::new(None);
+
+fn drivers(_: Kind) -> Option<Box<dyn crate::driver::Driver>> {
+    let device = DEVICE.lock().unwrap().clone().unwrap();
+    Some(Box::new(Drives(device)))
+}
+
+#[test]
+fn the_board_follows_a_game_from_play_to_stop() {
+    let desk = desk("m");
+    *DEVICE.lock().unwrap() = Some(Arc::clone(&desk.device));
+    let sends = |_: Kind| Sends::default();
+    let tools = Acted::default()
+        .says("devices -l", format!("List\n{ID} device usb:1\n"))
+        .says("shell getprop", "Quest 3\n14\nLoft\n")
+        .fails("devicectl", "no");
+    let config = Config {
+        places: desk.places.clone(),
+        home: desk.temp.0.clone(),
+        agents: desk.temp.0.join("a"),
+        tools: Arc::new(tools),
+        drivers,
+        wake: Arc::new(|| {}),
+    };
+    let mut machine = Machine::new(config);
+    let mut board = Board::default();
+    machine.ask(&Ask::Look, None, &sends).unwrap();
+    until(&mut machine, &mut board, "looked", |b| b.looked);
+    assert_eq!(board.devices[0].name, "Loft");
+
+    let play = Ask::Play {
+        device: ID.into(),
+        play: Play::Front,
+    };
+    assert!(machine.ask(&play, None, &sends).is_err(), "nothing is open");
+    let front = desk.front(1);
+    machine.ask(&play, Some(front.clone()), &sends).unwrap();
+    assert!(machine.ask(&play, Some(front), &sends).is_err(), "once");
+    until(&mut machine, &mut board, "live", |b| b.live(ID).is_some());
+    assert!(board.run(ID).is_none(), "the run is over");
+    until(&mut machine, &mut board, "seen", |b| {
+        let live = b.live(ID).unwrap();
+        !live.log.is_empty()
+            && !live.frame_ms.is_empty()
+            && matches!(live.view, View::Stills { .. })
+    });
+    let live = board.live(ID).unwrap();
+    assert_eq!((live.frame_ms[0], live.memory_most), (20.0, Some(200.0)));
+    assert_eq!((live.shot.size, live.shot.rgba[0]), ([1, 1], 9));
+    assert!(live.log.iter().any(|l| l.words == "Coagulation is ready"));
+
+    // Its agent API is a socket here.
+    let socket = machine.socket(ID).unwrap();
+    let mut client = agent_proto::Client::connect(&socket).unwrap();
+    let said = client
+        .call("session.status", serde_json::json!({}))
+        .unwrap();
+    assert_eq!(said["at"]["map"], "coagulation");
+
+    machine
+        .ask(&Ask::Pause { device: ID.into() }, None, &sends)
+        .unwrap();
+    until(&mut machine, &mut board, "paused", |b| {
+        b.live(ID).is_some_and(|l| l.paused)
+    });
+    assert_eq!(desk.device.asked("session.claim"), 1);
+
+    // A package of the person's goes to the game that runs.
+    let package = desk.places.data.join("packages/night");
+    fs::create_dir_all(&package).unwrap();
+    fs::write(package.join("a.toml"), b"a").unwrap();
+    machine
+        .ask(&Ask::Read { device: ID.into() }, None, &sends)
+        .unwrap();
+    until(&mut machine, &mut board, "read", |b| {
+        b.store(ID).is_some_and(|s| !s.reads && !s.items.is_empty())
+    });
+    let item = &board.store(ID).unwrap().items[0];
+    assert_eq!((item.sort, item.beside), (Sort::Package, Beside::Here));
+    let send = Ask::Send {
+        device: ID.into(),
+        items: vec![item.id.clone()],
+    };
+    machine.ask(&send, None, &sends).unwrap();
+    until(&mut machine, &mut board, "sent", |b| {
+        b.store(ID).unwrap().items[0].beside == Beside::Same
+    });
+    assert!(desk.device.path("data/packages/night/a.toml").is_file());
+
+    // What is forgotten stops listening too.
+    drop(client);
+    machine
+        .ask(&Ask::Forget { device: ID.into() }, None, &sends)
+        .unwrap();
+    until(&mut machine, &mut board, "let go of", |b| b.live.is_empty());
+    assert!(desk.memory_of_file().is_none(), "its pairing is gone here");
+    let end = Instant::now() + Duration::from_secs(20);
+    while desk.device.path("private/pair.json").exists() {
+        assert!(Instant::now() < end, "and there");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+impl Desk {
+    /// The pairing as another start of ick reads it.
+    fn memory_of_file(&self) -> Option<device_link::pairing::Kept> {
+        Memory::open(&self.temp.0).of(ID).pairing
+    }
+}

@@ -308,10 +308,10 @@ the list only gets shorter.
 
 A finding says where it is (`at`, a box of `top, left, bottom, right`), how
 far past which side (`past`), and what mends it (`mends`): break the words
-over more lines, a smaller place, a move, another option of the screen's
+over more lines, a move, a smaller place, another option of the screen's
 view, or fewer words. A move or a smaller place is offered only when it is
 clear of every edge and every other piece, and never for a piece its view
-places. `hud_edit::checks` gives a HUD's findings the same three fields, in
+places; a smaller place, only when no move is. `hud_edit::checks` gives a HUD's findings the same three fields, in
 pixels from the top left.
 
 `h2 ui preview` prints them per state, writes them into the state's JSON

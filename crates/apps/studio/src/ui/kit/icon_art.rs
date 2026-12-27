@@ -37,6 +37,8 @@ icons! {
         r##"<path fill='#2d2d30' stroke='#f0f0f0' stroke-width='1.2' d='M3.600 2v9.800l2.600-2.400L8.300 14l1.200-.5-2-4.700h3.400z'/>"##
     Move "Move."
         r##"<path fill='#d0d0d0' d='M8 0l3 3H9v4h4V5l3 3-3 3V9H9v4h2l-3 3-3-3h2V9H3v2L0 8l3-3v2h4V3H5z'/>"##
+    Hand "The player's own hand."
+        r##"<path fill='#f0f0f0' d='M4 7V3h1.800v4h.4V1.800H8V7h.4V2.300h1.800V7h.4V4h1.800v6c0 2.500-1.600 4-3.900 4S5 13 4 11.300L1.500 8.500l1.300-.9z'/><path fill='#4ea6ea' d='M5.500 14.500h6V16h-6z'/>"##
     Rotate "Rotate."
         r##"<path fill='#d0d0d0' d='M8 2a6 6 0 1 0 6 6h-2.200A3.800 3.800 0 1 1 8 4.200V7l4.500-3.700L8 0z'/>"##
     Scale "Scale."

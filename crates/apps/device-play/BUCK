@@ -18,6 +18,7 @@ crate_tree(
     name = "lib-tree",
     files = [
         ":src",
+        "//:ship",
     ],
 )
 
@@ -25,6 +26,7 @@ crate_tree(
     name = "test-tree",
     files = [
         ":all",
+        "//:ship",
     ],
 )
 
@@ -39,7 +41,18 @@ workspace_library(
     tree = ":lib-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:flate2",
+        "//build/third-party/rust:png",
         "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
+        "//crates/apps/device-link:device-link",
+        "//crates/extensions/agent-proto:agent-proto",
+        "//crates/formats/content-hash:content-hash",
+        "//crates/formats/content:content",
+        "//crates/formats/host-dirs:host-dirs",
+        "//crates/formats/xiso:xiso",
+        "//crates/platform/host-shell:host-shell",
     ],
 )
 
@@ -54,6 +67,17 @@ workspace_test(
     tree = ":test-tree",
     version = "0.1.0",
     deps = [
+        "//build/third-party/rust:anyhow",
+        "//build/third-party/rust:flate2",
+        "//build/third-party/rust:png",
         "//build/third-party/rust:serde",
+        "//build/third-party/rust:serde_json",
+        "//crates/apps/device-link:device-link",
+        "//crates/extensions/agent-proto:agent-proto",
+        "//crates/formats/content-hash:content-hash",
+        "//crates/formats/content:content",
+        "//crates/formats/host-dirs:host-dirs",
+        "//crates/formats/xiso:xiso",
+        "//crates/platform/host-shell:host-shell",
     ],
 )

@@ -195,8 +195,11 @@ impl App {
 
     /// What Play sends to `device`: the tag in front where the game runs
     /// there already and can show it, else the level that is open, else the
-    /// game from its own start.
+    /// game from its own start. An Xbox takes the game as a whole.
     pub(crate) fn what_plays(&self, device: &str) -> Play {
+        if self.devices.board.device(device).is_some_and(|d| d.kind == Kind::Xbox) {
+            return Play::Game;
+        }
         match self.front_tag_doc() {
             Some(tag) if self.devices.board.live(device).is_some_and(|l| l.edits) => Play::Tag(tag.0),
             _ if self.session.map_name().is_some() => Play::Front,

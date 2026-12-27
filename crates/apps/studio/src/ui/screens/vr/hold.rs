@@ -1,12 +1,15 @@
-//! A weapon in the hand: the gun with the points it is held by, dragged
-//! where they go, and the pane of the same points as numbers, its scope and
-//! the reach of its kind.
+//! A weapon in the hands: the gun with the points it is held by and the ring
+//! that turns it, from outside or from the eye beside the original's own
+//! view, with its reload, its melee and a throw played; the pane of the same
+//! points as numbers, its scope and the reach of its kind; and the list of
+//! the weapons, with those that have no hold yet.
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use dear_imgui_rs::{Key, TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
-use scenario_edit::geometry::Camera;
+use scenario_edit::geometry::{Camera, Exact};
 use scenario_edit::native_view::preview;
 
 use super::{Does, Num, Request, buttons, fact, note, part, run};
@@ -14,7 +17,10 @@ use crate::app::in_hands::held::Held;
 use crate::app::App;
 use crate::app::model_view::{self, Orbit, Preset};
 use crate::app::vr_desk::VrDesk;
-use crate::app::vr_desk::hold::{Amount, CM_PER_UNIT, Docs, FURTHEST, Model, Point};
+use crate::app::vr_desk::hold::{Amount, CM_PER_UNIT, Docs, FURTHEST, LookFrom, Model, Moves, Point, Way, frame_at};
+use crate::app::vr_desk::wear::{Shows, Wear};
+use crate::app::vr_desk::words;
+use crate::app::vr_desk::View;
 use crate::play::vr_bench::{Ab, BenchOp, Choice, Class, Hold as Reach, Slot};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::field::{Change, Vector};
@@ -23,30 +29,54 @@ use crate::ui::kit::icon::Icon;
 use crate::ui::kit::marks::Over;
 use crate::ui::kit::stage::Stage;
 use crate::ui::kit::tips::{Bound, Tip};
-use crate::ui::kit::{bar, feedback, tabs, touch};
+use crate::ui::kit::menu::{self, MenuRow};
+use crate::ui::kit::{bar, feedback, row, tabs, touch};
 use crate::ui::shell::Cx;
 
 /// A metre is this much of a world unit's hundredths.
 const M_PER_UNIT: f32 = CM_PER_UNIT / 100.0;
 /// How far a key moves a point, in centimetres, and with Shift.
 const STEP: [f32; 2] = [0.5, 0.1];
-/// The lens is drawn with this many sides.
+/// The lens and the ring that turns the gun are drawn with this many sides.
 const SIDES: usize = 32;
+/// How far that ring is from the right hand, in world units.
+const RING: f32 = 0.05;
+/// How the original looks at the gun: its field of view, from side to side
+/// in four by three.
+const ORIGINAL_FOV: f32 = crate::camera::DEFAULT_FOV;
+/// Where the eye looks to begin with, up from ahead: at the gun.
+const LOOKS_DOWN: f32 = -0.35;
 
-/// The gun as it was last drawn, and what of.
+/// The gun as it was last drawn, and what of: its read, the camera, the size,
+/// the light and the frame of a movement.
 struct Drawn {
-    of: (usize, [u32; 3], [u32; 2], bool),
+    of: (usize, [u32; 10], [u32; 2], bool, Option<(Moves, usize)>),
     id: ExternalTextureId,
     _texture: wgpu::Texture,
-    camera: Camera,
 }
 
-#[derive(Default)]
+/// What of the gun is dragged.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Handle {
+    Point(Point),
+    /// Its turn about the barrel.
+    Turn,
+}
+
 pub(super) struct Gun {
-    drawn: Option<Drawn>,
-    /// The point dragged and where it has got to, among the models.
-    grip: Option<(Point, [f32; 3])>,
+    /// The picture, and the original's beside it.
+    drawn: [Option<Drawn>; 2],
+    /// What is dragged and where it has got to, among the models.
+    grip: Option<(Handle, [f32; 3])>,
+    /// Which way the eye looks, off ahead.
+    eye: [f32; 2],
     open: Open,
+}
+
+impl Default for Gun {
+    fn default() -> Self {
+        Self { drawn: [None, None], grip: None, eye: [0.0, LOOKS_DOWN], open: Open::default() }
+    }
 }
 
 struct Open {
@@ -54,11 +84,13 @@ struct Open {
     more: bool,
     scope: bool,
     reach: bool,
+    has: bool,
+    lacks: bool,
 }
 
 impl Default for Open {
     fn default() -> Self {
-        Self { points: true, more: true, scope: true, reach: true }
+        Self { points: true, more: true, scope: true, reach: true, has: true, lacks: true }
     }
 }
 
@@ -81,10 +113,64 @@ impl Seen {
 
     /// `p` moved by a drag of `by` points across the picture.
     fn slide(&self, p: [f32; 3], by: [f32; 2]) -> [f32; 3] {
-        let point = 2.0 * self.camera.distance * (self.camera.fov_y * 0.5).tan() / self.size[1].max(1.0);
-        let [_, right, up] = self.camera.basis();
+        let ([ahead, right, up], eye) = (self.camera.basis(), self.camera.eye());
+        let deep = (0..3).map(|k| (p[k] - eye[k]) * ahead[k]).sum::<f32>().max(1e-3);
+        let point = 2.0 * deep * (self.camera.fov_y * 0.5).tan() / self.size[1].max(1.0);
         std::array::from_fn(|k| p[k] + (right[k] * by[0] - up[k] * by[1]) * point)
     }
+}
+
+/// A camera at `eye`, for a picture `aspect` as wide as it is high.
+fn at_eye(eye: [f32; 3], forward: [f32; 3], up: [f32; 3], fov_y: f32) -> Camera {
+    Camera { fov_y, exact: Some(Exact { eye, forward, up, near: 0.01, far: 100.0 }), ortho: None, ..Camera::default() }
+}
+
+/// The view the original's own first person has: its models are posed round
+/// its camera, which looks along the first axis.
+fn original() -> Camera {
+    let across = (ORIGINAL_FOV.to_radians() * 0.5).tan();
+    at_eye([0.0; 3], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0], 2.0 * (across * 0.75).atan())
+}
+
+/// The left eye of the headset, with its hands held as they begin and the
+/// gun in them: where it is among the models, looking `look` off ahead.
+fn headset(desk: &VrDesk, docs: &Docs, held: &Held, look: [f32; 2]) -> Camera {
+    let tuning = &desk.tuning.now;
+    let mut wear = Wear { head_m: desk.wear.head_m, both: false, shows: Shows::Nothing, ..Wear::default() };
+    wear.look(look[0], look[1]);
+    let (gun, eye) = (wear.gun(tuning, &docs.grip), wear.eyes(tuning)[0]);
+    let place = |p: [f32; 3]| held.stands(gun.on(p));
+    let at = place(eye.at);
+    let way = |v: [f32; 3]| {
+        let to = place(std::array::from_fn(|k| eye.at[k] + v[k]));
+        std::array::from_fn(|k| to[k] - at[k])
+    };
+    let [_, _, u, d] = eye.lens;
+    at_eye(at, way(eye.forward), way(eye.up), u.atan() - d.atan())
+}
+
+/// Where the ring's handle is, in the gun's own frame: over the right hand,
+/// the way the hand's own up is.
+fn turn_at(docs: &Docs) -> [f32; 3] {
+    let (p, (sin, cos)) = (docs.grip.grip.p, docs.grip.barrel.roll_deg.to_radians().sin_cos());
+    [p[0], p[1] + sin * RING, p[2] + cos * RING]
+}
+
+/// The turn that has the ring's handle at `p`, in degrees.
+fn turn_of(docs: &Docs, p: [f32; 3]) -> f32 {
+    let hand = docs.grip.grip.p;
+    (p[1] - hand[1]).atan2(p[2] - hand[2]).to_degrees()
+}
+
+/// The ring round the right hand, on the picture.
+fn ring(docs: &Docs, held: &Held, seen: &Seen) -> Option<Vec<[f32; 2]>> {
+    let hand = docs.grip.grip.p;
+    (0..SIDES)
+        .map(|n| {
+            let (sin, cos) = (n as f32 / SIDES as f32 * std::f32::consts::TAU).sin_cos();
+            seen.at(held.stands([hand[0], hand[1] + sin * RING, hand[2] + cos * RING]))
+        })
+        .collect()
 }
 
 /// Put `point` at `p` of the gun's frame, as one step with the moves before
@@ -143,22 +229,43 @@ fn lens(docs: &Docs, held: &Held, seen: &Seen) -> Option<Vec<[f32; 2]>> {
         .collect()
 }
 
+/// The frame of the movement that plays now, and why it does not.
+fn moving(app: &App, held: &Held) -> Result<Option<(Moves, usize)>, String> {
+    let hold = &app.vr_desk.hold;
+    match hold.moves.of(held) {
+        None => Ok(None),
+        Some(Err(why)) => Err(why.to_owned()),
+        Some(Ok(moves)) => {
+            crate::perf::keep_drawing("weapon's movement");
+            let since = hold.moves_since.map_or_else(Default::default, |at| Instant::now().saturating_duration_since(at));
+            Ok(Some((hold.moves, frame_at(since, moves.frames.len()))))
+        }
+    }
+}
+
 impl Gun {
-    /// The gun's picture, drawn again only when something of it changed.
-    fn picture(&mut self, cx: &mut Cx<'_, '_>, held: &Arc<Held>, orbit: &Orbit, texels: [u32; 2]) -> Option<(TextureId, Camera)> {
+    /// One of the two pictures, drawn again only when something of it
+    /// changed.
+    fn picture(&mut self, cx: &mut Cx<'_, '_>, n: usize, held: &Arc<Held>, camera: &Camera, texels: [u32; 2], frame: Option<(Moves, usize)>) -> Option<TextureId> {
         let lit = cx.app.lit();
-        let of = (Arc::as_ptr(held) as usize, [orbit.yaw, orbit.pitch, orbit.zoom].map(f32::to_bits), texels, lit);
-        if self.drawn.as_ref().is_none_or(|d| d.of != of) {
-            let camera = orbit.camera(held.bounds, texels);
+        let ([forward, _, up], eye) = (camera.basis(), camera.eye());
+        let mut bits = [camera.fov_y.to_bits(); 10];
+        for (to, v) in bits.iter_mut().zip(eye.iter().chain(&forward).chain(&up)) {
+            *to = v.to_bits();
+        }
+        let of = (Arc::as_ptr(held) as usize, bits, texels, lit, frame);
+        if self.drawn[n].as_ref().is_none_or(|d| d.of != of) {
             let sphere = crate::app::anim::sphere_of(Some(held.bounds));
-            let posed: Vec<preview::Posed<'_>> = std::iter::once(&held.gun).chain(&held.hands).map(|(piece, nodes)| preview::Posed { piece, nodes, sphere }).collect();
-            let texture = preview::render_posed(cx.gpu.device, cx.gpu.queue, &posed, &camera, texels, model_view::BACKGROUND, lit);
+            let posed = frame.and_then(|(moves, at)| moves.of(held)?.ok()?.frames.get(at));
+            let nodes = [&held.gun].into_iter().chain(&held.hands).enumerate().map(|(k, (piece, rest))| preview::Posed { piece, nodes: posed.map_or(rest, |f| &f[k]), sphere });
+            let posed: Vec<preview::Posed<'_>> = nodes.collect();
+            let texture = preview::render_posed(cx.gpu.device, cx.gpu.queue, &posed, camera, texels, model_view::BACKGROUND, lit);
             let id = cx.gpu.renderer.register_external_texture(&texture.create_view(&Default::default())).ok()?;
-            if let Some(old) = self.drawn.replace(Drawn { of, id, _texture: texture, camera }) {
+            if let Some(old) = self.drawn[n].replace(Drawn { of, id, _texture: texture }) {
                 let _ = cx.gpu.renderer.unregister_external_texture(old.id);
             }
         }
-        self.drawn.as_ref().map(|d| (d.id.texture_id(), d.camera))
+        self.drawn[n].as_ref().map(|d| d.id.texture_id())
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
@@ -181,41 +288,89 @@ impl Gun {
                 return;
             }
         };
-        let corner = ui.cursor_screen_pos();
+        let (corner, whole) = (ui.cursor_screen_pos(), room);
+        let from = hold.from;
+        let orbit = hold.orbit.unwrap_or_else(beside);
+        let (frame, still) = match moving(cx.app, &held) {
+            Ok(frame) => (frame, None),
+            Err(why) => (None, Some(why)),
+        };
+        // The original's own view stands beside the headset's.
+        let room = if from == LookFrom::Original { [(whole[0] * 0.5).floor(), whole[1]] } else { whole };
         let scale = ui.io().display_framebuffer_scale();
         let texels = [0, 1].map(|i| (room[i] * scale[i]).round().max(1.0) as u32);
-        let orbit = hold.orbit.unwrap_or_else(beside);
-        let Some((texture, camera)) = self.picture(cx, &held, &orbit, texels) else {
-            feedback::empty(ui, "vr-gun-undrawn", Icon::Warning, "The gun could not be drawn", "The graphics device gave no picture", None, room);
+        let camera = match from {
+            LookFrom::Outside => orbit.camera(held.bounds, texels),
+            LookFrom::Eye | LookFrom::Original => headset(&cx.app.vr_desk, &docs, &held, self.eye),
+        };
+        let drawn = self.picture(cx, 0, &held, &camera, texels, frame);
+        let other = (from == LookFrom::Original).then(|| self.picture(cx, 1, &held, &original(), texels, frame)).flatten();
+        let Some(texture) = drawn else {
+            feedback::empty(ui, "vr-gun-undrawn", Icon::Warning, "The gun could not be drawn", "The graphics device gave no picture", None, whole);
             return;
         };
+        if let Some(other) = other {
+            ui.set_cursor_screen_pos([corner[0] + room[0], corner[1]]);
+            let tip = Tip::new("The original", "The gun as the original's own first person has it");
+            Stage { id: "vr-gun-original", tip, picture: Some(other), icon: Icon::Weapon, words: "The original's first person", busy: false }.show_as(ui, [whole[0] - room[0], room[1]], &[], None);
+            ui.set_cursor_screen_pos(corner);
+        }
         let seen = Seen { camera, size: room };
-        let tip = Tip::new("The gun in the hand", "Drag a point to move it, with Shift along the barrel. Drag beside it to turn the gun, scroll to go nearer");
-        let words = held.lacks.clone().unwrap_or_default();
+        let tip = match from {
+            LookFrom::Outside => Tip::new("The gun in the hand", "Drag a point to move it, with Shift along the barrel. Drag beside it to turn the gun"),
+            _ => Tip::new("From the headset's eye", "Drag a point to move it, with Shift along the barrel. Drag beside it to look round"),
+        };
+        let words = still.or_else(|| held.lacks.clone()).unwrap_or_else(|| if from == LookFrom::Original { "The headset's left eye".to_owned() } else { String::new() });
         let hit = Stage { id: "vr-gun", tip, picture: Some(texture), icon: Icon::Weapon, words: &words, busy: false }.show(ui, room);
 
-        let places: Vec<(Point, [f32; 2])> = Point::ALL.into_iter().filter_map(|p| Some((p, seen.at(held.stands(p.at(&docs)?))?))).collect();
+        // While the gun moves its points are where it rests.
+        let places: Vec<(Point, [f32; 2])> = if frame.is_some() { Vec::new() } else { Point::ALL.into_iter().filter_map(|p| Some((p, seen.at(held.stands(p.at(&docs)?))?))).collect() };
+        let turn = seen.at(held.stands(turn_at(&docs))).filter(|_| frame.is_none());
         let over = Over::new(corner, room);
         let mouse = ui.io().mouse_pos();
-        let near = hit.touch.hovered.then(|| places.iter().rev().find(|(_, at)| over.on_handle(*at, mouse)).map(|(p, _)| *p)).flatten();
-        if let Some(p) = near.filter(|_| hit.touch.pressed) {
-            cx.app.vr_desk.hold.point = p;
-            self.grip = p.at(&docs).map(|at| (p, held.stands(at)));
+        let under = || {
+            let point = places.iter().rev().find(|(_, at)| over.on_handle(*at, mouse)).map(|(p, _)| Handle::Point(*p));
+            point.or_else(|| turn.filter(|at| over.on_handle(*at, mouse)).map(|_| Handle::Turn))
+        };
+        let near = if hit.touch.hovered { under() } else { None };
+        if hit.touch.pressed {
+            self.grip = match near {
+                Some(Handle::Point(p)) => {
+                    cx.app.vr_desk.hold.point = p;
+                    p.at(&docs).map(|at| (Handle::Point(p), held.stands(at)))
+                }
+                Some(Handle::Turn) => Some((Handle::Turn, held.stands(turn_at(&docs)))),
+                None => None,
+            };
         }
         if !hit.touch.held {
             self.grip = None;
         }
         let by = ui.io().mouse_delta();
-        if let Some((point, at)) = &mut self.grip {
+        if let Some((what, at)) = &mut self.grip {
             if hit.turn != [0.0; 2] {
                 *at = seen.slide(*at, by);
                 let mut to = held.on_gun(*at);
-                if let Some(was) = point.at(&docs).filter(|_| ui.io().key_shift()) {
-                    to = [to[0], was[1], was[2]];
-                }
-                if let Err(why) = put(&mut cx.app.vr_desk, *point, to, true) {
+                let done = match what {
+                    Handle::Turn => {
+                        let mut next = docs.clone();
+                        Amount::Roll.put(&mut next, turn_of(&docs, to).round());
+                        cx.app.vr_desk.edit_docs("Turn it about the barrel", next, true)
+                    }
+                    Handle::Point(point) => {
+                        if let Some(was) = point.at(&docs).filter(|_| ui.io().key_shift()) {
+                            to = [to[0], was[1], was[2]];
+                        }
+                        put(&mut cx.app.vr_desk, *point, to, true)
+                    }
+                };
+                if let Err(why) = done {
                     cx.app.info(why);
                 }
+            }
+        } else if from != LookFrom::Outside {
+            if hit.touch.held {
+                self.eye = [self.eye[0] + hit.turn[0], (self.eye[1] - hit.turn[1]).clamp(-1.5, 1.5)];
             }
         } else if hit.moved() && (hit.touch.held || hit.nearer != 1.0) {
             let mut to = orbit;
@@ -228,18 +383,83 @@ impl Gun {
             cx.app.vr_desk.hold.orbit = Some(to);
         }
 
-        if let Some(ring) = lens(&docs, &held, &seen) {
-            over.outline(&[ring], cx.app.vr_desk.hold.point != Point::Eyepiece);
+        if frame.is_none() {
+            if let Some(lens) = lens(&docs, &held, &seen) {
+                over.outline(&[lens], cx.app.vr_desk.hold.point != Point::Eyepiece);
+            }
+            let turning = near == Some(Handle::Turn) || self.grip.is_some_and(|(g, _)| g == Handle::Turn);
+            if let Some(ring) = ring(&docs, &held, &seen) {
+                over.outline(&[ring], !turning);
+            }
+            if let Some(at) = turn {
+                over.handle(at, at, turning);
+                if turning {
+                    over.points(ui, &[(format!("Turn {:.0}\u{b0}", docs.grip.barrel.roll_deg), at)], Some(""));
+                }
+            }
         }
         let picked = cx.app.vr_desk.hold.point;
         let hand = places.iter().find(|(p, _)| *p == Point::Hand).map(|(_, at)| *at);
         let named: Vec<(String, [f32; 2])> = places.iter().map(|(p, at)| (p.name().to_owned(), *at)).collect();
         for (p, at) in &places {
             let from = hand.filter(|_| *p == picked).unwrap_or(*at);
-            over.handle(from, *at, near == Some(*p) || self.grip.is_some_and(|(g, _)| g == *p));
+            over.handle(from, *at, near == Some(Handle::Point(*p)) || self.grip.is_some_and(|(g, _)| g == Handle::Point(*p)));
         }
         over.points(ui, &named, Some(picked.name()));
-        touch::end_at(ui, [corner[0], corner[1] + room[1]]);
+        touch::end_at(ui, [corner[0], corner[1] + whole[1]]);
+    }
+
+    /// Every weapon: those with a hold, and those of the open level that
+    /// have none yet.
+    pub(super) fn weapons(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        cx.app.vr_lacking();
+        let hold = &cx.app.vr_desk.hold;
+        let (names, on) = (hold.names.clone(), hold.weapon.clone());
+        let changed: Vec<String> = hold.dirty().map(str::to_owned).collect();
+        let lacking = hold.lacking.tags.clone();
+        let (mut choose, mut give) = (None, None);
+        let Open { has, lacks, .. } = &mut self.open;
+        touch::scroll(ui, "##vr-weapons", room, || {
+            part(ui, "vr-has-hold", "Held", &names.len().to_string(), has, || {
+                for name in &names {
+                    let (id, shown) = (format!("vr-weapon-{name}"), words(name));
+                    let hit = row::Row::new(&id, &shown).list().icon(Icon::Weapon).changed(changed.contains(name)).selected(on.as_ref() == Some(name), cx.focused).does("Brings it in front").show(ui);
+                    if hit.clicked || hit.opened {
+                        choose = Some(name.clone());
+                    }
+                }
+            });
+            let count = lacking.as_ref().and_then(|l| l.as_ref().ok()).map(|l| l.len().to_string()).unwrap_or_default();
+            part(ui, "vr-no-hold", "No hold yet", &count, lacks, || match &lacking {
+                None => note(ui, if cx.app.session.is_open() { "Reading the weapons of the open level." } else { "Open a level to see which of its weapons have none." }),
+                Some(Err(why)) => note(ui, &format!("The weapons of the open level are not known: {why}")),
+                Some(Ok(tags)) if tags.is_empty() => note(ui, "Every weapon of the open level has one."),
+                Some(Ok(tags)) => {
+                    for tag in tags {
+                        let id = format!("vr-lacks-{tag}");
+                        let called = words(tag.rsplit('\\').next().unwrap_or(tag));
+                        let hit = row::Row::new(&id, &called).list().icon(Icon::Weapon).dim(true).does(tag).trail(Icon::Add, "Give it a hold", "Writes a grip for it, begun from the weapon in front").show(ui);
+                        let mut asked = hit.trail || hit.opened;
+                        if let Some(_menu) = menu::context(ui, &id, &hit.at) {
+                            asked |= MenuRow::new("vr-give-hold", "Give it a hold").does("Writes a grip for it, begun from the weapon in front").icon(Icon::Add).show(ui);
+                        }
+                        if asked {
+                            give = Some(tag.clone());
+                        }
+                    }
+                }
+            });
+        });
+        let done = match (choose, give) {
+            (Some(name), _) => cx.app.vr_desk.choose_weapon(&name),
+            (None, Some(tag)) => cx.app.vr_new_hold(&tag).map(|_| ()),
+            (None, None) => return,
+        };
+        match done {
+            Ok(()) => cx.app.vr_desk.view = View::Weapons,
+            Err(why) => cx.app.info(why),
+        }
     }
 
     /// The same as numbers, with what no point says.
@@ -249,9 +469,9 @@ impl Gun {
             feedback::empty(ui, "vr-hold-none", Icon::Weapon, "No weapon is open", "The weapons with a grip in content/vr are under Weapon", None, room);
             return;
         };
-        let name = crate::app::vr_desk::words(name);
+        let name = words(name);
         let (docs, saved) = (open.docs.clone(), open.saved.clone());
-        let Open { points, more, scope, reach } = &mut self.open;
+        let Open { points, more, scope, reach, .. } = &mut self.open;
         touch::scroll(ui, "##vr-hold", room, || {
             part(ui, "vr-points", &name, "centimetres", points, || {
                 for p in Point::ALL.into_iter().filter(|p| *p != Point::Eyepiece) {
@@ -262,13 +482,13 @@ impl Gun {
             part(ui, "vr-held", "How it is held", "", more, || {
                 amount_row(cx, Amount::Roll, &docs, &saved);
                 amount_row(cx, Amount::Settle, &docs, &saved);
-                let two = docs.two_hands();
-                fact(ui, "hands", "Held in", if two { "two hands" } else { "one hand" }, "Two hands turns the gun by where the left one is");
-                let mut asked = false;
-                let (words, does) = if two { ("One hand", "The left hand lets go of it") } else { ("Two hands", "The left hand takes it where the game's own left hand rests") };
-                buttons(ui, || asked = Button::new("vr-hands", words, does).key(Bound::Own("T")).show(ui));
-                if asked {
-                    run(cx, Does::Hands);
+                let (mut way, mut copy) = (None, false);
+                buttons(ui, || way = tabs::switch(ui, "vr-way", &WAYS, Way::of(&docs) as usize));
+                buttons(ui, || copy = Button::new("vr-copy-hold", "Copy to like weapons", "To every weapon held this way: the right hand, the turn, how soon it follows").key(Bound::Own("C")).show(ui));
+                if let Some(way) = way {
+                    run(cx, Does::Way(Way::ALL[way]));
+                } else if copy {
+                    run(cx, Does::CopyHold);
                 }
             });
             part(ui, "vr-scope", "Scope", "", scope, || {
@@ -286,6 +506,12 @@ impl Gun {
         });
     }
 }
+
+pub(super) const WAYS: [(&str, &str); 3] = [
+    ("One hand", "The left hand lets go of it. T goes to the next"),
+    ("Two hands", "The left hand takes it where the original's rests, and turns it. T goes to the next"),
+    ("Shoulder", "Two hands, with its stock against the shoulder. T goes to the next"),
+];
 
 fn point_row(cx: &mut Cx<'_, '_>, point: Point, docs: &Docs, saved: &Docs) {
     let ui = cx.ui;
@@ -432,6 +658,25 @@ mod tests {
         let (a, b) = (seen.at([0.0; 3]).unwrap(), seen.at(to).unwrap());
         assert!(((b[0] - a[0]) * 400.0 - 40.0).abs() < 1.0, "{a:?} {b:?}");
         assert!((b[1] - a[1]).abs() * 300.0 < 1.0);
+    }
+
+    #[test]
+    fn the_ring_turns_the_gun_by_where_its_handle_is_put() {
+        let grip = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/vr/grips/magnum.grip.yaml");
+        let mut docs = Docs { grip: workspace::vr_grip::parse(&std::fs::read_to_string(grip).unwrap()).unwrap(), sight: None };
+        for roll in [0.0, 30.0, -90.0, 170.0] {
+            docs.grip.barrel.roll_deg = roll;
+            assert!((turn_of(&docs, turn_at(&docs)) - roll).abs() < 1e-3, "{roll}");
+        }
+    }
+
+    #[test]
+    fn the_original_looks_along_the_gun_and_takes_in_what_a_flat_screen_does() {
+        let seen = Seen { camera: original(), size: [400.0, 300.0] };
+        let mid = seen.at([1.0, 0.0, 0.0]).unwrap();
+        assert!((mid[0] - 0.5).abs() < 1e-4 && (mid[1] - 0.5).abs() < 1e-4);
+        let edge = seen.at([1.0, -(ORIGINAL_FOV.to_radians() * 0.5).tan(), 0.0]).unwrap();
+        assert!((edge[0] - 1.0).abs() < 1e-3, "the right edge: {edge:?}");
     }
 
     #[test]

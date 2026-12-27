@@ -111,7 +111,7 @@ fn a_search_with_nothing_offers_the_way_back() {
 fn the_size_and_the_words_are_kept_from_one_screen_to_the_next() {
     page(|h, app| {
         press(h, app, "screen-menus>##menus-size", Button::Left);
-        press(h, app, "###menus-size-21:9", Button::Left);
+        press(h, app, "###menu-menus-size-21:9", Button::Left);
         assert_eq!(app.menus.size, Size::Wide);
         press(h, app, "screen-menus>##menus-ids-1", Button::Left);
         assert!(app.menus.ids);
@@ -268,8 +268,8 @@ fn a_piece_dragged_off_the_screen_is_marked_and_mended() {
     });
 }
 
-fn kit(h: &mut Headless, app: &mut App, icons: bool, name: &str) {
-    app.menus.kit = Some(crate::app::menus::kit::Ask { icons, name: Some(name.to_owned()) });
+fn kit(h: &mut Headless, app: &mut App, tab: Tab, name: &str) {
+    app.menus.kit = Some(Ask { tab, name: Some(name.to_owned()) });
     // It is laid out, brought in front, and its picture drawn.
     frames(h, app, 12);
 }
@@ -284,7 +284,7 @@ fn the_kit_puts_a_screen_on_a_view_and_its_options_are_among_its_values() {
     page(|h, app| {
         pick(app, "layout.list");
         app.dispatch(Action::Menus(MenusAction::View(View::Design)));
-        kit(h, app, false, "list");
+        kit(h, app, Tab::Views, "list");
         assert!(h.scene.find("pane-menus-kit>###menus-kit-view-list").is_ok());
         assert!(app.ui_screens.sample("list", &Default::default()).is_some(), "it is drawn once it is in sight");
         assert!(h.scene.items.iter().any(|i| i.label.contains("kit-open-place")), "with no piece picked its options are its values");
@@ -302,7 +302,7 @@ fn an_icon_is_found_by_its_name_and_says_where_it_goes() {
     page(|h, app| {
         pick(app, "clankers");
         frames(h, app, 3);
-        kit(h, app, true, "crown");
+        kit(h, app, Tab::Icons, "crown");
         assert!(h.scene.find("pane-menus-kit>##menus-kit-icon-crown").is_ok(), "it is in sight");
         press(h, app, "pane-menus-kit>###menus-kit-use-icon", Button::Left);
         let icon = app.ui_screens.edit.ours.doc("clankers").unwrap().settings.clone().unwrap().icon;
@@ -313,6 +313,58 @@ fn an_icon_is_found_by_its_name_and_says_where_it_goes() {
         press(h, app, "pane-menus-kit>###menus-kit-no-icon", Button::Left);
         assert!(h.scene.items.iter().any(|i| i.label.contains("##menus-kit-icon-")), "every icon is listed again");
     });
+}
+
+fn parts_on(app: &mut App, name: &str) -> usize {
+    app.ui_screens.edit.ours.doc(name).unwrap().parts.len()
+}
+
+#[test]
+fn a_part_is_put_on_the_screen_picked_and_taken_off_with_delete() {
+    use crate::app::screen_kit::ui_kit::views::{OptionValue, Options};
+    page(|h, app| {
+        pick(app, "layout.list");
+        let left: Options = [("place".to_owned(), OptionValue::Choice("left".to_owned()))].into_iter().collect();
+        app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::SetView { view: "list".into(), options: left }));
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        kit(h, app, Tab::Parts, "note");
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-note").is_ok());
+        let key = app.ui_screens.part_key("note");
+        assert!(app.ui_screens.page(&key).is_some(), "it is drawn once it is in sight");
+        press(h, app, "pane-menus-kit>###menus-kit-put-part", Button::Left);
+        assert_eq!(parts_on(app, "layout.list"), 1, "{:?}", app.ui_screens.edit.last_error);
+        let front = Front::Ours("layout.list".into());
+        let on = app.piece_picked(&front).expect("it is picked");
+        assert!(h.scene.items.iter().any(|i| i.label.contains("hud-part-show")), "its values say which part it is");
+        app.dispatch(Action::UiEdit(crate::app::ui_screens::edit::EditAction::Hide { id: on }));
+        frames(h, app, 3);
+        assert_eq!(parts_on(app, "layout.list"), 0);
+        app.ui_screens.edit.ours.undo().unwrap();
+        assert_eq!(parts_on(app, "layout.list"), 1, "it was one step");
+    });
+}
+
+#[test]
+fn a_part_of_a_hud_is_put_on_it_from_the_kit() {
+    let dir = std::env::temp_dir().join(format!("h2studio-kit-hud-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("content/ui/huds")).unwrap();
+    std::fs::create_dir_all(dir.join("content/ui/screens")).unwrap();
+    std::fs::write(dir.join("content/ui/package.toml"), include_str!("../../../../../../../content/ui/package.toml")).unwrap();
+    let hud = "name: tried\nelements:\n  - id: tried.words\n    kind: text\n    longest: \"Words\"\n    at: {anchor: top-left, full: [10, 20]}\n";
+    std::fs::write(dir.join("content/ui/huds/tried.hud.yaml"), hud).unwrap();
+    page(|h, app| {
+        app.ui_screens.edit.ours.set_checkout(Some(dir.clone()));
+        app.dispatch(Action::Menus(MenusAction::Design(Front::Package("tried".into()))));
+        kit(h, app, Tab::Parts, "meter");
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-meter").is_ok());
+        assert!(h.scene.find("pane-menus-kit>###menus-kit-part-note").is_err(), "a page's parts are not a HUD's");
+        assert!(app.package_huds.part_picture("meter", app.kit_fonts()).is_some(), "it is drawn once it is in sight");
+        press(h, app, "pane-menus-kit>###menus-kit-put-part", Button::Left);
+        assert_eq!(app.package_huds.all(), ["tried.meter"]);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("package-part-show")), "its values say which part it is");
+    });
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

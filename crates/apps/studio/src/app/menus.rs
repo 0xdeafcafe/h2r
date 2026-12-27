@@ -32,6 +32,7 @@ pub mod kit;
 pub mod layers;
 pub mod measure;
 pub mod moments;
+pub mod parts;
 pub mod places;
 pub mod seen;
 pub mod texts;
@@ -258,9 +259,21 @@ pub enum MenusAction {
     GoTo(Where),
     /// Put a fault right, as one step of Undo.
     Mend(Front, Fix),
-    /// Put an icon of the catalogue where it goes: the screen, the piece of
-    /// it, if it goes on one, and the icon's name.
-    UseIcon(Front, Option<String>, String),
+    /// Put an icon of the catalogue where it goes: on a piece, or where on
+    /// the picture it was dropped, in pixels.
+    UseIcon {
+        front: Front,
+        piece: Option<String>,
+        at: Option<[f32; 2]>,
+        icon: String,
+    },
+    /// Put a part of the kit on a screen of ours, where it was dropped or
+    /// where there is room.
+    UsePart {
+        front: Front,
+        at: Option<[f32; 2]>,
+        part: String,
+    },
     /// Keep what was typed over the words, and the edits of what is open.
     #[cfg(feature = "native")]
     Save,
@@ -501,7 +514,8 @@ impl App {
                 }
                 None => Err("It could not be put right by itself".into()),
             },
-            MenusAction::UseIcon(front, piece, icon) => self.menus_use_icon(&front, piece.as_deref(), &icon),
+            MenusAction::UseIcon { front, piece, at, icon } => self.menus_use_icon(&front, piece.as_deref(), at, &icon),
+            MenusAction::UsePart { front, at, part } => self.menus_use_part(&front, &part, at),
         };
         if let Err(why) = done {
             self.error(why);

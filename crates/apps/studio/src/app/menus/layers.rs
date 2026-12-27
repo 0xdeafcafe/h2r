@@ -200,6 +200,7 @@ mod tests {
             anchor: hud_edit::shapes::Anchor::Centre,
             text: None,
             notes: Vec::new(),
+            part: None,
         }
     }
 

@@ -1,13 +1,12 @@
 //! `vr.editor.*`: the VR editor page for agents ([`super::Provider`],
 //! registered in [`super::seams`]): the player's Video settings, the headset
-//! stream, the orbit of the body view, the weapon and its grip, the key map
-//! and the headset recording (docs/apps/studio/vr-editor.md;
+//! stream, the orbit of the body view, the weapon and its grip and the
+//! headset recording (docs/apps/studio/vr-editor.md;
 //! docs/apps/studio/agent-api/agent-api-pairing.md).
 //!
 //! The controls leave a request for the window and answer
 //! `{requested: true}`, as `vr.bench.*` does; read `vr.editor.status` for the
-//! result. The key map is a file, so its `bind`, `reset`, `save` and
-//! `cancel` need no game; every other control does and is `REFUSED` with none.
+//! result. Every control needs a game and is `REFUSED` with none.
 //! `perf` reads saved Performance records and needs no game or window.
 
 use agent_proto::RpcError;
@@ -19,7 +18,7 @@ use super::{MethodDef, P, Provider, Reply, err};
 use crate::App;
 use crate::play::pair::Request;
 use crate::play::vr_bench::{BenchOp, OrbitPatch};
-use crate::play::vr_editor::{EditorOp, KeysOp, RecordOp};
+use crate::play::vr_editor::{EditorOp, RecordOp};
 use crate::play::vr_perf;
 
 /// The VR editor provider.
@@ -39,9 +38,9 @@ const fn def(
 const METHODS: &[MethodDef] = &[
     def(
         m::VR_EDITOR_STATUS,
-        "The VR editor's state: the Video settings read from the game (graphics), the headset stream (on, fps, frames drawn), the body view's orbit and mirror, the weapons and the one equipped with its grip, the key map's rows (slot, input, whether it moved, the slot listening), the headset recording (the game's ring, the last file saved) and the last line. Needs the window or --serve",
+        "The VR editor's state: the Video settings read from the game (graphics), the headset stream (on, fps, frames drawn), the body view's orbit and mirror, the weapons and the one equipped with its grip, the place and the action a button is waited for (vr.controls `listen`), the headset recording (the game's ring, the last file saved) and the last line. Needs the window or --serve",
         "{}",
-        r#"{"graphics":"{read,reading,rows:[{key,label,help,kind,value,shown,apply,pending,locked}]}","stream":"{on,fps,frames}","orbit":"{azimuth_deg,distance_m,height_m}","mirror":"boolean","weapons":"[{name,tag,class}]","equipped":"{name,tag,class}|null","grip":"the game.grip state","keys":"{rows:[{slot,name,does,input,input_name,factory,changed}],listening,dirty,path,applied}","record":"{status,last}","vr":"{on,recordings,picked,replay,shot,quest}","line":"string","error":"boolean"}"#,
+        r#"{"graphics":"{read,reading,rows:[{key,label,help,kind,value,shown,apply,pending,locked}]}","stream":"{on,fps,frames}","orbit":"{azimuth_deg,distance_m,height_m}","mirror":"boolean","weapons":"[{name,tag,class}]","equipped":"{name,tag,class}|null","grip":"the game.grip state","keys":"{listening:{place,action}|null}","record":"{status,last}","vr":"{on,recordings,picked,replay,shot,quest}","line":"string","error":"boolean"}"#,
         "{}",
     ),
     def(
@@ -71,13 +70,6 @@ const METHODS: &[MethodDef] = &[
         r#"{"weapon":"string"}"#,
         r#"{"requested":"boolean"}"#,
         r#"{"weapon":"shotgun"}"#,
-    ),
-    def(
-        m::VR_EDITOR_KEYS,
-        "Edit the key map: which Touch input drives each action. `listen {slot}` waits for the next press on the controller (the game's pad, `vr.hands`) and puts the slot on it; `cancel` stops listening; `bind {slot, input}` puts a slot on a named input, the slot that held it taking the one it leaves; `reset {slot?}` puts one slot, or all, back on the headset's own; `save` writes `content/vr/bindings.yaml`. Slots: jump, crouch, fire, reload, melee, grenade, switch_weapon, flashlight, switch_grenades, crouch_alt. Inputs: a, b, x, y, left_grip, right_grip, left_stick, right_stick, left_trigger, right_trigger. A change is sent to the game as `vr.bindings.set` when the game offers it (`keys.applied` says whether it did); bind, reset, cancel and save need no game",
-        r#"{"op":"listen|cancel|bind|reset|save","slot?":"string","input?":"string"}"#,
-        r#"{"requested":"boolean"}"#,
-        r#"{"op":"bind","slot":"jump","input":"x"}"#,
     ),
     def(
         m::VR_EDITOR_RECORD,
@@ -169,7 +161,6 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
     if method == m::VR_EDITOR_PERF {
         return perf(app, p);
     }
-    // The key map is a file; the rest act on the game.
     let needs_game = |app: &App| -> Result<(), RpcError> {
         if need_window(app)?.0["state"] == "connected" {
             Ok(())
@@ -178,7 +169,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
         }
     };
     let invalid = |why: &str| err(code::INVALID_PARAMS, why.to_owned());
-    let slot = |p: &P| p.str("slot").map(str::to_owned);
+
     let requests: Vec<Request> = match method {
         m::VR_EDITOR_GRAPHICS => {
             needs_game(app)?;
@@ -225,20 +216,7 @@ fn call(app: &mut App, method: &str, p: &P) -> Reply {
             needs_game(app)?;
             vec![Request::VrEditor(EditorOp::Weapon(p.str("weapon")?.to_owned()))]
         }
-        m::VR_EDITOR_KEYS => {
-            let op = match p.str("op")? {
-                "listen" => {
-                    needs_game(app)?;
-                    KeysOp::Listen(slot(p)?)
-                }
-                "cancel" => KeysOp::Cancel,
-                "bind" => KeysOp::Bind { slot: slot(p)?, input: p.str("input")?.to_owned() },
-                "reset" => KeysOp::Reset(p.opt_str("slot")?.map(str::to_owned)),
-                "save" => KeysOp::Save,
-                _ => return Err(invalid("op is listen, cancel, bind, reset or save")),
-            };
-            vec![Request::VrEditor(EditorOp::Keys(op))]
-        }
+
         m::VR_EDITOR_RECORD => {
             needs_game(app)?;
             let speed = p.opt_f32("speed")?.map(f64::from);

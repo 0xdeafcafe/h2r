@@ -107,6 +107,7 @@ pub mod level_catalog;
 mod level_names;
 pub(crate) mod campaign_evolved_scan;
 pub mod device_hub;
+pub mod device_machine;
 pub mod store_levels;
 pub mod map_cards;
 pub(crate) mod map_picture;
@@ -2323,6 +2324,9 @@ impl App {
         if let Some(front) = self.front_doc()
             && frame::sync::off_chain(front)
             && !open_before.contains(&front)
+            // The table of strings is of the same workspace as the screen
+            // picked there: it stays the page.
+            && !(front == Doc::Ui && self.front_page() == shell::Page::Link(shell::LinkPage::Strings))
         {
             self.leave_home();
             // As `sync_bench` does once the frame sees it: a document with

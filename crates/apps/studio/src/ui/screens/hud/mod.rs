@@ -110,7 +110,8 @@ impl Facts {
         match &self.front {
             _ if self.off.is_some() => self.off(),
             _ if self.own => Some(KEEPS),
-            Front::Ours(_) => Some("Its code makes the pieces of a screen of ours"),
+            Front::Ours(_) if piece.part.is_some() => None,
+            Front::Ours(_) => Some("Only a part or an icon of the kit is added or taken off. The screen's code makes the rest"),
             Front::Menu(_) if piece.stays.is_some() => piece.stays,
             Front::Menu(_) if piece.sort == Sort::List => Some("A menu keeps its lists"),
             _ => None,
@@ -168,8 +169,13 @@ impl Desk {
     }
 
     fn pick(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, to: Option<usize>) {
-        let id = to.and_then(|n| f.pieces.get(n)).map(|p| p.id.as_str());
-        cx.actions.push(App::piece_pick(&f.front, id));
+        let piece = to.and_then(|n| f.pieces.get(n));
+        // A part of a HUD is picked whole. The list picks one piece of it.
+        if let (Front::Package(name), Some(p)) = (&f.front, piece.filter(|p| p.part.is_some())) {
+            let all = f.pieces.iter().filter(|q| q.part == p.part).map(|q| q.id.clone()).collect();
+            return cx.actions.push(Action::PackageHud(name.clone(), PackageHudAction::PickAll { on: p.id.clone(), all }));
+        }
+        cx.actions.push(App::piece_pick(&f.front, piece.map(|p| p.id.as_str())));
     }
 
     /// Copy the piece picked, or take it away. Of a package's, all that are

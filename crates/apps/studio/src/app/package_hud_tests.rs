@@ -266,3 +266,110 @@ fn a_piece_the_packages_code_does_not_know_is_said() {
     let gone = Read::of(&pieces::remove(text, &own(&["odd.time"])).unwrap()).unwrap();
     assert_eq!(gone.fed.lost, ["odd.time"]);
 }
+
+impl Desk {
+    fn uses(&mut self, part: &str) -> Vec<Use> {
+        self.app.package_follow("tried").unwrap();
+        self.app.package_huds.uses().iter().filter(|u| u.part == part).cloned().collect()
+    }
+}
+
+#[test]
+fn a_part_is_put_in_moved_and_copied_whole_each_in_one_step() {
+    let mut d = Desk::new("part");
+    let front = d.front();
+    let at = [540.0, 400.0];
+    d.app.menus_use_part(&front, "icon-text", Some(at)).unwrap();
+    let ids = own(&["tried.icon-text", "tried.icon-text.icon"]);
+    assert_eq!(d.app.package_huds.all(), ids, "it is picked whole");
+    let place = d.app.package_huds.piece("tried", "tried.icon-text").unwrap().at;
+    assert_eq!(place.anchor, Anchor::BottomRight, "the nearest corner");
+    assert!(place.half.is_some() && place.quarter.is_some());
+    let (words, icon) = (d.piece(&ids[0]), d.piece(&ids[1]));
+    assert!(words.part.is_some() && words.part == icon.part);
+    let round = [words.at[0].min(icon.at[0]), words.at[1].min(icon.at[1]), words.at[2].max(icon.at[2]), words.at[3].max(icon.at[3])];
+    for i in 0..2 {
+        assert!(((round[i] + round[i + 2]) * 0.5 - at[i]).abs() <= 2.0, "{round:?} is round {at:?}");
+    }
+
+    let to = [icon.at[0] + 5.0, icon.at[1] - 3.0, icon.at[2] + 5.0, icon.at[3] - 3.0];
+    let put = d.app.piece_put(&front, &icon, to, None, false).unwrap();
+    d.app.dispatch(put);
+    let now = d.app.package_huds.piece("tried", "tried.icon-text").unwrap().at;
+    assert_eq!(now.full, (place.full.0 + 5, place.full.1 - 3), "the words go with the picture");
+    assert_eq!(now.half, place.half, "in the shape shown alone");
+
+    d.act(PackageHudAction::Duplicate(ids));
+    assert_eq!(d.uses("icon-text").iter().map(|u| u.id.clone()).collect::<Vec<_>>(), ["tried.icon-text", "tried.icon-text-2"]);
+    assert_eq!(d.app.package_huds.all(), ["tried.icon-text-2", "tried.icon-text-2.icon"]);
+    for _ in 0..3 {
+        d.app.dispatch(Action::Undo);
+    }
+    assert_eq!(d.text(), HUD);
+}
+
+#[test]
+fn a_piece_that_left_its_part_is_said_and_put_back() {
+    let mut d = Desk::new("drift");
+    let front = d.front();
+    d.app.menus_use_part(&front, "icon-text", None).unwrap();
+    let was = d.app.package_huds.piece("tried", "tried.icon-text.icon").unwrap().at.full;
+    let fields = [("at.full".to_owned(), json!([was.0 + 3, was.1]))];
+    d.app.package_put("tried", "tried.icon-text.icon", &fields, None).unwrap();
+    let on = d.uses("icon-text").remove(0);
+    assert_eq!(on.drift.len(), 1);
+    assert_eq!(parts::drift_words(&on.drift[0]), "3 pixels right");
+    let said = d.app.piece_checks(&front);
+    assert!(said.iter().any(|c| c.kind == "part" && !c.warning && c.pieces == ["tried.icon-text.icon"]), "{said:?}");
+    d.act(PackageHudAction::Straighten("tried.icon-text".into()));
+    assert!(d.uses("icon-text")[0].drift.is_empty());
+}
+
+#[test]
+fn what_the_game_places_takes_no_place() {
+    use crate::app::menus::parts::PartTo;
+    let mut d = Desk::new("row");
+    let front = d.front();
+    for part in ["counter", "message"] {
+        assert_eq!(d.app.menus_part_to(Some(&front), part, Some([300.0, 300.0])), Ok(PartTo::Hud(None)), "{part}");
+        d.app.menus_use_part(&front, part, Some([300.0, 300.0])).unwrap();
+        assert_eq!(d.uses(part).len(), 1, "{part}");
+    }
+    assert!(d.app.menus_part_to(Some(&front), "no-such", None).is_err());
+    let all = Front::Package(views::superbounce_all::NAME.into());
+    assert_eq!(d.app.menus_part_to(Some(&all), "line", None), Err(TOGETHER.to_owned()));
+}
+
+#[test]
+fn every_part_has_a_picture() {
+    let mut app = App::new();
+    let fonts = app.kit_fonts();
+    for part in app.hud_parts().iter() {
+        assert!(app.draw_hud_part(&part.name));
+        let drawn = app.package_huds.part_picture(&part.name, fonts).unwrap().as_ref();
+        let picture = drawn.unwrap_or_else(|why| panic!("{}: {why}", part.name));
+        assert_eq!(picture.rgba.len(), (picture.width * picture.height * 4) as usize);
+        assert_eq!(picture.width * 3, picture.height * 4, "{}", part.name);
+    }
+}
+
+#[test]
+fn a_part_is_made_with_its_file_and_undo_takes_both_away() {
+    let mut d = Desk::new("make");
+    let file = d.dir.join("content/ui/hud-parts/note.hud.yaml");
+    d.act(PackageHudAction::MakePart { ids: own(&["tried.words"]), part: "note".into(), words: "Note".into(), does: "a few words".into() });
+    assert!(std::fs::read_to_string(&file).unwrap().starts_with("# Note: a few words\n"));
+    assert!(d.app.hud_parts().iter().any(|p| p.name == "note"));
+    assert_eq!(d.text(), HUD, "the HUD keeps its pieces");
+    assert_eq!(d.app.edit_steps(true, 1), ["Make the part Note"]);
+    d.app.dispatch(Action::Undo);
+    assert!(!file.exists() && d.app.package_huds.part("note").is_none());
+    d.app.dispatch(Action::Redo);
+    assert!(file.exists() && d.app.package_huds.part("note").is_some());
+
+    std::fs::write(&file, "somebody else's").unwrap();
+    d.app.dispatch(Action::Undo);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "somebody else's", "Undo never takes away what somebody else wrote");
+    d.app.hud_parts_again();
+    assert!(d.app.package_huds.parts_why().is_some_and(|why| why.contains("note.hud.yaml")));
+}

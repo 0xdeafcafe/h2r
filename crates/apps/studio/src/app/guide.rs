@@ -140,7 +140,7 @@ macro_rules! texts {
 }
 
 texts! {
-    Editors: "level", "geometry", "ground", "building", "sky", "model", "rig", "material", "effect", "picture", "sound", "voice", "cinematic", "hud", "game-types", "tags";
+    Editors: "level", "geometry", "ground", "building", "sky", "model", "rig", "material", "effect", "picture", "sound", "voice", "cinematic", "hud", "headset", "game-types", "tags";
     Keeping: "packages", "games", "playing", "devices", "original-xbox", "assistant", "settings";
     Alone: "wrong";
 }

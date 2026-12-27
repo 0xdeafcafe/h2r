@@ -3,6 +3,7 @@
 //! and the connection goes on after it.
 
 use std::io::{BufRead, Read, Write};
+use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
@@ -82,6 +83,9 @@ pub struct Start {
     pub play: bool,
     /// Settings of this run only, as `h2 play --set` takes them.
     pub set: Vec<(String, String)>,
+    /// The game type a multiplayer level is played with, as the text of its
+    /// file (`.h2variant`); the level's own without one.
+    pub variant: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -161,12 +165,14 @@ pub enum State {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Status {
     /// The commit the app was built from.
     pub commit: String,
-    /// What the app was built of, as the computer that built it named it.
-    pub build: String,
+    /// Where [`Set::Play`] and [`Set::Shots`] are there, to name a file of
+    /// them to the game's agent.
+    pub play: PathBuf,
+    pub shots: PathBuf,
     pub pid: u32,
     pub state: State,
     /// Seconds since the app started.
@@ -181,6 +187,9 @@ pub struct Status {
     /// The game's stamp of the module it runs, or would.
     #[serde(default)]
     pub module: String,
+    /// What the game that runs was started with.
+    #[serde(default)]
+    pub start: Start,
 }
 
 /// One line of the app's log.

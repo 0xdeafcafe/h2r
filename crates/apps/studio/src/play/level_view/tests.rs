@@ -40,6 +40,25 @@ fn the_newest_of_each_thing_waits_and_an_open_drops_the_last_levels() {
     wanted.merge(Wanted { pose: Some(json!(2)), ..Default::default() });
     assert!(wanted.open.as_ref().is_some_and(|(world, _)| *world == 2), "a pose leaves the open");
     assert!(wanted.any());
+    let eye = ::level_view::wire::Eye { at: [0.0; 3], forward: [1.0, 0.0, 0.0], up: [0.0, 0.0, 1.0], lens: [-1.0, 1.0, 1.0, -1.0] };
+    wanted.merge(Wanted { eyes: Some(vec![eye; 2]), ..Default::default() });
+    wanted.merge(Wanted { eyes: Some(Vec::new()), ..Default::default() });
+    assert_eq!(wanted.eyes, Some(Vec::new()), "no lenses is an answer too");
+    wanted.merge(Wanted { open: Some((3, job("lockout"))), ..Default::default() });
+    assert_eq!(wanted.eyes, None, "an open clears them");
+}
+
+/// A page's lenses set the picture's size, are told once, and go when the
+/// page does.
+#[test]
+fn a_page_looks_through_lenses_for_as_long_as_it_asks() {
+    let now = Instant::now();
+    let mut view = LevelView::default();
+    assert!(view.by_camera() && view.through().is_none());
+    view.look_through(Vec::new(), None, [640, 360], now);
+    assert_eq!(view.lenses.as_ref().map(|l| l.size), Some([640, 360]));
+    assert!(view.sent.eyes.is_empty(), "nothing is open to look at");
+    assert!(view.through().is_none());
 }
 
 /// What the map wears goes with its level, its picture and its water as

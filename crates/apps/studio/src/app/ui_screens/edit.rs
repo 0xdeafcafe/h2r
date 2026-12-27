@@ -26,6 +26,7 @@ use std::collections::BTreeMap;
 use anyhow::{Context as _, Result};
 use crate::app::art_reads::READING;
 use crate::app::screen_kit::ui_kit;
+use crate::app::screen_kit::ui_kit::parts::IconTo;
 use crate::app::screen_kit::ui_kit::animation::{AnimatedView, Phase, Transition};
 use crate::app::screen_kit::ui_kit::preview::motion;
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, RetailBlocks, RetailEdits, RetailPlaces};
@@ -68,10 +69,12 @@ pub enum EditAction {
     /// Give a text widget a text.
     SetText { id: String, text: String },
     /// Park a retail text or bitmap off screen, as the disc's spare
-    /// blocks are ([`retail_tag`]).
+    /// blocks are ([`retail_tag`]). Of a screen of ours, take off the part
+    /// or the icon the widget is of ([`ours::parts`]).
     Hide { id: String },
     /// Append a copy of a retail text, button or bitmap block to its
-    /// block; the copy is selected ([`retail_tag`]).
+    /// block; the copy is selected ([`retail_tag`]). Of a screen of ours,
+    /// put another of its part or icon beside it.
     Duplicate { id: String },
     /// Set the string ID of a retail title, text or button to the string
     /// named `string` (added to the map when it has none). `shows` is the
@@ -99,6 +102,17 @@ pub enum EditAction {
     SetOption { name: String, value: Option<String> },
     /// Put an icon of the catalogue in the header of our settings dialog.
     SetHeader { icon: String },
+    /// Put a part of the kit on our screen, its top left corner at `at`; it
+    /// is selected.
+    AddPart { part: String, at: [i16; 2] },
+    /// Put an icon of the catalogue on our screen's page, where it is
+    /// selected, or in one of its texts.
+    AddIcon { icon: String, to: IconTo },
+    /// Make a part of the kit of the widgets `ids` of our screen, in place
+    /// of the one of its name.
+    MakePart { ids: Vec<String>, name: String, words: String },
+    /// Take a part out of the kit, once no screen has it.
+    DropPart { name: String },
     /// Set a number of a track the pieces of the game's menus move on, in
     /// the tag that holds it ([`tracks`]). Every piece on it moves so.
     /// `merge` joins the last step of the same number (a drag).
@@ -687,6 +701,11 @@ impl App {
             EditAction::SetOpen { screen, id, to } => return self.ui_set_open(&screen, &id, &to).map(Some),
             EditAction::NewScreen { name, title, from } => return self.ui_new_screen(&name, &title, from).map(Some),
             EditAction::Save => return self.ui_save(),
+            EditAction::DropPart { name } => {
+                let line = self.ui_screens.edit.ours.drop_part(&name)?;
+                self.ui_screens.redraw();
+                return Ok(Some(line));
+            }
             a => a,
         };
         let pick = self
@@ -696,7 +715,7 @@ impl App {
             .ok_or("no screen is shown: pick one first")?;
         let sink = Sink::of(&pick);
         match a {
-            EditAction::SetOpen { .. } | EditAction::NewScreen { .. } | EditAction::Save => Ok(None),
+            EditAction::SetOpen { .. } | EditAction::NewScreen { .. } | EditAction::Save | EditAction::DropPart { .. } => Ok(None),
             EditAction::Select(None) => {
                 self.ui_settle_text();
                 self.ui_screens.edit.selected = None;
@@ -737,6 +756,9 @@ impl App {
                 self.ui_change(&pick, &id, Change::Text(text), false)
             }
             EditAction::Hide { id } => {
+                if let Some(line) = self.ui_take_part(&pick, &id)? {
+                    return Ok(Some(line));
+                }
                 let tag = retail_tag::retail_only(&pick, "hiding a widget")?;
                 self.ui_screens.rest_for_edit();
                 let widget = self.ui_screens.edit_widget(&id)?;
@@ -748,6 +770,9 @@ impl App {
                 Ok(Some(line))
             }
             EditAction::Duplicate { id } => {
+                if let Some(line) = self.ui_copy_part(&pick, &id)? {
+                    return Ok(Some(line));
+                }
                 let tag = retail_tag::retail_only(&pick, "copying a widget")?;
                 self.ui_screens.rest_for_edit();
                 let widget = self.ui_screens.edit_widget(&id)?;
@@ -792,6 +817,9 @@ impl App {
             EditAction::SetView { view, options } => self.ui_set_view(&pick, &view, options).map(Some),
             EditAction::SetOption { name, value } => self.ui_set_option(&pick, &name, value.as_deref()).map(Some),
             EditAction::SetHeader { icon } => self.ui_set_header(&pick, &icon).map(Some),
+            EditAction::AddPart { part, at } => self.ui_add_part(&pick, &part, at).map(Some),
+            EditAction::AddIcon { icon, to } => self.ui_add_icon(&pick, &icon, &to).map(Some),
+            EditAction::MakePart { ids, name, words } => self.ui_make_part(&pick, &ids, &name, &words).map(Some),
             EditAction::SetTrack { place, part, to, merge } => {
                 let tag = retail_tag::retail_only(&pick, "changing how it moves")?;
                 self.ui_set_track(tag, place, part, to, merge).map(Some)

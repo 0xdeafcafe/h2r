@@ -10,6 +10,8 @@
 mod about;
 pub(in crate::ui::screens) mod kit;
 pub(in crate::ui::screens) mod pictures;
+mod hud_parts;
+mod parts;
 mod preview;
 mod shelf;
 mod timeline;
@@ -26,13 +28,14 @@ use super::strings::Strings;
 use super::ui_flow::FlowView;
 #[cfg(feature = "native")]
 use crate::app::assets::NewTagScope;
+use crate::app::menus::kit::{Ask, Tab};
 use crate::app::menus::places::{Place as Met, Row};
 use crate::app::menus::{MenusAction, View, front_for, mode_for};
 use crate::app::pieces::Front;
 #[cfg(feature = "native")]
 use crate::app::shell::LinkPage;
 use crate::app::shell::{Doc, Page};
-use crate::app::ui_screens::edit::ours::{SENT, SHARED};
+use crate::app::ui_screens::edit::ours::{PARTS, SENT, SHARED};
 use crate::app::ui_screens::menu::MAIN_MENU_TAG;
 use crate::app::ui_screens::scene::Step;
 use crate::app::{Action, App, Pick};
@@ -253,7 +256,7 @@ impl Menus {
             cx.show_pane(STRINGS);
         }
         if let Some(ask) = cx.app.menus.kit.take() {
-            self.kit.go(ask.icons, ask.name.as_deref());
+            self.kit.go(ask.tab, ask.name.as_deref());
             cx.show_pane(KIT);
         }
         self.moving.follow(cx);
@@ -385,7 +388,7 @@ impl Screen for Menus {
         if cx.app.menus.walk.on {
             walk::presses(cx, free);
         } else if free {
-            preview::keys(ui, cx);
+            preview::keys(ui, cx, true);
             timeline::keys(ui, cx, front.as_ref());
         }
         match cx.app.menus_view() {
@@ -443,6 +446,11 @@ impl Screen for Menus {
 
     fn pane(&mut self, id: &str, cx: &mut Cx<'_, '_>) {
         self.ready(cx);
+        // The tables at the foot have keys of their own.
+        let looks = !matches!(id, STRINGS | MOVING | "string" | "unsaved");
+        if looks && cx.focused && !cx.app.menus.walk.on && model::free(cx.ui) {
+            preview::keys(cx.ui, cx, false);
+        }
         match id {
             TREE => {
                 let alone = hud::alone(cx.app, cx.page);
@@ -518,9 +526,11 @@ impl Screen for Menus {
                 // Where the buttons of the game's screens go is of no screen
                 // of ours: the map shows it.
                 let changed = cx.app.ui_screens.edit.dirty_screens();
-                if let Some(screen) = changed.iter().find(|s| *s != SHARED && *s != SENT) {
+                if let Some(screen) = changed.iter().find(|s| ![SHARED, SENT, PARTS].contains(&s.as_str())) {
                     cx.actions.push(Action::Menus(MenusAction::Pick(Front::Ours(screen.clone()))));
                     cx.show_pane(PROPERTIES);
+                } else if changed.iter().any(|s| s == PARTS) {
+                    cx.app.menus.kit = Some(Ask { tab: Tab::Parts, name: None });
                 } else if !changed.is_empty() {
                     cx.actions.push(Action::Menus(MenusAction::View(View::Flow)));
                 }

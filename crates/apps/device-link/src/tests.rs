@@ -19,7 +19,6 @@ fn app(temp: &Temp) -> App {
         private: temp.0.join("private"),
         places: temp.places(),
         commit: "abc1234".into(),
-        build: "one".into(),
     }
 }
 
@@ -64,10 +63,7 @@ fn the_pairing_goes_to_the_apps_own_folder_and_lasts() {
     assert!(temp.0.join("private").join(PAIR).is_file());
     let mut client = Client::connect(&at(&temp), &kept).map_err(|e| e.1).unwrap();
     let status = client.status().unwrap();
-    assert_eq!(
-        (status.commit.as_str(), status.build.as_str(), status.agent),
-        ("abc1234", "one", false)
-    );
+    assert_eq!((status.commit.as_str(), status.agent), ("abc1234", false));
     assert_eq!(status.state, State::Starting);
     assert!(status.whole >= status.free && status.free > 0);
     assert_eq!(host.next(), Next::Go(Start::default()));
@@ -151,9 +147,11 @@ fn a_held_game_takes_its_files_and_then_starts() {
         level: Some("lockout".into()),
         play: true,
         set: vec![("video.fps".into(), "60".into())],
+        variant: Some("[variant]".into()),
     };
     client.start(how.clone()).unwrap();
     assert_eq!(host.next(), Next::Go(how.clone()));
+    assert_eq!(client.status().unwrap().start, how);
     assert!(client.start(how).is_err(), "it has started");
     assert!(
         client

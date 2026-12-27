@@ -1,7 +1,8 @@
 //! The kit in pictures, for the pane that offers it
 //! (docs/apps/studio/design/hud-ui.md, "Kit"): each view of it with sample
-//! words, and each icon of the catalogue on what it will stand on. Drawn as
-//! they are asked for, and kept until the disc is another.
+//! words, each part alone on a page, and each icon of the catalogue on what
+//! it will stand on. Drawn as they are asked for, and kept until the disc is
+//! another.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
@@ -10,16 +11,20 @@ use std::time::Duration;
 use anyhow::anyhow;
 use timeline::host_clock::Instant;
 
-use super::{UiScreens, edit};
+use super::{UiScreens, edit, place_of};
 use crate::app::map_pack::Picture;
+use crate::app::screen_kit::ui_kit::data::ScreenDoc;
 use crate::app::screen_kit::ui_kit::icons::Icon;
+use crate::app::screen_kit::ui_kit::parts;
 use crate::app::screen_kit::ui_kit::preview::{Canvas, From, render_view_where};
+use crate::app::screen_kit::ui_kit::spec::ScreenSpec;
 use crate::app::screen_kit::ui_kit::views::{self, Options};
 
 /// How much of a screen an icon is shown on, in its pixels.
 const GROUND: [u32; 2] = [56, 32];
-/// The samples kept: those of every view, and of the options tried since.
-const SAMPLES: usize = 48;
+/// The samples kept: those of every view, and of the options and the parts
+/// looked at since.
+const SAMPLES: usize = 64;
 
 /// A view drawn with sample words, and the number of its drawing.
 pub type Sample = (u64, Result<Arc<Picture>, String>);
@@ -43,6 +48,10 @@ pub(super) struct Kept {
 
 fn key(view: &str, options: &Options) -> String {
     options.iter().fold(view.to_owned(), |key, (name, value)| format!("{key} {name}={value}"))
+}
+
+fn spec_of(doc: &ScreenDoc) -> Result<ScreenSpec, String> {
+    views::spec_of(doc, 0, false).map_err(|e| e.to_string())
 }
 
 /// `size` pixels of `from` round the middle of `at` (left, top, wide, tall).
@@ -82,11 +91,37 @@ impl UiScreens {
         if self.gallery.kit.samples.contains_key(&key) {
             return true;
         }
-        let at = views::all().iter().position(|v| v.name == view).unwrap_or(0) as u64;
-        let docs = self.shown_docs();
-        let made = self.drawn(("a view of the kit", at), |s| {
+        self.draw_spec(key, None, || views::sample(view, options))
+    }
+
+    /// What part `name` is kept as, as it is now.
+    pub fn part_key(&self, name: &str) -> String {
+        format!("part {name} {}", self.edit.ours.parts_rev())
+    }
+
+    /// Draws part `name` alone. Whether it is there ([`Self::page`]).
+    pub fn draw_part(&mut self, name: &str) -> bool {
+        let key = self.part_key(name);
+        self.page(&key).is_some() || self.draw_spec(key, None, || spec_of(&parts::sample(name)?))
+    }
+
+    /// What was drawn as `key`.
+    pub fn page(&self, key: &str) -> Option<&Sample> {
+        self.gallery.kit.samples.get(key)
+    }
+
+    /// Draws `doc`, with the words of its file, as `key`. Whether it is there.
+    pub fn draw_page(&mut self, key: &str, doc: &ScreenDoc) -> bool {
+        self.page(key).is_some() || self.draw_spec(key.to_owned(), Some(doc), || spec_of(doc))
+    }
+
+    /// Draws what `spec` gives, `doc` in place of the screen of its name.
+    fn draw_spec(&mut self, key: String, doc: Option<&ScreenDoc>, spec: impl FnOnce() -> Result<ScreenSpec, String>) -> bool {
+        let mut docs = self.shown_docs();
+        docs.extend(doc.map(|doc| (doc.screen.clone(), doc.clone())));
+        let made = self.drawn(("a view of the kit", place_of(&key)), |s| {
             edit::ours::with_docs(&docs, || {
-                let spec = views::sample(view, options).map_err(|why| anyhow!(why))?;
+                let spec = spec().map_err(|why| anyhow!(why))?;
                 let from = s.disc().map_or(From::Synthetic, From::Disc);
                 Ok(from.draw(&spec, "sample")?.1)
             })
@@ -175,6 +210,19 @@ mod tests {
             assert!(ui.draw_sample(view.name, &Options::new()));
             assert_eq!(ui.sample(view.name, &Options::new()).unwrap().0, n, "{} is kept", view.name);
         }
+    }
+
+    #[test]
+    fn every_part_is_drawn_alone_and_a_page_as_its_file_has_it() {
+        let mut ui = UiScreens::default();
+        for part in parts::all() {
+            assert!(ui.draw_part(&part.name));
+            let picture = ui.page(&ui.part_key(&part.name)).unwrap().1.clone();
+            assert!(picture.is_ok_and(|p| p.rgba.iter().any(|v| *v != p.rgba[0])), "{}", part.name);
+        }
+        let doc = crate::app::screen_kit::ui_kit::data::screen("layout.list").unwrap();
+        assert!(ui.draw_page("change layout.list", &doc));
+        assert!(ui.page("change layout.list").unwrap().1.is_ok());
     }
 
     #[test]

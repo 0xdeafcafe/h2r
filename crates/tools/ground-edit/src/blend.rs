@@ -19,7 +19,7 @@
 use forge_shapes::noise::{fbm, hash, signed};
 
 use crate::paint::{FULL, MAX_MATERIALS, Weights};
-use crate::pools::{SOAKS, between};
+use crate::pools::{self, SOAKS};
 use crate::sheet::{CELL, Ground, SIZE};
 use crate::triangles::BlockMesh;
 
@@ -159,7 +159,7 @@ impl Ground {
         let (width, height) = (side(w), side(h));
         let corner = self.place(0, 0);
         let water = self.water().map(f64::from);
-        let pools = self.dry();
+        let dried = self.dry();
         let texels = (width * height) as usize;
         let mut out: Vec<Vec<u8>> = pairs.iter().map(|_| Vec::with_capacity(texels * 4)).collect();
         for y in 0..height {
@@ -179,7 +179,7 @@ impl Ground {
                 }
                 let speck = signed(hash(0x7370_6563, x as i32, y as i32, 0));
                 let mut level = (1.0 + UNEVEN * wide(0x7769_6465, WIDE, 3)) * (1.0 + SPECK * speck);
-                let mut dry = if pools.is_empty() { 1.0 } else { between(&pools, [w, h], [u, v]) };
+                let mut dry = if dried.is_empty() { 1.0 } else { pools::between(&dried, [w, h], [u, v]) };
                 if let Some(water) = water {
                     let z = self.z((u + 1.0).max(0.0) as usize, (v + 1.0).max(0.0) as usize);
                     dry = dry.min(((f64::from(z) - water) / SOAKS).clamp(0.0, 1.0) as f32);

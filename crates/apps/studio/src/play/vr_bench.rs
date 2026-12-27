@@ -362,6 +362,9 @@ pub enum BenchOp {
     Save,
     /// The stream's pacing, in the game with the hold in force.
     Pacing(Pacing),
+    /// Values of the tuning by section and key, laid over the game's own;
+    /// `controls` is one value, with no key.
+    Tuning(Vec<(String, String, Value)>),
     Ab(Ab),
     Verdict {
         choice: Choice,
@@ -401,6 +404,8 @@ pub struct State {
     /// The pacing to send with every hold, once one was asked for; the
     /// tuning's own before.
     pacing: Option<Pacing>,
+    /// The rest of the tuning that was changed on the VR page.
+    laid: Vec<(String, String, Value)>,
     /// What the game goes by, as far as it said.
     pub(super) pacing_in_force: Option<Pacing>,
     /// Why the game last refused the tuning, until it is told.
@@ -547,6 +552,7 @@ impl Play {
             (b.base, b.mirror, b.mirror_sent, b.playing) = (None, false, None, false);
             (b.hold_sent, b.hold_due, b.reading, b.equipped) = (false, false, false, None);
             (b.pacing, b.pacing_in_force, b.refused, b.quiet) = (None, None, None, false);
+            b.laid.clear();
             b.sets.clear();
             return;
         }
@@ -638,6 +644,10 @@ impl Play {
                 self.bench.pacing = Some(pacing);
                 self.bench_send(app);
             }
+            BenchOp::Tuning(laid) => {
+                self.bench.laid = laid;
+                self.bench_send(app);
+            }
             BenchOp::Ab(ab) => self.bench_ab(app, ab),
             BenchOp::Verdict { choice, note } => self.bench_verdict(app, choice, note),
         }
@@ -705,6 +715,13 @@ impl Play {
             return self.bench_fail(app, why);
         }
         let mut tuning = self.bench.base.clone().unwrap_or_default();
+        for (section, key, value) in &self.bench.laid {
+            if key.is_empty() {
+                tuning[section.as_str()] = value.clone();
+            } else {
+                tuning[section.as_str()][key.as_str()] = value.clone();
+            }
+        }
         hold.write(&mut tuning);
         if let Some(pacing) = self.bench.pacing {
             tuning["pacing"] = json!(pacing);

@@ -4,7 +4,7 @@ use guest_layout::testing::FakeGuest;
 use variants::ext::{Block, Mode};
 use variants::record::{GameType, RECORD_SIZE};
 
-use crate::ui_kit::page::{Focus, ListEffect, Live, Page, Samples};
+use crate::ui_kit::page::{Focus, ListEffect, Live, Page};
 
 /// Where the setter's record is written in these tests.
 const AT: u32 = 0x8300_0000;
@@ -297,7 +297,7 @@ fn quick_options_is_greyed_for_a_script_with_no_marks() {
 /// Check the variant title, help, fallback layout and picker.
 #[test]
 fn the_page_draws_in_every_state() {
-    let live = Samples::new();
+    let live = live();
     let specs = live.specs();
     let names: Vec<&str> = specs.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(

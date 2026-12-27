@@ -28,6 +28,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, SystemTime};
 
 use hostfs::{self as fs, PathExt};
@@ -39,9 +40,12 @@ pub use crate::app::screen_kit::ui_kit::data::game_links::SENT;
 use crate::app::screen_kit::ui_kit::data::game_links::{self, FILE};
 pub use crate::app::screen_kit::ui_kit::data::links::SHARED;
 use crate::app::screen_kit::ui_kit::data::{self, ScreenDoc};
+use crate::app::screen_kit::ui_kit::parts::Parts;
 use crate::app::screen_kit::ui_kit::view::{Kind, Widget};
 
 use super::Change;
+
+pub mod parts;
 
 /// Screen docs by screen name ([`ui_kit::screens::NAMES`]).
 pub type Docs = BTreeMap<String, ScreenDoc>;
@@ -89,6 +93,13 @@ fn to_yaml(doc: &ScreenDoc) -> String {
 /// Where the checkout keeps our screens' files.
 pub const SCREENS_DIR: &str = "content/ui/screens";
 
+/// The kit's parts, among the files with unsaved edits. No screen is named
+/// so.
+pub const PARTS: &str = "parts";
+
+/// The kit's parts.
+pub const PARTS_FILE: &str = "content/ui/parts.yaml";
+
 /// Where the buttons go that are on a screen with no file.
 pub const LINKS_FILE: &str = "content/ui/links.yaml";
 
@@ -97,6 +108,7 @@ pub const LINKS_FILE: &str = "content/ui/links.yaml";
 pub fn path_of(screen: &str) -> String {
     match screen {
         SHARED => LINKS_FILE.to_owned(),
+        PARTS => PARTS_FILE.to_owned(),
         SENT => format!("{FILE} of the package"),
         _ => format!("{SCREENS_DIR}/{screen}.yaml"),
     }
@@ -192,6 +204,9 @@ struct Step {
     screen: String,
     before: ScreenDoc,
     after: ScreenDoc,
+    /// The kit's parts before and after, of a step of [`PARTS`], which has
+    /// no doc.
+    parts: Option<[Arc<Parts>; 2]>,
     label: String,
     /// A step asked to merge joins the last one with the same key.
     merge: Option<String>,
@@ -218,6 +233,9 @@ pub struct Ours {
     sent: Option<PathBuf>,
     /// Screens with unsaved edits whose file changed on disk since.
     changed: BTreeSet<String>,
+    parts: Option<parts::Kept>,
+    parts_rev: u64,
+    parts_why: Option<String>,
     polled: Option<Instant>,
 }
 
@@ -451,6 +469,10 @@ pub fn apply(screen: &str, doc: &mut ScreenDoc, w: &Widget, change: &Change) -> 
         return r;
     }
     let id = w.id.as_str();
+    if let Some(part) = doc.part_of(id).map(str::to_owned) {
+        *doc = parts::changed(doc, &part, w, change)?;
+        return Ok(());
+    }
     match change {
         Change::Text(text) => {
             if !matches!(w.kind, Kind::Text { .. }) {
@@ -682,6 +704,9 @@ impl Ours {
         if !self.looked {
             self.checkout = find_checkout();
             self.looked = true;
+            if let Some(checkout) = self.checkout.clone() {
+                self.read_parts(&checkout);
+            }
         }
         self.checkout.clone()
     }
@@ -809,6 +834,7 @@ impl Ours {
             screen: screen.to_owned(),
             before,
             after,
+            parts: None,
             label: label.clone(),
             merge: Some(key),
         });
@@ -838,6 +864,7 @@ impl Ours {
             screen: screen.to_owned(),
             before,
             after,
+            parts: None,
             label: label.clone(),
             merge: None,
         });
@@ -859,11 +886,14 @@ impl Ours {
         }
         let after = match id {
             None => base,
-            Some(id) => {
-                let mut d = before.clone();
-                revert_widget(&mut d, &base, id)?;
-                d
-            }
+            Some(id) => match before.part_of(id) {
+                Some(part) => parts::reverted(screen, &before, &base, part)?,
+                None => {
+                    let mut d = before.clone();
+                    revert_widget(&mut d, &base, id)?;
+                    d
+                }
+            },
         };
         let label = match id {
             Some(id) => format!("{screen}: reverted {id}"),
@@ -879,6 +909,7 @@ impl Ours {
             screen: screen.to_owned(),
             before,
             after,
+            parts: None,
             label: label.clone(),
             merge: None,
         });
@@ -901,7 +932,11 @@ impl Ours {
     /// Undoes the last step; its label.
     pub fn undo(&mut self) -> Option<String> {
         let s = self.undo.pop()?;
-        self.docs.insert(s.screen.clone(), s.before.clone());
+        if let Err(why) = self.replay(&s, true) {
+            self.parts_why = Some(why);
+            self.undo.push(s);
+            return None;
+        }
         let label = s.label.clone();
         self.redo.push(s);
         self.sealed = true;
@@ -910,7 +945,11 @@ impl Ours {
 
     pub fn redo(&mut self) -> Option<String> {
         let s = self.redo.pop()?;
-        self.docs.insert(s.screen.clone(), s.after.clone());
+        if let Err(why) = self.replay(&s, false) {
+            self.parts_why = Some(why);
+            self.redo.push(s);
+            return None;
+        }
         let label = s.label.clone();
         self.undo.push(s);
         self.sealed = true;
@@ -920,6 +959,7 @@ impl Ours {
     /// Drops every unsaved edit and the history.
     pub fn discard(&mut self) {
         self.docs = self.base.clone();
+        self.discard_parts();
         self.undo.clear();
         self.redo.clear();
         self.changed.clear();
@@ -929,7 +969,9 @@ impl Ours {
     /// Drops `screen`'s unsaved edits and its steps; the other screens'
     /// stay.
     pub fn discard_screen(&mut self, screen: &str) {
-        if let Some(base) = self.base.get(screen) {
+        if screen == PARTS {
+            self.discard_parts();
+        } else if let Some(base) = self.base.get(screen) {
             self.docs.insert(screen.to_owned(), base.clone());
         }
         self.undo.retain(|s| s.screen != screen);
@@ -938,13 +980,16 @@ impl Ours {
         self.sealed = true;
     }
 
-    /// Screens whose doc differs from the one last read or saved.
+    /// Screens whose doc differs from the one last read or saved, and
+    /// [`PARTS`] when the kit's parts do.
     pub fn dirty_screens(&self) -> Vec<String> {
-        self.docs
+        let screens = self
+            .docs
             .iter()
             .filter(|(s, d)| self.base.get(*s) != Some(*d))
-            .map(|(s, _)| s.clone())
-            .collect()
+            .map(|(s, _)| s.clone());
+        // Its parts first: a screen does not read without them.
+        self.parts_dirty().then(|| PARTS.to_owned()).into_iter().chain(screens).collect()
     }
 
     pub fn dirty(&self) -> bool {
@@ -967,9 +1012,11 @@ impl Ours {
         self.save_these(dirty)
     }
 
-    /// Writes `screen` alone, when it is edited.
+    /// Writes `screen` alone, when it is edited, with the kit's parts when it
+    /// has one of them: it does not read without.
     pub fn save_screen(&mut self, screen: &str) -> Result<Vec<PathBuf>, String> {
-        let dirty = self.dirty_screens().into_iter().filter(|s| s == screen).collect();
+        let parts = self.docs.get(screen).is_some_and(|d| d.parts.values().any(|u| u.part.is_some()));
+        let dirty = self.dirty_screens().into_iter().filter(|s| s == screen || (parts && s == PARTS)).collect();
         self.save_these(dirty)
     }
 
@@ -993,8 +1040,16 @@ impl Ours {
         in_manifest(&checkout, &dirty)?;
 
         for screen in dirty {
-            let doc = self.docs[&screen].clone();
             let path = file_of(&checkout, &screen);
+            if let Some(kept) = self.parts.as_mut().filter(|_| screen == PARTS) {
+                content::store::write_atomic(&path, kept.now.to_yaml(None).as_bytes())
+                    .map_err(|e| format!("{}: {e}", path.display()))?;
+                kept.base = Arc::clone(&kept.now);
+                self.read.insert(screen, Self::mtime(&path));
+                written.push(path);
+                continue;
+            }
+            let doc = self.docs[&screen].clone();
             content::store::write_atomic(&path, to_yaml(&doc).as_bytes())
                 .map_err(|e| format!("{}: {e}", path.display()))?;
             self.read.insert(screen.clone(), Self::mtime(&path));
@@ -1050,7 +1105,13 @@ impl Ours {
             return None;
         }
         self.polled = Some(Instant::now());
-        self.checkout()?;
+        let checkout = self.checkout()?;
+        let of_parts = Self::mtime(&file_of(&checkout, PARTS));
+        // With parts of its own to save, the file's wait.
+        let again = !self.parts_dirty() && self.read.get(PARTS).is_some_and(|was| *was != of_parts);
+        if again {
+            self.read_parts(&checkout);
+        }
         let stale: Vec<String> = self
             .docs
             .keys()
@@ -1060,7 +1121,7 @@ impl Ours {
             })
             .cloned()
             .collect();
-        let mut shown = false;
+        let mut shown = again;
         for screen in stale {
             let Ok(doc) = self.read(&screen) else {
                 continue;
@@ -1090,7 +1151,7 @@ impl Ours {
                     serde_json::json!({
                         "screen": s,
                         "file": self.file(&s).map(|path| path.display().to_string()),
-                        "yaml": to_yaml(&self.docs[&s]),
+                        "yaml": self.docs.get(&s).map_or_else(|| self.parts().to_yaml(None), to_yaml),
                     })
                 })
                 .collect(),

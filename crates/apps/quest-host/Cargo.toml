@@ -16,5 +16,10 @@ input-hands = { path = "../../platform/input-hands" }
 timeline = { path = "../../runtime/timeline" }
 ndk-context = "0.1"
 
+[features]
+# The person's own computer beside the app (h2host's `link`). Only h2-device
+# turns it on.
+link = ["h2host/link"]
+
 [lints]
 workspace = true

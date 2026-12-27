@@ -673,12 +673,13 @@ fn unorigin(o: &Origin, q: [f32; 4], p: [f32; 3]) -> ([f32; 4], [f32; 3]) {
 
 /// What to add to a recentred height `y` (metres over the camera) so the
 /// eye stays within `limits`: no lower than `below_m` under the camera (a
-/// crouched unit's eye height) and no higher than `above_m` over it.
+/// crouched unit's eye height) and no higher than `above_m` over it, after the
+/// `lift_m` the player asked for.
 pub fn eye_lift_for(y: f32, limits: &vr_tuning::EyeHeight) -> f32 {
     if !y.is_finite() {
         return 0.0;
     }
-    y.clamp(-limits.below_m, limits.above_m) - y
+    (y + limits.lift_m).clamp(-limits.below_m, limits.above_m) - y
 }
 
 /// The lift ([`eye_lift_for`], the tuning's `eye_height`) for a head at
@@ -1602,7 +1603,10 @@ pub mod tests {
 
     #[test]
     fn the_eye_stays_between_the_crouch_and_half_a_metre_over_the_camera() {
-        let limits = vr_tuning::EyeHeight { below_m: 0.67, above_m: 0.5 };
+        let limits = vr_tuning::EyeHeight { below_m: 0.67, above_m: 0.5, lift_m: 0.0 };
+        assert_eq!(eye_lift_for(0.0, &limits), 0.0);
+        assert!((eye_lift_for(0.1, &vr_tuning::EyeHeight { lift_m: 0.2, ..limits }) - 0.2).abs() < 1e-6);
+        assert!((eye_lift_for(0.4, &vr_tuning::EyeHeight { lift_m: 0.2, ..limits }) - 0.1).abs() < 1e-6, "no higher than it may go");
         let height = |y: f32| y + eye_lift_for(y, &limits);
         assert_eq!(height(0.0), 0.0, "the camera stays the camera");
         assert_eq!(height(0.3), 0.3);

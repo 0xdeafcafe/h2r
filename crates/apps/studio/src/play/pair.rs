@@ -399,13 +399,7 @@ impl Request {
             ),
             Self::Vr(_) if !link.paired => Some("pair with a game first"),
             Self::Vr(op) => op.refusal(link.lab_read_only),
-            // The key map is a file: it is edited with no game. Listening for a press needs the pad.
-            Self::VrEditor(super::vr_editor::EditorOp::Keys(
-                super::vr_editor::KeysOp::Bind { .. }
-                | super::vr_editor::KeysOp::Reset(_)
-                | super::vr_editor::KeysOp::Save
-                | super::vr_editor::KeysOp::Cancel,
-            )) => None,
+            Self::VrEditor(super::vr_editor::EditorOp::Keys(super::vr_editor::KeysOp::Cancel)) => None,
             Self::VrEditor(_) | Self::Seat(_) if !link.paired => Some("pair with a game first"),
             Self::Edit(_) if !link.state.can_edit() => Some("pair with a game first"),
             Self::Pause | Self::PauseTicks => link.controls.pause,

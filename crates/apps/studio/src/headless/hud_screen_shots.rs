@@ -107,8 +107,8 @@ fn a_map_of_the_pages_own_is_picked_changed_and_saved() {
     let mut app = App::new();
     app.set_data_root(dir.join("data"));
     app.dispatch(Action::OpenSource(map));
-    // It is no level, so its tags are looked in. With them put away there is
-    // no HUD to list, and the maps show unfolded.
+    // It is no level, so its tags are looked in. With them put away the page
+    // lists the HUDs of the disc's map, and the maps stand folded under them.
     app.inline(|app| app.dispatch(Action::BrowseTags(None)));
     app.dispatch(Action::OpenPage("hud".into()));
     h.frames(&mut app, 4).unwrap();
@@ -118,6 +118,10 @@ fn a_map_of_the_pages_own_is_picked_changed_and_saved() {
 
     let click = |id: &str| Step::Click(id.into(), Button::Left);
     shot(&mut h, &mut app, "maps");
+    // A search opens every group there is.
+    h.step(&mut app, &click("pane-menus-screens>##menus-find")).unwrap();
+    h.step(&mut app, &Step::Type("hudtest".into())).unwrap();
+    h.frames(&mut app, 2).unwrap();
     h.step(&mut app, &click("###huds-map-hudtest")).unwrap();
     h.frames(&mut app, 4).unwrap();
     assert!(app.hud.own().is_some(), "the map is the page's own");

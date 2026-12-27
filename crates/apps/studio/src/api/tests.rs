@@ -1313,6 +1313,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::MENUS_TYPE
         | m::MENUS_MEND
         | m::MENUS_USE
+        | m::MENUS_PART
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -1342,7 +1343,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::VR_BENCH_GIVE | m::VR_BENCH_MIRROR | m::VR_BENCH_SOURCE | m::VR_BENCH_REPLAY
         | m::VR_BENCH_HOLD | m::VR_BENCH_SAVE | m::VR_BENCH_AB | m::VR_BENCH_VERDICT
         | m::VR_EDITOR_STATUS | m::VR_EDITOR_GRAPHICS | m::VR_EDITOR_STREAM | m::VR_EDITOR_ORBIT
-        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_KEYS | m::VR_EDITOR_RECORD | m::VR_EDITOR_PAUSE_MENU
+        | m::VR_EDITOR_WEAPON | m::VR_EDITOR_RECORD | m::VR_EDITOR_PAUSE_MENU
         | m::GAME_PREVIEW | m::GAME_AUDIO | m::GAME_RESULT | m::GAME_STATUS | m::BENCH_STAGE => {
             crate::play::Play::new().update(app);
         }
