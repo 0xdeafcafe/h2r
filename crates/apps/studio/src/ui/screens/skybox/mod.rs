@@ -36,6 +36,7 @@ use crate::ui::screens::world::day::{Day, TALL, Whose};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 pub(in crate::ui) use picture::rest;
+pub(in crate::ui) use picture::borrowed_world_camera;
 
 const LAYERS: &str = "layers";
 const PICKED: &str = "picked";

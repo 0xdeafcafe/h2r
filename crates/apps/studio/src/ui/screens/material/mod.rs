@@ -354,7 +354,13 @@ impl Screen for Material {
                 match pane {
                     "preview" => {
                         let name = sheet.graph.name.clone();
-                        self.preview.graph(cx, sheet, &name);
+                        let path = cx.app.shader_graphs.get(id).ok().and_then(|g| g.path.as_ref()).cloned();
+                        if let Some(path) = path {
+                            let identity = format!("graph:{}", path.display());
+                            self.preview.with_restart(cx, &identity, |preview, cx| preview.graph(cx, sheet, &name));
+                        } else {
+                            self.preview.graph(cx, sheet, &name);
+                        }
                     }
                     "problems" => problems::draw(cx, id, sheet),
                     _ => {
@@ -364,7 +370,10 @@ impl Screen for Material {
                 }
             }
             Some(Front::Disc(tag)) => match pane {
-                "preview" => self.preview.disc(cx, &mut self.disc),
+                "preview" => {
+                    let identity = cx.app.page_key(cx.page);
+                    self.preview.with_restart(cx, &identity, |preview, cx| preview.disc(cx, &mut self.disc));
+                },
                 "curve" => inset(cx, "curve", |cx| {
                     fields::curve::panel(cx.ui, cx.app.shown_tags(), &mut cx.studio.tags.panel, cx.actions);
                 }),

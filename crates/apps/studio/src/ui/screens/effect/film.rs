@@ -85,6 +85,16 @@ struct Flat {
     _view: Option<wgpu::TextureView>,
 }
 
+#[derive(serde::Deserialize, serde::Serialize)]
+struct Restart {
+    turn: [f32; 2],
+    away: Option<f32>,
+    centre: [f32; 3],
+    time: f32,
+}
+
+const RESTART: &str = "effect stage";
+
 pub(super) struct Film {
     pub time: f32,
     pub playing: bool,
@@ -377,6 +387,18 @@ impl Film {
 
     /// The picture in the room there is, with what is drawn over it.
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, of: Of<'_>, length: f32) {
+        let identity = cx.app.page_key(cx.page);
+        if let Some(record) = cx.studio.tags.open_preview::<Restart>(cx.app, RESTART, &identity) {
+            if record.turn.iter().chain(&record.centre).all(|v| v.is_finite())
+                && record.away.is_none_or(|v| v.is_finite() && v > 0.0)
+                && record.time.is_finite()
+            {
+                (self.turn, self.away, self.centre) = (record.turn, record.away, record.centre);
+                self.go(record.time.clamp(0.0, length.max(0.0)));
+            } else {
+                cx.app.info(format!("Restart: {identity} dropped an invalid effect camera."));
+            }
+        }
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
@@ -477,6 +499,12 @@ impl Film {
         self.keys(ui, length);
         ui.set_cursor_screen_pos(corner);
         self.said(cx, corner, matches!(of, Of::Effect { .. } | Of::Within(_)), missing.as_deref(), refused);
+        cx.studio.tags.keep_preview(RESTART, &Restart {
+            turn: self.turn,
+            away: self.away,
+            centre: self.centre,
+            time: self.time,
+        });
         ui.set_cursor_screen_pos([corner[0], corner[1] + room[1]]);
     }
 

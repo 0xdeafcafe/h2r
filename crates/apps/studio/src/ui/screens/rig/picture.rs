@@ -231,6 +231,16 @@ impl View {
     }
 
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, c: &Character, hand: &mut Hand, making: &mut Making) {
+        const RESTART: &str = "rig stage";
+        use crate::ui::tags::restart::OrbitRecord;
+        let identity = serde_json::to_string(&(&c.map, &c.group, &c.name)).unwrap_or_default();
+        if let Some(record) = cx.studio.tags.open_preview::<OrbitRecord>(cx.app, RESTART, &identity) {
+            if let Some(view) = record.pose() {
+                cx.app.pose.view = view;
+            } else {
+                cx.app.info(format!("Restart: {} dropped an invalid rig camera.", c.name));
+            }
+        }
         let ui = cx.ui;
         let room = cx.room;
         let corner = ui.cursor_screen_pos();
@@ -365,6 +375,8 @@ impl View {
             }
         }
         let lacks = if matches!(app.pose.shown, Shown::Game(_)) { app.pose.lacks.clone() } else { Vec::new() };
+        let camera = OrbitRecord::from(app.pose.view);
+        cx.studio.tags.keep_preview(RESTART, &camera);
         parts::left_out(cx, "rig-left-out", corner, room, &lacks);
         end_at(ui, [corner[0], corner[1] + room[1]]);
     }

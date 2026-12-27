@@ -51,10 +51,12 @@ pub(crate) mod layout;
 pub(crate) mod outline;
 pub(in crate::ui) mod receipt;
 mod shared_band;
+pub(super) mod restart;
 
 /// The tool's UI-only state.
 #[derive(Default)]
 pub struct TagsUi {
+    restart: restart::Restart,
     pub(in crate::ui) browser: disc::Browser,
     pub panel: PanelState,
     pub(super) data_active: bool,
@@ -222,7 +224,12 @@ impl TagsUi {
         }
         self.header = heading.probe_lines();
         let key = TagKey::new(t.group, &t.name);
-        self.show_view(app, &Address::tag(&key).to_string());
+        let address = Address::tag(&key).to_string();
+        if app.tag_views.live.address != address {
+            self.remember_restart(app);
+        }
+        self.show_view(app, &address);
+        self.restore_tag(app, t, &address);
         if editable {
             self.keep_scope(app, &key);
         }

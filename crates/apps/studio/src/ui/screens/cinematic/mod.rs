@@ -40,6 +40,7 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 pub(in crate::ui) use stage::away;
+pub(in crate::ui) use stage::borrowed_world_camera;
 pub(in crate::ui::screens) use stage::{at_rest, went};
 pub(crate) use stage::world_menu;
 

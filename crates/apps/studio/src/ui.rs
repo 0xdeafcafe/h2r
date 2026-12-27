@@ -42,6 +42,8 @@ mod tool_pages;
 
 mod light_dialog;
 mod rebuild;
+mod restart_views;
+mod restart_scroll;
 mod pose;
 /// The Clouds tab of a `clds` tag; `fields::rich` names it.
 pub(crate) mod clouds_tab;
@@ -194,6 +196,7 @@ pub struct Studio {
     /// The scope the frame before drew.
     previous_scope: Option<Scope>,
     popup_was_open: bool,
+    restart_scroll: restart_scroll::Scrolls,
     /// What the narrow strip's More list asked to open (drawn next frame).
     more_asked: toolbar::Asked,
     /// The Library's list of pieces (`screens::world::pieces`).
@@ -412,6 +415,7 @@ impl Studio {
             scope: Scope::Project,
             previous_scope: None,
             popup_was_open: false,
+            restart_scroll: Default::default(),
             more_asked: toolbar::Asked::default(),
             pieces: Default::default(),
             native_menu: false,
@@ -655,6 +659,7 @@ impl Studio {
         // scope names the editor a document with no address opens in; the
         // frame itself never changes shape with it.
         app.sync_tabs();
+        self.restart_scroll_begin(app);
         app.sync_tool_pages();
         let shaped = app.sync_shape();
         self.scope = app.scope();
@@ -788,11 +793,15 @@ impl Studio {
             self.run_fix(ui, app, fix, &mut actions);
         }
         let actions_span = span("actions");
+        if !actions.is_empty() {
+            self.tags.remember_restart(app);
+        }
         self.finish_actions(app, actions);
         self.open_find();
         drop(actions_span);
         self.lips_face.end_frame(gpu);
         self.busy = self.moving(app, own);
+        self.restart_scroll_end(app);
     }
 
     /// A `shell.panel` destination (or a command pane's): the drawer tab, the

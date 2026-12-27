@@ -614,3 +614,38 @@ mod tests {
         assert!(s.is_open("block-Weapons"));
     }
 }
+
+/// Only group keys and the filter belong to the restart record. The row
+/// cursor can name a placement slot that now belongs to another object.
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub(in crate::ui) struct Restart {
+    open: BTreeSet<String>,
+    closed_in_filter: BTreeSet<String>,
+    filter: String,
+    seeded: bool,
+    split: Option<f32>,
+}
+
+impl TreeState {
+    pub(in crate::ui) fn restart(&self) -> Restart {
+        Restart {
+            open: self.open.clone(),
+            closed_in_filter: self.closed_in_filter.clone(),
+            filter: self.filter.clone(),
+            seeded: self.seeded,
+            split: self.split,
+        }
+    }
+
+    pub(in crate::ui) fn from_restart(kept: Restart) -> Self {
+        Self {
+            open: kept.open,
+            closed_in_filter: kept.closed_in_filter,
+            filter: kept.filter,
+            seeded: kept.seeded,
+            split: kept.split.filter(|s| s.is_finite() && (0.0..=1.0).contains(s)),
+            cursor: None,
+        }
+    }
+}

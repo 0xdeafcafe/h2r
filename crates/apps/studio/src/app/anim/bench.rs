@@ -520,6 +520,11 @@ impl App {
         bench.drag = None;
     }
 
+    /// Restore a named clip without changing the navigation or keyboard focus.
+    pub(crate) fn clip_restore(&mut self, clip: Clip) {
+        self.clip_put_in_front(clip);
+    }
+
     /// Show another clip of the graph.
     pub(crate) fn clip_pick(&mut self, clip: Clip) {
         if self.anim.bench.clip == clip {

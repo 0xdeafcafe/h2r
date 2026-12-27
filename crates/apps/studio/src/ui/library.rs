@@ -1375,3 +1375,46 @@ mod tests {
         assert_eq!(lens("tag:scnr:a\\b"), "data");
     }
 }
+
+#[derive(Default, serde::Deserialize, serde::Serialize)]
+#[serde(default)]
+pub(super) struct Restart {
+    text: String,
+    class: String,
+    origin: String,
+    level_words: String,
+    folds: tag_tree::Restart,
+    selected: Option<String>,
+    #[cfg(feature = "native")]
+    bible: bool,
+}
+
+impl LibraryUi {
+    pub(super) fn restart(&self) -> Restart {
+        Restart {
+            text: self.text.clone(),
+            class: TYPES[self.ty].0.to_owned(),
+            origin: ORIGINS[self.origin].0.to_owned(),
+            level_words: self.level_words.clone(),
+            folds: self.folds.restart(),
+            selected: self.selected.clone(),
+            #[cfg(feature = "native")]
+            bible: self.bible,
+        }
+    }
+
+    pub(super) fn restore_restart(&mut self, record: Restart, _app: &App) {
+        self.text = record.text;
+        self.ty = TYPES.iter().position(|(id, _)| *id == record.class).unwrap_or_default();
+        self.origin = ORIGINS.iter().position(|(id, _)| *id == record.origin).unwrap_or_default();
+        self.level_words = record.level_words;
+        self.folds = tag_tree::Folds::from_restart(record.folds);
+        self.selected = record.selected.filter(|s| matches!(Address::parse(s), Ok(Address::Tag { .. })));
+        #[cfg(feature = "native")]
+        {
+            self.bible = record.bible;
+            self.front_seen = _app.side_front();
+        }
+        self.reveal = None;
+    }
+}

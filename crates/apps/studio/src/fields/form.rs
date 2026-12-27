@@ -42,6 +42,11 @@ pub struct Shown {
 }
 
 impl Shown {
+    /// The named lists whose folds the tab has set.
+    pub(crate) fn restart_folds(&self, tag: TagId) -> impl Iterator<Item = (&str, bool)> {
+        self.decided.get(&tag.0).into_iter().flatten().map(move |path| (path.as_str(), self.is_open(tag, path)))
+    }
+
     pub fn is_open(&self, tag: TagId, path: &str) -> bool {
         self.open.get(&tag.0).is_some_and(|s| s.contains(path))
     }
