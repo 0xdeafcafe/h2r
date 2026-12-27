@@ -346,7 +346,8 @@ pub(in crate::ui) fn elsewhere(cx: &mut Cx<'_, '_>, find: &str, not: Option<Game
             continue;
         }
         let words = format!("{} has {} by that name", game.label(), theme::thousands(count));
-        let row = Row::new(&format!("other-in-{}", game.dir()), &words).icon(Icon::Forward).does("Lists that game's");
+        let id = format!("other-in-{}", game.dir());
+        let row = Row::new(&id, &words).icon(Icon::Forward).does("Lists that game's");
         if row.show(cx.ui).clicked {
             to = Some(game);
         }

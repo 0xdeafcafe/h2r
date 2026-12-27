@@ -7,7 +7,7 @@
 //! API ([`crate::api`]) turns JSON calls into the same actions and
 //! [`App::perform`]s them. Both reach [`App::run`], so nothing the window
 //! edits is out of the API's reach.
-use hopper_edit::map_variants::{MapVariantChoice, level_name, levels};
+use hopper_edit::map_variants::{self, MapVariantChoice, level_name};
 use hopper_edit::model::{self, EditHopper, MAX_WEIGHT};
 use hopper_edit::players::Players;
 use hopper_edit::presets::{self, PRESETS};
@@ -848,7 +848,11 @@ impl PlaylistEdit {
 }
 
 fn level_ok(map: u32) -> Result<(), String> {
-    if levels().any(|(id, _)| id == map) { Ok(()) } else { Err(format!("no multiplayer level has the map id {map}")) }
+    if map_variants::levels().any(|(id, _)| id == map) {
+        Ok(())
+    } else {
+        Err(format!("no multiplayer level has the map id {map}"))
+    }
 }
 
 /// Why `text` does not fit a playlist `field` of `max` UTF-8 bytes, with
