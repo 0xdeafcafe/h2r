@@ -370,17 +370,6 @@ pub fn stale_line(ui: &Ui, what: &str) {
 /// [`State::Ready`].
 pub fn draw(ui: &Ui, state: &State, card: bool) {
     let glyph = card.then(|| panel_glyph(&crate::probe::current_window()));
-    draw_in(ui, state, glyph);
-}
-
-/// [`draw`] for a page that names itself: its empty state is centred in
-/// the room left under `glyph`, so pages that wait on the same thing stay
-/// told apart.
-pub fn draw_page(ui: &Ui, state: &State, glyph: &str) {
-    draw_in(ui, state, Some(glyph));
-}
-
-fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
     match state {
         State::Ready => {}
         State::Loading(l) => {
@@ -390,7 +379,7 @@ fn draw_in(ui: &Ui, state: &State, card: Option<&str>) {
         State::Empty(e) if e.quiet => record(Kind::Empty, &e.what),
         State::Empty(e) => {
             let label = e.fix.map(Fix::label);
-            let pressed = match card {
+            let pressed = match glyph {
                 // The bold title and the dim hint, split as `empty` does.
                 Some(glyph) => {
                     record(Kind::Empty, &e.what);

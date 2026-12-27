@@ -138,7 +138,7 @@ pub enum Reader {
 /// Where a costly call leads.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Jump {
-    /// The object, as the game's hex word.
+    /// The object, as the game's hex word or its id.
     pub object: String,
     /// Its tag, and not its place in the level.
     pub tag: bool,

@@ -253,6 +253,12 @@ impl LinkPage {
         matches!(self, LinkPage::Make | LinkPage::Clouds | LinkPage::Strings | LinkPage::Fonts)
     }
 
+    /// Whether it is a part of the running game's one screen: these pages
+    /// share a tab, and the page says which part is in front.
+    pub fn of_the_game(self) -> bool {
+        matches!(self, LinkPage::Session | LinkPage::Rendering | LinkPage::Objects)
+    }
+
     /// Its key in `shell.tabs` and [`App::open_page`].
     pub fn key(self) -> &'static str {
         match self {
@@ -298,9 +304,7 @@ impl LinkPage {
             LinkPage::Home => "Home",
             LinkPage::Guide => "Guide",
             LinkPage::Vr => "VR",
-            LinkPage::Session => "Session",
-            LinkPage::Rendering => "Rendering",
-            LinkPage::Objects => "Objects",
+            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => "Running game",
             LinkPage::Profiler => "Profiler",
             LinkPage::Devices => "Devices",
             LinkPage::Imports => "Imports",

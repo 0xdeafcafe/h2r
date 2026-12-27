@@ -43,6 +43,9 @@ pub(in crate::ui) mod picture;
 mod profiler;
 #[cfg(feature = "native")]
 mod rig;
+/// The browser build has no game of its own to look into.
+#[cfg(feature = "native")]
+mod running;
 #[cfg(feature = "native")]
 mod script;
 #[cfg(feature = "native")]
@@ -79,6 +82,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(model::Model::default()),
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
+        Box::new(running::Running::default()),
         Box::new(vr::Vr::default()),
         Box::new(devices::Devices::default()),
         Box::new(effect::EffectScreen::default()),

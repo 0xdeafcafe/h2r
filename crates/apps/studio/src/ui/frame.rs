@@ -514,9 +514,9 @@ impl Studio {
     }
 
     /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages, Games, Imports and Pose
+    /// the dock holds or hides: Games, Imports and Extract
     /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
-    /// nothing to show (no game paired, no character) and says what to do.
+    /// nothing to show and says what to do.
     fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
         let _t = crate::perf::span("ui.page");
         let title = format!("{}###page-body-{}", page.title(), page.key());
@@ -525,16 +525,6 @@ impl Studio {
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
         let (workspace, dialogs, map_list) = (&mut self.workspace, self.dialogs, &mut self.map_list);
         window.build(|| match page {
-            // The Engine pages' head is the page's name alone; what the
-            // game reads is their body's.
-            LinkPage::Session | LinkPage::Rendering | LinkPage::Objects => {
-                controls::page_head(ui, theme::type_glyph::address(&page.address("")), page.title(), "", 0.0).end();
-                match page {
-                    LinkPage::Session => super::engine_session::draw(ui, app),
-                    LinkPage::Rendering => super::engine_rendering::draw(ui, app),
-                    _ => super::engine_objects::draw(ui, app),
-                }
-            }
             LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
             LinkPage::Games => {
                 let _usual = theme::popup_padding(ui);

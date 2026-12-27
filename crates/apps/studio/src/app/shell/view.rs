@@ -411,8 +411,9 @@ impl App {
             return;
         };
         let link = link.clone();
-        match self.tabs.links.iter().position(|(p, _)| *p == page) {
-            Some(i) => self.tabs.links[i].1 = link,
+        // The running game's pages are one tab.
+        match self.tabs.links.iter().position(|(p, _)| *p == page || (p.of_the_game() && page.of_the_game())) {
+            Some(i) => self.tabs.links[i] = (page, link),
             None => self.tabs.links.push((page, link)),
         }
     }

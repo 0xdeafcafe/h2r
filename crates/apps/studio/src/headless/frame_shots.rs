@@ -403,8 +403,8 @@ fn the_frame_screens_render_with_one_shape() {
     app.frame.chain.restore(None);
     hop(&mut app, Address::Other { kind: "game".into(), rest: "session".into() }, "primary", Scope::Everywhere);
     shot(&mut h, &mut app, &dir, "8-engine");
-    // An Engine page draws its own page, not the bench (9cb94ebf53).
-    assert!(rect(&h, "page-body-session").is_some());
+    // The running game has a screen of its own, not the bench.
+    assert!(rect(&h, "screen-running").is_some() && rect(&h, "pane-running-session").is_some());
 
     // The Changes pane, at Here on the level.
     app.frame.chain.restore(None);

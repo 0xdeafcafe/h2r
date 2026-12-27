@@ -162,20 +162,29 @@ pub struct Done {
     pub answers: Vec<Answer>,
 }
 
+/// Whether the last call found no game at the other end.
+fn lost(out: &[Answer]) -> bool {
+    out.last().is_some_and(|a| a.result.as_ref().is_err_and(|f| f.code.is_none()))
+}
+
 fn ask(
     out: &mut Vec<Answer>,
     call: &mut dyn FnMut(&'static str, Value) -> Result<Value, Failed>,
     method: &'static str,
     params: Value,
 ) -> Option<Value> {
+    if lost(out) {
+        return None;
+    }
     let result = call(method, params);
     let ok = result.as_ref().ok().cloned();
     out.push(Answer { method, result });
     ok
 }
 
-/// Runs `job` with `call`, each call in order; a failed call does not stop
-/// the others.
+/// Runs `job` with `call`, each call in order. One the game refuses does
+/// not stop the others. One that gets no answer does: each of the others
+/// would wait as long, and the page would say nothing all that time.
 pub fn run(job: &Job, call: &mut dyn FnMut(&'static str, Value) -> Result<Value, Failed>) -> Vec<Answer> {
     let mut out = Vec::new();
     match job {
@@ -543,6 +552,8 @@ pub struct Gate {
     pub failed: Option<String>,
     in_flight: Option<u64>,
     asked: Option<Instant>,
+    /// When the first read since the last answer went out.
+    since: Option<Instant>,
 }
 
 impl Gate {
@@ -718,6 +729,11 @@ impl Live {
         }
     }
 
+    /// How long the game has been asked for the page and not answered.
+    pub fn waited(&self, which: Which, now: Instant) -> Option<Duration> {
+        self.gate(which).since.map(|t| now.saturating_duration_since(t))
+    }
+
     pub fn state(&self, which: Which) -> State {
         let gate = self.gate(which);
         let shown = match which {
@@ -815,6 +831,7 @@ impl Live {
         let sent = worker.jobs.send((id, job)).is_ok();
         let gate = &mut self.gates[which.index()];
         gate.asked = Some(now);
+        gate.since.get_or_insert(now);
         gate.dirty = false;
         if sent {
             gate.in_flight = Some(id);
@@ -861,6 +878,7 @@ impl Live {
             return;
         }
         gate.failed = None;
+        gate.since = None;
         gate.answered = Some(now);
         match done.job {
             Job::Session => self.session = Some(session_view(&done.answers)),
