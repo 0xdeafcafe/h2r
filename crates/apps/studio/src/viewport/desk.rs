@@ -137,6 +137,14 @@ impl<'a> Desk<'a> {
         0
     }
 
+    /// The camera looks through a cinematic's shot, and shows no handles.
+    pub(crate) fn in_shot(&self) -> bool {
+        #[cfg(feature = "native")]
+        return self.cinematics.in_shot;
+        #[cfg(not(feature = "native"))]
+        false
+    }
+
     /// The open map's marker colours.
     pub(crate) fn palette(&self) -> Palette {
         #[cfg(feature = "native")]
