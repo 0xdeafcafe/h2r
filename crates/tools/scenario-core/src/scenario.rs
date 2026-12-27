@@ -1224,10 +1224,10 @@ impl Scenario {
         self.changes_with(&self.geometry, &self.bitmap)
     }
 
-    /// [`Self::changes`] without the tag editor's: what is placed on the
-    /// level, and what the other tools changed.
-    pub fn changes_but_tags(&self) -> Changes {
-        self.changes_over(Changes::default(), &self.geometry, &self.bitmap)
+    /// [`Self::changes`] without the tag editor's and the Modeling tool's:
+    /// what is placed on the level, and what the other tools changed.
+    pub fn placed_changes(&self) -> Changes {
+        self.changes_over(Changes::default(), &GeometryChanges::default(), &self.bitmap)
     }
 
     /// [`Self::changes`] with these writes in place of the Modeling and

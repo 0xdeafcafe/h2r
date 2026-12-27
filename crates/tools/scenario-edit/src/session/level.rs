@@ -41,7 +41,7 @@ impl Session {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         doc.scenario.load_level(level)?;
         doc.saved = doc.scenario.changes();
-        doc.saved_level = doc.scenario.changes_but_tags();
+        doc.saved_level = SavedLevel::of(&doc.scenario);
         self.refresh_markers();
         Ok(())
     }

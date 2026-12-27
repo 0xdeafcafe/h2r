@@ -219,6 +219,21 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// The level's geometry and what is placed on it can be saved apart.
+    #[test]
+    fn geometry_and_placements_count_as_saved_by_themselves() {
+        let (dir, mut ed) = open("level-geometry-dirty");
+        ed.remove_entry(BlockKind::Weapons, 0).unwrap();
+        let writes = crate::GeometryChanges { refusal: Some("not yet".to_owned()), ..Default::default() };
+        ed.set_geometry_changes(writes.clone()).unwrap();
+        ed.mark_placed_saved();
+        assert!(ed.is_geometry_dirty() && ed.is_level_dirty());
+        ed.mark_geometry_saved(writes);
+        assert!(!ed.is_geometry_dirty() && !ed.is_level_dirty());
+        assert!(ed.undo() && !ed.is_geometry_dirty() && ed.is_level_dirty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What a page keeps of a level: its flocks, and the boxes they stay in.
     #[test]
     fn flocks_come_back_with_their_boxes_and_no_other_edit() {
