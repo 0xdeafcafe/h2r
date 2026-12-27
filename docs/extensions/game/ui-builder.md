@@ -298,7 +298,13 @@ own screens in another language. It adds what the layout checks leave out:
 | `no_glyph` | its font has no picture of a character |
 | `frames_overlap` | one frame picture covers another over more than 24 pixels, and neither holds the other nor are they the same retail pane's |
 | `soft` | a picture's place is not its own size |
-| `no_back` | the legend has no `B` |
+| `no_back` | the legend has no `B`, nor an `A` that closes a dialog of words alone |
+
+The tests `every_screen_says_how_to_leave` and
+`every_picture_is_its_own_size_and_clear_of_the_others` (the second with the
+disc) run the last three over every state of every screen of ours. A fault
+that stands is in `ui_kit_screens::FAULTS` by screen, kind and widget, and
+the list only gets shorter.
 
 A finding says where it is (`at`, a box of `top, left, bottom, right`), how
 far past which side (`past`), and what mends it (`mends`): break the words

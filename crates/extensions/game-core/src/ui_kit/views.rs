@@ -19,10 +19,11 @@
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
-use crate::list_class::{ListLayout, TextBlock};
+use crate::list_class::{ListLayout, MAX_PANEL_TEXTS, TextBlock};
+use crate::ui_kit::dialog::{BODY_TOP, DialogBase};
 use crate::ui_kit::components::{self, Screen};
 use crate::ui_kit::data::{self, ArtDoc, DataError, DesignDoc, RowDoc, ScreenDoc, WidgetDoc};
-use crate::ui_kit::input::{Glyph, Prompt};
+use crate::ui_kit::input::{Glyph, Input, Prompt};
 use crate::ui_kit::spec::{ListPlace, PaneText, Press, RowKind, RowSpec, ScreenSpec, ValueStyle};
 use crate::ui_kit::text_fit;
 use crate::ui_kit::view::{Art, Geometry, Justify, Opener, PaneArt};
@@ -88,10 +89,19 @@ const LEGEND: Slot = Slot {
     needed: false,
 };
 const ROWS: Slot = Slot { id: "rows", words: "The rows, or none when the screen's code makes them", needed: false };
+const BLANK: Slot = Slot { id: "blank", words: "What it says in place of its rows: loading, empty, failed", needed: false };
 const HELP: Slot = Slot { id: "description", words: "A line in place of the focused row's help", needed: false };
 
 /// The most lines a description under a list has.
 const UNDER_LINES: i32 = 4;
+/// The most tabs over a list, answers under a message, and the most lines
+/// and figures of a scoreboard.
+const TABS: i32 = 5;
+const ANSWERS: i32 = 5;
+const LINES: i32 = 13;
+const FIGURES: i32 = 5;
+/// The states a list has in place of its rows (`blank:` in a doc).
+pub const BLANKS: [&str; 3] = ["loading", "empty", "failed"];
 /// The most rows of a list's table, and of a detail's facts and ticks.
 const TABLE_MOST: i32 = 10;
 const FACTS: i32 = 10;
@@ -159,10 +169,24 @@ pub const VIEWS: &[ViewDef] = &[
                 values: Values::Bool,
                 standard: "false",
             },
+            OptionDef {
+                name: "columns",
+                words: "Columns",
+                does: "the rows in one column or two side by side; left and right cross between them",
+                values: Values::Number { least: 1, most: 2, step: 1 },
+                standard: "1",
+            },
+            OptionDef {
+                name: "tabs",
+                words: "Tabs",
+                does: "names over the rows, one of them on; left and right turn them",
+                values: Values::Number { least: 0, most: TABS, step: 1 },
+                standard: "0",
+            },
         ],
-        slots: &[TITLE, ROWS, HELP, LEGEND],
+        slots: &[TITLE, ROWS, HELP, LEGEND, BLANK],
         least: [200, 26],
-        most: [508, 356],
+        most: [517, 356],
         grows: "down, a row at a time, to the rows shown; then it scrolls",
         padding: 8,
         page: "layout.list",
@@ -223,10 +247,82 @@ pub const VIEWS: &[ViewDef] = &[
         page: "layout.picker",
     },
     ViewDef {
+        name: "form",
+        words: "Form",
+        meaning: "fields to fill in and one row that sends them, with a line for what is wrong",
+        options: &[OptionDef {
+            name: "rows",
+            words: "Rows shown",
+            does: "how many rows show; left out, as many as the doc has",
+            values: Values::Number { least: 2, most: 8, step: 1 },
+            standard: "",
+        }],
+        slots: &[
+            TITLE,
+            Slot { id: "rows", words: "The fields, then the row that sends them", needed: false },
+            Slot { id: "error", words: "What is wrong, once it was sent", needed: false },
+            HELP,
+            LEGEND,
+        ],
+        least: [510, 150],
+        most: [510, 318],
+        grows: "down, a row at a time",
+        padding: 8,
+        page: "layout.form",
+    },
+    ViewDef {
+        name: "scoreboard",
+        words: "Scoreboard",
+        meaning: "names down the left, each with its figures in columns",
+        options: &[
+            OptionDef {
+                name: "lines",
+                words: "Names",
+                does: "how many names there is room for",
+                values: Values::Number { least: 1, most: LINES, step: 1 },
+                standard: "8",
+            },
+            OptionDef {
+                name: "columns",
+                words: "Figures",
+                does: "how many figures each name has",
+                values: Values::Number { least: 1, most: FIGURES, step: 1 },
+                standard: "3",
+            },
+        ],
+        slots: &[
+            TITLE,
+            Slot { id: "head.name", words: "The heading over the names", needed: false },
+            Slot { id: "rows", words: "The names, their figures in values", needed: false },
+            LEGEND,
+            BLANK,
+        ],
+        least: [517, 60],
+        most: [517, 356],
+        grows: "down, a name at a time",
+        padding: 8,
+        page: "layout.scoreboard",
+    },
+    ViewDef {
         name: "message",
         words: "Message or question",
         meaning: "words over the screen beneath, answered with a button or with rows",
-        options: &[],
+        options: &[
+            OptionDef {
+                name: "size",
+                words: "Size",
+                does: "the game's large dialog, or its small one",
+                values: Values::Choice(&[("large", "Large"), ("small", "Small")]),
+                standard: "large",
+            },
+            OptionDef {
+                name: "answers",
+                words: "Answers",
+                does: "rows under the words; left out, as many as the doc has",
+                values: Values::Number { least: 0, most: ANSWERS, step: 1 },
+                standard: "",
+            },
+        ],
         slots: &[
             TITLE,
             Slot { id: "body", words: "What it says", needed: false },
@@ -234,11 +330,42 @@ pub const VIEWS: &[ViewDef] = &[
             Slot { id: "rows", words: "The answers, when there are more than a button's", needed: false },
             LEGEND,
         ],
-        least: [512, 206],
-        most: [512, 206],
-        grows: "not at all: six lines, or a line and the rows",
+        least: [283, 212],
+        most: [544, 212],
+        grows: "not at all: five lines of words, fewer over answers",
         padding: 8,
         page: "layout.dialog.message",
+    },
+    ViewDef {
+        name: "notice",
+        words: "Notice",
+        meaning: "one thing the player has to have read, on the small dialog; A closes it",
+        options: &[],
+        slots: &[TITLE, Slot { id: "body", words: "What it says", needed: true }],
+        least: [283, 212],
+        most: [283, 212],
+        grows: "not at all: five lines of words",
+        padding: 8,
+        page: "layout.dialog.notice",
+    },
+    ViewDef {
+        name: "progress",
+        words: "Progress",
+        meaning: "something under way: what it is, how far it has come and what is left",
+        options: &[],
+        slots: &[
+            TITLE,
+            Slot { id: "body", words: "What is under way", needed: true },
+            Slot { id: "progress.figure", words: "How far: 37%", needed: false },
+            Slot { id: "progress.detail", words: "What is left, or what it is doing", needed: false },
+            Slot { id: "rows", words: "The one row: stop it, or leave it running", needed: false },
+            LEGEND,
+        ],
+        least: [283, 212],
+        most: [283, 212],
+        grows: "not at all",
+        padding: 8,
+        page: "layout.dialog.progress",
     },
     ViewDef {
         name: "code",
@@ -261,14 +388,32 @@ pub const VIEWS: &[ViewDef] = &[
     ViewDef {
         name: "cards",
         words: "Cards",
-        meaning: "a row of cards, each a picture, a name and a line",
-        options: &[],
+        meaning: "things to choose by their picture, or a grid of names",
+        options: &[OptionDef {
+            name: "show",
+            words: "Shown as",
+            does: "two pictures side by side, one in the middle, or a grid of names",
+            values: Values::Choice(&[("row", "A row"), ("carousel", "One at a time"), ("grid", "A grid of names")]),
+            standard: "row",
+        }],
         slots: &[TITLE, Slot { id: "cards", words: "The cards", needed: true }, LEGEND],
-        least: [544, 200],
-        most: [544, 260],
-        grows: "sideways, a card at a time; the row slides",
-        padding: 8,
+        least: [476, 200],
+        most: [608, 328],
+        grows: "sideways, a card at a time, and the row slides; a grid down, a row of three at a time",
+        padding: 6,
         page: "kit.cards",
+    },
+    ViewDef {
+        name: "floating",
+        words: "Floating menu",
+        meaning: "what can be done to the thing under it, over the live picture with nothing behind it",
+        options: &[],
+        slots: &[TITLE, Slot { id: "floating", words: "Its point and its actions", needed: true }, LEGEND],
+        least: [210, 40],
+        most: [210, 144],
+        grows: "down, an action at a time, to six; then moves to stay on the page",
+        padding: 0,
+        page: "layout.floating",
     },
 ];
 
@@ -348,8 +493,13 @@ pub struct Placed {
     /// The doc's `kind` and `layout` it stands for.
     pub kind: &'static str,
     pub layout: &'static str,
-    /// Where its list goes, for a view that is a list on the page.
+    /// Where its list goes, for a view that is a list on the page, and a
+    /// message's answers.
     pub list: Option<ListLayout>,
+    /// Where its second column of rows goes: the first's rows run on there.
+    pub second: Option<[i16; 2]>,
+    /// The layout of its cards ([`data::CARD_LAYOUTS`]).
+    pub cards: Option<String>,
     /// Every widget it places: component, place, size and picture, and a
     /// slot for a text the screen fills.
     pub widgets: IndexMap<String, WidgetDoc>,
@@ -381,6 +531,25 @@ impl Placed {
     pub fn description(&self) -> TextBlock {
         self.block("description", crate::skulls_menu::DESCRIPTION_ANIMATION)
             .unwrap_or_else(|| panic!("the {} view has no description", self.view))
+    }
+
+    /// The rows it shows at once.
+    pub fn shown(&self) -> Option<usize> {
+        let columns = if self.second.is_some() { 2 } else { 1 };
+        self.list.map(|l| l.visible as usize * columns)
+    }
+
+    /// The row left (`right` false) or right goes to from row `row` of
+    /// `rows` in two columns.
+    pub fn across(&self, row: usize, rows: usize, right: bool) -> Option<usize> {
+        let column = self.second.and(self.list)?.visible as usize;
+        if right { (row < column && rows > column).then(|| (row + column).min(rows - 1)) } else { row.checked_sub(column) }
+    }
+
+    /// The lines widget `id` has room for.
+    pub fn lines(&self, id: &str) -> usize {
+        let line = data::active_design().spacing("line").unwrap_or(20).max(1);
+        self.rect(id).map_or(0, |[t, _, b, _]| (i32::from(t - b) / line).max(0) as usize)
     }
 
     /// How wide widget `id` is.
@@ -533,12 +702,28 @@ pub fn place(name: &str, options: &Options, design: &DesignDoc) -> Result<Placed
     let mut widgets = IndexMap::new();
     widgets.insert("title".to_string(), of_component("title"));
     let g = Grid::new(design)?;
-    let mut list = None;
+    let (mut list, mut second, mut cards) = (None, None, None);
     let (kind, layout) = match name {
         "list" => {
-            let l = place_list(&g, &word, &number, &mut widgets)?;
-            list = Some(l);
-            ("list", if l.anchor == crate::skulls_menu::LIST_LAYOUT.anchor { "level_select" } else { "moved" })
+            let (l, other) = place_list(&g, &word, &number, &mut widgets)?;
+            (list, second) = (Some(l), other);
+            ("list", if l.anchor == crate::skulls_menu::LIST_LAYOUT.anchor && other.is_none() { "level_select" } else { "moved" })
+        }
+        "form" => {
+            list = Some(place_form(&g, number("rows"), &mut widgets));
+            ("list", "moved")
+        }
+        "scoreboard" => {
+            let (lines, columns) = (number("lines").unwrap_or(8), number("columns").unwrap_or(3));
+            let room = (MAX_PANEL_TEXTS as i16 - 1) / columns - 1;
+            if lines > room {
+                return Err((
+                    "options.lines".into(),
+                    format!("{lines} names of {columns} figures are more than the {MAX_PANEL_TEXTS} texts a screen draws: write lines: {room} or fewer, or fewer columns"),
+                ));
+            }
+            list = Some(place_scoreboard(&g, lines, columns, &mut widgets));
+            ("list", "moved")
         }
         "detail" => {
             list = Some(place_detail(&g, number("facts").unwrap_or(1), number("checks").unwrap_or(0), &mut widgets));
@@ -560,15 +745,43 @@ pub fn place(name: &str, options: &Options, design: &DesignDoc) -> Result<Placed
             ("picker", "picker")
         }
         "message" => {
-            widgets.insert("body".into(), of_component("body"));
-            widgets.insert("status".into(), of_component("status"));
-            ("dialog", "large")
+            let small = word("size") == "small";
+            let base = if small { DialogBase::Small } else { DialogBase::Large };
+            list = place_words(&g, base, number("answers").unwrap_or(0), &mut widgets);
+            ("dialog", if small { "small" } else { "large" })
+        }
+        "notice" => {
+            place_words(&g, DialogBase::Small, 0, &mut widgets);
+            widgets.shift_remove("status");
+            ("dialog", "small")
+        }
+        "progress" => {
+            // One row, to stop it or to leave it running: the game draws
+            // the lines again as it draws its rows.
+            list = Some(DialogBase::Small.answers(1));
+            let [left, right] = DialogBase::Small.words();
+            let figure = BODY_TOP - g.line - g.small;
+            let detail = figure - g.heading - g.small;
+            widgets.insert("body".into(), text("body", [BODY_TOP, left, BODY_TOP - g.line, right], None));
+            for (id, component, top, tall) in
+                [("progress.figure", "text.heading", figure, g.heading), ("progress.detail", "status", detail, g.line)]
+            {
+                widgets.insert(id.into(), text(component, [top, left, top - tall, right], Some(id)));
+            }
+            ("dialog", "small")
         }
         "code" => {
-            widgets.insert("body".into(), of_component("body"));
+            use crate::ui_kit::dialog::{CELL_TALL, CODE_TOP};
+            let [left, right] = DialogBase::Large.words();
+            let status = CODE_TOP - CELL_TALL - g.medium;
+            widgets.insert("body".into(), text("body", [BODY_TOP, left, CODE_TOP + g.small, right], None));
             widgets.insert("cells".into(), of_component("cells"));
-            widgets.insert("status".into(), of_component("status"));
+            widgets.insert("status".into(), text("status", [status, left, status - g.line, right], None));
             ("code_entry", "large")
+        }
+        "cards" => {
+            cards = Some(word("show"));
+            ("list", "moved")
         }
         _ => ("list", "moved"),
     };
@@ -577,7 +790,61 @@ pub fn place(name: &str, options: &Options, design: &DesignDoc) -> Result<Placed
         widgets.insert("legend".into(), of_component("legend"));
     }
 
-    Ok(Placed { view: view.name, kind, layout, list, widgets })
+    Ok(Placed { view: view.name, kind, layout, list, second, cards, widgets })
+}
+
+/// A dialog's words from under its title, and its answers under them: as
+/// many lines as the answers leave.
+fn place_words(g: &Grid, base: DialogBase, answers: i16, widgets: &mut IndexMap<String, WidgetDoc>) -> Option<ListLayout> {
+    let [left, right] = base.words();
+    let list = (answers > 0).then(|| base.answers(answers));
+    let status = base.status();
+    let foot = list.map_or(status.top, |l| first_label(l)[0]) + g.tight;
+    let lines = (BODY_TOP - foot) / g.line;
+    if lines > 0 {
+        widgets.insert("body".into(), text("body", [BODY_TOP, left, BODY_TOP - lines * g.line, right], None));
+    }
+    if list.is_none() {
+        widgets.insert("status".into(), text("status", [status.top, left, status.top - g.line, right], None));
+    }
+    list
+}
+
+/// A form: a list as wide as the page, what the focused field takes under
+/// it, and the last line for what is wrong.
+fn place_form(g: &Grid, rows: Option<i16>, widgets: &mut IndexMap<String, WidgetDoc>) -> ListLayout {
+    let l = ListLayout { skin: 2, anchor: WIDE_ANCHOR, bitmaps_left_of: i16::MAX, visible: rows.unwrap_or(6) };
+    let r = rows_of(l);
+    let top = r.cap - g.small;
+    let error = top - 3 * g.line - g.tight;
+    widgets.insert("description".into(), text("description", [top, r.label, top - 3 * g.line, g.list_right], None));
+    widgets.insert("error".into(), text("text.alert", [error, r.label, error - g.line, g.list_right], Some("error")));
+    l
+}
+
+/// A scoreboard: the names are the list, in the left column, and their
+/// figures are in even columns over the rest of the page.
+fn place_scoreboard(g: &Grid, lines: i16, columns: i16, widgets: &mut IndexMap<String, WidgetDoc>) -> ListLayout {
+    let column = crate::skulls_menu::LIST_LAYOUT;
+    let from_label = first_label(column)[0] - column.anchor[1];
+    let first = g.top - g.heading;
+    let l = ListLayout { anchor: [column.anchor[0], first - from_label], bitmaps_left_of: i16::MIN, visible: lines, ..column };
+    let r = rows_of(l);
+    widgets.insert("head.name".into(), text("text.label", [g.top, r.label, g.top - g.line, r.right], Some("head.name")));
+    let from = r.right + g.small;
+    let wide = (g.right - from) / columns;
+    let mut figure = |id: String, component: &str, top: i16, c: i16| {
+        let right = g.right - wide * (columns - 1 - c);
+        let w = text(component, [top, right - wide + g.small, top - g.line, right], Some(&id));
+        widgets.insert(id, w);
+    };
+    for c in 0..columns {
+        figure(format!("head.{c}"), "text.fact", g.top, c);
+        for n in 0..lines {
+            figure(format!("line.{n}.{c}"), "text.value", first - g.pitch * n, c);
+        }
+    }
+    l
 }
 
 /// The first row's label on a list, `top, left, bottom, right`.
@@ -592,11 +859,26 @@ fn place_list(
     word: &dyn Fn(&str) -> String,
     number: &dyn Fn(&str) -> Option<i16>,
     widgets: &mut IndexMap<String, WidgetDoc>,
-) -> Result<ListLayout, Refusal> {
+) -> Result<(ListLayout, Option<[i16; 2]>), Refusal> {
     let (place, description, picture) = (word("place"), word("description"), word("picture"));
     let table = number("table").unwrap_or(0);
     let heading = word("heading") == "true";
     let wide = matches!(place.as_str(), "full" | "top");
+    let (tabs, two) = (number("tabs").unwrap_or(0), number("columns") == Some(2));
+    for (option, on) in [("columns", two), ("tabs", tabs > 0)] {
+        if on && !wide {
+            return Err((
+                format!("options.{option}"),
+                format!("{option} go across the page, and a list on place: {place} has half of it: write place: full, or take {option} out"),
+            ));
+        }
+    }
+    if tabs == 1 {
+        return Err(("options.tabs".into(), "one tab has nothing to turn to: write tabs: 2 or more, or take tabs out".into()));
+    }
+    if two && tabs > 0 {
+        return Err(("options.columns".into(), "left and right turn the tabs, so they can't cross two columns: write columns: 1, or take tabs out".into()));
+    }
     if wide && description == "side" {
         return Err((
             "options.description".into(),
@@ -613,6 +895,7 @@ fn place_list(
         return Err(("options.heading".into(), "a heading is a table's: write table: 1 or more, or take heading out".into()));
     }
     let most = match place.as_str() {
+        "full" if two => 13,
         "full" => 8,
         "top" => 5,
         _ => 13,
@@ -632,8 +915,13 @@ fn place_list(
     // the page's right.
     let column = crate::skulls_menu::LIST_LAYOUT;
     let to_right = g.right - rows_of(column).right;
+    // The strip of tabs over the first row.
+    let strip = if tabs > 0 { g.line + g.medium } else { 0 };
     let at = |visible: i16| match place.as_str() {
-        "full" | "top" => ListLayout { skin: 2, anchor: WIDE_ANCHOR, bitmaps_left_of: i16::MAX, visible },
+        "full" | "top" if two => ListLayout { visible, bitmaps_left_of: i16::MIN, ..column },
+        "full" | "top" => {
+            ListLayout { skin: 2, anchor: [WIDE_ANCHOR[0], WIDE_ANCHOR[1] - strip], bitmaps_left_of: i16::MAX, visible }
+        }
         "right" => ListLayout { anchor: [column.anchor[0] + to_right, column.anchor[1]], visible, ..column },
         _ => ListLayout { visible, ..column },
     };
@@ -668,7 +956,23 @@ fn place_list(
     };
     let l = at(visible);
     let r = rows_of(l);
-    let right = if wide { g.list_right } else { r.right };
+    let right = if two {
+        g.right
+    } else if wide {
+        g.list_right
+    } else {
+        r.right
+    };
+    if tabs > 0 {
+        let top = first_label(l)[0] + strip;
+        let wide = (g.right - r.label) / tabs;
+        for k in 0..tabs {
+            let id = format!("tab.{k}");
+            let left = r.label + wide * k;
+            let w = text("text.tab", [top, left, top - g.line, left + wide - g.small], Some(&id));
+            widgets.insert(id, w);
+        }
+    }
     if place == "left" {
         widgets.insert("art.0".into(), art(crate::skulls_menu::FRAME.at, BRACKET));
     }
@@ -721,7 +1025,7 @@ fn place_list(
             }
         }
     }
-    Ok(l)
+    Ok((l, two.then_some([column.anchor[0] + to_right, column.anchor[1]])))
 }
 
 /// A detail page: its action where the lobby's buttons are, its words on
@@ -767,7 +1071,7 @@ fn place_detail(g: &Grid, facts: i16, checks: i16, widgets: &mut IndexMap<String
 // ---- a doc on a view ----
 
 /// Slots a doc may leave out, and then has no widget for.
-const OPTIONAL: [&str; 2] = ["body", "status"];
+const OPTIONAL: [&str; 5] = ["body", "status", "error", "progress.figure", "progress.detail"];
 
 impl ScreenDoc {
     /// Puts the view's kind, layout and widgets into a doc that names one,
@@ -787,7 +1091,11 @@ impl ScreenDoc {
         if self.layout.is_some() {
             return err("layout", format!("the {view} view gives the layout: take this line out, and choose with options"));
         }
-        let placed = place(&view, &self.options, design).map_err(|(at, what)| DataError::new(&file, &at, what))?;
+        if self.cards.as_ref().is_some_and(|c| view == "cards" && !c.layout.is_empty()) {
+            return err("cards.layout", "the cards view gives the layout: take this line out, and write options: show: row, carousel or grid".into());
+        }
+        let options = self.counted(&view).map_err(|what| DataError::new(&file, "rows", what))?;
+        let placed = place(&view, &options, design).map_err(|(at, what)| DataError::new(&file, &at, what))?;
         for (id, w) in &self.widgets {
             by_hand(&placed, id, w, None).map_err(|(at, what)| DataError::new(&file, &at, what))?;
         }
@@ -806,8 +1114,33 @@ impl ScreenDoc {
         }
         self.kind = placed.kind.into();
         self.layout = Some(placed.layout.into());
+        if let (Some(c), Some(layout)) = (&mut self.cards, &placed.cards) {
+            c.layout = layout.clone();
+        }
         self.placed = Some(placed);
         Ok(())
+    }
+
+    /// The doc's options, with its number of rows for a view that shows
+    /// every one of them (a message's answers, a form's fields).
+    fn counted(&self, view: &str) -> Result<Options, String> {
+        let mut options = self.options.clone();
+        let name = match view {
+            "message" => "answers",
+            "form" => "rows",
+            _ => return Ok(options),
+        };
+        let n = self.rows.len() as i32;
+        if n > 0 && !options.contains_key(name) {
+            let takes = named(view).and_then(|v| v.option(name)).map(|o| o.values);
+            if let Some(Values::Number { least, most, .. }) = takes {
+                if n > most {
+                    return Err(format!("{n} rows where a {view} has room for {most}: write fewer, or view: list, which scrolls"));
+                }
+                options.insert(name.into(), OptionValue::Number(n.max(least)));
+            }
+        }
+        Ok(options)
     }
 
     /// The doc as it is written: without what its view gives.
@@ -816,10 +1149,14 @@ impl ScreenDoc {
         let Some(p) = d.placed.take() else { return d };
         d.kind.clear();
         d.layout = None;
+        if let (Some(c), Some(_)) = (&mut d.cards, &p.cards) {
+            c.layout.clear();
+        }
         d.widgets.retain(|id, w| {
             let Some(v) = p.widgets.get(id) else { return true };
             for (own, given) in [(&mut w.component, &v.component), (&mut w.text, &v.text)] {
-                if own == given {
+                // An optional text is there because the doc names it.
+                if own == given && !(OPTIONAL.contains(&id.as_str()) && own.as_deref().is_some_and(data::lone_slot)) {
                     *own = None;
                 }
             }
@@ -841,6 +1178,8 @@ impl ScreenDoc {
     /// placed by hand, the way back is in the legend, and the focus reaches
     /// every row.
     pub(crate) fn validate_view(&self) -> Result<(), Refusal> {
+        self.validate_headings()?;
+        self.validate_blank()?;
         let Some(view) = &self.view else { return Ok(()) };
         let Some(p) = &self.placed else {
             return Err(("view".into(), "the view is not laid out: read the doc with ScreenDoc::parse".into()));
@@ -854,9 +1193,28 @@ impl ScreenDoc {
         if view == "cards" && self.cards.is_none() {
             return Err(("view".into(), "the cards view needs a cards: block, with its items".into()));
         }
+        if view == "floating" && self.floating.is_none() {
+            return Err(("view".into(), "the floating view needs a floating: block, with its anchor and actions".into()));
+        }
+        for (id, w) in &self.widgets {
+            let room = p.lines(id);
+            if let Some(t) = w.text.as_deref().filter(|t| !data::lone_slot(t))
+                && room > 0
+                && p.kind != "list"
+            {
+                let n = text_fit::paragraph(t, p.width(id), usize::MAX).lines().count();
+                if n > room {
+                    return Err((
+                        format!("widgets.{id}.text"),
+                        format!("{n} lines where {room} fit: write fewer words, fewer answers, or options: size: large"),
+                    ));
+                }
+            }
+        }
+        self.validate_rows(view, p)?;
         if let Some(prompts) = self.widgets.get("legend").and_then(|l| l.prompts.as_ref()) {
             let has = |g: &str| prompts.iter().any(|p| p.0.names().contains(&g));
-            let answered = view == "message" && self.rows.is_empty() && has("A");
+            let answered = matches!(view.as_str(), "message" | "notice") && self.rows.is_empty() && has("A");
             if !has("B") && !answered {
                 return Err((
                     "widgets.legend.prompts".into(),
@@ -864,8 +1222,7 @@ impl ScreenDoc {
                 ));
             }
         }
-        let shown = p.list.map(|l| l.visible as usize);
-        if let Some(shown) = shown
+        if let Some(shown) = p.shown()
             && self.rows.len() > shown
             && !self.scrolls
         {
@@ -877,14 +1234,140 @@ impl ScreenDoc {
         Ok(())
     }
 
+    /// What a view asks of its rows, and of a state's tab.
+    fn validate_rows(&self, view: &str, p: &Placed) -> Result<(), Refusal> {
+        let refuse = |at: String, what: &str| Err((at, what.to_string()));
+        let tabs = p.widgets.keys().filter(|id| id.starts_with("tab.")).count();
+        for (name, s) in &self.states {
+            if s.tab.is_some_and(|t| t >= tabs) {
+                return Err((
+                    format!("states.{name}.tab"),
+                    format!("the screen has {tabs} tabs, counted from 0: write options: tabs with more, or take tab out"),
+                ));
+            }
+        }
+        let across = match (p.second.is_some(), tabs > 0) {
+            (true, _) => Some("cross between the columns"),
+            (_, true) => Some("turn the tabs"),
+            _ => None,
+        };
+        if let Some(does) = across
+            && let Some((id, _)) = self.rows.iter().find(|(_, r)| r.kind == "value")
+        {
+            return Err((
+                format!("rows.{id}.kind"),
+                format!("left and right {does}, so they can't step a value: write kind: pick, whose A opens the values"),
+            ));
+        }
+        match view {
+            "progress" if self.rows.len() > 1 => refuse(
+                "rows".into(),
+                "progress has one row, to stop it or to leave it running: take the others out, or write view: message",
+            ),
+            "notice" | "cards" | "floating" if !self.rows.is_empty() => {
+                Err(("rows".into(), format!("the {view} view has no rows: take them out, or write view: message")))
+            }
+            "form" if !self.rows.is_empty() => {
+                let field = |r: &RowDoc| matches!(r.kind.as_str(), "text" | "value" | "pick");
+                if !self.rows.values().any(field) {
+                    return refuse("rows".into(), "a form has a field to fill in: write a row of kind: text, value or pick, or view: list");
+                }
+                match self.rows.last() {
+                    Some((id, r)) if !matches!(r.kind.as_str(), "action" | "open") => {
+                        refuse(format!("rows.{id}"), "a form ends with the row that sends it: write a last row of kind: action")
+                    }
+                    _ => Ok(()),
+                }
+            }
+            "scoreboard" => {
+                if self.scrolls {
+                    return refuse("scrolls".into(), "a scoreboard shows every name at once: take scrolls out, and write options: lines with more");
+                }
+                let columns = p.widgets.keys().filter(|id| id.starts_with("head.") && *id != "head.name").count();
+                for (id, r) in &self.rows {
+                    let n = r.values.as_ref().map_or(0, Vec::len);
+                    if n != 0 && n != columns {
+                        return Err((
+                            format!("rows.{id}.values"),
+                            format!("{n} figures where the scoreboard has {columns} columns: give every column one, or write options: columns: {n}"),
+                        ));
+                    }
+                }
+                Ok(())
+            }
+            _ => Ok(()),
+        }
+    }
+
+    /// A heading names the rows under it: it is not first, where a list
+    /// opens, it has a row under it, and no state's focus is on it.
+    fn validate_headings(&self) -> Result<(), Refusal> {
+        let heading = |i: usize| self.rows.get_index(i).is_some_and(|(_, r)| r.kind == "heading");
+        for (i, id) in self.rows.keys().enumerate().filter(|(i, _)| heading(*i)) {
+            let at = format!("rows.{id}");
+            if i == 0 {
+                return Err((at, "a list opens on its first row, and the focus passes over a heading: name the first section in the title, and put a row here".into()));
+            }
+            if i + 1 == self.rows.len() || heading(i + 1) {
+                return Err((at, "a heading has nothing under it: add a row after it, or take it out".into()));
+            }
+        }
+        match self.states.iter().find(|(_, s)| heading(s.focus)) {
+            Some((name, s)) => Err((
+                format!("states.{name}.focus"),
+                format!("row {} is a heading, which the focus passes over: write focus: {}", s.focus, s.focus + 1),
+            )),
+            None => Ok(()),
+        }
+    }
+
+    /// What stands in for the rows is a list's, is one of [`BLANKS`], says
+    /// something, and has a state that shows it.
+    fn validate_blank(&self) -> Result<(), Refusal> {
+        for (name, b) in &self.blank {
+            let at = format!("blank.{name}");
+            if !matches!(self.view.as_deref(), Some("list" | "scoreboard")) {
+                return Err((at, "only the list and scoreboard views have something in place of their rows: take blank out".into()));
+            }
+            if !BLANKS.contains(&name.as_str()) {
+                return Err((at, format!("{name} is not one of {}", BLANKS.join(", "))));
+            }
+            if b.text.trim().is_empty() {
+                return Err((format!("{at}.text"), "it says something in place of the rows".into()));
+            }
+            if !self.states.contains_key(name) {
+                return Err((at, format!("no state shows it: add {name}: with focus: 0 to states")));
+            }
+        }
+        Ok(())
+    }
+
+    /// What the list shows in place of its rows while they are `which`
+    /// ([`BLANKS`]): one row that does nothing, and its legend. A list that
+    /// failed is asked for again with A.
+    pub fn blank_row(&self, which: &str) -> Option<RowSpec> {
+        let b = self.blank.get(which)?;
+        let mut r = components::row::info(&b.text, "");
+        r.description = b.help.clone();
+        r.prompts = Some(if which == "failed" {
+            vec![Prompt::new(&[Glyph::A], "Try again"), components::legend::back()]
+        } else {
+            vec![components::legend::back()]
+        });
+        if which == "failed" {
+            r = r.press(Press::Act);
+        }
+        Some(r)
+    }
+
     /// The doc on view `view` with `options`, its words kept and what it
     /// placed by hand dropped.
     pub fn with_view(&self, view: &str, options: Options) -> Result<ScreenDoc, String> {
         let design = data::active_design();
-        let placed = place(view, &options, &design).map_err(|(_, what)| what)?;
         let mut d = self.bare();
         d.view = Some(view.into());
         d.options = options;
+        let placed = place(view, &d.counted(view)?, &design).map_err(|(_, what)| what)?;
         d.kind.clear();
         d.layout = None;
         d.widgets.retain(|id, _| placed.widgets.contains_key(id) || !(id.starts_with("art.") || id.starts_with("panel.")));
@@ -1001,6 +1484,7 @@ pub fn row_of(r: &RowDoc) -> RowSpec {
         "info" => row::info(&r.text, value),
         "text" => row::text(&r.text, value, r.max_chars.unwrap_or(15)),
         "disabled" => row::disabled(&r.text),
+        "heading" => row::heading(&r.text),
         _ => row::action(&r.text),
     };
     s.description = r.help.clone();
@@ -1022,13 +1506,22 @@ fn filler(width: i32, lines: usize) -> String {
 /// Doc `doc` as its view draws it, focus on row `focus`: a page whose words
 /// are all its doc's. `full` fills it ([`FULL`]).
 pub fn spec_of(doc: &ScreenDoc, focus: usize, full: bool) -> Result<ScreenSpec, DataError> {
+    drawn(doc, focus, 0, full, None)
+}
+
+/// [`spec_of`], tab `tab` on, and `blank` in place of its rows.
+fn drawn(doc: &ScreenDoc, focus: usize, tab: usize, full: bool, blank: Option<&str>) -> Result<ScreenSpec, DataError> {
     let file = format!("screens/{}.yaml", doc.screen);
     let bad = |at: &str, what: String| DataError::new(&file, at, what);
     let Some(p) = &doc.placed else { return Err(bad("view", "the screen is on no view".into())) };
     let design = data::active_design();
     let title = doc.text("title", &[])?;
     let literal = |id: &str| doc.widget(id).and_then(|w| w.text.as_deref()).filter(|t| !data::lone_slot(t));
-    let mut rows: Vec<RowSpec> = doc.rows.values().map(row_of).collect();
+    let blank = blank.and_then(|b| doc.blank_row(b));
+    let mut rows: Vec<RowSpec> = match &blank {
+        Some(r) => vec![r.clone()],
+        None => doc.rows.values().map(row_of).collect(),
+    };
     let name = doc.screen.as_str();
     let opener = doc
         .opener
@@ -1036,15 +1529,18 @@ pub fn spec_of(doc: &ScreenDoc, focus: usize, full: bool) -> Result<ScreenSpec, 
         .and_then(data::opener_named)
         .unwrap_or(Opener::MAIN_MENU);
     let mut s = match p.view {
-        "list" | "detail" => {
+        "list" | "detail" | "form" | "scoreboard" => {
             let l = p.list();
-            if full {
-                for n in rows.len()..l.visible as usize {
+            if full && p.view != "form" {
+                for n in rows.len()..p.shown().unwrap_or(0) {
                     rows.push(components::row::action(&format!("Row {}, a long label", n + 1)).describe(""));
                 }
             }
             let style = if l.skin == 2 { ValueStyle::Column } else { ValueStyle::Inline };
             let mut s = Screen::moved(name, &title, l, style);
+            if let Some(at) = p.second {
+                s = s.second_column(at);
+            }
             if p.widgets.contains_key("description") {
                 s = s.description(p.description());
             }
@@ -1064,31 +1560,38 @@ pub fn spec_of(doc: &ScreenDoc, focus: usize, full: bool) -> Result<ScreenSpec, 
             rows.clear();
             Screen::picker(name, &title, &values, focus, &help, opener)
         }
-        "message" => {
-            use crate::ui_kit::dialog::{BODY_TOP, DialogBase, DialogGeometry, STATUS};
-            let mut body = match doc.widget("body") {
+        "message" | "notice" | "progress" | "code" => {
+            let body = match doc.widget("body") {
+                Some(_) if full => filler(p.width("body"), p.lines("body")),
                 Some(_) => literal("body").unwrap_or("Body text.").to_string(),
                 None => String::new(),
             };
-            if full && rows.is_empty() {
-                let lines = i32::from(BODY_TOP - STATUS.top) / design.spacing("line")?.max(1);
-                body = filler(i32::from(STATUS.right - STATUS.left), lines as usize);
-            } else if full {
-                for n in rows.len()..DialogGeometry::fallback_for(DialogBase::Large).list_items {
-                    rows.push(components::row::action(&format!("Row {}, a long label", n + 1)));
+            let status = match doc.widget("status") {
+                Some(_) if full => Some(text_fit::line(LONG, p.width("status"))),
+                _ => literal("status").map(str::to_string),
+            };
+            let mut s = if p.view == "code" {
+                let w = doc.widget("cells");
+                let digits = w.and_then(|w| w.digits.as_deref()).unwrap_or("000000");
+                let mut cells = components::dialog_cells(digits, Some(0), w.and_then(|w| w.gap_after));
+                cells.top = crate::ui_kit::dialog::CODE_TOP;
+                Screen::code_entry(name, &title, &body, cells, opener)
+            } else {
+                let base = if p.layout == "small" { DialogBase::Small } else { DialogBase::Large };
+                Screen::dialog(name, &title, base, opener).body(&body)
+            };
+            if let Some(l) = p.list {
+                s = s.at(l);
+                if full {
+                    for n in rows.len()..l.visible as usize {
+                        rows.push(components::row::action(&format!("Answer {}, a long label", n + 1)));
+                    }
                 }
             }
-            let mut s = Screen::message(name, &title, &body, opener);
-            if let Some(t) = literal("status") {
-                s = s.status(t);
+            if let Some(t) = status {
+                s = s.status(&t);
             }
             s
-        }
-        "code" => {
-            let w = doc.widget("cells");
-            let digits = w.and_then(|w| w.digits.as_deref()).unwrap_or("000000");
-            let cells = components::dialog_cells(digits, Some(0), w.and_then(|w| w.gap_after));
-            Screen::code_entry(name, &title, literal("body").unwrap_or_default(), cells, opener)
         }
         v => return Err(bad("view", format!("a {v} is drawn by its own screen"))),
     };
@@ -1099,19 +1602,29 @@ pub fn spec_of(doc: &ScreenDoc, focus: usize, full: bool) -> Result<ScreenSpec, 
     }
     if full && p.widgets.contains_key("description") && p.view != "picker" {
         let help = filler(p.width("description"), description_lines(p, &design));
-        for r in &mut rows {
+        for r in rows.iter_mut().filter(|r| !r.heading) {
             r.description = Some(help.clone());
         }
     }
-    let given = doc.prompts("legend")?;
-    let own = !given.is_empty();
+    let mut given = doc.prompts("legend")?;
+    if p.view == "notice" && given.is_empty() {
+        given = vec![Prompt::new(&[Glyph::A], "OK")];
+    }
+    let own = !given.is_empty() && blank.is_none();
+    let tabs = p.widgets.keys().any(|id| id.starts_with("tab."));
+    let turn = if tabs { vec![Prompt::new(&[Glyph::DpadLeft, Glyph::DpadRight], "Tab")] } else { Vec::new() };
+    let first = rows.first().cloned();
     for mut r in rows {
-        if !own {
-            r.prompts = Some(legend(Some(&r), &[]));
+        if !own && r.prompts.is_none() {
+            r.prompts = Some(legend(Some(&r), &turn));
         }
         s = s.row(r);
     }
     for (id, w) in &p.widgets {
+        // A dialog draws its own words.
+        if matches!(id.as_str(), "description" | "body" | "status") {
+            continue;
+        }
         if let (Some(a), Some(at), Some(size)) = (w.art, w.at, w.size) {
             s = s.art(PaneArt {
                 art: Art::Screen { screen_id: a.screen, pane: a.pane, index: a.index, image: a.image },
@@ -1119,19 +1632,29 @@ pub fn spec_of(doc: &ScreenDoc, focus: usize, full: bool) -> Result<ScreenSpec, 
                 size,
                 depth: 0,
             });
-        } else if id != "description"
-            && let (Some(rect), Some(c)) = (p.rect(id), &w.component)
-        {
-            let [top, left, bottom, right] = rect;
-            let lines = i32::from(top - bottom) / design.spacing("line")?.max(1);
+        } else if let (Some(rect), Some(c)) = (p.rect(id), &w.component) {
+            let (room, lines) = (p.width(id), p.lines(id));
+            let optional = OPTIONAL.contains(&id.as_str());
+            let figure = id.strip_prefix("line.").and_then(|cell| {
+                let (row, column) = cell.split_once('.')?;
+                Some((row.parse::<usize>().ok()?, column.parse::<usize>().ok()?))
+            });
             let words = match literal(id) {
+                // What stands in for the rows stands in for their figures.
+                _ if blank.is_some() && figure.is_some() => continue,
+                _ if optional && doc.widget(id).is_none() => continue,
                 Some(t) => t.to_string(),
-                None if full && lines > 1 => filler(i32::from(right - left), lines as usize),
-                None if full => text_fit::line("A long line of words", i32::from(right - left)),
-                None if lines > 1 => "A few words about it.".into(),
-                None => continue,
+                None => match figure.and_then(|(row, column)| doc.rows.get_index(row)?.1.values.as_ref()?.get(column).cloned()) {
+                    Some(v) => v,
+                    None if full && figure.is_some() => "9999".into(),
+                    None if full && lines > 1 => filler(room, lines),
+                    None if full => text_fit::line("A long line of words", room),
+                    None if lines > 1 => "A few words about it.".into(),
+                    None => continue,
+                },
             };
-            let (font, colour) = design.text_style(c)?;
+            let style = if id.strip_prefix("tab.").and_then(|t| t.parse().ok()) == Some(tab) { "text.tab.on" } else { c.as_str() };
+            let (font, colour) = design.text_style(style)?;
             s = s.text(PaneText {
                 id: id.clone(),
                 rect,
@@ -1146,13 +1669,19 @@ pub fn spec_of(doc: &ScreenDoc, focus: usize, full: bool) -> Result<ScreenSpec, 
         s = s.legend(given);
     }
     let mut spec = s.build();
+    if (tabs || p.second.is_some()) && !spec.inputs.contains(&Input::Left) {
+        spec.inputs.extend([Input::Left, Input::Right]);
+    }
     spec.scrolls |= doc.scrolls;
     if p.widgets.contains_key("description") {
         spec.description = Some(p.description().into());
     }
     spec.focus = focus;
     if !own && p.view != "picker" {
-        spec.prompts = legend(spec.rows.first(), &[]);
+        spec.prompts = match first {
+            Some(r) => r.prompts.clone().unwrap_or_else(|| legend(Some(&r), &turn)),
+            None => legend(None, &turn),
+        };
     }
     if p.view == "detail" {
         spec.panel = crate::mods_screen::page_layout::backing();
@@ -1160,6 +1689,7 @@ pub fn spec_of(doc: &ScreenDoc, focus: usize, full: bool) -> Result<ScreenSpec, 
     Ok(spec)
 }
 
+/// The most lines the description under a list, or beside it, has.
 fn description_lines(p: &Placed, design: &DesignDoc) -> usize {
     let line = design.spacing("line").unwrap_or(20).max(1);
     p.rect("description").map_or(1, |[t, _, b, _]| (i32::from(t - b) / line).max(1) as usize)
@@ -1171,7 +1701,8 @@ pub fn states_of(doc: &ScreenDoc) -> Result<Vec<(String, ScreenSpec)>, DataError
     doc.states
         .iter()
         .map(|(name, st)| {
-            let mut s = spec_of(doc, st.focus, name == FULL)?;
+            let blank = BLANKS.contains(&name.as_str()).then_some(name.as_str());
+            let mut s = drawn(doc, st.focus, st.tab.unwrap_or(0), name == FULL, blank)?;
             if let (Some(c), Some(cells)) = (st.cursor, s.dialog.as_mut().and_then(|d| d.cells.as_mut())) {
                 cells.cursor = Some(c);
             }
@@ -1187,16 +1718,46 @@ pub fn sample(name: &str, options: &Options) -> Result<ScreenSpec, String> {
     let mut d = data::require(named(name).ok_or_else(|| format!("there is no view {name:?}"))?.page)
         .map_err(|e| e.to_string())?
         .bare();
-    if d.settings.is_some() || d.cards.is_some() {
+    if d.settings.is_some() || d.floating.is_some() {
         return crate::ui_kit::screens::sample(&d.screen).ok_or_else(|| format!("{} has no sample", d.screen));
     }
     d.view = Some(name.into());
     d.options = options.clone();
+    let placed = place(name, &d.counted(name)?, &design).map_err(|(_, what)| what)?;
+    // As many rows as the options ask for, and only the words they place.
+    if matches!(name, "message" | "progress" | "form" | "scoreboard") {
+        let shown = placed.shown().unwrap_or(0);
+        // A form's last row sends it, so what goes is before it.
+        while d.rows.len() > shown {
+            d.rows.shift_remove_index(d.rows.len().saturating_sub(2));
+        }
+        for n in d.rows.len()..shown {
+            let row = RowDoc { kind: "action".into(), text: format!("Row {}", n + 1), ..RowDoc::default() };
+            d.rows.insert(format!("row.{n}"), row);
+        }
+        let rows: Vec<RowDoc> = d.rows.drain(..).map(|(_, r)| r).collect();
+        d.rows = rows.into_iter().enumerate().map(|(n, r)| (format!("row.{n}"), r)).collect();
+        for r in d.rows.values_mut().filter(|_| name == "scoreboard") {
+            r.values = None;
+        }
+    }
+    let steps = placed.second.is_some() || placed.widgets.contains_key("tab.0");
     for r in d.rows.values_mut() {
         r.help.get_or_insert_with(|| "What the row does.".into());
+        if steps && r.kind == "value" {
+            r.kind = "pick".into();
+        }
     }
-    d.widgets.retain(|id, _| !id.starts_with("panel.") && !id.starts_with("text."));
+    d.widgets.retain(|id, _| placed.widgets.contains_key(id));
+    d.scrolls = name != "scoreboard" && placed.shown().is_some_and(|n| d.rows.len() > n);
+    d.states.clear();
+    d.blank.clear();
     let d = d.finished(&design)?;
+    if let Some(c) = &d.cards {
+        use crate::ui_kit::card;
+        let row = card::Row::of(c);
+        return Ok(card::spec_of(&d, &row, card::State::at(0, row.cards.len(), row.layout)));
+    }
     spec_of(&d, 0, false).map_err(|e| e.what)
 }
 
