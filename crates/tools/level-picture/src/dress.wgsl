@@ -1,6 +1,6 @@
 // What a map wears over its own picture (dress.rs): its sky where nothing
-// stands before it, its one fog, and its water. The target holds display
-// levels, and the depth is the view depth over the far plane.
+// stands before it, and its water. The target holds display levels, and the
+// depth is the view depth over the far plane.
 
 struct View {
     clip: mat4x4<f32>,
@@ -13,16 +13,12 @@ struct View {
     top: vec4<f32>,
     // The depth's full scale, 1 with a sky.
     depth: vec4<f32>,
-    // Display levels; w how much it hides at the most.
-    fog: vec4<f32>,
-    // The view depth it starts at and is full at.
-    ramp: vec4<f32>,
 };
 
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var sky: texture_2d<f32>;
 @group(0) @binding(2) var around: sampler;
-@group(1) @binding(0) var scene_depth: texture_depth_2d;
+
 
 const PI: f32 = 3.14159265;
 
@@ -54,18 +50,7 @@ fn fs_sky(in: Full) -> @location(0) vec4<f32> {
     return vec4<f32>(sky_at(in.way), 1.0);
 }
 
-fn hidden(far: f32) -> f32 {
-    return view.fog.w * clamp((far - view.ramp.x) / max(view.ramp.y - view.ramp.x, 0.001), 0.0, 1.0);
-}
 
-@fragment
-fn fs_fog(in: Full) -> @location(0) vec4<f32> {
-    let d = textureLoad(scene_depth, vec2<i32>(in.at.xy), 0);
-    if d >= 1.0 {
-        discard;
-    }
-    return vec4<f32>(view.fog.rgb, hidden(d * view.eye.w));
-}
 
 struct Water {
     @builtin(position) at: vec4<f32>,
@@ -130,7 +115,7 @@ fn fs_water(in: Water) -> Drawn {
     lit = mix(lit, vec3<f32>(0.6), foam);
     let shown = pow(clamp(lit, vec3<f32>(0.0), vec3<f32>(1.0)), vec3<f32>(1.0 / 2.2));
     var out: Drawn;
-    out.colour = vec4<f32>(mix(shown, view.fog.rgb, hidden(in.far)), hides);
+    out.colour = vec4<f32>(shown, hides);
     out.depth = clamp(floor(in.far * view.depth.x / view.eye.w) / view.depth.x, 0.0, 1.0);
     return out;
 }

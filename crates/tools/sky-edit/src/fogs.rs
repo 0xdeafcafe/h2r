@@ -2,9 +2,9 @@
 //! hour"), and each as a picture. Their numbers are chosen.
 
 use crate::air::{Beyond, Shape, Tint};
-use crate::mist::{Drift, Mist, Patches, Plans, Veils};
+use crate::mist::{Drift, Mist, Patches, Plane, Plans, Sheets, Veils};
 use crate::presets::{coloured, keyed};
-use crate::{Colour, Fog, Number, Op, Pictures, Result, Sky, Vec3, bad, mix, mix3, scaled, smooth, unit};
+use crate::{Colour, Fog, Number, Op, Pictures, Result, Sky, Vec3, bad, day, mix, mix3, scaled, smooth, unit};
 
 /// The ground a mist lies on.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,7 +18,7 @@ pub struct Ground {
 }
 
 /// Every preset by the name a panel shows.
-pub const NAMES: [&str; 6] = ["dawn mist", "marsh", "blizzard", "dust", "Flood spores", "deep blue"];
+pub const NAMES: [&str; 7] = ["dawn mist", "marsh", "graveyard", "blizzard", "dust", "Flood spores", "deep blue"];
 
 /// A preset's air and its mist, over a ground.
 fn made(name: &str, on: &Ground) -> Option<(Fog, Mist)> {
@@ -70,6 +70,19 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Mist)> {
                 ..lies(1.1)
             };
             (Fog { colour: own([0.13, 0.16, 0.09]), ..air(4.0, 95.0, 0.78) }, mist)
+        }
+        // A brown haze over what is far, and green mist that is brightest on
+        // the ground.
+        "graveyard" => {
+            let mist = Mist {
+                sight: 9.0.into(),
+                colour: own([0.13, 0.30, 0.07]),
+                top: 0.65,
+                patches: patches(0.3, 9.0),
+                drift: own_way(20.0, 0.25),
+                ..lies(3.2)
+            };
+            (Fog { colour: own([0.10, 0.045, 0.04]), ..air(12.0, 190.0, 0.82) }, mist)
         }
         "blizzard" => {
             let mist = Mist {
@@ -126,17 +139,46 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Mist)> {
     })
 }
 
-/// The ops that give `sky` a preset's air and mist in place of all it has,
-/// over a ground. The rest of the sky stays.
-pub fn give(sky: &Sky, name: &str, on: &Ground) -> Result<Vec<Op>> {
-    let (air, mist) =
-        made(name, on).ok_or_else(|| bad("fog", format!("there is no preset {name:?}: {}", NAMES.join(", "))))?;
-    let ids = sky.fog.iter().map(|f| &f.id).chain(sky.mist.iter().map(|m| &m.id));
+/// A preset's mist over a whole level, as it is at an hour. One that is gone
+/// by then hides nothing.
+pub fn plane(name: &str, on: &Ground, hour: f32) -> Result<Plane> {
+    let (_, mist) = made(name, on).ok_or_else(|| unknown(name))?;
+    let [floor, height] = mist.heights(hour);
+    let amount = day::at(&mist.amount, hour).clamp(0.0, 1.0);
+    let Patches { torn, size, .. } = mist.patches;
+    let speed = match mist.drift {
+        Drift::Wind(by) => by * 4.0,
+        Drift::Own { speed, .. } => speed,
+    };
+    let Tint::Own(colour) = &mist.colour else { return Err(bad("fog", format!("{name:?} has no colour of its own"))) };
+    Ok(Plane {
+        height,
+        colour: day::at(colour, hour),
+        thickest: 0.95 * amount,
+        sight: day::at(&mist.sight, hour),
+        deep: (mist.top * (height - floor)).max(0.2),
+        sheets: (torn >= 0.5).then_some(Sheets { amount: 0.6 * torn, far: 2.0 * size, speed }),
+    })
+}
+
+fn unknown(name: &str) -> crate::Error {
+    bad("fog", format!("there is no preset {name:?}: {}", NAMES.join(", ")))
+}
+
+/// The ops that give `sky` a preset's air in place of all its fog, and with
+/// `shaped` its mist as one with sides in place of its others. The rest of
+/// the sky stays.
+pub fn give(sky: &Sky, name: &str, on: &Ground, shaped: bool) -> Result<Vec<Op>> {
+    let (air, mist) = made(name, on).ok_or_else(|| unknown(name))?;
+    let mists = sky.mist.iter().filter(|_| shaped).map(|m| &m.id);
+    let ids = sky.fog.iter().map(|f| &f.id).chain(mists);
     let mut out: Vec<Op> = ids.map(|id| Op::Remove { id: id.clone() }).collect();
     // A layer may have the name.
     let id = |id: String| if sky.layer(&id).is_some() { format!("{id}-1") } else { id };
     out.push(Op::PutFog { fog: Fog { id: id(air.id.clone()), ..air }, at: None });
-    out.push(Op::PutMist { mist: Mist { id: id(mist.id.clone()), ..mist }, at: None });
+    if shaped {
+        out.push(Op::PutMist { mist: Mist { id: id(mist.id.clone()), ..mist }, at: None });
+    }
     Ok(out)
 }
 
@@ -151,21 +193,21 @@ fn valley(x: f32, y: f32) -> f32 {
 
 const VALLEY: Ground = Ground { at: [30.0, 0.0], size: [190.0, 130.0], low: 0.0, high: 16.0 };
 
-/// A preset at an hour, seen over a small valley, four bytes a pixel from the
-/// top left.
+/// A preset's air and level mist at an hour, seen over a small valley, four
+/// bytes a pixel from the top left.
 pub fn picture(name: &str, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
     let mut sky = Sky { layers: Vec::new(), ..Sky::default() };
-    for op in give(&sky, name, &VALLEY)? {
+    for op in give(&sky, name, &VALLEY, false)? {
         sky.apply(&op)?;
     }
-    shown(&sky, hour, width, height)
+    shown(&sky, &plane(name, &VALLEY, hour)?, hour, width, height)
 }
 
-/// The valley under a sky's own fog and mist.
-fn shown(sky: &Sky, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
+/// The valley under a sky's own fog and a level mist.
+fn shown(sky: &Sky, mist: &Plane, hour: f32, width: usize, height: usize) -> Result<Vec<u8>> {
     let now = sky.drawn(hour, 0.0, Pictures::default())?;
     let light = now.light();
-    let veils: Veils = now.veils(&mut Plans::default());
+    let veils = Veils { mists: vec![mist.veil()], ..now.veils(&mut Plans::default()) };
     // The air ends at the sky; mist stands before it.
     let before_sky = Veils { airs: Vec::new(), ..veils.clone() };
     let eye = [-34.0, 2.0, 5.2];

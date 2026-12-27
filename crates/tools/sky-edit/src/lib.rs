@@ -52,7 +52,7 @@ pub use dial::{Dial, Worth};
 pub use doc::{Backdrop, Clouds, Far, Gradient, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun};
 pub use game::{Row, Shows, Today};
 pub use light::{Lamp, Light};
-pub use mist::{Dab, Drift, Mist, Patches, Plane, Plans, Veil, Veils};
+pub use mist::{Dab, Drift, Mist, Patches, Plane, Plans, Sheets, Veil, Veils};
 pub use now::Now;
 pub use panorama::{Found, Panorama, Patch, Stroke};
 pub use piece::{Cut, GameCut, Piece, Stands};

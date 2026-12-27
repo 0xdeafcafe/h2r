@@ -17,9 +17,12 @@ native-render = { path = "../../engine/native-render" }
 scenario-edit = { path = "../scenario-edit", default-features = false, features = ["native-preview"] }
 serde.workspace = true
 sky-clouds = { path = "../../platform/sky-clouds" }
+# The fog and the mist a map wears, and the sums its shader does again.
+sky-edit = { path = "../sky-edit" }
 wgpu = "30"
 
 [dev-dependencies]
+key-curves = { path = "../../formats/key-curves" }
 serde_json.workspace = true
 
 [lints]

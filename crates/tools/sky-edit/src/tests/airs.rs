@@ -47,10 +47,10 @@ fn fog_begins_and_is_full_where_it_says() {
     assert!((hides(40.0) - 0.4).abs() < 1e-4 && (hides(500.0) - 0.8).abs() < 1e-4);
     // It has the sky's colour, so what it hides goes into the sky.
     assert!(near(now.through(&air, [0.0; 3], [500.0, 0.0, 0.0], [0.0; 3]), [0.4; 3], 1e-3));
-    let ramp = air.ramp([0.0; 3], &now).expect("fog");
+    let ramp = air.ramps([0.0; 3], &now).near.expect("fog");
     assert_eq!((ramp.starts, ramp.full, ramp.thickest), (20.0, 60.0, 0.8));
     assert!(near(ramp.colour, [0.5; 3], 1e-3));
-    assert!(foggy(Vec::new()).air(12.0, [0.0; 3]).ramp([0.0; 3], &now).is_none());
+    assert!(foggy(Vec::new()).air(12.0, [0.0; 3]).ramps([0.0; 3], &now).near.is_none());
 }
 
 #[test]

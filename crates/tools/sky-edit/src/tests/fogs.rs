@@ -3,7 +3,7 @@
 use super::{keyed, near, plain};
 use crate::fogs::{self, Ground};
 use crate::mist::{SIDE, STEPS, grain};
-use crate::{Beyond, Dab, Drift, Fog, Mist, Op, Patches, Plans, Shape, Shows, Sky, Tint, Vec3, Veils, Worth};
+use crate::{Beyond, Dab, Drift, Fog, Mist, Op, Patches, Plane, Plans, Shape, Shows, Sky, Tint, Vec3, Veils, Worth};
 
 const HOUR: f32 = 12.0;
 
@@ -226,20 +226,43 @@ fn a_round_is_inside_its_box() {
 }
 
 #[test]
-fn a_map_is_built_with_the_air_of_its_start_and_one_level_mist() {
-    let mut sky = misty(vec![Mist { hidden: true, ..mist("off") }, mist("lake")]);
+fn a_map_is_built_with_the_air_of_its_start_and_no_shaped_mist() {
+    let mut sky = misty(vec![mist("lake")]);
     sky.fog = vec![Fog::everywhere("air", 10.0, 90.0, 0.7)];
-    let now = sky.at(HOUR, 0.0, None).expect("a sky");
-    let (id, plane) = now.plane().expect("a mist");
-    assert_eq!((id, plane.height, plane.thickest, plane.sight), ("lake", 4.0, 1.0, 10.0));
-    let built = now.as_built([0.0, 0.0, 6.0]);
-    assert!(built.by_depth && built.airs.len() == 1 && built.mists.len() == 1);
-    // It has no sides: far from its shape there is mist lower than it.
-    assert!(built.mists[0].thick_at([500.0, 0.0, 3.0], 0.0) > 0.0);
-    assert_eq!(built.mists[0].thick_at([0.0, 0.0, 4.5], 0.0), 0.0);
-    built.check().expect("it can be drawn");
+    let built = sky.at(HOUR, 0.0, None).expect("a sky").as_built([0.0, 0.0, 6.0]);
+    assert!(built.by_depth && built.airs.len() == 1 && built.mists.is_empty());
     let rows = sky.shows();
-    assert!(rows.iter().any(|r| r.part == "mist" && r.shows == Shows::Partly));
+    assert!(rows.iter().any(|r| r.part == "mist" && r.shows == Shows::No));
+}
+
+/// The look of `ref-moonlit-graveyard`: nothing over its height, whole on the
+/// ground, and as thick all over the level.
+#[test]
+fn a_level_mist_lies_under_its_height_and_thins_out_upwards() {
+    let plane = Plane { height: 3.0, deep: 2.0, sight: 10.0, ..Plane::over(0.0) };
+    plane.check().expect("a mist");
+    let veil = plane.veil();
+    let at = |x: f32, z: f32| veil.thick_at([x, 0.0, z], 0.0);
+    assert_eq!(at(0.0, 3.1), 0.0);
+    assert!(at(0.0, 2.6) < 0.1 && (at(0.0, 2.0) - 0.15).abs() < 0.01 && (at(0.0, 0.5) - 0.3).abs() < 0.01);
+    assert!((at(5000.0, 0.5) - at(0.0, 0.5)).abs() < 1e-4 && at(0.0, -300.0) > 0.29);
+    let veils = Veils { mists: vec![veil], air_is_drawn: true, ..Veils::default() };
+    veils.check().expect("it can be drawn");
+    // What it hides goes no further than its thickness.
+    assert!((veils.between([0.0, 0.0, 1.0], [900.0, 0.0, 1.0], 0.0).1 - 0.85).abs() < 1e-3);
+    assert!(Plane { colour: [1.4, 0.0, 0.0], ..plane.clone() }.check().is_err(), "the game holds no more than white");
+    assert!(Plane { deep: 0.0, ..plane }.check().is_err());
+}
+
+/// A level that draws its own air has it only before the mist.
+#[test]
+fn air_that_is_drawn_already_is_not_drawn_twice() {
+    let sky = Sky { fog: vec![Fog::everywhere("air", 0.0, 10.0, 0.5)], ..plain([0.5; 3]) };
+    let mut veils = Veils { air_is_drawn: true, ..veils(&sky, HOUR) };
+    assert_eq!(veils.between([0.0; 3], [50.0, 0.0, 0.0], 0.0).1, 0.0);
+    veils.mists = vec![Plane { colour: [1.0, 0.0, 0.0], ..Plane::over(1.0) }.veil()];
+    let (colour, _) = veils.between([0.0; 3], [50.0, 0.0, 0.0], 0.0);
+    assert!(colour[2] > 0.1 && colour[0] > colour[2], "the air lies over it: {colour:?}");
 }
 
 #[test]
@@ -249,7 +272,7 @@ fn every_preset_gives_air_and_mist_and_leaves_the_sky() {
         let mut sky =
             Sky { fog: vec![Fog::everywhere("old", 1.0, 2.0, 1.0)], mist: vec![mist("older")], ..Sky::default() };
         let was = sky.clone();
-        let undo: Vec<Op> = fogs::give(&sky, name, &ground)
+        let undo: Vec<Op> = fogs::give(&sky, name, &ground, true)
             .expect(name)
             .iter()
             .map(|op| sky.apply(op).unwrap_or_else(|e| panic!("{name}: {e}")))
@@ -260,7 +283,17 @@ fn every_preset_gives_air_and_mist_and_leaves_the_sky() {
         undo.iter().rev().for_each(|op| drop(sky.apply(op).expect("undo")));
         assert_eq!(sky, was, "{name}");
     }
-    assert!(fogs::give(&Sky::default(), "soup", &ground).is_err());
+    assert!(fogs::give(&Sky::default(), "soup", &ground, true).is_err());
+    // Without its shaped mist, one's own mists stay.
+    let mut sky = Sky { mist: vec![mist("mine")], ..Sky::default() };
+    for op in fogs::give(&sky, "marsh", &ground, false).expect("a preset") {
+        sky.apply(&op).expect("an op");
+    }
+    assert_eq!((sky.fog.len(), &*sky.mist[0].id), (1, "mine"));
+    for name in fogs::NAMES {
+        fogs::plane(name, &ground, 6.5).expect(name).check().expect(name);
+    }
+    assert_eq!(fogs::plane("dawn mist", &ground, 12.0).expect("a preset").thickest, 0.0, "gone by noon");
 }
 
 #[test]
@@ -273,4 +306,39 @@ fn presets_have_pictures_that_differ() {
             assert!(apart > 24 * 14 * 9, "{} and another are the same", fogs::NAMES[i]);
         }
     }
+}
+
+/// A view is given where the noise begins as a share of its table, so an
+/// hour of drift loses nothing, and the patches do not jump as it comes round.
+#[test]
+fn patches_go_by_without_a_jump() {
+    let torn = Mist {
+        patches: Patches { torn: 1.0, size: 4.0, seed: 3 },
+        drift: Drift::Own { towards: 0.0, speed: 2.0 },
+        ..mist("m")
+    };
+    let veils = veils(&misty(vec![torn]), HOUR);
+    assert!(veils.moves() && !Veils::default().moves());
+    let m = &veils.mists[0];
+    let mut last = m.begun(0.0);
+    for k in 1..2000 {
+        let begun = m.begun(k as f32 * 0.05);
+        assert!(begun.iter().all(|v| (0.0..=1.0).contains(v)));
+        for (a, b) in begun.iter().zip(last) {
+            let gone = (a - b).abs();
+            assert!(gone.min(1.0 - gone) < 0.05, "{begun:?} after {last:?}");
+        }
+        last = begun;
+    }
+}
+
+#[test]
+fn colours_by_height_are_read_evenly() {
+    let keys = [(2.0, [1.0, 0.0, 0.0, 1.0]), (10.0, [0.0, 0.0, 1.0, 0.0])];
+    let curve = key_curves::Curve::new(keys.map(|(at, v)| key_curves::Key::new(at, v)).to_vec()).expect("keys");
+    let air = Fog { heights: Some(key_curves::Keyed::Curve(curve)), ..Fog::everywhere("a", 0.0, 9.0, 1.0) };
+    let stands = &veils(&Sky { fog: vec![air], ..plain([0.5; 3]) }, HOUR).airs[0];
+    let ([lo, hi], read) = stands.by_height::<3>().expect("heights");
+    assert_eq!((lo, hi, read[0], read[2]), (2.0, 10.0, keys[0].1, keys[1].1));
+    assert!((read[1][0] - 0.5).abs() < 1e-3);
 }

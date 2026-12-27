@@ -482,6 +482,16 @@ impl Standing {
         Some(Standing { area: Area::Everywhere, soft: 0.0, near, beyond: ramps.beyond, low: None, heights: None })
     }
 
+    /// Its colours by height, read at `N` heights evenly from the first of
+    /// them to the last, which are what comes first.
+    pub fn by_height<const N: usize>(&self) -> Option<([f32; 2], [[f32; 4]; N])> {
+        let heights = self.heights.as_ref()?;
+        let stops = stops(heights);
+        let (lo, hi) = (stops.first()?.0, stops.last()?.0);
+        let at = |i: usize| mix(lo, hi, i as f32 / (N.max(2) - 1) as f32);
+        Some(([lo, hi], std::array::from_fn(|i| heights.at(f64::from(at(i))))))
+    }
+
     pub(crate) fn is_sound(&self) -> bool {
         let ramp = |r: &Ramp| {
             r.colour.iter().chain([&r.starts, &r.thickest]).all(|v| v.is_finite())

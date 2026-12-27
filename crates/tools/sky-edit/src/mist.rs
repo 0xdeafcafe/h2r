@@ -391,6 +391,19 @@ pub struct Veil {
 }
 
 impl Veil {
+    /// Where its two readings of [`grain`] begin after so many seconds, in
+    /// turns of the table: north and west of the first, then of the second,
+    /// which is `FINER[0]` times as fine.
+    pub fn begun(&self, seconds: f32) -> [f32; 4] {
+        let at = |a: usize, finer: f32, speed: f32| {
+            let gone = f64::from(self.blown[a]) * f64::from(seconds) * f64::from(speed);
+            let turns = f64::from(self.begins[a]) - gone / f64::from(self.repeats[0]) * f64::from(finer);
+            turns.rem_euclid(1.0) as f32
+        };
+        let [finer, slower, _] = FINER;
+        [at(0, 1.0, 1.0), at(1, 1.0, 1.0), at(0, finer, slower), at(1, finer, slower)]
+    }
+
     /// How thick it is at a place, as [`Veil::thick`] is.
     pub fn thick_at(&self, p: Vec3, seconds: f32) -> f32 {
         let up = (p[2] - self.floor) / (self.ceiling - self.floor);
@@ -409,12 +422,12 @@ impl Veil {
     }
 
     fn noise(&self, p: Vec3, seconds: f32) -> f32 {
-        let read = |finer: f32, speed: f32| {
-            let across = |a: usize| (p[a] - self.blown[a] * seconds * speed) / self.repeats[0] * finer + self.begins[a];
+        let [x, y, finer_x, finer_y] = self.begun(seconds);
+        let read = |finer: f32, begun: [f32; 2]| {
+            let across = |a: usize| p[a] / self.repeats[0] * finer + begun[a];
             grain_at([across(0), across(1), p[2] / self.repeats[1] * finer + self.begins[2]])
         };
-        let [finer, slower, share] = FINER;
-        mix(read(1.0, 1.0), read(finer, slower), share)
+        mix(read(1.0, [x, y]), read(FINER[0], [finer_x, finer_y]), FINER[2])
     }
 
     /// Where a line from an eye goes through its box: how far off, as shares
@@ -474,11 +487,19 @@ pub struct Veils {
     /// The air goes by the depth of the view and not by the distance, as a
     /// game's does.
     pub by_depth: bool,
+    /// The level draws the air itself, from its own tags. Here it only lies
+    /// before the mists.
+    pub air_is_drawn: bool,
 }
 
 impl Veils {
     pub fn is_empty(&self) -> bool {
         self.airs.is_empty() && self.mists.is_empty()
+    }
+
+    /// Whether patches of it go by: a view that is looked at is drawn again.
+    pub fn moves(&self) -> bool {
+        self.mists.iter().any(|m| m.torn > 0.0 && m.blown != [0.0; 2])
     }
 
     /// Refuses numbers no picture can be made of.
@@ -522,7 +543,7 @@ impl Veils {
         let long = crate::dot(to, to).sqrt().max(1e-6);
         let air = self.air(eye);
         let none = |_: Vec3| [0.0; 3];
-        let (mut colour, mut hides) = air.sum(eye, place, none);
+        let (mut colour, mut hides) = if self.air_is_drawn { ([0.0; 3], 0.0) } else { air.sum(eye, place, none) };
         for i in self.order(eye) {
             let mist = &self.mists[i];
             let (hid, far) = mist.between(eye, place, seconds);
@@ -547,7 +568,7 @@ impl Now<'_> {
         let low = self.light().horizon;
         let airs = sky.fog.iter().filter(|f| !f.hidden).map(|f| f.standing(self.hour, low)).collect();
         let mists = sky.mist.iter().filter(|m| !m.hidden).filter_map(|m| self.veil(m, low, plans)).collect();
-        Veils { airs, mists, by_depth: false }
+        Veils { airs, mists, ..Veils::default() }
     }
 
     fn veil(&self, mist: &Mist, low: Vec3, plans: &mut Plans) -> Option<Veil> {
@@ -582,63 +603,96 @@ impl Now<'_> {
     }
 }
 
-/// The one level mist a built map has: everything lower than a plane.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// Mist over a whole level, everything lower than a height: what the game's
+/// own `fog ` tag holds, on a level of the disc as on one made here
+/// (docs/apps/studio/design/fog.md, "In a game").
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Plane {
+    /// It lies up to here.
     pub height: f32,
-    /// Linear light.
+    /// Linear light, no part over 1: the game holds a fog's colour to white.
     pub colour: Vec3,
     /// How much it hides at the most, 0 to 1.
     pub thickest: f32,
-    /// How far one sees in it.
+    /// How far one sees in it, in world units.
     pub sight: f32,
-    /// How torn it is, 0 to 1, and how large its patches are.
-    pub torn: f32,
-    pub patch: f32,
+    /// How far under its height it is whole; it thins out from there up.
+    pub deep: f32,
+    /// Sheets that drift by an eye in it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sheets: Option<Sheets>,
+}
+
+/// Torn sheets of a [`Plane`]'s colour before an eye in it.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sheets {
+    /// How much they hide, 0 to 1.
+    pub amount: f32,
+    /// How far off they are whole, in world units.
+    pub far: f32,
+    /// How fast the wind takes them, in world units a second. Which way it
+    /// goes wanders.
+    pub speed: f32,
+}
+
+impl Default for Sheets {
+    fn default() -> Sheets {
+        Sheets { amount: 0.4, far: 20.0, speed: 0.5 }
+    }
+}
+
+impl Plane {
+    /// Mist up to so far over the lowest ground.
+    pub fn over(low: f32) -> Plane {
+        Plane { height: low + 2.5, colour: [0.36, 0.42, 0.46], thickest: 0.85, sight: 12.0, deep: 2.5, sheets: None }
+    }
+
+    pub fn check(&self) -> Result<()> {
+        let part = |what: &str, v: f32, lo: f32, hi: f32| within(&format!("the level mist's {what}"), v, lo, hi);
+        part("height", self.height, -1e5, 1e5)?;
+        self.colour.iter().try_for_each(|v| part("colour", *v, 0.0, 1.0))?;
+        part("thickness", self.thickest, 0.0, 1.0)?;
+        part("sight", self.sight, 0.1, 1e4)?;
+        part("depth", self.deep, 0.01, 1e3)?;
+        let Some(sheets) = self.sheets else { return Ok(()) };
+        part("sheets", sheets.amount, 0.0, 1.0)?;
+        part("sheets' distance", sheets.far, 0.1, 1e4)?;
+        part("sheets' speed", sheets.speed, 0.0, 100.0)
+    }
+
+    /// It for a view: near to what the game draws, whose sum over the way
+    /// through it is a ramp by distance times one by depth.
+    pub fn veil(&self) -> Veil {
+        /// Deeper than any level's ground lies under its mist.
+        const DOWN: f32 = 2000.0;
+        let sheets = self.sheets.filter(|s| s.amount > 0.0);
+        Veil {
+            at: [0.0; 2],
+            size: [4e4; 2],
+            turn: [1.0, 0.0],
+            floor: self.height - DOWN,
+            ceiling: self.height,
+            top: (self.deep / DOWN).min(1.0),
+            thick: GONE / self.sight.max(0.01),
+            most: self.thickest,
+            colour: self.colour,
+            torn: sheets.map_or(0.0, |s| s.amount),
+            repeats: REPEAT.map(|by| by * sheets.map_or(8.0, |s| s.far / 2.0)),
+            begins: [0.0; 3],
+            blown: [sheets.map_or(0.0, |s| s.speed), 0.0],
+            plan: Plan::whole(),
+        }
+    }
 }
 
 impl Now<'_> {
-    /// The mist a build can give the map, of the first that shows, and its
-    /// id.
-    pub fn plane(&self) -> Option<(&str, Plane)> {
-        let hour = self.hour;
-        self.sky.mist.iter().filter(|m| !m.hidden).find_map(|m| {
-            let thickest = day::at(&m.amount, hour).min(1.0);
-            (thickest > 0.0).then(|| {
-                let colour = match &m.colour {
-                    Tint::Sky => self.light().horizon,
-                    Tint::Own(c) => day::at(c, hour),
-                };
-                let sight = day::at(&m.sight, hour);
-                let Patches { torn, size, .. } = m.patches;
-                (&*m.id, Plane { height: m.heights(hour)[1], colour, thickest, sight, torn, patch: size })
-            })
-        })
-    }
-
-    /// What a map built with this sky shows of its fog and its mist: the air
-    /// at one eye over all of it, by depth, and mist under a plane.
+    /// What a map built with this sky shows of its fog, and its level mist
+    /// under it: the air at one eye over all of it, by depth.
     pub fn as_built(&self, eye: Vec3) -> Veils {
         let ramps = self.sky.air(self.hour, eye).ramps(eye, self);
-        let airs = Standing::built(ramps).into_iter().collect();
-        let mists = self.plane().map(|(_, p)| Veil {
-            at: [0.0; 2],
-            size: [4e5; 2],
-            turn: [1.0, 0.0],
-            floor: p.height - 1e4,
-            ceiling: p.height,
-            top: 0.0,
-            thick: GONE / p.sight.max(0.01),
-            most: p.thickest,
-            colour: p.colour,
-            torn: 0.0,
-            repeats: REPEAT.map(|by| by * p.patch),
-            begins: [0.0; 3],
-            blown: [0.0; 2],
-            plan: Plan::whole(),
-        });
-        Veils { airs, mists: mists.into_iter().collect(), by_depth: true }
+        Veils { airs: Standing::built(ramps).into_iter().collect(), by_depth: true, ..Veils::default() }
     }
 }
 

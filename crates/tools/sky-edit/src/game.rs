@@ -34,6 +34,11 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
     Row { part, shows, how, needs }
 }
 
+/// Whether the game draws [`crate::Veils`]: mist with sides, air by height,
+/// air inside an area and either by the hour. Until it does, the Fog tool
+/// offers none of them.
+pub const DRAWS_VEILS: bool = false;
+
 /// Every part of a sky and what the game does with it.
 pub const ROWS: [Row; 20] = [
     row(
@@ -92,8 +97,8 @@ pub const ROWS: [Row; 20] = [
     ),
     row(
         "mist",
-        Shows::Partly,
-        "the first that shows, as one level mist: everything lower than its ceiling, on a map made here",
+        Shows::No,
+        "none with sides. The level mist is its own document, and is drawn",
         "a pass that draws each mist in its shape, after the sky and the water (Now::veils)",
     ),
     row(

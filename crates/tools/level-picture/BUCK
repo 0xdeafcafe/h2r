@@ -48,6 +48,7 @@ workspace_library(
         "//crates/platform/gfx:gfx",
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/sky-edit:sky-edit",
     ],
 )
 
@@ -68,9 +69,11 @@ workspace_test(
         "//crates/engine/frame-scene:frame-scene",
         "//crates/engine/level-frame:level-frame",
         "//crates/engine/native-render:native-render",
+        "//crates/formats/key-curves:key-curves",
         "//crates/platform/frame-types:frame-types",
         "//crates/platform/gfx:gfx",
         "//crates/platform/sky-clouds:sky-clouds",
         "//crates/tools/scenario-edit:scenario-edit",
+        "//crates/tools/sky-edit:sky-edit",
     ],
 )

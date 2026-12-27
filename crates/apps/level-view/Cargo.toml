@@ -40,6 +40,8 @@ scenario-edit = { path = "../../tools/scenario-edit", default-features = false, 
 scene-extract = { path = "../../engine/scene-extract" }
 serde.workspace = true
 serde_json.workspace = true
+# The air and the mist of `level.air`.
+sky-edit = { path = "../../tools/sky-edit" }
 
 # A level the tag store serves (`tags::repo::StoreFile`).
 tags.workspace = true

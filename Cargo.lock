@@ -6390,12 +6390,14 @@ dependencies = [
  "frame-scene",
  "frame-types",
  "gfx",
+ "key-curves",
  "level-frame",
  "native-render",
  "scenario-edit",
  "serde",
  "serde_json",
  "sky-clouds",
+ "sky-edit",
  "wgpu",
 ]
 
@@ -6467,6 +6469,7 @@ dependencies = [
  "scene-extract",
  "serde",
  "serde_json",
+ "sky-edit",
  "tags",
  "wgpu",
  "xbe",
