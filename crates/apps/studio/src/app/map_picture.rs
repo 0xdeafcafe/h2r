@@ -338,7 +338,7 @@ impl App {
         if self.picture_followed() {
             return;
         }
-        let of = self.loaded_map().map(|m| (m.to_owned(), self.picture_package().map(str::to_owned)));
+        let of = self.loaded_map().map(|m| (m.to_owned(), self.level_picture_package().map(str::to_owned)));
         let was = std::mem::take(&mut self.map_picture);
         self.map_picture = MapPicture {
             open: was.open && of.is_some(),
@@ -384,7 +384,7 @@ impl App {
         if let Some(why) = self.picture_off() {
             return Err(why.to_owned());
         }
-        if let Some(dir) = self.picture_package() {
+        if let Some(dir) = self.level_picture_package() {
             return Ok(Home::Package(dir.to_owned()));
         }
         Ok(Home::Disc { slot: Box::new(self.picture_slot()?), into: self.patch_package(None) })
@@ -399,7 +399,7 @@ impl App {
             .then_some("Save the level first: its picture goes in its package")
     }
 
-    fn picture_package(&self) -> Option<&str> {
+    fn level_picture_package(&self) -> Option<&str> {
         #[cfg(feature = "native")]
         let package = self.session.package_dir();
         #[cfg(not(feature = "native"))]
@@ -624,7 +624,7 @@ impl App {
 
     /// Whether the steps are of the level that is open now.
     fn picture_followed(&self) -> bool {
-        let now = self.loaded_map().map(|m| (m, self.picture_package()));
+        let now = self.loaded_map().map(|m| (m, self.level_picture_package()));
         now == self.map_picture.of.as_ref().map(|(m, dir)| (m.as_str(), dir.as_deref()))
     }
 
@@ -719,6 +719,7 @@ impl App {
     /// its width, height and RGBA, and the part of it on show. The game's
     /// picture or the renderer's own, whichever is there, else one drawn
     /// for this.
+    #[cfg(feature = "native")]
     fn with_still<T>(&mut self, take: impl FnOnce(usize, usize, &[u8], [f64; 4]) -> T) -> Result<T, String> {
         let now = Instant::now();
         let game = self.picture_of_game();
