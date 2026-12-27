@@ -108,7 +108,7 @@ impl<'a> ColourField<'a> {
         let words = c.words();
         let note = format!("{words}, {}. {}", c.name(), self.kept.says());
         let tip = if self.tip.note.is_empty() { self.tip.note(&note) } else { self.tip };
-        let on = touch(ui, &format!("##{}-swatch", self.id), [SWATCH, size::FIELD], &tip);
+        let on = touch(ui, &format!("##{}-swatch", self.id), [SWATCH, size::field()], &tip);
         let dl = theme::paint();
         let middle = (on.min[0] + on.max[0]) * 0.5;
         fill_value(&dl, on.min, on.max, c.ink());
@@ -138,8 +138,8 @@ impl<'a> ColourField<'a> {
             changed = true;
         }
         let numbers = usize::from(self.most > 1.0) + usize::from(sheer);
-        let beside = numbers as f32 * (NUMBER + space::ICON);
-        let hex_w = self.width - SWATCH - space::ICON - beside;
+        let beside = numbers as f32 * (NUMBER + space::icon());
+        let hex_w = self.width - SWATCH - space::icon() - beside;
         if hex_w >= HEX {
             changed |= self.hex(ui, hex_w, c);
         }
@@ -159,7 +159,7 @@ impl<'a> ColourField<'a> {
     }
 
     fn hex(&self, ui: &Ui, width: f32, c: &mut Colour) -> bool {
-        ui.same_line_with_spacing(0.0, space::ICON);
+        ui.same_line_with_spacing(0.0, space::icon());
         let id = format!("{}-hex", self.id);
         let name = format!("{} in numbers", self.tip.name);
         let tip = Tip::new(&name, "Type #RRGGBB, or three numbers to 255 or to 1");
@@ -173,7 +173,7 @@ impl<'a> ColourField<'a> {
     }
 
     fn number(&self, ui: &Ui, part: &str, tip: Tip<'_>, ends: [f32; 2], unit: &str, value: &mut f32) -> bool {
-        ui.same_line_with_spacing(0.0, space::ICON);
+        ui.same_line_with_spacing(0.0, space::icon());
         let id = format!("{}-{part}", self.id);
         Number::new(&id, tip, NUMBER).ends(ends).step(0.01, 2).unit(unit).change(self.change).show(ui, value)
     }

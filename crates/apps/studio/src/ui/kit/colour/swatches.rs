@@ -216,7 +216,7 @@ pub(super) fn rows(ui: &Ui, wide: f32, tall: f32, now: Colour) -> Option<Colour>
     let mut picked = None;
     room(ui, "##colour-sets", wide, tall, || {
         // The room the bar of a list that scrolls takes.
-        let wide = if tall.is_finite() && HIGH.get() > tall { wide - space::EDGE } else { wide };
+        let wide = if tall.is_finite() && HIGH.get() > tall { wide - space::edge() } else { wide };
         let has = |source| order.iter().any(|n| sets[*n].source == source);
         let (own, game) = (has(Source::Own), has(Source::Game));
         let mut first = true;
@@ -250,7 +250,7 @@ fn yours(ui: &Ui, wide: f32, now: Colour) {
     let [x, y] = ui.cursor_screen_pos();
     let dl = theme::paint();
     text(ui, &dl, x, y, ROW, NAME_W, t::LABEL, "Yours");
-    text(ui, &dl, x + NAME_W + space::EDGE, y, ROW, wide - NAME_W - space::EDGE - size::TOOL, t::DIM, "The star keeps a colour here");
+    text(ui, &dl, x + NAME_W + space::edge(), y, ROW, wide - NAME_W - space::edge() - size::TOOL, t::DIM, "The star keeps a colour here");
     ui.set_cursor_screen_pos([x + wide - size::TOOL, y]);
     more(ui, now);
     let takes = |c: &Carried| matches!(c.what, Cargo::Colour(_)).then(|| Ok("Keep it in Yours".to_owned()));
@@ -264,9 +264,9 @@ fn yours(ui: &Ui, wide: f32, now: Colour) {
 fn unread(ui: &Ui, wide: f32) {
     let [x, y] = ui.cursor_screen_pos();
     text(ui, &theme::paint(), x, y, ROW, NAME_W, t::LABEL, "The game's");
-    let left = x + NAME_W + space::EDGE;
+    let left = x + NAME_W + space::edge();
     if let Some(busy) = BUSY.with(|b| b.borrow().clone()) {
-        text(ui, &theme::paint(), left, y, ROW, wide - NAME_W - space::EDGE, t::DIM, &busy);
+        text(ui, &theme::paint(), left, y, ROW, wide - NAME_W - space::edge(), t::DIM, &busy);
     } else {
         ui.set_cursor_screen_pos([left, mid(y, ROW, size::BUTTON)]);
         let does = "Reads the colours of the Covenant, the Forerunners, the humans and each level's sky from your disc";
@@ -308,8 +308,8 @@ fn row(ui: &Ui, set: &Set, wide: f32, now: Colour, adds: bool) -> Option<Colour>
     let [x, y] = ui.cursor_screen_pos();
     let own = set.source == Source::Own;
     head(ui, set, now);
-    let left = x + NAME_W + space::EDGE;
-    let room = wide - NAME_W - space::EDGE - if adds { size::TOOL } else { 0.0 };
+    let left = x + NAME_W + space::edge();
+    let room = wide - NAME_W - space::edge() - if adds { size::TOOL } else { 0.0 };
     let all = set.swatches.len();
     let too_many = all > fit(room);
     let open = too_many && OPENED.with(|o| o.borrow().contains(&set.key));
@@ -356,7 +356,7 @@ fn naming(ui: &Ui, key: &str, name: &str, width: f32, done: impl FnOnce(String))
         ui.set_keyboard_focus_here();
     }
     let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x, mid(y, ROW, size::FIELD)]);
+    ui.set_cursor_screen_pos([x, mid(y, ROW, size::field())]);
     TextField::new(&format!("colour-name-{key}"), Tip::new("Name", "What it is called. Return keeps it"), "Name", width).show(ui, &mut words);
     let (left, escape) = (ui.is_item_deactivated(), ui.is_key_pressed(Key::Escape));
     if left {
@@ -461,12 +461,12 @@ pub(super) fn gradients(ui: &Ui, wide: f32, tall: f32, this: &Clip, refuses: imp
     let [x, y] = ui.cursor_screen_pos();
     let keep = Button::new("colour-gradient-keep", "Keep this one", "Puts it with these, saved with the package").tone(Tone::Link);
     let w = keep.natural(ui);
-    text(ui, &theme::paint(), x, y, size::ROW, wide - w - space::EDGE, t::DIM, "Gradients kept");
-    ui.set_cursor_screen_pos([x + wide - w, mid(y, size::ROW, size::BUTTON)]);
+    text(ui, &theme::paint(), x, y, size::row(), wide - w - space::edge(), t::DIM, "Gradients kept");
+    ui.set_cursor_screen_pos([x + wide - w, mid(y, size::row(), size::BUTTON)]);
     if keep.show(ui) {
         ask(Ask::KeepGradient(this.clone()));
     }
-    end_at(ui, [x, y + size::ROW + space::ICON]);
+    end_at(ui, [x, y + size::row() + space::icon()]);
     let mut picked = None;
     room(ui, "##colour-gradients", wide, tall, || {
         if all.is_empty() {
@@ -486,7 +486,7 @@ pub(super) fn gradients(ui: &Ui, wide: f32, tall: f32, this: &Clip, refuses: imp
 /// One of them. Whether it was picked.
 fn gradient(ui: &Ui, g: &KeptGradient, wide: f32, off: Option<&'static str>) -> bool {
     let [x, y] = ui.cursor_screen_pos();
-    let (left, long) = (x + BAR_NAME + space::EDGE, wide - BAR_NAME - space::EDGE);
+    let (left, long) = (x + BAR_NAME + space::edge(), wide - BAR_NAME - space::edge());
     if naming(ui, &g.key, &g.name, wide, |name| ask(Ask::RenameGradient { key: g.key.clone(), name })) {
         end_at(ui, [x, y + ROW]);
         return false;
@@ -535,7 +535,7 @@ mod tests {
     fn as_many_swatches_as_fit_are_in_a_row() {
         assert_eq!((fit(20.0), fit(42.0), fit(41.0)), (1, 2, 1));
         assert_eq!(fit(0.0), 1, "there is always one, so a row ends");
-        assert_eq!((fit(320.0 - NAME_W - space::EDGE), fit(288.0 - NAME_W - space::EDGE)), (11, 9));
+        assert_eq!((fit(320.0 - NAME_W - space::edge()), fit(288.0 - NAME_W - space::edge())), (11, 9));
     }
 
     #[test]

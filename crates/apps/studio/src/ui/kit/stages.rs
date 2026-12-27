@@ -34,8 +34,6 @@ pub(crate) struct Stop<'a> {
 const MARK: f32 = 18.0;
 const LINE: f32 = 16.0;
 const BAR: f32 = 2.0;
-/// How tall a [`line`] is.
-pub(crate) const HEIGHT: f32 = MARK + space::ICON + 2.0 * LINE;
 
 /// Which stage has its words where there is only room for one: the one
 /// under way or that failed, else the last that is done, else the first.
@@ -78,10 +76,11 @@ fn on(ui: &Ui, dl: &Paint, [x, y]: [f32; 2], end: f32, mark: Mark) {
     }
 }
 
-/// `stops` side by side across `width`, [`HEIGHT`] tall. It takes no press:
+/// `stops` side by side across `width`, as tall as the mark and two lines of text. It takes no press:
 /// the pointer on one reads its tooltip.
 pub(crate) fn line(ui: &Ui, id: &str, stops: &[Stop<'_>], width: f32) {
     let [x, y] = ui.cursor_screen_pos();
+    let height = MARK + space::icon() + 2.0 * LINE;
     let cell = width / stops.len().max(1) as f32;
     let wide = |stop: &Stop<'_>| ui.calc_text_size(stop.tip.name)[0].max(ui.calc_text_size(stop.note)[0]).ceil();
     let all = stops.iter().all(|s| wide(s) + space::WORD <= cell);
@@ -90,11 +89,11 @@ pub(crate) fn line(ui: &Ui, id: &str, stops: &[Stop<'_>], width: f32) {
     for (n, stop) in stops.iter().enumerate() {
         let left = x + n as f32 * cell;
         ui.set_cursor_screen_pos([left, y]);
-        aside(ui, || touch(ui, &format!("##{id}-{n}"), [cell.max(1.0), HEIGHT], &stop.tip));
+        aside(ui, || touch(ui, &format!("##{id}-{n}"), [cell.max(1.0), height], &stop.tip));
         let dl = theme::paint();
         mark(ui, &dl, [left, y], stop.mark);
         if n + 1 < stops.len() {
-            on(ui, &dl, [left + MARK + space::ICON, mid(y, MARK, BAR)], left + cell - space::ICON, stop.mark);
+            on(ui, &dl, [left + MARK + space::icon(), mid(y, MARK, BAR)], left + cell - space::icon(), stop.mark);
         }
         if !all && n != one {
             continue;
@@ -106,11 +105,11 @@ pub(crate) fn line(ui: &Ui, id: &str, stops: &[Stop<'_>], width: f32) {
         };
         let w = wide(stop).min(width);
         let at = if all { left } else { left.min(x + width - w) };
-        let foot = y + MARK + space::ICON;
+        let foot = y + MARK + space::icon();
         text(ui, &dl, at, foot, LINE, w + 1.0, ink, stop.tip.name);
         text(ui, &dl, at, foot + LINE, LINE, w + 1.0, t::DIM, stop.note);
     }
-    end_at(ui, [x, y + HEIGHT]);
+    end_at(ui, [x, y + height]);
 }
 
 #[cfg(test)]

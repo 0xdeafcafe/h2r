@@ -134,11 +134,11 @@ impl Shot<'_> {
         {
             let _small = theme::push_caption(ui);
             if !tag.is_empty() {
-                let w = ui.calc_text_size(tag)[0].ceil() + 2.0 * space::ICON;
-                let b = [on.max[0] - space::ICON, foot - space::ICON];
+                let w = ui.calc_text_size(tag)[0].ceil() + 2.0 * space::icon();
+                let b = [on.max[0] - space::icon(), foot - space::icon()];
                 let a = [b[0] - w, b[1] - PICK_TAG];
                 fill(&dl, a, b, t::GLASS);
-                text(ui, &dl, a[0] + space::ICON, a[1], PICK_TAG, w, t::LABEL, tag);
+                text(ui, &dl, a[0] + space::icon(), a[1], PICK_TAG, w, t::LABEL, tag);
             }
         }
         thumb_edge(&dl, on.min, [on.max[0], foot], selected);
@@ -239,9 +239,9 @@ impl Card<'_> {
         let tip = if self.tip.key == Bound::None { self.tip.key(Bound::Focused("Return")) } else { self.tip };
         let on = touch(ui, &label(self.tip.name, self.id), [width, CHOICE], &tip);
         self.ground(&on, on.max[0]);
-        let room = [art, CHOICE - 2.0 * space::EDGE];
-        draw([on.min[0] + space::EDGE + art * 0.5, (on.min[1] + on.max[1]) * 0.5], room);
-        self.lines(ui, &on, on.min[0] + art + 2.0 * space::EDGE);
+        let room = [art, CHOICE - 2.0 * space::edge()];
+        draw([on.min[0] + space::edge() + art * 0.5, (on.min[1] + on.max[1]) * 0.5], room);
+        self.lines(ui, &on, on.min[0] + art + 2.0 * space::edge());
         on.ring(ui, &theme::paint(), false);
         drop(off);
         on
@@ -272,7 +272,7 @@ impl Card<'_> {
         self.ground(on, end);
         let x = on.min[0] + CHOICE_ICON[0];
         icon::draw_at(ui, self.icon, [x, mid(on.min[1], CHOICE, CHOICE_ICON[1])], CHOICE_ICON[1], bright);
-        self.lines(ui, on, x + CHOICE_ICON[1] + space::EDGE);
+        self.lines(ui, on, x + CHOICE_ICON[1] + space::edge());
     }
 
     fn ground(&self, on: &Touch, end: f32) {
@@ -334,7 +334,7 @@ impl Card<'_> {
         let on = touch(ui, &label(self.tip.name, self.id), [width, PICTURE_ROW], &self.tip.key(Bound::Focused("Return")));
         let dl = theme::paint();
         fill(&dl, on.min, on.max, if self.selected { t::SELECTED_IDLE } else { on.ease(theme::FLAT_BUTTON, t::WINDOW, t::LINE) });
-        let a = [on.min[0] + space::ICON, on.min[1] + space::ICON];
+        let a = [on.min[0] + space::icon(), on.min[1] + space::icon()];
         let b = [a[0] + ROW_PICTURE[0], a[1] + ROW_PICTURE[1]];
         self.picture(ui, a, b);
         line(&dl, a, b, t::LINE);

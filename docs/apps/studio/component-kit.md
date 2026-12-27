@@ -113,8 +113,9 @@ valid assignment of a name takes effect.
 
 ```text
 theme.ACCENT = [0.2, 0.6, 0.9, 1]
-size.BUTTON = 24
-space.WORD = 6
+size.FORM_ROW = 30
+size.FIELD = 22
+space.ICON = 6
 ```
 
 A worker checks the modification time every 200 ms and wakes the window
@@ -128,15 +129,24 @@ the same names, their built values and any file problems.
 |---|---|
 | The `theme.*` and `kit.*` colour rows | Dear ImGui style and the kit's shared paint helpers. Equal built RGBA swatches share one override. For example, `theme.RULE` also colours `WELL_HOVER` and `RAISED`. |
 | `size.BUTTON`, `space.WORD` | Default button and checkbox heights in the button kit, and the inset beside a plain button's word. |
+| `size.FORM_ROW`, `size.FIELD`, `size.FORM_LABEL_W` | Tag forms and the kit's form rows, fields and name column. The row stays at least as tall as the field. Its field inset (`FORM_FIELD`) is half the room left over. Nested rows take their indent out of the name column. |
+| `size.ROW` | The row height of kit lists, trees and tables, including scrolling, hit targets and keyboard movement. |
+| `size.TOOLBAR` | The main toolbar, document toolbars and the frame's toolbar spacing. Tool buttons keep their own size. |
+| `space.EDGE`, `space.ICON`, `space.TAB` | The shared kit's edge padding, icon gaps and tab insets. The edge gap also separates names and fields in the tag form. |
 | `theme.TIGHT`, `theme.GAP`, `theme.EDGE`, `theme.GROUP_GAP` | Dear ImGui padding, spacing and indent, and controls using the active density. |
 | `theme.SCROLLBAR_W` | Dear ImGui scrollbar width. |
 
-The editor lists every supported token. Const expressions, precomputed
-layout and fixed geometry keep their built values because they are
-evaluated before drawing. Font and icon sizes, independent gradient
-stops, colours already mixed before the shared paint call, and drawing
-paths that bypass it also keep their built values. Release and browser
-builds compile out the file worker, lookups, editor and methods.
+The editor lists every supported token. Each token keeps its built
+const for fixed layouts and for release and browser builds. The compiled
+measurements include screen-owned geometry, such as the World physics
+strip, Voice tiles, picture grids and reserved space under tag dialogs.
+Those screens own whole layouts around the measurements. The kit's
+fixed card text, timeline and picture overlays, and positioned
+comparison specimens keep their authored geometry. Font and icon sizes,
+pane-tool heights, independent gradient stops, colours already mixed
+before the shared paint call, and drawing paths that bypass it also
+keep their built values. Release and browser builds compile out the
+file worker, lookups, editor and methods.
 
 The registry and file worker live in `ui/kit/look_values.rs`. Kit tokens
 live in `ui/kit/tokens.rs`, and the Dear ImGui style and density live in

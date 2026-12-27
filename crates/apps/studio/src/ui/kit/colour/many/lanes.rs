@@ -199,8 +199,8 @@ impl Open {
     /// The rows, and the hills under the one last used.
     pub(super) fn gradients(&mut self, ui: &Ui) {
         let [x, y] = ui.cursor_screen_pos();
-        let left = x + space::EDGE;
-        let wide = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+        let left = x + space::edge();
+        let wide = ui.content_region_avail()[0] - 2.0 * space::edge();
         let rows: Vec<(usize, Tones)> = (0..self.lanes.len()).filter_map(|n| Some((n, self.lane_tones(n)?))).collect();
         let Some(first) = rows.first().map(|(n, _)| *n) else {
             text(ui, &theme::paint(), left, y, ROW, wide, t::DIM, "Tick something to lay a gradient over it");
@@ -210,8 +210,8 @@ impl Open {
         if !rows.iter().any(|(n, _)| *n == self.lane) {
             self.lane = first;
         }
-        const ARROW: f32 = size::ICON + 2.0 * space::ICON;
-        let long = ((wide - NAME_W - ARROW) * 0.5).floor().max(1.0);
+        let arrow = size::ICON + 2.0 * space::icon();
+        let long = ((wide - NAME_W - arrow) * 0.5).floor().max(1.0);
         for (i, (n, tones)) in rows.iter().enumerate() {
             let y = y + i as f32 * ROW;
             self.lane_row(ui, *n, tones, [left, y], long);
@@ -219,11 +219,11 @@ impl Open {
                 self.lane = *n;
             }
         }
-        let y = y + rows.len() as f32 * ROW + space::ICON;
+        let y = y + rows.len() as f32 * ROW + space::icon();
         if let Some((_, tones)) = rows.iter().find(|(n, _)| *n == self.lane) {
             self.hills(ui, tones, [left, y], wide);
         }
-        end_at(ui, [x, y + HILLS_H + space::ICON]);
+        end_at(ui, [x, y + HILLS_H + space::icon()]);
         let lane = &mut self.lanes[self.lane];
         let mut far = lane.far;
         let name = format!("How far, {}", lane.name);
@@ -243,11 +243,11 @@ impl Open {
         let bars = x + NAME_W;
         let does = "What the ticked ones are, from the darkest to the lightest. Press it for how much of them is that dark";
         let was = tight(ui, || touch(ui, &format!("##colour-many-lane-{n}"), [NAME_W + long, ROW], &Tip::new(&lane.name, does)));
-        text(ui, &dl, x, y, ROW, NAME_W - space::ICON, if on { t::TEXT } else { was.ease(t::LABEL, t::TEXT, t::TEXT) }, &lane.name);
+        text(ui, &dl, x, y, ROW, NAME_W - space::icon(), if on { t::TEXT } else { was.ease(t::LABEL, t::TEXT, t::TEXT) }, &lane.name);
         bar(&dl, [bars, y + 5.0], [bars + long, y + ROW - 5.0], &own);
         was.ring(ui, &dl, false);
-        icon::draw(ui, Icon::Forward, [bars + long + space::ICON, mid(y, ROW, size::ICON)]);
-        ui.set_cursor_screen_pos([bars + long + size::ICON + 2.0 * space::ICON, mid(y, ROW, size::FIELD)]);
+        icon::draw(ui, Icon::Forward, [bars + long + space::icon(), mid(y, ROW, size::ICON)]);
+        ui.set_cursor_screen_pos([bars + long + size::ICON + 2.0 * space::icon(), mid(y, ROW, size::field())]);
         let along = Along { name: "Lightness", ends: [0.0, BRIGHTEST], unit: "%", step: 1.0, decimals: 0, clock: false };
         let tip = Tip::new(&lane.name, "What the darkest, the lightest and those between become. Drag it on to another row to give that the same");
         let id = format!("colour-many-gradient-{n}");

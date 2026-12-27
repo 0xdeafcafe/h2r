@@ -80,7 +80,7 @@ impl<'a> Gradient<'a> {
             n => format!("{n} stops from {} to {}. Press it to change them", self.along.say(self.along.ends[0]), self.along.say(self.along.ends[1])),
         };
         let tip = if self.tip.note.is_empty() { self.tip.note(&says) } else { self.tip };
-        let on = touch(ui, &format!("##{}", self.id), [self.width.max(1.0), size::FIELD], &tip.key(Bound::Own("Cmd+C, Cmd+V")));
+        let on = touch(ui, &format!("##{}", self.id), [self.width.max(1.0), size::field()], &tip.key(Bound::Own("Cmd+C, Cmd+V")));
         let laid = Laid { along: self.along, kept: self.kept, most: self.most, sheer, fixed: self.fixed };
         let of = Of { id: on.id, name: self.tip.name, kept: self.kept, most: self.most, sheer, off: self.off };
 

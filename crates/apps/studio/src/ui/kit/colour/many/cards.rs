@@ -84,7 +84,7 @@ impl Open {
         let across = ((room / (LEAST + APART)).floor() as usize).max(1);
         let wide = (room / across as f32).floor();
         let picture = ((wide - APART) / SHAPE).floor().max(1.0);
-        let tall = picture + 2.0 * WORDS + space::ICON + APART;
+        let tall = picture + 2.0 * WORDS + space::icon() + APART;
         for (i, n) in here.iter().enumerate() {
             let at = [x + APART + (i % across) as f32 * wide, y + APART + (i / across) as f32 * tall];
             // Off the screen it takes its room and no more.
@@ -100,7 +100,7 @@ impl Open {
         let face = faces(&item.key);
         let now = self.to_be(n, &self.last.0);
         let picked = self.picked == Some(n);
-        let foot = y + h + 2.0 * WORDS + space::ICON;
+        let foot = y + h + 2.0 * WORDS + space::icon();
         let dl = theme::paint();
         fill(&dl, [x, y], [x + w, foot], if picked { t::SELECTED } else { t::WINDOW });
         let end = [x + w, y + h];
@@ -120,29 +120,29 @@ impl Open {
         }
 
         // What stands on the card takes the pointer before the card does.
-        let at = [end[0] - size::CHECK - space::ICON, y + space::ICON];
+        let at = [end[0] - size::CHECK - space::icon(), y + space::icon()];
         fill(&dl, at, [at[0] + size::CHECK, at[1] + size::CHECK], t::POPUP);
         ui.set_cursor_screen_pos([at[0], at[1] - ((size::BUTTON - size::CHECK) * 0.5).floor()]);
         let tip = Tip::new(&item.name, "Whether it changes with the others");
         tight(ui, || tick(ui, &format!("colour-many-{n}"), &tip, &mut self.on[n], item.off.as_deref()));
         if self.own[n] != Own::With {
-            self.own_mark(ui, n, [end[0] - size::FIELD, end[1] - size::FIELD]);
+            self.own_mark(ui, n, [end[0] - size::field(), end[1] - size::field()]);
         }
-        let mut words_w = w - 2.0 * space::ICON;
+        let mut words_w = w - 2.0 * space::icon();
         let second = y + h + WORDS;
         let quiet = if picked { t::ON_SELECTED_NOTE } else { t::DIM };
         if !face.elsewhere.is_empty() {
             let words = format!("+{}", face.elsewhere.len());
-            let wide = ui.calc_text_size(&words)[0].ceil() + size::ICON + space::ICON;
-            let left = x + w - space::ICON - wide;
+            let wide = ui.calc_text_size(&words)[0].ceil() + size::ICON + space::icon();
+            let left = x + w - space::icon() - wide;
             ui.set_cursor_screen_pos([left, second]);
             let names = named(&face.elsewhere);
             let tip = Tip::new("In other levels too", &names).note("They keep the picture they have");
             let on = tight(ui, || touch(ui, &format!("##colour-many-also-{n}"), [wide, WORDS], &tip));
             icon::draw(ui, Icon::Level, [left, mid(second, WORDS, size::ICON)]);
-            text(ui, &dl, left + size::ICON + space::ICON, second, WORDS, wide, quiet, &words);
+            text(ui, &dl, left + size::ICON + space::icon(), second, WORDS, wide, quiet, &words);
             on.ring(ui, &dl, picked);
-            words_w -= wide + space::ICON;
+            words_w -= wide + space::icon();
         }
 
         ui.set_cursor_screen_pos([x, y]);
@@ -154,8 +154,8 @@ impl Open {
             (_, true) => t::DIM,
             _ => t::TEXT,
         };
-        text(ui, &dl, x + space::ICON, y + h, WORDS, w - 2.0 * space::ICON, ink, &item.name);
-        text(ui, &dl, x + space::ICON, second, WORDS, words_w, quiet, &sides(item.size));
+        text(ui, &dl, x + space::icon(), y + h, WORDS, w - 2.0 * space::icon(), ink, &item.name);
+        text(ui, &dl, x + space::icon(), second, WORDS, words_w, quiet, &sides(item.size));
         line(&dl, [x, y], [x + w, foot], if picked { t::ACCENT } else { on.ease(t::LINE, t::TEXT, t::ACCENT) });
         on.ring(ui, &dl, picked);
         if on.clicked {
@@ -170,8 +170,8 @@ impl Open {
     pub(super) fn own_mark(&mut self, ui: &Ui, n: usize, at: [f32; 2]) {
         ui.set_cursor_screen_pos(at);
         let tip = Tip::new("On its own", "It does not go with the others. Press to have it go with them again");
-        let mark = tight(ui, || touch(ui, &format!("##colour-many-own-{n}"), [size::FIELD; 2], &tip));
-        let at = [mid(mark.min[0], size::FIELD, size::MARKER), mid(mark.min[1], size::FIELD, size::MARKER)];
+        let mark = tight(ui, || touch(ui, &format!("##colour-many-own-{n}"), [size::field(); 2], &tip));
+        let at = [mid(mark.min[0], size::field(), size::MARKER), mid(mark.min[1], size::field(), size::MARKER)];
         let dl = theme::paint();
         fill(&dl, at, [at[0] + size::MARKER, at[1] + size::MARKER], t::GOLD);
         mark.ring(ui, &dl, false);

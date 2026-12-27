@@ -39,7 +39,7 @@ impl Editor {
             interact::set_system_text(ui, &code);
             self.copied = true;
         }
-        ui.same_line_with_spacing(0.0, space::EDGE);
+        ui.same_line_with_spacing(0.0, space::edge());
         if Button::new("reset-live-values", "Reset all", "Removes the override file and restores the built values")
             .off((!snapshot.ready).then_some("The override file is still being read"))
             .show(ui)
@@ -47,7 +47,7 @@ impl Editor {
             self.send(Edit::Reset(None));
         }
         if self.copied {
-            ui.same_line_with_spacing(0.0, space::EDGE);
+            ui.same_line_with_spacing(0.0, space::edge());
             feedback::message(ui, Level::Done, "Copied", 100.0);
         }
 
