@@ -146,6 +146,8 @@ runs take only the clang boot job.
 Dispatch the converter job with the full SHA of a commit reachable from
 0xidise main. The job runs independently of the game build and other
 dispatches. Select a checked-in profile from `scripts/port-plan/`.
+Use `-f profile=readability.toml` to test rule-based names and early exits
+on the max-budget settings. The game install uses `max-budget.toml`.
 
 ```sh
 gh workflow run xbe.yml --ref port/zero -f job=converter -f converter_sha="$SHA" -f profile=max-budget.toml
