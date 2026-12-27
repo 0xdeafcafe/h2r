@@ -601,7 +601,7 @@ fn tables(open: &OpenParams) -> (Option<ScenePalette>, Tables, Vec<String>) {
 
 /// Where the level's bytes are read. A store image is taken only when it is
 /// the one the client named.
-fn source(open: &OpenParams) -> Result<MapSource, String> {
+pub fn source(open: &OpenParams) -> Result<MapSource, String> {
     let source = MapSource::region(&open.map, open.region).with_shared(open.shared.clone());
     let Some(store) = &open.store else {
         return Ok(source);

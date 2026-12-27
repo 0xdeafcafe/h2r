@@ -13,6 +13,10 @@
 //!                      host::{HostObjects, HostSky}, sky, far, layers, pass
 //! ```
 //!
+//! [`ground`] is the height sheet's part of the same: how a live patch is
+//! meshed, blended and given its pictures, and a holder that draws a sheet
+//! with no game.
+//!
 //! What a process answers differently (the loaded maps, the built light,
 //! the display's projection) comes in as [`Seams`]: the game gives its own
 //! (`game_render::native_objects_glue::SEAMS`), a process with no game
@@ -47,6 +51,7 @@ use tags::model::RenderModelGeometry;
 mod casters;
 pub mod far;
 pub mod gap;
+pub mod ground;
 pub mod hologram;
 pub mod hologram_material;
 pub mod host;

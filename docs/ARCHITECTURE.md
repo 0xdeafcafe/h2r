@@ -173,6 +173,7 @@ the workspace checks are in
 | `settings` | formats | Our host settings as a schema: definitions, one store, atomic handles, one writer for settings.toml | [feature-engine.md](hooking/hooks/feature-engine.md) | done |
 | `shader-program` | formats | A compiled shader of our own as plain data: its WGSL, pictures, values and look, and the object block it reads, shared by the editor that writes one and the renderer that draws it | [shader-program.md](formats/shader-program/shader-program.md) | in progress |
 | `shaders` | formats | Xbox (NV2A) vertex microcode and register-combiner translation to WGSL | [shaders.md](formats/shaders/shaders.md) | done |
+| `surface-materials` | formats | What a surface material's name comes to: the starter picks, the list of the disc's own ground and cliffs, and a repeating square of one read from its level | [ground.md](apps/studio/ground.md), [blockout.md](apps/studio/blockout.md) | in progress |
 | `tag-defs-data` | formats | The checked-in tag definition files, which binaries install into `tags` at startup | [tag-definitions.md](formats/tags/tag-definitions.md) | done |
 | `tag-names` | formats | Developer comparison of retail plugin layouts against the checked-in tag definitions |  |  |
 | `tag-repo-build` | formats | *(no description)* † |  |  |

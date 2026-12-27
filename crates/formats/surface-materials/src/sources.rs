@@ -18,9 +18,9 @@
 //! So one shader can be two or three materials here, told apart by [`Part`].
 //! How large a picture lies is not in this list: it is measured on the
 //! level's own geometry when the material is read
-//! (`blockout_build::ground::laid`).
+//! (`crate::ground::laid`).
 
-use crate::look::Kind;
+use crate::kind::Kind;
 
 /// The start of a listed material's name, as a ground and the running game
 /// name it: `ground/coagulation_grass`.

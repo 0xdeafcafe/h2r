@@ -391,6 +391,9 @@ pub struct TerrainTool {
     pub held: Held,
     /// Blocks the running game does not have as they are here.
     pub outbox: BTreeSet<BlockId>,
+    /// Blocks the renderer's process does not have as they are here
+    /// (`play::level_view::ground`).
+    pub undrawn: BTreeSet<BlockId>,
     /// What the game said of the last blocks it was sent, when it refused.
     pub game_refused: Option<String>,
     /// Paint lays things from the palettes, not a layer of the ground. When
@@ -428,6 +431,7 @@ impl Default for TerrainTool {
             cursor: None,
             held: Held::default(),
             outbox: BTreeSet::new(),
+            undrawn: BTreeSet::new(),
             game_refused: None,
             things: None,
             picked: coat::Picked::default(),
@@ -580,6 +584,7 @@ impl TerrainTool {
 
     fn changed(&mut self, blocks: &[BlockId]) {
         self.outbox.extend(blocks);
+        self.undrawn.extend(blocks);
         self.uncounted.extend(blocks);
     }
 
@@ -593,6 +598,15 @@ impl TerrainTool {
     /// The whole ground is to be sent: a game that has none of it.
     pub fn send_all(&mut self) {
         self.outbox.extend(self.sheet.iter().flat_map(|s| s.ground().block_ids()));
+    }
+
+    /// The sheet `recipe` makes, as if its file had been opened.
+    #[cfg(test)]
+    pub(crate) fn lay_for_test(&mut self, recipe: Recipe) {
+        let mut opening = Opening::new(recipe).unwrap();
+        while !opening.advance().unwrap() {}
+        self.sheet = Some(opening.finish());
+        self.all_changed();
     }
 
     fn middle(&self) -> [f32; 2] {
@@ -854,6 +868,7 @@ impl DeskMut<'_> {
         (g.gesture, g.run, g.under, g.cursor, g.source) = (None, None, None, None, None);
         (g.game_refused, g.said, g.things) = (None, None, None);
         g.outbox.clear();
+        g.undrawn.clear();
         g.counted.clear();
         g.uncounted.clear();
         g.layer = 0;

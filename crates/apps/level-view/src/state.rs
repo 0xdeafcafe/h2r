@@ -2,17 +2,21 @@
 //! state the socket's threads and the draw loop share. A newer value takes
 //! the place of an older one that was not drawn yet.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, mpsc};
 use std::time::{Duration, Instant};
 
 use agent_proto::{RpcError, code};
 use agent_proto_render::{CaptureReply, ViewParams, ViewRequest};
+use level_objects::ground::Sheet;
 use level_picture::dress::{Dome, Dressing};
 use scenario_edit::geometry::Marker;
 use scenario_edit::native_view::sketch::View;
 
-use crate::wire::{DressParams, ImageParams, LevelLook, OpenParams, Pixels, PlaceParams, State, Status};
+use crate::wire::{
+    DressParams, GROUND_AT_ONCE, GroundParams, ImageParams, LevelLook, OpenParams, Pixels,
+    PlaceParams, State, Status,
+};
 
 /// The picture's size before a client gives one.
 pub const DEFAULT_SIZE: (u32, u32) = (1280, 720);
@@ -109,6 +113,8 @@ pub struct Wanted {
     pub images: Arc<BTreeMap<u32, Arc<Image>>>,
     /// What the map wears over its own picture.
     pub dressing: Option<Arc<Dressing>>,
+    /// The height sheet under the level, for a level that has one.
+    pub ground: Option<Arc<Sheet>>,
     /// None draws from the level's opening camera.
     pub pose: Option<Pose>,
     pub size: (u32, u32),
@@ -148,6 +154,7 @@ impl Default for Shared {
                     placements: None,
                     images: Arc::default(),
                     dressing: None,
+                    ground: None,
                     pose: None,
                     size: DEFAULT_SIZE,
                     rev: 0,
@@ -221,6 +228,7 @@ impl Shared {
             w.placements = None;
             w.images = Arc::default();
             w.dressing = None;
+            w.ground = None;
             w.pose = None;
             *status = Status {
                 serial: w.serial,
@@ -287,6 +295,40 @@ impl Shared {
         drop(inner);
         self.changed.notify_all();
         Ok(())
+    }
+
+    /// `level.ground`: refused, as the placements are, for another open.
+    /// Returns how many blocks the ground has here.
+    pub fn ground(&self, params: &GroundParams) -> Result<usize, RpcError> {
+        if params.blocks.len() > GROUND_AT_ONCE {
+            return Err(invalid(format!(
+                "{} blocks in one call: {GROUND_AT_ONCE} at most",
+                params.blocks.len()
+            )));
+        }
+        let blocks = params
+            .blocks
+            .iter()
+            .map(|one| crate::ground::block(&params.materials, one))
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(invalid)?;
+        let mut inner = self.lock();
+        if params.serial != inner.wanted.serial {
+            return Err(invalid(format!(
+                "the ground is of open {}, and open {} is the level",
+                params.serial, inner.wanted.serial
+            )));
+        }
+        let mut sheet = Sheet::clone(&inner.wanted.ground.take().unwrap_or_default());
+        sheet.extend(blocks.into_iter().map(|b| (b.grid.at, Arc::new(b))));
+        let has: BTreeSet<[i32; 2]> = params.cells.iter().copied().collect();
+        sheet.retain(|at, _| has.contains(at));
+        let count = sheet.len();
+        inner.wanted.ground = (count > 0).then(|| Arc::new(sheet));
+        inner.wanted.rev += 1;
+        drop(inner);
+        self.changed.notify_all();
+        Ok(count)
     }
 
     /// `level.place`: refused for a level that is not the open one, whose
@@ -558,6 +600,51 @@ mod tests {
         assert!(s.wait(0, None).wanted.dressing.is_some(), "its edited copy wears it too");
         s.dress(&DressParams { serial: 2, ..Default::default() }).unwrap();
         assert!(s.wait(0, None).wanted.dressing.is_none());
+    }
+
+    /// A stroke sends the blocks it changed, and a block that is gone goes by
+    /// not being named.
+    #[test]
+    fn a_ground_grows_by_the_blocks_it_is_sent_and_ends_with_its_level() {
+        let s = Shared::default();
+        s.open(open("first")).unwrap();
+        let block = |x: i32, z0| GroundBlock {
+            at: [x, 0],
+            z0,
+            heights: agent_proto::hot::encode_base64(&[0; 65 * 65 * 2]),
+            holes: None,
+            weights: None,
+        };
+        let params = |serial, blocks: &[GroundBlock], cells: &[i32]| GroundParams {
+            serial,
+            materials: vec!["dev".into()],
+            blocks: blocks.to_vec(),
+            cells: cells.iter().map(|x| [*x, 0]).collect(),
+        };
+        assert!(s.ground(&params(2, &[], &[])).is_err(), "another open");
+        let many: Vec<_> = (0..17).map(|x| block(x, 0)).collect();
+        assert!(s.ground(&params(1, &many, &[0])).is_err(), "too many");
+        let two = [block(0, 0), block(1, 0)];
+        assert_eq!(s.ground(&params(1, &two, &[0, 1, 2])), Ok(2));
+        let first = s.wait(0, None).wanted.ground.unwrap();
+        assert_eq!(s.ground(&params(1, &[block(1, 512)], &[0, 1, 2])), Ok(2));
+        let next = s.wait(0, None).wanted.ground.unwrap();
+        assert!(Arc::ptr_eq(&first[&[0, 0]], &next[&[0, 0]]));
+        assert_eq!(next[&[1, 0]].grid.z(0, 0), 1.0);
+        assert_eq!(s.ground(&params(1, &[], &[1])), Ok(1));
+
+        s.open(OpenParams {
+            keep: true,
+            ..open("first")
+        })
+        .unwrap();
+        let ground = || s.wait(0, None).wanted.ground;
+        assert!(ground().is_some(), "its edited copy lies on it too");
+        assert_eq!(s.ground(&params(2, &[], &[])), Ok(0));
+        assert!(ground().is_none());
+        s.ground(&params(2, &two, &[0, 1])).unwrap();
+        s.open(open("second")).unwrap();
+        assert!(ground().is_none());
     }
 
     #[test]

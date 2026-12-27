@@ -78,7 +78,7 @@ fn target(device: &wgpu::Device) -> level_objects::Target {
     (device.clone(), COLOUR_FORMAT, DEPTH_FORMAT)
 }
 
-fn open(source: &MapSource) -> Result<map::NativeMap, String> {
+pub fn open(source: &MapSource) -> Result<map::NativeMap, String> {
     source
         .open_with(|r| Box::new(r) as Box<dyn MapReader>)
         .map_err(|e| e.to_string())

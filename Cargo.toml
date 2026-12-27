@@ -221,6 +221,10 @@ opt-level = 2
 [profile.dev.package.ground-edit]
 opt-level = 2
 
+# A ground material's square is made texel by texel, 2048 a side at most.
+[profile.dev.package.surface-materials]
+opt-level = 2
+
 [profile.dev.package.iced-x86]
 opt-level = 2
 
