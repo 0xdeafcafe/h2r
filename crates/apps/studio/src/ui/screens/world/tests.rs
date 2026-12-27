@@ -202,7 +202,7 @@ fn every_tool_says_what_the_next_press_does() {
 /// the invented level holds.
 fn drawn(kind: &str, more: serde_json::Value) -> agent_proto_render::PickRecord {
     let mut v = serde_json::json!({
-        "id": [1, 2], "key": format!("{kind}:1:2"), "kind": kind, "label": kind, "distance": 3.0, "point": [1.0, 2.0, 0.5],
+        "id": [1, 2], "key": format!("{kind}:1:2"), "kind": kind, "label": kind, "distance": 3.0, "point": [1.0, 2.0, 0.5], "tested": "triangles",
     });
     v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
     serde_json::from_value(v).unwrap()
@@ -577,5 +577,69 @@ fn a_piece_of_the_library_is_a_card_that_is_taken_with_a_press() {
         assert!(at[3] - at[1] >= crate::ui::kit::card::PICTURE_ROW - 1.0, "with room for its picture");
         press(h, app, &card);
         assert_eq!(app.world.piece.as_deref(), Some("tag:scen:objects\\test\\rock"));
+    });
+}
+
+const LAMP: &str = r"ligh:objects\test\kit";
+const LIGHT: &str = "pane-world-light";
+
+/// `test` with Light in hand over a level that has one light tag and no light.
+fn lit(name: &str, test: impl FnOnce(&mut Headless, &mut App)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 2600.0], 1.0).unwrap();
+    let dir = Temp::new(name);
+    let map = dir.map("example");
+    std::fs::write(&map, scenario_edit::fixture::fixture_with_spare(*b"ligh")).unwrap();
+    let mut app = App::new();
+    app.set_data_root(dir.0.join("data"));
+    app.dispatch(Action::OpenSource(map));
+    app.dispatch(Action::Select(None));
+    frames(&mut h, &mut app, 4);
+    press(&mut h, &mut app, "strip-world>##light");
+    test(&mut h, &mut app);
+}
+
+#[test]
+fn the_light_pane_is_of_the_next_light_until_one_is_picked() {
+    lit("world-light", |h, app| {
+        for part in ["tools-world>##light-point", "tools-world>##light-spot", "pane-world-light>###light-like"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        press(h, app, "tools-world>##light-spot");
+        assert!(app.lighting_tool.next.spot);
+
+        // The level is in no package, so what a press puts down is one it has.
+        assert!(app.light_lay([1.0, 2.0, 0.0], [0.0, 0.0, -1.0]).is_err());
+        app.lighting_tool.next.like = Some(LAMP.to_owned());
+        app.light_lay([1.0, 2.0, 0.0], [0.0, 0.0, -1.0]).unwrap();
+        frames(h, app, 3);
+        assert_eq!(app.light_picked().map(|r| r.id.as_str()), Some("placed:0"));
+        let bake = crate::app::lighting::Bake::Baked;
+        app.light_edit("placed:0", &crate::app::lighting::Edit { bake: Some(bake), ..Default::default() }, false);
+        frames(h, app, 3);
+        for part in ["###light-tag", "###light-pattern", "###light-lights", "###light-flicker", "###light-flare-tag", "###lights-placed:0"] {
+            assert!(h.scene.find(&format!("{LIGHT}>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find(&format!("{LIGHT}>###light-like")).is_err(), "the next light waits until none is picked");
+        press(h, app, "tools-world>##light-point");
+        assert!(app.light_picked().is_none() && h.scene.find(&format!("{LIGHT}>###light-like")).is_ok());
+    });
+}
+
+#[test]
+fn a_light_is_picked_from_the_list_copied_and_taken_away() {
+    lit("world-light-list", |h, app| {
+        crate::app::lighting::add(app, LAMP, [0.0, 0.0, 2.0]).unwrap();
+        frames(h, app, 3);
+        press(h, app, &format!("{LIGHT}>###lights-placed:0"));
+        assert_eq!(app.session.selected(), Some((BlockKind::LightFixtures, 0)), "it is selected in the level too");
+        press(h, app, "tools-world>##light-copy");
+        assert_eq!(app.lighting_tool.selected.as_deref(), Some("placed:1"));
+        assert!(h.scene.find(&format!("{LIGHT}>###light-user-placed:0")).is_ok(), "both are said to use the tag");
+        press(h, app, "tools-world>##light-delete");
+        assert_eq!((app.lighting_tool.rows.iter().filter(|r| r.placement.is_some()).count(), app.lighting_tool.selected.as_deref()), (1, None));
+        // A kind of light folds away.
+        press(h, app, &format!("{LIGHT}>###lights-placed"));
+        assert!(h.scene.find(&format!("{LIGHT}>###lights-placed:0")).is_err());
     });
 }

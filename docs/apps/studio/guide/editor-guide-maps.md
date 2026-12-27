@@ -322,6 +322,13 @@ same dialog lists your local packages above, with or without a map open.
 file is for use outside the game's package set. It is a copy: **Save**
 keeps writing where it did before.
 
+**To other players.** A map with ground or structures holds pictures from
+your disc, so the map itself stays on this machine and Export says so.
+Choose **File > Share map**: it makes a copy that others are sent as a
+recipe and build from their own disc. The status bar shows the build, and
+the Log then says where the copy is and what was left out of it
+([Sharing a map](../shared-recipes.md)).
+
 ### Playing your edited map
 
 - **A package**: start the game with the same data folder as the editor

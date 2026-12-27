@@ -616,12 +616,29 @@ pub mod method {
     pub const VOICE_NEWLINE_WRITE: &str = "voice.newline.write";
     pub const VOICE_NEWLINE_OFFER: &str = "voice.newline.offer";
     pub const VOICE_NEWLINE_PICK: &str = "voice.newline.pick";
+    pub const VOICE_NEWLINE_SET: &str = "voice.newline.set";
     pub const VOICE_NEWLINE_GENERATE: &str = "voice.newline.generate";
+    pub const VOICE_NEWLINE_SAY_ALL: &str = "voice.newline.say_all";
     pub const VOICE_NEWLINE_STATUS: &str = "voice.newline.status";
     pub const VOICE_NEWLINE_PLAY: &str = "voice.newline.play";
     pub const VOICE_NEWLINE_KEEP: &str = "voice.newline.keep";
     pub const VOICE_NEWLINE_BATCH: &str = "voice.newline.batch";
     pub const VOICE_NEWLINE_DISCARD: &str = "voice.newline.discard";
+    // The Voice screen: how the voices stand, their lines and what they
+    // made (api/voice_screen.rs).
+    pub const VOICE_STATE: &str = "voice.state";
+    pub const VOICE_READ: &str = "voice.read";
+    pub const VOICE_LISTEN: &str = "voice.listen";
+    pub const VOICE_STOP: &str = "voice.stop";
+    pub const VOICE_LINES: &str = "voice.lines";
+    pub const VOICE_LINE_PLAY: &str = "voice.line.play";
+    pub const VOICE_COMPARE: &str = "voice.compare";
+    pub const VOICE_MADE_OPEN: &str = "voice.made.open";
+    pub const VOICE_MADE_REMOVE: &str = "voice.made.remove";
+    pub const VOICE_CAST_SET: &str = "voice.cast.set";
+    pub const VOICE_CAST_ADD: &str = "voice.cast.add";
+    pub const VOICE_CAST_REMOVE: &str = "voice.cast.remove";
+    pub const VOICE_VIEW: &str = "voice.view";
 
     // Every content check in one list (api/checks.rs).
     pub const CHECK_RUN: &str = "check.run";
@@ -708,6 +725,9 @@ pub mod method {
     pub const MAP_NEW: &str = "map.new";
     pub const MAP_COMPOSE: &str = "map.compose";
     pub const MAP_FORK: &str = "map.fork";
+    /// The copy of a map others build from its recipe
+    /// (docs/apps/studio/shared-recipes.md).
+    pub const MAP_SHARE: &str = "map.share";
     pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
@@ -1377,6 +1397,7 @@ pub mod method {
     pub const POSE_SELECT: &str = "pose.select";
     pub const POSE_CAMERA: &str = "pose.camera";
     pub const POSE_PANEL: &str = "pose.panel";
+    pub const POSE_MATCH: &str = "pose.match";
     pub const POSE_LIGHTS: &str = "pose.lights";
     pub const POSE_LIGHT: &str = "pose.light";
     pub const POSE_BACKGROUND: &str = "pose.background";
@@ -1404,6 +1425,9 @@ pub mod method {
     pub const HUD_RENDER: &str = "hud.render";
     pub const HUD_CHECK: &str = "hud.check";
     pub const HUD_STATE: &str = "hud.state";
+    pub const HUD_SELECT: &str = "hud.select";
+    pub const HUD_ANCHOR: &str = "hud.anchor";
+    pub const HUD_REVERT: &str = "hud.revert";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
@@ -1419,6 +1443,26 @@ pub mod method {
     pub const MODEL_PHYSICS_SET: &str = "model.physics.set";
     // The live physics inspector (api/physics_lab.rs; docs/apps/studio/physics-lab.md).
     pub const PHYSICS_INSPECT: &str = "physics.inspect";
+    // The Profiler (api/profiler.rs; docs/apps/studio/design/profiler.md).
+    pub const PROFILER_STATUS: &str = "profiler.status";
+    pub const PROFILER_SHOW: &str = "profiler.show";
+    pub const PROFILER_WATCH: &str = "profiler.watch";
+    pub const PROFILER_FRAMES: &str = "profiler.frames";
+    pub const PROFILER_FRAME: &str = "profiler.frame";
+    pub const PROFILER_COSTS: &str = "profiler.costs";
+    pub const PROFILER_HITCHES: &str = "profiler.hitches";
+    pub const PROFILER_DRAWING: &str = "profiler.drawing";
+    pub const PROFILER_MEMORY: &str = "profiler.memory";
+    pub const PROFILER_RECORD: &str = "profiler.record";
+    pub const PROFILER_STOP: &str = "profiler.stop";
+    pub const PROFILER_KEEP: &str = "profiler.keep";
+    pub const PROFILER_RECORDINGS: &str = "profiler.recordings";
+    pub const PROFILER_OPEN: &str = "profiler.open";
+    pub const PROFILER_COMPARE: &str = "profiler.compare";
+    pub const PROFILER_GOOD: &str = "profiler.good";
+    pub const PROFILER_RENAME: &str = "profiler.rename";
+    pub const PROFILER_DELETE: &str = "profiler.delete";
+    pub const PROFILER_GO: &str = "profiler.go";
     pub const MODEL_COLLISION_FROM_RENDER: &str = "model.collision_from_render";
     pub const MODEL_RENDER: &str = "model.render";
     pub const MODEL_GRIP_DRAFT: &str = "model.grip_draft";

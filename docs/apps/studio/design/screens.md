@@ -13,7 +13,9 @@ Switch: none.
 | [Start](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
+| [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
+| [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
 
 ## The rule
@@ -63,7 +65,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Clip | One animation | Timeline, Curves | Animation window, camera track |
 | Cinematic | A cinematic | Timeline, Curves | Cinematics page, drafts, theatre recordings |
 | Sound | `snd!`, `lsnd` | Wave, Loops, Lips | Sound editor, music, lip sync |
-| Voice | A character's voice | Lines, Training | Voice document, new line, batch |
+| Voice | A character's voice | Lines, Set up | Voice document, new line |
 | Script | A level's scripts | Script, Events | Scripts tab |
 | Game type | A `.rules` file, a skull set, a campaign, Firefight, Siege | Rules, Presets, Map setup | Game type script, Presets, Game content, Game setup, Skulls, Campaigns |
 | Screen | A HUD, a menu, a font | Draw, Try | HUD, UI Screens, Fonts |
@@ -72,7 +74,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Playlists | The playlist file | | Playlists |
 | Bots and training | A run, a playtest | Runs, Playtests, Director | Playtest, Simulations, Director, Incursion |
 | Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing, VR workspace |
-| Profiler | The running game | Frame, Drawing, Objects, Physics, Memory | Engine pages, render passes, performance, physics lab |
+| Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance, physics lab |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
 | Games and imports | A disc folder | Games, Imports, Take out | Games, Imports, Extract, Campaign Evolved scan |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
@@ -164,17 +166,17 @@ and the file of the same name.
 | Animation graph, Clip | `anim.rs`, `anim/edit.rs`, `anim/pose.rs`, `anim/checks.rs`, `camera_track.rs` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
 | Sound | `screens/sound/`, `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
-| Voice | `voices/*` |
+| Voice | `screens/voice/` |
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game type: the rest | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |
-| Screen | `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
+| Screen | `screens/hud/`, `hud.rs`, `ui_screens/*`, `frame/stage_lens.rs`, `font_edit.rs` |
 | Text | `text.rs` |
 | Package | `package.rs`, `changes_page/*`, `patches.rs`, `history.rs` |
 | Playlists | `playlists.rs`, `playlist_table.rs` |
 | Bots and training | `playtest/*`, `simulation.rs`, `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
-| Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `perf_overlay.rs`, `physics_lab.rs`, `bench.rs` |
+| Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `physics_lab.rs`, `bench.rs` |
 | Pictures | `films.rs` |
 | Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
 | Settings | `codex_menu.rs`, `tool_pages.rs` |

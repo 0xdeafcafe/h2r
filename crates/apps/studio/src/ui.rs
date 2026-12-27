@@ -40,7 +40,6 @@ mod light_dialog;
 mod rebuild;
 mod light_ab;
 mod light_inspect;
-mod lighting;
 mod world_pick;
 mod physics_lab;
 mod light_env;
@@ -88,7 +87,6 @@ pub(crate) mod changes_page;
 mod package_bar;
 mod bring;
 mod pending_edits;
-mod perf_overlay;
 mod pixels;
 mod play;
 mod play_setup;
@@ -122,7 +120,6 @@ mod lipsync_face;
 mod music;
 pub(crate) mod sky;
 pub(crate) mod anim;
-mod voices;
 pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
@@ -314,8 +311,6 @@ pub struct Studio {
     anim: anim::AnimUi,
     /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
-    /// The voice document (`Doc::Voice`): the announcer and the clones.
-    voices: voices::VoicesUi,
     playtest_ui: playtest::PlaytestUi,
     /// The Forge map variant document (`Doc::Forge`).
     forge_variant: forge_variant::ForgeVariantUi,
@@ -323,8 +318,6 @@ pub struct Studio {
     /// The tag workspace's start page and status-line bar
     /// (`app::workspace`).
     pub(crate) workspace: workspace::WorkspaceUi,
-    /// View > Performance (`crate::perf`).
-    perf: perf_overlay::PerfOverlay,
     /// The frame round the screens, and the screens (`ui::screens`).
     shell: shell::Shell,
     /// The rows over and under them (`shell::chrome`, `shell::foot`).
@@ -503,12 +496,10 @@ impl Studio {
             pixels: pixels::PixelsUi::default(),
             anim: anim::AnimUi::default(),
             pose: pose::PoseUi::default(),
-            voices: voices::VoicesUi::default(),
             playtest_ui: playtest::PlaytestUi::default(),
             forge_variant: Default::default(),
             forge_palette: Default::default(),
             workspace: workspace::WorkspaceUi::default(),
-            perf: Default::default(),
             shell: shell::Shell::new(),
             chrome: Default::default(),
             busy: None,
@@ -577,6 +568,7 @@ impl Studio {
     pub fn service_hidden(&mut self, app: &mut App) {
         app.poll_loads();
         app.poll_new_map();
+        app.poll_sharing();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -629,6 +621,7 @@ impl Studio {
         // A level read on its worker, made the open level once it is in.
         app.poll_loads();
         app.poll_new_map();
+        app.poll_sharing();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -660,10 +653,16 @@ impl Studio {
         self.play.level_view.retain_feed(app.pairing.level_view.picture(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
+        if paired {
+            app.board_service(api);
+        } else if app.board.show.of_game() {
+            app.board.show = crate::app::pieces::Show::Now;
+        }
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
         // The kit's icons, once.
         kit::icon::upload(gpu, &mut self.map_list);
+        kit::art::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the
@@ -775,7 +774,6 @@ impl Studio {
         if let Some(address) = self.palette.take_reveal().or_else(shell::tab_menu::take_reveal) {
             frame::open_in_tags(app, &mut self.library, &address);
         }
-        self.perf.draw(ui);
         toast::draw(ui);
         self.busy_notice(ui);
         kit::end_frame(ui);
@@ -861,6 +859,9 @@ impl Studio {
         let map = app.surface().is_map() && level_shown;
         if screens::cinematic::has_keys(app) {
             return Context::Cinematic;
+        }
+        if screens::voice::has_keys(app) {
+            return Context::Voice;
         }
         if screens::sound::has_keys(app) {
             return Context::Sound;
@@ -1342,7 +1343,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && !matches!(context, Context::Cinematic | Context::Sound)
+            && !matches!(context, Context::Cinematic | Context::Sound | Context::Voice)
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

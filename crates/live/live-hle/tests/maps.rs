@@ -223,6 +223,7 @@ fn installing_a_mod_counts_one_download_per_account() {
             category: None,
             source_url: None,
             credit: None,
+            unlisted: false,
         })
         .unwrap(),
         time::OffsetDateTime::now_utc(),

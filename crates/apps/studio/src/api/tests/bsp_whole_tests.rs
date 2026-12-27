@@ -34,6 +34,9 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         return;
     }
     call(api, app, m::BSP_WHOLE_OPEN, json!({}));
+    if name == m::BSP_WHOLE_BUILD {
+        call(api, app, m::BSP_WHOLE_KEY, json!({"key": "face"}));
+    }
     if matches!(name, m::BSP_WHOLE_OP | m::BSP_WHOLE_SHAPE | m::BSP_WHOLE_DRAG | m::BSP_WHOLE_KEY | m::BSP_WHOLE_BUILD) {
         call(api, app, m::BSP_WHOLE_SELECT, json!({"all": true}));
     }
@@ -504,6 +507,13 @@ fn a_room_is_selected_by_its_number() {
     assert_eq!(call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}))["selected"], 2, "and the selection stays");
 }
 
+/// Every face, picked as faces: a level opens with its points picked from.
+fn all_faces(api: &mut Api, app: &mut App) {
+    call(api, app, m::BSP_WHOLE_KEY, json!({"key": "face"}));
+    let s = call(api, app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    assert_eq!((s["mode"].clone(), s["selected"].clone()), (json!("face"), json!(2)), "{s}");
+}
+
 #[test]
 fn an_operation_is_one_step_and_its_numbers_become_the_tools() {
     let t = Temp::new("bsp-whole-build");
@@ -511,7 +521,11 @@ fn an_operation_is_one_step_and_its_numbers_become_the_tools() {
     call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
     let r = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset"}));
     assert_eq!(code_of(r), code::REFUSED, "nothing selected");
+    // It works on what is picked: points, however many, are no faces.
     call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    let e = api.call(&mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset"})).unwrap_err();
+    assert!(e.code == code::REFUSED && e.message.contains("pick faces"), "{}", e.message);
+    all_faces(&mut api, &mut app);
     let s = call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 0.5}));
     assert!(s["faces"].as_u64().unwrap() > 2, "{s}");
     assert_eq!((s["collision"]["state"].clone(), s["trying"].clone()), (json!("in_step"), Value::Null));
@@ -531,7 +545,7 @@ fn a_try_is_made_from_the_level_as_it_was_until_it_is_kept_or_put_back() {
     let t = Temp::new("bsp-whole-try");
     let (mut api, mut app) = level(&t);
     call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
-    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    all_faces(&mut api, &mut app);
     let inset = |d: f32| json!({"op": "inset", "thickness": d, "try": true});
     let has = |app: &App, x: f32| {
         let mesh = app.modeling.session.mesh(floor()).unwrap();
@@ -587,7 +601,7 @@ fn a_hole_is_said_by_the_check_and_the_undo_closes_it() {
     let h = call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}));
     assert_eq!((h["well"].clone(), h["rooms"].clone()), (json!(true), json!({"used": 1, "most": 512})), "{h}");
     app.dispatch(Action::Bsp(BspAction::KeepCollision(false)));
-    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    all_faces(&mut api, &mut app);
     call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 1}));
     call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "delete"}));
     let h = call(&mut api, &mut app, m::BSP_WHOLE_CHECK, json!({}));
@@ -621,7 +635,7 @@ fn escape_puts_a_try_back_then_lets_the_selection_go_then_the_tool() {
     let (mut api, mut app) = level(&t);
     app.take_world_tool(WorldTool::Geometry).unwrap();
     call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
-    call(&mut api, &mut app, m::BSP_WHOLE_SELECT, json!({"all": true}));
+    all_faces(&mut api, &mut app);
     call(&mut api, &mut app, m::BSP_WHOLE_BUILD, json!({"op": "inset", "thickness": 1, "try": true}));
     app.dispatch(Action::StepOut);
     let s = call(&mut api, &mut app, m::BSP_WHOLE_STATE, json!({}));

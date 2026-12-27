@@ -10,6 +10,7 @@ use super::curve::{Curves, Did, Of};
 use super::film::Film;
 use super::line::{Line, curve_words, edit};
 use super::plain::{Plainly, TagAsked, TagRow, WIDE, back, field};
+use crate::app::fx::way;
 use crate::app::tag_api;
 use crate::fields::row::is_angle;
 use crate::ui::kit::button::{Button, Tool, check};
@@ -370,13 +371,14 @@ fn marker(cx: &mut Cx<'_, '_>, open: &Open, item: &effect_edit::Item, at: &str, 
     names.dedup();
     names.insert(0, NOWHERE.to_owned());
     let on = item.marker.as_ref().and_then(|m| names.iter().position(|n| n == m)).unwrap_or(0);
-    let names: Vec<&str> = names.iter().map(String::as_str).collect();
-    let tip = Tip::new("Comes from", "The marker of the object it starts at. Pick what it is fired from to choose any of that object's");
+    let shown: Vec<String> = names.iter().map(|n| way(n).map_or_else(|| n.clone(), |w| format!("{n} ({})", w.words))).collect();
+    let shown: Vec<&str> = shown.iter().map(String::as_str).collect();
+    let tip = Tip::new("Comes from", "The marker of the object it starts at, or a way the game knows. Pick what it is fired from to choose any of that object's");
     let path = format!("{at}.{}", if item.id.list == List::Beams { "location_index" } else { "location" });
     let stands = cx.studio.tags.panel.stands(cx.app.shown_tags(), open.tag, &path);
     let hit = row(ui, false, &Property { id: "effect-marker", tip, change: stands.change, was: &stands.was, off: open.off, ..Property::default() }, |w| {
-        if let Some(n) = Combo::new("effect-marker-list", tip, names[on], w).icon(Icon::Target).change(stands.change).off(open.off).choose(ui, &names, on) {
-            let marker = (n > 0).then(|| names[n].to_owned());
+        if let Some(n) = Combo::new("effect-marker-list", tip, shown[on], w).icon(Icon::Target).change(stands.change).off(open.off).choose(ui, &shown, on) {
+            let marker = (n > 0).then(|| names[n].clone());
             cx.actions.push(edit(open.tag, Edit::Marker { item: item.id, marker }, None));
         }
     });

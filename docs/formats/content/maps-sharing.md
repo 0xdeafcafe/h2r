@@ -120,10 +120,14 @@ base map's geometry, unless `[result] geometry` differs from the base's.
   saw it and it is not here (`Unpublished`), a `hopper`/`ranked` session on
   a map that is neither the disc's retail one nor pinned on its hopper
   (`Ranked`), or a download that failed or did not match its hash.
-- **CLI.** `h2 live maps publish DIR [--as GAMERTAG]` checks the package as
-  the runtime does, uploads each layer and the image (refusing a file
-  whose hash is not the manifest's), signs the manifest with the local
-  account's key and publishes it; `h2 live maps list [--base MAP] [--author
+- **Maps built from the player's disc** are published by their recipe
+  (`[recipe]`): `Manifest::travels` lists it in place of the built map, and
+  `MapGate` builds the map from the joiner's disc
+  ([shared-recipes.md](../../apps/studio/shared-recipes.md)).
+- **CLI.** `h2 live maps publish DIR [--as GAMERTAG] [--unlisted]` checks the
+  package as the runtime does, uploads each file of `Manifest::travels` and
+  the image (refusing a file whose hash is not the manifest's), signs the
+  manifest with the local account's key and publishes it; `h2 live maps list [--base MAP] [--author
   GAMERTAG] [--json]` prints the server's packages.
 - **Pictures and viewer** (web): a cleared gallery or package preview
   (served at `/v1/maps/{id}/image`), then the base map's art. A signed

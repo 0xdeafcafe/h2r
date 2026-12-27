@@ -17,10 +17,13 @@
 //!   (docs/tools/scenario-edit/level-document.md).
 //! - [`plants_doc`]: the plants laid in a level, what a `plants` item holds
 //!   (docs/tools/scenario-edit/plants-document.md).
+//! - [`creatures_doc`]: a level's flocks, what a `creatures` item holds
+//!   (docs/tools/scenario-edit/creatures-document.md).
 //! - [`map_pack`]: the Multiplayer Map Pack's maps, which packages can
 //!   take as their base.
 //! - [`disc_mark`]: the mark on what is built from the player's own disc,
 //!   and the ways off the machine it is refused.
+//! - [`map_recipe`]: what of such a map is shared instead.
 //! - [`patch_lvl`] and [`map_list`]: 1.0's multiplayer map list entries,
 //!   read from the Map Pack and built for new maps.
 //!
@@ -29,6 +32,7 @@
 mod bytes;
 pub mod campaign_list;
 mod canonical;
+pub mod creatures_doc;
 pub mod disc_mark;
 pub mod forge;
 mod id;
@@ -36,6 +40,7 @@ pub mod level_doc;
 pub mod manifest;
 pub mod map_list;
 pub mod map_pack;
+pub mod map_recipe;
 /// The names a new map's package and a campaign's folder use on disk,
 /// shared by the game and the commands that write them.
 pub mod names;

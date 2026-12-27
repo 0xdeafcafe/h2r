@@ -170,7 +170,7 @@ fn row(ui: &Ui, typing: &mut Option<Typing>, done: &mut Vec<Typing>, (at, len): 
         What::As(r) => format!("tag-bytes-{}", r.id()),
     };
     let tip = Tip::new(line.name, line.does);
-    let property = Property { id: &id, tip, change: line.change, value: line.shown, off: line.off, ..Property::default() };
+    let property = Property { id: &id, tip, change: line.change, value: line.shown, fixed: matches!(line.what, What::At), off: line.off, ..Property::default() };
     let new = |text: String, live| Typing { what: line.what, at, len, was: line.shown.to_owned(), text, live };
     let hit = property.show(ui, |w, _| {
         let _code = line.code.then(|| theme::push_code(ui));
@@ -256,7 +256,7 @@ fn head(ui: &Ui, app: &App, b: &mut Bytes, id: TagId, done: &mut Vec<Typing>, ac
     let line = Line { what: What::At, name: "At", does, shown: &place, code: false, change: Change::None, off: None };
     row(ui, &mut b.side.typing, done, (lo, len), &line);
     let long = plural(len as usize, "byte", "bytes");
-    Property { id: "tag-bytes-length", tip: Tip::new("Length", "How many bytes are picked"), value: &long, ..Property::default() }.show(ui, |w, _| words(ui, w, &long));
+    Property { id: "tag-bytes-length", tip: Tip::new("Length", "How many bytes are picked"), value: &long, fixed: true, ..Property::default() }.show(ui, |w, _| words(ui, w, &long));
 
     let count = node.map_or(0, |n| n.count);
     let to = match (&kind, b.holds()) {
@@ -356,7 +356,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let names: Vec<&str> = copies.iter().map(|(name, _)| *name).chain(list.iter().map(|(name, _)| name.as_str())).collect();
     let tip = Tip::new("Copy", "Which copy of the tag, or which other tag, the bytes are set beside");
     let mut picked = None;
-    Property { id: "tag-bytes-copy-of", tip, value: names[on], ..Property::default() }.show(ui, |w, _| {
+    Property { id: "tag-bytes-copy-of", tip, value: names[on], fixed: true, ..Property::default() }.show(ui, |w, _| {
         picked = Combo::new("tag-bytes-against", tip, names[on], w).choose(ui, &names, on);
     });
     let picked = picked.map(|n| copies.get(n).map_or_else(|| Against::Tag(list[n - copies.len()].1), |(_, copy)| copy.clone()));
@@ -371,7 +371,7 @@ fn compare(ui: &Ui, app: &App, b: &mut Bytes, tag: &TagEntry, actions: &mut Vec<
     let (r, ..) = readings(field.as_ref(), len)[0];
     let from = (part(lo, len, b.caret.at(), r.width() as u32) - lo) as usize;
     let value = then.as_ref().and_then(|bytes| shown(doc, r, bytes.get(from..)?)).unwrap_or_default();
-    Property { id: "tag-bytes-there", tip: Tip::new("There", "The same bytes there, and what they read as"), value: &hex, ..Property::default() }.show(ui, |w, _| {
+    Property { id: "tag-bytes-there", tip: Tip::new("There", "The same bytes there, and what they read as"), value: &hex, fixed: true, ..Property::default() }.show(ui, |w, _| {
         let [x, y] = ui.cursor_screen_pos();
         let used = {
             let _code = theme::push_code(ui);

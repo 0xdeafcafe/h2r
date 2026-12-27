@@ -426,6 +426,7 @@ impl AnimDoc {
             limits: self.limits.clone(),
             undo: Vec::new(),
             redo: Vec::new(),
+            held: None,
             revision: 0,
             next_gesture: 0,
             steps: Arc::default(),

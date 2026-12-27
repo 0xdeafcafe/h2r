@@ -1,11 +1,10 @@
 # Rig
 
 Status: Partly built, in the desktop window. A character's bones: posing them,
-changing them and matching another skeleton to them. Drawn with a marine. Pose
-is built but for what [its list](#not-in-pose-yet) names, and Bones is built.
-Match is not.
-Code: `crates/apps/studio/src/ui/screens/rig/` (`Rig`; `bench.rs` for Bones), `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_hand.rs`, `crates/apps/studio/src/app/rig/bones.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
-Tests: `ui::screens::rig`, `app::rig::bones`, `app::pose_hand`, `app::pose`, `crates/apps/studio/src/headless/pose_page.rs`.
+changing them and matching another skeleton to them. Drawn with a marine. Bones
+and Match are built, and Pose but for what [its list](#not-in-pose-yet) names.
+Code: `crates/apps/studio/src/ui/screens/rig/` (`Rig`; `bench.rs` for Bones, `matching.rs` for Match), `crates/apps/studio/src/app/pose.rs`, `crates/apps/studio/src/app/pose_hand.rs`, `crates/apps/studio/src/app/rig/bones.rs`, `crates/apps/studio/src/app/rig/matching.rs`, `crates/apps/studio/src/app/anim/rig.rs`.
+Tests: `ui::screens::rig`, `app::rig::bones`, `app::rig::matching`, `api::tests::pose_tests`, `app::pose_hand`, `app::pose`, `crates/apps/studio/src/headless/pose_page.rs`.
 Switch: none.
 
 ```text
@@ -27,7 +26,7 @@ clip is open. **Moved** and **Keyed** show only those.
 | A joint | 12 across, 20 to hit |
 | Turn rings | 96 across, whatever the zoom |
 | Poses | 216 high |
-| Match, its table | 604 wide, the picture takes the rest |
+| Match, its table | 604 wide and sized by its edge, the picture takes the rest and at least 240 |
 
 ## Pose
 
@@ -99,7 +98,9 @@ drawn with the old one.
 
 ## Match
 
-For a clip made on another skeleton.
+For a clip made on another skeleton. **From** opens a `.glb` or a `.gltf` and
+has the last eight opened, **Clip** picks one of the file's, and the player
+plays it on him. Only the bones the clip moves are listed.
 
 | Column | Holds |
 |---|---|
@@ -110,13 +111,29 @@ For a clip made on another skeleton.
 | Gesture | Does |
 |---|---|
 | Click a row | Both bones light in the picture |
-| Click a bone in the picture | Goes to its row |
+| Click a bone in the picture or the tree | Goes to its row |
 | Drag from the tree to a row | Matches them |
+| **Match by name and place** | Finds every bone again, whatever was picked by hand |
+| K | Plays, and holds |
 
-Rows with no match are gold and come first with **Only what is left**. They may
-be left out. **Fits to**, **Feet** and **Hands** say how to fit another height.
-The picture plays the clip as you match. The matches are kept for the next file
-with the same bones.
+Rows with no match are gold, and **Only what is left** shows them alone. They
+may be left out, or follow the free bone nearest to them (**Or follow**). A bone
+of his given to another row is that row's, and the one that had it asks again.
+What is picked by hand is kept for the next file with the same bones, for each
+set of clips, and is no step of Undo: the mark beside **Goes to** puts it back.
+
+| Property | Says |
+|---|---|
+| **Fits to** | A step as long as his legs are, or as long as it was |
+| **Feet** | One that stands does not slide |
+| **Hands** | They go where theirs went, so two that met still meet |
+| **Walks by** | The clip carries him along, or he stays on the spot |
+| **Clip** | Its name. `posing:wave` says how he stands when it plays |
+| **Make the clip** | Adds it to the clips he has, in the package saved to. The same name makes the same clip again |
+
+How the bones are found and the clip is carried across is in
+[animation-documents.md](../../../tools/anim-edit/animation-documents.md#a-clip-from-another-skeleton).
+A file dropped on the window starts a new level from it: **From** is the way in.
 
 ## States
 
@@ -127,6 +144,9 @@ with the same bones.
 | No face | The Face section says the skeleton has none |
 | Too many bones to fit | The count in red, with the limit |
 | Posed and not saved | "Not in the game until you save it as a clip" in the status bar |
+| Match with no file | "No clip to match" beside him, with **Open a file** |
+| Bones left in Match | How many, and what to do, at the left of the status bar |
+| No bone of his is matched | Why under **Make the clip**, which is off, and he stands at rest |
 
 ## Keyboard
 
@@ -148,6 +168,6 @@ The rest are in [pose-studio.md](../pose-studio.md#controls).
 `pose.open`, `pose.get`, `pose.set`, `pose.select`, `pose.reset`, `pose.ik`,
 `pose.mirror`, `pose.mouth`, `pose.brow`, `pose.look`, `pose.presets`,
 `pose.preset.save`, `pose.preset.apply`, `pose.preset.delete`, `pose.clips`,
-`pose.clip.apply`, `pose.panel`, `pose.animation.save`,
+`pose.clip.apply`, `pose.panel`, `pose.animation.save`, `pose.match`,
 `pose.characters`, `pose.camera`, `pose.lights`, `pose.background`,
 `pose.render`, `rig.bones`, `anim.nodes`, `anim.port`, `anim.retarget`, `anim.import`.

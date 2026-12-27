@@ -10,7 +10,7 @@ Switch: none.
 | 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI Screens (`ui/ui_screens/`) | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Animation window (`ui/anim/`), `ui/modeling/physics.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
-| 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/voices/`) | the speaker in the level, saying the line |
+| 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Sound window's mouth track and face (`ui/sound.rs`), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
 | 6 | [Effect](#6-effect) | `F`, Effect | `effe`, `prt3`, `PRTM`, `pmov`, `cont`, `deca`, `lens`, `MGS2`, `tdtl`, `egor` | the field panel's groups, the curve and colour editors | the effect where the level fires it |
 | 7 | [Light](#7-light) | `L`, the Environment tool | a level; `sky `, `fog `, `fpch`, `ligh`, `ltmp` | `ui/sky.rs`, `ui/layers.rs`, `h2 lighting` | the level in a lighting view |
 
@@ -71,7 +71,8 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 
 The owner's rule: a HUD element copies Halo 2 exactly, through the
 [HUD kit](../../tools/hud-kit/hud-kit.md). The bench draws retail widgets and kit
-elements in one picture and never offers a blank element.
+elements in one picture and never offers a blank element. A retail HUD opens on
+the [HUD and menu screen](design/hud-ui.md); this page is a package's.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -121,7 +122,7 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 
 | API | Methods |
 |---|---|
-| Have | `hud.list`, `hud.read`, `hud.set`, `hud.move`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
+| Have | `hud.list`, `hud.read`, `hud.select`, `hud.set`, `hud.move`, `hud.anchor`, `hud.revert`, `hud.render`, `hud.check`, `check.run` (`hud`, `hud.kit`), `game.preview {what: "hud"}`, `image.*` |
 | Add to Studio | Built: `hud.kit.list`, `hud.kit.read`, `hud.kit.set`, `hud.kit.new {template}`, `hud.kit.render`, `hud.state`, `bench.compare` |
 | Add to the game | `hud.kit.reload`, `hud.inputs.set` |
 
@@ -138,7 +139,8 @@ same inputs in the own game (`hud.inputs.set`, which touches no sim state); `gam
 The owner's rules: UI is defined in content packages
 ([adding-ui.md](../../extensions/game/adding-ui.md), "Decisions"), a choice opens a dialog,
 and an icon is a flat white silhouette. So the bench writes package files, never a `wgit`
-patch, and its checks hold the other two.
+patch, and its checks hold the other two. The game's menus and the screens of
+ours open on the [HUD and menu screen](design/hud-ui.md).
 
 ```text
 +----------------------------------------------------------------------------------------------------------+

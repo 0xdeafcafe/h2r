@@ -347,10 +347,16 @@ the window and the API stay one path.
   `hud_edit::layout`'s tables, and where each lands at the HUD state;
   `hud.set` and `hud.move` are `Action::HudSet` and `Action::HudMove`
   (one undo step; `merge` joins a drag), a `mode` first setting the
-  state's screen mode; `hud.render` and `hud.check` draw at a `state`
+  state's screen mode; `hud.anchor` holds a widget to another corner and
+  leaves it where it is, `hud.revert` puts it back as its map has it and
+  `hud.select` picks it on the
+  [HUD and menu screen](../design/hud-ui.md); `hud.render` and `hud.check` draw at a `state`
   (mode, shield, body, grenade, frags, plasmas, rounds, heat, battery,
   zoomed, gate, words, inputs; `Action::HudState`) and give the PNG and
-  the checks' findings. An edit is a patch of the write target: after
+  the checks' findings, `hud.render` with `before` without the edits.
+  While that screen shows a HUD of the open document, an edit is the
+  document's, with its undo and its patches. Any other HUD's is a patch
+  of the write target: after
   `hud.set`, `hud.move`, a field panel write, an undo or a redo,
   `App::hud_sync_patches` makes the `set` patches (label `HUD`, over the
   tag's default maps, `from` the map's value) for each field that differs
@@ -838,6 +844,16 @@ whose map scopes are replaced with the fork's name.
 Use the returned `project` selector with `project.build` to write the
 derived Custom Maps package, then open it with `doc.open {package: "<map name>"}`.
 The project keeps the base scenario and structure BSP.
+
+`map.share {map?}` (`api/new_map.rs`) makes the copy of a `map.new` map that
+others can have ([shared-recipes.md](../shared-recipes.md)), as it is saved,
+and waits for its build. Answers `{map, dir, map_id, recipe, bytes, left_out}`:
+the copy's folder, the recipe's SHA-256 and length, and what the map has that
+the copy does not. Nothing is sent: `h2 live maps publish <dir>` is the
+owner's step. `NO_DOCUMENT` with no package open; `REFUSED` for a map
+`map.new` did not make, unsaved edits, ground or structures that are not built
+in yet, no Halo 2 disc at hand or a build that is running; `FAILED` when the
+build fails.
 
 `scenery.place {project, from, tag, placements, collision?}`
 (`api/scenery.rs`) adds scenery from an extracted map `from` to a named

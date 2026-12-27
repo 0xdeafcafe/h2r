@@ -14,7 +14,7 @@ use std::sync::Arc;
 use building_chunks::card::Card;
 use building_chunks::{Check, Fit, Form, Frame, Handle, Held, Kind, Made, Part, Pulls, Puts, Shape, Step, Wish, footing, outline};
 use building_kit::Style;
-use content_hash::Sha256;
+
 use level_read::chunks::Ready;
 use level_read::side_by_side;
 use scenario_edit::geometry::Vec3;
@@ -1003,7 +1003,5 @@ impl App {
 /// What the geometry of a building is kept under: its name, and what its file
 /// says.
 fn key_of(name: &str, form: &Form) -> Result<String, StructureError> {
-    let text = form.to_yaml().map_err(|e| Failed(e.to_string()))?;
-    let sum = Sha256::of(text.as_bytes()).to_string();
-    Ok(format!("{name}-{}", &sum[..12]))
+    level_read::cutter::building_key(name, form).map_err(|e| Failed(e.to_string()))
 }

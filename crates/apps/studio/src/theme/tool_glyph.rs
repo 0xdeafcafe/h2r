@@ -61,7 +61,7 @@ pub enum ToolGlyph {
     Planar,
     BoxMap,
     Cylinder,
-    /// The transport (docs/apps/studio/cinematics.md, "The document"):
+    /// The transport (docs/apps/studio/cinematics.md, "The screen"):
     /// to the start, to the previous key, pause, to the next key, to the
     /// end, loop, snap.
     ToStart,

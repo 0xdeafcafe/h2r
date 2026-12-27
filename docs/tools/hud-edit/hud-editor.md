@@ -77,7 +77,12 @@ a loose derived map replaces the visible source, including the startup
     `map::writer::MapEditor`.
   - `fixture` (feature `fixture`): an invented map for tests, built with
     `map::build` (its bitmap through `h1bitmaps`).
-- `crates/apps/studio`: `app/hud.rs` (`HudTool`: the session, the state, the
+- `crates/apps/studio`: `ui/screens/hud/`
+  ([HUD and menus](../../apps/studio/design/hud-ui.md)), which draws a HUD of the
+  open level or of a map looked in. Its edits are the tag document's, and
+  `app/hud_doc.rs` has the session follow that (`App::hud_follow`,
+  `HudSession::adopt`). For a map nothing has open there is the HUD tool:
+  `app/hud.rs` (`HudTool`: the session, the state, the
   selection, the picture and findings; the `Hud*` actions) and
   `ui/hud.rs` (the windows: maps, HUDs and widgets in the outliner; the
   picture and the state in the centre; the generic field panel, checks,

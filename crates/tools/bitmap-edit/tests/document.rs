@@ -541,6 +541,36 @@ fn an_alpha_of_its_own_stays_under_paint_and_has_layers_of_its_own() {
 }
 
 #[test]
+fn several_edits_made_as_one_are_one_step() {
+    let (mut d, base) = doc(GREY);
+    d.set(base, Change::Name("first".into())).unwrap();
+    d.undo();
+    let id = d
+        .as_one(|d| {
+            let id = d.add_pixels("red", 4, 4, &solid(4, 4, RED), Place::Top)?;
+            d.set(id, Change::Opacity(0.5))?;
+            Ok(id)
+        })
+        .unwrap();
+    assert_eq!((d.undo_len(), d.redo_len(), d.steps_made()), (1, 0, 2));
+    assert_eq!(d.node(id).unwrap().opacity, 0.5);
+    d.undo();
+    assert_eq!((d.nodes().len(), at(&d, 0, 0)), (1, GREY));
+    d.redo();
+    assert_eq!(d.nodes().len(), 2);
+    // One that fails half way leaves nothing behind.
+    let failed = d.as_one(|d| {
+        d.remove(id)?;
+        d.remove(id)
+    });
+    assert!(failed.is_err());
+    assert_eq!((d.nodes().len(), d.undo_len()), (2, 1));
+    // And one that changes nothing is no step.
+    d.as_one(|_| Ok(())).unwrap();
+    assert_eq!((d.undo_len(), d.steps_made()), (1, 2));
+}
+
+#[test]
 fn a_rectangle_keeps_the_colour_under_what_is_clear() {
     let (mut d, id) = doc([9, 8, 7, 0]);
     let r = Rect::new(1, 1, 2, 2);

@@ -186,7 +186,12 @@ pub(crate) fn write(doc: &mut TagDoc, tag: TagId, want: &LooseTag) -> Result<(),
     }
     let (def, have) = record(doc, tag)?;
     let want = defs::decode(def, want).map_err(|e| e.to_string())?;
-    let root = doc.tag(tag).ok_or("no such tag")?.address;
+    let entry = doc.tag(tag).ok_or("no such tag")?;
+    let (root, end) = (entry.address, def.root_len(entry.format));
+    let fields = def.fields.iter().zip(have.fields.iter().zip(&want.fields));
+    if let Some((f, _)) = fields.filter(|(f, _)| f.offset >= end).find(|(_, ((_, old), (_, new)))| !defs::same(old, new)) {
+        return Err(format!("{}: only a tag from another game has it", f.name));
+    }
     let layout = Layout::from_definition(def);
     let at = Place {
         layout: &layout,

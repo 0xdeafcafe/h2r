@@ -1,5 +1,5 @@
 //! A cutscene's script calls in words, for the Cinematics inspector's
-//! script events (docs/apps/studio/cinematics.md, "The document"): the
+//! script events (docs/apps/studio/cinematics.md, "The screen"): the
 //! verb first, then what it acts on, so a row reads as a sentence
 //! (`Fade out to black over 0.50 s`) and the raw call stays its tooltip.
 //! A call this does not know reads as its name with spaces.

@@ -39,6 +39,8 @@ pub enum Context {
     Cinematic,
     /// The Sound screen: a sound's tracks.
     Sound,
+    /// The Voice screen: its lines and its steps.
+    Voice,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -55,7 +57,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 15] = [
+    pub const ALL: [Context; 16] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -66,6 +68,7 @@ impl Context {
         Context::Form,
         Context::Cinematic,
         Context::Sound,
+        Context::Voice,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -83,6 +86,7 @@ impl Context {
             | Context::Browser
             | Context::Cinematic
             | Context::Sound
+            | Context::Voice
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -124,6 +128,7 @@ impl Context {
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
             Context::Sound => "sound",
+            Context::Voice => "voice",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -145,6 +150,7 @@ impl Context {
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
             Context::Sound => "Sound",
+            Context::Voice => "Voice",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -375,6 +381,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
     shell(alt_cmd("C"), X::Global, C::Row("cinematics"), "The level's cinematics"),
     shell(alt_cmd("L"), X::Global, C::Row("lightmaps"), "The level's lightmaps"),
+    shell(alt_cmd("P"), X::Global, C::Row("profiler"), "The running game's frame times"),
     shell(cmd("B"), X::Global, C::Row("rebuild-game"), "Build the game from your source"),
     shell(cmd("W"), X::Global, C::ClosePage, "Close the page in front"),
     shell(alt_cmd("W"), X::Global, C::CloseOthers, "Close the other saved documents"),
@@ -583,6 +590,20 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("I"), X::Sound, "Import a sound"),
     panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
     panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
+    over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
+    panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
+    over(panel(cmd("Enter"), X::Voice, "Say the line")),
+    panel(key("Left"), X::Voice, "The take before"),
+    panel(key("Right"), X::Voice, "The take after"),
+    panel(key("Up"), X::Voice, "The line above"),
+    panel(key("Down"), X::Voice, "The line below"),
+    panel(key("A"), X::Voice, "Say the take again"),
+    panel(key("C"), X::Voice, "Hear it beside a real line"),
+    panel(key("N"), X::Voice, "Start another line"),
+    panel(key("1"), X::Voice, "Show the lines"),
+    panel(key("2"), X::Voice, "Show the steps that set it up"),
+    panel(key("Delete"), X::Voice, "Remove the picked line"),
+    panel(key("Escape"), X::Voice, "Stop the takes, or what plays"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

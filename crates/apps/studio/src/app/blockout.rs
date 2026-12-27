@@ -481,6 +481,7 @@ impl Blockout {
             None => Preview::default(),
             Some(o) => {
                 let built = Starter::builtin()
+                    .map_err(blockout_build::Error::from)
                     .and_then(|s| blockout_build::build(&o.doc, &s))
                     .map_err(|e| e.to_string());
                 match built {
