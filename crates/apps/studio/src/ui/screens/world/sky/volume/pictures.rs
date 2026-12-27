@@ -39,9 +39,10 @@ pub(super) struct Pictures {
 /// each frame.
 fn key(layer: &SkyClouds, light: Daylight) -> (Vec<u8>, Daylight) {
     let coarse = |way: [f32; 3]| way.map(|c| (c * 50.0).round() / 50.0);
-    let light = Daylight { to_sun: coarse(light.to_sun), authored: coarse(light.authored) };
+    let light = Daylight { to_sun: coarse(light.to_sun), authored: coarse(light.authored), own: light.own };
     let mut key = sky_clouds::tag::write_root(layer);
-    for c in light.to_sun.iter().chain(&light.authored) {
+    let own = light.own.map(|own| own.values());
+    for c in light.to_sun.iter().chain(&light.authored).chain(own.iter().flatten()) {
         key.extend_from_slice(&c.to_le_bytes());
     }
     (key, light)
@@ -99,7 +100,7 @@ mod tests {
     fn a_picture_is_drawn_again_for_another_layer_or_hour_and_not_for_a_moment() {
         let light = |deg: f32| {
             let way = [deg.to_radians().cos(), 0.0, deg.to_radians().sin()];
-            Daylight { to_sun: way, authored: [0.6, 0.0, 0.8] }
+            Daylight { to_sun: way, authored: [0.6, 0.0, 0.8], own: None }
         };
         let layer = SkyClouds::default();
         let was = key(&layer, light(30.0)).0;

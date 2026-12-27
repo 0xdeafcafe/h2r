@@ -533,7 +533,7 @@ fn body(ui: &Ui, bands: &mut Bands, was: &Body, body: &mut Body) -> bool {
         let usual = (body.takes != was.takes).then(|| was.takes.to_string());
         let reset = land::property(ui, "fog-takes-light", tip, usual.as_deref(), |w| {
             let w = w - size::FIELD - space::ICON;
-            Number::new("fog-takes-light", tip, w).ends([0.0, 4.0]).step(0.01, 2).show(ui, &mut body.takes);
+            Number::new("fog-takes-light", tip, w).ends([0.0, 8.0]).step(0.01, 2).show(ui, &mut body.takes);
             ui.same_line_with_spacing(0.0, space::ICON);
             let does = "Hold it down: the picture has this mist without the light in it, until you let go";
             Tool::new("fog-light-off", Icon::Light, "Without its light", does).key(Bound::None).side(size::FIELD).show(ui);

@@ -63,6 +63,25 @@ fn vehicle_owned(mem: &dyn GuestMemory, light: &frame_scene::Light) -> bool {
     !anchor.is_none() && matches!(objects::get(mem, anchor), Ok(Some((kind, _))) if kind == objects::VEHICLE)
 }
 
+/// How much further, and how much brighter, than its tag says `light` is
+/// drawn: a headlight's beam is (`headlights.range`, `headlights.scale`), and
+/// no other light.
+pub(crate) fn drawn_over_tag(mem: &dyn GuestMemory, light: &frame_scene::Light) -> (f32, f32) {
+    use native_render::glow_lights::{headlights_active, headlights_range, headlights_scale};
+    let constants = light.candidate.as_ref().and_then(|c| c.constants.as_ref()).map(|v| v.unshadowed);
+    let beam = |c: LightConstants| {
+        // One the renderer shadows is not drawn as a beam.
+        !(native_render::sun_world::receive_enabled() && native_render::local_shadows::Source::of(light).is_some())
+            && engine::light_passes::takes_headlight(c.flags, c.definition_flags as u8, true)
+            && vehicle_owned(mem, light)
+    };
+    if headlights_active() && light.host.is_none() && constants.is_some_and(beam) {
+        (headlights_range(), headlights_scale())
+    } else {
+        (1.0, 1.0)
+    }
+}
+
 /// The beam of a headlight (docs/engine/native-render/lighting/headlights.md):
 /// its constants with the soft disc where it has no gel, its reach and
 /// colour scaled by `headlights.range` and `headlights.scale`

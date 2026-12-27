@@ -1,7 +1,7 @@
 # Mist: fog as a volume the light falls into
 
 Status: Partial. The frame graph draws the mist of a map made here from its fog document. Not seen in a running game.
-Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/extensions/game-render/src/level_mist.rs`; `crates/extensions/level-mist/src/lib.rs` (`LevelMists`, `Shown`).
+Code: `crates/engine/native-render/src/mist.rs` (`Level`, `Volume`, `shine`, `Mists::apply`), `mist.wgsl` (`cs_shade`, `cs_light`, `cs_gather`, `fs_mist`), `frame_graph.rs` (`Walk::mist`); `crates/extensions/game-render/src/level_mist.rs`; `crates/extensions/level-mist/src/lib.rs` (`LevelMists`, `Shown`).
 Switch: none.
 
 Under Evolve a level's mist is a volume in front of the camera, lit by the
@@ -23,6 +23,7 @@ and none of this, whatever is in force (`mist::drawn_with`).
 | Patches | the clouds' shape volume thins a mist and never thickens it. The patches blow; the plan stands still |
 | The clouds over it | a cell takes the clouds' shadow at its own place (`clouds_share`, [clouds.md](clouds.md#the-shadow)), so the gaps between them are rays in the mist |
 | Shafts | a cell's share of the sun, jittered along the ray and blended with last frame's. Only this has a history, so a moving lamp leaves no trail |
+| Its light | the hour's sun or moon and sky, as the clouds take them (`Light::noted`). On a level with a sky document whose clock stands, that sky's lamp and its light from above and below ([clouds.md](clouds.md#a-sky-of-the-levels-own)), so mist under a moon is as dim as the moon, unless it takes more of the light (`Body::takes`) or glows. The lamp's colour goes half way to white (`own_light::in_mist`): the mist's own colour has some of its sky's hue already |
 | Colour | the clouds' exposure (`EXPOSURE`), over the scene's display values, so cloud, haze and mist store one light alike |
 | Place in the frame | after the clouds and before the view's transparents, one set of cells for each game view |
 
@@ -58,7 +59,25 @@ game::level_mist::install_packaged(set.loaded.iter().flat_map(|l| {
 }));
 ```
 
-Lights the game moves or switches do not light the mist.
+## The game's own lights
+
+Muzzle flashes, blasts, the torch, headlights, plasma bolts and glowing things
+light the mist as they light the level.
+
+```text
+ a game view is made ─► its drawn lights and its glow lights ─► level_mist::shine ─► mist::shine
+                                                                  by frame and view       │
+ the frame is drawn, maybe later and more than once ─► Mists::apply takes that view's ◄───┘
+```
+
+| Part | How |
+|---|---|
+| Which | the lights the view's ranking drew and the host's own (`FrameScene::lights_of`), and those the renderer makes (`native_glow_lights`). A level's lamp that is not baked is one of them, and is left out of the document's lamps so it does not count twice |
+| Shape | a sphere, or a cone round a projected light's wider side. Its pattern does not show in the mist |
+| Headlights | go as far and as bright as their beams do (`native_lights_glue::drawn_over_tag`) |
+| In dark mist | a mist's colour is how it looks in its level's light, dark under a moon. A lamp shows in it as in mist half as bright as white, at most five times its colour, and with half of the lamp's own colour (`LAMP_PALE`, `LAMP_GAIN`, `LAMP_WHITE`). The level's baked lamps do the same |
+| Which sixteen | the ones that matter most at the eye, of the level's and the game's together (`Lamp::weight`) |
+| Between two ticks | they stand where the frame had them, as the light they throw on walls does |
 
 ## Rules and limits
 
@@ -71,7 +90,8 @@ Lights the game moves or switches do not light the mist.
 - A plan is sent again only when its `Arc` changes.
 - Glass and particles draw after the mist and are not dimmed by it.
 - Mist past the volume's reach is not drawn.
-- Lamps have no shadows in the mist.
+- Lamps have no shadows in the mist, so a light behind a wall shines in the mist
+  before it.
 - The air by distance is the sky tag's two ramps and is not lit here.
 
 ## Related

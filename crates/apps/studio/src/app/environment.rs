@@ -25,6 +25,7 @@ pub(crate) mod level_water;
 #[cfg(feature = "native")]
 pub mod shadows;
 pub mod night;
+mod own_light;
 
 use std::path::PathBuf;
 
@@ -945,6 +946,7 @@ fn put(app: &mut App) -> Sent {
     }
     // The map's sky: the original, or the 3D sky and its bodies.
     night::put(e, &mut sent, &doc.night);
+    own_light::put(e, &mut sent, doc.own_light);
     #[cfg(feature = "native")]
     {
         super::sky3d::put(&doc);

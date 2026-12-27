@@ -32,6 +32,12 @@ const MIST_LAMP: f32 = 0.2;
 // cloud store one light alike.
 const MIST_EXPOSURE: f32 = 0.9;
 const MIST_PI: f32 = 3.14159265;
+// A mist's colour is how it looks in its level's light, dark under a moon. Its
+// droplets are not dark: a lamp in it shows as in a mist this bright, with as
+// much of the lamp's own colour, and never more than so many times the mist's.
+const LAMP_PALE: f32 = 0.5;
+const LAMP_WHITE: f32 = 0.5;
+const LAMP_GAIN: f32 = 5.0;
 
 struct Mist {
     place: vec4f,   // the box's middle x, y; 1 / its size x, y
@@ -228,6 +234,7 @@ fn cs_light(@builtin(global_invocation_id) id: vec3u) {
     // What a unit gives back of the light about it, and of the sun's: in
     // the mists the shafts show in, and in the ones they do not.
     var back = vec3f(0.0);
+    var lamplit = vec3f(0.0);
     var shafted = vec3f(0.0);
     var even = vec3f(0.0);
     // The share the mists that keep others out leave of them.
@@ -248,6 +255,8 @@ fn cs_light(@builtin(global_invocation_id) id: vec3u) {
         takes += t;
         gives += m.gives.rgb * t;
         back += some;
+        let bright = max(m.colour.r, max(m.colour.g, m.colour.b));
+        lamplit += mix(some, vec3f(bright * t), LAMP_WHITE) * clamp(LAMP_PALE / max(bright, 1e-4), 1.0, LAMP_GAIN);
         shafted += sunward * m.colour.w;
         even += sunward * (1.0 - m.colour.w);
     }
@@ -258,11 +267,12 @@ fn cs_light(@builtin(global_invocation_id) id: vec3u) {
     }
     let share = textureLoad(held, id, 0).r;
     // The sky from above and the ground's light from below, each half.
-    var around = 0.5 * (mp.sky.rgb + mp.ground.rgb);
+    let around = 0.5 * (mp.sky.rgb + mp.ground.rgb);
+    var lamps = vec3f(0.0);
     for (var i = 0u; i < min(u32(mp.sky.w), LAMPS); i++) {
-        around += lamp_light(mp.lamps[i], w, dir);
+        lamps += lamp_light(mp.lamps[i], w, dir);
     }
-    let light = kept * (gives + back * around + mp.light.rgb * (shafted * share + even));
+    let light = kept * (gives + back * around + lamplit * lamps + mp.light.rgb * (shafted * share + even));
     textureStore(into, id, vec4f(light, takes));
 }
 

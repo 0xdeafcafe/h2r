@@ -989,6 +989,11 @@ const HANG: f32 = 0.11;
 const RAG: f32 = 0.05;
 const FRAY: f32 = 0.55;
 const HOLLOW: f32 = 0.5;
+// The same under a roll or a patch with sky beside it, whose base is flat:
+// its relief is the light's alone, the more the thicker it is (SHEET_THICK of
+// the optical depth over the point). A thin sheet has none.
+const SHEET_HOLLOW: f32 = 0.35;
+const SHEET_THICK: f32 = 0.3;
 // How far the shape leans a tower's thin rim, so it is no upright wall.
 const LEAN: f32 = 0.5;
 // The weather is looked up so far aside (shape tiles), one way and the other,
@@ -1379,9 +1384,10 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
             let roof = 0.5 * (c.x + above) * rise * cp.layer.w;
             let lift = bounce(hl, cp.light2.z);
             let ambient = sky_lit * ambient_share(hl, c.y, cp.ambient.w) * sky_occlusion(roof) + ground * lift;
-            // Towers are darker in the hollows of their base, a closed
-            // deck under its rolls.
-            let uneven = mix(1.0, HOLLOW, c.w * (1.0 - wc.c.z)) * mix(1.0, mix(ROLL_DARK, ROLL_LIGHT, c.w), overcast * wc.c.z);
+            // Towers and thick rolls are darker in the hollows of their
+            // base, a closed deck under its rolls.
+            let even = wc.c.z * mix(1.0, overcast, 1.0 - exp(-SHEET_THICK * roof));
+            let uneven = mix(1.0, mix(HOLLOW, SHEET_HOLLOW, wc.c.z), smoothstep(0.1, 0.9, c.w) * (1.0 - even)) * mix(1.0, mix(ROLL_DARK, ROLL_LIGHT, c.w), overcast * wc.c.z);
             let open = mix(1.0, CREVICE, smoothstep(0.15, 0.75, c.z) * (1.0 - wc.c.z));
             let s = (SUNLIT * sun_light * sun + ambient) * open * uneven;
             // What comes through an overcast is the sun's, spread out.

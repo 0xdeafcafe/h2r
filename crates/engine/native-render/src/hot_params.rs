@@ -33,6 +33,7 @@ pub fn declare(hub: &Hub) {
     declare_lightmap_params(hub);
     declare_atmosphere_params(hub);
     declare_cloud_params(hub);
+    crate::own_light::declare(hub);
 }
 
 /// The `sun.*` params (docs/apps/studio/inspect.md, "Values"): the live sun's
