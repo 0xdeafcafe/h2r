@@ -204,7 +204,24 @@ fn no_volumes(lighting: Lighting) -> Option<&'static str> {
     (lighting != Lighting::Dynamic).then_some("Evolve's lighting shows it, and the level is lit as Retail")
 }
 
+/// The native game draws no volume of mist on a map of the disc:
+/// `crates/apps/boot/src/packages.rs`, `at_boot`, does not call
+/// `game::level_mist::install_packaged` (the lines are in
+/// docs/engine/native-render/post/mist.md, "From the fog document"). When it
+/// does, make this `false`: all Studio says of it goes. The browser's game
+/// makes the call.
+const GAME_SKIPS_THE_DISCS: bool = cfg!(feature = "native");
+
+/// What Studio says of a placed mist while that is so.
+pub const NOT_ON_THE_DISCS: &str = "The game doesn't draw this on the disc's own maps yet. Maps made here do.";
+
 impl App {
+    /// The game leaves out this level's volumes of mist, which Studio's own
+    /// picture draws.
+    pub fn game_skips_volumes(&self) -> bool {
+        GAME_SKIPS_THE_DISCS && self.volumes_off().is_none() && !self.fog_in_sky()
+    }
+
     /// Why what only a volume of mist shows is not offered; `None` where it
     /// is.
     pub fn volumes_off(&self) -> Option<&'static str> {

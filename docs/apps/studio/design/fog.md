@@ -223,6 +223,13 @@ say why the others are off (`App::volumes_off`, **Test**
 `what_only_volumes_show_is_offered_where_they_are_drawn`). The document keeps
 all of it under either.
 
+On a map of the disc a native game draws no volumes yet. There the whole
+level's mist is its flat plane under Evolve too, and a placed mist is not in
+the game at all. The pane, each row of the list and `fog.state` say so, and the
+tools stay in hand (`App::game_skips_volumes`, **Test**
+`a_map_of_the_disc_is_told_that_its_game_draws_no_volumes`). One constant,
+`GAME_SKIPS_THE_DISCS`, takes all of that away when the boot makes its call.
+
 `level-mist` turns the document into the renderer's volumes, for the game and
 for Studio's picture alike ([mist.md](../../../engine/native-render/post/mist.md#from-the-fog-document)).
 

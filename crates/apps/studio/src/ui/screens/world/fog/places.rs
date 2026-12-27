@@ -11,6 +11,7 @@ use super::super::keyed::Hour;
 use super::super::land;
 use super::{body, number};
 use crate::app::App;
+use crate::app::level_fog::NOT_ON_THE_DISCS;
 use crate::app::mist_places::{Brush, FogAction, SIZES, Way};
 use crate::app::pools::words;
 use crate::app::shortcuts::Command;
@@ -120,14 +121,15 @@ pub(super) fn list(cx: &mut Cx<'_, '_>, off: Option<&str>) -> Result<(), String>
         let part = id.as_ref().map_or_else(|| "fog-whole".to_owned(), |id| format!("fog-place-{id}"));
         let name = id.as_deref().map_or_else(|| "Over the level".to_owned(), words);
         let why = off.filter(|_| id.is_some());
+        let skipped = id.is_some() && cx.app.game_skips_volumes();
         let (eye, does) = if hidden { ("Show", "Puts it back in the level") } else { ("Hide", "Takes it out of the level, here and in the game, and keeps it in the list") };
         let row = Row::new(&part, &name)
-            .icon(if why.is_some() { Icon::Warning } else { Icon::Fog })
+            .icon(if why.is_some() || skipped { Icon::Warning } else { Icon::Fog })
             .list()
             .selected(picked == id, cx.focused)
             .dim(hidden || why.is_some())
             .note(if hidden { "hidden" } else { &note })
-            .does(why.unwrap_or("Its numbers are under the list"))
+            .does(why.unwrap_or(if skipped { NOT_ON_THE_DISCS } else { "Its numbers are under the list" }))
             .trail(Icon::Show, eye, does)
             .show(ui);
         if row.trail {

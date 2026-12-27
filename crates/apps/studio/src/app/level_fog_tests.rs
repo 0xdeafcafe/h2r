@@ -174,6 +174,15 @@ fn a_level_with_a_file_of_its_own_says_why_it_has_no_mist() {
 }
 
 #[test]
+fn a_map_of_the_disc_is_told_that_its_game_draws_no_volumes() {
+    let mut app = App::new();
+    app.pairing.engine.lighting = Some(Lighting::Retail);
+    assert!(!app.game_skips_volumes(), "Retail says why itself");
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    assert_eq!(app.game_skips_volumes(), GAME_SKIPS_THE_DISCS);
+}
+
+#[test]
 fn what_only_volumes_show_is_offered_where_they_are_drawn() {
     assert_eq!(no_volumes(Lighting::Dynamic), None);
     assert!(no_volumes(Lighting::Retail).is_some(), "Retail has none");

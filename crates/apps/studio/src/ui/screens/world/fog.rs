@@ -15,7 +15,8 @@ use super::keyed::Hour;
 use super::land;
 use super::sky::Dials;
 use crate::app::environment as env;
-use crate::app::level_fog::{Air, NO_SKY, Whose};
+use crate::app::level_fog::{Air, NO_SKY, NOT_ON_THE_DISCS, Whose};
+use crate::app::mist_places::Way;
 use crate::app::world_tool::WorldTool;
 use crate::app::{App, pools, tag_api};
 use crate::ui::kit::bar;
@@ -341,6 +342,11 @@ impl Fog {
             let done = places::list(cx, volumes);
             self.said(done);
         }
+        let skipped = cx.app.game_skips_volumes();
+        let laying = cx.app.fog.placing.way != Way::Air || cx.app.fog.placing.brush.is_some();
+        if skipped && (laying || !cx.app.placed_mists().is_empty()) {
+            land::say(ui, Level::Warning, NOT_ON_THE_DISCS);
+        }
         if let Some(place) = cx.app.placed_mist().cloned() {
             match volumes {
                 Some(why) => land::say(ui, Level::Info, &format!("It is kept, and not drawn: {}", lower(why))),
@@ -383,6 +389,10 @@ impl Fog {
         }
         if cx.app.mist_waits_for_build() {
             land::say(ui, Level::Info, "Studio's picture shows it. Build the map to see it in the game");
+        }
+        if skipped {
+            let at = env::clock(cx.app.tag_hour());
+            land::say(ui, Level::Info, &format!("On the disc's own maps the game draws it flat, as Retail does, and as it is at {at} all day"));
         }
         if let Some(why) = volumes {
             if was.is_keyed() {
