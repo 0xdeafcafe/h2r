@@ -157,11 +157,14 @@ const MS_ECC: f32 = 0.5;
 const G_FORWARD: f32 = 0.85;
 const G_BACK: f32 = -0.25;
 // The exposure of the cloud's light before it is stored: `1 - e^(-k x)`.
-const EXPOSURE: f32 = 1.3;
-// The stored colour's luma is held under TONE_CAP times the painted sky's
-// luma behind the cloud, or TONE_FLOOR times the sky cube's peak luma if
-// that is more, rolling off from TONE_KNEE of that cap: a lit top may
-// stand out of the sky behind it, never glare against it.
+const EXPOSURE: f32 = 0.9;
+// The stored colour's luma is held under a cap: TONE_CAP times the painted
+// sky's luma behind the cloud, or TONE_FLOOR times the sky cube's peak
+// luma if that is more. Where a cloud lit from every side (`white_of`)
+// would pass the cap the whole cloud is scaled down to it, so its shading
+// keeps its contrast under a dim sky; what is brighter still (the silver
+// lining) rolls off from TONE_KNEE of the cap. A lit top may stand out of
+// the sky behind it, never glare against it.
 const TONE_CAP: f32 = 2.2;
 const TONE_FLOOR: f32 = 0.8;
 const TONE_KNEE: f32 = 0.75;
@@ -379,14 +382,30 @@ fn tone_cap(dir: vec3f) -> f32 {
     return max(TONE_CAP * luma_of(sky_at(dir)), TONE_FLOOR * sky.ambient.w);
 }
 
-// The stored colour `c` of a cloud seen along `dir` with its luma held
-// under `tone_cap` (none with no cube), its hue kept.
-fn tone_capped(c: vec3f, dir: vec3f) -> vec3f {
+// The stored luma of a cloud in the open: the sun's light `sun` (luma)
+// through no cloud, spread evenly over its octaves (`multi`), and the
+// sky's `open_sky`.
+fn white_of(sun: f32, open_sky: f32, multi: f32) -> f32 {
+    var octaves = 0.0;
+    var b = 1.0;
+    for (var i = 0; i < MS_OCTAVES; i++) {
+        octaves += b;
+        b *= multi;
+    }
+    return 1.0 - exp(-EXPOSURE * max(sun * octaves + open_sky, 0.0));
+}
+
+// The stored colour `c` of a cloud seen along `dir`, whose like in the
+// open is `white` (`white_of`), with its luma held under `tone_cap` (none
+// with no cube), its hue kept.
+fn tone_capped(c: vec3f, dir: vec3f, white: f32) -> vec3f {
     if !sky_valid() {
         return c;
     }
-    let l = luma_of(c);
-    return c * (capped_luma(l, tone_cap(dir)) / max(l, 1e-5));
+    let cap = tone_cap(dir);
+    let scaled = c * min(1.0, cap / max(white, 1e-5));
+    let l = luma_of(scaled);
+    return scaled * (capped_luma(l, cap) / max(l, 1e-5));
 }
 
 // The haze's share of a cloud `dist` world units away, for a march
@@ -1153,14 +1172,15 @@ fn march_layer(px: vec2f, stored: f32) -> Marched {
         }
         t += dt;
     }
-    return marched(light, lit, front, trans, dir, len, cos_sun);
+    let white = white_of(luma_of(sun_light), open_sky, cp.light2.y);
+    return marched(light, lit, front, trans, dir, len, cos_sun, white);
 }
 
 // The march's result from what it gathered along the ray `dir` (`len`
 // long per unit of view depth, at cosine `cos_sun` to the sun): the light
 // scattered to the eye, its lit share and its front's view depth (each
 // summed by the cover it came with), and the transmittance left.
-fn marched(light: vec3f, lit: f32, front: f32, trans: f32, dir: vec3f, len: f32, cos_sun: f32) -> Marched {
+fn marched(light: vec3f, lit: f32, front: f32, trans: f32, dir: vec3f, len: f32, cos_sun: f32, white: f32) -> Marched {
     if trans >= 1.0 {
         return nothing();
     }
@@ -1175,7 +1195,7 @@ fn marched(light: vec3f, lit: f32, front: f32, trans: f32, dir: vec3f, len: f32,
     // its share of that colour to the painted sky along the ray and of its
     // cover away, so a far cloud thins into the sky behind it.
     let h = haze(dist, reach);
-    let volumetric = squeeze(tone_capped(tone(light / max(cover, 1e-4)), dir), luma_of(cp.mid_tone.rgb), cp.light3.z);
+    let volumetric = squeeze(tone_capped(tone(light / max(cover, 1e-4)), dir, white), luma_of(cp.mid_tone.rgb), cp.light3.z);
     let graded = mix(volumetric, painted(ramp_at(lit / max(cover, 1e-4)), dir, cos_sun), cp.light3.w);
     let colour = mix(graded, haze_colour(dir), h);
     // The cover also fades below the fade's elevation at the horizon, so
@@ -1246,9 +1266,12 @@ fn cirrus(d: vec3f, stop: f32) -> Cirrus {
         return none;
     }
     let cos_sun = dot(dir, to_sun());
-    let light = sun_colour() * phase_k(cos_sun, 0.7, cp.light2.w) + sky_light_at(dir) + ground_light_at(dir) * 0.2;
+    let sky_lit = sky_light_at(dir);
+    let light = sun_colour() * phase_k(cos_sun, 0.7, cp.light2.w) + sky_lit + ground_light_at(dir) * 0.2;
+    // One octave: a thin sheet scatters the sun's light once.
+    let white = white_of(luma_of(sun_colour()), luma_of(sky_lit), 0.0);
     let h = haze(dist, reach);
-    let colour = mix(tone_capped(tone(light), dir), haze_colour(dir), h);
+    let colour = mix(tone_capped(tone(light), dir, white), haze_colour(dir), h);
     alpha *= 1.0 - h;
     return Cirrus(colour, alpha, t);
 }

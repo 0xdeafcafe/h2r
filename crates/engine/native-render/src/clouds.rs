@@ -395,7 +395,7 @@ pub mod light {
     pub const G_FORWARD: f32 = 0.85;
     pub const G_BACK: f32 = -0.25;
     /// The exposure of the cloud's light (`EXPOSURE`).
-    pub const EXPOSURE: f32 = 1.3;
+    pub const EXPOSURE: f32 = 0.9;
     /// The stored colour's luma cap over the painted sky's luma behind the
     /// cloud, its least over the sky cube's peak luma, and the share of the
     /// cap it rolls off from (`TONE_CAP`, `TONE_FLOOR`, `TONE_KNEE`).
@@ -772,6 +772,21 @@ pub mod light {
     /// `TONE_CAP` times the sky behind, at least `TONE_FLOOR` of the peak.
     pub fn tone_cap(behind: f32, peak: f32) -> f32 {
         (TONE_CAP * behind).max(TONE_FLOOR * peak)
+    }
+
+    /// The stored luma of a cloud in the open (`white_of`): the sun's light
+    /// `sun` through no cloud, spread evenly over its octaves, and the
+    /// sky's `open_sky`.
+    pub fn white_of(sun: f32, open_sky: f32, multi: f32) -> f32 {
+        let octaves: f32 = (0..MS_OCTAVES as i32).map(|i| multi.powi(i)).sum();
+        tone(sun * octaves + open_sky)
+    }
+
+    /// The stored luma `l` under `cap` where a cloud in the open stores
+    /// `white` (`tone_capped`): the whole cloud scaled down where `white`
+    /// passes the cap, then the brighter rims rolled off ([`capped_luma`]).
+    pub fn toned_luma(l: f32, cap: f32, white: f32) -> f32 {
+        capped_luma(l * (cap / white.max(1e-5)).min(1.0), cap)
     }
 
     /// The sky cube's numbers (`SkyStats` in `clouds.wgsl`, written by
@@ -2904,11 +2919,30 @@ mod tests {
     #[test]
     fn the_exposure_keeps_whites_and_dark_bases_and_the_haze_grows_with_distance() {
         assert_eq!(tone(0.0), 0.0);
-        assert!(tone(1.6) > 0.85 && tone(1.6) < 1.0, "a lit top: {}", tone(1.6));
+        assert!(tone(2.5) > 0.85 && tone(2.5) < 1.0, "a lit top: {}", tone(2.5));
         assert!(tone(0.25) < 0.35, "a shadowed base: {}", tone(0.25));
         assert!(tone(50.0) <= 1.0 && tone(-1.0) == 0.0);
         assert_eq!(haze(0.0, 9000.0), 0.0);
         assert!(haze(1000.0, 9000.0) < haze(5000.0, 9000.0) && haze(1e9, 9000.0) <= HAZE);
+    }
+
+    /// The sun models a cloud under a bright sky and a dim one alike: from
+    /// its lit face to one optical depth in, to four and to eight, each is
+    /// plainly darker than the last, and none is black.
+    #[test]
+    fn a_clouds_shading_survives_the_exposure_and_the_cap() {
+        let (multi, silver, cos, sky) = (0.7, 0.4, -0.3, 0.5);
+        let white = white_of(1.0, sky, multi);
+        for cap in [1.0, 0.55, 0.4] {
+            let stored = |d: f32| {
+                let l = tone(sun_scatter(d, cos, multi, silver, 1.0) + sky * sky_occlusion(d));
+                toned_luma(l, cap, white)
+            };
+            let [face, one, four, eight] = [0.0, 1.0, 4.0, 8.0].map(stored);
+            assert!(face <= cap, "{cap}: {face}");
+            assert!(one < 0.95 * face && four < 0.8 * one && eight < 0.8 * four, "{cap}: {face} {one} {four} {eight}");
+            assert!(eight < 0.6 * face && eight > 0.15 * face, "{cap}: {eight} of {face}");
+        }
     }
 
     #[test]
