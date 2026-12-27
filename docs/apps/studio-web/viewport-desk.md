@@ -124,7 +124,7 @@ What each waits for:
 | the shell's rows | the title, the menus and the account (`ui/shell/chrome.rs`) read the native `App`'s catalogue, game and account; the browser's menu bar is `crates/apps/studio/src/web/shell.rs`'s. The document tabs, the toolbar's row, the docks and the foot are the native files |
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
-| Path: a piece's own length, a path changed after its map was closed | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it. The recipes are kept beside a map, and the page keeps no level |
+| Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
 | World: standing a building in the level | it stands only in a map made in h2studio, which builds that map again out of the whole disc. A building is made, changed and kept |
 | Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
 | Event: **Try this event**, a cinematic to play | a running game, and the level's scripts, which the page does not read |

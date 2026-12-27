@@ -185,10 +185,8 @@ pub(crate) trait ToolStore {
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String>;
     /// The recipe file of `map`'s paths beside its level document; `None`
     /// when no package has one.
-    #[cfg(feature = "native")]
     fn level_paths_file(&self, map: &str) -> Option<PathBuf>;
     /// The text of the recipe file `file`; `None` when there is none.
-    #[cfg(feature = "native")]
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>>;
     /// Writes the block-out document `file`, whose folder is there.
     #[cfg(feature = "native")]

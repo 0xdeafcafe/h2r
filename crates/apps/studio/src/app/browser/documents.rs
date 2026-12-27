@@ -45,6 +45,18 @@ impl App {
         Ok(())
     }
 
+    /// Save what is edited of the open map into the package saves go to: its
+    /// tags, and what is placed on its level once that is open.
+    pub(crate) fn save_open_map(&mut self) -> Result<(), String> {
+        if !self.session.is_open() {
+            return self.save_map_tags();
+        }
+        self.settle_pieces()?;
+        let id = self.save_package(None)?;
+        self.save_to_edit_target(&id);
+        Ok(())
+    }
+
     /// Lay what the packages give the open map under its edits. A list may
     /// grow for it: the level, which says whether one may, is read later.
     fn lay_saved(&mut self) {
@@ -59,6 +71,22 @@ impl App {
         if self.tags.is_open() && !self.tags_changed() {
             self.lay_saved();
         }
+        if self.session.is_open() && self.level_file == Default::default() && !self.session.is_level_dirty() {
+            self.path_tool = Default::default();
+            self.open_saved_level();
+        }
+    }
+
+    /// Whether the open level is another than the disc's, saved or not.
+    pub(crate) fn level_changed(&self) -> bool {
+        self.session.scenario().is_some_and(|s| !s.placed_changes().is_empty() || *s.geometry_changes() != Default::default())
+    }
+
+    /// Nothing of the level before is picked. What is in the hand stays.
+    fn forget_creatures(&mut self) {
+        let on = self.creatures.on;
+        self.creatures = Default::default();
+        self.creatures.on = on;
     }
 
     /// Whether the tags differ from the disc's, saved or not.
@@ -94,7 +122,6 @@ impl App {
         // The new session has none of the documents laid over it, even when
         // it is the same level again.
         level_docs::read_again(self);
-        self.flocks_let_go();
         self.session = session;
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -107,6 +134,7 @@ impl App {
         self.building_left();
         self.sync_tags();
         self.push_tag_patches();
+        self.open_saved_level();
         self.hold_level();
     }
 
@@ -114,7 +142,6 @@ impl App {
     pub(crate) fn close_level(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
-        self.flocks_let_go();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -124,6 +151,7 @@ impl App {
         self.encounters = Default::default();
         self.forget_creatures();
         self.events = Default::default();
+        self.level_file = Default::default();
         self.sync_tags();
         self.drop_level();
     }
@@ -143,8 +171,8 @@ impl App {
         // The patched copy holds the placed pieces as part of the level.
         self.settle_pieces()?;
         self.push_tag_patches();
-        if self.keeps_flocks() {
-            self.info("The flocks are no part of a patched copy: this browser keeps them, in Unsorted");
+        if self.session.creatures_doc().is_ok_and(|doc| doc.is_some()) {
+            self.info("The flocks are no part of a patched copy: Save keeps them in the package saves go to");
         }
         self.session.file_save(name).map_err(|e| e.to_string())
     }
@@ -153,12 +181,12 @@ impl App {
     pub(crate) fn close_map(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
-        self.flocks_let_go();
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
         self.map_class = None;
+        self.level_file = Default::default();
         self.set_highlighted_uses(Vec::new());
         self.lighting_tool = Default::default();
         self.path_tool = Default::default();
@@ -302,11 +330,6 @@ impl App {
     /// No map made here is open: they are built where the whole disc is read.
     pub fn opened_package(&self) -> Option<&str> {
         None
-    }
-
-    /// An edit of what is placed goes in the patched copy.
-    pub fn level_goes_to_package(&self) -> bool {
-        false
     }
 
     /// Shows the picker for a picture. What is picked is for `id`.
