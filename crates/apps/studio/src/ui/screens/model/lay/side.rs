@@ -202,7 +202,7 @@ impl Lay {
     /// Where what is held lies, and what moves it.
     fn place(&mut self, cx: &mut Cx<'_, '_>, bands: &mut Side) {
         let ui = cx.ui;
-        let others = self.also.as_ref().and_then(|(_, a)| a.many()).filter(|_| self.paint != Paint::Stays);
+        let others = self.also.as_ref().and_then(|(_, (wearers, _))| wearers.many()).filter(|_| self.paint != Paint::Stays);
         let pack = format!("{PACK}{}", others.map_or_else(String::new, |many| format!(". Its pictures are painted anew, and {many} wear them too")));
         let even = if self.plan.is_some() { "Keep it" } else { "Even out" };
         let shows = self.shows.as_ref();

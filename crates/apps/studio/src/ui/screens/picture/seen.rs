@@ -440,6 +440,8 @@ fn draw(cx: &mut Cx<'_, '_>, cards: &mut Cards, ways: &Arc<Ways>, users: &[User]
 /// set up.
 fn mend(cx: &mut Cx<'_, '_>, ways: &Ways, way: Way) {
     if let Some(field) = ways.set_up(way) {
+        // In a page a field is always shown among the others.
+        #[cfg(feature = "native")]
         cx.actions.push(Action::OpenFields { asset: format!("tag:weap:{}", ways.path), map: None });
         cx.actions.push(Action::Navigate(NavAction::Go { tag: ways.object, path: Some(field.to_owned()), element: None }));
         return;
