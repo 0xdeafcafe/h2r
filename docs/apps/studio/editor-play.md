@@ -393,6 +393,13 @@ off` and **Turn on** stand beside Play (`App::saved_sound_is_silent`).
 `game.play` and `game.start` do the same, and take `package: false` for a
 start without it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
 
+## As the original Xbox has it
+
+**Preview as** in the World's bar, and **Play it as** beside Play, pick
+between this game and the original Xbox. The second plays the file File >
+Export writes for the console, with everything that is ours off
+([xbox-export.md](xbox-export.md#play-it-as-the-original-has-it)).
+
 ## Get in or take over
 
 In Studio's own game, while the level plays, the player can drive any vehicle

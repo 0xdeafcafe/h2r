@@ -907,6 +907,27 @@ owner's step. `NO_DOCUMENT` with no package open; `REFUSED` for a map
 in yet, no Halo 2 disc at hand or a build that is running; `FAILED` when the
 build fails.
 
+`map.check {target?}` (`api/xbox.rs`) makes the open level's file for the
+original Xbox, unsaved edits too, and answers what that file is, with nothing
+written: `{target, map, fits, of_disc, rows, gauges}`. A row is `{fate, what,
+why, asset, field}` with a `fate` of `stops`, `left_out`, `turned_into` or
+`kept`; a gauge is `{what, used, most, unit, over}`. `NO_DOCUMENT` with no
+level open, `REFUSED` for a level of another Halo.
+
+`map.export {target, path}` writes the open level's map as File > Export
+does, for `this` game or for `xbox`
+([xbox-export.md](../xbox-export.md)), and waits for it. Answers `{target,
+file, bytes, beside, check}`; `beside` is the words written with an Xbox file
+and `check` is `map.check`'s answer. `REFUSED`, with nothing written, when a
+row stops it, or for `this` when the map holds geometry of the maker's own
+disc.
+
+```sh
+h2 studio map.check
+h2 studio map.export '{"target": "xbox", "path": "/tmp/hills_xbox.map"}'
+h2 studio game.preview '{"as": "xbox"}'
+```
+
 `scenery.place {project, from, tag, placements, collision?}`
 (`api/scenery.rs`) adds scenery from an extracted map `from` to a named
 local project in `onto` mode. Use `from: "halo3:guardian"` for scenery

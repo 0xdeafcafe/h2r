@@ -76,6 +76,7 @@ mod package_dialogs;
 mod bring;
 mod pending_edits;
 mod play;
+mod play_as;
 mod play_setup;
 
 mod cinematic_drafts;

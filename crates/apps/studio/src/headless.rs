@@ -704,6 +704,9 @@ mod wrap_disc;
 mod held_disc;
 
 #[cfg(all(test, unix))]
+mod xbox_disc;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]

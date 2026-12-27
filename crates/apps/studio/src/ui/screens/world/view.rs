@@ -26,6 +26,9 @@ use crate::ui::shell::Cx;
 const VIEW_W: f32 = 100.0;
 pub(in crate::ui::screens) const SHOW_W: f32 = 68.0;
 const MODE_W: f32 = 72.0;
+/// The switch between this game and the original.
+#[cfg(feature = "native")]
+const AS_W: f32 = 104.0;
 
 /// How wide [`light`] is.
 #[cfg(feature = "native")]
@@ -33,6 +36,9 @@ pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL + bar::NEXT + MODE_W;
 #[cfg(not(feature = "native"))]
 pub(in crate::ui::screens) const LIGHT_W: f32 = size::TOOL;
 /// How wide it all is.
+#[cfg(feature = "native")]
+pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::NEXT + AS_W + bar::GAP + LIGHT_W;
+#[cfg(not(feature = "native"))]
 pub(super) const WIDTH: f32 = VIEW_W + bar::NEXT + SHOW_W + bar::GAP + LIGHT_W;
 
 /// The ways to look at the level: the word, `App::look_from`'s axis and the
@@ -56,6 +62,14 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>) {
     Combo::new("world-view", tip, "Perspective", VIEW_W).bar().list(ui, || view_rows(cx));
     bar::next(ui);
     show(cx);
+    #[cfg(feature = "native")]
+    {
+        bar::next(ui);
+        let tip = Tip::new("Preview as", "Plays the level as this game has it, or the file the original Xbox gets")
+            .note("Our build of the original's code, not the console itself");
+        let shown = cx.app.plays_as().label();
+        Combo::new("world-plays-as", tip, shown, AS_W).bar().list(ui, || crate::ui::play_as::rows(ui, cx.app));
+    }
     bar::gap(ui);
     light(cx);
 }
@@ -82,7 +96,11 @@ pub(in crate::ui::screens) fn light(cx: &mut Cx<'_, '_>) {
     let words = ["Retail", "Evolve"];
     let on = usize::from(cx.app.pairing.engine.lighting_shown() == modes[1]);
     let tip = Tip::new("Lighting", "Lights the level as it shipped, or with Evolve");
-    let off = (!lit).then_some("The light is off: press the lamp first");
+    let off = if cx.app.xbox_plays() {
+        Some("The game plays the Xbox file, lit as the original lights it")
+    } else {
+        (!lit).then_some("The light is off: press the lamp first")
+    };
     if let Some(n) = Combo::new("world-lighting", tip, words[on], MODE_W).bar().off(off).choose(ui, &words, on) {
         cx.app.pairing.engine.choose_lighting(modes[n]);
     }
