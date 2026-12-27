@@ -618,6 +618,8 @@ impl App {
                 ));
             }
             let w = edit.writes();
+            // The level's own collision, compiled again with the box in it.
+            c.from_disc = true;
             for p in w.patches {
                 match p.space {
                     None => c.patches.push((p.address, p.bytes)),

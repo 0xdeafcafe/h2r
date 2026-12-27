@@ -36,6 +36,7 @@
 //! - [`session::surgery`]: BSP surgery, a piece of a cluster snipped to
 //!   an instance or moved and copied within it, refused whole unless the
 //!   structure stays sealed.
+//! - [`held`]: how much of the disc's own geometry a saved patch gives.
 //! - [`live`]: the collision a geometry edit swaps into a running game
 //!   ([`GeometrySession::live_collision`]), and the save without it
 //!   ([`GeometrySession::changes_live`]).
@@ -43,6 +44,7 @@
 pub mod areas;
 pub mod coll_target;
 mod grow;
+pub mod held;
 mod import;
 pub mod level_collision;
 pub mod level_rebuild;

@@ -565,12 +565,13 @@ so does one built with ground: its pictures are made from the levels' own
 ([ground.md](ground.md#in-the-built-map)). So does one with a thing taken
 from a converted Halo 1 or Halo 3 level ([other-games.md](other-games.md)).
 
-So does a map saved with a model's shape in it that nobody changed, and the
-patch a package keeps of it: a part copied from a file every level shares, or
-one written again whole
-([modeling-targets.md](../../tools/mesh-edit/modeling-targets.md)). Before it
-is saved, the open level is refused as one with the mark is
-(`App::open_map_stays`).
+So does a geometry patch in a package that gives the disc's own geometry
+instead of copying it from the player's map: what Studio reads in the patch
+decides it, not the kind of edit, and one with collision compiled again (a
+sculpted level, an edited collision model) always has the mark
+([modeling-targets.md](../../tools/mesh-edit/modeling-targets.md)). A map
+saved whole has it by the kind of edit, and before a save the open level is
+refused so too (`App::open_map_stays`).
 
 A level's document with lines of a map's own script in it is the disc's in part
 ([level-document.md](../../tools/scenario-edit/level-document.md#the-scripts)).
