@@ -272,6 +272,25 @@ fn a_looping_sound_is_saved_a_part_over_each_of_its_sounds() {
 }
 
 #[test]
+fn an_added_take_is_taken_out_by_a_call() {
+    let t = Temp::new("mix-api-take-out");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    call(api, app, m::MIX_TARGET, json!({"tag": r"sounds\knock"}));
+    call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
+    let why = api.call(app, m::MIX_TARGET, json!({"remove_take": true})).unwrap_err();
+    assert!(why.message.contains("take 1 is the sound's own"), "{why}");
+    call(api, app, m::MIX_TARGET, json!({"permutation": 1}));
+    call(api, app, m::MIX_SAVE, json!({"package": "mine"}));
+    let both = api.call(app, m::MIX_TARGET, json!({"remove_take": true, "remove": true})).unwrap_err();
+    assert_eq!(both.code, code::INVALID_PARAMS);
+    let v = call(api, app, m::MIX_TARGET, json!({"remove_take": true}));
+    assert_eq!((&v["target"], &v["changed"]), (&Value::Null, &json!(true)));
+    let v = call(api, app, m::MIX_TARGET, json!({"tag": r"sounds\knock"}));
+    assert_eq!((&v["takes"], &v["own"], &v["removable"]), (&json!(1), &json!(1), &json!(false)), "{v}");
+}
+
+#[test]
 fn a_path_with_its_kind_says_whether_it_is_a_looping_sound() {
     let t = Temp::new("mix-api-loop-target");
     let (mut api, mut app) = open(&t);

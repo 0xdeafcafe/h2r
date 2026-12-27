@@ -481,6 +481,104 @@ pub(super) fn relock(dir: &Path) -> Res<()> {
         .map_err(|e| Failed(format!("{}: {e}", lock.display())))
 }
 
+/// A file of a package that goes elsewhere in it or out of it, or says
+/// something else.
+pub(super) struct Moved {
+    pub from: String,
+    /// `None` is out of the package.
+    pub to: Option<String>,
+    /// What is in it from then on; `None` is what was.
+    pub bytes: Option<Vec<u8>>,
+}
+
+impl Moved {
+    pub fn out(from: String) -> Self {
+        Moved { from, to: None, bytes: None }
+    }
+
+    /// It stays where it is, with `text` in it.
+    pub fn written(file: String, text: String) -> Self {
+        Moved { to: Some(file.clone()), from: file, bytes: Some(text.into_bytes()) }
+    }
+}
+
+/// Moves files of local package `id`, and the items they are of, as one
+/// change. All are as they were when it is refused.
+pub(super) fn move_files(data: &Path, id: &str, moves: &[Moved]) -> Res<()> {
+    let k = known(data);
+    let (loaded, dir) = k.local(id)?;
+    let was = &loaded.package.manifest;
+    // Each file before and after.
+    let mut files = std::collections::BTreeMap::<&str, [Option<Vec<u8>>; 2]>::new();
+    for m in moves {
+        if let Some(bad) = [Some(&m.from), m.to.as_ref()].into_iter().flatten().find(|p| !safe_path(p)) {
+            return Err(Refused(format!("{bad:?} is not a path inside the package")));
+        }
+        let path = dir.join(&m.from);
+        let before = std::fs::read(&path).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
+        if let Some(to) = &m.to {
+            let after = m.bytes.clone().unwrap_or_else(|| before.clone());
+            if files.entry(to).or_default()[1].replace(after).is_some() {
+                return Err(Refused(format!("two files would be {to}")));
+            }
+        }
+        files.entry(&m.from).or_default()[0] = Some(before);
+    }
+    let from = |source: &str| moves.iter().find(|m| m.from == source);
+    for (rel, [before, _]) in &mut files {
+        if from(rel).is_none() {
+            *before = std::fs::read(dir.join(rel)).ok();
+        }
+    }
+    let mut manifest = was.clone();
+    manifest.items.retain_mut(|item| {
+        let Some(source) = item.source.clone() else { return true };
+        match from(&source) {
+            Some(Moved { to: None, .. }) => false,
+            Some(Moved { to, .. }) => {
+                item.source.clone_from(to);
+                true
+            }
+            // What was where another goes.
+            None => !files.contains_key(source.as_str()),
+        }
+    });
+    let put = |after: bool| -> std::io::Result<()> {
+        for (rel, states) in &files {
+            let path = dir.join(rel);
+            match &states[usize::from(after)] {
+                Some(bytes) => {
+                    if let Some(folder) = path.parent() {
+                        std::fs::create_dir_all(folder)?;
+                    }
+                    content::store::write_atomic(&path, bytes)?;
+                }
+                None => match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+                    _ => {}
+                },
+            }
+        }
+        Ok(())
+    };
+    let done = put(true).map_err(|e| Failed(format!("{}: {e}", dir.display()))).and_then(|()| commit(data, &dir, &manifest));
+    if let Err(why) = done {
+        return Err(match put(false) {
+            Ok(()) => why,
+            Err(e) => Failed(format!("{why}. Could not put the files back: {e}")),
+        });
+    }
+    for rel in files.iter().filter(|(_, states)| states[1].is_none()).map(|(rel, _)| rel) {
+        // A folder goes with the last file in it.
+        if let Some(folder) = dir.join(rel).parent() {
+            let _ = std::fs::remove_dir(folder);
+        }
+    }
+    let changed = files.iter().filter(|(_, [before, after])| before != after);
+    let files = changed.map(|(rel, [before, after])| (*rel, before.as_deref(), after.as_deref())).collect();
+    Wrote { files, ..Wrote::manifest(was, &manifest) }.record(id, &dir, Vec::new())
+}
+
 /// Save an editor's source, updating its original item when it belongs to
 /// this target. A new document gets an unused path even if the title matches.
 pub(super) fn put_document(

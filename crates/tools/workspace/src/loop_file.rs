@@ -87,6 +87,35 @@ impl LoopFile {
         }
     }
 
+    /// Takes row `n` out of its `list`, with all it says of it, and calls
+    /// those after it one less. The list has `before` rows without the file,
+    /// which are not its to take out.
+    pub fn take_row(&mut self, list: &str, before: usize, n: usize) {
+        let Some(own) = n.checked_sub(before).filter(|own| *own < self.rows(list)) else { return };
+        let adds = |l: &Value| l.get("path").and_then(Value::as_str) == Some(list) && l.get("op").and_then(Value::as_str) == Some("add");
+        if let Some(Value::Sequence(lines)) = self.0.get_mut(BLOCK) {
+            if let Some(at) = lines.iter().enumerate().filter(|(_, l)| adds(l)).map(|(i, _)| i).nth(own) {
+                lines.remove(at);
+            }
+            lines.retain_mut(|l| {
+                let Some(path) = l.get("path").and_then(Value::as_str) else { return true };
+                let Some(path) = without_row(path, list, n) else { return false };
+                l["path"] = path.into();
+                true
+            });
+            if lines.is_empty() {
+                self.0.remove(BLOCK);
+            }
+        }
+        if let Some(Value::Mapping(fields)) = self.0.get_mut(FIELDS) {
+            let kept = std::mem::take(fields).into_iter().filter_map(|(path, value)| match path.as_str() {
+                Some(field) => Some((without_row(field, list, n)?.into(), value)),
+                None => Some((path, value)),
+            });
+            *fields = kept.collect();
+        }
+    }
+
     /// What it sets the field at `path` to.
     pub fn get(&self, path: &str) -> Option<&Value> {
         self.0.get(FIELDS)?.get(path)
@@ -138,9 +167,43 @@ impl LoopFile {
     }
 }
 
+/// What `path` is once row `n` of `list` is gone; none when it is of that
+/// row.
+fn without_row(path: &str, list: &str, n: usize) -> Option<String> {
+    let of = path.strip_prefix(list).and_then(|p| p.strip_prefix('[')).and_then(|p| p.split_once(']'));
+    match of.and_then(|(at, rest)| Some((at.parse::<usize>().ok()?, rest))) {
+        Some((at, _)) if at == n => None,
+        Some((at, rest)) if at > n => Some(format!("{list}[{}]{rest}", at - 1)),
+        _ => Some(path.to_owned()),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_row_taken_out_moves_those_after_it_up() {
+        let mut file = LoopFile::default();
+        file.grow(TRACKS, 2);
+        file.grow(DETAILS, 1);
+        for n in 0..3 {
+            file.put(&format!("{TRACKS}[{n}].fade_out"), n as f64);
+        }
+        file.put_sound("detail_sounds[2].sound", r"sounds\drip");
+        let whole = file.clone();
+        // The level has one of its own: only the other two are the file's.
+        file.take_row(TRACKS, 1, 0);
+        file.take_row(TRACKS, 1, 3);
+        assert_eq!(file, whole);
+        file.take_row(TRACKS, 1, 1);
+        assert_eq!((file.rows(TRACKS), file.rows(DETAILS)), (1, 1));
+        let fields: Vec<_> = file.fields().map(|(path, value)| (path, value.as_f64())).collect();
+        assert_eq!(fields, [("tracks[0].fade_out", Some(0.0)), ("tracks[1].fade_out", Some(2.0)), ("detail_sounds[2].sound", None)]);
+        file.take_row(TRACKS, 1, 1);
+        file.take_row(DETAILS, 0, 0);
+        assert!(file.text().unwrap().starts_with("fields:"), "no list has rows of it");
+    }
 
     #[test]
     fn what_it_does_not_know_stays() {

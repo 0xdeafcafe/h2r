@@ -27,9 +27,10 @@ use tags::repo::TagKey;
 use super::super::audition::sound_named;
 use super::super::music::{SND, write_file};
 use super::super::sound_replace::{NewTake, Placing, take_file};
+use super::super::package_doc::Moved;
 use super::super::{App, package_doc};
 use super::Takes;
-use super::files::{mix_beside, parts_of};
+use super::files::{MIX, mix_beside, parts_of};
 
 /// What a save wrote.
 #[derive(Clone, Debug, PartialEq)]
@@ -106,6 +107,11 @@ impl App {
 
     /// Where the document of the parts `target` says is kept, in a package.
     pub(super) fn loop_file(target: &Target) -> String {
+        format!("{}{MIX}", Self::loop_stem(target))
+    }
+
+    /// [`Self::loop_file`] less its ending.
+    pub(super) fn loop_stem(target: &Target) -> String {
         let into = target.looping.unwrap_or_default();
         let which = match into.detail {
             Some(n) => format!("detail{n}"),
@@ -113,7 +119,7 @@ impl App {
             None if into.alternate => format!("track{}-alternate", into.track),
             None => format!("track{}", into.track),
         };
-        format!("sources/music/{}/{which}-{}.mix.yaml", target.tag.replace('\\', "/"), target.permutation)
+        format!("sources/music/{}/{which}-{}", target.tag.replace('\\', "/"), target.permutation)
     }
 
     /// The document the parts `target` says were last made with, in the
@@ -229,6 +235,17 @@ impl App {
         Ok(Some(NewSound { dir, source, doc }))
     }
 
+    /// What of `package`'s own sound `path` changes when its take `at`, which
+    /// is not its first, is taken out. The others keep their files.
+    pub(super) fn new_take_out(&self, package: &str, path: &str, at: usize) -> Result<Vec<Moved>, String> {
+        let no = || format!("{package} has added no take {} to {path}", at + 1);
+        let NewSound { source, mut doc, .. } = self.new_sound(package, path)?.ok_or_else(no)?;
+        let place = at.checked_sub(1).filter(|i| *i < doc.permutations.len()).ok_or_else(no)?;
+        let gone = doc.permutations.remove(place);
+        doc.check()?;
+        Ok(vec![Moved::out(gone.file), Moved::written(::workspace::import::sidecar_path(&source), doc.to_yaml())])
+    }
+
     /// How many takes the sound of `package`'s own that is called `path` has:
     /// none when there is none.
     pub(super) fn new_sound_takes(&self, package: &str, path: &str) -> usize {
@@ -257,10 +274,12 @@ impl App {
                 self.mix_loop_takes(&package, &target).unwrap_or_else(|_| self.level_loop_takes(&target))
             }
             Some(tag) => {
+                let own = self.sound_info(tag).ok().and_then(|info| info.ranges.get(target.range).map(Vec::len));
                 let has = self.sound_takes_with(tag, &package).ok();
                 let whole = super::super::edit_lines::tag_ref(self.shown_tags(), tag);
                 Takes {
                     count: has.and_then(|has| has.get(target.range).copied()).unwrap_or(0),
+                    own: own.unwrap_or(0),
                     adds: true,
                     saved: whole.and_then(|tag| self.saved_in(&package, &tag, target.range, target.permutation)),
                     ..Takes::default()
@@ -269,6 +288,7 @@ impl App {
             None => match self.new_sound(&package, &target.tag).ok().flatten() {
                 Some(sound) => Takes {
                     count: sound.takes(),
+                    own: 1,
                     adds: true,
                     saved: sound.has(target.permutation).map(|file| mix_beside(&sound.dir.join(file))).filter(|p| p.is_file()),
                     ..Takes::default()
