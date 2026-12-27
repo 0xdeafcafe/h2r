@@ -25,6 +25,7 @@ The sky, fog, mist and lamps you changed, in your package.
 ## What the game can't do
 - Fog cannot be brighter than white, or change colour with height.
 - A built sky stands still at the hour the level was built at.
+- Clouds have depth in *Evolve*. *Retail* draws the same ones painted flat.
 - *Retail* lighting was worked out long ago, so its shadows stay where they are.
 
 ## What ick can't do yet

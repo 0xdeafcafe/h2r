@@ -159,7 +159,7 @@ fn before_drag(app: &App) -> Option<SkyClouds> {
 fn none(t: &CloudTag) -> String {
     match &t.problem {
         Some(p) => format!("{}'s cloud layer cannot be read: {p}", t.map),
-        None => format!("{} has no clds tag, so it draws no clouds: {} gives it one", t.map, CLDS.add),
+        None => format!("{} has no clds tag, so it keeps the clouds its sky paints: {} gives it one", t.map, CLDS.add),
     }
 }
 
@@ -558,7 +558,7 @@ pub fn plan_remove(app: &mut App) -> Result<SavePlan, String> {
     sky_tags::plan_remove(&t.map, &item, CLDS)
 }
 
-/// Writes [`plan_remove`]'s plan. The viewport draws no clouds from now:
+/// Writes [`plan_remove`]'s plan. The viewport draws none of them from now:
 /// the layer is taken out of the renderer's state at once, every
 /// `clouds.*` render override over it goes (they would be the layer's
 /// edit once Add brings it back), the draft goes, and the open map's tag,
@@ -573,7 +573,7 @@ pub fn remove(app: &mut App) -> Result<String, String> {
     clear_overrides(app);
     reset_live(app);
     publish(None);
-    Ok(format!("Removed: {} draws no clouds now, and none in the built map from its next build", plan.map))
+    Ok(format!("Removed: {} has no clouds with depth now, and none in the built map from its next build", plan.map))
 }
 
 /// Takes back a [`remove`]: the layer draws again.

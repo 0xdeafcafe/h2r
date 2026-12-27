@@ -5,7 +5,12 @@ Code: `crates/apps/studio/src/ui/screens/world/sky/volume.rs` (`Volume`), `volum
 Switch: none.
 
 A level's clouds with depth are its `clds` tag
-([clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag").
+([clouds.md](../../engine/native-render/post/clouds.md), "The cloud tag"):
+the clouds its sky paints, drawn as air. A sky shows one kind or the other and
+never both ("One kind at a time" there). A map made in Studio, and any level
+given a sky with clouds in it, has its clouds in that sky and not here
+([one set of clouds](design/skybox.md#one-set-of-clouds)): there this pane is
+not in the Sky tool, and an edit of the tag is refused with where they are.
 Their pane is part of the World's Sky tool. The level's own picture is where
 a change is judged, so the pane shows the change there while you make it, and
 keeps small pictures of what the change is from and to.
@@ -41,8 +46,8 @@ on a paired game, and written into the tag's `content/sky` source by **Save**
 | From | What opens it |
 |---|---|
 | The clouds' row in the Sky tool's list | `sky/layers.rs`, for `Item::Volume` |
-| The Sky tool's Clouds band, on a level with no sky of its own | `sky.rs`, `Part::Clouds` |
-| A double-click on the clouds in the viewport | `clouds::open_editor`: the World, with the clouds picked. A single click, and `view.pick {select: true}`, only pick them and leave the open tool alone |
+| The Sky tool's Clouds band, on a level with no clouds in a sky of its own | `sky.rs`, `Part::Clouds` |
+| A double-click on the clouds in the viewport | `clouds::open_editor`: the World, with the clouds picked. A single click, and `view.pick {select: true}`, only pick them and leave the open tool alone. Where the clouds are the sky's, the nearest Clouds layer of it is picked |
 | A `clds` tag in Tags | its **Clouds** tab says where they are edited, and **Open the clouds** goes there (`ui::clouds_tab`) |
 
 `Volume` holds the folds, the drag and the pictures. Each screen that draws
@@ -82,10 +87,10 @@ one the level has is marked while its shape is exactly that
 | Clear | `clear` | no cloud |
 
 Each sets all 24 of the `SHAPE` fields, so one replaces the last whole. It
-sets `paint_shape` to 0: a ready-made sky has its clouds where it puts them,
-not where the painted sky has them. It keeps the light, the wind, the slide
+sets `own_place`: a ready-made sky has its clouds where it puts them, not
+where the painted sky has them. It keeps the light, the wind, the slide
 and the reach, which are the level's. **Clear** sets the cover and the high
-streaks to none and `paint_shape` to 0, and keeps the rest.
+streaks to none and `own_place`, and keeps the rest.
 
 A level with a sky of its own that stands still lights the clouds by that sky.
 
@@ -100,12 +105,12 @@ cards are off, and say so.
 ## The numbers
 
 Seven bands hold the numbers and colours (`dials.rs`): Shape, Height and
-wind, Light, Edges, High streaks, The painted sky and Far off. A row says
+wind, Light, Edges, High streaks, Colours by hand and Far off. A row says
 what it does in its tip, takes a drag or a typed number, and has a mark that
 puts it back as it is saved. A band's head counts the rows that are changed.
 
-Six fields have no row: `offset` (a drag in the sky), `paint_shape` (the
-button below), and `full_res`, `sky_depth` and the two angles of the sun a map
+Five fields have no row: `offset` (a drag in the sky), and `full_res`,
+`sky_depth` and the two angles of the sun a map
 without one falls back to, which are changed in the source.
 
 Some rows stand for more than one field:
@@ -117,13 +122,12 @@ Some rows stand for more than one field:
 | Blow towards, Speed | `wind`, turned about: the march adds the wind to where it reads the weather, so the clouds go against it (`clouds_hands::blows`, `blown`) |
 | Solid | `opacity` where the layer has one, else `density`: the march goes by the first |
 
-While the painted sky places the clouds (`paint_shape` over 0.5), Cover and
-Size are off and say why, and the rows on the painting's shape are on. **Give them
-their own shape** sets `paint_shape` to 0.
-
-The sky's painted clouds give way while these draw. **Keep them too**, first
-in The painted sky, sets `keep_painted`: they stay low in the sky, and the two
-rows under it say up to where.
+Over a sky with painted clouds these stand in for them: the painting says where
+they are, how thin they are and what colour, and the layer gives them their
+form. **Place**, first in Shape, is off then, and Cover, Size and the rest of
+what the painting has are off and say why. **Give them their own shape** and a
+tick at **Place** set `own_place`: they go by their own numbers, and the painted
+ones stay out of the sky.
 
 A line over the bands says what keeps a change from being seen: the game's
 lighting at Retail, clouds that are hidden, or numbers a running game holds
@@ -150,7 +154,8 @@ meets it, so they are as large to the eye as a cloud there.
 `clouds_hold` begins a drag, `clouds_pull` and `clouds_wheel` go on with it
 and `clouds_let_go` ends or undoes it. Each step is worked out from the layer
 the drag began on, so it does not drift. Clouds the painted sky places cannot
-be moved, sized or given a cover, and `clouds_hold` says so.
+be moved, sized or given a cover, and `clouds_hold` says so. A sky's own clouds
+have none of these marks.
 
 The Skybox screen draws the marks and takes the drags
 ([skybox.md](design/skybox.md#the-picture), `ui/screens/skybox/picture.rs`).
@@ -209,7 +214,7 @@ bar are the same files. Where the clouds are kept is not: a page cannot write
 |---|---|
 | has clouds from the game (`clouds::shipped`, the items of `content/sky`), or a `clds` tag | They are shown. The numbers, the ready-made skies and the drags are off, and a line says why. **Hour by hour** works |
 | has none | **Add clouds** gives it the usual ones, and every edit works |
-| is a map made here ([web-editor.md](../studio-web/web-editor.md#a-map-made-here)) | They are kept in its sky, and every edit works. The Skybox's **Build** puts them in the map |
+| is a map made here ([web-editor.md](../studio-web/web-editor.md#a-map-made-here)) | They are its sky's own ([one set of clouds](design/skybox.md#one-set-of-clouds)). The Skybox's **Build** gives them their depth in the map |
 | has some the page keeps | They are there when it opens. **Put back** goes to the clouds it opened with, or was given |
 
 - There is no **Save**: a change is written once it rests, as an item of kind
@@ -220,9 +225,10 @@ bar are the same files. Where the clouds are kept is not: a page cannot write
   and Redo has them too (`Step::LevelClouds`).
 - A file that does not read is left as it is, and the pane says why.
 - The page's picture draws them by the game's own pass
-  ([viewport-desk.md](../studio-web/viewport-desk.md#the-picture)). The sky a
-  level was made with is not in that picture, so clouds it places go by their
-  own cover there.
+  ([viewport-desk.md](../studio-web/viewport-desk.md#the-picture)). Where a
+  level's sky paints clouds these stand in for, the page paints those whole and
+  draws none of these (`level_clouds::in_the_painting`): that picture has one
+  kind too.
 
 ## Interfaces
 
@@ -236,8 +242,7 @@ Both are in [agent-api-workspace.md](agent-api/agent-api-workspace.md).
 ## Rules and limits
 
 - A map with no `clds` tag has **Add clouds** and nothing else. A map made here
-  that a look gave clouds to shows them before its build and takes edits after
-  it: until then **Add clouds** says that a build puts them in.
+  has no such button: its clouds are layers of its sky.
 - `offset` follows the painted block in the root. A map whose tag was built
   before the field existed is not read (`sky_clouds::tag::read_root`,
   `app::clouds::find`), and the pane says to build the map again.

@@ -1751,7 +1751,7 @@ fn shaft_line() -> ShaftLine {
 // the share of the texel's scene pixels that are sky, by the glow round
 // the sun. The shafts' taps read it filtered, one fetch each, rather than
 // the history, a full-resolution depth and the glow at every tap
-// (docs/engine/native-render/post/clouds.md, "Shafts").
+// (docs/engine/native-render/post/clouds.md, "The shafts").
 @fragment
 fn fs_shaft_source(@builtin(position) pos: vec4f) -> @location(0) vec4f {
     let line = shaft_line();

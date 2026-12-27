@@ -6,7 +6,7 @@ description = "Depth for the painted clouds of Halo 2's skies, drawn when the Gr
 
 [credit]
 authors = ["Alexander Forbes-Reed"]
-notes = "Tuned by eye per level; an experiment (docs/engine/native-render/post/clouds.md)."
+notes = "Scored against each painted sky with scripts/sky-compare (docs/engine/native-render/post/clouds.md)."
 
 # Each map's cloud layer is a `clds` tag at `sky\clouds`, and its world a
 # `wrld` tag at `sky\world` (clouds.md, "The cloud tag"). A map has at most

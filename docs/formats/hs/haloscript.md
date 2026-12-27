@@ -438,7 +438,7 @@ call of one, for a map that goes to the original game
 | `(time_of_day_set <hours>)` | real | sets the clock hour, 0 to 24 and wrapped, keeping its speed (`sun_live::set_time`); drops a set yaw and pitch, like `sun.time` |
 | `(time_of_day_speed <hours_per_second>)` | real | runs the clock in clock hours a game second; 0 holds it (`sun_live::set_speed`, `sun.time.speed`) |
 | `(time_of_day_fade <hours> <seconds>)` | real, real | glides the clock from its hour to `hours` over `seconds` of game time, always forward through the day (past midnight when `hours` is earlier), then holds it at speed 0 (`sun_live::fade_time`, `Live::fade_at`); from 12 when no time is set; 0 seconds sets it at once; a later speed or hour replaces the glide |
-| `(cloud_cover_set <coverage>)` | real | sets the clouds' coverage, clamped 0 to 1, as the `clouds.coverage` param does (`cloud_cover::set`, `sky_clouds::set_override`); stops a fade |
+| `(cloud_cover_set <coverage>)` | real | sets the clouds' coverage, clamped 0 to 1, as the `clouds.coverage` param does (`cloud_cover::set`, `sky_clouds::set_override`); stops a fade. No change to a layer in the place of painted clouds, whose cover is the painting's |
 | `(cloud_cover_fade <coverage> <seconds>)` | real, real | glides the coverage from its value now to the target over `seconds` of game time (30 ticks a second; `cloud_cover::fade`, run each frame by `cloud_cover::advance`), then holds it; 0 seconds sets it at once; a pause stops it |
 | `(time_of_day_get)` | none | answers the clock hour as a real, 0 to 24, or -1 when no time of day is set or no hook is installed (`sun_live::time_now`) |
 

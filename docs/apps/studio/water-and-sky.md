@@ -281,7 +281,7 @@ written over (**Test** `a_file_that_does_not_read_is_said_and_not_written_over`)
 | A level with no height sheet takes rectangles and outlines, and names the lakes and rivers left out | `a_level_with_no_height_sheet_has_pools_and_no_lakes_or_rivers` |
 | **Build** of a map made here puts its sky in; `built` says whether the open map wears it | `a_map_made_here_wears_its_sky_and_says_whether_it_is_built_in` |
 | A map built under its sky has that light in it, so the environment file sets no sun and no strength over it. The file is written again when the built map is read | `a_build_under_a_sky_puts_the_environment_file_right` |
-| The clouds with depth of a map made here are in its sky (`Sky::depth`, a `clds` tag's fields as text). Each build lays them as the map's `clds` tag (`workspace::lay_clouds`), an edit of that tag in the open map goes back to the sky before a build, and another sky leaves them | `a_look_gives_a_map_made_here_clouds_for_its_build`, `a_sky_s_clouds_with_depth_are_in_what_is_built_and_in_its_key`, `a_map_s_own_clouds_with_depth_are_laid_once` |
+| A sky has one set of clouds, its Clouds layers. A build paints them on a part of their own and lays the `clds` tag that stands in for it under Lighting Evolve ([one set of clouds](design/skybox.md#one-set-of-clouds)) | `a_build_lays_a_sky_s_clouds_with_depth_over_its_painted_ones`, `painted_clouds_are_a_part_of_their_own` |
 | A level of the disc has its sky as an item of the package, for as long as all of its files are there | `a_level_of_the_disc_has_its_sky_as_an_item_of_the_package` |
 | Its light is in the sky tag, so the environment file leaves it out | `a_level_of_the_disc_has_its_light_once_in_the_tag_or_in_the_file` |
 
@@ -344,7 +344,7 @@ the top:
 | **The day** | the sun's height over the hours with the sun on it, and a gold mark at each hour something has a key. A press or a drag sets the hour, Left and Right a quarter of one. Dawn, Noon, Dusk, Night; the **Clock** stands or runs, and how long a day takes; the way the sun goes |
 | **Sun** | strength, colour, size, glow, how much the air reddens it |
 | **Behind it all** | the colours from overhead down, or a picture from the disk; the horizon; how far all of it is turned |
-| **In the sky** | clouds with depth, clouds, hills, moons, planets, pieces, the ring and stars, the nearest at the top ([the list](design/skybox.md#the-list)). Under the list, the name and the numbers of the one pressed last, **Nearer**, **Further** and **Remove**. A colour with keys has its whole day as a gradient |
+| **In the sky** | clouds, hills, moons, planets, pieces, the ring and stars, the nearest at the top; on a level whose sky has no clouds of its own, those of its `clds` tag above them all ([the list](design/skybox.md#the-list)). Under the list, the name and the numbers of the one pressed last, **Nearer**, **Further** and **Remove**. A colour with keys has its whole day as a gradient |
 | **Fog** | how far one sees through the air, a list with an eye each when the sky has several fogs, and **Open the Fog tool**, which has the rest ([fog.md](design/fog.md)) |
 | **Weather**, **Wind** | rain, snow, lightning, thunder; the wind's way, speed and gusts |
 | **Its light** | how strong the sky's light and the moon's are, and the light from above and from below when they are not the sky's |
@@ -383,7 +383,7 @@ With the tool in hand (`crates/apps/studio/src/viewport/sky_tool.rs`):
 
 | Gesture on the open sky | Does |
 |---|---|
-| Click | Picks the nearest thing there, and again the one behind it: pieces, then what is painted, the sun, and the clouds with depth. The pane goes to its numbers |
+| Click | Picks the nearest thing there, and again the one behind it: pieces, then what is painted, the sun, and the clouds of the level's `clds` tag. The pane goes to its numbers |
 | Shift click, Cmd click | Picks a run of the list, one more |
 | Drag | Turns what **Drag turns** says: the sun, the whole sky but the sun, or what is picked |
 | Shift while dragging | Round, and no higher or lower |
