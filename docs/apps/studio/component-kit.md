@@ -31,7 +31,7 @@ Switch: none.
 
 ## Sizes
 
-The grid is 4 points. Adjacent toolbar tools and the fields in a form have 2 points between them.
+The grid is 4 points. Adjacent toolbar tools have 2 points between them, the fields in a form 6.
 
 | Part | Points |
 |---|---|
@@ -41,7 +41,7 @@ The grid is 4 points. Adjacent toolbar tools and the fields in a form have 2 poi
 | Pane title, pane tabs, search, status bar | 24 |
 | Section bar, menu row, table head | 24 |
 | Row of a list, tree or table | 20, indent 16 a level |
-| Form row | 22, with a 20 high field |
+| Form row | 26, with a 20 high field. The whole row lights up under the pointer, and a field has no line until it is pointed at |
 | Field, combo, button | 20 |
 | Dialog button | 24 high, 80 wide or more |
 | Tool button | 24 square, 16 icon |
@@ -175,7 +175,7 @@ box belongs to the drawing. A larger target does not stretch the art.
 | `.sec` `.sec .n` | Section | 24, 4 inset and gap, 3e3e43 to 38383c, 1 top 4a4a4f, semibold title and regular dim count | 24 band, 4, same ramp and rule, hover 47474d, keyboard fold | `form.rs:241`, `form.rs:285` |
 | `.fs` `.f` `.f>.l` `.f.L` `.f>span.r` | Inspector | Vertical inset 4, 22 row, 100 right label or left with L, 8 gap, stretching value, 4 right | Container supplies inset. Right label in 100, field at 108 with 1 above and below, left names in forms. Tall controls extend the row | `form.rs:107`, `form.rs:154` |
 | `.f>.mk` `.mk.y` `.mk.g` | Change | 8 square, 77777c edge, text or gold fill, 4 from value | 8 visible, 12 hit area, 16 reserved beside field including margins, text or gold | `form.rs:178` |
-| `.form` `.fm` `.fm>.l` `.fm>.w` `.fm>.k` | Tag layout | Outer 4,8,8,0. Minimum 22, vertical 1, line 20, label 208 less depth, value 440, dim note after 8 | Form starts at caller cursor. Field y + 1, 208 less 8 per rail, up to 440, note gap 8. A narrow sheet can stack | `form.rs:209`, `../controls/sheet.rs:58` |
+| `.form` `.fm` `.fm>.l` `.fm>.w` `.fm>.k` | Tag layout | Outer 4,8,8,0. Minimum 22, vertical 1, line 20, label 208 less depth, value 440, dim note after 8 | Form starts at caller cursor. Field y + 3, 208 less 8 per rail, up to 440, note gap 8. A narrow sheet can stack | `form.rs:209`, `../controls/sheet.rs:58` |
 | `.fm.ed` `.fm.gd` | Change bar | 2 wide at −5, top and bottom 2, info or gold | 2 in the label lead, 2 clear above and below, info or gold | `form.rs:55` |
 | `.lv` `.lv.a1` `.lv.a2` `.lv.a3` `.lv.a4` | Nesting | 4 outer margin, 3 rail and 5 inset. 3f7fb5, 5c9a50, b98a3a, 8a6fc0 | 8 per level, rail 3, four colours. Inner rail differs from its parent | `form.rs:307`, `tokens.rs:45` |
 | `.crumb` | Navigation | Gap 2, words padded 4 | Clickable words with 12 separator space. Middle folds into a 32 menu at narrow widths | `form.rs:453`, `form.rs:508` |

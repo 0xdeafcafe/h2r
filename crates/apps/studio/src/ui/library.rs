@@ -667,17 +667,21 @@ pub(in crate::ui) fn pane(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &
     st.read_marks(app, ui.is_mouse_down(MouseButton::Left));
     let focus = std::mem::take(&mut app.frame.library.focus);
     #[cfg(feature = "native")]
-    tools(ui, app, st, actions);
-    tag_explorer::search(ui, &mut st.text, focus);
+    tools(ui, app, st, focus, actions);
+    #[cfg(not(feature = "native"))]
+    tag_explorer::search(ui, &mut st.text, focus, ui.content_region_avail()[0]);
     let scope = app.library_scope();
     list(ui, app, st, scope, actions);
 }
 
-/// New tags at the left, and the choice of what the list shows at the right.
+/// The search, then New and the choice of what the list shows beside it.
 #[cfg(feature = "native")]
-fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) {
-    bar::pane_tools(ui, ui.content_region_avail()[0], size::TOOL, |end| match end {
-        bar::End::Left => {
+fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, focus: bool, actions: &mut Vec<Action>) {
+    let w = ui.content_region_avail()[0];
+    let beside = 2.0 * size::TOOL;
+    bar::pane_tools(ui, w, beside, |end| match end {
+        bar::End::Left => tag_explorer::search(ui, &mut st.text, focus, w - beside - 2.0 * space::ICON),
+        bar::End::Right => {
             let hit = Tool::new("library-new", Icon::New, "New tag", "Makes a tag, beside the one picked. Hold it, or press Down, for everything else there is to make")
                 .more()
                 .answer(ui);
@@ -687,8 +691,7 @@ fn tools(ui: &Ui, app: &mut App, st: &mut LibraryUi, actions: &mut Vec<Action>) 
                 super::new_tag::open_with(app, crate::app::assets::NewTagScope::Repository, context);
             }
             button::fly_out(ui, "library-new-kinds", hit == Some(ToolHit::More), || new_rows(ui, app, actions));
-        }
-        bar::End::Right => {
+            bar::next(ui);
             let searching = !tokens(&st.text).text.is_empty();
             let narrowed = st.ty > 0 || st.origin > 0 || !app.frame.tags_home.maps.is_empty();
             let filter = Tool::new("library-filter", Icon::Filter, "What the list shows", "Classes, and how the tags are arranged").switch(narrowed).more();

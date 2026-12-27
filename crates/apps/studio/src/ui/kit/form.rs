@@ -12,7 +12,7 @@ use super::field::{self, Change};
 use super::icon::{self, Icon};
 use super::tips::{Bound, Tip};
 use super::tokens::{self as t, RAILS, size, space};
-use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, tight, touch, row_drawn, row_light};
+use super::touch::{Touch, cut_to, end_at, fill, finish, label, line, mid, scroll, text, row_drawn, row_light, tight, touch};
 use crate::theme::{self, Paint};
 use crate::ui::controls::popup_anchor::Rect;
 
