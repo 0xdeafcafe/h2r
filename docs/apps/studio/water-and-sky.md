@@ -359,7 +359,7 @@ environment has, and a script that moves the sun is said.
 
 Fog in a part of the map has numbers and no handles in the picture. The places
 rain is kept from are the API's to put down. Pieces are added by
-`skybox.add` until the [Skybox screen](design/skybox.md) has its Library.
+the [Skybox screen](design/skybox.md)'s Library.
 
 ### In the picture
 

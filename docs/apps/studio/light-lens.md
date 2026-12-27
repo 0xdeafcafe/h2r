@@ -49,6 +49,7 @@ takes the tool that has a section, opens its band and brings it into view:
 | `sun` | [Sun](#sun) | the sky's Sun |
 | `sky` | Skies | Skies |
 | `clouds` | [Clouds](#clouds) | In the sky |
+| `fog` | The air | Fog |
 | `world` | What it stands on | The day |
 | `bounce` | How the baked light is drawn | the same |
 | `bake` | [Baked light](#bake), on a [custom map](light-bake-background.md#which-maps-bake) | the same |

@@ -169,7 +169,7 @@ catalogue ──► the window's menus, and the system's on macOS
 | File | New ▸ (scenario, scenario from mesh, picture), Open ▸ (disc or map, maps folder, package), Games, Imports..., Save, Save all, Close scenario, Import ▸, Export ▸ |
 | Edit | Undo, Redo, Cut, Copy, Paste, Duplicate, Delete, Snap to ground, Command pane..., the two write rules. Edit follows the panel with the keys |
 | View | Back, Forward, Start page (Cmd+1), World, Frame scenario, Frame selection, Snapping ▸, Halo 1 overlay, Sky and air, Review, Chat, Layout ▸ (Lock layout, Side panel, Side panel on the other edge, Reset layout), Panels ▸ (the side panel's) |
-| Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Lightmaps (⌥⌘L), Level picture (⌥⌘I), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
+| Level | Scenarios (⇧⌘O), Scripts (⌥⌘S), Cinematics (⌥⌘C), Skybox (⌥⌘K), Lightmaps (⌥⌘L), Level picture (⌥⌘I), Forge (⇧F), Block-out (⇧B), then the World's tools as its strip has them: Select (Q), Move (G), Rotate (R), Size (S), Along its own axes (⌥X); Place (A), Path (P), Volume (V); Ground (T), Paint (B), Water (W), Sky and air (K), Light (L). A tool's row takes it in hand and brings World forward |
 | Tag | Tag library, Clear tag filters, Extract, Strings, Fonts, UI screens, HUD |
 | Game | Play, Stop, Pause, Resume, Step, Edit, Preview in game, Game types ▸ (Game types, Skulls, Campaigns, Firefight, Siege, Rules script, Playlists for a Live admin and their files), the game switches, Start the game ▸, Pending edits, Inspect ▸ (Session, Rendering, Objects, Physics, Profiler, VR) |
 | Animate | Pose, New cinematic, Cinematic drafts, Captures (Theater's clips are inside it) |
@@ -223,7 +223,7 @@ app state ──► App::front_page ──► App::page_body ──► ui/frame.
 |---|---|---|
 | 1 | the chain is on a link page's link | that link page, Start (`home`) among them |
 | 2 | a library tag is open with no tab and no level | Tag, a page of its own that shows only while in front |
-| 3 | the map's tab is in front, or none with a level open | World, or Scripts or Cinematics while the level's tools are in front on that tab |
+| 3 | the map's tab is in front, or none with a level open | World, or Scripts, Cinematics or Sky while the level's tools are in front on that tab |
 | 4 | another tab is in front | that document |
 | 5 | nothing else is open | Start |
 
@@ -236,7 +236,7 @@ package or a file brings it in front of the Start Page.
 |---|---|---|
 | Start | `home` | its own page (`page:home`, `ui::screens::start`): the last level and those before it, the ways in, and [what needs an answer](home.md#needs-attention) |
 | World | `world` | the dock. Pinned after Start while a level is open. The map's tab is this page |
-| Scripts, Cinematics | `scripts:<map>`, `cinematics:<map>` (`scripts`, `cinematics` for the open level) | their own body. They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
+| Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own body. They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | its own page (`page:<key>`): `ui::engine_session`, `ui::engine_rendering`, `ui::engine_objects` |
 | Devices | `devices` | its own page (`page:devices`): device builds |
 | Games | `games` | its own page (`page:games`): the disc folder's sources by game and the package lists, a source list beside the picked source ([home.md](home.md#the-games-page)) |
@@ -292,13 +292,13 @@ of each page; opening one that is open brings it forward.
 | Game > Game types > Game types | `game-content` | Game content, every row |
 | Help > Keyboard shortcuts (Cmd+/) | `shortcuts` | every key, found by command, keys or place, with the places in a pane at the left; Cmd+/ again, Escape or Close closes it |
 
-`world`, `scripts` and `cinematics` open the same way, as `home` does as a link page; World,
-Scripts and Cinematics need a level (refused without one). The old open
+`world`, `scripts`, `cinematics` and `sky` open the same way, as `home` does as a link page; World,
+Scripts, Cinematics and Sky need a level (refused without one). The old open
 actions are the same opens: `OpenEngineVr` is `vr`, `OpenText` `strings`,
 `OpenFonts` `fonts`.
 
-The strip, in order: World (while a level is open), its Scripts and
-Cinematics if they are open, Tags, the link pages in the order they opened,
+The strip, in order: World (while a level is open), its Scripts,
+Cinematics and Sky if they are open, Tags, the link pages in the order they opened,
 then the other tabs (`App::strip_pages`). The switch draws the same order. Tabs of
 one name are told apart by the nearest part of their key that differs
 (`kit · test` beside `kit · other`, `told_apart` in
@@ -319,15 +319,15 @@ same asset opens the same tab from any of them:
 
 A route that edits the level brings World forward (`App::open_world`): a
 level tool, a placement revealed, a plan's read, block-out turned on, a
-viewport pick. World keeps the level tool it was left on; Scripts and
-Cinematics give way to it. With no level open the tag library's **All tags** scope shows in the sidebar and the front page stays. No
+viewport pick. World keeps the level tool it was left on; Scripts,
+Cinematics and Sky give way to it. With no level open the tag library's **All tags** scope shows in the sidebar and the front page stays. No
 other code writes the focus: `deep_links_write_no_focus_of_their_own`
 (`app/shell_tests.rs`) holds the old writers (a tool switch, a direct tool
 write) at zero in the deep-link files.
 
 **Keys.** Shift+Cmd+] and Shift+Cmd+[ step to the next and the previous
 page of the strip, wrapping, those its width hides included; Cmd+W closes
-the unpinned page in front, Scripts and Cinematics among them, as **Close
+the unpinned page in front, Scripts, Cinematics and Sky among them, as **Close
 page** does (`App::close_front_page`),
 Alt+Cmd+W closes the other saved documents and Shift+Cmd+T reopens the
 tag tab closed last. They are the catalogue's **Window** commands (Next
@@ -336,7 +336,7 @@ tab, Previous tab, Close page, Close others, Reopen closed tab;
 
 **Save and Undo follow the page in front.** File > Save and Cmd+S save
 the visible page's document (`App::visible_doc`, `App::save_action`):
-the tab in front, the map for World, Scripts and Cinematics. Strings
+the tab in front, the map for World, Scripts, Cinematics and Sky. Strings
 saves the drafts of the map, language and package it lists
 (`Action::SaveStrings`; its **Save all** writes the rest), and Fonts
 saves the open font as its header's Save does (`Action::SaveFont`);
@@ -375,7 +375,7 @@ and **Close page** close the others (`ui/shell/doc_tabs.rs`).
 **File > Close scenario** closes the level after checking for unsaved
 edits. Agents close the scenario with `shell.close {doc: "map"}`.
 
-`shell.close {doc: "scripts"}` and `"cinematics"` close those tabs of the open
+`shell.close {doc: "scripts"}`, `"cinematics"` and `"sky"` close those tabs of the open
 level. Closing `home` or `world` through `shell.close` is refused. A chain
 close that would drop Start is also refused (`chain.close`).
 
@@ -516,7 +516,7 @@ foot.
 |---|---|---|
 | Library | the tag library sidebar | `frame.library`; folded it is a 40 pt rail ([The tag library sidebar](#the-tag-library-sidebar)) |
 | Main | World | the page strip ([Pages and focus](#pages-and-focus)); it never hides |
-| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Geometry, Encounters, Firefight, Siege, Playtest, Scripts, Cinematics | the rail; the Inspector shows when no tool is in front (`front_of`) |
+| Side | the Inspector (the Bench), or one of the World's tools: Outliner, Geometry, Encounters, Firefight, Siege, Playtest, Scripts, Cinematics, Sky | the rail; the Inspector shows when no tool is in front (`front_of`) |
 
 A region with nothing to show now (no level open, the Inspector while the
 tools are in front) takes no room.
@@ -578,7 +578,7 @@ stack use the full work area. A pane docked at the foot takes its height from th
 |---|---|
 | the link's editor | the chain has a link in front (`bench_of`) |
 | an editor with no address yet (variants, playlists, screens, HUD, voice, Forge, a source asset, a package) | it is the document in front; the chain goes back to Here (`sync::off_chain`), except when the bench in front opened it: a HUD link's HUD tool, a screen link's UI Screens (`sync::brought_by`) |
-| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest, Scripts, Cinematics) | at Here, the scenario, or a placement in a level |
+| the Scenario home's tools, each a panel of the side panel beside the viewport (Outliner, Geometry, Playtest, Scripts, Cinematics, Sky) | at Here, the scenario, or a placement in a level |
 | a bench of [benches.md](benches.md) (design) | its destination's link is in front |
 | Start in place of the Bench | nothing open |
 
@@ -820,10 +820,11 @@ Studio saves the last tool for each level in the session
 |---|---|
 | Scripts | The map’s scripts in a central document with an outline and source |
 | Cinematics | Cutscenes, timelines, camera points and playback. **Drafts** opens shot authoring |
+| Sky | The [Skybox](design/skybox.md): what is in the sky, from the level and from outside, over the day |
 
 The central document strip keeps the level available beside open tags.
-Scripts and Cinematics use the document area, each in a tab from the time you
-open it (**Level > Scripts**, **Level > Cinematics**). **World** returns to the level. **Devices** stays available on the Start Page and displays the active
+Scripts, Cinematics and Sky use the document area, each in a tab from the time you
+open it (**Level > Scripts**, **Level > Cinematics**, **Level > Skybox**). **World** returns to the level. **Devices** stays available on the Start Page and displays the active
 build status while you work.
 
 Pick a tag in the [sidebar](#map-tags) to preview it beside the World.
@@ -899,7 +900,7 @@ What stands over the list is the same for every scope
 | Scope | Three tabs: **All tags** lists the library's tree (`ui/library.rs`), the open level's name lists its tags (`map_tags_tool`) and is off with no level open, and **Changed** lists the tags edited here or changed by a package of your own, with their number. A tag a package that ships with the game changes has that package's name on its row and does not count. The level's tab has the gold underline |
 | Fold | The pin in the title, or **Hide** in its menu, folds the sidebar to its strip, a rail 40 pt wide like every rail ([Docked columns and stage corners](design-standards.md#docked-columns-and-stage-corners)). Click the Tags icon on the strip to open it |
 | Narrow window | under 1200 pt the sidebar starts folded; a click on the strip opens it over the page, with a hairline and a scrim at its right edge. A click on the page, Escape or a tag opened folds it |
-| Pages | the sidebar stands beside World, Scripts, Cinematics, a tag's tab, a document's editor and the tag tools (Strings, Fonts, Make and Clouds; `LinkPage::library_beside`). Every other page (Start, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Tag > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
+| Pages | the sidebar stands beside World, Scripts, Cinematics, Sky, a tag's tab, a document's editor and the tag tools (Strings, Fonts, Make and Clouds; `LinkPage::library_beside`). Every other page (Start, Games, Devices, Imports, the Engine pages, Pose, Extract, VR, the films, the packages, History, Shortcuts, New picture, Lightmaps) takes the whole width. Cmd+L or **Tag > Tag library** there opens the sidebar over the page's left edge, and a click on the page, Escape or a tag opened closes it. Home itself offers **Set up tag library** in a notice above its hero when there is no tag tree |
 | Tag with no tab | a tag opened from the library with no level and no tab shows as the `tag` page, in the strip only while in front |
 | A page with panes | the World, a tag's tab and the other pages drawn by `ui/shell/docks.rs` have the library as a pane, at any window width, with no strip and no overlay. `LibraryState::pane` says whether it shows; `LibraryState::ask` shows or shuts it at the next draw |
 

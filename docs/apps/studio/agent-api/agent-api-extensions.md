@@ -1005,7 +1005,7 @@ The pieces of a level's sky, and the game's own skies to take them from ([design
 | `skybox.render {azimuth?, up?, across?, eye?, size?, hour?, marked?, out?}` | the sky as a PNG, as the game draws one |
 | `skybox.pick {at, azimuth?, up?, across?, eye?, size?, hour?}` | the pieces at a pixel of such a picture, the nearest first |
 | `skybox.list {}` | all that is in the sky, the nearest first, with what is hidden, picked and left out; the clouds with depth are first and have no `id` |
-| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Sky tool with the list in view |
+| `skybox.select {ids?, depth?, show?}` | picks layers, `depth` the clouds with depth; `show` brings the Skybox screen with the list in view |
 | `skybox.arrange {do, ids?, row?, name?}` | nearer, further, to, hide, show, only, show_all, duplicate, remove, rename or other_side, one undo step |
 | `skybox.turn {what, round?, up?, ids?}` | turns the sun, the whole sky or what is picked, as a drag over it does |
 | `skybox.copy {ids?}` | layers as the `text` Copy puts on the clipboard |

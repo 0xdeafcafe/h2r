@@ -102,3 +102,32 @@ fn every_dial_that_takes_a_key_is_one_its_kind_has() {
         }
     }
 }
+
+#[test]
+fn a_key_that_is_moved_takes_its_value_to_the_hour_it_goes_to() {
+    let mut sky = sky_of(vec![moon(10.0, 20.0, 4.0), spire([1_000.0, 0.0, 0.0])]);
+    let size = "moon.size".to_owned();
+    // A key at six and one at eighteen, of two sizes.
+    for (hour, value) in [(6.0, 4.0), (18.0, 8.0)] {
+        let op = sky.flip_key(&size, hour).unwrap();
+        sky.apply(&op).unwrap();
+        turn(&mut sky, "moon", "size", hour, |_| value).unwrap();
+    }
+    let was = sky.clone();
+    keys_moved(&mut sky, &[(vec![size.clone()], 6.0, 9.0)]).unwrap();
+    assert!(!has_key(&sky, &size, 6.0) && has_key(&sky, &size, 9.0) && has_key(&sky, &size, 18.0));
+    assert!(near(number(&sky, "moon", "size", 9.0).unwrap().0, 4.0));
+    assert!(near(number(&sky, "moon", "size", 18.0).unwrap().0, 8.0));
+    // Two that change places keep their own sizes.
+    let mut sky = was.clone();
+    keys_moved(&mut sky, &[(vec![size.clone()], 6.0, 18.0), (vec![size.clone()], 18.0, 6.0)]).unwrap();
+    assert!(near(number(&sky, "moon", "size", 18.0).unwrap().0, 4.0));
+    assert!(near(number(&sky, "moon", "size", 6.0).unwrap().0, 8.0));
+    // Past midnight stays in the day, and an hour without a key moves nothing.
+    let mut sky = was.clone();
+    keys_moved(&mut sky, &[(vec![size.clone()], 18.0, 24.0)]).unwrap();
+    assert!(has_key(&sky, &size, 23.99));
+    let mut sky = was.clone();
+    keys_moved(&mut sky, &[(vec![size], 12.0, 13.0)]).unwrap();
+    assert_eq!(sky, was);
+}
