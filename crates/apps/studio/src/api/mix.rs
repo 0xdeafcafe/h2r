@@ -9,15 +9,16 @@ use agent_proto::RpcError;
 use serde::de::DeserializeOwned;
 use serde_json::{Map, Value, json};
 use sound_edit::Target;
-use sound_edit::envelope::Shape;
+use sound_edit::envelope::{Point, Shape};
 use sound_edit::fx::Effect;
 use sound_edit::fx::presets::Voice;
 use sound_edit::project::{Change, Edge, Loop, On, Ripple, Selection};
+use sound_edit::spectrogram::Scale;
 use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::mixes::{ClipSet, Edit, EffectOp, TrackSet, Whose, heard_at};
+use crate::app::mixes::{ClipSet, Edit, EffectOp, LineOp, Lines, TrackSet, Whose, heard_at};
 
 /// The most columns `mix.measure` answers.
 const MAX_BINS: usize = 4096;
@@ -86,6 +87,14 @@ const PICK: MethodDef = def(
     r#"{"from":100,"to":300}"#,
 );
 
+const LOOK: MethodDef = def(
+    m::MIX_LOOK,
+    "How the screen draws a sound: lines is whose volume lines are over the tracks, spectrograms the tracks that show their frequencies in place of a waveform, and scale how those are spread from foot to top (mel is as they sound, octaves gives each octave the same height, even each Hz). What is left out stays, and with nothing it only says. No step of undo",
+    r#"{"mix?":"integer","lines?":"none|clips|tracks","spectrograms?":"[integer] (track ids)","scale?":"mel|octaves|even"}"#,
+    r#"{"mix":"integer","lines":"string","spectrograms":"[integer]","scale":"string"}"#,
+    r#"{"lines":"clips","scale":"octaves"}"#,
+);
+
 const CLIP: MethodDef = def(
     m::MIX_CLIP,
     "Change clips by id. set gives clips a name, gain_db, pan (-1 left, 1 right), mute, and fade_in and fade_out as {len, shape}. move takes clips by frames and rows tracks down. trim puts an edge of clip at the frame to, showing more or less of its file. split cuts clips, or every clip there, at at. ripple is what moves along: off, tracks (what is later on those tracks) or all. One undo step",
@@ -126,6 +135,14 @@ const EFFECT: MethodDef = def(
     r#"{"on":{"finished":true},"op":"add","effect":{"kind":"high_pass","hz":120}}"#,
 );
 
+const LINE: MethodDef = def(
+    m::MIX_LINE,
+    "Change the volume line of a clip, a track or the finished sound (on: {clip}, {track} or {finished: true}), which is on top of its gain: points of at (a frame, from the start of a clip or of the sound) and db, straight between them and level outside them. add puts a point at at, in place of one there, at db (-96 and under is silence, default where the line is). move takes the point at index to at or db or both, no further than the next point. remove takes index away, and clear all of them. points is the line after it. One undo step",
+    r#"{"mix?":"integer","revision?":"integer","on":"{clip|track|finished}","op":"add|move|remove|clear","at?":"integer","db?":"number","index?":"integer"}"#,
+    r#"{"mix":"integer","revision":"integer","changed":"boolean","points":"[{at,db}]"}"#,
+    r#"{"on":{"finished":true},"op":"add","at":100,"db":-6}"#,
+);
+
 const MARK: MethodDef = def(
     m::MIX_MARK,
     "Mark the part of a sound that repeats, from from up to to, or take the mark away with op unloop. One undo step",
@@ -155,7 +172,7 @@ pub struct Mix;
 
 impl Provider for Mix {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, CLIP, RANGE, CHANGE, TRACK, EFFECT, MARK, TARGET, MEASURE]
+        vec![OPEN, READ, SAVE, SOURCE, UNDO, PLAY, STOP, PICK, LOOK, CLIP, RANGE, CHANGE, TRACK, EFFECT, LINE, MARK, TARGET, MEASURE]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -169,11 +186,13 @@ impl Provider for Mix {
             m::MIX_PLAY => play(app, p),
             m::MIX_STOP => p.bool("stay").map(|stay| json!({"stopped": app.mix_stop(stay)})),
             m::MIX_PICK => pick(app, p),
+            m::MIX_LOOK => look(app, p),
             m::MIX_CLIP => clip(app, p),
             m::MIX_RANGE => range(app, p),
             m::MIX_CHANGE => change(app, p),
             m::MIX_TRACK => track(app, p),
             m::MIX_EFFECT => effect(app, p),
+            m::MIX_LINE => line(app, p),
             m::MIX_MARK => mark(app, p),
             m::MIX_TARGET => target(app, p),
             m::MIX_MEASURE => measure(app, p),
@@ -464,6 +483,33 @@ fn pick(app: &mut App, p: &P) -> Reply {
     picked(app, id)
 }
 
+/// The one of `all` that param `k` names, and what they are called.
+fn one_of<T: Copy, const N: usize>(p: &P, k: &str, all: [(&str, T); N]) -> Result<Option<T>, RpcError> {
+    let Some(name) = p.opt_str(k)? else { return Ok(None) };
+    let names = || all.map(|a| a.0).join(", ");
+    all.iter().find(|a| a.0 == name).map(|a| Some(a.1)).ok_or_else(|| invalid(format!("{k}: {name:?} is not one of {}", names())))
+}
+
+fn look(app: &mut App, p: &P) -> Reply {
+    const LINES: [(&str, Lines); 3] = [("none", Lines::None), ("clips", Lines::Clips), ("tracks", Lines::Tracks)];
+    const SCALES: [(&str, Scale); 3] = [("mel", Scale::Mel), ("octaves", Scale::Log), ("even", Scale::Linear)];
+    let id = named(app, p)?;
+    let (lines, scale, tracks) = (one_of(p, "lines", LINES)?, one_of(p, "scale", SCALES)?, ids(p, "spectrograms")?);
+    let mix = app.mixes.get_mut(id).map_err(refused)?;
+    if let Some(tracks) = &tracks {
+        tracks.iter().try_for_each(|t| mix.project().track(*t).map(drop)).map_err(refused)?;
+    }
+    let look = &mut mix.look;
+    look.lines = lines.unwrap_or(look.lines);
+    look.scale = scale.unwrap_or(look.scale);
+    if let Some(tracks) = tracks {
+        look.spectrograms = tracks.into_iter().collect();
+    }
+    let lines = LINES.iter().find(|l| l.1 == look.lines).map(|l| l.0);
+    let scale = SCALES.iter().find(|s| s.1 == look.scale).map(|s| s.0);
+    Ok(json!({"mix": id, "lines": lines, "spectrograms": look.spectrograms, "scale": scale}))
+}
+
 fn clip(app: &mut App, p: &P) -> Reply {
     let id = mine(app, p)?;
     let some = || ids(p, "clips")?.ok_or_else(|| invalid("clips is required"));
@@ -539,15 +585,45 @@ fn track(app: &mut App, p: &P) -> Reply {
     edit(app, id, one, |_, ids| json!({ "track": ids.first() }))
 }
 
+/// The clip, the track or the finished sound that `on` names.
+fn whose(p: &P) -> Result<Whose, RpcError> {
+    let v = p.get("on").ok_or_else(|| invalid("on is required"))?;
+    match (v["clip"].as_u64(), v["track"].as_u64(), v["finished"].as_bool()) {
+        (Some(clip), None, None) => Ok(Whose::Clip(clip)),
+        (None, Some(track), None) => Ok(Whose::Track(track)),
+        (None, None, Some(true)) => Ok(Whose::Mix),
+        _ => Err(invalid(format!("on: expected {{clip}}, {{track}} or {{finished: true}}, not {v}"))),
+    }
+}
+
+fn line(app: &mut App, p: &P) -> Reply {
+    let id = mine(app, p)?;
+    let on = whose(p)?;
+    let (at, db) = (p.opt_u64("at")?, number(p, "db")?);
+    let op = match p.str("op")? {
+        "add" => LineOp::Add { at: at.ok_or_else(|| invalid("at is required"))?, db },
+        "move" => {
+            let index = p.usize("index")?;
+            let project = app.mixes.get(id).map_err(refused)?.project();
+            let was = on.line(project).and_then(|l| l.points().get(index)).ok_or_else(|| refused(format!("no point {index} there")))?;
+            if at.is_none() && db.is_none() {
+                return Err(invalid("move takes at, db or both"));
+            }
+            LineOp::Move(vec![(index, Point { at: at.unwrap_or(was.at), db: db.unwrap_or(was.db) })])
+        }
+        "remove" => LineOp::Remove(vec![p.usize("index")?]),
+        "clear" => LineOp::Clear,
+        other => return Err(invalid(format!("op: {other:?} is not add, move, remove or clear"))),
+    };
+    edit(app, id, Edit::Line(vec![(on, op)]), |app, _| {
+        let points = app.mixes.get(id).ok().and_then(|m| on.line(m.project())).map(|l| l.points().to_vec());
+        json!({ "points": points.unwrap_or_default() })
+    })
+}
+
 fn effect(app: &mut App, p: &P) -> Reply {
     let id = mine(app, p)?;
-    let v = p.get("on").ok_or_else(|| invalid("on is required"))?;
-    let on = match (v["clip"].as_u64(), v["track"].as_u64(), v["finished"].as_bool()) {
-        (Some(clip), None, None) => Whose::Clip(clip),
-        (None, Some(track), None) => Whose::Track(track),
-        (None, None, Some(true)) => Whose::Mix,
-        _ => return Err(invalid(format!("on: expected {{clip}}, {{track}} or {{finished: true}}, not {v}"))),
-    };
+    let on = whose(p)?;
     let made = || p.get("effect").map(|v| of::<Effect>("effect", v)).transpose();
     let op = match p.str("op")? {
         "add" => EffectOp::Add { effect: made()?.ok_or_else(|| invalid("effect is required"))?, at: p.opt_usize("at")? },

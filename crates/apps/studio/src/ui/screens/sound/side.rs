@@ -7,14 +7,15 @@
 use std::collections::BTreeSet;
 
 use dear_imgui_rs::Ui;
-use sound_edit::envelope::{Fade, Shape};
+use sound_edit::envelope::{Envelope, Fade, Point, SILENT_DB, Shape};
 use sound_edit::fx::SourceRange;
 use sound_edit::project::{Clip, Selection, Track};
+use sound_edit::spectrogram::Scale;
 use sound_edit::{Project, Target};
 
-use super::{Held, ask, chain, edit, says_db, tracks};
+use super::{Held, ask, chain, edit, heard, look, says_db, tracks};
 use crate::app::Action;
-use crate::app::mixes::{ClipSet, Edit, TrackSet, Whose, heard_at};
+use crate::app::mixes::{ClipSet, Edit, LineOp, TrackSet, Whose, heard_at};
 #[cfg(feature = "native")]
 use crate::app::shell::Doc;
 use crate::ui::kit::button::{self, Button};
@@ -43,6 +44,10 @@ const REACH: [f64; 2] = [1.0, 20.0];
 
 /// How each fade climbs, in [`Shape::ALL`]'s order.
 const SHAPES: [&str; 5] = ["Straight", "As loud all through", "Soft at both ends", "Slow, then fast", "Fast, then slow"];
+
+/// How the frequencies of a spectrogram are spread, in [`Scale::ALL`]'s
+/// order.
+const SCALES: [&str; 3] = ["As they sound", "Octave by octave", "Evenly"];
 
 /// The words that are typed in a field, and whose they are.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +135,26 @@ fn said(ui: &Ui, id: &str, tip: Tip<'_>, words: &str) {
     land::property(ui, id, tip, None, |w| {
         Shown::new(id, tip, words, w).show(ui);
     });
+}
+
+/// How many points a volume line has, with a button that takes them away.
+fn line(cx: &mut Cx<'_, '_>, id: u64, key: &str, whose: Whose, line: &Envelope) {
+    let ui = cx.ui;
+    let n = line.points().len();
+    let words = match n {
+        0 => "No points".to_owned(),
+        1 => "Clear 1 point".to_owned(),
+        n => format!("Clear {n} points"),
+    };
+    let does = "How loud it is along its length. Volume lines, over the tracks, draws it";
+    let none = (n == 0).then_some("Turn Volume lines on over the tracks and press on the line");
+    let mut hit = false;
+    land::property(ui, key, Tip::new("Volume line", does), None, |w| {
+        hit = Button::new(&format!("{key}-clear"), &words, "It is as loud all through as before them").width(w).beside_field().off(none).show(ui);
+    });
+    if hit {
+        ask(cx, id, Edit::Line(vec![(whose, LineOp::Clear)]));
+    }
 }
 
 /// The clips the pane is of: those that are picked, else those the picked
@@ -224,11 +249,15 @@ pub(super) struct Side {
 }
 
 impl Side {
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, held: &mut Held) {
+    /// The pane of sound `id`, with `point` its volume point that is picked.
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, point: Option<(Whose, usize)>, held: &mut Held) {
         let (ui, room) = (cx.ui, cx.room);
         let Ok(mix) = cx.app.mixes.get(id) else { return };
         let (project, picked, stretch, lane) = (mix.project().clone(), mix.picked.clone(), mix.stretch.clone(), mix.lane);
         scroll(ui, "##sound-side", room, || {
+            if let Some((whose, n)) = point {
+                self.point(cx, id, &project, whose, n, held);
+            }
             let clips = clips(&project, &picked, stretch.as_ref());
             if !clips.is_empty() {
                 self.clips(cx, id, &clips, stretch.as_ref(), held);
@@ -282,6 +311,32 @@ impl Side {
         }
     }
 
+    /// The volume point that is picked.
+    fn point(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, whose: Whose, n: usize, held: &mut Held) {
+        let ui = cx.ui;
+        let Some(point) = whose.line(project).and_then(|l| l.points().get(n)).copied() else { return };
+        if !self.band(ui, "sound-point", "Volume point", "") {
+            return;
+        }
+        let to = |to: Point| Edit::Line(vec![(whose, LineOp::Move(vec![(n, to)]))]);
+        let does = "How much louder or quieter it is there. -96 is silence";
+        let level = Row { id: "sound-point-level", name: "Level", does, ends: [SILENT_DB as f32, 24.0], places: 1, unit: "dB", times: 1.0 };
+        if let Some(db) = level.show(ui, &[point.db]) {
+            cx.actions.push(edit(id, to(Point { db, ..point }), Some(held.run())));
+        }
+        let (rate, of) = (project.rate, if let Whose::Clip(clip) = whose { project.clip(clip).map_or(0, Clip::frames) } else { project.end() });
+        let tip = Tip::new("At", "When it is, from the start of its clip, or of the sound for a track's");
+        let mut at = tracks::secs(point.at, rate);
+        let mut changed = false;
+        land::property(ui, "sound-point-at", tip, None, |w| {
+            let field = Number::new("sound-point-at", tip, w).ends([0.0, tracks::secs(of, rate)]).step(0.01, 3).unit("s");
+            changed = field.show(ui, &mut at);
+        });
+        if changed && at.is_finite() {
+            cx.actions.push(edit(id, to(Point { at: tracks::frames(at, rate), ..point }), Some(held.run())));
+        }
+    }
+
     fn clips(&mut self, cx: &mut Cx<'_, '_>, id: u64, clips: &[&Clip], stretch: Option<&Selection>, held: &mut Held) {
         let ui = cx.ui;
         let [first, more @ ..] = clips else { return };
@@ -329,6 +384,7 @@ impl Side {
             ask(cx, id, set(ClipSet { mute: Some(out), ..ClipSet::default() }));
         }
         if more.is_empty() {
+            line(cx, id, "sound-clip-line", Whose::Clip(first.id), &first.volume);
             chain::draw(cx, id, Whose::Clip(first.id), &first.effects, noise(first, stretch), held);
         }
     }
@@ -352,6 +408,19 @@ impl Side {
         }
         if check(ui, "sound-track-alone", Tip::new("Others", "Leaves out every track that is not alone"), "Play it alone", &mut alone) {
             ask(cx, id, set(TrackSet { solo: Some(alone), ..TrackSet::default() }));
+        }
+        line(cx, id, "sound-track-line", Whose::Track(track.id), &track.volume);
+        let shown = cx.app.mixes.get(id).map(|m| m.look.clone()).unwrap_or_default();
+        let mut on = shown.spectrograms.contains(&track.id);
+        if check(ui, "sound-track-heard", Tip::new("Shows", "Which notes are in it, the low ones at the foot and the loud ones light"), "Its spectrogram", &mut on) {
+            heard(cx.app, id, track.id);
+        }
+        if on {
+            let tip = Tip::new("Up it goes", "How the notes are spread from its foot to its top, on every track that shows one");
+            let at = Scale::ALL.iter().position(|s| *s == shown.scale).unwrap_or(0);
+            if let Some(n) = land::choice(ui, "sound-scale", tip, &SCALES, at) {
+                look(cx.app, id, |l| l.scale = Scale::ALL[n]);
+            }
         }
         chain::draw(cx, id, Whose::Track(track.id), &track.effects, Err("Pick a clip for this one: it learns the noise from a part of its file"), held);
     }

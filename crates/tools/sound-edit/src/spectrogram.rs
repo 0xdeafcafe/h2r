@@ -44,6 +44,15 @@ pub enum Scale {
 }
 
 impl Scale {
+    pub const ALL: [Scale; 3] = [Scale::Mel, Scale::Log, Scale::Linear];
+
+    /// How far up a picture of `low` to `high` a frequency is, 0 at its foot
+    /// and 1 at its top, all of them in Hz.
+    pub fn up(self, hz: f64, low: f64, high: f64) -> f64 {
+        let [at, low, high] = [hz, low, high].map(|v| self.forward(v));
+        (at - low) / (high - low)
+    }
+
     fn forward(self, hz: f64) -> f64 {
         match self {
             Scale::Linear => hz,

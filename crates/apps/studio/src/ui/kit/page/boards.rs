@@ -255,7 +255,7 @@ impl Boards {
     /// Two tracks of sound: a drag across them picks a stretch.
     fn sound(&mut self, ui: &Ui, size: [f32; 2]) {
         let bar = |id, from: f32| {
-            let wave = Some(timeline::Wave { over: [from, from + 0.7], columns: &self.wave });
+            let wave = Some(timeline::Wave { over: [from, from + 0.7], columns: &self.wave, picture: None });
             Clip { id, from, to: from + 0.7, name: "door", does: "Drag its name to move it", colour: ink::SOUND, moves: id == 1, trims: [true; 2], fades: Some([0.0, 0.1]), wave, ..Clip::default() }
         };
         let tracks = [
