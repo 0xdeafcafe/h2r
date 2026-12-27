@@ -266,10 +266,11 @@ mod tests {
     fn a_glow_and_moonlight_with_colours_of_their_own_have_words() {
         let mut orb = sky_edit::Orb::new(sky_edit::Place::AcrossSun { on: 0.0 }, 2.0);
         orb.halo.colour = Some([1.0; 3].into());
+        (orb.phase, orb.dark) = (Some(0.5.into()), Some([0.1; 3].into()));
         let mut sky = Sky { layers: vec![sky_edit::Layer::new("moon", Kind::Moon(orb))], ..Sky::default() };
         sky.light.moon_colour = Some([1.0; 3].into());
         let names: Vec<String> = sky.dials(12.0).into_iter().map(|d| d.name).collect();
-        for name in ["moon.glow_colour", "light.moon_colour"] {
+        for name in ["moon.glow_colour", "moon.phase", "moon.dark", "light.moon_colour"] {
             assert!(names.iter().any(|n| n == name), "{name}");
             let (part, field) = name.rsplit_once('.').unwrap();
             assert!(words(part_of(&sky, part), field).is_some(), "{name}");
