@@ -53,6 +53,10 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
     if name == m::BSP_MESH_JOIN {
         facing_caps(api, app);
     }
+    if name == m::BSP_MESH_SETTLE {
+        tree(api, app);
+        call(api, app, m::BSP_MESH_SNIP, json!({}));
+    }
     if matches!(name, m::BSP_MESH_SNIP | m::BSP_MESH_TRANSFORM) {
         tree(api, app);
     }
@@ -440,7 +444,8 @@ fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed_and_a_copy_is_a_pla
     assert_eq!(s["sealed"], before["sealed"], "the hole is capped");
     assert_eq!(s["faces"].as_u64().unwrap(), faces - 6 + 1);
     assert_eq!(s["collision"]["state"], "in_step");
-    assert!(s["save_refusal"].as_str().unwrap().contains(geometry_edit::SNIPPED_SAVE_REFUSAL));
+    // It can be saved, but for the switch every geometry write waits on.
+    assert_eq!(s["save_refusal"], crate::app::modeling::UNVERIFIED_REFUSAL);
 
     let s = call(
         &mut api,
@@ -464,6 +469,54 @@ fn a_tree_snipped_to_an_instance_leaves_the_structure_sealed_and_a_copy_is_a_pla
     call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
     let s = call(&mut api, &mut app, m::BSP_MESH_STATE, json!({}));
     assert_eq!(s["faces"].as_u64().unwrap(), faces);
+}
+
+#[test]
+fn a_placed_piece_is_saved_as_part_of_its_room_and_stands_there_when_reopened() {
+    let t = Temp::new("bsp-mesh-settle");
+    let (mut api, mut app, _) = level(&t);
+    // With the whole level open, as the Geometry tool has it.
+    down(&mut api, &mut app, 1.0, 1.0, false);
+    tree(&mut api, &mut app);
+    call(&mut api, &mut app, m::BSP_WHOLE_OPEN, json!({}));
+    let s = call(&mut api, &mut app, m::BSP_MESH_SNIP, json!({"to": "instance"}));
+    assert_eq!(s["instance"], json!({"definition": 0, "placement": 0}), "{s}");
+    let at = json!({"definition": 0, "placement": 0});
+    call(&mut api, &mut app, m::BSP_MESH_TRANSFORM, json!({"instance": at, "translate": [2, 0, 0.5]}));
+
+    // A save the switch refuses leaves the piece a placed one.
+    assert_eq!(code_of(api.call(&mut app, m::BSP_MESH_SAVE, json!({}))), code::REFUSED);
+    assert_eq!(app.modeling.session.placed_pieces(), 1);
+    app.dispatch(Action::SetAllowUnverifiedGeometry(true));
+    let data = app.data_root();
+    package_doc::new(&data, "mine", "Mine").unwrap();
+    package_doc::edit_target(&data, Some("mine"), false).unwrap();
+    assert_eq!(call(&mut api, &mut app, m::BSP_MESH_SAVE, json!({}))["saved"], true);
+    assert_eq!(app.modeling.session.placed_pieces(), 0);
+    let faces = app.modeling.session.mesh(floor()).unwrap().export().triangles.len();
+
+    // The saved map, opened again.
+    let edited = geometry_map(app.session.source().unwrap(), &app.geometry_changes()).unwrap();
+    let path = t.path("again.map");
+    std::fs::write(&path, &edited).unwrap();
+    let mut again = App::new();
+    again.set_data_root(t.path("again"));
+    call(&mut api, &mut again, m::SOURCE_OPEN, json!({"path": path.display().to_string()}));
+    let s = down(&mut api, &mut again, 3.0, 2.0, false);
+    assert_eq!(s["faces"].as_u64(), Some(faces as u64), "{s}");
+    let mesh = again.modeling.session.mesh(floor()).unwrap();
+    let top = mesh.vert_ids().map(|v| mesh.position(v)[2]).fold(f32::MIN, f32::max);
+    assert!((top - 1.5).abs() < 1e-3, "the tree stands where it was put: {top}");
+    let mut back = Map::from_reader(Cursor::new(edited)).unwrap();
+    let level = level_rebuild::read(&mut back, fixture::id(4)).unwrap();
+    assert_eq!(query::locate(&level.level.level.bsp, [3.0, 2.0, 1.0]), None, "and players walk into it");
+
+    // One undo gives the placed piece back.
+    call(&mut api, &mut app, m::BSP_MESH_UNDO, json!({}));
+    assert_eq!(app.modeling.session.placed_pieces(), 1);
+    let r = call(&mut api, &mut app, m::BSP_MESH_SETTLE, json!({}));
+    assert!(r["instance"].is_null(), "{r}");
+    assert_eq!(code_of(api.call(&mut app, m::BSP_MESH_SETTLE, json!({}))), code::REFUSED, "none is left");
 }
 
 #[test]

@@ -246,7 +246,7 @@ impl Mesh {
     /// Stitches foot cap `cap` into the face it landed flat on, if one
     /// takes it (see the module docs); `shell` is the piece's faces, which
     /// never take it. Whether it was stitched.
-    fn stitch(&mut self, cap: FaceId, shell: &BTreeSet<FaceId>) -> Result<bool, MeshError> {
+    pub(super) fn stitch(&mut self, cap: FaceId, shell: &BTreeSet<FaceId>) -> Result<bool, MeshError> {
         let (cn, cp) = (self.face_normal(cap), self.face_positions(cap));
         let Some(g) = self.face_ids().find(|&g| {
             if shell.contains(&g) {
