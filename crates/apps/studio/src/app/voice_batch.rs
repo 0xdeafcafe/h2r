@@ -409,8 +409,7 @@ impl App {
         package: Option<&str>,
     ) -> Vec<(u64, Result<String, String>)> {
         let replace = self.voices.batch.replace;
-        let default = self.voices.batch.default_character.clone();
-        let todo: Vec<(u64, PathBuf, String, Option<String>, String)> = self
+        let todo: Vec<(u64, PathBuf, String, Option<String>)> = self
             .voices
             .batch
             .rows
@@ -419,11 +418,11 @@ impl App {
             .filter_map(|r| {
                 r.said
                     .as_ref()
-                    .map(|s| (r.id, s.file.clone(), r.clip.clone(), r.tag.clone(), r.character.clone().unwrap_or_else(|| default.clone())))
+                    .map(|s| (r.id, s.file.clone(), r.clip.clone(), r.tag.clone()))
             })
             .collect();
         let mut out = Vec::new();
-        for (id, file, clip, tag, voice) in todo {
+        for (id, file, clip, tag) in todo {
             let r = if clip.is_empty() && tag.is_none() {
                 Err("no output name and no target sound".into())
             } else if let Some(repo) = repo.filter(|_| tag.is_none()) {
@@ -431,13 +430,9 @@ impl App {
                     .map(|(to, _)| to.display().to_string())
                     .map_err(|e| e.to_string())
             } else {
-                self.save_package(package).and_then(|target| {
-                    match &tag {
-                        Some(tag) => self.voice_batch_keep(&target, &file, tag, &voice),
-                        None => self.save_voice_item(&target, &file, &clip, None),
-                    }
+                self.save_package(package)
+                    .and_then(|target| self.keep_line(&target, &file, &clip, tag.as_deref()))
                     .map(|path| path.display().to_string())
-                })
             };
             if let Some(row) = self.voices.batch.rows.iter_mut().find(|x| x.id == id) {
                 row.saved = Some(r.clone());
@@ -447,21 +442,26 @@ impl App {
         out
     }
 
-    /// Keeps the line `voice` says in `file` as the sound `tag` of
-    /// `package`. In place of a sound of the game it keeps that sound's
-    /// class, on the levels that have it; any other `tag` is a new line, of
-    /// the class spoken lines have. A line kept before stays the kind it
-    /// is. Its mouth is the one heard in it.
-    fn voice_batch_keep(&mut self, package: &str, file: &Path, tag: &str, voice: &str) -> Result<PathBuf, String> {
-        let tag = tag.trim().replace('/', "\\");
-        let levels = self.levels_with_line(&tag, voice)?;
+    /// Keeps the line said in `file` as the sound `tag` of `package`, or
+    /// with no tag as its WAV `clip`. In place of a sound of the game it
+    /// keeps that sound's class, on the levels that have it; any other is a
+    /// new line, of the class spoken lines have. A line kept before stays
+    /// the kind it is. Its mouth is the one heard in it.
+    pub(crate) fn keep_line(&mut self, package: &str, file: &Path, clip: &str, tag: Option<&str>) -> Result<PathBuf, String> {
+        let tag = tag.map(|t| t.trim().replace('/', "\\"));
+        let levels = match &tag {
+            Some(tag) => self.levels_with_line(tag)?,
+            None => None,
+        };
         // The mouth is heard before anything is written.
         let bytes = std::fs::read(file).map_err(|e| format!("{}: {e}", file.display()))?;
         let heard = Becomes { lips: Lips::FromSound, ..Becomes::default() };
         let mouth = heard.mouth(&bytes, "")?;
-        self.mouths_leave(package, &tag)?;
+        if let Some(tag) = &tag {
+            self.mouths_leave(package, tag)?;
+        }
         let maps = levels.clone().map(Maps::Names).unwrap_or_default();
-        let path = self.save_voice_item(package, file, "", Some((tag.as_str(), maps)))?;
+        let path = self.save_voice_item(package, file, clip, tag.as_deref().map(|t| (t, maps)))?;
         self.keep_settings(package, &path, |old| {
             let becomes = Becomes { class: old.class.clone(), ..heard.clone() };
             becomes.settings(old, levels.is_some() || old.replace, mouth.clone(), None)
@@ -472,8 +472,8 @@ impl App {
 
     /// The levels where the game has a sound called `tag`, or `None` when
     /// it has none: every one the Index lists, else (no Index yet) the
-    /// level that is open and the one `voice`'s own line was read from.
-    fn levels_with_line(&self, tag: &str, voice: &str) -> Result<Option<Vec<String>>, String> {
+    /// level that is open and those the voices' lines were read from.
+    pub(super) fn levels_with_line(&self, tag: &str) -> Result<Option<Vec<String>>, String> {
         let name = dataset::norm(tag);
         let mut levels = BTreeSet::new();
         match self.index_now() {
@@ -487,12 +487,25 @@ impl App {
                 }
             }
         }
-        let read = self.voices_dir().join(voice).join(dataset::MANIFEST);
-        // A voice with no dataset has read no line of the game.
-        if levels.is_empty() && !voice.is_empty() && read.is_file() {
-            let lines = dataset::read_manifest(&read).map_err(|e| e.to_string())?;
-            levels.extend(lines.into_iter().filter(|l| dataset::norm(&l.source_tag) == name).map(|l| l.map));
+        let mut unread = None;
+        if levels.is_empty()
+            && let Ok(voices) = std::fs::read_dir(self.voices_dir())
+        {
+            let read = voices.flatten().map(|v| v.path().join(dataset::MANIFEST));
+            for manifest in read.filter(|m| m.is_file()) {
+                match dataset::read_manifest(&manifest) {
+                    Ok(lines) => {
+                        let same = lines.into_iter().filter(|l| dataset::norm(&l.source_tag) == name);
+                        levels.extend(same.map(|l| l.map).filter(|m| !m.is_empty()));
+                    }
+                    Err(why) => unread = Some(why.to_string()),
+                }
+            }
         }
-        Ok((!levels.is_empty()).then(|| levels.into_iter().collect()))
+        match unread {
+            // The line may be one of those that do not read.
+            Some(why) if levels.is_empty() => Err(why),
+            _ => Ok((!levels.is_empty()).then(|| levels.into_iter().collect())),
+        }
     }
 }

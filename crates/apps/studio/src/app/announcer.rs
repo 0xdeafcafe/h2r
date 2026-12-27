@@ -666,10 +666,12 @@ impl App {
     }
 
     /// Adds a saved line (`from`, else the last one made) to the local
-    /// package `package` as a `sound` item that writes the `snd!` `tag`
-    /// (`class` as `import.sound`'s). The WAV is copied into the package
-    /// unchanged; the package's build resamples and encodes it. A path in
-    /// a dataset or fine-tune is refused first.
+    /// package `package` as a `sound` item that writes the `snd!` `tag`.
+    /// The WAV is copied into the package unchanged; the package's build
+    /// resamples and encodes it. A sound the game has is replaced, on the
+    /// levels that have it, and keeps its class unless `class` is given;
+    /// any other `tag` is a new line, dialogue unless `class` is given. A
+    /// path in a dataset or fine-tune is refused first.
     pub fn voice_commit_sound(
         &mut self,
         tag: &str,
@@ -682,12 +684,35 @@ impl App {
             .or_else(|| self.announcer.last.clone())
             .ok_or_else(|| VoiceError::Invalid("from: no line has been made yet".into()))?;
         check_committable(&from)?;
-        super::sound_import::import_sound(&self.data_root(), &from, package, tag, class).map_err(
+        let levels = self.levels_with_line(&tag.trim().replace('/', "\\")).map_err(VoiceError::Io)?;
+        let spoken = class.unwrap_or(super::voice_takes::SPOKEN);
+        let mut kept = super::sound_import::import_sound(&self.data_root(), &from, package, tag, Some(spoken)).map_err(
             |e| match e {
                 super::assets::CopyRefusal::Params(m) => VoiceError::Invalid(m),
                 super::assets::CopyRefusal::Refused(m) => VoiceError::Setup(m),
                 super::assets::CopyRefusal::Failed(m) => VoiceError::Io(m),
             },
-        )
+        )?;
+        if let Some(levels) = levels {
+            let source = kept["source"].as_str().unwrap_or_default().to_owned();
+            self.commit_instead(package, &source, class, levels.clone())
+                .map_err(|e| VoiceError::Io(format!("the sound was kept ({source}) but not in place of the game's: {e}")))?;
+            kept["replaces"] = json!(true);
+            kept["maps"] = json!(levels);
+            if class.is_none() {
+                // The build reads it from the sound in the level.
+                kept["class"] = Value::Null;
+            }
+        }
+        Ok(kept)
+    }
+
+    /// The sound `source` of `package` is heard instead of the game's own,
+    /// on `levels`: in `class`, else in the class that one has.
+    fn commit_instead(&self, package: &str, source: &str, class: Option<&str>, levels: Vec<String>) -> Result<(), String> {
+        let data = self.data_root();
+        super::package_doc::sound_maps(&data, package, source, content::package::Maps::Names(levels)).map_err(|e| e.to_string())?;
+        let file = super::sound_replace::package_dir_in(&data, package)?.join(source);
+        self.keep_settings(package, &file, |old| ::sound_edit::SoundDoc { class: class.map(str::to_owned), replace: true, ..old.clone() })
     }
 }
