@@ -466,6 +466,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("cinematics", M::Level, "Level", i::CLAPPERBOARD, "Cinematics", "The open level's shots and timeline, in a tab", R::Page("cinematics")).key(K::Row("cinematics")).when(level_page),
     def("lightmaps", M::Level, "Level", i::SPARKLES, "Lightmaps", "Each BSP's lightmap, its shading, and Bake", R::Act(lightmaps)).key(K::Row("lightmaps")).when(scenario),
     def("forge", M::Level, "Level", i::PENCIL_RULER, "Forge", "Edit the open level as a map variant", R::Act(forge)).key(K::Tool("forge")).when(scenario),
+    def("block-out", M::Level, "Level", i::BOXES, "Block-out", "Builds the level's rough shape out of plain brushes", R::Window(W::Blockout)).key(K::Tool("blockout")),
     def("select-tool", M::Level, "Arrange", i::POINTER, "Select", "Picks things in the picture, one or several", R::Tool(WorldTool::Select)).key(K::Take(WorldTool::Select)).when(world_open),
     def("move-gizmo", M::Level, "Arrange", i::MOVE, "Move", "Moves what is selected along an arrow", R::Tool(WorldTool::Move)).key(K::Take(WorldTool::Move)).when(world_open),
     def("rotate-gizmo", M::Level, "Arrange", i::ROTATE, "Rotate", "Turns what is selected round a ring", R::Tool(WorldTool::Rotate)).key(K::Take(WorldTool::Rotate)).when(world_open),
@@ -783,14 +784,14 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[19..], ["building-tool", "squad-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[20..], ["building-tool", "squad-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);
         let group = |menu: Menu, name: &str| groups(menu).into_iter().find(|g| g.0 == name).map(|g| g.1);
         assert_eq!(group(Menu::Game, "Inspect").unwrap(), ["engine-session", "engine-rendering", "engine-objects", "profiler", "engine-vr"]);
         assert_eq!(group(Menu::File, "Sources").unwrap(), ["games", "imports"]);
-        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "forge"]);
+        assert_eq!(group(Menu::Level, "Level").unwrap(), ["maps", "scripts", "cinematics", "lightmaps", "forge", "block-out"]);
         // Every tool of the strip that has a key is a row with that key, and
         // every row of the menu has one.
         for tool in WorldTool::ALL.into_iter().filter(|t| t.key().is_some()) {
