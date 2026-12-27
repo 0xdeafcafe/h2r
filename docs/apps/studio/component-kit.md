@@ -143,7 +143,7 @@ and, for several things, a count.
 | Between rows | A 2 point line where it lands |
 | Near an edge of a list | The list scrolls |
 | Held 600 ms over a closed group or a tab | It opens |
-| ⌥ held | Copies instead of moving, and the card gets a plus |
+| Option or Ctrl held | A target that supports copying inserts a copy and the card shows a plus |
 
 | Dragged | Onto the World | Onto a field | Onto a tree or list | Onto the timeline |
 |---|---|---|---|---|
@@ -172,6 +172,16 @@ and, for several things, a count.
   out one step: the drag, the edit, the popup, the selection.
 - Typing in a list jumps to the name. **F2** renames.
 - **The menu key**, or **⇧F10**, opens the right-click menu.
+- `ui/interact/navigation.rs` steps through the rows a filter leaves, in
+  their displayed order. Store the pick by its key. Up and Down move one
+  row, Page Up and Page Down move by the visible height, Home and End go to
+  the ends. A search box can lend movement keys to its results while Home,
+  End and modified text selections stay in the box.
+- Left and Right step along tabs. Home and End go to the first and last
+  available tabs. The ring follows the choice, including a document
+  brought out of the overflow list.
+- A double click in text selects a word. A third click selects the whole
+  field, including lines outside the view (`field::triple_click`).
 - In the World, a keyboard cursor moves over surfaces with the arrows, and
   Space presses the tool at it, so brushes and placing need no mouse.
 
@@ -272,7 +282,7 @@ and shows while Option is held. An empty state's button takes one through
 | State (`feedback::state`) | How the thing before it stands, in a thin box: **Sent**, **Waiting**. It takes no press and no key; its tooltip says why | | |
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
-| Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
+| Lines of a log | Picks a line, Shift a run of them | Picks a run | Up, Down, Home, End and Page keys move the pick. Shift extends it. Select All picks the log. Copy takes the pick or the whole log. Escape clears the pick |
 | Table with a choice in each row: `row::ChoiceRow` and `Combo::cell`. A row that still asks for its choice is gold | On the choice opens its list, elsewhere selects the row | Into the list picks where it is let go | Return selects, then Tab goes to the choice; Up and Down step it |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
@@ -739,6 +749,13 @@ A tag block shows its entries as a list, then the picked entry's fields.
   every picked row, on one entry or many, and between tags of one kind.
 - A row shows the entry's number, its name and the two facts that tell it
   from its neighbours.
+- In `ui/kit/list.rs`, Shift extends the pick through matching entries.
+  Command or Ctrl toggles one entry. Select All takes the matches. A
+  right click inside the pick keeps it and makes that row current. A
+  right click elsewhere picks the row first. Paste goes after the
+  current entry. Reordering needs the full, unfiltered order.
+- **Go to #** uses the number on the row. An invalid number stays in the
+  box and a notice gives the range.
 - The first few entries show, six at most. A longer list ends in **Show all 23**, a
   search and a box that jumps to a number. Shown in full it scrolls in its own
   frame, twenty rows high, with only the rows in sight drawn. Its height drags
