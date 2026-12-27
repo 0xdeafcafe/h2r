@@ -300,8 +300,13 @@ impl VrDesk {
 
     /// What Undo or Redo would take.
     pub fn step_name(&self, undo: bool) -> Option<&str> {
+        self.steps(undo).next()
+    }
+
+    /// Each step Undo or Redo takes, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
         let from = if undo { &self.steps } else { &self.undone };
-        from.last().map(|s| s.name.as_str())
+        from.iter().rev().map(|s| s.name.as_str())
     }
 
     /// Take a step. Its name.

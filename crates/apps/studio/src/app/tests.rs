@@ -561,7 +561,7 @@ fn undo_on_skulls_takes_the_set_first_then_names_the_editor_behind() {
     assert_eq!(app.front_page(), Page::Doc(Doc::Skulls));
     app.dispatch(Action::GameSetup(SetupAction::Skulls(SkullsEdit::Switch { index: 11, on: true })));
     assert_eq!(app.edit_owner(true), Some(EditOwner::Doc(Doc::Skulls)));
-    assert_eq!(app.edit_menu_text(true), "Undo in My skulls");
+    assert_eq!(app.edit_menu_text(true), "Undo Turn on Iron");
     app.dispatch(Action::Undo);
     assert!(app.game_setup.skulls.set.on.is_empty() && !app.doc_dirty(Doc::Skulls));
     assert!(app.tool_dirty(ToolKind::Playlists), "the playlist edit is untouched");
@@ -1736,7 +1736,7 @@ fn undo_and_discard_ask_the_same_owner() {
     assert!(app.is_dirty() && app.can_undo());
     assert_eq!(app.edit_owner(true), Some(EditOwner::Tool(ToolKind::Scenario)));
     assert_eq!(app.dirty_names(), ["example".to_string()]);
-    assert_eq!(app.edit_menu_text(true), "Undo in example");
+    assert_eq!(app.edit_menu_text(true), "Undo Set position");
 }
 
 #[test]
@@ -1784,12 +1784,12 @@ fn a_cross_editor_undo_brings_its_owner_forward_and_redo_runs_there() {
     move_flag(&mut app, x0 + 5.0);
     app.tool = ToolKind::Hud;
     // The menus name the editor behind the one in front.
-    assert_eq!(MenuCommand::Undo.item(&app).title(), "Undo in example");
+    assert_eq!(MenuCommand::Undo.item(&app).title(), "Undo Set position in example");
     app.dispatch(Action::Undo);
     assert_eq!(flag_x(&app), x0);
     assert_eq!(app.tool, ToolKind::Scenario, "the map comes to the front with its step");
     assert_eq!(app.status().map(|s| s.text().to_owned()).as_deref(), Some("Undid in example"));
-    assert_eq!(MenuCommand::Redo.item(&app).title(), "Redo in example");
+    assert_eq!(MenuCommand::Redo.item(&app).title(), "Redo Set position");
     app.dispatch(Action::Redo);
     assert!((flag_x(&app) - (x0 + 5.0)).abs() < 1e-6, "Redo works from the owner in front");
 }

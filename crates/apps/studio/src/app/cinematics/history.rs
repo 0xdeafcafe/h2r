@@ -23,6 +23,18 @@ pub enum Kind {
     Authored,
 }
 
+impl Kind {
+    /// What an edit of it is called.
+    pub fn does(self) -> &'static str {
+        match self {
+            Kind::Point => "move a camera point",
+            Kind::Shot => "edit the shots",
+            Kind::Curve => "change a recording",
+            Kind::Authored => "edit the cinematic",
+        }
+    }
+}
+
 /// The stacks of the edits, newest last, and of the undone ones.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct History {
@@ -40,6 +52,12 @@ impl History {
     /// The stack Undo (`redo`: Redo) steps next.
     pub fn next(&self, redo: bool) -> Option<Kind> {
         if redo { self.redo.last().copied() } else { self.undo.last().copied() }
+    }
+
+    /// The stack of each step Undo (`redo`: Redo) takes, the next one first.
+    pub fn steps(&self, redo: bool) -> impl Iterator<Item = Kind> {
+        let side = if redo { &self.redo } else { &self.undo };
+        side.iter().rev().copied()
     }
 
     /// `kind`'s stack took a step back (`redo`: again): its newest edit on

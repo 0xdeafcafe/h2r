@@ -481,6 +481,17 @@ impl BuildingTool {
         self.work.is_none() && self.placing.is_none() && !self.undone.is_empty()
     }
 
+    /// What each step Undo (`undo`), or Redo, takes did, the next one first.
+    pub(crate) fn steps(&self, undo: bool) -> impl Iterator<Item = &'static str> {
+        let stack = if undo { &self.past } else { &self.undone };
+        stack.iter().rev().map(|past| match past {
+            Past::Stood(_) => "stand the building in the level",
+            Past::Hand { names: Some(_), .. } => "take a building in hand",
+            Past::Hand { to: None, .. } => "put the building down",
+            Past::Hand { .. } => "change the building",
+        })
+    }
+
     fn remember(&mut self, past: Past) {
         self.past.push(past);
         if self.past.len() > KEPT {

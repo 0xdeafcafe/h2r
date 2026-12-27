@@ -676,6 +676,12 @@ impl Document {
         self.redo.len()
     }
 
+    /// What each step Undo (`undo`), or Redo, takes was, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = StepKind> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        stack.iter().rev().map(|step| step.kind)
+    }
+
     /// Whether the state differs from the last save or open.
     pub fn is_edited(&self) -> bool {
         self.saved != Some(self.undo.len())

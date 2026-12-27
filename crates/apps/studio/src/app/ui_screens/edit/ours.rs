@@ -533,6 +533,12 @@ impl Ours {
     pub fn can_redo(&self) -> bool {
         !self.redo.is_empty()
     }
+    /// The label of each step Undo (`undo`), or Redo, takes, the next one
+    /// first.
+    pub fn labels(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = if undo { &self.undo } else { &self.redo };
+        stack.iter().rev().map(|s| s.label.as_str())
+    }
 
     /// Undoes the last step; its label.
     pub fn undo(&mut self) -> Option<String> {

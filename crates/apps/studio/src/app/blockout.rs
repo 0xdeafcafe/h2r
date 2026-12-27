@@ -283,6 +283,12 @@ impl Blockout {
         self.open.as_ref().is_some_and(|o| !o.redo.is_empty())
     }
 
+    /// What each step Undo (`undo`), or Redo, takes did, the next one first.
+    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
+        let stack = self.open.as_ref().map(|o| if undo { &o.undo } else { &o.redo });
+        stack.into_iter().flat_map(|s| s.iter().rev()).map(|s| s.what.as_str())
+    }
+
     /// Opens `doc`, read from `path`, as the document being edited. The
     /// same package whose file still says what was last written keeps its
     /// undo steps; any other is a new document.

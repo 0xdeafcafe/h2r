@@ -39,6 +39,7 @@ pub mod bot_nav;
 pub mod ground;
 pub mod commands;
 pub mod edit_owner;
+pub mod step_names;
 pub mod content_sources;
 pub mod content_library;
 pub mod disc;
@@ -520,6 +521,9 @@ pub enum Action {
     },
     Undo,
     Redo,
+    /// Undo (`undo`), or redo, the next `count` steps: one picked in the list
+    /// held behind the tool goes back to it (`app::step_names`).
+    Steps { undo: bool, count: usize },
     /// Undo or redo in a given tool, whichever is shown (the agent API's
     /// `doc.undo`).
     UndoIn(ToolKind),
@@ -2366,6 +2370,7 @@ impl App {
             // (`app::edit_owner`).
             Action::Undo => self.edit_run(true),
             Action::Redo => self.edit_run(false),
+            Action::Steps { undo, count } => self.edit_run_many(undo, count),
             Action::OpenAsset { asset, map } => self.open_asset(&asset, map.as_deref()),
             Action::OpenFields { asset, map } => self.open_fields(&asset, map.as_deref()),
             Action::CreateAsset(request) => self.create_in_target(request),

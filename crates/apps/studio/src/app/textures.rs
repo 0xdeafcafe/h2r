@@ -553,6 +553,22 @@ impl Textures {
         Some(self.redo[i].serial)
     }
 
+    /// The number of each step Undo (`undo`), or Redo, takes, the next one
+    /// first, and what it did: of bitmap `tag`, or of any.
+    pub fn steps(&self, undo: bool, tag: Option<TagId>) -> impl Iterator<Item = (u64, &'static str)> {
+        let stack = if undo { &self.history } else { &self.redo };
+        let steps = stack.iter().rev().filter(move |s| self.stroke.is_none() && tag.is_none_or(|t| s.tag() == t));
+        steps.map(|s| {
+            let does = match &s.kind {
+                EditKind::Pixels(_) => "paint the picture",
+                EditKind::Shape(..) => "change the picture's shape",
+                EditKind::Picture { painted: true, .. } => "paint a layer",
+                EditKind::Picture { .. } => "change the layers",
+            };
+            (s.serial, does)
+        })
+    }
+
     /// The brush a stroke paints with: the settings, the foreground colour
     /// and the eraser when that tool is active.
     pub fn paint_brush(&self) -> Brush {

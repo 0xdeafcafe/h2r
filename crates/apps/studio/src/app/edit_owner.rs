@@ -15,7 +15,8 @@
 //! from an editor behind the page. The VR page is the same with its own
 //! history ([`EditOwner::Vr`]), and so is the Strings page
 //! ([`EditOwner::Strings`]). The Cinematics page is the cinematic's
-//! history alone ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
+//! history alone ([`EditOwner::Cinematic`]). In Forge mode the open variant
+//! is the whole chain. The game type page's Presets lens is its
 //! own history (`App::presets_step`). A document drawn over the Engine bench
 //! (Skulls, Campaigns, the game type page, Game content) is its own stack,
 //! never the Playlists tool's behind it, and while it holds unsaved edits
@@ -81,6 +82,10 @@ pub enum EditOwner {
 impl App {
     /// The owners Undo and Redo try, front first.
     fn edit_chain(&self) -> Vec<EditOwner> {
+        // Every edit in Forge mode is the variant's (`forge_mode_gate`).
+        if self.forge_mode_on() {
+            return vec![EditOwner::Doc(Doc::Forge)];
+        }
         // The Fonts page with a font open claims the keys for the font.
         if self.fonts_in_front() {
             return vec![EditOwner::Font];
@@ -244,7 +249,8 @@ impl App {
         // document stays an explicit choice, made in that document). Nor does it from a
         // document page holding unsaved edits it has no step for, nor from a
         // clip being matched, whose choices are no steps.
-        let own = self.fonts_in_front()
+        let own = self.forge_mode_on()
+            || self.fonts_in_front()
             || self.pose_in_front()
             || self.match_in_front()
             || self.vr_in_front()
@@ -322,7 +328,7 @@ impl App {
     }
 
     /// The package's HUD in front, by its name.
-    fn package_hud_front(&self) -> Option<String> {
+    pub(super) fn package_hud_front(&self) -> Option<String> {
         match self.flat_front() {
             Some(super::pieces::Front::Package(name)) => Some(name),
             _ => None,
@@ -487,34 +493,21 @@ impl App {
         }
     }
 
-    /// The Edit menu's text for Undo or Redo: the owner it acts on, or
-    /// that there is nothing and which editors are dirty.
+    /// The Edit menu's text for Undo or Redo: the step it takes
+    /// (`app::step_names`), with whose it is when that editor is behind the
+    /// page in front, or that there is nothing and which editors are dirty.
     pub fn edit_menu_text(&self, undo: bool) -> String {
         let verb = if undo { "Undo" } else { "Redo" };
         match self.edit_owner(undo) {
-            Some(owner) => match self.edit_step_title(owner, undo) {
-                Some(step) => format!("{verb} {step}"),
-                None => format!("{verb} in {}", self.edit_owner_name(owner)),
-            },
-            None => capital(&self.edit_nothing_text(undo)),
-        }
-    }
-
-    /// The name of the step `owner` would take, for a stack that names its
-    /// steps: the pose's, on its graph's document while the Pose page is in
-    /// front ("Rotate l_forearm"). Others say whose step it is.
-    fn edit_step_title(&self, owner: EditOwner, undo: bool) -> Option<String> {
-        match owner {
-            EditOwner::Doc(Doc::Tag(graph))
-                if self.pose_in_front() && self.pose.character.as_ref().is_some_and(|c| c.graph == graph) =>
-            {
-                self.pose_step_title(undo)
+            Some(owner) => {
+                let whose = self.edit_owner_name(owner);
+                match self.edit_step_title(owner, undo) {
+                    Some(step) if self.edit_chain().contains(&owner) => format!("{verb} {step}"),
+                    Some(step) => format!("{verb} {step} in {whose}"),
+                    None => format!("{verb} in {whose}"),
+                }
             }
-            EditOwner::Captures => self.films.step_name(undo).map(str::to_owned),
-            EditOwner::Vr => self.vr_desk.step_name(undo).map(str::to_owned),
-            EditOwner::Strings if self.map_text.front => self.map_text.steps(undo).next().map(str::to_owned),
-            EditOwner::Strings => self.string_drafts.steps(undo).next().map(str::to_owned),
-            _ => None,
+            None => capital(&self.edit_nothing_text(undo)),
         }
     }
 
@@ -543,7 +536,7 @@ impl App {
     }
 }
 
-fn capital(word: &str) -> String {
+pub(super) fn capital(word: &str) -> String {
     let mut chars = word.chars();
     chars.next().map(|c| c.to_uppercase().chain(chars).collect()).unwrap_or_default()
 }
