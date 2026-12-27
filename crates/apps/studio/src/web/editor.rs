@@ -329,6 +329,16 @@ impl Editor {
         self.app.dispatch(Action::Sky(SkyAction::Open));
     }
 
+    /// Whether the open level is worked on as a block-out.
+    pub fn blocking_out(&self) -> bool {
+        self.app.blockout.on
+    }
+
+    /// Block out the open level, or stop.
+    pub fn switch_blockout(&mut self) {
+        self.app.blockout_toggle(!self.app.blockout.on);
+    }
+
     /// Open the script whose file is `name` and holds `bytes`.
     pub fn open_script(&mut self, name: &str, bytes: &[u8]) {
         self.app.open_script(name, bytes);
@@ -589,6 +599,7 @@ impl Editor {
         self.app.poll_building();
         self.app.poll_every_map();
         self.app.poll_new_map();
+        self.app.poll_blockout();
         self.app.poll_package_build();
         self.app.keep_screens();
         if !self.app.session.is_open() {

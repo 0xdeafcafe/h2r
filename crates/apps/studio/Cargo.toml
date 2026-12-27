@@ -70,6 +70,8 @@ web = [
     "dep:serde", "dep:content-hash",
     # The ground, and the packages the World's tools keep it in.
     "dep:content", "dep:workspace", "dep:level-packs", "dep:ground-edit",
+    # The plain shapes a level made here is drawn with first.
+    "dep:blockout-build", "dep:forge-shapes", "dep:content-kit",
     # Buildings made of a disc's own structures.
     "dep:level-read", "dep:building-chunks", "dep:building-kit", "dep:structure-pack",
     # The water, the sky and the light a level has of its own.

@@ -245,8 +245,6 @@ fn checks(ui: &Ui, app: &App) {
         0 => land::say(ui, Level::Done, "The ground has no holes to fall through"),
         _ => land::say(ui, Level::Warning, "The ground has holes someone could fall through"),
     }
-    #[cfg(not(feature = "native"))]
-    land::say(ui, Level::Info, "Not in the browser: who climbs it. That is read from the map the level is built on");
     for (name, part) in &tally.steep {
         let (level, words) = land::climbs(name, *part);
         land::say(ui, level, &words);
@@ -305,7 +303,7 @@ fn built(cx: &mut Cx<'_, '_>) {
 
 /// The step of the build that runs in a worker of the page's, and its Stop.
 #[cfg(not(feature = "native"))]
-fn building(cx: &mut Cx<'_, '_>) {
+pub(super) fn building(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let Some(step) = cx.app.new_map_running().map(|r| r.step()) else { return };
     land::say(ui, Level::Info, &step);

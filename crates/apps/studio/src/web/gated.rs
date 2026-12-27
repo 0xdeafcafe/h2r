@@ -38,9 +38,14 @@ pub const GATED: &[Gated] = &[
         instead: "Bring in a model takes one from a file, and a thing can start from one in the game",
     },
     Gated {
-        name: "Block-out and baked light in a level",
-        why: "each has a document of its own that reads and writes files beside the map",
-        instead: "the level's placements, areas, collision and paths are drawn and edited",
+        name: "New baked light in a level",
+        why: "a bake works on files beside the map, with a program that runs beside Studio",
+        instead: "a map made here is lit when it is built, and Light moves and adds the level's own lights",
+    },
+    Gated {
+        name: "A plan drawn for a block-out, and a block-out walked in the game as it is drawn",
+        why: "a plan is made into shapes by a program that runs beside Studio, and no game runs here",
+        instead: "Tools > Block-out draws the shapes themselves, and Build puts them in the level",
     },
     Gated {
         name: "A structure of the game stood in a level, and a building moved by hand",

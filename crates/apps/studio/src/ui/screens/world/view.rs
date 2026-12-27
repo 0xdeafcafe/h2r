@@ -249,20 +249,20 @@ fn show_rows(cx: &mut Cx<'_, '_>) {
         if MenuRow::new("show-areas", "Areas as in the game").does(does).check(in_game).show(ui) {
             layers.area_style = if in_game { Style::Simple } else { Style::InGame };
         }
-        // A plan and a block-out are the native build's.
+        let app = &mut *cx.app;
+        // A plan is the native build's.
         #[cfg(feature = "native")]
         {
-            let app = &mut *cx.app;
             if app.plan.plan.is_some() || app.blockout.map().and_then(|m| app.plan.draft_of(m)).is_some() {
                 let show = &mut app.plan.show;
                 if MenuRow::new("show-plan", "Plan").does("The marks a block-out may be made from").check(*show).show(ui) {
                     *show = !*show;
                 }
             }
-            let guides = &mut app.blockout.show_gauges;
-            if MenuRow::new("show-guides", "Size guides").does("A player and a vehicle beside a block-out, for its size").check(*guides).show(ui) {
-                *guides = !*guides;
-            }
+        }
+        let guides = &mut app.blockout.show_gauges;
+        if MenuRow::new("show-guides", "Size guides").does("A player and a vehicle beside a block-out, for its size").check(*guides).show(ui) {
+            *guides = !*guides;
         }
     });
     if layers != cx.app.layers {

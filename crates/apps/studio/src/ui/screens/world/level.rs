@@ -128,7 +128,6 @@ enum Did {
     /// Mist in one place by its id, or the one over the whole level.
     Mist(Option<String>),
     Squad(usize),
-    #[cfg(feature = "native")]
     Brush(String),
     Label(LabelKind),
     Copy(BlockKind, Option<usize>),
@@ -591,7 +590,6 @@ impl Tree<'_> {
         self.rest("squads", found.len());
     }
 
-    #[cfg(feature = "native")]
     fn brushes(&mut self, app: &App) {
         let ui = self.ui;
         let Some(doc) = app.blockout.doc().filter(|_| app.blockout.on) else { return };
@@ -656,16 +654,6 @@ impl Tree<'_> {
         {
             actions.push(Action::BuildGround);
         }
-    }
-
-    /// What the browser does not list, in the place of their groups.
-    #[cfg(not(feature = "native"))]
-    fn left_out(&mut self) {
-        if self.finding() {
-            return;
-        }
-        let does = "Not in the browser: a block-out is made of files in a package, which the page does not open";
-        Row::new("level-left-out", "Block-outs").icon(Icon::Info).note("not in the browser").tree(1, None).dim(true).does(does).show(self.ui);
     }
 
     /// What the bots' ground is built from, and the build of it.
@@ -931,11 +919,8 @@ impl Level {
         }
         tree.volumes(app, cx.actions);
         tree.squads(app);
-        #[cfg(feature = "native")]
         tree.brushes(app);
         tree.goals(app, cx.actions);
-        #[cfg(not(feature = "native"))]
-        tree.left_out();
         let any = tree.any;
         did.append(&mut tree.did);
         // A row that is not drawn cannot be brought into view.
@@ -1011,7 +996,6 @@ fn apply(cx: &mut Cx<'_, '_>, did: Did) {
                 cx.actions.push(Action::Encounter(EncounterAction::Select(Some(SquadTarget::Squad(i)))));
             }
         }
-        #[cfg(feature = "native")]
         Did::Brush(id) => app.blockout_pick(&id),
         // The World takes Place for a copy that is armed (`World::settle`).
         Did::Copy(kind, Some(like)) => cx.studio.viewport.arm_place(kind, Some(like)),

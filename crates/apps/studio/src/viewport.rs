@@ -49,7 +49,6 @@ mod level_tools;
 #[path = "viewport/no_tools.rs"]
 mod level_tools;
 
-#[cfg(feature = "native")]
 pub(crate) mod blockout;
 #[cfg(feature = "native")]
 pub(crate) mod blockout_textured;

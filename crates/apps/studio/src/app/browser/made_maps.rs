@@ -28,10 +28,12 @@ pub struct Dialogs {
 
 /// What a map is built again for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum For {
+pub(super) enum For {
     Ground,
     Sky,
     Buildings,
+    /// The shapes of its block-out.
+    Brushes,
 }
 
 impl For {
@@ -41,6 +43,7 @@ impl For {
             For::Ground => "the ground is built",
             For::Sky => "the sky is built",
             For::Buildings => "its buildings stand",
+            For::Brushes => "the block-out is built",
         }
     }
 
@@ -50,6 +53,7 @@ impl For {
             For::Ground => "with its ground as it is",
             For::Sky => "under its own sky",
             For::Buildings => "with its buildings where they stand",
+            For::Brushes => "with its block-out as it is",
         }
     }
 }
@@ -162,7 +166,7 @@ impl App {
 
     /// Build the package `name` again out of what it keeps now, with the map as
     /// it was saved.
-    fn start_build_again(&mut self, name: &str, what: For) -> Result<(), StructureError> {
+    pub(super) fn start_build_again(&mut self, name: &str, what: For) -> Result<(), StructureError> {
         self.start_build_of(name, what, &serde_json::json!({ "again": { "name": name } }))
     }
 
@@ -182,6 +186,9 @@ impl App {
         }
         level_docs::flush(self);
         self.start_build(name, Some(what), ask).map_err(Refused)?;
+        // Whatever it is built for, its brushes go in with the rest.
+        let doc = self.blockout.doc().filter(|_| self.blockout.map() == Some(name)).cloned();
+        self.blockout.live.send(doc);
         self.keep_view(name);
         Ok(())
     }
@@ -227,6 +234,7 @@ impl App {
 
     /// The build of `r` is over, with a map or without.
     fn build_over(&mut self, r: &Running, done: bool) {
+        self.blockout.live.land(done);
         if !done {
             self.drop_view();
         }

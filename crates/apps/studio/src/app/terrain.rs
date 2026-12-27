@@ -940,7 +940,6 @@ impl DeskMut<'_> {
             if self.water.on {
                 self.water_set_tool(false)?;
             }
-            #[cfg(feature = "native")]
             self.terrain_see_climbers();
         }
         self.terrain.cursor = None;
@@ -949,7 +948,6 @@ impl DeskMut<'_> {
     }
 
     /// Who climbs what, by the block-out's gauges.
-    #[cfg(feature = "native")]
     fn terrain_see_climbers(&mut self) {
         let climbers = self.blockout.gauges.as_ref().map(|g| g.climbers()).unwrap_or_default();
         if climbers != self.terrain.climbers {
@@ -1460,6 +1458,12 @@ impl App {
 #[cfg(not(feature = "native"))]
 impl App {
     pub(crate) fn terrain_hold(&mut self, holding: Holding) -> Result<(), String> {
+        if holding != Holding::Nothing {
+            // Another level may have another base.
+            self.blockout.retry_gauges();
+            self.blockout_read_gauges();
+            let _ = self.terrain_see_plates();
+        }
         self.desk_mut().terrain_hold(holding)
     }
 

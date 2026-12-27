@@ -31,6 +31,11 @@ pub(crate) mod art_reads;
 pub(crate) mod attach;
 pub mod audition;
 pub mod bitmap_preview;
+pub mod blockout;
+pub mod blockout_bench;
+#[path = "browser/blockout_live.rs"]
+pub mod blockout_live;
+pub mod blockout_tools;
 pub mod byte_map;
 pub mod bsp_areas;
 pub mod bsp_build;
@@ -577,6 +582,8 @@ impl std::fmt::Display for Refused {
 /// The documents the World's tools change, each with steps of its own.
 #[derive(Clone, Copy, Debug)]
 enum Steps {
+    /// The shapes of the block-out, while it is worked on.
+    Blockout,
     /// The map's timeline with the documents of the Water tool in it.
     Water,
     Ground,
@@ -607,6 +614,8 @@ pub struct App {
     /// Ground and Paint.
     pub terrain: terrain::TerrainTool,
     pub(crate) building: building::BuildingTool,
+    /// Block-out: the plain shapes of a level made here.
+    pub blockout: blockout::Blockout,
     /// Water.
     pub water: water::Water,
     /// Light.
@@ -787,6 +796,7 @@ impl App {
             world: Default::default(),
             terrain: Default::default(),
             building: Default::default(),
+            blockout: Default::default(),
             water: Default::default(),
             lighting_tool: Default::default(),
             fog: Default::default(),
@@ -1034,6 +1044,9 @@ impl App {
             _ => return None,
         }
         let mut chain = Vec::new();
+        if self.blockout.takes_undo() {
+            chain.push(Steps::Blockout);
+        }
         if self.water_in_turn() {
             chain.push(Steps::Water);
         }
@@ -1048,6 +1061,7 @@ impl App {
         }
         let (map_undo, map_redo) = self.map_can();
         chain.into_iter().find(|steps| match steps {
+            Steps::Blockout => if undo { self.blockout.can_undo() } else { self.blockout.can_redo() },
             Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
@@ -1057,6 +1071,7 @@ impl App {
 
     fn tool_step(&mut self, steps: Steps, undo: bool) {
         match steps {
+            Steps::Blockout => self.blockout_undo_redo(undo),
             Steps::Water => {
                 self.map_step(undo);
             }
@@ -1413,6 +1428,7 @@ impl App {
             filter: &self.filter,
             terrain: &self.terrain,
             building: &self.building,
+            blockout: &self.blockout,
             water: &self.water,
             areas: &self.areas,
             bsp: &self.bsp,
@@ -1447,6 +1463,7 @@ impl App {
             loaded_map: self.map.as_deref(),
             terrain: &mut self.terrain,
             building: &mut self.building,
+            blockout: &mut self.blockout,
             water: &mut self.water,
             areas: &mut self.areas,
             bsp: &mut self.bsp,

@@ -78,7 +78,7 @@ A tool with a document of its own builds under `native`: block-out, sculpt, pain
 | File | Built | What it answers |
 |---|---|---|
 | `viewport/level_tools.rs` | `native` | each tool's marks, input and keys |
-| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), fog and mist (`viewport/fog_tool.rs`, `mist_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), the cinematics (`viewport/cinematics.rs`, `ghost.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
+| `viewport/no_tools.rs` | `web` | the same for the ground (`viewport/terrain_tool.rs`) and water (`viewport/water_tool.rs`, `pool_tool.rs`), the lights (`viewport/light_tool.rs`, `lighting.rs`), the squads (`viewport/encounters.rs`), the creatures (`viewport/creatures.rs`), the events (`viewport/event_tool.rs`), the paths (`viewport/path_tool.rs`), fog and mist (`viewport/fog_tool.rs`, `mist_tool.rs`), the level's geometry (`viewport/geometry_tool.rs`, over `bsp_area.rs`, `bsp_whole.rs` and `mesh_tool.rs`), the cinematics (`viewport/cinematics.rs`, `ghost.rs`), the block-out without its plan (`viewport/blockout.rs`), and the time-of-day bar with the sun's handle (`viewport/daylight.rs`); of the rest, that none is in hand |
 
 `Desk`, `DeskMut`, `Stage` and `StageAction` leave out the same tools' fields, calls and variants under `web`. A tool turned on in the browser gets its lines in the second file, in the first one's order, and loses its `cfg`s. A tool's document goes through `ToolStore`: `app::desk::HostStore` answers it in both builds, over the page's own packages in the browser ([web-editor.md](web-editor.md#what-is-kept)).
 
@@ -106,7 +106,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Keyboard shortcuts | the native one |
 | The guide | the native one ([guide.md](../studio/design/guide.md#in-the-browser)), where a try is on the level that is open |
 | World | the native one, with every tool of `world::hand::all`. A part of one that needs the game, a bake or a package says "Not in the browser" where it would show. `World::picture` draws the page's own picture ("The picture") |
-| the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
+| the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `home/browser` |
 | Games | `games/browser` ([games.md](../studio/design/games.md#narrow-and-in-the-browser)) |
@@ -134,11 +134,12 @@ What each waits for:
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it |
+| World: a block-out's plan, its cards of the visual bible, and Play here | the generator's process, the bible's files and a running game. Block-out itself is [the native mode](../studio/blockout.md#in-the-browser) |
 | World: a structure of the game stood in the level, and a building moved by hand | the pack that `h2 structures pack` cuts, and `app::standing`, which follows it. The Building tool stands a building in [a map made here](web-editor.md#a-map-made-here), and takes it out |
 | Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
 | Event: **Try this event** | a running game |
 | Squad: "In the game", **Ask Agent** | a running game, and an agent |
-| Ground: who climbs it, and its build into a level of the disc | the block-out's base map, and only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
+| Ground: its build into a level of the disc | only [a map made here](web-editor.md#a-map-made-here) is built again. **Download the ground** hands over its file, which goes in a package at `sources/<map>/terrain.json` |
 | Creature: one of another level, its picture | a package brings the first in; the second is the model's own picture. Each stands as a mark ([creatures.md](../studio/creatures.md#in-a-browser)) |
 | Sky: the planet and the light settings | tags of the map's sky and a running game's dials |
 | Paint: the pictures of the materials, and painting with things | the disc's textures, and the palettes of every map |
@@ -207,7 +208,8 @@ It keeps one `ViewportView` for as long as the screen lives, and draws nothing b
 | `terrain` | `terrain_tool` | yes | nothing: the file goes through `ToolStore` |
 | `path_tool` | `path_tool`, `bsp_area` | yes | host calls in `app/path_tool.rs` |
 | `place_tools` | `place_tools`, `viewport.rs` | yes | nothing |
-| `blockout`, `plan` | `blockout`, `bsp_area` | yes | `app/blockout.rs`, `blockout_plan.rs`, `plan_marks.rs`, `plan_draft.rs` name `crate::api` and read files |
+| `blockout` | `blockout` | yes | nothing: the files go through `ToolStore` and `hostfs`. `app/browser/blockout_live.rs` has the page's `load`, `default_gauges` and `Live` |
+| `plan` | `blockout` | yes | `app/blockout_plan.rs`, `plan_marks.rs`, `plan_draft.rs` name `crate::api` and read files |
 | `modeling` | `viewport.rs`, `mesh_tool`, `bsp_whole`, `sculpt` | no | host calls in `app/modeling.rs` |
 | `areas` | `viewport.rs`, `bsp_area`, `mesh_tool`, `tools`, `world_pick` | `hover` | nothing |
 | `bsp` | `viewport.rs`, `bsp_whole` | `whole_tools` | `app/bsp_whole.rs` names `crate::api` |

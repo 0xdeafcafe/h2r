@@ -242,6 +242,12 @@ impl Editor {
 
     pub fn show_skybox(&mut self) {}
 
+    pub fn blocking_out(&self) -> bool {
+        false
+    }
+
+    pub fn switch_blockout(&mut self) {}
+
     pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
 
     pub fn takes_text(_name: &str) -> bool {

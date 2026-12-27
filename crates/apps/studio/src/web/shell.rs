@@ -945,6 +945,9 @@ impl WebStudio {
                 self.editor.show_changes();
             }
             let no_level = self.scenario().is_none().then_some("Open the level first");
+            if theme::menu_item(ui, "Block-out", None, self.editor.blocking_out(), no_level) {
+                self.editor.switch_blockout();
+            }
             if theme::menu_item(ui, "Scripts", None, false, no_level) {
                 self.editor.show_scripts();
             }

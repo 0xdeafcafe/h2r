@@ -6,9 +6,9 @@ use std::path::{Path, PathBuf};
 use content::package::{Kind, Maps};
 use hostfs as fs;
 
-use super::{package_doc, patch_store, path_tool};
 #[cfg(feature = "native")]
-use super::{App, blockout};
+use super::App;
+use super::{blockout, package_doc, patch_store, path_tool};
 use crate::viewport::desk::ToolStore;
 #[cfg(feature = "native")]
 use crate::viewport::desk::{Desk, DeskMut};
@@ -111,17 +111,14 @@ impl ToolStore for HostStore {
         }
     }
 
-    #[cfg(feature = "native")]
     fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String> {
         fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
     }
 
-    #[cfg(feature = "native")]
     fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String> {
         blockout::read_bytes(file)
     }
 
-    #[cfg(feature = "native")]
     fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
         blockout::put_file(file, bytes)
     }
