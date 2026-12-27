@@ -56,6 +56,10 @@ pub(crate) struct Desk<'a> {
     /// The last look at the open level run with no picture.
     #[cfg(feature = "native")]
     pub(crate) apart: Option<&'a crate::play::apart::Look>,
+    /// What the renderer's picture lacks of the run in it, by id; `None`
+    /// when it shows none (`LevelView::run_undrawn`).
+    #[cfg(feature = "native")]
+    pub(crate) undrawn: Option<&'a [u32]>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -217,6 +221,10 @@ pub(crate) struct DeskMut<'a> {
     /// The last look at the open level run with no picture.
     #[cfg(feature = "native")]
     pub(crate) apart: Option<&'a crate::play::apart::Look>,
+    /// What the renderer's picture lacks of the run in it, by id; `None`
+    /// when it shows none (`LevelView::run_undrawn`).
+    #[cfg(feature = "native")]
+    pub(crate) undrawn: Option<&'a [u32]>,
     #[cfg(feature = "native")]
     pub(crate) tags: &'a TagDoc,
     #[cfg(feature = "native")]
@@ -284,6 +292,8 @@ impl DeskMut<'_> {
             round: self.round,
             #[cfg(feature = "native")]
             apart: self.apart,
+            #[cfg(feature = "native")]
+            undrawn: self.undrawn,
             #[cfg(feature = "native")]
             tags: self.tags,
             #[cfg(feature = "native")]

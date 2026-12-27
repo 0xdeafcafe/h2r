@@ -18,7 +18,7 @@ use building_kit::{Library, Style};
 use content_hash::Sha256;
 use editor_core::MapSource;
 use structure_pack::pack::Drawn;
-use structure_pack::{Kind, Proposal, Recipes, Settings, choose, find, number};
+use structure_pack::{Extent, Kind, Proposal, Recipes, Settings, choose, find, number};
 use timeline::host_clock::Instant;
 
 use crate::looks::{self, Looks};
@@ -281,7 +281,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
     let words = row.words();
     let mut clock = Clock::new();
     heard("Reading the level", 0, 0);
-    let read = structures::level(source, name, false)?;
+    let read = structures::drawn(source, name)?;
     clock.tick("read");
     let found = side_by_side(usize::MAX, read.levels.len(), |i| {
         heard("Finding its structures", i, read.levels.len());
@@ -317,7 +317,7 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
         if here.is_empty() {
             continue;
         }
-        let library = Library::read(
+        let library = Library::read_pieces(
             &Style::of_level(name),
             std::slice::from_ref(&level.structure),
             &building_kit::Settings::default(),
@@ -326,18 +326,17 @@ fn level(source: &MapSource, name: &str, recipes: &Recipes, heard: Heard) -> Res
         let settled = side_by_side(usize::MAX, here.len(), |i| {
             heard("Closing its structures", closed + i, kept.len());
             let mut p = here[i].clone();
-            p.settle(level, &words, &library);
+            p.settle_to(level, &words, &library, Extent::Drawn);
             p
         });
         let made = side_by_side(usize::MAX, settled.len(), |i| {
             // What each has is numbered in one palette below.
-            let (p, mut own) = (&settled[i], Palette::default());
-            let shut = Source::shut(level, p, &words, &mut own);
-            (Source::new(level, p, &words, &mut own), shut, own)
+            let mut own = Palette::default();
+            (Source::both(level, &settled[i], &words, &mut own), own)
         });
-        for (source, shut, own) in made {
+        for (both, own) in made {
             let ids: Vec<u16> = own.materials.iter().map(|m| palette.id(m)).collect();
-            for mut s in source.into_iter().chain(shut) {
+            for mut s in both.into_iter().flatten() {
                 for skin in &mut s.mass.skins {
                     skin.material = ids[usize::from(skin.material)];
                 }

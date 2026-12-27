@@ -46,6 +46,11 @@ h2 studio tools.call '{"name":"change","arguments":{"edits":[{"id":"vehi:objects
 [Studio's tools for an AI](../../../docs/apps/studio/agent-api/studio-tools.md)
 has the ids and the refusals. `help` finds the method for anything else.
 
+An edit refused with `why` `copy` means the owner has assistants work in a
+copy of their level. `h2studio mcp` makes it at the first edit, and
+`history` with do `offer` puts what you made before them. From a shell, tell
+the owner and stop: do not turn the setting.
+
 ## 2. Call one method
 
 One call per command, one literal JSON object. `session.methods` has the
@@ -69,12 +74,12 @@ A `REFUSED` is an answer, not an obstacle. Do not retry it in a loop,
 route around it with a raw file edit or another method, or change the
 state it names to get past it.
 
-## 3. Ordinary, Chat and bound sockets
+## 3. Ordinary, assistant and bound sockets
 
 | Socket | What it is |
 |---|---|
 | Ordinary (`studio.sock`, no binding token) | the owner's own API: your calls run with the owner's authority, subject to each handler's own refusals. This is a repo session |
-| Chat (`studio-chat.sock`: `$H2_STUDIO` in Studio's Chat) | the Chat's Rush session: the owner's whole API, but the owner's verdicts (section 4) answer `REFUSED` with `data.why: owner_only`. `shell.command` (the owner's command pane, whose text comes to you) answers `REFUSED` with `data.why: owner_bar`: call `command.run` or the method itself. The owner's messages arrive from that bar as ordinary turns Say each refusal and each pending review in your reply ([studio-chat.md](../../../docs/apps/studio/studio-chat.md)) |
+| Assistant (`studio-chat.sock`: `$H2_STUDIO` in the assistant's tools) | Studio's own assistant: the owner's whole API, but the owner's verdicts (section 4) answer `REFUSED` with `data.why: owner_only`. `shell.command` (the owner's command pane, whose text comes to you) answers `REFUSED` with `data.why: owner_bar`: call `command.run` or the method itself. Say each refusal and each pending review in your reply ([assistant.md](../../../docs/apps/studio/assistant.md)) |
 | Bound (the Studio Agent panel's session) | a scoped session: a project, a mode (Ask, Edit, Auto) and held calls. The session's environment carries the grant; never print it, write it to a file or put it in a report |
 
 In a bound session a call outside the project, or a game start, can

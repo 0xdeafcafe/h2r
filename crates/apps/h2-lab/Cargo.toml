@@ -1,6 +1,6 @@
 [package]
 name = "h2-lab"
-description = "The lab: a remote job host and its client, over the LAN or a private socket (docs/apps/cli/lab.md)"
+description = "The lab's program: a remote job host on Unix, and the driver's commands everywhere (docs/apps/cli/lab.md)"
 edition.workspace = true
 version.workspace = true
 license.workspace = true
@@ -17,30 +17,30 @@ path = "src/main.rs"
 # The lab is its own binary so the `h2` a player installs holds no remote-access
 # listener, and no `h2` crate depends on this one (docs/apps/cli/lab.md).
 [dependencies]
+# The driver's commands, and the protocol the host answers.
+h2-lab-client = { path = "../h2-lab-client" }
 # The one help format (docs/apps/cli/help.md).
 cli-help = { path = "../cli-help" }
 anyhow.workspace = true
+# The tag definitions the binary installs at startup.
+tags.workspace = true
+tag-defs-data.workspace = true
+
+# The host.
+[target.'cfg(unix)'.dependencies]
 # The default disc and the checkout the binaries were built from.
 cli-common = { path = "../cli-common" }
 # The lower command crates: play sessions (`cmd::play_session`) and the nice'd cargo (`cmd_drive::follow`).
 cmd = { path = "../cmd", default-features = false }
 cmd-drive = { path = "../cmd-drive", default-features = false }
-# `h2 agent` over the lab: the client's calls and the flight checks.
-cmd-dev = { path = "../cmd-dev" }
 # The app data, cache and config directories.
 host-dirs.workspace = true
 mem-watch.workspace = true
 content.workspace = true
-# The tag definitions the binary installs at startup.
-tags.workspace = true
-tag-defs-data.workspace = true
 agent-proto = { path = "../../extensions/agent-proto" }
-# The vr.* method names (src/proto.rs).
+# The vr.* method names a player's session may read.
 agent-proto-vr = { path = "../../extensions/agent-proto-vr" }
 live-proto.workspace = true
-# Sim runs and their cache (`h2 lab simbench`).
-bots = { path = "../../live/bots" }
-sim-bench = { path = "../../live/sim-bench" }
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -49,13 +49,15 @@ toml.workspace = true
 emit.workspace = true
 app = { path = "../app" }
 film = { path = "../../live/film" }
-
-[target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
-# Paired LAN lab connections (TLS 1.3 and HMAC).
+# The listener for paired connections (TLS 1.3) and its stored key.
 ring = "0.17"
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 subtle = "2"
+
+[target.'cfg(unix)'.dev-dependencies]
+# The reports a fake sim writes (tests/lab.rs).
+sim-bench = { path = "../../live/sim-bench" }
 
 [lints]
 workspace = true

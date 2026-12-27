@@ -16,7 +16,7 @@
 
 use std::collections::BTreeMap;
 
-use super::{RetailPlaces, place_retail, tui};
+use super::{RetailPlaces, motion, place_retail, tui};
 
 /// Where the game parks a spare block: off screen, where neither the
 /// game nor [`super::Disc::render_retail`] draws it.
@@ -83,6 +83,12 @@ pub struct RetailEdits {
     /// `set_list_rows`), ahead of the tag's `visible_items`; none draws
     /// the tag's.
     pub list_rows: Option<i16>,
+    /// The tracks its pieces play, where they are not the disc's.
+    pub tracks: BTreeMap<motion::Place, tui::Animation>,
+    /// Where its pieces stand at a moment of it, for a picture of that.
+    pub poses: motion::Poses,
+    /// The row that is picked, by its list, ahead of the sample's.
+    pub lit: Option<(usize, usize)>,
 }
 
 impl RetailEdits {
@@ -100,6 +106,9 @@ impl RetailEdits {
             && self.blocks.is_none()
             && self.texts.is_empty()
             && self.list_rows.is_none()
+            && self.tracks.is_empty()
+            && self.poses.is_empty()
+            && self.lit.is_none()
     }
 
     /// `pane` as edited, and the header's string ID (`header` is the

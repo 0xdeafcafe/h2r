@@ -22,8 +22,10 @@ pub enum Lack {
     Pace,
     /// The matches of a run open no socket to be asked over.
     Matches,
-    /// The game can, and Studio sets none up away from the World.
+    /// The game has not the call that would set it up.
     Setup,
+    /// A look says where things are, not what happened.
+    Events,
 }
 
 impl Lack {
@@ -32,8 +34,9 @@ impl Lack {
             Self::LightStart => "This build can't do that yet: a campaign level starts only with its picture. Play it in the World",
             Self::Snapshots => "This build can't do that yet: the game does not say where everything is at one moment",
             Self::Pace => "This build can't do that yet: the game keeps the pace it started with",
-            Self::Matches => "This build can't do that yet: a match can't be asked while it is played. Watch it once it has ended",
-            Self::Setup => "This build can't do that yet: Studio sets it up only in the World, where the game draws too",
+            Self::Matches => "This build can't do that yet: a match can't be asked anything while it is played",
+            Self::Setup => "This build can't do that yet: the game that runs has no call for it",
+            Self::Events => "This build can't do that yet: a look has no shots, effects or sounds",
         }
     }
 }
@@ -55,7 +58,7 @@ const fn lacks(id: &'static str, name: &'static str, lack: Lack) -> Work {
     Work { id, name, by: Err(lack) }
 }
 
-pub const ALL: [Work; 13] = [
+pub const ALL: [Work; 15] = [
     done("matches", "Matches of bots on the open level", m::PLAYTEST_RUN, r#"{"preset":"standard"}"#),
     done("walk", "Whether the level starts and its bots can walk it", m::PLAYTEST_RUN, r#"{"preset":"probe","seeds":1,"minutes":1}"#),
     done("script", "Matches of a rules script", m::PLAYTEST_RUN, r#"{"script":"open"}"#),
@@ -65,10 +68,12 @@ pub const ALL: [Work; 13] = [
     done("campaign", "A campaign level", m::PLAYTEST_LEVEL, r#"{"action":"start"}"#),
     done("snapshot", "Where everything is in that level at one tick", m::PLAYTEST_LEVEL, r#"{"action":"look"}"#),
     done("pace", "Another pace for that level while it runs", m::PLAYTEST_LEVEL, r#"{"action":"pace","pace":"x4"}"#),
-    lacks("squads", "An encounter's squads against each other", Lack::Setup),
-    lacks("damage", "Shots at an object, and what they do to it", Lack::Setup),
-    lacks("physics", "A vehicle or an object let go", Lack::Setup),
-    lacks("match_now", "A look at a match, or another pace for it, while it is played", Lack::Matches),
+    done("squads", "Squads of that level against each other", m::PLAYTEST_LEVEL, r#"{"action":"place","squad":"0","count":4,"at":[0,0,0]}"#),
+    done("damage", "A shot at a character or a vehicle of it, and what that does", m::PLAYTEST_LEVEL, r#"{"action":"shoot","projectile":"proj:weapons/assault rifle/bullet","target":0,"from":[0,0,1],"to":[1,0,1]}"#),
+    done("physics", "A vehicle or an object let go in it", m::PLAYTEST_LEVEL, r#"{"action":"drop","tag":"vehi:objects/vehicles/warthog/warthog","at":[0,0,5]}"#),
+    done("match_now", "A look at a match while it is played", m::PLAYTEST_WATCH, r#"{"match":"slayer-s1"}"#),
+    done("match_pace", "Another pace for a match while it is played", m::PLAYTEST_WATCH, r#"{"pace":"x4"}"#),
+    lacks("events", "The shots, effects and sounds of a moment", Lack::Events),
 ];
 
 /// As `playtest.kinds` gives it.

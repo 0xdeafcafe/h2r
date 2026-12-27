@@ -141,7 +141,7 @@ macro_rules! texts {
 
 texts! {
     Editors: "level", "geometry", "building", "sky", "model", "rig", "material", "effect", "picture", "sound", "voice", "cinematic", "hud", "game-types", "tags";
-    Keeping: "packages", "games", "playing", "devices", "chat", "settings";
+    Keeping: "packages", "games", "playing", "devices", "original-xbox", "assistant", "settings";
     Alone: "wrong";
 }
 

@@ -1,12 +1,12 @@
 # Main menu editing in Studio
 
 Status: Built, but for the 3D scene in the browser. Elements of `mainmenu.map`'s screens and of the in-game screens read and edit, and the 3D scene draws the menu's level and characters.
-Code: `crates/apps/studio/src/app/ui_screens/menu.rs` (`Element`, `Extras`, `UiScreens::menu_elements`), `crates/apps/studio/src/app/ui_screens/scene.rs` (`SceneView`, `App::menu_scene_step`), `crates/apps/studio/src/app/ui_screens/scene_stage.rs` (`Stage`), `crates/extensions/game-core/src/ui_kit/preview/scene.rs` (`Disc::render_retail_scene`), `crates/apps/studio/src/app/ui_screens/ingame.rs` (`UiScreens::map_of`, `App::sync_ui_level`), `crates/apps/studio/src/api/menu.rs` (`menu.read`, `menu.set`, `menu.scene`), `crates/apps/studio/src/ui/screens/ui_screens/about.rs` (the page's **3D scene**). Tests: the `tests` modules of these files.
-Switch: **3D scene > Show it** beside a screen on the UI screens page, off when Studio opens.
+Code: `crates/apps/studio/src/app/ui_screens/menu.rs` (`Element`, `Extras`, `UiScreens::menu_elements`), `crates/apps/studio/src/app/ui_screens/scene.rs` (`SceneView`, `App::menu_scene_step`), `crates/apps/studio/src/app/ui_screens/scene_stage.rs` (`Stage`), `crates/extensions/game-core/src/ui_kit/preview/scene.rs` (`Disc::render_retail_scene`), `crates/apps/studio/src/app/ui_screens/ingame.rs` (`UiScreens::map_of`, `App::sync_ui_level`), `crates/apps/studio/src/api/menu.rs` (`menu.read`, `menu.set`, `menu.scene`), `crates/apps/studio/src/ui/screens/menus/about.rs` (the page's **3D scene**). Tests: the `tests` modules of these files.
+Switch: **3D scene > Show it** in Properties of a screen on the page Menus and HUD, off when Studio opens.
 
 The main menu's screens are `wgit` tags of the disc's `mainmenu.map`. The
-UI screens page shows them ([design/ui-screens.md](design/ui-screens.md)), the
-HUD and menu screen edits them as tag writes of the open map
+page Menus and HUD shows them ([design/ui-screens.md](design/ui-screens.md)) and
+edits them as tag writes of the open map
 ([design/hud-ui.md](design/hud-ui.md)), and `menu.read` lists a screen's
 elements with their text, place and bitmap, and what the CPU-drawn picture
 leaves out. Every edit is one of the tool's `EditAction`s, so the window, the
@@ -29,7 +29,7 @@ flowchart LR
 
 | Piece | Read from | Shown as |
 |---|---|---|
-| Elements | the edited view's widgets (`UiScreens::edit_view`) | the HUD and menu screen's Pieces; `menu.read`: id, text, top left (UI units), bitmap tag and image |
+| Elements | the edited view's widgets (`UiScreens::edit_view`) | the Design view's Pieces; `menu.read`: id, text, top left (UI units), bitmap tag and image |
 | Bitmap of a picture | `Disc::art_bitmap` | tag path and image index |
 | Model scenes | the pane's `wgit` model scene blocks (`Disc::retail_screen`, `tags::ui::ModelScene`) | listed by its objects, and by `menu.read` with camera, field of view and viewport; rendered with the 3D scene on |
 | Shader bitmaps, preloads | the screen tag | listed in `menu.read` |
@@ -170,6 +170,6 @@ and `ui.render` wait for them too while the switch is on.
 
 ## Related
 
-- [design/ui-screens.md](design/ui-screens.md): the UI screens page.
+- [design/ui-screens.md](design/ui-screens.md): the screens as pictures.
 - [editor.md](editor.md#ui-screens): how the pictures are drawn.
 - [docs/extensions/game/ui-builder.md](../../extensions/game/ui-builder.md): the screens, retail edits and their refusals.

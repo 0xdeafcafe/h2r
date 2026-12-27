@@ -704,6 +704,9 @@ mod wrap_disc;
 mod held_disc;
 
 #[cfg(all(test, unix))]
+mod xbox_disc;
+
+#[cfg(all(test, unix))]
 mod tag_bsp_shots;
 
 #[cfg(all(test, unix))]
@@ -729,6 +732,9 @@ mod changes_shots;
 
 #[cfg(all(test, unix))]
 mod launch_shots;
+
+#[cfg(all(test, unix))]
+mod copy_shots;
 
 /// Writes a captured frame to `$H2_STUDIO_SHOT_DIR` when it is set, as
 /// `<test>-<n>.png` (the thread's name, which is the test's under a test
@@ -1600,8 +1606,11 @@ mod tests {
             "##pane-jobs",
             "##pane-patches",
             "##pane-review",
+            "##pane-assistant",
+            "##assistant-list",
+            "##assistant-said",
+            "##assistant-connect",
             "##pane-console",
-            "##pane-chat",
             "##problems",
             "##problem-rows",
             "##output-list",
@@ -1614,8 +1623,6 @@ mod tests {
             "##review-item",
             "##review-comment",
             "##review-prompt",
-            "##chat-sheet",
-            "##agent-messages",
         ];
         let check = |h: &Headless, what: &str| {
             for window in &h.scene.windows {

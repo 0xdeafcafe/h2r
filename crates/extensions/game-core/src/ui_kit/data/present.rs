@@ -134,7 +134,8 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
                     if let Some(text) = text_over(doc, id, w, &slot, &t.text.clone())? {
                         t.text = text;
                     }
-                    if let Some((font, colour)) = style(&w.component)? {
+                    // The tab that is on has its own style, by state.
+                    if let Some((font, colour)) = style(&w.component)?.filter(|_| !id.starts_with("tab.")) {
                         t.font = font;
                         t.colour = colour;
                     }
@@ -153,10 +154,12 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
     {
         s.list = crate::ui_kit::spec::ListPlace::from(Some(l));
     }
-    let label = |i: usize| doc.row_text(i).filter(|t| !lone_slot(t));
+    // What stands in for the rows (loading, empty, failed) is none of them.
+    let stands_in = matches!(s.rows.as_slice(), [r] if doc.blank.values().any(|b| b.text == r.label));
+    let label = |i: usize| doc.row_text(i).filter(|t| !stands_in && !lone_slot(t));
     for (i, row) in s.rows.iter_mut().enumerate() {
         if let Some(label) = label(i) {
-            row.label = label.into();
+            row.label = if row.heading { label.to_uppercase() } else { label.into() };
         }
     }
     if let Some(d) = &mut s.dialog {

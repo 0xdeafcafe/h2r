@@ -109,6 +109,7 @@ mod reference_articles_tests;
 mod siege_tests;
 mod game_setup_tests;
 mod new_map_tests;
+mod xbox_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
@@ -128,6 +129,7 @@ mod water_tests;
 mod update_tests;
 mod gate1_tests;
 mod tools_tests;
+mod copy_tests;
 
 struct Temp(PathBuf);
 impl Temp {
@@ -310,6 +312,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // The invented map with its index laid out as retail's.
+        m::MAP_CHECK => {
+            let map = t.path("retail/example.map");
+            std::fs::create_dir_all(t.path("retail")).unwrap();
+            std::fs::write(&map, scenario_edit::fixture::fixture_retail()).unwrap();
+            app.dispatch(Action::OpenSource(map));
+        }
         // A built-in has scenarios of its own.
         m::RULES_SCENARIOS_RUN => app.rules.open_starter("Slayer").unwrap(),
         // A script's scenarios are kept beside its file.
@@ -1003,6 +1012,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
         }
+        n if n.starts_with("copy.") => copy_tests::setup(api, app, t, n),
         n if n.starts_with("mix.") => {
             // A package `mine`, and an invented tone open on a track of its
             // own with one step to undo.
@@ -1281,6 +1291,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
         | m::MENUS_TYPE
+        | m::MENUS_MEND
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -1296,6 +1307,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
         m::UI_HIDE
+        | m::MENUS_TRACK
         | m::UI_DUPLICATE
         | m::UI_SET_STRING
         | m::UI_SET_SKIN
@@ -2860,6 +2872,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 if matches!(
                     d.name,
                     m::UI_HIDE
+                        | m::MENUS_TRACK
                         | m::UI_DUPLICATE
                         | m::UI_SET_STRING
                         | m::UI_SET_SKIN
@@ -2890,6 +2903,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // No map took the place of another
+            // (`a_map_in_place_of_another_starts_afresh_and_the_other_comes_back`).
+            (None, Err(e)) if d.name == m::MAP_BRING_BACK && e.code == code::NO_DOCUMENT => {}
             // Only a map made by map.new has a recipe
             // (`map_share_names_why_it_cannot_start`).
             (None, Err(e))
@@ -4888,9 +4904,10 @@ impl Provider for Colors {
 #[test]
 fn indexed_methods_match_the_provider_overlay_in_listing_order() {
     let api = Api::new();
-    let mut expected = METHODS.to_vec();
+    let said = |d: MethodDef| d.said(host_shell::words::fixed);
+    let mut expected: Vec<_> = METHODS.iter().cloned().map(said).collect();
     for provider in &api.providers {
-        for definition in provider.methods() {
+        for definition in provider.methods().into_iter().map(said) {
             if let Some(slot) = expected.iter_mut().find(|d| d.name == definition.name) {
                 *slot = definition;
             } else {

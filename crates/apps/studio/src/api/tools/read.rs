@@ -138,7 +138,7 @@ pub(super) fn element_of(path: &str) -> &str {
 }
 
 /// Every row of `path`'s element, as the page shows them.
-fn rows_of(desk: &mut Desk, key: &str, element: &str, unnamed: bool) -> Result<Vec<Value>, RpcError> {
+pub(super) fn rows_of(desk: &mut Desk, key: &str, element: &str, unnamed: bool) -> Result<Vec<Value>, RpcError> {
     let mut params = json!({"tag": key, "unnamed": unnamed});
     if !element.is_empty() {
         params["path"] = json!(element);

@@ -47,7 +47,7 @@ const OPENS_IN: &str = if cfg!(feature = "native") {
     "Every script as a file for an editor of your own, and back"
 };
 #[cfg(not(feature = "native"))]
-const NO_CHAT: &str = "Not in the browser: the Chat is a program on the computer";
+const NO_ASSISTANT: &str = "Not in the browser: the assistant is a program on the computer";
 const SAVES: &str = if cfg!(feature = "native") {
     "Compiles it into the level as one step to undo. Saving the level writes it to its file"
 } else {
@@ -291,14 +291,14 @@ impl Scripts {
         let pressed = Tool::new("script-insert", Icon::Insert, "Insert", "Finds a function, a script or a name and puts it in at the cursor").more().off(none).show(ui);
         self.text.insert(ui, cx.app, pressed);
         bar::next(ui);
-        let ask = Tool::new("script-ai", Icon::Chat, "Ask AI", "Asks the Chat to change it. It runs on your Rush account").more();
+        let ask = Tool::new("script-ai", Icon::Chat, "Ask AI", "Asks the assistant to change it, on your own Claude or Codex account").more();
         #[cfg(feature = "native")]
         {
             let pressed = ask.off(none).show(ui);
             self.ask.show(ui, cx.app, cx.actions, pressed);
         }
         #[cfg(not(feature = "native"))]
-        ask.off(Some(NO_CHAT)).show(ui);
+        ask.off(Some(NO_ASSISTANT)).show(ui);
         bar::gap(ui);
         if Tool::new("script-open-in", Icon::Open, "Open in", OPENS_IN).more().off(unread).show(ui) {
             menu::open_below(ui, OPEN_IN, false);

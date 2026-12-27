@@ -86,6 +86,14 @@ jobs:
       - name: Leave a crash report
         if: ${{ !cancelled() }}
         run: "cargo test --locked -p agent-proto --lib crash::"
+      # Find a lab, pair with it and send it a branch, each against a host in
+      # the test; then the program itself.
+      - name: Drive a lab
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p h2-lab-client -p h2-lab --lib
+      - name: Link and start h2-lab.exe
+        if: ${{ !cancelled() }}
+        run: cargo run --locked -p h2-lab -- pair --help
       - name: Replace a program that runs
         if: ${{ !cancelled() }}
         run: "cargo test --locked -p cli --bin h2 update_cmd::"
@@ -139,7 +147,7 @@ jobs:
           curl -LsSf https://get.nexte.st/0.9/windows-tar | tar zxf - -C "$bin"
           cygpath -w "$bin" >> "$GITHUB_PATH"
       - name: Archive Studio and protocol tests
-        shell: bash
+        # Not bash: its own link.exe comes before the compiler's there.
         env:
           CARGO_BUILD_JOBS: 4
           CARGO_PROFILE_TEST_DEBUG: "0"
@@ -149,7 +157,7 @@ jobs:
           H2_BUILD_UNIX: "0"
         run: >-
           cargo nextest archive --locked --profile xtask -p studio -p studio-proto -p level-view
-          --archive-file "$RUNNER_TEMP/nextest/studio.tar.zst"
+          --archive-file "$env:RUNNER_TEMP/nextest/studio.tar.zst"
       - id: upload
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:

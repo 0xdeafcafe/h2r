@@ -90,7 +90,9 @@ Nothing is paired until **Pair** is clicked.
 | Player | `lab://HOST/player` or `lab://HOST/player/PID` |
 | Player with controls | either player address with `?act=1` |
 
-Studio opens one [lab relay](../cli/lab-runs.md) per link on macOS.
+Studio opens one [lab relay](../cli/lab-runs.md#studio-over-the-lab) per link,
+on every system. The relay connects back to a local socket in a folder of this
+user's own, removed once it has (`play/link/lab.rs`).
 Install matching `h2-lab` binaries beside Studio and on the host.
 If the host lacks the `studio` command, the link reports which binary
 needs updating. Pair again once the host supports it.

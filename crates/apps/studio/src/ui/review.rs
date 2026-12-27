@@ -100,6 +100,7 @@ fn kind_label(k: Kind) -> &'static str {
         Kind::ConceptSet => "Concepts",
         Kind::LookProposal => "Look",
         Kind::DeviceKey => "Debug key",
+        Kind::ChangeSet => "Changes",
     }
 }
 
@@ -220,6 +221,7 @@ fn verdicts(item: &Item) -> [&'static str; 2] {
     match &item.target {
         Some(Target::DeviceKey { op: KeyOp::Export, .. }) => ["Copies this Mac's debug key to that file", "Moves nothing. The agent reads the verdict"],
         Some(Target::DeviceKey { op: KeyOp::Import, .. }) => ["Makes that file this Mac's debug key", "Moves nothing. The agent reads the verdict"],
+        Some(Target::ChangeSet(_)) => ["Makes these edits in your level, as one step of Undo. Nothing is saved yet", "Leaves your level as it is"],
         _ if item.kind == Kind::PlanRead => ["Approves the read. The agent may build the block-out from it", "Says it is not wanted. The agent takes its edits out"],
         _ => ["Keeps the work as it is", "Says it is not wanted. The agent takes its edits out"],
     }
@@ -261,6 +263,13 @@ fn detail(ui: &Ui, app: &mut App, st: &mut ReviewUi, item: &Item, actions: &mut 
         Some(Target::Screen(pick)) => screen(ui, app, st, item, pick, actions, gpu, w),
         Some(Target::ConceptSet(set)) => ready = super::concepts::draw(ui, app, &mut st.concepts, set, actions, gpu),
         Some(Target::LookProposal(id)) => ready = super::look::draw(ui, app, &mut st.look, id, actions, gpu),
+        Some(Target::ChangeSet(set)) if item.state.closed() => {
+            // Compared with what came of it, it would say nothing.
+            if let Ok(set) = app.change_set(set) {
+                head(&format!("{} edits, made in {}", set.entries.len(), app.name_of_map(&set.level)));
+            }
+        }
+        Some(Target::ChangeSet(set)) => ready = super::change_set::draw(ui, app, set, actions, w),
         Some(Target::DeviceKey { op, path, .. }) => {
             says(&match op {
                 KeyOp::Export => format!(

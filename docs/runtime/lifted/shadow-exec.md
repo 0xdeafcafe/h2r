@@ -1,6 +1,6 @@
 # Differential tests for native ports
 
-Code: `crates/runtime/lifted/src/image.rs`, `code.rs` and `cpu.rs`.
+Code: `crates/runtime/lifted/src/image.rs`, `code.rs`, `cpu.rs`, `memory.rs` and `map_load.rs`.
 Tests: `crates/engine/engine/tests/` and `crates/engine/sim-bridge/src/lifted_diff.rs`.
 
 A differential test runs a Rust port and the original guest code from the
@@ -27,3 +27,4 @@ prunes it. See [lift pruning](../../recompiler/emit/lift-pruning.md#differential
 | `code` | `Original` lifts functions on demand. `Assembled` lowers x86 for synthetic tests. `step`, `segment` and `run_until` drive the interpreter. `segment_with_tails` also stops at jumps to callees selected by the fixture. |
 | `cpu` | Converts between the runtime and interpreter register files and reports register differences. |
 | `memory` | Captures guest regions at call boundaries and compares them with the original writes. |
+| `map_load` | Puts a map file through retail's own header check, build check, sum, tag loader, BSP loader and tag lookup, in the console's tag arena, and says which refuses it. No port is compared: it is the check of a map written for the original ([xbox-export.md](../../apps/studio/xbox-export.md#tried-on-the-originals-loader)). |

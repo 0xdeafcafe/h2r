@@ -15,7 +15,7 @@ use std::ops::Range;
 use hud_edit::layout::{ROOT_BITMAPS, ROOT_TEXTS, offset_keys};
 use hud_edit::model::Hud;
 use hud_edit::place::Frame;
-use hud_edit::{HudSession, Mode, Value, Widget, WidgetKey, WidgetKind};
+use hud_edit::{HudSession, Mode, Value, Widget, WidgetKey, WidgetKind, checks};
 use map::TagId;
 
 use super::art_reads::is_reading;
@@ -110,7 +110,7 @@ impl HudTool {
             let drawn = self.read("a HUD drawn as it was", |s| s.draw_before(&state).ok_or_else(|| "It has nothing to draw".to_owned()));
             let Ok(picture) = drawn else { return self.before.as_ref().map(|(_, shot)| shot).filter(|_| self.reading()) };
             self.rev += 1;
-            self.before = Some((self.state.clone(), Shot { picture, findings: Vec::new(), rev: self.rev }));
+            self.before = Some((self.state.clone(), Shot { findings: checks::check(&picture), picture, rev: self.rev }));
         }
         self.before.as_ref().map(|(_, shot)| shot)
     }

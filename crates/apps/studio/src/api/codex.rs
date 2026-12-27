@@ -36,14 +36,14 @@ const METHODS: &[MethodDef] = &[
     ),
     def(
         "codex.sign_in",
-        "The owner's sign-in (refused to the Chat): runs `codex login`, which opens the browser for ChatGPT's sign-in and ends when the user finishes there. ick notices (codex.status `signing_in`, then `signed_in`). `cancel` stops one that is open. Refused with codex.missing when the CLI is not installed, codex.busy when a sign-in is already open",
+        "The owner's sign-in (refused to the assistant): runs `codex login`, which opens the browser for ChatGPT's sign-in and ends when the user finishes there. ick notices (codex.status `signing_in`, then `signed_in`). `cancel` stops one that is open. Refused with codex.missing when the CLI is not installed, codex.busy when a sign-in is already open",
         r#"{"cancel?":"boolean"}"#,
         r#"{"started":"boolean","cancelled":"boolean","note":"string"}"#,
         "{}",
     ),
     def(
         "codex.sign_out",
-        "The owner's sign-out (refused to the Chat): runs `codex logout`. Answers codex.status",
+        "The owner's sign-out (refused to the assistant): runs `codex logout`. Answers codex.status",
         "{}",
         STATUS_SHAPE,
         "{}",

@@ -172,7 +172,6 @@ Windows path:
 
 | Part | What happens | Where | Needs |
 |---|---|---|---|
-| A game on a lab machine (`lab://`) | the address is refused | `crates/apps/studio/src/play/link/lab.rs` | an `h2-lab` for Windows: the crate is Unix only, client and host in one, finds hosts through macOS's Bonjour, and talks to Studio over a socket pair, which Windows has not |
 | Devices | the recipe does not start. Apple's need Xcode. Quest's and Xbox's go through `just` to shell scripts (`scripts/device.sh`, `ship/platform/quest`, `ship/platform/xbox`) | `recipe`, `crates/apps/studio/src/device_build.rs` | the recipes in `xtask`. Xbox first: `xbox.yml` builds its program on Windows, and packing, signing and sending it are what is left |
 | Rebuilding while a game from a terminal runs | the build fails: it runs the build's own file | `crates/apps/studio/src/play/running_copy.rs` | the terminal's game closed |
 | The Android debug key's check | it says its tool is not there: `/usr/bin/openssl` reads the key | `crates/apps/studio/src/device_build/android_key.rs` | the key read in Rust |
@@ -247,6 +246,26 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Day and night](engine/native-render/lighting/day-night.md) | the sweep of hours on the listed maps; one day on Coagulation has been captured | S | game, owner |
 | [Adaptive exposure](engine/native-render/lighting/adaptive-exposure.md) | settle the target and bands against day, night and interior pictures | S | game, owner |
 | [Soft sun shadows](engine/native-render/lighting/sun-soft-shadows.md) | run the tests and look at them on screen | S | game |
+
+### A level on an original Xbox
+
+A level can be [written for Halo 2 on the original Xbox](apps/studio/xbox-export.md)
+and played in this build of the original's code. No console has played one.
+Only a console can show:
+
+| What | Why nothing here can | Size |
+|---|---|---|
+| That the game loads the file at all, in place of a map of the disc and from an installed package | [the original's own loading code](apps/studio/xbox-export.md#tried-on-the-originals-loader) is run here on memory and a disc that are ours | S |
+| That it has room: the console has 64 MB for everything, and tag memory, textures and geometry are streamed through caches of the original's size | this build's pools and caches are larger | S |
+| How fast it runs, and what a level with everything in view does | this build draws with another renderer on another processor | S |
+| That each picture shows: a smaller copy, one of half its bytes, one at the largest size on the disc | the console's own graphics chip reads the texture | S |
+| That a new level's shaders look as they do here | the preview draws the original's shader templates with code of ours | M |
+| That sounds play, and stream without a gap from a disc | the console's own sound chip decodes them | S |
+| That a null slot in the middle of the tag index does no harm | retail's maps have some, but not where a removed tag was | S |
+| What a title update does with a map that is not on its list | none has been run with one | S |
+
+Each needs hardware. Start with a stock level exported unchanged, then one
+with a single edit, then a new map: a refusal then says which step it is.
 
 ## Designed only
 

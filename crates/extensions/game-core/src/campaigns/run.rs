@@ -104,6 +104,12 @@ impl State {
         runs.missions = missions;
     }
 
+    /// Halo 2's own saved run for `profile`, for a preview: the game reads
+    /// it from its checkpoint.
+    pub(crate) fn set_retail_run(&self, profile: &str, run: SavedRun) {
+        self.selection.runs().retail = Some((profile.into(), run));
+    }
+
     /// One player's Resume, independent of the currently highlighted row.
     /// Do not merge saves across profiles as we do for level unlocks.
     pub fn saved_run(&self, profile: &str, campaign: u32) -> Option<SavedRun> {

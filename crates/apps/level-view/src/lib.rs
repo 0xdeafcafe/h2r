@@ -15,6 +15,8 @@
 //! ([`scene`], [`decals`], [`plants`], [`fog`]): the browser's Studio draws a
 //! level by them, in the page.
 
+#[cfg(feature = "process")]
+pub mod bodies;
 pub mod carried;
 pub mod decals;
 #[cfg(feature = "process")]

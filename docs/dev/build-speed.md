@@ -35,6 +35,8 @@ crate dependency changes and live reload.
 
 It refuses to start while another `h2 play` runs. Headless `h2 run` and `h2 serve` have no native renderer, so they do not reproduce render crashes.
 
+`scripts/xbox-boot-check.sh MAP...` plays map files written for the original Xbox with what this build adds off ([xbox-export.md](../apps/studio/xbox-export.md#tried-on-the-originals-loader)).
+
 Two sweeps run the same build over many levels, one game at a time, and write a `summary.tsv` beside one log per level:
 
 | Script | What it plays | What it reports |
@@ -67,9 +69,11 @@ the measurement plan and follow-up work.
   through. They compile in seconds either way and are the classic 10 to
   50 times slowdown at `opt-level = 0`.
 - `opt-level = 2` for `forge-shapes`, `sky-edit`, `h1-assets` and
-  `building-chunks`: a New map's ground, its sky, its packed pictures and
-  the tries of the Building tool, which take minutes of a dev Studio's
-  build of a map at `opt-level = 0`.
+  `building-chunks`, and for `building-kit`, `level-read`, `mesh-edit` and
+  `structure-pack`: a New map's ground, its sky, its packed pictures, and
+  the structures the Building tool cuts from a level and its tries with
+  them, which take minutes of a dev Studio's work on a map at
+  `opt-level = 0`.
 - `opt-level = 2` for `ui-raster`, the UI preview's canvas and blur
   (`crates/formats/ui-raster`). The tests that render every UI screen
   state (`game::core_whole_game_tests::ui_kit_screens`' `every_state_draws_without_a_disc` and

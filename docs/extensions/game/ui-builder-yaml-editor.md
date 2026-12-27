@@ -27,7 +27,10 @@ A screen's presentation is data in `content/ui/`; its Rust is behaviour
   art widget's `art`), and fixed `rows` (`row.0: {text, ...}`). A
   settings dialog has a `settings:` block and its rows' `help`,
   `setting`, `bind`, `explain` and `open` ("The settings dialog").
-  A `moved` list may be a card row (`cards:`: `layout` `row` or
+  A list has `blank:` when something stands in for its rows (`loading`,
+  `empty`, `failed`: `text`, `help`), a `heading` row names the rows under
+  it, and a state's `tab` is the tab that is on ([ui-views.md](ui-views.md)).
+  A `moved` list may be a card row (`cards:`: `layout` `row`, `grid` or
   `carousel`, `bind`, `open`, and `items` `card.0: {name, stats, level,
   help, open}`; a state's `slide` is percent through the slide that
   brought its focus there) or a floating menu (`floating:`: `anchor`
@@ -188,12 +191,12 @@ findings as `ui.consistency {screen?}`.
 
 ## In the editor
 
-The **UI screens** page
+The page **Menus and HUD**
 ([ui-screens.md](../../apps/studio/design/ui-screens.md)) shows every native
 screen in every state and the disc's retail screens, drawn from the editor's
 disc (synthetic without one), with the checks' findings, how each opens and
 closes, and export of the PNG, the JSON and the sheet into a folder outside any
-Git checkout. Opening one goes to the HUD and menu screen
+Git checkout. Opening one goes to its Design view
 ([hud-ui.md](../../apps/studio/design/hud-ui.md)): its pieces outlined, their
 values, the safe area, and a pad that steps the `Page` live. The studio takes `boot` as a library
 for it: the pages step the screens' real classes, which can't leave

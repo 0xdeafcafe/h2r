@@ -788,11 +788,17 @@ pub mod method {
     pub const GAME_TYPE_PRESET_IMPORT: &str = "game_type.preset.import";
     pub const GAME_TYPE_PRESET_PLAYTEST: &str = "game_type.preset.playtest";
     pub const MAP_NEW: &str = "map.new";
+    pub const MAP_REPLACED: &str = "map.replaced";
+    pub const MAP_BRING_BACK: &str = "map.bring_back";
     pub const MAP_COMPOSE: &str = "map.compose";
     pub const MAP_FORK: &str = "map.fork";
     /// The copy of a map others build from its recipe
     /// (docs/apps/studio/shared-recipes.md).
     pub const MAP_SHARE: &str = "map.share";
+    /// What the open level is on the original Xbox, and its map file for this
+    /// game or for that one (docs/apps/studio/xbox-export.md).
+    pub const MAP_CHECK: &str = "map.check";
+    pub const MAP_EXPORT: &str = "map.export";
     pub const SCENERY_PLACE: &str = "scenery.place";
     /// The data directory's Custom Maps packages: the map packages Studio
     /// made (`[package] tool = "studio"`). The game's `maps.list` lists
@@ -1632,6 +1638,13 @@ pub mod method {
     pub const MENUS_TEXTS: &str = "menus.texts";
     pub const MENUS_TYPE: &str = "menus.type";
     pub const MENUS_RENDER: &str = "menus.render";
+    pub const MENUS_MOTION: &str = "menus.motion";
+    pub const MENUS_TRACK: &str = "menus.track";
+    pub const MENUS_PRESS: &str = "menus.press";
+    pub const MENUS_CHECKS: &str = "menus.checks";
+    pub const MENUS_MEND: &str = "menus.mend";
+    pub const MENUS_MEASURE: &str = "menus.measure";
+    pub const MENUS_LAYERS: &str = "menus.layers";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";
@@ -1681,6 +1694,12 @@ pub mod method {
     pub const CUSTOM_SET: &str = "custom.set";
     pub const TOOLS_LIST: &str = "tools.list";
     pub const TOOLS_CALL: &str = "tools.call";
+    pub const COPY_SETTING: &str = "copy.setting";
+    pub const COPY_START: &str = "copy.start";
+    pub const COPY_OPEN: &str = "copy.open";
+    pub const COPY_SET: &str = "copy.set";
+    pub const COPY_READ: &str = "copy.read";
+    pub const COPY_TAKE: &str = "copy.take";
 }
 
 #[cfg(test)]

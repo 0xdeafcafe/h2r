@@ -52,15 +52,6 @@ impl Studio {
         self.chrome.panes.open
     }
 
-    /// No pane here turns into another.
-    pub(super) fn window_pane_now(&self, pane: WindowPane) -> WindowPane {
-        pane
-    }
-
-    pub(super) fn leave_window_pane(&mut self, _pane: WindowPane) {}
-
-    pub(super) fn turn_console(&mut self, _pane: WindowPane) {}
-
     /// Dock `pane` open, or with `None` put them away.
     pub(super) fn show_window_pane(&mut self, _app: &mut App, pane: Option<WindowPane>) {
         self.chrome.panes.open = pane;

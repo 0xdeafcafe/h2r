@@ -96,6 +96,8 @@
 //!   `voice_lines`, `voice_made` and `voice_cast`.
 //! - **New map**: `map.new` builds a starter map and opens it
 //!   ([`super::new_map`], `app::new_map`, the `starter_map` crate).
+//! - **Export**: `map.check` and `map.export`, for this game or the original
+//!   Xbox ([`super::xbox`], `app::xbox`, the `workspace` crate's `xbox`).
 //!
 //! [`Action`]: crate::app::Action
 //! [`App::perform`]: crate::App::perform
@@ -203,7 +205,7 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::fog::FogApi));
     // Ground and Paint: the level's own height sheet (app::terrain).
     api.register(Box::new(super::terrain::TerrainApi));
-    // view.aim: where the owner looks, the Chat's context every turn.
+    // view.aim: where the owner looks, the assistant's context every turn.
     api.register(Box::new(super::aim::AimApi));
     // tag.search: tags by plain words, name, type and game, across every
     // game's tags.
@@ -316,6 +318,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::image_gen::ImageGenApi));
     // Asset makers: make one like this, make with code.
     api.register(Box::new(super::asset_maker::AssetMaker));
+    // The assistant's conversations, and its questions for the owner.
+    api.register(Box::new(super::assistant::AssistantApi));
     // The link to the user's Codex account, and New asset made with it.
     api.register(Box::new(super::codex::CodexApi));
     api.register(Box::new(super::new_asset::NewAssetApi));
@@ -428,7 +432,7 @@ pub fn register(api: &mut Api) {
     // Voices: game characters cloned from the disc: datasets, the local
     // model's jobs and lines (app::voices).
     api.register(Box::new(super::voice_clone::VoiceClone));
-    // New lines: a character's clone says a line the disc lacks, the Chat
+    // New lines: a character's clone says a line the disc lacks, the assistant
     // writes it, Keep adds it to the package (app::new_line).
     api.register(Box::new(super::voice_newline::VoiceNewLine));
     api.register(Box::new(super::voice_screen::VoiceScreen));
@@ -438,6 +442,9 @@ pub fn register(api: &mut Api) {
     // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));
+    // map.check, map.export: what the open level is on the original Xbox, and
+    // its file for that game or this one (app::xbox).
+    api.register(Box::new(super::xbox::XboxMap));
     api.register(Box::new(super::scenery::Scenery));
     // history.*: the authoring folder's Git history, status, diff, stage,
     // commit, restore and per-asset log (workspace::history).

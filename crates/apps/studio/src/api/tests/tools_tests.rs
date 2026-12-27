@@ -5,10 +5,10 @@ use super::*;
 use crate::api::scope;
 use crate::api::tools::gate;
 
-const BLASTER: &str = r"weap:objects\test\blaster";
+pub(super) const BLASTER: &str = r"weap:objects\test\blaster";
 
 /// A level with an invented weapon: speed 2.5, mode auto, two parts.
-fn weapon(t: &Temp) -> App {
+pub(super) fn weapon(t: &Temp) -> App {
     let map = t.path("weapon.map");
     std::fs::write(&map, crate::app::tag_tests::map()).unwrap();
     let mut app = App::new();
@@ -19,7 +19,7 @@ fn weapon(t: &Temp) -> App {
     app
 }
 
-fn tool(api: &mut Api, app: &mut App, name: &str, arguments: Value) -> Value {
+pub(super) fn tool(api: &mut Api, app: &mut App, name: &str, arguments: Value) -> Value {
     let said = call(api, app, m::TOOLS_CALL, json!({"name": name, "arguments": arguments}));
     // However it went, what was read cannot end its own block.
     let text = said["text"].as_str().unwrap();
@@ -28,7 +28,7 @@ fn tool(api: &mut Api, app: &mut App, name: &str, arguments: Value) -> Value {
 }
 
 /// It, when it worked.
-fn good(api: &mut Api, app: &mut App, name: &str, arguments: Value) -> Value {
+pub(super) fn good(api: &mut Api, app: &mut App, name: &str, arguments: Value) -> Value {
     let said = tool(api, app, name, arguments.clone());
     assert!(said["failed"].is_null(), "{name} {arguments}: {said}");
     said

@@ -269,6 +269,9 @@ pub enum Request {
     StartOwnVariant(String),
     /// Preview the built package map in Studio's own game.
     StartPackage(super::launch::PackageMap),
+    /// Play the level's file for the original Xbox in Studio's own game, with
+    /// what is ours switched off (`play::as_xbox`).
+    StartXbox(super::launch::PackageMap),
     /// `game.start {forge: true}`, the Game panel's Forge start: the own
     /// game, in editor mode and in Forge, on the open map, opening with
     /// the open Forge document when it is a variant of that map
@@ -366,7 +369,9 @@ impl Request {
                 if matches!(link.state, LinkState::Connecting | LinkState::Reconnecting { .. } | LinkState::Waiting { .. }) => {
                 Some("wait for the game link to connect or cancel it")
             }
-            Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) | Self::StartVrScene(_) if link.playtest_busy => {
+            Self::Play | Self::PlayAnswer(..) | Self::StartPackage(_) | Self::StartXbox(_) | Self::StartVrScene(_)
+                if link.playtest_busy =>
+            {
                 Some("a playtest is already in progress")
             }
             Self::Play | Self::PlayAnswer(..) if !link.can_play => Some("open a scenario first"),
@@ -423,7 +428,8 @@ impl Request {
             self,
             Self::Play | Self::PlayAnswer(..) | Self::WalkHere(_) | Self::Simulate | Self::StartOwn | Self::StartAtRest
                 | Self::StartWalkthrough | Self::StartMission(_) | Self::StartOwnVariant(_) | Self::StartOwnForge
-                | Self::StartPackage(_) | Self::StartStage | Self::StartVrScene(_) | Self::Launch(_) | Self::LaunchSimulation { .. }
+                | Self::StartPackage(_) | Self::StartXbox(_) | Self::StartStage | Self::StartVrScene(_) | Self::Launch(_)
+                | Self::LaunchSimulation { .. }
                 | Self::GetIn(_) | Self::Need(_)
         )
     }

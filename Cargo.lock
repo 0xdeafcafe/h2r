@@ -6285,15 +6285,14 @@ dependencies = [
  "agent-proto-vr",
  "anyhow",
  "app",
- "bots",
  "cli-common",
  "cli-help",
  "cmd",
- "cmd-dev",
  "cmd-drive",
  "content",
  "emit",
  "film",
+ "h2-lab-client",
  "host-dirs",
  "libc",
  "live-proto",
@@ -6308,6 +6307,32 @@ dependencies = [
  "tag-defs-data",
  "tags",
  "toml 0.9.12+spec-1.1.0",
+]
+
+[[package]]
+name = "h2-lab-client"
+version = "0.1.0"
+dependencies = [
+ "agent-proto",
+ "agent-proto-vr",
+ "anyhow",
+ "bots",
+ "cli-common",
+ "cli-help",
+ "cmd",
+ "cmd-dev",
+ "content",
+ "host-dirs",
+ "libc",
+ "live-proto",
+ "mem-watch",
+ "ring",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sim-bench",
+ "toml 0.9.12+spec-1.1.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -13074,6 +13099,7 @@ dependencies = [
  "h1-convert",
  "hostfs",
  "level-packs",
+ "lifted",
  "map",
  "pathfind",
  "png 0.18.1",
@@ -13389,6 +13415,7 @@ dependencies = [
  "level-sources",
  "level-view",
  "libc",
+ "lifted",
  "live-hle",
  "live-mirror",
  "live-proto",

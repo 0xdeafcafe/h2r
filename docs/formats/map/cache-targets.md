@@ -42,6 +42,11 @@ retail map with nothing of ours exports as the same file (**Test**
 | Index tables moved into the metadata ([map-builder.md](map-builder.md), "Adding tags to a pinned map") | the end of the ordinary metadata | dropped; the builder writes the index in the index region when it fits there again |
 | Raised bounds: file size, tag memory, netgame equipment, object placements per type | `map::writer`, `map::limits` | retail's set on the `TagSet`; an entry count over retail's is a refusal |
 | Records after the map's end (areas, the Forge record) | after the declared file | not carried: the builder writes the declared file only |
+| Script calls retail has not, pictures over the disc's largest, clouds with depth | `scnr`, `bitm` | not this export's: `workspace::xbox::make` puts them right before it ([xbox-export.md](../../apps/studio/xbox-export.md)) |
+
+`cache_export::counts` answers how many entries of each limited kind a set
+has and the most the target takes, for whoever shows them before an export is
+refused.
 
 A group is retail's when it is one of the 119 records of a retail group
 table (`map::target::is_retail_group`; **V** the same table in both maps of
@@ -266,8 +271,10 @@ verify them.
 
 - No exported map has been loaded by retail Halo 2 on an Xbox or in an
   emulator. The tests show a retail map's tag memory survives the round
-  trip; it does not show retail accepts a map whose tags this engine's
-  tools built.
+  trip, and the disc tests put exported maps through retail's own loading
+  code on the interpreter
+  ([xbox-export.md](../../apps/studio/xbox-export.md#tried-on-the-originals-loader)).
+  Neither shows what the game does with the tags once they are loaded.
 - Real maps exported so far: two retail maps of `h2x/` and a map this
   engine built, byte for byte, and one retail map with a `clds` tag added
   ("Compaction of a pinned map"). No real map with a cleared reference,

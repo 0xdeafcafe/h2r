@@ -214,7 +214,7 @@ impl App {
     /// Answers what of it the build left out, and why. A map made here has its
     /// last build's mist in it, and takes the mist it has now as its next
     /// build would.
-    fn fog_into(&self, file: &Path, map: &str) -> Result<Vec<String>, String> {
+    pub(crate) fn fog_into(&self, file: &Path, map: &str) -> Result<Vec<String>, String> {
         let level = self.session.scenario().ok_or("no map is open")?;
         let own = &self.pairing.environment.own;
         let (fog, mut left) = if own.made_here() {

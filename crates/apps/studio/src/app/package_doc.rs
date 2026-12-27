@@ -54,6 +54,8 @@ pub(crate) mod archive;
 use archive::exportable;
 mod map_fork;
 pub(crate) use map_fork::fork_map;
+mod map_share;
+pub(super) use map_share::{Share, give_share, share_of, take_share};
 pub(crate) mod scenery;
 
 // ---- writing the manifest ----

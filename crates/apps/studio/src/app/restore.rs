@@ -239,7 +239,7 @@ impl App {
             },
             "home": self.home_front(),
             "drawer": self.frame.drawer.map(Drawer::id),
-            "chat": self.chat_session,
+            "assistant": {"shown": self.assistant.shown, "out": self.frame.assistant.out},
             "cinematic_draft": self.cinematic_drafts.active.as_ref().map(|draft| draft.id),
             "game_window": self.game_window.snapshot(),
             "chain": {"cursor": self.frame.chain.cursor, "links": links},
@@ -645,7 +645,8 @@ impl App {
             self.bench_share.user[super::bench_share::BenchClass::World.index()] = None;
         }
         self.game_window.restore(&snap["game_window"]);
-        self.chat_session = snap["chat"].as_str().filter(|id| super::chat_session::is_uuid(id)).map(str::to_owned);
+        self.assistant.shown = snap["assistant"]["shown"].as_str().filter(|id| super::rush_session::is_uuid(id)).map(str::to_owned);
+        self.frame.assistant.out = snap["assistant"]["out"] == true;
         if let Some(id) = snap["cinematic_draft"].as_u64() {
             match super::cinematic_drafts::saved(&self.data_root()) {
                 Ok(drafts) => self.cinematic_drafts.active = drafts.into_iter().find(|draft| draft.id == id),

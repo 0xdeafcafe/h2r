@@ -159,6 +159,9 @@ impl App {
         if let Some((name, doing)) = self.sharing() {
             out.push(Task::new("share", format!("Sharing {name}"), doing, Amount::Unknown));
         }
+        if self.xbox.exporting() {
+            out.push(Task::new("xbox", "Making the level for the original Xbox", "", Amount::Unknown));
+        }
         out.extend(self.job_tasks());
         if let Some(job) = self.campaign_evolved_import_latest().filter(|j| j["status"] == "running") {
             let id = job["id"].as_u64().unwrap_or(0);

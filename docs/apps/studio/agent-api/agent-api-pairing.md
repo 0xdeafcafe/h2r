@@ -796,9 +796,12 @@ One game session per Studio instance, launched or connected locally or through a
   id or `baseline` (the first run of the session with a match that
   ended), kept on the run. `playtest.matches` gives each match that ended
   with its scores, speed and digest, and with `match` that one's players and
-  deaths. `playtest.watch` goes over one in the World with no game.
-  `playtest.level` runs a campaign level with no picture, and
-  `playtest.kinds` lists what runs with no picture
+  deaths; `now` names those still played that can be watched.
+  `playtest.watch` goes over one in the World with no game, with the models
+  of all that was in it when it left a film (`films` of `run`), and with
+  `pace` re-paces one that is still played. `playtest.level` runs a campaign
+  level with no picture, looks at it and puts squads, objects and shots into
+  it. `playtest.kinds` lists what runs with no picture
   ([playtest.md](../playtest.md#what-runs-with-no-picture)).
   `playtest.compare` compares two runs over the
   same seeds, length, seats and sides (otherwise `INVALID_PARAMS`): `a`
@@ -1011,6 +1014,14 @@ document form maps a kind to its explicit call:
 
 The variant and script forms answer `{requested: true}`. The Game
 panel, `game.status` and `rules.get` show the launch or reload outcome.
+
+`game.preview {as, screen?}` is the World's **Preview as** switch, and takes
+no `doc` or `what`: `as: "xbox"` makes the open level's file for the original
+Xbox and plays that file with what is ours off, `as: "this"` ends it, and
+`screen` draws it at 640 by 480
+([xbox-export.md](../xbox-export.md#play-it-as-the-original-has-it)). Answers
+`{as, screen, requested}`. `game.status`' `plays_as.runs` is true once the
+game plays the file.
 
 ```sh
 h2 studio game.preview '{}'

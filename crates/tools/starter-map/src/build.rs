@@ -27,6 +27,7 @@ use tags::schema::Schema;
 use crate::ai;
 use crate::coverage::Census;
 use crate::placed::{self, load_placed};
+use crate::replaced;
 use crate::template::{Kind, Mode, Template, map_name};
 use crate::{Error, Result};
 
@@ -243,6 +244,8 @@ pub struct Written {
     /// The package's `MapId`, which `maps.load` takes.
     pub map_id: String,
     pub scenario: String,
+    /// The map it took the place of, by its number ([`crate::replaced`]).
+    pub replaced: Option<u32>,
     /// Wall time by stage, as [`Report::timings`]; the build's from [`write`].
     pub timings: Vec<Timing>,
 }
@@ -934,16 +937,41 @@ pub fn check(template: &Template, kind: Kind, sc: &scenario_edit::Scenario) -> R
 /// with its pieces as the first layer, the placements as the second
 /// (`scenario_edit::package::save_package` with `derived`), and
 /// `report.json`. A multiplayer map lists as its base's entry gives it
-/// (`[list] base`). An existing package of the name needs `replace`; a
-/// data directory in a Git checkout is refused.
+/// (`[list] base`). A data directory in a Git checkout is refused, and so is
+/// an existing package of the name, but with `replace`: that one is then kept
+/// aside with all that goes by its name ([`crate::replaced`]), and nothing of
+/// it is in the new map.
 pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> {
-    if let Some(repo) = git_checkout(data_root) {
-        return Err(Error::Package(format!(
-            "{} is in the Git checkout {}; new maps go to the user's data directory",
-            data_root.display(),
-            repo.display()
-        )));
+    not_in_git(data_root)?;
+    let name = &built.request.name;
+    let replaced = if replace { replaced::put_aside(data_root, name)? } else { None };
+    match write_over(built, data_root, false) {
+        Ok(written) => {
+            replaced::trim(data_root, name);
+            Ok(Written { replaced, ..written })
+        }
+        Err(why) => {
+            if let Some(id) = replaced {
+                replaced::undo(data_root, name, id).map_err(|e| Error::Package(format!("{why}. And {e}")))?;
+            }
+            Err(why)
+        }
     }
+}
+
+fn not_in_git(data_root: &Path) -> Result<()> {
+    let Some(repo) = git_checkout(data_root) else { return Ok(()) };
+    Err(Error::Package(format!(
+        "{} is in the Git checkout {}; new maps go to the user's data directory",
+        data_root.display(),
+        repo.display()
+    )))
+}
+
+/// Writes the package of `built`. One that is there needs `again` and is
+/// written over, which leaves what else is in it.
+fn write_over(built: &Built, data_root: &Path, again: bool) -> Result<Written> {
+    not_in_git(data_root)?;
     let req = &built.request;
     let maps = content::store::maps_dir(data_root);
     let form = PackageForm {
@@ -965,7 +993,7 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         source,
         sc,
         &form,
-        replace.then_some(form.dir.as_str()),
+        again.then_some(form.dir.as_str()),
         true,
     )
     .map_err(|e| Error::Package(e.to_string()))?;
@@ -1017,6 +1045,7 @@ pub fn write(built: &Built, data_root: &Path, replace: bool) -> Result<Written> 
         dir: saved.dir.clone(),
         map_id: saved.id.to_string(),
         scenario: built.report.scenario.clone(),
+        replaced: None,
         timings: built.report.timings.clone(),
     })
 }
@@ -1120,7 +1149,8 @@ pub fn solid_besides_ground(
     Ok(built.brushed.collision)
 }
 
-/// [`write`] over the package `built` was built from, with the structures that
+/// Writes `built` over the package it was built from, which keeps all it has:
+/// its buildings, its water, its plan, and the structures that
 /// stand in it. Nothing is written when the pack does not have them. They are
 /// the package's before they are built, so a build that fails loses none of
 /// them and the next one stands them.
@@ -1132,7 +1162,7 @@ pub fn write_again(
     let name = &built.request.name;
     let placed = load_placed(&content::store::maps_dir(data_root).join(name), name)?;
     placed::in_the_pack(data_root, &placed)?;
-    let written = write(built, data_root, true)?;
+    let written = write_over(built, data_root, true)?;
     if placed.placed.is_empty() {
         return Ok(written);
     }
@@ -1199,13 +1229,7 @@ fn rebuild(
     disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
 ) -> Result<Written> {
     let started = timeline::host_clock::Instant::now();
-    if let Some(repo) = git_checkout(data_root) {
-        return Err(Error::Package(format!(
-            "{} is in the Git checkout {}; new maps go to the user's data directory",
-            data_root.display(),
-            repo.display()
-        )));
-    }
+    not_in_git(data_root)?;
     let maps = content::store::maps_dir(data_root);
     let pkg = |e: &dyn std::fmt::Display| Error::Package(format!("{name}: {e}"));
     let lib = content::Library::open(&maps);
@@ -1443,6 +1467,7 @@ fn rebuild(
         dir: saved.dir.clone(),
         map_id: saved.id.to_string(),
         scenario: base.scenario.path.clone(),
+        replaced: None,
         timings,
     })
 }

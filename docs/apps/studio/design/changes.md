@@ -77,7 +77,7 @@ goes to it, and the mark at its end saves that one.
 
 Every save of the package, day by day, read from its
 [journal](../../../tools/workspace/package-journal.md): its name, who made it
-(you, an agent, the Chat, the Director), when, how many things it changed and
+(you, an agent, the assistant, the Director), when, how many things it changed and
 the levels it reaches. The newest is open at first.
 
 **What it did**, at the foot, lists the rows of the one that is open: the
