@@ -82,17 +82,19 @@ the lines, arrows move the picked ones, **F** fits what is picked.
 
 ## Preview
 
+The pane lines up its setting names and fields in two columns.
+
 | Preview | Does |
 |---|---|
-| On | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
+| Shown on | A disc material starts on the first object that has it, one of this level if there is one, and stays on it for the next material it also has. One that is on no object, and a graph of ours, starts on a ball. Or a flat sheet, or any object of the level |
 | Fit | The shape or object fits the pane's aspect ratio |
 | Backdrop | Grid with a contact shadow, an even dark background, or the open level behind a whole disc object. The choice is shared with the Tag and Model previews |
-| Light, a disc material | **Lit from**: a spot of the open level, or Daylight ([level-lights.md](../level-lights.md#the-light-of-an-objects-picture)). In the browser: this level's sun and sky, with no sun a bright morning (`object_light::level_light`) |
+| Light, a disc material | **Lit from** and **Brightness** share the light of the Tag and Model previews. See [the object's light](../level-lights.md#the-light-of-an-objects-picture) |
 | Light, a graph | **Room**, **Sun** or **Night** |
 | Drag, wheel | Turns, zooms |
 | Click a part | A graph goes on that part alone; again, on all of it |
 | Play, a graph | Runs the things that move. Off to start, on when a moving node is picked |
-| Play, a disc material | Runs the clock of every object's picture, with the time under it to drag ([level-lights.md](../level-lights.md#what-moves-in-it)). Off when nothing in it moves |
+| Play, a disc material | Runs the clock of every object's picture. Drag **Time** to see it at a different point. Play is off when nothing in it moves. See [what moves in it](../level-lights.md#what-moves-in-it) |
 
 | A disc material on | Drawn by |
 |---|---|

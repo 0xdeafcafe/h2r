@@ -332,7 +332,7 @@ impl Shape {
             }
         }
         let tip = Tip::new("Seen from", "The level draws a plainer copy from further away. This is the one you change");
-        property(ui, "shape-seen-from", tip, "", None, |w| self.seen_from(cx, w, false));
+        property(ui, "shape-seen-from", tip, "", None, |w| self.seen_from(cx, "shape-seen-row", w));
         let further = now.sections.len() > now.copy + 1;
         let off = (!further).then_some("There is no copy for further away");
         let tip = Tip::new("Further away", "This one is drawn from further away too, in place of the plainer copies");
