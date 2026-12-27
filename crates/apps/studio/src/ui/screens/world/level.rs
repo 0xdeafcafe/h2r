@@ -8,7 +8,7 @@ use dear_imgui_rs::Ui;
 use scenario_edit::encounters::Target as SquadTarget;
 use scenario_edit::layers::LayerId;
 use scenario_edit::volumes::VolumeKind;
-use scenario_edit::{BlockKind, LabelKind, Scenario};
+use scenario_edit::{BlockKind, LabelKind, Scenario, Stood};
 
 use super::{parts, water};
 use crate::app::ground::GroundState;
@@ -373,9 +373,10 @@ impl Tree<'_> {
     /// The ready-made structures, under the row of the level's own.
     fn structures(&mut self, app: &App, actions: &mut Vec<Action>) {
         let ui = self.ui;
-        let stood = app.session.stood();
         let picked = app.session.selected_stood().map(|s| s.id);
-        for s in stood.iter().filter(|s| !self.finding() || outliner::matches(self.find, "Structure", &s.name, s.id as usize)) {
+        let fits = |s: &&Stood| !self.finding() || outliner::matches(self.find, "Structure", &s.name, s.id as usize);
+        let found: Vec<&Stood> = app.session.stood().iter().filter(fits).collect();
+        for s in found {
             self.any = true;
             let id = format!("structure-{}", s.id);
             let built = app.standing.is_built(s);
