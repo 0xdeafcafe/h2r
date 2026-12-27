@@ -307,7 +307,7 @@ The game type script (Tools > Game type script, or File > Open game type script 
 
 What Firefight or Siege has on a map is a map variant, which names its map by the SHA-256 of the whole file. The page holds a part of the map, so the first Save on a map asks the worker for the sum (`doc.sum`, `scenario-core`'s `carry::sum`), which reads the map through once, and the save goes on when it is here (`crates/apps/studio/src/app/browser/map_setup.rs`). With a worker module the browser kept from an older visit the save says to reload the page (`TWO_VERSIONS` in `web/src/halo2/protocol.ts`). The page keeps the sum while that map is open.
 
-A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S downloads the finished sound as a WAV (`App::mix_save` in `crates/apps/studio/src/app/browser/mix_files.rs`), and a looping one as three: its start, its loop and its end. Its tracks are not in it: they last as long as its tab, and closing one that was changed warns first, saved or not. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
+A sound is like a material. File > New sound, Open a sound (WAV or FLAC) and a drop on the window make one, and Import and a drop with one in front put a file on its tracks. Ctrl or Cmd S saves it into the package saves go to, with its tracks beside it, by the native build's own code (`App::mix_save` in `crates/apps/studio/src/app/mixes/save.rs`): over the sound of the level it goes into, as one more take of it, or as a new sound. Its package's page opens it again with its tracks, and [builds it](#a-package-built) into the levels that play it. File > **Download the sound** gives the finished sound as a WAV (`App::mix_download` in `crates/apps/studio/src/app/browser/mix_files.rs`), and a looping one as three: its start, its loop and its end. A file of more than a sixteenth of the module's memory (32 MiB of 512 MiB) is refused (`file_too_big`).
 
 A painted bitmap of the map is a change of the map, as a tag's fields are: Save into the package writes the pictures and their layers into the package, by the native build's own code (`App::save_pictures`), and the patched copy has them too (`crates/apps/studio/src/app/browser/pictures.rs`). File > New picture makes one that the package adds. It is an item of the package, opened from its page or from Tools > Changes, and Ctrl or Cmd S saves it there. A picture file is brought in with the page's own buttons or by a drop on a picture in front (PNG, JPEG, TGA, PSD or DDS), and written out as a PNG download.
 
@@ -339,6 +339,7 @@ Each file of a tool is in its package's folder, here Unsorted's:
 | What is placed on a level, once it is saved | `packages/scratch/levels/<map>.level.toml`, and its paths' recipes, `<map>.paths.json` beside it |
 | The flocks, once they are saved | `packages/scratch/levels/<map>.creatures.toml` |
 | A building, once it is saved | `packages/scratch/sources/<map>/<name>.building.yaml`, or `maps/<map>/sources/<name>.building.yaml` in [a map made here](#a-map-made-here) |
+| A sound, once it is saved | over one of the level's, `packages/scratch/sources/sounds/<name>/`; a new one, `packages/scratch/sounds/`; the tracks of a looping one, `packages/scratch/sources/music/<its path>/` |
 | Geometry, once it is saved | `packages/scratch/maps/<map>/geometry.bps` and `geometry.base.toml` |
 | A tag, once it is saved | `packages/scratch/patches.yaml` |
 | A tag, until it is saved | `drafts/<map>.yaml` |
@@ -388,7 +389,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 
 | Part | What it has |
 |---|---|
-| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set or Save the campaign while it is in front, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Skybox, Changes, Scripts, Cinematics, UI Screens, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
+| Menu bar | File (Open disc image, Open game folder, Open map files, New material, Open material, New sound, New picture, Open a sound, Open game type script, Continue with *name*, Open or Show the level, Save the material, Save the sound, Download the sound, Save the picture, Save the script, Keep the UI screens, Save the skull set or Save the campaign while it is in front, Save into the package, Save patched copy, Close map, Open a package, Back to h2r), Edit (Undo, Redo), Window (the panes round the page in front, Reset the panes), Tools (HUD, Game type script, Skulls, Campaigns, Skybox, Changes, Scripts, Cinematics, UI Screens, and each gated tool with why), Help (Keyboard shortcuts, What is not in the browser) |
 | Tabs | Home, Games, the guide, the level, its Skybox, its scripts, its cinematics, Keyboard shortcuts, and a tab for each open tag, material of your own, sound and picture, the game type script and the package, with the native tabs' menu |
 | Home | what to open, and the open disc's maps: double click, Return or **Open** opens one |
 | Games | the disc or folder that is open, its maps, and what is only in ick for the computer |
@@ -446,7 +447,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Play and pair | `std::process::Command`, a Unix socket, `libc::kill` | none |
 | Agent API socket | a Unix socket server on its own thread | the methods in-process |
 | Console | `portable-pty` | none |
-| A sound put into the game | a package's build does that, and it reads the whole disc | File > Save the sound downloads the finished WAV |
 | Recording a sound | the page has no microphone | Import a WAV or a FLAC |
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |

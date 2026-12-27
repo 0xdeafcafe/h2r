@@ -33,6 +33,7 @@ pub mod sound_mouth;
 pub mod lips;
 pub mod lipsync;
 pub mod lipsync_face;
+pub mod lsnd;
 pub mod music;
 pub mod sound_replace;
 pub mod bot_nav;

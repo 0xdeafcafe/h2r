@@ -519,7 +519,14 @@ impl Editor {
         self.app.mesh_came(name, bytes, asked);
     }
 
-    /// Save the sound in front. Whether there is one.
+    /// Give the visitor the sound in front as a finished file.
+    pub fn download_sound(&mut self) {
+        if let Some(id) = self.app.front_sound() {
+            self.app.dispatch(Action::Mix(MixAction::Download(id)));
+        }
+    }
+
+    /// Save the sound in front into its package. Whether there is one.
     pub fn save_sound(&mut self) -> bool {
         let front = self.app.front_sound();
         if let Some(id) = front {

@@ -10,21 +10,17 @@ mod ears;
 #[path = "browser/mix_ears.rs"]
 mod ears;
 mod edit;
-#[cfg(feature = "native")]
-mod files;
-#[cfg(not(feature = "native"))]
-#[path = "browser/mix_files.rs"]
 mod files;
 mod look;
 mod looping;
-#[cfg(feature = "native")]
 mod loop_save;
 mod open;
+#[cfg(not(feature = "native"))]
+#[path = "browser/mix_files.rs"]
+mod page;
 mod play;
 mod record;
-#[cfg(feature = "native")]
 mod save;
-#[cfg(feature = "native")]
 mod take_out;
 
 use std::collections::BTreeMap;
@@ -43,14 +39,10 @@ use super::shell::Doc;
 use super::App;
 use super::map_pack::Picture;
 
-#[cfg(feature = "native")]
 pub(super) use files::is_made;
-#[cfg(not(feature = "native"))]
-pub use files::Saved;
 pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use look::{Lines, Look};
 pub use looping::{Round, rounds};
-#[cfg(feature = "native")]
 use looping::{Around, PARTS};
 #[cfg(not(feature = "native"))]
 pub use ears::NOT_HERE;
@@ -58,7 +50,6 @@ pub use play::{Own, heard_at};
 pub use record::{ByHand, Input, OFF, Recorder};
 #[cfg(all(test, feature = "native"))]
 pub(crate) use record::tests as record_tests;
-#[cfg(feature = "native")]
 pub use save::Saved;
 
 /// The rate of a sound that begins empty.
@@ -81,6 +72,9 @@ pub enum MixAction {
     /// A sound of a package, in front.
     Item { package: String, source: String },
     Save(u64),
+    /// Gives the visitor the finished sound as a file.
+    #[cfg(not(feature = "native"))]
+    Download(u64),
     /// Takes the part that the sound goes into out of its looping sound.
     LoopOut(u64),
     /// Takes the take that the sound goes into out of it.
@@ -628,7 +622,11 @@ impl App {
     /// Runs one of the Sound screen's commands. A refusal is an error in the
     /// log, in a sentence.
     pub(super) fn run_mix(&mut self, action: MixAction) {
-        let again = matches!(action, MixAction::Sound { .. } | MixAction::Loop { .. } | MixAction::Take { .. }).then(|| action.clone());
+        let reads = matches!(
+            action,
+            MixAction::Sound { .. } | MixAction::Loop { .. } | MixAction::Take { .. } | MixAction::Save(_) | MixAction::LoopOut(_) | MixAction::TakeOut(_)
+        );
+        let again = reads.then(|| action.clone());
         let done = match action {
             MixAction::New => {
                 let id = self.mix_new();
@@ -640,6 +638,8 @@ impl App {
             MixAction::Loop { tag, into, take } => self.mix_open_loop(tag, into, take).map(drop),
             MixAction::Item { package, source } => self.mix_open_item(&package, &source).map(drop),
             MixAction::Save(id) => self.mix_save(id, None).map(|saved| self.info(saved.line())),
+            #[cfg(not(feature = "native"))]
+            MixAction::Download(id) => self.mix_download(id).map(|said| self.info(said)),
             MixAction::LoopOut(id) => self.mix_loop_out(id),
             MixAction::TakeOut(id) => self.mix_take_out(id),
             MixAction::Edit { mix, edit, run } => self.mix_edit(mix, *edit, run).map(drop),

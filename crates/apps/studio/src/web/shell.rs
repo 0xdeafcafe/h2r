@@ -869,6 +869,9 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
+            if theme::menu_item(ui, "Download the sound", None, false, no_sound) {
+                self.editor.download_sound();
+            }
             let picture = self.editor.picture_in_front();
             let no_picture = (!picture).then_some("Open a picture that a package adds first");
             if theme::menu_item(ui, "Save the picture", picture.then_some("Ctrl+S"), false, no_picture) {

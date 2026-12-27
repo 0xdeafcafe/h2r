@@ -117,7 +117,7 @@ A screen builds in the browser when it names only what these two files have. The
 | Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
 | Wave | the native tab, drawn by the Tag screen (`ui::sound::page`). The sound is read whole before it is shown, sixteen takes at a time (`App::sound_read_all` in `crates/apps/studio/src/app/browser/audition_read.rs`). A file for a take or a mouth comes from the page's picker (`app/browser/level_sound.rs`) |
 | Lips | the native one, on the page's own device. A save reads nothing of the disc: the mouths a sound shares with other levels are read before one of them is drawn (`App::sound_mouths_copied`) |
-| Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
+| Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save puts it in the package with its tracks, as natively, once the takes it copies are read from the disc (`App::sound_whole`). **Download it** gives the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios, its presets as forms, and Firefight's and Siege's Map setup, which the level has beside it too (`ui::screens::world::aside`). Open in, Reload into the game, Play it and Test my waves say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
 | Skybox | the native one, a tab of the level after its own: all of it but bringing a mesh in ([skybox.md](../studio/design/skybox.md#in-the-browser)). `page_picture` in `ui/screens/world/mod.rs` draws the level for it, for the Cinematic and for the World |
 | Cinematic | the native one: the level's cinematics and the package's, their timeline, people and sounds, over the page's picture (`app::cinematics`). What needs a game is `ui/screens/cinematic/game.rs`, with `no_game.rs` in its place ([cinematic.md](../studio/design/cinematic.md#in-the-browser)) |
@@ -151,7 +151,6 @@ What each waits for:
 | World: Retail or Evolve light, frames a second, "In the game", what the game says of a field | the running game. The light button shows the level in the light it came with, or in its plain colours |
 | Properties: the level's name | the level cards |
 | Cinematic: played in the game, a look through a shot there, a take | a running game |
-| Sound: its tracks saved, and a sound put into the game | `app/mixes/save.rs`, which keeps a sound's tracks beside its package, and a package's build |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
 | Model: one put together of pieces | the native `app::extract`, which reads the pieces out of the game's models |
 | Preview: Drive, Fire and Damage | the running game |

@@ -148,6 +148,9 @@ impl App {
                 }
                 Ok(())
             }
+            // A sound opens with its tracks, when it was made here, or as it is.
+            (Kind::Data, Some(file)) if file.ends_with(".mix.yaml") => self.mix_open(&dir.join(file)).map(drop),
+            (Kind::Sound, Some(file)) if !file.ends_with(::sound_edit::mouths::EXTENSION) => self.mix_open_item(package, file).map(drop),
             // One a package adds is painted with no level open.
             (Kind::Bitmap, _) => {
                 let opened = self.open_source_asset(&format!("item:{package}:{n}"), true);

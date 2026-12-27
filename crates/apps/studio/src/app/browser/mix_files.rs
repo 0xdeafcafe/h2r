@@ -1,11 +1,11 @@
-//! A sound's files in the browser, by the names of the native window's
-//! (`app/mixes/files.rs` and `save.rs`): a WAV or a FLAC comes from the
-//! page's picker, and the finished sound goes to the visitor as a download.
-//! What is open stays while maps come and go.
+//! What only the browser does with a sound's files: a WAV or a FLAC comes from
+//! the page's picker or a drop, and the finished sound goes to the visitor as a
+//! download. Its document is saved as natively (`app/mixes/save.rs`). What is
+//! open stays while maps come and go.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
-use sound_edit::{Target, Wave};
+use sound_edit::Wave;
 use sound_edit::mixdown::mixdown_of;
 
 use super::super::App;
@@ -13,30 +13,6 @@ use super::super::shell::{Doc, Page};
 use super::super::slug::slug_of;
 use super::open::stem;
 use crate::web::start::Ask;
-
-/// Said of what puts a sound in a package, or reads a file by its path.
-const NO_PACKAGES: &str = "Not in the browser: a sound is not put into a package here, and a file is opened through File > Open a sound";
-
-/// What a save handed over.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Saved {
-    /// The file's name.
-    pub name: String,
-    pub duration_ms: u64,
-    /// Samples that were too loud for the file, cut to fit.
-    pub clipped: usize,
-}
-
-impl Saved {
-    /// It in a sentence, for the log.
-    pub fn line(&self) -> String {
-        let loud = match self.clipped {
-            0 => String::new(),
-            n => format!(". {n} samples were too loud and were cut to fit"),
-        };
-        format!("saved {}, {:.2} s{loud}. Your browser downloads it", self.name, self.duration_ms as f64 / 1000.0)
-    }
-}
 
 impl App {
     /// The sound in front, by its tab.
@@ -100,75 +76,35 @@ impl App {
         }
     }
 
-    pub fn mix_open(&mut self, _path: &Path) -> Result<u64, String> {
-        Err(NO_PACKAGES.to_owned())
-    }
-
-    pub fn mix_open_item(&mut self, _package: &str, _source: &str) -> Result<u64, String> {
-        Err(NO_PACKAGES.to_owned())
-    }
-
-    pub fn mix_import(&mut self, _id: u64, _file: &Path, _track: Option<u64>, _at: u64) -> Result<(), String> {
-        Err(NO_PACKAGES.to_owned())
-    }
-
-    /// No package keeps the document a take was made with.
-    pub(super) fn mix_saved(&self, _tag: &str, _range: usize, _permutation: usize) -> Option<PathBuf> {
-        None
-    }
-
-    /// The takes the level's sound has: no package adds any.
-    pub fn mix_takes(&mut self, id: u64) -> super::Takes {
-        let looping = self.mixes.get(id).ok().and_then(|m| m.project().target.clone()).filter(|t| t.looping.is_some());
-        if let Some(target) = looping {
-            return self.level_loop_takes(&target);
-        }
-        let range = self.mixes.get(id).ok().and_then(|m| Some(m.project().target.as_ref()?.range));
-        let own = self.mix_own(id).zip(range);
-        let count = own.and_then(|(own, range)| Some(own.info.ranges.get(range)?.len()));
-        super::Takes { count: count.unwrap_or(0), ..super::Takes::default() }
-    }
-
-    pub fn mix_loop_out(&mut self, _id: u64) -> Result<(), String> {
-        Err(NO_PACKAGES.to_owned())
-    }
-
-    pub fn mix_take_out(&mut self, _id: u64) -> Result<(), String> {
-        Err(NO_PACKAGES.to_owned())
-    }
-
-    pub(super) fn loop_saved(&self, _target: &Target) -> Option<PathBuf> {
-        None
-    }
-
-    /// Hands sound `id`, finished, to the page as a WAV to download. One that
-    /// loops is three, as the game's looping sounds are.
-    pub fn mix_save(&mut self, id: u64, _package: Option<&str>) -> Result<Saved, String> {
+    /// Gives the visitor sound `id`, finished, as a WAV. One that loops is
+    /// three, as the game's looping sounds are. Its tracks are not in it, so
+    /// it counts as no save. Answers what to say of it.
+    pub fn mix_download(&mut self, id: u64) -> Result<String, String> {
         self.mix_finish(id)?;
         let mix = self.mixes.get_mut(id)?;
         if mix.end() == 0 {
             return Err("there is no sound in it yet".to_owned());
         }
+        let name = slug_of(&mix.title());
+        let cut = |n: usize| match n {
+            0 => String::new(),
+            n => format!(". {n} samples were too loud and were cut to fit"),
+        };
         if mix.project().target.as_ref().is_some_and(|t| t.looping.is_some()) {
             let parts = mix.parts().ok_or("no part of it is marked to go round: Shift and a drag on the ruler marks it")?;
-            let name = slug_of(&mix.title());
-            let body = parts.body.duration_ms();
-            mix.saved = mix.project().clone();
             for (part, wave) in [("start", parts.start.as_ref()), ("loop", Some(&parts.body)), ("end", parts.end.as_ref())] {
                 if let Some(wave) = wave {
                     self.start.ask(Ask::Download { name: format!("{name}-{part}.wav"), bytes: wave.to_wav() });
                 }
             }
-            return Ok(Saved { name: format!("{name}-loop.wav, its start and its end"), duration_ms: body, clipped: parts.clipped });
+            return Ok(format!("Your browser downloads {name}-loop.wav, its start and its end{}", cut(parts.clipped)));
         }
         let made = {
             // A copy, so what plays goes on.
             let mixer = mix.mixer().map(|m| m.clone()).ok_or("its sounds are still being read")?;
             mixdown_of(&mixer, None, &mix.output())?
         };
-        mix.saved = mix.project().clone();
-        let saved = Saved { name: format!("{}.wav", slug_of(&mix.title())), duration_ms: made.wave.duration_ms(), clipped: made.clipped };
-        self.start.ask(Ask::Download { name: saved.name.clone(), bytes: made.wave.to_wav() });
-        Ok(saved)
+        self.start.ask(Ask::Download { name: format!("{name}.wav"), bytes: made.wave.to_wav() });
+        Ok(format!("Your browser downloads {name}.wav{}", cut(made.clipped)))
     }
 }

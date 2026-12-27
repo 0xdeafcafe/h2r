@@ -141,6 +141,7 @@ pub mod level_file;
 mod level_patches;
 mod save_to_package;
 mod map_facts;
+pub mod lsnd;
 /// A package's own picture.
 pub mod map_cards {
     mod file_picture;
@@ -175,9 +176,11 @@ pub mod package_doc {
     pub mod method;
     mod patches_file;
     mod read;
+    mod sources;
     pub(super) use closure::build_folders;
     pub(crate) use document::Document;
-    pub(super) use files::{Moved, keep_item, relock, sound_sources};
+    pub(super) use sources::{item_tag, put_after_sounds, put_sound};
+    pub(super) use files::{Moved, keep_item, move_files, relock, sound_sources, tag_sources};
     pub use files::{Refusal, ensure_items, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
     pub use load_set::{TARGET_FILE, edit_target, enable, order, target};
     pub use manifest::{item_add, item_remove, item_set, picture, picture_of, restore_file, set};
@@ -240,6 +243,7 @@ pub mod shortcuts;
 pub mod slug;
 pub mod split;
 pub(crate) mod source_asset;
+pub mod sound_edit;
 pub mod sound_mouth;
 pub mod sound_replace;
 pub mod step_order;

@@ -10,7 +10,7 @@ use map::TagId;
 use timeline::host_clock::Instant;
 
 use super::super::App;
-use super::super::art_reads::is_reading;
+use super::super::art_reads::{READING, is_reading};
 use super::{Audition, NEEDS_EXECUTABLE, SoundError, load_tables};
 use crate::web::shell::EXECUTABLE;
 
@@ -29,6 +29,10 @@ type Key = (String, TagId);
 /// Takes asked of the disc at once: a take has a wait of its own, and so many
 /// are kept (`app/browser/disc_reads.rs`).
 const TAKES: usize = 16;
+
+/// Sounds kept beside the one read last: the three parts of a looping sound's
+/// track and one more, of which a new part is made alike.
+const ASIDE: usize = 3;
 
 /// The read asked for last.
 #[derive(Default)]
@@ -49,6 +53,7 @@ impl Audition {
     /// plays.
     pub(in crate::app) fn close_map(&mut self) {
         self.loaded = None;
+        self.aside.clear();
         self.tables = None;
         self.reads = Reads::default();
         self.mouth = Default::default();
@@ -58,6 +63,24 @@ impl Audition {
         {
             output.stop();
         }
+    }
+
+    /// Makes room for another sound to be the one read last.
+    pub(super) fn set_aside(&mut self) {
+        let Some(last) = self.loaded.take() else { return };
+        if self.aside.len() >= ASIDE {
+            self.aside.remove(0);
+        }
+        self.aside.push(last);
+    }
+
+    /// Makes sound `key` the one read last again, when it was kept.
+    pub(super) fn bring_back(&mut self, key: &(String, TagId)) -> bool {
+        let Some(at) = self.aside.iter().position(|l| l.key == *key) else { return false };
+        let back = self.aside.remove(at);
+        self.set_aside();
+        self.loaded = Some(back);
+        true
     }
 }
 
@@ -109,6 +132,16 @@ impl App {
         }
     }
 
+    /// Whether every take of sound `id` is read, which what writes over one of
+    /// them copies. [`super::super::art_reads::READING`] until then.
+    pub(in crate::app) fn sound_whole(&mut self, id: TagId) -> Result<(), String> {
+        match self.sound_read_all(id) {
+            SoundRead::Ready { .. } => Ok(()),
+            SoundRead::Reading { .. } => Err(READING.to_owned()),
+            SoundRead::Failed(why) => Err(why.to_string()),
+        }
+    }
+
     /// Sound `id` with the audio and the mouth of every take, so that what is
     /// kept of an answer about any of them is no answer of one still being
     /// read. Asked each frame until it is [`SoundRead::Ready`]. A take that
@@ -156,6 +189,7 @@ impl App {
         let key = self.sound_key(id);
         self.audition.reads.failed.take_if(|(k, _)| *k == key);
         self.audition.loaded.take_if(|l| l.key == key);
+        self.audition.aside.retain(|l| l.key != key);
     }
 
     /// Gives the page's output what it plays next: once a frame.

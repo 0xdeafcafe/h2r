@@ -30,7 +30,7 @@ use sound_edit::mixdown::mixdown_of;
 use sound_edit::{Looping, Target, Wave, When};
 
 use super::super::audition::sound_named;
-use super::super::music::{self, LSND};
+use super::super::lsnd::{self, LSND};
 use super::super::sound_replace::{NewTake, Placing, package_dir_in};
 use super::super::{App, package_doc};
 use super::open::leaf;
@@ -101,7 +101,7 @@ impl Slot {
     }
 
     /// Its sound in `level`'s looping sound.
-    fn sound(self, level: &music::Looping) -> Option<TagId> {
+    fn sound(self, level: &lsnd::Looping) -> Option<TagId> {
         let sound = match self {
             Slot::Piece { track, segment } => level.tracks.get(track)?.pieces[segment],
             Slot::Detail(n) => level.details.get(n)?.sound,
@@ -123,7 +123,7 @@ pub(super) enum Has {
 /// A looping sound as it is once a package is built.
 struct Held {
     /// It as the open level has it.
-    level: Option<music::Looping>,
+    level: Option<lsnd::Looping>,
     /// The file of one of the package's own.
     source: String,
     /// What the package says of it.
@@ -180,7 +180,7 @@ impl App {
     /// neither has yet is empty.
     fn loop_held(&self, package: &str, path: &str) -> Result<Held, String> {
         if let Some(tag) = self.loop_tag(path) {
-            let level = Some(music::read(self.shown_tags(), tag)?);
+            let level = Some(lsnd::read(self.shown_tags(), tag)?);
             let whole = super::super::edit_lines::tag_ref(self.shown_tags(), tag).ok_or("the looping sound has no path in this level")?;
             let label = label_of(&whole);
             let mut file = LoopFile::default();
@@ -205,12 +205,12 @@ impl App {
         let own = tags.into_iter().find(|(tag, source)| tag.eq_ignore_ascii_case(path) && source.ends_with(EXTENSION));
         let Some((_, source)) = own else {
             let hash = content_hash::Sha256::of(path.to_ascii_lowercase().as_bytes()).to_string();
-            let stem = super::super::sound_import::file_stem(path, "sound");
+            let stem = ::workspace::importer::file_stem(path, "sound");
             return Ok(Held { level: None, source: format!("sounds/{stem}-{}{EXTENSION}", &hash[..16]), file: LoopFile::default() });
         };
         let file = dir.join(&source);
         let said = |e: String| format!("{}: {e}", file.display());
-        let text = std::fs::read_to_string(&file).map_err(|e| said(e.to_string()))?;
+        let text = hostfs::read_to_string(&file).map_err(|e| said(e.to_string()))?;
         Ok(Held { level: None, source, file: LoopFile::parse(&text).map_err(said)? })
     }
 
@@ -417,6 +417,8 @@ impl App {
         if !in_level && let Some(maps) = self.mix_elsewhere(LSND, &target.tag) {
             return Err(format!("{} is a looping sound of {maps}: open that level to save over it", target.tag));
         }
+        #[cfg(not(feature = "native"))]
+        self.loop_whole(target)?;
         let (waves, none, duration_ms, clipped) = if into.goes_round() {
             let Around { parts, none } = self.loop_around(id)?;
             let made = self.mixes.get_mut(id)?.parts().ok_or("the loop could not be made")?;
@@ -487,6 +489,13 @@ impl App {
             }
             goes.push((slot, to, at, wave));
         }
+        // One that is still on the disc would leave some of the parts written.
+        #[cfg(not(feature = "native"))]
+        for (_, to, ..) in &goes {
+            if let Has::Level(tag) = to {
+                self.sound_whole(*tag)?;
+            }
+        }
         let said = Placing { class: target.class.clone(), distance: target.distance, pitch_cents: target.pitch_cents };
         // A new sound of one of the level's is as the others of it are.
         let like = match &held.level {
@@ -548,6 +557,21 @@ impl App {
         self.mix_write(id, &package, &dir, &path)?;
         self.mix_written(id, &package, &path)?;
         Ok(Saved { package, tag: target.tag.clone(), path, duration_ms, clipped })
+    }
+
+    /// Whether the sounds of the level that a save as `target` copies are read
+    /// from the disc, those a new one is made alike too.
+    #[cfg(not(feature = "native"))]
+    fn loop_whole(&mut self, target: &Target) -> Result<(), String> {
+        let Some(tag) = self.loop_tag(&target.tag) else { return Ok(()) };
+        let level = lsnd::read(self.shown_tags(), tag)?;
+        for slot in Slot::of(target.looping.unwrap_or_default()) {
+            if let Some(sound) = slot.sound(&level) {
+                self.sound_whole(sound)?;
+            }
+        }
+        let like = level.tracks.iter().flat_map(|t| t.pieces).find(|&s| s != TagId::NULL);
+        like.map_or(Ok(()), |like| self.sound_info(like).map(drop).map_err(|e| e.to_string()))
     }
 
     /// How the level's sound `tag` is heard, as a new one is to be.

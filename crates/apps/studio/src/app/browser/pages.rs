@@ -536,15 +536,11 @@ impl App {
             Doc::SourceAsset(_) if self.doc_dirty(doc) => {
                 Some("has changes that are not saved. Close it again to drop them, or File > Save the picture first")
             }
-            // The download is the finished sound alone.
-            Doc::Sound(id) if self.mixes.get(id).is_ok_and(|m| m.can().0) => {
-                Some("was saved as a finished sound, without its tracks. Close it again to drop them")
-            }
             _ => None,
         }
     }
 
-    /// A material of our own, the script and a sound go with their tab, so one with
+    /// What is not saved of a material of our own, the script or a sound goes with its tab, so one with
     /// something to lose is closed on the second ask in a row.
     pub(super) fn close_doc(&mut self, doc: Doc) {
         if let Some(what) = self.goes_with(doc)
