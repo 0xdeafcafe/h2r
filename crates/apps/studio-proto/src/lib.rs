@@ -1380,6 +1380,9 @@ pub mod method {
     pub const HUD_RENDER: &str = "hud.render";
     pub const HUD_CHECK: &str = "hud.check";
     pub const HUD_STATE: &str = "hud.state";
+    pub const HUD_SELECT: &str = "hud.select";
+    pub const HUD_ANCHOR: &str = "hud.anchor";
+    pub const HUD_REVERT: &str = "hud.revert";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";

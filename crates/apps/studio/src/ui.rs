@@ -658,6 +658,11 @@ impl Studio {
         self.play.level_view.retain_feed(app.pairing.level_view.picture(), gpu);
         let paired = self.play.play.is_paired();
         self.grip_view.service(app, api, gpu, paired);
+        if paired {
+            app.board_service(api);
+        } else if app.board.show.of_game() {
+            app.board.show = crate::app::pieces::Show::Now;
+        }
         // The About photo, uploaded once a widget shows it (`ui::about`).
         about::upload(gpu, &mut self.map_list);
         // The kit's icons, once.
