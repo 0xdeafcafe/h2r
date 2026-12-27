@@ -222,6 +222,8 @@ pub(crate) trait Mists {
     fn key_here(&mut self);
     /// The day goes so many quarters of an hour on, or back.
     fn hour_by(&mut self, quarters: f32);
+    /// The picture leaves out what the game does, or has it again.
+    fn as_in_game(&mut self);
 }
 
 /// The level's time of day, its sun and its clouds.

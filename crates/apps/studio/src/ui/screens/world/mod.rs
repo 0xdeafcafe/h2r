@@ -16,6 +16,7 @@ mod building;
 mod colours;
 #[cfg(feature = "native")]
 mod creatures;
+pub(super) mod day;
 mod events;
 mod fog;
 #[cfg(feature = "native")]

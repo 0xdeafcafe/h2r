@@ -80,7 +80,7 @@ pub mod index_links;
 pub mod interact;
 mod kept;
 pub mod kinds;
-pub mod fog_day;
+pub mod day_rows;
 mod fog_shore;
 pub mod level_fog;
 pub mod mist_places;

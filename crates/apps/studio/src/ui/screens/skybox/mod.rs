@@ -2,14 +2,13 @@
 //! take hold of (docs/apps/studio/design/skybox.md). The picture shows it
 //! from the level or from outside ([`picture`]), what is in it is at the left
 //! ([`left`]), what is picked at the right ([`side`]), and under it are the
-//! day ([`day`]) and the pieces of the game's own skies ([`library`]). A
+//! day (`world::day`) and the pieces of the game's own skies ([`library`]). A
 //! whole sky of the game's is opened in a window ([`open`]).
 //!
 //! The document is `app::environment::level_sky`'s, the list and the picks
 //! `app::sky_list`'s, and a drag `app::sky_screen`'s: the World's Sky tool
 //! shows the same.
 
-mod day;
 mod left;
 mod library;
 mod open;
@@ -33,6 +32,7 @@ use crate::ui::interact;
 use crate::ui::kit::drag;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tokens::size;
+use crate::ui::screens::world::day::{Day, TALL, Whose};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
 pub(in crate::ui) use picture::rest;
@@ -42,8 +42,6 @@ const PICKED: &str = "picked";
 const SKY: &str = "sky";
 const DAY: &str = "day";
 const PIECES: &str = "pieces";
-/// How tall the day and the pieces start.
-const FOOT_H: f32 = 168.0;
 /// What an arrow turns, and with Shift, in degrees.
 const NUDGE: [f32; 2] = [0.5, 5.0];
 /// What a comma or a full stop goes, in hours.
@@ -118,7 +116,7 @@ pub(super) struct Skybox {
     left: left::Left,
     side: side::Side,
     library: library::Library,
-    day: day::Day,
+    day: Day,
     open: open::Open,
     picture: picture::Picture,
 }
@@ -281,8 +279,8 @@ impl Screen for Skybox {
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(260.0),
             Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
-            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(FOOT_H),
-            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(FOOT_H),
+            Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL),
+            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(TALL),
         ]
     }
 
@@ -300,7 +298,10 @@ impl Screen for Skybox {
             LAYERS => self.left.draw(cx, &mut self.open),
             PICKED => self.side.picked(cx, &mut self.library),
             SKY => self.side.sky(cx),
-            DAY => self.day.draw(cx),
+            DAY => {
+                let done = self.day.draw(cx, Whose::Sky);
+                told(cx.app, done);
+            }
             _ => self.library.draw(cx),
         }
     }

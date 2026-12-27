@@ -260,6 +260,20 @@ fn keys_moved(sky: &mut Sky, moves: &[(Vec<String>, f32, f32)]) -> Result<(), St
     Ok(())
 }
 
+/// Gives the number `name` another value at the key it has at `hour`, as far as
+/// it can go.
+fn raised(sky: &mut Sky, name: &str, hour: f32, to: f32) -> Result<(), String> {
+    let hour = hour.clamp(0.0, 23.99);
+    if !has_key(sky, name, hour) {
+        return Ok(());
+    }
+    let Some(dial) = sky.dials(hour).into_iter().find(|d| d.name == name) else { return Ok(()) };
+    let Worth::Number { range, unit, .. } = dial.worth else { return Ok(()) };
+    let to = Worth::Number { value: to.clamp(range[0], range[1]), range, unit };
+    let op = sky.turn_dial(name, hour, to).map_err(|e| e.to_string())?;
+    sky.apply(&op).map(drop).map_err(|e| e.to_string())
+}
+
 /// The number `field` of the layer `id` at `hour`, and what it may be.
 pub fn number(sky: &Sky, id: &str, field: &str, hour: f32) -> Option<(f32, [f32; 2])> {
     let name = format!("{id}.{field}");
@@ -507,9 +521,14 @@ impl App {
     }
 
     /// Takes keys to other hours: for each, the dials that have it and the
-    /// hours from and to. All of a drag is one step of Undo.
-    pub fn sky_move_keys(&mut self, moves: &[(Vec<String>, f32, f32)]) -> Result<(), String> {
-        self.sky_rework(|sky| keys_moved(sky, moves))
+    /// hours from and to. `worths` are numbers that change as well, by dial,
+    /// at the hour a key of it is at by then. All of a drag is one step of
+    /// Undo.
+    pub fn sky_move_keys(&mut self, moves: &[(Vec<String>, f32, f32)], worths: &[(String, f32, f32)]) -> Result<(), String> {
+        self.sky_rework(|sky| {
+            keys_moved(sky, moves)?;
+            worths.iter().try_for_each(|(name, hour, to)| raised(sky, name, *hour, *to))
+        })
     }
 
     /// Puts a key at `hour` on each of `dials`, or takes the ones there away

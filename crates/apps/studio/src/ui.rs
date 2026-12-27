@@ -830,7 +830,7 @@ impl Studio {
     /// stand down while another page is in front of it (a link page, a
     /// document, Home or the Tags home): its selection waits there for the
     /// return to World.
-    fn key_context(&self, app: &App, frame: i32) -> Context {
+    fn key_context(&self, app: &App, frame: usize) -> Context {
         use crate::app::shell::Page;
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics | Page::Sky);

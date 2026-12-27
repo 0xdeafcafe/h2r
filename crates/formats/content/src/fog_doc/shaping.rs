@@ -265,7 +265,7 @@ impl Place {
 
 #[cfg(test)]
 mod tests {
-    use super::super::place::Dab;
+    use super::super::place::{Dab, Plan};
     use super::*;
 
     const TURNED: Shape = Shape::Rectangle {
@@ -346,6 +346,12 @@ mod tests {
             p.brushed.as_ref().unwrap().at(share)
         };
         assert!(thick(&painted, [4.0, 4.0]) > 1.8);
+        let [thinnest, thickest] = painted.brushed.as_ref().unwrap().ends();
+        assert!(thinnest == 1.0 && thickest > 1.8);
+        assert_eq!(
+            Plan::even(0.5).ends().map(|v| (v * 100.0).round()),
+            [50.0; 2]
+        );
         let wider = painted.reshaped(shape.with_side(1, [32.0, 8.0], false));
         assert!(thick(&wider, [4.0, 4.0]) > 1.7);
         assert!((thick(&wider, [24.0, 8.0]) - 1.0).abs() < 0.01);

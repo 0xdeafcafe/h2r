@@ -35,6 +35,7 @@ use timeline::host_clock::Instant;
 use super::App;
 #[cfg(feature = "native")]
 use super::environment::level_docs;
+use super::day_rows::Kept;
 use super::fog_shore::Shore;
 use super::mist_places::{Placing, Way};
 use super::world_tool::WorldTool;
@@ -86,6 +87,12 @@ pub struct FogTool {
     pub trying: Option<&'static str>,
     /// A distance that is pointed at, for a ring of it in the picture.
     pub ringed: Option<f32>,
+    /// Studio's picture leaves out what the game does ([`App::as_in_game_off`]).
+    pub as_in_game: bool,
+    /// No light falls on the picked mist in Studio's picture.
+    pub dark: bool,
+    /// The mists whose keys are dragged, as they were.
+    pub(super) day_held: Vec<Kept>,
     /// The fog the game's play copy was made with.
     pub(crate) in_play: Option<LevelFog>,
 }
@@ -236,6 +243,41 @@ impl App {
     /// is.
     pub fn volumes_off(&self) -> Option<&'static str> {
         no_volumes(self.pairing.engine.lighting_shown())
+    }
+
+    /// Why there is nothing for "As in game" to leave out; `None` where the
+    /// game shows other mist than Studio's picture.
+    pub fn as_in_game_off(&self) -> Option<&'static str> {
+        let differs = self.game_skips_volumes() || self.mist_waits_for_build();
+        (!differs).then_some("The game shows all of it, as the picture here does")
+    }
+
+    /// The picture leaves out what the game does, or has all of the document.
+    pub fn fog_as_in_game(&mut self, on: bool) -> Result<(), String> {
+        if on && let Some(why) = self.as_in_game_off() {
+            return Err(why.to_owned());
+        }
+        self.fog.as_in_game = on;
+        Ok(())
+    }
+
+    /// Its switch is in the Fog tool, and so is what it does.
+    fn looks_as_in_game(&self) -> bool {
+        self.fog.as_in_game && self.world_tool() == WorldTool::Fog
+    }
+
+    /// Volumes of mist are in Studio's picture.
+    fn volumes_drawn(&self) -> bool {
+        self.volumes_off().is_none() && !(self.looks_as_in_game() && self.game_skips_volumes())
+    }
+
+    /// The fog the picture is of: the level's, or what the game has of a map
+    /// made here until that is built again.
+    fn fog_shown(&self) -> Option<&LevelFog> {
+        if self.looks_as_in_game() && self.mist_waits_for_build() {
+            return self.pairing.environment.own.built_mist();
+        }
+        self.session.fog()
     }
 
     /// The air is the sky document's: the level is a map made here, whose mist
@@ -549,7 +591,7 @@ impl App {
     fn haze_of(&self, name: &str) -> Option<(Option<Veils>, Option<Shown>)> {
         let mist = laid(fogs::mist(name, &self.fog_ground()).ok()?, None);
         let ramps = fogs::air(name).ok()?.ramps_at(self.fog_hour(), self.horizon());
-        let volumes = self.volumes_off().is_none();
+        let volumes = self.volumes_drawn();
         // The game's own tags would have it at its own hour, not at the one
         // of the mist that is there.
         let hour = if volumes || self.pairing.environment.own.made_here() { self.mist_hour() } else { mist.fullest() };
@@ -561,15 +603,28 @@ impl App {
     }
 
     fn volumes_now(&self) -> Option<Shown> {
-        if self.volumes_off().is_some() {
+        if !self.volumes_drawn() {
             return None;
         }
-        let fog = self.session.fog().filter(|f| f.mist.is_some() || !f.places.is_empty())?;
-        Some(Shown { fog: LevelFog { air: None, ..fog.clone() }, hour: self.mist_hour() })
+        let fog = self.fog_shown().filter(|f| f.mist.is_some() || !f.places.is_empty())?;
+        let mut fog = LevelFog { air: None, ..fog.clone() };
+        if self.fog.dark && self.world_tool() == WorldTool::Fog {
+            let body = match &self.fog.placing.picked {
+                Some(id) => fog.places.iter_mut().find(|p| p.id == *id).map(|p| &mut p.body),
+                None => fog.mist.as_mut().map(|m| &mut m.body),
+            };
+            if let Some(body) = body {
+                body.takes = 0.0;
+            }
+        }
+        Some(Shown { fog, hour: self.mist_hour() })
     }
 
     fn veils_now(&self) -> Option<Veils> {
-        let plane = self.mist_now().filter(|_| self.volumes_off().is_some()).map(|m| plane(&m).veil());
+        // Where the game has no volumes it has the mist flat, at one hour.
+        let at = if self.volumes_off().is_some() { self.mist_hour() } else { self.tag_hour() };
+        let flat = self.fog_shown().filter(|_| !self.volumes_drawn()).and_then(|f| f.mist.as_ref()?.at(at));
+        let plane = flat.map(|m| plane(&m).veil());
         let mists: Vec<_> = plane.into_iter().collect();
         if let Some(built) = self.pairing.environment.own.built_air().filter(|_| self.fog_in_sky()) {
             return Some(Veils { mists, ..built.clone() });
