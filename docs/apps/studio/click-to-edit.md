@@ -172,6 +172,9 @@ is built:
 | Play | The same build on the play copy |
 | Export for the original Xbox | The same document, with its copies and structure lines, goes to the export (`brought_into`), which checks it at its own limit |
 
+On open, `app/level_file.rs` makes the package copies' full paths available
+to the saved level, so its placements resolve to the copied tags.
+
 A structure stays where it is in the file: a save changes which tag one of
 its lists names, and nothing else of it
 ([tag-workspace.md](../../tools/workspace/tag-workspace.md#a-structures-references)).

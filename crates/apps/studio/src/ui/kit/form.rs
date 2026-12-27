@@ -112,6 +112,7 @@ impl Property<'_> {
         }
         let room = if right { (w - space::TAB).max(0.0) } else { w };
         let shown = theme::fit(ui, self.tip.name, room);
+        cut_to(self.tip.name, &shown);
         let at = if right { x + room - ui.calc_text_size(&shown)[0] } else { x };
         let ink = if self.off.is_some() { t::DISABLED } else { t::LABEL };
         text(ui, &dl, at.round(), on.min[1], h, room, ink, &shown);

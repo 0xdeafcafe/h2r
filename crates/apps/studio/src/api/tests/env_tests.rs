@@ -784,7 +784,8 @@ fn a_preset_pick_round_trips_and_reset_takes_the_dials_back() {
     let list = v["sky"]["presets"].as_array().unwrap();
     assert_eq!(list.len(), 2, "{v}");
     let delta = list.iter().find(|p| p["name"] == "delta").unwrap();
-    assert_eq!((delta["own"].clone(), delta["family"].clone(), delta["layers"].clone()), (json!(true), json!("Halo 2"), json!(["clouds"])));
+    assert_eq!((delta["own"].clone(), delta["family"].clone()), (json!(true), json!("Halo 2")));
+    assert_eq!(delta["layers"], json!([]), "the painted clouds belong to the level");
     assert_eq!(delta["bodies"], json!(["ring", "planet", "moon"]));
     let other = list.iter().find(|p| p["name"] == "moon_only").unwrap();
     assert_eq!((other["own"].clone(), other["bodies"].clone()), (json!(false), json!(["moon"])));

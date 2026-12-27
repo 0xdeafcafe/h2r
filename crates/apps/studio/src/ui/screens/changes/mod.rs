@@ -337,8 +337,8 @@ impl Changes {
             self.answer(cx, ask);
         }
         let room = [room[0], (room[1] - size::TOOLBAR).max(1.0)];
+        self.keys(cx, "");
         if self.view(cx.app) == View::Files {
-            self.keys(cx, "");
             return Some(room);
         }
         self.body(cx, room, wrong);
@@ -347,7 +347,6 @@ impl Changes {
 
     /// The view in front, over `room`.
     fn body(&mut self, cx: &mut Cx<'_, '_>, room: [f32; 2], wrong: Option<String>) {
-        self.keys(cx, "");
         let pack = self.pack();
         let mut said = self.says(cx, &pack);
         said.extend(wrong.map(|why| (Level::Warning, why)));
@@ -490,12 +489,12 @@ impl Screen for Changes {
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         self.ready(cx);
+        self.keys(cx, "");
         let pack = self.pack();
         let room = cx.room;
         if pack.local {
             return self.body(cx, room, None);
         }
-        self.keys(cx, "");
         let act = Some(("Open its page", "Shows what is in it"));
         let hint = "Its files are not here, so what it changes can't be listed";
         if feedback::empty(cx.ui, "changes-built-in", Icon::Package, "It comes with the game", hint, act, room) {

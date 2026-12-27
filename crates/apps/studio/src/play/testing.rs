@@ -840,9 +840,12 @@ pub(crate) mod fake {
     /// World's game: it answers `render.view`, so its picture is drawn from
     /// the editor camera's pose (`Play::drive_camera`, `Sync::drawn`) and
     /// the World edits over it (docs/apps/studio/frame.md, "One World").
+    /// It reports the open map's checksum when Studio checks its tag index.
     pub(crate) fn own_at_rest(play: &mut Play, app: &mut App, tag: &str) -> Game {
         let map = app.session.map_name().expect("an open map").to_owned();
+        let checksum = app.session.source_checksum().expect("the open map's checksum");
         let game = Game::start(tag, &map, SessionKind::Local);
+        game.edits.lock().unwrap().checksum = checksum;
         game.agent.add_method("render.view", Access::Act, |_| Ok(json!({})));
         pair_for_view(play, app, &game);
         play.child_endpoint = Some(agent_proto::Endpoint::Unix(game.path.clone()));

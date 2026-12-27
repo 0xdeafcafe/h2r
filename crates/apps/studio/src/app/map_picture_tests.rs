@@ -261,6 +261,6 @@ fn the_readback_crop_matches_the_full_picture_without_gpu_row_padding() {
     let full = part(crop, [0.0, 0.0, width.into(), height.into()]);
     assert_eq!(
         size::kept(width as usize, height as usize, &rgba, full),
-        size::kept(copy.width as usize, copy.height as usize, &copy.rgba(&padded), copy.rect),
+        size::kept(copy.width as usize, copy.height as usize, &copy.unpad_rows(&padded), copy.rect),
     );
 }
