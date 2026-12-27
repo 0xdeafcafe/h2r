@@ -1061,6 +1061,34 @@ impl GeometrySession {
         self.apply(target, &[MeshOp::ReplacePolygons { faces }], None)
     }
 
+    /// The polygons of each open collision BSP of `made` replaced, as ONE
+    /// undo step: all of them or, when one does not compile, none. The
+    /// refusal names the BSP.
+    pub fn replace_collision(&mut self, made: Vec<(Target, Vec<PolygonFace>)>) -> Result<(), Error> {
+        let mut staged = Vec::with_capacity(made.len());
+        for (t, faces) in made {
+            let Some(Source::Coll { source, index }) = self.find(t).map(|o| &o.source) else {
+                return Err(Error::NotOpen(t.id()));
+            };
+            let ops = vec![MeshOp::ReplacePolygons { faces }];
+            let (mesh, _) = self.stage(t, &ops)?;
+            source
+                .writes(*index, &coll::polygons_from_mesh(&mesh))
+                .map_err(|reason| Error::Refused { target: t.id(), reason })?;
+            staged.push((t, ops, mesh));
+        }
+        if staged.is_empty() {
+            return Ok(());
+        }
+        let before = self.state.clone();
+        self.undo.record(before);
+        for (t, ops, mesh) in staged {
+            self.put_mesh(t, &ops, mesh);
+        }
+        self.rev += 1;
+        Ok(())
+    }
+
     /// `ops` run on a copy of an open target's mesh: the result and what
     /// the last op did, with the refusals that hold before any write.
     fn stage(&self, t: Target, ops: &[MeshOp]) -> Result<(Mesh, OpResult), Error> {
