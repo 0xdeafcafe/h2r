@@ -131,6 +131,57 @@ fn every_key_is_a_change_on_what_is_picked() {
 }
 
 #[test]
+fn a_volume_point_is_made_dragged_and_deleted_on_the_waveform() {
+    page("sound-line", |h, app, id| {
+        let points = |app: &App| clips(app, id)[0].volume.points().to_vec();
+        key(h, app, Key::V);
+        let ([left, top, right, _], _) = h.scene.find(&format!("###sound-clip-{}", clips(app, id)[0].id)).unwrap();
+        // Where the line is with no change: four fifths up what is under the
+        // clip's name.
+        let on = [(left + right) * 0.5, top + 26.0];
+        let mouse = |h: &mut Headless, app: &mut App, down: bool, by: f32| {
+            h.mouse([on[0], on[1] + by], down);
+            frames(h, app, 3);
+        };
+        mouse(h, app, false, 0.0);
+        mouse(h, app, true, 0.0);
+        let made = points(app);
+        assert!(made.len() == 1 && made[0].db == 0.0, "a press on the line adds a point and changes nothing: {made:?}");
+        assert!(app.mixes.get(id).unwrap().stretch.is_none());
+        mouse(h, app, true, 12.0);
+        mouse(h, app, true, 25.0);
+        mouse(h, app, false, 25.0);
+        let low = points(app);
+        assert!(low.len() == 1 && (-32.0..-28.0).contains(&low[0].db), "half the track down: {low:?}");
+        assert_eq!(app.mixes.get(id).unwrap().steps().collect::<Vec<_>>(), ["Volume line"], "one step of Undo");
+        key(h, app, Key::UpArrow);
+        assert!(points(app)[0].db > low[0].db, "the arrows move the point");
+        assert_eq!(clips(app, id)[0].gain_db, 0.0, "and not the clip's own volume");
+        key(h, app, Key::Delete);
+        assert_eq!((points(app).len(), clips(app, id).len()), (0, 1), "the point goes and the sound stays");
+    });
+}
+
+#[test]
+fn a_volume_point_goes_at_the_playhead_with_a_key_and_is_set_at_the_right() {
+    page("sound-line-key", |h, app, id| {
+        app.mix_seek(id, 1000, false).unwrap();
+        key(h, app, Key::P);
+        assert_eq!(clips(app, id)[0].volume.points().iter().map(|p| (p.at, p.db)).collect::<Vec<_>>(), [(1000, 0.0)]);
+        for part in ["pane-sound-properties>##sound-point-level", "pane-sound-properties>##sound-point-at"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        // Now the track's own.
+        key(h, app, Key::V);
+        key(h, app, Key::P);
+        let track = app.mixes.get(id).unwrap().project().tracks[0].volume.clone();
+        assert_eq!(track.points().len(), 1);
+        key(h, app, Key::V);
+        assert!(h.scene.find("pane-sound-properties>##sound-point-level").is_err(), "no line is on show");
+    });
+}
+
+#[test]
 fn a_change_that_asks_for_a_number_is_put_back_whole() {
     page("sound-ask", |h, app, id| {
         let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });

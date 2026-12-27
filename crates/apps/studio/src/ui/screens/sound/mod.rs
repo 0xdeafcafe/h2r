@@ -6,6 +6,7 @@
 //! Everything it does to the sound is an [`Edit`], as `mix.*`'s calls are.
 
 mod chain;
+mod line;
 mod side;
 mod tools;
 mod tracks;
@@ -17,6 +18,7 @@ use sound_edit::Project;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, Loop, On, Ripple};
 
+use self::line::Lines;
 use crate::app::mixes::{Edit, MixAction, TrackSet};
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App};
@@ -61,6 +63,15 @@ impl Held {
             self.run = None;
         }
     }
+}
+
+/// How the tracks are looked at, whichever sound is in front.
+#[derive(Default)]
+struct Look {
+    /// What is dragged goes anywhere, and catches on nothing.
+    free: bool,
+    /// The volume lines over the waveforms.
+    lines: Lines,
 }
 
 fn act(action: MixAction) -> Action {
@@ -210,8 +221,7 @@ pub(super) struct Sound {
     side: side::Side,
     /// What the menu that is open is of, and the time it was asked at.
     menu: (Option<Item>, f32),
-    /// What is dragged goes anywhere, and catches on nothing.
-    free: bool,
+    look: Look,
 }
 
 impl Sound {
@@ -279,7 +289,11 @@ impl Sound {
             } else if let Ok(mix) = cx.app.mixes.get_mut(id) {
                 mix.stretch = None;
                 mix.picked.clear();
+                self.view(id).drop_points();
             }
+        }
+        if pressed(ui, Key::V) {
+            self.look.lines = self.look.lines.next();
         }
         if pressed(ui, Key::L) {
             repeat(cx.app, id);
@@ -300,8 +314,17 @@ impl Sound {
                 ask(cx, id, tracks::change(one));
             }
         }
+        if pressed(ui, Key::P) {
+            if self.look.lines == Lines::None {
+                self.look.lines = Lines::Clips;
+            }
+            let which = self.look.lines;
+            self.view(id).add_point(cx, id, project, which);
+        }
+        // A picked volume point has them before the clips.
+        let points = self.view(id).has_points();
         for (key, db) in [(Key::UpArrow, 1.0), (Key::DownArrow, -1.0)] {
-            if theirs && ui.is_key_pressed(key) {
+            if theirs && !points && ui.is_key_pressed(key) {
                 ask(cx, id, tracks::change(Change::Volume { db }));
             }
         }
@@ -374,14 +397,15 @@ impl Screen for Sound {
             Self::empty(cx, id);
         } else {
             let mut view = self.views.remove(&id).unwrap_or_default();
-            if let Some(menu) = view.draw(cx, id, &project, &mut self.held, self.free) {
+            if let Some(menu) = view.draw(cx, id, &project, &mut self.held, &self.look) {
                 self.menu = menu;
             }
             self.views.insert(id, view);
         }
         if let Some(_menu) = menu::here(ui, MENU) {
             let (item, at) = self.menu;
-            self.tools.menu(cx, id, &project, item, tracks::frames(at, project.rate));
+            let point = if let Some(Item::Key(k)) = item { self.view(id).points.of(k) } else { None };
+            self.tools.menu(cx, id, &project, item, point, tracks::frames(at, project.rate));
         }
         self.held.settle(ui);
         crate::theme::settle_cursor(ui);
@@ -393,7 +417,8 @@ impl Screen for Sound {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         if let Page::Doc(Doc::Sound(id)) = cx.page {
-            self.side.draw(cx, id, &mut self.held);
+            let point = self.view(id).point();
+            self.side.draw(cx, id, point, &mut self.held);
         }
     }
 
@@ -404,7 +429,7 @@ impl Screen for Sound {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let Page::Doc(Doc::Sound(id)) = cx.page else { return };
         let Ok(project) = cx.app.mixes.get(id).map(|m| m.project().clone()) else { return };
-        if self.tools.draw(cx, id, &project, &mut self.held, &mut self.free) {
+        if self.tools.draw(cx, id, &project, &mut self.held, &mut self.look) {
             self.view(id).find(&project);
         }
     }
@@ -412,7 +437,15 @@ impl Screen for Sound {
     fn status(&self, app: &App) -> Status {
         let Some(mix) = front(app).and_then(|id| app.mixes.get(id).ok()) else { return Status::default() };
         let rate = mix.rate();
+        let view = front(app).and_then(|id| self.views.get(&id));
+        let point = view.and_then(|v| v.point()).and_then(|(whose, n)| whose.line(mix.project())?.points().get(n).copied());
         let hint = match (&mix.stretch, mix.picked.len()) {
+            _ if point.is_some() => {
+                let db = point.map_or(0.0, |p| p.db);
+                let level = if db <= sound_edit::envelope::SILENT_DB { "silence".to_owned() } else { says_db(db) };
+                format!("A volume point at {level}. Drag it, or press an arrow. Delete takes it away.")
+            }
+            _ if view.is_some_and(|v| v.has_points()) => "Volume points are picked. Drag them, or press an arrow. Delete takes them away.".to_owned(),
             _ if mix.reading() > 0 => "Reading the sound.".to_owned(),
             _ if mix.project().tracks.is_empty() => "Drop a sound here, or press Import.".to_owned(),
             (Some(s), _) => {

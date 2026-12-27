@@ -42,6 +42,35 @@ fn a_fade_longer_than_its_clip_covers_the_clip() {
 }
 
 #[test]
+fn a_dragged_point_stops_short_of_its_neighbours() {
+    let mut e = Envelope::default();
+    for (at, db) in [(100, 0.0), (200, -6.0), (300, -12.0), (400, 0.0)] {
+        e.set(at, db);
+    }
+    let drag = |to: &[(usize, Point)]| {
+        let mut e = e.clone();
+        e.drag(to, 500).unwrap();
+        e.check().unwrap();
+        e.points().iter().map(|p| p.at).collect::<Vec<_>>()
+    };
+    let to = |at| Point { at, db: -3.0 };
+    assert_eq!(drag(&[(1, to(250))]), [100, 250, 300, 400]);
+    assert_eq!(drag(&[(1, to(350))]), [100, 299, 300, 400]);
+    assert_eq!(drag(&[(1, to(50))]), [100, 101, 300, 400]);
+    // Two that go together keep their order, whatever stops them.
+    assert_eq!(drag(&[(1, to(450)), (2, to(550))]), [100, 398, 399, 400]);
+    assert_eq!(drag(&[(3, to(900))]), [100, 200, 300, 500]);
+    let mut loud = e.clone();
+    loud.drag(&[(0, Point { at: 100, db: 999.0 })], 500).unwrap();
+    assert_eq!(loud.points()[0].db, MAX_GAIN_DB);
+    assert!(e.clone().drag(&[(4, to(0))], 500).is_err());
+    let mut fewer = e.clone();
+    fewer.remove_all(&[0, 2]).unwrap();
+    assert_eq!(fewer.points().iter().map(|p| p.at).collect::<Vec<_>>(), [200, 400]);
+    assert!(fewer.remove_all(&[2]).is_err());
+}
+
+#[test]
 fn a_volume_line_is_straight_in_decibels_and_level_outside() {
     let mut e = Envelope::default();
     assert_eq!(e.db_at(5), 0.0);

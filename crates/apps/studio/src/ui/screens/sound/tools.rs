@@ -6,8 +6,9 @@ use sound_edit::Project;
 use sound_edit::envelope::Shape;
 use sound_edit::project::{Change, On, Ripple};
 
-use super::{EVEN, Held, act, ask, edit, import, needs, on, picked, play, remove, repeat, says_time, tracks};
-use crate::app::mixes::{ClipSet, Edit, MixAction, TrackSet};
+use super::line::Lines;
+use super::{EVEN, Held, Look, act, ask, edit, import, needs, on, picked, play, remove, repeat, says_time, tracks};
+use crate::app::mixes::{ClipSet, Edit, LineOp, MixAction, TrackSet, Whose};
 use crate::theme;
 use crate::ui::kit::button::{Button, Tool};
 use crate::ui::kit::field::Number;
@@ -21,6 +22,7 @@ use crate::ui::shell::Cx;
 
 const CHANGES: &str = "##sound-changes";
 const ASKED: &str = "##sound-asked";
+const LINES: &str = "##sound-lines-menu";
 /// The panel a number is asked for in.
 const ASKED_W: f32 = 240.0;
 const IMPORT_W: f32 = 64.0;
@@ -98,13 +100,21 @@ fn row<'a>(id: &'a str, words: &'a str, does: &'a str, icon: Icon) -> MenuRow<'a
     MenuRow::new(id, words).does(does).icon(icon)
 }
 
+/// The row that takes a whole volume line away, where there is one.
+fn clear(cx: &mut Cx<'_, '_>, id: u64, project: &Project, whose: Whose) {
+    let some = whose.line(project).is_some_and(|l| !l.is_empty());
+    if some && row("sound-menu-line", "Take its volume line away", "All its points. It is as loud all through as before them", Icon::Curve).show(cx.ui) {
+        ask(cx, id, Edit::Line(vec![(whose, LineOp::Clear)]));
+    }
+}
+
 impl Tools {
     /// The bar. Whether the tracks are to be looked at as near as fits.
-    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: &mut bool) -> bool {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, look: &mut Look) -> bool {
         let (ui, w) = (cx.ui, cx.room[0]);
         let mut fit = false;
         bar::ends(ui, w, IMPORT_W, |end| match end {
-            bar::End::Left => fit = self.left(cx, id, project, held, free),
+            bar::End::Left => fit = self.left(cx, id, project, held, look),
             bar::End::Right => {
                 let does = "Puts a WAV or a FLAC on the picked track, at the playhead";
                 let shown = bar::centred(ui, size::BUTTON, || Button::new("sound-bring", "Import", does).width(IMPORT_W).key(Bound::Panel("Import a sound")).show(ui));
@@ -116,7 +126,7 @@ impl Tools {
         fit
     }
 
-    fn left(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, free: &mut bool) -> bool {
+    fn left(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, held: &mut Held, look: &mut Look) -> bool {
         let ui = cx.ui;
         let nothing = (project.end() == 0).then_some("There is no sound in it yet");
         let playing = cx.app.mix_playing() == Some(id);
@@ -174,8 +184,21 @@ impl Tools {
             ask(cx, id, Edit::AddTrack { name: None });
         }
         bar::gap(ui);
-        if Tool::new("sound-snap", Icon::Snap, "Snap", "What is dragged catches on the ends of clips and the playhead").switch(!*free).show(ui) {
-            *free = !*free;
+        let does = "Draws how loud each clip or each track is over its waveform, to drag up and down";
+        if Tool::new("sound-lines", Icon::Curve, "Volume lines", does).key(Bound::Panel("Volume lines of clips, of tracks or none")).switch(look.lines != Lines::None).more().off(nothing).show(ui) {
+            menu::open_below(ui, LINES, false);
+        }
+        if let Some(_list) = menu::popup(ui, LINES) {
+            for which in Lines::ALL {
+                let (key, words, does) = which.words();
+                if row(key, words, does, Icon::Curve).radio(look.lines == which).show(ui) {
+                    look.lines = which;
+                }
+            }
+        }
+        bar::next(ui);
+        if Tool::new("sound-snap", Icon::Snap, "Snap", "What is dragged catches on the ends of clips and the playhead").switch(!look.free).show(ui) {
+            look.free = !look.free;
         }
         bar::next(ui);
         Tool::new("sound-fit", Icon::Fit, "Fit", "Shows the stretch, the picked clip or all of it").key(Bound::Panel("Fit what is picked, or all of it")).off(nothing).show(ui)
@@ -258,13 +281,22 @@ impl Tools {
     }
 
     /// The menu on the tracks, over `item` or over none, asked at `at`.
-    pub(super) fn menu(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, item: Option<Item>, at: u64) {
+    /// `point` is whose volume point `item` is.
+    pub(super) fn menu(&mut self, cx: &mut Cx<'_, '_>, id: u64, project: &Project, item: Option<Item>, point: Option<(Whose, usize)>, at: u64) {
         let ui = cx.ui;
         if row("sound-menu-here", "Playhead here", "Puts the playhead where you pressed", Icon::Target).show(ui) {
             cx.actions.push(act(MixAction::Seek { mix: id, at, heard: false }));
         }
         if let Some(Item::Track(track)) = item {
             self.track(cx, id, project, u64::from(track));
+            return;
+        }
+        if let Some((whose, n)) = point {
+            menu::rule(ui);
+            if row("sound-menu-point", "Delete the point", "The line goes straight past it", Icon::Delete).key(Bound::Panel("Delete what is picked")).show(ui) {
+                ask(cx, id, Edit::Line(vec![(whose, LineOp::Remove(vec![n]))]));
+            }
+            clear(cx, id, project, whose);
             return;
         }
         menu::rule(ui);
@@ -301,6 +333,7 @@ impl Tools {
             if row("sound-menu-mute", words, does, Icon::Sound).show(ui) {
                 ask(cx, id, Edit::Clips { clips: vec![clip.id], set: ClipSet { mute: Some(!clip.mute), ..ClipSet::default() } });
             }
+            clear(cx, id, project, Whose::Clip(clip.id));
         }
     }
 
@@ -312,6 +345,7 @@ impl Tools {
         if row("sound-menu-off", if t.mute { "Turn it on" } else { "Turn it off" }, "Leaves the track out of the sound", Icon::Sound).key(Bound::Panel("Turn the picked track off or on")).show(ui) {
             ask(cx, id, Edit::Track { track, set: TrackSet { mute: Some(!t.mute), ..TrackSet::default() } });
         }
+        clear(cx, id, project, Whose::Track(track));
         if row("sound-menu-alone", if t.solo { "Play the others too" } else { "Play it alone" }, "Leaves every other track out", Icon::Headset).key(Bound::Panel("Play the picked track alone")).show(ui) {
             ask(cx, id, Edit::Track { track, set: TrackSet { solo: Some(!t.solo), ..TrackSet::default() } });
         }

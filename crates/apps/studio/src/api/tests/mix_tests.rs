@@ -85,6 +85,40 @@ fn a_loud_mix_is_measured_and_brought_down_with_an_effect() {
 }
 
 #[test]
+fn a_volume_line_is_drawn_by_calls_and_heard() {
+    let t = Temp::new("mix-api-line");
+    let (mut api, mut app) = open(&t);
+    let (api, app) = (&mut api, &mut app);
+    let clip = call(api, app, m::MIX_READ, json!({}))["project"]["tracks"][0]["clips"][0]["id"].clone();
+    let line = |api: &mut Api, app: &mut App, op: Value| {
+        let mut p = json!({"on": {"clip": clip}});
+        p.as_object_mut().unwrap().extend(op.as_object().unwrap().clone());
+        api.call(app, m::MIX_LINE, p)
+    };
+    line(api, app, json!({"op": "add", "at": 1000, "db": 0})).unwrap();
+    let v = line(api, app, json!({"op": "add", "at": 2000, "db": -96})).unwrap();
+    assert_eq!(v["points"], json!([{"at": 1000, "db": 0.0}, {"at": 2000, "db": -96.0}]));
+    let v = call(api, app, m::MIX_MEASURE, json!({"clip": clip, "from": 2010, "to": 2200, "bins": 1, "wait": true}));
+    assert_eq!(v["peaks"], json!([[0.0, 0.0]]), "silent after the last point");
+    // No point passes another, and one with no level goes on the line.
+    let v = line(api, app, json!({"op": "move", "index": 0, "at": 2100})).unwrap();
+    assert_eq!(v["points"][0], json!({"at": 1999, "db": 0.0}));
+    let v = line(api, app, json!({"op": "add", "at": 500})).unwrap();
+    assert_eq!(v["points"][0], json!({"at": 500, "db": 0.0}));
+    let v = line(api, app, json!({"op": "remove", "index": 1})).unwrap();
+    assert_eq!(v["points"].as_array().unwrap().len(), 2);
+    for (op, why) in [
+        (json!({"op": "add"}), code::INVALID_PARAMS),
+        (json!({"op": "add", "at": 9999}), code::REFUSED),
+        (json!({"op": "move", "index": 0}), code::INVALID_PARAMS),
+        (json!({"op": "remove", "index": 7}), code::REFUSED),
+    ] {
+        assert_eq!(code_of(line(api, app, op.clone())), why, "{op}");
+    }
+    assert_eq!(line(api, app, json!({"op": "clear"})).unwrap()["points"], json!([]));
+}
+
+#[test]
 fn a_target_is_set_a_part_at_a_time_and_the_sound_is_saved_there() {
     let t = Temp::new("mix-api-save");
     let (mut api, mut app) = open(&t);

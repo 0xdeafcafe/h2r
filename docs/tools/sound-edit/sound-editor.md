@@ -1,7 +1,7 @@
 # The many-track sound editor
 
-Status: Built, but for recording, the volume line, pictures and looping
-sounds, which the core has and Studio does not.
+Status: Built, but for recording, spectrograms and looping sounds, which the
+core has and Studio does not.
 Code: `crates/tools/sound-edit/src/project.rs` (`Project`), `mix.rs` (`Mixer`), `mix/work.rs` (`Mixer::work`), `pool.rs` (`Loading`), `mixdown.rs`, `overview.rs`, `spectrogram.rs`. Tests: the `*_tests.rs` beside each.
 Switch: none.
 
@@ -98,7 +98,7 @@ of a waveform or one column of a spectrogram.
 | Snap a drag | `Snap::at` for a point, `Snap::clip` for a clip |
 | Avoid a click at a cut | `Audio::zero_crossing` |
 | Gain, pan, mute, solo, fades | the fields of `clip_mut(id)` and `track_mut(id)` |
-| Volume lines | `Envelope::set`, `shift`, `remove` on `volume` |
+| Volume lines | `Envelope::set`, `drag`, `remove_all` on `volume` |
 | Effects | `Chain::insert`, `remove`, `reorder`, `slot_mut(i)?.on` |
 | Markers, labels, loop points | `add_marker`, `add_label`, `mark_mut`, `loop_points` |
 | Play | `Mixer::begin(&project, &pool)`, `render(&mut block)`, `seek`, `position`, `frames` |
@@ -188,6 +188,7 @@ one that has changed needs `mix.save` and a new start first.
 | `mix.clip` | by `op`: `set {clips, name?, gain_db?, pan?, mute?, fade_in?, fade_out?}`, `move {clips, by?, rows?, ripple?}`, `trim {clip, edge: "start" \| "end", to, ripple?}`, `split {clips?, at?}` | `{clips: [id]}` |
 | `mix.track` | by `op`: `add {name?}`, `remove {track}`, `move {track, to}`, `set {track, name?, gain_db?, pan?, mute?, solo?}` | `{track}` |
 | `mix.effect` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {effect, at?}`, `set {index, effect?, enabled?}`, `move {from, to}`, `remove {index}`, `voice {name: "radio" \| "helmet"}` | `{effects: [{on, effect}]}` |
+| `mix.line` | `{on: {clip} \| {track} \| {finished: true}}` and by `op`: `add {at, db?}`, `move {index, at?, db?}`, `remove {index}`, `clear`. `at` is from the start of a clip, or of the sound | `{points: [{at, db}]}` |
 | `mix.mark` | `{op: "loop", from, to}` or `{op: "unloop"}` | `{loop}` |
 
 ```json
@@ -196,6 +197,7 @@ one that has changed needs `mix.save` and a new start first.
 {"method":"mix.clip","params":{"op":"split","clips":[4],"at":22050}}
 {"method":"mix.track","params":{"op":"set","track":1,"gain_db":-3,"pan":0.2}}
 {"method":"mix.effect","params":{"on":{"clip":4},"op":"add","effect":{"kind":"high_pass","hz":120}}}
+{"method":"mix.line","params":{"on":{"clip":4},"op":"add","at":11025,"db":-12}}
 {"method":"mix.mark","params":{"op":"loop","from":11025,"to":88200}}
 ```
 

@@ -33,7 +33,7 @@ use super::App;
 pub(super) use files::is_made;
 #[cfg(not(feature = "native"))]
 pub use files::Saved;
-pub use edit::{ClipSet, Edit, EffectOp, TrackSet, Whose};
+pub use edit::{ClipSet, Edit, EffectOp, LineOp, TrackSet, Whose};
 pub use play::{Own, heard_at};
 #[cfg(feature = "native")]
 pub use save::Saved;

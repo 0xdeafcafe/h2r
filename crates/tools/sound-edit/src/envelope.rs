@@ -146,6 +146,43 @@ impl Envelope {
         Ok(())
     }
 
+    /// Drag points, by their place in the line, to where `to` has them, none
+    /// past frame `end`. One stops short of the next that stays, so no
+    /// point passes another and each keeps its place.
+    pub fn drag(&mut self, to: &[(usize, Point)], end: u64) -> Result<(), String> {
+        let mut points = self.points.clone();
+        let mut moved = vec![false; points.len()];
+        for (i, p) in to {
+            let point = points.get_mut(*i).ok_or_else(|| format!("no point {i}"))?;
+            let db = p.db.clamp(SILENT_DB, MAX_GAIN_DB);
+            *point = Point { at: p.at.min(end), db };
+            moved[*i] = true;
+        }
+        for i in (0..points.len()).filter(|i| moved[*i]) {
+            let least = i.checked_sub(1).map_or(0, |j| points[j].at + 1);
+            points[i].at = points[i].at.max(least);
+        }
+        for i in (0..points.len()).rev().filter(|i| moved[*i]) {
+            let most = points.get(i + 1).map_or(end, |p| p.at.saturating_sub(1));
+            points[i].at = points[i].at.min(most);
+        }
+        self.points = points;
+        Ok(())
+    }
+
+    /// Take points away, by their place in the line.
+    pub fn remove_all(&mut self, places: &[usize]) -> Result<(), String> {
+        if let Some(i) = places.iter().find(|i| **i >= self.points.len()) {
+            return Err(format!("no point {i}"));
+        }
+        let mut i = 0;
+        self.points.retain(|_| {
+            i += 1;
+            !places.contains(&(i - 1))
+        });
+        Ok(())
+    }
+
     pub fn clear(&mut self) {
         self.points.clear();
     }

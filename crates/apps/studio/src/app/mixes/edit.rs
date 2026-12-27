@@ -1,7 +1,7 @@
 //! What can be done to an open sound, each one step of undo.
 use serde::Deserialize;
 use sound_edit::Target;
-use sound_edit::envelope::{Fade, Shape};
+use sound_edit::envelope::{Envelope, Fade, Point, Shape};
 use sound_edit::fx::{Chain, Effect};
 use sound_edit::project::{Change, Edge, Loop, On, Project, Ripple, Selection};
 
@@ -39,6 +39,8 @@ pub enum Edit {
     /// The finished sound's own volume, dB.
     Volume(f64),
     Effect { on: Whose, op: EffectOp },
+    /// What is done to volume lines, all of it one step.
+    Line(Vec<(Whose, LineOp)>),
     /// The part that repeats.
     Repeat(Option<Loop>),
     Target(Option<Target>),
@@ -67,8 +69,8 @@ pub struct TrackSet {
     pub solo: Option<bool>,
 }
 
-/// Whose effects.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Whose effects, or whose volume line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Whose {
     Clip(u64),
     Track(u64),
@@ -84,6 +86,53 @@ pub enum EffectOp {
     Remove(usize),
     /// A ready made chain, after what is there.
     Lay(Chain),
+}
+
+/// What is done to a volume line. A point is named by its place in it, the
+/// first 0, and its time is from the start of what the line is of.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LineOp {
+    /// A point, in place of one there. With no level it goes on the line as
+    /// it is.
+    Add { at: u64, db: Option<f64> },
+    /// Points to other times and levels: [`Envelope::drag`].
+    Move(Vec<(usize, Point)>),
+    Remove(Vec<usize>),
+    Clear,
+}
+
+impl Whose {
+    /// Its volume line in `p`.
+    pub fn line(self, p: &Project) -> Option<&Envelope> {
+        Some(match self {
+            Whose::Clip(id) => &p.clip(id).ok()?.volume,
+            Whose::Track(id) => &p.track(id).ok()?.volume,
+            Whose::Mix => &p.volume,
+        })
+    }
+}
+
+/// Does `op` to the volume line of `whose`.
+fn draw(p: &mut Project, whose: Whose, op: &LineOp) -> Result<(), String> {
+    // A track's own line goes on where a sound may yet be put.
+    let mut end = u64::MAX;
+    let line = match whose {
+        Whose::Clip(id) => {
+            let clip = p.clip_mut(id)?;
+            end = clip.frames();
+            &mut clip.volume
+        }
+        Whose::Track(id) => &mut p.track_mut(id)?.volume,
+        Whose::Mix => &mut p.volume,
+    };
+    match op {
+        LineOp::Add { at, .. } if *at > end => return Err(format!("the clip is {end} frames long: no point goes at {at}")),
+        LineOp::Add { at, db } => line.set(*at, db.unwrap_or_else(|| line.db_at(*at))),
+        LineOp::Move(to) => line.drag(to, end)?,
+        LineOp::Remove(places) => line.remove_all(places)?,
+        LineOp::Clear => line.clear(),
+    }
+    Ok(())
 }
 
 fn put<T>(to: &mut T, from: Option<T>) {
@@ -336,6 +385,11 @@ impl Mix {
                     }
                 })?;
                 Ok(if let Whose::Clip(id) = on { vec![id] } else { Vec::new() })
+            }
+            Edit::Line(ops) => {
+                self.step("Volume line", run, |p| ops.iter().try_for_each(|(whose, op)| draw(p, *whose, op)))?;
+                let clip = |w: &Whose| if let Whose::Clip(id) = w { Some(*id) } else { None };
+                Ok(ops.iter().filter_map(|(whose, _)| clip(whose)).collect())
             }
             Edit::Repeat(part) => {
                 self.step("Repeat", run, |p| {
