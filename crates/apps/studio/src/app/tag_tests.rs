@@ -298,6 +298,8 @@ pub(crate) fn opened_with_registry(
     app.set_data_root(t.join("data"));
     app.session.build_scenes = false;
     app.tags = TagDoc::new(registry);
+    // As `App::new` has it: placements and tags number their steps together.
+    app.session.share_steps(app.tags.step_clock());
     app.dispatch(Action::OpenSource(path.clone()));
     // These fixtures are full blocks: growing is on by default in the
     // editor, so the tests that look at a full block turn it off (and the

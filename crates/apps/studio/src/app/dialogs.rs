@@ -112,7 +112,8 @@ impl Dialogs {
         self.want.push((id, open));
     }
 
-    fn wanted(&self, id: &str) -> Option<bool> {
+    /// What popup `id` was asked to be and is not yet: open, or closed.
+    pub(crate) fn wanted(&self, id: &str) -> Option<bool> {
         self.want.iter().find(|(w, _)| *w == id).map(|(_, open)| *open)
     }
 }

@@ -11,7 +11,8 @@ use studio_proto::method as m;
 
 use super::command;
 use crate::app::{Action, App};
-use crate::app::map_cards::{Picture, package_picture};
+use crate::app::map_cards::package_picture;
+use crate::app::map_pack::Picture;
 use crate::ui::kit::card::{CARD, Card};
 use crate::ui::kit::feedback;
 use crate::ui::kit::form;

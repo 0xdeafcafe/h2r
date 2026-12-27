@@ -358,7 +358,7 @@ impl App {
             .tags()
             .iter()
             .filter(|t| t.group.0 == *b"crea")
-            .map(|t| Species { id: format!("{CREATURE}{}", t.name), name: plain(&t.name), here: true, body: self.body_of(t.id) })
+            .map(|t| Species { id: format!("{CREATURE}{}", t.name), name: plain(&t.name), here: true, body: self.read_body(t.id) })
             .collect();
         for c in self.brought().filter(|c| c.key.group.0 == *b"crea") {
             out.push(Species { id: format!("{CREATURE}{}", c.key.path), name: plain(&c.key.path), here: false, body: None });
@@ -367,7 +367,7 @@ impl App {
         out
     }
 
-    fn body_of(&self, id: map::TagId) -> Option<Body> {
+    fn read_body(&self, id: map::TagId) -> Option<Body> {
         let t = self.tags.tag(id).filter(|t| t.address != 0)?;
         let word = |at: u32| -> Option<[u8; 4]> { self.tags.read(id, t.address + at, 4)?.try_into().ok() };
         let number = |at: u32, none: f32| -> Option<f32> {
@@ -382,7 +382,7 @@ impl App {
     /// The body of creature `id`, `crea:<path>`. One the open map has not
     /// got flies: most do.
     pub fn creature_body(&self, id: &str) -> Body {
-        let held = asset_tag(&self.tags, id).ok().and_then(|t| self.body_of(t.id));
+        let held = asset_tag(&self.tags, id).ok().and_then(|t| self.read_body(t.id));
         held.unwrap_or(Body { flies: true, speed: 2.0, turn: 2.0, quickens: 4.0 })
     }
 
