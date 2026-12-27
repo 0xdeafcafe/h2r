@@ -24,6 +24,7 @@ use scenario_edit::Session;
 use scenario_edit::geometry::{Ray, Vec3};
 
 use super::App;
+use super::step_order::{Steps, next_on};
 use crate::viewport::desk::{Desk, DeskMut};
 
 /// A gesture in progress. The shown water is the document with it
@@ -153,8 +154,7 @@ pub struct Water {
     /// The open level the document was last followed to
     /// ([`App::water_keep_up`]).
     kept_up: Option<String>,
-    undo: Vec<Step>,
-    redo: Vec<Step>,
+    steps: Steps<Step>,
 }
 
 impl Water {
@@ -198,17 +198,23 @@ impl Water {
     }
 
     pub fn can_undo(&self) -> bool {
-        !self.undo.is_empty()
+        self.steps.can(true)
     }
 
     pub fn can_redo(&self) -> bool {
-        !self.redo.is_empty()
+        self.steps.can(false)
     }
 
-    /// What each step Undo (`undo`), or Redo, takes did, the next one first.
-    pub fn steps(&self, undo: bool) -> impl Iterator<Item = &str> {
-        let stack = if undo { &self.undo } else { &self.redo };
-        stack.iter().rev().map(|s| s.what.as_str())
+    /// The number of each step Undo (`undo`), or Redo, takes and what it did,
+    /// the next one first, while `made` is the number of the map's newest step
+    /// ([`Steps::in_turn`]).
+    pub fn in_turn(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
+        self.steps.in_turn(undo, made).map(|taken| (taken.number, taken.step.what.as_str()))
+    }
+
+    /// The newest number a step has, undone or not.
+    pub fn made(&self) -> Option<u64> {
+        self.steps.made()
     }
 
     /// The surface the ray meets first, nearest the eye: each surface is a
@@ -430,8 +436,7 @@ impl DeskMut<'_> {
         self.water.doc = doc;
         self.water.key = Some(key);
         self.water.new_style = None;
-        self.water.undo.clear();
-        self.water.redo.clear();
+        self.water.steps.clear();
         self.water.selected = None;
         self.water.drag = None;
         self.water.pick_serial = self.water.pick_serial.wrapping_add(1);
@@ -564,9 +569,7 @@ impl DeskMut<'_> {
         let text = next.to_yaml()?;
         let pkg = self.store.write_water(&map, &text)?;
         let before = std::mem::replace(&mut self.water.doc, next);
-        self.water.undo.push(Step { before, what });
-        self.water.redo.clear();
-        self.water.pools.last = super::pools::Last::Sheets;
+        self.water.steps.push(Step { before, what }, next_on(&self.session.step_clock()));
         self.water.key = Some((pkg, map));
         self.water.reload_outbox = true;
         Ok(())
@@ -641,33 +644,29 @@ impl DeskMut<'_> {
 
     /// Undo or redo one step of the water. Answers whether there was one.
     pub(crate) fn water_undo_redo(&mut self, undo: bool) -> bool {
-        let step = if undo { self.water.undo.pop() } else { self.water.redo.pop() };
-        let Some(step) = step else {
+        let Some(taken) = self.water.steps.take(undo) else {
             self.info(if undo { "nothing to undo" } else { "nothing to redo" });
             return true;
         };
-        let Ok((_, map)) = self.water_target() else { return true };
-        let text = match step.before.to_yaml() {
-            Ok(t) => t,
-            Err(e) => {
-                self.error(e);
-                return true;
-            }
-        };
-        if let Err(e) = self.store.write_water(&map, &text) {
+        let written = self.water_target().and_then(|(_, map)| {
+            let text = taken.step.before.to_yaml()?;
+            self.store.write_water(&map, &text)
+        });
+        if let Err(e) = written {
             // The step stays where it was.
-            if undo { self.water.undo.push(step) } else { self.water.redo.push(step) }
+            self.water.steps.put_back(taken, undo);
             self.error(e);
             return true;
         }
-        let after = std::mem::replace(&mut self.water.doc, step.before);
-        let back = Step { before: after, what: step.what.clone() };
-        if undo { self.water.redo.push(back) } else { self.water.undo.push(back) }
+        let Step { before, what } = taken.step;
+        let before = std::mem::replace(&mut self.water.doc, before);
+        let said = format!("{} {what} in the water", if undo { "undid" } else { "redid" });
+        self.water.steps.took(Step { before, what }, taken.number, undo, &self.session.step_clock());
         if self.water.selected.as_deref().is_some_and(|id| self.water.doc.get(id).is_none()) {
             self.water.selected = None;
         }
         self.water.reload_outbox = true;
-        self.info(format!("{} {} in the water", if undo { "undid" } else { "redid" }, step.what));
+        self.info(said);
         true
     }
 }

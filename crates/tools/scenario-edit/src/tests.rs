@@ -3512,4 +3512,11 @@ fn steps_are_numbered_on_a_shared_counter_and_keep_their_number() {
     assert_eq!((a.step_serial(), a.redo_serial()), (Some(1), Some(3)));
     a.redo(&mut s).unwrap();
     assert_eq!((a.step_serial(), a.redo_serial()), (Some(3), None));
+    // What was undone before the other history's next step was made is not
+    // one to do again when both have one order.
+    a.undo(&mut s).unwrap();
+    b.apply(&mut s, Command::set(BlockKind::Weapons, 1, "scale", Value::Float(3.0))).unwrap();
+    a.undo(&mut s).unwrap();
+    let redo = |made| a.steps(false, made).map(|(serial, _)| serial).collect::<Vec<_>>();
+    assert_eq!((redo(0), redo(4)), (vec![1, 3], vec![1]));
 }

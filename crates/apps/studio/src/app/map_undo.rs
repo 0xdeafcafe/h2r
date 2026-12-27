@@ -6,20 +6,32 @@
 //! ([`super::standing`]), the changes of its picture and words
 //! ([`super::map_picture`]), and its colours and its pictures changed
 //! together ([`super::colours`]), newest first wherever each was made. With the
-//! Fog or the Light tool in hand the sky's and the dials' changes are in it too
-//! ([`super::environment_undo`]). All number
+//! Fog, the Light or the Water tool in hand the sky's, the dials' and the
+//! level's own water's changes are in it too ([`super::environment_undo`]),
+//! and with the Water tool the rectangles of water ([`super::water`]) and the
+//! ground ([`super::terrain`]). All number
 //! their steps on one counter ([`super::TagDoc::next_step`],
 //! [`scenario_edit::Session::share_steps`]), so the order is the numbers'
-//! and no stack knows of another.
+//! and no stack knows of another. A tool with documents of its own keeps their
+//! steps in a [`super::step_order::Steps`] and is a [`Stack`] here.
 //!
 //! Redo takes the oldest undone step, unless a newer one was made after it
-//! was undone: that step made it wrong. A tag's tab still steps its own
+//! was undone: that step made it wrong. With one of those tools in hand it is
+//! gone though the newer one is undone as well ([`App::map_made`]). A tag's tab
+//! still steps its own
 //! edits alone (`App::undo_redo_doc`). A model's page steps the timeline
 //! with the meshes' steps in their place in it, and what was painted on a
 //! picture since one of those repainted it ([`App::model_step`]): the
 //! geometry session numbers its steps on the same counter.
 use super::App;
 use super::modeling::ModelAction;
+use super::shell::Page;
+use super::terrain::sheet::Sheet;
+
+/// The number of a step that has its name with it.
+fn number<T>((number, _): (u64, T)) -> u64 {
+    number
+}
 
 /// Which stack a step of the map is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -35,8 +47,13 @@ enum Stack {
     Structures,
     /// The Sky tool's history ([`super::environment_undo`]): many colours of
     /// the level's sky, water and lights, or its air and its mist, changed
-    /// together, and all of it in its turn with the Fog or the Light tool.
+    /// together, and all of it in its turn with the Fog, the Light or the
+    /// Water tool.
     Environment,
+    /// The rectangles of water ([`super::water`]), with the Water tool.
+    Water,
+    /// The ground ([`super::terrain`]), with the Water tool.
+    Ground,
     /// Many of the level's pictures recoloured ([`super::colours::pictures`]).
     #[cfg(feature = "native")]
     Pictures,
@@ -58,6 +75,8 @@ impl App {
             #[cfg(feature = "native")]
             (Stack::Structures, self.structures_newest()),
             (Stack::Environment, self.environment_next(true)),
+            (Stack::Water, self.sheets_steps(true).next().map(number)),
+            (Stack::Ground, self.ground_steps(true).next().map(number)),
             #[cfg(feature = "native")]
             (Stack::Pictures, self.pictures_newest()),
             #[cfg(feature = "native")]
@@ -73,14 +92,17 @@ impl App {
         self.map_redo_over(self.map_top().map_or(0, |(_, serial)| serial))
     }
 
-    /// The map's oldest undone step newer than `floor`.
+    /// The map's oldest undone step newer than `floor`. With none to undo that
+    /// is any: one the ground's file had is before all others, at 0.
     fn map_redo_over(&self, floor: u64) -> Option<(Stack, u64)> {
-        let placements = self.session.redo_serial().filter(|serial| *serial > floor);
+        let over = |serial: &u64| floor == 0 || *serial > floor;
         [
-            (Stack::Placements, placements),
+            (Stack::Placements, self.session.steps(false, self.map_made()).next().map(number).filter(over)),
             // Before the tags': a step that is a tag's own has its number, and
             // takes it along, as in `map_top`, where the last of two is taken.
-            (Stack::Environment, self.environment_next(false).filter(|serial| *serial > floor)),
+            (Stack::Environment, self.environment_next(false).filter(over)),
+            (Stack::Water, self.sheets_steps(false).next().map(number).filter(over)),
+            (Stack::Ground, self.ground_steps(false).next().map(number).filter(over)),
             (Stack::Tags, self.tags.oldest_undone(floor)),
             (Stack::Events, self.events_undone(floor)),
             #[cfg(feature = "native")]
@@ -93,6 +115,39 @@ impl App {
         .into_iter()
         .filter_map(|(stack, serial)| Some((stack, serial?)))
         .min_by_key(|(_, serial)| *serial)
+    }
+
+    /// Whether the documents of the Water tool are in the timeline: it is in
+    /// hand over the World.
+    pub(super) fn water_in_turn(&self) -> bool {
+        self.water.takes_undo() && self.front_page() == Page::World
+    }
+
+    /// The steps of the rectangles of water the map's Undo, or Redo, takes,
+    /// each with its number, the next one first.
+    pub(super) fn sheets_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let made = self.map_made();
+        self.water_in_turn().then(|| self.water.in_turn(undo, made)).into_iter().flatten()
+    }
+
+    /// The same of the ground.
+    pub(super) fn ground_steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
+        let made = self.map_made();
+        let sheet = self.terrain.sheet().filter(|_| self.water_in_turn());
+        sheet.into_iter().flat_map(move |sheet| sheet.in_turn(undo, made))
+    }
+
+    /// The number of the newest step of the level and of the documents of the
+    /// tool in hand, undone or not; 0 with a tool that has none. What was
+    /// undone before that step was made is gone.
+    pub(super) fn map_made(&self) -> u64 {
+        if self.environment_turn().is_none() {
+            return 0;
+        }
+        let placed = self.session.steps(true, 0).chain(self.session.steps(false, 0)).map(number).max();
+        let water = self.water.made().filter(|_| self.water_in_turn());
+        let ground = self.terrain.sheet().and_then(Sheet::made).filter(|_| self.water_in_turn());
+        placed.max(self.environment_made()).max(water).max(ground).unwrap_or(0)
     }
 
     /// The number of the step Undo takes next.
@@ -221,6 +276,12 @@ impl App {
                 label.is_some()
             }
             Stack::Environment => self.environment_undo_redo(undo),
+            Stack::Water => self.desk_mut().water_undo_redo(undo),
+            // While it is still changing the step waits, and the log says so.
+            Stack::Ground => {
+                self.desk_mut().terrain_undo_redo(undo);
+                true
+            }
             #[cfg(feature = "native")]
             Stack::Pictures => {
                 match self.pictures_step(undo) {

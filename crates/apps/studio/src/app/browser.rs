@@ -205,6 +205,7 @@ pub mod shortcuts;
 pub mod slug;
 pub mod split;
 pub(crate) mod source_asset;
+pub mod step_order;
 pub mod string_ids;
 /// Why a building's call came to nothing.
 pub mod structure {
@@ -444,7 +445,7 @@ impl std::fmt::Display for Refused {
 /// The documents the World's tools change, each with steps of its own.
 #[derive(Clone, Copy, Debug)]
 enum Steps {
-    /// The rectangles of `app::water`.
+    /// The map's timeline with the documents of the Water tool in it.
     Water,
     Ground,
     /// The building in hand.
@@ -812,8 +813,8 @@ impl App {
             _ => return None,
         }
         let mut chain = Vec::new();
-        if self.water.takes_undo() {
-            chain.extend(self.water.pools.last.first(Steps::Environment, Steps::Water, Steps::Ground));
+        if self.water_in_turn() {
+            chain.push(Steps::Water);
         }
         if self.terrain.takes_undo() {
             chain.push(Steps::Ground);
@@ -824,8 +825,9 @@ impl App {
         if self.environment_takes_undo() {
             chain.push(Steps::Environment);
         }
+        let (map_undo, map_redo) = self.map_can();
         chain.into_iter().find(|steps| match steps {
-            Steps::Water => if undo { self.water.can_undo() } else { self.water.can_redo() },
+            Steps::Water => if undo { map_undo } else { map_redo },
             Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
             Steps::Building => if undo { self.building.can_undo() } else { self.building.can_redo() },
             Steps::Environment => self.environment_can_undo(undo),
@@ -835,7 +837,7 @@ impl App {
     fn tool_step(&mut self, steps: Steps, undo: bool) {
         match steps {
             Steps::Water => {
-                self.desk_mut().water_undo_redo(undo);
+                self.map_step(undo);
             }
             Steps::Ground => self.desk_mut().terrain_undo_redo(undo),
             Steps::Building => {

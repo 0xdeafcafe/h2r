@@ -1321,6 +1321,11 @@ impl Session {
     pub fn share_steps(&mut self, steps: Arc<AtomicU64>) {
         self.steps = steps;
     }
+    /// The counter the steps are numbered on, for a document to number its
+    /// own in the same order.
+    pub fn step_clock(&self) -> Arc<AtomicU64> {
+        self.steps.clone()
+    }
     /// Why [`Self::undo`] (else [`Self::redo`]) is not taken, when a
     /// compiled script holds what it would take or move
     /// ([`crate::edit::History::step_refusal`]).
@@ -1336,17 +1341,12 @@ impl Session {
     pub fn redo_serial(&self) -> Option<u64> {
         self.doc.as_ref()?.history.redo_serial()
     }
-    /// Leaves [`Self::redo`] none to take: a step was made on another of the
-    /// documents that number theirs with this one's.
-    pub fn forget_undone(&mut self) {
-        if let Some(doc) = self.doc.as_mut() {
-            doc.history.forget_undone();
-        }
-    }
     /// The number and the label of each step [`Self::undo`] (`undo`), or
-    /// [`Self::redo`], takes, the next one first.
-    pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {
-        self.doc.iter().flat_map(move |doc| doc.history.steps(undo))
+    /// [`Self::redo`], takes, the next one first, while `made` is the number
+    /// of the newest step of the documents that number theirs with this one's
+    /// ([`crate::edit::History::steps`]).
+    pub fn steps(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
+        self.doc.iter().flat_map(move |doc| doc.history.steps(undo, made))
     }
     pub fn undo(&mut self) -> bool {
         self.step(true)

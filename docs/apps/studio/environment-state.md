@@ -48,16 +48,32 @@ join), and a typed value is one step of its own the moment it commits, so
 Cmd+Z right after typing takes it back. While a field is still being typed
 in, Cmd+Z is the text's own.
 
-The Fog tool changes the air of a map made here, which is an edit of its sky,
-and the mist, which is the level's. The Light tool changes the dials and the
-level's lights. Every edit of the list has its number on the counter the map's
-other steps are numbered on ([click-to-edit.md](click-to-edit.md#undo-save-and-live-apply)),
-so with either tool in hand the list is in the map's timeline
-(`App::environment_next`), and Undo and Redo go in the order the changes were
-made. A new change on either side drops the undone steps of both. **Test**
-`undo_with_the_fog_tool_takes_the_air_and_the_mist_in_the_order_they_were_changed`,
+Some tools change more than one document:
+
+| Tool | Changes |
+|---|---|
+| Fog | the air of a map made here, which is an edit of its sky; the mist, which is the level's |
+| Light | the dials; the level's lights |
+| Water | the level's own water, which is an edit of this list; the rectangles of water ([water.md](water.md)); the ground ([ground.md](ground.md)) |
+
+Each history numbers its steps on the counter the map's other steps are
+numbered on ([click-to-edit.md](click-to-edit.md#undo-save-and-live-apply)),
+and with one of these tools in hand those of its documents are in the map's
+timeline (`app/map_undo.rs`, `Stack`). Undo and Redo go in the order the changes
+were made. A new change in one document drops what was undone in all of them
+(`App::map_made`). The ground's file keeps its steps: those it had when the
+level was opened come before every change made since.
+
+A tool with a document of its own keeps the document's steps in `Steps`
+(`app/step_order.rs`), which has the numbers and that rule, and adds a `Stack`
+for it.
+
+**Test** `undo_with_the_fog_tool_takes_the_air_and_the_mist_in_the_order_they_were_changed`,
 `a_change_of_the_air_or_the_mist_drops_what_was_undone_of_both`,
-`undo_with_the_light_tool_takes_a_dial_in_its_turn`.
+`undo_with_the_light_tool_takes_a_dial_in_its_turn`,
+`undo_with_the_water_tool_takes_the_three_documents_in_the_order_they_were_changed`,
+`a_change_of_one_of_the_three_drops_what_was_undone_of_all`,
+`the_steps_the_ground_s_file_has_are_before_all_that_are_made`.
 
 ## Time of day
 

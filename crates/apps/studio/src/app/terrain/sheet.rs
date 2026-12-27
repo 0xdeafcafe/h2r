@@ -3,10 +3,13 @@
 //! ([`ground_edit::recipe`]).
 
 use std::collections::VecDeque;
+use std::sync::atomic::AtomicU64;
 
 use ground_edit::sheet::BlockId;
 use ground_edit::{Change, Edit, Ground, History, Op, Run};
 pub use ground_edit::{Recipe, Step};
+
+use crate::app::step_order::{Steps, next_on};
 
 /// The ground of the open level, and its Undo.
 #[derive(Clone, Debug)]
@@ -15,6 +18,9 @@ pub struct Sheet {
     recipe: Recipe,
     undone: Vec<Step>,
     history: History,
+    /// The number of each step of `history`; 0 for one the file had, which is
+    /// before all that are made here.
+    order: Steps<()>,
     /// Goes up with every change to the ground: what is worked out from it
     /// and kept is made again when this moved.
     rev: u64,
@@ -25,7 +31,7 @@ impl Sheet {
     fn bare(mut recipe: Recipe) -> Result<Sheet, String> {
         recipe.steps.clear();
         let ground = recipe.bare().map_err(|e| e.to_string())?;
-        Ok(Sheet { ground, recipe, undone: Vec::new(), history: History::default(), rev: 0 })
+        Ok(Sheet { ground, recipe, undone: Vec::new(), history: History::default(), order: Steps::default(), rev: 0 })
     }
 
     pub fn ground(&self) -> &Ground {
@@ -61,6 +67,17 @@ impl Sheet {
         self.history.names(undo)
     }
 
+    /// Those edits, each with its number, that are good while `made` is the
+    /// number of the map's newest step ([`Steps::in_turn`]).
+    pub fn in_turn(&self, undo: bool, made: u64) -> impl Iterator<Item = (u64, &str)> {
+        self.order.in_turn(undo, made).map(|step| step.number).zip(self.names(undo))
+    }
+
+    /// The newest number an edit has, undone or not.
+    pub fn made(&self) -> Option<u64> {
+        self.order.made()
+    }
+
     /// Does `ops`, all or none, without a step for them.
     pub fn attempt(&mut self, ops: &[Op]) -> Result<(Edit, Vec<BlockId>), String> {
         self.rev += 1;
@@ -89,34 +106,44 @@ impl Sheet {
         self.ground.replay(&edit.inverse()).map(|c| c.blocks).map_err(|e| e.to_string())
     }
 
-    /// What is on the ground already as `edit` becomes a step. False when it
-    /// changed nothing, which is no step.
-    pub fn keep(&mut self, step: Step, edit: Edit) -> bool {
+    /// What is on the ground already as `edit` becomes a step, numbered on
+    /// `clock`, or one the file had with none. False when it changed nothing,
+    /// which is no step.
+    pub fn keep(&mut self, step: Step, edit: Edit, clock: Option<&AtomicU64>) -> bool {
         if edit.is_empty() {
             return false;
         }
+        self.order.push((), clock.map_or(0, next_on));
         self.history.push(step.name.clone(), edit);
         self.recipe.steps.push(step);
         self.undone.clear();
         true
     }
 
-    pub fn undo(&mut self) -> Result<Option<Change>, String> {
+    /// `clock` is the map's, as for [`Self::keep`].
+    pub fn undo(&mut self, clock: &AtomicU64) -> Result<Option<Change>, String> {
         let done = self.history.undo(&mut self.ground).map_err(|e| e.to_string())?;
         if done.is_some() {
-            self.rev += 1;
+            self.stepped(true, clock);
             self.undone.extend(self.recipe.steps.pop());
         }
         Ok(done)
     }
 
-    pub fn redo(&mut self) -> Result<Option<Change>, String> {
+    pub fn redo(&mut self, clock: &AtomicU64) -> Result<Option<Change>, String> {
         let done = self.history.redo(&mut self.ground).map_err(|e| e.to_string())?;
         if done.is_some() {
-            self.rev += 1;
+            self.stepped(false, clock);
             self.recipe.steps.extend(self.undone.pop());
         }
         Ok(done)
+    }
+
+    fn stepped(&mut self, undo: bool, clock: &AtomicU64) {
+        self.rev += 1;
+        if let Some(taken) = self.order.take(undo) {
+            self.order.took((), taken.number, undo, clock);
+        }
     }
 }
 
@@ -172,7 +199,7 @@ impl Opening {
                 let edit = std::mem::take(&mut self.edit);
                 self.op = 0;
                 if let Some(step) = self.left.pop_front() {
-                    self.sheet.keep(step, edit);
+                    self.sheet.keep(step, edit, None);
                 }
             }
         }

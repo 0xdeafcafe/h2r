@@ -30,12 +30,12 @@ pub const LISTED: usize = 15;
 type Numbered<'a> = (u64, Cow<'a, str>);
 
 /// `steps` in the order Undo (`undo`), or Redo, takes them. A redo of a step
-/// made before `floor`, the newest one not undone, is wrong by now.
+/// made before `floor`, the newest one not undone, is wrong by now; 0 is none.
 fn in_order(mut steps: Vec<Numbered<'_>>, undo: bool, floor: u64, most: usize) -> Vec<String> {
     if undo {
         steps.sort_by_key(|(serial, _)| std::cmp::Reverse(*serial));
     } else {
-        steps.retain(|(serial, _)| *serial > floor);
+        steps.retain(|(serial, _)| floor == 0 || *serial > floor);
         steps.sort_by_key(|(serial, _)| *serial);
     }
     steps.into_iter().take(most).map(|(_, name)| name.into_owned()).collect()
@@ -92,7 +92,7 @@ impl App {
     fn owner_steps(&self, owner: EditOwner, undo: bool, most: usize) -> Vec<String> {
         match owner {
             EditOwner::Doc(doc) => self.doc_steps(doc, undo, most),
-            EditOwner::Water => own(self.water.steps(undo), most),
+            EditOwner::Water => self.map_steps(undo, false, most),
             EditOwner::Rocks => self
                 .place_tools
                 .rocks
@@ -239,7 +239,8 @@ impl App {
     /// meshes' in their place in it, and what was painted on a picture since
     /// one of those repainted it (`meshes`), on a model's page.
     fn map_steps(&self, undo: bool, meshes: bool, most: usize) -> Vec<String> {
-        let mut steps: Vec<Numbered<'_>> = self.session.steps(undo).map(|(serial, label)| (serial, spoken(label))).collect();
+        let made = self.map_made();
+        let mut steps: Vec<Numbered<'_>> = self.session.steps(undo, made).map(|(serial, label)| (serial, spoken(label))).collect();
         steps.extend(self.tags.steps(undo, None).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.events_steps(undo).map(|(serial, label)| (serial, label.into())));
         steps.extend(self.structures_steps(undo).map(|(serial, label)| (serial, label.into())));
@@ -253,6 +254,8 @@ impl App {
         }
         let environment = self.environment_steps(undo).filter(|(serial, _)| !with.contains(serial));
         steps.extend(environment.map(|(serial, does)| (serial, does.into())));
+        steps.extend(self.sheets_steps(undo).map(|(serial, does)| (serial, does.into())));
+        steps.extend(self.ground_steps(undo).map(|(serial, does)| (serial, does.into())));
         let mut floor = self.map_newest();
         if meshes {
             steps.extend(self.modeling.session.steps(undo).map(|(serial, what)| (serial, what.into())));

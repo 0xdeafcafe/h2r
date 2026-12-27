@@ -36,7 +36,8 @@ pub enum EditOwner {
     /// A document's own stack (a tag tab in front, the picture that was
     /// last chosen).
     Doc(Doc),
-    /// The Water tool's.
+    /// The map's timeline with the Water tool's documents in it: the level's
+    /// water, the rectangles and the ground (`app::map_undo`).
     Water,
     /// The rocks Paint laid that wait to be built in, while laying them was
     /// the last thing done to the level (`app::rocks`).
@@ -140,11 +141,11 @@ impl App {
             return vec![EditOwner::Doc(doc)];
         }
         let mut chain = Vec::new();
+        if self.water_in_turn() {
+            chain.push(EditOwner::Water);
+        }
         if self.paints_things() {
             chain.push(EditOwner::Rocks);
-        }
-        if self.water.takes_undo() {
-            chain.extend(self.water_owners());
         }
         if self.terrain.takes_undo() {
             chain.push(EditOwner::Terrain);
@@ -189,7 +190,7 @@ impl App {
     pub fn edit_can(&self, owner: EditOwner) -> (bool, bool) {
         match owner {
             EditOwner::Doc(doc) => self.doc_can(doc),
-            EditOwner::Water => (self.water.can_undo(), self.water.can_redo()),
+            EditOwner::Water => self.map_can(),
             EditOwner::Rocks => self.place_tools.rocks.can(self.session.step_serial()),
             EditOwner::Building => (self.building.can_undo(), self.building.can_redo()),
             EditOwner::Terrain => (self.terrain.can_undo(), self.terrain.can_redo()),
@@ -387,7 +388,9 @@ impl App {
         match owner {
             Some(EditOwner::Doc(doc)) => self.undo_redo_doc(doc, undo),
             Some(EditOwner::Water) => {
-                self.desk_mut().water_undo_redo(undo);
+                if !self.map_step(undo) {
+                    self.edit_nothing(undo);
+                }
             }
             Some(EditOwner::Rocks) => self.place_tools.rocks.step(undo),
             Some(EditOwner::Building) => {
