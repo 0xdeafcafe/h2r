@@ -80,7 +80,7 @@ impl Shots {
         if let Err(e) = tag_fixes_shots::tag_data(h, &mut app) {
             self.problems.push(format!("{:?}: {e}", h.size));
         }
-        self.save(h, &mut app, "tag-data", &["win:##tag-form", "win:###status-tag", "win:###pane-tag-library"]);
+        self.save(h, &mut app, "tag-data", &["win:##tag-form", "##status-row>###live", "win:###pane-tag-library"]);
     }
 
     fn world(&mut self, h: &mut Headless, t: &Temp) {
