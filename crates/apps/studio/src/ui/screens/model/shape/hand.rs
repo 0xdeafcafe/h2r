@@ -477,7 +477,8 @@ impl Shape {
             return step(cx, now.target, ops);
         }
         let by = [0, 1, 2].map(|i| map.rows[i][3]);
-        let seed = Seed { out: math::normalize(by), ..Seed::of(mesh, None) };
+        let mut seed = Seed::of(mesh, None);
+        seed.out = math::normalize(by);
         for (slot, v) in [(Slot::Pull, math::length(by)), (Slot::Narrower, 0.0), (Slot::Steps, 1.0)] {
             self.numbers.set(slot, v);
         }
