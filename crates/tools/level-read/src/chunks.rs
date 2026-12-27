@@ -171,6 +171,16 @@ impl Filling {
         self.levels += 1;
     }
 
+    /// Whether the level `name` is in.
+    pub fn has(&self, name: &str) -> bool {
+        self.style.levels[..self.levels].iter().any(|l| l == name)
+    }
+
+    /// The structures with these keys, of those that are in.
+    pub fn pick(&self, keys: &[String]) -> Stock {
+        self.stock.pick(keys)
+    }
+
     /// How many levels are in, and how many the style has.
     pub fn levels(&self) -> [usize; 2] {
         [self.levels, self.style.levels.len()]

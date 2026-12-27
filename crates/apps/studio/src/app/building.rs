@@ -182,8 +182,9 @@ enum Past {
 enum Of {
     /// Those of a style; in the browser as many of its levels as are cut.
     Style(Style),
-    /// All of them.
-    Whole(Style),
+    /// Those a building's file names, of its style.
+    #[cfg_attr(feature = "native", allow(dead_code, reason = "a disc's style is read whole"))]
+    Form(Style, Form),
     /// The ones a building was made of.
     Ready(Arc<Ready>),
 }
@@ -245,6 +246,9 @@ pub(crate) struct BuildingTool {
     /// The levels that are being cut for the style.
     #[cfg(not(feature = "native"))]
     cuts: cuts::Cuts,
+    /// The building that was last made anew with more of its style.
+    #[cfg(not(feature = "native"))]
+    widened: std::sync::Weak<InHand>,
 }
 
 fn picture(size: [usize; 2], pane: &building_kit::picture::Pane) -> Shown {
@@ -711,7 +715,7 @@ impl App {
         job: impl FnMut(&Arc<Ready>, &Say) -> Option<Result<Done, String>> + Send + 'static,
     ) -> Result<(), StructureError> {
         self.building.free()?;
-        if let Of::Style(style) | Of::Whole(style) = &of {
+        if let Of::Style(style) | Of::Form(style, _) = &of {
             self.building.style = Some(style.key.clone());
         }
         let work = self.building_start(of, doing, Box::new(job))?;
@@ -814,7 +818,7 @@ impl App {
         let style = self.building_style(Some(&form.style))?;
         let standing = self.building_standing(name, &form);
         let name = name.to_owned();
-        self.building_work(Of::Whole(style), "Opening the building", move |ready, _| {
+        self.building_work(Of::Form(style, form.clone()), "Opening the building", move |ready, _| {
             let held = ready.styled.hold_form(&form).map_err(|e| e.to_string())?;
             Ok(Done::Opened { hand: Box::new(InHand::new(ready, held)), file: Some(name.clone()), name, standing })
         })
