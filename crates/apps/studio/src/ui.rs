@@ -996,7 +996,7 @@ impl Studio {
         // A grab, rotate or scale has every key until it is kept or
         // cancelled (`viewport::modal`).
         if self.viewport.modal_active() {
-            return;
+            return arrange::follow(app, &self.viewport);
         }
         // A tag's form has its keys before anything on it is clicked.
         let form = self.tags.data_active && app.surface() == Surface::Tags && context == Context::Global;

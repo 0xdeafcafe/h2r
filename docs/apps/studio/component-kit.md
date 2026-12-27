@@ -372,6 +372,34 @@ that was, and `bones_at` and `on_handle` say what is there.
 | `health` | 20 high: a name, a bar 40 by 4, what is left. Green over half, gold under. They never lie on each other |
 | `hint`, `facts`, `count` | Glass chips: what a press does at the top left, what is picked at the foot, how big it is at the right |
 
+## A run
+
+G, R or S moves, turns or sizes a thing with the pointer and no button held.
+`run::Run` (`crates/apps/studio/src/ui/kit/run.rs`) has its keys, over the
+value `mesh_edit::Modal`, so they are the same wherever something is taken:
+
+| Where | What begins it | Keeps it to |
+|---|---|---|
+| The [World](editor-scenario.md#blender-keys) (`viewport::modal`) | G, R, S, the pie, and X, Y or Z with a tool in hand | The world's X, Y, Z |
+| [Rig](design/rig.md) | G and R, and X, Y or Z with a tool in hand | The bone's, or the scene's. A held hand goes by the scene's |
+| [Clip](design/animation.md#clip) | G, R, S, and X, Y or Z with Move or Turn in hand | The bone's. A held hand goes by the scene's |
+| A model's [Wrap](design/model.md) | G, R, S | X across, Y down |
+
+| Key, once it runs | Does |
+|---|---|
+| X, Y, Z | Keeps it to that axis; the same key frees it. On a bone Shift leaves that one axis alone |
+| A number, `-`, `.`, Backspace | An exact amount |
+| Another of G, R, S | Goes over to that, from where the thing stood |
+| Return, or a click | Keeps it, in one step of Undo |
+| Escape, or the right button | Takes it back |
+
+It has every key until it is over, and what began it is not read twice. A click
+ends it as the button comes up, so what lies under the pointer is not picked as
+well. `run::Carry` is one on what stands in a picture with a camera: it makes
+the matrix that a drag of the handles would have. The foot of the window says
+`run::HOW`. A model's Shape and the level's mesh read its axes and its number
+by `run::axes` and `run::typed`.
+
 ## A flat picture
 
 `Flat` (`crates/apps/studio/src/ui/kit/flat.rs`) is a picture with parts that

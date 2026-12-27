@@ -433,13 +433,13 @@ pub struct PoseStudio {
 /// pose-studio.md, "Controls").
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tool {
-    /// Rings on the bone: turn it (E).
+    /// Rings on the bone: turn it (R).
     #[default]
     Rotate,
     /// Arrows: move it, or on a hand or a foot reach the limb to it by IK
-    /// (W).
+    /// (G).
     Move,
-    /// A point in front of the face the head and neck turn to (Q).
+    /// A point in front of the face the head and neck turn to (V).
     Look,
 }
 

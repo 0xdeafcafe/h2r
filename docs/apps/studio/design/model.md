@@ -199,11 +199,10 @@ picked or under the pointer in one of the three views is lit in all of them.
 - What is picked is found again by where it is once the model is drawn anew,
   and on another picture of the material.
 - `G`, `R` and `S` move, turn and size what is picked with the pointer and no
-  button held (`ui/screens/model/lay/hand.rs`, `Grab`). `X` or `Y` keeps it to
-  a line and the same key frees it, a number is in dots, degrees clockwise or
-  times, and Shift turns by 15 degrees and sizes by a tenth. A click or Return
-  keeps it, Escape or the right button takes it back. The title over the
-  picture says how far it went.
+  button held (`ui/screens/model/lay/hand.rs`, `Grab`), by the keys of every
+  [run](../component-kit.md#a-run). `X` is across and `Y` down, a number is in
+  dots, degrees clockwise or times, and Shift turns by 15 degrees and sizes by
+  a tenth. The title over the picture says how far it went.
 - A change is one step of Undo, over every part of the model its faces are in.
   A drag shows on the flat picture and is made when it is let go.
 - **After a move**: **Your paint** moves with it. What the faces showed is

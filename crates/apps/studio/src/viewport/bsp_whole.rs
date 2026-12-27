@@ -17,7 +17,7 @@
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use geometry_edit::mesh_edit::math::{self, Vec3};
-use geometry_edit::mesh_edit::{Mesh, MeshOp, Modal, ModalKind, ModalView, SelectHow, SelectMode};
+use geometry_edit::mesh_edit::{Mesh, MeshOp, Modal, ModalKind, SelectHow, SelectMode};
 use scenario_edit::geometry::Camera;
 
 use super::bsp_area::{CHIP_FILL, CHIP_TEXT};
@@ -30,6 +30,7 @@ use crate::app::bsp_build::{BuildOp, BuildTools};
 use crate::app::bsp_edit::BspAction;
 use crate::app::bsp_whole::{SelectTool, WholeAction, WholeSelect, WholeShape};
 use crate::app::mesh_tool::{self, KEYMAP, ToolKey};
+use crate::ui::kit::run;
 
 /// A drag shorter than this on both axes, in the picture's 0..1, is a
 /// click.
@@ -104,17 +105,6 @@ fn whole(a: WholeAction) -> StageAction {
     StageAction::Bsp(BspAction::Whole(a))
 }
 
-/// The view a modal drag is driven in at `pivot`'s depth.
-fn modal_view(camera: &Camera, pivot: Vec3, height: f32) -> ModalView {
-    let [f, r, up] = camera.basis();
-    let depth = math::dot(math::sub(pivot, camera.eye()), f).max(0.01);
-    ModalView {
-        right: r,
-        up,
-        toward: math::scale(f, -1.0),
-        units_per_px: 2.0 * depth * (camera.fov_y * 0.5).tan() / height.max(1.0),
-    }
-}
 
 impl WholeInput {
     /// The camera leaves the right click and the wheel alone this frame.
@@ -254,28 +244,9 @@ impl WholeInput {
             let pivot_px = camera
                 .project(drag.modal.pivot, aspect)
                 .map_or(drag.start, |p| [origin[0] + p[0] * size[0], origin[1] + p[1] * size[1]]);
-            drag.modal.pointer(&modal_view(&camera, drag.modal.pivot, size[1]), pivot_px, drag.start, mouse);
-            let shift = io.key_shift();
-            for (k, key) in [Key::X, Key::Y, Key::Z].into_iter().enumerate() {
-                if ui.is_key_pressed_with_repeat(key, false) {
-                    drag.modal.axis_key(k, shift);
-                }
-            }
-            let digits = [Key::Key0, Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5, Key::Key6, Key::Key7, Key::Key8, Key::Key9];
-            for (d, key) in digits.into_iter().enumerate() {
-                if ui.is_key_pressed(key) {
-                    drag.modal.type_char(char::from(b'0' + d as u8));
-                }
-            }
-            if ui.is_key_pressed(Key::Period) {
-                drag.modal.type_char('.');
-            }
-            if ui.is_key_pressed(Key::Minus) {
-                drag.modal.type_char('-');
-            }
-            if ui.is_key_pressed(Key::Backspace) {
-                drag.modal.backspace();
-            }
+            drag.modal.pointer(&run::seen(&camera, drag.modal.pivot, size[1]), pivot_px, drag.start, mouse);
+            run::axes(ui, &mut drag.modal, 3, true);
+            run::typed(ui, &mut drag.modal);
             if ui.is_key_pressed_with_repeat(Key::O, false) {
                 let desk = stage.desk_mut();
                 desk.bsp.whole_tools.soft = !desk.bsp.whole_tools.soft;
@@ -326,7 +297,7 @@ impl WholeInput {
         let trying = stage.desk().whole_trying().cloned();
         if let Some(trying) = trying {
             self.gesture = None;
-            let over = Over { mouse, on: hovered && inside, view: modal_view(&camera, trying.about.0, size[1]) };
+            let over = Over { mouse, on: hovered && inside, view: run::seen(&camera, trying.about.0, size[1]) };
             if let Some(end) = self.follow.run(ui, stage, &trying, &over) {
                 self.ate_right = end == End::PutBack;
                 self.follow = Follow::default();
