@@ -230,7 +230,7 @@ unsaved: ..."), since Discard drops that tool only and asks again.
 ### Unsaved edits at every exit
 
 Quit, Restart, another map, another source, **Close** on the scenario,
-Open and another font in the Font editor all ask one list (`app/pending_edits.rs`, drawn by
+Open and another font on the Fonts page all ask one list (`app/pending_edits.rs`, drawn by
 `ui/pending_edits.rs`) of what they would drop:
 
 | Row | Exit (Quit, Restart) | Map change, Close, Open | Save all and the row's Save | Discard | Review opens |

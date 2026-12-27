@@ -47,11 +47,13 @@ pub(crate) struct View {
     mid: [f32; 2],
     /// It is fitted until it is moved or zoomed.
     fits: bool,
+    /// The arrows are the screen's.
+    arrows_out: bool,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { zoom: 1.0, mid: [0.0; 2], fits: true }
+        Self { zoom: 1.0, mid: [0.0; 2], fits: true, arrows_out: false }
     }
 }
 
@@ -88,6 +90,12 @@ impl View {
         let next = if nearer { STEPS.iter().find(|z| **z > self.zoom * 1.001) } else { STEPS.iter().rfind(|z| **z < self.zoom * 0.999) };
         self.zoom = next.copied().unwrap_or(self.zoom);
         self.fits = false;
+    }
+
+    /// The arrows do not move the picture: the screen has a mark of its own
+    /// on it that they move.
+    pub(crate) fn leave_arrows(&mut self) {
+        self.arrows_out = true;
     }
 
     /// Moved by `by` points, as a drag in a screen with no tool in hand
@@ -257,7 +265,7 @@ impl Easel<'_> {
         }
         if middle || space && on.held {
             view.slide(io.mouse_delta());
-        } else if on.focused {
+        } else if on.focused && !view.arrows_out {
             for (key, along) in [(Key::LeftArrow, [-1.0, 0.0]), (Key::RightArrow, [1.0, 0.0]), (Key::UpArrow, [0.0, -1.0]), (Key::DownArrow, [0.0, 1.0])] {
                 if on.key(ui, key) {
                     view.mid = [0, 1].map(|i| view.mid[i] + along[i] * room[i] * 0.1 / view.zoom);
@@ -277,21 +285,14 @@ impl Easel<'_> {
             return;
         };
         let wide = [b[0] - a[0], b[1] - a[1]];
-        let sharp = lies.zoom >= 2.0 && has_samplers();
-        {
+        square(ui, lies.zoom >= 2.0, || {
             let draw = ui.get_window_draw_list();
-            if sharp {
-                draw.set_sampler_nearest();
-            }
             for (x, y) in [(-1.0, -1.0), (0.0, -1.0), (1.0, -1.0), (-1.0, 0.0), (1.0, 0.0), (-1.0, 1.0), (0.0, 1.0), (1.0, 1.0)].into_iter().filter(|_| self.around) {
                 let at = [a[0] + x * wide[0], a[1] + y * wide[1]];
                 draw.add_image(picture, at, [at[0] + wide[0], at[1] + wide[1]], [0.0; 2], [1.0; 2], theme::ink([1.0, 1.0, 1.0, AROUND]));
             }
             draw.add_image(picture, a, b, [0.0; 2], [1.0; 2], theme::ink([1.0; 4]));
-            if sharp {
-                draw.set_sampler_linear();
-            }
-        }
+        });
         if lies.zoom >= PIXELS_FROM {
             self.rule(dl, lies, on, 1.0, t::SHADE);
         }
@@ -324,6 +325,20 @@ impl Easel<'_> {
 /// `corner`. It is put on whole points, so no pixel is smeared.
 fn lies(view: &View, corner: [f32; 2], room: [f32; 2]) -> Lies {
     Lies { corner: [0, 1].map(|i| (corner[i] + room[i] * 0.5 - view.mid[i] * view.zoom).round()), zoom: view.zoom }
+}
+
+/// The pictures `draw` draws, each of their pixels square and none smoothed
+/// into the next, where they are drawn at a whole number of points a pixel
+/// (`on`).
+pub(crate) fn square(ui: &Ui, on: bool, draw: impl FnOnce()) {
+    let on = on && has_samplers();
+    if on {
+        ui.get_window_draw_list().set_sampler_nearest();
+    }
+    draw();
+    if on {
+        ui.get_window_draw_list().set_sampler_linear();
+    }
 }
 
 /// Whether what draws the window can show a picture unsmoothed. A test's
@@ -535,7 +550,7 @@ mod tests {
 
     #[test]
     fn some_of_the_picture_stays_in_sight() {
-        let mut view = View { zoom: 4.0, mid: [900.0, -40.0], fits: false };
+        let mut view = View { zoom: 4.0, mid: [900.0, -40.0], fits: false, ..View::default() };
         view.settle(SIZE, ROOM);
         assert_eq!(view.mid, [256.0, 0.0]);
     }

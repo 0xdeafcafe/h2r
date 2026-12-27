@@ -54,7 +54,6 @@ mod new_tag;
 mod new_map_dialog;
 pub mod file_dialog;
 mod dialog_sync;
-mod font_edit;
 pub(crate) mod reference;
 mod toolbar;
 mod viewport_menus;
@@ -879,6 +878,9 @@ impl Studio {
         if screens::picture::has_keys(app) {
             return Context::Picture;
         }
+        if screens::fonts::has_keys(app) {
+            return Context::Fonts;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -1338,7 +1340,7 @@ impl Studio {
             && app.surface() == Surface::Scene
             && !matches!(
                 context,
-                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fog
+                Context::Cinematic | Context::Skybox | Context::Sound | Context::Voice | Context::Clip | Context::Lips | Context::Picture | Context::Fonts | Context::Fog
             )
             && self.viewport.hovered()
         {

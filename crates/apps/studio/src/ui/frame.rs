@@ -589,8 +589,8 @@ impl Studio {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
             Bench::Empty | Bench::Level => 0.0,
-            // Strings and Fonts own their one title (`controls::page_header`).
-            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text" || kind == "font") => 0.0,
+            // Strings owns its one title.
+            Bench::Link(l) if matches!(&l.address, Address::Other { kind, .. } if kind == "text") => 0.0,
             // A tag's head measures itself (`tag_header::height`).
             Bench::Link(l) if tag_head(l) || scenario_head(l) => 1.0,
             // Wide enough, the view picker shares the name row (item 9).
@@ -949,11 +949,6 @@ impl Studio {
             (Address::Other { kind, rest }, _) if kind == "article" => {
                 let window = pinned(ui.window("Article###bench-article"), r, WindowFlags::empty());
                 window.build(|| self.article.draw(ui, app, &self.fonts, rest));
-            }
-            (Address::Other { kind, .. }, _) if kind == "font" => {
-                let window = pinned(ui.window("Fonts###bench-fonts"), r, WindowFlags::empty());
-                let dialogs = self.dialogs;
-                window.build(|| super::font_edit::draw(ui, app, gpu, &mut self.map_list, dialogs));
             }
             // A cutscene and the drafts are the Cinematics page's: the
             // panel has that one UI (docs/apps/studio/cinematics.md).

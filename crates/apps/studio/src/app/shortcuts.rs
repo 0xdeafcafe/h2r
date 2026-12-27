@@ -68,6 +68,8 @@ pub enum Context {
     Lips,
     /// A picture.
     Picture,
+    /// The Fonts page: a font's sheet, a character of it and a line in it.
+    Fonts,
     /// The UI Screens canvas.
     UiScreens,
     /// The game type script's text.
@@ -82,7 +84,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 25] = [
+    pub const ALL: [Context; 29] = [
         Context::Global,
         Context::Home,
         Context::Guide,
@@ -107,6 +109,7 @@ impl Context {
         Context::Clip,
         Context::Lips,
         Context::Picture,
+        Context::Fonts,
         Context::UiScreens,
         Context::Script,
         Context::Console,
@@ -137,6 +140,7 @@ impl Context {
             | Context::Clip
             | Context::Lips
             | Context::Picture
+            | Context::Fonts
             | Context::UiScreens
             | Context::Script
             | Context::Console
@@ -191,6 +195,7 @@ impl Context {
             Context::Clip => "clip",
             Context::Lips => "lips",
             Context::Picture => "picture",
+            Context::Fonts => "fonts",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Console => "console",
@@ -225,6 +230,7 @@ impl Context {
             Context::Clip => "Clip",
             Context::Lips => "Lips",
             Context::Picture => "Picture",
+            Context::Fonts => "Fonts",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
             Context::Console => "Terminal",
@@ -923,6 +929,32 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Enter"), X::Picture, "Put down what was put on"),
     panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
     panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
+    // The Fonts page (`ui::screens::fonts`): the sheet, a character and the
+    // game's screen each answer the ones that are theirs.
+    panel(key("1"), X::Fonts, "The sheet of characters"),
+    panel(key("2"), X::Fonts, "The character picked, large"),
+    panel(key("3"), X::Fonts, "Your line on the game's screen"),
+    panel(key("Left"), X::Fonts, "The character on the left, or the mark a pixel left"),
+    panel(key("Right"), X::Fonts, "The character on the right, or the mark a pixel right"),
+    panel(key("Up"), X::Fonts, "The character or the font above, or the mark a pixel up"),
+    panel(key("Down"), X::Fonts, "The character or the font below, or the mark a pixel down"),
+    panel(key("PageUp"), X::Fonts, "The characters a page up"),
+    panel(key("PageDown"), X::Fonts, "The characters a page down"),
+    panel(key("Home"), X::Fonts, "The first character"),
+    panel(key("End"), X::Fonts, "The last character"),
+    panel(key(","), X::Fonts, "The character before"),
+    panel(key("."), X::Fonts, "The character after"),
+    panel(key("Enter"), X::Fonts, "Paint the character picked, or the pixel under the mark"),
+    panel(key("Delete"), X::Fonts, "Clear the pixel under the mark"),
+    panel(key("Escape"), X::Fonts, "Back to the sheet"),
+    panel(key("B"), X::Fonts, "Paint with the brush"),
+    panel(key("E"), X::Fonts, "Rub out"),
+    panel(key("["), X::Fonts, "A smaller brush"),
+    panel(key("]"), X::Fonts, "A larger brush"),
+    panel(key("F"), X::Fonts, "All of it in sight"),
+    panel(key("0"), X::Fonts, "The screen at its own size"),
+    panel(key("="), X::Fonts, "Nearer"),
+    panel(key("-"), X::Fonts, "Farther"),
     // The HUD and menu screen, on a menu (`ui::screens::hud`).
     panel(key("Left"), X::UiScreens, "Move the widget left"),
     panel(key("Right"), X::UiScreens, "Move the widget right"),

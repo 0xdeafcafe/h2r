@@ -55,8 +55,7 @@ impl LinkPage {
             | LinkPage::GenerateLightmaps
             | LinkPage::Training
             | LinkPage::Kit => Body::Page(self),
-            LinkPage::Strings => Body::Page(self),
-            LinkPage::Fonts => Body::Bench,
+            LinkPage::Strings | LinkPage::Fonts => Body::Page(self),
         }
     }
 }
@@ -598,7 +597,7 @@ impl App {
                 Some(group) if self.string_drafts.count(&group.filter()) > 0 => Ok(Action::SaveStrings),
                 _ => Err("The strings shown have no unsaved edits: Save all on the page writes the others"),
             },
-            // The open font, as the header's Save writes it.
+            // The open font.
             Page::Link(LinkPage::Fonts) => self.font_save_off().map_or(Ok(Action::SaveFont), Err),
             Page::Link(LinkPage::Vr) if self.vr_desk.dirty() => Ok(Action::SaveVr),
             Page::Link(LinkPage::Vr) => Err("Nothing on the VR page has changed since it was saved"),

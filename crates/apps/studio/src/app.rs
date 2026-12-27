@@ -753,13 +753,13 @@ pub enum Action {
     /// Save every document with unsaved work, each to where it goes.
     SaveAll,
     OpenText,
-    /// The Font editor's bench (docs/apps/studio/fonts.md).
+    /// The Fonts page (docs/apps/studio/fonts.md).
     OpenFonts,
     /// Open this font of the Font editor's origin. With the open font's
     /// edits unsaved it waits on the one unsaved-edits list.
     OpenFont(String),
     /// Save the open font to its output file (`App::font_save`): the
-    /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
+    /// toolbar's Save, File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
     /// The VR page's Save: the holds, scopes, pacing and buttons changed.

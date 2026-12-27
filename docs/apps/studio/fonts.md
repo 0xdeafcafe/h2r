@@ -1,14 +1,14 @@
-# The Font editor
+# Fonts
 
 Status: Built. Not yet seen in a running window or on a disc's fonts; the tests use invented fonts.
-Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`, `search_units`, `count_changes`), `crates/apps/studio/src/app/pending_edits.rs` (`Scope::Font`, `PendingEdit::Font`), `crates/apps/studio/src/ui/font_edit.rs` (`draw`), `crates/apps/studio/src/api/fonts.rs`, `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
+Code: `crates/apps/studio/src/app/font_edit.rs` (`FontEdit`, `OpenFont`, `EditBox`, `rasterise`, `search_units`, `count_changes`), `crates/apps/studio/src/ui/screens/fonts/` (`mod.rs`, `list.rs`, `sheet.rs`, `glyph.rs`, `line.rs`, `side.rs`), `crates/apps/studio/src/app/pending_edits.rs` (`Scope::Font`, `PendingEdit::Font`), `crates/apps/studio/src/api/fonts.rs`, `crates/formats/font/src/edit.rs`. Tests: `crates/apps/studio/src/app/font_edit_tests.rs`, `crates/apps/studio/src/ui/screens/fonts/tests.rs`, `crates/apps/studio/src/headless/font_screen_shots.rs`, `crates/apps/studio/src/api/fonts/tests.rs`, `crates/formats/font/src/edit.rs` (`tests`).
 Switch: none.
 
 Halo 2 (Xbox) fonts are not tags. They are packed files under `maps/fonts`
 that the engine loads by `font_table.txt` line ([fonts.md](../../formats/font/fonts.md)).
-**Tag → Fonts** opens a bench (`font:Fonts`) that lists them, edits one
-glyph's pixels and metrics, the kerning table, imports glyphs from a TTF or
-OTF, slants a run of glyphs, and saves the edited file. Nothing is written
+**Tag → Fonts** opens a page that shows each of them by a line drawn in it,
+edits a character's pixels, place and kerning, makes characters from a TTF or
+OTF, slants a run of them, and saves the edited file. Nothing is written
 until Save, and Save never writes over a disc image.
 
 ## How it works
@@ -17,7 +17,7 @@ until Save, and Save never writes over a disc image.
 flowchart LR
   S[open source] -->|font_origin| O[Origin: disc, folder, file]
   O -->|list, read| F[OpenFont: bytes as edited]
-  F --> G[glyph grid, sample]
+  F --> G[sheet, your line]
   B[EditBox + brush] -->|patch::apply| F
   M[metrics, kerning, italic] -->|font::edit| F
   T[TTF/OTF] -->|rasterise| F
@@ -26,73 +26,99 @@ flowchart LR
 
 | Piece | Where |
 |---|---|
-| Where fonts come from | `App::font_origin`: a disc image's `/maps/fonts`, a maps folder's `fonts`, a loose map's neighbouring `fonts`. `font.list {disc}` or `{path}` chooses another and pins it |
+| Where fonts come from | `App::font_origin`: a disc image's `/maps/fonts`, a maps folder's `fonts`, a loose map's neighbouring `fonts`. **Open a font file…**, **Open a folder of fonts…** and `font.list {disc}` or `{path}` choose another and pin it; **The game's fonts** goes back |
 | The list | `font_edit::list`: every file but `.txt`, with the `font_table.txt` lines (engine font ids) naming each |
-| The open font | `OpenFont`: the bytes as read and as edited, 64 undo steps, `rev` bumped per edit |
-| Glyph grid | `font_edit::rows`: units whose record is neither record 0 nor U+FFFF's stand-in, and the space; 256 a page, drawn from one sheet picture (`OpenFont::sheet`) |
-| Painting | `EditBox::of` lays the glyph in a box the line's height (ascent above the baseline, descent below) and the pen step's width; `bitmap_edit::Stroke` paints it (left paints white, right erases); `EditBox::replacement` trims to the ink, snaps alpha to the eight run levels and keeps the pen step |
-| Metrics | `font::edit::set_metrics`: advance, bearing X (`x_offset`), bearing Y (`y_offset`, rows above the baseline), set by dragging the glyph canvas's guide lines |
+| The open font | `OpenFont`: the bytes as read and as edited, 64 undo steps, `rev` bumped per edit. A drag of one number is one step (`OpenFont::joined`) |
+| The sheet | `font_edit::rows`: units whose record is neither record 0 nor U+FFFF's stand-in, and the space, each in a cell as large as the font's largest (`OpenFont::cells`) |
+| Painting | `EditBox::of` lays the glyph in a box the line's height (ascent above the baseline, descent below) and the pen step's width; `bitmap_edit::Stroke` paints it (left paints white, right rubs out); `EditBox::replacement` trims to the ink, snaps alpha to the eight run levels and keeps the pen step |
+| Metrics | `font::edit::set_metrics`: advance, `x_offset`, and `y_offset` (rows above the baseline) |
 | Kerning | `font::edit::set_kerning`: the whole table, 96 pairs, units 1 to 255 |
-| Sample | `font::render`: the game's layout (offsets, kerning, line height), at 1x or 2x |
+| A line of text | `font::render`: the game's layout (offsets, kerning, line height) |
 | Import | `font_edit::rasterise`: `ab_glyph` outlines at a pixel size, coverage as alpha, the face's baseline on the font's |
 | Italic | `font::edit::shear` per glyph, about its baseline |
 | Save | `OpenFont::save`: refused over the disc image and inside a Git checkout |
 
-## The bench
+## The page
 
-The bench is a data view on the kit
-([design-standards.md](design-standards.md), "Data views"):
+A font is open as soon as there are fonts to read: the one with the lowest
+line in `font_table.txt`, or the one of the same name when the source changes.
 
 ```text
- ✎ conduit-13   ● /tmp/out/conduit-13 · This font  3 unsaved  [Save] [Save as…] [Undo] [Redo]
- [font] /Volumes/disc.iso/maps/fonts/conduit-13
- ─────────────────────────────────────────────────────────────────────────────────────
- conduit-13 · font 1, 3 | ▾ Glyphs 224                     ▾ U+0041 'A'
- conduit-18 · font 2    | [⌕ A-Z, U+0041, 0x41 ......]    +-----------------------------+
- fixedsys-9             | (<)(>) page 1 of 2               |  the glyph, as large as fits |
-                        | +------------------------------+ |  ....##....  <- blue baseline|
-                        | | glyph cells, up to 16 across | |  ...#..#...  <- grey origin, |
-                        | | (the selected one outlined)  | |  ..######..     pen lines    |
-                        | +------------------------------+ +-----------------------------+
-                        |                                  Brush  ━━━━━━━━━━━━━  3.0 px
-                        |                                  ▾ Metrics
-                        |                                    Advance    px [ 9 ]
-                        |                                    Bearing X  px [ 0 ]
-                        |                                    Bearing Y  px [ 12 ]
-                        |                                    Size       px 8 by 12
-                        |                                    Record        41
-                        | ▾ Sample  [text ...........]  (1x|2x)   the text as the game lays it out
-                        | ▸ Font  ▸ Kerning 12  ▸ Import and italic
-                        | ▾ Output  File [path .................]
+ [open][folder][disc] [save as]  [2x v]      [find A-Z, U+0041] (Sheet|Glyph|On screen)
+ +- Fonts ----------+----------------------------------+- Properties ----------+
+ | From  halo2.iso  |  A  B  C  D  E  F  G  H  I  J    | Character  A  U+0041  |
+ | conduit-13 font 1|  K  L  M  N  O  P  Q  R  S  T    | v Where it sits       |
+ |  The quick brown |  U  V  W  X  Y  Z  a  b  c  d    |   Advance      9 px   |
+ | conduit-18 font 2|                                  |   From the pen 0 px   |
+ |  The quick bro   |                                  |   Above line  12 px   |
+ | fixedsys-9       +- Your line ----------------------+ v Kerning     12 of 96|
+ |  The quick brow  | [Halo 2 01234] (1x|2x|3x) 120 of |   A V         -2 px x |
+ |                  |  Halo 2 0123456789        640 px | > The font            |
+ +------------------+----------------------------------+-----------------------+
 ```
 
 | Part | What it does |
 |---|---|
-| Header | The open font, the type chip and where it is read from. The write chip names the output file and counts the changes not yet written to it (`OpenFont::changes`, `count_changes`: one a glyph that differs, one for the kerning table, one for the line metrics, against the last save or the source). **Save** writes to the output file (greyed with no output file, saying where to name one: `NO_OUTPUT_HERE`); **Save as…** picks a file in the native dialog, makes it the output file and writes the font there (`App::save_font_draft_as`), and stays on without an output file; **Undo** and **Redo** step the font's 64 steps. While the page is in front, File > Save and Cmd+S run the same Save (`Action::SaveFont`, off for the same reason, `App::font_save_off`), and Cmd+Z and Shift+Cmd+Z the same steps (`EditOwner::Font`): a step the font lacks is off, never taken from an editor behind the page |
-| Font list | The origin's fonts with the `font_table.txt` lines (engine font ids) that name each, at the left; a fold above the bench when the pane is narrower than the list plus 420 points. A pick runs `Action::OpenFont`. The open font's row is the same file of the same origin (`is_open_row`): when the open source moves, a font of the same name in the new origin is another font, a line above the list names the open font and its origin, the header, glyphs and output stay that font's, and a pick opens the new one through the unsaved-edits list with its own output |
-| Glyph grid | A search (`search_units`: a range or a character as **Units** takes it, else part of a unit's label such as `0041`), 256 units a page, up to 16 cells across, fewer on a narrow pane |
-| Glyph | The selected unit large, a whole number of points a pixel from 6 to 16 (`canvas_zoom`). Left paints, right erases. The three guide lines drag the metrics, one undo step per drag (`moved_metrics`). A glyph with no pixels says so |
-| Metrics | Advance, bearing X and bearing Y as number fields, entered as one undo step (`entered_metrics`); size and record as facts. A unit on record 0 (the space, a missing unit) has its fields off until it is painted |
-| Font | Ascent, descent, leading, records, drawn units, kerning pairs, `font_table.txt` lines |
-| Sample, Kerning, Import and italic, Output | The game's layout at 1x or 2x; the pairs as bars with a remove tool and **Add pair after this glyph**; a TTF or OTF, size, units, slant, **Import** and **Slant these units**; the output file |
+| **Fonts**, on the left | Each font by its file name, the engine font ids that use it, and a line drawn in it. A font with few letters shows its own first characters. A press opens one; Up and Down go to the one beside |
+| **Sheet** | Every character, or those a search finds, at 1 to 8 points a pixel (the wheel with Cmd, a pinch, `+` and `-`). A press picks one; a double press or Return shows it large |
+| **Glyph** | The picked character, large, with a brush, a rubber and the lines it is placed by |
+| **On screen** | Your line in the middle of a 640 by 480 screen, fitted or at its own size |
+| **Your line**, under the page | A line typed by hand, drawn as the game lays it out at 1x, 2x or 3x, how many of the screen's 640 pixels it takes, and where the screen ends when it is longer |
+| **Properties**, on the right | The picked character's numbers and its kerning, each a number to drag or type, marked when it is not as the font was read, with a press on the mark putting it back. **The font** has the line's height, the counts and **Saves to** |
+| **Import**, on the right | A font file, which characters, their size and slant; **Import** draws them over the ones there, **Slant them** leans the ones the font has |
 
-The grid and the glyph stand side by side when the pane is wide enough
-(`GRID_W` plus 276 points), one over the other when it is not.
+### Search
 
-| Guide | Dragging it | Sets |
+The field takes a character, a code (`U+0041`, `0x41`, or part of one) or a
+run (`A-Z`, `0-9`, `U+E000-U+E0FF`), read by `font_edit::search_units`.
+
+### Placing a character
+
+In **Glyph** each line is taken by its end, outside the picture, so that a
+press on the picture always paints. The number changes once, when the line is
+let go; Escape gives the drag up.
+
+| Line | Dragging it | Sets |
 |---|---|---|
-| baseline (blue, horizontal) | down one pixel | bearing Y, one row more above the baseline |
-| origin (grey, vertical, left) | right one pixel | bearing X, one pixel less |
-| pen (grey, vertical, right) | right one pixel | advance, one pixel more |
+| Baseline (blue) | down one pixel | **Above the line**, one more |
+| Pen (gold, left) | right one pixel | **From the pen**, one less |
+| Next (gold, right) | right one pixel | **Advance**, one more |
+
+### Kerning
+
+**Kerning** lists the pairs with the picked character in them; **Every other
+pair** has the rest. **Then** takes the letter that comes after it, and **Add
+the pair** starts it one pixel closer. **Put all kerning back** restores the
+pairs the font was read with.
+
+### Keys
+
+| Keys | Sheet | Glyph | On screen |
+|---|---|---|---|
+| `1` `2` `3` | the three views | the same | the same |
+| arrows | the character beside, above or below | the mark, a pixel | |
+| Page Up, Page Down, Home, End | a page, the first, the last | | |
+| Return | shows it large | paints under the mark | |
+| Delete | | clears under the mark | |
+| `B` `E` `[` `]` | | brush, rubber, smaller, larger | |
+| `,` `.` | | the character before, after | |
+| `F` `+` `-` | nearer and farther | fit, nearer, farther | the same |
+| `0` | | | its own size |
+| Escape | | back to the sheet | |
+
+They are rows of the shortcut table (`Context::Fonts`).
+
+### What shows when there is nothing to show
 
 | State | What shows |
 |---|---|
-| No source | `NoSource`: open a disc image or a maps folder, with the read's cause, in place of the list alone: a font open from before keeps its body and Output, so its draft can still be saved |
-| A folder with no fonts | `Empty`, in place of the list alone, as for no source |
-| No font open | `Empty`: pick one in the list |
-| A search that hides every glyph | `NoMatches`, with **Clear search** |
-| A font that draws no glyphs | `Empty`: import some |
-| A command that failed (a font that no longer reads, a refused save) | a `Failed` band with the cause and **Dismiss**; the open font stays |
+| No source | **No fonts to read**, with **Open a disc or a level…** |
+| Fonts that cannot be read | the reason, with **Try again** |
+| A folder with no fonts | **This folder has no fonts**, with **Open another…** |
+| A search that finds nothing | what was searched for, with **Show them all** |
+| A font that draws nothing | **This font draws nothing**, with **Import…** |
+| A character that does not open | **This character can't be read**, with **To the sheet** |
+| A command that failed (a refused save, a font that no longer reads) | a strip over the page with the reason; the open font stays |
 
 ### Another font over unsaved edits
 
@@ -100,12 +126,12 @@ Opening another font while the open one has unsaved edits holds
 `Action::OpenFont` on the one unsaved-edits list
 ([studio-flow.md](studio-flow.md), "Unsaved edits at every exit"), as a
 map change or Quit does. Its row is **Font · name**. **Save all** or the
-row's **Save** writes the font to the output field's file (or its last
+row's **Save** writes the font to the file in **Saves to** (or its last
 save) and opens the other; with no output file the row stays and says
-where to name one (`font_edit::NO_OUTPUT`): **Save as…** in the header,
-or the Output field. **Review** brings the Fonts page forward on the edited font.
+where to name one (`font_edit::NO_OUTPUT`): **Save font as…** in the tool bar,
+or **Saves to** under Properties. **Review** brings the Fonts page forward on the edited font.
 **Discard** opens the other font without the edits; **Cancel** keeps
-them. The output field clears when a different font opens. Studio compares the current bytes
+them. **Saves to** clears when a different font opens. Studio compares the current bytes
 with the last successful save, including after undo and redo. The API's
 `edited` field compares the open font with its original source.
 
@@ -114,7 +140,7 @@ with the last successful save, including after undo and redo. The API's
 Halo 1's HUD text draws in Halo 2's `conduit-13`
 ([hud.md](../../games/h1-runtime/hud.md)), and Halo 1's own HUD numbers are
 slanted art. The italic HUD font the owner asked for is that font slanted:
-open `conduit-13`, name the range, **Slant these units** (or
+open `conduit-13`, name the range, **Slant them** (or
 `font.import {italic}` without `ttf`). The default slant, 0.2 pixels right
 per pixel up, is a guess at the digits' lean, not a measurement. An import
 takes the same slant.
@@ -150,7 +176,6 @@ unsaved edits answers `UNSAVED` unless `discard` is set.
 - A saved font in a running game: put it in `maps/fonts` of a folder copy
   of the disc. The format checks hold (`Font::validate`), the game load has
   not been run.
-- The window has not been drawn by a headless test.
 - The italic slant against Halo 1's HUD digits.
 
 ## Related

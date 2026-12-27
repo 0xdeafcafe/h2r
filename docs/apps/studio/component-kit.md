@@ -47,6 +47,7 @@ Everything sits on 4 points. The only 2 is between two rows of one form.
 | Tile of a pane's grid of tools | 50 high, four across, 20 icon over its name |
 | Layer | 42 high: its eye, a 32 picture, its name over what lays it, its share |
 | Small picture | One of many in a square: a frame, a side, one that was made. The one that is worked on has a blue edge |
+| Picture strip | A list's row with a picture under its name, a point for each of its pixels, 14 to 48 high: a font, by a line drawn in it (`tile::Strip`) |
 | Tick box | 14, and the whole row takes the click |
 | Key plate, tooltip | 14 high text on 11; 8 inside |
 | Tag form | label 208 less 8 for each rail, value 440 |
@@ -247,6 +248,7 @@ adds why.
 | Tile | Takes the tool | | Space |
 | Layer | Selects. The eye only hides it | | Space |
 | Small picture | Works on it | | Left and Right go to the ones beside it |
+| Picture strip | Opens it | | Up and Down open the one beside it |
 | Tree and list row | Selects. The triangle only folds. It may have a small picture of what it is in the place of its icon (`Row::picture`), and a tick before all else, which a press on the row flips (`Row::tick`). A name may have dim words after it for whose it is. Its left edge is blue for a change to every level and gold for a change to one (`Row::change`); `row::legend` says which is which under a list | Moves or carries | Arrows, Space, Return, F2 |
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |

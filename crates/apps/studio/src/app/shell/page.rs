@@ -247,7 +247,7 @@ impl LinkPage {
     /// open and edit tags. Every other link page has it only while it is
     /// asked for (`App::show_library`).
     pub fn library_beside(self) -> bool {
-        matches!(self, LinkPage::Make | LinkPage::Strings | LinkPage::Fonts)
+        matches!(self, LinkPage::Make | LinkPage::Strings)
     }
 
     /// Its key in `shell.tabs` and [`App::open_page`].

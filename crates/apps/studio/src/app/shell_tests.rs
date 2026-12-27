@@ -1133,11 +1133,11 @@ fn a_link_page_is_its_own_page_not_a_body_over_world() {
 
     app.open_page("vr").unwrap();
     assert_eq!(app.front_page(), Page::Link(LinkPage::Vr));
-    // The other old open actions are pages too, on the full-width Bench,
-    // never in the dock's, which can be hidden.
+    // The other old open actions are pages too, over the full width, never
+    // in the dock's Bench, which can be hidden.
     app.dispatch(Action::OpenFonts);
     assert_eq!(app.front_page(), Page::Link(LinkPage::Fonts));
-    assert_eq!(app.page_body(app.front_page()), Body::Bench);
+    assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Fonts));
     app.dispatch(Action::OpenPage("session".into()));
     assert_eq!(app.front_page(), Page::Link(LinkPage::Session));
     assert_eq!(app.page_body(app.front_page()), Body::Page(LinkPage::Session));

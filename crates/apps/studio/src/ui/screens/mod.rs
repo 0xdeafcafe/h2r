@@ -17,6 +17,9 @@ pub(in crate::ui) mod clip;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod devices;
 mod effect;
+/// The browser build has no files of fonts.
+#[cfg(feature = "native")]
+pub(in crate::ui) mod fonts;
 /// The HUD tool and the screens of ours are not in the browser's build.
 #[cfg(feature = "native")]
 mod hud;
@@ -86,6 +89,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
+        Box::new(fonts::Fonts::default()),
         Box::new(skybox::Skybox::default()),
         Box::new(ui_screens::UiScreens::default()),
         Box::new(sound::Sound::default()),
