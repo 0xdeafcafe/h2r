@@ -1336,6 +1336,13 @@ impl Session {
     pub fn redo_serial(&self) -> Option<u64> {
         self.doc.as_ref()?.history.redo_serial()
     }
+    /// Leaves [`Self::redo`] none to take: a step was made on another of the
+    /// documents that number theirs with this one's.
+    pub fn forget_undone(&mut self) {
+        if let Some(doc) = self.doc.as_mut() {
+            doc.history.forget_undone();
+        }
+    }
     /// The number and the label of each step [`Self::undo`] (`undo`), or
     /// [`Self::redo`], takes, the next one first.
     pub fn steps(&self, undo: bool) -> impl Iterator<Item = (u64, &str)> {

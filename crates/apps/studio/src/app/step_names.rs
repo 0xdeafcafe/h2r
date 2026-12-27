@@ -251,8 +251,8 @@ impl App {
             let name = if count == 1 { "recolour a picture".to_owned() } else { format!("recolour {count} pictures") };
             steps.push((serial, name.into()));
         }
-        let colours = self.pairing.environment.history.many(undo).filter(|(serial, _)| !with.contains(serial));
-        steps.extend(colours.map(|(serial, does)| (serial, does.into())));
+        let environment = self.environment_steps(undo).filter(|(serial, _)| !with.contains(serial));
+        steps.extend(environment.map(|(serial, does)| (serial, does.into())));
         let mut floor = self.map_newest();
         if meshes {
             steps.extend(self.modeling.session.steps(undo).map(|(serial, what)| (serial, what.into())));

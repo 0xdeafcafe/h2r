@@ -13,13 +13,13 @@
 
 use std::collections::BTreeSet;
 
-use ::content::fog_doc::{LevelMist, Number, Place};
+use ::content::fog_doc::{LevelFog, LevelMist, Number, Place};
 use key_curves::{Curve, Key, Keyed, Value};
 use sky_edit::{Dial, Sky, Tint, Worth, day};
 
 use super::App;
 use super::environment;
-use super::level_fog::shown;
+use super::level_fog::{NO_LEVEL, shown};
 use super::mist_places::{RUNS, key_there};
 use super::pools::words;
 use super::sky_screen::has_key;
@@ -175,6 +175,20 @@ fn sorted(mut all: Vec<f32>) -> Vec<f32> {
     all.sort_by(f32::total_cmp);
     all.dedup_by(|b, a| near(*a, *b));
     all
+}
+
+/// Puts mists of `fog` back as they are given.
+fn put_in(fog: &mut LevelFog, all: Vec<Kept>) {
+    for kept in all {
+        match kept {
+            Kept::Level(mist) => fog.mist = Some(mist),
+            Kept::Place(place) => {
+                if let Some(was) = fog.places.iter_mut().find(|p| p.id == place.id) {
+                    *was = place;
+                }
+            }
+        }
+    }
 }
 
 /// Moves the keys `moves` has of `value`. One that lands on another's hour
@@ -561,27 +575,17 @@ impl App {
         if all.is_empty() {
             return Ok(());
         }
-        self.fog_edit("the mist over the day", |fog| {
-            for kept in all {
-                match kept {
-                    Kept::Level(mist) => fog.mist = Some(mist),
-                    Kept::Place(place) => {
-                        if let Some(was) = fog.places.iter_mut().find(|p| p.id == place.id) {
-                            *was = place;
-                        }
-                    }
-                }
-            }
-        })
+        self.fog_edit("the mist over the day", |fog| put_in(fog, all))
     }
 
     /// Moves keys, each from the hour it stood at when the first was taken.
-    /// Until one is `done` all of it is one step of Undo for the mists, and
-    /// one for the sky, which has steps of its own.
+    /// Until one is `done` all of it is one step of Undo, of the sky and the
+    /// mists together where it moves keys of both.
     pub fn day_move(&mut self, moves: &[Move], done: bool) -> Result<(), String> {
         let did = self.day_moved(moves);
         if done {
             self.fog.day_held.clear();
+            self.fog.day_run = None;
             self.fog_let_go();
             self.sky_run_over();
         }
@@ -610,8 +614,21 @@ impl App {
             let these: Vec<Move> = moves.iter().filter(|m| m.of.line == line).cloned().collect();
             next.extend(kept.moved(&these));
         }
-        self.day_put(next)?;
-        if keys.is_empty() { Ok(()) } else { self.sky_move_keys(&keys, &worths) }
+        if keys.is_empty() {
+            return self.day_put(next);
+        }
+        if next.is_empty() {
+            return self.sky_move_keys(&keys, &worths);
+        }
+        if let Some(why) = self.fog_refusal() {
+            return Err(why);
+        }
+        let mut fog = self.session.fog().cloned().ok_or(NO_LEVEL)?;
+        put_in(&mut fog, next);
+        let (sky, _) = self.sky_keys_moved(&keys, &worths)?;
+        let run = self.fog.day_run.unwrap_or_else(|| self.environment_run());
+        self.fog.day_run = Some(run);
+        self.level_fog_change(run, &sky, fog.rounded())
     }
 
     /// A key at an hour for all of a row's values, as they are then, or for

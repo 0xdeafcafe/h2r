@@ -48,7 +48,7 @@ use crate::viewport::fog_tool::Drag;
 use crate::viewport::stage::Fogs;
 
 /// Why nothing can be done with no level.
-const NO_LEVEL: &str = "Open a level first";
+pub(super) const NO_LEVEL: &str = "Open a level first";
 /// Why the air of a level cannot be changed that has it from its sky.
 #[cfg(feature = "native")]
 pub const NO_SKY: &str = "The air of a map made here is part of its sky: give it a sky first, with the Sky tool";
@@ -119,6 +119,9 @@ pub struct FogTool {
     pub dark: bool,
     /// The mists whose keys are dragged, as they were.
     pub(super) day_held: Vec<Kept>,
+    /// The run of a drag of keys of the sky's and of a mist's together
+    /// ([`App::environment_run`]).
+    pub(super) day_run: Option<u64>,
     /// The fog the game's play copy was made with.
     pub(crate) in_play: Option<LevelFog>,
 }
@@ -608,7 +611,7 @@ impl App {
         if self.fog_in_sky() {
             let ops = fogs::give(self.level_sky().ok_or(NO_SKY)?, name).map_err(|e| e.to_string())?;
             let fog = LevelFog { mist: Some(mist), ..self.session.fog().cloned().ok_or(NO_LEVEL)? };
-            return self.level_fog_change(&ops, fog.rounded());
+            return self.level_fog_change(self.environment_run(), &ops, fog.rounded());
         }
         let air = fogs::air(name).map_err(|e| e.to_string())?.ramps_at(self.fog_hour(), self.horizon());
         let done = self.fog_edit("the fog", |fog| {
