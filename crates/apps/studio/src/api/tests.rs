@@ -48,6 +48,7 @@ mod bench_tests;
 mod world_tests;
 mod encounters_tests;
 mod events_tests;
+mod mix_tests;
 mod names_tests;
 mod light_tools_tests;
 mod lighting_tests;
@@ -899,6 +900,16 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             let map = t.path("encounters.map");
             std::fs::write(&map, fixture::fixture_with_encounters()).unwrap();
             c(m::SOURCE_OPEN, json!({"path": map.display().to_string()}));
+        }
+        n if n.starts_with("mix.") => {
+            // A package `mine`, and an invented tone open on a track of its
+            // own with one step to undo.
+            import_tests::package(&t.path("data/packages/mine"), "mine");
+            std::fs::create_dir_all(t.path("out")).unwrap();
+            std::fs::write(t.path("out/clip.wav"), import_tests::tone(1, 22_050, 640)).unwrap();
+            app.audition.headless = true;
+            c(m::MIX_OPEN, json!({"file": t.path("out/clip.wav").display().to_string(), "wait": true}));
+            c(m::MIX_TRACK, json!({"op": "add"}));
         }
         m::EVENTS_LIST | m::EVENTS_SELECT | m::EVENTS_EDIT | m::EVENTS_TRY => {
             // A script of the level's own, with an event.

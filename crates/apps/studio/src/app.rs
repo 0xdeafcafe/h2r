@@ -184,6 +184,7 @@ pub mod graph_picture;
 pub(crate) mod object_picture;
 pub(crate) mod art_reads;
 pub mod material;
+pub mod mixes;
 pub mod shader_edit;
 pub(crate) mod shader_users;
 pub mod shader_override;
@@ -885,6 +886,8 @@ pub enum Action {
     GameSetup(game_setup::SetupAction),
     /// A command of the Material screen (`app::material`).
     Material(material::MaterialAction),
+    /// A command of the Sound screen (`app::mixes`).
+    Mix(mixes::MixAction),
     /// A command of the Effect screen (`app::effect_edit`).
     Effect(effect_edit::EffectAction),
 
@@ -965,7 +968,7 @@ impl Action {
             // A variant with unsaved edits refuses to close (`App::close_doc`).
             Action::CloseDoc(
                 Doc::Rules | Doc::Voice | Doc::Forge | Doc::Skulls | Doc::Campaigns | Doc::GameContent | Doc::SourceAsset(_)
-                | Doc::Material(_),
+                | Doc::Material(_) | Doc::Sound(_),
             ) => None,
             Action::CloseDoc(doc) => doc.holder().and_then(dirty),
             _ => None,
@@ -1200,6 +1203,8 @@ pub struct App {
     pub(crate) effect_made: Option<(map::TagId, Vec<::effect_edit::ItemId>)>,
     /// The shader graphs that are open (`app/shader_edit.rs`).
     pub(crate) shader_graphs: shader_edit::ShaderGraphs,
+    /// The sounds open on the Sound screen.
+    pub(crate) mixes: mixes::Mixes,
     /// Pictures and models the art screens are waiting for.
     pub(crate) art_reads: art_reads::ArtReads,
     pub cinematics: CinematicsTool,
@@ -1534,6 +1539,7 @@ impl App {
             effect_clip: None,
             effect_made: None,
             shader_graphs: shader_edit::ShaderGraphs::default(),
+            mixes: mixes::Mixes::default(),
             art_reads: art_reads::ArtReads::default(),
             cinematics: CinematicsTool::default(),
             encounters: EncountersTool::default(),
@@ -2477,6 +2483,7 @@ impl App {
             Action::Event(a) => self.run_event(a),
             Action::GameSetup(a) => self.run_game_setup(a),
             Action::Material(a) => self.run_material(a),
+            Action::Mix(a) => self.run_mix(a),
             Action::Effect(a) => self.run_effect(a),
             Action::InspectorTag(action) => {
                 self.sync_tags();

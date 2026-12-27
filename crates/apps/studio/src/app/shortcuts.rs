@@ -37,6 +37,8 @@ pub enum Context {
     Browser,
     /// The Cinematic screen, its timeline and its picture.
     Cinematic,
+    /// The Sound screen: a sound's tracks.
+    Sound,
     /// The Textures canvas.
     Textures,
     /// The UI Screens canvas.
@@ -53,7 +55,7 @@ pub enum Context {
 
 impl Context {
     /// The cheat sheet's order.
-    pub const ALL: [Context; 14] = [
+    pub const ALL: [Context; 15] = [
         Context::Global,
         Context::Scene,
         Context::Viewport,
@@ -63,6 +65,7 @@ impl Context {
         Context::Browser,
         Context::Form,
         Context::Cinematic,
+        Context::Sound,
         Context::Textures,
         Context::UiScreens,
         Context::Script,
@@ -79,6 +82,7 @@ impl Context {
             | Context::TagData
             | Context::Browser
             | Context::Cinematic
+            | Context::Sound
             | Context::Textures
             | Context::UiScreens
             | Context::Script
@@ -119,6 +123,7 @@ impl Context {
             Context::TagData => "data",
             Context::Browser => "browser",
             Context::Cinematic => "cinematic",
+            Context::Sound => "sound",
             Context::Textures => "textures",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
@@ -139,6 +144,7 @@ impl Context {
             Context::TagData => "Tag data",
             Context::Browser => "Browser",
             Context::Cinematic => "Cinematic",
+            Context::Sound => "Sound",
             Context::Textures => "Textures",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
@@ -530,7 +536,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("J"), X::Cinematic, "The key or edge before"),
     panel(key("L"), X::Cinematic, "The key or edge after"),
     panel(key("K"), X::Cinematic, "A key here on the picked track"),
-    panel(cmd("B"), X::Cinematic, "Split what is picked here"),
+    over(panel(cmd("B"), X::Cinematic, "Split what is picked here")),
     panel(key("M"), X::Cinematic, "Turn the picked track off or on"),
     panel(shift("M"), X::Cinematic, "A mark here"),
     panel(key("I"), X::Cinematic, "The part that repeats starts here"),
@@ -540,6 +546,43 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("D"), X::Cinematic, "Duplicate what is picked"),
     panel(key("Delete"), X::Cinematic, "Delete what is picked"),
     panel(key("Escape"), X::Cinematic, "Stop it in the game, or playing somebody there"),
+    // The Sound screen (`ui::screens::sound`). The kit's timeline answers
+    // some of these while it has the keyboard, and the page the rest.
+    over(panel(key("Space"), X::Sound, "Play it, or stop")),
+    panel(shift("Space"), X::Sound, "Stop, and leave the playhead there"),
+    panel(key("L"), X::Sound, "Repeat, or not"),
+    panel(key("Left"), X::Sound, "The playhead or the picked clips earlier"),
+    panel(key("Right"), X::Sound, "The playhead or the picked clips later"),
+    panel(shift("Left"), X::Sound, "The end of the stretch earlier"),
+    panel(shift("Right"), X::Sound, "The end of the stretch later"),
+    panel(key("Home"), X::Sound, "To the start"),
+    panel(key("End"), X::Sound, "To the end"),
+    panel(key("I"), X::Sound, "The part that repeats starts here"),
+    panel(key("O"), X::Sound, "The part that repeats ends here"),
+    panel(cmd("A"), X::Sound, "Pick all of it"),
+    panel(cmd("X"), X::Sound, "Cut what is picked"),
+    panel(cmd("C"), X::Sound, "Copy what is picked"),
+    panel(cmd("V"), X::Sound, "Paste at the playhead"),
+    panel(cmd("D"), X::Sound, "Copy it after itself"),
+    over(panel(cmd("B"), X::Sound, "Cut the clips at the playhead")),
+    panel(key("Delete"), X::Sound, "Delete what is picked"),
+    panel(shift("Delete"), X::Sound, "Leave silence there"),
+    panel(key("K"), X::Sound, "Keep only the stretch"),
+    panel(key("["), X::Sound, "Fade in"),
+    panel(key("]"), X::Sound, "Fade out"),
+    panel(key("X"), X::Sound, "Fade across"),
+    panel(key("R"), X::Sound, "Reverse"),
+    panel(key("N"), X::Sound, "Even out"),
+    panel(key("Up"), X::Sound, "One dB louder"),
+    panel(key("Down"), X::Sound, "One dB quieter"),
+    panel(alt("Up"), X::Sound, "The picked clips to the track above"),
+    panel(alt("Down"), X::Sound, "The picked clips to the track below"),
+    panel(key("M"), X::Sound, "Turn the picked track off or on"),
+    panel(key("S"), X::Sound, "Play the picked track alone"),
+    panel(key("T"), X::Sound, "A new track"),
+    panel(cmd("I"), X::Sound, "Import a sound"),
+    panel(key("F"), X::Sound, "Fit what is picked, or all of it"),
+    panel(key("Escape"), X::Sound, "Stop, or pick nothing"),
     // The Textures canvas (`ui::textures`).
     panel(key("B"), X::Textures, "Brush"),
     panel(key("E"), X::Textures, "Eraser"),

@@ -75,6 +75,34 @@ impl History {
         Ok(out)
     }
 
+    /// As [`History::edit`], in place of the last step: what a drag has done
+    /// is worked out from where it began each time it moves.
+    pub fn instead<T>(
+        &mut self,
+        name: &str,
+        f: impl FnOnce(&mut Project) -> Result<T, String>,
+    ) -> Result<T, String> {
+        let Some((_, before)) = self.past.last() else {
+            return self.edit(name, f);
+        };
+        let from = History::new(before.clone());
+        let (next, out) = from.changed(f)?;
+        self.project = next;
+        self.future.clear();
+        if let Some((last, _)) = self.past.last_mut() {
+            *last = name.to_owned();
+        }
+        Ok(out)
+    }
+
+    /// Take the last step back for good, as a drag that is let go of with
+    /// Escape.
+    pub fn forget(&mut self) {
+        if let Some((_, before)) = self.past.pop() {
+            self.project = before;
+        }
+    }
+
     /// Take the last step back; its name.
     pub fn undo(&mut self) -> Option<&str> {
         let (name, before) = self.past.pop()?;
@@ -89,6 +117,11 @@ impl History {
         let before = std::mem::replace(&mut self.project, after);
         self.past.push((name, before));
         self.past.last().map(|(name, _)| name.as_str())
+    }
+
+    /// Whether there is a step to undo, and one to make again.
+    pub fn can(&self) -> (bool, bool) {
+        (!self.past.is_empty(), !self.future.is_empty())
     }
 
     /// The names of the steps that can be undone, the last one last.

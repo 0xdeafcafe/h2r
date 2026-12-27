@@ -162,7 +162,7 @@ and the file of the same name.
 | Rig | `pose/*`, `anim/skeleton.rs`, `vr_grip.rs` |
 | Animation graph, Clip | `anim.rs`, `anim/edit.rs`, `anim/pose.rs`, `anim/checks.rs`, `camera_track.rs` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
-| Sound | `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
+| Sound | `screens/sound/`, `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
 | Voice | `voices/*` |
 | Script | `game_script.rs`, `rules_slot.rs`, `scripts.rs`, `script_ai.rs` |
 | Game type | `game_content.rs`, `game_presets.rs`, `game_setup.rs` |

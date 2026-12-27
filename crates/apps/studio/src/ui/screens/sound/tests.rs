@@ -1,0 +1,191 @@
+//! The Sound screen as a person works it: what stands in it, and what a
+//! press, a drag and a key do.
+
+use sound_edit::Wave;
+use sound_edit::fx::Effect;
+use sound_edit::project::Clip;
+
+use super::*;
+use crate::headless::{Headless, ONE_CONTEXT};
+use crate::play::testing::Temp;
+use crate::script::{Button, Step};
+
+const RATE: u32 = 22_050;
+
+fn frames(h: &mut Headless, app: &mut App, count: usize) {
+    for _ in 0..count {
+        h.frame(app, 1.0 / 60.0).unwrap();
+    }
+}
+
+fn press(h: &mut Headless, app: &mut App, part: &str) {
+    h.step(app, &Step::Click(part.to_owned(), Button::Left)).unwrap();
+    frames(h, app, 3);
+}
+
+fn key(h: &mut Headless, app: &mut App, key: Key) {
+    h.step(app, &Step::Key(key, 1)).unwrap();
+    frames(h, app, 3);
+}
+
+/// `test` on the page of a second of sound.
+fn page(name: &str, test: impl FnOnce(&mut Headless, &mut App, u64)) {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let mut h = Headless::new([1440.0, 900.0], 1.0).unwrap();
+    let dir = Temp::new(name);
+    let mut app = App::new();
+    app.set_data_root(dir.0.join("data"));
+    app.audition.headless = true;
+    let file = dir.0.join("door.wav");
+    let pcm = (0..RATE as i32).map(|n| if n / 50 % 2 == 0 { 4000 } else { -4000 }).collect();
+    std::fs::write(&file, Wave { channels: 1, rate: RATE, pcm }.to_wav()).unwrap();
+    let id = app.mix_open(&file).unwrap();
+    app.mix_finish(id).unwrap();
+    frames(&mut h, &mut app, 4);
+    test(&mut h, &mut app, id);
+}
+
+fn clips(app: &App, id: u64) -> Vec<Clip> {
+    app.mixes.get(id).unwrap().project().tracks.iter().flat_map(|t| t.clips.clone()).collect()
+}
+
+/// A drag over the first clip's waveform from one part of its length to
+/// another.
+fn sweep(h: &mut Headless, app: &mut App, id: u64, from: f32, to: f32) {
+    let ([left, top, right, foot], _) = h.scene.find(&format!("###sound-clip-{}", clips(app, id)[0].id)).unwrap();
+    let y = top + (foot - top) * 0.7;
+    let at = |part: f32| [left + (right - left) * part, y];
+    for (part, down) in [(from, false), (from, true), ((from + to) * 0.5, true), (to, true), (to, true), (to, false)] {
+        h.mouse(at(part), down);
+        frames(h, app, 2);
+    }
+}
+
+fn undo(h: &mut Headless, app: &mut App) {
+    app.dispatch(Action::Undo);
+    frames(h, app, 3);
+}
+
+#[test]
+fn the_page_has_its_tools_its_tracks_and_its_pane() {
+    page("sound-parts", |h, app, id| {
+        for part in ["win:screen-sound", "win:pane-sound-properties", "tools-sound>###sound-bring", "tools-sound>##sound-play", "pane-sound-properties>###sound-into", "pane-sound-properties>###sound-in-game"] {
+            assert!(h.scene.find(part).is_ok(), "{part}");
+        }
+        let clip = format!("screen-sound>###sound-clip-{}", clips(app, id)[0].id);
+        assert!(h.scene.find(&clip).is_ok());
+        assert!(has_keys(app));
+    });
+}
+
+#[test]
+fn a_new_sound_asks_for_one() {
+    page("sound-new", |h, app, _| {
+        app.dispatch(act(MixAction::New));
+        frames(h, app, 3);
+        assert!(h.scene.find("screen-sound>###sound-import").is_ok());
+        assert!(h.scene.find("pane-sound-properties>###sound-whole-even").is_ok(), "its place and its finish can be set first");
+    });
+}
+
+#[test]
+fn a_drag_over_the_waveform_picks_a_stretch_and_delete_closes_the_gap() {
+    page("sound-sweep", |h, app, id| {
+        sweep(h, app, id, 0.25, 0.75);
+        let picked = app.mixes.get(id).unwrap().stretch.clone().expect("a stretch is picked");
+        let near = |at: u64, part: f32| (at as f32 / RATE as f32 - part).abs() < 0.01;
+        assert!(near(picked.from, 0.25) && near(picked.to, 0.75), "{picked:?}");
+        key(h, app, Key::Delete);
+        let left: Vec<(u64, u64)> = clips(app, id).iter().map(|c| (c.at, c.len)).collect();
+        assert_eq!(left, [(0, picked.from), (picked.from, u64::from(RATE) - picked.to)]);
+        undo(h, app);
+        assert_eq!(clips(app, id).len(), 1, "one step of Undo");
+    });
+}
+
+#[test]
+fn every_key_is_a_change_on_what_is_picked() {
+    page("sound-keys", |h, app, id| {
+        sweep(h, app, id, 0.25, 0.75);
+        key(h, app, Key::UpArrow);
+        assert_eq!(clips(app, id).iter().map(|c| c.gain_db).collect::<Vec<_>>(), [0.0, 1.0, 0.0]);
+        undo(h, app);
+        key(h, app, Key::Escape);
+        assert!(app.mixes.get(id).unwrap().stretch.is_none());
+        key(h, app, Key::LeftBracket);
+        assert_eq!(clips(app, id)[0].fade_in.len, u64::from(RATE), "with nothing picked it is on all of it");
+        undo(h, app);
+        key(h, app, Key::R);
+        assert!(clips(app, id)[0].effects.reversed());
+        undo(h, app);
+        key(h, app, Key::M);
+        assert!(app.mixes.get(id).unwrap().project().tracks[0].mute);
+        undo(h, app);
+        key(h, app, Key::T);
+        assert_eq!(app.mixes.get(id).unwrap().project().tracks.len(), 2);
+        undo(h, app);
+        key(h, app, Key::L);
+        assert!(app.mixes.get(id).unwrap().repeat);
+        assert!(!app.mixes.get(id).unwrap().is_changed(), "Repeat is not of the sound");
+    });
+}
+
+#[test]
+fn a_change_that_asks_for_a_number_is_put_back_whole() {
+    page("sound-ask", |h, app, id| {
+        let evened = |app: &App| clips(app, id)[0].effects.slots.iter().any(|s| s.effect == Effect::NormalisePeak { dbfs: EVEN });
+        press(h, app, "tools-sound>###sound-change");
+        press(h, app, "###menu-sound-even");
+        assert!(evened(app), "evened out as the panel opens");
+        press(h, app, "###sound-asked-back");
+        assert!(!evened(app));
+        assert!(h.scene.find("###sound-asked-back").is_err(), "and the panel is gone");
+        press(h, app, "tools-sound>###sound-change");
+        press(h, app, "###menu-sound-even");
+        press(h, app, "###sound-asked-keep");
+        assert!(evened(app));
+        undo(h, app);
+        assert!(!evened(app), "one step of Undo");
+    });
+}
+
+#[test]
+fn an_effect_is_added_turned_off_and_taken_away_at_the_right() {
+    page("sound-effects", |h, app, id| {
+        let clip = clips(app, id)[0].id;
+        app.mixes.get_mut(id).unwrap().picked = vec![clip];
+        frames(h, app, 3);
+        press(h, app, "pane-sound-properties>###sound-fx-clip-add");
+        press(h, app, "###menu-sound-fx-reverse");
+        let slots = |app: &App| clips(app, id)[0].effects.slots.clone();
+        assert_eq!(slots(app).iter().map(|s| (s.on, s.effect.clone())).collect::<Vec<_>>(), [(true, Effect::Reverse)]);
+        press(h, app, "pane-sound-properties>###sound-fx-clip-0-on");
+        assert!(!slots(app)[0].on);
+        press(h, app, "pane-sound-properties>###sound-fx-clip-0-gone");
+        assert!(slots(app).is_empty());
+    });
+}
+
+#[test]
+fn a_sound_too_loud_for_a_file_is_brought_down_from_the_status_bar() {
+    page("sound-loud", |h, app, id| {
+        app.mix_edit(id, Edit::Volume(24.0), None).unwrap();
+        app.mix_finish(id).unwrap();
+        frames(h, app, 3);
+        let over = |app: &App| app.mixes.get(id).unwrap().level().map(|l| l.over);
+        assert!(over(app).unwrap() > 0);
+        press(h, app, "###sound-loud");
+        app.mix_finish(id).unwrap();
+        frames(h, app, 3);
+        assert_eq!(over(app), Some(0));
+    });
+}
+
+#[test]
+fn a_distance_is_a_way_to_look_and_no_change() {
+    page("sound-away", |h, app, id| {
+        press(h, app, "pane-sound-properties>Close up###sound-away");
+        let mix = app.mixes.get(id).unwrap();
+        assert_eq!((mix.away, mix.is_changed()), (Some(10.0), false));
+    });
+}

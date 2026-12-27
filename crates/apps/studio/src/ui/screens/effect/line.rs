@@ -905,7 +905,7 @@ fn toggle(set: &mut BTreeSet<u32>, id: u32) {
 }
 
 fn track(row: &Row) -> Track<'_> {
-    let clip = row.bar.map(|b| Clip { id: row.id, from: b.from, to: b.to, spread: b.spread, name: &row.name, does: &row.does, colour: b.colour, moves: b.moves, trims: b.trims, fades: None });
+    let clip = row.bar.map(|b| Clip { id: row.id, from: b.from, to: b.to, spread: b.spread, name: &row.name, does: &row.does, colour: b.colour, moves: b.moves, trims: b.trims, ..Clip::default() });
     Track {
         id: row.id,
         depth: row.depth,

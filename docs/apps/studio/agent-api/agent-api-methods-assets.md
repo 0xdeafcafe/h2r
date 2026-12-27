@@ -164,6 +164,9 @@ Notes on some:
   nibble), `stops` as `#aarrggbb`, and `gradient`, `samples` (2 to 256,
   default 16) rows of `{at, colour}` over the input 0 to 1. The blob
   does not say it is a colour, so the caller picks the field.
+- **Sounds on tracks.** `mix.*` opens, cuts, mixes, plays, measures and saves
+  the sounds of the Sound screen, each change one step of undo
+  ([the calls](../../../tools/sound-edit/sound-editor.md#the-agent-api)).
 - **Sounds.** `sound.read` lists a `snd!` tag of the map the Tags tool
   shows: its header (`flags`, `class`, `class_name`, and `fields`: the
   playback row's `gain_db`, `gain_range_db`, `pitch_cents` and `distance`,
