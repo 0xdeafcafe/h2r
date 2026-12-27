@@ -57,7 +57,7 @@ function platformRecords(    t,s){
     # Describes addresses only. MMIO reads and writes have device effects.
     s="docs/graphics/d3d-nv2a.md:58-65,98-100, CMiniport::MapRegisters 003fe165, MMIO"
     t="Nv2aRegisters"
-    owner(t,"","","d3d","platform","",s)
+    owner(t,"","","d3d","platform","device",s)
     field("D3dCMiniport","registers",0,"u32",t,s)
     field("D3dCDevice","registers",number("0x934"),"u32",t,s)
     field(t,"dma_put",number("0x3240"),"u32","",s)

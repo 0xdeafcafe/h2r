@@ -460,9 +460,10 @@ The D3D namespace itself is excluded from object types. The concrete
 device record uses the documented push-buffer layout. Network session
 and observer arrays carry their element type, base offset and full extent.
 The observer's 15 channels start at byte 168 with a stride of 1320 bytes.
-The miniport and device reference the same NV2A register type. This
-describes the address space only. Register accesses retain hardware side
-effects and cannot be replaced with ordinary struct loads or stores.
+The miniport and device reference the same NV2A register type.
+Only the register block has storage `device`. This marks memory-mapped
+I/O for host reads and writes. The converter must skip generated
+accessors and usage-derived fields for these records.
 
 The `storage` and `capacity` columns describe existing storage. Unknown
 values stay blank. A field's `pointee` identifies the referenced record

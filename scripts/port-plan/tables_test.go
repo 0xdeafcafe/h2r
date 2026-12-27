@@ -416,6 +416,18 @@ func TestPointerBindings(t *testing.T) {
 		!strings.Contains(read("fields"), "Kpcr\tprcb\t32\t4\tu32\tProcessorControlBlock\t") {
 		t.Fatal("missing pointer binding")
 	}
+	devices := 0
+	for _, row := range strings.Split(read("owners"), "\n") {
+		if cols := strings.Split(row, "\t"); len(cols) == 8 && cols[6] == "device" {
+			devices++
+			if cols[0] != "Nv2aRegisters" {
+				t.Fatalf("ordinary record marked as MMIO: %s", cols[0])
+			}
+		}
+	}
+	if devices != 1 {
+		t.Fatalf("expected one NV2A register block, got %d", devices)
+	}
 	for _, row := range []string{
 		"NetworkObserver\tchannels\t168\t19800\t[NetworkObserverChannel; 15]",
 		"NetworkObserverChannel\ttransport_index\t12\t4\tu32",
