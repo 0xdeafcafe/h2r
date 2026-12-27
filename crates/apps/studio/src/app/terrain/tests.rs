@@ -410,6 +410,68 @@ fn weather_goes_on_as_long_as_it_is_told_and_can_be_put_back() {
     assert!(!app.desk_mut().terrain_cancel() && app.terrain.running().is_none());
 }
 
+fn run_out(app: &mut App) {
+    for _ in 0..500 {
+        if app.terrain.running().is_none() {
+            return;
+        }
+        app.desk_mut().terrain_tick();
+    }
+    panic!("it is still running");
+}
+
+#[test]
+fn new_land_stays_under_the_brush_and_there_again_is_another_one() {
+    let t = Temp::new("terrain-land");
+    let mut app = on_ground(&t);
+    hill(&mut app, 2.0);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Land;
+    app.terrain.shape = Bristles { size: 12.0, soft: 0.5, ..app.terrain.shape };
+    let ground = |app: &App| app.terrain.sheet().unwrap().ground().clone();
+    let before = ground(&app);
+    let press = |app: &mut App, at: [f32; 2]| {
+        app.desk_mut().terrain_down([at[0], at[1], 1.0], NONE);
+        app.desk_mut().terrain_up();
+        run_out(app);
+    };
+    press(&mut app, [10.0, 10.0]);
+    let first = ground(&app);
+    assert_ne!(first, before);
+    assert_eq!((height(&app, [-20.0, -20.0]), height(&app, [10.0, 23.0])), (1.0, 1.0), "nothing past the brush");
+    press(&mut app, [11.0, 9.0]);
+    let second = ground(&app);
+    assert_ne!(second, first);
+    assert_eq!((steps(&app), app.terrain.ways.seed), (vec!["Raise".to_owned(), "New land".to_owned()], 2));
+    app.dispatch(Action::Undo);
+    assert_eq!(ground(&app), before, "however many were tried");
+    app.dispatch(Action::Redo);
+
+    // Another one can be given up, and the last is back.
+    app.desk_mut().terrain_again().unwrap();
+    app.desk_mut().terrain_tick();
+    assert!(app.desk_mut().terrain_cancel());
+    assert_eq!((ground(&app), steps(&app).len()), (second, 2));
+}
+
+#[test]
+fn another_one_changes_the_bumps_and_not_the_step() {
+    let t = Temp::new("terrain-again");
+    let mut app = on_ground(&t);
+    assert!(app.desk_mut().terrain_again().is_err() && !app.terrain.seeded());
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Roughen;
+    drag(&mut app, &[[0.0, 0.0, 1.0], [6.0, 0.0, 1.0]], NONE);
+    assert!(app.terrain.seeded());
+    let was = app.terrain.sheet().unwrap().ground().clone();
+    app.desk_mut().terrain_again().unwrap();
+    assert_ne!(app.terrain.sheet().unwrap().ground(), &was);
+    assert_eq!(steps(&app), ["Roughen"]);
+    hill(&mut app, 2.0);
+    assert!(app.desk_mut().terrain_again().unwrap_err().starts_with("Raise is not made from a seed"));
+    assert_eq!(steps(&app).len(), 2);
+}
+
 #[test]
 fn new_land_wears_its_own_country_until_a_look_was_chosen() {
     let t = Temp::new("terrain-country");

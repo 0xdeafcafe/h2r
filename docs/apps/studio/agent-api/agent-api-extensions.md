@@ -1007,6 +1007,7 @@ The World's Ground and Paint on any open level ([ground.md](../ground.md), "In t
 | `terrain.do {ops, name?}` | 1 to 64 changes ([ground.md](../ground.md#operations)) as one undo step: all go in or none. An `erode` or `regenerate` goes alone and runs a step a frame |
 | `terrain.look {look}` | `grass_and_rock`, `island`, `sand`, `desert`, `snow` or `forerunner_floor`, of the ground and cliffs the disc's levels have ([ground.md](../ground.md#what-it-is-made-of)); `missing` is what it would use as well |
 | `terrain.adjust {handle, to}` | drags a handle of the last step to a place ([ground.md](../ground.md#handles)): `start`, `end`, `start_height`, `end_height`, `place`, `turn` or `height`. `terrain.state` lists the `handles` there are and where. It stays one step |
+| `terrain.again {}` | what the last step made, from the next seed and in its place: new ground, weather, a noise or cliff stroke. It stays one step |
 | `terrain.undo {redo?}`, `terrain.stop {keep?}` | takes a step back or does it again; ends weather or new ground there, keeping what is done unless `keep` is false |
 | `terrain.tool {hand?, tool?, size?, strength?, soft?, layer?, things?, picked?}` | what the pointer holds and how it is set, for Ground or Paint. A refusal changes nothing |
 

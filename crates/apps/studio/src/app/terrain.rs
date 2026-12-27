@@ -65,6 +65,7 @@ pub enum ShapeTool {
     Ramp,
     Roughen,
     Erode,
+    Land,
     Copy,
     PullUp,
     Slice,
@@ -74,7 +75,7 @@ pub enum ShapeTool {
 }
 
 impl ShapeTool {
-    pub const ALL: [ShapeTool; 15] = [
+    pub const ALL: [ShapeTool; 16] = [
         ShapeTool::Raise,
         ShapeTool::Dig,
         ShapeTool::CutOut,
@@ -84,6 +85,7 @@ impl ShapeTool {
         ShapeTool::Ramp,
         ShapeTool::Roughen,
         ShapeTool::Erode,
+        ShapeTool::Land,
         ShapeTool::Copy,
         ShapeTool::PullUp,
         ShapeTool::Slice,
@@ -103,6 +105,7 @@ impl ShapeTool {
             ShapeTool::Ramp => "ramp",
             ShapeTool::Roughen => "roughen",
             ShapeTool::Erode => "erode",
+            ShapeTool::Land => "new_land",
             ShapeTool::Copy => "copy",
             ShapeTool::PullUp => "pull_up",
             ShapeTool::Slice => "slice",
@@ -127,6 +130,7 @@ impl ShapeTool {
             ShapeTool::Ramp => "Ramp",
             ShapeTool::Roughen => "Roughen",
             ShapeTool::Erode => "Erode",
+            ShapeTool::Land => "New land",
             ShapeTool::Copy => "Copy",
             ShapeTool::PullUp => "Pull up",
             ShapeTool::Slice => "Slice",
@@ -189,6 +193,11 @@ pub struct Bristles {
 pub const LEAST: f32 = 0.5;
 /// How high a hill at full strength is, for each unit of the brush's size.
 const STEEP: f32 = 1.6;
+/// The names of the steps that run.
+const NEW_GROUND: &str = "New ground";
+const NEW_LAND: &str = "New land";
+const WEAR: &str = "Wear it down";
+
 /// How rough Roughen makes it at full strength, for each unit of size.
 const ROUGH: f32 = 0.25;
 /// The most steps of rain one press of Erode has.
@@ -291,6 +300,28 @@ impl Halves {
             _ => None,
         }
     }
+}
+
+fn next_seed(seed: u32) -> u32 {
+    (seed + 1) % 1_000_000
+}
+
+/// `op` from the next seed, and that seed; `None` when it has none.
+fn another(op: &Op) -> Option<(Op, u32)> {
+    let mut op = op.clone();
+    let seed = match &mut op {
+        Op::Regenerate(r) => {
+            // All of it, wherever the last was stopped.
+            r.stop = None;
+            &mut r.seed
+        }
+        Op::Erode(e) => &mut e.seed,
+        Op::Stroke(Stroke { brush: Brush::Noise { seed, .. } | Brush::Cliff { seed, .. }, .. }) => seed,
+        _ => return None,
+    };
+    *seed = next_seed(*seed);
+    let seed = *seed;
+    Some((op, seed))
 }
 
 /// How the tools of Ground are set beyond the brush.
@@ -829,6 +860,24 @@ impl TerrainTool {
         self.on_both(vec![op])
     }
 
+    /// New land under the brush at `at`, no larger than it: hills of a whole
+    /// map would be one slope there.
+    fn new_land(&self, at: [f32; 2]) -> Op {
+        let (b, w) = (self.shape, &self.ways);
+        let (rise, scale) = w.style.size();
+        let part = (b.size * 2.0 / scale).min(1.0);
+        let area = Area::Circle { at, radius: b.size };
+        let rise = w.rise.or(Some((rise * part).max(0.5)));
+        let scale = Some((scale * part).max(8.0));
+        Op::Regenerate(Regenerate { rise, scale, soft: b.size * b.soft, ..Regenerate::new(area, w.style, w.seed) })
+    }
+
+    /// Whether the last step is made from a seed, and so has another one.
+    pub fn seeded(&self) -> bool {
+        let last = self.sheet.as_ref().and_then(|s| s.recipe().steps.last());
+        !self.busy() && last.is_some_and(|s| s.ops.iter().any(|op| another(op).is_some()))
+    }
+
     /// What new land all over the sheet wears: its own country's ground, while
     /// the sheet has the look it was laid with. One that was chosen stays.
     fn land_look(&self, op: &Op) -> Option<Op> {
@@ -1151,7 +1200,8 @@ impl DeskMut<'_> {
     }
 
     fn terrain_ran(&mut self, name: &'static str, run: Run) {
-        let Some(op) = run.op() else { return };
+        // Stopped before anything was done.
+        let Some(op) = run.op() else { return self.terrain_give_up(run) };
         let (look, mut edit) = (self.terrain.land_look(&op), run.finish());
         let mut ops = vec![op];
         if let (Some(look), Some(sheet)) = (look, self.terrain.sheet.as_mut()) {
@@ -1181,12 +1231,86 @@ impl DeskMut<'_> {
     /// was. False when nothing ran.
     pub(crate) fn terrain_cancel(&mut self) -> bool {
         let Some((_, run)) = self.terrain.run.take() else { return false };
-        let Some(sheet) = self.terrain.sheet.as_mut() else { return true };
-        match run.cancel(sheet.ground_mut()) {
-            Ok(change) => self.terrain.changed(&change.blocks),
-            Err(why) => self.error(why.to_string()),
-        }
+        self.terrain_give_up(run);
         true
+    }
+
+    fn terrain_give_up(&mut self, run: Run) {
+        // One in place of a step, which Redo has: that is done again.
+        let instead = self.terrain.stood.take().is_some();
+        let clock = self.session.step_clock();
+        let Some(sheet) = self.terrain.sheet.as_mut() else { return };
+        let mut blocks = Vec::new();
+        let mut back = run.cancel(sheet.ground_mut()).map(|change| blocks.extend(change.blocks)).map_err(|e| e.to_string());
+        if instead && back.is_ok() {
+            back = sheet.redo(&clock).map(|change| blocks.extend(change.into_iter().flat_map(|c| c.blocks)));
+        }
+        self.terrain.changed(&blocks);
+        if let Err(why) = back {
+            self.error(why);
+        }
+    }
+
+    /// The last step again from the next seed, in its place: other hills or
+    /// other bumps, as far and as high. The step stays one step.
+    pub(crate) fn terrain_again(&mut self) -> Result<(), String> {
+        self.terrain_ready()?;
+        let Some(step) = self.terrain.sheet.as_ref().and_then(|s| s.recipe().steps.last()) else {
+            return Err("there is nothing to make again".into());
+        };
+        let name = step.name.clone();
+        let mut seed = None;
+        let mut next = |op: &Op| match another(op) {
+            Some((op, from)) => {
+                seed = Some(from);
+                op
+            }
+            None => op.clone(),
+        };
+        let ops: Vec<Op> = step.ops.iter().map(&mut next).collect();
+        let Some(seed) = seed else {
+            return Err(format!("{name} is not made from a seed: new land, weather, Roughen and Cliff are"));
+        };
+        self.terrain_instead(&name, ops)?;
+        self.terrain.ways.seed = seed;
+        Ok(())
+    }
+
+    /// Does `ops` in place of the last step, as the same one step.
+    fn terrain_instead(&mut self, name: &str, ops: Vec<Op>) -> Result<(), String> {
+        self.terrain_ready()?;
+        let clock = self.session.step_clock();
+        let Some(sheet) = self.terrain.sheet.as_mut() else { return Ok(()) };
+        // What stands there is measured from the ground as it was, not from
+        // the ground without the step.
+        let was = Stood::on(sheet.ground());
+        let mut blocks = sheet.undo(&clock)?.map(|c| c.blocks).unwrap_or_default();
+        let done = match ops.first() {
+            Some(op @ (Op::Erode(_) | Op::Regenerate(_))) => Run::new(sheet.ground(), op).map(Err).map_err(|e| e.to_string()),
+            _ => sheet.attempt(&ops).map(Ok),
+        };
+        match done {
+            Ok(done) => {
+                self.terrain.stood = Some(was);
+                match done {
+                    Ok((edit, more)) => {
+                        blocks.extend(more);
+                        self.terrain.changed(&blocks);
+                        self.terrain_keep(Step::new(name, ops), edit)
+                    }
+                    Err(run) => {
+                        self.terrain.changed(&blocks);
+                        let name = [NEW_LAND, WEAR, "Erode"].into_iter().find(|n| *n == name).unwrap_or(NEW_GROUND);
+                        self.terrain.run = Some((name, run));
+                        Ok(())
+                    }
+                }
+            }
+            Err(why) => {
+                let back = sheet.redo(&clock).err();
+                Err(back.unwrap_or(why))
+            }
+        }
     }
 
     /// Whether the ground can be changed now, or why not.
@@ -1320,14 +1444,14 @@ impl DeskMut<'_> {
         let w = self.terrain.ways;
         let time = w.long.round().max(1.0) as u32;
         let op = Op::Erode(Erode { rain: w.rain, settle: w.settle, seed: w.seed, time, ..Erode::new(Area::All) });
-        self.terrain_run("Wear it down", &op)
+        self.terrain_run(WEAR, &op)
     }
 
     /// New ground, from the style and the seed.
     pub(crate) fn terrain_renew(&mut self) -> Result<(), String> {
         let w = self.terrain.ways;
         let op = Op::Regenerate(Regenerate { rise: w.rise, ..Regenerate::new(Area::All, w.style, w.seed) });
-        self.terrain_run("New ground", &op)
+        self.terrain_run(NEW_GROUND, &op)
     }
 
     /// The button went down on the ground at `at`.
@@ -1373,6 +1497,28 @@ impl DeskMut<'_> {
                     let time = (b.strength * RAIN).round().max(1.0) as u32;
                     let op = Erode { soft: b.size * b.soft, rain: w.rain, settle: w.settle, seed: w.seed, time, ..Erode::new(area) };
                     if let Err(why) = self.terrain_run("Erode", &Op::Erode(op)) {
+                        self.error(why);
+                    }
+                    return;
+                }
+                ShapeTool::Land => {
+                    // There again is another one, in place of the last.
+                    let there = |op: &Op| match op {
+                        Op::Regenerate(Regenerate { area: Area::Circle { at, radius }, .. }) => {
+                            (at[0] - place[0]).hypot(at[1] - place[1]) < radius * 0.5
+                        }
+                        _ => false,
+                    };
+                    let same = sheet.recipe().steps.last().and_then(|s| s.ops.first()).is_some_and(there);
+                    let done = if same {
+                        g.ways.seed = next_seed(g.ways.seed);
+                        let op = g.new_land(place);
+                        self.terrain_instead(NEW_LAND, vec![op])
+                    } else {
+                        let op = g.new_land(place);
+                        self.terrain_run(NEW_LAND, &op)
+                    };
+                    if let Err(why) = done {
                         self.error(why);
                     }
                     return;

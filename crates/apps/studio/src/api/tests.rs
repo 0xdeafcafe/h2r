@@ -404,6 +404,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
         m::TERRAIN_ADJUST => terrain_tests::ramped(api, app),
+        m::TERRAIN_AGAIN => terrain_tests::bumpy(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A folder with every map in it, as far as its names go.

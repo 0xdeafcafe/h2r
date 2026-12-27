@@ -29,6 +29,13 @@ fn ramped_on(api: &mut Api, app: &mut App) {
     call(api, app, m::TERRAIN_TOOL, json!({"hand": "ground", "tool": "ramp"}));
 }
 
+/// The same with bumps on it, which are from a seed.
+pub(super) fn bumpy(api: &mut Api, app: &mut App) {
+    setup(api, app);
+    let bumps = json!({"op": "stroke", "brush": {"noise": {"by": 1, "scale": 3, "octaves": 3, "seed": 4}}, "path": [[0, 0]], "radius": 6});
+    call(api, app, m::TERRAIN_DO, json!({"ops": [bumps], "name": "Bumps"}));
+}
+
 fn hill(by: f64) -> Value {
     json!({"op": "stroke", "brush": {"raise": {"by": by}}, "path": [[0, 0]], "radius": 6})
 }
@@ -43,7 +50,7 @@ fn every_terrain_method_has_a_short_one_line_help() {
     let mut api = Api::new();
     let brief = call(&mut api, &mut app, m::METHODS, json!({"prefix": "terrain.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 11, "{brief:?}");
+    assert_eq!(brief.len(), 12, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -157,6 +164,23 @@ fn the_last_step_is_changed_by_its_handles_and_stays_one_step() {
     assert_eq!(code_of(api.call(&mut app, m::TERRAIN_ADJUST, json!({"handle": "nose", "to": [0, 0, 0]}))), code::INVALID_PARAMS);
     let undone = call(&mut api, &mut app, m::TERRAIN_UNDO, json!({}));
     assert_eq!((&undone["ground"]["last"], &undone["handles"]), (&json!("Layers"), &json!([])));
+}
+
+#[test]
+fn another_one_is_in_the_last_ones_place() {
+    let t = Temp::new("terrain-another");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    assert_eq!(code_of(api.call(&mut app, m::TERRAIN_AGAIN, json!({}))), code::REFUSED, "layers have no seed");
+    let ground = json!({"op": "regenerate", "area": {"circle": {"at": [0, 0], "radius": 12}}, "style": "hills", "seed": 7});
+    call(&mut api, &mut app, m::TERRAIN_DO, json!({"ops": [ground]}));
+    call(&mut api, &mut app, m::TERRAIN_STOP, json!({}));
+    let first = height(&mut api, &mut app);
+    let again = call(&mut api, &mut app, m::TERRAIN_AGAIN, json!({}));
+    assert_eq!(again["running"]["name"], json!("New ground"));
+    call(&mut api, &mut app, m::TERRAIN_STOP, json!({"keep": false}));
+    let state = call(&mut api, &mut app, m::TERRAIN_STATE, json!({}));
+    assert_eq!((&state["ground"]["steps"], height(&mut api, &mut app)), (&json!(2), first));
 }
 
 #[test]

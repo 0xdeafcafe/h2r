@@ -249,6 +249,8 @@ icons! {
         r##"<path fill='#7cc36e' d='M0 14V9l2-3 2 3 2-5 3 5 2-4 2 4 3-3v8z'/>"##
     Erode "Wear down."
         r##"<path fill='#7cc36e' d='M0 14V5c4 0 4 6 7 6s3-7 9-7v10z'/><path fill='none' stroke='#4ea6ea' stroke-width='1.5' d='M9 1v4M12 0v3M6 2v5'/>"##
+    Land "New land."
+        r##"<path fill='#7cc36e' d='M0 14l4-6 2 2.500L10 4l6 10z'/><path fill='#e8b93c' d='M4 1l.8 1.900 2 .3-1.500 1.400.4 2L4 5.600l-1.700 1 .4-2L1.200 3.200l2-.3z'/>"##
     Clone "Copy from elsewhere."
         r##"<path fill='#d0d0d0' d='M6 1h4v5h3l1 4H2l1-4h3z'/><path fill='#4ea6ea' d='M2 12h12v3H2z'/>"##
     Slice "A slice."

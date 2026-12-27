@@ -255,6 +255,11 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         return false;
     }
     if !io.want_text_input() {
+        if ui.is_key_pressed_with_repeat(Key::Period, false) && desk.terrain.holding == Holding::Shape {
+            if let Err(why) = desk.terrain_again() {
+                desk.info(why);
+            }
+        }
         for (key, up) in [(Key::LeftBracket, false), (Key::RightBracket, true)] {
             if ui.is_key_pressed(key) {
                 let b = desk.terrain.bristles_mut();

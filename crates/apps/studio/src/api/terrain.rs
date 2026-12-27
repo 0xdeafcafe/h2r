@@ -77,6 +77,14 @@ const ADJUST: MethodDef = def(
     r#"{"handle":"end","to":[12,4,3]}"#,
 );
 
+const AGAIN: MethodDef = def(
+    m::TERRAIN_AGAIN,
+    "Make what the last step of the ground made again, from the next seed: other hills, gullies or bumps in the same place, as far and as high. It takes the last one's place and is still one step of Undo. New ground and weather run a step a frame: terrain.state says how far, and terrain.stop with `keep` false brings the last one back. REFUSED when the last step has no seed (it takes regenerate, erode, or a noise or cliff stroke), or while something is under way",
+    r#"{}"#,
+    STATE_RESULT,
+    r#"{}"#,
+);
+
 const LOOK: MethodDef = def(
     m::TERRAIN_LOOK,
     "Lay layers over the ground for a kind of land, of the ground and cliffs the disc's levels have there. The rules that go with it put rock where it is steep, sand by the water and so on. What was painted by hand stays. `missing` is what the look would use as well and no level has. One step of Undo",
@@ -103,7 +111,7 @@ const STOP: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::TERRAIN_TOOL,
-    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, cut_out, cliff, smooth, flatten, ramp, roughen, erode, copy, pull_up, slice, mirror, water, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
+    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, cut_out, cliff, smooth, flatten, ramp, roughen, erode, new_land, copy, pull_up, slice, mirror, water, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
     r#"{"hand?":"ground|paint|none","tool?":"string","size?":"number","strength?":"number","soft?":"number","layer?":"integer","things?":"boolean","picked?":"[string]"}"#,
     STATE_RESULT,
     r#"{"hand":"paint","tool":"brush","layer":1,"size":4}"#,
@@ -113,7 +121,7 @@ pub struct TerrainApi;
 
 impl Provider for TerrainApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, ADJUST, LOOK, UNDO, STOP, TOOL]
+        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, ADJUST, AGAIN, LOOK, UNDO, STOP, TOOL]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -126,6 +134,7 @@ impl Provider for TerrainApi {
             m::TERRAIN_BUILD => build,
             m::TERRAIN_DO => change,
             m::TERRAIN_ADJUST => adjust,
+            m::TERRAIN_AGAIN => again,
             m::TERRAIN_LOOK => look,
             m::TERRAIN_UNDO => undo,
             m::TERRAIN_STOP => stop,
@@ -356,6 +365,11 @@ fn adjust(app: &mut App, p: &P) -> Reply {
     })?;
     let to: [f32; 3] = p.get("to").and_then(|v| serde_json::from_value(v.clone()).ok()).ok_or_else(|| invalid("to: expected [x, y, z]"))?;
     app.desk_mut().terrain_adjust(which, to).map_err(refused)?;
+    Ok(state(app))
+}
+
+fn again(app: &mut App, _p: &P) -> Reply {
+    app.desk_mut().terrain_again().map_err(refused)?;
     Ok(state(app))
 }
 

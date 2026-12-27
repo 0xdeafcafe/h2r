@@ -439,6 +439,7 @@ The renderer's own process does the same without being told the parts
 | Flatten | brings to the height of the press, or the one in the pane, level or at an angle | Shift smooths, Option takes the height and slope under the pointer |
 | Ramp | from its foot to its top | |
 | Erode | wears down what is under the brush; Escape stops it | |
+| New land | makes the ground under the brush anew, in a style and from a seed, eased into what is round it. There again makes another one in its place (**Test** `new_land_stays_under_the_brush_and_there_again_is_another_one`) | |
 | Copy | the first press picks the ground, a drag places the copy: turned, mirrored, larger or taller as the pane says | Option picks other ground |
 | Pull up | up, or down to push in | |
 | Slice | a line: the ground on its left moves | |
@@ -447,7 +448,10 @@ The renderer's own process does the same without being told the parts
 | Lock | keeps ground as it is | Ctrl lets it go |
 
 `[` and `]` change the brush's size, with Shift its strength. Shift held in
-a drag keeps a line to every 15 degrees.
+a drag keeps a line to every 15 degrees. `.`, or **Another one** in the pane,
+does the last step again from the next seed where it has one: new land or
+ground, weather, Roughen, Cliff. It is in the last one's place, still one step
+of Undo, and **Put it back** gives the last one back.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
 checks: holes, and how much of the ground each vehicle cannot climb. **In the
