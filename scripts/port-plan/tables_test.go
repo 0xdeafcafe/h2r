@@ -502,6 +502,7 @@ func TestPointerBindings(t *testing.T) {
 		"004f55b4\t24\tScratchPool\tbuffers\tarray\t12\t2\tScratchBuffer\t",
 		"0054e8e0\t12736\tLocalPlayerSlots\tslots\tarray\t3184\t4\tLocalPlayerSlot\t",
 		"005233f0\t192\tFlareState\tended\tarray\t4\t48\tu32\t",
+		"005234b4\t16\tFlareState\tlast_view_read\tarray\t4\t4\tu32\t",
 	} {
 		if !strings.Contains(read("globals"), row) {
 			t.Fatalf("missing root %q", row)

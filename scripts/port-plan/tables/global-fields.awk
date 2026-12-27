@@ -1,6 +1,7 @@
 # Direct image storage. The owner offset and the image offset must agree.
 # Unlike root(), these are values in place, not pointers to an allocation.
 function direct(t,base,n,pos,ty,count,s,    a,w,stride,kind){
+    if(n~/^(read_|set_)/)fail("reserved global field " t "." n)
     a=number(base)+pos
     if(count!=""){
         stride=(ty in size?size[ty]:width[ty])
@@ -113,7 +114,7 @@ function displayAndScriptFields(    t,s,b){
     direct(t,b,"count",number("0x005233ec")-b,"i32","",s)
     direct(t,b,"ended",number("0x005233f0")-b,"u32",48,s)
     direct(t,b,"array_frame",number("0x005234b0")-b,"u32","",s)
-    direct(t,b,"read_frame",number("0x005234b4")-b,"u32",4,s)
+    direct(t,b,"last_view_read",number("0x005234b4")-b,"u32",4,s)
     direct(t,b,"current_view",number("0x005234c4")-b,"u32","",s)
 }
 
