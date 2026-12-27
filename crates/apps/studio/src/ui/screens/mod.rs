@@ -66,7 +66,7 @@ pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod skybox;
 pub(in crate::ui) mod sound;
-/// The browser build has no packages to write a string to.
+/// Not made for the page yet (`web/gated.rs`).
 #[cfg(feature = "native")]
 mod strings;
 pub(in crate::ui) mod tag;
