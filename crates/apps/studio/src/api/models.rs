@@ -2162,6 +2162,7 @@ mod checks {
 pub(crate) mod attach;
 mod fp_pose;
 mod grip;
+pub(crate) mod held;
 mod hold;
 #[cfg(test)]
 pub(crate) mod tests;

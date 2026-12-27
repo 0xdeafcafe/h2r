@@ -12,7 +12,8 @@
 //! page with a character are the link pages with stacks of their own: the
 //! font, or the pose (its graph's document, `EditOwner::Doc(Doc::Tag(graph))`,
 //! its steps named "Undo Rotate l_forearm"), is the whole chain, and a step it lacks is off rather than taken
-//! from an editor behind the page. The Cinematics page is the cinematic's
+//! from an editor behind the page. The VR page is the same with its own
+//! history ([`EditOwner::Vr`]). The Cinematics page is the cinematic's
 //! history alone ([`EditOwner::Cinematic`]). The game type page's Presets lens is its
 //! own history (`App::presets_step`). A document drawn over the Engine bench
 //! (Skulls, Campaigns, the game type page, Game content) is its own stack,
@@ -54,6 +55,9 @@ pub enum EditOwner {
     /// Undo and Redo and the keys run the same call
     /// (`App::cinematic_history_step`).
     Cinematic,
+    /// The VR page's own history: the hold, the scope, the pacing, the
+    /// buttons and the settings changed there (`app::vr_desk`).
+    Vr,
     /// A tool's stack: for the scenario, the plan draft, block-out
     /// document, edit-mode target or the map's timeline in that order (the
     /// one `App::undo_redo` runs). The timeline is the placements' and the
@@ -79,6 +83,9 @@ impl App {
                 RigBench::Pose => EditOwner::Doc(Doc::Tag(c.graph)),
                 RigBench::Bones => EditOwner::Tool(ToolKind::Tags),
             }];
+        }
+        if self.vr_in_front() {
+            return vec![EditOwner::Vr];
         }
         if self.textures_in_front() {
             return self.textures.selected.map(|id| EditOwner::Doc(Doc::Tag(id))).into_iter().collect();
@@ -156,6 +163,7 @@ impl App {
             EditOwner::Environment => (self.environment_can_undo(true), self.environment_can_undo(false)),
             EditOwner::Font => self.font_edit.open.as_ref().map_or((false, false), |o| (o.can_undo(), o.can_redo())),
             EditOwner::Cinematic => self.cinematic_can(),
+            EditOwner::Vr => (self.vr_desk.can_undo(), self.vr_desk.can_redo()),
             EditOwner::Tool(tool) => match tool {
                 ToolKind::Scenario => {
                     if self.plan_takes_undo() {
@@ -202,7 +210,7 @@ impl App {
         // never falls through to an editor behind the page (undoing another
         // document stays an explicit choice, made in that document). Nor does it from a
         // document page holding unsaved edits it has no step for.
-        if front.is_some() || self.fonts_in_front() || self.pose_in_front() || self.front_doc_unstepped() {
+        if front.is_some() || self.fonts_in_front() || self.pose_in_front() || self.vr_in_front() || self.front_doc_unstepped() {
             return front;
         }
         self.edit_fallback(undo).into_iter().find(can)
@@ -233,6 +241,11 @@ impl App {
             && self.pose.bench == RigBench::Pose
     }
 
+    /// The VR page is in front: Undo and Redo are its own.
+    fn vr_in_front(&self) -> bool {
+        matches!(self.front_page(), super::shell::Page::Link(super::shell::LinkPage::Vr))
+    }
+
     /// Undo can run: the menu enables it on this, and `Action::Undo` runs
     /// the owner it names.
     pub fn can_undo(&self) -> bool {
@@ -258,6 +271,7 @@ impl App {
             EditOwner::Environment => "Environment".into(),
             EditOwner::Font => self.font_edit.open.as_ref().map_or("Fonts", |o| o.name.as_str()).to_owned(),
             EditOwner::Cinematic => self.cinematics.selected.clone().unwrap_or_else(|| "Cinematics".to_owned()),
+            EditOwner::Vr => "VR".into(),
             EditOwner::Tool(ToolKind::Scenario) => self.loaded_map().unwrap_or("Scenario").to_owned(),
             // The Tags tool's own edits are the browsed maps'.
             EditOwner::Tool(ToolKind::Tags) if self.tool_dirty(ToolKind::Tags) => {
@@ -294,6 +308,11 @@ impl App {
             }
             Some(EditOwner::Font) => self.font_step(!undo),
             Some(EditOwner::Cinematic) => self.run_cinematic(super::CinematicAction::Undo { redo: !undo }),
+            Some(EditOwner::Vr) => {
+                if let Some(name) = self.vr_desk.step(undo) {
+                    self.info(format!("{}: {name}", if undo { "Undid" } else { "Redid" }));
+                }
+            }
             Some(EditOwner::Tool(tool)) => self.undo_redo(tool, undo),
             None => self.edit_nothing(undo),
         }
@@ -312,6 +331,7 @@ impl App {
                 self.choose_level_tab(super::level_tab::LevelTab::Environment);
             }
             EditOwner::Font => self.open_link_page(super::shell::LinkPage::Fonts),
+            EditOwner::Vr => self.open_link_page(super::shell::LinkPage::Vr),
             EditOwner::Cinematic => {
                 if let Err(why) = self.open_page("cinematics") {
                     self.error(why);
@@ -375,6 +395,7 @@ impl App {
             {
                 self.pose_step_title(undo)
             }
+            EditOwner::Vr => self.vr_desk.step_name(undo).map(str::to_owned),
             _ => None,
         }
     }

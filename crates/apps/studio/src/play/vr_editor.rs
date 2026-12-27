@@ -72,6 +72,8 @@ pub enum KeysOp {
     Cancel,
     Bind { slot: String, input: String },
     Reset(Option<String>),
+    /// The whole map, as an undo puts it back.
+    Put(KeyMap),
     Save,
 }
 
@@ -573,6 +575,11 @@ impl Play {
                 }
                 Err(why) => self.editor_fail(app, why),
             },
+            KeysOp::Put(map) => {
+                self.editor.keys.listening = None;
+                self.editor.keys.map = map;
+                self.editor_send_keys();
+            }
             KeysOp::Save => {
                 // The directory is found again here: it may have moved since the file was read.
                 let path = self.bench.root().map(|r| r.join("bindings.yaml"));

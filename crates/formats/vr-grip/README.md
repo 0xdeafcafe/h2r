@@ -2,7 +2,8 @@
 
 The VR grip document: the grip the right hand holds the equipped weapon by
 (`VrGripDoc`, the `vr-grip` content item) and the wire types of the
-`vr.grip`, `vr.grip.set` and `vr.grip.reset` agent calls. It depends on
+`vr.grip`, `vr.grip.set` and `vr.grip.reset` agent calls. `sight` is a
+weapon's scope (`VrSightDoc`, `content/vr/sights`). It depends on
 `serde` only, so the renderer, Studio and the workspace read the document
 without the agent API's socket code.
 

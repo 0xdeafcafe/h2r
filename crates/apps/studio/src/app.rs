@@ -127,6 +127,7 @@ pub mod light_probe;
 pub mod new_light;
 pub mod physics_lab;
 pub mod profiler;
+pub mod vr_desk;
 pub mod light_sets;
 pub mod clouds;
 pub mod clouds_render;
@@ -706,6 +707,8 @@ pub enum Action {
     /// Fonts header's Save, and File > Save and Cmd+S while Fonts is in
     /// front (`App::save_action`).
     SaveFont,
+    /// The VR page's Save: the holds, scopes, pacing and buttons changed.
+    SaveVr,
     /// Level > Forge: Forge mode on for the open level, with its variant
     /// document in front (docs/apps/studio/studio-flow.md, "Forge mode").
     OpenForge,
@@ -1236,6 +1239,7 @@ pub struct App {
     pub physics_lab: physics_lab::PhysicsLab,
     /// The Profiler: the game's frames, and the recordings kept of them.
     pub profiler: profiler::Profiler,
+    pub vr_desk: vr_desk::VrDesk,
     /// Where the Game panel's picture shows: docked or in its own window
     /// (`game_window`, docs/apps/studio/game-view.md, "Pop out").
     pub game_window: game_window::GameWindow,
@@ -1569,6 +1573,7 @@ impl App {
             pairing: crate::play::pair::Bridge::default(),
             physics_lab: Default::default(),
             profiler: Default::default(),
+            vr_desk: Default::default(),
             game_window: Default::default(),
             tags: TagDoc::default(),
             disc: Default::default(),
@@ -2357,6 +2362,11 @@ impl App {
             Action::OpenFonts => self.open_link_page(shell::LinkPage::Fonts),
             Action::OpenFont(name) => self.font_open(&name),
             Action::SaveFont => self.font_save(),
+            Action::SaveVr => {
+                if let Err(why) = self.save_vr() {
+                    self.error(format!("VR did not save: {why}"));
+                }
+            }
             Action::OpenForge => self.open_forge(),
             Action::LeaveForge => {
                 if let Err(e) = self.forge_mode_set(false) {

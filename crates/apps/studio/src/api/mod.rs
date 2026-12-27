@@ -145,6 +145,7 @@ mod siege;
 mod nav_mesh;
 pub(crate) mod game_link;
 mod vr_bench;
+pub(crate) mod vr_desk;
 mod vr_editor;
 mod params;
 mod perf;
@@ -1503,6 +1504,7 @@ impl Api {
         seams::register(&mut api);
         api.register(Box::new(physics_lab::PhysicsLabApi));
         api.register(Box::new(profiler::ProfilerApi));
+        api.register(Box::new(vr_desk::VrApi));
         api.builtin_count = api.providers.len();
         api
     }
@@ -1622,6 +1624,7 @@ impl Api {
             | m::VIEW_CAMERA | m::VIEW_STATS | m::GAME_STATUS)
             && !method.starts_with("session.")
             && !profiler::reads(method)
+            && !vr_desk::reads(method)
         {
             app.packages_changed();
         }
