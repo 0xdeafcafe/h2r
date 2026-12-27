@@ -21,7 +21,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBo
 const STARTED_AGAIN: &str = "H2_STUDIO_NO_CONSOLE";
 
 /// What makes a start a command, whose output belongs in the console.
-const COMMANDS: [&str; 7] = ["call", "extract", "--serve", "--screenshot", "--sim-spike", "--help", "-h"];
+const COMMANDS: [&str; 9] = ["call", "extract", "mcp", "tasks", "--serve", "--screenshot", "--sim-spike", "--help", "-h"];
 
 /// Starts Studio again with no console window when this one opened only for
 /// it: true says to leave. A start that fails keeps the console.

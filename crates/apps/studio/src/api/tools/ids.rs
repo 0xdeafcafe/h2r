@@ -7,7 +7,7 @@ use studio_proto::code;
 
 use super::super::params::{block_kind, block_name};
 use super::super::{err, scenario, tag_fields};
-use crate::app::{App, tag_api};
+use crate::app::{App, kinds, tag_api};
 
 /// What an id names.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,12 +36,18 @@ pub(crate) fn placed(kind: BlockKind, index: usize) -> String {
     format!("{}[{index}]", block_name(kind))
 }
 
-/// The id of a tag: its group and its path.
+/// The id of a tag: its group and its path, as `find` answers it (`sky:`,
+/// though the group ends in a space).
 pub(crate) fn tag(app: &App, id: TagId) -> String {
     match app.shown_tags().tag(id) {
-        Some(t) => format!("{}:{}", ::tags::defs::fourcc_text(t.group), t.name),
+        Some(t) => format!("{}:{}", kinds::group_id(t.group), t.name),
         None => format!("{:#010x}", id.0),
     }
+}
+
+/// The same for a tag another method has named.
+pub(crate) fn named(app: &App, key: &str) -> String {
+    tag_api::find_tag(app.shown_tags(), key).map_or_else(|| key.to_owned(), |id| tag(app, id))
 }
 
 /// `name[3]` as its name and its number.

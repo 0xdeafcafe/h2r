@@ -92,6 +92,8 @@ pub mod device_discovery;
 pub mod look;
 #[cfg(feature = "native")]
 pub mod extract_cli;
+#[cfg(feature = "native")]
+pub mod tasks;
 #[cfg(any(feature = "native", all(feature = "web", not(test))))]
 #[cfg_attr(not(feature = "native"), allow(dead_code, unused_imports))]
 pub mod fields;

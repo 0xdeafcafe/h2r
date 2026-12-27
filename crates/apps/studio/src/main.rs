@@ -366,6 +366,11 @@ fn run() -> Result<()> {
     if std::env::args().nth(1).as_deref() == Some("extract") {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
+    // An assistant tried on twenty small jobs, with no window: `h2studio tasks`.
+    if std::env::args().nth(1).as_deref() == Some("tasks") {
+        library::install();
+        return studio::tasks::command(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
     let args = args()?;
     library::install();
     if args.serve && args.with_stdin {

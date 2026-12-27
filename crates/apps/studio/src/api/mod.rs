@@ -1710,6 +1710,8 @@ pub struct Api {
     made: tools::Made,
     /// The copy of the owner's level this Studio holds for an assistant.
     copy: Option<tools::copy::Copy>,
+    /// What the tools were asked and what they answered.
+    pub(crate) tally: tools::Tally,
     /// This window's agent session grants and journal, shared with its
     /// agent listener ([`scope`]).
     grants: std::sync::Arc<scope::Grants>,
@@ -1746,6 +1748,7 @@ impl Api {
             lent: None,
             made: Default::default(),
             copy: None,
+            tally: Default::default(),
             grants: std::sync::Arc::new(scope::Grants::new()),
             sweeps: Default::default(),
         };

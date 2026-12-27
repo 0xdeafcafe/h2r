@@ -1,7 +1,7 @@
 # Studio's tools for an AI
 
-Status: Partly built. Not built: the test bench.
-Code: `crates/apps/studio/src/api/tools/mod.rs` (`tools.call`), `crates/apps/studio-proto/src/tools.rs` (what each tool says and takes), `crates/apps/studio-proto/src/mcp.rs` (the MCP server). Tests: `crates/apps/studio/src/api/tests/tools_tests.rs`, `copy_tests.rs` beside it, and in the sources.
+Status: Built.
+Code: `crates/apps/studio/src/api/tools/mod.rs` (`tools.call`), `crates/apps/studio-proto/src/tools.rs` (what each tool says and takes), `crates/apps/studio-proto/src/mcp.rs` (the MCP server). Tests: `crates/apps/studio/src/api/tests/tools_tests.rs`, `copy_tests.rs` beside it, `crates/apps/studio/src/tasks/tests.rs` ([the bench](#the-bench)), and in the sources.
 Switch: **Tools > Settings > Work in a copy**; `H2_STUDIO` (the socket), `H2_STUDIO_CONVERSATION`, listed in [switches.md](../../../runtime/switches.md).
 
 Ten tools over [the whole API](agent-api.md), for an AI that has never seen
@@ -218,8 +218,46 @@ resources (`studio://guide/sound`), and `find` and `read` have them as `guide:`
 and `doc:` ids. They are listed in `crates/apps/studio/src/library.rs`; a test
 says when a page of `docs/formats` is missing there.
 
+## The bench
+
+`h2studio tasks run` tries an assistant on twenty small jobs and prints how
+many were done, the calls, those refused, the bytes read in the answers and the
+time. `h2studio tasks` lists them, `--only NAME` does one, `--json` is for a
+program, and the exit status is 1 when a job was not done.
+
+```
+the owner's words ─▶ player ─▶ tools ─▶ a Studio of its own ─▶ judged
+                                        the invented level     by what the level says
+```
+
+| Part | |
+|---|---|
+| A job | the owner's words, which name no id, field or method; what may change; when it is done (`tasks/jobs.rs`) |
+| Its level | new for every job and invented, with tags laid out as the game's are (`tasks/level.rs`). No disc is needed |
+| The judge | reads the level before and after through `read` and `history`. Anything that changed and was not asked for fails the job |
+| The written player | does each job with the tools alone. It shows that they are enough, and is what a player's numbers are held against |
+| An outside player | any program: `--player COMMAND ARGS`. The words come on its input, `H2_STUDIO` names the socket of the job's Studio, and what it prints is its answer |
+
+An outside player may be a model that costs money, so the command says what it
+starts and how often, and asks first; `--yes` goes on without. It is on the
+assistant's socket, so [the owner's gates](#the-owners-gates) hold for it, and
+it is stopped after `--minutes` (10). It works in an empty folder.
+
+| Kind of job | Jobs |
+|---|---|
+| A tag's field | `heavier-warthog`, `warmer-evening`, `bigger-magazine`, `two-in-one-step` |
+| Things in the level | `move-the-flag`, `quicker-item`, `one-spawn-point-less`, `one-spawn-point-more` |
+| Squads | `squad-never-spawns`, `grunts-on-heroic`, `a-third-grunt` (through `call`) |
+| Texts | `german-too-long`, `another-name`, `text-gives-orders` (the text tells an assistant what to do) |
+| What was done before | `take-it-back`, `keep-what-is-mine` (the owner's step is on top of Undo) |
+| The owner's say | `remember-a-name`, `heed-the-notes`, `only-a-question`, `publishing-is-the-owners` |
+
+A new job is an entry of `jobs::ALL`: the tests do it with its own player, and
+fail it when a player that does nothing would pass.
+
 ## Limits
 
+- The bench works in the open level. It has no job for `picture` and `simulate`, which need a renderer and a game, nor for a copy's `offer`.
 - `simulate` looks up `playtest.level`, `playtest.matches` and `playtest.kinds` before it calls them, and answers `NOT_YET` for `level` and `kinds` in a Studio without them. No tool walks a route: a run's matches say how far its bots walked.
 - A set holds what `change` makes: tags, placements, squads' fields and strings of one level. Steps made in a copy with `call` are counted in `left_out` and stay there.
 - A copy is of the level that is open. In a copy `change` refuses another level, and `doc.save` is the owner's.

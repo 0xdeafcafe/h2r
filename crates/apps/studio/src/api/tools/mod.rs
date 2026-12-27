@@ -37,6 +37,25 @@ use crate::app::{App, package_journal};
 /// and says so.
 const MOST_BYTES: usize = 24_000;
 
+/// The tools' calls since a Studio started, or since whoever counts set it
+/// back (`crate::tasks`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Tally {
+    pub calls: usize,
+    /// The bytes an AI read in the answers.
+    pub bytes: usize,
+    /// Those that were refused or did not work.
+    pub failed: usize,
+}
+
+impl Tally {
+    fn count(&mut self, answer: &Value) {
+        self.calls += 1;
+        self.bytes += answer["text"].as_str().map_or(0, str::len);
+        self.failed += usize::from(answer["failed"] == true);
+    }
+}
+
 /// What a tool answers.
 #[derive(Debug, Default)]
 struct Answer {
@@ -221,7 +240,7 @@ pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
     let tool = list::named(name).ok_or_else(|| err(code::INVALID_PARAMS, format!("no tool {name:?}: one of {}", list::names())))?;
     let given = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
     let mut work = || {
-        let mut desk = Desk { api, app, owner: false, set: p.get("set").cloned() };
+        let mut desk = Desk { api: &mut *api, app: &mut *app, owner: false, set: p.get("set").cloned() };
         let told = match list::refusal(tool, &given) {
             Some(why) => Err(err(code::INVALID_PARAMS, why)),
             None => run(&mut desk, tool.name, &P(&given)),
@@ -234,7 +253,9 @@ pub(super) fn call(api: &mut Api, app: &mut App, method: &str, p: &P) -> Reply {
         Some(_) => package_journal::as_by("chat", work),
         None => work(),
     };
-    Ok(answer.json())
+    let answer = answer.json();
+    api.tally.count(&answer);
+    Ok(answer)
 }
 
 fn run(desk: &mut Desk, name: &str, p: &P) -> Result<Answer, RpcError> {

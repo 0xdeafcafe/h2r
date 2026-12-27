@@ -14,6 +14,7 @@ pub mod extract;
 pub mod library;
 pub mod mcp;
 mod short;
+pub mod tasks;
 pub mod tools;
 
 pub use short::{parse_call, split};
