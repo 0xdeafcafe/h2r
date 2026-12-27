@@ -278,7 +278,7 @@ fn take_plate(app: &mut App, _p: &P) -> Reply {
 }
 
 fn build(app: &mut App, _p: &P) -> Reply {
-    app.build_ground().map_err(super::structure::rpc)?;
+    app.terrain_build().map_err(super::structure::rpc)?;
     super::structure::built(app)
 }
 

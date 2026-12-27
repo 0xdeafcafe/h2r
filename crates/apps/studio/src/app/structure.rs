@@ -377,7 +377,7 @@ impl App {
     /// Build the open map again with its ground as it is now, and its scenario
     /// as saved (`terrain.build`). The map must be one New map made, with no
     /// unsaved edits.
-    pub fn build_ground(&mut self) -> Result<(), StructureError> {
+    pub fn terrain_build(&mut self) -> Result<(), StructureError> {
         let name = self.opened_package().map(str::to_owned);
         let name = name.ok_or_else(|| NoDocument("no map made by map.new is open: only such a map can have its ground built in".into()))?;
         let (_, kind) = self.made_by_new_map(&name, "terrain.build rebuilds")?;
