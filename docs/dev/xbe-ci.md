@@ -107,6 +107,10 @@ instruction. The installer retains entries with XMM results and requires
 proof that all 32 XMM lanes are unchanged for indirect bindings. The
 pinned export supplies integer results only in its proof table, so
 indirect bindings stay disabled.
+The host bridge accepts seven result words. The installer checks the
+entire generated body of each entry and its linked Rust callees, including
+those outside the discovery graph. Any other dispatch width leaves the
+caller lifted and counts as `unsupported_host_dispatch_width`.
 The list follows the build’s remaining functions as typed ports land.
 
 The dispatch input `job` defaults to `all`. Both export modes skip the
