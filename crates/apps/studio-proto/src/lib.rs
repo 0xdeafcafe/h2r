@@ -990,6 +990,7 @@ pub mod method {
     pub const BUILDING_OFFER: &str = "building.offer";
     pub const BUILDING_OPEN: &str = "building.open";
     pub const BUILDING_HANDLES: &str = "building.handles";
+    pub const BUILDING_PARTS: &str = "building.parts";
     pub const BUILDING_STEP: &str = "building.step";
     pub const BUILDING_FITS: &str = "building.fits";
     pub const BUILDING_CHECKS: &str = "building.checks";

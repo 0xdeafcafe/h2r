@@ -2,12 +2,13 @@
 //! the picture"): the lines of the building in hand where it would stand, a
 //! press that puts it down, and an arrow at each handle. An arrow is dragged
 //! to add bays and storeys or to take them away, and pressed for what else
-//! fits there. What a drag asks for is done by the tool's hand
+//! fits there. While an opening or stairs are being added a press on a wall
+//! says where. What a drag asks for is done by the tool's hand
 //! (`ui::screens::world::building`).
 
 use std::sync::Arc;
 
-use building_chunks::Handle;
+use building_chunks::{Handle, Puts, hit};
 use dear_imgui_rs::Ui;
 use scenario_edit::geometry::{Camera, Ray, Vec3};
 use structure_pack::Stand;
@@ -48,14 +49,23 @@ pub(crate) struct BuildingInput {
     drag: Option<Drag>,
     /// The handle under the pointer.
     hot: Option<String>,
+    /// The part whose row in the pane is under the pointer: it is marked.
+    pub(crate) marked: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Asked {
     /// Pull this handle by so many notches.
     Pull(String, i32),
     /// Look for what else fits at it.
     Fits(String),
+    /// Make this storey so high, in units.
+    Height(String, f32),
+    /// Take this opening or these stairs away.
+    Close(String),
+    /// Look for what goes in the wall there, with the building's middle over
+    /// 0,0 and its front to +x.
+    Adds(Puts, Vec3),
 }
 
 /// A press that is still down.
@@ -111,6 +121,20 @@ fn under<'a>(hand: &'a InHand, at: &Stand, pointer: &Pointer, size: [f32; 2]) ->
     near.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(_, h)| h)
 }
 
+/// Where `ray` begins and goes in the space of what stands at `at`.
+fn seen_from(at: &Stand, ray: &Ray) -> [Vec3; 2] {
+    let back = Stand { at: [0.0; 3], turn: -at.turn };
+    [back.vector(std::array::from_fn(|k| ray.origin[k] - at.at[k])), back.vector(ray.dir)]
+}
+
+/// Where `ray` meets the building itself, its middle over 0,0 and its front
+/// to +x.
+fn on_wall(hand: &InHand, at: &Stand, ray: &Ray) -> Option<Vec3> {
+    let [from, dir] = seen_from(at, ray);
+    let (there, _) = hit(&hand.held.mass, hand.frame.own(from), hand.frame.own_vector(dir))?;
+    Some(hand.frame.point(there))
+}
+
 /// Whether `ray` meets the box round the building as it stands.
 fn meets(hand: &InHand, at: &Stand, ray: &Ray) -> bool {
     let (mut low, mut high) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -119,10 +143,7 @@ fn meets(hand: &InHand, at: &Stand, ray: &Ray) -> bool {
             (low[k], high[k]) = (low[k].min(p[k]), high[k].max(p[k]));
         }
     }
-    // The ray in the building's own space.
-    let back = Stand { at: [0.0; 3], turn: -at.turn };
-    let from = back.vector(std::array::from_fn(|k| ray.origin[k] - at.at[k]));
-    let dir = back.vector(ray.dir);
+    let [from, dir] = seen_from(at, ray);
     let (mut near, mut far) = (0.0_f32, f32::MAX);
     for k in 0..3 {
         if dir[k].abs() < 1e-9 {
@@ -157,6 +178,9 @@ impl BuildingInput {
             let colour = if hand.wrong().is_some() { WRONG } else { LINES };
             out.extend(hand.lines.iter().map(|ends| (ends.map(|p| at.point(p)), colour)));
         }
+        if let Some(part) = hand.parts.iter().find(|p| self.marked.as_ref() == Some(&p.id)) {
+            out.extend(hand.edges_of(part).map(|ends| (ends.map(|p| at.point(p)), HOT)));
+        }
         for ring in hand.rims.iter().chain(&hand.pads) {
             let on = |p: Vec3| along(at.point(p), [0.0, 0.0, 1.0], OVER);
             out.extend((0..ring.len()).map(|i| ([on(ring[i]), on(ring[(i + 1) % ring.len()])], FOOT)));
@@ -190,7 +214,7 @@ impl BuildingInput {
             }
         }
         // Carried it cannot be pulled, and one change comes after another.
-        if desk.building.is_carried() || desk.building.is_busy() {
+        if desk.building.is_carried() || desk.building.is_busy() || desk.building.adding().is_some() {
             return;
         }
         let mut chip = None;
@@ -280,6 +304,19 @@ impl ViewportView {
             return press.pressed;
         }
         let Some(at) = ghost else { return false };
+        if let Some(puts) = stage.desk().building.adding() {
+            if press.cancel {
+                stage.desk_mut().building.add_next(None);
+                return true;
+            }
+            let there = on_wall(&hand, &at, &pointer.ray).filter(|_| press.pressed);
+            if let Some(there) = there {
+                stage.desk_mut().building.add_next(None);
+                self.tools.building.asked = Some(Asked::Adds(puts, there));
+            }
+            // A press beside it is not one that moves it.
+            return press.pressed;
+        }
         let over = under(&hand, &at, pointer, size);
         self.tools.building.hot = over.map(|h| h.id.clone());
         if !press.pressed {
@@ -405,6 +442,27 @@ mod tests {
         assert!(frame(&mut app, &mut view, &at(camera, to), Press { cancel: true, ..Press::default() }));
         assert!(!frame(&mut app, &mut view, &at(camera, to), release));
         assert_eq!(view.tools.building.asked, None);
+    }
+
+    #[test]
+    fn a_press_on_a_wall_says_where_an_opening_goes() {
+        let stand = [12.0, 4.0, 0.0];
+        let (mut app, mut view) = down(stand);
+        let hand = app.building.hand().unwrap().clone();
+        let ghost = app.building.ghost().unwrap();
+        let top = ghost.point([0.0, 0.0, hand.held.judged.size[2]]);
+        let press = Press { pressed: true, ..Press::default() };
+        app.building.add_next(Some(Puts::Opening));
+        assert!(frame(&mut app, &mut view, &at(camera(stand), top), press));
+        let asked = view.tools.building.asked.take();
+        let Some(Asked::Adds(Puts::Opening, there)) = asked else { panic!("{asked:?}") };
+        // From above it is the roof that is pressed, somewhere on it.
+        assert!(there[0].abs() < 4.0 && there[1].abs() < 4.0, "{there:?}");
+        assert_eq!(app.building.adding(), None, "one press adds one");
+
+        app.building.add_next(Some(Puts::Stairs));
+        frame(&mut app, &mut view, &at(camera(stand), top), Press { cancel: true, ..Press::default() });
+        assert_eq!((app.building.adding(), view.tools.building.asked.take()), (None, None));
     }
 
     #[test]
