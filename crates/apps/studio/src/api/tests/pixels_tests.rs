@@ -630,6 +630,49 @@ fn bumps_kept_as_numbers_are_painted_as_directions() {
     assert_eq!(app.textures.wanted(tag, 0).unwrap().format, ::tags::PixelFormat::Argb8888);
 }
 
+/// A stroke on the colour that is asked to sinks into the bumps of the same
+/// material, and goes back and again with that.
+#[test]
+fn a_stroke_sinks_into_the_bumps_when_asked_to() {
+    const FLOOR: &str = r"bitm:levels\test\bitmaps\floor";
+    let t = Temp::new("pixels-press");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    super::super::models::tests::open_court(&mut app, &t.path("bumps.map"), &fixture::fixture_with_bumps());
+    with_directions(&mut app);
+    let stroke = |app: &mut App, api: &mut Api, extra: Value| {
+        let mut p = json!({"tag": FLOOR, "op": "brush", "points": [[0.5, 2.0]], "size": 2, "hardness": 1, "color": "#ff0000"});
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        api.call(app, m::PIXELS_STROKE, p)
+    };
+    let bumps = |app: &mut App, api: &mut Api| {
+        let v = call(api, app, m::PIXELS_MATERIAL, json!({"tag": FLOOR}));
+        assert_eq!(v["pictures"][1]["on"], "bumps", "{v}");
+        v["pictures"][1]["layers"].as_u64().unwrap()
+    };
+    stroke(&mut app, &mut api, json!({})).unwrap();
+    assert_eq!(bumps(&mut app, &mut api), 0, "it was not asked to");
+    let v = stroke(&mut app, &mut api, json!({"press": true, "color": "#00ff00"})).unwrap();
+    assert_eq!((&v["tag"], bumps(&mut app, &mut api)), (&json!(FLOOR), 1));
+    assert!(!app.pixels.press, "for that stroke alone");
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "undo"}));
+    assert_eq!(bumps(&mut app, &mut api), 0);
+    call(&mut api, &mut app, m::PIXELS_STROKE, json!({"op": "redo"}));
+    assert_eq!(bumps(&mut app, &mut api), 1);
+
+    call(&mut api, &mut app, m::PIXELS_MATERIAL, json!({"tag": FLOOR, "paint": "bumps"}));
+    let v = call(&mut api, &mut app, m::PIXELS_LAYER, json!({}));
+    let made = &v["layers"][1];
+    assert_eq!((&made["name"], &made["relief"]), (&json!("Pressed in"), &json!(true)));
+    let shown = app.pixels.canvas().unwrap();
+    assert_ne!(shown.pixel(1, 1), [218, 128, 218, 255], "it leans at the edge of the stroke");
+    assert_eq!(shown.pixel(3, 3), [218, 128, 218, 255]);
+    for bad in [json!({"press": true, "op": "erase"}), json!({"press": true, "tag": v["tag"]})] {
+        assert_eq!(code_of(stroke(&mut app, &mut api, bad)), code::INVALID_PARAMS);
+    }
+}
+
 /// With no level open there is nothing to keep a change to.
 #[test]
 fn a_change_for_one_level_needs_a_level() {

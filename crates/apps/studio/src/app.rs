@@ -255,6 +255,7 @@ pub mod picture_files;
 mod picture_copies;
 pub(crate) mod picture_levels;
 pub(crate) mod picture_material;
+mod picture_press;
 pub mod pixels;
 pub mod bitmap_preview;
 pub mod recolour;

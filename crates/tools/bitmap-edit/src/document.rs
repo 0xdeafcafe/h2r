@@ -532,6 +532,10 @@ pub struct Document {
     dirty: Rect,
     /// It is a picture of bumps ([`Document::set_reliefs`]).
     reliefs: bool,
+    /// Whether what the next stroke covers is kept, and what the last one
+    /// did.
+    pub(crate) keeps: bool,
+    pub(crate) covered: Option<Mask>,
     pub(crate) active: Option<Box<Painting>>,
 }
 
@@ -556,6 +560,8 @@ impl Document {
             made: 0,
             dirty: Rect::default(),
             reliefs: false,
+            keeps: false,
+            covered: None,
             active: None,
         })
     }
@@ -580,6 +586,8 @@ impl Document {
             made: 0,
             dirty: Rect::default(),
             reliefs: false,
+            keeps: false,
+            covered: None,
             active: None,
         }
     }

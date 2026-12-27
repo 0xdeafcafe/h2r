@@ -955,6 +955,16 @@ fn the_brush_presses_into_the_bumps_of_a_thing() {
     let (from, to) = (pixel(&h, 0.0, 0.0), pixel(&h, 1.0, 0.0));
     drag(&mut h, &mut app, &from, &to);
     assert_eq!(shown(&app, [0, 0]), PAINT, "its colour is painted in the colour in hand");
+
+    // Asked to, a stroke here sinks in there, and is taken back as one.
+    assert!(app.pixels_undo(false).unwrap());
+    app.pixels.press = true;
+    drag(&mut h, &mut app, &from, &to);
+    let there = |app: &App| app.picture_layers(&format!("bitm:{BUMPS}"));
+    assert_eq!(app.pixels.tag, Some(format!("bitm:{FLOOR}")));
+    assert_eq!(there(&app), 2);
+    assert!(app.pixels_undo(false).unwrap());
+    assert_eq!(there(&app), 1);
 }
 
 /// How it glows is under the layers of the glow, and what is dragged there

@@ -73,8 +73,9 @@ fn mixes(ui: &Ui, hand: &mut Hand) {
     }
 }
 
-/// The options of the tool in hand.
-pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>) {
+/// The options of the tool in hand. `press` is there when a stroke can sink
+/// into the bumps too, with why it can't here.
+pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, press: Option<Option<&str>>, off: Option<&str>) {
     let _off = theme::off(ui, off);
     match hand.hold {
         hold if hold.strokes() => {
@@ -84,6 +85,12 @@ pub(super) fn options(ui: &Ui, app: &mut App, hand: &mut Hand, off: Option<&str>
             if hand.has_edge() {
                 bar::next(ui);
                 share(ui, "picture-soft", "Soft edge", "How much of the brush fades out. Shift and [ or ] step it", &mut hand.soft);
+            }
+            if let Some(why) = press.filter(|_| matches!(hold, Hold::Brush | Hold::Line)) {
+                bar::gap(ui);
+                let tip = Tip::new("Press into Bumps too", "The same stroke sinks into the metal. Undo takes both off");
+                bar::centred(ui, size::BUTTON, || button::check(ui, "picture-press", &tip, &mut app.pixels.press, false, why));
+                bar::gap(ui);
             }
             if !matches!(hold, Hold::Eraser | Hold::Smooth) {
                 bar::next(ui);

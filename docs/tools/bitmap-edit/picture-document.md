@@ -74,7 +74,8 @@ wrote to the same picture, and is no step.
 
 `begin_stroke`, `stroke_to` or `stroke_on` as the pointer moves, then
 `end_stroke` or `cancel_stroke`. Until it ends, every other edit is refused
-with `Error::Busy`.
+with `Error::Busy`. After `keep_cover`, `take_cover` has what the stroke
+covered, and `put_through` puts a colour on another picture as far as that.
 
 | Setting | Means |
 |---|---|

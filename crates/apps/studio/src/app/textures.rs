@@ -447,6 +447,9 @@ pub struct Textures {
     /// The bitmaps that were repainted with a step of a model's meshes, by
     /// its number, which their steps have too: the two are one step.
     carried: HashMap<u64, Vec<TagId>>,
+    /// The steps of another bitmap that go back and again with a step, by
+    /// its number: a stroke that sank into the bumps too.
+    along: HashMap<u64, (TagId, u64)>,
     /// The last edit's outcome, for the API.
     pub last: Option<(TagId, Applied)>,
     for_rev: Option<u64>,
@@ -491,6 +494,7 @@ impl Default for Textures {
             history: Vec::new(),
             redo: Vec::new(),
             carried: HashMap::new(),
+            along: HashMap::new(),
             last: None,
             for_rev: None,
             reshape: HashMap::new(),
@@ -610,6 +614,12 @@ impl Textures {
         }
     }
 
+    /// Has step `its` of bitmap `tag` go back and again with step `serial` of
+    /// another one.
+    pub(super) fn goes_with(&mut self, serial: u64, tag: TagId, its: u64) {
+        self.along.insert(serial, (tag, its));
+    }
+
     /// The number of bitmap `tag`'s newest step not undone. `None` while a
     /// stroke is being drawn: it is a step when it ends.
     pub fn step_serial(&self, tag: TagId) -> Option<u64> {
@@ -695,6 +705,7 @@ impl Textures {
         self.history.clear();
         self.redo.clear();
         self.carried.clear();
+        self.along.clear();
         self.last = None;
     }
 }
@@ -2099,7 +2110,15 @@ impl App {
         }
         let list = if undo { &mut self.textures.history } else { &mut self.textures.redo };
         let step = list.remove(i);
-        self.textures_take(step, undo)
+        let done = self.textures_take(step, undo);
+        // What went with it goes too, unless more was done there since.
+        if done && let Some((other, its)) = self.textures.along.get(&serial).copied() {
+            let next = if undo { self.textures.step_serial(other) } else { self.textures.redo_serial(other) };
+            if next == Some(its) {
+                self.textures_undo_in(other, undo);
+            }
+        }
+        done
     }
 
     /// Move `step` to the other stack, taking the bitmap with it: a pixel

@@ -9,6 +9,7 @@ use shader_edit::instance::{Edit, Glow, GlowEdit, Names, ShaderTag, Slot, SlotKi
 
 use super::art_reads::{Got, MapKey};
 use super::bitmap_preview::{Subject, User};
+use super::model_view::laid::{Tile, named_sheets};
 use super::pixels::tag_text;
 use super::{App, tag_api};
 
@@ -93,6 +94,8 @@ pub(crate) struct Under {
     pub path: Option<String>,
     pub bitmap: Option<TagId>,
     pub image: usize,
+    /// How often it repeats over the thing, when the material says.
+    pub tile: Option<Tile>,
 }
 
 /// The material the picture in front is in.
@@ -128,6 +131,7 @@ impl Material {
 
 /// The pictures of `tag` that are known, the ones to paint first.
 fn pictures(tag: &ShaderTag, names: &Names, find: impl Fn(&str) -> Option<TagId>) -> Vec<Under> {
+    let sheets = named_sheets(tag, &find);
     let each = (0..tag.slots(SlotKind::Bitmap)).filter_map(|n| {
         let slot = Slot::new(SlotKind::Bitmap, n);
         let named = names.of(slot).filter(|n| n.known)?;
@@ -143,6 +147,7 @@ fn pictures(tag: &ShaderTag, names: &Names, find: impl Fn(&str) -> Option<TagId>
             bitmap: path.as_deref().and_then(&find),
             path,
             image: usize::try_from(image).unwrap_or(0),
+            tile: sheets.iter().find(|s| s.name == named.name).and_then(|s| s.tile),
         })
     });
     let mut all: Vec<Under> = each.collect();

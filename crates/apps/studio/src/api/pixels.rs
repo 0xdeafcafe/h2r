@@ -45,8 +45,8 @@ const IMPORT: MethodDef = def(
 );
 const STROKE: MethodDef = def(
     m::PIXELS_STROKE,
-    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. `copy` picks a smaller copy as in pixels.import; `tag` without it is the full size",
-    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","name?":"string","read?":"[[x,y]]"}"#,
+    "One edit of the document, one undo step. `op` brush or erase: a stroke through `points` ([x, y] in pixels, a pixel's centre at x + 0.5) with `size` (diameter), `hardness` (0 to 1) and `color` ([r,g,b,a] or \"#rrggbb[aa]\"); fill: flood `color` from `at` within `tolerance` (0 to 255); pick: the composite's texel at `at`, which becomes the brush colour; undo, redo; layer.add {name?}, layer.remove, layer.show, layer.hide (of `layer`). Strokes go to `layer` (the active one by default; 0 is the image). Answers the pixels changed, the history, whether the paired game takes the change on its next frame (`live`), and `read` ([[x, y], ...]) as the composite's texels. With `press` true a brush stroke sinks into the bumps of the material the picture is in too, by how much it covers, on a layer of theirs called Pressed in, and undoing the stroke takes that off again; refused where the material has no bumps of its own beside this picture, or they repeat another number of times. `copy` picks a smaller copy as in pixels.import; `tag` without it is the full size",
+    r#"{"op":"brush|erase|fill|pick|undo|redo|layer.add|layer.remove|layer.show|layer.hide","tag?":"string (opened if it is not the document)","copy?":"integer","layer?":"integer","points?":"[[x,y]]","at?":"[x,y]","color?":"[r,g,b,a]|string","size?":"number","hardness?":"number","tolerance?":"integer","press?":"boolean","name?":"string","read?":"[[x,y]]"}"#,
     r#"{"tag":"string","copy":"integer","copies":"integer","op":"string","changed":"integer","layer":"integer","layers":"integer","history":"{undo,redo}","live":"boolean","status":"string","color?":"[r,g,b,a]","texels?":"[{x,y,rgba}]"}"#,
     r##"{"tag":"bitm:ui\\test\\pixels","op":"brush","points":[[1.5,1.5],[4.5,1.5]],"color":"#ff0000","size":1,"hardness":1,"read":[[1,1]]}"##,
 );
@@ -300,7 +300,17 @@ fn stroke(app: &mut App, p: &P) -> Reply {
     match op {
         "brush" | "erase" => {
             let pen = if op == "brush" { Pen::Brush } else { Pen::Erase };
-            changed = app.pixels_pen(pen, &points(p, "points")?).map_err(bad)?;
+            let (points, press) = (points(p, "points")?, opt_bool(p, "press")? == Some(true));
+            if press && op == "erase" {
+                return Err(bad("press: paint sinks in, and rubbing it out does not"));
+            }
+            if press {
+                app.picture_can_sink().map_err(|why| bad(format!("press: {why}")))?;
+            }
+            let was = std::mem::replace(&mut app.pixels.press, press);
+            let done = app.pixels_pen(pen, &points);
+            app.pixels.press = was;
+            changed = done.map_err(bad)?;
         }
         "fill" | "pick" => {
             let at = point(p.get("at").ok_or_else(|| bad("at: [x, y]"))?, "at")?;

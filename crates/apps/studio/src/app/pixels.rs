@@ -23,7 +23,7 @@ use std::path::PathBuf;
 
 use ::workspace::stored_picture::{Files, SUFFIX};
 use bitmap_edit::unwrap::Look;
-use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, Target, encode_png, resample_part};
+use bitmap_edit::{Applied, Canvas, Document, Ink, LayerId, Mask, Paint, Rect, Target, encode_png, resample_part};
 use content::package::Maps;
 use map::TagId;
 
@@ -335,6 +335,9 @@ pub struct Pixels {
     /// ([`super::picture_levels`]).
     pub(super) levels: BTreeMap<String, bool>,
     pub(super) levels_seen: Option<super::picture_levels::Seen>,
+    /// A stroke of paint sinks into the bumps of the material it is on too
+    /// ([`super::picture_press`]).
+    pub press: bool,
 }
 
 impl Default for Pixels {
@@ -366,6 +369,7 @@ impl Default for Pixels {
             pasteboard: None,
             levels: BTreeMap::new(),
             levels_seen: None,
+            press: false,
         }
     }
 }
@@ -1020,7 +1024,12 @@ impl App {
         self.pixels.run = None;
         let live = self.pixels_live();
         let at = self.pixels.at;
-        self.pixels_doc()?.picture_mut().begin_stroke(paint).map_err(|e| e.to_string())?;
+        let sinks = paint.target == Target::Pixels && paint.ink == Ink::Colour && self.picture_sinks();
+        let doc = self.pixels_doc()?.picture_mut();
+        doc.begin_stroke(paint).map_err(|e| e.to_string())?;
+        if sinks {
+            doc.keep_cover();
+        }
         if let Some(id) = live {
             let begun = self.textures.open.get_mut(&id).map(|o| o.bitmap.begin_show(at));
             if let Some(Err(e)) = begun {
@@ -1050,7 +1059,9 @@ impl App {
     /// Ends the stroke: one step when it changed anything. The pixels it
     /// changed.
     pub fn picture_end(&mut self) -> Result<usize, String> {
-        let n = self.pixels_doc()?.picture_mut().end_stroke().map_err(|e| e.to_string());
+        let doc = self.pixels_doc()?.picture_mut();
+        let n = doc.end_stroke().map_err(|e| e.to_string());
+        let cover = doc.take_cover();
         let Some(id) = self.textures.stroke.take() else {
             self.pixels_send()?;
             return n;
@@ -1060,7 +1071,18 @@ impl App {
         self.picture_noted(id, applied);
         self.picture_sized();
         went?;
+        self.sink_or_say(cover.as_ref());
         n
+    }
+
+    /// Has a stroke that covered `cover` sink into the bumps too. The stroke
+    /// is there whether that goes or not.
+    fn sink_or_say(&mut self, cover: Option<&Mask>) {
+        if let Some(cover) = cover
+            && let Err(why) = self.picture_sink(cover)
+        {
+            self.info(format!("The stroke did not sink into the bumps: {why}"));
+        }
     }
 
     /// Drops the stroke and what it painted.
@@ -1108,6 +1130,7 @@ impl App {
         self.pixels_follow();
         let (active, brush, tol) = (self.pixels.active, self.pixels.brush, self.pixels.tolerance);
         let of_copy = self.pixels.copy > 0;
+        let sinks = pen == Pen::Brush && self.picture_sinks();
         let d = self.pixels_doc()?;
         let first = *points.first().ok_or("a stroke needs a point")?;
         let active = match pen {
@@ -1117,7 +1140,12 @@ impl App {
         };
         let texel = |p: [f32; 2]| [p[0].max(0.0) as u32, p[1].max(0.0) as u32];
         let n = match pen {
-            Pen::Brush => d.stroke(active, Tool::Brush, &brush, points)?,
+            Pen::Brush => {
+                if sinks {
+                    d.picture_mut().keep_cover();
+                }
+                d.stroke(active, Tool::Brush, &brush, points)?
+            }
             Pen::Erase => d.stroke(active, Tool::Erase, &brush, points)?,
             Pen::Fill => d.fill(active, texel(first), brush.color, tol)?,
             Pen::Picker => {
@@ -1129,9 +1157,11 @@ impl App {
         if pen != Pen::Picker {
             self.pixels.active = active;
         }
+        let cover = self.pixels_doc()?.picture_mut().take_cover();
         if n > 0 || of_copy {
             self.pixels_send()?;
         }
+        self.sink_or_say(cover.as_ref());
         Ok(n)
     }
 

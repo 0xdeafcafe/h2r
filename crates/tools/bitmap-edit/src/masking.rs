@@ -231,6 +231,41 @@ impl Document {
         self.selection().map_or(self.bounds(), Mask::covered)
     }
 
+    /// Puts `colour` over a layer as far as `cover` says, which is made the
+    /// picture's size. What is selected and what the layer locks say nothing
+    /// of it. One step; answers how many pixels changed.
+    pub fn put_through(
+        &mut self,
+        id: NodeId,
+        colour: [u8; 4],
+        cover: &Mask,
+    ) -> Result<usize, Error> {
+        let size = (self.width(), self.height());
+        let fitted = if (cover.width(), cover.height()) == size {
+            None
+        } else {
+            Some(cover.resized(size.0, size.1)?)
+        };
+        let cover = fitted.as_ref().unwrap_or(cover);
+        let src = fractions(colour);
+        self.edit_pixels(id, |c| {
+            for r in cover.parts(cover.covered()) {
+                let (_, mut px) = c.read_rect(r);
+                let (_, share) = cover.read_rect(r);
+                for (i, (p, k)) in px.chunks_exact_mut(4).zip(share).enumerate() {
+                    if k > 0 {
+                        let at = (r.x + i as u32 % r.w, r.y + i as u32 / r.w);
+                        let old = fractions([p[0], p[1], p[2], p[3]]);
+                        let k = f32::from(k) / 255.0;
+                        p.copy_from_slice(&bytes(composite(BlendMode::Normal, old, src, k, at)));
+                    }
+                }
+                c.write_changed(r, &px)?;
+            }
+            Ok(())
+        })
+    }
+
     /// Makes every selected pixel of a layer `f` of it, part way where it is
     /// part selected. A layer that locks its alpha keeps it. One step;
     /// answers how many pixels changed.
