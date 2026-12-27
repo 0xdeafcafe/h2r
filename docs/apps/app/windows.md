@@ -63,7 +63,7 @@ PR owns device and surface setup, render passes, shaders, GPU readback and
 Metal integration. The desktop host uses Direct3D 12
 (`gfx::GpuHost::backends`; `WGPU_BACKEND` names another). The `gfx` tests
 share a Direct3D 12 texture between two processes on the runner's software
-adapter, and `agent-proto`'s watch and end other processes. Studio's tests are
+adapter, and `host-shell`'s watch and end other processes. Studio's tests are
 built once and run in three groups beside the other jobs. Those that need a
 disc, and those that draw Studio's own pages, are left out by name: the
 runner's one adapter is a software one, and `studio.yml` draws the pages on a
