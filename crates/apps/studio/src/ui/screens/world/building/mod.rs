@@ -4,6 +4,9 @@
 //! same calls the socket has as `building.*`; the pointer on the picture is
 //! `viewport::building_tool`'s.
 
+/// The levels the browser cuts for a style.
+#[cfg(not(feature = "native"))]
+mod cuts;
 mod form;
 mod offer;
 
@@ -15,8 +18,8 @@ use building_kit::Style;
 use dear_imgui_rs::TextureId;
 
 use super::hand::Hand;
+use super::metres::size;
 use super::parts;
-use super::structures::size;
 use crate::app::App;
 use crate::app::building::Move;
 use crate::app::map_pack::Picture;
@@ -112,8 +115,10 @@ fn hint(app: &App) -> &'static str {
         "It stands in the level. Drag an arrow to make it longer or taller, or press one for what else fits there."
     } else if tool.stands().is_some() {
         "Press Update in the pane to build the change into the level."
-    } else {
+    } else if cfg!(feature = "native") {
         "Drag it to move it, or an arrow to make it longer or taller. Place in the pane builds it into the level."
+    } else {
+        "Drag it to move it, or an arrow to make it longer or taller. Save in the pane keeps its file."
     }
 }
 

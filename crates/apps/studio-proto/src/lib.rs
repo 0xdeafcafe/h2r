@@ -616,6 +616,9 @@ pub mod method {
     pub const PIXELS_RENAME: &str = "pixels.rename";
     pub const PIXELS_KEEP: &str = "pixels.keep";
     pub const PIXELS_VIEW: &str = "pixels.view";
+    pub const PIXELS_STRIPE: &str = "pixels.stripe";
+    pub const PIXELS_SEEN: &str = "pixels.seen";
+    pub const PIXELS_LEVELS: &str = "pixels.levels";
     // The Pixels bench's 3D preview: the bitmap on an object that uses
     // it, or on a shape (api/pixels.rs, app/bitmap_preview.rs).
     pub const BITMAP_PREVIEW: &str = "bitmap.preview";
@@ -993,6 +996,7 @@ pub mod method {
     pub const VIEW_LAYERS: &str = "view.layers";
     pub const VIEW_LIGHTING: &str = "view.lighting";
     pub const VIEW_OBJECT_LIGHT: &str = "view.object_light";
+    pub const VIEW_OBJECT_TIME: &str = "view.object_time";
     pub const VIEW_PICK: &str = "view.pick";
     pub const VIEW_SNAPSHOT: &str = "view.snapshot";
     // The renderer alone against the game (docs/apps/studio/level-view.md).

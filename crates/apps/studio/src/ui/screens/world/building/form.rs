@@ -20,7 +20,7 @@ use crate::ui::kit::row::Row;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll};
-use crate::ui::screens::world::structures::METRES;
+use crate::ui::screens::world::metres::METRES;
 use crate::ui::screens::world::{land, parts};
 use crate::ui::shell::Cx;
 use crate::viewport::building_tool::Asked;
@@ -311,11 +311,24 @@ fn acts(cx: &mut Cx<'_, '_>) {
             }
         }
         ui.same_line_with_spacing(0.0, space::WORD);
-        if Button::new("building-save", "Save", "Writes the building's file into the map's package").width(w).off(save_off.as_deref()).show(ui) {
+        let does = if cfg!(feature = "native") {
+            "Writes the building's file into the map's package"
+        } else {
+            "Keeps the building's file in this browser, with the map's own"
+        };
+        if Button::new("building-save", "Save", does).width(w).off(save_off.as_deref()).show(ui) {
             let done = cx.app.building_save(None, false);
             if let Some(at) = told(cx.app, done) {
                 cx.app.info(format!("Saved {}", at.display()));
             }
+        }
+    });
+    #[cfg(not(feature = "native"))]
+    pair(ui, |w| {
+        let does = "Gives you the building's file. h2studio lists it once it is in a map's sources folder";
+        if Button::new("building-download", "Download", does).width(w).off(save_off.as_deref()).show(ui) {
+            let done = cx.app.building_download();
+            told(cx.app, done);
         }
     });
 }

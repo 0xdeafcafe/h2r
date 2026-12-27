@@ -10,6 +10,8 @@ use serde_json::json;
 use crate::app::bench_stage::StageView;
 use crate::app::{Action, App, Doc};
 use crate::ui::controls::{self, Dial, Mark, ToolItem};
+use crate::ui::kit::field::TextField;
+use crate::ui::kit::tips::Tip;
 use crate::viewport::Gpu;
 use crate::play::{
     Play,
@@ -45,8 +47,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, doc: Doc, actions: &mut Vec<Action>, 
         commands(ui, app, doc, actions, play, &draft, local, invalid.is_some(), preview_blocked.as_deref());
 
         let mut active = false;
-        ui.set_next_item_width(ui.content_region_avail()[0].min(420.0));
-        ui.input_text("##grip-weapon", &mut draft.weapon).hint("Weapon tag").build();
+        let tip = Tip::new("Weapon", "The path of the weapon tag this grip is for, as the game names it");
+        let w = ui.content_region_avail()[0].min(420.0);
+        TextField::new("grip-weapon", tip, "objects/weapons/...", w).show(ui, &mut draft.weapon);
         active |= ui.is_item_active();
 
         stage(ui, app, play, view);

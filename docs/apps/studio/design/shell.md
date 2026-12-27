@@ -58,7 +58,7 @@ A part that can't run is grey and its tooltip says why: "Open a level first".
 | Gesture | Does |
 |---|---|
 | Click, middle click | Shows it, closes it |
-| Double click | Fills the window with it, and puts the panes back |
+| Double click | Keeps a preview's tab. On any other it fills the window with the document, and puts the panes back |
 | Right click | Close, close others, close saved, copy its path, show in Library, open to the side |
 | Drag along the row | Reorders |
 | Drag to a side of the document | Splits the view there, shown first |
@@ -113,9 +113,10 @@ wrong with the value under the pointer. The right has facts, each a click:
 | ⌘1 | Home |
 | ⌘N, ⌘O, ⌘S, ⇧⌘S, ⌘W | New, open, save, save all, close |
 | ⌘Z, ⇧⌘Z | Undo, redo |
-| F5, ⌘F5, F6, ⇧F5 | Play, play from here, pause, stop |
+| F5, F6, ⇧F5 | Play, or walk from here while the level's game is up; pause; stop |
 | ⌘B | Rebuild |
-| ⌘F, ⌘; | Search the right pane, search the left pane |
+| ⌘F, ⌘; | Search the pane that has the keyboard, or the page; search the left pane |
+| F11 | Every pane away, and back |
 | ⌥ held | Shows the key of every control in sight |
 | Escape | One step back: the drag, the edit, the popup, the tool, the selection |
 

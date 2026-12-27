@@ -20,9 +20,9 @@ const BLANK: [u32; 2] = [256; 2];
 
 const READ: MethodDef = def(
     m::MODEL_WRAP_READ,
-    "How a picture of one of a model's materials lies on what the picture of the model shows. materials lists each material that is drawn, by its element in the render model, with its shader and the pictures of it that lie on the faces: repeats is how often one goes across and down and starts where, both null while the shader doesn't say. A model's corners have one place on a picture each, so every picture of a material uses the same. lies is about one picture: material (default the first with one) and its picture by name (default the first): its size in pixels, the faces that show it, the pieces they hang together in, and stretch, how wide its pixels are where they are narrowest and widest beside the usual. at, a place on the picture from 0 to 1, adds the faces that lie there",
+    "How a picture of one of a model's materials lies on what the picture of the model shows. materials lists each material that is drawn, by its element in the render model, with its shader and the pictures of it that lie on the faces: repeats is how often one goes across and down and starts where, both null while the shader doesn't say. A model's corners have one place on a picture each, so every picture of a material uses the same. lies is about one picture: material (default the first with one) and its picture by name (default the first): its size in pixels, the faces that show it, the pieces they hang together in, and stretch, how wide its pixels are where they are narrowest and widest beside the usual. check is what the Wrap bench says of it: far, the faces whose pixels are over twice as wide or as narrow as usual; nowhere, the faces with no room on the picture; over, the pieces a little past its edge and by how many pixels; around, the faces of pieces that go round the picture, which is no fault; and places, how many places the pieces lie on. at, a place on the picture from 0 to 1, adds the faces that lie there",
     r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","at?":"[number,number]"}"#,
-    r#"{"materials":"[{material,shader,pictures:[{name,bitmap,image,repeats:[x,y]|null,starts:[x,y]|null}]}]","lies":"{material,picture,size,faces,pieces,stretch:[least,most],at?:[integer]}|null"}"#,
+    r#"{"materials":"[{material,shader,pictures:[{name,bitmap,image,repeats:[x,y]|null,starts:[x,y]|null}]}]","lies":"{material,picture,size,faces,pieces,stretch:[least,most],check:{far:[integer],nowhere:[integer],over:[{faces:[integer],pixels}],around:[integer],places},at?:[integer]}|null"}"#,
     r#"{"tag":"bipd:invented\\stickman"}"#,
 );
 
@@ -64,6 +64,9 @@ fn read(app: &mut App, p: &P) -> Reply {
     let size = sheet.and_then(|s| app.bitmap_picture(s.bitmap, s.image).ok()).map_or(BLANK, |p| [p.width.max(1), p.height.max(1)]);
     let laid = Laid::new(&piece, one.material, sheet.and_then(|s| s.tile).unwrap_or_default(), size);
     let mut lies = json!({ "material": one.material, "picture": sheet.map(|s| &s.name), "size": size, "faces": laid.faces(), "pieces": laid.pieces(), "stretch": laid.spread });
+    let found = laid.survey();
+    let over: Vec<Value> = found.over.iter().map(|(piece, pixels)| json!({ "faces": laid.faces_in(*piece), "pixels": pixels })).collect();
+    lies["check"] = json!({ "far": found.far, "nowhere": found.nowhere, "over": over, "around": found.outside, "places": found.places });
     if let Some(at) = at {
         lies["at"] = json!(laid.all_at(at, MOST));
     }

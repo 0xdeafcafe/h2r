@@ -1887,7 +1887,7 @@ pub fn panel_body(ui: &Ui, id: &str, body: impl FnOnce()) {
 /// [`panel_body`] with additional child flags.
 pub fn panel_body_with(ui: &Ui, id: &str, flags: ChildFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, Inset::Body, body);
+    inset_pane_with(ui, id, [0.0, height], WindowFlags::empty(), flags, body);
 }
 
 /// A pane of a fixed `size` at screen position `at`, laid out by the
@@ -1912,7 +1912,7 @@ pub fn placed_pane(
 /// with window `flags`.
 pub fn panel_pane(ui: &Ui, id: &str, width: f32, flags: WindowFlags, body: impl FnOnce()) {
     let height = panel_height(ui, 0.0);
-    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, Inset::Pane, body);
+    inset_pane_with(ui, id, [width, height], flags, ChildFlags::NONE, body);
 }
 
 fn panel_height(ui: &Ui, reserve: f32) -> f32 {
@@ -1962,12 +1962,7 @@ pub fn fixed_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
 /// A control column owns one inset. Nested lists and canvases
 /// use fixed_pane so the edges line up without a second inset.
 pub fn inset_pane(ui: &Ui, id: &str, size: [f32; 2], body: impl FnOnce()) {
-    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, Inset::Pane, body);
-}
-
-enum Inset {
-    Pane,
-    Body,
+    inset_pane_with(ui, id, size, WindowFlags::empty(), ChildFlags::NONE, body);
 }
 
 fn inset_pane_with(
@@ -1976,7 +1971,6 @@ fn inset_pane_with(
     size: [f32; 2],
     flags: WindowFlags,
     child_flags: ChildFlags,
-    inset: Inset,
     body: impl FnOnce(),
 ) {
     // A strip can have zero padding. Borderless children also drop the
@@ -2851,27 +2845,6 @@ pub fn icon_button_sized(ui: &Ui, glyph: &str, id: &str, tip: &str, on: bool, si
     clicked
 }
 
-/// An [`icon_button_sized`] whose glyph is three dots: the button that
-/// opens a row's menu of its other commands.
-pub fn more_button(ui: &Ui, id: &str, tip: &str, size: f32) -> bool {
-    let label = format!("{ELLIPSIS}##{id}");
-    let (clicked, hovered, held) = press_box(ui, &label, [size, size]);
-    let open = ui.is_popup_open(&format!("##{id}-menu"));
-    let colour = if open { TEXT } else { eased_ink(DIM, TEXT, hovered, held) };
-    let [x, y] = ui.item_rect_min();
-    let dl = paint();
-    paint_face(&dl, [x, y], [x + size, y + size], Face::Bare, Press { selected: open, hovered, held });
-    let (cx, cy) = (x + size * 0.5, y + size * 0.5);
-    for dx in [-5.0, 0.0, 5.0] {
-        dl.add_circle([(cx + dx).round(), cy.round()], 1.6, ink(colour)).build();
-    }
-    nav_ring(ui);
-    if !tip.is_empty() {
-        ui.set_item_tooltip(tip);
-    }
-    clicked
-}
-
 /// A rail: a column of icon tabs down an edge of the window, whichever
 /// side (the World's tools, the Pose page's tools). Its width.
 pub const RAIL_W: f32 = 40.0;
@@ -3395,26 +3368,6 @@ pub fn checkbox_width(ui: &Ui, label: &str) -> f32 {
     let text = shown(label);
     if text.is_empty() { 16.0 } else { 24.0 + ui.calc_text_size(text)[0] }
 }
-
-/// A [`checkbox`]'s 16 pt box at `at`, painted on `dl` for a box whose hit
-/// area is its caller's (a card's on box): `hover` and `held` from it.
-pub(crate) fn paint_tick(dl: &Paint, at: [f32; 2], on: bool, hovered: bool, held: bool) {
-    let [x, top] = at;
-    let h = if hovered { 1.0 } else { 0.0 };
-    let p = if held { 1.0 } else { 0.0 };
-    if on {
-        let fill = motion::blend(motion::blend(PRIMARY, PRIMARY_HOVER, h), PRIMARY_PRESS, p);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        let tick: Vec<[f32; 2]> = [(4.0, 8.5), (7.0, 11.5), (12.0, 5.0)].iter().map(|&(dx, dy)| [x + dx, top + dy]).collect();
-        dl.add_polyline(tick, ink(PRIMARY_INK)).thickness(1.75).build();
-    } else {
-        let fill = motion::blend(motion::blend(INPUT, WELL_HOVER, h), INPUT, p);
-        let border = motion::blend(BOX_HOVER, DIM, h);
-        dl.add_rect([x, top], [x + 16.0, top + 16.0], ink(fill)).rounding(CONTROL_R).filled(true).build();
-        dl.add_rect([x + 0.5, top + 0.5], [x + 15.5, top + 15.5], ink(border)).rounding(CONTROL_R).build();
-    }
-}
-
 
 /// Draw the focus stroke inside the hit area so it fits tight rows.
 pub(crate) fn focus_ring(ui: &Ui) {
@@ -6635,11 +6588,6 @@ mod visual_tool_tests {
     }
 
 }
-
-/// A gold skull's tier colour (Game setup's skull cards).
-pub const SKULL_GOLD: [f32; 4] = [0.93, 0.76, 0.32, 1.0];
-/// A silver skull's tier colour.
-pub const SKULL_SILVER: [f32; 4] = [0.78, 0.81, 0.86, 1.0];
 
 // The rule that a disabled control says why, held over the sources.
 #[cfg(test)]

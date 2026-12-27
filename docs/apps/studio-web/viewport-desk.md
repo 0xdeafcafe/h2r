@@ -104,13 +104,14 @@ A screen builds in the browser when it names only what these two files have. The
 |---|---|
 | Keyboard shortcuts | the native one |
 | The guide | the native one ([guide.md](../studio/design/guide.md#in-the-browser)), where a try is on the level that is open |
-| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Fog, Light, Squad, Geometry and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
+| World | the native one, with the tools of `world::hand::all` the browser has: Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint's layers, Water, Sky, Fog, Light, Squad, Geometry, Building and Event. The rest stand in the strip as `world::hand::AWAY`, off, with the reason from `App::world_tool_off`. `World::picture` draws the page's own picture ("The picture") |
 | the Level pane | the native tree: every kind of placement, the trigger volumes and the bots' goals, with its search, its folds, its eyes and its menus. One row names what it leaves out |
 | Properties | the native ones of the level, of placements (one or many) and of a volume, a flag's area among them |
 | Home | `home/browser` |
-| Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures, models and sounds (`ui::tags::preview`, `app::model_view`, `app::audition`). A part that needs an effect, the running game or a package says "Not in the browser" where it would show |
+| Tag | the native one: the form, Bytes, Changes, History and Links, with its Preview pane and the hover card over a disc's pictures, models and sounds (`ui::tags::preview`, `app::model_view`, `app::audition`). A part that needs the running game or a package says "Not in the browser" where it would show |
 | Material | the native one: a material of the disc as its form, its nodes, its curves and its code, and one of our own (`app::shader_edit`) as nodes or a form, with its problems. The page's own device draws its preview, its pictures and the object it stands on (`app::graph_picture`, `app::object_picture`). Code has no Override |
 | Model | the native one: the picture with its parts picked in it, Looks, Damage, and the clips it plays, all from the disc's own files (`app::model_view`). Shape, Bumps, Wrap and Bring clips say "Not in the browser" (`ui/screens/model/browser.rs`) |
+| Effect | the native one: an effect on its timeline or as its fields, and a particle, a decal, a flare or a light alone (`app::effect_edit`, `app::fx`). The page's own device draws its particles as the game's draw does (`app::fx::render`, over `level_objects::particle_templates`). **Play it there** says "Not in the browser" |
 | Sound | the native one: a take of the disc or a file of the visitor's own as tracks, heard through the page's own output (`app::mixes`, `app/browser/{mix_files,audition_output}.rs`). Save downloads the finished WAV. Hear it in the game says "Not in the browser" |
 | Game type | the native one: the script with its check, its options, its problems and its scenarios. Presets and Map setup, Open in, and Reload into the game say "Not in the browser" ([game-types.md](../studio/design/game-types.md#in-a-browser)) |
 | the Library pane | the native one, over the open map's tags and the changed ones |
@@ -123,7 +124,7 @@ What each waits for:
 | keys | the browser's `Studio::keys` runs the rows of `shortcuts::TABLE` for the tabs, the chain, search, the clipboard and the level; the nudge keys and the number keys of the lenses are in `ui.rs` |
 | the pie and the add menu | `ui::viewport_menus` over the native `App`'s catalogues |
 | Path: a piece's own length, a path changed after its map was closed | the model of the piece: each starts as 1 unit long, and the pane's **Length** sets it. The recipes are kept beside a map, and the page keeps no level |
-| World: building | a building stands only in a map made in h2studio, and its pieces are read off every map of the disc |
+| World: standing a building in the level | it stands only in a map made in h2studio, which builds that map again out of the whole disc. A building is made, changed and kept |
 | Geometry: painting a texture, one part's own panel, "In the game", new light | the Picture editor's documents, the older panel (`ui/areas.rs`, `ui/modeling.rs`), a running game, and a bake, which works on files beside the map |
 | Event: **Try this event**, a cinematic to play | a running game, and the level's scripts, which the page does not read |
 | Game type: presets as forms, Firefight's and Siege's places | the older panels they are in, and the map variants they save |
@@ -137,7 +138,6 @@ What each waits for:
 | Light: one with a look of its own, the baked light, one light alone, the surfaces that glow | the first is a new tag, which a package's build adds; a bake works on files beside the map; a running game has the other two. **Same as** puts down any light the level has. No light shines in the page's picture: each is a dot, and the picked one shows its reach |
 | World: the light button, frames a second, "In the game", what the game says of a field | the running game, and the level's art |
 | Properties: the level's name, scripts and cinematics | the level cards and the two tools' documents |
-| an effect's picture | the game's particle draw |
 | Sound: its tracks saved, and a sound put into the game | a package to keep them in |
 | a sound's takes, levels and lip movements | the native **Wave** tab (`ui::sound`) |
 | Model: Shape, Bumps, Wrap and Bring clips | a package to keep what they make in |

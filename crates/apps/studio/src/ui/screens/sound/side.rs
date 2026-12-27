@@ -14,7 +14,7 @@ use sound_edit::envelope::{Envelope, Fade, Point, SILENT_DB, Shape};
 use sound_edit::fx::SourceRange;
 use sound_edit::project::{Clip, Selection, Track};
 use sound_edit::spectrogram::Scale;
-use sound_edit::{Project, Target};
+use sound_edit::{Looping, Project, Target};
 
 pub(super) use looping::join;
 pub(super) use record::{leave, press};
@@ -22,12 +22,12 @@ pub(super) use record::{leave, press};
 use super::{Held, ask, chain, edit, heard, look, says_db, tracks};
 use crate::app::audition::SoundInfo;
 use crate::app::{Action, tag_api};
-use crate::app::mixes::{ClipSet, Edit, LineOp, TrackSet, Whose, heard_at, rounds};
+use crate::app::mixes::{ClipSet, Edit, LineOp, MixAction, TrackSet, Whose, heard_at, rounds};
 #[cfg(feature = "native")]
 use crate::app::shell::Doc;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::feedback::Level;
-use crate::ui::kit::field::{Change as Mark, Combo, Number, Shown, TagField, TagHit, TextField};
+use crate::ui::kit::field::{Change as Mark, Number, Shown, TagField, TagHit, TextField};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -39,6 +39,8 @@ use crate::ui::shell::Cx;
 /// path of its own, and without one.
 #[cfg(feature = "native")]
 const SAVED: [&str; 2] = ["Saved as a new sound of the package", "Save makes a new sound of it, called what its tab is"];
+/// Said of a sound that has takes: this one is one of them, or one more.
+const AGAIN: [&str; 2] = ["This take of it is saved over, the others stay", "Saved as one more take of it"];
 #[cfg(not(feature = "native"))]
 const SAVED: [&str; 2] = ["Save downloads it as a WAV. h2studio puts it in the game"; 2];
 
@@ -87,8 +89,9 @@ fn wrote(project: &Project, whose: Words, words: &str) -> Option<Edit> {
         Words::Path => {
             let tag = words.replace('/', "\\");
             let was = project.target.clone();
-            // The take was the other sound's.
-            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, looping: None, ..was.unwrap_or_default() })))
+            // The take was the other sound's, and so was the track.
+            let looping = was.as_ref().and_then(|t| t.looping).map(|_| Looping::default());
+            (was.as_ref().is_none_or(|t| t.tag != tag)).then(|| Edit::Target(Some(Target { tag, range: 0, permutation: 0, looping, every: None, when: None, ..was.unwrap_or_default() })))
         }
     }
 }
@@ -257,30 +260,64 @@ pub(super) struct Side {
     near: Option<usize>,
 }
 
-/// Which of the game's sound's takes it is saved over.
-fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: &SoundInfo) {
-    let takes: Vec<String> = own
-        .ranges
-        .get(now.range)
-        .into_iter()
-        .flatten()
-        .enumerate()
-        .map(|(n, p)| match &p.name {
-            Some(name) => format!("{}, {name}", n + 1),
-            None => format!("{}", n + 1),
+/// Which of the takes it goes into of a sound that has some: `own`, the
+/// level's, or one the package has. One more can be asked for where a save
+/// puts it in the package. Whether there are any.
+fn take(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: Option<&SoundInfo>) -> bool {
+    let takes = cx.app.mix_takes(id);
+    if takes.count == 0 {
+        return false;
+    }
+    let named = |n: usize| own?.ranges.get(now.range)?.get(n)?.name.as_ref();
+    let mut words: Vec<String> = (0..takes.count)
+        .map(|n| match named(n) {
+            Some(name) => format!("{} of {}, {name}", n + 1, takes.count),
+            None => format!("{} of {}", n + 1, takes.count),
         })
         .collect();
-    if takes.is_empty() {
-        return;
+    if takes.adds {
+        words.push("One more".to_owned());
     }
     let ui = cx.ui;
-    let words: Vec<&str> = takes.iter().map(String::as_str).collect();
-    let shown = format!("{} of {}", now.permutation + 1, takes.len());
-    let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays. This one is saved over, the others stay");
-    let mut picked = None;
-    land::property(ui, "sound-into-take", tip, None, |w| picked = Combo::new("sound-into-take", tip, &shown, w).choose(ui, &words, now.permutation));
-    if let Some(permutation) = picked.filter(|n| *n != now.permutation) {
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let tip = Tip::new("Take", "The game picks one of a sound's takes each time it plays");
+    if let Some(permutation) = land::one_of(ui, "sound-into-take", tip, &words, now.permutation.min(words.len() - 1)) {
         ask(cx, id, Edit::Target(Some(Target { permutation, ..now.clone() })));
+    }
+    if takes.adds {
+        land::say(ui, Level::Info, AGAIN[usize::from(now.permutation >= takes.count)]);
+    }
+    // The take has tracks of its own, which are not these.
+    let here = cx.app.mixes.get(id).ok().and_then(|m| m.path.clone());
+    if let Some(path) = takes.saved.filter(|p| Some(p) != here.as_ref()) {
+        let mut open = false;
+        let tip = Tip::new("Its tracks", "It was saved from the Sound screen");
+        land::property(ui, "sound-into-tracks", tip, None, |w| open = Button::new("sound-into-open", "Open that take", "Its tracks, in a tab of their own").width(w).show(ui));
+        if open {
+            cx.actions.push(Action::Mix(MixAction::Open(path)));
+        }
+    }
+    true
+}
+
+/// Which pitch range of the game's sound it goes into, of one that has
+/// several.
+fn pitch(cx: &mut Cx<'_, '_>, id: u64, now: &Target, own: &SoundInfo) {
+    let ranges = own.ranges.len();
+    if ranges < 2 {
+        return;
+    }
+    let words: Vec<String> = (0..ranges)
+        .map(|n| match own.range_names.get(n).cloned().flatten() {
+            Some(name) => format!("{} of {ranges}, {name}", n + 1),
+            None => format!("{} of {ranges}", n + 1),
+        })
+        .collect();
+    let words: Vec<&str> = words.iter().map(String::as_str).collect();
+    let tip = Tip::new("Pitch range", "This sound has other takes for other pitches. The game picks the ones for how high it plays it");
+    if let Some(range) = land::one_of(cx.ui, "sound-into-range", tip, &words, now.range.min(ranges - 1)) {
+        // The other range has its own takes.
+        ask(cx, id, Edit::Target(Some(Target { range, permutation: 0, ..now.clone() })));
     }
 }
 
@@ -521,29 +558,32 @@ impl Side {
             }
             None => {}
         }
-        if let Some(now) = now.as_ref().filter(|_| looping) {
-            self.goes_round(cx, id, now, own.as_ref().map(|o| &o.info));
+        if let Some(now) = now.as_ref().filter(|t| looping && cx.app.has_loop(&t.tag)) {
+            self.goes_round(cx, id, now, own.as_ref().map(|o| &o.info), held);
             return;
         }
         let Some(own) = own else {
             self.text(ui, "sound-into-path", Tip::new("New sound", "The path of a sound that is not in this level: folders, then its name"), "sounds\\my_sound", id, Words::Path, path);
-            land::say(ui, Level::Info, SAVED[usize::from(now.is_none())]);
+            self.repeats(cx, id, project);
+            if let Some(now) = now.as_ref().filter(|_| looping) {
+                self.goes_round(cx, id, now, None, held);
+                return;
+            }
+            let again = now.as_ref().is_some_and(|now| take(cx, id, now, None));
+            if !again {
+                land::say(ui, Level::Info, SAVED[usize::from(now.is_none())]);
+            }
             if let Some(now) = &now {
                 self.kind(cx, id, now, None, held);
             }
             return;
         };
         let Some(now) = now else { return };
-        let ranges = own.info.ranges.len();
-        if ranges > 1 {
-            said(ui, "sound-into-range", Tip::new("Pitch range", "Some sounds have other takes for other pitches"), &format!("{} of {ranges}", now.range + 1));
-        }
         if cfg!(not(feature = "native")) {
             land::say(ui, Level::Info, SAVED[0]);
-        } else if ranges > 1 {
-            land::say(ui, Level::Warning, "A sound with more than one pitch range is not saved over");
         }
-        take(cx, id, &now, &own.info);
+        pitch(cx, id, &now, &own.info);
+        take(cx, id, &now, Some(&own.info));
         self.kind(cx, id, &now, Some(&own.info), held);
     }
 
@@ -655,10 +695,30 @@ impl Side {
     }
 }
 
-/// Hear it in the running game.
+/// Hear it in the running game, and start one that has it: a sound of a
+/// package is in the level only once the package is built on it, which Play
+/// does not do.
 #[cfg(feature = "native")]
 fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
     let ui = cx.ui;
+    let Ok(mix) = cx.app.mixes.get(id) else { return };
+    let package = mix.package().map(str::to_owned);
+    let behind = package.is_some() && mix.is_changed();
+    let map = cx.app.loaded_map().map(str::to_owned);
+    let mut start = false;
+    let off = match (&package, &map) {
+        (None, _) => Some("Save it first"),
+        (_, None) => Some("Open the level to hear it in first"),
+        _ => None,
+    };
+    land::acts(ui, |w| {
+        let does = "Builds its package on this level and starts the game there. Play alone starts the level without it";
+        start = Button::new("sound-in-level", "Start the level with it", does).icon(Icon::Level).width(w).off(off).show(ui);
+    });
+    if let (true, Some(package), Some(map)) = (start, package, map) {
+        let params = serde_json::json!({"id": package, "map": map});
+        cx.actions.push(Action::PackageCommand { method: studio_proto::method::PACKAGE_PLAY, params });
+    }
     let doc = Doc::Sound(id);
     let off = cx.app.in_game_off(doc);
     land::acts(ui, |w| {
@@ -666,8 +726,11 @@ fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
             cx.actions.push(Action::PreviewInGame(Some(doc)));
         }
     });
-    if cx.app.mixes.get(id).is_ok_and(|m| m.is_changed()) {
-        land::say(ui, Level::Info, "The game has it as it was when Play last started. Save it, then press Play");
+    if behind {
+        land::say(ui, Level::Info, "The game has it as it was when the level was last started with it. Save it, then start the level again");
+    }
+    if !cx.app.pairing.game_audio {
+        land::say(ui, Level::Info, "The game Studio starts is silent until Game audio is on, in the Game menu");
     }
 }
 

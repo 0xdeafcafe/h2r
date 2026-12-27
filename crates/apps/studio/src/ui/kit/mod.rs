@@ -37,6 +37,7 @@ pub(crate) mod page;
 pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
+pub(crate) mod portrait;
 pub(crate) mod prose;
 #[cfg(test)]
 mod raw;
@@ -56,6 +57,7 @@ pub(crate) mod touch;
 #[cfg(feature = "native")]
 pub(crate) mod unwrap;
 pub(crate) mod words;
+pub(crate) mod works;
 
 use dear_imgui_rs::Ui;
 

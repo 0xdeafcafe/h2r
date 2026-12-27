@@ -22,6 +22,9 @@ use super::{BACKGROUND, Posed, pick, project, raster};
 use crate::app::map_pack::Picture;
 use crate::app::{App, tag_api};
 
+mod pieces;
+pub use self::pieces::{EVEN, Row, Survey};
+
 /// The one material an [`Unwrap`] of [`Laid`] has.
 const OURS: u32 = 0;
 /// A corner farther from the picture than this many copies of it is a fault
@@ -209,13 +212,6 @@ impl Laid {
         self.index(face).is_some()
     }
 
-    /// The face at `pixel` of the picture, and with `last` the next one that
-    /// lies there.
-    pub fn next_at(&self, pixel: [f32; 2], last: Option<u32>) -> Option<u32> {
-        let uv = [0, 1].map(|i| pixel[i] / self.size[i].max(1) as f32);
-        let last = last.and_then(|n| self.index(n));
-        self.unwrap.next_at(uv, OURS, last).map(|n| self.unwrap.faces()[n].name.face)
-    }
 
     /// The first `most` faces that lie at `uv` of the picture, 0 to 1.
     pub fn all_at(&self, uv: [f32; 2], most: usize) -> Vec<u32> {
@@ -223,14 +219,6 @@ impl Laid {
         there.map(|n| self.unwrap.faces()[n].name.face).collect()
     }
 
-    /// `face` alone, or with `whole` every face of the piece it is in.
-    pub fn with(&self, face: u32, whole: bool) -> Vec<u32> {
-        let piece = self.index(face).and_then(|n| self.unwrap.piece_of(n)).filter(|_| whole);
-        match piece {
-            Some(piece) => self.unwrap.piece(piece).map(|n| self.unwrap.faces()[n].name.face).collect(),
-            None => vec![face],
-        }
-    }
 
     /// Where `faces` lie on the picture, in pixels.
     pub fn lie(&self, faces: &[u32]) -> Vec<[[f32; 2]; 3]> {
@@ -239,15 +227,6 @@ impl Laid {
         on.map(|uv| uv.map(|p| [p[0] * size[0], p[1] * size[1]])).collect()
     }
 
-    /// The lines round `face`, or round its piece, on the picture in pixels.
-    pub fn round(&self, face: u32, whole: bool) -> Vec<Line> {
-        let Some(n) = self.index(face) else { return Vec::new() };
-        let lines = match self.unwrap.piece_of(n).filter(|_| whole) {
-            Some(piece) => self.unwrap.piece_outline(piece, Lay::OnPicture),
-            None => self.unwrap.face_outline(n, Lay::OnPicture),
-        };
-        unwrap::in_pixels(&lines, self.size)
-    }
 }
 
 /// The faces of a posed model where they are, to find one under the pointer
@@ -276,6 +255,11 @@ impl Skinned {
         let (of, faces): (Vec<_>, Vec<_>) = triangles.into_iter().filter(|(_, t, _)| t.iter().all(|i| *i < held)).map(|(n, t, m)| ((n, m), t)).unzip();
         let by = of.iter().enumerate().map(|(i, (n, _))| (*n, i)).collect();
         Self { points, rest, faces, of, by, view: OnceCell::new() }
+    }
+
+    /// The same faces, to be seen by another camera.
+    pub fn again(&self) -> Self {
+        Self { points: self.points.clone(), rest: self.rest.clone(), faces: self.faces.clone(), of: self.of.clone(), by: self.by.clone(), view: OnceCell::new() }
     }
 
     fn view(&self, camera: &Camera, aspect: f32) -> &(Vec<Option<Place>>, Depth) {
@@ -357,14 +341,40 @@ pub struct Shown {
 
 impl Shown {
     pub fn draw(&self, posed: &Posed, camera: &Camera, size: [u32; 2]) -> raster::Canvas {
+        let mut canvas = raster::Canvas::new(size, BACKGROUND);
+        self.paint(&mut canvas, posed, camera, self.look);
+        self.things(&mut canvas, posed, camera);
+        canvas
+    }
+
+    /// The colours at the left of a line that stands `along` the picture (0
+    /// to 1), the squares at its right.
+    pub fn split(&self, posed: &Posed, camera: &Camera, size: [u32; 2], along: f32) -> raster::Canvas {
+        let mut canvas = raster::Canvas::new(size, BACKGROUND);
+        let line = (canvas.width as f32 * along).round() as u32;
+        canvas.only(0, line);
+        self.paint(&mut canvas, posed, camera, Look::Stretch);
+        canvas.only(line, canvas.width);
+        self.paint(&mut canvas, posed, camera, Look::Checker);
+        canvas.only(0, canvas.width);
+        self.things(&mut canvas, posed, camera);
+        canvas
+    }
+
+    fn things(&self, canvas: &mut raster::Canvas, posed: &Posed, camera: &Camera) {
+        for thing in &posed.things {
+            raster::surface(canvas, &thing.piece, &thing.nodes, camera, false);
+        }
+    }
+
+    fn paint(&self, canvas: &mut raster::Canvas, posed: &Posed, camera: &Camera, look: Look) {
         let vertices = &posed.piece.model.model.vertices;
         let ours: HashMap<u32, [[f32; 2]; 3]> = triangles(&posed.piece)
             .into_iter()
             .filter(|t| t.2 == self.laid.material)
             .filter_map(|(n, t, _)| Some((n, [vertices.get(t[0] as usize)?.uv, vertices.get(t[1] as usize)?.uv, vertices.get(t[2] as usize)?.uv])))
             .collect();
-        let mut canvas = raster::Canvas::new(size, BACKGROUND);
-        raster::painted(&mut canvas, &posed.piece, &posed.nodes, camera, |n, share| match (self.look, ours.get(&n)) {
+        raster::painted(canvas, &posed.piece, &posed.nodes, camera, |n, share| match (look, ours.get(&n)) {
             (Look::Stretch, Some(_)) => self.laid.colours.get(&n).copied().unwrap_or(BESIDE),
             (Look::Checker, Some(uv)) => {
                 let at = [0, 1].map(|i| (0..3).map(|c| uv[c][i] * share[c]).sum::<f32>());
@@ -372,11 +382,16 @@ impl Shown {
             }
             _ => BESIDE,
         });
-        for thing in &posed.things {
-            raster::surface(&mut canvas, &thing.piece, &thing.nodes, camera, false);
-        }
-        canvas
     }
+}
+
+/// The colours of the stretch from the widest pixels to the narrowest, as
+/// the window draws them.
+pub fn stretch_inks() -> [[f32; 4]; 9] {
+    std::array::from_fn(|n| {
+        let [r, g, b] = unwrap::stretch_colour(2f32.powf(2.0 - n as f32 * 0.5)).map(|v| f32::from(v) / 255.0);
+        [r, g, b, 1.0]
+    })
 }
 
 /// The pixel of `picture` at `uv`, which goes round.

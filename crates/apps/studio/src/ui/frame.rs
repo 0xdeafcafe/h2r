@@ -477,7 +477,7 @@ impl Studio {
     }
 
     /// A link page that draws its own page over the whole width, whatever
-    /// the dock holds or hides: the Engine pages, Devices, Imports and Pose
+    /// the dock holds or hides: the Engine pages, Games, Imports and Pose
     /// (docs/apps/studio/frame.md, "Pages and focus"). Each opens with
     /// nothing to show (no game paired, no character) and says what to do.
     fn page(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, page: LinkPage, r: Rect) {
@@ -486,7 +486,7 @@ impl Studio {
         // Games has two inset panes below its head. They own the page edges.
         let _flush = (page == LinkPage::Games).then(|| ui.push_style_var(StyleVar::WindowPadding([0.0; 2])));
         let window = pinned(ui.window(&title), r, WindowFlags::empty());
-        let (workspace, fonts, dialogs, map_list) = (&mut self.workspace, &self.fonts, self.dialogs, &mut self.map_list);
+        let (workspace, dialogs, map_list) = (&mut self.workspace, self.dialogs, &mut self.map_list);
         window.build(|| match page {
             // The Engine pages' head is the page's name alone; what the
             // game reads is their body's.
@@ -498,7 +498,6 @@ impl Studio {
                     _ => super::engine_objects::draw(ui, app),
                 }
             }
-            LinkPage::Devices => super::workspace::devices_page(ui, app, workspace, fonts, dialogs),
             LinkPage::Imports => super::imports_page::draw(ui, app, Some(super::imports_page::Preview { gpu, pictures: map_list }), dialogs),
             LinkPage::Games => {
                 let _usual = theme::popup_padding(ui);
@@ -1005,9 +1004,6 @@ impl Studio {
             (Some(doc @ Doc::SourceAsset(_)), _) => {
                 let window = pinned(ui.window("Source###bench-source"), r, WindowFlags::empty());
                 window.build(|| super::source_view::draw(ui, app, doc, actions, &mut self.play.play, &self.grip_view));
-            }
-            (Some(doc @ (Doc::Skulls | Doc::Campaigns)), _) => {
-                self.game_setup_windows(ui, app, doc, three, actions);
             }
             (_, Surface::Hud) => self.hud_windows(ui, app, gpu, three, actions),
             _ => {}

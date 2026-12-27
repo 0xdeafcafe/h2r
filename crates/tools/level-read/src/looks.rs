@@ -2,7 +2,6 @@
 //! texture's average, and the picture it is drawn with
 //! (docs/apps/studio/structure-pack.md, "Finding structures" and "The pack").
 use std::collections::{BTreeMap, HashMap};
-use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
@@ -13,6 +12,7 @@ use content::disc_mark;
 use content::store::write_atomic;
 use content_hash::Hasher;
 use editor_core::MapSource;
+use hostfs::File;
 use map::{Map, ResourceFile, TagId};
 use scenario_core::geometry::SHARED_CACHES;
 use scenario_core::scene::{self, BitmapRole, Image};
@@ -30,7 +30,7 @@ pub fn files(source: &MapSource, level: &str) -> Result<ResourceFiles> {
         };
         let (base, length) = match region {
             Some(region) => region,
-            None => (0, std::fs::metadata(&path)?.len()),
+            None => (0, hostfs::metadata(&path)?.len()),
         };
         files.set(file, Region { path, base, length })?;
     }

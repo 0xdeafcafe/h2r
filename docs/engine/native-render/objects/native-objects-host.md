@@ -110,14 +110,17 @@ answers from `bab40`. A host's record carries those values
 (`HostObjects::set_emblem`, a `HostEmblem` read from the executable).
 Then each name the definition's shaders read (`shader_function_names`)
 that `bab40` answers at the base level's emblem callout (`bc970`) takes
-the value a new profile's emblem gives, and name 0 takes 0.
+the value a new profile's emblem gives. Name 0 takes 0 with an emblem or
+without one: it is the range input of a property that has none.
 
 `HostObjects::load_to_dress` keeps each definition's render geometry after
-the load, and `HostObjects::dress` makes its parts again from it with the
-permutations the caller picks (Studio's Model screen, a look at a time).
-`HostObjects::undress` puts back the look it was read in. A host caches a
-definition's shadow by its placement's key, so what is dressed takes a new
-key.
+the load, and `HostObjects::dress` makes a `Dress` from it with the
+permutations the caller picks: the parts drawn and the model that casts the
+shadow. `HostObjects::wear` puts one on and `HostObjects::undress` puts back
+the look it was read in, neither of which makes anything, so a host that goes
+between looks keeps them (Studio's object pictures keep eight a definition). A
+definition's shadow is cached by its placement's key, so each look has a key of
+its own.
 
 A definition of that load can also be a model (`hlmt`, in its first variant)
 or a render model (`mode`, each region in its first permutation) that no
@@ -167,6 +170,10 @@ use `HostObjects::stage_sorted`. Each placement takes the following passes.
 |---|---|---|---|
 | 1 | before layer 3 | the depth and the texture accumulation target | `ObjectsDraw.before` (Opaque) |
 | 3 | | the opaque parts | `ObjectsDraw.stage` (Opaque) |
+| 5 | over layer 3 | the precomputed light, of a model with no PRT block | `ObjectsDraw.over` (Opaque) |
+| 8 | after 5 | the environment map | the same |
+| 20 | after 8 | no shader of the disc has a pass here | the same |
+| 7 | after 20 | the self-illumination: what a material shines with by itself | the same |
 | 2 | after the lights | parts whose shader has a layer-2 pass, one with no layer 3 too (Chief's emblem, `mc_emblem`) | `ObjectsDraw.after` (AfterLights) |
 | 15 | last | the sorted parts (glass, a shield's sheen), as the sorted list (`0x00040f60`) and the sky's walk (`sky::plan`) draw them; over the sky and the screen fog | `ObjectsDraw.sorted` (Transparents) |
 
@@ -179,11 +186,17 @@ layer 1 (`native_layers_glue::frame`). Layer 3 samples it even where
 layer 1 drew nothing, and the renderer's targets outlive a frame. Without
 the clear, layer 1 draws over what the last frame left there.
 
-The game's frame issues layers 1 and 2 from `frame.rs`'s candidates
+The layers over layer 3 are `host::OVER`, the game's own between its layer 3
+and its lights. Two of the game's are left to it. Layer 5 of a model with a
+PRT block reads the object's light transfer, which the game makes for each
+object, so those parts are named in `left_out`. Layer 17 marks what the game's
+bloom reads, and a host's look has none.
+
+The game's frame issues these layers from `frame.rs`'s candidates
 (`plan.rs`, `layered`). The stage issues the same ops
 (`level_objects::layers::object_layer_ops`): for layer 1 the accumulation
 target bound over the scene's depth, the layer's pass, then the scene's
-colour bound again; for layer 2 the pass alone.
+colour bound again; for every other the pass alone.
 
 ```text
  place_parts --> layer-3 parts with a layer-1 pass (Items.first)
@@ -191,7 +204,9 @@ colour bound again; for layer 2 the pass alone.
       |            --> ObjectsDraw.before: Clear { Game(1) },
       |                Bind { Game(1), SceneDepth }, LayerViewPass,
       |                Bind { SceneColour, SceneDepth }                  (Opaque)
-      +--> (opaque) stage_placed --> ObjectsDraw.stage                    (Opaque)
+      +--> (opaque) stage_from --> ObjectsDraw.stage                      (Opaque)
+      +--> parts with a pass in 5, 8, 20 or 7 (Items.over)
+      |            --> plan_layer, issue --> ObjectsDraw.over: LayerViewPass (Opaque)
       +--> parts with a layer-2 pass (Items.overlay, ModelCoverage::part_shaders)
       |            --> plan_items (2) --> ObjectsDraw.after: LayerViewPass (AfterLights)
       +--> sorted parts (Items.sorted), farthest placement first
@@ -206,12 +221,14 @@ their distance from the eye. A placement's parts keep their order
 (section, then part).
 
 A part pass the planner refuses is named in `left_out`. A pipeline still
-compiling in layer 1 holds the object's layer 3 too. One in layer 2 holds
-layer 2's draws, and one in layer 15 the sorted run (`warming`). Each item
+compiling in layer 1 holds the object's layer 3 too. One in a layer over
+layer 3 holds its own draw, one in layer 2 that layer's draws, and one in
+layer 15 the sorted run (`warming`). An object layer 3 holds draws nothing in
+the layers over it (`ObjectsDraw::held`). Each item
 carries its object's lighting record, as its layer-3 parts' instance does.
 
-`Placed::sections` names each drawn section's parts by layer (3, 1, 2, 15,
-neither), which shows where a part such as an emblem lies. A part in
+`Placed::sections` names each drawn section's parts by layer (3, 1, 2, 15, the
+ones over layer 3 it has, neither), which shows where a part such as an emblem lies. A part in
 neither is named with its material, shader, template, part kind and the
 layers its material has passes in, or why its material did not load
 (`ModelCoverage::unlayered`).
@@ -219,8 +236,19 @@ layers its material has passes in, or why its material did not load
 With no guest there is no material bank: layer 1's entry holds `c[18]` at
 zero on the device and in the bank, with no upload pending. Layer 1
 refuses an item whose entry has an upload pending
-(`MaterialConstant18::apply`). Layer 2 takes the row layer 1 leaves, as
-the game's plan carries it from layer to layer.
+(`MaterialConstant18::apply`). Each layer takes the row the one before it
+leaves, layer 3's parts included, as the game's plan carries it.
+
+### What moves with time
+
+An animated property with no input follows the clock (`0x0001b27b`): its `x`
+is the time over its period, `property +8`. The stage samples it at the `time`
+it is given. Tartarus's gravity hammer is one: its glow swings between two
+blues in layer 7, over 8 seconds.
+
+`HostObjects::swing` gives the longest such period among the materials of a
+definition, or none when nothing in them follows the clock. A property of an
+object's function is not in it: at rest it holds still, or is refused by name.
 
 Both views use `ObjectsDraw::into_ops` to preserve the target switches
 and the order within each slot. The World view supplies a level light

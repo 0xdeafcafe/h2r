@@ -105,6 +105,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Instance snipping](apps/studio/bsp-surgery.md) | cutting, moving and copying, selecting with a lasso | saving a snipped instance (slice 6), with its collision, physics and lightmap tables | L | game |
 | [Mesh modelling](tools/mesh-edit/modeling-targets.md) | render geometry, render models, collision, physics shapes | lightmap rebakes; portals are shown, not edited | L | |
 | [Level document](tools/scenario-edit/level-document.md) | palettes that grow, names for objects, volumes, squads and device groups that scripts compile against, lights, decals, sound scenery, controls and device groups as rows to add, change and remove, the placements, names and volumes saved in a package and opened again | the same names in a panel, a squad's starting locations in scripts, a decal turned to face its surface, ambience and weather, a game run on a map with the new rows, encounters, areas and the other edits in the document | L | game |
+| [Sound screen](apps/studio/design/sound.md) | tracks, effects, volume lines, spectrograms, recording, saving over any take of any pitch range, new sounds of several takes, new looping sounds, and every part of a looping sound | the flags and fades of a looping sound's tracks, which the Music window has. Nothing saved has been heard in a game | M | game |
 | [Editing a render model's mesh](apps/studio/model-editor.md) | one render section at a time | no game has loaded a saved patch | M | game |
 | [A model made from words](apps/studio/asset-makers.md#what-each-kind-is-made-with-makekinds) | `ai.generate` asks for pictures and lines | a provider for its `model` kind, then a card on the Model page's start list | M | owner |
 | [Sound, script and curve editors](apps/studio/rich-editors.md) | audition, loop, replace, lipsync, scripts, recordings, curves, shaders, effects | shader template parameter names (S3), re-recording from input (K4), writing Xbox shader programs (S6) | L | game |
@@ -218,7 +219,7 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Bytes lens](apps/studio/bytes-lens.md), [fonts](apps/studio/fonts.md), [camera tracks](apps/studio/camera-tracks.md), [clouds editor](apps/studio/clouds-editor.md) | open them in a Studio window | S | window, owner |
 | [Background light bake](apps/studio/light-bake-background.md) | bake a real level | S | window |
 | [Voice cloning](apps/studio/voice-cloning.md) | run the whisper.cpp sidecar and tag rules against a disc | M | |
-| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser | M | browser |
+| [Studio in the browser](apps/studio-web/web-editor.md), [web networking](apps/web-runtime/web-network.md) | run them in a browser. In Studio, look at the Effect screen's particles on the page's device first | M | browser |
 | [Web content](apps/web-runtime/web-content.md) | keep saves and settings across visits in a browser | S | browser |
 | [VR menu panel](extensions/game/vr-menu-panel.md) | check it on a headset | S | hardware |
 | [Studio's VR page](apps/studio/design/vr.md) | measure the stream with the stand-in on a real level, then with a headset, and look at every pane | S | game, hardware |

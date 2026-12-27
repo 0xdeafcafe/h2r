@@ -4,7 +4,8 @@
 //! the looks ([`looks`]), of the damage ([`damage`]) or of what it bumps
 //! into things with ([`bumps`]), or with a part's shape in hand
 //! ([`shape`]); what is picked at its right ([`side`]) and what it is made
-//! of at its left ([`tree`]).
+//! of at its left ([`tree`]). How its pictures lie on it has the whole page
+//! ([`lay`]).
 //!
 //! What it shows is the app's (`app::model_view`), which `model.setup.*`
 //! and `model.damage.*` work on too. Every edit is one step of Undo. A thing
@@ -40,7 +41,7 @@ use map::TagId;
 #[cfg(not(feature = "native"))]
 use self::browser::{bring, bumps, lay, port, shape};
 use self::parts::{Draft, Picking, WEAPONS, candidates, find, short, tidy};
-use super::lit_by::{LIGHT_TOOLS_W, light_tools};
+use super::lit_by::{LIGHT_TOOLS_W, light_tools, time_tools, time_tools_w};
 use super::tag;
 use crate::app::frame;
 use crate::app::model_damage::edit::Edit;
@@ -69,21 +70,25 @@ const LOOK_W: f32 = 136.0;
 const FITS_W: f32 = 120.0;
 const WITH_W: f32 = 150.0;
 const LEFT_W: f32 = 64.0;
+/// What the places of the panes are kept as while the Wrap bench is on.
+const WRAP_PAGE: &str = "model-wrap";
 const SHOW_W: f32 = 72.0;
 
-const BENCHES: [(&str, &str); 4] = [
+const BENCHES: [(&str, &str); 5] = [
     ("Looks", "Which version of each part it wears, and what it carries. 1"),
     ("Damage", "How much each part holds, and what happens as it wears down. 2"),
     ("Shape", "The points, edges and faces of its parts. 3"),
-    ("Bumps", "What other things hit when they meet it, and what shots hit. 4"),
+    ("Wrap", "How its pictures lie on it, face by face. 4"),
+    ("Bumps", "What other things hit when they meet it, and what shots hit. 5"),
 ];
+const KEYS: [Key; 5] = [Key::Key1, Key::Key2, Key::Key3, Key::Key4, Key::Key5];
 
 /// A render model by itself has no looks or damage, and bumps into nothing.
-const PLAIN: [(&str, &str); 2] = [("Model", "The model as it is. 1"), BENCHES[2]];
+const PLAIN: [(&str, &str); 3] = [("Model", "The model as it is. 1"), BENCHES[2], BENCHES[3]];
 
 /// The pane a bench works in.
 fn pane_of(bench: Bench) -> &'static str {
-    ["looks", "damage", "wrap", "bumps"][bench as usize]
+    ["looks", "damage", "wrap", "properties", "bumps"][bench as usize]
 }
 
 /// The model as it is this frame.
@@ -310,6 +315,9 @@ impl Model {
             self.desk = Desk { tags: true, with: self.desk.with.take(), ..Desk::default() };
         }
         // What was under the pointer in the last frame is on it in this one.
+        self.lay.begin();
+        // The picture of the Wrap bench has the room of what it is made of.
+        cx.app.frame.panes.starts(WRAP_PAGE, &[Place::Left]);
         let trying = self.desk.trying.take();
         if state.trying != trying {
             state.trying = trying;
@@ -339,9 +347,6 @@ impl Model {
         #[cfg(feature = "native")]
         {
             self.lay.ways.look = cx.app.model_view.wearing.look;
-            if cx.app.model_view.wrap_asked() {
-                cx.show_pane("wrap");
-            }
         }
         Some(facts)
     }
@@ -358,9 +363,13 @@ impl Model {
         }
         let io = ui.io();
         let (command, alt) = (io.key_ctrl() || io.key_super(), io.key_alt());
-        let shaping = self.bench(cx.app) == Bench::Shape;
+        let bench = self.bench(cx.app);
+        let (shaping, wrapping) = (bench == Bench::Shape, bench == Bench::Wrap);
+        if wrapping && !alt {
+            self.lay.keys(cx, command);
+        }
         if command {
-            if ui.is_key_pressed(Key::D) && f.full.is_none() && !shaping {
+            if ui.is_key_pressed(Key::D) && f.full.is_none() && !shaping && !wrapping {
                 self.desk.keep(cx.app, f);
             }
             return;
@@ -375,7 +384,7 @@ impl Model {
         if shaping && io.key_shift() {
             return;
         }
-        for (key, bench) in [Key::Key1, Key::Key2, Key::Key3, Key::Key4].into_iter().zip(Bench::ALL) {
+        for (key, bench) in KEYS.into_iter().zip(Bench::ALL) {
             if ui.is_key_pressed(key) && Bench::of(f.setup.target.hlmt.is_none()).contains(&bench) {
                 self.go_to(cx.app, bench);
             }
@@ -393,11 +402,17 @@ impl Model {
         if !shaping && ui.is_key_pressed(Key::L) {
             cx.app.step_object_light(io.key_shift());
         }
+        if ui.is_key_pressed(Key::T)
+            && let Some(swing) = self.view.swing()
+        {
+            let clock = &mut cx.app.object_clock;
+            if io.key_shift() { clock.step(swing, false) } else { clock.run(!clock.runs()) }
+        }
         if ui.is_key_pressed(Key::F) {
             let (part, point) = (self.desk.part.clone(), self.desk.point.clone());
             self.view.frame(cx, f, part.as_deref(), point.as_deref());
         }
-        if let Some(part) = self.desk.part.clone().filter(|_| ui.is_key_pressed(Key::H)) {
+        if let Some(part) = self.desk.part.clone().filter(|_| !wrapping && ui.is_key_pressed(Key::H)) {
             let shown = f.setup.regions.iter().any(|r| r.name == part && r.picked.is_some());
             self.desk.edit(cx.app, f, SetupEdit::Show { region: part, visible: !shown });
         }
@@ -498,13 +513,18 @@ impl Model {
     }
 
     /// The right end: what the picture shows, its light, and the whole tag.
-    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
+    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, bench: Bench) {
         let ui = cx.ui;
-        let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
-        Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx, f));
-        bar::gap(ui);
+        if bench == Bench::Wrap {
+            self.lay.ends(cx);
+        } else {
+            let tip = Tip::new("Show", "What stands over the model, how it is drawn and where it is seen from");
+            Combo::new("model-show", tip, "Show", SHOW_W).bar().list(ui, || self.show_rows(cx, f));
+            bar::gap(ui);
+        }
         // A shape that is worked on has the key for what hangs together.
-        let next = if self.bench(cx.app) == Bench::Shape { Bound::None } else { Bound::Own("L") };
+        let next = if bench == Bench::Shape { Bound::None } else { Bound::Own("L") };
+        time_tools(cx, ["model-runs", "model-time"], self.view.swing(), Bound::Own("T"));
         light_tools(cx, ["model-light", "model-lit-from"], [Bound::Own("Z"), next]);
         bar::next(ui);
         if let Some(link) = tag::front(cx.app).map(|(link, _)| link.clone()) {
@@ -560,15 +580,25 @@ impl Screen for Model {
         front(app, page)
     }
 
+    fn kept_as(&self, app: &App) -> &'static str {
+        if self.bench(app) == Bench::Wrap && blank_tag(app).is_none() { WRAP_PAGE } else { self.id() }
+    }
+
     fn panes(&self, app: &App) -> Vec<Pane> {
         let foot = |id, words, icon| Pane::new(id, words, icon, Place::Foot).size(TABLE_H);
         let mut panes = vec![Pane::new("model", "Model", Icon::Volume, Place::Left)];
         // A render model alone has none of them.
         let whole = tag::front(app).is_some_and(|(_, key)| key.group.0 != *b"mode");
-        if whole {
+        let bench = self.bench(app);
+        if whole && bench != Bench::Wrap {
             panes.extend([foot("looks", "Looks", Icon::Star), foot("damage", "Damage", Icon::Effect), foot("bumps", "Bumps", Icon::Collide)]);
         }
-        panes.extend([foot("wrap", "Wrap", Icon::Picture), foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
+        if bench == Bench::Shape {
+            panes.push(foot("wrap", "Wrap", Icon::Picture));
+        }
+        if bench != Bench::Wrap {
+            panes.extend([foot("clips", "Clips", Icon::Film), foot("port", "Bring clips", Icon::Download)]);
+        }
         panes.push(Pane::new("properties", "Properties", Icon::Settings, Place::Right));
         if let Some((_, key)) = tag::front(app) {
             // The model is the document: it needs no preview.
@@ -625,13 +655,8 @@ impl Screen for Model {
                 self.bumps.table(cx, f, &mut self.desk);
             }
             "wrap" => {
-                let piece = self.view.piece();
-                if self.bench(cx.app) == Bench::Shape {
-                    let material = self.shape.wrapped(cx, &mut self.lay.ways.look);
-                    self.lay.beside(cx, f, &self.desk, piece, material);
-                } else {
-                    self.lay.draw(cx, f, &self.desk, piece);
-                }
+                let material = self.shape.wrapped(cx, &mut self.lay.ways.look);
+                self.lay.beside(cx, f, &self.desk, self.view.piece(), material);
                 #[cfg(feature = "native")]
                 {
                     cx.app.model_view.wearing.look = self.lay.ways.look;
@@ -644,6 +669,7 @@ impl Screen for Model {
                 match bench {
                     Bench::Shape => return self.shape.side(cx, f, &mut self.desk),
                     Bench::Bumps => return self.bumps.side(cx, &mut self.desk),
+                    Bench::Wrap => return self.lay.side(cx, &mut self.side),
                     _ => {}
                 }
                 // What was just started, or is a copy of yours, says what it lacks.
@@ -679,10 +705,11 @@ impl Screen for Model {
             return bar::word(ui, if blank_tag(cx.app).is_some() { blank::CELL } else { "The model could not be read" });
         };
         let room = cx.room[0];
-        let right = SHOW_W + bar::GAP + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
+        let bench = self.bench(cx.app);
+        let shows = if bench == Bench::Wrap { lay::Lay::ENDS_W } else { SHOW_W + bar::GAP };
+        let right = shows + time_tools_w(self.view.swing()) + LIGHT_TOOLS_W + bar::NEXT + size::TOOL;
         bar::ends(ui, room, right, |end| match end {
             bar::End::Left => {
-                let bench = self.bench(cx.app);
                 let alone = f.setup.target.hlmt.is_none();
                 if alone {
                     let on = Bench::PLAIN.iter().position(|b| *b == bench).unwrap_or(0);
@@ -695,11 +722,12 @@ impl Screen for Model {
                 bar::gap(ui);
                 match bench {
                     Bench::Shape => self.shape.tools(cx),
+                    Bench::Wrap => self.lay.tools(cx),
                     _ if alone => bar::word(ui, "A render model by itself"),
                     _ => self.look_tools(cx, f, bench),
                 }
             }
-            bar::End::Right => self.view_tools(cx, f),
+            bar::End::Right => self.view_tools(cx, f, bench),
         });
     }
 
@@ -711,6 +739,12 @@ impl Screen for Model {
             Ok(f) => {
                 self.keys(cx, f);
                 let bench = self.bench(cx.app);
+                if bench == Bench::Wrap {
+                    if cx.focused && free(cx.ui) {
+                        self.lay.tab(cx.ui);
+                    }
+                    return self.wrap(cx, f);
+                }
                 self.view.draw(cx, f, &mut self.desk, &mut self.lay, &mut self.shape, &mut self.bumps, bench);
             }
             Err(why) => match blank_tag(cx.app) {
@@ -737,6 +771,11 @@ impl Screen for Model {
         match (&f.plan, &f.hurt, f.look()) {
             _ if bench == Bench::Shape => self.shape.cells(f, &mut cells),
             _ if bench == Bench::Bumps => self.bumps.cells(&mut cells),
+            _ if bench == Bench::Wrap => {
+                if let Some(words) = self.lay.cell() {
+                    cells.push(Cell { id: "wrap", words, does: "How many faces of the material are picked", acts: false });
+                }
+            }
             (Some(plan), Some(hurt), _) if bench == Bench::Damage && plan.health > 0.0 => {
                 let words = format!("{} of {} left", tidy(plan.health * hurt.whole), tidy(plan.health));
                 cells.push(Cell { id: "left", words, does: "What the thing in the picture has left of its health", acts: false });
@@ -756,6 +795,7 @@ impl Screen for Model {
             Bench::Looks => "Click a cell to pick what the look wears there. Drag over several to change them together.".to_owned(),
             Bench::Shape => self.shape.hint(),
             Bench::Bumps => self.bumps.hint(),
+            Bench::Wrap => lay::HINT.to_owned(),
         };
         Status { hint, cells }
     }
@@ -775,7 +815,7 @@ mod tests {
 
     #[test]
     fn each_bench_has_its_words_and_its_pane() {
-        assert_eq!(Bench::ALL.map(pane_of), ["looks", "damage", "wrap", "bumps"]);
+        assert_eq!(Bench::ALL.map(pane_of), ["looks", "damage", "wrap", "properties", "bumps"]);
         for (n, bench) in Bench::ALL.into_iter().enumerate() {
             assert_eq!(bench as usize, n);
         }

@@ -1270,14 +1270,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::COMMAND_LIST,
         "What ick's command pane lists for `query`, best first: the open tag's fields, then tags, levels, packages, objects of the open level, commands, settings, keys and the API's methods. The first character narrows it to one kind: # tags, @ objects, : fields of the open tag, = its fields by value alone, > commands, / settings, ? keys. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all there is, every one with no text. A setting's `on` says which way it stands",
-        r#"{"query":"string","in?":"string","limit?":"integer"}"#,
+        r#"{"query":"string","in?":"string","users_of?":"string","limit?":"integer"}"#,
         r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]"}"#,
         r#"{"query":">level"}"#,
     ),
     def(
         m::COMMAND_RUN,
-        "Run a command.list entry by id, with the query (and `in`) it was listed for. Pass the form fields in params.",
-        r#"{"id":"string","query":"string","in?":"string","params?":"object"}"#,
+        "Run a command.list entry by id, with the query (and `in` or `users_of`) it was listed for. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","in?":"string","users_of?":"string","params?":"object"}"#,
         r#"{"result":"the target method's reply or the action log"}"#,
         r#"{"id":"method:shell.front","query":">shell.front","params":{"tab":"home"}}"#,
     ),
@@ -1421,6 +1421,13 @@ pub const METHODS: &[MethodDef] = &[
         r#"{"name?":"string (of lights, any case)|null"}"#,
         r#"{"light":"string (the one they are in)","lights":"[{name, kind: daylight|start|camera|world|saved, page, base, way}]","waiting":"string|null (why the level gives none)"}"#,
         r#"{"name":"Daylight"}"#,
+    ),
+    def(
+        m::VIEW_OBJECT_TIME,
+        "The clock of what moves by itself in the pictures of an object (a glow that swings, a texture that slides), one for the Model, Material, Clip and Preview panes and the card over a tag. With nothing it reads. seconds stands it there, stopped; running runs it on from where it is, or stops it, and with both it runs from there. model.render, anim.pose, anim.sample and anim.port take their own seconds and do not go by it",
+        r#"{"seconds?":"number (0 or more)","running?":"bool"}"#,
+        r#"{"seconds":"number","running":"bool"}"#,
+        r#"{"seconds":2.0}"#,
     ),
     def(
         m::VIEW_SNAPSHOT,
@@ -1916,6 +1923,7 @@ impl Api {
             m::VIEW_STATS => view::stats(app, p),
             m::VIEW_LIGHTING => view::lighting(app, p),
             m::VIEW_OBJECT_LIGHT => view::object_light(app, p),
+            m::VIEW_OBJECT_TIME => view::object_time(app, p),
             m::VIEW_PICK => view::pick(app, p),
             m::VIEW_SNAPSHOT => {
                 let gpu = self

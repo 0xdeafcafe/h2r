@@ -69,15 +69,6 @@ const TITLE_MIN: f32 = 160.0;
 /// shorter) before the path takes a line of its own.
 const PATH_MIN: f32 = 120.0;
 
-/// A page whose data has a readable width (a table of names) draws its
-/// header, rows and data in one column at most `max_w` wide from the left,
-/// so the header's commands end where the data ends however wide the
-/// window. The column grows with its contents and does not scroll alone.
-pub fn page_column(ui: &Ui, id: &str, max_w: f32, body: impl FnOnce()) {
-    let w = ui.content_region_avail()[0].min(max_w).max(1.0);
-    crate::theme::scroll_region(ui, id, [w, 0.0], dear_imgui_rs::WindowFlags::empty(), dear_imgui_rs::ChildFlags::AUTO_RESIZE_Y, "the page's column, as tall as it holds", body);
-}
-
 /// A page's header, as the transform editor's: the type glyph and the
 /// title in the title font, the write chip and the page's commands at the
 /// right; under them the type chip and the path, then a rule. A title cut

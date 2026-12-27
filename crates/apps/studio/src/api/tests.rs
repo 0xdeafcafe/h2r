@@ -566,7 +566,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         n if n.starts_with("bsp.mesh.") => bsp_mesh_tests::setup(api, app, t, n),
         // The same map with its whole BSP open and every face selected.
         n if n.starts_with("bsp.whole.") => bsp_whole_tests::setup(api, app, t, n),
-        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_LAYER | m::PIXELS_MIPS | m::PIXELS_SAVE | m::PIXELS_RENAME | m::PIXELS_KEEP | m::PIXELS_VIEW | m::BITMAP_PREVIEW => {
+        m::PIXELS_IMPORT | m::PIXELS_STROKE | m::PIXELS_LAYER | m::PIXELS_MIPS | m::PIXELS_SAVE | m::PIXELS_RENAME | m::PIXELS_KEEP | m::PIXELS_VIEW | m::PIXELS_STRIPE | m::PIXELS_LEVELS | m::BITMAP_PREVIEW => {
             // A package `mine`, the invented ramp, and the document open on it.
             pixels_tests::setup(api, app, t, name);
         }
@@ -1279,7 +1279,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // The grip's Draft draws the weapon's first-person model: the map
         // holds the stick in a render model that loads (the kit's copied
         // view names the fixture's invented models, which do not).
-        m::MODEL_GRIP_DRAFT => {
+        m::MODEL_GRIP_DRAFT | m::PIXELS_SEEN => {
             super::models::tests::open_court(app, &t.path("court.map"), &super::models::tests::with_first_person());
         }
         // The sweep's invented kit (a biped, four weapons), as court.map;
@@ -3474,6 +3474,26 @@ fn view_object_light_lists_the_lights_and_picks_one() {
     assert_eq!(app.object_light().name, "Daylight");
     let back = call(&mut api, &mut app, m::VIEW_OBJECT_LIGHT, json!({"name": null}));
     assert_eq!(back["light"], read["light"]);
+}
+
+#[test]
+fn view_object_time_stands_runs_and_reads_the_clock() {
+    let t = Temp::new("view-object-time");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    let read = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, Value::Null);
+    assert_eq!(read["running"], true, "it runs by itself: {read}");
+    let stood = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, json!({"seconds": 2.5}));
+    assert_eq!(stood, json!({"seconds": 2.5, "running": false}));
+    for invalid in [json!({"seconds": -1.0}), json!({"seconds": "2"}), json!({"seconds": 1.0, "running": 1})] {
+        let reply = api.call(&mut app, m::VIEW_OBJECT_TIME, invalid);
+        assert_eq!(code_of(reply), code::INVALID_PARAMS);
+    }
+    let still = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, Value::Null);
+    assert_eq!(still, stood, "a refused call changes nothing");
+    let runs = call(&mut api, &mut app, m::VIEW_OBJECT_TIME, json!({"running": true}));
+    assert_eq!(runs["running"], true);
+    assert!(runs["seconds"].as_f64().unwrap() >= 2.5, "{runs}");
 }
 
 #[test]

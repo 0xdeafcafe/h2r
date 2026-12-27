@@ -12,7 +12,9 @@ pub(in crate::ui) mod changes;
 pub(in crate::ui) mod cinematic;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod clip;
+/// The browser build has no builds for other devices.
 #[cfg(feature = "native")]
+pub(in crate::ui) mod devices;
 mod effect;
 /// The HUD tool and the screens of ours are not in the browser's build.
 #[cfg(feature = "native")]
@@ -43,6 +45,8 @@ mod profiler;
 mod rig;
 #[cfg(feature = "native")]
 mod script;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod setup;
 mod shortcuts;
 pub(in crate::ui) mod sound;
 pub(in crate::ui) mod tag;
@@ -73,6 +77,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
         Box::new(vr::Vr::default()),
+        Box::new(devices::Devices::default()),
         Box::new(effect::EffectScreen::default()),
         Box::new(picture::Picture::default()),
         Box::new(picture::NewPicture::default()),
@@ -90,6 +95,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(game_content::GameContent::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
+        Box::new(setup::Skulls::default()),
+        Box::new(setup::Campaigns::default()),
         Box::new(training::Training::default()),
     ]
 }
@@ -104,6 +111,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(shortcuts::Shortcuts::default()),
         Box::new(material::Material::default()),
         Box::new(model::Model::default()),
+        Box::new(effect::EffectScreen::default()),
         Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),

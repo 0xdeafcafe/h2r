@@ -11,6 +11,7 @@ use crate::app::string_ids::{Ask, Field, Kept};
 use crate::app::tag_doc::strings;
 use crate::app::{Action, TagAction, TagDoc};
 use crate::ui::kit::string_id::{Found, Known, StringField, StringHit};
+use crate::ui::kit::tokens::size;
 
 /// The least a name has beside **Steer in 3D**.
 const NAME_MIN: f32 = 200.0;
@@ -51,6 +52,9 @@ impl Cx<'_, '_> {
             off: r.read_only,
         };
         let hit = field.show(self.ui, &mut self.st.typing, |text| find(doc, &uses, text));
+        self.part(r, 1, [from[0] + width - 2.0 * size::FIELD, from[1]], size::FIELD);
+        let uses_shown = self.part_pressed(r) == Some(1) && !value.is_empty();
+        let hit = hit.or(uses_shown.then_some(StringHit::Open));
         if let Some(room) = steer {
             self.steer_beside(r, from, room);
         }

@@ -218,6 +218,13 @@ pub(crate) trait Screen {
     /// Its key: its panes' sizes and places are kept under it.
     fn id(&self) -> &'static str;
 
+    /// The key they are kept under now, for a screen whose panes stand
+    /// another way for some of its work.
+    fn kept_as(&self, app: &App) -> &'static str {
+        let _ = app;
+        self.id()
+    }
+
     /// Whether it draws `page`, with what is open in `app`.
     fn shows(&self, app: &App, page: Page) -> bool;
 
@@ -284,6 +291,8 @@ pub(crate) trait Screen {
 pub(crate) struct Shell {
     screens: Vec<Box<dyn Screen>>,
     shared: Vec<Box<dyn SharedPane>>,
+    /// The screen that is drawn.
+    now: Option<usize>,
     /// The parts of the page the last frame drew, those over others last.
     parts: Vec<(Part, Rect)>,
     /// The part with the keyboard.
@@ -298,6 +307,14 @@ pub(crate) struct Shell {
     docked: Vec<Place>,
     /// The pane that fills the window.
     filled: Option<&'static str>,
+    /// Every pane is at the window's edge until one is asked for, on every
+    /// page.
+    folded: bool,
+    /// The window's own pane open at the foot in the last frame.
+    foot: Option<window_panes::WindowPane>,
+    /// The search of the pane at the left is asked for, and for how many
+    /// frames more it is looked for.
+    seek: Option<u8>,
     /// The pane slid out from the window's edge.
     out: Option<&'static str>,
     /// The page last drawn, by its arrangement's key.
@@ -339,12 +356,16 @@ impl Shell {
         Self {
             screens,
             shared,
+            now: None,
             parts: Vec::new(),
             has: Part::Document,
             want: None,
             stepped: false,
             docked: Vec::new(),
             filled: None,
+            folded: false,
+            foot: None,
+            seek: None,
             out: None,
             page: None,
             picked: None,

@@ -741,8 +741,17 @@ impl Index {
 
     /// How many tags refer to `key`, in any level.
     pub fn users(&self, key: &TagKey) -> usize {
+        self.user_ids(key).len()
+    }
+
+    /// The tags that refer to `key`, in any level.
+    pub fn users_of(&self, key: &TagKey) -> BTreeSet<TagKey> {
+        self.user_ids(key).into_iter().map(|k| self.names.keys[k as usize].clone()).collect()
+    }
+
+    fn user_ids(&self, key: &TagKey) -> BTreeSet<u32> {
         let files = self.key_id(key).and_then(|k| self.used_by.get(&k));
-        files.into_iter().flat_map(|b| b.iter()).map(|f| f.0).collect::<BTreeSet<_>>().len()
+        files.into_iter().flat_map(|b| b.iter()).map(|f| f.0).collect()
     }
 
     /// `node.links`: the edges out of the node (`uses`) and into it

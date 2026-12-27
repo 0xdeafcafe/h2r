@@ -53,6 +53,8 @@ pub enum Context {
     Film,
     /// The Playlists screen: what Xbox Live's playlists play.
     Playlists,
+    /// The Campaigns page: the missions of the open campaign.
+    Campaigns,
     /// The Voice screen: its lines and its steps.
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
@@ -93,6 +95,7 @@ impl Context {
         Context::Captures,
         Context::Film,
         Context::Playlists,
+        Context::Campaigns,
         Context::Voice,
         Context::Clip,
         Context::Lips,
@@ -120,6 +123,7 @@ impl Context {
             | Context::Captures
             | Context::Film
             | Context::Playlists
+            | Context::Campaigns
             | Context::Voice
             | Context::Clip
             | Context::Lips
@@ -171,6 +175,7 @@ impl Context {
             Context::Captures => "captures",
             Context::Film => "film",
             Context::Playlists => "playlists",
+            Context::Campaigns => "campaigns",
             Context::Voice => "voice",
             Context::Clip => "clip",
             Context::Lips => "lips",
@@ -202,6 +207,7 @@ impl Context {
             Context::Captures => "Captures",
             Context::Film => "Film",
             Context::Playlists => "Playlists",
+            Context::Campaigns => "Campaigns",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
             Context::Lips => "Lips",
@@ -221,7 +227,8 @@ impl Context {
 pub struct Chord {
     /// The key's name: a letter, a digit, `Enter`, `Delete`, `Backspace`,
     /// `Escape`, `Tab`, `Space`, `Home`, `End`, `Left`, `Right`, `Up`, `Down`,
-    /// `PageUp`, `PageDown`, `F2`, `F5`, `F6`, `F12`, or one of `/ . [ ] = -`.
+    /// `PageUp`, `PageDown`, `F2`, `F5`, `F6`, `F11`, `F12`, or one of
+    /// `/ . ; [ ] = -`.
     pub key: &'static str,
     pub cmd: bool,
     pub ctrl: bool,
@@ -324,6 +331,10 @@ pub enum Command {
     /// its panes.
     NextPart,
     PreviousPart,
+    /// Every pane goes to the window's edge, or comes back.
+    FoldPanes,
+    /// The search of the pane at the left.
+    SearchLeft,
     /// A menu row with no key of its own kind, by its id
     /// (`app::commands::catalogue`).
     Row(&'static str),
@@ -410,12 +421,15 @@ pub const TABLE: &[Shortcut] = &[
     shell(cmd("/"), X::Global, C::CheatSheet, "Keyboard shortcuts"),
     shell(key("F1"), X::Global, C::Row("guide"), "The guide"),
     shell(cmd("O"), X::Global, C::OpenSource, "Open a disc or map"),
+    shell(cmd("N"), X::Global, C::Row("new-map"), "New scenario"),
     shell(cmd("S"), X::Global, C::Save, "Save the document in front"),
+    shell(shift_cmd("S"), X::Global, C::Row("save-all"), "Save every document with unsaved work"),
     shell(cmd("Q"), X::Global, C::Quit, "Quit"),
     shell(cmd("Z"), X::Global, C::Undo, "Undo"),
     shell(shift_cmd("Z"), X::Global, C::Redo, "Redo"),
     shell(cmd("Y"), X::Global, C::Redo, "Redo"),
     shell(cmd("F"), X::Global, C::Find, "Search the focused panel, else the page"),
+    shell(cmd(";"), X::Global, C::SearchLeft, "Search the pane at the left"),
     shell(cmd("1"), X::Global, C::Home, "Home"),
     shell(cmd("Enter"), X::Global, C::PreviewInGame, "Preview in game"),
     shell(key("Space"), X::Global, C::Peek, "Peek the chip under the mouse"),
@@ -432,6 +446,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(alt("4"), X::Global, C::Pane(4), "The fourth pane docked"),
     shell(alt("F6"), X::Global, C::NextPart, "The next pane, then the document"),
     shell(shift_alt("F6"), X::Global, C::PreviousPart, "The pane before"),
+    shell(key("F11"), X::Global, C::FoldPanes, "Fold every pane away, or bring them back"),
     panel(shift("I"), X::Global, crate::ui::kit::colour::dropper::KEYS),
     shell(shift_cmd("O"), X::Global, C::Row("maps"), "Open a scenario, or close the open one"),
     shell(alt_cmd("S"), X::Global, C::Row("scripts"), "The level's scripts"),
@@ -515,7 +530,7 @@ pub const TABLE: &[Shortcut] = &[
     shell(shift("L"), X::Scene, C::Tool("bsps"), "BSPs list (narrow strip)"),
     shell(shift("M"), X::Scene, C::Tool("map-text"), "Add map text"),
     shell(shift_cmd("N"), X::Scene, C::Tool("new-tag"), "New scenario tag"),
-    shell(shift_cmd("S"), X::Scene, C::ExportMap, "Export the map"),
+    shell(shift_cmd("E"), X::Scene, C::ExportMap, "Export the map"),
     shell(shift_cmd("L"), X::Scene, C::LightLens, "The Sky tool"),
     // Under the mouse in the viewport (`ui::tool_options::nudge_keys`,
     // `ui::play`).
@@ -555,8 +570,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Escape"), X::TagData, "Cancel an edit or clear the row cursor"),
     panel(key("Up"), X::TagData, "Previous row or step up"),
     panel(key("Down"), X::TagData, "Next row or step down"),
-    panel(key("Left"), X::TagData, "Fold or move left"),
-    panel(key("Right"), X::TagData, "Unfold or move right"),
+    panel(key("Left"), X::TagData, "Fold, or go back along the row"),
+    panel(key("Right"), X::TagData, "Unfold, or go along the row"),
     panel(key("Enter"), X::TagData, "Edit, commit or toggle a head"),
     over(panel(key("Space"), X::TagData, "Toggle a switch or play a sound")),
     panel(key("Tab"), X::TagData, "Edit the next row"),
@@ -571,7 +586,7 @@ pub const TABLE: &[Shortcut] = &[
     panel(cmd("G"), X::TagData, "Next hit"),
     panel(shift_cmd("G"), X::TagData, "Previous hit"),
     panel(shift("="), X::TagData, "Add an element"),
-    panel(key("Backspace"), X::TagData, "Delete the element"),
+    panel(key("Backspace"), X::TagData, "Delete the element, or clear the reference"),
     panel(alt("Up"), X::TagData, "Move the element up"),
     panel(alt("Down"), X::TagData, "Move the element down"),
     panel(shift("/"), X::TagData, "Every key"),
@@ -737,6 +752,11 @@ pub const TABLE: &[Shortcut] = &[
     panel(alt("Up"), X::Playlists, "Move the map up"),
     panel(alt("Down"), X::Playlists, "Move the map down"),
     panel(key("Delete"), X::Playlists, "Take the map out"),
+    // The Campaigns page (`ui::screens::setup::campaign`).
+    panel(key("N"), X::Campaigns, "Add a mission"),
+    panel(alt("Up"), X::Campaigns, "Move the mission up"),
+    panel(alt("Down"), X::Campaigns, "Move the mission down"),
+    panel(key("Delete"), X::Campaigns, "Take the mission out"),
     over(panel(key("Space"), X::Voice, "Play what is picked, or stop")),
     panel(key("Enter"), X::Voice, "Keep the take, or open the line"),
     over(panel(cmd("Enter"), X::Voice, "Say the line")),
@@ -773,6 +793,8 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("H"), X::Clip, "Show his bones, or not"),
     panel(key("Z"), X::Clip, "The light on, or his plain colours"),
     panel(shift("Z"), X::Clip, "The next light"),
+    panel(key("T"), X::Clip, "What moves in his materials runs, or stops"),
+    panel(shift("T"), X::Clip, "An eighth further through what moves in his materials"),
     panel(key("M"), X::Clip, "Mirror what is picked, or the whole clip"),
     panel(cmd("C"), X::Clip, "Copy the keys picked, or those here"),
     panel(cmd("V"), X::Clip, "Put the copied keys here"),
@@ -1042,9 +1064,70 @@ pub fn cheat_sheet() -> Vec<(Context, Vec<(String, String)>)> {
         .collect()
 }
 
+/// The keys that work with the keyboard at `leaf`, the nearest place first:
+/// a row another hides is left out, and so is one the window has no answer
+/// for (`answers`: the browser runs fewer). While text is `typed` they are the
+/// field's, and those the shell still answers there: the command pane and
+/// the keys that go between the panes (`ui::Studio::shortcuts`).
+pub fn here(leaf: Context, typed: bool, answers: fn(Context, Run) -> bool) -> Vec<(Context, Vec<(String, String)>)> {
+    let rows = all();
+    let mut taken: Vec<Chord> = Vec::new();
+    let mut out = Vec::new();
+    for place in if typed { Context::Form } else { leaf }.chain() {
+        let works = |r: &Row| {
+            !typed || place == Context::Form
+                || matches!(
+                    r.run,
+                    Run::Shell(
+                        Command::CommandBar
+                            | Command::Document
+                            | Command::Pane(_)
+                            | Command::NextPart
+                            | Command::PreviousPart
+                            | Command::FoldPanes
+                            | Command::SearchLeft
+                    )
+                )
+        };
+        let live: Vec<&Row> = rows.iter().filter(|r| r.context == place && works(r) && !taken.contains(&r.chord)).collect();
+        taken.extend(live.iter().map(|r| r.chord));
+        let mut lines: Vec<(String, String)> = Vec::new();
+        for r in live.into_iter().filter(|r| answers(r.context, r.run)) {
+            let line = (r.chord.label(), r.label.clone());
+            if !lines.contains(&line) {
+                lines.push(line);
+            }
+        }
+        if !lines.is_empty() {
+            out.push((place, lines));
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_keys_that_work_here_are_the_nearest_ones() {
+        let has = |sheet: &[(Context, Vec<(String, String)>)], place, keys: &str| {
+            sheet.iter().any(|(c, rows)| *c == place && rows.iter().any(|(k, _)| k == keys))
+        };
+        let level = here(X::Viewport, false, |_, _| true);
+        assert_eq!(level.iter().map(|(c, _)| *c).collect::<Vec<_>>(), [X::Viewport, X::Scene, X::Global]);
+        assert!(has(&level, X::Scene, "Cmd+D") && has(&level, X::Global, "Cmd+S"));
+        // The script's own Save hides the window's.
+        let script = here(X::Script, false, |_, _| true);
+        assert!(has(&script, X::Script, "Cmd+S") && !has(&script, X::Global, "Cmd+S"));
+        // A field that is typed in leaves the window few of its keys.
+        let typing = here(X::TagData, true, |_, _| true);
+        assert!(has(&typing, X::Form, "Cmd+A") && has(&typing, X::Global, "Cmd+K") && has(&typing, X::Global, "Alt+0"));
+        assert!(!has(&typing, X::Global, "Cmd+S") && !typing.iter().any(|(c, _)| *c == X::TagData));
+        // A window that runs fewer commands lists fewer.
+        let fewer = here(X::Global, false, |_, run| run == Run::Shell(C::FoldPanes));
+        assert_eq!(fewer, [(X::Global, vec![("F11".to_owned(), "Fold every pane away, or bring them back".to_owned())])]);
+    }
 
     #[test]
     fn no_chord_is_bound_twice_and_every_shadow_says_so() {
@@ -1156,6 +1239,10 @@ mod tests {
             (C::Frame, "F"),
             (C::CheatSheet, "Cmd+/"),
             (C::Save, "Cmd+S"),
+            (C::Row("new-map"), "Cmd+N"),
+            (C::Row("save-all"), "Shift+Cmd+S"),
+            (C::SearchLeft, "Cmd+;"),
+            (C::FoldPanes, "F11"),
         ] {
             assert_eq!(text(command), want, "{command:?}");
         }
@@ -1213,7 +1300,7 @@ mod tests {
             (C::Take(T::Rotate), "R"),
             (C::Take(T::Scale), "S"),
             (C::LocalAxes, "Alt+X"),
-            (C::ExportMap, "Shift+Cmd+S"),
+            (C::ExportMap, "Shift+Cmd+E"),
             (C::LightLens, "Shift+Cmd+L"),
             (C::Home, "Cmd+1"),
             (C::ToggleAside, "Alt+Cmd+0"),

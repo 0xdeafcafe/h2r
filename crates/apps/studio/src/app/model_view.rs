@@ -267,6 +267,8 @@ pub struct ViewState {
     pub trying: Option<(String, Option<String>)>,
     /// The shape of its parts is worked on ([`shape`]): it stands at rest.
     pub shape: bool,
+    /// How its pictures lie on it is looked at ([`laid`]).
+    pub wrap: bool,
     /// What it bumps into things with is worked on ([`bumps`]): it stands
     /// at rest.
     pub bumps: bool,
@@ -297,6 +299,7 @@ impl Default for ViewState {
             show_damage: false,
             trying: None,
             shape: false,
+            wrap: false,
             bumps: false,
             far: None,
         }

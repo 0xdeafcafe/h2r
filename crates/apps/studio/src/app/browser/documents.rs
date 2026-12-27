@@ -70,6 +70,7 @@ impl App {
         self.forget_geometry();
         self.encounters = Default::default();
         self.events = Default::default();
+        self.building_left();
         self.sync_tags();
         self.push_tag_patches();
         self.hold_level();

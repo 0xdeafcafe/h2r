@@ -141,6 +141,49 @@ fn the_keys_move_between_the_document_and_its_panes() {
     assert_eq!(rig.has(), Part::Document, "Escape leaves a pane");
 }
 
+/// F11 leaves the document alone and brings the panes back, and so does a
+/// double click on the document's tab. A pane asked for brings them all.
+#[test]
+fn every_pane_folds_away_and_comes_back() {
+    let Some(mut rig) = Rig::new() else { return };
+    let (pane, page) = (rig.rect(PLACES).unwrap(), rig.rect("win:###screen-shortcuts").unwrap());
+    rig.step(Step::Key(Key::F11, 1));
+    assert!(rig.rect(PLACES).is_none());
+    assert!(rig.rect("win:###screen-shortcuts").unwrap()[0] < page[0], "the document takes the room");
+    assert!(rig.app.frame.panes.layout("shortcuts").away.is_empty(), "the arrangement is as it was");
+    rig.click("##edge-row>###edge-places");
+    assert_eq!(rig.has(), Part::Out, "one slides out while the rest stay away");
+    rig.step(Step::Key(Key::F11, 1));
+    assert_eq!((rig.rect(PLACES), rig.rect("win:###screen-shortcuts")), (Some(pane), Some(page)));
+
+    rig.step(Step::Key(Key::F11, 1));
+    rig.alt(Key::Key1);
+    assert_eq!((rig.rect(PLACES), rig.has()), (Some(pane), Part::Pane(Place::Left)));
+
+    let tab = "##document-tabs>###page-shortcuts";
+    rig.step(Step::Click(tab.into(), Button::Double));
+    assert!(rig.rect(PLACES).is_none());
+    rig.step(Step::Click(tab.into(), Button::Double));
+    assert_eq!(rig.rect(PLACES), Some(pane));
+}
+
+/// Cmd and ; goes to the pane at the left, from away too: to its search
+/// when it has one (`the_left_panes_search_has_a_key`), else to its rows.
+#[test]
+fn the_left_pane_with_no_search_takes_the_keyboard_itself() {
+    let Some(mut rig) = Rig::new() else { return };
+    rig.app.frame.panes.edit("shortcuts").away.insert(Place::Left);
+    rig.wait();
+    assert!(rig.rect(PLACES).is_none());
+    rig.h.hold(Key::ModCtrl, true);
+    rig.step(Step::Key(Key::Semicolon, 1));
+    rig.h.hold(Key::ModCtrl, false);
+    rig.wait();
+    rig.wait();
+    assert!(rig.rect(PLACES).is_some());
+    assert_eq!(rig.has(), Part::Pane(Place::Left));
+}
+
 #[test]
 fn the_gap_beside_a_pane_sizes_it_and_a_double_click_gives_its_usual_size() {
     let Some(mut rig) = Rig::new() else { return };

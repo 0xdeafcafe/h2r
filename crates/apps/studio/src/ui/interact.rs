@@ -204,6 +204,20 @@ pub(crate) fn set_context(context: Context) {
     with(|s| s.context = Some(context));
 }
 
+/// Offer the keys that work in `context` to the card shown while Option is
+/// held (`ui::kit::keys::here`): those the window `answers`.
+pub(crate) fn offer_keys(ui: &Ui, context: Context, answers: fn(Context, crate::app::shortcuts::Run) -> bool) {
+    use crate::app::shortcuts;
+    use crate::ui::kit::{keys, works::Works};
+    let glyphs = |(chord, does): (String, String)| (theme::key_glyphs(&chord), does);
+    keys::here(|| {
+        shortcuts::here(context, ui.io().want_text_input(), answers)
+            .into_iter()
+            .map(|(place, rows)| Works { place: place.title(), rows: rows.into_iter().map(glyphs).collect() })
+            .collect()
+    });
+}
+
 pub(crate) fn context() -> Context {
     with(|s| s.context).unwrap_or(Context::Global)
 }
