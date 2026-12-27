@@ -1014,7 +1014,7 @@ fn scene_rgba(w: u32, h: u32, seed: f32) -> Vec<u8> {
     out
 }
 
-/// Films & Screenshots (docs/apps/studio/films.md): the browser, the film
+/// Captures (docs/apps/studio/design/captures.md): the library, the film
 /// player on an injected picture and state, and the screenshot viewer, at
 /// 1600x1000, each one large picture or grid with the inspector at the right.
 #[test]
@@ -1084,9 +1084,11 @@ fn films_and_screenshots_render_the_browser_player_and_viewer() {
 
     // 1. The browser, a film selected.
     app.dispatch(Action::OpenFilms);
-    app.films.selected = Some(film.clone());
+    app.films.pick(Some(film.clone().into()));
     shot(&mut h, &mut app, &dir, "films-1-browser");
-    assert!(rect(&h, "bench-films").is_some(), "the browser is the bench");
+    for part in ["screen-captures", "pane-captures-show", "pane-captures-properties"] {
+        assert!(rect(&h, part).is_some(), "{part}");
+    }
 
     // 2. The player: its session's picture and state injected, as the
     // theater player would publish them.

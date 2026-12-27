@@ -6,7 +6,7 @@
 //!
 //! This is the document: the rows, the browser's search, kind and sort,
 //! the selection and the film player's state. The window draws it
-//! (`ui::films`), the agent API reads and drives it (`api::films`), and the
+//! (`ui::screens::captures`), the agent API reads and drives it (`api::films`), and the
 //! one game session plays a film for it (`play::film`): the browser and
 //! the API queue [`FilmOp`]s as `pair::Request::Film`, and the session
 //! writes what the player answers back into [`Player`].
@@ -24,11 +24,14 @@ use serde_json::{Value, json};
 use crate::app::map_pack::Picture;
 use crate::play::session::Stamp;
 
+pub mod gallery;
 pub mod png_meta;
 #[cfg(test)]
 pub mod tests;
 
-pub use super::shell::page::{FILM, LIBRARY, LIBRARY_REST, SHOT, is_film_kind as is_kind};
+pub use gallery::{Facets, Key, Only};
+
+pub use super::shell::page::{FILM, LIBRARY, LIBRARY_REST, SHOT};
 
 /// The film's speeds the player offers, slowest first.
 pub const SPEEDS: [f64; 6] = [0.25, 0.5, 1.0, 2.0, 4.0, 8.0];
@@ -397,7 +400,7 @@ pub enum Kind {
     All,
     Films,
     Shots,
-    /// The films that have saved clips (Animate > Captures).
+    /// Theater's saved clips, each a row of its own.
     Clips,
 }
 
@@ -454,37 +457,67 @@ impl Sort {
 pub enum Item<'a> {
     Film(&'a FilmRow),
     Shot(&'a ShotRow),
+    /// A clip, and its film when that is there.
+    Clip(&'a ClipRow, Option<&'a FilmRow>),
 }
 
-impl Item<'_> {
-    pub fn path(&self) -> &Path {
+impl<'a> Item<'a> {
+    pub fn key(&self) -> Key {
+        match self {
+            Item::Film(f) => Key::File(f.path.clone()),
+            Item::Shot(s) => Key::File(s.path.clone()),
+            Item::Clip(c, _) => Key::of_clip(c),
+        }
+    }
+    /// Its file; a clip's is its film's, or its folder's when that is gone.
+    pub fn path(&self) -> &'a Path {
         match self {
             Item::Film(f) => &f.path,
             Item::Shot(s) => &s.path,
+            Item::Clip(c, _) => c.film_path.as_deref().unwrap_or(&c.root),
+        }
+    }
+    /// The film it is, or is cut from.
+    pub fn film(&self) -> Option<&'a FilmRow> {
+        match self {
+            Item::Film(f) => Some(f),
+            Item::Shot(_) => None,
+            Item::Clip(_, film) => *film,
+        }
+    }
+    pub fn root(&self) -> &'a Path {
+        match self {
+            Item::Film(f) => &f.root,
+            Item::Shot(s) => &s.root,
+            Item::Clip(c, _) => &c.root,
         }
     }
     pub fn time_ms(&self) -> u64 {
         match self {
             Item::Film(f) => f.started_ms,
             Item::Shot(s) => s.taken_ms,
+            Item::Clip(_, film) => film.map_or(0, |f| f.started_ms),
         }
     }
     pub fn bytes(&self) -> u64 {
         match self {
             Item::Film(f) => f.bytes,
             Item::Shot(s) => s.bytes,
+            Item::Clip(..) => 0,
         }
     }
-    fn map(&self) -> &str {
+    pub fn map(&self) -> &'a str {
         match self {
             Item::Film(f) => &f.map,
             Item::Shot(s) => s.meta.map.as_deref().unwrap_or(""),
+            Item::Clip(c, _) => &c.map,
         }
     }
     fn seconds(&self) -> f64 {
         match self {
             Item::Film(f) => f.seconds(),
             Item::Shot(_) => 0.0,
+            Item::Clip(c, _) => c.seconds(),
         }
     }
     /// The words a search matches: the map, game type, variant, players,
@@ -501,6 +534,10 @@ impl Item<'_> {
             Item::Shot(s) => {
                 words.push("screenshot".into());
                 words.extend(s.meta.map.iter().flat_map(|m| [m.clone(), title_words(m)]));
+            }
+            Item::Clip(c, film) => {
+                words.extend([c.title(), c.map.clone(), title_words(&c.map)]);
+                words.extend(film.iter().flat_map(|f| f.players.iter().map(|p| p.name.clone())));
             }
         }
         words.join(" ").to_lowercase()
@@ -1213,18 +1250,18 @@ pub struct Films {
     /// The clip to play once its film opens (kept through the "Stop the
     /// running game?" question).
     pub(crate) pending_clip: Option<ClipPlay>,
-    /// A clip delete waiting for its confirmation.
-    pub confirm_clip_delete: Option<(PathBuf, Clip)>,
     /// A scan has finished at least once.
     pub scanned: bool,
     scanning: Option<mpsc::Receiver<Scan>>,
     pub search: String,
     pub kind: Kind,
     pub sort: Sort,
-    /// The row the inspector shows.
-    pub selected: Option<PathBuf>,
-    /// A delete waiting for its confirmation.
-    pub confirm_delete: Option<PathBuf>,
+    pub only: Only,
+    /// What is picked, and the last one picked, which the page is about.
+    picked: std::collections::BTreeSet<Key>,
+    lead: Option<Key>,
+    /// The edits of clips that can be taken back.
+    steps: gallery::Steps,
     /// The game the owner is being asked to stop for this film.
     pub(crate) confirm_watch: Option<(PathBuf, Stamp)>,
     /// The session actually launched for a film. Its own replay needs no prompt.
@@ -1235,23 +1272,6 @@ pub struct Films {
     /// The latest thing done or refused, in the editor's words.
     pub notice: Option<String>,
     pub pictures: Pictures,
-    /// The viewer's zoom (1 is fit) and pan, by path.
-    pub view: Option<(PathBuf, ViewState)>,
-}
-
-/// The screenshot viewer's zoom and pan.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct ViewState {
-    /// 0 fits the picture to the view; otherwise screen points per pixel.
-    pub zoom: f32,
-    /// The picture's centre offset from the view's, in points.
-    pub pan: [f32; 2],
-}
-
-impl Default for ViewState {
-    fn default() -> Self {
-        ViewState { zoom: 0.0, pan: [0.0; 2] }
-    }
 }
 
 impl Films {
@@ -1304,11 +1324,7 @@ impl Films {
         self.clips = scan.clips;
         self.clip_problems = scan.clip_problems;
         self.scanned = true;
-        if let Some(sel) = &self.selected
-            && !listed(self, sel)
-        {
-            self.selected = None;
-        }
+        self.settle_picked();
     }
 
     pub fn film(&self, path: &Path) -> Option<&FilmRow> {
@@ -1319,8 +1335,14 @@ impl Films {
         self.shots.iter().find(|s| s.path == path)
     }
 
-    /// The rows the browser shows: the kind, the search, then the order.
+    /// The rows the page shows: the kind, the search, what it is narrowed
+    /// to, then the order.
     pub fn items(&self) -> Vec<Item<'_>> {
+        self.rows(true)
+    }
+
+    /// The same, narrowed or not.
+    fn rows(&self, narrowed: bool) -> Vec<Item<'_>> {
         let mut items: Vec<Item<'_>> = Vec::new();
         match self.kind {
             Kind::All => {
@@ -1329,7 +1351,10 @@ impl Films {
             }
             Kind::Films => items.extend(self.films.iter().map(Item::Film)),
             Kind::Shots => items.extend(self.shots.iter().map(Item::Shot)),
-            Kind::Clips => items.extend(self.films.iter().filter(|f| !self.clips_of(f).is_empty()).map(Item::Film)),
+            Kind::Clips => items.extend(self.clips.iter().map(|c| Item::Clip(c, c.film_path.as_ref().and_then(|p| self.film(p))))),
+        }
+        if narrowed {
+            items.retain(|i| self.only.keeps(i));
         }
         let terms: Vec<String> = self.search.split_whitespace().map(str::to_lowercase).collect();
         if !terms.is_empty() {
@@ -1357,7 +1382,7 @@ impl Films {
             .into_iter()
             .filter_map(|i| match i {
                 Item::Shot(s) => Some(s.path.clone()),
-                Item::Film(_) => None,
+                Item::Film(_) | Item::Clip(..) => None,
             })
             .collect();
         let Some(at) = items.iter().position(|p| p == path) else { return (None, None) };
@@ -1380,10 +1405,7 @@ impl Films {
             self.shots.retain(|s| s.path != path);
         }
         self.pictures.forget(path);
-        if self.selected.as_deref() == Some(path) {
-            self.selected = None;
-        }
-        self.confirm_delete = None;
+        self.settle_picked();
         Ok(())
     }
 
@@ -1438,8 +1460,7 @@ impl Films {
                 read_film(path, &root)
             }
         };
-        let clip = add_clip(&film, from, to, title)?;
-        self.reload_clips(&film.root);
+        let clip = self.clip_edit(&film.root, "save a clip", || add_clip(&film, from, to, title))?;
         self.clip(&film.root, &clip)
             .cloned()
             .or_else(|| resolve_clips(&film.root, vec![clip], std::slice::from_ref(&film)).pop())
@@ -1448,8 +1469,7 @@ impl Films {
 
     /// Rename a listed clip.
     pub fn rename_clip(&mut self, root: &Path, clip: &Clip, title: &str) -> Result<ClipRow, String> {
-        let renamed = rename_clip(root, clip, title)?;
-        self.reload_clips(root);
+        let renamed = self.clip_edit(root, "rename a clip", || rename_clip(root, clip, title))?;
         if let Some(play) = self.player.clip.as_mut().filter(|p| p.root == root && p.clip.same_range(clip)) {
             play.title = renamed.title.clone();
             play.clip.title = renamed.title.clone();
@@ -1460,14 +1480,11 @@ impl Films {
     /// Delete a listed clip; its film stays. The player stops treating it
     /// as a clip.
     pub fn delete_clip(&mut self, root: &Path, clip: &Clip) -> Result<(), String> {
-        delete_clip(root, clip)?;
-        self.reload_clips(root);
+        self.clip_edit(root, "delete a clip", || delete_clip(root, clip))?;
         if self.player.clip.as_ref().is_some_and(|p| p.root == root && p.clip.same_range(clip)) {
             self.player.clip = None;
         }
-        if self.confirm_clip_delete.as_ref().is_some_and(|(r, c)| r == root && c.same_range(clip)) {
-            self.confirm_clip_delete = None;
-        }
+        self.settle_picked();
         Ok(())
     }
 }
@@ -1547,6 +1564,20 @@ impl crate::app::App {
         Ok((self.films.film_session != Some(stamp)).then_some(stamp))
     }
 
+    /// The film's page, with nothing started: **Play** there starts it. A
+    /// film that plays goes on.
+    pub fn show_film(&mut self, path: &Path) {
+        self.frame.peek = None;
+        self.leave_home();
+        self.films.pick(Some(path.to_owned().into()));
+        self.frame.chain.open(crate::app::frame::Link {
+            address: crate::app::graph::Address::Other { kind: FILM.into(), rest: path.display().to_string() },
+            lens: "primary".into(),
+            selection: None,
+            scope: crate::app::frame::Scope::Everywhere,
+        });
+    }
+
     pub fn open_film(&mut self, path: &Path) {
         self.films.pending_clip = None;
         self.request_film(path, None);
@@ -1587,14 +1618,14 @@ impl crate::app::App {
         self.leave_home();
         let root = path.parent().and_then(Path::parent).unwrap_or(Path::new("")).to_owned();
         let row = self.films.film(path).cloned().unwrap_or_else(|| read_film(path, &root));
-        self.films.selected = Some(path.to_owned());
+        self.films.pick(Some(path.to_owned().into()));
         // A film this machine's game cannot replay is not started (a
         // double-click, a dropped file, the command line): the browser
         // shows it selected, with the reason.
         if let Some(why) = row.retired.as_ref().or(row.problem.as_ref()) {
-            self.films.notice = Some(why.clone());
             self.open_films();
-            self.films.selected = Some(path.to_owned());
+            self.films.pick(Some(path.to_owned().into()));
+            self.films.notice = Some(why.clone());
             return;
         }
         match self.film_replacement() {
@@ -1642,7 +1673,7 @@ impl crate::app::App {
                 self.films.shots.push(row);
             }
         }
-        self.films.selected = Some(path.to_owned());
+        self.films.pick(Some(path.to_owned().into()));
         self.frame.chain.open(crate::app::frame::Link {
             address: crate::app::graph::Address::Other { kind: SHOT.into(), rest: path.display().to_string() },
             lens: "primary".into(),

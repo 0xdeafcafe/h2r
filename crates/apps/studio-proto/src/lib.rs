@@ -1323,7 +1323,10 @@ pub mod method {
     pub const FILMS_CLIPS_OPEN: &str = "films.clips.open";
     pub const FILMS_CLIPS_ADD: &str = "films.clips.add";
     pub const FILMS_CLIPS_RENAME: &str = "films.clips.rename";
+    pub const FILMS_CLIPS_TRIM: &str = "films.clips.trim";
     pub const FILMS_CLIPS_DELETE: &str = "films.clips.delete";
+    // The Captures page (docs/apps/studio/design/captures.md).
+    pub const FILMS_PAGE: &str = "films.page";
     // The Font editor (docs/apps/studio/fonts.md).
     pub const FONT_LIST: &str = "font.list";
     pub const FONT_READ: &str = "font.read";

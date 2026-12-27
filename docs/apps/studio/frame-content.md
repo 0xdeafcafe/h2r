@@ -268,8 +268,9 @@ and the picker says why. The field keeps the token.
 **Tag → Fonts** opens the Font editor on the open source's `maps/fonts`
 ([fonts.md](fonts.md)).
 
-**Animate → Captures** opens the browser of the owner's films and
-screenshots, the film player and the screenshot viewer ([films.md](films.md)).
+**Animate → Captures** opens the owner's films, screenshots and clips, a film
+on its timeline and a screenshot large ([Captures](design/captures.md)).
+What is read and played is in [films.md](films.md).
 
 To place editor text, choose **More → Add map text…** in the map viewport
 and click a surface. Text opens **Map annotations** with that position. Save

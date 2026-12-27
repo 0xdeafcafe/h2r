@@ -16,6 +16,7 @@ Switch: none.
 | [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
 | [HUD and menus](hud-ui.md) | What is drawn flat over the game: its pieces, their values and the state |
+| [Captures](captures.md) | The films, screenshots and clips that were made, a film on its timeline |
 | [Package](package.md) | What is in a package, its words, and sharing it |
 | [Playlists](playlists.md) | What Xbox Live's playlists play, how many play them, and serving them |
 | [Component kit](../component-kit.md) | The parts, their sizes and what they do |
@@ -179,7 +180,7 @@ and the file of the same name.
 | Bots and training | `training/`; the Director is still `console/director.rs` |
 | Devices | `workspace/devices/*`, `workspace/devices.rs`, `play/vr_bench.rs`, `play/vr_editor.rs`, `play/vr_inspector.rs`, `play/vr_perf.rs`, `play/vr_scene.rs` |
 | Profiler | `engine.rs`, `engine_page.rs`, `engine_session.rs`, `engine_rendering.rs`, `engine_objects.rs`, `render_passes.rs`, `bench.rs` |
-| Pictures | `films.rs` |
+| Pictures | `screens/captures/` |
 | Games and imports | `games_page.rs`, `imports_page.rs`, `extract_page.rs`, `campaign_evolved.rs`, `campaign_evolved_scan.rs` |
 | Settings | `tool_pages.rs` |
 | Reading, Art bible | `reference/*` |

@@ -198,11 +198,12 @@ the window and the API stay one path.
   and `scrub` are the editor's list, side view and World handles: one
   selection, one undo, one pitch. `preview` writes through `tune.plan` and
   `tune.apply` and is `REFUSED` without a paired game that takes edits.
-- **Films & Screenshots.** `api/films.rs` registers `Films` for
-  `films.list`, `screenshots.list`, `film.open` and `film.control`, over
+- **Captures.** `api/films.rs` registers `Films` for
+  `films.page`, `films.list`, `screenshots.list`, `film.open` and `film.control`, over
   `app/films.rs` ([films.md](../films.md), "Interfaces"). The lists read
   every data root that exists (or the one `root` names) and take `search`
-  and `sort`. `film.open {path, replace?}` starts the theater player as
+  and `sort`; `films.page` reads and sets what the Captures page shows and
+  has picked. `film.open {path, replace?}` starts the theater player as
   Studio's game session (`pair::Request::Film`) and requires the window or
   `--serve`. It refuses to stop a running Studio game unless `replace` is
   true. An external game must be disconnected first.
@@ -212,7 +213,7 @@ the window and the API stay one path.
   player?, look?, movement?}`, `screenshot`, `state` and `close`, and
   answers with the player: phase, tick, length, speed, camera and, while a
   jump back restarts the film's game, `seeking {target, progress, line}`.
-  `films.clips.list`, `.open`, `.add`, `.rename` and `.delete` read and
+  `films.clips.list`, `.open`, `.add`, `.rename`, `.trim` and `.delete` read and
   edit Theater's saved clips (`<root>/films/theater-clips.json`), each
   found by its film and tick range. `.open` plays the film from the
   clip's in and pauses it at the out ([films.md](../films.md), "Clips").

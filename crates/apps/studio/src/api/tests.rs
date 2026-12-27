@@ -2796,7 +2796,7 @@ fn every_method_in_methods_has_a_test() {
             // The clips' examples name that film too (`api/films.rs`'s
             // tests make one and its clips).
             (None, Err(e))
-                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_DELETE)
+                if matches!(d.name, m::FILMS_CLIPS_OPEN | m::FILMS_CLIPS_ADD | m::FILMS_CLIPS_RENAME | m::FILMS_CLIPS_TRIM | m::FILMS_CLIPS_DELETE)
                     && e.code == code::INVALID_PARAMS => {}
             // The invented stickman has no brow bones (`pose_tests`).
             (None, Err(e)) if d.name == m::POSE_BROW && e.message.contains("brow") => {}

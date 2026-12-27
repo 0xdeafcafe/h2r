@@ -601,19 +601,6 @@ impl Studio {
             self.tool_bench(ui, app, gpu, r, actions);
             return;
         }
-        // Films & Screenshots draws its own head: the browser's search, the
-        // player's and the viewer's way back (`ui::films`).
-        if let Bench::Link(link) = &bench
-            && let Address::Other { kind, rest } = &link.address
-            && crate::app::films::is_kind(kind)
-        {
-            let (kind, rest) = (kind.clone(), rest.clone());
-            let window = pinned(ui.window("Films###bench-films"), r, WindowFlags::NO_SCROLLBAR | WindowFlags::NO_SCROLL_WITH_MOUSE);
-            window.build(|| {
-                super::films::draw(ui, app, gpu, &mut self.films, &mut self.map_list, &mut self.play.game_view, &self.fonts, &kind, &rest);
-            });
-            return;
-        }
         let head_lines = match &bench {
             // The level's own column has no head: the Map home's tool row
             // names it (`level_panel`).
