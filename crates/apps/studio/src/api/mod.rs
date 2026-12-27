@@ -222,7 +222,7 @@ mod ui_setting;
 mod ui_screens;
 mod menu;
 mod view;
-pub(crate) use view::{preview_picture, still};
+pub(crate) use view::{Gpu as PageGpu, preview_picture, still};
 mod voice;
 mod voice_clone;
 #[cfg(test)]
@@ -1581,7 +1581,9 @@ pub struct Api {
     providers: Vec<Box<dyn Provider>>,
     /// Only the providers installed by `new` have fixed definitions.
     builtin_count: usize,
-    /// The offscreen renderer, made on the first render.
+    /// The offscreen renderer, made on the first render. The serve loop's
+    /// captures draw on it too: each is a window of its own over the one
+    /// App, and what the App keeps for its pictures goes from one to the next.
     gpu: Option<Result<view::Gpu, String>>,
     /// Whether a window shows the edits (`session.status`).
     pub window: bool,
@@ -1778,7 +1780,7 @@ impl Api {
             "shell" if method == m::SHELL_COMMAND => self.shell_command(app, &p),
             "shell" if method == m::SHELL_DIALOGS => shell::dialogs(app),
             "shell" if method == m::SHELL_DIALOG => shell::dialog(app, self.window, &p),
-            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &p),
+            "shell" if method == m::SHELL_CAPTURE => shell_capture::call(app, self.window, self.lent.as_mut(), &mut self.gpu, &p),
             "shell" => shell::call(app, method, &p),
             "asset" | "assets" => assets::call(app, method, &p),
             "package" => packages::call(app, method, &p),
