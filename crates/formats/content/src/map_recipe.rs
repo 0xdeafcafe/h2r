@@ -40,7 +40,7 @@ pub const BUILDING: &str = ".building.yaml";
 const MAX_TEXTS: usize = 128;
 /// The player's own mesh.
 pub const MESHES: [&str; 2] = ["structure.glb", "structure.gltf"];
-/// The folder of the sky's own pictures.
+/// The folder of the sky's own pictures and meshes.
 const PICTURES: &str = "sky/";
 
 /// Whether a document may have this name: one of [`TEXTS`], or a building.
@@ -63,7 +63,10 @@ pub fn is_building_name(name: &str) -> bool {
 
 /// Whether a part may have this name: a mesh, or a picture of the sky.
 pub fn is_part(file: &str) -> bool {
-    let picture = || file.strip_prefix(PICTURES)?.strip_suffix(".png");
+    let picture = || {
+        let name = file.strip_prefix(PICTURES)?;
+        name.strip_suffix(".png").or_else(|| name.strip_suffix(".glb"))
+    };
     let plain = |c: char| c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | ' ');
     MESHES.contains(&file) || picture().is_some_and(|name| (1..=64).contains(&name.len()) && name.chars().all(plain))
 }
@@ -294,6 +297,7 @@ mod tests {
             texts: BTreeMap::from([("terrain.json".into(), "{\n\"z\": 1.5}\n".into())]),
             parts: BTreeMap::from([
                 ("sky/my clouds.png".into(), b"\x89PNG\nnot one".to_vec()),
+                ("sky/my ship.glb".into(), b"glTF\nnot one".to_vec()),
                 ("structure.glb".into(), b"glTF\n\n".to_vec()),
             ]),
             level: None,
@@ -345,7 +349,7 @@ mod tests {
             r.texts.insert(file.into(), String::new());
             assert!(r.encode().is_err(), "{file}");
         }
-        for file in ["sky/../../x.png", "sky/.png", "sky/a/b.png", "structure.bin", "/structure.glb"] {
+        for file in ["sky/../../x.png", "sky/../x.glb", "sky/.png", "sky/.glb", "sky/x.gltf", "sky/a/b.png", "structure.bin", "/structure.glb"] {
             let mut r = recipe();
             r.parts.insert(file.into(), Vec::new());
             assert!(r.encode().is_err(), "{file}");

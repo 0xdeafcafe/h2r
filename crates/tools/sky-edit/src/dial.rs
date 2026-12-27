@@ -66,6 +66,7 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
             out.extend(number("sky", "strength", &mut p.strength, bright, ""));
             out.extend(colour("sky", "tint", &mut p.tint));
         }
+        Backdrop::Plain(value) => out.extend(colour("sky", "colour", value)),
     }
     for layer in &mut sky.layers {
         let id = &*layer.id;
@@ -90,7 +91,12 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
                 out.extend(number(id, "high", &mut far.high, [0.0, 60.0], "degrees"));
                 out.extend(number(id, "haze", &mut far.haze, share, ""));
             }
-            Kind::Ring(_) | Kind::Model(_) => {}
+            Kind::Piece(piece) => {
+                for (name, value, range, unit) in piece.dials() {
+                    out.extend(number(id, name, value, range, unit));
+                }
+            }
+            Kind::Ring(_) => {}
         }
     }
     let light = &mut sky.light;

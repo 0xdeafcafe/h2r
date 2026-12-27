@@ -38,7 +38,7 @@ fn near(kind: &Kind) -> u8 {
         Kind::Stars(_) => 0,
         Kind::Ring(_) | Kind::Moon(_) | Kind::Planet(_) => 1,
         Kind::Clouds(_) => 2,
-        Kind::Far(_) | Kind::Model(_) => 3,
+        Kind::Far(_) | Kind::Piece(_) => 3,
     }
 }
 
@@ -55,7 +55,7 @@ fn icon(kind: &Kind) -> Icon {
         Kind::Ring(_) => Icon::Loop,
         Kind::Clouds(_) => Icon::Fog,
         Kind::Far(_) => Icon::Ground,
-        Kind::Model(_) => Icon::Mesh,
+        Kind::Piece(_) => Icon::Mesh,
     }
 }
 
@@ -172,9 +172,9 @@ fn own(cx: &mut Cx<'_, '_>, kind: &mut Kind) -> bool {
             let changed = number(ui, "sky-hill-width", Tip::new("Width", "How far across a hill is"), Far::default().wide, &mut far.wide, [1.0, 180.0], 0.25, "\u{b0}");
             shuffle(cx, &mut far.seed) || changed
         }
-        Kind::Model(model) => {
-            shown(ui, "sky-model", Tip::new("Model", "What it is a model of"), &model.model);
-            false
+        Kind::Piece(piece) => {
+            shown(ui, "sky-piece", Tip::new("Shape", "The sky it was cut from, or the mesh it is"), &piece.from.to_string());
+            art(cx, "sky-art", Tip::new("Picture", "One of the map's own in place of its picture"), &mut piece.art)
         }
     }
 }

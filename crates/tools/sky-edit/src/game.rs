@@ -35,7 +35,7 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
 }
 
 /// Every part of a sky and what the game does with it.
-pub const ROWS: [Row; 18] = [
+pub const ROWS: [Row; 19] = [
     row(
         "day",
         Shows::Partly,
@@ -77,7 +77,18 @@ pub const ROWS: [Row; 18] = [
         "clouds that drift, and a level of the disc wearing them",
     ),
     row("far", Shows::Partly, "painted on the sky of a map made here", "a level of the disc wearing them"),
-    row("model", Shows::No, "nothing", "models of the map's own in its sky"),
+    row(
+        "plain",
+        Shows::Yes,
+        "what the view is cleared to, or the painted sky's colour when anything is painted",
+        "",
+    ),
+    row(
+        "piece",
+        Shows::Partly,
+        "a part of the sky's own model, on a level of the disc and on a map made here, where it stands at the hour the map is built at",
+        "a place, a tint and a strength for each part of a sky, taken every frame",
+    ),
     row(
         "fog",
         Shows::Partly,
@@ -187,7 +198,7 @@ impl Sky {
                     Kind::Ring(_) => "ring",
                     Kind::Clouds(_) => "clouds",
                     Kind::Far(_) => "far",
-                    Kind::Model(_) => "model",
+                    Kind::Piece(_) => "piece",
                 }
             })
         };
@@ -198,6 +209,7 @@ impl Sky {
         let has = |part: &str| match part {
             "gradient" => matches!(self.backdrop, Backdrop::Gradient(_)),
             "picture" => matches!(self.backdrop, Backdrop::Picture(_)),
+            "plain" => matches!(self.backdrop, Backdrop::Plain(_)),
             "fog" => self.fog.iter().any(|f| !f.hidden),
             "rain" => falls(&self.weather.rain.amount),
             "snow" => falls(&self.weather.snow.amount),

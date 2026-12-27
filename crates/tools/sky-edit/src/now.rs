@@ -153,6 +153,10 @@ impl Sky {
         let over = if self.horizon { smooth((sun_up + 1.0) / 2.0) } else { 1.0 };
         let behind = match &self.backdrop {
             Backdrop::Gradient(g) => gradient(g, hour, day),
+            Backdrop::Plain(colour) => {
+                let c = day::at(colour, hour);
+                Behind::Gradient { top: c, middle: c, horizon: c, below: c }
+            }
             Backdrop::Picture(p) => {
                 let picture =
                     pictures.backdrop.ok_or_else(|| bad("sky's picture", format!("{:?} is not loaded", p.name)))?;
@@ -183,7 +187,8 @@ impl Sky {
                     (cover.cover > 0.0).then_some(What::Clouds(cover))
                 }
                 Kind::Far(far) => Some(What::Far(Hills::new(far, hour))),
-                Kind::Model(_) => None,
+                // A shape and not paint: the scene of the sky has them.
+                Kind::Piece(_) => None,
             };
             layers.extend(what.map(|what| Drawn { colour: scaled(day::at(&layer.tint, hour), strength), what }));
         }

@@ -157,7 +157,11 @@ towards west. Colours are in linear light.
 | `Ring` | a Halo one stands on: narrow overhead, wide at its feet (**Test** `a_ring_is_narrow_overhead_and_wide_at_its_foot`) |
 | `Clouds` | cover, height, drift, size, raggedness. The cover is the share of the sky that is cloud |
 | `Far` | hills round the horizon, taken into the air |
-| `Model` | a sky model or far scenery: placed, turned, sized, and held to the eye or to the map |
+| `Piece` | scenery that is a shape: a part of one of the game's skies by name, or a mesh of the map's own, placed, turned, sized and stretched. The [Skybox screen](design/skybox.md) sets them (**Test** `a_piece_goes_by_its_numbers_and_by_the_turn_of_the_whole_sky`) |
+
+`Sky::follows` is how much the whole sky goes with the eye. A sky of pieces
+over one plain colour (`Backdrop::Plain`) has no painted dome
+(`Sky::is_painted`).
 
 ### Numbers over the day
 
@@ -327,8 +331,8 @@ script that moves the sun is said.
 | What the game does not draw is said under it, once the sky has some | `only_what_the_sky_has_and_the_game_lacks_is_said` |
 
 Fog in a part of the map has numbers and no handles in the picture. The places
-rain is kept from are the API's to put down, and a sky model has no part here
-to add one with.
+rain is kept from are the API's to put down. Pieces are added in the
+[Skybox screen](design/skybox.md).
 
 ## In Studio's picture
 
@@ -337,7 +341,7 @@ picture, in the World (`level-view`) and in Studio's viewport alike:
 
 | Part | Is | Left out |
 |---|---|---|
-| `Dome` | the whole sky as one picture: its backdrop, sun and layers. The picture a build would give the map (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`) | clouds that drift; layers of the kind `Model` |
+| `Dome` | the whole sky as one picture: its backdrop, sun and layers. The picture a build would give the map (**Test** `a_map_made_here_shows_the_dome_a_build_would_give_it`) | clouds that drift; pieces, which the [Skybox screen](design/skybox.md) draws |
 | `Haze` | the fog at the eye as one ramp by depth | fog that stands beside the eye's area |
 | `Pool` | each body of water's own mesh, with its depth, foam and ripples, under the light of the level's sky | waves that move; anything but the sky in its mirror |
 

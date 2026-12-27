@@ -2,8 +2,8 @@
 
 use super::keyed;
 use crate::{
-    Backdrop, Clock, Clouds, Day, Dial, Fog, Kind, Layer, Lit, Model, Op, Path, Picture, Sky, Stars, Sun, Weather,
-    Wind, Worth, presets,
+    Backdrop, Clock, Clouds, Cut, Day, Dial, Fog, Kind, Layer, Lit, Op, Path, Picture, Piece, Sky, Stars, Sun,
+    Weather, Wind, Worth, presets,
 };
 
 fn dial(sky: &Sky, name: &str, hour: f32) -> Dial {
@@ -12,17 +12,19 @@ fn dial(sky: &Sky, name: &str, hour: f32) -> Dial {
 
 #[test]
 fn every_edit_is_undone_by_what_it_gives() {
-    let model = Model { model: "sky/ring".into(), at: [0.0; 3], turn: [0.0, 0.0, 30.0], size: 2.0, with_eye: true };
+    let ship = Piece::new(Cut::Own { mesh: "ship".into() }, [400.0, 0.0, 90.0]);
     let ops = [
         Op::Day { day: Day { clock: Clock::Still { hour: 6.5 }, path: Path::Fixed { azimuth: 20.0, up: 10.0 } } },
         Op::Sun { sun: Sun { strength: 1.4.into(), ..Sun::default() } },
         Op::Backdrop { backdrop: Backdrop::Picture(Picture::new("mine")) },
         Op::Horizon { on: false },
         Op::Turn { degrees: 70.0 },
+        Op::Follows { by: 0.98 },
         Op::Light { light: Lit { above: Some([0.2; 3].into()), ..Lit::default() } },
         Op::Weather { weather: Weather::default() },
         Op::Wind { wind: Wind { speed: 4.0.into(), ..Wind::default() } },
-        Op::PutLayer { layer: Layer::new("model-1", Kind::Model(model)), at: Some(0) },
+        Op::PutLayer { layer: Layer::new("ship", Kind::Piece(ship)), at: Some(0) },
+        Op::Number { name: "ship.heading".into(), value: keyed(&[(6.0, 10.0), (12.0, 40.0)]) },
         Op::PutLayer {
             layer: Layer::new("clouds", Kind::Clouds(Clouds { size: 90.0, ..Clouds::default() })),
             at: None,

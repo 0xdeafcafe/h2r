@@ -1,5 +1,5 @@
 //! The pictures a sky names: its backdrop's panorama, and the art on its
-//! bodies and its ring.
+//! bodies, its ring and its pieces.
 
 use std::collections::BTreeMap;
 
@@ -64,6 +64,11 @@ impl Art {
         self.height
     }
 
+    /// Rows from the top, a pixel its linear colour and its cover.
+    pub fn pixels(&self) -> &[[f32; 4]] {
+        &self.pixels
+    }
+
     /// The colour and the cover at a place on it, both 0 to 1 from its top
     /// left, smoothed between four pixels and held at its edges.
     pub fn sample(&self, u: f32, v: f32) -> (Vec3, f32) {
@@ -100,10 +105,25 @@ impl Sky {
             let art = match &layer.kind {
                 Kind::Moon(orb) | Kind::Planet(orb) => orb.art.as_deref(),
                 Kind::Ring(ring) => ring.art.as_deref(),
+                Kind::Piece(piece) => piece.art.as_deref(),
                 _ => None,
             };
             if let Some(name) = art.filter(|n| !out.art.contains(n)) {
                 out.art.push(name);
+            }
+        }
+        out
+    }
+
+    /// The meshes of the map's own it is made of, each once, hidden layers
+    /// left out.
+    pub fn meshes(&self) -> Vec<&str> {
+        let mut out: Vec<&str> = Vec::new();
+        for (_, piece) in self.pieces() {
+            if let crate::Cut::Own { mesh } = &piece.from
+                && !out.contains(&&**mesh)
+            {
+                out.push(mesh);
             }
         }
         out
