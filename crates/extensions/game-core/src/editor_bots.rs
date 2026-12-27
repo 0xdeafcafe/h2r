@@ -15,6 +15,8 @@
 //!   (`crate::clankers::skill`, Mixed in turn). Its xuids are host-made
 //!   (`live_proto::bots::local_xuid`) from [`XUID_BASE`] up, apart from the
 //!   Clankers page's.
+//! - [`Look`] is a bot's own numbers and name, for a clanker trained in
+//!   Studio (docs/apps/studio/design/training.md).
 //! - [`hosts_game`] is `bots.add`'s gate: a multiplayer game or pregame
 //!   lobby this console hosts on a distributed session (System Link or
 //!   Xbox Live), or the game or lobby of a co-op campaign it hosts
@@ -197,6 +199,54 @@ impl Own {
     }
 }
 
+/// What a bot is beside its skill.
+#[derive(Clone, Debug, Default)]
+pub struct Look {
+    /// The numbers it plays by, over its skill's.
+    pub tuning: Option<bots::tuning::Tuning>,
+    /// The first's gamertag; the others have it with a number after it.
+    pub name: Option<String>,
+}
+
+/// The most characters of a [`Look`]'s name: two more hold the number, and
+/// the System Link roster keeps one of its 15 for the bot glyph.
+const NAME_MAX: usize = 12;
+
+impl Look {
+    /// `bots.add`'s `tuning` and `name`, and the difficulty the tuning names.
+    fn read(tuning: Option<serde_json::Value>, name: Option<String>) -> Result<(Look, Option<Difficulty>), String> {
+        let mut skill = None;
+        let tuning = match tuning {
+            None => None,
+            Some(v) => {
+                let p: sim_bench::config::BotParams = serde_json::from_value(v).map_err(|e| format!("tuning: {e}"))?;
+                let why = p.problems("tuning");
+                if !why.is_empty() {
+                    return Err(why.join("; "));
+                }
+                skill = p.skill.as_deref().map(Difficulty::parse).transpose()?;
+                Some(crate::sim_glue::tuning(&p))
+            }
+        };
+        let name = name.map(|n| n.trim().to_owned());
+        if let Some(n) = &name
+            && !((1..=NAME_MAX).contains(&n.len()) && n.chars().all(|c| c.is_ascii_alphanumeric() || c == ' '))
+        {
+            return Err(format!("name {n:?}: 1 to {NAME_MAX} letters, digits and spaces"));
+        }
+        Ok((Look { tuning, name }, skill))
+    }
+
+    /// The gamertag of its `nth` bot, from 0: the first of the name and a
+    /// number that no phantom has.
+    fn tag(&self, nth: usize, used: &[String]) -> Option<String> {
+        let name = self.name.as_deref()?;
+        let free = |t: &String| !used.iter().any(|u| u.eq_ignore_ascii_case(t));
+        let numbered = (nth.max(1) + 1..100).map(|i| format!("{name}{i}"));
+        (nth == 0).then(|| name.to_owned()).into_iter().chain(numbered).find(free)
+    }
+}
+
 /// The bots seated by request, over a phantom registry.
 pub struct Seater {
     phantoms: Phantoms,
@@ -247,6 +297,17 @@ impl Seater {
         difficulty: Difficulty,
         team: Option<u8>,
     ) -> Result<Vec<Seated>, String> {
+        self.add_like(count, difficulty, team, &Look::default())
+    }
+
+    /// [`Self::add`], each playing and named as `look` says.
+    pub fn add_like(
+        &self,
+        count: u8,
+        difficulty: Difficulty,
+        team: Option<u8>,
+        look: &Look,
+    ) -> Result<Vec<Seated>, String> {
         check_count(count)?;
         if let Some(t) = team.filter(|t| *t >= TEAMS) {
             return Err(format!("team {t}: a team is 0 to {}", TEAMS - 1));
@@ -262,14 +323,17 @@ impl Seater {
         let mut used: Vec<String> = listed.into_iter().map(|p| p.identity.gamertag).collect();
         let mut own = self.own();
         let mut out = Vec::new();
-        for _ in 0..count {
+        for nth in 0..usize::from(count) {
             let n = self.next.fetch_add(1, Ordering::Relaxed);
-            let Some(name) = self.name(n, &used) else {
+            let Some(name) = look.tag(nth, &used).or_else(|| self.name(n, &used)) else {
                 return Err(format!("{} seated, then no free bot name", out.len()));
             };
             let skill = crate::clankers::skill(difficulty.value(), mixed_slot(own.len() + 1));
-            let brain =
+            let mut brain =
                 bots::Brain::new(skill, self.seed ^ u64::from(n)).with_name_profile(&name);
+            if let Some(t) = look.tuning {
+                brain = brain.with_tuning(t);
+            }
             let identity = Identity {
                 xuid: live_proto::bots::local_xuid(XUID_BASE + n).0,
                 gamertag: name.clone(),
@@ -416,14 +480,15 @@ pub fn add_call(
         .as_deref()
         .map(Difficulty::parse)
         .transpose()
-        .map_err(invalid)?
-        .unwrap_or_default();
+        .map_err(invalid)?;
+    let (look, tuned) = Look::read(p.tuning, p.name).map_err(invalid)?;
+    let difficulty = difficulty.or(tuned).unwrap_or_default();
     check_count(p.count).map_err(invalid)?;
     if let Some(t) = p.team.filter(|t| *t >= TEAMS) {
         return Err(invalid(format!("team {t}: a team is 0 to {}", TEAMS - 1)));
     }
     gate.map_err(unavailable)?;
-    let changed = seater.add(p.count, difficulty, p.team).map_err(unavailable)?;
+    let changed = seater.add_like(p.count, difficulty, p.team, &look).map_err(unavailable)?;
     reply(changed, seater)
 }
 
