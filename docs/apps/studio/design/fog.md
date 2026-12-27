@@ -1,7 +1,7 @@
 # Fog and mist
 
-Status: Partly built. The tool, its calls, the document, Studio's picture and the package build are in. Mist in one place, glow, drift and shafts wait for [Evolve's volumes](#in-a-game). None of it has been seen in a running game.
-Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `viewport/fog_tool.rs`, `ui/screens/world/fog.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
+Status: Partly built. The tool, its calls, the document, Studio's picture and the package build are in. Mist in one place, glow and drift are built and stay off until [Evolve's volumes](#in-a-game) draw them. None of it has been seen in a running game.
+Code: Studio `crates/apps/studio/src/app/level_fog.rs`, `app/mist_places.rs`, `viewport/fog_tool.rs`, `viewport/mist_tool.rs`, `ui/screens/world/fog.rs`, `ui/screens/world/fog/places.rs`, `ui/kit/haze.rs`, `api/fog.rs`; the document `crates/formats/content/src/fog_doc.rs`; the build `crates/tools/workspace/src/fog_item.rs`; the sums and the presets `crates/tools/sky-edit/src/air.rs`, `mist.rs`, `fogs.rs`; the picture `crates/tools/level-picture/src/air.rs` and `mist.wgsl`.
 Switch: none.
 
 **Fog** in the World's strip (M) sets how thick the air of a level is, and lays
@@ -78,6 +78,75 @@ Everything lower than one height is in it, over the whole level.
 | Hides | the most it hides. Retail's own |
 | Sheets | torn sheets that drift by, with the look of a drifting fog the level came with. Off with none |
 
+## Mist in one place
+
+```text
+ [To start from v] | Air Box Round Draw Hollow | Thicken Thin  Size [1.5] | One sees [ 62 ] | [Mist]
+
+              o   ^ ceiling                      Over the level   whole level       (eye)
+            #-----#-----#    # shapes it         Over the pit     box, 4.4 by 5.1   (eye)
+            : ......... :    . the soft edge     Keep dry         keeps out, 3 by 2 (eye)
+            # : moves : #    o turns it          ------------------------------------------
+            : ......... :                        the numbers of the picked one
+            #-----#-----#
+                  v floor
+```
+
+The bar's tools, the handles and the numbers are there while volumes are drawn
+(`App::mist_off`, **Test**
+`mist_in_one_place_has_its_tools_its_row_and_its_numbers`). Where they are not,
+the list dims the level's placed mists and says why.
+
+| Tool | Key | Makes |
+|---|---|---|
+| Air | 1 | nothing: the ring and the arrow of the whole level |
+| Box | 2 | a box dragged on the ground. Shift keeps it square |
+| Round | 3 | a round dragged from one side to the other. Shift keeps it a circle |
+| Draw | 4 | an outline, pressed corner by corner. Return, a double click or the first corner closes it |
+| Hollow | 5 | mist that fills the low place that is pressed, up to where it would run over |
+| Thicken | B | paint on the picked mist, or new mist on the ground with none picked |
+| Thin | Shift B | the picked mist painted away. With none picked, a place that keeps mist out |
+
+New mist lies from the lowest ground in its shape and is 1 unit high. It looks
+as the level's mist does, where there is one. A hollow needs higher ground all
+round it, and a hilltop is refused.
+
+| Handle | Drag |
+|---|---|
+| Inside it | moves it along the ground |
+| A corner, or the middle of a side | shapes it. A press on a side of an outline adds a corner |
+| The knob | turns it. Shift goes by 15 degrees |
+| The arrow up, the arrow down | its ceiling, its floor |
+
+| Key over the level | Does |
+|---|---|
+| `[` `]` | a smaller brush, a larger one |
+| Up, Down | the ceiling by 0.05, with Shift by 0.5 |
+| K | keys all of it at this hour |
+| H | hides every other mist, then shows them |
+| F | frames it |
+| Backspace | takes the picked corner out, or the mist |
+| Cmd C, V, D | copy, paste where the pointer is, another beside it |
+| Escape | lets go of one thing at a time: the drag, the outline, the brush, the picked mist, the tool |
+
+One drag or one stroke is one step of Undo (**Test**
+`a_drag_is_one_step_and_is_made_from_what_was_taken`,
+`a_stroke_is_mist_on_the_ground_and_one_step`). Mist is copied as text, so it
+pastes in another level too.
+
+| Number | Is |
+|---|---|
+| Lies on the ground | it goes up and down with the ground, and its floor and ceiling are over it. Else they are heights of the world |
+| Is clear of mist | it is no mist: it keeps the others out, as of a room |
+| Floor, Ceiling | where it begins and ends |
+| Thins over | how far under its ceiling it is whole |
+| Soft edge | how far inside its sides it comes in. Paint has its own |
+| Colour, One sees, How much | as of the level's mist |
+| Glow, Takes the light, Towards the light, Torn, A patch is, Drifts at, Drifts towards | [the volume's own](#in-a-game) |
+
+A level holds 32 (`MAX_PLACES`). A row's menu also lays one over the whole
+level, where that has no mist yet.
+
 ## By the hour
 
 A map made here has keys on every number of its air. Mist can have keys on its
@@ -110,7 +179,9 @@ the ground players start on, as one step of Undo.
 | The arrow before the eye, on a square at the mist's height | up or down |
 
 A drag is one step of Undo (**Test** `the_handles_move_the_sight_and_the_mist`).
-Escape lets go of a handle, then puts the tool away.
+Escape lets go of a handle, then puts the tool away. The two stand down while
+another tool of the bar is in hand or a placed mist is picked, which has
+[handles of its own](#mist-in-one-place).
 
 ## In the picture
 
@@ -142,7 +213,7 @@ only some levels have.
 
 `fog_doc::DRAWS_VOLUMES` says whether Evolve draws `Volumes`. It is false, so
 the pane, the bar and the calls offer the Retail rows alone and say why the
-others are off (`level_fog::no_volumes`, **Test**
+others are off (`App::volumes_off`, **Test**
 `what_only_volumes_show_is_offered_where_they_are_drawn`). The document reads,
 keeps and builds the rest already, and presets fill in the mist's glow and drift.
 
@@ -163,18 +234,23 @@ that a level takes one.
 
 | Call | Does |
 |---|---|
-| `fog.state` | the air, whose it is, how far one sees; the mist; what sheets can look like; why any of them cannot be changed |
+| `fog.state` | the air, whose it is, how far one sees; the mist, and the mist in one place; what sheets can look like; why any of them cannot be changed |
 | `fog.preset {name}` | a preset's air and mist |
 | `fog.air {near?, beyond?, sight?, as_it_came?}` | changes the fogs, scales them to a distance, or gives the level its own again |
 | `fog.mist {height?, colour?, sight?, amount?, at?, hidden?, deep?, thickest?, sheets?, body?, off?}` | lays mist, changes it, or takes it away. With `at` a value is a key at that hour |
+| `fog.place {name, shape?, floor?, ceiling?, …, keeps_out?, rename?, off?}` | puts mist in one place, changes it, or takes it away |
+| `fog.fill {at, near?}` | fills a low place |
+| `fog.brush {dabs, size?, name?, thin?, near?}` | paints mist, or paints it away |
 
 Each is one step of Undo (`doc.undo`; `level_sky.undo` for the air of a map
 made here by itself).
 
 ## Not built
 
-- The ways to put mist in one place, their handles and the brushes. The
-  document has them (`fog_doc::Place`), and nothing draws one.
+- Studio's picture of a volume. The outline and the handles of a placed mist
+  are drawn, and the mist in it is not.
+- Handles on a mist's drift and on its soft edge, and rows for the hours of
+  each mist. They are numbers in the pane.
 - `starter_map::sky::dress` and `starter_map::fog` build one hour of the air
   and of the mist. The game reads no keys.
 

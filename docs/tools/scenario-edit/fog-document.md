@@ -59,6 +59,11 @@ A body `takes` so much of the light that falls on it, and gives it back more
 `towards` the light, 0 to 0.9. A place that `keeps_out` is no mist: the others
 are not in it.
 
+A place's `shape` is seen from above, with a turn in degrees. Its `floor` and
+`ceiling` are heights of the world, or over its `ground` when it has one: a
+sheet of heights over its shape (`Place::laid`). `brushed` is the brush's paint
+over the shape, and `edge` is how far inside its sides it comes in.
+
 A mist's `height`, `colour`, `sight` and `amount`, and a place's `floor`,
 `ceiling`, `colour`, `sight` and `amount`, are one value for all day, or
 `keys`, each `at` an hour from 0 to 24. After the last key of a day a value

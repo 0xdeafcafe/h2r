@@ -503,6 +503,38 @@ fn a_level_gets_air_and_mist_from_the_fog_pane_and_undo_takes_each_back() {
 }
 
 #[test]
+fn mist_in_one_place_has_its_tools_its_row_and_its_numbers() {
+    use crate::app::mist_places::{Brush, Way, tests::pit};
+    world_of([1440.0, 2600.0], "world-mist", |h, app| {
+        app.edits_to_target();
+        app.take_world_tool(WorldTool::Fog).unwrap();
+        frames(h, app, 3);
+        assert!(h.scene.find("tools-world>##fog-box").is_err(), "none is drawn, so none is offered");
+        pit(app);
+        frames(h, app, 3);
+        press(h, app, "tools-world>##fog-box");
+        assert_eq!(app.fog.placing.way, Way::Box);
+        press(h, app, "tools-world>##fog-thicken");
+        assert_eq!(app.fog.placing.brush, Some(Brush::Thicken));
+        assert!(h.scene.find("tools-world>##fog-size").is_ok(), "the brush's size");
+        press(h, app, "tools-world>##fog-air-way");
+        assert_eq!((app.fog.placing.way, app.fog.placing.brush), (Way::Air, None));
+
+        let shape = content::fog_doc::Shape::Rectangle { at: [0.0; 2], size: [4.0; 2], turn: 0.0 };
+        app.mist_new(shape, 0.0).unwrap();
+        frames(h, app, 3);
+        for part in ["###fog-place-mist-1", "###fog-floor", "###fog-ceiling", "###fog-place-sight", "###fog-edge", "###fog-glow", "###fog-remove"] {
+            assert!(h.scene.find(&format!("pane-world-fog>{part}")).is_ok(), "{part}");
+        }
+        assert!(h.scene.find("pane-world-fog>###fog-height").is_err(), "the level's mist has its own numbers");
+        press(h, app, "pane-world-fog>###fog-remove");
+        assert!(app.placed_mists().is_empty());
+        app.dispatch(Action::Undo);
+        assert_eq!(app.placed_mists().len(), 1);
+    });
+}
+
+#[test]
 fn what_is_put_in_the_sky_is_picked_and_can_go_behind_the_next() {
     world_of([1440.0, 2800.0], "world-sky-layers", |h, app| {
         press(h, app, "strip-world>##sky");
