@@ -116,6 +116,36 @@ fn a_stroke_is_one_step_of_undo_and_of_the_file() {
 }
 
 #[test]
+fn flatten_takes_a_slope_and_its_arrow_makes_it_steeper() {
+    let t = Temp::new("terrain-angle");
+    let mut app = on_ground(&t);
+    app.take_world_tool(WorldTool::Ground).unwrap();
+    app.terrain.tool = ShapeTool::Flatten;
+    app.terrain.shape = Bristles { size: 6.0, strength: 1.0, ..app.terrain.shape };
+    (app.terrain.ways.angle, app.terrain.ways.way) = (20.0, 90.0);
+    drag(&mut app, &[[0.0, 0.0, 1.0]], NONE);
+    let up = 20.0_f32.to_radians().tan();
+    let near = |a: f32, b: f32| assert!((a - b).abs() < 0.02, "{a} is not {b}");
+    near(height(&app, [0.0, 0.0]), 1.0);
+    near(height(&app, [0.0, 2.0]), 1.0 + 2.0 * up);
+    near(height(&app, [0.0, -2.0]), 1.0 - 2.0 * up);
+
+    let grips = app.terrain.grips();
+    assert_eq!(grips.iter().map(|g| g.which.id()).collect::<Vec<_>>(), ["turn", "height"]);
+    let at = grips[1].at;
+    app.desk_mut().terrain_adjust(grips::Which::Up, [at[0], at[1], at[2] + 6.0 * (1.0 - up)]).unwrap();
+    near(height(&app, [0.0, 2.0]), 3.0);
+    assert_eq!(steps(&app), ["Flatten"], "still the one step");
+
+    // Option takes the slope that is there, for the next place.
+    app.terrain.ways.level = None;
+    drag(&mut app, &[[0.0, 1.0, 2.0]], Held { take: true, ..NONE });
+    near(app.terrain.ways.level.unwrap(), 2.0);
+    assert!((app.terrain.ways.angle - 45.0).abs() < 1.0 && (app.terrain.ways.way - 90.0).abs() < 1.0, "{:?}", app.terrain.ways);
+    assert_eq!(steps(&app).len(), 1);
+}
+
+#[test]
 fn a_map_made_here_keeps_its_ground_where_a_build_reads_it() {
     let t = Temp::new("terrain-home");
     let mut app = level_app(&t.0);

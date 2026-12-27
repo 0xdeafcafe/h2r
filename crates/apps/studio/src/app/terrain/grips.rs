@@ -3,8 +3,8 @@
 //! is once one was dragged. A handle changes the step it is on, so however
 //! often one is dragged Undo takes it all back at once.
 
-use ground_edit::brush::MAX_BY;
-use ground_edit::{Area, Ground, Op};
+use ground_edit::brush::{MAX_BY, MAX_LEAN};
+use ground_edit::{Area, Brush, Ground, Op, Stroke};
 use scenario_edit::geometry::Vec3;
 
 use super::stand::Stood;
@@ -66,6 +66,29 @@ pub struct Grip {
     pub at: Vec3,
 }
 
+/// How far up for each unit east and north ground goes that is `angle`
+/// degrees steep and rises towards `way`.
+pub(super) fn lean_of(angle: f32, way: f32) -> [f32; 2] {
+    let up = angle.clamp(0.0, 89.0).to_radians().tan().min(MAX_LEAN);
+    let (sin, cos) = way.to_radians().sin_cos();
+    [up * cos, up * sin]
+}
+
+/// The degrees of [`lean_of`].
+pub(super) fn angle_of(lean: [f32; 2]) -> (f32, f32) {
+    let up = lean[0].hypot(lean[1]);
+    let way = if up > 1e-4 { lean[1].atan2(lean[0]).to_degrees() } else { 0.0 };
+    (up.atan().to_degrees(), way)
+}
+
+/// Where the slope a flattening left is taken hold of: on its rim, the way
+/// it rises.
+fn rim(s: &Stroke, lean: [f32; 2]) -> [f32; 2] {
+    let (sin, cos) = angle_of(lean).1.to_radians().sin_cos();
+    let from = s.path[0];
+    [from[0] + cos * s.radius, from[1] + sin * s.radius]
+}
+
 /// The handles on `op`, on `ground` as it left it. One that would be off the
 /// sheet is not there.
 pub(super) fn of(op: &Op, ground: &Ground) -> Vec<Grip> {
@@ -96,6 +119,13 @@ pub(super) fn of(op: &Op, ground: &Ground) -> Vec<Grip> {
             let out = [s.to[0] + cos * radius, s.to[1] + sin * radius];
             vec![on(Which::Place, s.to), on(Which::Turn, out).filter(|_| radius > 0.0)]
         }
+        Op::Stroke(s) => match s.brush {
+            Brush::Flatten { lean, .. } => {
+                let at = rim(s, lean);
+                vec![on(Which::Turn, at).filter(|_| lean != [0.0; 2]), on(Which::Up, at)]
+            }
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     };
     out.into_iter().flatten().collect()
@@ -168,6 +198,22 @@ pub(super) fn moved(op: &Op, which: Which, from: Vec3, to: Vec3, snap: bool) -> 
             s.turn = half_turns(if snap { notched(turn) } else { turn });
         }
         Op::Stamp(s) => s.to = slid(s.to),
+        Op::Stroke(s) => {
+            let from_middle = s.path[0];
+            if let Brush::Flatten { lean, .. } = &mut s.brush {
+                let (angle, way) = angle_of(*lean);
+                *lean = if which == Which::Up {
+                    let rise = lean[0].hypot(lean[1]) + up / s.radius;
+                    // Past level it rises the other way.
+                    let angle = rise.abs().atan().to_degrees();
+                    let angle = if snap { (angle / 5.0).round() * 5.0 } else { angle };
+                    lean_of(angle, if rise < 0.0 { way + 180.0 } else { way })
+                } else {
+                    let to = (to[1] - from_middle[1]).atan2(to[0] - from_middle[0]).to_degrees();
+                    lean_of(angle, if snap { notched(to) } else { to })
+                };
+            }
+        }
         _ => {}
     }
     op
@@ -190,6 +236,7 @@ fn words(op: &Op, which: Which) -> Option<String> {
         Op::Mirror(m) => line(m.line[0], m.line[1]),
         Op::Extrude(e) if which == Which::Up => Some(format!("{:+.1}", e.by)),
         Op::Stamp(s) if which == Which::Turn => Some(format!("Turned {:.0}\u{b0}", s.turn)),
+        Op::Stroke(Stroke { brush: Brush::Flatten { lean, .. }, .. }) => Some(format!("{:.0}\u{b0} steep", angle_of(*lean).0)),
         _ => None,
     }
 }
@@ -212,6 +259,7 @@ impl TerrainTool {
                 | (ShapeTool::Mirror, Op::Mirror(_))
                 | (ShapeTool::PullUp, Op::Extrude(_))
                 | (ShapeTool::Copy, Op::Stamp(_))
+                | (ShapeTool::Flatten, Op::Stroke(Stroke { brush: Brush::Flatten { .. }, .. }))
         );
         // With another half that goes by another rule there is no telling what
         // it would be.
@@ -276,7 +324,7 @@ impl DeskMut<'_> {
         let Some(grip) = self.terrain.grips().into_iter().find(|g| g.which == which) else {
             let have: Vec<&str> = self.terrain.grips().iter().map(|g| g.which.id()).collect();
             return Err(match &have[..] {
-                [] => "the last step has no handles: it takes one of ramp, slice, mirror, pull_up or copy, with that tool in hand".to_owned(),
+                [] => "the last step has no handles: it takes one of flatten, ramp, slice, mirror, pull_up or copy, with that tool in hand".to_owned(),
                 _ => format!("the last step has no {} handle: it has {}", which.id(), have.join(", ")),
             });
         };
@@ -339,6 +387,27 @@ mod tests {
         let Op::Stamp(s) = moved(&copy, Which::Place, [10.0, 10.0, 0.0], [12.0, 9.0, 0.0], false) else { panic!() };
         assert_eq!((s.turn, s.to), (0.0, [12.0, 9.0]));
         assert_eq!((half_turns(270.0), half_turns(-190.0), half_turns(180.0)), (-90.0, 170.0, 180.0));
+    }
+
+    #[test]
+    fn flat_ground_is_leaned_by_its_rim() {
+        let brush = Brush::Flatten { to: Some(1.0), amount: 1.0, side: Side::Both, lean: [0.0; 2] };
+        let flat = Op::Stroke(Stroke::new(brush, vec![[0.0, 0.0]], 4.0));
+        let ground = Ground::flat([-1, -1], [2, 2], 1.0).unwrap();
+        let level = of(&flat, &ground);
+        assert_eq!(level.iter().map(|g| (g.which, g.at)).collect::<Vec<_>>(), [(Which::Up, [4.0, 0.0, 1.0])], "level ground faces no way");
+        let leaned = moved(&flat, Which::Up, [4.0, 0.0, 1.0], [4.0, 0.0, 3.0], false);
+        let lean = |op: &Op| match op {
+            Op::Stroke(Stroke { brush: Brush::Flatten { lean, .. }, .. }) => angle_of(*lean),
+            _ => panic!("{op:?}"),
+        };
+        assert!((lean(&leaned).0 - 0.5_f32.atan().to_degrees()).abs() < 1e-3 && lean(&leaned).1 == 0.0);
+        assert_eq!(of(&leaned, &ground)[0].which, Which::Turn);
+        let north = lean(&moved(&leaned, Which::Turn, [4.0, 0.0, 1.0], [0.3, 5.0, 1.0], true));
+        assert!((north.1 - 90.0).abs() < 1e-3 && (north.0 - lean(&leaned).0).abs() < 1e-3, "{north:?}");
+        let over = lean(&moved(&leaned, Which::Up, [4.0, 0.0, 3.0], [4.0, 0.0, -1.0], false));
+        assert!((over.1.abs() - 180.0).abs() < 1e-3, "dragged past level: {over:?}");
+        assert!(lean_of(89.0, 0.0)[0] <= MAX_LEAN);
     }
 
     #[test]

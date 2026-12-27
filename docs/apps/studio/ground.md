@@ -45,7 +45,7 @@ operation gives the same bits on every machine.
 
 | `Op` | Does |
 |---|---|
-| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten`, `cut_out`, `noise`, `cliff`, `hole`, `paint` |
+| `stroke` | a brush along a path: `raise` (below 0 digs), `smooth`, `flatten` (to a height, or with `lean`, how far up for each unit east and north, to a slope through where it began), `cut_out`, `noise`, `cliff`, `hole`, `paint` |
 | `ramp` | ground laid along a path with heights, with banks; can only cut or only fill |
 | `stamp` | copies a circle or an outline onto another place: turned, turned over (`flip`), larger, taller, with a soft edge, holes and hand paint too |
 | `mirror` | copies the left of a line onto the right, mirrored or turned half round. In the seam's band both halves blend, so they still match |
@@ -431,7 +431,7 @@ The renderer's own process does the same without being told the parts
 | Cut out | a trench along the drag, or a pit where one presses: walls and a level floor, or one as deep under the ground all along | |
 | Cliff | the ground on the left of the drag goes up on a ragged wall and eases back over the soft edge | Ctrl drops it |
 | Smooth, Roughen | evens out, or makes bumpy | Shift smooths |
-| Flatten | brings to the height of the press, or the one in the pane | Shift smooths |
+| Flatten | brings to the height of the press, or the one in the pane, level or at an angle | Shift smooths, Option takes the height and slope under the pointer |
 | Ramp | from its foot to its top | |
 | Erode | wears down what is under the brush; Escape stops it | |
 | Copy | the first press picks the ground, a drag places the copy: turned, mirrored, larger or taller as the pane says | Option picks other ground |
@@ -458,6 +458,7 @@ it is still one step of Undo, and Escape puts it back.
 | After | Dots go over the level | Arrows go up and down |
 |---|---|---|
 | Raise, Dig, Cut out, Cliff | | the height of the stroke |
+| Flatten | the way it rises, once it is not level | how steep it is |
 | Ramp | its foot, its top | the height of each |
 | Slice | the ends of the line | how far the side moves |
 | Mirror | the ends of the line | |

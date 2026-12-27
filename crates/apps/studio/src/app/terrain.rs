@@ -257,7 +257,11 @@ impl Halves {
                 if matches!(s.brush, Brush::Cliff { .. }) && self != Halves::HalfTurn {
                     path.reverse();
                 }
-                Some(Op::Stroke(Stroke { path, ..s.clone() }))
+                let mut brush = s.brush;
+                if let Brush::Flatten { lean, .. } = &mut brush {
+                    *lean = self.across([0.0; 2], *lean);
+                }
+                Some(Op::Stroke(Stroke { brush, path, ..s.clone() }))
             }
             Op::Ramp(r) => {
                 let to = |p: &[f32; 3]| {
@@ -294,6 +298,10 @@ pub struct Ways {
     pub halves: Halves,
     /// The height Flatten goes to; where the stroke began when not given.
     pub level: Option<f32>,
+    /// How steep the ground is that it leaves, and the way that rises:
+    /// degrees from level, and round from east through north.
+    pub angle: f32,
+    pub way: f32,
     pub side: Side,
     /// The size of Roughen's largest bumps, and sharp crests in their place.
     pub bump: f32,
@@ -337,6 +345,8 @@ impl Default for Ways {
             stop_at: None,
             halves: Halves::One,
             level: None,
+            angle: 0.0,
+            way: 0.0,
             side: Side::Both,
             bump: 3.0,
             ridged: false,
@@ -731,7 +741,7 @@ impl TerrainTool {
         // With a height to stop at, a hill is ground filled up to it.
         let hill = |sign: f32| match self.ways.stop_at {
             None => Brush::Raise { by: up * sign },
-            Some(z) => Brush::Flatten { to: Some(z), amount: b.strength, side: if sign > 0.0 { Side::Fill } else { Side::Cut } },
+            Some(z) => Brush::Flatten { to: Some(z), amount: b.strength, side: if sign > 0.0 { Side::Fill } else { Side::Cut }, lean: [0.0; 2] },
         };
         let (name, brush) = match self.holding {
             Holding::Nothing => return None,
@@ -754,7 +764,10 @@ impl TerrainTool {
                     ("Cliff", Brush::Cliff { by, wall: w.wall, rough: w.ragged, seed: w.seed, facing: None })
                 }
                 (ShapeTool::Smooth, _) => ("Smooth", Brush::Smooth { amount: b.strength }),
-                (ShapeTool::Flatten, _) => ("Flatten", Brush::Flatten { to: self.ways.level, amount: b.strength, side: self.ways.side }),
+                (ShapeTool::Flatten, _) => {
+                    let w = &self.ways;
+                    ("Flatten", Brush::Flatten { to: w.level, amount: b.strength, side: w.side, lean: grips::lean_of(w.angle, w.way) })
+                }
                 (ShapeTool::Roughen, _) => {
                     let by = (b.strength * b.size * ROUGH).clamp(0.02, MAX_BY);
                     let brush = Brush::Noise { by, scale: self.ways.bump, octaves: 4, seed: self.ways.seed, ridged: self.ways.ridged };
@@ -1301,6 +1314,15 @@ impl DeskMut<'_> {
         }
         if g.holding == Holding::Shape {
             match g.tool {
+                // The height and the slope there are what it brings the rest to.
+                ShapeTool::Flatten if held.take => {
+                    if let Some(p) = sheet.ground().at_place(place) {
+                        let [x, y, up] = p.normal;
+                        (g.ways.angle, g.ways.way) = grips::angle_of([-x / up, -y / up]);
+                        g.ways.level = Some(p.z);
+                    }
+                    return;
+                }
                 ShapeTool::Copy if held.take || g.source.is_none() => {
                     g.source = Some(place);
                     return;

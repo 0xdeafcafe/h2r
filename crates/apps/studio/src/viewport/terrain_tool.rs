@@ -150,6 +150,11 @@ fn lines(tool: &TerrainTool) -> Vec<Line> {
         Some(Op::Ramp(r)) => r.path.windows(2).flat_map(|w| [w[0], w[1]]).map(|p| [p[0], p[1], p[2] + OVER]).collect(),
         Some(Op::Slice(s)) => along(tool, s.line[0], s.line[1]),
         Some(Op::Mirror(m)) => along(tool, m.line[0], m.line[1]),
+        // The way a slope rises.
+        Some(Op::Stroke(s)) => match (s.path.first(), tool.grips().first()) {
+            (Some(from), Some(rim)) => along(tool, *from, [rim.at[0], rim.at[1]]),
+            _ => Vec::new(),
+        },
         // From the middle of the copy to where it is turned by.
         Some(Op::Stamp(_)) => match tool.grips()[..] {
             [a, b] => along(tool, [a.at[0], a.at[1]], [b.at[0], b.at[1]]),

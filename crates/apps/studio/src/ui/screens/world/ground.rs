@@ -65,7 +65,7 @@ const fn does(tool: ShapeTool) -> &'static str {
         ShapeTool::CutOut => "Cuts a trench along a drag, or a pit where you press, with walls and a level floor",
         ShapeTool::Cliff => "Raises a cliff along a drag, on its left",
         ShapeTool::Smooth => "Evens out what is bumpy",
-        ShapeTool::Flatten => "Brings the ground to one height",
+        ShapeTool::Flatten => "Brings the ground to one height, or to one slope",
         ShapeTool::Ramp => "Lays an even slope from where a drag starts to where it ends",
         ShapeTool::Roughen => "Makes even ground bumpy",
         ShapeTool::Erode => "Lets rain and falling earth wear the ground down",
@@ -87,7 +87,7 @@ fn hint(tool: &TerrainTool) -> String {
         ShapeTool::Cliff => format!("Drag along the foot of the cliff: the ground on its left goes up. Hold Ctrl to drop it. {SIZE}"),
         ShapeTool::Smooth => format!("Drag smooths. {SIZE}"),
         ShapeTool::Flatten if tool.ways.level.is_some() => format!("Drag brings the ground to the height in the pane. {SIZE}"),
-        ShapeTool::Flatten => format!("Drag brings the ground to the height where you press. {SIZE}"),
+        ShapeTool::Flatten => format!("Drag brings the ground to the height where you press. Option and a press takes the height and slope there. {SIZE}"),
         ShapeTool::Roughen => format!("Drag makes the ground bumpy. Hold Shift to smooth. {SIZE}"),
         ShapeTool::Ramp => "Drag from the foot of the ramp to its top.".into(),
         ShapeTool::Erode => format!("Press to wear down what is under the brush. Escape stops it. {SIZE}"),
@@ -140,6 +140,12 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
         ShapeTool::Flatten => {
             let tip = Tip::new("To", "The height the ground is brought to");
             land::optional(ui, "ground-level", tip, "Where I press", here, &mut w.level, |n| n.step(0.05, 1).unit(units));
+            let tip = Tip::new("Angle", "How steep it leaves the ground: 0 is level. The arrow on its rim changes that afterwards");
+            land::number(ui, "ground-angle", tip, usual.angle, &mut w.angle, |n| n.step(0.5, 0).ends([0.0, 75.0]).unit("\u{b0}"));
+            if w.angle > 0.0 {
+                let tip = Tip::new("Rises to", "The way the slope goes up: 0 is east, 90 north");
+                land::number(ui, "ground-way", tip, usual.way, &mut w.way, |n| n.step(1.0, 0).ends([-180.0, 180.0]).unit("\u{b0}"));
+            }
             one(ui, "ground-side", Tip::new("Does", "Takes away what is above, fills what is below, or both"), &SIDES, &mut w.side);
         }
         ShapeTool::Ramp => {
