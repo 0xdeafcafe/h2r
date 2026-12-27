@@ -10,6 +10,7 @@ use dear_imgui_rs::{TextureId, Ui};
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
 use scenario_edit::geometry::Camera;
+use scenario_edit::native_view::preview::Piece;
 
 use super::parts::{short, thousands, tidy};
 use super::bumps;
