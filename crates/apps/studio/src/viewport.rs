@@ -56,6 +56,8 @@ pub(crate) mod camera_track;
 #[cfg(feature = "native")]
 pub(crate) mod cinematics;
 #[cfg(feature = "native")]
+pub(crate) mod creatures;
+#[cfg(feature = "native")]
 pub(crate) mod daylight;
 #[cfg(feature = "native")]
 mod decals;

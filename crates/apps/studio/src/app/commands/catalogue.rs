@@ -482,6 +482,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own surface: its walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
     def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings, pulls them into shape and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
     def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level, and says where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
+    def("creature-tool", M::Level, "Match", i::USERS, "Creature", "Puts flocks and herds in the level, and says how they go about", R::Tool(WorldTool::Creature)).key(K::Take(WorldTool::Creature)),
     def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when something else does, as when a player enters an area", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
@@ -782,7 +783,7 @@ mod tests {
         let ids = |menu: Menu| -> Vec<&str> { groups(menu).into_iter().flat_map(|(_, ids)| ids).collect() };
         let level: Vec<&str> = groups(Menu::Level).into_iter().map(|(name, _)| name).collect();
         assert_eq!(level, ["Level", "Arrange", "Add", "Land", "Match"]);
-        assert_eq!(ids(Menu::Level)[19..], ["building-tool", "squad-tool", "event-tool"]);
+        assert_eq!(ids(Menu::Level)[19..], ["building-tool", "squad-tool", "creature-tool", "event-tool"]);
         assert_eq!(ids(Menu::Tag), ["tags", "all", "extract", "text", "fonts", "engine-ui", "engine-hud"]);
         assert_eq!(ids(Menu::Animate), ["pose", "new-cinematic", "cinematic-drafts", "films"]);
         assert_eq!(ids(Menu::Tools), ["check", "device-builds", "account", "kit"]);

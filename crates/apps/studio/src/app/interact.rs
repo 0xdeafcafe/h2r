@@ -1970,6 +1970,9 @@ impl App {
         if self.desk().encounter_in_hand().is_some() {
             return self.run_encounter(super::EncounterAction::Select(None));
         }
+        if self.desk().creature_in_hand().is_some() {
+            return self.run_creature(super::CreatureAction::Select(None));
+        }
         if self.session.selected().is_some() || !self.session.selection().is_empty() {
             return self.run(Action::Select(None));
         }

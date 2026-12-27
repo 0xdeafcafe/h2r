@@ -80,6 +80,17 @@ impl Life {
         self.serial
     }
 
+    /// Whether flock `index` flies, as most do.
+    pub fn flies(&self, index: usize) -> bool {
+        self.ways.get(index).is_none_or(|w| w.body.flies)
+    }
+
+    /// Have them stand where they would after a while, and not where they
+    /// were stopped.
+    pub(super) fn rest(&mut self) {
+        self.of = None;
+    }
+
     /// How many of flock `index` there are.
     pub fn count(&self, index: usize) -> usize {
         self.ways.get(index).map_or(0, |w| w.going.animals.len())

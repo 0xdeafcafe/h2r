@@ -242,6 +242,11 @@ pub fn plain(path: &str) -> String {
     letters.next().map_or_else(String::new, |c| c.to_uppercase().chain(letters).collect())
 }
 
+/// How tall the area of a flock is made, over the ground.
+pub fn tall(flies: bool) -> f32 {
+    TALL[usize::from(!flies)]
+}
+
 /// `area` as tall as `flies` wants and no narrower than [`ACROSS`], where
 /// the new flock comes in, and how far round there.
 fn room(mut area: Frame, flies: bool) -> (Frame, Vec3, f32) {
@@ -254,7 +259,7 @@ fn room(mut area: Frame, flies: bool) -> (Frame, Vec3, f32) {
             area.size[k] += grow[k];
         }
     }
-    area.size[2] = area.size[2].max(TALL[usize::from(!flies)]);
+    area.size[2] = area.size[2].max(tall(flies));
     let middle = area.center().unwrap_or(area.origin);
     let side = area.size[0].min(area.size[1]);
     if flies {
@@ -304,6 +309,17 @@ pub fn flock_frame(session: &scenario_edit::Session, index: usize) -> Option<Fra
 }
 
 impl App {
+    /// The tool came into the hand, or went.
+    pub(super) fn creatures_in_hand(&mut self, on: bool) {
+        if !on {
+            self.creature_end_gesture();
+            self.creatures.life.rest();
+        } else if !self.creatures.on {
+            self.creatures.placing = Some(Put::Flock);
+        }
+        self.creatures.on = on;
+    }
+
     pub(crate) fn run_creature(&mut self, action: CreatureAction) {
         if let Err(why) = self.creature_apply(action) {
             self.error(format!("Creatures: {}", why.message()));
