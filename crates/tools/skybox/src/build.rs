@@ -6,7 +6,7 @@
 //! | A piece | Its shader |
 //! |---|---|
 //! | as its own sky has it | that very shader |
-//! | tinted, stronger or weaker, or with another picture | a copy of its shader, each bitmap replaced by a dyed one, so it blends, tiles and moves as before |
+//! | tinted, stronger or weaker, with air before it, or with another picture | a copy of its shader, each bitmap replaced by a dyed one, so it blends, tiles and moves as before |
 //! | a mesh of the map's own, and the painted dome | `one_alpha_env`, which every map of the game has |
 
 use std::collections::HashMap;
@@ -23,6 +23,7 @@ use tags::repo::TagKey;
 
 use crate::carried::Carried;
 use crate::cut::Cutter;
+use crate::haze::FINE;
 use crate::picture::{Dye, Picture};
 use crate::record::key;
 use crate::scene::{Placed, Scene, What};
@@ -61,16 +62,16 @@ pub(crate) struct Drawn {
 
 /// A bitmap to be made.
 #[derive(Clone, Debug)]
-struct Bitmap {
+pub(crate) struct Bitmap {
     key: TagKey,
-    picture: Picture,
+    pub picture: Picture,
 }
 
 /// A sky ready to go into a map.
 #[derive(Clone, Debug)]
 pub struct Prepared {
     parts: Vec<Drawn>,
-    bitmaps: Vec<Bitmap>,
+    pub(crate) bitmaps: Vec<Bitmap>,
     carried: Carried,
     /// Where its tags go.
     folder: String,
@@ -116,6 +117,7 @@ pub fn prepare(
     let scene = Scene::at(sky, hour, cutter, sources);
     let mut notes: Vec<String> =
         scene.missing.iter().map(|(id, why)| format!("{id} is left out of the sky: {why}")).collect();
+    notes.extend(scene.notes.iter().map(|(id, why)| format!("{id}: {why}")));
     let mut making = Making { folder: folder.trim_matches('\\').to_owned(), ..Making::default() };
     let furthest = scene.pieces.iter().flat_map(|p| &p.shape.points).map(|p| long(p.at)).fold(0.0, f32::max);
     let has_paint = painted.is_some();
@@ -221,6 +223,10 @@ impl Making {
             None => None,
         };
         let dye = |d: Dye| format!("{:?} {}", d.tint.map(f32::to_bits), d.strength.to_bits());
+        let haze = piece.haze.as_ref();
+        let air = haze.map(|h| h.key(id)).unwrap_or_default();
+        // A foot is painted in, so there have to be texels to paint.
+        let fine = |p: Picture| if haze.is_some_and(|h| !h.is_even()) { p.at_least(FINE) } else { p };
         let (map, cutout) = match &piece.what {
             What::Own { mesh } => {
                 let (from, picture) = match art {
@@ -230,8 +236,13 @@ impl Making {
                         None => ("white".to_owned(), Picture::plain([255; 4])),
                     },
                 };
-                let bitmap =
-                    self.once(id, format!("{from} covers {}", dye(piece.dye)), || picture.dyed(piece.dye, false, 1));
+                let bitmap = self.once(id, format!("{from} covers {} {air}", dye(piece.dye)), || {
+                    let dyed = fine(picture).dyed(piece.dye, false, 1);
+                    match haze {
+                        Some(haze) => haze.painted(dyed, false, [1.0; 3], 1),
+                        None => dyed,
+                    }
+                });
                 return Ok(Some(Shader::Made { called: id.clone(), bitmap }));
             }
             What::Game { map, cutout } => (map, cutout),
@@ -241,7 +252,7 @@ impl Making {
             return Ok(None);
         }
         let own = Shader::Taken(cutout.shader.clone());
-        if piece.dye == Dye::NONE && art.is_none() {
+        if piece.dye == Dye::NONE && art.is_none() && haze.is_none() {
             return Ok(Some(own));
         }
         let look = &cutout.look;
@@ -249,11 +260,12 @@ impl Making {
             notes.push(format!("{id} is as it was in its own sky: its shader has no picture to dye"));
             return Ok(Some(own));
         }
-        let mut swaps: Vec<(TagKey, TagKey, f32)> = Vec::new();
         let among = look.pictures.len();
+        // Each picture once, however often it is laid.
+        let mut coats: Vec<(TagKey, String, Picture, usize)> = Vec::new();
         for (i, laid) in look.pictures.iter().enumerate() {
-            // One that is laid twice is dyed once.
-            if swaps.iter().any(|s| s.0 == laid.picture) {
+            if let Some(coat) = coats.iter_mut().find(|c| c.0 == laid.picture) {
+                coat.3 += 1;
                 continue;
             }
             let (from, picture) = match &art {
@@ -267,11 +279,26 @@ impl Making {
                 },
             };
             let picture = (*picture).clone().fitted()?;
+            let picture = if i == 0 { fine(picture) } else { picture };
+            coats.push((laid.picture.clone(), from, picture.dyed(piece.dye, look.adds, among), 1));
+        }
+        // The colour the first is multiplied by, on the whole.
+        let means: Vec<[f32; 3]> = coats.iter().map(|c| c.2.mean()).collect();
+        let times = |i: usize| means[i].map(|v| v.powi(coats[i].3 as i32));
+        let rest = (1..coats.len()).map(times).fold([1.0; 3], |a, b| std::array::from_fn(|k| a[k] * b[k]));
+        let mut swaps: Vec<(TagKey, TagKey, f32)> = Vec::new();
+        for (i, (key, from, picture, laid)) in coats.into_iter().enumerate() {
             let lod = lod_offset(picture.width as u16, picture.height as u16);
             let called = if i == 0 { id.clone() } else { format!("{id}\\{}", i + 1) };
-            let made_of = format!("{from} {} {among} {}", look.adds, dye(piece.dye));
-            let at = self.once(&called, made_of, || picture.dyed(piece.dye, look.adds, among));
-            swaps.push((laid.picture.clone(), self.bitmaps[at].key.clone(), lod));
+            // What the first is multiplied by is in how the air is put in it.
+            let with = if haze.is_some() { format!("{air} {i} {:?}", rest.map(f32::to_bits)) } else { String::new() };
+            let made_of = format!("{from} {} {among} {} {with}", look.adds, dye(piece.dye));
+            let at = self.once(&called, made_of, || match haze {
+                Some(haze) if i == 0 => haze.painted(picture, look.adds, rest, laid),
+                Some(haze) if !look.adds => haze.calmed(picture, means[i]),
+                _ => picture,
+            });
+            swaps.push((key, self.bitmaps[at].key.clone(), lod));
         }
         // The last word of the shader stays: the 3D sky knows a ring and a
         // moon by it.

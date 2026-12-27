@@ -1019,6 +1019,14 @@ pub mod method {
     pub const SKYBOX_TURN: &str = "skybox.turn";
     pub const SKYBOX_COPY: &str = "skybox.copy";
     pub const SKYBOX_PASTE: &str = "skybox.paste";
+    // One layer by its numbers, and a sky taken whole or in part
+    // (app/sky_place.rs).
+    pub const SKYBOX_LAYER: &str = "skybox.layer";
+    pub const SKYBOX_PUT: &str = "skybox.put";
+    pub const SKYBOX_SIZE: &str = "skybox.size";
+    pub const SKYBOX_FACE: &str = "skybox.face";
+    pub const SKYBOX_TAKE: &str = "skybox.take";
+    pub const SKYBOX_MINE: &str = "skybox.mine";
     pub const LEVEL_WATER_STATE: &str = "level_water.state";
     pub const LEVEL_WATER_DO: &str = "level_water.do";
     // The level's air and mist (api/fog.rs; docs/apps/studio/design/fog.md).

@@ -127,6 +127,7 @@ mod fog;
 mod level_water;
 mod skybox;
 mod skybox_list;
+mod skybox_place;
 mod terrain;
 mod water;
 mod inspect;

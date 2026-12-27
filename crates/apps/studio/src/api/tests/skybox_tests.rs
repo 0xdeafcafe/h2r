@@ -59,7 +59,7 @@ pub(super) fn setup(api: &mut Api, app: &mut App, t: &Temp) {
 fn every_skybox_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "skybox.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 15, "{brief:?}");
+    assert_eq!(brief.len(), 21, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -281,4 +281,123 @@ fn what_cannot_be_done_to_the_list_is_said() {
     assert_eq!(code(m::SKYBOX_ARRANGE, json!({"do": "polish", "ids": ["spire"]})), code::INVALID_PARAMS);
     assert_eq!(code(m::SKYBOX_TURN, json!({"what": "moon"})), code::INVALID_PARAMS);
     assert_eq!(code(m::SKYBOX_PASTE, json!({"text": "a word"})), code::REFUSED);
+}
+
+#[test]
+fn a_layer_is_put_and_sized_by_its_numbers_each_one_step() {
+    let t = Temp::new("skybox-numbers");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app, &t);
+    // It stands upright, so from 10 degrees below it is seen a little less
+    // tall than its 400 units.
+    let near = |row: &Value, k: &str, want: f64| {
+        assert!((row[k].as_f64().unwrap() - want).abs() < 0.03 * want.abs(), "{k}: not {want} in {row}");
+    };
+    let mut ask = |method: &str, p: Value| call(&mut api, &mut app, method, p);
+    let row = ask(m::SKYBOX_LAYER, json!({"id": "spire"}));
+    for (k, want) in [("azimuth", 40.0), ("up", 10.0), ("away", 3000.0), ("tall", 400.0)] {
+        near(&row, k, want);
+    }
+    let row = ask(m::SKYBOX_PUT, json!({"id": "spire", "azimuth": 200, "away": 1500}));
+    for (k, want) in [("azimuth", 200.0), ("up", 10.0), ("away", 1500.0), ("tall", 400.0)] {
+        near(&row, k, want);
+    }
+    let row = ask(m::SKYBOX_SIZE, json!({"id": "spire", "tall": 200}));
+    near(&row, "tall", 200.0);
+    let wide = row["wide"].as_f64().unwrap();
+    near(&ask(m::SKYBOX_SIZE, json!({"id": "spire", "times": [1, 3]})), "tall", 600.0);
+    near(&ask(m::SKYBOX_LAYER, json!({"id": "spire"})), "wide", wide);
+    ask(m::LEVEL_SKY_UNDO, json!({}));
+    ask(m::LEVEL_SKY_UNDO, json!({}));
+    near(&ask(m::SKYBOX_LAYER, json!({"id": "spire"})), "tall", 400.0);
+    near(&ask(m::SKYBOX_LAYER, json!({"id": "spire"})), "azimuth", 200.0);
+
+    let row = ask(m::SKYBOX_FACE, json!({"id": "spire", "on": true}));
+    near(&row, "wide", 400.0);
+    let turned = ask(m::SKYBOX_PUT, json!({"id": "spire", "azimuth": 100, "up": 30}));
+    near(&turned, "wide", 400.0);
+}
+
+#[test]
+fn a_corner_that_is_dragged_goes_from_what_the_layer_was() {
+    let t = Temp::new("skybox-corner");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app, &t);
+    let was = app.sky_size("spire").unwrap()[1];
+    let is = |app: &mut App, times: f32| {
+        let tall = app.sky_size("spire").unwrap()[1] / was;
+        assert!((tall - times).abs() < 0.01, "{tall} times as tall, not {times}");
+    };
+    let drag = app.sky_new_drag();
+    for times in [1.2, 1.7, 0.01, 2.0] {
+        app.sky_size_to("spire", [times; 2], drag).unwrap();
+    }
+    is(&mut app, 2.0);
+    let drag = app.sky_new_drag();
+    app.sky_size_to("spire", [0.5; 2], drag).unwrap();
+    is(&mut app, 1.0);
+    call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
+    is(&mut app, 2.0);
+    call(&mut api, &mut app, m::LEVEL_SKY_UNDO, json!({}));
+    is(&mut app, 1.0);
+}
+
+#[test]
+fn a_sky_is_kept_among_your_own_and_worn_again() {
+    let t = Temp::new("skybox-mine");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app, &t);
+    let was = app.level_sky().cloned().unwrap();
+    let kept = call(&mut api, &mut app, m::SKYBOX_MINE, json!({"do": "keep", "name": "Spires"}));
+    assert_eq!((&kept["skies"][0]["name"], &kept["skies"][0]["files"]), (&json!("Spires"), &json!(["spire.glb"])));
+    for name in ["Spires", "  "] {
+        assert_eq!(code_of(api.call(&mut app, m::SKYBOX_MINE, json!({"do": "keep", "name": name}))), code::REFUSED);
+    }
+    call(&mut api, &mut app, m::LEVEL_SKY_START, json!({"preset": "clear day"}));
+    assert_ne!(app.level_sky(), Some(&was));
+    call(&mut api, &mut app, m::SKYBOX_MINE, json!({"do": "wear", "name": "Spires"}));
+    assert_eq!(app.level_sky(), Some(&was));
+
+    let mut other = App::new();
+    other.set_data_root(t.path("data"));
+    assert_eq!(other.sky_mine(), [("Spires".to_owned(), was)], "they are for any level");
+    let left = call(&mut api, &mut app, m::SKYBOX_MINE, json!({"do": "remove", "name": "Spires"}));
+    assert_eq!(left["skies"], json!([]));
+    assert_eq!(code_of(api.call(&mut app, m::SKYBOX_MINE, json!({"do": "wear", "name": "Spires"}))), code::REFUSED);
+}
+
+#[test]
+fn what_a_game_does_not_do_of_a_layer_is_said_beside_it() {
+    let t = Temp::new("skybox-in-game");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app, &t);
+    let said = |app: &App| app.sky_in_game("spire").join(" ");
+    let was = said(&app);
+    let mut sky = app.level_sky().cloned().unwrap();
+    let layer = sky.layers.iter_mut().find(|l| l.id == "spire").unwrap();
+    let sky_edit::Kind::Piece(piece) = &mut layer.kind else { panic!("a piece") };
+    piece.held = sky_edit::Held::Level;
+    sky.follows = 1.0;
+    app.level_sky_wear(sky).unwrap();
+    assert!(said(&app).len() > was.len(), "{}", said(&app));
+    assert!(app.sky_in_game("nothing").is_empty());
+}
+
+#[test]
+fn what_cannot_be_put_sized_or_taken_is_said() {
+    let t = Temp::new("skybox-place-refused");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app, &t);
+    let was = app.level_sky().cloned();
+    let mut code = |method: &str, p: Value| code_of(api.call(&mut app, method, p));
+    for method in [m::SKYBOX_LAYER, m::SKYBOX_PUT] {
+        assert_eq!(code(method, json!({"id": "nothing"})), code::REFUSED);
+    }
+    assert_eq!(code(m::SKYBOX_SIZE, json!({"id": "spire"})), code::INVALID_PARAMS);
+    assert_eq!(code(m::SKYBOX_SIZE, json!({"id": "spire", "wide": 0})), code::REFUSED);
+    assert_eq!(code(m::SKYBOX_FACE, json!({"id": "spire"})), code::INVALID_PARAMS);
+    assert_eq!(code(m::SKYBOX_TAKE, json!({"to": "the moon"})), code::INVALID_PARAMS);
+    assert_eq!(code(m::SKYBOX_TAKE, json!({"to": "level", "map": "nowhere"})), code::REFUSED);
+    assert_eq!(code(m::SKYBOX_MINE, json!({"do": "polish"})), code::INVALID_PARAMS);
+    assert_eq!(app.level_sky().cloned(), was, "nothing of it is done");
 }

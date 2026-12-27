@@ -4,6 +4,7 @@
 use serde::Serialize;
 
 use crate::doc::Lit;
+use crate::now::luma as bright;
 use crate::{Now, Number, Vec3, day, dot, mix3, plus, scaled, times, way};
 
 /// A light from one way.
@@ -46,10 +47,6 @@ fn moonlight(tint: Vec3) -> Vec3 {
     if high > 0.0 { times(tint, mix3([1.0; 3], MOONLIGHT, low / high)) } else { tint }
 }
 
-fn bright(c: Vec3) -> f32 {
-    dot(c, [0.2126, 0.7152, 0.0722])
-}
-
 impl Light {
     /// The lamp that casts the shadow: the brighter.
     pub fn casts(&self) -> Option<Lamp> {
@@ -75,10 +72,12 @@ impl Now<'_> {
         let of = |n: &Number| day::at(n, self.hour);
         let lamp = |to: Vec3, colour: Vec3| (bright(colour) > 1e-5).then_some(Lamp { way: to, colour });
         let sun = lamp(self.sun, scaled(self.sunlight, self.through_clouds));
-        let moon = self.moons().find(|(disc, _)| !self.sky.horizon || disc.way[2] > 0.0).and_then(|(disc, tint)| {
+        // The first that is up and lights the ground.
+        let lights = |disc: &crate::now::Disc, share: f32| share > 0.0 && (!self.sky.horizon || disc.way[2] > 0.0);
+        let moon = self.moons().find(|(disc, _, share)| lights(disc, *share)).and_then(|(disc, tint, share)| {
             // It comes up over a few degrees, as the sun does.
             let risen = if self.sky.horizon { (disc.way[2] * 12.0).min(1.0) } else { 1.0 };
-            let much = of(moon) * disc.full(self.sun) * (1.0 - self.day) * risen * self.through_clouds;
+            let much = of(moon) * share * disc.full() * (1.0 - self.day) * risen * self.through_clouds;
             let colour = moon_colour.as_ref().map_or_else(|| moonlight(tint), |c| day::at(c, self.hour));
             lamp(disc.way, scaled(colour, much))
         });

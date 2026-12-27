@@ -148,6 +148,7 @@ pub mod world_pick;
 pub mod sky_presets;
 pub mod sky_library;
 pub mod sky_list;
+pub mod sky_place;
 pub mod sky_scene;
 pub mod path_tool;
 pub mod brush_tool;
@@ -1367,6 +1368,8 @@ pub struct App {
     pub sky_list: sky_list::State,
     /// The game's own skies, for the pieces of a level's (`app::sky_scene`).
     sky_scene: sky_scene::State,
+    /// The skies the maker kept (`app::sky_place`).
+    my_skies: sky_place::Mine,
     /// The New map dialog and the popups agents open (`app::dialogs`).
     pub dialogs: dialogs::Dialogs,
     /// The shared AI layer: providers, jobs, cache and budget (`crate::ai`).
@@ -1489,6 +1492,7 @@ impl App {
             env_tab: Default::default(),
             sky_library: Default::default(),
             sky_list: Default::default(),
+            my_skies: Default::default(),
             sky_scene: Default::default(),
             dialogs: Default::default(),
             window_menus: Default::default(),

@@ -4,6 +4,7 @@
 //! - [`doc`]: [`Sky`], the document: the day, the sun, a backdrop, the layers
 //!   before it, fog, weather and wind. [`Op`] changes it, and gives the op
 //!   that undoes it.
+//! - [`gradient`]: the colours from the horizon to straight up.
 //! - [`dial`]: every number and colour of it by name, for a panel.
 //! - [`arrange`]: what is done to its layers in a list, one or many.
 //! - [`turn`]: the sky, or a layer of it, dragged round.
@@ -38,6 +39,7 @@ pub mod dial;
 pub mod doc;
 pub mod fogs;
 pub mod game;
+pub mod gradient;
 pub mod light;
 pub mod mist;
 pub mod now;
@@ -54,15 +56,14 @@ pub use arrange::Clip;
 pub use art::{Art, Pictures, Wants};
 pub use day::{Clock, Day, Path};
 pub use dial::{Dial, Worth};
-pub use doc::{
-    Backdrop, Clouds, Far, Gradient, Halo, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun,
-};
+pub use doc::{Backdrop, Clouds, Far, Halo, Kind, Layer, Lights, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun};
 pub use game::{Row, Shows, Today};
+pub use gradient::{Gradient, Stop};
 pub use light::{Lamp, Light};
 pub use mist::{Plane, Sheets, Veil, Veils};
 pub use now::Now;
 pub use panorama::{Found, Panorama, Patch, Stroke};
-pub use piece::{Cut, GameCut, Piece, Stands};
+pub use piece::{Cut, GameCut, Held, Piece, Stands};
 
 /// A number that may change over the day, keyed by the hour.
 pub type Number = key_curves::Keyed<f32>;

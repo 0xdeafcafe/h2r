@@ -117,3 +117,32 @@ fn only_a_sky_with_paint_in_it_needs_a_dome() {
     assert_eq!(sky.pieces().map(|(l, _)| &*l.id).collect::<Vec<_>>(), ["dome", "hills"]);
     assert!(!Sky::default().pieces().any(|_| true));
 }
+
+#[test]
+fn a_piece_that_faces_the_eye_keeps_the_same_side_to_it_wherever_it_is() {
+    let mut piece = Piece::new(cut(None), [300.0, 0.0, 60.0]);
+    piece.turn = [25.0, -10.0, 5.0].map(Into::into);
+    let sky = Sky { turn: 40.0, ..Sky::default() };
+    let was = sky.stands(&piece, 0.0);
+    // To say it faces the eye moves nothing, and nor does taking it back.
+    let faces = piece.facing(true, 0.0);
+    let same = |a: crate::Stands, b: crate::Stands| {
+        near(a.at, b.at);
+        a.axes.into_iter().zip(b.axes).for_each(|(a, b)| near(a, b));
+    };
+    same(sky.stands(&faces, 0.0), was);
+    same(sky.stands(&faces.facing(false, 0.0), 0.0), was);
+    // Where the eye is, as the piece sees it, stays when it is taken away.
+    let to_eye = |piece: &Piece| {
+        let s = sky.stands(piece, 0.0);
+        s.axes.map(|a| -(0..3).map(|i| a[i] * s.at[i]).sum::<f32>())
+    };
+    let mut there = faces.clone();
+    there.at = [-120.0, 200.0, 150.0].map(Into::into);
+    let long = |v: [f32; 3]| v.iter().map(|c| c * c).sum::<f32>().sqrt();
+    let unit = |v: [f32; 3]| v.map(|c| c / long(v));
+    near(unit(to_eye(&there)), unit(to_eye(&faces)));
+    let mut stays = piece.clone();
+    stays.at.clone_from(&there.at);
+    assert!((0..3).any(|i| (unit(to_eye(&stays))[i] - unit(to_eye(&piece))[i]).abs() > 0.1));
+}
