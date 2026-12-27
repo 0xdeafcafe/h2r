@@ -18,6 +18,7 @@ mod creatures;
 mod events;
 #[cfg(feature = "native")]
 mod fog;
+#[cfg(feature = "native")]
 mod gauges;
 #[cfg(feature = "native")]
 mod geometry;
