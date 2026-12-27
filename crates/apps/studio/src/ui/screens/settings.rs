@@ -112,6 +112,18 @@ impl Screen for Settings {
         }
         let mut turned = None;
         form::form(ui, "settings", || {
+            #[cfg(feature = "native")]
+            if let Some(on) = switch(
+                ui,
+                "settings-restart-when-built",
+                Tip::new(
+                    "Restart when built",
+                    "Open a completed Studio build automatically. Waits while you drag, type or have a dialog open",
+                ),
+                cx.app.update.restart_when_built(),
+            ) && let Err(why) = cx.app.update.set_restart_when_built(on) {
+                cx.app.error(format!("The setting was not kept: {why}"));
+            }
             form::section(ui, "settings-notices", "Notifications", "", &mut self.notices, || {
                 stands(ui, cx.app);
                 for kind in KINDS {
