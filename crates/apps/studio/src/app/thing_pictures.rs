@@ -192,6 +192,11 @@ thread_local! {
     static DESK: RefCell<Option<Desk>> = const { RefCell::new(None) };
 }
 
+/// Closes the disc this thread holds.
+pub(super) fn let_go() {
+    DESK.with(|desk| desk.borrow_mut().take());
+}
+
 fn drawn(disc: String, source: Arc<MapSource>, what: &What) -> Result<Picture, String> {
     DESK.with(|desk| {
         let mut desk = desk.borrow_mut();

@@ -606,6 +606,7 @@ fn spawn(generation: Arc<AtomicU64>) -> Worker {
     let (tx, jobs) = mpsc::channel::<Task>();
     let (done, rx) = mpsc::channel::<Done>();
     let _ = std::thread::Builder::new().name("studio-tag-thumbs".into()).spawn(move || {
+        let _open = Open;
         while let Ok(task) = jobs.recv() {
             let Task { address, generation: asked, dir, job } = task;
             if generation.load(Ordering::SeqCst) != asked {
@@ -619,6 +620,18 @@ fn spawn(generation: Arc<AtomicU64>) -> Worker {
         }
     });
     Worker { tx, rx }
+}
+
+/// What the worker keeps open on its thread, let go when it ends. Left to
+/// the thread, a device can go after the values its own end needs, which
+/// stops the whole program.
+struct Open;
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        super::thing_pictures::let_go();
+        super::pose_thumbs::let_go();
+    }
 }
 
 /// Find the tag; use its picture from disk, else draw it and keep it.

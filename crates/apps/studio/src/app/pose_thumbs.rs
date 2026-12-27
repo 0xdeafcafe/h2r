@@ -164,6 +164,12 @@ thread_local! {
     static GPU: RefCell<Option<Result<Device, String>>> = const { RefCell::new(None) };
 }
 
+/// Closes the map and the device this thread holds.
+pub(super) fn let_go() {
+    GPU.with(|gpu| gpu.borrow_mut().take());
+    OPEN.with(|open| open.borrow_mut().take());
+}
+
 /// `f` of the map at `home`, which stays open on this thread until another
 /// is asked for.
 pub(super) fn in_map<T>(home: Home, files: assets::ResourceFiles, f: impl FnOnce(&Map<BufReader<File>>) -> Result<T, String>) -> Result<T, String> {
