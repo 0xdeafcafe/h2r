@@ -359,6 +359,18 @@ fn child(ui: &Ui, id: &str, size: [f32; 2], flags: WindowFlags, body: impl FnOnc
     ui.child_window(id).size(size).child_flags(dear_imgui_rs::ChildFlags::NAV_FLATTENED).flags(flags).build(ui, body);
 }
 
+/// The part just drawn is as thin as it should be and as near to others like
+/// it: a key at its time, the edge between two columns. The checks of the
+/// layout leave that alone.
+pub(crate) fn exact(on: Touch) -> Touch {
+    // One that a bar left out is not the last item.
+    #[cfg(feature = "native")]
+    if on.id != 0 {
+        crate::probe::exact_last_item();
+    }
+    on
+}
+
 /// The part just drawn shows `shown`, its words cut to fit: what the tests
 /// measure is what is on the screen.
 pub(crate) fn cut_to(words: &str, shown: &str) {

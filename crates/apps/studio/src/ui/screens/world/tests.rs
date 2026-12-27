@@ -186,6 +186,9 @@ fn a_thing_of_the_game_is_followed_and_let_go() {
         let play = &mut h.studio.play.play;
         play.pair(app, agent_proto::Endpoint::Unix(game.path.clone()));
         fake::until(play, app, "the level", |p, _| p.map() == Some("example"));
+        // The game reads nothing: its answers would put lines over a button
+        // between the moment it is found and the moment it is pressed.
+        let _still = game.boundary.lock().unwrap();
         content_rows::run(app, content_rows::Row::EnginePhysics);
         frames(h, app, 4);
         assert!(app.physics_lab.live());
@@ -871,7 +874,7 @@ fn the_library_lists_another_game_and_says_what_is_missing() {
         press(h, app, "strip-world>##place");
         let pick = |h: &mut Headless, app: &mut App, n: usize| {
             press(h, app, "pane-world-library>###library-game");
-            press(h, app, &format!("###library-game-{n}"));
+            press(h, app, &format!("###menu-library-game-{n}"));
             app.other_games_wait_for_test();
             frames(h, app, 3);
         };

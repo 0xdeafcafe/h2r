@@ -170,7 +170,7 @@ pub(in crate::ui) struct Picture {
     of: Option<(Front, u64)>,
     at: LayerId,
     /// The picture `see` was chosen for, and the copy of it in front.
-    seen: Option<(Front, LayerId, u32)>,
+    at_last: Option<(Front, LayerId, u32)>,
     state: State,
     /// Why it cannot be painted.
     off: Option<String>,
@@ -288,8 +288,8 @@ impl Picture {
             self.which_copy(cx.app, at);
         }
         let seen = (at, self.at, cx.app.pixels.copy);
-        if self.state == State::Open && self.seen != Some(seen) {
-            let was = self.seen.replace(seen);
+        if self.state == State::Open && self.at_last != Some(seen) {
+            let was = self.at_last.replace(seen);
             let other = was.is_none_or(|(a, b, _)| (a, b) != (at, self.at));
             if seen.2 > 0 || was.is_some_and(|s| s.2 > 0) {
                 // A place on one copy is another place on the next.
@@ -356,7 +356,7 @@ impl Picture {
     /// it had, and one that somebody else chose is shown.
     fn which_copy(&mut self, app: &mut App, at: Front) {
         let now = app.pixels.copy;
-        if self.seen != Some((at, self.at, now)) {
+        if self.at_last != Some((at, self.at, now)) {
             self.copy = now;
         } else if self.copy != now
             && app.picture_copies_stay().is_none()
