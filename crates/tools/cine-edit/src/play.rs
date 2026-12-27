@@ -150,6 +150,35 @@ pub struct Covered {
     pub amount: f64,
 }
 
+/// A line or a sound of the map as the timeline has it, for whoever plays
+/// it aloud ([`Player::audible`]). Times are ticks.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Audible {
+    pub clip: u64,
+    /// The `snd!` tag.
+    pub sound: String,
+    /// When it starts, and when it has stopped.
+    pub from: f64,
+    pub to: f64,
+    /// How far into the sound it starts, and how much of it goes by a tick.
+    pub begins: f64,
+    pub speed: f64,
+    /// To multiply by, with its fades and its volume: one for each tick
+    /// from its start, and one for the end.
+    pub gain: Vec<f32>,
+}
+
+impl Audible {
+    /// How loud it is at a time, between two ticks as well.
+    pub fn gain_at(&self, t: f64) -> f32 {
+        let at = (t - self.from).max(0.0);
+        let get = |i: usize| self.gain.get(i).or(self.gain.last()).copied();
+        let (a, b) = (get(at as usize), get(at as usize + 1));
+        let (a, b) = (a.unwrap_or(0.0), b.unwrap_or(0.0));
+        a + (b - a) * at.fract() as f32
+    }
+}
+
 /// A clip laid out on the main sequence's time.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Flat {
@@ -179,7 +208,7 @@ impl Flat {
         self.clip.from + self.local(t) * self.clip.speed
     }
 
-    fn shows(&self, t: f64) -> bool {
+    pub(crate) fn shows(&self, t: f64) -> bool {
         t >= self.start && t < self.end
     }
 
@@ -431,6 +460,39 @@ impl Player {
         let row = |id: u64| self.flat.iter().find(|f| f.clip.id == id).map(|f| f.row);
         frame.fades.sort_by_key(|c| std::cmp::Reverse(row(c.clip)));
         frame
+    }
+
+    /// The lines and the sounds of the map that play, by when they start.
+    /// Not those that go round (`lsnd` tags), nor the package's mixes.
+    pub fn audible(&self) -> Vec<Audible> {
+        let of = |f: &Flat| {
+            let (sound, volume) = match &f.clip.what {
+                What::Dialogue(l) => (&l.sound, None),
+                What::Sound(s) => match &s.source {
+                    SoundSource::Tag {
+                        sound,
+                        looped: false,
+                    } => (sound, Some(&s.volume_db)),
+                    _ => return None,
+                },
+                _ => return None,
+            };
+            let gain = |t: f64| {
+                let db = volume.map_or(0.0, |v| v.at(f.content(t)));
+                (f.weight(t) * 10f64.powf(db / 20.0)) as f32
+            };
+            let ticks = (f.end - f.start).max(0.0).ceil() as usize;
+            Some(Audible {
+                clip: f.clip.id,
+                sound: sound.clone(),
+                from: f.start,
+                to: f.end,
+                begins: f.content(f.start),
+                speed: f.clip.speed / f.scale,
+                gain: (0..=ticks).map(|i| gain(f.start + i as f64)).collect(),
+            })
+        };
+        self.flat.iter().filter_map(of).collect()
     }
 
     /// The clip that last started by `t`. Of two at once, the upper row's.

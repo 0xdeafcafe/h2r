@@ -5,7 +5,7 @@ use crate::doc::Cinematic;
 use crate::play::Player;
 use crate::timeline::*;
 use crate::timeline_tests::{add, blank, mouth, ramp, travel};
-use crate::walk::{Pose, Walk};
+use crate::walk::{Mouth, Pose, Walk};
 
 fn with(build: impl FnOnce(&mut Timeline)) -> Cinematic {
     let mut doc = blank();
@@ -280,6 +280,36 @@ fn over_a_line_the_face_clip_has_the_say() {
     assert_eq!(count(r"sound\\lake\\hello"), 1, "{}", out.source);
     let lines = || out.limits.iter().filter(|l| l.kind == Some(Kind::Dialogue));
     assert_eq!(lines().filter(|l| l.why.contains("stays shut")).count(), 2);
+}
+
+#[test]
+fn a_mouth_at_a_time_is_the_builds() {
+    let doc = with(|l| {
+        add(l, MAIN, 0, 30, body("walk", true));
+        let line = Line {
+            sound: "hello".into(),
+            speaker: Some("chief".into()),
+            subtitle: String::new(),
+        };
+        add(l, MAIN, 10, 10, What::Dialogue(line.clone()));
+        add(l, MAIN, 10, 5, talk(5.0));
+        add(l, MAIN, 40, 10, What::Dialogue(line)).from = 2.0;
+        add(l, MAIN, 40, 10, talk(10.0));
+    });
+    let player = Player::new(&doc).unwrap();
+    let at = |t: f64| player.mouths(t).remove(0);
+    assert_eq!(at(5.0), Mouth::Shut);
+    let Mouth::Shapes(shapes) = at(12.0) else {
+        panic!("the clip's");
+    };
+    assert!((shapes.get(Shape::Open) - 0.4).abs() < 1e-9, "{shapes:?}");
+    assert_eq!(at(17.0), Mouth::Shut, "the clip has the say in the line");
+    // Nobody does anything there for the clip to be laid over.
+    let Mouth::Sound { sound, time, .. } = at(43.0) else {
+        panic!("the sound's");
+    };
+    assert_eq!((sound.as_str(), time), ("hello", 5.0));
+    assert_eq!(at(55.0), Mouth::Shut);
 }
 
 #[test]

@@ -15,7 +15,7 @@ use key_curves::mouth::Amounts;
 
 use crate::compile::tick;
 use crate::play::{Flat, Player};
-use crate::timeline::{Body, Kind, Vec3, What};
+use crate::timeline::{Actor, Body, Kind, Vec3, What};
 
 /// An animation the build makes of an actor on its way, or talking where it
 /// stands.
@@ -100,7 +100,60 @@ impl Say {
     }
 }
 
+/// What moves an actor's mouth at a time.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub enum Mouth {
+    /// Nothing does.
+    #[default]
+    Shut,
+    /// A Face clip, by so much of each shape.
+    Shapes(Amounts),
+    /// The mouth the sound of a line has.
+    Sound {
+        /// The Dialogue clip.
+        line: u64,
+        sound: String,
+        /// Ticks into the sound.
+        time: f64,
+    },
+}
+
 impl Player {
+    /// What moves the mouth of each of the cast at `t`, in its order, as the
+    /// build has it: the Face clip where there is an animation to lay it
+    /// over, else what is said, unless a Face clip has the say in that line.
+    pub fn mouths(&self, t: f64) -> Vec<Mouth> {
+        let ways = ways(self);
+        let says = says(self, &ways);
+        let now = t.max(0.0) as u32;
+        let mouth = |actor: &Actor| {
+            let who = Some(actor.name.as_str());
+            if standing(&ways, who, now, now + 1).is_empty()
+                && let Some(shapes) = self.mouth_of(&actor.name, t)
+            {
+                return Mouth::Shapes(shapes);
+            }
+            let said = self.flat().iter().enumerate().rev().find_map(|(nth, f)| {
+                let What::Dialogue(l) = &f.clip.what else {
+                    return None;
+                };
+                let speaker = l.speaker.as_deref().or(f.actor.as_deref());
+                (speaker == who && f.shows(t)).then_some((nth, f, l))
+            });
+            match said {
+                Some((nth, f, l)) if !says.iter().any(|s| s.nth == nth && s.face()) => {
+                    Mouth::Sound {
+                        line: f.clip.id,
+                        sound: l.sound.clone(),
+                        time: f.content(t),
+                    }
+                }
+                _ => Mouth::Shut,
+            }
+        };
+        self.cast().iter().map(mouth).collect()
+    }
+
     /// Who has the say in every line that has a Face clip over it, in the
     /// lines' order.
     pub fn says(&self) -> Vec<Say> {

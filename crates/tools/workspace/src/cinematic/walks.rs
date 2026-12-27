@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use anim_edit::{AnimDoc, Node};
 use cine_edit::walk::{Step, Walk};
 use map::{FourCC, TagId};
-use tags::anim_keys::{Kind, Tolerance, lerp, reduce};
+use tags::anim_keys::{Tolerance, reduce};
 use tags::anim_move;
 use tags::anim_sample::{NodeTransform, Pose, hamilton};
 
@@ -172,7 +172,7 @@ fn bake(
             }
             for (to, place) in pose.iter_mut().zip(&places[p.play]) {
                 if let Some(at) = place {
-                    mix(to, &sampled.nodes[*at], p.weight as f32);
+                    to.mix(&sampled.nodes[*at], p.weight as f32);
                 }
             }
         }
@@ -221,9 +221,7 @@ fn sample(from: &Found, looped: bool, frame: f64) -> Result<Pose, String> {
     let over = frame - (count - 1.0);
     if looped && over > 0.0 {
         let next = from.clip.sample(back as f32).map_err(|e| e.to_string())?;
-        for (to, next) in pose.nodes.iter_mut().zip(&next.nodes) {
-            mix(to, next, over as f32);
-        }
+        pose.mix(&next, over as f32);
     }
     Ok(pose)
 }
@@ -275,49 +273,18 @@ fn moved(from: &Found, looped: bool, frame: f64, to: f64) -> anim_move::Step {
     by
 }
 
-/// `t` of `from` over `to`, for the channels `from` has.
-fn mix(to: &mut NodeTransform, from: &NodeTransform, t: f32) {
-    let over = |kind: Kind, has: bool, a: [f32; 4], b: [f32; 4]| {
-        if has && t < 1.0 {
-            lerp(kind, a, b, t)
-        } else {
-            b
-        }
-    };
-    let wide = |[x, y, z]: [f32; 3]| [x, y, z, 0.0];
-    if from.has_rotation {
-        to.rotation = over(Kind::Rotation, to.has_rotation, to.rotation, from.rotation);
-        to.has_rotation = true;
-    }
-    if from.has_translation {
-        let [x, y, z, _] = over(
-            Kind::Translation,
-            to.has_translation,
-            wide(to.translation),
-            wide(from.translation),
-        );
-        to.translation = [x, y, z];
-        to.has_translation = true;
-    }
-    if from.has_scale {
-        let one = |v: f32| [v, 0.0, 0.0, 0.0];
-        to.scale = over(Kind::Scale, to.has_scale, one(to.scale), one(from.scale))[0];
-        to.has_scale = true;
-    }
-}
-
 /// Gives a channel only some of the poses have the value it had last, or the
 /// first it gets: one animation needn't move what another does.
 fn hold(poses: &mut [Pose], nodes: usize) {
     let mut held = vec![NodeTransform::default(); nodes];
     for pose in poses.iter().rev() {
         for (held, node) in held.iter_mut().zip(&pose.nodes) {
-            mix(held, node, 1.0);
+            held.mix(node, 1.0);
         }
     }
     for pose in poses {
         for (held, node) in held.iter_mut().zip(&mut pose.nodes) {
-            mix(held, node, 1.0);
+            held.mix(node, 1.0);
             *node = *held;
         }
     }

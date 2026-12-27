@@ -1,0 +1,357 @@
+//! The people of a package cinematic as Studio's own picture has them
+//! (docs/apps/studio/cinematics.md, "People in the picture"): each at its
+//! place at a tick, in the pose its Body track has there, with its mouth as
+//! the build moves it. All of it comes from the document each time it is
+//! asked for, so a key that is dragged shows at once. The viewport draws
+//! them over the level (`viewport::ghost`).
+//!
+//! Their models are read in the background ([`App::piece_model`]). Their
+//! animations, their mouth shapes and the mouths of their lines are read
+//! once and kept.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use ::workspace::cinematic::Player;
+use ::workspace::cinematic::key_curves::mouth::{Amounts, Shape};
+use ::workspace::cinematic::play::Acting;
+use ::workspace::cinematic::timeline::{Actor, Body};
+use ::workspace::cinematic::walk::Mouth;
+use anim_edit::mouth::Face;
+use assets::ResourceFiles;
+use map::TagId;
+use scenario_edit::geometry;
+use scenario_edit::native_view::posed_nodes;
+use scenario_edit::native_view::preview::{Matrix, Piece};
+use tags::anim_sample::{NodeDefault, Pose};
+use tags::sound::MOUTH_HZ;
+
+use crate::app::App;
+use crate::app::anim::ShapeFrom;
+use crate::app::anim::player::{Chain, remap, rest};
+use crate::app::music::sound_named;
+use crate::app::piece_models::Model;
+use crate::app::tag_api::find_tag;
+
+/// One of the cast as the picture has him.
+#[derive(Clone, Default)]
+pub struct Acted {
+    pub actor: String,
+    /// The object he is, as `bipd:path`.
+    pub object: Option<String>,
+    /// Where he stands.
+    pub position: [f64; 3],
+    /// None while his model is read, or when it can't be.
+    pub piece: Option<Arc<Piece>>,
+    /// Each of his bones, in the level.
+    pub nodes: Vec<Matrix>,
+    /// What holds all of him: where, and how far round.
+    pub sphere: ([f32; 3], f32),
+    pub mouth: Mouth,
+    /// How much of each shape his mouth makes. What the sound of a line
+    /// moves is `open`.
+    pub amounts: Amounts,
+    /// What the picture has not got of him, and why.
+    pub notes: Vec<String>,
+}
+
+#[derive(Default)]
+pub struct People {
+    /// In the cast's order.
+    pub cast: Vec<Acted>,
+    /// A model is still read.
+    pub reading: bool,
+}
+
+/// The mouth of a model, on its own bones.
+struct Rig {
+    face: Face,
+    /// The game's own overlay for speech.
+    talk: Option<Pose>,
+    /// Which drafts of shapes it was read with.
+    drafts: Vec<(u64, Option<u64>)>,
+}
+
+type Curve = Result<Option<Arc<[u8]>>, String>;
+
+/// What was read of the level for the picture.
+#[derive(Default)]
+pub(crate) struct Troupe {
+    /// The map it is of.
+    of: Option<(String, u64)>,
+    /// What each actor is, by its tag and its object.
+    objects: HashMap<(Option<String>, String), String>,
+    /// Tags by `group:path`.
+    tags: HashMap<String, TagId>,
+    /// Graphs with those they inherit from, and how many drafts they had.
+    chains: HashMap<TagId, (usize, Result<Chain, String>)>,
+    /// By `group:path`.
+    rigs: HashMap<String, Result<Rig, String>>,
+    /// The mouth each sound has, by its path, as the packages had it.
+    curves: HashMap<String, ((u64, String), Curve)>,
+    /// What the picture last had not of each of the cast.
+    notes: HashMap<String, Vec<String>>,
+}
+
+/// The rest of the model's bones.
+fn defaults(piece: &Piece) -> Vec<NodeDefault> {
+    let of = |n: &scenario_edit::native_view::SkeletonNode| NodeDefault {
+        parent: n.parent,
+        rotation: n.rotation,
+        translation: n.translation,
+        scale: n.scale,
+    };
+    piece.skeleton.iter().map(of).collect()
+}
+
+/// What holds `nodes`, and as much round them as the model is large.
+fn sphere(piece: &Piece, nodes: &[Matrix]) -> ([f32; 3], f32) {
+    let far = |a: [f32; 3], b: [f32; 3]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f32>().sqrt();
+    let ends = nodes.iter().fold([[f32::MAX; 3], [f32::MIN; 3]], |[lo, hi], n| {
+        [std::array::from_fn(|k| lo[k].min(n.position[k])), std::array::from_fn(|k| hi[k].max(n.position[k]))]
+    });
+    let middle = std::array::from_fn(|k| (ends[0][k] + ends[1][k]) * 0.5);
+    let round = piece.bounds().map_or(0.0, |(lo, hi)| far(lo, hi) * 0.5);
+    (middle, far(ends[0], middle) + round)
+}
+
+impl Troupe {
+    /// Forgets another map.
+    fn follow(&mut self, app: &App) {
+        let now = (app.sound_key(TagId::NULL).0, app.session.world_rev());
+        if self.of.as_ref() != Some(&now) {
+            *self = Troupe { of: Some(now), ..Troupe::default() };
+        }
+    }
+
+    /// Forgets what other pages change: the mouth shapes and the mouths of
+    /// sounds.
+    pub(crate) fn rest(&mut self) {
+        self.rigs.clear();
+        self.curves.clear();
+    }
+
+    /// What the picture last had not got of `actor`, and why.
+    pub(crate) fn notes(&self, actor: &str) -> &[String] {
+        self.notes.get(actor).map_or(&[], Vec::as_slice)
+    }
+
+    fn tag(&mut self, app: &App, name: &str) -> Result<TagId, String> {
+        if let Some(id) = self.tags.get(name) {
+            return Ok(*id);
+        }
+        let id = find_tag(app.shown_tags(), name).ok_or_else(|| format!("the level has no {name}"))?;
+        self.tags.insert(name.to_owned(), id);
+        Ok(id)
+    }
+
+    fn chain(&mut self, app: &App, graph: TagId) -> Result<&mut Chain, String> {
+        let drafts = app.anim_docs(graph).len();
+        let stale = |(had, chain): &(usize, Result<Chain, String>)| *had != drafts || chain.as_ref().is_ok_and(|c| c.stale(app));
+        if self.chains.get(&graph).is_none_or(stale) {
+            self.chains.insert(graph, (drafts, Chain::read(app, graph).map_err(|e| e.to_string())));
+        }
+        match &mut self.chains.get_mut(&graph).expect("just read").1 {
+            Ok(chain) => Ok(chain),
+            Err(why) => Err(why.clone()),
+        }
+    }
+
+    /// The mouth of `object`, whose model has the bones `names`.
+    fn rig(&mut self, app: &mut App, files: &mut ResourceFiles, object: &str, names: &[Option<String>]) -> Result<&Rig, String> {
+        let id = self.tag(app, object)?;
+        let graph = app.face_graph(id).map_err(|e| e.to_string())?;
+        let steps = |doc: u64| app.anim_doc(doc).ok().and_then(|d| d.step_serial());
+        let drafts: Vec<_> = app.anim_docs(graph).into_iter().map(|doc| (doc, steps(doc))).collect();
+        let fresh = |rig: &Result<Rig, String>| rig.as_ref().map_or(true, |r| r.drafts == drafts);
+        if !self.rigs.get(object).is_some_and(fresh) {
+            let rig = self.read_rig(app, files, graph, names, drafts);
+            self.rigs.insert(object.to_owned(), rig);
+        }
+        self.rigs[object].as_ref().map_err(String::clone)
+    }
+
+    fn read_rig(
+        &mut self,
+        app: &mut App,
+        files: &mut ResourceFiles,
+        graph: TagId,
+        names: &[Option<String>],
+        drafts: Vec<(u64, Option<u64>)>,
+    ) -> Result<Rig, String> {
+        let shapes = app.anim_mouth_shapes(graph).map_err(|e| e.to_string())?;
+        let from: Vec<Option<String>> = shapes.nodes.iter().map(|n| n.name.clone()).collect();
+        let mut face = Face::default();
+        // A jaw that is turned is a guess: the game has nothing that does it.
+        for row in shapes.rows.iter().filter(|r| r.from != ShapeFrom::Jaw) {
+            if let Some(change) = shapes.face.get(row.shape) {
+                face.set(row.shape, remap(change.clone(), &from, names));
+            }
+        }
+        let chain = self.chain(app, graph)?;
+        let talk = match chain.talk() {
+            Some(clip) => Some(chain.sample_round(app, files, clip, 0.0, false, names).map_err(|e| e.to_string())?),
+            None => None,
+        };
+        // One of a graph it inherits from.
+        if let Some(talk) = talk.as_ref().filter(|_| face.get(Shape::Open).is_none()) {
+            face.set(Shape::Open, talk.clone());
+        }
+        Ok(Rig { face, talk, drafts })
+    }
+
+    /// How far the mouth the sound `path` has is open, `time` ticks in.
+    fn open_at(&mut self, app: &mut App, path: &str, time: f64) -> Result<f64, String> {
+        let id = match self.tag(app, &format!("snd!:{path}")) {
+            Ok(id) => id,
+            // By another case.
+            Err(why) => sound_named(app.shown_tags(), path).ok_or(why)?,
+        };
+        let curve = match app.mouth_edited(id, 0, 0) {
+            Some(drawn) => Some(drawn),
+            None => {
+                let now = (app.package_sets.rev(), app.write_target_name());
+                if self.curves.get(path).is_none_or(|(was, _)| *was != now) {
+                    let read = app.sound_mouth(id, 0, 0).map_err(|e| e.to_string());
+                    self.curves.insert(path.to_owned(), (now, read));
+                }
+                self.curves[path].1.clone()?
+            }
+        };
+        let tick = (time / f64::from(::workspace::cinematic::timeline::RATE) * f64::from(MOUTH_HZ)).max(0.0) as usize;
+        Ok(curve.and_then(|c| c.get(tick).copied()).map_or(0.0, |open| f64::from(open) / 255.0))
+    }
+
+    /// The pose the Body track has him in, on the model's bones. Where it
+    /// plays nothing, or only comes in, he stands as his animations have him
+    /// idle.
+    fn body(&mut self, app: &mut App, files: &mut ResourceFiles, acting: &Acting, tick: u32, names: &[Option<String>], him: &mut Acted) -> Pose {
+        let mut pose = rest(names.len());
+        let covers = acting.body.first().is_some_and(|b| b.weight >= 1.0 && matches!(b.body, Body::Animation { .. }));
+        if !covers {
+            match self.idle(app, files, tick, names, him) {
+                Ok(Some(idle)) => pose = idle,
+                Ok(None) => {}
+                Err(why) => him.notes.push(why),
+            }
+        }
+        for posed in &acting.body {
+            let Body::Animation { graph, animation, looped } = &posed.body else {
+                him.notes.push("A recording is only played by the game".into());
+                continue;
+            };
+            let sampled = (|| {
+                let id = self.tag(app, &format!("jmad:{graph}"))?;
+                let chain = self.chain(app, id)?;
+                let entry = chain.find(animation).ok_or_else(|| format!("{graph} has no animation {animation:?}"))?;
+                let entry = &chain.animations[entry];
+                if entry.kind == "overlay" {
+                    return Err(format!("{animation:?} only goes over another animation"));
+                }
+                let clip = entry.clip;
+                chain.sample_round(app, files, clip, posed.time, *looped, names).map_err(|e| e.to_string())
+            })();
+            match sampled {
+                Ok(sampled) => pose.mix(&sampled, posed.weight as f32),
+                Err(why) => him.notes.push(why),
+            }
+        }
+        pose
+    }
+
+    fn idle(&mut self, app: &mut App, files: &mut ResourceFiles, tick: u32, names: &[Option<String>], him: &Acted) -> Result<Option<Pose>, String> {
+        let Some(object) = &him.object else { return Ok(None) };
+        let id = self.tag(app, object)?;
+        // Scenery and the like have no animations: they are as they rest.
+        let Ok(graph) = app.face_graph(id) else { return Ok(None) };
+        let chain = self.chain(app, graph)?;
+        let Some(clip) = chain.idle() else { return Ok(None) };
+        chain.sample_round(app, files, clip, f64::from(tick), true, names).map(Some).map_err(|e| e.to_string())
+    }
+
+    /// Lays his mouth over `pose`, which has every bone's place.
+    fn mouth(&mut self, app: &mut App, files: &mut ResourceFiles, pose: &mut Pose, names: &[Option<String>], him: &mut Acted) -> Result<(), String> {
+        let object = him.object.clone().unwrap_or_default();
+        match &him.mouth {
+            Mouth::Shut => return Ok(()),
+            Mouth::Shapes(had) => him.amounts = *had,
+            Mouth::Sound { sound, time, .. } => {
+                let open = self.open_at(app, sound, *time)?;
+                him.amounts.set(Shape::Open, open);
+            }
+        }
+        let rig = self.rig(app, files, &object, names)?;
+        let change = if matches!(him.mouth, Mouth::Sound { .. }) {
+            // The game has the one overlay for what a sound says.
+            let talk = rig.talk.as_ref().ok_or("its animations have no \"talk\", which is what the sound of a line moves")?;
+            return pose.add_overlay(talk, him.amounts.get(Shape::Open) as f32).map_err(|e| e.to_string());
+        } else if rig.face.get(Shape::Open).is_none() {
+            return Err("its animations have no \"talk\" and no \"mouth_open\" to open it with".into());
+        } else {
+            rig.face.with(&him.amounts, names.len())?
+        };
+        pose.add_overlay(&change, 1.0).map_err(|e| e.to_string())
+    }
+
+    /// Puts `him` where he is at `tick`, as he is there. Whether his model
+    /// is still read.
+    fn act(&mut self, app: &mut App, actor: &Actor, acting: &Acting, tick: u32, him: &mut Acted) -> Result<bool, String> {
+        let key = (actor.tag.clone(), actor.object.clone());
+        let object = match self.objects.get(&key) {
+            Some(object) => object.clone(),
+            None => {
+                let object = app.cinematic_object_of(actor).ok_or("The level has nobody by that name")?;
+                self.objects.insert(key, object.clone());
+                object
+            }
+        };
+        him.object = Some(object.clone());
+        let piece = match app.piece_model(&format!("tag:{object}")) {
+            Model::Reading => return Ok(true),
+            Model::Ready(piece) => piece,
+            Model::None(why) => return Err(format!("There is no picture of {object}: {why}")),
+        };
+        let mut files = app.shown_raw_files()?;
+        let names = &piece.node_names;
+        let pose = self.body(app, &mut files, acting, tick, names, him);
+        let mut pose = pose.merged(&defaults(&piece)).map_err(|e| e.to_string())?;
+        if let Err(why) = self.mouth(app, &mut files, &mut pose, names, him) {
+            him.notes.push(format!("The mouth doesn't move: {why}"));
+        }
+        let [forward, left, up] = geometry::rotation([acting.yaw as f32, 0.0, 0.0]);
+        let place = Matrix { scale: 1.0, forward, left, up, position: acting.position.map(|v| v as f32) };
+        him.nodes = posed_nodes(&piece.skeleton, &pose, &place)?;
+        him.sphere = sphere(&piece, &him.nodes);
+        him.piece = Some(piece);
+        Ok(false)
+    }
+}
+
+impl App {
+    /// The cast of the shown package cinematic at `tick`. Nobody in one of
+    /// the level's own.
+    pub fn cinematic_people(&mut self, tick: u32) -> People {
+        let mut people = People::default();
+        let tool = &self.cinematics;
+        let own = tool.shown_authored().and_then(|i| tool.authored.docs.get(i));
+        let Some((player, line)) = own.and_then(|doc| Some((Player::new(doc).ok()?, doc.to_timeline()))) else {
+            return people;
+        };
+        let at = f64::from(tick);
+        let (frame, mouths) = (player.at(at), player.mouths(at));
+        // Out of the tool while it reads the level through the app.
+        let mut troupe = std::mem::take(&mut self.cinematics.troupe);
+        troupe.follow(self);
+        for ((actor, acting), mouth) in line.cast.iter().zip(&frame.actors).zip(mouths) {
+            let mut him = Acted { actor: actor.name.clone(), position: acting.position, mouth, ..Acted::default() };
+            match troupe.act(self, actor, acting, tick, &mut him) {
+                Ok(reading) => people.reading |= reading,
+                Err(why) => him.notes.push(why),
+            }
+            people.cast.push(him);
+        }
+        troupe.notes = people.cast.iter().map(|him| (him.actor.clone(), him.notes.clone())).collect();
+        self.cinematics.troupe = troupe;
+        people
+    }
+}

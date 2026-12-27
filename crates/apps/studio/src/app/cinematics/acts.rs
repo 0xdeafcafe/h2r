@@ -630,8 +630,7 @@ impl App {
     /// How long the first permutation of `snd!` `path` is, and its wave.
     /// Decodes it: ask once and keep the answer.
     pub fn cinematic_heard(&mut self, path: &str) -> Option<Heard> {
-        let id = crate::app::music::sound_named(self.shown_tags(), path)?;
-        match self.sound_clip(id, 0, 0) {
+        match self.cinematic_sound(path) {
             Ok(clip) => {
                 let ms = clip.duration_ms();
                 let parts = (ms as usize * WAVE / 1000).clamp(8, 4000);
@@ -640,6 +639,7 @@ impl App {
             }
             // Its header says how long it is, without the game's codec.
             Err(_) => {
+                let id = crate::app::music::sound_named(self.shown_tags(), path)?;
                 let ms = self.sound_info(id).ok()?.max_play_time_ms;
                 (ms > 0).then(|| Heard { ticks: ticks_of(u64::from(ms)), wave: Vec::new() })
             }
@@ -668,20 +668,22 @@ impl App {
         Ok(all)
     }
 
+    /// The object `actor` is, as `bipd:path`.
+    pub(super) fn cinematic_object_of(&self, actor: &Actor) -> Option<String> {
+        if let Some(tag) = &actor.tag {
+            return Some(tag.clone());
+        }
+        let (block, index) = self.cinematic_placement_named(&actor.object)?;
+        let object = self.session.markers().iter().find(|m| m.block == block && m.index == index)?.object?;
+        let path = self.session.scenario()?.tag_name(object)?;
+        let is = |group, name: &str| acts(&tags::defs::fourcc_text(group)) && name.eq_ignore_ascii_case(path);
+        let class = tags::defs::fourcc_text(self.shown_tags().tags().iter().find(|t| is(t.group, &t.name))?.group);
+        Some(format!("{class}:{path}"))
+    }
+
     /// The path of the animation graph the model of `actor` has.
     pub fn cinematic_graph_of(&mut self, actor: &Actor) -> Option<String> {
-        let tag = match actor.tag.clone() {
-            Some(tag) => tag,
-            None => {
-                let (block, index) = self.cinematic_placement_named(&actor.object)?;
-                let object = self.session.markers().iter().find(|m| m.block == block && m.index == index)?.object?;
-                let path = self.session.scenario()?.tag_name(object)?.to_owned();
-                let doc = self.shown_tags();
-                let is = |group, name: &str| acts(&tags::defs::fourcc_text(group)) && name.eq_ignore_ascii_case(&path);
-                let class = tags::defs::fourcc_text(doc.tags().iter().find(|t| is(t.group, &t.name))?.group);
-                format!("{class}:{path}")
-            }
-        };
+        let tag = self.cinematic_object_of(actor)?;
         let object = crate::app::tag_api::find_tag(self.shown_tags(), &tag)?;
         let graph = self.face_graph(object).ok()?;
         self.shown_tags().tag(graph).map(|t| t.name.clone())

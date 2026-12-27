@@ -1046,6 +1046,13 @@ fn speaks(cx: &mut Cx<'_, '_>, of: &Of<'_>, clip: &Clip, words: &str) {
     if let Some(who) = who_says(of.doc, of.line, clip) {
         land::say(ui, Level::Info, &who);
     }
+    let whose = match &clip.what {
+        What::Dialogue(_) => mouth::speaker(of.line, clip),
+        _ => of.line.main.track_of(clip.id).ok().and_then(|t| of.line.main.actor_of(t.id)),
+    };
+    for why in whose.map_or(&[][..], |who| cx.app.cinematics.troupe.notes(who)) {
+        land::say(ui, Level::Warning, why);
+    }
 }
 
 /// The mouth of a face: the line's own, or how much of each shape there is

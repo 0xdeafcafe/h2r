@@ -901,7 +901,7 @@ impl crate::app::App {
     }
 
     /// A line for the status bar, said once a cause.
-    fn cinematic_note_once(&mut self, line: &str) {
+    pub(super) fn cinematic_note_once(&mut self, line: &str) {
         if self.cinematics.said.as_deref() != Some(line) {
             self.cinematics.said = Some(line.to_owned());
             self.info(format!("Cinematics: {line}"));

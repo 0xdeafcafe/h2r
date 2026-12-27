@@ -1268,6 +1268,7 @@ pub mod method {
     pub const CINE_MINE: &str = "cine.mine";
     pub const CINE_SHOT_HERE: &str = "cine.shot.here";
     pub const CINE_MOUTH: &str = "cine.mouth";
+    pub const CINE_PEOPLE: &str = "cine.people";
     // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
     // editor's selection and pitch, and the paired game's preview
     // (docs/apps/studio/camera-tracks.md).

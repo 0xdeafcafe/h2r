@@ -53,6 +53,8 @@ pub mod sheet;
 pub mod take;
 pub mod timeline;
 pub mod timeline_edit;
+pub(crate) mod troupe;
+pub(crate) mod voices;
 pub mod words;
 
 use std::collections::BTreeMap;
@@ -496,12 +498,21 @@ pub struct CinematicsTool {
     /// Why the map's scripts do not read, while the package cinematics
     /// are listed all the same.
     pub scripts_why: Option<String>,
+    /// What the picture has read of the people in it ([`troupe`]).
+    pub(crate) troupe: troupe::Troupe,
+    /// What is heard while it plays here ([`voices`]).
+    pub(crate) voices: voices::Voices,
 }
 
 impl CinematicsTool {
     /// Whether the shown cutscene is a package cinematic, and its index.
     pub fn shown_authored(&self) -> Option<usize> {
         self.authored.index(self.selected.as_deref()?)
+    }
+
+    /// Whether Studio's own game shows the cutscene at the playhead.
+    pub fn game_shows(&self) -> bool {
+        self.scrubbing && matches!(self.game, Some(Ok(_)))
     }
 
     /// Whether a drag in a document runs.
@@ -964,6 +975,9 @@ impl super::App {
         // shown cutscene, its playhead, the camera points as edited and
         // the history stay.
         let same = rev.is_some() && self.cinematics.read_rev == rev;
+        if !same {
+            self.cinematic_hush();
+        }
         let previous_scene = self.cinematics.selected.clone();
         let kept = same.then(|| {
             let t = &mut self.cinematics;
@@ -1016,6 +1030,8 @@ impl super::App {
         // The package cinematics are the map's: read again only for another
         // map ([`Self::cinematic_authored_read`]).
         let authored = std::mem::take(&mut self.cinematics.authored);
+        // These see for themselves which map they are of.
+        let (troupe, voices) = (std::mem::take(&mut self.cinematics.troupe), std::mem::take(&mut self.cinematics.voices));
         self.cinematics = CinematicsTool {
             for_rev: Some(rev),
             read_rev: rev,
@@ -1034,6 +1050,8 @@ impl super::App {
             see,
             held,
             skim_game,
+            troupe,
+            voices,
             ..CinematicsTool::default()
         };
         if rev.is_none() {

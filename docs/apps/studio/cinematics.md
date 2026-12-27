@@ -1,7 +1,7 @@
 # Cinematics in Studio
 
 Status: Partly built. Slices 1 to 3b (list, play, stop, scrub, camera point edits, the set piece, the timeline panel with cut styles and moved calls), possess and record, the main menu's flythrough, and package cinematics (new from a template, camera points, flags, titles and JMA shots, saved as package source), and the seek, pause and step in the game, which have no recorded successful run (slice 5); the map's own title and flag edits (slice 4) are not built.
-Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/bsp.rs` (`inherited`, `own_switch`, `anchor`, `App::cinematic_scene_bsp`, `App::cinematic_view_bsp`), `crates/apps/studio/src/app/cinematics/seek.rs` (`Session::run_from`, `start_failed`, `App::cinematic_say`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`), `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line}.rs`, `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/headless/cine_shots.rs` (the page on the disc's maps: the timeline at both ends, the inspector, a `camera_set` shot's editable rows, a map with no scenes; `cine-*.png` in `<temp>/studio-frame-shots/`), `crates/apps/studio/src/headless/glyph_shots.rs` (a late event's row under the legend for open-ended items, a possessed actor; `glyph-late-event.png`, `glyph-live.png`), `crates/apps/studio/src/api/tests/cinematic_authoring_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests,seek_tests,bsp_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/curves_tests.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
+Code: `crates/apps/studio/src/app/cinematics.rs` (`App::sync_cinematics`, `App::run_cinematic`, `App::cinematic_retime`, `App::cinematic_add_shot`, `Facts`), `crates/apps/studio/src/app/cinematics/bsp.rs` (`inherited`, `own_switch`, `anchor`, `App::cinematic_scene_bsp`, `App::cinematic_view_bsp`), `crates/apps/studio/src/app/cinematics/seek.rs` (`Session::run_from`, `start_failed`, `App::cinematic_say`), `crates/apps/studio/src/app/cinematics/set_piece.rs` (`read`, `retime`, `add_shot`), `crates/apps/studio/src/app/cinematics/set_piece/edit.rs` (`CutStyle`, `insert_at`, `move_call`), `crates/apps/studio/src/app/cinematics/timeline.rs` (`tracks`, `View`), `crates/apps/studio/src/app/cinematics/timeline_edit.rs`, `crates/apps/studio/src/app/cinematics/lanes.rs` (`setups`), `crates/apps/studio/src/app/cinematics/troupe.rs` (`App::cinematic_people`), `crates/apps/studio/src/app/cinematics/voices.rs`, `crates/apps/studio/src/app/cinematics/markers.rs`, `crates/apps/studio/src/api/cinematic_marks.rs`, `crates/apps/studio/src/app/cinematics/{sheet,acts,line}.rs`, `crates/apps/studio/src/ui/screens/cinematic/`, `crates/apps/studio/src/app/cinematics/words.rs` (`call_words`, `game_problem`), `crates/apps/studio/src/app/cinematics/take.rs`, `crates/apps/studio/src/app/cinematics/history.rs`, `crates/apps/studio/src/app/cinematics/authored.rs` (`Authored`, `Edit`, `Template`, `App::cinematic_new`, `App::cinematic_author`, `App::cinematic_save`, `App::cinematic_shot_import`), `crates/tools/workspace/src/cinematic.rs` (`Cinematic`, `Cinematic::compiled`), `crates/formats/jma/src/camera_track.rs` (`camera_frames`), `crates/apps/studio/src/app/cinematic_drafts.rs`, `crates/apps/studio/src/app/camera_keys.rs`, `crates/apps/studio/src/ui/cinematic_drafts.rs`, `crates/apps/studio/src/viewport/cinematics.rs` (`shown`, `AuthoredKey`), `crates/apps/studio/src/app/cinematics/curves.rs`, `crates/formats/hs/src/cinematic.rs` (`timeline`, `timeline_in`, `Lookup`), `crates/formats/hs/src/recording_capture.rs` (`encode`), `crates/formats/hs/src/recording_curves.rs` (`Curves`), `crates/extensions/agent/src/cinematic.rs` (`install`), `crates/extensions/agent/src/sim/possess.rs` (`install`). Tests: `crates/apps/studio/src/app/cinematics_tests.rs`, `crates/apps/studio/src/headless/cine_shots.rs` (the page on the disc's maps: the timeline at both ends, the inspector, a `camera_set` shot's editable rows, a map with no scenes; `cine-*.png` in `<temp>/studio-frame-shots/`), `crates/apps/studio/src/headless/glyph_shots.rs` (a late event's row under the legend for open-ended items, a possessed actor; `glyph-late-event.png`, `glyph-live.png`), `crates/apps/studio/src/api/tests/{cinematic_authoring_tests,cinematic_people_tests}.rs`, `crates/apps/studio/src/app/cinematics/voices_tests.rs`, `crates/tools/workspace/src/cinematic.rs` (its tests), `crates/apps/studio/src/app/cinematics/{set_piece_tests,timeline_tests,take_tests,seek_tests,bsp_tests}.rs`, `crates/apps/studio/src/app/cinematics/set_piece/edit_tests.rs`, `crates/formats/hs/src/recording_capture_tests.rs`, `crates/formats/hs/src/recording_curves_tests.rs`, `crates/apps/studio/src/app/cinematics/curves_tests.rs`, `crates/extensions/agent/src/sim/possess_tests.rs`.
 Switch: none.
 
 | Piece | Where it lives | Studio reads | Studio writes |
@@ -503,7 +503,7 @@ the level starts it. To stop one, end its script and run its end script.
 |---|---|
 | Not yet played in the game | only the tables have been checked, by tests on made-up maps |
 | An actor's way | the clip has been read back by our own reader, not played in the game. The ground isn't looked at: the actor is at the height of the path |
-| A mouth | the clip has been read back by our own reader, not played in the game. The picture in Studio shows no mouth moving |
+| A mouth | the clip has been read back by our own reader, not played in the game. [Studio's picture](#people-in-the-picture) moves it by the same rules |
 | A weapon in a hand | not seen in the game. Its own scenes tie scenery that looks like a weapon to the hand, and not the weapon itself, so whether a real one falls, or can be picked up, is not known |
 | A long mix | how the game plays one sound of more than 65 seconds that doesn't loop is not known: one of the sound's length fields stops there |
 | A mix's class | how loud the game plays each class in a cinematic has not been listened to |
@@ -592,6 +592,52 @@ It shows a level's own cutscene and a package cinematic on the same tracks.
 and what is wrong with them, with no UI. `acts.rs` turns a gesture into the
 `cine_edit::Change`s it means. `line.rs` sends them, a step of
 [Undo](#undo) each.
+
+### People in the picture
+
+`App::cinematic_people` (`app/cinematics/troupe.rs`) puts the cast of a
+package cinematic in Studio's own picture at the tick shown, and
+`viewport::ghost` draws them. It reads the document each frame, so a key that
+is dragged shows at once.
+
+| Part | From |
+|---|---|
+| The model | the actor's tag, or the object he is in the level, read in the background |
+| The pose | the Body track's animations, blended by their fades. With none, or one that only comes in, the `idle` of his own animations is under it |
+| The mouth | `Player::mouths`: the Face clip, or else the mouth the line's sound has, as [the build](#a-mouth-on-the-timeline) has it. A Face clip lays its five shapes. A sound lays `talk` alone, as the game does |
+
+A line's sound moves the mouth as it is drawn in
+[Lips](design/animation.md#lips), saved or not. What the picture hasn't got of somebody, and why, is under the
+**Shape their mouth** button and in `cine.people`.
+
+| Limit | Why |
+|---|---|
+| People are drawn over the level | a wall between them and the camera doesn't hide them |
+| Somebody the level itself places is also drawn where it places him | the level's own picture has him |
+| Each animation starts at the actor's own place | it doesn't go on from where the last one's first bone got to, as [the build](#an-actor-on-its-way) does, nor does the movement in the animation carry him |
+| Recordings, weapons and expressions don't show | the game has them |
+| Nobody is posed in a level's own cutscene | **Make it mine** first |
+| While Studio's own game shows the cutscene | the game draws its own people |
+
+### Playing here
+
+Play (Space) moves the playhead in real time, in Studio alone unless its own
+game is running. The lines of a package cinematic, and the sounds of the map
+on its tracks, are heard as the timeline has them, with their trim, speed,
+fades and volume (`app/cinematics/voices.rs`). The playhead goes by what is
+heard, so the mouths stay with the voices. With nothing to hear it goes by
+the clock.
+
+| | |
+|---|---|
+| A key of a mouth moved while it plays | shows at once, and the sound goes on |
+| A line or a sound changed while it plays | it starts again from the playhead |
+| A sound that can't be decoded, or that the level hasn't got | is left out, and the status bar says so |
+| Another sound played meanwhile | takes over, and the playhead goes by the clock |
+| Another page in front | the sound stops, and goes on from the playhead when the screen is back |
+
+A mix, and a sound that goes round (`lsnd`), aren't heard here. Neither is
+anything while Studio's own game shows the cutscene: the game is heard.
 
 ### Rows of a level's own
 

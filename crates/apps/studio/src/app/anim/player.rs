@@ -34,7 +34,7 @@ use tags::anim::AnimationType;
 use tags::anim_sample::{NodeTransform, Pose};
 use tags::object::Context;
 
-use super::{AnimError, AnimationPlacement, App, Loaded, Raw, RetargetOptions, read_graph};
+use super::{AnimError, AnimationPlacement, App, Loaded, Raw, RetargetOptions, face, read_graph};
 use crate::app::assets::CopyRefusal;
 
 /// The most graphs an inheritance chain is followed through.
@@ -242,11 +242,24 @@ impl Chain {
         frame: f32,
         model: &[Option<String>],
     ) -> Result<Pose, AnimError> {
-        let a = self
+        let clip = self
             .animations
             .get(entry)
-            .ok_or_else(|| AnimError::Refused(format!("no animation {entry} in the list")))?;
-        match a.clip {
+            .ok_or_else(|| AnimError::Refused(format!("no animation {entry} in the list")))?
+            .clip;
+        self.sample_of(app, files, clip, frame, model)
+    }
+
+    /// [`Self::sample`] of a clip.
+    fn sample_of(
+        &mut self,
+        app: &App,
+        files: &mut assets::ResourceFiles,
+        clip: Clip,
+        frame: f32,
+        model: &[Option<String>],
+    ) -> Result<Pose, AnimError> {
+        match clip {
             Clip::Retail { graph, index } => {
                 let loaded = &mut self.graphs[graph];
                 let pose = loaded.sample_clip(index, frame, &mut Raw(&mut *files))?;
@@ -260,6 +273,56 @@ impl Chain {
                 Ok(remap(pose, &names, model))
             }
         }
+    }
+
+    /// `clip` at `frame` as the game plays it. Past the end one that is
+    /// `looped` goes on from the frame it loops to, and blends over to it,
+    /// and another stays at its last.
+    pub(crate) fn sample_round(
+        &mut self,
+        app: &App,
+        files: &mut assets::ResourceFiles,
+        clip: Clip,
+        frame: f64,
+        looped: bool,
+        model: &[Option<String>],
+    ) -> Result<Pose, AnimError> {
+        let (count, back) = match clip {
+            Clip::Retail { graph, index } => {
+                let a = &self.graphs[graph].graph.animations[index];
+                (f64::from(a.frame_count.max(1)), f64::from((a.unknown_2e as i16).max(0)))
+            }
+            Clip::Doc(doc) => (app.anim_doc(doc)?.frames().max(1) as f64, 0.0),
+        };
+        let back = back.min(count - 1.0);
+        let frame = if looped && frame >= count { back + (frame - count) % (count - back) } else { frame };
+        let mut pose = self.sample_of(app, files, clip, frame as f32, model)?;
+        let over = frame - (count - 1.0);
+        if looped && over > 0.0 {
+            pose.mix(&self.sample_of(app, files, clip, back as f32, model)?, over as f32);
+        }
+        Ok(pose)
+    }
+
+    /// What the game lays over a body whose mouth moves with a sound.
+    pub(crate) fn talk(&self) -> Option<Clip> {
+        self.action(face::TALK, true)
+    }
+
+    /// What a body does with nothing to do.
+    pub(crate) fn idle(&self) -> Option<Clip> {
+        self.action(face::IDLE, false)
+    }
+
+    /// The animation the game finds for `action`, or the overlay, as the
+    /// face preview looks one up ([`face::LOOKUP`]), in the nearest graph
+    /// that has it.
+    fn action(&self, action: &str, overlay: bool) -> Option<Clip> {
+        self.graphs.iter().enumerate().find_map(|(graph, loaded)| {
+            let entry = face::find(&loaded.tree, face::LOOKUP, action, overlay)?;
+            let index = usize::try_from(entry.animation).ok()?;
+            (entry.graph_index == -1 && index < loaded.graph.animations.len()).then_some(Clip::Retail { graph, index })
+        })
     }
 }
 

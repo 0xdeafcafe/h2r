@@ -3,7 +3,7 @@ use key_curves::{Ease, Keyed};
 use path_array::ControlPoint;
 
 use crate::doc::{Cinematic, Key, Shot};
-use crate::play::{Frame, Player};
+use crate::play::{Audible, Frame, Player};
 use crate::timeline::*;
 use crate::timeline_tests::{add, blank, every_kind, mouth, point_shot, ramp, travel};
 
@@ -32,6 +32,49 @@ fn scrubbing_back_shows_what_playing_showed() {
     }
     let again = Player::new(&every_kind()).unwrap();
     assert_eq!(again.at(17.2), p.at(17.2), "another player agrees");
+}
+
+#[test]
+fn a_line_is_heard_with_its_trim_its_speed_and_its_fades() {
+    let p = player(|line| {
+        let said = What::Dialogue(Line {
+            sound: r"sound\hello".into(),
+            speaker: None,
+            subtitle: String::new(),
+        });
+        let clip = add(line, MAIN, 10, 20, said);
+        (clip.from, clip.speed) = (6.0, 2.0);
+        clip.fade_in = Fade {
+            ticks: 10,
+            ease: Ease::Linear,
+        };
+        let tag = |looped| SoundSource::Tag {
+            sound: r"sound\wind".into(),
+            looped,
+        };
+        let mut wind = Sound::new(tag(false));
+        wind.volume_db = ramp(0.0, -20.0, 10.0);
+        add(line, MAIN, 40, 10, What::Sound(wind));
+        add(line, MAIN, 0, 60, What::Sound(Sound::new(tag(true))));
+        add(line, MAIN, 0, 60, What::Sound(Sound::new(tag(false)))).mute = true;
+    });
+    let heard = p.audible();
+    assert_eq!(
+        heard.len(),
+        2,
+        "not what goes round, nor what is off: {heard:?}"
+    );
+    let line = &heard[0];
+    assert_eq!((line.from, line.to), (10.0, 30.0));
+    assert_eq!((line.begins, line.speed), (6.0, 2.0));
+    let gain = |a: &Audible, t: f64, want: f64| {
+        near("how loud", f64::from(a.gain_at(t)), want, 1e-6);
+    };
+    gain(line, 10.0, 0.0);
+    gain(line, 12.5, 0.25);
+    gain(line, 25.0, 1.0);
+    gain(&heard[1], 40.0, 1.0);
+    gain(&heard[1], 50.0, 0.1);
 }
 
 #[test]

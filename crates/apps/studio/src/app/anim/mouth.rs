@@ -61,6 +61,8 @@ pub struct ShapeRow {
 
 pub struct MouthShapes {
     pub face: Face,
+    /// The bones the shapes are of, the graph's.
+    pub nodes: Vec<anim_edit::Node>,
     /// Every shape, by name.
     pub rows: Vec<ShapeRow>,
 }
@@ -97,7 +99,7 @@ impl App {
         for row in &mut rows {
             row.jaw = jaw.get(row.shape);
         }
-        Ok(MouthShapes { face, rows })
+        Ok(MouthShapes { face, nodes, rows })
     }
 
     fn mouth_shape(

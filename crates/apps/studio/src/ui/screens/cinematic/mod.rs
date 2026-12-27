@@ -35,7 +35,7 @@ use crate::ui::kit::keys as kit_keys;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-pub(in crate::ui) use stage::rest;
+pub(in crate::ui) use stage::away;
 pub(crate) use stage::world_menu;
 
 const TREE: &str = "cinematic";

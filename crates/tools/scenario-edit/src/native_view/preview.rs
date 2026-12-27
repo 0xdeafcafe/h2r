@@ -1225,6 +1225,16 @@ impl Portrait {
 /// matrix that places it.
 pub type Standing = (usize, NodeMatrix);
 
+/// One of a [`Ghost`]'s models with its bones where a pose has them: which
+/// of its pieces, a matrix for each bone in the level, and the sphere that
+/// holds it.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Acting {
+    pub piece: usize,
+    pub nodes: Vec<NodeMatrix>,
+    pub sphere: ([f32; 3], f32),
+}
+
 /// Models drawn over another picture of the level, seen by that picture's
 /// camera: how a thing looks where it would stand, before it is placed. The
 /// rest of the picture is clear. The models and the targets stay resident,
@@ -1278,6 +1288,17 @@ impl Ghost {
             })
             .collect();
         self.objects.place(&self.models, &markers, &[]);
+        self.draw(device, queue, camera);
+    }
+
+    /// The same of people, each with its bones where `acting` has them.
+    pub fn render_acting(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, acting: &[Acting], camera: &Camera) {
+        let numbers: Vec<TagId> = acting.iter().map(|a| TagId(a.piece as u32)).collect();
+        self.objects.place_posed(numbers.iter().zip(acting).map(|(n, a)| (n, a.nodes.as_slice(), a.sphere)));
+        self.draw(device, queue, camera);
+    }
+
+    fn draw(&mut self, device: &wgpu::Device, queue: &wgpu::Queue, camera: &Camera) {
         let view = self.color.create_view(&Default::default());
         // The clear of [`Clear`] is opaque.
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("ghost clear") });
