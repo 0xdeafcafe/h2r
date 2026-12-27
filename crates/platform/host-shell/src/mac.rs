@@ -7,11 +7,12 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU8, Ordering};
 
 use block2::{Block, RcBlock};
-use objc2::rc::Retained;
+use objc2::rc::{Allocated, Retained, autoreleasepool};
 use objc2::runtime::{AnyClass, AnyObject, Bool};
-use objc2::{ClassType, MainThreadMarker, define_class, msg_send};
+use objc2::{ClassType, Encode, Encoding, MainThreadMarker, define_class, msg_send};
 use objc2_foundation::{NSObject, NSString, ns_string};
 
+use crate::device::Rgba;
 use crate::look::Look;
 use crate::notice::{self, Notice, Standing};
 use crate::progress::Progress;
@@ -19,6 +20,10 @@ use crate::progress::Progress;
 // The classes are looked up by name, so nothing else names the framework to
 // the linker.
 #[link(name = "UserNotifications", kind = "framework")]
+unsafe extern "C" {}
+#[link(name = "UniformTypeIdentifiers", kind = "framework")]
+unsafe extern "C" {}
+#[link(name = "AppKit", kind = "framework")]
 unsafe extern "C" {}
 
 fn class(name: &CStr) -> Option<&'static AnyClass> {
@@ -68,6 +73,79 @@ fn accent() -> Option<[u8; 3]> {
         let blue: f64 = msg_send![&*colour, blueComponent];
         Some([red, green, blue].map(|c| (c.clamp(0.0, 1.0) * 255.0).round() as u8))
     }
+}
+
+// ---------- pictures of devices ----------
+
+/// NSRect: where it starts, and how big it is.
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct Rect([f64; 4]);
+
+const TWO: [Encoding; 2] = [Encoding::Double, Encoding::Double];
+
+// SAFETY: an NSRect is a point and a size of two CGFloats each, which lie as
+// four doubles in a row.
+unsafe impl Encode for Rect {
+    const ENCODING: Encoding = Encoding::Struct("CGRect", &[Encoding::Struct("CGPoint", &TWO), Encoding::Struct("CGSize", &TWO)]);
+}
+
+/// The icon macOS has for the type of the model `code`, which is what the
+/// Finder shows for one that is connected.
+pub(crate) fn device_picture(code: &str, side: u32) -> Option<Rgba> {
+    let len = side as usize * side as usize * 4;
+    let (wide, bytes) = (isize::try_from(side).ok()?, isize::try_from(side * 4).ok()?);
+    // SAFETY: class methods of UTType and NSWorkspace that answer from any
+    // thread, with objects or nil. The bitmap owns its pixels, `len` of them
+    // as it was asked to be made, and lives until they are copied. The
+    // drawing goes to a context of this thread that is put back after.
+    let mut pixels = autoreleasepool(|_| unsafe {
+        let none: Option<&AnyObject> = None;
+        let kind: Option<Retained<AnyObject>> = msg_send![
+            class(c"UTType")?,
+            typeWithTag: &*NSString::from_str(code),
+            tagClass: ns_string!("com.apple.device-model-code"),
+            conformingToType: none
+        ];
+        let kind = kind?;
+        // A type made up on the spot is of a model macOS doesn't know, and
+        // its icon is a blank sheet of paper.
+        let made_up: Bool = msg_send![&*kind, isDynamic];
+        if made_up.as_bool() {
+            return None;
+        }
+        let workspace: Option<Retained<AnyObject>> = msg_send![class(c"NSWorkspace")?, sharedWorkspace];
+        let icon: Option<Retained<AnyObject>> = msg_send![&*workspace?, iconForContentType: &*kind];
+        let icon = icon?;
+        let bitmap: Allocated<AnyObject> = msg_send![class(c"NSBitmapImageRep")?, alloc];
+        let planes: *mut *mut u8 = std::ptr::null_mut();
+        let bitmap: Option<Retained<AnyObject>> = msg_send![
+            bitmap,
+            initWithBitmapDataPlanes: planes,
+            pixelsWide: wide,
+            pixelsHigh: wide,
+            bitsPerSample: 8isize,
+            samplesPerPixel: 4isize,
+            hasAlpha: Bool::YES,
+            isPlanar: Bool::NO,
+            colorSpaceName: ns_string!("NSDeviceRGBColorSpace"),
+            bytesPerRow: bytes,
+            bitsPerPixel: 32isize
+        ];
+        let bitmap = bitmap?;
+        let contexts = class(c"NSGraphicsContext")?;
+        let context: Option<Retained<AnyObject>> = msg_send![contexts, graphicsContextWithBitmapImageRep: &*bitmap];
+        let context = context?;
+        let _: () = msg_send![contexts, saveGraphicsState];
+        let _: () = msg_send![contexts, setCurrentContext: &*context];
+        let _: () = msg_send![&*icon, drawInRect: Rect([0.0, 0.0, f64::from(side), f64::from(side)])];
+        let _: () = msg_send![&*context, flushGraphics];
+        let _: () = msg_send![contexts, restoreGraphicsState];
+        let data: *mut u8 = msg_send![&*bitmap, bitmapData];
+        (!data.is_null()).then(|| std::slice::from_raw_parts(data, len).to_vec())
+    })?;
+    crate::device::straight(&mut pixels);
+    pixels.chunks_exact(4).any(|p| p[3] > 0).then_some(Rgba { size: [side; 2], pixels })
 }
 
 // ---------- notices ----------
@@ -425,6 +503,16 @@ mod tests {
         assert!(matches!(notices(), Standing::Lacking(_)));
         assert!(crate::can(crate::Offer::Notices).is_err());
         assert!(notice::show("job:1", Notice { title: "A", words: "B" }).is_err());
+    }
+
+    /// The picture is the model's own, on nothing, and two models have two.
+    #[test]
+    fn a_device_macos_knows_has_its_picture() {
+        let of = |code| device_picture(code, 64).unwrap_or_else(|| panic!("{code}"));
+        let (tv, phone) = (of("AppleTV14,1"), of("iPhone17,1"));
+        assert_eq!((tv.size, tv.pixels.len()), ([64, 64], 64 * 64 * 4));
+        assert_eq!(tv.pixels[3], 0, "its corner is clear");
+        assert_ne!(tv, phone);
     }
 
     #[test]

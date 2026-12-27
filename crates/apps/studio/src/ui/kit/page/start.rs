@@ -10,6 +10,7 @@ use crate::ui::kit::card::Shot;
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::splash::Splash;
+use crate::ui::kit::stages::{self, Mark, Stop};
 use crate::ui::kit::start::{self, Found, Link, Running, Topic, Want, Was};
 use crate::ui::kit::things::{self, Banner, Columns, Dot, Grid, Level as LevelCard, Thing};
 use crate::ui::kit::tips::{Bound, Tip};
@@ -137,6 +138,16 @@ fn second(ui: &Ui, fonts: &Fonts) {
     start::steps(ui, "kit-step", &steps, &done);
     start::step(ui, 1, start::stage(&done, 1), "Open a level", "Beaver Creek is a good first one: small, with a bit of everything.", WIDE);
     start::step(ui, 2, start::stage(&done, 2), "Change something", "Drag a rock, or the sun. It is kept in a package of your own.", WIDE);
+    heading(ui, "Something under way, stage by stage");
+    let stop = |name, note, mark| Stop { tip: Tip::new(name, "What this stage does"), note, mark };
+    let line = [
+        stop("Built", "0:48", Mark::Done),
+        stop("Installed", "0:31", Mark::Done),
+        stop("Maps", "0:21", Mark::Now(Some(0.3))),
+        stop("Started", "0:04", Mark::Waits),
+    ];
+    stages::line(ui, "kit-stages", &line, 480.0);
+    stages::line(ui, "kit-stages-ended", &[line[0], Stop { mark: Mark::Failed, ..line[1] }, Stop { mark: Mark::Waits, ..line[2] }, line[3]], 180.0);
     heading(ui, "What can be made");
     let card = |id, name, about, icon, selected| Topic { id, tip: Tip::new(name, "Opens Getting started at it"), about, picture: None, icon, selected };
     start::topics(

@@ -12,6 +12,7 @@ pub(crate) mod code;
 pub(crate) mod colour;
 pub(crate) mod curve;
 pub(crate) mod day;
+pub(crate) mod device;
 pub(crate) mod drag;
 pub(crate) mod easel;
 pub(crate) mod feedback;
@@ -40,7 +41,7 @@ pub(crate) mod page;
 pub(crate) mod pane;
 pub(crate) mod piece;
 pub(crate) mod plot;
-pub(crate) mod portrait;
+
 pub(crate) mod prose;
 #[cfg(test)]
 mod raw;
@@ -51,6 +52,7 @@ pub(crate) mod run;
 pub(crate) mod splash;
 pub(crate) mod split;
 pub(crate) mod stage;
+pub(crate) mod stages;
 pub(crate) mod start;
 pub(crate) mod steer;
 pub(crate) mod string_id;

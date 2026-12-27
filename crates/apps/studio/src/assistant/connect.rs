@@ -12,9 +12,12 @@ use std::sync::Arc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use host_shell::{Host, host, vault};
 
 use super::conversation::{Choice, Way};
+use super::extras::{Server, Tool};
 use super::pipe::{Starter, system};
 use crate::app::rush_bin;
 use crate::app::rush_run::{Invocation, Runner, path_env, system_runner};
@@ -107,6 +110,10 @@ pub trait Keys: Send + Sync {
     fn get(&self, of: Harness) -> Option<String>;
     /// An empty one takes it out.
     fn set(&self, of: Harness, key: &str) -> Result<(), String>;
+    /// Key `key` of the added server `server` ([`super::extras::Server`]).
+    fn secret(&self, server: &str, key: &str) -> Option<String>;
+    /// An empty one takes it out.
+    fn set_secret(&self, server: &str, key: &str, value: &str) -> Result<(), String>;
 }
 
 /// The name `of`'s key is kept under. Windows keeps one secret to a name.
@@ -114,10 +121,15 @@ fn service(of: Harness) -> String {
     format!("ick-assistant-{}", of.id())
 }
 
+/// The name a key of an added server is kept under.
+fn secret(server: &str, key: &str) -> String {
+    format!("ick-tools-{server}-{key}")
+}
+
 const ACCOUNT: &str = "api-key";
 
 /// Where this system keeps passwords.
-struct Vault;
+pub(super) struct Vault;
 
 impl Keys for Vault {
     fn get(&self, of: Harness) -> Option<String> {
@@ -133,6 +145,19 @@ impl Keys for Vault {
         }
         vault::keep(&service(of), ACCOUNT, key)
     }
+
+    fn secret(&self, server: &str, key: &str) -> Option<String> {
+        let kept = vault::read(&secret(server, key), ACCOUNT)?;
+        String::from_utf8(URL_SAFE_NO_PAD.decode(kept).ok()?).ok()
+    }
+
+    fn set_secret(&self, server: &str, key: &str, value: &str) -> Result<(), String> {
+        if value.is_empty() {
+            return vault::forget(&secret(server, key), ACCOUNT);
+        }
+        // The system keeps letters, digits, - and _ alone.
+        vault::keep(&secret(server, key), ACCOUNT, &URL_SAFE_NO_PAD.encode(value))
+    }
 }
 
 /// What this machine does for the assistant. The tests put their own in.
@@ -144,6 +169,10 @@ pub struct Machine {
     /// Opens a file with the program for it.
     pub open: Arc<dyn Fn(&Path) -> Result<(), String> + Send + Sync>,
     pub keys: Arc<dyn Keys>,
+    /// The text behind a link.
+    pub text: Arc<dyn Fn(&str) -> Result<String, String> + Send + Sync>,
+    /// Asks an added server, given its keys, what it brings.
+    pub tools: Arc<dyn Fn(&Server, Vec<(String, String)>) -> Result<Vec<Tool>, String> + Send + Sync>,
 }
 
 impl Machine {
@@ -159,6 +188,8 @@ impl Machine {
             start: system(),
             open: Arc::new(open),
             keys: Arc::new(Vault),
+            text: Arc::new(text),
+            tools: Arc::new(super::serve::tools),
         }
     }
 
@@ -172,6 +203,12 @@ impl Machine {
             fn set(&self, _: Harness, _: &str) -> Result<(), String> {
                 Err("no key is kept in a test".to_owned())
             }
+            fn secret(&self, _: &str, _: &str) -> Option<String> {
+                None
+            }
+            fn set_secret(&self, _: &str, _: &str, _: &str) -> Result<(), String> {
+                Err("no key is kept in a test".to_owned())
+            }
         }
         Self {
             find: Arc::new(|_| None),
@@ -179,14 +216,26 @@ impl Machine {
             start: Arc::new(|_| Err("no program in a test".to_owned())),
             open: Arc::new(|_| Err("no program in a test".to_owned())),
             keys: Arc::new(NoKeys),
+            text: Arc::new(|_| Err("no web in a test".to_owned())),
+            tools: Arc::new(|_, _| Err("no server in a test".to_owned())),
         }
     }
 }
 
 /// The program a shell on this machine would run.
-fn find(name: &str) -> Option<PathBuf> {
+pub(super) fn find(name: &str) -> Option<PathBuf> {
     let path = std::env::var_os("PATH").unwrap_or_default();
     host_shell::program::find(name, &rush_bin::search_dirs(&path, std::env::home_dir().as_deref()), Path::is_file)
+}
+
+/// The text of a page, from its own address alone or another secure one.
+fn text(url: &str) -> Result<String, String> {
+    let agent = ureq::AgentBuilder::new().https_only(true).timeout(Duration::from_secs(30)).build();
+    let page = agent.get(url).call().map_err(|e| match e {
+        ureq::Error::Status(code, _) => format!("The link was not fetched: it answered with error {code}"),
+        ureq::Error::Transport(e) => format!("The link was not fetched: {}", e.kind()),
+    })?;
+    page.into_string().map_err(|e| format!("The link was not fetched: {e}"))
 }
 
 fn open(file: &Path) -> Result<(), String> {

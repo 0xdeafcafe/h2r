@@ -93,6 +93,8 @@ const OK_W: f32 = 88.0;
 const COPIED_FOR: f64 = 1.5;
 /// The source's home (README.md, "Get the code").
 const SOURCE_URL: &str = "https://github.com/0xdeafcafe/h2r";
+/// Whose the pictures and models are that ship with it.
+const CREDITS_URL: &str = "https://github.com/0xdeafcafe/h2r/blob/master/THIRD_PARTIES.md";
 
 thread_local! {
     /// Keep About's personal picture separate from the Problems drawer.
@@ -356,6 +358,12 @@ fn words(ui: &Ui, fonts: &Fonts) {
     theme::group_header(ui, "Credits");
     controls::note(ui, "Made by the h2recomp contributors.", Some(theme::DIM));
     ui.text_link_open_url("github.com/0xdeafcafe/h2r", SOURCE_URL);
+    controls::note(
+        ui,
+        "Photographs of devices: Quest 3 by Kyu3a (CC BY-SA 4.0, cut out), Xbox Series X by Der. Bellemer (CC BY 4.0), the first Xbox by Evan-Amos.",
+        Some(theme::DIM),
+    );
+    ui.text_link_open_url("Sources, licences and what was changed", CREDITS_URL);
     let _caption = ui.push_font(fonts.caption);
     controls::note(
         ui,

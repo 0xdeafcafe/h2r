@@ -296,7 +296,7 @@ and shows while Option is held. An empty state's button takes one through
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
 | Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
-| Card of hardware (`Card::drawn`): the same, with a drawing in the place of its icon (`kit::portrait`), under the head of who makes it (`portrait::maker`) | Picks it | | Return, and the screen's own number |
+| Card of hardware (`Card::drawn`): the same, with a [device's picture](#devices) in the place of its icon | Picks it | | Return, and the screen's own number |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | One of a list of things (`things::Thing`): an icon, a name over where it is, what it has, a dot with its state, its size and the one thing it needs next. 36 high. `Columns::of` gives every row the same columns; in a narrow list what it has and its size go under the name | Picks it; the words at the end do that | | Return does what it needs next |
 | The heads of those columns (`things::heads`), and a group's name with a note (`things::group`) | | | |

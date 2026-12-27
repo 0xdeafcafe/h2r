@@ -1,72 +1,87 @@
-//! Tools > Devices (docs/apps/studio/design/devices.md): the game on a phone,
-//! an Apple TV, a Quest or an Xbox. The pane at the left picks the device,
-//! the document has its steps in order ([`steps`]), the pane at the right
-//! what this Mac has to send ([`content`]), and the one at the foot what the
-//! job says ([`log`]).
+//! Tools > Devices (docs/apps/studio/design/devices.md): the devices a person
+//! has, by their own names, and the game on them. The pane at the left lists
+//! them ([`list`]); the document has the one that is picked ([`front`]): the
+//! button that plays there, how far that is, what is on it ([`holds`]) and
+//! Details ([`details`]), or the set-up of another ([`setup`]). The pane at
+//! the right is the game that runs there ([`watch`]) and the times it ended
+//! by itself ([`crashes`]).
 //!
-//! The job is the app's (`device_build`), so a page or a device picked never
-//! stops it; `device.build` and `devices.list` work on the same one.
-//! [`plan`] says what is next and what a step would run, and [`status`]
-//! reads the checkout and the tools it needs.
+//! What is known and what can be asked is the app's (`app::device_hub`),
+//! which the toolbar and `device.*` read and ask too, so a page that is left
+//! stops nothing.
 
 mod content;
+mod crashes;
+mod details;
+mod front;
+mod holds;
+mod list;
 mod log;
-mod plan;
+mod setup;
 mod signing;
-mod status;
-mod steps;
 #[cfg(test)]
 mod tests;
+mod watch;
 
 use std::collections::HashSet;
 
 use dear_imgui_rs::{Key, Ui};
-use host_shell::words::fixed;
 
+use crate::app::device_hub::told;
 use crate::app::shell::{LinkPage, Page};
 use crate::app::{Action, App};
-use crate::device_build::{self, State, Target};
-use crate::device_discovery;
-use crate::theme::DeviceMark;
+use crate::device_build::{State, Target};
+use crate::devices::{Ask, Device, Kind, Play};
 use crate::ui::interact;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
-use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::lines::Pick;
-use crate::ui::kit::portrait::{self, Portrait};
+use crate::ui::kit::portrait::Portrait;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, scroll, text};
 use crate::ui::kit::words::paragraph;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 
-use plan::{Choices, DETAILS, LABELS, PLATFORMS, STEPS, TOOLS, clock};
+/// How wide the pane of devices starts, and the one of the game.
+const LIST_W: f32 = 264.0;
+const GAME_W: f32 = 400.0;
+/// Round what is not a list in the document.
+const PAD: f32 = 16.0;
 
-/// How wide the pane of devices starts, and a drawing in it.
-const RAIL_W: f32 = 280.0;
-const DRAWN_W: f32 = 64.0;
-
-/// Who makes them: the name, the mark's owner, the mark, and which of
-/// [`PLATFORMS`] are theirs.
-const MAKERS: [(&str, &str, DeviceMark, &[usize]); 3] = [
-    ("Apple", "Apple Inc.", DeviceMark::Apple, &[0, 1]),
-    ("Meta Quest", "Meta Platforms, Inc.", DeviceMark::Meta, &[2, 3]),
-    ("Xbox", "Microsoft Corporation", DeviceMark::Xbox, &[4]),
+/// The keys that pick a device, by its place in the list.
+const PICKS: [(Key, &str); 9] = [
+    (Key::Key1, "1"),
+    (Key::Key2, "2"),
+    (Key::Key3, "3"),
+    (Key::Key4, "4"),
+    (Key::Key5, "5"),
+    (Key::Key6, "6"),
+    (Key::Key7, "7"),
+    (Key::Key8, "8"),
+    (Key::Key9, "9"),
 ];
 
-/// The key of each of [`PLATFORMS`].
-const PICKS: [(Key, &str); 5] = [(Key::Key1, "1"), (Key::Key2, "2"), (Key::Key3, "3"), (Key::Key4, "4"), (Key::Key5, "5")];
+fn portrait_of(kind: Kind) -> Portrait {
+    match kind {
+        Kind::Phone => Portrait::Phone,
+        Kind::Tablet => Portrait::Tablet,
+        Kind::AppleTv => Portrait::Television,
+        Kind::Quest => Portrait::Headset,
+        Kind::Xbox => Portrait::Console,
+    }
+}
 
-fn portrait_of(target: Target) -> Portrait {
-    match target {
-        Target::Ios => Portrait::Mobile,
-        Target::Tvos => Portrait::Television,
-        Target::Quest => Portrait::Headset,
-        Target::QuestViewer => Portrait::Viewer,
-        Target::Xbox => Portrait::Console,
+/// What the recipes build for `kind`.
+fn target_of(kind: Kind) -> Target {
+    match kind {
+        Kind::Phone | Kind::Tablet => Target::Ios,
+        Kind::AppleTv => Target::Tvos,
+        Kind::Quest => Target::Quest,
+        Kind::Xbox => Target::Xbox,
     }
 }
 
@@ -117,17 +132,24 @@ fn copied(ui: &Ui, words: &str) {
 
 #[derive(Default)]
 pub(in crate::ui) struct Devices {
-    with: Choices,
-    /// Each section as it was left, the steps and then the others under
-    /// More; `None` follows how the step stands ([`steps`]).
-    open: [Option<bool>; STEPS.len() + TOOLS.len()],
-    /// The groups of the pane at the right that are folded.
-    folded: HashSet<String>,
-    /// The next frame reads the state of the checkout again.
-    fresh: bool,
+    /// The document offers the kinds, or has the set-up of one, in place of
+    /// the device that is picked.
+    adding: bool,
+    setup: setup::State,
+    holds: holds::State,
+    details: details::Details,
+    watch: watch::State,
+    /// The crash that is open, by its id.
+    crash: Option<String>,
+    /// Why the last thing asked of a device could not be begun, and which.
+    refused: Option<(String, String)>,
+    /// What the tools said of a failure is shown.
+    said: bool,
+    /// The devices whose files were asked for since the page was opened.
+    read: HashSet<String>,
     /// The last frame it was drawn in.
     seen: usize,
-    /// The lines of the log that are picked.
+    /// The lines picked of the log at the foot.
     pick: Pick,
 }
 
@@ -138,34 +160,86 @@ impl Devices {
         if now == self.seen {
             return;
         }
-        let opened = self.with.checkout.is_none() || now != self.seen + 1;
+        let opened = now != self.seen + 1;
         self.seen = now;
+        // Another page asks for a kind: its first device, or its set-up.
         if let Some(target) = cx.app.device_build.open_target.take() {
-            self.with.select(target);
+            let kinds = Kind::ALL.into_iter().filter(|k| target_of(*k) == target || (target == Target::QuestViewer && *k == Kind::Quest));
+            let of = |d: &&Device| kinds.clone().any(|k| k == d.kind);
+            match cx.app.devices.board.devices.iter().find(of).map(|d| d.id.clone()) {
+                Some(id) => self.pick(cx.app, &id),
+                None => self.adding = true,
+            }
         }
         if opened {
-            self.with.checkout = Some(device_build::checkout());
-            self.with.error = None;
+            self.read.clear();
+            self.look(cx.app);
         }
-        cx.app.device_build.scan.poll();
-        self.with.signing.tick();
-        // The first look starts when the page opens; tests never run xcrun.
-        let job = &cx.app.device_build;
-        if !cfg!(test) && !job.busy() && job.scan.found.is_none() && !job.scan.scanning() {
-            device_discovery::refresh(cx.app);
+        self.details.tick();
+        // What is on it is read once, when it is there to be read.
+        let shown = cx.app.devices.shown().filter(|d| d.reach.here() && d.never.is_none()).map(|d| d.id.clone());
+        if let Some(id) = shown
+            && cx.app.devices.has_machine()
+            && cx.app.devices.board.store(&id).is_none()
+            && self.read.insert(id.clone())
+        {
+            let _ = cx.app.ask_device(&Ask::Read { device: id });
         }
-        let fresh = std::mem::take(&mut self.fresh) || opened;
-        self.with.probe.refresh(self.with.root().as_deref(), &cx.app.device_build, fresh);
     }
 
-    /// Look for devices, discs and maps again.
+    /// Shows the device `id`.
+    fn pick(&mut self, app: &mut App, id: &str) {
+        if app.devices.shown().is_none_or(|d| d.id != id) {
+            self.holds = holds::State::default();
+            self.watch = watch::State::default();
+            self.crash = None;
+            self.said = false;
+        }
+        app.devices.picked = Some(id.to_owned());
+        self.adding = false;
+    }
+
+    /// Asks for something with a device, and keeps why it could not be.
+    fn ask(&mut self, app: &mut App, device: &str, ask: &Ask) -> bool {
+        let done = app.ask_device(ask);
+        self.refused = done.as_ref().err().map(|why| (device.to_owned(), why.clone()));
+        done.is_ok()
+    }
+
+    fn play(&mut self, app: &mut App, device: &Device) {
+        self.said = false;
+        let play = app.what_plays(&device.id);
+        if self.ask(app, &device.id, &Ask::Play { device: device.id.clone(), play }) {
+            // It was played on: Play goes there from now on.
+            if let Err(why) = app.play_on(Some(&device.id)) {
+                self.refused = Some((device.id.clone(), why));
+            }
+        }
+    }
+
+    fn stop(&mut self, app: &mut App, device: &Device) {
+        self.ask(app, &device.id, &Ask::Stop { device: device.id.clone() });
+    }
+
+    /// Looks for devices again. With nothing that can, there is nothing to
+    /// say here: the document says it.
     fn look(&mut self, app: &mut App) {
-        device_discovery::refresh(app);
-        self.fresh = true;
+        if app.devices.has_machine() {
+            self.ask(app, "", &Ask::Look);
+        }
     }
 
-    fn stop(&mut self, app: &mut App) {
-        self.with.error = app.device_build.cancel().err();
+    fn set_up(&mut self, app: &mut App, kind: Kind) {
+        self.adding = true;
+        self.setup = setup::State::default();
+        self.ask(app, "", &Ask::SetUp { kind });
+    }
+
+    /// Why the last thing asked of `device` could not be begun.
+    fn refused(&self, ui: &Ui, device: &str) {
+        if let Some((_, why)) = self.refused.as_ref().filter(|(of, _)| of == device || of.is_empty()) {
+            said(ui, Some(Level::Error), why);
+        }
     }
 
     fn keys(&mut self, cx: &mut Cx<'_, '_>) {
@@ -176,69 +250,34 @@ impl Devices {
         }
         let pressed = |key| ui.is_key_pressed_with_repeat(key, false);
         if let Some(n) = PICKS.iter().position(|(key, _)| pressed(*key))
-            && n != self.with.platform
+            && let Some(id) = list::ordered(&cx.app.devices.board).nth(n).map(|d| d.id.clone())
         {
-            self.with.select(PLATFORMS[n]);
+            self.pick(cx.app, &id);
         }
-        if pressed(Key::N) {
-            self.next(cx);
+        if pressed(Key::A) {
+            self.adding = !self.adding;
         }
-        if pressed(Key::R) && !cx.app.device_build.scan.scanning() {
+        if pressed(Key::R) && !cx.app.devices.board.looks {
             self.look(cx.app);
         }
-    }
-
-    /// The devices, by who makes them.
-    fn rail(&mut self, cx: &mut Cx<'_, '_>) {
-        let (ui, app) = (cx.ui, &*cx.app);
-        let job = &app.device_build;
-        let mut to = None;
-        scroll(ui, "##device-rail", cx.room, || {
-            for (maker, owner, mark, theirs) in MAKERS {
-                portrait::maker(ui, &cx.studio.fonts, mark, maker, owner);
-                for &n in theirs {
-                    let target = PLATFORMS[n];
-                    let link = self.with.link(app, target);
-                    let running = job.busy() && job.target == target;
-                    let note = if running {
-                        format!("Running for {}", clock(job.elapsed_s()))
-                    } else if link.ready {
-                        self.with.on_it(app, target).0
-                    } else {
-                        link.words.clone()
-                    };
-                    let next = self.with.next_step(app, target).0.map_or("", |s| s.next_words());
-                    let about = format!("{}. {}. Next: {next}", link.words, self.with.on_it(app, target).0);
-                    let id = format!("device-target-{n}");
-                    let [x, y] = ui.cursor_screen_pos();
-                    let width = ui.content_region_avail()[0] - 2.0 * space::ICON;
-                    ui.set_cursor_screen_pos([x + space::ICON, y]);
-                    let selected = n == self.with.platform;
-                    let card = Card {
-                        id: &id,
-                        tip: Tip::new(LABELS[n], DETAILS[n]).note(&about).key(Bound::Own(PICKS[n].1)),
-                        note: &note,
-                        picture: None,
-                        icon: Icon::Device,
-                        selected,
-                        off: None,
-                    };
-                    let on = card.drawn(ui, width, DRAWN_W, |at, room| portrait::draw(ui, portrait_of(target), at, room, selected));
-                    if on.clicked {
-                        to = Some(target);
-                    }
-                    if running {
-                        ui.set_cursor_screen_pos([on.min[0], on.max[1] - 3.0]);
-                        feedback::progress(ui, width, None);
-                    }
-                    end_at(ui, [x, on.max[1] + space::ICON]);
-                }
+        if pressed(Key::D) && !self.adding {
+            self.details.toggle();
+        }
+        let Some(device) = cx.app.devices.shown().cloned().filter(|_| !self.adding) else { return };
+        if pressed(Key::P) && cx.app.devices.play_off(&device).is_none() {
+            self.play(cx.app, &device);
+        }
+        let runs = cx.app.devices.under_way(&device.id).is_some();
+        let live = cx.app.devices.board.live(&device.id);
+        if pressed(Key::S) && (runs || live.is_some()) {
+            self.stop(cx.app, &device);
+        } else if let Some((paused, off)) = live.map(|l| (l.paused, l.steps_off.is_some())).filter(|(_, off)| !off) {
+            debug_assert!(!off);
+            if pressed(Key::K) {
+                self.ask(cx.app, &device.id, &watch::pause(&device.id, paused));
+            } else if pressed(Key::Period) && paused {
+                self.ask(cx.app, &device.id, &Ask::Step { device: device.id.clone() });
             }
-        });
-        if let Some(to) = to
-            && to != self.with.target()
-        {
-            self.with.select(to);
         }
     }
 }
@@ -253,12 +292,13 @@ impl Screen for Devices {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        let mut panes = vec![Pane::new("devices", "Devices", Icon::Device, Place::Left).size(RAIL_W)];
-        if self.with.target().takes_iso(device_build::Action::Build) {
-            panes.push(Pane::new("found", fixed("On this Mac"), Icon::Disc, Place::Right));
-        }
+        let mut panes = vec![
+            Pane::new("devices", "Devices", Icon::Device, Place::Left).size(LIST_W),
+            Pane::new("running", "The game on it", Icon::Play, Place::Right).size(GAME_W),
+            Pane::new("crashes", "Crashes", Icon::Warning, Place::Right).size(GAME_W),
+        ];
         if app.device_build.state != State::Idle {
-            panes.push(Pane::new("log", "Job log", Icon::Console, Place::Foot));
+            panes.push(Pane::new("log", "Command", Icon::Console, Place::Foot));
         }
         panes
     }
@@ -266,17 +306,18 @@ impl Screen for Devices {
     fn starts_on(&self, place: Place) -> Option<&'static str> {
         match place {
             Place::Left => Some("devices"),
-            Place::Right => Some("found"),
+            Place::Right => Some("running"),
             Place::Foot => Some("log"),
             Place::Below => None,
         }
     }
 
     fn note(&self, app: &App, id: &str) -> Option<String> {
-        let job = &app.device_build;
+        let hub = &app.devices;
         match id {
-            "found" => job.scan.found.as_ref().map(|f| f.content.len()).filter(|n| *n > 0).map(|n| n.to_string()),
-            "log" => job.busy().then(|| clock(job.elapsed_s())),
+            "crashes" => hub.shown().map(|d| hub.board.crashes(&d.id).len()).filter(|n| *n > 0).map(|n| n.to_string()),
+            "running" => hub.shown().and_then(|d| hub.board.live(&d.id)).map(|l| told::clock(l.for_s)),
+            "log" => app.device_build.busy().then(|| told::clock(app.device_build.elapsed_s() as f32)),
             _ => None,
         }
     }
@@ -285,8 +326,9 @@ impl Screen for Devices {
         self.turn(cx);
         self.keys(cx);
         match id {
-            "devices" => self.rail(cx),
-            "found" => self.found_pane(cx),
+            "devices" => self.list_pane(cx),
+            "running" => self.watch_pane(cx),
+            "crashes" => self.crashes_pane(cx),
             _ => self.log_pane(cx),
         }
     }
@@ -298,20 +340,25 @@ impl Screen for Devices {
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         self.turn(cx);
         let ui = cx.ui;
-        let (words, does, off) = self.next_button(cx);
-        if Tool::new("device-next", Icon::Play, words, does).key(Bound::Own("N")).off(off.as_deref()).show(ui) {
-            self.next(cx);
+        let does = "Shows how a phone, an Apple TV, a Quest or an Xbox is set up, step by step";
+        if Tool::new("device-add", Icon::Add, "Add a device", does).key(Bound::Own("A")).on(self.adding).show(ui) {
+            self.adding = !self.adding;
         }
         bar::next(ui);
-        let off = (!cx.app.device_build.busy()).then_some("No job is running");
-        if Tool::new("device-stop", Icon::Stop, "Stop", "Ends the job. What it has done so far stays").off(off).show(ui) {
-            self.stop(cx.app);
-        }
-        bar::gap(ui);
-        let off = cx.app.device_build.scan.scanning().then_some("It is looking");
-        let does = "Looks for paired devices, consoles, disc images and maps";
+        let off = if cx.app.devices.has_machine() { cx.app.devices.board.looks.then_some("It is looking") } else { Some("ick can't reach devices here") };
+        let does = "Looks for your devices on the cables and the network";
         if Tool::new("device-refresh", Icon::Refresh, "Look again", does).key(Bound::Own("R")).off(off).show(ui) {
             self.look(cx.app);
+        }
+        if cx.app.device_build.busy() {
+            bar::gap(ui);
+            if Tool::new("device-stop", Icon::Stop, "Stop the command", "Ends the command of Details. What it has done so far stays").show(ui) {
+                self.details.error = cx.app.device_build.cancel().err();
+            }
+        }
+        if cx.app.devices.board.looks {
+            bar::gap(ui);
+            bar::said(ui, "Looking for devices");
         }
     }
 
@@ -319,24 +366,28 @@ impl Screen for Devices {
         interact::panel(cx.ui, interact::Panel::Page);
         self.turn(cx);
         self.keys(cx);
-        self.steps(cx);
-        self.with.signing.android_dialog(cx.ui);
+        let shown = cx.app.devices.shown().cloned();
+        let room = cx.room;
+        match shown {
+            _ if self.adding => scroll(cx.ui, "##device-setup", room, || self.setup_page(cx)),
+            Some(device) => scroll(cx.ui, "##device-front", room, || self.front(cx, &device)),
+            None => self.nothing(cx),
+        }
+        self.details.dialogs(cx.ui);
     }
 
     fn status(&self, app: &App) -> Status {
-        let job = &app.device_build;
-        let hint = match self.with.next_step(app, self.with.target()) {
-            _ if job.busy() => "The job goes on when you leave the page".to_owned(),
-            (Some(step), false) => format!("Next: {}", step.next_words()),
-            (Some(step), true) => format!("Next: {}, once the device is there", step.next_words()),
-            (None, _) => String::new(),
+        let hub = &app.devices;
+        let hint = match hub.shown() {
+            _ if self.adding => "Each step ticks itself off when it is seen to be done".to_owned(),
+            Some(d) if hub.under_way(&d.id).is_some() => "It goes on when you leave the page. S stops it".to_owned(),
+            Some(d) if hub.board.live(&d.id).is_some() => format!("P plays what is open on {} again, S stops it", d.name),
+            Some(d) if hub.play_off(d).is_none() => format!("P plays on {}", d.name),
+            _ => "A adds a device, R looks again".to_owned(),
         };
         let mut cells = Vec::new();
-        if job.state != State::Idle {
-            cells.push(Cell { id: "job", words: log::told(job), does: "The last job. A press shows its log", acts: true });
-        }
-        if let Some((head, _)) = &self.with.probe.head {
-            cells.push(Cell { id: "commit", words: format!("Commit {head}"), does: "The checkout's last commit, which a build is made from", acts: false });
+        if app.device_build.state != State::Idle {
+            cells.push(Cell { id: "job", words: log::told(&app.device_build), does: "The last command of Details. A press shows what it said", acts: true });
         }
         Status { hint, cells }
     }
@@ -345,5 +396,18 @@ impl Screen for Devices {
         if id == "job" {
             cx.show_pane("log");
         }
+    }
+}
+
+/// What is played on a device now, in words.
+fn plays(cx: &mut Cx<'_, '_>, play: &Play) -> String {
+    match play {
+        Play::Tag(_) => "Shows what is open in the game that runs there".to_owned(),
+        Play::Front => {
+            let map = cx.app.session.map_name().map(|m| cx.app.name_of_map(m)).unwrap_or_default();
+            let as_what = cx.studio.played_as(cx.app);
+            if as_what.is_empty() { map } else { format!("{map}, {as_what}") }
+        }
+        Play::Game => "The game from its own start. Open a level to play that".to_owned(),
     }
 }

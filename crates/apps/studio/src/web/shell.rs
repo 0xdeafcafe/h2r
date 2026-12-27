@@ -899,7 +899,7 @@ impl WebStudio {
             if theme::menu_item(ui, "Cinematics", None, false, no_level) {
                 self.editor.show_cinematics();
             }
-            if theme::menu_item(ui, "UI Screens", None, false, self.editor.screens_off()) {
+            if theme::menu_item(ui, "Menus and HUD", None, false, self.editor.screens_off()) {
                 self.editor.show_screens();
             }
             for tool in gated::TOOLS {

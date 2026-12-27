@@ -6,6 +6,7 @@
 use std::collections::BTreeMap;
 
 use tags::localization::Language;
+use tags::say::Say;
 
 use crate::app::App;
 use crate::app::pieces::Front;
@@ -23,6 +24,16 @@ pub fn language_name(language: Language) -> &'static str {
         Language::Korean => "Korean",
         Language::Chinese => "Chinese",
         Language::Portuguese => "Portuguese",
+    }
+}
+
+/// What the words of `say` are called in a list of languages.
+pub fn say_name(say: Say) -> &'static str {
+    match say {
+        Say::Longest => "Longest",
+        Say::Stretched => "Stretched",
+        Say::Ids => "String IDs",
+        say => language_name(say.language().unwrap_or(Language::English)),
     }
 }
 

@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 
 use super::pipe::Start;
 use super::wire::{Answer, End, Event, Halt, Message, Wire};
-use super::{MCP, Setup};
+use super::{MCP, Setup, ToolServer};
 
 /// The tool of [`MCP`] it asks before it does what needs a yes.
 const PERMISSION: &str = "permission";
@@ -36,14 +36,20 @@ fn args(setup: &Setup) -> Vec<String> {
         args.push(format!("--permission-prompt-tool=mcp__{MCP}__{PERMISSION}"));
         // Studio gates its own tools, so they need no second yes.
         args.push(format!("--allowedTools=mcp__{MCP}"));
-        let servers = json!({"mcpServers": {MCP: {
-            "type": "stdio",
-            "command": server.program,
-            "args": server.args,
-            "env": server.env.iter().cloned().collect::<std::collections::BTreeMap<_, _>>(),
-        }}});
-        args.push(format!("--mcp-config={servers}"));
+        let started = |server: &ToolServer| {
+            json!({
+                "type": "stdio",
+                "command": server.program,
+                "args": server.args,
+                "env": server.env.iter().cloned().collect::<std::collections::BTreeMap<_, _>>(),
+            })
+        };
+        let mut servers = serde_json::Map::from_iter([(MCP.to_owned(), started(server))]);
+        // What the owner added comes through the permission tool.
+        servers.extend(setup.servers.iter().map(|(name, server)| (name.clone(), started(server))));
+        args.push(format!("--mcp-config={}", json!({"mcpServers": servers})));
     }
+    args.extend(setup.folders.iter().map(|f| format!("--add-dir={}", f.display())));
     if !setup.rules.is_empty() {
         args.push(format!("--append-system-prompt={}", setup.rules));
     }
@@ -287,6 +293,7 @@ mod tests {
     #[test]
     fn it_runs_the_program_as_it_is_with_only_the_owners_settings_and_studios_tools() {
         let mut setup = setup();
+        setup.servers = vec![("notes".into(), setup.tools.clone().unwrap())];
         let start = start(&setup);
         let has = |arg: &str| start.args.iter().any(|a| a == arg);
         assert_eq!(start.args[0], "-p");
@@ -298,7 +305,9 @@ mod tests {
         let servers = start.args.iter().find_map(|a| a.strip_prefix("--mcp-config=")).unwrap();
         let servers: Value = serde_json::from_str(servers).unwrap();
         assert_eq!(servers["mcpServers"]["studio"]["env"]["H2_STUDIO"], "/tmp/chat.sock");
-        assert_eq!(servers["mcpServers"].as_object().unwrap().len(), 1);
+        let started = servers["mcpServers"].as_object().unwrap();
+        assert!(started.len() == 2 && started.contains_key("notes"), "{started:?}");
+        assert!(has("--allowedTools=mcp__studio"), "what the owner added is asked about");
         assert!(has("--session-id=0f1e2d3c-4b5a-4697-8877-665544332211"));
         // Without a key none is named, so its own sign-in answers.
         assert!(!start.env.iter().any(|(k, _)| k.starts_with("ANTHROPIC") || k.starts_with("CLAUDE")));

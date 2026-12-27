@@ -1637,6 +1637,10 @@ pub mod method {
     pub const MENUS_MOTION: &str = "menus.motion";
     pub const MENUS_TRACK: &str = "menus.track";
     pub const MENUS_PRESS: &str = "menus.press";
+    pub const MENUS_CHECKS: &str = "menus.checks";
+    pub const MENUS_MEND: &str = "menus.mend";
+    pub const MENUS_MEASURE: &str = "menus.measure";
+    pub const MENUS_LAYERS: &str = "menus.layers";
     // The HUD kit's elements of ours (docs/apps/studio/benches.md, "1. HUD";
     // api/hud_kit.rs).
     pub const HUD_KIT_LIST: &str = "hud.kit.list";

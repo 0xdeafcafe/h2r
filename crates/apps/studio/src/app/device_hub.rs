@@ -4,11 +4,17 @@
 //! read the one and ask through [`App::ask_device`], so each can do what the
 //! others can.
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::app::App;
 use crate::app::kept::Kept;
-use crate::devices::{Ask, Board, Device, Play, Run};
+#[cfg(test)]
+pub(crate) mod stand_in;
+pub(crate) mod told;
+
+use crate::devices::{Ask, Board, Device, Kind, Play, Reach, Run, Sends};
 
 /// What finds the devices, sends the game and follows it. It is taken out of
 /// the app while it works, so it can read and change the rest of it.
@@ -38,13 +44,15 @@ pub struct Hub {
     pub board: Board,
     machine: Option<Box<dyn Machine>>,
     goes: Kept<Goes>,
+    /// By the kind's key.
+    sends: Kept<BTreeMap<String, Sends>>,
     /// The device the page shows.
     pub(crate) picked: Option<String>,
 }
 
 impl Default for Hub {
     fn default() -> Self {
-        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), picked: None }
+        Self { board: Board::default(), machine: None, goes: Kept::named("play-on.json"), sends: Kept::named("device-sends.json"), picked: None }
     }
 }
 
@@ -55,6 +63,18 @@ impl Hub {
 
     pub(crate) fn has_machine(&self) -> bool {
         self.machine.is_some()
+    }
+
+    /// What goes to a device of `kind`, and who signs it.
+    pub fn sends(&self, kind: Kind) -> Sends {
+        self.sends.now().get(kind.key()).cloned().unwrap_or_default()
+    }
+
+    pub(crate) fn set_sends(&mut self, kind: Kind, sends: Sends) -> Result<(), String> {
+        let change = self.sends.change(|all| {
+            all.insert(kind.key().to_owned(), sends);
+        });
+        change.map_err(|e| format!("It is not kept: {e}"))
     }
 
     pub(crate) fn goes(&self) -> &Goes {
@@ -101,8 +121,8 @@ impl Hub {
             return Some(format!("The game is on its way to {}", device.name));
         }
         match device.reach {
-            crate::devices::Reach::Untrusted => Some(format!("{} has not agreed to this computer yet. Set it up first", device.name)),
-            crate::devices::Reach::Away(_) => Some(format!("{} is not here. Turn it on, and connect it to this network or with a cable", device.name)),
+            Reach::Untrusted => Some(format!("{} has not agreed to {} yet. Set it up first", device.name, host_shell::words::this_computer())),
+            Reach::Away(_) => Some(format!("{} is not here. Turn it on, and connect it to this network or with a cable", device.name)),
             _ => None,
         }
     }

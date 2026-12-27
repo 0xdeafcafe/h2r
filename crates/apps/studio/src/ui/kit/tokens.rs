@@ -130,6 +130,9 @@ pub(crate) const HELD_ANY: [f32; 4] = [0.0, 0.0, 0.0, 0.22];
 /// one gradient, with a step at each row's edge.
 pub(crate) const TOP: [[f32; 4]; 4] = [[0.216, 0.216, 0.231, 1.0], [0.196, 0.196, 0.212, 1.0], [0.184, 0.184, 0.2, 1.0], WINDOW];
 
+/// What a device stands on, top to foot: light enough for a black one.
+pub(crate) const PLATE: [[f32; 4]; 2] = [[0.47, 0.48, 0.51, 1.0], [0.31, 0.315, 0.335, 1.0]];
+
 const fn grey(v: u8) -> [f32; 4] {
     let v = v as f32 / 255.0;
     [v, v, v, 1.0]
@@ -192,6 +195,8 @@ pub(crate) mod size {
     /// A button, a dialog's, a tool.
     pub(crate) const BUTTON: f32 = 20.0;
     pub(crate) const DIALOG_BUTTON: [f32; 2] = [80.0, 24.0];
+    /// The one thing a page is there to do.
+    pub(crate) const BIG_BUTTON: f32 = 32.0;
     pub(crate) const TOOL: f32 = 24.0;
     pub(crate) const TITLE: f32 = 28.0;
     pub(crate) const TOOLBAR: f32 = 28.0;
