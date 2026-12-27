@@ -252,13 +252,16 @@ fn record_wants_a_window_and_then_a_take_is_begun_and_ended_by_a_press() {
 
 #[test]
 fn a_new_sound_is_offered_one_more_take_once_it_is_saved() {
-    page("sound-takes", |h, app, id| {
+    page_of([1440.0, 2600.0], "sound-takes", |h, app, id| {
         let take = "pane-sound-properties>###sound-into-take";
         assert!(h.scene.find(take).is_err());
+        assert_eq!(app.mixes.get(id).unwrap().package(), None, "it is of no package to start a level with");
         app.mix_save(id, None).unwrap();
         frames(h, app, 3);
         assert!(h.scene.find(take).is_ok());
         assert_eq!(app.mix_takes(id).count, 1);
+        assert_eq!(app.mixes.get(id).unwrap().package(), Some("scratch"));
+        assert!(h.scene.find("pane-sound-properties>###sound-in-level").is_ok());
     });
 }
 

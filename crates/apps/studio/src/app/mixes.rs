@@ -334,6 +334,11 @@ impl Mix {
         self.mixer.as_ref().map(|m| m.lock().unwrap_or_else(PoisonError::into_inner))
     }
 
+    /// The package it is saved in, once it is.
+    pub fn package(&self) -> Option<&str> {
+        self.package.as_deref()
+    }
+
     /// The last frame of the last clip.
     pub fn end(&self) -> u64 {
         self.project().end()

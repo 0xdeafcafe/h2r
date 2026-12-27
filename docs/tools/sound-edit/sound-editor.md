@@ -176,8 +176,11 @@ undo what an agent does. They are on the one in front, or the one `mix` names.
 ```
 
 `game.preview` with `doc: "mix:<id>"` plays it in the paired game, `distance`
-units in front of the player. The game has the sounds it was started with, so
-one that has changed needs `mix.save` and a new start first.
+units in front of the player. The game has a saved sound only in a level its
+package was built on, so one that has changed needs `mix.save` and
+`package.play {id, map}` first. `game.start` and `game.play` start the level
+without it. `game.settings {game_audio: true}` lets the game Studio starts be
+heard: it opens no audio device without that.
 
 ### Changing it
 

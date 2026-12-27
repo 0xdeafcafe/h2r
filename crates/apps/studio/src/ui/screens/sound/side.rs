@@ -695,10 +695,30 @@ impl Side {
     }
 }
 
-/// Hear it in the running game.
+/// Hear it in the running game, and start one that has it: a sound of a
+/// package is in the level only once the package is built on it, which Play
+/// does not do.
 #[cfg(feature = "native")]
 fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
     let ui = cx.ui;
+    let Ok(mix) = cx.app.mixes.get(id) else { return };
+    let package = mix.package().map(str::to_owned);
+    let behind = package.is_some() && mix.is_changed();
+    let map = cx.app.loaded_map().map(str::to_owned);
+    let mut start = false;
+    let off = match (&package, &map) {
+        (None, _) => Some("Save it first"),
+        (_, None) => Some("Open the level to hear it in first"),
+        _ => None,
+    };
+    land::acts(ui, |w| {
+        let does = "Builds its package on this level and starts the game there. Play alone starts the level without it";
+        start = Button::new("sound-in-level", "Start the level with it", does).icon(Icon::Level).width(w).off(off).show(ui);
+    });
+    if let (true, Some(package), Some(map)) = (start, package, map) {
+        let params = serde_json::json!({"id": package, "map": map});
+        cx.actions.push(Action::PackageCommand { method: studio_proto::method::PACKAGE_PLAY, params });
+    }
     let doc = Doc::Sound(id);
     let off = cx.app.in_game_off(doc);
     land::acts(ui, |w| {
@@ -706,8 +726,11 @@ fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
             cx.actions.push(Action::PreviewInGame(Some(doc)));
         }
     });
-    if cx.app.mixes.get(id).is_ok_and(|m| m.is_changed()) {
-        land::say(ui, Level::Info, "The game has it as it was when Play last started. Save it, then press Play");
+    if behind {
+        land::say(ui, Level::Info, "The game has it as it was when the level was last started with it. Save it, then start the level again");
+    }
+    if !cx.app.pairing.game_audio {
+        land::say(ui, Level::Info, "The game Studio starts is silent until Game audio is on, in the Game menu");
     }
 }
 

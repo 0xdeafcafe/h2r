@@ -259,9 +259,14 @@ keeps what the sound has.
 
 **From** is a distance. Play in the editor turns the sound down as the game
 does at that distance. **Hear it in the game** plays it from a point that far
-in front of the player. The game has the sounds it was started with, so a
-sound that has changed is saved and the level started with **Play** first,
-and the pane says so.
+in front of the player.
+
+The game has a saved sound only in a level its package was built on.
+**Start the level with it** builds the package on the open level and starts
+the game there (`package.play`). **Play** starts the level as it is open,
+without what packages change. A sound that has changed is saved and the level
+started with it again, and the pane says so. The game Studio starts is silent
+until **Game audio** is on in the Game menu.
 
 ## Saves
 
