@@ -1,0 +1,695 @@
+//! One game on its way to a device: each stage does what is stale and no
+//! more, says how far it is, and leaves what it did for the next time. It is
+//! stopped at any point and goes on from there when it is asked again.
+
+use std::fmt::Display;
+use std::path::PathBuf;
+use std::sync::{Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use device_link::client::{Client, NoLink, Stopped};
+use device_link::pairing::{HOLD, PAIR, STATE, Where};
+use device_link::wire::{Set, Start, State, Status};
+use serde_json::json;
+
+use crate::board::{Device, Mend, Need, Run, Sends, Stage, Stands, Step, Trouble};
+use crate::build::{App, Job, Places};
+use crate::content::{Hashes, Much, Parcel, has, send, size_words, way_words};
+use crate::driver::Driver;
+use crate::kept::{Memory, Put, now};
+use crate::remedy::trouble;
+use crate::talk::Way;
+use crate::tools::{Fail, Stop, Tools};
+
+/// How long an app may take to listen after it was opened.
+const OPENS: Duration = Duration::from_secs(45);
+/// How long a game may take from there to its first frame. The first start
+/// after a build reads the whole of its program.
+const BOOTS: Duration = Duration::from_secs(240);
+/// How long the app may take over one answer: it reads a file it did not
+/// take in itself once, to know it.
+const ANSWERS: Duration = Duration::from_secs(180);
+/// Between two looks at a device that is not ready.
+const LOOKS: Duration = Duration::from_millis(300);
+
+/// The level that is open, as it is played.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Front {
+    /// `Coagulation, Slayer`.
+    pub words: String,
+    /// The map's name.
+    pub level: String,
+    /// A copy of the map with the edits that are not saved. Without one the
+    /// disc's own is played.
+    pub copy: Option<PathBuf>,
+    /// Settings of this game only.
+    pub set: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum What {
+    Front(Front),
+    /// The game from its own start, with everything of the disc.
+    Game,
+}
+
+impl What {
+    pub fn words(&self) -> &str {
+        match self {
+            Self::Front(front) => &front.words,
+            Self::Game => "Halo 2",
+        }
+    }
+}
+
+/// What is asked for.
+#[derive(Clone, Debug)]
+pub struct Order {
+    pub device: Device,
+    pub sends: Sends,
+    pub what: What,
+    /// Nothing that was built or sent before counts.
+    pub clean: bool,
+}
+
+/// What the work is done with.
+pub struct With<'a> {
+    pub tools: &'a dyn Tools,
+    pub driver: &'a dyn Driver,
+    pub places: &'a Places,
+    pub hashes: &'a Hashes,
+    pub memory: &'a Memory,
+}
+
+/// A game that answers.
+#[derive(Clone, Debug)]
+pub struct Reached {
+    pub way: Way,
+    pub app: App,
+    pub status: Status,
+}
+
+struct Shown {
+    run: Run,
+    /// When the stage that is under way began.
+    since: Instant,
+    /// It said what it does, so there was something to do.
+    said: bool,
+}
+
+/// A run as it is seen from outside, while another thread does it.
+pub struct Progress {
+    shown: Mutex<Shown>,
+    pub stop: Stop,
+}
+
+/// Why a stage did not end well.
+pub enum Wrong {
+    Fail(Fail),
+    Trouble(Trouble),
+}
+
+impl From<Fail> for Wrong {
+    fn from(fail: Fail) -> Self {
+        Self::Fail(fail)
+    }
+}
+
+impl From<Trouble> for Wrong {
+    fn from(trouble: Trouble) -> Self {
+        Self::Trouble(trouble)
+    }
+}
+
+impl From<anyhow::Error> for Wrong {
+    fn from(e: anyhow::Error) -> Self {
+        Self::Fail(if e.is::<Stopped>() {
+            Fail::Stopped
+        } else {
+            Fail::Said(format!("{e:#}"))
+        })
+    }
+}
+
+impl Progress {
+    pub fn new(order: &Order, memory: &Memory) -> Self {
+        let id = &order.device.id;
+        let steps = Stage::ALL.map(|stage| Step {
+            stage,
+            stands: Stands::Waits,
+            now: String::new(),
+            last_s: memory.took(id, stage),
+        });
+        Self {
+            shown: Mutex::new(Shown {
+                run: Run {
+                    device: id.clone(),
+                    plays: order.what.words().to_owned(),
+                    steps: steps.into(),
+                    trouble: None,
+                    stopping: false,
+                },
+                since: Instant::now(),
+                said: false,
+            }),
+            stop: Stop::default(),
+        }
+    }
+
+    fn shown(&self) -> MutexGuard<'_, Shown> {
+        self.shown.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The run as it stands now.
+    pub fn run(&self) -> Run {
+        let shown = self.shown();
+        let mut run = shown.run.clone();
+        for step in &mut run.steps {
+            if let Stands::Now { since_s, .. } = &mut step.stands {
+                *since_s = shown.since.elapsed().as_secs_f32();
+            }
+        }
+        run
+    }
+
+    pub fn end(&self) {
+        self.shown().run.stopping = true;
+        self.stop.stop();
+    }
+
+    /// What happens now, and how much of it is done where that is counted.
+    pub fn tell(&self, words: &str, share: Option<f32>) {
+        let mut shown = self.shown();
+        shown.said = true;
+        for step in &mut shown.run.steps {
+            if let Stands::Now { share: of, .. } = &mut step.stands {
+                *of = share;
+                words.clone_into(&mut step.now);
+            }
+        }
+    }
+
+    fn stands(&self, stage: Stage, stands: Stands) {
+        let mut shown = self.shown();
+        for step in shown.run.steps.iter_mut().filter(|s| s.stage == stage) {
+            step.stands = stands.clone();
+            if !matches!(stands, Stands::Failed) {
+                step.now.clear();
+            }
+        }
+    }
+
+    /// Does one stage. What it took is kept when it had something to do.
+    pub fn stage<T>(
+        &self,
+        order: &Order,
+        memory: &Memory,
+        stage: Stage,
+        does: impl FnOnce() -> Result<T, Wrong>,
+    ) -> Result<T, Option<Trouble>> {
+        let began = Instant::now();
+        {
+            let mut shown = self.shown();
+            shown.since = began;
+            shown.said = false;
+        }
+        self.stands(
+            stage,
+            Stands::Now {
+                since_s: 0.0,
+                share: None,
+            },
+        );
+        let done = if self.stop.stopped() {
+            Err(Wrong::Fail(Fail::Stopped))
+        } else {
+            does()
+        };
+        let device = &order.device;
+        let trouble = match done {
+            Ok(value) => {
+                let took = began.elapsed().as_secs_f32();
+                let worked = self.shown().said;
+                self.stands(stage, Stands::Done(worked.then_some(took)));
+                if worked {
+                    let kept = memory.change(&device.id, |of| {
+                        of.took.insert(stage.key().to_owned(), took);
+                    });
+                    if let Err(e) = kept {
+                        eprintln!("devices: keeping how long it took: {e}");
+                    }
+                }
+                return Ok(value);
+            }
+            Err(Wrong::Fail(Fail::Stopped)) => return Err(None),
+            // What was under way fails when it is stopped, each in its words.
+            Err(_) if self.stop.stopped() => return Err(None),
+            Err(Wrong::Trouble(trouble)) => trouble,
+            Err(Wrong::Fail(fail)) => trouble(device.kind, &device.name, stage, &fail),
+        };
+        self.stands(stage, Stands::Failed);
+        self.shown().run.trouble = Some(trouble.clone());
+        Err(Some(trouble))
+    }
+}
+
+/// Waits a moment, unless it is stopped.
+fn moment(stop: &Stop) -> Result<(), Fail> {
+    if stop.stopped() {
+        return Err(Fail::Stopped);
+    }
+    thread::sleep(LOOKS);
+    Ok(())
+}
+
+/// Does all of `order`. Nothing in the error means that it was stopped.
+pub fn go(progress: &Progress, order: &Order, with: &With) -> Result<Reached, Option<Trouble>> {
+    let told = |words: &str, share: Option<f32>| progress.tell(words, share);
+    let job = Job {
+        tools: with.tools,
+        stop: &progress.stop,
+        places: with.places,
+        hashes: with.hashes,
+        device: &order.device,
+        sends: &order.sends,
+        clean: order.clean,
+        told: &told,
+    };
+    let does = Does {
+        progress,
+        order,
+        with,
+        job: &job,
+    };
+    let memory = with.memory;
+    progress.stage(order, memory, Stage::Check, || does.check())?;
+    let app = progress.stage(order, memory, Stage::Build, || Ok(with.driver.build(&job)?))?;
+    let new = progress.stage(order, memory, Stage::Install, || does.install(&app))?;
+    let (way, runs) = progress.stage(order, memory, Stage::Content, || does.content(&app, new))?;
+    let status = progress.stage(order, memory, Stage::Start, || does.start(&way, runs))?;
+    progress.stage(order, memory, Stage::Connect, || does.connect(&way))?;
+    Ok(Reached { way, app, status })
+}
+
+/// What a game that runs already is to do.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Runs {
+    /// It waits for its start.
+    Held,
+    /// It opens this file of [`Set::Play`].
+    Opens(String),
+}
+
+struct Does<'a> {
+    progress: &'a Progress,
+    order: &'a Order,
+    with: &'a With<'a>,
+    job: &'a Job<'a>,
+}
+
+impl Does<'_> {
+    fn name(&self) -> &str {
+        &self.order.device.name
+    }
+
+    fn stopped(&self) -> bool {
+        self.job.stop.stopped()
+    }
+
+    fn check(&self) -> Result<(), Wrong> {
+        let device = &self.order.device;
+        if self.with.memory.of(&device.id).pairing.is_none() {
+            return Err(unlinked(device).into());
+        }
+        let iso = self.job.iso();
+        if !iso.is_file() {
+            return Err(no_disc(format!("no disc image at {}", iso.display())).into());
+        }
+        self.with.driver.check(self.job)?;
+        Ok(())
+    }
+
+    /// Whether the app was put there now.
+    fn install(&self, app: &App) -> Result<bool, Wrong> {
+        let driver = self.with.driver;
+        if !self.order.clean && driver.has(self.job, app)? {
+            return Ok(false);
+        }
+        self.progress
+            .tell(&format!("Putting the app on {}", self.name()), None);
+        driver.install(self.job, app)?;
+        let put = Put {
+            app: app.id.clone(),
+            commit: app.commit.clone(),
+            at: now(),
+        };
+        let kept = self
+            .with
+            .memory
+            .change(&self.order.device.id, |of| of.put = Some(put));
+        kept.map_err(|e| Fail::Said(format!("keeping what was put there: {e}")))?;
+        Ok(true)
+    }
+
+    /// Where the app says it listens, if it does.
+    fn listens(&self, app: &App) -> Result<Option<Where>, Fail> {
+        match self.with.driver.take(self.job, app, STATE) {
+            Ok(bytes) => Ok(serde_json::from_slice(&bytes).ok()),
+            // It has not been opened, or has no pairing.
+            Err(Fail::Said(_)) => Ok(None),
+            Err(e) => Err(e),
+        }
+    }
+
+    fn way(&self, at: &Where) -> Result<Way, Wrong> {
+        let device = &self.order.device;
+        let pairing = self
+            .with
+            .memory
+            .of(&device.id)
+            .pairing
+            .ok_or_else(|| Wrong::Trouble(unlinked(device)))?;
+        Ok(Way {
+            at: self.with.driver.reach(self.job, at)?,
+            pairing,
+        })
+    }
+
+    fn client(&self, way: &Way) -> Result<Client, (NoLink, String)> {
+        let client = way.connect()?;
+        client
+            .set_timeout(Some(ANSWERS))
+            .map_err(|e| (NoLink::Silent, e.to_string()))?;
+        Ok(client)
+    }
+
+    /// The app that is open there, if it is and answers.
+    fn there(&self, app: &App) -> Result<Option<(Way, Client, Status)>, Wrong> {
+        let Some(at) = self.listens(app)? else {
+            return Ok(None);
+        };
+        let way = self.way(&at)?;
+        let Ok(mut client) = self.client(&way) else {
+            return Ok(None);
+        };
+        Ok(client.status().ok().map(|status| (way, client, status)))
+    }
+
+    /// Opens the app so that it waits for this computer, and connects to it.
+    fn open(&self, app: &App) -> Result<(Way, Client), Wrong> {
+        let driver = self.with.driver;
+        let device = &self.order.device;
+        self.progress
+            .tell(&format!("Opening the app on {}", self.name()), None);
+        let before = self.listens(app)?;
+        let pairing = self.with.memory.of(&device.id).pairing;
+        let pairing = pairing.ok_or_else(|| Wrong::Trouble(unlinked(device)))?;
+        // Its system may have cleared the folder, and it takes the same one
+        // twice.
+        let half = serde_json::to_vec(&pairing.pair).map_err(anyhow::Error::from)?;
+        driver.give(self.job, app, PAIR, &half)?;
+        driver.give(self.job, app, HOLD, b"")?;
+        driver.start(self.job, app)?;
+        let began = Instant::now();
+        let mut why = (NoLink::Silent, "it has not said where it listens".to_owned());
+        while began.elapsed() < OPENS {
+            // What an earlier start left is not it.
+            if let Some(at) = self.listens(app)?.filter(|at| Some(at) != before.as_ref()) {
+                let way = self.way(&at)?;
+                match self.client(&way) {
+                    Ok(client) => return Ok((way, client)),
+                    Err(e) => why = e,
+                }
+            }
+            moment(self.job.stop)?;
+        }
+        Err(no_link(device, why).into())
+    }
+
+    /// The files to send, read here. The level itself is apart: it goes to a
+    /// game that runs too.
+    fn parcels(&self, app: &App) -> Result<(Vec<Parcel>, Option<Parcel>), Wrong> {
+        let hashes = self.with.hashes;
+        let told = |doing: &'static str| {
+            move |n: u64, all: u64, _: &str| {
+                self.progress.tell(&way_words(doing, n, all), None);
+                !self.stopped()
+            }
+        };
+        let mut out = Vec::new();
+        let whole = self.order.what == What::Game;
+        if let Some((module, stamp)) = &app.module {
+            let mut pieces = Vec::new();
+            for path in [module, stamp] {
+                let name = path.file_name().unwrap_or_default().to_string_lossy();
+                pieces.push(hashes.file(path, &name, &mut told("Reading the game's program"))?);
+            }
+            out.push(Parcel::new(Set::Module, pieces, true));
+        }
+        let mut seed = hashes.folder(&app.cache, &mut told("Reading the first analysis"))?;
+        if whole && let Some(imports) = crate::seed::make(self.job)? {
+            seed.extend(hashes.folder_in(&imports, "h2data", &mut told("Reading the maps"))?);
+        }
+        out.push(Parcel::new(Set::Seed, seed, whole));
+        let (much, copy) = match &self.order.what {
+            What::Game => (Much::All, None),
+            What::Front(front) => (Much::Maps(vec![front.level.clone()]), Some(front)),
+        };
+        let disc = hashes.disc(&self.job.iso(), &much, &mut told("Reading the disc"));
+        let disc = disc.map_err(|e| {
+            if e.is::<Stopped>() {
+                Wrong::from(e)
+            } else {
+                Wrong::Trouble(no_disc(format!("{e:#}")))
+            }
+        })?;
+        out.push(Parcel::new(Set::Disc, disc, whole));
+        let play = match copy.and_then(|f| Some((f, f.copy.as_ref()?))) {
+            Some((front, copy)) => {
+                let name = format!("{}.map", front.level);
+                let piece = hashes.file(copy, &name, &mut told("Reading the level"))?;
+                Some(Parcel::new(Set::Play, vec![piece], true))
+            }
+            None => None,
+        };
+        Ok((out, play))
+    }
+
+    fn content(&self, app: &App, new: bool) -> Result<(Way, Runs), Wrong> {
+        let (mut parcels, play) = self.parcels(app)?;
+        let there = if new || self.order.clean {
+            None
+        } else {
+            self.there(app)?
+        };
+        let (way, mut client) = match there {
+            Some((way, mut client, status)) => match status.state {
+                State::Held { .. } => (way, client),
+                State::Runs if self.goes_on(&way, &mut client, &parcels)? => {
+                    if let Some(mut play) = play {
+                        let opens = beside(&mut client, &mut play)?;
+                        self.send(&mut client, &[play])?;
+                        return Ok((way, Runs::Opens(opens)));
+                    }
+                    self.open(app)?
+                }
+                _ => self.open(app)?,
+            },
+            None => self.open(app)?,
+        };
+        if self.order.clean {
+            for set in [Set::Module, Set::Seed, Set::Disc, Set::Play] {
+                // One without a folder of its own there has nothing in it.
+                let Ok(files) = client.files(set) else {
+                    continue;
+                };
+                client.remove(set, files.into_iter().map(|f| f.path).collect())?;
+            }
+        }
+        parcels.extend(play);
+        self.send(&mut client, &parcels)?;
+        Ok((way, Runs::Held))
+    }
+
+    /// Whether the game that runs there only needs the level: it plays the
+    /// same one, and nothing under it changed.
+    fn goes_on(&self, way: &Way, client: &mut Client, parcels: &[Parcel]) -> Result<bool, Wrong> {
+        let What::Front(front) = &self.order.what else {
+            return Ok(false);
+        };
+        let Ok(status) = way.call("session.status", json!({}), Duration::from_secs(5)) else {
+            return Ok(false);
+        };
+        let map = status.pointer("/at/map").and_then(|m| m.as_str());
+        Ok(
+            map.is_some_and(|m| m.eq_ignore_ascii_case(&front.level))
+                && has(client, parcels)?,
+        )
+    }
+
+    fn send(&self, client: &mut Client, parcels: &[Parcel]) -> Result<(), Wrong> {
+        let went = send(client, parcels, &mut |n, all, name| {
+            let share = if all == 0 { 1.0 } else { n as f32 / all as f32 };
+            self.progress.tell(&way_words(name, n, all), Some(share));
+            !self.stopped()
+        })?;
+        if went.files > 0 {
+            eprintln!(
+                "devices: {} files, {}, to {}",
+                went.files,
+                size_words(went.bytes),
+                self.name()
+            );
+        }
+        Ok(())
+    }
+
+    fn start(&self, way: &Way, runs: Runs) -> Result<Status, Wrong> {
+        let link = |e| Wrong::Trouble(no_link(&self.order.device, e));
+        if let Runs::Opens(file) = runs {
+            self.progress.tell("Opening the level", None);
+            let status = self.client(way).map_err(link)?.status()?;
+            self.reload(way, &status, &file)
+                .map_err(|e| Fail::Said(format!("opening the level: {e}")))?;
+            return Ok(status);
+        }
+        self.progress.tell("Starting the game", None);
+        let how = match &self.order.what {
+            What::Game => Start::default(),
+            What::Front(front) => Start {
+                level: Some(front.level.clone()),
+                play: front.copy.is_some(),
+                set: front.set.clone(),
+            },
+        };
+        self.client(way).map_err(link)?.start(how)?;
+        let began = Instant::now();
+        let mut missed = 0;
+        loop {
+            let status = self
+                .client(way)
+                .and_then(|mut c| c.status().map_err(|e| (NoLink::Silent, format!("{e:#}"))));
+            match status {
+                Ok(status) => {
+                    missed = 0;
+                    match &status.state {
+                        State::Runs => return Ok(status),
+                        State::Ended { why } => return Err(self.ended(why).into()),
+                        State::Held { .. } | State::Starting => {}
+                    }
+                }
+                // One connection may be lost. An app that ended is gone.
+                Err((_, why)) => {
+                    missed += 1;
+                    if missed == 5 {
+                        return Err(self.ended(&why).into());
+                    }
+                }
+            }
+            if began.elapsed() > BOOTS {
+                return Err(Fail::Said("it was still starting after 4 minutes".into()).into());
+            }
+            moment(self.job.stop)?;
+        }
+    }
+
+    /// Has the game that runs open the level again, from `file` of the ones
+    /// that were sent.
+    fn reload(&self, way: &Way, status: &Status, file: &str) -> Result<(), String> {
+        let mut game = way.game(Duration::from_secs(90))?;
+        let file = status.play.join(file);
+        let queued = game.call("map.reload", json!({ "file": file }))?;
+        let until = json!({
+            "activation": queued["activation"], "map": queued["map"],
+            "phase": "gameplay", "map_ticks": 1,
+        });
+        game.call("session.wait", json!({ "until": until, "timeout_ms": 80_000 }))?;
+        Ok(())
+    }
+
+    fn ended(&self, said: &str) -> Trouble {
+        Trouble {
+            what: format!("The game ended while it started on {}", self.name()),
+            todo: "Crashes says what happened. Try again, or send everything anew".into(),
+            mend: Some(Mend::Clean),
+            said: said.to_owned(),
+        }
+    }
+
+    fn connect(&self, way: &Way) -> Result<(), Wrong> {
+        self.progress.tell("Waiting for its first frame", None);
+        let began = Instant::now();
+        loop {
+            let said = match way.call("session.status", json!({}), Duration::from_secs(10)) {
+                Ok(_) => return Ok(()),
+                Err(e) => e,
+            };
+            if began.elapsed() > OPENS {
+                return Err(Fail::Said(said).into());
+            }
+            moment(self.job.stop)?;
+        }
+    }
+}
+
+/// Gives the level a name of its own beside the one the game has open: a map
+/// that is being read is not replaced. Those before the last one go.
+fn beside(client: &mut Client, play: &mut Parcel) -> Result<String, Wrong> {
+    play.only = false;
+    let Some(piece) = play.pieces.first_mut() else {
+        return Ok(String::new());
+    };
+    let folder = &piece.want.id.to_string()[..12];
+    let name = format!("{folder}/{}", piece.want.path);
+    let mut older = client.files(Set::Play)?;
+    older.retain(|f| f.path.contains('/') && f.path != name);
+    older.sort_by_key(|f| std::cmp::Reverse(f.at));
+    let gone: Vec<String> = older.into_iter().skip(1).map(|f| f.path).collect();
+    if !gone.is_empty() {
+        client.remove(Set::Play, gone)?;
+    }
+    piece.want.path.clone_from(&name);
+    Ok(name)
+}
+
+pub fn unlinked(device: &Device) -> Trouble {
+    Trouble {
+        what: format!("{} is not linked with this computer yet", device.name),
+        todo: "Link it in its set-up. Then levels, the log and the picture go between them".into(),
+        mend: Some(Mend::SetUp(device.kind, Need::Link)),
+        said: String::new(),
+    }
+}
+
+fn no_disc(said: impl Display) -> Trouble {
+    Trouble {
+        what: "There is no Halo 2 disc image to play from".into(),
+        todo: "Choose the image of your own disc".into(),
+        mend: Some(Mend::ChooseDisc),
+        said: said.to_string(),
+    }
+}
+
+/// The app is open there and can't be reached, or is another's by now.
+pub fn no_link(device: &Device, (why, said): (NoLink, String)) -> Trouble {
+    let name = &device.name;
+    match why {
+        NoLink::Strange => Trouble {
+            what: format!("{name} is linked with another computer by now"),
+            todo: "Link it with this one again in its set-up".into(),
+            mend: Some(Mend::SetUp(device.kind, Need::Link)),
+            said,
+        },
+        NoLink::Silent => Trouble {
+            what: format!("The app on {name} doesn't answer"),
+            todo: if device.kind.apple() {
+                "Leave it open on the device, with both on one network, and let ick find devices there: System Settings, Privacy & Security, Local Network".into()
+            } else {
+                "Put the headset on, so that the app is open in it, then try again".into()
+            },
+            mend: Some(Mend::Again),
+            said,
+        },
+    }
+}

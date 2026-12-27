@@ -213,6 +213,15 @@ impl Hashes {
         self.pieces(files, told)
     }
 
+    /// The files under `dir`, in the folder `under` there.
+    pub fn folder_in(&self, dir: &Path, under: &str, told: Told) -> Result<Vec<Piece>> {
+        let mut pieces = self.folder(dir, told)?;
+        for piece in &mut pieces {
+            piece.want.path = format!("{under}/{}", piece.want.path);
+        }
+        Ok(pieces)
+    }
+
     /// `file` alone, called `name` there.
     pub fn file(&self, file: &Path, name: &str, told: Told) -> Result<Piece> {
         let size = fs::metadata(file)
@@ -276,43 +285,75 @@ pub struct Went {
     pub bytes: u64,
 }
 
-/// Sends the files of `set` the device lacks, and of each only the blocks it
-/// lacks. `only` takes what else is in the set away.
-pub fn send(
-    client: &mut Client,
-    set: Set,
-    pieces: &[Piece],
-    only: bool,
-    told: Told,
-) -> Result<Went> {
-    let wants: Vec<Want> = pieces.iter().map(|p| p.want.clone()).collect();
-    let (lacks, free) = client.plan(set, &wants)?;
-    let mut went = Went::default();
-    let going: Vec<&Piece> = pieces
-        .iter()
-        .filter(|p| lacks.contains(&p.want.path))
-        .collect();
-    let all: u64 = going.iter().map(|p| p.want.size).sum();
+/// The files of one set that go together.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Parcel {
+    pub set: Set,
+    pub pieces: Vec<Piece>,
+    /// What else is in the set goes away.
+    pub only: bool,
+}
+
+impl Parcel {
+    pub fn new(set: Set, pieces: Vec<Piece>, only: bool) -> Self {
+        Self { set, pieces, only }
+    }
+
+    pub fn wants(&self) -> Vec<Want> {
+        self.pieces.iter().map(|p| p.want.clone()).collect()
+    }
+}
+
+/// Whether the device has all of `parcels`.
+pub fn has(client: &mut Client, parcels: &[Parcel]) -> Result<bool> {
+    for parcel in parcels {
+        if !client.plan(parcel.set, &parcel.wants())?.0.is_empty() {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
+/// Sends the files the device lacks, and of each only the blocks it lacks.
+pub fn send(client: &mut Client, parcels: &[Parcel], told: Told) -> Result<Went> {
+    let mut lacking = Vec::with_capacity(parcels.len());
+    let mut room = u64::MAX;
+    for parcel in parcels {
+        let (lacks, free) = client.plan(parcel.set, &parcel.wants())?;
+        room = room.min(free);
+        lacking.push(lacks);
+    }
+    let of = |parcel: &'_ Parcel, lacks: &[String]| -> u64 {
+        let going = parcel.pieces.iter().filter(|p| lacks.contains(&p.want.path));
+        going.map(|p| p.want.size).sum()
+    };
+    let all: u64 = parcels.iter().zip(&lacking).map(|(p, l)| of(p, l)).sum();
     // A new version is whole beside the old one until it takes its place.
     ensure!(
-        all <= free,
+        all <= room,
         "not enough storage: {} to send, {} free",
         size_words(all),
-        size_words(free)
+        size_words(room)
     );
+    let mut went = Went::default();
     let mut before = 0;
-    for piece in going {
-        let mut from = piece.open()?;
-        let name = piece.want.path.rsplit('/').next().unwrap_or_default();
-        went.bytes += client.put(&piece.want, &piece.blocks, &mut from, |n, of| {
-            // The blocks it has count as sent.
-            told(before + piece.want.size - of + n, all, name)
-        })?;
-        went.files += 1;
-        before += piece.want.size;
-    }
-    if !lacks.is_empty() || only {
-        client.commit(set, &wants, only)?;
+    for (parcel, lacks) in parcels.iter().zip(&lacking) {
+        for piece in &parcel.pieces {
+            if !lacks.contains(&piece.want.path) {
+                continue;
+            }
+            let mut from = piece.open()?;
+            let name = piece.want.path.rsplit('/').next().unwrap_or_default();
+            went.bytes += client.put(&piece.want, &piece.blocks, &mut from, |n, of| {
+                // The blocks it has count as sent.
+                told(before + piece.want.size - of + n, all, name)
+            })?;
+            went.files += 1;
+            before += piece.want.size;
+        }
+        if !lacks.is_empty() || parcel.only {
+            client.commit(parcel.set, &parcel.wants(), parcel.only)?;
+        }
     }
     Ok(went)
 }
