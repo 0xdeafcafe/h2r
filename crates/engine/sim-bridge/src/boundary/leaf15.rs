@@ -216,6 +216,9 @@ mod tests {
     const LENGTH: usize = 0x6000;
     const END: u32 = BASE + LENGTH as u32;
     const SP: u32 = BASE + 0x5000;
+    // The global addresses are inside the retail image. Give the original
+    // image fixture a separate scratch stack above its last section.
+    const STACK: u32 = 0x0060_0000;
     const ARRAY: u32 = BASE + 0x0800;
     const HEADERS: u32 = BASE + 0x1000;
     const BODY: u32 = BASE + 0x1800;
@@ -275,8 +278,8 @@ mod tests {
             &[],
             Fixture {
                 virtuals: &[],
-                regions: &[(BASE, LENGTH)],
-                sp: SP,
+                regions: &[(BASE, LENGTH), (STACK, 0x1000)],
+                sp: STACK + 0x800,
                 cases: 7,
                 world,
                 answer: |_, _, _| None,
@@ -292,8 +295,8 @@ mod tests {
             &[],
             Fixture {
                 virtuals: &[],
-                regions: &[(BASE, LENGTH)],
-                sp: SP,
+                regions: &[(BASE, LENGTH), (STACK, 0x1000)],
+                sp: STACK + 0x800,
                 cases: 7,
                 world,
                 answer: |_, _, _| None,
@@ -309,8 +312,8 @@ mod tests {
             &[],
             Fixture {
                 virtuals: &[],
-                regions: &[(BASE, LENGTH)],
-                sp: SP,
+                regions: &[(BASE, LENGTH), (STACK, 0x1000)],
+                sp: STACK + 0x800,
                 cases: 5,
                 world,
                 answer: |_, _, _| None,

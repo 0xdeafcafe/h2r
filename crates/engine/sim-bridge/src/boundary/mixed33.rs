@@ -22,10 +22,12 @@ pub(super) fn entity_iterator_next(
     sub_flags(cpu, island, u32::MAX, 32);
     push_at(cpu, mem, entry + 13, edi)?;
 
-    let hit = entity_iterator::advance(&mut Frame { cpu, mem, it }, island as i32)?;
+    let mut frame = Frame { cpu, mem, it, advanced_inactive: false };
+    let hit = entity_iterator::advance(&mut frame, island as i32)?;
+    // Only the final inactive-loop back edge can fall through to the first
+    // epilogue. Both hits and an initially empty list jump to the second.
+    let restore = if frame.advanced_inactive && hit.is_none() { 0x0027_9843 } else { 0x0027_984e };
     set_al(cpu, u8::from(hit.is_some()));
-    // A hit in the second list has its own register restore sequence.
-    let restore = [0x0027_9843, 0x0027_984e][usize::from(hit == Some(Islands::Inactive))];
     cpu.edi = pop_at(cpu, mem, restore)?;
     cpu.esi = pop_at(cpu, mem, restore + 1)?;
     cpu.ebp = pop_at(cpu, mem, restore + 2)?;
@@ -37,6 +39,7 @@ struct Frame<'a> {
     cpu: &'a mut CpuAbi,
     mem: &'a mut Guest,
     it: u32,
+    advanced_inactive: bool,
 }
 
 // The two array walks have identical access order but different fault sites.
@@ -133,6 +136,7 @@ impl Cursor for Frame<'_> {
     }
 
     fn move_to_island(&mut self, list: Islands, index: i32) -> Result<Bounds, GuestFault> {
+        self.advanced_inactive = list == Islands::Inactive;
         let (offset, _, pc) = array(list);
         let previous = self.cpu.edx;
         inc_flags(self.cpu, previous);
@@ -276,8 +280,12 @@ mod tests {
             check(WORLD, SP, &[(array + 4, 1), (array, ACTIVE), (ACTIVE, END - 64)]);
             // Skip an empty island, then fault reading the next pointer.
             check(WORLD, SP, &[(array + 4, 2), (array, END - 4), (END - 4, EMPTY)]);
-            // The two hit paths use different return instructions.
+            // Return after a hit, exhaustion, or a hit after skipping an empty island.
             check(WORLD, END, &[(array + 4, 1), (array, ACTIVE), (ACTIVE, BODY), (BODY + 64, 2)]);
+            check(WORLD, END, &[(array + 4, 1), (array, ACTIVE), (ACTIVE, EMPTY)]);
+            check(WORLD, END, &[
+                (array + 4, 2), (array, ACTIVE), (ACTIVE, EMPTY), (ACTIVE + 4, BODY), (BODY + 64, 2),
+            ]);
         }
     }
 }

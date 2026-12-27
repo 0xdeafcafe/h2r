@@ -308,7 +308,10 @@ go -C scripts/port-plan run . -discover ../../reports/lift -oxidise ../../local/
 `bindings.tsv` separates installed addresses from retained candidates.
 The generated family uses the standard boot callback installation and
 replacement plan. A body with interior entries, an unsupported register
-signature or an unknown return contract stays lifted. Discovery lists
+signature or an unknown return contract stays lifted. Discovery includes
+dispatcher jump targets inside a body even when no incoming edge names
+them. Replacing the primary address alone would strand those jumps.
+Discovery lists
 synchronous callbacks without hooks in any profile in `native-hosts.tsv`.
 The `hooked.tsv` list covers hook chains and replacements in every desktop
 profile. Direct calls must preserve those entry points.
