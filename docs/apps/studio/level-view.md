@@ -357,7 +357,8 @@ picture; they follow in the first copy.
 ### What the renderer alone does not draw
 
 `level.status` names each one that applies to the open level, and
-`game.status` passes the list on as `level_view.gaps`.
+`game.status` passes the list on as `level_view.gaps`. Object parts that are
+not drawn have a line for each reason, with one part and how many it holds for.
 
 | Missing at rest | Cause | What closes it |
 |---|---|---|

@@ -17,6 +17,7 @@ pub mod draw;
 pub mod fog;
 pub mod ground;
 pub mod level;
+pub mod opaque;
 pub mod picture;
 pub mod plants;
 pub mod read;
