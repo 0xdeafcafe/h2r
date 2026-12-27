@@ -136,29 +136,35 @@ pub fn unit(f: &FieldDef) -> &'static str {
     match f.role {
         Role::Position => "wu",
         Role::Rotation | Role::Facing => "°",
-        _ if is_half_turn(f) => "°",
+        _ if is_byte_angle(f) => "°",
         _ if f.name == "respawn time" || f.name == "abandon limit" => "s",
         _ => "",
     }
 }
 
-/// Whether `f` is an angle kept in one signed byte, 127 for half a turn: a
-/// decal's yaw and pitch. The panel shows it in degrees and stores the byte.
-pub fn is_half_turn(f: &FieldDef) -> bool {
+/// Whether `f` is an angle kept in one signed byte: a decal's yaw, 127 for
+/// half a turn, and its pitch, 127 for a quarter. The panel shows it in
+/// degrees and stores the byte.
+pub fn is_byte_angle(f: &FieldDef) -> bool {
     f.ty == FieldType::U8 && matches!(f.name, "yaw" | "pitch")
 }
 
-/// The degrees byte `raw` of an [`is_half_turn`] field is.
-pub fn half_turn_degrees(raw: i64) -> f32 {
-    f32::from(raw as u8 as i8) / 127.0 * 180.0
+/// The degrees 127 of an [`is_byte_angle`] field is.
+fn full(f: &FieldDef) -> f32 {
+    if f.name == "pitch" { 90.0 } else { 180.0 }
 }
 
-/// The byte nearest `deg` degrees: [`half_turn_degrees`]' inverse. An angle
-/// past what a byte holds comes round.
-pub fn half_turn_byte(deg: f32) -> i64 {
-    let near = |deg: f32| (deg / 180.0 * 127.0).round();
+/// The degrees byte `raw` of an [`is_byte_angle`] field is.
+pub fn byte_degrees(f: &FieldDef, raw: i64) -> f32 {
+    f32::from(raw as u8 as i8) / 127.0 * full(f)
+}
+
+/// The byte nearest `deg` degrees: [`byte_degrees`]' inverse. A yaw past
+/// what a byte holds comes round, and a pitch stops at straight up or down.
+pub fn degrees_byte(f: &FieldDef, deg: f32) -> i64 {
+    let near = |deg: f32| (deg / full(f) * 127.0).round();
     let mut n = near(deg);
-    if !(-128.0..=127.0).contains(&n) {
+    if !(-128.0..=127.0).contains(&n) && f.name != "pitch" {
         n = near(snap_degrees(deg, 0.0));
     }
     i64::from(n as i8 as u8)
@@ -198,12 +204,12 @@ pub fn help(kind: BlockKind, f: &FieldDef, flag_type: Option<i64>) -> String {
              15°, hold Shift for any angle) or the number."
         }
         (BlockKind::Decals, _, "yaw") => {
-            "The way the surface it lies on faces, degrees counter-clockwise from +X. The map \
-             keeps it in steps of about 1.4°."
+            "The way it points, into the surface it lies on: degrees counter-clockwise from +X. \
+             The map keeps it in steps of about 1.4°."
         }
         (BlockKind::Decals, _, "pitch") => {
-            "How far up the surface it lies on faces, in degrees: 90 is a floor. The map keeps it \
-             in steps of about 1.4°."
+            "How far up it points, into the surface it lies on, in degrees: -90 is a floor, 0 a \
+             wall and 90 a ceiling. The map keeps it in steps of about 0.7°."
         }
         (_, Role::Scale, _) => "Its size. 0 in the map reads as 1.",
         (_, Role::PaletteIndex, _) => "The object it places, an entry of the map's palette.",
@@ -425,21 +431,24 @@ mod tests {
     #[test]
     fn a_decals_byte_reads_in_degrees_and_back_to_the_same_byte() {
         let decal = layout::block(BlockKind::Decals);
-        for name in ["yaw", "pitch"] {
-            let f = decal.field(name).unwrap();
-            assert!(is_half_turn(f));
+        let [yaw, pitch] = ["yaw", "pitch"].map(|name| decal.field(name).unwrap());
+        for f in [yaw, pitch] {
+            assert!(is_byte_angle(f));
             assert_eq!(unit(f), "°");
+            for raw in 0..=255 {
+                let deg = byte_degrees(f, raw);
+                assert_eq!(degrees_byte(f, deg), raw);
+                assert_eq!(degrees_byte(f, format!("{deg:.1}").parse().unwrap()), raw, "{deg:.1}");
+            }
         }
-        assert!(layout::BLOCKS.iter().filter(|b| b.kind != BlockKind::Decals).all(|b| !b.fields.iter().any(is_half_turn)));
-        for raw in 0..=255 {
-            let deg = half_turn_degrees(raw);
-            assert_eq!(half_turn_byte(deg), raw);
-            assert_eq!(half_turn_byte(format!("{deg:.1}").parse().unwrap()), raw, "{deg:.1}");
-        }
-        assert_eq!([0, 127, 129].map(half_turn_degrees), [0.0, 180.0, -180.0]);
-        assert_eq!(half_turn_byte(45.0), 32);
-        assert_eq!(half_turn_byte(-45.0), 224);
-        assert_eq!(half_turn_byte(315.0), 224, "past half a turn comes round");
+        assert!(layout::BLOCKS.iter().filter(|b| b.kind != BlockKind::Decals).all(|b| !b.fields.iter().any(is_byte_angle)));
+        assert_eq!([0, 127, 129].map(|raw| byte_degrees(yaw, raw)), [0.0, 180.0, -180.0]);
+        assert_eq!([0, 127, 129].map(|raw| byte_degrees(pitch, raw)), [0.0, 90.0, -90.0]);
+        assert_eq!(degrees_byte(yaw, 45.0), 32);
+        assert_eq!(degrees_byte(yaw, -45.0), 224);
+        assert_eq!(degrees_byte(yaw, 315.0), 224, "past half a turn comes round");
+        assert_eq!(degrees_byte(pitch, -45.0), 192);
+        assert_eq!(degrees_byte(pitch, 200.0), 127, "no further up than up");
     }
 
     #[test]

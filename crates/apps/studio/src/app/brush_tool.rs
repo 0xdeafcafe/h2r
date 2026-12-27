@@ -8,6 +8,7 @@
 
 use std::sync::Arc;
 
+use scenario_edit::BlockKind;
 use scenario_edit::geometry::Vec3;
 
 use super::place_tools::Item;
@@ -35,6 +36,8 @@ pub struct BrushTool {
     pub erase: bool,
     /// Where the eraser has been since the button went down.
     rubbed: Vec<Vec3>,
+    /// Where the one who holds it looks from.
+    pub(crate) eye: Option<Vec3>,
     /// Where the pointer meets the level, between strokes.
     hover: Option<Vec3>,
     /// What would be laid at `hover`.
@@ -52,6 +55,7 @@ impl Default for BrushTool {
             height: None,
             erase: false,
             rubbed: Vec::new(),
+            eye: None,
             hover: None,
             resting: None,
             stroke: None,
@@ -194,7 +198,11 @@ impl DeskMut<'_> {
         let [slope, height] = key.limits;
         let water = self.brush_water()?;
         let plants = items.iter().all(|item| self.read().plant_set(item).is_some());
-        let brush = Brush { pieces, slope, height, walls: true, keep: self.brush_keeps(KEEP_CLEAR), water, plants };
+        // Decals alone lie on walls, and are in nobody's way at a spawn or
+        // on a path.
+        let marks = items.iter().all(|item| item.block == BlockKind::Decals);
+        let keep = if marks { Vec::new() } else { self.brush_keeps(KEEP_CLEAR) };
+        let brush = Brush { pieces, slope, height, walls: true, keep, water, plants, marks };
         match brush.problem() {
             Some(why) => Err(why),
             None => Ok(Laying { items, brush, others: self.read().placement_points() }),
@@ -226,6 +234,7 @@ impl DeskMut<'_> {
             return;
         }
         let mut painting = Painting::new(spec.seed, radius, reach(radius));
+        painting.look_from(brush.eye);
         painting.to(at, false, &spec, &laying.brush, self.session.world().0, &laying.others);
         brush.resting = Some(Resting { at, spec, radius, laying, painting });
     }
@@ -239,6 +248,7 @@ impl DeskMut<'_> {
         let tool = &mut self.place_tools.scatter;
         let (spec, radius) = (tool.spec(), tool.brush.radius);
         let mut painting = Painting::new(spec.seed, radius, reach(radius));
+        painting.look_from(tool.brush.eye);
         painting.to(at, false, &spec, &laying.brush, self.session.world().0, &laying.others);
         tool.brush.put_away();
         tool.brush.stroke = Some(Stroke { level: self.session.world_rev(), spec, laying, painting, end: at });
@@ -254,6 +264,7 @@ impl DeskMut<'_> {
         }
         let Stroke { spec, laying, painting, end, .. } = stroke;
         *end = at;
+        painting.look_from(brush.eye);
         painting.to(at, false, spec, &laying.brush, self.session.world().0, &laying.others);
     }
 

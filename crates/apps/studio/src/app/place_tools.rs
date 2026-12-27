@@ -16,6 +16,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use ::tags::decal_rows;
 use ::tags::repo::TagKey;
 use ::workspace::edits::key_text;
 use map::TagId;
@@ -25,6 +26,7 @@ use scenario_edit::{BlockKind, Role, Value};
 
 use super::App;
 use super::brush_tool::BrushTool;
+use super::fx;
 use super::rocks::Rocks;
 use super::tag_api;
 use super::tag_doc::{TagAction, TagWrite};
@@ -32,6 +34,9 @@ use crate::viewport::brush::{self, Brush, Keep, Pool, Water};
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::launch::{self, Axis, Clearance, Launch};
 use crate::viewport::scatter::{self, Amount, Point, Region, Scatter, Spec};
+
+/// The most room a brush leaves a decal, world units, whatever its tag says.
+const MAX_DECAL: f32 = 10.0;
 
 /// What a scatter places: a block and its palette entry, or a copy of an
 /// entry (`like`, which a block with no palette needs: netgame and
@@ -372,6 +377,12 @@ impl Desk<'_> {
             scale: 1.0,
             object: Some(object),
         };
+        if item.block == BlockKind::Decals {
+            return match object.map(|object| fx::read(self.tags, object)) {
+                Some(Ok(fx::Read::Decal(d))) => d.radius[0].max(d.radius[1]).clamp(0.0, MAX_DECAL),
+                _ => 0.0,
+            };
+        }
         object
             .and_then(|object| self.session.placement_bounds(&marker(object)))
             .filter(|b| !b.is_empty())
@@ -511,6 +522,12 @@ impl DeskMut<'_> {
                 ops.push(set(f.name, Value::Vec3(p.ypr)));
             } else if let Some(f) = def.role(Role::Facing) {
                 ops.push(set(f.name, Value::Float(p.ypr[0])));
+            }
+            if item.block == BlockKind::Decals {
+                let turn = decal_rows::turn_onto(p.normal);
+                for (field, byte) in ["yaw", "pitch"].into_iter().zip(turn) {
+                    ops.push(set(field, Value::Int(i64::from(byte as u8))));
+                }
             }
             if p.scale != 1.0
                 && let Some(f) = def.role(Role::Scale)

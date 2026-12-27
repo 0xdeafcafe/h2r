@@ -50,7 +50,7 @@ units and titles are `app/props.rs`'s.
 | Mark | Filled when the value is not the map's own. A press puts the map's value back, one undo step for them all; dragged to another row it copies the value. A placement added since has none |
 | Position | An axis to a number. A value goes to that axis of every selected placement |
 | Turn | Roll, pitch, yaw in degrees, as the rings in the picture turn it |
-| Faces, a cone's angle, a decal's yaw and pitch | Degrees. A decal's are kept in steps of about 1.4° |
+| Faces, a cone's angle, a decal's yaw and pitch | Degrees. A decal's say the way into its surface, in steps of about 1.4° and 0.7° |
 | Lists | Type, team, piece, item and machine group. A long one has a search. The folder beside a piece or an item opens its tag. One the level does not have is red |
 | Flags | A tick to each named bit; the bits with no name are folded |
 | Several | A row whose values are not the same says **differ**. A value typed, picked or ticked goes to them all, one undo step; a flag's tick changes that bit alone |
@@ -881,6 +881,30 @@ plant is no placement (`app/plants.rs`).
   leaves them out. The brush refuses there, and says so.
 - A document that does not open (a newer version, another scenario) is named,
   Save leaves it alone, and none are laid over it.
+
+### Decals
+
+A brush of decals alone lies on whatever it is held against: a wall and a
+ceiling as well as a floor (`viewport/brush/marks.rs`).
+
+```text
+ floor ─► ring round the stroke       wall ─► ring on the wall, round the brush
+          darts fall straight down             darts go straight into the wall
+```
+
+| | How |
+|---|---|
+| Which side | The one the camera is on |
+| Which way it faces | Into the surface at its own point (`tags::decal_rows::turn_onto`). A decal dropped or placed at the pointer does the same |
+| Size | Its tag's. Decals keep apart by the largest its tag gives, 10 wu at most |
+| Roll | The game's: a decal has none of its own |
+| Corners | None goes past one: a stroke along the floor stops at the wall |
+| Limits | Slope, height and water hold. Spawns and paths are not kept clear |
+| In a mixed brush, and `place.scatter` | They fall from above with the rest, and so lie on ground only |
+| Keep | Save writes the level's rows and its structures' rows. The game reads the second ([structure-bsp.md](../../formats/tags/structure-bsp.md#decals)) |
+
+A decal in no cluster of the level's structures is not seen. The eraser
+takes plants only: select decals and delete them.
 
 ### From another map
 
