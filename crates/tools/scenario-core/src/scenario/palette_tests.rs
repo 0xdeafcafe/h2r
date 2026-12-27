@@ -6,7 +6,7 @@ use map::{FourCC, Map};
 
 use super::palette::PaletteSlot;
 use super::*;
-use crate::edit::{Command, History, Op};
+use crate::edit::{Command, History, Op, SetField};
 use crate::fixture::*;
 
 const WEAPONS: BlockKind = BlockKind::Weapons;
@@ -292,4 +292,66 @@ fn a_failed_placement_takes_its_palette_entry_back() {
     });
     assert!(History::default().apply(&mut s, command).is_err());
     assert!(!s.is_modified());
+}
+
+/// A netgame item names its collection itself, with no palette: one of its
+/// own is a tag to come like any other.
+#[test]
+fn an_item_that_names_a_tag_to_come_is_left_out_of_play_and_put_back() {
+    const ITEMS: BlockKind = BlockKind::NetgameEquipment;
+    let src = fixture();
+    let mut s = read(&src);
+    let was = s.object_tag(ITEMS, 0).unwrap();
+    let own = TagRef { group: was.group, id: s.expect_tag(was.group, "items\\own") };
+    let mut h = History::default();
+    let command = Command {
+        label: "only here".into(),
+        ops: vec![Op::Set(SetField { block: ITEMS, index: 0, field: "item", value: Value::Tag(own) })],
+        merge: None,
+    };
+    h.apply(&mut s, command).unwrap();
+    assert_eq!(s.placed_tags(ITEMS, 0), [own]);
+    assert_eq!(s.expected_rows(), [(ITEMS, 0)]);
+    assert_eq!(s.left_out_of_play(), [(ITEMS, 0)]);
+    assert!(s.changes().level_refusal.is_some_and(|why| why.contains("items\\own")));
+
+    let play = s.playable().unwrap().unwrap();
+    assert_eq!(play.block(ITEMS).len(), 0);
+    let mut out = Cursor::new(Vec::new());
+    crate::save::write_patched(&mut Map::from_reader(Cursor::new(src.clone())).unwrap(), &play, &mut out).unwrap();
+    let copy = out.into_inner();
+    let doc = s.left_out_doc(&mut read(&copy), "example", &|id| id == own.id).unwrap().unwrap();
+    let mut whole = read(&copy);
+    let there = whole.expect_tag(was.group, "items\\own");
+    whole.load_level(&doc).unwrap();
+    assert_eq!(whole.object_tag(ITEMS, 0).unwrap().id, there);
+
+    // The level's own document names it too.
+    let doc = s.level_doc("example").unwrap().unwrap();
+    let mut again = read(&src);
+    again.expect_tag(was.group, "items\\own");
+    again.load_level(&doc).unwrap();
+    assert_eq!(again.expected_rows(), [(ITEMS, 0)]);
+    h.undo(&mut s).unwrap();
+    assert!(s.playable().unwrap().is_none() && s.expected_rows().is_empty());
+}
+
+/// The palette keeps an entry of a copy that was taken back, since others
+/// are named by their place; the document asks no build for its tag.
+#[test]
+fn a_level_does_not_ask_for_a_tag_to_come_that_nothing_places() {
+    let src = fixture_with_spare_weapon();
+    let mut s = read(&src);
+    let weap = FourCC(*b"weap");
+    let [first, last] = ["objects\\test\\first", "objects\\test\\last"].map(|path| s.expect_tag(weap, path));
+    let listed = s.block(WEAPONS).palette[0];
+    for id in [first, spare().id, last] {
+        s.add_palette(WEAPONS, TagRef { group: weap, id }).unwrap();
+    }
+    s.set(WEAPONS, 0, "palette index", Value::Int(2)).unwrap();
+    let doc = s.level_doc("example").unwrap().unwrap();
+    let mut again = read(&src);
+    again.load_level(&doc).unwrap();
+    assert_eq!(again.block(WEAPONS).palette, [listed, listed, spare()]);
+    assert_eq!(again.object_tag(WEAPONS, 0), Some(spare()));
 }
