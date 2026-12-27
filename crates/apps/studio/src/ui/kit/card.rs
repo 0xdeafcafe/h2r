@@ -1,5 +1,6 @@
 //! Things shown by their picture: a card of a picker's grid, a small one
-//! for a pane, and a wide row with a picture at its left, as the Start
+//! for a pane, a wide row with a picture at its left, and a [`Shot`], a
+//! picture that is never stretched with its name under it, as the Start
 //! Page lists levels.
 
 use dear_imgui_rs::{TextureId, Ui};
@@ -9,6 +10,88 @@ use super::tips::{Bound, Tip};
 use super::tokens::{self as t, size, space};
 use super::touch::{Touch, fill, label, line, mid, text, touch};
 use crate::theme;
+
+/// A picture on the GPU, and its own size in pixels.
+pub(crate) type Shown = (TextureId, [u32; 2]);
+
+/// The part of a picture of `size` pixels that fills `room`, never
+/// stretched: cut on its long side, about `focus` (0 to 1 each way).
+pub(crate) fn cover_uv(size: [u32; 2], room: [f32; 2], focus: [f32; 2]) -> ([f32; 2], [f32; 2]) {
+    let have = size[0].max(1) as f32 / size[1].max(1) as f32;
+    let want = room[0].max(1.0) / room[1].max(1.0);
+    let keep = [(want / have).min(1.0), (have / want).min(1.0)];
+    let from = [0, 1].map(|i| (1.0 - keep[i]) * focus[i]);
+    (from, [from[0] + keep[0], from[1] + keep[1]])
+}
+
+/// Draw a picture over `a`..`b`, filled as [`cover_uv`] says.
+pub(crate) fn cover(ui: &Ui, (picture, size): Shown, a: [f32; 2], b: [f32; 2], focus: [f32; 2]) {
+    let (from, to) = cover_uv(size, [b[0] - a[0], b[1] - a[1]], focus);
+    ui.get_window_draw_list().add_image(picture, a, b, from, to, theme::ink([1.0; 4]));
+}
+
+/// A level by its picture: the picture alone, or with its name under it as
+/// a link and a dim line under that.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Shot<'a> {
+    pub id: &'a str,
+    pub tip: Tip<'a>,
+    /// When it was open, whose it is.
+    pub note: &'a str,
+    /// Its picture, or while it has none the icon of its kind.
+    pub picture: Option<Shown>,
+    pub icon: Icon,
+    pub off: Option<&'a str>,
+}
+
+/// The two lines under a [`Shot`]'s picture.
+const SHOT_WORDS: f32 = 34.0;
+
+impl Shot<'_> {
+    /// How tall one `width` wide is.
+    pub(crate) fn height(width: f32) -> f32 {
+        Self::picture_h(width) + SHOT_WORDS
+    }
+
+    fn picture_h(width: f32) -> f32 {
+        (width * 9.0 / 16.0).round()
+    }
+
+    fn face(&self, ui: &Ui, on: &Touch, foot: f32) {
+        let dl = theme::paint();
+        let (a, b) = (on.min, [on.max[0], foot]);
+        fill(&dl, a, b, t::WELL);
+        match self.picture {
+            Some(picture) => cover(ui, picture, a, b, [0.5; 2]),
+            None => icon::draw_at(ui, self.icon, [mid(a[0], b[0] - a[0], 24.0), mid(a[1], b[1] - a[1], 24.0)], 24.0, 0.6),
+        }
+        line(&dl, a, b, on.ease(t::LINE, t::ACCENT_HOVER, t::LINK));
+    }
+
+    /// Its picture alone, `size`.
+    pub(crate) fn alone(&self, ui: &Ui, size: [f32; 2]) -> Touch {
+        let _off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), size, &self.tip);
+        self.face(ui, &on, on.max[1]);
+        on.ring(ui, &theme::paint(), false);
+        on
+    }
+
+    /// The picture with its words under it, `width` wide.
+    pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
+        let _off = theme::off(ui, self.off);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, Self::height(width)], &self.tip);
+        let foot = on.min[1] + Self::picture_h(width);
+        self.face(ui, &on, foot);
+        let dl = theme::paint();
+        let ink = on.ease(t::LINK, t::ACCENT_HOVER, t::ACCENT_PRESS);
+        text(ui, &dl, on.min[0], foot + 2.0, 18.0, width, ink, self.tip.name);
+        let _small = theme::push_caption(ui);
+        text(ui, &dl, on.min[0], foot + 19.0, 14.0, width, t::DIM, self.note);
+        on.ring(ui, &dl, false);
+        on
+    }
+}
 
 /// A card, or a row with a picture.
 #[derive(Clone, Copy, Debug)]
@@ -126,5 +209,22 @@ impl Card<'_> {
         on.ring(ui, &dl, false);
         drop(off);
         on
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A picture is cut on its long side alone, about the point asked for.
+    #[test]
+    fn a_picture_fills_its_room_and_is_never_stretched() {
+        for (size, room) in [([2232, 400], [1100.0, 176.0]), ([400, 400], [356.0, 200.0]), ([640, 360], [172.0, 97.0])] {
+            let (a, b) = cover_uv(size, room, [0.5, 0.6]);
+            let shown = [(b[0] - a[0]) * size[0] as f32, (b[1] - a[1]) * size[1] as f32];
+            assert!((shown[0] / shown[1] - room[0] / room[1]).abs() < 0.01, "{size:?} in {room:?}: {shown:?}");
+            assert!(a.iter().chain(&b).all(|v| (0.0..=1.0).contains(v)));
+        }
+        assert_eq!(cover_uv([100, 200], [100.0, 100.0], [0.5, 1.0]), ([0.0, 0.5], [1.0, 1.0]));
     }
 }

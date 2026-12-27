@@ -237,6 +237,13 @@ short shows its whole name.
 | A day as a line (`day::DayLine`): the sun's height over the hours, on a sky as light as it is then | Sets the hour | Sets the hour, by five minutes | Left and Right a quarter of an hour |
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
+| Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself | Opens it | | Return |
+| Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
+| Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
+| What waits for an answer (`start::wants`): one box, a row each with its button, or two under its words | The button does it | | Tab |
+| Under way (`start::work`): its words, how far, a 4 point bar, and a cross when it can be stopped | The cross stops it | | Tab |
+| Source (`start::source`): how it stands, its cells, and one link | The link does it | | Tab |
+| Steps (`start::steps`), and the splash (`splash::Splash`, 620 by 330) | | | |
 | Key or curve point | Selects | Moves; Shift holds one axis | Arrows; K adds a key |
 | Brush in the World | One dab | One stroke | `[` and `]` size, ⇧ with them strength |
 | Gizmo | Selects its axis | Moves on it; ⌘ snaps | G, R, S, then X, Y, Z and a number |

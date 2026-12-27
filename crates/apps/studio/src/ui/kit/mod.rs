@@ -3,6 +3,7 @@
 //! (`raw::screens_draw_through_the_kit`). Tools > Component kit shows each
 //! in every state ([`page`]).
 
+pub(crate) mod art;
 pub(crate) mod bar;
 pub(crate) mod button;
 pub(crate) mod card;
@@ -34,7 +35,9 @@ pub(crate) mod pane;
 #[cfg(test)]
 mod raw;
 pub(crate) mod row;
+pub(crate) mod splash;
 pub(crate) mod stage;
+pub(crate) mod start;
 pub(crate) mod tabs;
 pub(crate) mod tile;
 pub(crate) mod tips;
