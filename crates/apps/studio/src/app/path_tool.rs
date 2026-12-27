@@ -22,6 +22,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
+use hostfs::PathExt;
 use map::TagId;
 use path_array::{ControlPoint, Layout, PathRecipe, PieceSpec};
 use scenario_edit::edit::{Command, Op};
@@ -32,7 +33,6 @@ use scenario_edit::{BlockKind, Role};
 use serde::{Deserialize, Serialize};
 
 use super::App;
-#[cfg(feature = "native")]
 use crate::viewport::desk::ToolStore;
 use crate::viewport::desk::{Desk, DeskMut};
 
@@ -348,6 +348,11 @@ pub struct PathTool {
 }
 
 impl PathTool {
+    /// Another level was laid over the open map: its paths are read again.
+    pub(super) fn read_again(&mut self) {
+        self.world = None;
+    }
+
     /// The paths whose pieces are in the scenario, oldest first.
     pub fn placed(&self) -> &[Placed] {
         &self.placed
@@ -460,13 +465,14 @@ impl App {
         }
         self.path_tool.revisions.retain(|r| r.id != id);
         self.path_tool.placed_at = None;
+        // The file it is in, or will be once the write under way lands.
         #[cfg(feature = "native")]
-        {
-            // The file it is in, or will be once the write under way lands.
-            let file = self.saved_path().map(paths_file_beside).or_else(|| self.desk().paths_file(&self.tool_store()));
-            if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (self.saves.busy() || f.exists())) {
-                self.path_tool.baked += 1;
-            }
+        let (saved, writes) = (self.saved_path().map(paths_file_beside), self.saves.busy());
+        #[cfg(not(feature = "native"))]
+        let (saved, writes) = (None, false);
+        let file: Option<PathBuf> = saved.or_else(|| self.desk().paths_file(&self.tool_store()));
+        if file.is_some_and(|f| self.path_tool.unread.as_ref() != Some(&f) && (writes || f.fs_exists())) {
+            self.path_tool.baked += 1;
         }
         self.desk_mut().paths_follow();
         self.info(format!("{id} is {n} plain placements"));
@@ -475,7 +481,6 @@ impl App {
 }
 
 /// What a save writes beside the map.
-#[cfg(feature = "native")]
 impl App {
     /// The recipe file of the open map in the map package at `dir`.
     pub fn paths_file_in(&self, dir: &Path) -> PathBuf {
@@ -533,7 +538,7 @@ impl App {
     /// With no path and no file there is nothing to write. False when they
     /// could not be written; the log says why.
     pub fn paths_saved(&mut self, file: &Path, recipes: &Recipes) -> bool {
-        if recipes.stored.paths.is_empty() && !file.exists() {
+        if recipes.stored.paths.is_empty() && !file.fs_exists() {
             return true;
         }
         if recipes.unread.as_deref() == Some(file) {
@@ -542,9 +547,9 @@ impl App {
         }
         let written = serde_json::to_string_pretty(&recipes.stored).map_err(|e| e.to_string()).and_then(|text| {
             if let Some(dir) = file.parent() {
-                std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+                hostfs::create_dir_all(dir).map_err(|e| e.to_string())?;
             }
-            std::fs::write(file, text + "\n").map_err(|e| e.to_string())
+            hostfs::write(file, text + "\n").map_err(|e| e.to_string())
         });
         if let Err(e) = &written {
             self.error(format!("the map is saved, its paths are not: {}: {e}", file.display()));
@@ -746,7 +751,6 @@ impl Desk<'_> {
     /// The recipe file of the open map: its map package's, else the one
     /// beside its level document, else the one beside its map file. `None`
     /// for a level of the game's own nobody saved.
-    #[cfg(feature = "native")]
     fn paths_file(&self, store: &dyn ToolStore) -> Option<PathBuf> {
         if let Some(dir) = self.session.package_dir() {
             return Some(paths_file_in(self.session, &self.session.maps_dir().join(dir)));
@@ -1060,12 +1064,7 @@ impl DeskMut<'_> {
 
     // The recipes on disk.
 
-    /// The page keeps no recipes, nor the placements they made.
-    #[cfg(not(feature = "native"))]
-    fn paths_load(&mut self) {}
-
     /// Read the open map's recipes and find their pieces in it.
-    #[cfg(feature = "native")]
     fn paths_load(&mut self) {
         if self.session.scenario().is_none() {
             return;

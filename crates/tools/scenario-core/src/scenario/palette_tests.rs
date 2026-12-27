@@ -90,6 +90,12 @@ fn a_tag_to_come_places_and_saves_in_the_level_but_not_in_a_map() {
     let new = s.expect_tag(weap, "objects\\test\\new");
     assert_eq!(s.expect_tag(weap, "Objects\\Test\\New"), new);
     assert!(s.is_expected(new) && !s.is_modified() && s.changes().is_empty());
+    let mine = TagId(0xffff_0007);
+    let mut other = read(&src);
+    assert!(other.expect_tag_as(mine, weap, "objects\\test\\mine") && other.is_expected(mine));
+    assert_eq!(other.expect_tag(weap, "objects\\test\\mine"), mine);
+    assert!(!other.expect_tag_as(mine, weap, "objects\\test\\another"), "the id is taken");
+    assert!(!other.expect_tag_as(TagId(0xffff_0008), weap, "objects\\test\\mine"), "it has another id");
 
     let step = |s: &Scenario, at: [f32; 3], tag: TagId| {
         let slot = s.palette_slot(tag).unwrap();

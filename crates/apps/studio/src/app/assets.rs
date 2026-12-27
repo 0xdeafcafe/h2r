@@ -22,15 +22,12 @@
 //! (`app::forge_variants`). The **Forge items** kind lists the Forge
 //! palette as tags (`assets/forge.rs`).
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::UNIX_EPOCH;
 
 use ::workspace::{GameSet, Loaded, added_tag, group_of_source, painted_tag, parse_edits, scope_of};
-use content::package::{
-    Item, Kind as ItemKind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, Maps,
-};
+use content::package::{Item, Kind as ItemKind, MapScope, Maps};
 use serde_json::{Value, json};
 use tags::defs::{fourcc_text, parse_fourcc};
 use tag_repo_build::catalogue::{self, Catalogue};
@@ -345,6 +342,7 @@ fn applies(maps: &Maps, map: &str, scope: Option<MapScope>) -> bool {
 /// The set the browser reads: the baked packages and the folders under
 /// the data root.
 pub use super::into_package::CopyRefusal;
+pub(super) use super::into_package::write_tag_item;
 pub use super::package_set::read_set;
 
 /// One tag of the tree: the maps holding each version of it.
@@ -866,102 +864,6 @@ pub fn copy(
     )?;
     reply["from"] = json!(tag_id(key));
     Ok(reply)
-}
-
-pub(super) fn write_tag_item(
-    dir: &Path,
-    package: &str,
-    key: &TagKey,
-    maps: Maps,
-    yaml: &[u8],
-    check_source: bool,
-) -> Result<Value, CopyRefusal> {
-    use CopyRefusal::{Failed, Refused};
-    let manifest_path = dir.join(MANIFEST_FILE);
-    let lock_path = dir.join(LOCK_FILE);
-    let read = |file: &Path| {
-        std::fs::read(file).map_err(|e| Failed(format!("{}: {e}", file.display())))
-    };
-    let before = read(&manifest_path)?;
-    let old_lock = lock_path.exists().then(|| read(&lock_path)).transpose()?;
-    let text = std::str::from_utf8(&before).map_err(|e| Failed(e.to_string()))?;
-    let mut manifest = Manifest::from_toml(text)
-        .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
-    let group = fourcc_text(key.group);
-    let path = &key.path;
-    if manifest
-        .items
-        .iter()
-        .any(|i| added_tag(i).as_ref() == Some(key))
-    {
-        return Err(Refused(format!(
-            "package {package:?} adds {group}:{path} already"
-        )));
-    }
-    let source = format!("tags/{}.{group}.yaml", path.replace('\\', "/"));
-    let file = dir.join(&source);
-    if file.exists() {
-        return Err(Refused(format!("{} exists", file.display())));
-    }
-    let item = Item {
-        kind: ItemKind::Tag,
-        inputs: Vec::new(),
-        source: Some(source.clone()),
-        tag: Some(path.clone()),
-        maps,
-        replaces: None,
-        was: None,
-        like: None,
-        preset: None,
-    };
-    if check_source {
-        let builder = ::workspace::builder(ItemKind::Tag).expect("registered tag builder");
-        (builder.check)(&::workspace::Job {
-            item: &item,
-            source: yaml,
-            files: &BTreeMap::new(),
-        })
-        .map_err(|e| Refused(e.why))?;
-    }
-    manifest.items.push(item);
-    manifest.validate().map_err(|e| Failed(e.to_string()))?;
-    if let Some(parent) = file.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
-    }
-    let mut out = std::fs::OpenOptions::new().write(true).create_new(true).open(&file)
-        .map_err(|e| Failed(format!("{}: {e}", file.display())))?;
-    let mut manifest_touched = false;
-    let mut lock_touched = false;
-    let mut write = || -> std::io::Result<()> {
-        out.write_all(yaml)?;
-        manifest_touched = true;
-        std::fs::write(&manifest_path, manifest.to_toml())?;
-        let loaded = Loaded::from_dir(dir).map_err(std::io::Error::other)?;
-        lock_touched = true;
-        std::fs::write(&lock_path, loaded.package.lock.to_toml())
-    };
-    if let Err(e) = write() {
-        drop(out);
-        if manifest_touched {
-            let _ = std::fs::write(&manifest_path, before);
-        }
-        if lock_touched {
-            if let Some(bytes) = old_lock {
-                let _ = std::fs::write(&lock_path, bytes);
-            } else {
-                let _ = std::fs::remove_file(&lock_path);
-            }
-        }
-        let _ = std::fs::remove_file(&file);
-        return Err(Failed(format!("writing {} to {package}: {e}", tag_id(key))));
-    }
-    Ok(json!({
-        "package": package,
-        "tag": tag_id(key),
-        "source": source,
-        "item": manifest.items.len() - 1,
-        "dir": dir.display().to_string(),
-    }))
 }
 
 impl App {

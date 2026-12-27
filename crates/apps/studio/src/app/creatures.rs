@@ -17,7 +17,6 @@ use super::tag_tree::leaf;
 use super::{App, rendered_bsp};
 use crate::viewport::desk::Desk;
 
-#[cfg(feature = "native")]
 pub mod file;
 pub mod life;
 pub mod steer;
@@ -333,15 +332,10 @@ impl App {
         if let Some(why) = s.flocks_error() {
             return Some(format!("The level's flocks could not be read: {why}"));
         }
-        #[cfg(feature = "native")]
         if !self.kept_in_package() {
             return Some("Creatures are kept in a package, and this map is saved as a file of its own".into());
         }
-        #[cfg(feature = "native")]
-        let unread = self.level_file.creatures.unread.as_deref();
-        #[cfg(not(feature = "native"))]
-        let unread = self.flocks_unread();
-        unread.map(|why| {
+        self.level_file.creatures.unread.as_deref().map(|why| {
             format!("The creatures saved for this level did not open ({why}), so what is changed here could not be saved over them")
         })
     }

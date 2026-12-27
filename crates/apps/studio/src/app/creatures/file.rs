@@ -31,6 +31,7 @@ pub(in crate::app) fn uses(flocks: &[Flock], key: &TagKey) -> bool {
     }
 }
 
+#[cfg(feature = "native")]
 impl super::CreaturesTool {
     /// The level opened: no play copy is of it yet.
     pub(in crate::app) fn forget_copy(&mut self) {
@@ -102,17 +103,20 @@ impl App {
     }
 
     /// A play copy was made with the flocks as they are.
+    #[cfg(feature = "native")]
     pub(in crate::app) fn creatures_copied(&mut self) {
         self.creatures.copied = Some(self.session.flocks().to_vec());
     }
 
     /// Whether a flock changed since the game's copy was made. The game
     /// reads them as the level loads.
+    #[cfg(feature = "native")]
     pub fn play_creatures_changed(&self) -> bool {
         self.creatures.copied.as_deref().is_some_and(|was| was != self.session.flocks())
     }
 
     /// The creatures the flocks name that the open map has not got.
+    #[cfg(feature = "native")]
     pub fn creatures_missing(&self) -> Vec<String> {
         let mut out: Vec<String> = self
             .session

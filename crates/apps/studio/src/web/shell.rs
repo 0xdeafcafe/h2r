@@ -598,8 +598,10 @@ impl WebStudio {
     }
 
     /// Save what is edited of the open map where it goes: the tags into the
-    /// package saves go to, and what is placed as a copy of the map.
+    /// package saves go to, and of the level what no package holds as a copy
+    /// of the map. What is placed is kept as it changes.
     fn save_map(&mut self) {
+        self.editor.keep_level();
         let (level, tags) = (self.editor.level_edited(), self.editor.tags_edited());
         if tags {
             self.editor.save_tags();
@@ -607,7 +609,7 @@ impl WebStudio {
         if level {
             self.save();
         } else if !tags && let Some(file) = self.file().map(str::to_owned) {
-            self.say(Tone::Info, format!("{file} has no edits to save"));
+            self.say(Tone::Info, format!("{file} has every edit saved"));
         }
     }
 

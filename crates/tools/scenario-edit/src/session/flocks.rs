@@ -36,14 +36,6 @@ impl Session {
         Ok(())
     }
 
-    /// The flocks as they are now are in a file: what else was changed stays
-    /// unsaved.
-    pub fn mark_flocks_saved(&mut self) {
-        if let Some(doc) = self.doc.as_mut() {
-            doc.saved_flocks = doc.scenario.flocks().to_vec();
-        }
-    }
-
     /// Edit the flocks as one undo step, or merged into the last with the
     /// same `merge` key (one drag). `edit` changes a copy; an edit that
     /// changes nothing is no step.
@@ -202,29 +194,25 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// What a page keeps of a level: its flocks, and the boxes they stay in.
+    /// What a page keeps of a level: its flocks, and what is placed.
     #[test]
-    fn flocks_come_back_with_their_boxes_and_no_other_edit() {
+    fn flocks_come_back_over_the_level_they_were_saved_with() {
         let (dir, mut ed) = open("flock-volumes");
         let volumes = |ed: &Session| -> Vec<_> {
             ed.scenario().unwrap().volumes.triggers.iter().map(|v| (v.name.clone(), v.frame)).collect()
         };
         let things = ed.markers().len();
-        assert_eq!(ed.volumes_doc().unwrap(), None);
         ed.remove_entry(BlockKind::Weapons, 0).unwrap();
-        assert_eq!(ed.volumes_doc().unwrap(), None, "the thing that went is not in it");
         ed.add_flock(gulls(), Some(&cube(0.0))).unwrap();
-        let (boxes, flocks) = (ed.volumes_doc().unwrap().unwrap(), ed.creatures_doc().unwrap().unwrap());
+        let (level, flocks) = (ed.level_doc().unwrap().unwrap(), ed.creatures_doc().unwrap().unwrap());
         let had = volumes(&ed);
-        ed.mark_flocks_saved();
-        assert!(ed.is_dirty(), "the rest is in no file");
 
         ed.open(MapSource::file(dir.join("source.map"))).unwrap();
-        ed.open_level(&boxes).unwrap();
+        ed.open_level(&level).unwrap();
         ed.open_creatures(&flocks).unwrap();
         assert!(!ed.is_dirty());
         assert_eq!((volumes(&ed), ed.flocks()), (had, &[gulls_in(2)][..]));
-        assert_eq!(ed.markers().len(), things);
+        assert_eq!(ed.markers().len(), things - 1);
         let _ = std::fs::remove_dir_all(&dir);
     }
 

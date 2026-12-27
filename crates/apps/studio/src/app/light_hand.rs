@@ -20,11 +20,8 @@ const LIGHTS: BlockKind = BlockKind::LightFixtures;
 const OFF: f32 = 1.0;
 /// How high over what it shines on a spot is put.
 const ABOVE: f32 = 3.0;
-pub(super) const NO_PACKAGE: &str = if cfg!(feature = "native") {
-    "This level is not saved in a package, so a light of its own has nowhere to be kept. Pick one of the level's under Same as"
-} else {
-    "Not in the browser: a light of its own is a new tag, which a package's build adds to a map. Pick one of the level's under Same as"
-};
+pub(super) const NO_PACKAGE: &str =
+    "This level is not saved in a package, so a light of its own has nowhere to be kept. Pick one of the level's under Same as";
 
 /// What a press on the picture puts down.
 #[derive(Clone, Debug, PartialEq)]

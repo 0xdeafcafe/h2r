@@ -165,14 +165,15 @@ Ctrl or Cmd S saves what is edited of the open map where it goes (`WebStudio::sa
 |---|---|---|
 | a tag | the package saves go to, by the native `App::save_tags`: for every map, or for the open one alone, as the tag's reach says ([editor-tags.md](../studio/editor-tags.md)) | Save the tags, shapes and clips into the package |
 | a clip of a character's graph, and one brought to it | the same package, as an `animation` item (`App::save_clips` in `crates/apps/studio/src/app/anim/kept.rs`) | Save the tags, shapes and clips into the package |
-| what is placed on the level | the patched copy, a download | Save patched copy |
+| what is placed on the level | nothing to press: it is kept as it changes ([What is kept](#what-is-kept)) | Save patched copy |
+| what no package holds: squads, their orders and the lists the scenario's tag resizes | the patched copy, a download | Save patched copy |
 | the level's geometry, and a mesh of a model (Shape, Bumps, Wrap) | the same package, as one patch of the map (`App::save_bsp` in `crates/apps/studio/src/app/browser/geometry.rs`), with Edit > Allow unverified geometry writes on. Geometry's **Save the geometry** saves them alone | Save the tags, shapes and clips into the package |
 
 - A map opens with what the packages that are on give its tags, laid under its edits as in `h2studio` (`App::apply_saved_baseline`). Files of the last visit that come after the map are laid when they come, unless a tag is edited already (`App::lay_what_came`).
-- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, and a change of the level itself. A change of a tag the open map lacks is left alone.
+- What a package holds that the page does not lay is said in the Log, once for each package: a model made of a mesh file, and a change of the level that is no placement. A change of a tag the open map lacks is left alone.
 - Tag edits that were not saved are the map's draft, `drafts/<map>.yaml`. A map that opens with one offers **Restore** and **Discard** over its tags.
 
-Save patched copy sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read. The copy has everything the open map has: what is placed, the geometry, and its tags' changes, saved in a package or not. A package that adds a tag of its own to the map is refused with why.
+Save patched copy sends the changes to the disc worker, which has the map's bytes. The page holds only what its load read. The copy has everything the open map has: what is placed, the geometry, and its tags' changes, saved in a package or not. A package that adds a tag of its own to the map, and a level that places one, are refused with why.
 
 | Open | The buffer | What it carries | Written by |
 |---|---|---|---|
@@ -206,8 +207,10 @@ The World's tools and the game type page write the package files `h2studio` writ
 - `Kept::changed` looks over the files after a frame in which one changed (`MemFs::changes`) and no button is held, and asks the host to keep each one whose bytes are others. The host writes a frame's changes in one transaction.
 - A file that comes back does not cover one written since the page opened.
 - Two pages open at once keep the files of whichever wrote last.
-- The disc and its maps are not kept, nor is what is placed on a level: File > Save patched copy is what keeps that. The ground, the mist and the flocks are no part of that copy.
+- The disc and its maps are not kept.
+- What is placed on a level, its paths and its flocks are written once an edit rests, as the documents `h2studio` saves ([level-document.md](../../tools/scenario-edit/level-document.md#in-studio)): into the package that has the level, else the one saves go to (`App::keep_level` in `crates/apps/studio/src/app/browser/level_kept.rs`). They are over the level again when it opens, and undo stops there. What cannot be written is said in the Log, and tried again at the next edit.
 - A level's sky, its water and its mist are written as they change, and are over the level again when it opens ([fog.md](../studio/design/fog.md#where-it-is-kept)).
+- The ground, the mist and the flocks are no part of a patched copy.
 - A browser that cannot keep a file says so in the Log.
 
 Each file of a tool is in its package's folder, here Unsorted's:
@@ -239,7 +242,7 @@ A visitor's packages are folders under `/data/packages`, read and written by the
 | See what is in one | its own page, [the native one](../studio/design/package.md): **Open its page** on the Changes page. Its words and its picture are changed there, and an item is opened over its level or taken out |
 
 - A package with parts made from the disc is marked in its files (`content::disc_mark`). It stays in the browser's own storage: Export refuses it and names the part, and the page has no way to publish or upload any package.
-- **Not saved yet** on the Changes page lists the open map's changed tags as one row, which saves into the package, and what is placed on it as another, which downloads the patched copy.
+- **Not saved yet** on the Changes page lists the open map's changed tags as one row, which saves into the package, and what of its level no package holds as another, which downloads the patched copy.
 - What a change reaches is counted over the open level and the levels it names: the list of what every map holds is built from the extracted tag library.
 - A package turned on is one that `h2studio` builds. The page builds no level.
 
@@ -288,7 +291,6 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Block-out, cinematics and baked light in a level | each has a document of its own with files beside the map | placements, areas, collision and paths |
 | Standing a building in a level | it stands in a map made in `h2studio`, which builds that map again out of the whole disc | Building makes one, changes it and keeps its file, or downloads it for `h2studio` |
 | Painting a texture on the level, and a part's own tool panel | the page draws the level with the disc's pictures, so paint on it would not show, and the panel is `h2studio`'s older one | the Picture page paints any of its textures; Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face |
-| A light with a look of its own | it is a new tag, which a package's build adds to a map | Light puts down any light the level has, and changes how they shine |
 | Painting with things, and building the ground into the map | both read every map of the disc | Place, and Ground's **Download the ground** |
 | A picture made from words, and a painted one as the game draws it | a page cannot start the program that makes pictures, and `native-render` has the disc's pictures alone there (`crates/apps/studio/src/app/bitmap_preview/game_off.rs`) | the Picture page paints, brings a file in and saves into the package, and shows the paint plainly on what wears it |
 | A model made of a file | it is a new tag, which a package's build adds to a map | the Model page's Looks, Damage, Shape, Bumps, Wrap and Clips, and Bring clips from another model |

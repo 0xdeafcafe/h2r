@@ -34,8 +34,10 @@ pub struct LevelFile {
     /// packages: each package, and its patches' ids with their text then.
     pub patches: Vec<(String, BTreeMap<String, String>)>,
     /// Where its plants are kept ([`super::plants`]).
+    #[cfg(feature = "native")]
     pub plants: super::plants::PlantsFile,
     /// Where its fog is kept ([`super::level_fog`]).
+    #[cfg(feature = "native")]
     pub fog: super::level_fog::FogFile,
     /// Where its flocks are kept ([`super::creatures::file`]).
     pub creatures: super::creatures::file::CreaturesFile,
@@ -123,25 +125,46 @@ impl App {
     pub(super) fn open_saved_level(&mut self) {
         self.level_file = LevelFile::default();
         self.lighting_tool.coming.clear();
-        self.lighting_tool.in_play = Default::default();
-        self.fog = Default::default();
-        self.creatures.forget_copy();
-        self.forget_brought();
+        #[cfg(feature = "native")]
+        {
+            self.lighting_tool.in_play = Default::default();
+            self.fog = Default::default();
+            self.creatures.forget_copy();
+            self.forget_brought();
+        }
         // What the packages give the map is without the patches read here.
         self.edits.level_index = None;
         if !self.level_goes_to_package() {
             return;
         }
         if let Some(map) = self.session.map_name().map(str::to_owned) {
+            #[cfg(not(feature = "native"))]
+            self.expect_copies();
             self.expect_package_lights(&map);
+            #[cfg(feature = "native")]
             self.expect_package_takes(&map);
         }
         self.open_level_item();
-        self.open_plants_item();
-        self.open_fog_item();
+        #[cfg(feature = "native")]
+        {
+            self.open_plants_item();
+            self.open_fog_item();
+        }
         self.open_creatures_item();
         let keep = self.level_file.unread.as_ref().map(|_| "the saved level is not shown");
         self.read_level_patches(keep);
+    }
+
+    /// The tags were open before the level: the copies packages make are
+    /// known to it by the ids they have there.
+    #[cfg(not(feature = "native"))]
+    fn expect_copies(&mut self) {
+        for (id, _) in self.tags.copies() {
+            let Some((group, name)) = self.tags.tag(id).map(|t| (t.group, t.name.clone())) else { continue };
+            if !self.session.expect_tag_as(id, group, &name).unwrap_or(true) {
+                self.notice(format!("{name}, which a package adds, can't be placed on this level: another tag has its number"));
+            }
+        }
     }
 
     /// Read the enabled packages' placement patches for the open map into

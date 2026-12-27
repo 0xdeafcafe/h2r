@@ -96,6 +96,8 @@ pub mod light_sets {
     mod of_map;
     pub use of_map::{bare, map_of};
 }
+pub mod level_file;
+mod level_patches;
 pub mod light_hand;
 pub mod light_inspect;
 pub mod lighting;
@@ -244,12 +246,12 @@ pub mod disc;
 pub(crate) mod disc_reads;
 #[path = "browser/documents.rs"]
 mod documents;
-#[path = "browser/flocks.rs"]
-mod flocks;
 #[path = "browser/geometry.rs"]
 mod geometry_page;
 #[path = "browser/level_art.rs"]
 mod level_art;
+#[path = "browser/level_kept.rs"]
+mod level_kept;
 #[path = "browser/level_objects.rs"]
 mod level_objects;
 #[path = "browser/level_scenery.rs"]
@@ -474,7 +476,9 @@ pub struct App {
     pub encounters: EncountersTool,
     /// Creature.
     pub creatures: CreaturesTool,
-    flocks_kept: flocks::FlocksKept,
+    /// Where the open level is kept.
+    pub level_file: level_file::LevelFile,
+    level_kept: level_kept::LevelKept,
     structures: structures::Structures,
     /// How far the level's own surfaces are read for its picture.
     level_art: level_art::LevelArt,
@@ -597,7 +601,8 @@ impl App {
             env_tab: Default::default(),
             encounters: Default::default(),
             creatures: Default::default(),
-            flocks_kept: Default::default(),
+            level_file: Default::default(),
+            level_kept: Default::default(),
             structures: Default::default(),
             level_art: Default::default(),
             level_objects: Default::default(),
@@ -1127,9 +1132,9 @@ impl App {
         }
     }
 
-    /// Where the tools keep their documents: Unsorted, of the page's files.
-    fn tool_store(&self) -> desk::HostStore {
-        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), opened: None }
+    /// Where the tools keep their documents: the packages in the page's files.
+    pub(crate) fn tool_store(&self) -> desk::HostStore {
+        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), level: self.level_file.package.clone(), opened: None }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {

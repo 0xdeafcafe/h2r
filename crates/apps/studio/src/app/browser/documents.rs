@@ -120,7 +120,7 @@ impl App {
         // The new session has none of the documents laid over it, even when
         // it is the same level again.
         level_docs::read_again(self);
-        self.flocks_let_go();
+        self.level_let_go();
         self.session = session;
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -129,6 +129,7 @@ impl App {
         self.forget_geometry();
         self.encounters = Default::default();
         self.forget_creatures();
+        self.forget_level_file();
         self.events = Default::default();
         self.building_left();
         self.sync_tags();
@@ -140,7 +141,7 @@ impl App {
     pub(crate) fn close_level(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
-        self.flocks_let_go();
+        self.level_let_go();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.set_highlighted_uses(Vec::new());
@@ -149,6 +150,7 @@ impl App {
         self.forget_geometry();
         self.encounters = Default::default();
         self.forget_creatures();
+        self.forget_level_file();
         self.events = Default::default();
         self.sync_tags();
         self.drop_level();
@@ -180,7 +182,7 @@ impl App {
     pub(crate) fn close_map(&mut self) {
         self.put_tool_away();
         level_docs::read_again(self);
-        self.flocks_let_go();
+        self.level_let_go();
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
@@ -192,6 +194,7 @@ impl App {
         self.forget_geometry();
         self.encounters = Default::default();
         self.forget_creatures();
+        self.forget_level_file();
         self.events = Default::default();
         self.recent.clear();
         // Edits that were not saved stay in the map's draft, which is
@@ -332,9 +335,10 @@ impl App {
         None
     }
 
-    /// An edit of what is placed goes in the patched copy.
-    pub fn level_goes_to_package(&self) -> bool {
-        false
+    /// Whether what is made here can be kept beside the level: always, as
+    /// no map opens here but the disc's.
+    pub(crate) fn kept_in_package(&self) -> bool {
+        self.level_goes_to_package()
     }
 
     /// Shows the picker for a picture. What is picked is for `id`.

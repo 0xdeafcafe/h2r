@@ -12,18 +12,18 @@ impl Session {
         doc.scenario.level_doc(&doc.name)
     }
 
-    /// [`Self::level_doc`] with the volumes alone
-    /// ([`Scenario::volumes_doc`]).
-    pub fn volumes_doc(&mut self) -> Result<Option<LevelDoc>> {
-        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
-        doc.scenario.volumes_doc(&doc.name)
-    }
-
     /// Name a tag the open map does not hold and a package adds
     /// ([`Scenario::expect_tag`]).
     pub fn expect_tag(&mut self, group: map::FourCC, path: &str) -> Result<map::TagId> {
         let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
         Ok(doc.scenario.expect_tag(group, path))
+    }
+
+    /// [`Self::expect_tag`] under an id a tag document has for it already
+    /// ([`Scenario::expect_tag_as`]).
+    pub fn expect_tag_as(&mut self, id: map::TagId, group: map::FourCC, path: &str) -> Result<bool> {
+        let doc = self.doc.as_mut().ok_or(Error::Save("no map is open"))?;
+        Ok(doc.scenario.expect_tag_as(id, group, path))
     }
 
     /// Say what builds the tags to come of the open map's play copies

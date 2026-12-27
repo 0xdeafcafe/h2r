@@ -91,6 +91,12 @@ fn paths(p: &Patch) -> impl Iterator<Item = &str> {
     p.block.iter().map(|b| b.path.as_str()).chain(p.set.iter().map(|s| s.path.as_str()))
 }
 
+/// Whether `p` changes what is placed on a level.
+#[cfg(not(feature = "native"))]
+pub(super) fn places(p: &Patch) -> bool {
+    p.tag.starts_with("scnr:") && !kinds_of(p).is_empty()
+}
+
 /// The placement lists `p` touches.
 fn kinds_of(p: &Patch) -> Vec<BlockKind> {
     let mut out = Vec::new();

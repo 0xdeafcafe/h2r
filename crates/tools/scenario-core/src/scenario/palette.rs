@@ -121,6 +121,21 @@ impl Scenario {
         id
     }
 
+    /// [`Self::expect_tag`] under the id `id`, which a tag document opened
+    /// before the level has for it already. Answers whether it has that id.
+    pub fn expect_tag_as(&mut self, id: TagId, group: FourCC, path: &str) -> bool {
+        let same = |t: &TagInfo| t.group == group && t.name.as_deref().is_some_and(|n| n.eq_ignore_ascii_case(path));
+        if let Some((held, _)) = self.tags.iter().find(|(_, t)| same(t)) {
+            return *held == id;
+        }
+        if self.tags.contains_key(&id) {
+            return false;
+        }
+        self.tags.insert(id, TagInfo { group, name: Some(path.to_owned()) });
+        self.expected.insert(id);
+        true
+    }
+
     /// Whether `id` is a tag to come ([`Self::expect_tag`]).
     pub fn is_expected(&self, id: TagId) -> bool {
         self.expected.contains(&id)

@@ -117,9 +117,15 @@ impl Editor {
         self.app.session.is_open().then_some(&self.app.session)
     }
 
-    /// Whether what is placed on the map has edits no copy has.
+    /// Whether the level has edits that neither the page's package nor a
+    /// copy has.
     pub fn level_edited(&self) -> bool {
         self.app.map_edited()
+    }
+
+    /// Write what is placed into its package at once.
+    pub fn keep_level(&mut self) {
+        self.app.level_let_go();
     }
 
     /// What the open map has that is saved nowhere.
@@ -148,7 +154,7 @@ impl Editor {
     /// where the map is the disc's (docs/apps/studio-web/web-editor.md,
     /// "Saving"). [`Self::saved`] once it is written.
     pub fn save(&mut self, name: &str) -> Result<Option<Vec<u8>>, String> {
-        if !self.level_edited() && !self.app.tags_changed() {
+        if !self.app.level_changed() && !self.app.tags_changed() {
             return Ok(None);
         }
         let tags = &self.app.tags;
@@ -214,7 +220,7 @@ impl Editor {
     pub fn files_came_back(&mut self) {
         self.app.water_read_again();
         level_docs::read_again(&mut self.app);
-        self.app.flocks_came_back();
+        self.app.level_came_back();
         self.app.time_of_day_came_back();
         self.app.package_files_changed();
         self.came_back = true;

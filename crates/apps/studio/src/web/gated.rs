@@ -54,11 +54,6 @@ pub const GATED: &[Gated] = &[
         instead: "the Picture page paints any of its textures. Geometry works on the whole level, or on one part of a large one with the keys, and puts any of the level's materials on a face",
     },
     Gated {
-        name: "A light with a look of its own",
-        why: "it is a new tag, which a package's build adds to a map",
-        instead: "Light puts down any light the level has, and changes how they shine",
-    },
-    Gated {
         name: "Painting with things, and building the ground into the map",
         why: "both read every map of the disc",
         instead: "Place puts down what is in the level, and Ground saves its land as a file for h2studio",

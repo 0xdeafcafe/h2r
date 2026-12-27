@@ -473,7 +473,6 @@ impl App {
     /// placement patches read into the open level are its rows, and not
     /// among them (`App::read_level_patches`).
     pub(super) fn patches_on(&mut self, map: &str) -> Vec<(String, Patch)> {
-        #[cfg(feature = "native")]
         let open = self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(map));
         let mut out = Vec::new();
         for pkg in self.stack_packages() {
@@ -485,10 +484,7 @@ impl App {
             };
             let on_map = receipt.maps.iter().find(|(m, _)| m.eq_ignore_ascii_case(map)).map(|(_, r)| r);
             for p in &list {
-                #[cfg(feature = "native")]
                 let read = open && self.level_file.has_patch(&pkg, &p.id);
-                #[cfg(not(feature = "native"))]
-                let read = false;
                 if !read && verdict(&list, on_map, &p.id, map).is_none() {
                     out.push((pkg.clone(), p.clone()));
                 }
@@ -784,7 +780,10 @@ impl App {
         let mut copies: BTreeSet<String> = BTreeSet::new();
         patches.retain(|(pkg, p)| {
             let mesh = p.new.as_ref().is_some_and(|n| n.is_mesh());
-            let why = if p.tag.starts_with("scnr:") {
+            let why = if super::level_patches::places(p) {
+                // The level reads it as it opens (`App::read_level_patches`).
+                return false;
+            } else if p.tag.starts_with("scnr:") {
                 "of the level itself"
             } else if mesh || made.contains(&p.tag) {
                 made.insert(p.tag.clone());

@@ -83,6 +83,8 @@ impl Editor {
         self.level.as_ref()
     }
 
+    pub fn keep_level(&mut self) {}
+
     pub fn level_edited(&self) -> bool {
         self.level.as_ref().is_some_and(Session::is_dirty)
     }

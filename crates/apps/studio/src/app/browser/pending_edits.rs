@@ -1,5 +1,6 @@
 //! What is edited in the browser and not saved, under the native build's
-//! names (`app/pending_edits.rs`): the open map's level and its tags, and
+//! names (`app/pending_edits.rs`): of the open map its tags, and of its level
+//! what the page's package does not hold (`app/browser/level_kept.rs`), and
 //! each material, script, sound and picture of the visitor's own. Nothing waits on
 //! these here: a map with edits is asked about as another opens
 //! (`web::shell`), and a document as its tab closes.
@@ -24,7 +25,7 @@ pub enum Scope {
 pub enum PendingEdit {
     /// The changes of the open map's tags and meshes.
     Tags,
-    /// What is placed on the open map (`Doc::Map`), or a document.
+    /// The open map's level (`App::map_edited`), or a document.
     Doc(Doc),
 }
 
@@ -42,12 +43,6 @@ impl PendingEdit {
 }
 
 impl App {
-    /// What is placed on the open map has edits no copy has. A tag's go into
-    /// a package, and are [`PendingEdit::Tags`].
-    pub(crate) fn map_edited(&self) -> bool {
-        self.session.is_open() && self.session.is_dirty()
-    }
-
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {
         let tags = self.tags_unsaved().then_some(PendingEdit::Tags);
         let map = self.map_edited().then_some(Doc::Map);
@@ -67,7 +62,7 @@ impl App {
                 let what: Vec<String> = tags.into_iter().chain(meshes).collect();
                 format!("{}, {}", map(), what.join(", "))
             }
-            PendingEdit::Doc(Doc::Map) => format!("{}, what is placed on it", map()),
+            PendingEdit::Doc(Doc::Map) => format!("{}, its level", map()),
             PendingEdit::Doc(doc) => self.doc_title(doc),
         };
         self.pending_edits(Scope::Exit).into_iter().map(|e| (e, name(&e))).collect()
