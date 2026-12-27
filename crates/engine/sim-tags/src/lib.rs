@@ -14,10 +14,12 @@ tag_defs_data::install_for_tests!();
 
 use std::marker::PhantomData;
 
+pub mod character_shapes;
 pub mod device;
 pub mod formats;
 pub mod generated;
 pub mod grenade;
+pub mod netpoint;
 pub mod read;
 mod store;
 

@@ -23,7 +23,7 @@
 //! 7. The shield runs while its vitality is above the threshold and the
 //!    body is not depleted: the overshield charges to its cap (flag bit
 //!    4), or drains toward the ceiling in game mode 2 (`14de90`,
-//!    `13a6e8`, replicated with `0x80`).
+//!    [`tick_hud_shield`], replicated with `0x80`).
 //! 8. Otherwise a shield below its ceiling recharges once its stun runs out: the
 //!    rate (the actor's or the information's) times the tick, times a
 //!    unit's team rate (`1e9720`), the shield effect `ba7f0` and the
@@ -51,6 +51,8 @@
 //! still owns, each a callout (`sim_bridge::sim_damage_update`).
 
 use std::future::Future;
+
+use crate::sse::Sse;
 
 /// Offsets from the body.
 pub mod at {
@@ -82,6 +84,14 @@ pub mod actor {
     pub const SLOT: u32 = 0x54;
     /// The entries' size.
     pub const SIZE: u32 = 0x888;
+}
+
+guest_layout::layout! {
+    /// A local user's row of the HUD state.
+    pub struct HudUser: 0x6c {
+        /// The shield strength the meter shows.
+        SHIELD shield @ 0x00: f32,
+    }
 }
 
 /// Flag bits of [`DamageBody::flags`].
@@ -304,6 +314,10 @@ pub trait DamageHost {
     /// `fld; fistp`: a float rounded by the x87 under the guest's control
     /// word.
     fn round(&self, v: f32) -> i32;
+    /// The local user index of `player`, -1 for a remote player.
+    fn local_user(&self, player: u32) -> i16;
+    /// The shield strength `user`'s HUD shows ([`HudUser::SHIELD`]).
+    fn hud_shield(&self, user: i16) -> f32;
 
     fn set_stun(&mut self, v: u16);
     fn set_regen_stun(&mut self, v: u16);
@@ -313,6 +327,7 @@ pub trait DamageHost {
     fn set_shield_sum(&mut self, v: f32);
     fn set_shield_count(&mut self, v: u8);
     fn set_section(&mut self, index: i32, section: &DamageSection);
+    fn set_hud_shield(&mut self, user: i16, v: f32);
 
     /// `d5b60(ecx: object) -> eax`.
     fn damage_info(&mut self, object: u32) -> impl Future<Output = u32> + Send;
@@ -343,8 +358,6 @@ pub trait DamageHost {
     fn player_rate(&mut self, player: u32, mode: u32) -> impl Future<Output = f32> + Send;
     /// `14de90(eax: object) -> eax`.
     fn overshield_owner(&mut self, object: u32) -> impl Future<Output = u32> + Send;
-    /// `13a6e8(eax: owner; amount)`.
-    fn overshield_drain(&mut self, owner: u32, amount: f32) -> impl Future<Output = ()> + Send;
     /// `a7a30(eax: object; bits)`.
     fn replicate(&mut self, object: u32, bits: u32) -> impl Future<Output = ()> + Send;
     /// `1e9720(eax: 3, ecx: team) -> xmm0`.
@@ -361,6 +374,18 @@ pub trait DamageHost {
 
 fn sx16(v: u16) -> u32 {
     v as i16 as i32 as u32
+}
+
+/// `13a6e8`, `hud_tick_shield`: takes a drain of `amount` off the shield
+/// strength `player`'s HUD shows, so the meter follows the overshield down
+/// without the hold a hit gives it. A remote player has no HUD.
+pub fn tick_hud_shield<H: DamageHost>(h: &mut H, player: u32, amount: f32) {
+    let user = h.local_user(player);
+    if user == -1 {
+        return;
+    }
+    let shown = Sse::new().sub(h.hud_shield(user), amount);
+    h.set_hud_shield(user, shown);
 }
 
 /// `d5de0 (object: stack 0) -> al`; the whole `eax`, `ret 4`.
@@ -562,7 +587,7 @@ async fn shield<H: DamageHost>(
             over
         };
         if owner != NONE {
-            h.overshield_drain(owner, amount).await;
+            tick_hud_shield(h, owner, amount);
         }
         h.replicate(object, SHIELD_BITS).await;
         *changed = 1;

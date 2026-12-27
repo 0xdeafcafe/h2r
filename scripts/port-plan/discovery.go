@@ -109,6 +109,10 @@ func discoveryReadSummary(dir string) (*discoverySummary, error) {
 // discoveryEdges fills Callees. The callers it finds on the way must be the
 // ones functions.tsv lists, which catches a cut or mismatched edges.tsv.
 func discoveryEdges(dir string, inv *Inventory) error {
+	jumps, err := oxTable(dir, "jump-targets.tsv", "entry")
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	data, err := os.ReadFile(filepath.Join(dir, "edges.tsv"))
 	if err != nil {
 		return err
@@ -137,6 +141,9 @@ func discoveryEdges(dir string, inv *Inventory) error {
 		if inv.Methods[owner] == nil {
 			return bad("unknown owner")
 		}
+		if kind == "stored" || kind == "held" || kind == "table" {
+			inv.Methods[owner].AddressTaken = true
+		}
 		switch kind {
 		case "stored", "rust":
 			// The origin is a data slot or native code, not a caller.
@@ -146,6 +153,12 @@ func discoveryEdges(dir string, inv *Inventory) error {
 				return bad("unknown caller")
 			}
 			if from != owner {
+				// A held instruction address can be a numeric constant. Keep the owner
+				// below regardless, but only advertise an actual dispatcher entry.
+				// Older discovery runs conservatively preserve every address.
+				if kind == "table" || (kind == "held" && (jumps == nil || at == owner || jumps[at] != nil)) {
+					method.References = append(method.References, at)
+				}
 				method.Callees = append(method.Callees, owner)
 				callers[owner] = append(callers[owner], from)
 			}

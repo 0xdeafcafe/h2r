@@ -27,8 +27,9 @@
 //! | `0x2e1e0` flare owner free | the entries of that owner freed |
 //! | `0x47870` antenna draw | nothing: its entry's callback draws nothing |
 //! | `0x2b5d0` render views | a gap: the frame step makes the views |
-//! | `0x22590`, `0x226c0`, `0x226a0`, `0x226b0` render map slots | the slots' game-state work and helper calls |
-//! | `0x2b4a0`, `0x2b5c0`, `0x2b540`, `0x2b5a0` object render cache slots | the same |
+//! | `0x22590`, `0x226c0`, `0x226a0` render map slots | game-state work and helper calls |
+//! | `0x226b0` dispose structure BSP | [`reset_flare_pool`] clears the flare hash table and rebuilds its free list |
+//! | `0x2b4a0`, `0x2b5c0`, `0x2b540`, `0x2b5a0` object render cache slots | game-state work and helper calls |
 //! | `0x3d380` forget object render caches | `-1` in every object's `+0xcc` |
 //! | `0x28980`, `0x28950` loading start and close | the widget's state words ([`loading_start`], [`loading_finish`]), on a profile with no loading widget |
 //!
@@ -44,8 +45,13 @@ use guest_layout::points::{self, Loc, Point, Sig};
 use hooks::{BuildError, Builder, Feature, Manifest, SnapshotPolicy};
 use runtime::guest::{Access, FaultReason};
 use runtime::{CpuAbi, GuestFault};
+use sim_core::hash_table_reset as hash;
 
 use crate::frame_step::layer;
+
+mod object_render_cache;
+mod shader_externals;
+mod transparent_planes;
 
 pub const ID: &str = "render-front-end";
 
@@ -187,13 +193,9 @@ pub const GUEST_CALLS: &[u32] = &[
     POOL_CREATE,
     POOL_RESET,
     LISTS_REBUILD,
-    FLARE_LIST_BUILD,
     SECTIONS_RESET,
-    BSP_POOL_RESET,
     DEVICE_BUFFERS_CREATE,
     DEVICE_BUFFERS_DISPOSE,
-    OBJECT_CACHE_CREATE,
-    DEVICE_TABLES_RESET,
     DATUM_ARRAY_RESET,
     // Stored, not called: `decal_callbacks` writes them into the decal
     // pool's record and the guest calls them through it. Their only holder
@@ -249,19 +251,12 @@ const OBJECT_NEXT: u32 = 0x000b_aeb0;
 const POOL_CREATE: u32 = 0x0013_d170;
 /// `0x13d230`: the page pool's renumber, also a Rust entry.
 const POOL_RESET: u32 = 0x0013_d230;
-/// `0x15b70`, `0x1e1c0`, `0x36ab0`: the render map's per-BSP rebuilds.
+/// The render map's remaining guest per-BSP rebuilds.
 const LISTS_REBUILD: u32 = 0x0001_5b70;
-const FLARE_LIST_BUILD: u32 = 0x0001_e1c0;
 const SECTIONS_RESET: u32 = 0x0003_6ab0;
-/// `0x13e210`: the flare pool's free list rebuilt (EDX the pool).
-const BSP_POOL_RESET: u32 = 0x0013_e210;
 /// `0x3b8a0`, `0x3b950`: the three batch buffers made and freed.
 const DEVICE_BUFFERS_CREATE: u32 = 0x0003_b8a0;
 const DEVICE_BUFFERS_DISPOSE: u32 = 0x0003_b950;
-/// `0x3d270`: the object render cache made (`[0x509434]`).
-const OBJECT_CACHE_CREATE: u32 = 0x0003_d270;
-/// `0x167a0`: the render-state tables' dirty sets.
-const DEVICE_TABLES_RESET: u32 = 0x0001_67a0;
 /// `0x16b7a0`: a data array made valid and empty (ESI the array).
 const DATUM_ARRAY_RESET: u32 = 0x0016_b7a0;
 
@@ -354,20 +349,33 @@ const FLARE_COUNT: u32 = 0x0052_33ec;
 /// Three 64-byte bitmaps; entry `i` is bit `i` of each (`0x5233f0`).
 const FLARE_BITMAPS: u32 = 0x0052_33f0;
 
+pub use sim_effects::occlusion;
+
+struct LiveQueries<'a>(&'a mut dyn GuestMemory);
+
+impl occlusion::Store for LiveQueries<'_> {
+    type Error = MemFault;
+
+    fn ended(&mut self, offset: u32) -> Result<u32, MemFault> {
+        self.0.u32(FLARE_BITMAPS.wrapping_add(offset))
+    }
+
+    fn set_ended(&mut self, _: u32, offset: u32, bits: u32) -> Result<(), MemFault> {
+        self.0.set_u32(FLARE_BITMAPS.wrapping_add(offset), bits)
+    }
+
+    fn reset(&mut self, offset: u32, reset: occlusion::Reset) -> Result<(), MemFault> {
+        let entry = FLARE_ENTRIES.wrapping_add(offset);
+        self.0.write(entry, &[0; 32])?;
+        self.0.set_u32(entry.wrapping_add(4), reset.apply(0))
+    }
+}
+
 /// `0x20e50` (`RASTERIZER_BIT_CLEAR`): entry `index` freed: its bit cleared
 /// in the three bitmaps, its eight words zeroed, and `0xff80` set in the
 /// second.
 pub fn flare_free(mem: &mut dyn GuestMemory, index: u32) -> Result<(), MemFault> {
-    let mask = !(1u32 << (index & 0x1f));
-    let first = FLARE_BITMAPS.wrapping_add(((index as i32 >> 5) as u32).wrapping_mul(4));
-    for n in 0..3 {
-        let at = first.wrapping_add(0x40 * n);
-        let word = mem.u32(at)?;
-        mem.set_u32(at, word & mask)?;
-    }
-    let entry = FLARE_ENTRIES.wrapping_add(index << 5);
-    mem.write(entry, &[0; 32])?;
-    mem.set_u32(entry.wrapping_add(4), 0xff80)
+    occlusion::Query::new(index as i32).clear(&mut LiveQueries(mem))
 }
 
 /// `0x2e1e0` (`object_new`'s free of a reused index, EAX the handle): every
@@ -779,17 +787,72 @@ fn render_map_dispose(cx: Cx) -> EntryFuture {
 fn render_bsp_init(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         plain(&cx, LISTS_REBUILD).await?;
-        plain(&cx, FLARE_LIST_BUILD).await?;
+        cx.write(transparent_planes::rebuild)?;
         plain(&cx, SECTIONS_RESET).await?;
         done(&cx, 0)
     })
+}
+
+struct FlareTable<'a> {
+    mem: &'a mut dyn GuestMemory,
+    base: u32,
+}
+
+impl hash::Table for FlareTable<'_> {
+    type Error = MemFault;
+
+    fn clear_storage(&mut self, storage: hash::Storage) -> Result<(), MemFault> {
+        let start = self.base.wrapping_add(0x3c);
+        for i in 0..storage.total_bytes / 4 {
+            self.mem.set_u32(start.wrapping_add(4 * i), 0)?;
+        }
+        for i in (storage.total_bytes & !3)..storage.total_bytes {
+            self.mem.set_u8(start.wrapping_add(i), 0)?;
+        }
+        Ok(())
+    }
+
+    fn entries(&mut self) -> Result<hash::Entries, MemFault> {
+        Ok(hash::Entries {
+            payload_bytes: self.mem.u32(self.base.wrapping_add(0x28))?,
+            capacity: self.mem.i32(self.base.wrapping_add(0x24))?,
+        })
+    }
+
+    fn clear_head(&mut self) -> Result<(), MemFault> {
+        self.mem.set_u32(self.base.wrapping_add(0x38), 0)
+    }
+
+    fn set_free_head(&mut self, head: hash::Link) -> Result<(), MemFault> {
+        self.mem.set_u32(self.base.wrapping_add(0x38), head.0)
+    }
+
+    fn free_head(&mut self) -> Result<hash::Link, MemFault> {
+        self.mem.u32(self.base.wrapping_add(0x38)).map(hash::Link)
+    }
+
+    fn set_next(&mut self, entry: hash::Link, next: hash::Link) -> Result<(), MemFault> {
+        self.mem.set_u32(entry.0.wrapping_add(8), next.0)
+    }
+}
+
+/// Rebuild the flare pool free list in place. The pool base is the EDX
+/// argument to the original hash table reset at `0x13e210`.
+fn reset_flare_pool(mem: &mut dyn GuestMemory, base: u32) -> Result<(), MemFault> {
+    use hash::Table;
+    let mut table = FlareTable { mem, base };
+    let entries = table.entries()?;
+    let buckets = table.mem.u32(base.wrapping_add(0x20))?;
+    let storage = hash::Storage::new(hash::Link(base.wrapping_add(0x3c)), buckets, entries);
+    hash::reset(&mut table, storage)?;
+    Ok(())
 }
 
 fn render_bsp_dispose(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         let pool = cx.read(|m| m.u32(0x0051_f400))?;
         if pool != 0 {
-            call(&cx, GuestCall::new(BSP_POOL_RESET).edx(pool)).await?;
+            cx.write(|m| reset_flare_pool(m, pool))?;
         }
         done(&cx, 0)
     })
@@ -799,8 +862,8 @@ fn object_cache_init(cx: Cx) -> EntryFuture {
     Box::pin(async move {
         cx.write(object_cache_counters_reset)?;
         plain(&cx, DEVICE_BUFFERS_CREATE).await?;
-        plain(&cx, OBJECT_CACHE_CREATE).await?;
-        plain(&cx, DEVICE_TABLES_RESET).await?;
+        cx.write(object_render_cache::initialize)?;
+        cx.write(shader_externals::initialize)?;
         // `0x2b4f2`..: a `0x18`-byte record carved from the game state, its
         // size added to the arena's checksum (`game_state::allocate_record`:
         // the cursor moves, the size word goes to the body's frame, then the
@@ -1052,5 +1115,7 @@ impl Feature for FrontEnd {
     }
 }
 
+#[cfg(test)]
+mod initialization_differential;
 #[cfg(test)]
 mod tests;

@@ -10,6 +10,7 @@ status = "in progress"
 doc = ["engine/sim-rewrite.md"]
 
 [dependencies]
+guest-callback.workspace = true
 logging.workspace = true
 # The host clock the sound phase's time and the sound seed read (timeline::host_clock).
 timeline = { path = "../../runtime/timeline" }
@@ -57,6 +58,7 @@ map.workspace = true
 tags.workspace = true
 
 [dev-dependencies]
+callback-tests.workspace = true
 # The reference for the typed callout differentials (lifted_diff.rs).
 lifted = { path = "../../runtime/lifted" }
 # Share raw discovery across isolated nextest processes, never the emitted image.

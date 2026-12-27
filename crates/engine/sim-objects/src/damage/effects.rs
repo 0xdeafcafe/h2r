@@ -121,12 +121,15 @@ pub async fn pending<H: Callout + Send>(h: &mut H, e: u32, object: u32, vector: 
         return u32::MAX;
     }
     h.set_field(s, DamageRecord::MATERIAL, 0xffff);
-    h.call("damage pending data d6660", GuestCall::new(DATA_INIT).edx(s).args([what])).await;
+    let mut ecx = h.call("damage pending data d6660", GuestCall::new(DATA_INIT).edx(s).args([what])).await.ecx;
     let one = h.read_u32(IMAGE_ONE);
     h.write_u32(DamageRecord::SHARE.at(s), one);
     if vector != 0 {
         for k in 0..3 {
             let v = h.read_u32(vector.wrapping_add(4 * k));
+            if k == 1 {
+                ecx = v;
+            }
             h.write_u32(DamageRecord::OWNER_PLAYER.at(s).wrapping_add(4 * k), v);
         }
     }
@@ -135,7 +138,13 @@ pub async fn pending<H: Callout + Send>(h: &mut H, e: u32, object: u32, vector: 
         bits = if byte & 0xff != 0 { bits | bit } else { bits & !bit };
     }
     h.set_field(s, DamageRecord::FLAGS, bits);
-    let c = GuestCall::new(INSTANCE).args([s, object, u32::MAX, u32::MAX, u32::MAX, 0]);
+    // dc062: the last flag overwrites CL only. ECX otherwise carries the
+    // vector's middle word, or the data initializer's result without a vector.
+    let c = GuestCall::new(INSTANCE)
+        .eax(s)
+        .ecx((ecx & !0xff) | (flags[2] & 0xff))
+        .esi(vector)
+        .args([s, object, u32::MAX, u32::MAX, u32::MAX, 0]);
     h.call("damage pending instance d7b80", c).await.eax
 }
 

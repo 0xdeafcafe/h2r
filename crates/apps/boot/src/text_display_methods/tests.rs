@@ -259,7 +259,7 @@ fn answer(
             dwords(&mut writes, cpu.eax, &[value(0), value(1), value(2)]);
             mix
         }
-        0x19_44c0 | 0x19_4540 | 0x19_a902 | 0x1a_3269 | 0x13_ee20 => pick(&[0, 1, 0x100]),
+        0x19_44c0 | 0x19_4540 | 0x19_a902 | 0x13_ee20 => pick(&[0, 1, 0x100]),
         // Signed results for the countdown's divide.
         0x19_a8d0 => pick(&[0, 59, 61, 3599, u32::MAX, 0x8000_0000, 0x7fff_ffff]),
         _ => mix.wrapping_mul(0x0101_0101),
@@ -292,6 +292,10 @@ fn unit(entry: u32, k: u32) -> u32 {
 /// The strings, structures and globals of case `k`.
 fn world(entry: u32, k: u32, names: &[u16], put: &mut dyn FnMut(u32, &[u8])) {
     let mut word = |at: u32, value: u32| put(at, &value.to_le_bytes());
+
+    if entry == 0x22_d9b4 {
+        word(0x46_eeb6, k % 3);
+    }
 
     // The handlers become the stand-in, or nothing.
     for i in 0..131 {
@@ -478,10 +482,16 @@ fn every_text_display_method_matches_retail_cpu_and_memory() {
             s.entry
         );
         let node = &graph.functions[&s.entry];
+        if s.entry == 0x22_d9b4 {
+            assert!(node.targets.contains(&0x1a_3269));
+            assert!(!targets().any(|target| target == 0x1a_3269));
+        }
         let body = s.entry..s.entry + s.len as u32;
         for &pc in node.targets.union(&node.refs) {
             assert!(
-                body.contains(&pc) || entries().chain(targets()).any(|target| target == pc),
+                body.contains(&pc)
+                    || entries().chain(targets()).any(|target| target == pc)
+                    || (s.entry == 0x22_d9b4 && pc == 0x1a_3269),
                 "{:#x} lost target {pc:#x}",
                 s.entry
             );
@@ -493,7 +503,13 @@ fn every_text_display_method_matches_retail_cpu_and_memory() {
             .filter(|ins| ins.mnemonic() == iced_x86::Mnemonic::Call)
             .map(|ins| ins.next_ip32())
             .collect();
-        assert_eq!(returns.as_slice(), s.resumes, "{:#x}", s.entry);
+        if s.entry == 0x22_d9b4 {
+            // The first call runs inline. Only the text copy still resumes.
+            assert_eq!(returns, [0x22_d9c8, 0x22_d9db]);
+            assert_eq!(s.resumes, &returns[1..]);
+        } else {
+            assert_eq!(returns.as_slice(), s.resumes, "{:#x}", s.entry);
+        }
         let entry = s.entry;
         for k in 0..192u32 {
             let case = format!("{entry:#x} case {k}");

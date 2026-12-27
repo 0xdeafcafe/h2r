@@ -134,12 +134,18 @@ impl Stream {
         self.pos += n as i32;
     }
 
+    /// Advance the write cursor by one bit. This alone writes a zero
+    /// terminator in a pre-cleared buffer, even past the end.
+    pub fn advance_one_bit(position: i32) -> i32 {
+        position.wrapping_add(1)
+    }
+
     /// `0x194830`.
     pub fn write_bit(&mut self, bit: bool) {
         if self.remaining() >= 1 && bit {
             self.set_bit(self.pos);
         }
-        self.pos += 1;
+        self.pos = Self::advance_one_bit(self.pos);
     }
 
     /// `0x195720`: the low `n` bits of `value` (at most 32); what does not

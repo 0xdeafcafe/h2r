@@ -703,7 +703,6 @@ fn animation_cases(o: &mut Oracle<'_>) {
                 m.word(OBJECT + 0x468, 2);
                 m.word(DEFINITION + 0xbc, 1 << 11);
                 m.callbacks.insert(0x000c_8fc0, (0, 0));
-                m.callbacks.insert(0x0010_f890, (0, 0));
                 m.callbacks.insert(0x001c_6470, (20, 0));
                 for offset in [0x9c, 0xbc, 0xdc] {
                     m.word(manager + offset, u32::MAX);

@@ -137,7 +137,7 @@ impl BipedHost for Outer {
         contact_target(object: u32) -> bool;
         root(object: u32) -> u32;
         ai_hook(object: u32) -> bool;
-        damage_packet(object: u32, effect: u32);
+        damage_packet(object: u32, effect: u32, record: u32);
         velocity_at(object: u32, out: u32);
         set_velocity(object: u32, linear: u32);
         clamp_velocity(object: u32, velocity: u32);

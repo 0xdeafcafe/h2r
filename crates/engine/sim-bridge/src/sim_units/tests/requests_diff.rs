@@ -276,6 +276,9 @@ mod add_weapon {
             let mode = r.pick(&[0, 1, 2, 3, 4, 5, 6, 7, 3, 4, 6, 7]);
             let a = |t, n, p, r: &mut Rng| Stub::new(t, n, p, r.pick(&[0, 1, 1, 0x100]));
             let mut fits = a(wa::FITS, 3, 0xc, &mut r);
+            // The first cd7b0 in modes 3/4 writes the local pair only.
+            // The second writes over the unit slot after its flag was read.
+            fits.output_arg = Some(2);
             fits.effect = Some((s + 0x1c, r.pick(&[0, 0x100, 0x101])));
             fits.second = Some((STACK + 4, r.pick(&[0, 1, 0x100, 0x101])));
             let stubs = [
@@ -1097,6 +1100,9 @@ mod set_unit {
             put(&mut w, MP + 0xc14, 3);
             put(&mut w, su::MP_TABLE + 12, r.pick(&[0, 1]));
             w.push((STACK - 0x40, vec![0; 0x40]));
+            // The watched frame spans the caller's return word. The
+            // interpreter pushes it, but the typed entry starts in Rust.
+            put(&mut w, STACK, runtime::exec::HARNESS_EXIT);
             let a = |t, n, p, r: &mut Rng| Stub::new(t, n, p, r.pick(&[0, 1, 0x100]));
             let stubs = [
                 a(su::UNWAKE, 1, 4, &mut r),

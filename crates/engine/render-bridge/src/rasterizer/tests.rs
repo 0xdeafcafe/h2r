@@ -176,7 +176,7 @@ fn the_start_up_calls_the_games_functions_in_order() {
         Regs { eax: 1, ..Default::default() }
     });
     assert_eq!(run.result, Ok(Ret::new(1, 0)));
-    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).filter(|&t| t != points::RASTERIZER_BIT_CLEAR.base).collect();
+    let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
     let want = [
         &points::DISPLAY_DEFAULTS,
         &points::DISPLAY_WINDOW,
@@ -199,7 +199,12 @@ fn the_start_up_calls_the_games_functions_in_order() {
     ]
     .map(|p| p.base);
     assert_eq!(targets, want);
-    assert_eq!(run.calls.iter().filter(|c| c.target == points::RASTERIZER_BIT_CLEAR.base).count(), 0x1ff);
+    for i in 0..0x1ff {
+        for word in 0..8 {
+            let at = 0x0051_f40c + 32 * i + 4 * word;
+            assert_eq!(run.guest.u32(at).unwrap(), if word == 1 { 0xff80 } else { 0 });
+        }
+    }
     for c in &run.calls {
         let p = points::by_base(c.target).expect("a named point");
         assert_eq!(c.shape_error(&p.sig), None, "the call to {}", p.name);

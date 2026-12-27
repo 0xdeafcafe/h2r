@@ -375,7 +375,10 @@ fn entry_of(addr: u32) -> Option<Entry> {
         }));
     }
     // These AI helpers run under native callers without installing a hook.
-    if let Some(entry) = crate::actor_helpers::actor_entries(addr).or_else(|| crate::path::refs::path_entries(addr)) {
+    if let Some(entry) = crate::actor_helpers::actor_entries(addr)
+        .or_else(|| crate::path::refs::path_entries(addr))
+        .or_else(|| crate::path::build2::attractor_entries(addr))
+    {
         return Some(entry);
     }
     if addr == 0x1df950 {

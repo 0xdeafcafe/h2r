@@ -38,6 +38,13 @@ impl Links {
         };
         let mut incoming: BTreeMap<_, _> = keep.kept.iter().map(|&a| (a, Incoming::default())).collect();
         let mut edges = BTreeSet::new();
+        // A primary entry replacement cannot service an alternate dispatcher
+        // entry, even when no retained caller or stored_at edge names it.
+        for &at in &g.jump_targets {
+            if let Some(row) = owner(at).filter(|&to| to != at).and_then(|to| incoming.get_mut(&to)) {
+                row.interior.insert(at);
+            }
+        }
         for (&slot, &at) in &g.stored_at {
             // The keep walk excludes numeric data in the audited DSP image.
             // Retaining the function for a real caller does not make the word a slot.

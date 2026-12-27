@@ -6,6 +6,20 @@ use agent_proto::live::{self, Layers, SubscribeParams};
 use serde::Deserialize;
 use serde_json::json;
 
+type Capture = fn(&dyn guest_layout::GuestMemory, u32) -> Result<Value, String>;
+
+#[derive(Default)]
+pub(super) struct Snapshot {
+    capture: Option<Capture>,
+    pub(super) cached: Option<Value>,
+    extractions: u64,
+    snapshots: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PictureRequest {}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Close {
@@ -13,6 +27,11 @@ struct Close {
 }
 
 impl Agent {
+    /// Install the game-owned SPEC reader without linking the agent to Theater.
+    pub fn set_snapshot_source(&self, capture: Capture) {
+        self.lock().snapshot.capture = Some(capture);
+    }
+
     /// Boot installs this on an external Live service. It reads the
     /// active game session's network class at the same boundary as capture.
     pub fn set_live_session_probe(&self, probe: fn(&dyn guest_layout::GuestMemory) -> bool) {
@@ -97,8 +116,14 @@ impl State {
         reader: &mut dyn Reader,
     ) -> Option<Result<Value, RpcError>> {
         match request.method.as_str() {
+            live::SNAPSHOT => Some(self.snapshot_once(request, reader)),
             live::STATUS => {
                 let mut status = self.live.status();
+                status["snapshot"] = json!({
+                    "available": self.snapshot.capture.is_some() && !self.no_tick_hook,
+                    "extractions": self.snapshot.extractions,
+                    "snapshots": self.snapshot.snapshots,
+                });
                 let (_, checksum) = reader.live_metadata();
                 status["map"] = json!({"name": self.game.map, "checksum": checksum,
                     "epoch": self.live_epoch, "activation": self.activation});
@@ -110,6 +135,38 @@ impl State {
             live::SUBSCRIBE => self.subscribe_live(conn, request, reader).err().map(Err),
             _ => unreachable!(),
         }
+    }
+
+    fn snapshot_once(&mut self, request: Request, reader: &mut dyn Reader) -> Result<Value, RpcError> {
+        let _: PictureRequest = params(request.params)?;
+        if request.id.is_none() {
+            return Err(RpcError::new(code::INVALID_REQUEST, "snapshot requires a request id"));
+        }
+        if self.no_tick_hook || !matches!(self.boundary, Some(Boundary::Tick)) || self.external_live_game(reader) {
+            return Err(RpcError::new(code::UNAVAILABLE, "snapshot requires a local tick observer"));
+        }
+        let tick = self.game.tick.and_then(|t| u32::try_from(t).ok())
+            .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no representable game tick"))?;
+        let capture = self.snapshot.capture
+            .ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no snapshot source"))?;
+        if let Some(value) = &self.snapshot.cached {
+            return Ok(value.clone());
+        }
+        let mut result = None;
+        reader.with_guest(&mut |m| {
+            self.snapshot.extractions += 1;
+            result = Some(capture(m, tick));
+        });
+        let mut value = result.ok_or_else(|| RpcError::new(code::UNAVAILABLE, "no game reader"))?
+            .map_err(|why| RpcError::new(code::UNAVAILABLE, why))?;
+        if !value.is_object() {
+            return Err(RpcError::new(code::UNAVAILABLE, "invalid snapshot payload"));
+        }
+        value["epoch"] = json!(self.live_epoch);
+        value["map"] = json!(self.game.map);
+        self.snapshot.snapshots += 1;
+        self.snapshot.cached = Some(value.clone());
+        Ok(value)
     }
 
     fn subscribe_live(

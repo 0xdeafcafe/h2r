@@ -65,3 +65,100 @@ with nothing beside it for the game to import.
 ## Related
 
 [build-speed.md](build-speed.md) ("CI"), [build-cache.md](../recompiler/emit/build-cache.md).
+
+## 0xidise runtime
+
+Manual dispatch fetches the converter and its LFS models at the commit
+pinned in `.github/workflows/xbe.yml`. Update the pin only after a
+whole-image export succeeds with `scripts/port-plan/max-budget.toml`.
+Use the full SHA from the converter checkout log. Commit timestamps
+alone cannot identify the revision a runner fetched.
+
+The job builds the converter before h2, then runs
+[port-plan](../apps/cli/graph.md) against the same image as discovery.
+The generated Rust workspace and its boot registrations exist only in
+the runner checkout. The job builds the game with those registrations
+and compares a second discovery against the bindings ledger before
+booting that same converted executable with the clang tier to 2,000
+presents without a DVD. The boot and simulation bridge differential
+suites run after graph verification even if this smoke check fails.
+Either failure fails the job. A separate
+comparison runs generated integer returns against the original image
+and fails if no matching entry runs. This job requires the R2 secrets.
+
+The export job has a six-hour budget. Both discovery runs use the dev
+profile so the differential suites can reuse compatible dependencies.
+The workspace optimizes the analysis and lifting crates in this profile.
+Generated code compiles without optimization or incremental state.
+The converted build and subsequent test builds use two Cargo jobs.
+
+The run summary separates installation decisions from measured graph
+removals. The first count is available before the second build. Only a
+successful discovery comparison publishes the removal count in both the
+job log and the run summary. The bindings
+ledger and source files stay on the runner.
+
+The job derives `target.txt` from the entry column of the checkout’s
+desktop discovery. It passes that file to `--entries` with
+`scripts/port-plan/max-budget.toml`, hooks and learned reconstruction.
+The profile enables `block_loops` to limit duplication of shared paths,
+plus `stack_results` and `partial_cleanup` for call recovery.
+`exclude_instruction_interiors` filters speculative starts inside an
+instruction. The installer retains entries with XMM results and requires
+proof that all 32 XMM lanes are unchanged for indirect bindings. The
+pinned export supplies integer results only in its proof table, so
+indirect bindings stay disabled.
+The list follows the build’s remaining functions as typed ports land.
+
+The dispatch input `job` defaults to `all`. Both export modes skip the
+separate unmodified boot job when selected individually. Each checks
+its own converted image. A no-DVD boot does not exercise level play.
+
+```sh
+gh workflow run xbe.yml --ref port/zero -f job=oxidise
+gh workflow run xbe.yml --ref port/zero -f job=oxidise-subset
+```
+
+The subset passes `-subset` to the installer. It registers only compatible
+host-free entries from the small packages listed in
+`scripts/port-plan/subset.go`. If the export includes `crate-parts.tsv`,
+each part inherits eligibility from its listed parent. A name suffix
+alone never grants eligibility. The subset excludes the entire `math` family
+because a single function in it can exhaust the runner's memory.
+A private Cargo package re-exports those
+packages and the converter runtime so unrelated large address groups
+stay out of the build. Discovery, fingerprints, graph verification and
+disc suites use the same checks as the full job. The ledger records
+excluded entries as retained.
+
+Full and subset exports have separate concurrency groups per branch.
+A newer dispatch replaces the running export in its group. Scheduled
+runs take only the clang boot job.
+
+## Converter-only checks
+
+Dispatch the converter job with the full SHA of a commit reachable from
+0xidise main. The job runs independently of the game build and other
+dispatches. Select a checked-in profile from `scripts/port-plan/`.
+
+```sh
+gh workflow run xbe.yml --ref port/zero -f job=converter -f converter_sha="$SHA" -f profile=max-budget.toml
+```
+
+With no typing option, the converter discovers its own entries. This
+population differs from the game target list produced by `h2 graph discover`.
+Use `-f typing=inputs` to check availability of the matching signature file
+and count possible linker maps without building. `-f typing=signatures`
+requires the verified demangled signatures in read-only storage.
+`-f typing=owners` first exports with signatures, ranks the entries in that
+export, runs `scripts/port-plan/tables/generate.sh` against repository layouts
+and exports again with the resulting tables. This omits the optional local
+knowledge and annotation inputs. Typed jobs fail explicitly when the
+signature file is unavailable. No table upload is required.
+
+`scripts/ci/converter-check.sh` runs the export, `oxidise check` and an
+offline workspace type-check with one Cargo job. The Actions summary
+and the seven-day `converter-counts` artifact contain aggregate counts,
+compiler error codes and the Cargo exit status. Source excerpts, paths,
+the image and diagnostic text stay on the runner. Passing this check
+does not exercise the game or compare behavior with the original image.

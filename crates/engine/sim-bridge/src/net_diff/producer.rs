@@ -429,8 +429,19 @@ fn the_validity_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0x7a11_c0de_0006_0006);
     let (mut yes, mut no) = (0, 0);
-    for case in 0..2000 {
-        let e = gen_candidate(&mut rng);
+    for case in 0..2064 {
+        let e = if case < 2000 {
+            gen_candidate(&mut rng)
+        } else {
+            // Orthogonal valid controls. Random candidate fields each
+            // invalidate an entry independently, so few reach the end.
+            let mut entry = Entry::blank();
+            entry.set_u8(0x20, (case % 4) as u8);
+            entry.set_u8(0x21, ((case + 1) % 4) as u8);
+            entry.set_u32(0x14, ((case - 2000) as f32 / 63.0).to_bits());
+            entry.set_u32(0xc, rng.float(1.0).to_bits());
+            entry
+        };
         let mut ram = image.ram.clone();
         put(&mut ram, ENT, &e.0);
         let mut regs = [0; 8];
@@ -447,9 +458,13 @@ fn the_validity_matches_the_lifted_one() {
 fn the_reuse_of_the_newest_control_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0x7a11_c0de_0007_0007);
-    assert_eq!(f32::from_bits(word(&mut image.ram.clone(), 0x4ced44)), producer::REUSE_SECONDS, "the age limit is retail's constant");
+    // The configuration is zero in the image. Run the retail initializer
+    // before comparing its age limit and before taking each case's copy.
+    let mut defaults = image.ram.clone();
+    run(0x678d0, [0; 8], &[], &mut defaults, &mut []);
+    assert_eq!(f32::from_bits(word(&mut defaults, 0x4ced44)), producer::REUSE_SECONDS, "the age limit is retail's constant");
     let (mut reused, mut fresh, mut none) = (0, 0, 0);
-    for case in 0..400 {
+    for case in 0..424 {
         let mut w = TestWorld::random(&mut rng);
         let mut peers = gen_peers(&mut rng);
         let tick = 1000 + (rng.next() % 500) as i32;
@@ -462,7 +477,22 @@ fn the_reuse_of_the_newest_control_matches_the_lifted_one() {
             stamp: if rng.next() % 4 == 0 { -1 } else { tick - (rng.next() % 100) as i32 },
             entry: gen_candidate(&mut rng),
         };
-        let mut ram = image.ram.clone();
+        if case >= 400 {
+            // No peer, an exactly expired entry, or a fresh peer record.
+            // An empty forwarded record must have both weapon slots unset.
+            req.kind = 4;
+            req.source_kind = 3;
+            req.slot = (case - 400) as u32;
+            req.entry = Entry::blank();
+            req.stamp = tick - if case % 3 == 0 { 60 } else { 59 };
+            peers = std::array::from_fn(|_| None);
+            if case % 3 == 1 {
+                let mut area = Area { received: 1 << req.slot, ..Area::default() };
+                area.records[req.slot as usize].0[0x12..0x18].fill(0xff);
+                peers[0] = Some(Peer { kind: 1, address: req.address, area: Some(area) });
+            }
+        }
+        let mut ram = defaults.clone();
         w.put(&mut ram);
         put_peers(&mut ram, &peers);
         put_u32(&mut ram, TIME, TIME_BLOCK);
@@ -567,10 +597,20 @@ fn the_state_apply_gate_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0x7a11_c0de_0009_0009);
     let (mut passed, mut refused) = (0, 0);
-    for case in 0..800 {
+    for case in 0..848 {
         let mut scene = Scene::random(&mut rng);
         let id = rng.next() % 16;
         let player = rng.next() % 3;
+        if case >= 800 {
+            // A root unit controlled directly or through its driver.
+            scene.ties[id as usize] = unit_id(0);
+            scene.objects[0].kind = (case % 2) as u8;
+            scene.objects[0].player = player;
+            scene.objects[0].parent = NONE;
+            scene.objects[0].flag_byte = if case % 2 == 0 { 0 } else { 4 };
+            scene.objects[0].driver = unit_id(1);
+            scene.objects[1].player = player;
+        }
         let mut ram = image.ram.clone();
         scene.put(&mut ram);
         let mut bytes = [0u8; 0x40];
@@ -935,10 +975,26 @@ fn the_worlds_unit_answers_match_the_lifted_ones() {
     let mut rng = Rng(0x7a11_c0de_000b_000b);
     let (mut flagged, mut triggered, mut moved, mut still) = (0, 0, 0, 0);
     let (players, map) = (PlayersState::default(), HashMap::new());
-    for case in 0..120 {
-        let f = Forest::random(&mut rng, &mut image.ram.clone());
+    for case in 0..121 {
+        let mut f = Forest::random(&mut rng, &mut image.ram.clone());
+        if case == 120 {
+            // One equipped unit, one loaded magazine and a live entity.
+            // These predicates together are rare in the random forest.
+            f.env.mode = 4;
+            f.env.session[0x44 + 8 * 77] |= 4;
+            f.env.shapes[0] = WeaponShape {
+                records: vec![TriggerRecord { index: 0, kind: 1 }],
+                states: 1,
+                magazines: vec![1],
+            };
+            f.bodies[0][0x212..0x214].copy_from_slice(&[0, 0xff]);
+            set32(&mut f.bodies[0], 0x218, f.raws[1]);
+            set32(&mut f.bodies[0], 0xd4, 77);
+            set32(&mut f.bodies[1], 0, 0);
+            f.bodies[1][0x20c + 4] |= 0x20;
+        }
         for k in 0..8 {
-            let unit = if k == 0 { NONE } else { f.raws[rng.next() as usize % FOREST] };
+            let unit = if k == 0 { NONE } else if case == 120 { f.raws[0] } else { f.raws[rng.next() as usize % FOREST] };
             // The tail's input: a handle, a word and two timers.
             let mut src = [0u8; 0x28];
             let handle = if rng.next() % 4 == 0 { rng.next() } else { f.raws[rng.next() as usize % FOREST] };
@@ -946,6 +1002,10 @@ fn the_worlds_unit_answers_match_the_lifted_ones() {
             set32(&mut src, 4, rng.next());
             for at in [0x1c, 0x20] {
                 set32(&mut src, at, [0.0f32, 0.5, -1.0, 2.0][rng.next() as usize % 4].to_bits());
+            }
+            if case == 120 {
+                set32(&mut src, 0, unit);
+                set32(&mut src, 0x1c, (k as f32 / 8.0).to_bits());
             }
             let mut ram = image.ram.clone();
             f.put(&mut ram);

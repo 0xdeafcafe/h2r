@@ -732,11 +732,6 @@ pub async fn f1fc350(cx: &mut AiCx<'_>, object: u32, payload: &mut [u32]) {
     payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
 }
 
-/// `1f03e0` (`eax` a pointer to the payload of a control link, written): the payload of a kind 1 link.
-pub async fn f1f03e0(cx: &mut AiCx<'_>, payload: &mut [u32]) {
-    payload_call(cx, 0x1f03e0, payload).await;
-}
-
 /// `1ec570` (`eax` a pointer to the payload of a control link, written): the payload of a kind 3 link.
 pub async fn f1ec570(cx: &mut AiCx<'_>, payload: &mut [u32]) {
     payload_call(cx, 0x1ec570, payload).await;
@@ -750,14 +745,6 @@ pub async fn f1eb640(cx: &mut AiCx<'_>, payload: &mut [u32]) {
 async fn payload_call(cx: &mut AiCx<'_>, addr: u32, payload: &mut [u32]) {
     let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload))];
     call_mem(cx, addr, &[], &[], &mut mem).await;
-    payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
-}
-
-/// `1fc2f0` (`eax` a pointer to the payload of a control link, written, `edx` a pointer to three floats, stack 0 a
-/// flag byte, `ret 4`): the payload of a kind 4 (flag clear) or kind 5 link at the position.
-pub async fn f1fc2f0(cx: &mut AiCx<'_>, payload: &mut [u32], position: [f32; 3], flag: bool) {
-    let mut mem = [Some(Mem::new(Slot::Reg(Reg::Eax), payload)), Some(Mem::floats(Slot::Reg(Reg::Edx), &position))];
-    call_mem(cx, 0x1fc2f0, &[], &[u32::from(flag)], &mut mem).await;
     payload.copy_from_slice(&mem[0].as_ref().expect("the block comes back").words[..payload.len()]);
 }
 
@@ -947,11 +934,7 @@ pub async fn ai_reference_frame_handle_deleted_object(cx: &mut AiCx<'_>, object:
     crate::path::refs::ai_reference_frame_handle_deleted_object(cx, object);
 }
 
-/// `20f8b0` (`ebx` a vocalisation, stack 0 the address of a dialogue globals entry): takes the vocalisation out of
-/// the entry's list (`+0x7d0`, the links at `+0x50`) and counts it off (`+0x7d4`); whether it was in the list (`al`).
-pub async fn queue_remove_record(cx: &mut AiCx<'_>, entry_at: u32, vocalisation: u32) -> bool {
-    call(cx, 0x20f8b0, &[(Reg::Ebx, vocalisation)], &[entry_at]).await.eax as u8 != 0
-}
+pub use crate::dialogue_queue::remove_from_state as queue_remove_record;
 
 /// `20fe20` (stack 0 the address of a dialogue globals entry): drops the vocalisations of the entry's list whose
 /// byte `+0x48` is set, letting go of what they hold.

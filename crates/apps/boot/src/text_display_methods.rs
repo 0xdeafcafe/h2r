@@ -1,6 +1,6 @@
 //! The `user_interface_text` group: the UI text block's construction, layout
 //! and draw, the placeholder expansion over its string and the parsers that
-//! expansion calls. Every callee stays a guest call at its retail return
+//! expansion calls. Retained guest calls keep their retail return
 //! address. Integer, SSE, x87, flag, stack and memory effects happen in
 //! retail's order, so a fault leaves the state retail would. See
 //! docs/recompiler/emit/lift-pruning.md.
@@ -293,7 +293,7 @@ static SITES: [Site; 51] = [
         44,
         0x31097f4b5489a593,
         tokens::driver_clan,
-        &[0x22_d9c8, 0x22_d9db],
+        &[0x22_d9db],
     ),
     site(
         0x22_d9e0,
@@ -446,7 +446,7 @@ static SITES: [Site; 51] = [
 ];
 
 /// Fixed callees outside this module, with the bytes of arguments each pops.
-const CALLEES: [(u32, u32); 61] = [
+const CALLEES: [(u32, u32); 60] = [
     (0x01_fa50, 28),
     (0x05_9590, 0),
     (0x06_41f0, 0),
@@ -494,7 +494,6 @@ const CALLEES: [(u32, u32); 61] = [
     (0x19_c1f0, 4),
     (0x19_c5f0, 4),
     (0x1a_0180, 4),
-    (0x1a_3269, 0),
     (0x1a_33c4, 28),
     (0x1a_353a, 4),
     (0x21_6c40, 0),

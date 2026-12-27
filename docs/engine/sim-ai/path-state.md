@@ -3,7 +3,7 @@
 Status: Built. A search past retail's limits is proven by unit tests only; the game keeps retail's.
 Code: `crates/engine/sim-ai/src/path/state.rs` (the storage, `path_node_from_hash_table`), `crates/engine/sim-ai/src/path/build2.rs`
 (`path_state_find`, `path_state_traverse`, `path_state_estimated_distance`), `crates/engine/sim-ai/src/path/build.rs` (`path_state_approach_point`),
-`crates/engine/sim-ai/src/path/head.rs` (`path_state_build_path`, `build_raw_path`). Tests: `crates/engine/sim-ai/src/path/state_tests.rs`,
+`crates/engine/sim-ai/src/path/head.rs` (`path_state_build_path`, `build_raw_path`). Tests: `crates/engine/sim-ai/src/path/state/tests.rs`,
 `crates/engine/sim-ai/tests/differential/path/build2.rs`.
 Switch: none. The bounds are `Limits::path_records` and `Limits::path_cost` (`crates/engine/sim-ai/src/limits.rs`).
 

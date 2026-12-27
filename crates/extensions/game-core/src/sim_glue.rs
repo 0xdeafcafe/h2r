@@ -28,11 +28,11 @@
 //!   limit or `match.stop` stop the boot loop ([`Sim::keep_running`]), and
 //!   [`Sim::finish`] writes the report to `H2_SIM_REPORT`.
 //!
-//! The agent gets `match.status`, `match.report`, `match.stop` and
+//! The agent gets `match.status`, `match.report`, `match.pace`, `match.stop` and
 //! `sim.guest_census` ([`Sim::add_methods`]).
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use timeline::host_clock::Instant;
 
@@ -47,6 +47,7 @@ use sim_bridge::sim_frame::SimFrame;
 use crate::telemetry;
 use hooks::{Flow, points};
 use input::host::HostPadState;
+use sim_bench::clock::Pace;
 use sim_bench::config::{BotParams, Detail, Match};
 use sim_bench::metrics::{
     BotInfo, BrainTick, End, Finish, PlayerSample, ReadStat, Report, SetupClock, SetupStage, Tally,
@@ -239,6 +240,7 @@ struct Inner {
     report_path: Option<PathBuf>,
     frame: SimFrame,
     state: Mutex<State>,
+    pace: Arc<PaceControl>,
     stop: AtomicBool,
     created: Instant,
 }
@@ -272,6 +274,70 @@ impl Inner {
 /// Sim mode for one run. Cheap to clone; clones share.
 #[derive(Clone)]
 pub struct Sim(Arc<Inner>);
+
+/// Wall-clock rate shared by the agent and scheduler of one offline run.
+/// Zero means unpaced. The simulation clock and timestep are never changed.
+pub struct PaceControl(AtomicU64);
+
+impl PaceControl {
+    pub fn new(pace: Pace) -> Arc<Self> {
+        Arc::new(Self(AtomicU64::new(pace.ticks_per_second().unwrap_or(0))))
+    }
+
+    fn rate(&self) -> u64 {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    fn label(rate: u64) -> String {
+        use sim_bench::clock::KERNEL_HZ;
+        match rate {
+            0 => Pace::Unpaced,
+            KERNEL_HZ => Pace::Realtime,
+            n => Pace::Times(n as f64 / KERNEL_HZ as f64),
+        }
+        .label()
+    }
+
+    pub fn install(self: &Arc<Self>, agent: &agent::Agent) {
+        let control = self.clone();
+        agent.add_method(method::MATCH_PACE, Access::Act, move |v| control.request(v));
+    }
+
+    fn request(&self, params: Value) -> Result<Value, RpcError> {
+        #[derive(serde::Deserialize)]
+        #[serde(deny_unknown_fields)]
+        struct Request {
+            pace: String,
+        }
+        if !params.is_object() {
+            return Err(RpcError::new(code::INVALID_PARAMS, "expected a pace object"));
+        }
+        let request: Request = serde_json::from_value(params)
+            .map_err(|e| RpcError::new(code::INVALID_PARAMS, e.to_string()))?;
+        if request.pace.trim().is_empty() {
+            return Err(RpcError::new(code::INVALID_PARAMS, "pace must be nonempty"));
+        }
+        let pace = Pace::parse(&request.pace).map_err(|e| RpcError::new(code::INVALID_PARAMS, e))?;
+        let rate = pace.ticks_per_second().unwrap_or(0);
+        self.0.store(rate, Ordering::Relaxed);
+        Ok(json!({ "pace": Self::label(rate), "ticks_per_second": pace.ticks_per_second() }))
+    }
+
+    /// Only a changed rate needs a new origin. Repeated commands for the
+    /// same pace must not let the simulation creep ahead of wall time.
+    pub fn update_pacer(&self, current: &mut Option<kernel::pacer::Pacer>) -> bool {
+        let rate = self.rate();
+        if current.as_ref().map_or(0, |p| p.ticks_per_second) == rate {
+            return false;
+        }
+        *current = (rate != 0).then(|| {
+            let mut pacer = kernel::pacer::Pacer::real_time();
+            pacer.ticks_per_second = rate;
+            pacer
+        });
+        true
+    }
+}
 
 /// Whether sim uses the shared light profile. Off supplies a full headless
 /// control and supports the old machine-snapshot workflow.
@@ -646,6 +712,7 @@ impl Sim {
             })
         });
         Sim(Arc::new(Inner {
+            pace: PaceControl::new(matched.pace),
             path,
             hosted_map: Default::default(),
             lobby: Default::default(),
@@ -835,10 +902,14 @@ impl Sim {
 
     /// The pacer for the match's pace (`None`: unpaced).
     pub fn pacer(&self) -> Option<kernel::pacer::Pacer> {
-        let tps = self.0.matched.pace.ticks_per_second()?;
-        let mut p = kernel::pacer::Pacer::real_time();
-        p.ticks_per_second = tps;
-        Some(p)
+        let mut pacer = None;
+        self.0.pace.update_pacer(&mut pacer);
+        pacer
+    }
+
+    /// The scheduler's control, also registered by `add_methods`.
+    pub fn pace_control(&self) -> &PaceControl {
+        &self.0.pace
     }
 
     /// The frame skip shared with a dedicated host. The report reads its counters.
@@ -1130,11 +1201,12 @@ impl Sim {
         })
     }
 
-    /// `match.status`, `match.report`, `match.stop` and `sim.guest_census`
+    /// `match.status`, `match.report`, `match.pace`, `match.stop` and `sim.guest_census`
     /// (docs/extensions/agent/agent-api.md, "Sim matches").
     pub fn add_methods(&self, agent: &agent::Agent) {
         let me = self.clone();
         agent.add_method(method::MATCH_STATUS, Access::Read, move |_| Ok(me.status()));
+        self.0.pace.install(agent);
         let me = self.clone();
         agent.add_method(method::MATCH_REPORT, Access::Read, move |_| {
             serde_json::to_value(me.report())
@@ -1181,6 +1253,7 @@ impl Sim {
             "game_type": inner.matched.game_type_name(),
             "bots": inner.matched.bots.len(),
             "phase": s.phase.name(),
+            "pace": PaceControl::label(inner.pace.rate()),
             "lobby": lobby,
             "bound_seats": s.bindings,
             "ticks": s.tally.ticks(),
@@ -2893,6 +2966,71 @@ mod tests {
 
     fn sim_with(text: &str) -> Sim {
         sim_reporting(text, None)
+    }
+
+    #[test]
+    fn match_pace_changes_the_running_scheduler_only_at_a_slice() {
+        struct Game;
+        impl agent::Reader for Game {
+            fn status(&mut self) -> agent::GameStatus {
+                agent::GameStatus::default()
+            }
+
+            fn objects(&mut self) -> Result<Vec<agent_proto::Object>, String> {
+                Ok(Vec::new())
+            }
+        }
+
+        let sim = sim_with("map = \"lockout\"\n[[bot]]\n");
+        let mut pacer = sim.pacer();
+        let agent = agent::Agent::new();
+        sim.add_methods(&agent);
+        let (send, receive) = std::sync::mpsc::sync_channel(8);
+        let conn = agent.connect(send);
+        let call = |id, params| -> Value {
+            let request = agent_proto::Request::new(id, method::MATCH_PACE, params);
+            agent.submit(conn, &serde_json::to_string(&request).unwrap());
+            agent.between_slices(&mut Game, 0);
+            serde_json::from_str(&receive.try_recv().unwrap()).unwrap()
+        };
+        assert_eq!(call(1, json!({"pace": "2x"}))["result"]["pace"], "x2");
+        assert!(pacer.is_none());
+        assert!(sim.pace_control().update_pacer(&mut pacer));
+        assert_eq!(pacer.as_ref().unwrap().ticks_per_second, 20_000_000);
+        assert_eq!(sim.status()["pace"], "x2");
+        assert_eq!(call(2, json!({"pace": "x2"}))["result"]["pace"], "x2");
+        assert!(!sim.pace_control().update_pacer(&mut pacer));
+        assert_eq!(call(3, json!({"pace": "realtime"}))["result"]["pace"], "realtime");
+        assert!(sim.pace_control().update_pacer(&mut pacer));
+        assert_eq!(pacer.as_ref().unwrap().ticks_per_second, sim_bench::clock::KERNEL_HZ);
+        let unpaced = call(4, json!({"pace": "unpaced"}));
+        assert_eq!(unpaced["result"]["pace"], "unpaced");
+        assert!(unpaced["result"]["ticks_per_second"].is_null());
+        assert!(sim.pace_control().update_pacer(&mut pacer));
+        assert!(pacer.is_none());
+        assert_eq!(sim.status()["ticks"], 0);
+    }
+
+    #[test]
+    fn invalid_pace_cannot_clear_a_pending_rate() {
+        let control = PaceControl::new(Pace::Realtime);
+        control.request(json!({"pace": "x10"})).unwrap();
+        control.request(json!({"pace": "x0.5"})).unwrap();
+        for bad in [
+            json!({}),
+            json!(["x2"]),
+            json!({"pace": ""}),
+            json!({"pace": 2}),
+            json!({"pace": "x0"}),
+            json!({"pace": "xNaN"}),
+            json!({"pace": "x10001"}),
+            json!({"pace": "x2", "tick": 1}),
+        ] {
+            assert_eq!(control.request(bad).unwrap_err().code, code::INVALID_PARAMS);
+        }
+        let mut pacer = None;
+        assert!(control.update_pacer(&mut pacer));
+        assert_eq!(pacer.unwrap().ticks_per_second, 5_000_000);
     }
 
     fn sim_reporting(text: &str, report: Option<PathBuf>) -> Sim {

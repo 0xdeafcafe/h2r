@@ -405,15 +405,7 @@ pub(super) fn holiday(pc: u32, c: &mut CpuAbi, m: &mut Guest) -> Outcome {
     } else {
         0
     };
-    c.edi = match (c.eax, day) {
-        (12, 25) => 1,
-        (1, 1) => 2,
-        (10, 31) => 3,
-        (7, 7) => 4,
-        (7, 4) => 5,
-        (12, 12) => 6,
-        _ => c.edi,
-    };
+    c.edi = sim_objects::base_import::holiday_id(c.eax, day).unwrap_or(c.edi);
     c.eax = c.edi;
     c.edi = pop(c, m)?;
     c.esi = pop(c, m)?;

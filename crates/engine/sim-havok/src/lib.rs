@@ -1,6 +1,10 @@
 //! Havok kernels. The engine adapters own guest layout and callback boundaries.
 #![deny(clippy::disallowed_methods)]
 
+pub mod entity_iterator;
+pub mod broad_phase_border;
+pub mod overflow_pool_statistics;
+pub mod runtime_pool_statistics;
 pub mod activity;
 pub mod array;
 pub mod broadphase;

@@ -1,4 +1,3 @@
-use super::usb_tree::{BUSY_HUBS, DEVICES, FREE_DEVICE, NOTIFY_ENDPOINT, PARENT_HUB, UNLINK_CHILD};
 use super::*;
 use runtime::{Event, ExecCtx, Runner, Runtime, guest::Permissions, runner::HARNESS_EXIT};
 use std::{
@@ -27,11 +26,6 @@ const HEAP_AT: u32 = 0x61_3000;
 const BLOCK: u32 = 0x61_4000;
 const NORMAL: u32 = 0x61_4100;
 const OUT: [u32; 3] = [0x61_4200, 0x61_4300, 0x61_4400];
-const HUB: u32 = 0x61_5000;
-const NODES: u32 = 0x61_6000;
-const BITMAP: u32 = 0x61_5100;
-const DEVICE: u32 = 0x61_5200;
-const PARENT: u32 = 0x61_5600;
 const ALLOCATED: u32 = 0x61_7000;
 const STATE: u32 = 0x61_7100;
 
@@ -95,7 +89,6 @@ fn world(rng: &mut Rng) -> Vec<(u32, u32)> {
         (ONE, 1.0f32.to_bits()),
         (STALE_SECONDS, 2.0f32.to_bits()),
         (JUMP_HEIGHT, 0.5f32.to_bits()),
-        (BUSY_HUBS, rng.pick([0, 1, u32::MAX, 0x7fff_ffff])),
         (CHARACTER + 0x2c, rng.pick([0xffff, 0, 1, 2, 3]) << 16),
         (FLAGS, rng.pick([0, 1, 1, 1])),
         (ALLOCATED + 0x28, rng.next()),
@@ -183,30 +176,6 @@ fn world(rng: &mut Rng) -> Vec<(u32, u32)> {
     for i in 0..5 {
         w.push((SPAWNER + 0x48 + 0x50 * i, handle(rng)));
     }
-    // The USB tree: a device, its hub's endpoint table and free list.
-    w.extend([
-        (HUB + 0x78, rng.next()),
-        (HUB + 0xe0, NODES),
-        (DEVICES + 0x78, rng.next()),
-        (DEVICES + 0xe0, NODES),
-        (DEVICE, rng.pick([5, 2]) | rng.below(80) << 8),
-        (
-            DEVICE + 4,
-            rng.pick([0xff, 0, 1, 2]) << 24 | rng.below(80) << 8,
-        ),
-        (DEVICE + 0xc, BITMAP),
-        (DEVICE + 0x10, 0x61_5300),
-        (DEVICE + 0x14, rng.next()),
-        (0x61_5314, 0x61_5400),
-        (PARENT + 4, rng.below(80) << 8),
-        (PARENT + 0xc, BITMAP),
-    ]);
-    for i in 0..3 {
-        w.push((0x61_5400 + 4 * i, rng.pick([0, 0x61_5500])));
-    }
-    for i in 0..12 {
-        w.push((BITMAP + 4 * i, rng.next()));
-    }
     w
 }
 
@@ -246,12 +215,6 @@ fn inputs(entry: u32, rng: &mut Rng) -> ([u32; 6], Vec<u32>) {
         }
         0x290190 => (*ecx, *esi) = (rng.below(4), OUT[0]),
         0x2901e0 => (*eax, *ecx) = (rng.below(4), NORMAL),
-        0x40c263 => {
-            *ecx = HUB;
-            args = vec![NODES + 32 * rng.below(16)];
-        }
-        0x40c428 => *ecx = BITMAP,
-        0x40c4e6 => *ecx = DEVICE,
         _ => {}
     }
     (r, args)
@@ -301,8 +264,7 @@ fn stand_in(
         NEW_DATUM => pick(&[u32::MAX, 0, 1, 2, 3]),
         PROP_STATE => STATE,
         DEATH_PROP => pick(&[u32::MAX, 0, 1, 2, 3]),
-        PARENT_HUB => PARENT,
-        CAST_JUMP | UNLINK_CHILD => seed & 1,
+        CAST_JUMP => seed & 1,
         _ => seed,
     };
     cpu.ecx = 0xdddd;
@@ -314,11 +276,10 @@ fn stand_in(
         CAST_JUMP => 0x2c,
         PROP_NOTICE => 0x18,
         REMOVE_CREATURE => 0x10,
-        NEW_DATA_ARRAY | CREATE_CREATURE | DEATH_PROP | DEATH_EFFECT | DEATH_DAMAGE
-        | NOTIFY_ENDPOINT => 0xc,
+        NEW_DATA_ARRAY | CREATE_CREATURE | DEATH_PROP | DEATH_EFFECT | DEATH_DAMAGE => 0xc,
         DELETE_ACTOR | CLUMP_NOTICE | MOVE_CREATURE => 8,
         ALLOCATE | CHECKSUM | DELETE_SWARM | FORGET_PROP | DETACH_OBJECT | ACCELERATE
-        | UPDATE_CREATURE | UNLINK_CHILD | FREE_DEVICE => 4,
+        | UPDATE_CREATURE => 4,
         _ => 0,
     }
 }
@@ -380,63 +341,22 @@ fn jump_multiply_traps_after_the_first_store() {
 }
 
 #[test]
-fn busy_hub_write_fault_preserves_flags() {
-    let mut m = Guest::new();
-    m.map_zeroed(BUSY_HUBS & !0xfff, 0x1000, Permissions::READ)
-        .unwrap();
-    for site in &usb_tree::SITES[2..4] {
-        let mut c = CpuAbi {
-            eflags: 0x8d7,
-            eflags_defined: 0x41,
-            ..CpuAbi::default()
-        };
-        let fault = (site.run)(site.entry, &mut c, &mut m).unwrap_err();
-        assert_eq!(fault.addr, BUSY_HUBS);
-        assert_eq!((c.eflags, c.eflags_defined), (0x8d7, 0x41));
-    }
-}
-
-#[test]
 fn sites_are_in_address_order() {
     assert_eq!(SITES.len(), 15);
-    assert_eq!(usb_tree::SITES.len(), 5);
-    for sites in [SITES, usb_tree::SITES] {
-        assert!(
-            sites
-                .windows(2)
-                .all(|p| p[0].entry + p[0].len as u32 <= p[1].entry)
-        );
-    }
+    assert!(SITES.windows(2).all(|p| p[0].entry + p[0].len as u32 <= p[1].entry));
     assert!(entries().chain(targets()).all(|p| p < 0x40_0000));
-    assert!(
-        usb_tree::entries()
-            .chain(usb_tree::targets())
-            .all(|p| p >= 0x40_0000)
-    );
 }
 
 #[test]
 #[ignore = "needs the retail default.xbe in $H2_XBE"]
 fn each_swarm_function_matches_the_original() {
-    compare_sites(SITES, false);
-}
-
-#[test]
-#[ignore = "needs the retail default.xbe in $H2_XBE"]
-fn each_usb_tree_function_matches_the_original() {
-    compare_sites(usb_tree::SITES, true);
-}
-
-fn compare_sites(sites: &[Site], usb: bool) {
     let image = crate::callback_abi::image();
     let mut code = image.original();
     let mut ram = image.fixture_ram(SCRATCH);
-    for site in sites {
+    for site in SITES {
         let entry = site.entry;
         let mut stands = site.calls.to_vec();
-        if !usb {
-            stands.push(ALLOCATE);
-        }
+        stands.push(ALLOCATE);
         let mut reached = BTreeSet::new();
         for case in 0..CASES {
             let mut rng = Rng(u64::from(entry) << 32 | u64::from(case) * 0x9e37_79b9 + 1);
@@ -446,13 +366,9 @@ fn compare_sites(sites: &[Site], usb: bool) {
             let label = format!("{entry:#x} case {case} {registers:x?} {args:x?}");
 
             let mut mem = Guest::new();
-            if usb {
-                mem.map_zeroed(0x40_9000, 0x4000, Permissions::RX).unwrap();
-            } else {
-                mem.map_zeroed(CODE.start, CODE.end - CODE.start, Permissions::RX)
-                    .unwrap();
-                mem.map_zeroed(ALLOCATE, 0x1000, Permissions::RX).unwrap();
-            }
+            mem.map_zeroed(CODE.start, CODE.end - CODE.start, Permissions::RX)
+                .unwrap();
+            mem.map_zeroed(ALLOCATE, 0x1000, Permissions::RX).unwrap();
             for range in [LOW_PAGE, DATA_GLOBALS, SCRATCH] {
                 let len = range.end - range.start;
                 mem.map_zeroed(range.start, len, Permissions::RW).unwrap();
@@ -469,21 +385,12 @@ fn compare_sites(sites: &[Site], usb: bool) {
             }
 
             let mut dispatch = Dispatch::default();
-            if usb {
-                usb_tree::install(
-                    &mut dispatch,
-                    |at, len| image.xbe.bytes_at(at, len).ok(),
-                    std::iter::once(entry),
-                )
-                .unwrap();
-            } else {
-                let root = Root {
-                    entry,
-                    feature: FEATURE.into(),
-                    point: NAME.into(),
-                };
-                install(&mut dispatch, image.xbe, &[root]).unwrap();
-            }
+            let root = Root {
+                entry,
+                feature: FEATURE.into(),
+                point: NAME.into(),
+            };
+            install(&mut dispatch, image.xbe, &[root]).unwrap();
             let calls = Arc::new(Mutex::new(0));
             for &target in &stands {
                 let calls = calls.clone();

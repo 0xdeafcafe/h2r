@@ -13,15 +13,42 @@ use crate::records::Actor;
 use crate::{AiCx, foreign, fp};
 use sim_world::Handle;
 
-/// The actor's look request. Mode 2 follows the target, 4 takes an explicit
-/// direction and 6 names an object. The intervening word is independent.
-fn look(a: &mut Actor, priority: u16, mode: u16) {
-    wr16(&mut a.bytes, 0x41c, priority);
-    wr16(&mut a.bytes, 0x420, mode);
+#[derive(Clone, Copy)]
+pub struct LookMode(u16);
+
+impl LookMode {
+    const NEUTRAL: Self = Self(0);
+    pub const FOLLOW_TARGET: Self = Self(2);
+    pub const DIRECTION: Self = Self(4);
+    const OBJECT: Self = Self(6);
+}
+
+/// The actor's look priority and mode. The intervening word is independent.
+#[derive(Clone, Copy)]
+pub struct LookRequest {
+    priority: u16,
+    mode: LookMode,
+}
+
+impl LookRequest {
+    pub const fn new(priority: u16, mode: LookMode) -> Self {
+        Self { priority, mode }
+    }
+
+    /// The two actor fields, in write order.
+    pub const fn actor_words(self) -> [(u32, u16); 2] {
+        [(0x41c, self.priority), (0x420, self.mode.0)]
+    }
+}
+
+fn look(a: &mut Actor, request: LookRequest) {
+    for (offset, value) in request.actor_words() {
+        wr16(&mut a.bytes, offset as usize, value);
+    }
 }
 
 fn direction(a: &mut Actor, v: [f32; 3]) {
-    look(a, 4, 4);
+    look(a, LookRequest::new(4, LookMode::DIRECTION));
     wr_vec(&mut a.bytes, 0x424, v);
 }
 
@@ -50,14 +77,18 @@ fn follow_target(cx: &mut AiCx, actor: Handle, function: u32) {
         let reference = l2::prop_ref(cx.ai, target);
         if matches!(reference.o24(), 1 | 2) {
             let a = cx.actor_mut(actor);
-            look(a, if function == 0x1c22c0 { 4 } else { 3 }, 2);
+            let priority = if function == 0x1c22c0 { 4 } else { 3 };
+            look(a, LookRequest::new(priority, LookMode::FOLLOW_TARGET));
             a.bytes[0x488] = 1;
             return;
         }
         if track_target && reference.track() != NONE {
             let t = l2::track_block(l2::track(cx.ai, reference.track()));
             if rd16(t, 0) as i16 >= 5 || (t[0x69] != 0 && t[0x4c] != 0) {
-                look(cx.actor_mut(actor), 2, 2);
+                look(
+                    cx.actor_mut(actor),
+                    LookRequest::new(2, LookMode::FOLLOW_TARGET),
+                );
             }
         }
     }
@@ -88,7 +119,10 @@ fn object_target(cx: &mut AiCx, actor: Handle, layer: i16) {
         wr16(&mut a.bytes, 0x49c, u16::MAX);
     }
     let a = cx.actor_mut(actor);
-    look(a, if active { 4 } else { 2 }, 6);
+    look(
+        a,
+        LookRequest::new(if active { 4 } else { 2 }, LookMode::OBJECT),
+    );
     wr32(&mut a.bytes, 0x424, object);
 }
 
@@ -106,14 +140,14 @@ fn timed_target(cx: &mut AiCx, actor: Handle, layer: i16) {
         a.bytes[0x483] = 1;
     }
     let a = cx.actor_mut(actor);
-    look(a, 4, 2);
+    look(a, LookRequest::new(4, LookMode::FOLLOW_TARGET));
     a.bytes[0x449] = 1;
 }
 
 /// 1aa6e0 is also the first half of 1ab300. The latter consumes a
 /// pending layer request and copies the four words to the actor.
 fn aim(a: &mut Actor, layer: i16, pending: bool) {
-    look(a, 4, 2);
+    look(a, LookRequest::new(4, LookMode::FOLLOW_TARGET));
     a.set_o3e0(0);
     if a.o50c() != 0 && a.o504() == 1 {
         a.bytes[0x44d] = 1;
@@ -140,10 +174,14 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
             let a = cx.actor_mut(actor);
             if tracked {
                 a.bytes[0x488] = 1;
-                look(a, 4, 2);
+                look(a, LookRequest::new(4, LookMode::FOLLOW_TARGET));
             } else {
-                let mode = if a.o358() as i16 > 0 { 5 } else { 2 };
-                look(a, 2, mode);
+                let mode = if a.o358() as i16 > 0 {
+                    LookMode(5)
+                } else {
+                    LookMode::FOLLOW_TARGET
+                };
+                look(a, LookRequest::new(2, mode));
             }
         }
         0x1aa6e0 | 0x1ab300 => aim(cx.actor_mut(actor), layer, function == 0x1ab300),
@@ -160,7 +198,7 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
             let offset = i32::from(cx.obj(unit).field(foreign::UNIT_346)) + 0x36;
             let state = l2::body_u16(cx, unit, offset as u32);
             let a = cx.actor_mut(actor);
-            look(a, 4, 2);
+            look(a, LookRequest::new(4, LookMode::FOLLOW_TARGET));
             if state == 7 {
                 a.bytes[0x488] = 1;
             }
@@ -170,9 +208,9 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
             if a.o270() != 4 {
                 if a.level2() >= 7 {
                     a.bytes[0x488] = 1;
-                    look(a, 3, 2);
+                    look(a, LookRequest::new(3, LookMode::FOLLOW_TARGET));
                 } else {
-                    look(a, 2, 2);
+                    look(a, LookRequest::new(2, LookMode::FOLLOW_TARGET));
                 }
             }
         }
@@ -196,12 +234,12 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
                 pose(a, v);
             }
             a.bytes[0x488] = 0;
-            look(a, 2, 0);
+            look(a, LookRequest::new(2, LookMode::NEUTRAL));
         }
         0x1bca20 => {
             let a = cx.actor_mut(actor);
             if a.o50c() != 0 {
-                look(a, 2, 0);
+                look(a, LookRequest::new(2, LookMode::NEUTRAL));
             }
         }
         0x1bcc10 => {
@@ -213,7 +251,7 @@ pub(super) fn control(cx: &mut AiCx, actor: Handle, layer: i16, function: u32) -
         }
         0x1bcc50 => {
             let a = cx.actor_mut(actor);
-            look(a, 3, 2);
+            look(a, LookRequest::new(3, LookMode::FOLLOW_TARGET));
             a.bytes[0x4ae] = 1;
             a.bytes[0x488] = 1;
         }

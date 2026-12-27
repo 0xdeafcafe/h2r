@@ -243,7 +243,6 @@ pub const TABLE: &[Callee] = &[
     callee(0x001eb640, "ai_1eb640"),
     callee(0x001ec570, "ai_1ec570"),
     callee(0x001efb40, "collision_model_instance_new"),
-    callee(0x001f03e0, "ai_1f03e0"),
     callee(0x001f3190, "ai_1f3190"),
     callee(0x001f34b0, "actor_set_persistent_movement_override"),
     callee(0x001f38c0, "actor_move_update"),
@@ -261,7 +260,6 @@ pub const TABLE: &[Callee] = &[
     callee(0x001fb7e0, "actor_say"),
     callee(0x001fbac0, "handle_sound"),
     callee(0x001fc210, "actor_handle_bump"),
-    callee(0x001fc2f0, "ai_1fc2f0"),
     callee(0x001fc350, "ai_1fc350"),
     callee(0x001fc7e0, "actor_combat_update"),
     callee(0x00200240, "actor_handle_projectile_impact"),
@@ -290,7 +288,6 @@ pub const TABLE: &[Callee] = &[
     // units and fills the actor's weighting cache; the players it reads are the guest's copy, which the row leaves
     // current. The speaker searches (`20d8c0`, `20e460`, `20e720`, `20ea60`, `20ec80`, `20eeb0`) are Rust.
     callee(0x0020e190, "dialogue_player_weighting"),
-    callee(0x0020f8b0, "queue_remove_record"),
     callee(0x0020fb30, "ai_dialogue_queue_update"),
     callee(0x0020fe20, "multi_deletion_remove_marked"),
     callee(0x0020ff50, "ai_dialogue_queue_handle_unit_death"),
@@ -352,7 +349,6 @@ pub const TABLE: &[Callee] = &[
     callee(0x0026e750, "behaviour_26e750"),
     callee(0x0026e8a0, "behaviour_26e8a0"),
     callee(0x00272020, "path_272020"),
-    callee(0x00272740, "path_272740"),
     callee(0x00272810, "path_272810"),
     callee(0x00272af0, "path_272af0"),
     callee(0x0028dab0, "swarm_place"),

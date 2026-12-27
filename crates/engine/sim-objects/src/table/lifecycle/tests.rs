@@ -32,6 +32,7 @@ fn seen(c: &GuestCall) -> Seen {
 
 struct Scripted {
     bytes: HashMap<u32, u8>,
+    expected_frame: u32,
     table: ObjectTable,
     calls: Vec<Seen>,
     scatters: u32,
@@ -45,6 +46,7 @@ impl Scripted {
     fn new() -> Self {
         let mut h = Scripted {
             bytes: HashMap::new(),
+            expected_frame: ENTRY - FRAME_BYTES,
             table: ObjectTable::new(16, OBJECT_NAME),
             calls: Vec::new(),
             scatters: 0,
@@ -101,7 +103,7 @@ impl GuestMem for Scripted {
         unreachable!("the slots read no damage information")
     }
     fn enter(&mut self, lowest: u32) {
-        assert_eq!(lowest, ENTRY - FRAME_BYTES);
+        assert_eq!(lowest, self.expected_frame);
     }
 }
 
@@ -176,9 +178,10 @@ fn activate_enters_only_unentered_roots() {
     let root = h.object(0, 0, 0, u32::MAX);
     let child = h.object(0, 0, 0, root.raw());
     let entered = h.object(0, 0, 1 << 7, u32::MAX);
+    h.expected_frame = 0x0070_07d0;
     block_on(activate_bsp(&mut h, ENTRY));
 
-    let location = ENTRY - LOCATION;
+    let location = 0x0070_07dc;
     let call = |target, ebx, edi, args: Vec<u32>| Seen { target, ebx, esi: None, edi, args };
     let want = vec![
         call(LOCATE, None, Some(location), vec![root.raw()]),
@@ -202,7 +205,12 @@ fn the_lights_table_is_read_again_right_after_each_lights_pass() {
     // linked right after it.
     let mut h = Scripted::new();
     h.object(0, 0, 0, u32::MAX);
-    block_on(activate_bsp(&mut h, ENTRY));
+    // With ESP four bytes past an eight-byte boundary the saved EBP
+    // already aligns the frame, so the location shifts by eight bytes.
+    h.expected_frame = 0x0070_07d8;
+    block_on(activate_bsp(&mut h, ENTRY + 4));
+    assert_eq!(h.calls[0].edi, Some(0x0070_07e4));
+    assert_eq!(h.calls[1].args[1], 0x0070_07e4);
     assert_eq!(h.calls.last().map(|c| c.target), Some(LIGHTS_PASS_LAST));
     assert_eq!(h.lights_after, vec![h.calls.len()]);
 

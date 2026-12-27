@@ -9,6 +9,32 @@
 //! (the pattern of [`super::bsp_switch`]).
 use crate::glue::{Memory, Result, add_flags, call, inc_flags, logic_flags, pop, push, ret, sub_flags};
 use runtime::{CpuAbi, GuestFault};
+use sim_core::controller_buttons::{Controllers, Pad, any_button_down};
+use sim_core::dirty_message::{self, Bounds, Display};
+
+pub const SHARED_PAD: u32 = 0x004e_61b9;
+pub const HANDLES: u32 = 0x004e_61cc;
+
+pub fn pad_record(pad: Pad) -> u32 {
+    match pad {
+        Pad::Local(slot) => 0x004e_61dc + 72 * slot,
+        Pad::Shared => 0x004e_630c,
+    }
+}
+
+struct Pads<'a, M>(&'a M);
+
+impl<M: Memory> Controllers for Pads<'_, M> {
+    type Error = GuestFault;
+
+    fn connected(&mut self, slot: u32, _: bool) -> Fault<bool> {
+        Ok(self.0.u32(HANDLES + slot * 4)? != 0)
+    }
+
+    fn button(&mut self, pad: Pad, button: u32) -> Fault<bool> {
+        Ok(self.0.u8((pad_record(pad) + 16).wrapping_add(button))? != 0)
+    }
+}
 
 type Fault<T> = std::result::Result<T, GuestFault>;
 
@@ -26,9 +52,7 @@ const SIZE_LOOKUP: u32 = 0x0021_350e;
 const SURFACE_RELEASE: u32 = 0x0021_357d;
 const SURFACE_ALLOC: u32 = 0x0012_d400;
 const SURFACE_FIT: u32 = 0x0019_9740;
-const NOTICE_TEST: u32 = 0x0023_e400;
 const NOTICE_SHOW: u32 = 0x0022_38f4;
-const SET_RECT: u32 = 0x0001_3d50;
 
 /// `test r8, r8`: SF, ZF and PF of the byte, CF and OF clear.
 fn test8_flags(c: &mut CpuAbi, v: u32) {
@@ -64,7 +88,7 @@ fn prologue(c: &mut CpuAbi, g: &mut impl Memory) -> Fault<()> {
 pub mod refresh {
     use super::*;
     pub const ENTRY: u32 = 0x0021_33a1;
-    pub const SITES: &[u32] = &[AFTER_LANGUAGE, AFTER_RELEASE, AFTER_LOOKUP, AFTER_ALLOC, AFTER_FIT, FIT_FAILED, AFTER_TEST, AFTER_SHOW];
+    pub const SITES: &[u32] = &[AFTER_LANGUAGE, AFTER_RELEASE, AFTER_LOOKUP, AFTER_ALLOC, AFTER_FIT, FIT_FAILED, AFTER_SHOW];
     const AFTER_LANGUAGE: u32 = 0x0021_33c9;
     const AFTER_RELEASE: u32 = 0x0021_33f3;
     const AFTER_LOOKUP: u32 = 0x0021_340f;
@@ -72,7 +96,6 @@ pub mod refresh {
     const AFTER_FIT: u32 = 0x0021_343e;
     /// The release after a failed fit returns here, `xor bl, bl`.
     const FIT_FAILED: u32 = 0x0021_344e;
-    const AFTER_TEST: u32 = 0x0021_3463;
     const AFTER_SHOW: u32 = 0x0021_347f;
 
     pub fn run(c: &mut CpuAbi, g: &mut impl Memory, pc: u32) -> Result {
@@ -119,19 +142,6 @@ pub mod refresh {
                 call(c, g, SURFACE_RELEASE, FIT_FAILED)
             }
             FIT_FAILED => clear(c, g),
-            AFTER_TEST => {
-                test8_flags(c, c.eax);
-                if c.eax & 0xff != 0 {
-                    c.ebx = low8(c.ebx, 1);
-                }
-                inc_flags(c, c.edi);
-                c.edi = c.edi.wrapping_add(1);
-                sub_flags(c, c.edi, 2, 32);
-                if c.edi < 2 {
-                    return test(c, g);
-                }
-                finish(c, g)
-            }
             AFTER_SHOW => exit(c, g),
             _ => unimplemented!("collision: display refresh: entered at {pc:#x}"),
         }
@@ -210,13 +220,27 @@ pub mod refresh {
         logic_flags(c, 0);
         g.set_u32(rel(c.ebp, 8), c.edi)?;
         g.set_u32(rel(c.ebp, 4), 0x0c)?;
-        test(c, g)
-    }
-
-    /// `0x21345a`: the notice test for slot `edi`.
-    fn test(c: &mut CpuAbi, g: &mut impl Memory) -> Result {
-        c.esi = g.u32(rel(c.ebp, 8).wrapping_add(c.edi.wrapping_mul(4)))?;
-        call(c, g, NOTICE_TEST, AFTER_TEST)
+        loop {
+            c.esi = g.u32(rel(c.ebp, 8).wrapping_add(c.edi.wrapping_mul(4)))?;
+            // The caller's scratch frame remains observable after returning.
+            g.set_u32(c.esp.wrapping_sub(4), 0x0021_3463)?;
+            g.set_u32(c.esp.wrapping_sub(8), c.ebx)?;
+            let shared = g.u8(SHARED_PAD)? != 0;
+            g.set_u32(c.esp.wrapping_sub(12), c.edi)?;
+            let down = any_button_down(&mut Pads(g), shared, c.esi)?;
+            c.ecx = u32::MAX;
+            c.edx = u32::MAX;
+            c.eax = low8(c.eax, u32::from(down));
+            if down {
+                c.ebx = low8(c.ebx, 1);
+            }
+            inc_flags(c, c.edi);
+            c.edi = c.edi.wrapping_add(1);
+            sub_flags(c, c.edi, 2, 32);
+            if c.edi >= 2 {
+                return finish(c, g);
+            }
+        }
     }
 
     /// `0x21346f`: show the notice when any slot answered.
@@ -248,7 +272,7 @@ pub mod refresh {
 pub mod centre {
     use super::*;
     pub const ENTRY: u32 = 0x0021_3484;
-    pub const SITES: &[u32] = &[AFTER_LOOKUP, AFTER_SET, AFTER_SET_EMPTY];
+    pub const SITES: &[u32] = &[AFTER_LOOKUP];
     const AFTER_LOOKUP: u32 = 0x0021_34ac;
     const AFTER_SET: u32 = 0x0021_34f4;
     const AFTER_SET_EMPTY: u32 = 0x0021_350a;
@@ -278,15 +302,6 @@ pub mod centre {
                     return empty(c, g);
                 }
                 centred(c, g)
-            }
-            AFTER_SET => {
-                c.esi = pop(c, g)?;
-                leave_ret(c, g)
-            }
-            AFTER_SET_EMPTY => {
-                c.edi = pop(c, g)?;
-                c.esi = pop(c, g)?;
-                leave_ret(c, g)
             }
             _ => unimplemented!("collision: display centre: entered at {pc:#x}"),
         }
@@ -319,7 +334,9 @@ pub mod centre {
         push(c, g, 0x55)?;
         c.ecx = c.esi;
         c.eax = rel(c.ebp, 8);
-        call(c, g, SET_RECT, AFTER_SET)
+        publish(c, g, AFTER_SET)?;
+        c.esi = pop(c, g)?;
+        leave_ret(c, g)
     }
 
     /// `0x2134f6`: no surface or no size; set the empty rect.
@@ -338,7 +355,46 @@ pub mod centre {
         c.ecx = 0;
         logic_flags(c, 0);
         c.eax = rel(c.ebp, 8);
-        call(c, g, SET_RECT, AFTER_SET_EMPTY)
+        publish(c, g, AFTER_SET_EMPTY)?;
+        c.edi = pop(c, g)?;
+        c.esi = pop(c, g)?;
+        leave_ret(c, g)
+    }
+
+    struct Notice<'a, M>(&'a mut CpuAbi, &'a mut M);
+
+    impl<M: Memory> Display for Notice<'_, M> {
+        type Error = GuestFault;
+
+        fn select_image(&mut self, image: u32) -> Fault<()> {
+            self.1.set_u32(0x0050_93c8, image)
+        }
+
+        fn requested_scale(&mut self) -> Fault<i32> {
+            self.0.ecx = self.1.u32(self.0.esp.wrapping_add(4))?;
+            Ok(self.0.ecx as i32)
+        }
+
+        fn set_bounds(&mut self, bounds: Bounds) -> Fault<()> {
+            self.1.set_u32(0x0050_93c0, bounds.top_left)?;
+            self.1.set_u32(0x0050_93c4, bounds.bottom_right)
+        }
+
+        fn set_scale(&mut self, scale: i32) -> Fault<()> {
+            self.1.set_u32(0x0050_93cc, scale as u32)
+        }
+    }
+
+    // Keep the frame's two scratch words visible to the caller.
+    fn publish(c: &mut CpuAbi, g: &mut impl Memory, saved_return: u32) -> Fault<()> {
+        push(c, g, saved_return)?;
+        c.edx = g.u32(c.eax)?;
+        c.eax = g.u32(c.eax.wrapping_add(4))?;
+        let bounds = Bounds { top_left: c.edx, bottom_right: c.eax };
+        let image = c.ecx;
+        dirty_message::publish(&mut Notice(c, g), image, bounds)?;
+        c.esp = c.esp.wrapping_add(8);
+        Ok(())
     }
 }
 
@@ -349,7 +405,5 @@ pub const CALLEES: &[(u32, &str)] = &[
     (SURFACE_RELEASE, "display-surface-release"),
     (SURFACE_ALLOC, "display-surface-alloc"),
     (SURFACE_FIT, "display-surface-fit"),
-    (NOTICE_TEST, "display-notice-test"),
     (NOTICE_SHOW, "display-notice-show"),
-    (SET_RECT, "display-set-rect"),
 ];

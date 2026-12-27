@@ -34,11 +34,13 @@ the damage information (`ecx` the object; 0), `d9f70` (4), `da110`
 (`14`), `dbc80` (`c`) and `d6bc0` (4) per section, `1e4a10` the actor
 (0), `d66d0` the damage owner (8) and `d6800` the depletion (`10`) for a
 pending kill (flags bit 13), `dbfb0` pending damage (`c`), `1588b0` a
-player's recharge rate (4), `14de90` (0) and `13a6e8` (4) the
-overshield's drain, `a7a30` replication (4), `1e9720` a team's rate
+player's recharge rate (4), `14de90` (0) the overshield's owner,
+`a7a30` replication (4), `1e9720` a team's rate
 (0), `ba7f0` (`10`) and `176780` (`10`) the shield effects, `138880`
 whether stun timers hold (0), and `d8b50` the recent-damage accumulators
 (4). The registers each takes are in `sim_damage_update.rs`'s table.
+The drain's step of the owner's HUD shield, `13a6e8`, is Rust in the kernel
+(`damage_update::tick_hud_shield`).
 
 **Events.** The function applies no damage itself: damage reaches an
 object through the damage report `d9640` and a kill is credited at

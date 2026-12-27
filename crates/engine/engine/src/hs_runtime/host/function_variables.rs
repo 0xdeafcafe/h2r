@@ -1,90 +1,9 @@
-//! The object function variable table (`[0x005107f4]`), the one place its
-//! layout is written: [`Table::SLOTS`] slots of `0x14` bytes ([`Slot`]: the
-//! variable's name, its start and target reals, the tick it started on and
-//! its length in ticks), then, from `+0x280`, the handle of the object that
-//! owns each slot, [`Table::FREE`] when the slot is free.
-//! `leaf_object_scripting_set_function_variable` and `try_set_object_function`
-//! read and fill it through the same [`Table`]. The two clears below free
-//! slots in it (the leaves `0x0010aca0` and `0x0010ace0`).
+//! Script setters and clears share the object deletion kernel's table.
 use super::GuestHost;
-use guest_layout::memory::{GuestMemory, MemFault};
+#[cfg(test)]
+pub(super) use sim_objects::functions::evaluator::SCRIPT_VARIABLES as FUNCTION_VARIABLES;
+pub(super) use sim_objects::object_delete::function_variables::Table;
 use sim_script::natives::{HostResult, function_variables::FunctionVariableHost};
-use std::ops::Range;
-
-/// The pointer to the table.
-pub(super) const FUNCTION_VARIABLES: u32 = 0x0051_07f4;
-
-/// The table, by the address it was read from [`FUNCTION_VARIABLES`] at.
-#[derive(Clone, Copy)]
-pub(super) struct Table(u32);
-
-/// One slot of the table.
-#[derive(Clone, Copy)]
-pub(super) struct Slot(u32);
-
-impl Table {
-    /// The slots, and the handle a free one holds.
-    pub(super) const SLOTS: Range<u32> = 0..32;
-    pub(super) const FREE: u32 = u32::MAX;
-    const SLOT_SIZE: u32 = 0x14;
-    const OWNERS: u32 = 0x280;
-
-    /// The table the image points to.
-    pub(super) fn open(m: &dyn GuestMemory) -> Result<Self, MemFault> {
-        Ok(Self(m.u32(FUNCTION_VARIABLES)?))
-    }
-
-    /// Whether the image has made its table (the pointer is neither 0 nor -1).
-    pub(super) fn is_installed(self) -> bool {
-        !matches!(self.0, 0 | u32::MAX)
-    }
-
-    /// Slot `index`.
-    pub(super) fn slot(self, index: u32) -> Slot {
-        Slot(self.0.wrapping_add(index.wrapping_mul(Self::SLOT_SIZE)))
-    }
-
-    /// The address of the handle of the object that owns slot `index`.
-    pub(super) fn owner_at(self, index: u32) -> u32 {
-        self.0.wrapping_add(Self::OWNERS).wrapping_add(index.wrapping_mul(4))
-    }
-
-    /// Free every slot `owner` holds, only the ones that hold `name` when
-    /// one is given. A slot's name is read only when its owner matches.
-    pub(super) fn free(self, m: &mut dyn GuestMemory, owner: u32, name: Option<u32>) -> Result<(), MemFault> {
-        for index in Self::SLOTS {
-            if m.u32(self.owner_at(index))? != owner {
-                continue;
-            }
-            if let Some(name) = name
-                && m.u32(self.slot(index).name_at())? != name
-            {
-                continue;
-            }
-            m.set_u32(self.owner_at(index), Self::FREE)?;
-        }
-        Ok(())
-    }
-}
-
-impl Slot {
-    /// The addresses of the slot's words.
-    pub(super) fn name_at(self) -> u32 {
-        self.0
-    }
-    pub(super) fn start_at(self) -> u32 {
-        self.0.wrapping_add(4)
-    }
-    pub(super) fn target_at(self) -> u32 {
-        self.0.wrapping_add(8)
-    }
-    pub(super) fn tick_at(self) -> u32 {
-        self.0.wrapping_add(0xc)
-    }
-    pub(super) fn length_at(self) -> u32 {
-        self.0.wrapping_add(0x10)
-    }
-}
 
 impl FunctionVariableHost for GuestHost<'_> {
     fn free_function_variables(&mut self, owner: u32, name: Option<u32>) -> HostResult<()> {
@@ -97,6 +16,7 @@ mod tests {
     use super::super::leaves::{OBJECTS, try_set_object_function};
     use super::*;
     use guest_layout::{
+        GuestMemory,
         testing::FakeGuest,
         view::{fake, objects},
     };

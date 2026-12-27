@@ -1,12 +1,13 @@
 //! Queries and lifetimes of the Havok shapes that wrap another shape: the
 //! transform shape, the MOPP and bounding-volume tree shapes and the
-//! bounding-volume shape. Virtual and direct calls stay guest calls.
+//! bounding-volume shape.
 
 use crate::callback_abi::*;
 use runtime::{CpuAbi, Guest, GuestFault, TransferAbi};
 
 mod forward;
 mod lifetime;
+mod mopp_reference_count;
 mod records;
 mod transform;
 
@@ -31,7 +32,7 @@ const CREATE_HANDLER: u32 = 0x37_3fab;
 const TREE_HANDLER: u32 = 0x37_3fe8;
 
 /// Every fixed callee and the bytes of arguments it pops.
-pub(crate) const CALLEES: [(u32, u32); 16] = [
+pub(crate) const CALLEES: [(u32, u32); 15] = [
     (0x0d_c370, 0),
     (0x1e_b350, 0),
     (0x2d_a450, 8),
@@ -44,7 +45,6 @@ pub(crate) const CALLEES: [(u32, u32); 16] = [
     (0x2f_ff90, 0x14),
     (0x30_0150, 0xc),
     (0x30_08d0, 0xc),
-    (0x30_09b0, 0),
     (0x30_09c0, 0),
     (0x30_1720, 0x14),
     (0x30_1800, 0x14),
@@ -79,8 +79,8 @@ pub(crate) static SITES: [Site; 24] = [
     site(0x2d_f680, 82, 0x0ad8_bec8_f359_d651, lifetime::destroy_tree, &[0x2d_f6b3, 0x2d_f6c2]),
     site(0x2d_f6e0, 59, 0x3e42_edec_60b6_6872, forward::tree_cast_ray, &[0x2d_f6f5, 0x2d_f712]),
     site(0x2d_f720, 57, 0x21c4_1720_2f99_e90e, forward::tree_cast_collect, &[0x2d_f735, 0x2d_f752]),
-    site(0x2d_f760, 99, 0x818b_9a32_c43f_3eaf, lifetime::construct_tree, &[0x2d_f7af]),
-    site(0x2d_f7d0, 111, 0xdb0d_0fa3_8b3e_001a, lifetime::construct_tree_record, &[0x2d_f82b]),
+    site(0x2d_f760, 99, 0x818b_9a32_c43f_3eaf, lifetime::construct_tree, &[]),
+    site(0x2d_f7d0, 111, 0xdb0d_0fa3_8b3e_001a, lifetime::construct_tree_record, &[]),
     site(0x2f_c500, 19, 0xb29b_a661_e9ed_8b09, records::tree_record, &[0x2f_c508]),
     site(0x2f_e170, 31, 0xc69d_39bd_86d0_67f8, records::bounding_info, &[0x2f_e17e]),
     site(0x2f_e1a0, 30, 0xaf45_8880_2844_0098, forward::bounding_cast_ray, &[0x2f_e1b8]),

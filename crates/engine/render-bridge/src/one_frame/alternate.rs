@@ -1,5 +1,7 @@
 //! The per-user HUD and the final full-screen UI from the view records.
 
+mod split_dividers;
+
 use engine::light_constants::Fpu;
 use engine::view_records::record;
 use guest_layout::entry::{Cx, EntryError, GuestCall};
@@ -11,16 +13,9 @@ const VIEW_INDEX: u32 = 0x004b_9ed4;
 const VIEW_USER: u32 = 0x004b_9ed8;
 const VIEW_CONTROLLER: u32 = 0x004b_9edc;
 const CINEMATIC_OVERLAYS: u32 = 0x0013_c780;
-const SPLIT_DIVIDERS: u32 = 0x0013_e635;
 
-// The HUD is Rust's (`super::hud`). The fade's body is Rust's
-// (`native_hud::fade`), and the overlays' and dividers' draws are
-// (`native_hud::screen_draw`, the string draw, the UI inline rectangle).
-pub(super) const GUEST_CALLS: &[u32] = &[
-    CINEMATIC_OVERLAYS,
-    SPLIT_DIVIDERS,
-    UI_FADE_DRAW.base,
-];
+// The cinematic overlay and fade entries still schedule their draws here.
+pub(super) const GUEST_CALLS: &[u32] = &[CINEMATIC_OVERLAYS, UI_FADE_DRAW.base];
 
 // The HUD reads the display projection in the active context. Its
 // camera is the scratch copy; the global camera is the gather copy.
@@ -68,6 +63,6 @@ pub(super) async fn draw(cx: &Cx, addr: u32, fpu: Fpu) -> Result<(), EntryError>
         project(m, addr + record::CAMERA, cx.entry().esp, fpu)
     })?;
     cx.call(GuestCall::new(CINEMATIC_OVERLAYS)).await?;
-    cx.call(GuestCall::new(SPLIT_DIVIDERS)).await?;
+    cx.write(|m| split_dividers::draw(m, crate::native_hud::draw_rectangle))?;
     super::menu::ui(cx, 4, u32::MAX, RENDER_CAMERA + record::VIEWPORT).await
 }

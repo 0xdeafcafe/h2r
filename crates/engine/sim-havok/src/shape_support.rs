@@ -742,3 +742,8 @@ mod tests {
         assert_eq!(polygon(&mut Journal::new(&h), SHAPE, DIR + 4, OUT, &mut m), Err(Fallback::Memory));
     }
 }
+
+/// Address of the inline collision spheres in a capsule or multisphere shape.
+pub fn collision_spheres(shape: u32) -> u32 {
+    shape.wrapping_add(CAPSULE_A)
+}

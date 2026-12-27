@@ -2,6 +2,7 @@
 //! the sim crates, the installs under `impl.sim.native`, the tick driver
 //! (docs/engine/sim-rewrite.md).
 
+pub mod boundary;
 pub mod callouts;
 pub mod parity;
 mod port_callout;

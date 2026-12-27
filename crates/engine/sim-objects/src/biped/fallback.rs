@@ -96,8 +96,8 @@ guest_layout::layout! {
 /// of `+349` clear, then `b9b90` and `1c3770`. With `push` set and the
 /// state byte set again, the clearance's radius (over `push` at `E+4`)
 /// and half of it go to `c5460`, and a velocity (`ba1d0`) whose square
-/// length passes `[45e230]` and whose level part normalises to a length of
-/// exactly `[45dbd8]` goes to `b75a0`. A state byte that was 1 counts down
+/// length passes `[45e230]` and whose level length compares unequal or
+/// unordered to `[45dbd8]` goes to `b75a0`. A state byte that was 1 counts down
 /// the globals' `+1130`.
 pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx: u32, ebp: u32) -> u32 {
     let mut s = Sse::new();
@@ -162,7 +162,9 @@ pub async fn fallback<H: Callout>(h: &mut H, e: u32, object: u32, push: u32, ebx
                 h.set_element(s_at, Frame::LEVEL, i as u32, w.to_bits());
             }
             eax = Frame::LEVEL.at(s_at);
-            if len == h.f32_at(global::ZERO) {
+            // e1a45: JNP skips b75a0 on ordered equality after LAHF and
+            // TEST AH,44h. Unordered and nonzero lengths take the call.
+            if s.differs(len, h.f32_at(global::ZERO)) {
                 let g = GuestCall::new(callee::BLOCK_VECTOR)
                     .eax(0)
                     .ecx(Frame::LEVEL.at(s_at))

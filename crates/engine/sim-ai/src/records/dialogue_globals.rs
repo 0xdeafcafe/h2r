@@ -16,6 +16,8 @@ impl DialogueGlobals {
     pub const ENTRY: usize = 0x7dc;
     /// An entry's list head.
     pub const HEAD: usize = 0x7d0;
+    /// An entry's list count.
+    pub const COUNT: usize = 0x7d4;
     /// The word `210180` sets.
     pub const WORD: usize = 0x7d8;
 
@@ -42,6 +44,16 @@ impl DialogueGlobals {
     /// Sets entry `entry`'s list head.
     pub fn set_head(&mut self, entry: usize, v: u32) {
         self.set_word(entry, Self::HEAD, v);
+    }
+
+    pub fn count(&self, entry: usize) -> u16 {
+        let at = Self::at(entry, Self::COUNT);
+        u16::from_le_bytes([self.bytes[at], self.bytes[at + 1]])
+    }
+
+    pub fn set_count(&mut self, entry: usize, count: u16) {
+        let at = Self::at(entry, Self::COUNT);
+        self.bytes[at..at + 2].copy_from_slice(&count.to_le_bytes());
     }
 
     /// The word of entry `entry` that `210180` sets (`+0x7d8`).

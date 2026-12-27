@@ -129,8 +129,8 @@ fn the_typed_pending_damage_matches_the_lifted_one() {
         let vector = r.pick(&[0, VECTOR]);
         let stubs = [
             // The record's flag word as the data step leaves it.
-            Stub { effect: Some((s + 4, r.next())), ..Stub::new(effects::DATA_INIT, 1, 4, 0x6660) },
-            Stub::new(effects::INSTANCE, 6, 0x18, r.next()),
+            Stub { effect: Some((s + 4, r.next())), ecx_out: Some(0xffff), ..Stub::new(effects::DATA_INIT, 1, 4, 0x6660) },
+            Stub { check_live_in: true, ..Stub::new(effects::INSTANCE, 6, 0x18, r.next()) },
         ];
         let flags = [r.pick(&[0, 1, 0x100]), r.pick(&[0, 1, 0xff00]), r.pick(&[0, 0x80, 0x200])];
         let regs = Regs { edi: handle(1), esi: vector, ..regs() };
@@ -262,7 +262,8 @@ fn the_typed_body_damage_matches_the_lifted_one() {
             Stub { xmm0: r.pick(&FLOATS), ..Stub::new(body::callee::TEAM_RATE, 0, 0, 0x9720) },
             Stub::new(body::callee::OBJECT_TEST, 3, 0x0c, r.pick(&[0, 1, 0x100])),
             Stub::new(body::callee::DEPLETE, 4, 0x10, 0x6800),
-            Stub::new(body::callee::ACTOR_DEFINITION, 0, 0, r.pick(&[0, ACTOR_DEF])),
+            // 1e4a10 never touches XMM0. A null result keeps the original stun time.
+            Stub { preserve_xmm0: true, ..Stub::new(body::callee::ACTOR_DEFINITION, 0, 0, r.pick(&[0, ACTOR_DEF])) },
             Stub::new(body::callee::RECHARGE_EFFECT, 4, 0x10, 0x6780),
         ];
         let regs = Regs { edi: FRAME, ..regs() };
@@ -313,7 +314,8 @@ fn the_typed_shield_damage_matches_the_lifted_one() {
             Stub { xmm0: r.pick(&FLOATS), ..Stub::new(shield_damage::EFFECT_SCALE, 2, 8, 0x5bc0) },
             Stub::new(shield_damage::SHIELD_DEPLETED, 0, 0, 0x6a70),
             Stub::new(shield_damage::RECHARGE_EFFECT, 4, 0x10, 0x6780),
-            Stub::new(shield_damage::ACTOR_DEFINITION, 0, 0, r.pick(&[0, ACTOR_DEF])),
+            // As for body damage, the lookup preserves the fallback time in XMM0.
+            Stub { preserve_xmm0: true, ..Stub::new(shield_damage::ACTOR_DEFINITION, 0, 0, r.pick(&[0, ACTOR_DEF])) },
             Stub::new(shield_damage::ATTACH, 2, 8, 0x58c0),
         ];
         // The frame, the body's shield, ticks and flags, and the argument

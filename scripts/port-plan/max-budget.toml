@@ -1,0 +1,13 @@
+[analysis]
+exclude_instruction_interiors = true
+bridge_calls = true
+callback_immediates = true
+isolated_pointers = true
+structural_recovery = true
+learned_cleanup = true
+frame_blocks = false
+block_loops = true
+stack_results = true
+partial_cleanup = true
+max_expanded_instructions = 65536
+max_call_depth = 64

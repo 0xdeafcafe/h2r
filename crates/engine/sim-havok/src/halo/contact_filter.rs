@@ -124,7 +124,7 @@ pub fn tag_data(j: &Journal, datum: u32, group: [u8; 4]) -> Option<u32> {
 }
 
 /// The owner property key of a rigid body: the physics component's handle.
-const OWNER: u32 = 0x2001;
+pub(crate) const OWNER: u32 = 0x2001;
 
 /// What the rigid body `entity` is.
 pub fn classify(j: &Journal, entity: u32) -> Result<Body, Fallback> {

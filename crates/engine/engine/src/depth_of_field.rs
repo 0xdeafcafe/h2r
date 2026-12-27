@@ -1,11 +1,10 @@
 //! The cinematic depth of field (docs/engine/native-render/post/native-depth-of-field.md):
 //! what a script's `cinematic_screen_effect_set_depth_of_field` leaves in
-//! the screen-effect record and what the frame then draws from it, as pure
-//! functions for the native renderer to draw it in the game's place.
+//! the screen-effect record and what the frame then draws from it.
 //!
 //! (Code, `h2 disasm`.) The record `[0x005093e0]` ([`RECORD`], `0x3fc`
-//! bytes, made by `0x0001fbb0`). The script call `0x0001fc30` (focus in
-//! XMM0, then three words per side on the stack) stores, from `+0xd8`:
+//! bytes, made by `0x0001fbb0`). The cinematic host writes the
+//! targets from `sim_script::natives::cinematic::set_depth_of_field` at `+0xd8`:
 //!
 //! | Offset | Holds |
 //! |---|---|
@@ -14,8 +13,8 @@
 //! | `+0xe4`, `+0xe8` | the near blend's start (the clock `[0x004858a0]`) and end (start plus the duration) |
 //! | `+0xec`, `+0xf0`, `+0xf4`, `+0xf8` | the same for the far blur |
 //!
-//! A side's words are written only when its duration (the third stack
-//! word of the side) is not negative. The frame's update `0x0001fd20`
+//! A side's words are written only when its duration compares greater
+//! than or equal to zero. The frame's update `0x0001fd20`
 //! (`render_bridge::fade_record`) blends each side `(clock - start) / (end
 //! - start)`, clamped to 0..1, and leaves the live state at `+0x3c` (set
 //! when either blur is above 0), `+0x40` the focus, `+0x44` the near blur,

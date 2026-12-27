@@ -207,8 +207,6 @@ fn call_rows() -> Vec<(u32, Vec<u32>, u32, (u32, Option<u32>, u32, u32, u32, u32
     vec![
         (0x002a_6920, vec![0x77], 0x2768d0, (0, None, 0x77, 0, 0, 0), vec![], vec![]),
         (0x002a_71e0, vec![P], 0x2769d0, (0, Some(P), 0, 0, 0, 0), vec![], vec![]),
-        (0x002a_7620, vec![1, r, 3], 0x277120, (0, None, 0, 0, 0, 0), vec![1, 3], vec![(0, r)]),
-        (0x002a_7690, vec![r], 0x277250, (0, None, 0, 0, 0, 0), vec![r], vec![]),
         // the boolean is a zero-extended byte
         (0x002a_7c60, vec![1, 2, r, 0xffff_ff01], 0x2772b0, (0, None, 0, 0, 0, 0), vec![1, 2, r, 1], vec![]),
         (0x002a_81b0, vec![9, r, 5, 6], 0x276b40, (0, None, 9, 0, 0, 0), vec![5, 6], vec![(0, r)]),
@@ -231,6 +229,49 @@ fn a_command_call_names_the_leaf_and_parks() {
             "{evaluate:#x}"
         );
         assert_eq!(m.parks, 1, "{evaluate:#x}");
+    }
+}
+
+/// A command script's record after `evaluate`, which answers void, parks and
+/// makes no guest call.
+fn motion(evaluate: u32, args: &[u32]) -> Vec<(u32, Vec<u8>)> {
+    let mut m = Mock { rate: 30, ..current() };
+    assert_eq!(call(&mut m, evaluate, args), 0, "{evaluate:#x}");
+    assert!(m.sound_calls.is_empty(), "{evaluate:#x}");
+    assert_eq!(m.parks, 1, "{evaluate:#x}");
+    let mut none = Mock { rate: 30, ..Mock::default() };
+    assert_eq!(call(&mut none, evaluate, args), 0, "{evaluate:#x}");
+    assert!(none.cs.is_empty() && none.sound_calls.is_empty(), "{evaluate:#x}");
+    assert_eq!(none.parks, 1, "{evaluate:#x}");
+    m.cs.into_iter().collect()
+}
+
+#[test]
+fn pause_stores_the_kind_and_whole_ticks() {
+    // 22.5 ticks goes to the even 22.
+    assert_eq!(
+        motion(0x002a_7690, &[bits(0.75)]),
+        [
+            (0x04, 0u16.to_le_bytes().to_vec()),
+            (0x08, bits(22.0).to_le_bytes().to_vec()),
+        ]
+    );
+}
+
+#[test]
+fn move_in_direction_stores_the_command_and_the_facing_quarter() {
+    for (facing, quarter) in [(45.0, 0u16), (90.0, 1), (-90.0, 2), (180.0, 3)] {
+        assert_eq!(
+            motion(0x002a_7620, &[bits(1.5), bits(2.0), bits(facing)]),
+            [
+                (0x04, 4u16.to_le_bytes().to_vec()),
+                (0x06, quarter.to_le_bytes().to_vec()),
+                (0x08, bits(2.0).to_le_bytes().to_vec()),
+                (0x0c, bits(1.5).to_le_bytes().to_vec()),
+                (0x28, NONE.to_le_bytes().to_vec()),
+            ],
+            "{facing}"
+        );
     }
 }
 

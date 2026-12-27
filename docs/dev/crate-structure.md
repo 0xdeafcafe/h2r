@@ -32,6 +32,12 @@ A package may depend on its own domain and the domains in the `uses`
 list in `scripts/crate-domains.toml`. The check applies to normal and
 build dependencies. Tests can use dev-dependencies from other domains.
 
+Engine crates and `h2-game` cannot reach the `extensions` domain, even
+indirectly through an allowed edge or exception. The core supplies the
+retail default for each generic policy. Applications select replacements.
+The boundary follows manifest domains. Code still inside engine crates
+such as `level-geo` remains visible until its callers migrate.
+
 The `guest_free` lists impose a tighter boundary: a guest-free crate
 may use `formats`, `platform` and other guest-free crates in any domain.
 For example, `frame-scene` and `native-render` consume typed frame data,

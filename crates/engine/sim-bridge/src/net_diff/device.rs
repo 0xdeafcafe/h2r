@@ -35,11 +35,15 @@ fn the_device_encode_matches_the_lifted_one() {
     let Some(image) = Image::get() else { return };
     let mut rng = Rng(0x5c19_e7a3_08d4_b62f);
     let (mut dropped, mut refused, mut full) = (0, 0, 0);
-    for case in 0..600 {
+    for case in 0..612 {
         let d = random_device(&mut rng);
         let requested = rng.next() & 0xfff;
-        let size = random_size(&mut rng);
-        let extra = (rng.next() % 12) as i32;
+        // Exercise both sides of the twelve presence bits plus reserve.
+        let (size, extra) = if case < 600 {
+            (random_size(&mut rng), (rng.next() % 12) as i32)
+        } else {
+            (2, case - 600)
+        };
         let mut ram = image.ram.clone();
         put_kind_world(&mut ram, DEVICE_VTABLE);
         stream_in(&mut ram, &vec![0; size], 1);

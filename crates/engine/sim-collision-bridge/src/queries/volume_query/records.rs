@@ -277,20 +277,36 @@ impl Writer<'_> {
     /// dominant axis and sign.
     fn face(&mut self, a: &Args, surface: u32) -> Result<Record, Gap> {
         let s = *self.bsp.surfaces.get(surface as usize).ok_or(Gap::Id("surface", surface))?;
-        let mut points = Vec::new();
-        let mut index = s.first_edge;
-        loop {
-            let e = *self.topology.edges.get(index as usize).ok_or(Gap::Id("edge", index))?;
-            let side = usize::from(e.surface[1] == surface);
-            points.push(self.point(e.vertex[side])?);
-            if points.len() > MAX_POINTS {
-                return Err(Gap::Ring(surface));
+        use sim_collision::bsp::WideEdge;
+        use sim_collision::surface_polygon::{Incident, Links, SurfaceRing, surface_polygon};
+
+        struct Face<'a, 'b> {
+            writer: &'a Writer<'b>,
+            surface: u32,
+            first: u32,
+            points: &'a mut Vec<[u32; 3]>,
+        }
+
+        impl SurfaceRing for Face<'_, '_> {
+            type Edge = WideEdge;
+            type Error = Gap;
+
+            fn incident(&mut self, index: u32, _: u32) -> Result<Incident<WideEdge>, Gap> {
+                let edge = *self.writer.topology.edges.get(index as usize).ok_or(Gap::Id("edge", index))?;
+                Ok(Incident { edge, surface: self.surface, right_surface: edge.surface[1] })
             }
-            index = e.edge[side];
-            if index == s.first_edge {
-                break;
+
+            fn emit(&mut self, edge: WideEdge, side: usize, _: i16) -> Result<Links, Gap> {
+                self.points.push(self.writer.point(edge.vertex[side])?);
+                if self.points.len() > MAX_POINTS {
+                    return Err(Gap::Ring(self.surface));
+                }
+                Ok(Links { next: edge.edge[side], first: self.first })
             }
         }
+
+        let mut points = Vec::new();
+        surface_polygon(s.first_edge, Face { writer: self, surface, first: s.first_edge, points: &mut points })?;
         let mut plane = *self.bsp.planes.get(s.plane as usize).ok_or(Gap::Id("plane", s.plane))?;
         if s.flipped() {
             plane = plane.map(|w| self.fp.sub(0, w));

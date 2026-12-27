@@ -49,6 +49,38 @@ impl Reader for Game {
     }
 }
 
+#[test]
+fn snapshot_is_demand_only_and_shared_within_one_tick() {
+    use agent_proto::live::{SNAPSHOT, STATUS};
+    let h = Harness::new();
+    let mut g = game();
+    h.agent.set_snapshot_source(|_, tick| Ok(json!({"tick": tick, "objects": [], "players": []})));
+    for _ in 0..1800 {
+        h.agent.on_tick(&mut g);
+    }
+    let initial = h.ok(&mut g, STATUS, Value::Null);
+    assert_eq!(initial["snapshot"]["extractions"], 0);
+    h.send(SNAPSHOT, Value::Null);
+    h.send(SNAPSHOT, json!({}));
+    h.agent.on_tick(&mut g);
+    let first = h.reply();
+    assert_eq!(first["result"]["tick"], 100);
+    assert_eq!(first["result"]["map"], "lockout");
+    assert_eq!(first, h.reply());
+    h.agent.on_tick(&mut g);
+    let status = h.ok(&mut g, STATUS, Value::Null);
+    assert_eq!(status["snapshot"]["extractions"], 1);
+    assert_eq!(status["snapshot"]["snapshots"], 1);
+    h.agent.set_live_session_probe(|_| true);
+    assert_eq!(h.call(&mut g, SNAPSHOT, Value::Null)["error"]["code"], code::UNAVAILABLE);
+    h.agent.set_live_session_probe(|_| false);
+    h.agent.set_snapshot_source(|_, _| Err("no readable pose".into()));
+    assert_eq!(h.call(&mut g, SNAPSHOT, Value::Null)["error"]["code"], code::UNAVAILABLE);
+    let status = h.ok(&mut g, STATUS, Value::Null);
+    assert_eq!(status["snapshot"]["extractions"], 2);
+    assert_eq!(status["snapshot"]["snapshots"], 1);
+}
+
 /// Player 0 (the human, port 0) with a unit holding a weapon, and player
 /// 1 between lives.
 fn game() -> Game {

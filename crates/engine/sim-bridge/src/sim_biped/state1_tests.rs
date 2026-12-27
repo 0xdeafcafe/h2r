@@ -13,12 +13,15 @@
 //! count is a loop of hundreds of millions in retail too).
 
 use guest_layout::datum::layout::DATA;
-use guest_layout::entry::{Cx, EntryFuture, Regs};
+use guest_layout::entry::{Cx, EntryFuture, Regs, Ret};
 use guest_layout::points;
 use sim_objects::biped::place;
+use sim_objects::biped::ragdoll_transition::{TRANSITION_RATE, ragdoll_transition_fraction};
 use sim_objects::biped::state1::{callee as a, global as ag};
+use sim_objects::kinds::biped::tail;
 
 use super::callees;
+use crate::sim_damage_appliers::callees::Rt;
 use crate::lifted_diff::{Case, Rng, STACK, Stub, Writes, check_masked, fill, put, putf};
 
 const ARRAY: u32 = 0x0064_0000;
@@ -95,9 +98,52 @@ fn tick_words(w: &mut Writes, rng: &mut Rng, row: u32) {
     }
 }
 
-fn tick_stubs(rng: &mut Rng) -> [Stub; 2] {
-    let fade = rng.pick(&[0, 1.0f32.to_bits(), 0.25f32.to_bits(), 0x7fc0_0000]);
-    [Stub { xmm0: fade, ..Stub::new(a::FADE, 0, 0, rng.next()) }, Stub::new(a::CHANNEL_WEIGHT, 1, 4, rng.next())]
+/// The words the ragdoll transition fraction reads, both sides running
+/// `1ec5f0`: no transition, one under way, one done, one not begun and an
+/// unordered tick length.
+fn fade_words(w: &mut Writes, rng: &mut Rng) {
+    let now = rng.next();
+    let start = rng.pick(&[0, 3, 3000, 0xffff_fffb]);
+    let start = rng.pick(&[NONE, now, now.wrapping_sub(start)]);
+    put(w, tail::STATE3_STAMP.at(BODY), start);
+    put(w, ag::CLOCK, CLOCK_AT);
+    put(w, CLOCK_AT + 8, now);
+    put(w, CLOCK_AT + 4, rng.pick(&[0x3d08_8889, 0x3d08_8889, 0, 0x7fc0_0000]));
+    put(w, TRANSITION_RATE, rng.pick(&[2.0f32.to_bits(), 0.5f32.to_bits()]));
+    putf(w, ag::K_ONE, 1.0);
+}
+
+fn tick_stubs(rng: &mut Rng) -> [Stub; 1] {
+    [Stub::new(a::CHANNEL_WEIGHT, 1, 4, rng.next())]
+}
+
+fn fade_fn(cx: Cx) -> EntryFuture {
+    Box::pin(async move {
+        let entry = cx.entry();
+        let body = entry.eax - tail::TIMER_BLOCK;
+        let fraction = ragdoll_transition_fraction(&Rt::new(&cx, entry.esp), body);
+        Ok(Ret::new(0, 0).with_xmm0(fraction))
+    })
+}
+
+#[test]
+fn the_typed_ragdoll_transition_fraction_matches_the_original() {
+    for seed in 1..=200 {
+        let mut rng = Rng::new(seed);
+        let mut w = Writes::new();
+        fade_words(&mut w, &mut rng);
+        let case = Case {
+            point: 0x001e_c5f0,
+            writes: &w,
+            regs: Regs { eax: BODY + tail::TIMER_BLOCK, ..regs() },
+            stack: &[],
+            stubs: &[],
+            watch: &[],
+        };
+        if !check_masked(&format!("1ec5f0 seed {seed}"), &case, &fade_fn, 0) {
+            return;
+        }
+    }
 }
 
 /// The frame of `e1b60` (in Rust on the typed side, lifted on the other)
@@ -143,7 +189,8 @@ fn start_case(seed: u32) -> bool {
     // `e1b60` is called below `A - 4`, after two pushes.
     place_frame(&mut w, &mut rng, locals - 0xc - 0x10);
     tick_words(&mut w, &mut rng, row);
-    let [fade, channel] = tick_stubs(&mut rng);
+    fade_words(&mut w, &mut rng);
+    let [channel] = tick_stubs(&mut rng);
     let [select, try_, apply] = place_stubs(&mut rng);
     let stubs = [
         Stub::new(a::UNIT_RELEASE, 0, 0, rng.next()),
@@ -153,7 +200,6 @@ fn start_case(seed: u32) -> bool {
         try_,
         apply,
         Stub::new(a::UNIT_RESET, 0, 0, rng.next()),
-        fade,
         channel,
     ];
     let case = Case {
@@ -224,6 +270,7 @@ fn tick_case(seed: u32) -> bool {
     fill(&mut w, locals, 0x14, &mut rng);
     put8(&mut w, BODY + 0x3dc, rng.pick(&[3, 3, 3, 1]) as u8);
     tick_words(&mut w, &mut rng, row);
+    fade_words(&mut w, &mut rng);
     let stubs = tick_stubs(&mut rng);
     let case = Case {
         point: points::BIPED_STATE1_TICK.base,

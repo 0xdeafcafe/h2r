@@ -2,8 +2,8 @@
 //! contact constraint and its contact manager, and the spatial rigid body
 //! deactivator. Calls stay guest calls.
 //!
-//! The contact commit `0x318c10` and the island solve `0x31c100` are hook
-//! points. `hkSimpleContactConstraintBuildJacobian` `0x31f620` stays lifted.
+//! The contact commit is a hook point. The shell owns the island solve.
+//! `hkSimpleContactConstraintBuildJacobian` `0x31f620` stays lifted.
 
 use crate::callback_abi::{Site, site};
 

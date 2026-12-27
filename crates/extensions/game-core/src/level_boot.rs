@@ -318,6 +318,11 @@ impl Request {
         self.options.is_none() && self.name.eq_ignore_ascii_case(MAIN_MENU) && short(&self.scenario).eq_ignore_ascii_case(MAIN_MENU)
     }
 
+    /// A local mission the light campaign runner can start directly.
+    pub fn is_campaign_mission(&self) -> bool {
+        self.kind == Kind::Campaign && self.options.is_none() && !self.is_main_menu()
+    }
+
     /// What the `requesting` line says after the name.
     pub fn game(&self) -> String {
         if self.is_main_menu() {
@@ -2373,6 +2378,9 @@ mod tests {
         let r = resolve_from(&dir, &[], None, "halo2/mainmenu", Difficulty::Normal).unwrap();
         assert_eq!((r.name.as_str(), r.scenario.as_str(), r.campaign, r.map), ("mainmenu", menu, u32::MAX, u32::MAX));
         assert!(r.is_main_menu());
+        assert!(!r.is_campaign_mission());
+        assert!(request(Difficulty::Normal).is_campaign_mission());
+        assert!(!mp_request().is_campaign_mission());
         assert_eq!(r.game(), "main menu");
         assert_eq!(resolve_from(&dir, &[], None, "mainmenu", Difficulty::Heroic).unwrap().scenario, menu);
         // Its activation is the wanted game: the loaded mark and the editor hold.

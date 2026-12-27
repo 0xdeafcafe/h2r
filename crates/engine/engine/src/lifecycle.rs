@@ -8,8 +8,9 @@
 //! [`Slot::Guest`], a guest call the driver makes in retail's place and
 //! order; [`Slot::Native`] is a Rust body over the driver's `Cx` that stands
 //! for retail's callback at its `entry` (the objects row,
-//! [`crate::lifecycle_objects`]); [`Slot::None`] is a null word or the shared
-//! no-op `0x175f40`. The
+//! [`crate::lifecycle_objects`], the object placements' new-map slot, and the
+//! physics constants and kill volume slots over `sim_game`);
+//! [`Slot::None`] is a null word or the shared no-op `0x175f40`. The
 //! walk is [`Walk`], a stage machine in the shape of
 //! [`crate::havok_bracket::Bracket`]: `advance(m, eax)` does what retail does
 //! between two calls and names the next call. [`new_map`], [`dispose_map`],
@@ -37,6 +38,9 @@ use std::pin::Pin;
 
 use guest_layout::entry::{Cx, EntryFuture, GuestCall, Ret};
 use guest_layout::memory::{GuestMemory, MemFault};
+use sim_game::kill_volumes::{self, KillVolumes};
+use sim_game::physics_constants::{self, Constants};
+use sim_objects::placement_state::PlacementState;
 use sim_world::Access;
 
 use crate::sim_tick::RowFuture;
@@ -62,6 +66,9 @@ pub const NO_OP: u32 = 0x0017_5f40;
 pub const GLOBALS: u32 = 0x004e_6948;
 /// The loaded BSP index (a word).
 pub const LOADED_BSP: u32 = 0x0046_86c4;
+/// The object placement globals' pointer; the block's first word is the
+/// structure the placed objects were last matched to.
+pub const PLACEMENT_GLOBALS: u32 = 0x004e_0324;
 /// The table's first row.
 pub const TABLE_BASE: u32 = 0x0044_0dd8;
 /// A row's size in bytes (nine words).
@@ -186,8 +193,117 @@ const fn native(entry: u32, run: fn(Cx) -> NativeFuture) -> Slot {
     Slot::Native { entry, run }
 }
 
+/// `0xd4e20`: the object placements' new-map callback.
+fn placement_new_map(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        cx.write(reset_placements).unwrap_or_else(|e| panic!("object placements, new map: {e:?}"));
+    })
+}
+
+fn reset_placements(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let globals = m.u32(PLACEMENT_GLOBALS)?;
+    m.set_u16(globals, PlacementState::for_new_map().structure_word())
+}
+
 const fn row(name: &'static str, new_map: Slot, dispose_map: Slot, activate_bsp: Slot, deactivate_bsp: Slot) -> Row {
     Row { name, new_map, dispose_map, activate_bsp, deactivate_bsp }
+}
+
+/// The physics block's pointer.
+pub(crate) const PHYSICS: u32 = 0x0051_e9c4;
+/// The kill volume block's pointer.
+const KILL_VOLUMES: u32 = 0x0051_e9c8;
+/// Standard gravity and the two physics constants beside it, in the image.
+pub(crate) const GRAVITY: u32 = 0x0044_55d8;
+pub(crate) const SECOND_SCALAR: u32 = 0x0045_dbc0;
+pub(crate) const THIRD_SCALAR: u32 = 0x0044_55e0;
+/// The pointer to the default velocity frame.
+pub(crate) const VELOCITY: u32 = 0x0046_87a4;
+
+/// The physics block in guest memory.
+struct PhysicsBlock<'a> {
+    m: &'a mut dyn GuestMemory,
+    at: u32,
+    velocity: u32,
+    /// Loaded ahead of the velocity pointer, as retail does.
+    gravity: u32,
+}
+
+impl Constants for PhysicsBlock<'_> {
+    type Error = MemFault;
+
+    fn scalar_default(&mut self, index: usize) -> Result<u32, MemFault> {
+        match index {
+            0 => Ok(self.gravity),
+            _ => self.m.u32([SECOND_SCALAR, THIRD_SCALAR][index - 1]),
+        }
+    }
+
+    fn velocity_default(&mut self, axis: usize) -> Result<u32, MemFault> {
+        self.m.u32(self.velocity.wrapping_add(4 * axis as u32))
+    }
+
+    fn set(&mut self, offset: u32, bits: u32) -> Result<(), MemFault> {
+        self.m.set_u32(self.at.wrapping_add(offset), bits)
+    }
+}
+
+/// Puts the loaded physics constants back to their defaults.
+pub(crate) fn reset_physics_constants(m: &mut dyn GuestMemory) -> Result<(), MemFault> {
+    let at = m.u32(PHYSICS)?;
+    let gravity = m.u32(GRAVITY)?;
+    let velocity = m.u32(VELOCITY)?;
+    physics_constants::reset(&mut PhysicsBlock { m, at, velocity, gravity })
+}
+
+/// The kill volume block in guest memory.
+struct KillVolumeBlock<'a> {
+    m: &'a mut dyn GuestMemory,
+    at: u32,
+}
+
+impl KillVolumes for KillVolumeBlock<'_> {
+    type Error = MemFault;
+
+    fn set_disabled_word(&mut self, index: u32, bits: u32) -> Result<(), MemFault> {
+        self.m.set_u32(self.at.wrapping_add(4 * index), bits)
+    }
+
+    fn set_live(&mut self, live: bool) -> Result<(), MemFault> {
+        self.m.set_u8(self.at.wrapping_add(kill_volumes::LIVE), live.into())
+    }
+}
+
+fn kill_volume_block(m: &mut dyn GuestMemory) -> Result<KillVolumeBlock<'_>, MemFault> {
+    let at = m.u32(KILL_VOLUMES)?;
+    Ok(KillVolumeBlock { m, at })
+}
+
+/// The physics row's first callback, `0x1eb5f0`.
+fn new_map_physics_constants(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        if let Err(fault) = cx.write(|m| reset_physics_constants(m)) {
+            panic!("lifecycle physics constants: {fault:?}");
+        }
+    })
+}
+
+/// `0x1ec480`.
+fn new_map_kill_volumes(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        if let Err(fault) = cx.write(|m| -> Result<(), MemFault> { kill_volumes::start_map(&mut kill_volume_block(m)?) }) {
+            panic!("lifecycle kill volumes, new map: {fault:?}");
+        }
+    })
+}
+
+/// `0x1ec4b0`.
+fn dispose_map_kill_volumes(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        if let Err(fault) = cx.write(|m| -> Result<(), MemFault> { kill_volumes::end_map(&mut kill_volume_block(m)?) }) {
+            panic!("lifecycle kill volumes, dispose map: {fault:?}");
+        }
+    })
 }
 
 /// The lifecycle table, rows 0 to 67 of `0x440dd8`, every callback retail's.
@@ -220,7 +336,7 @@ pub const TABLE: &[Row] = &[
     row("game engine", g(0x0015_74c0), g(0x0015_7bb0), N, N),
     row("simulation, network", g(0x0006_7ee0), g(0x0006_7f60), N, N),
     row("row 24", g(0x0011_be20), g(0x0011_be40), N, N),
-    row("row 25", g(0x001e_b5f0), N, N, N),
+    row("row 25", native(0x001e_b5f0, new_map_physics_constants), N, N, N),
     row("row 26", N, N, N, N),
     row(
         "objects",
@@ -231,7 +347,13 @@ pub const TABLE: &[Row] = &[
     ),
     row("object globals 0", g(0x0010_9360), g(0x0010_9380), N, N),
     row("object globals 1", g(0x0010_a9e0), g(0x0010_aab0), N, N),
-    row("kill volumes", g(0x001e_c480), g(0x001e_c4b0), N, N),
+    row(
+        "kill volumes",
+        native(0x001e_c480, new_map_kill_volumes),
+        native(0x001e_c4b0, dispose_map_kill_volumes),
+        N,
+        N,
+    ),
     row("rasteriser", g(0x0002_2590), g(0x0002_26c0), g(0x0002_26a0), g(0x0002_26b0)),
     row("object render cache", g(0x0002_b540), g(0x0002_b5a0), N, N),
     row("row 33", N, N, N, N),
@@ -258,18 +380,32 @@ pub const TABLE: &[Row] = &[
     row("script nodes", g(0x0020_a750), g(0x0020_a7d0), N, N),
     row("AI row 4", g(0x001f_b330), g(0x001f_b350), N, N),
     row("row 56", N, N, N, N),
-    row("row 57", g(0x000d_4e20), N, g(0x000d_4e30), N),
+    row("object placements", native(0x000d_4e20, placement_new_map), N, g(0x000d_4e30), N),
     row("AI", g(AI_NEW_MAP), g(0x001c_7b20), g(AI_ACTIVATE_BSP), g(AI_DEACTIVATE_BSP)),
     row("physics", g(0x001c_2670), N, g(0x001c_2690), g(0x001c_27a0)),
     row("players' BSP pass", N, N, g(0x0014_b6a0), N),
     row("row 61", N, N, N, N),
     row("row 62", N, N, N, N),
     row("visibility", N, N, g(0x0021_0df0), g(0x0021_0e10)),
-    row("screen effects", g(0x0013_4de0), N, N, N),
+    row("screen effects", native(0x0013_4de0, reset_screen_interpolators), N, N, N),
     row("row 65", N, N, N, N),
     row("save policy", g(0x0022_5fc0), N, N, N),
     row("row 67", N, N, N, N),
 ];
+
+/// The screen effects row's new-map callback: no interpolator keeps a value
+/// from the last map.
+fn reset_screen_interpolators(cx: Cx) -> NativeFuture {
+    Box::pin(async move {
+        cx.write(|m| {
+            let states = m.u32(crate::screen_effects::FUNCTION_STATE)?;
+            sim_effects::screen_interpolators::reset(states != 0, |word| {
+                m.set_u32(states.wrapping_add(4 * word), 0)
+            })
+        })
+        .unwrap_or_else(|e| panic!("screen interpolators: reset: {e:?}"));
+    })
+}
 
 /// One guest call the walk asks for: the target and its stack arguments.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -552,6 +688,33 @@ mod tests {
 
     const BLOCK: u32 = 0x0060_0000;
 
+    #[test]
+    fn the_physics_reset_reads_gravity_before_the_velocity_pointer() {
+        let mut g = FakeGuest::new();
+        g.put_u32(PHYSICS, BLOCK);
+        let fault = |g: &mut FakeGuest| format!("{:?}", reset_physics_constants(g).unwrap_err());
+        let at = |g: &FakeGuest, addr| format!("{:?}", g.u32(addr).unwrap_err());
+        // Neither is mapped: gravity faults first.
+        assert_eq!(fault(&mut g), at(&g, GRAVITY));
+        g.put_u32(GRAVITY, 1);
+        assert_eq!(fault(&mut g), at(&g, VELOCITY));
+    }
+
+    #[test]
+    fn the_kill_volume_slots_write_the_loaded_block() {
+        let mut g = FakeGuest::new();
+        g.put_u32(KILL_VOLUMES, BLOCK).put(BLOCK, &[0xaa; 0x24]);
+        kill_volumes::start_map(&mut kill_volume_block(&mut g).unwrap()).unwrap();
+        for i in 0..kill_volumes::DISABLED_WORDS {
+            assert_eq!(g.u32(BLOCK + 4 * i).unwrap(), 0);
+        }
+        assert_eq!(g.u32(BLOCK + kill_volumes::LIVE).unwrap(), 0xaaaa_aa01);
+        g.put_u32(BLOCK, 5);
+        kill_volumes::end_map(&mut kill_volume_block(&mut g).unwrap()).unwrap();
+        assert_eq!(g.u32(BLOCK + kill_volumes::LIVE).unwrap(), 0xaaaa_aa00);
+        assert_eq!(g.u32(BLOCK).unwrap(), 5, "the bitmap is left alone");
+    }
+
     fn guest() -> FakeGuest {
         let mut g = FakeGuest::new();
         for page in [0x0060_0000, 0x0060_1000, 0x004e_6000, 0x0046_8000] {
@@ -602,6 +765,17 @@ mod tests {
         assert_eq!(rows.first(), Some(&0x21_0e10), "visibility first");
         assert_eq!(rows.last(), Some(&0xb_6c50), "objects last");
         assert_eq!(g.u16(BLOCK + G_BSP).unwrap(), 0xffff);
+    }
+
+    #[test]
+    fn a_new_map_forgets_the_placed_structure() {
+        const PLACEMENTS: u32 = 0x0061_0000;
+        let slot = TABLE[57].new_map;
+        assert!(matches!(slot, Slot::Native { entry: 0xd_4e20, .. }));
+        let mut g = guest();
+        g.put_u32(PLACEMENT_GLOBALS, PLACEMENTS).put_u32(PLACEMENTS, 0x1234_0003);
+        reset_placements(&mut g).unwrap();
+        assert_eq!(g.u32(PLACEMENTS).unwrap(), 0x1234_ffff);
     }
 
     #[test]

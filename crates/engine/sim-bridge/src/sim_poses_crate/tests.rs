@@ -1,12 +1,12 @@
 //! The six typed entries against their lifted bodies (`crate::lifted_diff`;
 //! needs `H2_XBE`, else each differential passes without running), over
 //! seeded worlds. Every guest callee is a stub on both sides (`f0760`,
-//! `1c6f60`, `badc0`, `1d24a0`, and `112070`'s ten, with the preload
+//! `1c6f60`, `badc0`, `1d24a0`, and `112070`'s nine, with the preload
 //! `1dd9d0` where the cache bytes `[510c20]` and `[510c21]` are both
 //! set); `142a60` runs
 //! in the interpreter on the lifted side and as
 //! `sim_anim::skeleton::compose` on the typed one, as do `112070`'s
-//! `1d9370`, `1d9240`, `1c62f0`, `11df30`, `10ee20`, `1daf30` and `111590`
+//! `10f890`, `1d9370`, `1d9240`, `1c62f0`, `11df30`, `10ee20`, `1daf30` and `111590`
 //! (and `1daea0` inside it; in Rust in `sim_objects::unit_slots`:
 //! `interpolation`, the channel reset, `angles`, `block_done` and
 //! `tracks`). Where the cache bytes are not both set the lifted preload
@@ -514,7 +514,7 @@ fn unit_pose_world(r: &mut Rng) -> (Writes, Vec<Stub>) {
     for at in [0x118, 0x11c, 0x120] {
         put(&mut w, u + at, r.pick(&[NONE, 0x0007_0009, 0x0007_0009]));
     }
-    // The seat, second blend, look and aim states (`1d9370`, `1d9240`):
+    // The seat, second blend, look and aim states (`10f890`, `1d9370`, `1d9240`):
     // elapsed, duration (0 idle), curve, flags.
     for at in [0x80, 0x88, 0x8c, 0x90] {
         let duration = r.pick(&[0, 1, 4, 4, 29, 0xfe]) as u8;
@@ -552,10 +552,11 @@ fn unit_pose_world(r: &mut Rng) -> (Writes, Vec<Stub>) {
     set.second = Some((UNIT_A + 0x4c, r.pick(&[NONE, 0x0003_0000, 0x0003_0000])));
     let other = r.next();
     let record = r.pick(&[0, RECORD, RECORD]);
+    // Exercise the real action-channel gate in both arms.
+    w.push((u + 0xed, vec![r.pick(&[0, 0, 1, 8]) as u8, r.pick(&[0, 1, 1]) as u8]));
     let mut stubs = vec![
         Stub::new(CHANNEL_EVALUATE, 4, 16, r.next()),
         Stub::new(unit_slots::ACTION_ANIMATION, 0, 0, record),
-        Stub::new(unit_slots::ACTION_WEIGHTED, 0, 0, yes(r)),
         Stub::new(unit_slots::CHANNEL_BIND, 5, 0x14, yes(r)),
         scale,
         set,

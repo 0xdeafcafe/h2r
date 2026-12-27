@@ -14,6 +14,9 @@
 
 use boot::sim_rig::{Body, Pad, Rig};
 
+#[path = "sim_rig/mopp_tree_construction.rs"]
+mod mopp_tree_construction;
+
 /// Multiplayer Cyclotron, the local player spawned and standing on the
 /// ground, nothing held (`h2 agent state save cyclotron`).
 const CYCLOTRON: &str = "cyclotron";

@@ -84,25 +84,32 @@ fn the_object_cache_record_is_taken_from_the_game_state_without_a_checksum_call(
     const STACK: u32 = 0x0030_0800;
     const BLOCK: u32 = 0x0100_0000;
     const USED: u32 = 0x40;
+    const ARRAY_BYTES: u32 = 0x1006c;
+    const ALLOCATOR: u32 = 0x0050_0000;
+    const VTABLE: u32 = 0x0045_3498;
     const CRC: u32 = 0x1234_5678;
     let mut g = FakeGuest::new();
     // The image's globals (the checksum's table among them) and a stack.
-    g.map(0x0040_0000, 0x0020_0000).map(0x0030_0000, 0x1000);
+    g.map(0x0040_0000, 0x0020_0000).map(0x0030_0000, 0x1000).map(BLOCK, 0x11000);
     g.set_u32(GAME_STATE_BASE.base, BLOCK).unwrap();
     g.set_u32(GAME_STATE_USED.base, USED).unwrap();
     g.set_u32(GAME_STATE_CRC.base, CRC).unwrap();
+    g.set_u32(guest_layout::global::GAME_STATE_ALLOCATOR.base, ALLOCATOR).unwrap();
+    g.set_u32(ALLOCATOR, VTABLE).unwrap();
+    g.set_u32(VTABLE, game_state::ALLOCATE_ENTRY).unwrap();
     let f = |cx: Cx| -> EntryFuture { object_cache_init(cx) };
     let run = entry::testing::run(&f, g, Regs { esp: STACK, ..Default::default() }, |_, _| Regs::default());
     assert_eq!(run.result, Ok(Ret::new(0, 0)));
     let targets: Vec<u32> = run.calls.iter().map(|c| c.target).collect();
-    assert_eq!(targets, [DEVICE_BUFFERS_CREATE, OBJECT_CACHE_CREATE, DEVICE_TABLES_RESET]);
+    assert_eq!(targets, [DEVICE_BUFFERS_CREATE]);
     let g = run.guest;
-    assert_eq!(g.u32(0x0050_942c).unwrap(), BLOCK + USED);
-    assert_eq!(g.u32(GAME_STATE_USED.base).unwrap(), USED + 0x18);
+    assert_eq!(g.u32(OBJECT_CACHE).unwrap(), BLOCK + USED);
+    assert_eq!(g.u32(0x0050_942c).unwrap(), BLOCK + USED + ARRAY_BYTES);
+    assert_eq!(g.u32(GAME_STATE_USED.base).unwrap(), USED + ARRAY_BYTES + 0x18);
     assert_eq!(g.u32(STACK - 4).unwrap(), 0x18, "the size word the checksum reads");
-    // The reflected CRC-32 of the size word, onto the register.
+    // Both allocations fold their sizes into the register.
     let mut crc = CRC;
-    for b in 0x18u32.to_le_bytes() {
+    for b in [ARRAY_BYTES, 0x18].into_iter().flat_map(u32::to_le_bytes) {
         crc ^= u32::from(b);
         for _ in 0..8 {
             crc = if crc & 1 != 0 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };

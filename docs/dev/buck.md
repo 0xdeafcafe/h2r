@@ -93,7 +93,8 @@ paths. It holds the crate, plus every package its sources reach through a
 `../` string literal that names an existing path: `include_str!`,
 `#[path]`, and the source trees that `recomp` and `game` hash in their build
 scripts. Directories are real, so `../` resolves the way it does in a
-checkout.
+checkout. The CLI build script lists each command source directory as a
+complete relative path so Buck includes the command help tables.
 
 Files outside `crates/` (test fixtures under `docs/` or `web/`,
 `Cargo.lock`) enter a tree one by one, and only if git does not ignore them

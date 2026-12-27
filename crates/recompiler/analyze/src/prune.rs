@@ -250,6 +250,9 @@ fn operands(insn: &Instruction) -> Vec<(u32, bool)> {
 /// | `0x000bbf67` `or ecx` | `81 c9 00 00 08 00` | set object flag bit 19 |
 /// | `0x001d246f` `test eax` | `a9 00 00 08 00` | check bit 19 before checking bit 20 |
 pub const NOT_CODE_REFS: &[(u32, u32)] = &[
+    (0x002d_6eef, 0x0009_0020), // push FSCTL_DISMOUNT_VOLUME
+    (0x001a_4759, 0x0006_0000), // mov ecx, UI allocation size
+    (0x003f_b56d, 0x0006_0000), // cmp esi, D3D resource type
     (0x001f_8ef5, 0x0001_40d4),
     (0x001c_ec3a, 0x0001_409b),
     (0x0001_609d, 0x0010_1a60),
@@ -316,6 +319,26 @@ pub const NOT_CODE_REFS: &[(u32, u32)] = &[
     (0x0032_993a, 0x0001_8000),
     (0x0040_3565, 0x0001_8000),
 ];
+
+// Only the audited image has these tables. Match the slot and the value:
+// several of the values also occur as real entry points elsewhere.
+fn numeric_word(section: &str, at: u32, value: u32) -> bool {
+    match section {
+        ".XTLID" => true, // XDK library identifiers and symbol addresses
+        ".rdata" => matches!(
+            (at, value),
+            (0x0043_5690, 0x0025_0020) // packed interval endpoints
+                | (0x0044_ff4c, 0x0007_0060) // packed flags
+                | (0x0043_dcc4, 0x0032_42e8)
+                | (0x0043_c4c8, 0x0007_65c0)
+                | (0x0043_db18, 0x000a_fa40)
+                | (0x0043_c6c8, 0x000b_18a0)
+                | (0x0043_c880 | 0x0043_c890 | 0x0043_d730 | 0x0043_d8a0 | 0x0043_f484, 0x0006_0000)
+        ),
+        "XON_RD" => (at, value) == (0x0056_baf8, 0x0006_0000),
+        _ => false,
+    }
+}
 
 impl Graph {
     /// The [`Self::blob_only`] values whose every stored word lies in
@@ -414,12 +437,16 @@ impl Graph {
         // The words a `jmp [table + index * 4]` reads are not stored code
         // pointers: the switch's own function reads them, and its CFG
         // already has an edge for each case.
-        let slots = jump_table_slots(analysis);
+        let mut slots = jump_table_slots(analysis);
         for s in xbe.sections.iter().filter(|s| !is_code_section(s)) {
             if let Ok(bytes) = xbe.section_bytes(s) {
                 for (i, w) in bytes.as_chunks::<4>().0.iter().enumerate() {
-                    if !slots.contains(&s.va.wrapping_add(4 * i as u32)) {
-                        g.stored.insert(u32::from_le_bytes(*w));
+                    let at = s.va.wrapping_add(4 * i as u32);
+                    let value = u32::from_le_bytes(*w);
+                    if audited && numeric_word(&s.name, at, value) {
+                        slots.insert(at);
+                    } else if !slots.contains(&at) {
+                        g.stored.insert(value);
                     }
                 }
             }
@@ -489,7 +516,8 @@ impl Graph {
                 let blob = METADATA_SECTIONS.contains(&s.name.as_str());
                 for (i, w) in bytes.as_chunks::<4>().0.iter().enumerate() {
                     let v = u32::from_le_bytes(*w);
-                    if g.stored.contains(&v) {
+                    let at = s.va.wrapping_add(4 * i as u32);
+                    if g.stored.contains(&v) && !(audited && numeric_word(&s.name, at, v)) {
                         if blob {
                             in_blob.insert(v);
                             g.blob_words.insert(s.va.wrapping_add(4 * i as u32));
@@ -1141,6 +1169,15 @@ pub fn why(graph: &Graph, keep: &Keep, va: u32) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn numeric_slots_do_not_discard_real_pointers_to_the_same_function() {
+        assert!(numeric_word(".XTLID", 0x0058_53fc, 0x003f_5240));
+        assert!(numeric_word(".rdata", 0x0043_5690, 0x0025_0020));
+        assert!(!numeric_word(".rdata", 0x0045_74fc, 0x0025_0020));
+        assert!(!numeric_word(".rdata", 0x0043_5690, 0x0025_0024));
+        assert!(!numeric_word(".data", 0x0043_5690, 0x0025_0020));
+    }
 
     fn node(source: Source, targets: &[u32]) -> Node {
         Node { source, targets: targets.iter().copied().collect(), refs: BTreeSet::new(), data_refs: BTreeSet::new(), data_addrs: BTreeSet::new(), bytes: 16 }

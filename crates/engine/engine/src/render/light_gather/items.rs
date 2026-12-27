@@ -32,6 +32,8 @@ use std::ops::Range;
 use super::frame::{FIRST_PERSON_COUNT, FIRST_PERSON_SLOT, FIRST_PERSON_TABLE};
 use super::guest::{NONE, TAGS};
 use super::{Refusal, Result, Writes};
+pub use frame_scene::LodScales;
+use frame_scene::submission::{self, Destinations, Part, PrimitiveList};
 use guest_layout::entry::{Cx, EntryError, GuestCall, Ret};
 use crate::light_constants::constant::{ONE, TWO};
 use guest_layout::memory::{GuestMemory, MemFault};
@@ -106,21 +108,11 @@ const LOD_SCALES: u32 = 0x0048_5b28;
 /// bias (`shad` `lod_bias_select`): the seven words `0x0001beb0` writes,
 /// and the one after them, which the last bias, `lowest` (7), reads.
 /// `None` does not read; only a level that uses it refuses.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct LodScales {
-    pub double: Option<u8>,
-    pub two: Option<f32>,
-    pub scales: [Option<f32>; 8],
-}
-
-impl LodScales {
-    /// The inputs as `byte` and `float` read them.
-    pub fn read(byte: impl Fn(u32) -> Option<u8>, float: impl Fn(u32) -> Option<f32>) -> Self {
-        Self {
-            double: byte(DOUBLE_LOD),
-            two: float(TWO),
-            scales: std::array::from_fn(|i| float(LOD_SCALES + i as u32 * 4)),
-        }
+pub fn read_lod_scales(byte: impl Fn(u32) -> Option<u8>, float: impl Fn(u32) -> Option<f32>) -> LodScales {
+    LodScales {
+        double: byte(DOUBLE_LOD),
+        two: float(TWO),
+        scales: std::array::from_fn(|i| float(LOD_SCALES + i as u32 * 4)),
     }
 }
 /// The item's build and draw functions (`0x0004132b`).
@@ -128,8 +120,6 @@ const ITEM_BUILD: u32 = 0x0004_cbf0;
 const ITEM_DRAW: u32 = 0x0004_d0b0;
 const ITEM: u32 = 0x18;
 pub(super) const PART: u32 = 0x48;
-/// The shader groups whose definition is reached through a virtual call.
-const VIRTUAL_GROUPS: [u32; 2] = [u32::from_be_bytes(*b"MTPR"), u32::from_be_bytes(*b"3trp")];
 /// The record walk's part selector (`0x00040f09`).
 const SELECTOR: u32 = 0x1f;
 const SLOT_RECORDS: i16 = 32;
@@ -234,9 +224,7 @@ pub struct LightItems {
 #[derive(Clone, Copy)]
 pub(super) struct List {
     pub(super) header: u32,
-    pub(super) capacity: i32,
-    pub(super) count: i32,
-    pub(super) layers: u32,
+    pub(super) state: PrimitiveList,
     pub(super) items: u32,
 }
 
@@ -245,9 +233,11 @@ impl List {
         let header = LISTS + LIST * n;
         Ok(Self {
             header,
-            capacity: m.i32(header)?,
-            count: m.i32(header + 4)?,
-            layers: m.u32(header + 8)?,
+            state: PrimitiveList {
+                capacity: m.i32(header)?,
+                count: m.i32(header + 4)?,
+                layers: m.u32(header + 8)?,
+            },
             items: m.u32(header + 0x14)?,
         })
     }
@@ -255,30 +245,25 @@ impl List {
     fn range(&self, m: &dyn GuestMemory) -> Result<ItemRange, MemFault> {
         Ok(ItemRange {
             first: m.u32(self.header + 0xc)?,
-            count: self.count as u32,
-            layers: self.layers,
+            count: self.state.count as u32,
+            layers: self.state.layers,
         })
     }
 
     /// `0x0003b9d0` with the and-mask -1 and the or-mask 0 `0x00041040`
     /// passes: nothing when the list is full.
-    pub(super) fn append(&mut self, out: &mut Writes, shader: u32, level: u32, layers: u32, argument: u32) {
-        if self.count >= self.capacity {
-            return;
-        }
-        let at = self
-            .items
-            .wrapping_add((self.count as u32).wrapping_mul(ITEM));
-        self.count += 1;
-        out.word(self.header + 4, self.count as u32);
+    pub(super) fn append(&mut self, out: &mut Writes, shader: u32, level: u32, layers: u32, argument: u32) -> Option<u32> {
+        let index = self.state.append(layers)?;
+        let at = self.items.wrapping_add(index.wrapping_mul(ITEM));
+        out.word(self.header + 4, self.state.count as u32);
         let mut item = Vec::with_capacity(22);
         for word in [ITEM_BUILD, ITEM_DRAW, shader, argument, layers] {
             item.extend_from_slice(&word.to_le_bytes());
         }
         item.extend_from_slice(&[0, level as u8]);
         out.array(at, item);
-        self.layers |= layers;
-        out.word(self.header + 8, self.layers);
+        out.word(self.header + 8, self.state.layers);
+        Some(index)
     }
 }
 
@@ -312,7 +297,7 @@ impl Lod {
         }
         let table = m.u32(TAGS)?;
         let entry = table.wrapping_add(index * 16);
-        if VIRTUAL_GROUPS.contains(&m.u32(entry)?) {
+        if crate::particle_walk::is_particle_group(m.u32(entry)?) {
             return Err(Refusal::Unsupported);
         }
         let data = m.u32(entry.wrapping_add(8))?;
@@ -344,25 +329,13 @@ impl Lod {
         word: impl Fn(u32) -> Result<f32, MemFault>,
         pixels: f32,
     ) -> Result<u32> {
-        let mut level = 0u32;
-        if self.classification != 5 {
-            let mut p = pixels;
-            if view.double.ok_or(Refusal::Memory)? != 0 {
-                p *= view.two.ok_or(Refusal::Memory)?;
-            }
-            let scale = match view.scales.get(self.classification as usize) {
-                Some(scale) => scale.ok_or(Refusal::Memory)?,
-                None => word(LOD_SCALES.wrapping_add(self.classification * 4))?,
-            };
-            let p = scale * p;
-            while (level as i32) < self.count {
-                if p >= word(self.levels.wrapping_add(level * 10 + 6))? {
-                    break;
-                }
-                level += 1;
-            }
-        }
-        Ok(level.min(self.count as u32 - 1))
+        view.shader_level(
+            self.classification,
+            pixels,
+            self.count as u32,
+            |bias| word(LOD_SCALES.wrapping_add(bias * 4)).ok(),
+            |level| word(self.levels.wrapping_add(level * 10 + 6)).ok(),
+        ).ok_or(Refusal::Memory)
     }
 
     pub(super) fn layers(&self, m: &dyn GuestMemory, level: u32) -> Result<u32, MemFault> {
@@ -534,11 +507,10 @@ pub fn record_items_with(
         0x7ff => NONE,
         p => p,
     };
-    let (receiver, caster) = (flags & 2 != 0, flags & 4 != 0 && kind != 3);
     let mut lists = [List::read(m, 1)?, List::read(m, 2)?];
     let (one, screen, alpha) = (m.f32(ONE)?, m.f32(SCREEN_SCALE)?, m.f32(ALPHA_SCALE)?);
     // One snapshot for every part; a level refuses only on an input it uses.
-    let lod_view = LodScales::read(|at| m.u8(at).ok(), |at| m.f32(at).ok());
+    let lod_view = read_lod_scales(|at| m.u8(at).ok(), |at| m.f32(at).ok());
     for j in 0..count.max(0) as u32 {
         let part = parts.wrapping_add(j * PART);
         // 0x00045ce0: the part's material and its visibility bit.
@@ -557,30 +529,30 @@ pub fn record_items_with(
             continue;
         }
         // 0x00041040.
-        if matches!(m.u16(part)?, 0 | 5) {
+        if !Part::drawable(m.u16(part)?) {
             continue;
         }
         let size = m.f32(part.wrapping_add(0x2c))?;
         let size = if size > 0.0 { size } else { one };
-        let pixels = ((f32::from(pixel) * size) * screen) * alpha;
+        let part = Part { record: i, part: j, pixel_size: pixel };
+        let pixels = part.pixels(size, screen, alpha);
         let lod = Lod::read(m, shader)?;
         let level = lod.level(&lod_view, |at| m.f32(at), pixels)?;
         let layers = lod.layers(m, level)?;
-        if layers & 0x8080 != 0 && layers & 0xa == 0 && lod.layers(m, 0)? & (1 << 21) != 0 {
+        if submission::skip_override(layers, || lod.layers(m, 0))? {
             continue;
         }
-        if layers & 0xffff_7fff == 0 && !keep_empty {
-            continue;
+        let targets = Destinations::section(kind, flags, layers, keep_empty);
+        if targets.main {
+            return Err(Refusal::Unsupported);
         }
-        let argument = ((u32::from(pixel) << 16 | i) << 8) | j;
+        let argument = part.argument();
         // 0x000412e9: list 2 first for both bits; then the chooser's list.
-        if receiver && caster {
+        if targets.caster {
             lists[1].append(&mut out, shader, level, layers, argument);
         }
-        if receiver {
+        if targets.receiver {
             lists[0].append(&mut out, shader, level, layers, argument);
-        } else if caster {
-            lists[1].append(&mut out, shader, level, layers, argument);
         }
     }
     Ok(out)
@@ -726,6 +698,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn particle_lod_refuses_before_reading_the_shader_payload() {
+        // Only the group word is mapped. An ordinary shader must try entry + 8.
+        let mut mem = guest_layout::memory::FlatMemory::new(TAGS, 8);
+        mem.write(TAGS, &(TAGS + 4).to_le_bytes()).unwrap();
+        // Immediate values of the comparisons at 0x1bf6c and 0x1bf73.
+        for group in [0x5052_544d_u32, 0x7072_7433] {
+            mem.write(TAGS + 4, &group.to_le_bytes()).unwrap();
+            assert!(matches!(Lod::read(&mem, 0), Err(Refusal::Unsupported)));
+        }
+        for bytes in [b"dahs", b"PRTM", b"prt3", b"MTPR"] {
+            mem.write(TAGS + 4, bytes).unwrap();
+            assert!(matches!(Lod::read(&mem, 0), Err(Refusal::Memory)));
+        }
+    }
+
+    #[test]
     fn the_scratch_is_inside_the_record_walks_frame() {
         assert_eq!(stack::SCRATCH, 0x4c);
         // Its 0x2c bytes end below the walk's return address and arguments.
@@ -743,7 +731,7 @@ mod tests {
         assert_eq!(lod(5).level(&unread, word, 1.0), Ok(0));
         // Each bias reads its own scale; 7, `lowest`, the eighth word.
         for bias in [0, 1, 2, 3, 4, 6, 7] {
-            let view = LodScales::read(|_| Some(0), |at| (at == LOD_SCALES + bias * 4).then_some(20.0));
+            let view = read_lod_scales(|_| Some(0), |at| (at == LOD_SCALES + bias * 4).then_some(20.0));
             assert_eq!(lod(bias).level(&view, word, 5.0), Ok(0), "bias {bias}");
             assert_eq!(lod(bias).level(&view, word, 1.0), Ok(1), "bias {bias}");
             let other = (bias + 1) % 8;

@@ -1,8 +1,8 @@
 //! The multiplayer engines' float methods, run natively in place of their
 //! lifted bodies: player speeds, flag timers, arming zones and returns,
 //! teleporters, and the hill's curve and marker. Each keeps retail's
-//! registers, flags, x87 and SSE state and stack bytes; a call retail makes
-//! stays a guest call, resumed where retail returns. See
+//! registers, flags, x87 and SSE state and the live stack. The remaining
+//! guest calls resume where retail returns. See
 //! docs/recompiler/emit/lift-pruning.md.
 
 use runtime::{CpuAbi, Dispatch, Guest, GuestFault, TransferAbi};
@@ -62,10 +62,10 @@ const PORTS: &[Port] = &[
         resumes: &[0x0019_ce63, 0x0019_cea2, 0x0019_cf0d], resume: teleporter::mark_players_resume,
         calls: &[0x0019_f300, 0x000b_9dd0] },
     Port { entry: 0x0019_cf20, len: 756, hash: 0xde72_1983, body: teleporter::update,
-        resumes: &[0x0019_cf96, 0x0019_cfc2, 0x0019_d033, 0x0019_d06e, 0x0019_d0b5, 0x0019_d0f0,
+        resumes: &[0x0019_cf96, 0x0019_cfc2, 0x0019_d033, 0x0019_d06e, 0x0019_d0f0,
             0x0019_d122, 0x0019_d12a, 0x0019_d145, 0x0019_d15a, 0x0019_d1f7, 0x0019_d1ff],
         resume: teleporter::update_resume,
-        calls: &[0x0019_f300, 0x000b_9dd0, 0x0019_cb90, 0x0011_c800, 0x0019_eb90, 0x0003_0bf0,
+        calls: &[0x0019_f300, 0x000b_9dd0, 0x0019_cb90, 0x0019_eb90, 0x0003_0bf0,
             0x000b_9a50, 0x000b_75a0, 0x0018_74b0, 0x0019_ca10, 0x000a_8aa0] },
     Port { entry: 0x0024_0e30, len: 76, hash: 0xf2ea_59d9, body: speed::flag_carrier,
         resumes: &[0x0024_0e4a], resume: speed::flag_carrier_resume, calls: &[0x0019_f3c0] },

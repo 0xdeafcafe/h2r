@@ -2,7 +2,9 @@
 //! entrance, and one teleport's update.
 
 use super::cpu::*;
+use engine::objectives::NETGAME_FLAG_STRIDE;
 use runtime::{CpuAbi, Guest};
+use sim_tags::{generated::layout::Scnr, netpoint::NetpointPose};
 
 const PLAYERS: u32 = 0x004e_8c24;
 const OBJECTS: u32 = 0x004e_0300;
@@ -23,7 +25,6 @@ const DAMAGE: u32 = 0x000a_7840;
 const NEXT_PLAYER: u32 = 0x0019_f300;
 const UNIT_CENTER: u32 = 0x000b_9dd0;
 const BLOCKED: u32 = 0x0019_cb90;
-const PLACE_UNIT: u32 = 0x0011_c800;
 const POST_EVENT: u32 = 0x0019_eb90;
 const FACE_CAMERA: u32 = 0x0003_0bf0;
 const DETACH: u32 = 0x000b_9a50;
@@ -59,7 +60,7 @@ fn locate_exit(c: &mut CpuAbi, g: &mut Guest) -> Step {
     push(c, g, c.esi)?;
     c.esi = c.eax;
     c.eax = g.u32(at(c.edx, 4))?;
-    c.edx = g.u32(at(c.ecx, 0x11c))?;
+    c.edx = g.u32(Scnr::NETGAME_FLAGS.at(c.ecx))?;
     c.eax = shl(c, c.eax, 5);
     c.ebp = g.u32(at(c.eax, c.edx.wrapping_add(4)))?;
     c.ebx = g.u32(at(c.eax, c.edx.wrapping_add(8)))?;
@@ -205,7 +206,7 @@ pub(super) fn mark_players(c: &mut CpuAbi, g: &mut Guest) -> Step {
     }
     c.eax = g.u32(c.eax)?;
     c.ecx = g.u32(SCENARIO)?;
-    c.edx = g.u32(at(c.ecx, 0x11c))?;
+    c.edx = g.u32(Scnr::NETGAME_FLAGS.at(c.ecx))?;
     c.eax = shl(c, c.eax, 5);
     c.ecx = g.u32(at(c.eax, c.edx.wrapping_add(4)))?;
     c.eax = add(c, c.eax, c.edx);
@@ -315,7 +316,7 @@ pub(super) fn update(c: &mut CpuAbi, g: &mut Guest) -> Step {
     }
     c.eax = g.u32(c.ebp)?;
     c.ecx = g.u32(SCENARIO)?;
-    c.edx = g.u32(at(c.ecx, 0x11c))?;
+    c.edx = g.u32(Scnr::NETGAME_FLAGS.at(c.ecx))?;
     load(c, g, 0, REACH)?;
     c.eax = shl(c, c.eax, 5);
     c.eax = add(c, c.eax, c.edx);
@@ -436,12 +437,27 @@ fn teleport(c: &mut CpuAbi, g: &mut Guest) -> Step {
     c.edx = g.u32(at(c.eax, 4))?;
     c.eax = g.u32(at(c.eax, 8))?;
     g.set_u32(at(c.esp, 0x1c), c.eax)?;
-    c.eax = g.u32(at(c.ebp, 4))?;
+    let exit_index = g.u32(at(c.ebp, 4))?;
     g.set_u32(at(c.esp, 0x14), c.ecx)?;
     g.set_u32(at(c.esp, 0x18), c.edx)?;
-    c.edx = at(c.esp, 0x58);
-    c.ecx = at(c.esp, 0x20);
-    g.call(c, PLACE_UNIT, 0x0019_d0b5)
+
+    let exit_position = at(c.esp, 0x20);
+    let exit_facing = at(c.esp, 0x58);
+    c.ecx = exit_position;
+    c.edx = exit_facing;
+    let scenario = g.u32(SCENARIO)?;
+    let flags = g.u32(Scnr::NETGAME_FLAGS.at(scenario))?;
+    let row = at(flags, exit_index.wrapping_mul(NETGAME_FLAG_STRIDE));
+    let pose =
+        NetpointPose::position_and_facing(|offset| g.u32(at(row, offset)).map(f32::from_bits))?;
+    for (offset, coordinate) in NetpointPose::POSITION_OFFSETS
+        .into_iter()
+        .zip(pose.position)
+    {
+        g.set_u32(at(exit_position, offset), coordinate.to_bits())?;
+    }
+    g.set_u32(exit_facing, pose.facing.to_bits())?;
+    announce(c, g)
 }
 
 fn announce(c: &mut CpuAbi, g: &mut Guest) -> Step {
@@ -575,7 +591,6 @@ pub(super) fn update_resume(c: &mut CpuAbi, g: &mut Guest, pc: u32) -> Step {
             }
             teleport(c, g)
         }
-        0x0019_d0b5 => announce(c, g),
         0x0019_d0f0 => face(c, g),
         0x0019_d122 => {
             c.eax = g.u32(at(c.esi, 0x2c))?;

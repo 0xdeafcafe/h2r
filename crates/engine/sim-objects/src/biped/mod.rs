@@ -35,6 +35,7 @@ pub mod seat;
 pub mod seat_aim;
 pub mod post;
 pub mod queries;
+pub mod ragdoll_transition;
 pub mod state;
 pub mod state1;
 pub mod state3;
@@ -198,12 +199,12 @@ pub trait BipedHost {
     async fn root(&mut self, object: u32) -> u32;
     /// `1ec500`: `edi` and `esi` the object; `al`.
     async fn ai_hook(&mut self, object: u32) -> bool;
-    /// The damage packet (`0x88` bytes): its half-word `+7c` set to `ffff`,
+    /// The damage packet at `record` (`0x88` bytes): its half-word `+7c` set to `ffff`,
     /// `d6660` (`edx` the packet, stack: the effect), the packet's word `+4`
     /// or'd with 4 and its byte `+84` set to 1, `d66d0` (stack: the object,
     /// `&packet + 8`) and `d7b80` (stack: `&packet`, the object, -1, -1, -1,
     /// 0).
-    async fn damage_packet(&mut self, object: u32, effect: u32);
+    async fn damage_packet(&mut self, object: u32, effect: u32, record: u32);
     /// `ba1d0`: `eax` the object, `ecx` `out` (three words it fills), stack:
     /// 0.
     async fn velocity_at(&mut self, object: u32, out: u32);
@@ -738,7 +739,7 @@ pub(crate) mod fake {
         async fn ai_hook(&mut self, _: u32) -> bool {
             false
         }
-        async fn damage_packet(&mut self, object: u32, effect: u32) {
+        async fn damage_packet(&mut self, object: u32, effect: u32, _record: u32) {
             self.log.push(format!("damage_packet({object:#x}, {effect:#x})"));
         }
         async fn velocity_at(&mut self, _: u32, out: u32) {

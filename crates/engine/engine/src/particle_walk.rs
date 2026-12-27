@@ -198,6 +198,12 @@ pub const SINGLETONS: [(u32, u32, u32, u32); 2] = [
     // `0x00224d40`: the particle model's `+0x7c`.
     (PRTM, 0x0047_9874, 0x0045_3598, ParticleModel::CHILD_SYSTEMS.offset),
 ];
+
+/// Tag groups whose shader is resolved through the particle interface (0x00137bd0).
+pub(crate) fn is_particle_group(group: u32) -> bool {
+    SINGLETONS.iter().any(|entry| entry.0 == group)
+}
+
 /// Parents a child system's definition is followed through at most.
 pub const DEPTH: u32 = 64;
 
@@ -228,7 +234,7 @@ fn definition(x: &mut Model<'_>, system: u32, depth: u32) -> Result<u32, Refused
             x.u32(EffeEvents::PARTICLE_SYSTEMS.at(row))?
         }
         BSDT => x.u32(Bsdt::PARTICLE_EFFECTS.at(tag_data_raw(&x.m, tag)?))?,
-        PRTM | PRT3 => {
+        group if is_particle_group(group) => {
             let parent = x.u32(system.wrapping_add(0x48))?;
             let parent = definition(x, parent, depth + 1)?;
             let particle = x.u32(System::PARTICLE.at(parent))?;

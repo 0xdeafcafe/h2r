@@ -26,6 +26,9 @@ pub enum Check {
     /// The byte before is a `ret`, `int3` or `nop`, or the three before
     /// are a `ret imm16`: the address starts a function.
     Boundary,
+    /// Saves two callee-saved registers after the preceding tail jump.
+    SaveEbxEsi,
+    SaveEsiEdi,
     /// It opens a stack frame: `push ebp; mov ebp, esp`.
     Frame,
     /// A two-byte alignment no-op: `mov edi, edi`.
@@ -57,6 +60,8 @@ impl Check {
     pub fn describe(self) -> &'static str {
         match self {
             Check::Boundary => "a function start (a return or padding before it)",
+            Check::SaveEbxEsi => "push ebx; push esi",
+            Check::SaveEsiEdi => "push esi; push edi",
             Check::Frame => "a frame prologue (push ebp; mov ebp, esp)",
             Check::MovEdiEdi => "a two-byte alignment instruction (mov edi, edi)",
             Check::DirectCall => "a call rel32",
@@ -71,6 +76,8 @@ impl Check {
             Check::Boundary => {
                 matches!(before[BEFORE - 1], RET | INT3 | NOP) || before[0] == RET_IMM16
             }
+            Check::SaveEbxEsi => at[..2] == [0x53, 0x56],
+            Check::SaveEsiEdi => at[..2] == [0x56, 0x57],
             Check::Frame => *at == [PUSH_EBP, MOV_R32_RM32, MODRM_EBP_ESP],
             Check::MovEdiEdi => at[..2] == [MOV_R32_RM32, MODRM_EDI_EDI],
             Check::DirectCall => at[0] == CALL_REL32,
@@ -81,9 +88,39 @@ impl Check {
 
 use Check::{Boundary, DirectCall, Frame, IndirectCall};
 
+// These USB entries follow jumps rather than returns or padding.
+pub const XID_CLEAR_INPUT_STALL_COMPLETE: Point = Point::new(
+    "xid_clearinputstallcomplete",
+    0x0040_a353,
+    Sig::Opaque,
+    "docs/recompiler/emit/retired-xbox.md",
+);
+pub const XID_OUTPUT_COMPLETE: Point = Point::new(
+    "xid_foutputcomplete1",
+    0x0040_a453,
+    Sig::Opaque,
+    "docs/recompiler/emit/retired-xbox.md",
+);
+pub const USB_FIND_CHILD: Point = Point::new(
+    "findchild",
+    0x0040_b395,
+    Sig::Opaque,
+    "docs/recompiler/emit/retired-xbox.md",
+);
+pub const USB_REMOVE_COMPLETE: Point = Point::new(
+    "remove_complete",
+    0x0040_c4e6,
+    Sig::Opaque,
+    "docs/recompiler/emit/retired-xbox.md",
+);
+
 /// Points whose shape is not the default. An empty list means unchecked:
 /// the point is not where the default says, and nothing stronger holds.
 pub static DECLARED: &[(&Point, &[Check])] = &[
+    (&XID_CLEAR_INPUT_STALL_COMPLETE, &[Check::SaveEbxEsi]),
+    (&XID_OUTPUT_COMPLETE, &[Check::SaveEsiEdi]),
+    (&USB_FIND_CHILD, &[Check::DirectCall]),
+    (&USB_REMOVE_COMPLETE, &[Check::SaveEbxEsi]),
     // The alternate record loop entry shares the sphere query's live frame.
     (&points::COLLISION_SPHERE_RECORDS, &[Check::MovEdiEdi]),
     // Function points the image does not reach from a return or padding.

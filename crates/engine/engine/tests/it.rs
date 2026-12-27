@@ -15,6 +15,8 @@ mod camera_frame_differential;
 mod colour_pass_differential;
 #[path = "contrail_ribbon_differential.rs"]
 mod contrail_ribbon_differential;
+#[path = "cs_motion_differential.rs"]
+mod cs_motion_differential;
 #[path = "differential.rs"]
 mod differential;
 #[path = "eye_differential.rs"]

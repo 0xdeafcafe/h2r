@@ -15,6 +15,14 @@
 #![deny(clippy::disallowed_methods)]
 
 mod records;
+pub mod scripted_hud_messages;
+pub mod aircraft_controls;
+pub mod gamepad;
+pub mod gamepad_preferences;
+pub mod list_item_storage;
+pub mod message_summaries;
+pub mod motion_sensor_tracking;
+pub mod hud_message_order;
 pub mod apply;
 pub mod input_random;
 pub mod jetpack;

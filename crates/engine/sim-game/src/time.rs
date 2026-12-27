@@ -39,6 +39,22 @@ impl Record for Clock {
     }
 }
 
+/// Read the signed game time without sampling the rate or advancing the clock.
+/// The active clock may change between queries, so resolve it once per read.
+pub fn game_time_get<S: TickSource>(source: &mut S) -> Result<i32, S::Error> {
+    let clock = source.active_clock()?;
+    Ok(source.tick_count(clock)? as i32)
+}
+
+/// Partial clock access for readers that only need the tick count.
+pub trait TickSource {
+    type Handle;
+    type Error;
+
+    fn active_clock(&mut self) -> Result<Self::Handle, Self::Error>;
+    fn tick_count(&mut self, clock: Self::Handle) -> Result<u32, Self::Error>;
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

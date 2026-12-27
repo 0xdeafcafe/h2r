@@ -441,6 +441,11 @@ fn each_keyboard_function_matches_the_original() {
             let forced = case.checked_sub(CASES);
             let mut rng = Rng(u64::from(entry) << 32 | u64::from(case) * 0x9e37_79b9 + 1);
             let mut words = world(entry, &mut rng);
+            if entry == 0x2388a1 {
+                words.push((0x46_eeb6, case % 3));
+                words.push((0x46_e814, rng.next()));
+                words.push((0x46_eeb2, rng.next()));
+            }
             if let Some(context) = forced {
                 // Past the last context is "none", which skips the check.
                 let context = match context + 1 {

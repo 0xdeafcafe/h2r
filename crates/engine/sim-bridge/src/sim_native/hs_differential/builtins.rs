@@ -717,6 +717,7 @@ fn compare_evaluators(run: Run) {
     command_cases::cases(&w, game, &mut cases);
     list_cases::cases(&w, game, &mut cases);
     prediction_cases::cases(&w, game, &mut cases);
+    cinematic_cases(game, &mut cases);
     let own: std::collections::BTreeSet<u32> = cases[shared..].iter().map(|c| c.evaluate).collect();
     if let Run::EvaluatorMethods = run {
         lifted.x87_control = evaluator_cases::X87_CONTROL;
@@ -807,6 +808,11 @@ fn compare_evaluators(run: Run) {
         let mut outcome = run_rust_builtin(&mut Shim::new(&mut rust.ram), &call);
         let got = loop {
             match outcome.expect("a body") {
+                // These cinematic bodies must finish in Rust even when the
+                // queue is full or no screen effect is active.
+                actual if matches!(c.evaluate, 0x002a_9870 | 0x002a_98c0 | 0x002a_b210 | 0x002a_b4e0) => {
+                    break actual.done().unwrap_or_else(|e| panic!("{what}: {e:?}"));
+                }
                 actual if prediction => {
                     let request = match actual {
                         Outcome::Sound(request) => Some(request),
@@ -863,7 +869,8 @@ fn compare_evaluators(run: Run) {
         assert!(
             ran.contains_key(&evaluate) || SOUND_CALLS.contains(&evaluate) || CAMPAIGN_UNCASED.contains(&evaluate)
                 || CALL_ONLY.contains(&evaluate) || CINEMATIC_CALL_ONLY.contains(&evaluate)
-                || HAND_CALL_ONLY.contains(&evaluate) || STORE_UNCASED.contains(&evaluate)
+                || HAND_CALL_ONLY.contains(&evaluate) || NATIVE_HAND_CALLS.contains(&evaluate)
+                || STORE_UNCASED.contains(&evaluate)
                 || sim_script::natives::guest_calls::SPECS.iter().any(|s| s.evaluate == evaluate)
                 || sim_script::natives::cs_commands::SPECS.iter().any(|s| s.evaluate == evaluate),
             "{name} has no case"
@@ -898,12 +905,17 @@ const CALL_ONLY: [u32; 25] = [
 /// then makes one guest call this harness's world cannot answer;
 /// `sim_script::natives::tests::hand_calls` checks each branch and call
 /// against the disassembly.
-const HAND_CALL_ONLY: [u32; 29] = [
-    0x002a_2530, 0x002a_3b70, 0x002a_4230, 0x002a_4570, 0x002a_8e30, 0x002a_ae20,
-    0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_2f80, 0x002a_3320, 0x002a_3390, 0x002a_3450, 0x002a_3740,
+const HAND_CALL_ONLY: [u32; 27] = [
+    0x002a_2530, 0x002a_3b70, 0x002a_4570, 0x002a_8e30, 0x002a_ae20,
+    0x002a_1120, 0x002a_1cc0, 0x002a_1f40, 0x002a_2870, 0x002a_3320, 0x002a_3390, 0x002a_3450, 0x002a_3740,
     0x002a_3f60, 0x002a_5080, 0x002a_54a0, 0x002a_5cf0, 0x002a_5f10, 0x002a_5f60, 0x002a_63e0, 0x002a_6440,
     0x002a_64a0, 0x002a_6530, 0x002a_65a0, 0x002a_a520, 0x002a_b8c0, 0x002a_c2f0,
 ];
+
+/// The rider list and cinematic shadow use typed host functions. Their
+/// original-image differentials live in
+/// `crates/engine/engine/src/hs_runtime/host/hand_calls/tests.rs`.
+const NATIVE_HAND_CALLS: [u32; 2] = [0x002a_4230, 0x002a_2f80];
 
 /// The stores and the one query `sim_script::natives::{camera, world}` gained
 /// for the Halo 1 campaign (the near clip, the help flash, the spawn
@@ -915,15 +927,70 @@ const STORE_UNCASED: [u32; 7] = [
     0x002a_b3b0, 0x002a_a700, 0x002a_a770, 0x002a_9910, 0x002a_2c70, 0x002a_2cb0, 0x002a_9bd0,
 ];
 
-/// The `sim_script::natives::cinematic_calls` bodies: the camera, title,
-/// fade and depth-of-field calls into the camera, HUD and render systems,
-/// which this harness's world cannot answer;
-/// `sim_script::natives::tests::cinematic_calls` checks each call's
-/// registers and stack against the disassembly.
-const CINEMATIC_CALL_ONLY: [u32; 16] = [
+/// The remaining guest calls checked by `sim_script::natives::tests::cinematic_calls`.
+const CINEMATIC_CALL_ONLY: [u32; 12] = [
     0x002a_8a00, 0x002a_8a50, 0x002a_8aa0, 0x002a_8af0, 0x002a_8b40, 0x002a_8c70, 0x002a_8cc0, 0x002a_9640,
-    0x002a_9870, 0x002a_98c0, 0x002a_9960, 0x002a_99b0, 0x002a_99d0, 0x002a_b210, 0x002a_b4e0, 0x002a_b620,
+    0x002a_9960, 0x002a_99b0, 0x002a_99d0, 0x002a_b620,
 ];
+
+/// Run both title evaluators and the screen effects against the original
+/// image. Seed the destination bytes afresh so skipped writes are visible.
+fn cinematic_cases(game: (u32, u16, u8, u16), cases: &mut Vec<Case>) {
+    let mut add = |evaluate, arguments: &[u32], pokes| {
+        cases.push(Case { evaluate, arguments: arguments.to_vec(), game, pokes });
+    };
+    // Empty, two holes, only the last slot free, and full. The half-tick
+    // cases round in opposite directions before negation.
+    for slots in [[u16::MAX; 4], [1, 0xffff, 3, 0xffff], [1, 2, 3, 0xffff], [1, 2, 3, 4]] {
+        let queue = || {
+            let mut pokes = vec![
+                word(0x0051_0c50, CINEMATIC_BLOCK),
+                word(0x0051_0c54, TIME),
+                (TIME + 2, 30i16.to_le_bytes().to_vec()),
+            ];
+            for (i, title) in slots.into_iter().enumerate() {
+                pokes.push(word(CINEMATIC_BLOCK + 8 + 4 * i as u32, 0x1234_0000 | u32::from(title)));
+            }
+            pokes
+        };
+        add(0x002a_9870, &[0xabcd_0007], queue());
+        for delay in [0.25f32, 0.75, -0.5, 4000.0, f32::NAN] {
+            add(0x002a_98c0, &[0xabcd_8001, delay.to_bits()], queue());
+        }
+    }
+
+    for settings in [0, SETTINGS_BLOCK] {
+        let screen = || vec![word(0x0050_93e0, settings), (SETTINGS_BLOCK, vec![0x5a; 0x200])];
+        for (focus, near, far) in [
+            (2.0, 1.0, 3.0),
+            (-2.0, -1.0, 0.0),
+            (-0.0, -0.0, -1.0),
+            (f32::NAN, f32::NAN, -1.0),
+        ] {
+            let mut pokes = screen();
+            // Adding one to the unrounded clock changes the stored end.
+            pokes.push((0x0048_58a0, 16_777_217.0f64.to_le_bytes().to_vec()));
+            let args = [focus, 0.25, 0.75, near, 1.0, 0.5, far].map(f32::to_bits);
+            add(0x002a_b210, &args, pokes);
+        }
+        for (bitmap, kind, count) in [
+            (u32::MAX, 2u16, 1),
+            (0xabcd_0003, 1, 1),
+            (0xabcd_0003, 2, 0),
+            (0xabcd_0003, 2, u32::MAX),
+            (0xabcd_0003, 2, 1),
+        ] {
+            let mut pokes = screen();
+            pokes.extend([
+                word(0x004e_3b44, TAG_INSTANCE),
+                word(TAG_INSTANCE + 0x38, DEFINITION),
+                (DEFINITION, kind.to_le_bytes().to_vec()),
+                word(DEFINITION + 0x44, count),
+            ]);
+            add(0x002a_b4e0, &[bitmap], pokes);
+        }
+    }
+}
 
 /// The `sim_script::natives::campaign` bodies that have no case yet: the
 /// training bits, the look tests, the flocks, the relative animations and

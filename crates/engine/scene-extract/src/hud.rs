@@ -70,7 +70,12 @@ pub fn session(mem: &dyn GuestMemory, user: u32) -> Option<Session> {
         user_state: user_state(mem, user)?,
         engine: mem.u32(engine.checked_add(8)?).ok()?,
         clock: (mem.i32(clock.checked_add(8)?).ok()?, mem.f32(clock.checked_add(4)?).ok()?),
-        player_value: if user < 4 { mem.f32(PLAYER_VALUES + 4 * user).ok()? } else { 1.0 },
+        player_value: match sim_objects::hud_fade::source_for_output_user(user as i32) {
+            sim_objects::hud_fade::FadeSource::User(slot) => {
+                mem.f32(PLAYER_VALUES + 4 * u32::from(slot)).ok()?
+            }
+            _ => 1.0,
+        },
         user_value: mem.f32(ui.checked_add(user.checked_mul(UI_PLAYER)?)?.checked_add(0x28)?).ok()?,
         zoom: sim_objects::hud_aux::zoom_of(user),
     })

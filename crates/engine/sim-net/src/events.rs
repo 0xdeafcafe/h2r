@@ -152,7 +152,7 @@ pub struct DamageAftermath {
     pub has_dir: u8,
     /// +0xc, read only with `has_dir`; else 0.
     pub dir: [f32; 3],
-    /// +0x18, 0 to 1 (5 bits times 15; read back as v * 2 / 31).
+    /// +0x18, 0 to 2 (5 bits, read back as v * 2 / 31).
     pub f18: f32,
     /// +0x1c, as +0x18.
     pub f1c: f32,
@@ -183,8 +183,10 @@ pub fn encode_damage_aftermath(e: &DamageAftermath, c: &Ctx<'_>, w: &mut Stream)
     if e.has_dir != 0 {
         put_dir(w, e.dir, "aftermath.dir")?;
     }
-    w.write_bits(fistp(e.f18 * 15.0) as u32, 5);
-    w.write_bits(fistp(e.f1c * 15.0) as u32, 5);
+    // Both multiplies in 0x9bf30 read 0x45e0d0 (0x41780000).
+    const SCALE: f32 = 31.0 / 2.0;
+    w.write_bits(fistp(e.f18 * SCALE) as u32, 5);
+    w.write_bits(fistp(e.f1c * SCALE) as u32, 5);
     for bit in AFTERMATH_FLAGS {
         w.write_bit(e.flags >> bit & 1 != 0);
     }
@@ -950,6 +952,20 @@ mod tests {
 
     fn space() -> Space<'static> {
         Space { bounds: [[-200.0, 300.0], [-150.0, 250.0], [-40.0, 60.0]], bsp: Bsp { nodes: &NODES, planes: &PLANES } }
+    }
+
+    #[test]
+    fn aftermath_uses_the_whole_five_bit_range_for_both_amounts() {
+        let s = space();
+        let c = ctx(&s);
+        for (f18, f1c, codes) in [(2.0, 1.0, (31, 16)), (1.0, 2.0, (16, 31))] {
+            let event = DamageAftermath { id: IDS[0], f18, f1c, ..DamageAftermath::default() };
+            let mut w = Stream::writer(16);
+            encode_damage_aftermath(&event, &c, &mut w).unwrap();
+            let mut r = Stream::reader(w.bytes());
+            r.read_bits(9 + 5 + 1); // entity, w8 and no direction
+            assert_eq!((r.read_bits(5), r.read_bits(5)), codes);
+        }
     }
 
     #[test]

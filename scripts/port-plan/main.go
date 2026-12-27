@@ -1,5 +1,5 @@
 // Command port-plan joins a desktop discovery report to optional 0xidise
-// evidence. It never writes a replacement plan or opens exported source.
+// With -install it also generates a private boot overlay from a trusted export.
 package main
 
 import (
@@ -151,7 +151,47 @@ func main() {
 	e := flag.String("oxidise", "", "optional 0xidise export for the same image (addresses only)")
 	b := flag.String("baseline", "", "optional previous discovery report for the same image")
 	out := flag.String("out", "", "new private report directory")
+	install := flag.String("install", "", "wire a trusted export into a disposable game checkout")
+	verify := flag.String("verify-bindings", "", "check generated bindings.tsv against -baseline and -discover")
+	clean := flag.String("clean", "", "replayed one-function-per-file Rust export")
+	tables := flag.String("tables", "", "private ownership tables")
+	signatures := flag.String("signatures", "", "raw symbol signatures")
+	targets := flag.String("targets", "", "target entry list")
+	subset := flag.Bool("subset", false, "install host-free entries in small export crates only")
 	flag.Parse()
+	if *subset && *install == "" {
+		fmt.Fprintln(os.Stderr, "-subset requires -install")
+		os.Exit(2)
+	}
+	if *clean != "" || *tables != "" || *signatures != "" || *targets != "" {
+		if *clean == "" || *tables == "" || *signatures == "" || *targets == "" || *out == "" || *d != "" || *e != "" || *b != "" || *install != "" || *verify != "" || flag.NArg() != 0 {
+			fmt.Fprintln(os.Stderr, "clean intake requires only -clean DIR -tables DIR -signatures FILE -targets FILE -out NEW_DIR")
+			os.Exit(2)
+		}
+		if err := cleanIntake(*clean, *tables, *signatures, *targets, *out); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *verify != "" {
+		if *b == "" || *d == "" || *install != "" || *out != "" || *e != "" {
+			fmt.Fprintln(os.Stderr, "-verify-bindings needs only -baseline BEFORE and -discover AFTER")
+			os.Exit(2)
+		}
+		if err := verifyBindings(*b, *d, *verify); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if *install != "" {
+		if err := generateInstall(*d, *e, *install, *out, *subset); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	if err := run(*d, *e, *b, *out); err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

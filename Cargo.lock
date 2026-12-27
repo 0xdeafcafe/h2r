@@ -4352,6 +4352,7 @@ version = "0.1.0"
 dependencies = [
  "analyze",
  "emit",
+ "frame-scene",
  "guest-layout",
  "host-dirs",
  "hs",
@@ -12375,7 +12376,9 @@ name = "sim-bridge"
 version = "0.1.0"
 dependencies = [
  "audio",
+ "callback-tests",
  "engine",
+ "guest-callback",
  "guest-layout",
  "hooks",
  "hs",
@@ -12472,6 +12475,7 @@ dependencies = [
  "sim-core",
  "sim-world",
  "simd",
+ "variants",
 ]
 
 [[package]]
