@@ -200,6 +200,8 @@ pub struct Profiler {
     steps: Option<Totals>,
     /// A look at one frame's drawing is asked for.
     draw: bool,
+    /// The game was asked for one and has not answered.
+    drawing: bool,
     /// An object to go to, asked for and not looked up yet.
     pub jump: Option<Jump>,
     pub beside: Vec<Process>,
@@ -266,6 +268,7 @@ impl Profiler {
             let _ = self.stop();
         }
         self.session = session;
+        self.drawing = false;
         self.trouble.clear();
         self.pause();
     }
@@ -306,10 +309,12 @@ impl Profiler {
             }
             Said::Drawing(v) => {
                 self.trouble.remove(&Reader::Drawing);
+                self.drawing = false;
                 let drawing = perf_recording::read::drawing(&v);
                 self.each(|r| r.drawing.clone_from(&drawing));
             }
             Said::Failed { what, why } => {
+                self.drawing &= what != Reader::Drawing;
                 if what == Reader::Gpu {
                     self.each(|r| {
                         if r.gpu.is_empty() {
@@ -578,12 +583,15 @@ impl Profiler {
         self.draw = true;
     }
 
+    /// Whether one is asked for and has not come.
     pub fn asks_drawing(&self) -> bool {
-        self.draw
+        self.draw || self.drawing
     }
 
     pub fn take_drawing_ask(&mut self) -> bool {
-        std::mem::take(&mut self.draw)
+        let asked = std::mem::take(&mut self.draw);
+        self.drawing |= asked && self.session.is_some();
+        asked
     }
 
     /// Once a turn: take what the disk gave, end a recording that is long

@@ -1348,6 +1348,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                 assert_eq!(opened["doc"], 1, "the example's document");
             }
         }
+        n if n.starts_with("profiler.") => super::profiler::test_setup(app, &t.0, n),
         n if n.starts_with("hud.") => {
             // The HUD fixture's map as the source (it has no scenario).
             let map = t.path("hudtest.map");
