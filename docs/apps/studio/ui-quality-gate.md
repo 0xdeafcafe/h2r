@@ -88,6 +88,13 @@ each side. `KNOWN` in the gate lists findings not yet fixed, each with its
 reason; a finding not listed fails, and a listed one that no longer occurs
 fails until it is removed.
 
+What a timeline draws stands where its time says: a clip of four points is a
+short clip, and two keys on one another are two keys at nearly one time. The
+kit says so of its keys, its clips and the edge of its names
+(`touch::exact`, `probe::exact_last_item`), and the overlap of two such
+parts, narrow and text-cut leave them alone. Every other check still holds
+for them.
+
 ## Narrow pages
 
 Pages the workspaces do not reach in the state a review found them cut
