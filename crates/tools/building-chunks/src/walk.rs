@@ -31,8 +31,10 @@ const SAME: f32 = 0.05;
 const BODY: [f32; 2] = [0.5, 0.7];
 /// Something over a floor is its roof when it is no higher than this.
 const ROOF: f32 = 8.0;
-/// Floor this many squares from any that is open to the sky lies well in.
-const DEEP: u32 = 4;
+/// Floor this many squares from any that is open to the sky lies well in. The
+/// roof may begin anywhere in the first of them, so they are one more than
+/// make a unit.
+const DEEP: u32 = 5;
 /// Ways in nearer to each other than this are one doorway's.
 const DOORWAY: f32 = 1.0;
 /// How far out from the door, and to its side, someone stands beside it.
@@ -529,7 +531,48 @@ mod tests {
                 [[x, 0.0, 0.0], [x, 0.6, 0.0], [x, 0.6, 2.0], [x, 0.0, 2.0]],
             );
         }
+        // Its two ends: without them one walks into the wall itself.
+        for x in [0.0, 6.0] {
+            quad(
+                &mut fin,
+                [[x, 0.0, 0.0], [x, 0.6, 0.0], [x, 0.6, 4.0], [x, 0.0, 4.0]],
+            );
+        }
         assert_eq!(of(&fin), 0.0);
         assert_eq!(of(&crate::fixtures::doored(3, 1)), 0.0);
+    }
+
+    /// A closed block 8 by 6 and 4 high with a niche 5 wide, 2 high and
+    /// `deep` in its front. What stands `out` before it moves the squares.
+    fn niched(deep: f32, out: f32) -> Mass {
+        let mut m = Mass::default();
+        front(&mut m, [0.0, 0.5], [0.0, 4.0], 0.0);
+        front(&mut m, [5.5, 8.0], [0.0, 4.0], 0.0);
+        front(&mut m, [0.5, 5.5], [2.0, 4.0], 0.0);
+        front(&mut m, [0.5, 5.5], [0.0, 2.0], deep);
+        front(&mut m, [0.0, 8.0], [0.0, 4.0], 6.0);
+        front(&mut m, [7.0, 8.0], [0.0, 4.0], -out);
+        for (x, y, z) in [
+            (0.5, deep, 2.0),
+            (5.5, deep, 2.0),
+            (0.0, 6.0, 4.0),
+            (8.0, 6.0, 4.0),
+        ] {
+            quad(&mut m, [[x, 0.0, 0.0], [x, y, 0.0], [x, y, z], [x, 0.0, z]]);
+        }
+        flat(&mut m, [0.5, 5.5], [0.0, deep], 2.0);
+        flat(&mut m, [0.0, 8.0], [0.0, 6.0], 4.0);
+        m
+    }
+
+    #[test]
+    fn a_niche_leads_nowhere_however_the_squares_fall() {
+        for out in [0.03, 0.08, 0.13, 0.18, 0.23] {
+            for deep in [0.8, 0.95] {
+                assert_eq!(of(&niched(deep, out)), 0.0, "{deep} {out}");
+            }
+            let porch = of(&niched(2.0, out));
+            assert!((3.5..=5.5).contains(&porch), "{out}: {porch}");
+        }
     }
 }

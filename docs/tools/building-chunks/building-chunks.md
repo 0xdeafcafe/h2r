@@ -162,7 +162,8 @@ squares of 0.25 units:
 
 `Judged::inside` is the floor under a roof, a unit or more in from any that
 is open to the sky, that is reached so from the ground outside. A building
-needs 1 square unit of it, about 9 square metres.
+needs 1 square unit of it, about 9 square metres. A building with an open edge
+is refused before this counts, since one could walk in through the hole.
 
 | Not a way in | Why |
 |---|---|
