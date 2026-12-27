@@ -77,6 +77,11 @@ pub(crate) fn upload(gpu: &mut Gpu<'_>, pictures: &mut MapListUi) {
     SHEET.with(|s| s.set(id));
 }
 
+/// The sheet itself, as a picture.
+pub(super) fn shown() -> Option<super::card::Shown> {
+    SHEET.with(Cell::get).map(|id| (id, sheet_size()))
+}
+
 /// A square picture of the product's own (its mark) with its top left at
 /// `at`, `side` points wide.
 pub(crate) fn mark(ui: &Ui, picture: TextureId, at: [f32; 2], side: f32) {

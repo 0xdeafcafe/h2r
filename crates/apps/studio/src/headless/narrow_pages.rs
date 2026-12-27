@@ -22,7 +22,13 @@ fn checked(h: &mut Headless, app: &mut App, name: &str, windows: &[&str], also: 
     let size = h.size;
     let dir = super::frame_shots::out_dir();
     let _ = std::fs::create_dir_all(&dir);
-    h.screenshot(app, 6, &dir.join(format!("narrow-{name}-{}x{}.png", size[0], size[1]))).unwrap();
+    checked_to(h, app, &dir.join(format!("narrow-{name}-{}x{}.png", size[0], size[1])), windows, also);
+}
+
+/// [`checked`] with its picture written to `path`.
+pub(super) fn checked_to(h: &mut Headless, app: &mut App, path: &Path, windows: &[&str], also: impl FnOnce(&Headless)) {
+    let size = h.size;
+    h.screenshot(app, 6, path).unwrap();
     also(h);
     let mine = |w: &str| windows.iter().any(|n| w.contains(n));
     let (items, scene_windows) = (h.scene.items.clone(), h.scene.windows.clone());
@@ -36,7 +42,7 @@ fn checked(h: &mut Headless, app: &mut App, name: &str, windows: &[&str], also: 
             .filter(|f| mine(f.window.as_str()))
             .map(|f| f.line()),
     );
-    assert!(found.is_empty(), "{name} at {size:?}: {found:#?}");
+    assert!(found.is_empty(), "{} at {size:?}: {found:#?}", path.display());
 }
 
 /// Captures at 900 keeps its search in the tool bar, and what the bar has

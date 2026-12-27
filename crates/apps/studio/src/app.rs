@@ -302,6 +302,7 @@ pub mod mods;
 pub mod package_doc;
 pub mod package_share;
 pub mod package_journal;
+pub mod past;
 pub mod package_set;
 pub mod panel_state;
 pub mod bench_stage;
@@ -906,6 +907,8 @@ pub enum Action {
     HistoryCommand { method: &'static str, params: serde_json::Value },
     /// Show or hide the Versions page.
     HistoryWindow(bool),
+    /// Do what the History page, or an entry shown elsewhere, asks for.
+    Past(past::Ask),
     /// **Fork for this map**: the asset's edit lines for the open map, in
     /// the edit target (`app::mods`).
     ForkAsset { asset: String },
@@ -1624,6 +1627,8 @@ pub struct App {
     pub(crate) package_share: package_share::Share,
     /// The authoring repository's history (`history`).
     pub history: history::History,
+    /// Everything that was done, and what the History page shows of it.
+    pub past: past::Past,
     /// The game type script editor (`rules_edit`).
     pub rules: rules_edit::RulesEditor,
     /// Disposable editor observations served by `rules.view`.
@@ -1891,6 +1896,7 @@ impl App {
             package_document: Default::default(),
             package_share: Default::default(),
             history: Default::default(),
+            past: Default::default(),
             rules: Default::default(),
             rules_view: Default::default(),
             shader_overrides: Default::default(),
@@ -2563,6 +2569,7 @@ impl App {
             Action::PackageCommand { method, params } => self.package_command(method, params),
             Action::New(what) => self.make_new(what),
             Action::HistoryWindow(shown) => self.history.shown = shown,
+            Action::Past(ask) => self.run_past(ask),
             Action::HistoryCommand { method, params } => crate::api::history_command(self, method, params),
             Action::ForkAsset { asset } => self.fork_asset(&asset),
             Action::RevertAsset { asset } => self.revert_asset(&asset),
