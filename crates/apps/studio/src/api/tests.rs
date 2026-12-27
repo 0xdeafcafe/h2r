@@ -111,6 +111,7 @@ mod project_levels_tests;
 mod perf_tests;
 mod path_tests;
 mod other_games_tests;
+mod level_picture_tests;
 mod palettes_tests;
 mod place_bring_tests;
 mod place_tests;
@@ -2614,6 +2615,13 @@ fn every_method_in_methods_has_a_test() {
                         // (api/tests/other_games_tests.rs takes them).
                         | m::OTHER_GAMES_TAKE
                         | m::OTHER_GAMES_PHYSICS
+                        // The invented map is in no list of a main menu and
+                        // no package (api/tests/level_picture_tests.rs).
+                        | m::LEVEL_PICTURE_GET
+                        | m::LEVEL_PICTURE_FRAME
+                        | m::LEVEL_PICTURE_SET
+                        | m::LEVEL_PICTURE_WORDS
+                        | m::LEVEL_PICTURE_RENDER
                         // No candidate to keep without an owner; a script run needs
                         // the macOS sandbox (api/tests/asset_maker_tests.rs runs them).
                         | m::MAKE_LIKE_KEEP

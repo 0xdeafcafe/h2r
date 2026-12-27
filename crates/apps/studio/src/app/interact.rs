@@ -2011,11 +2011,17 @@ impl App {
 
     // --- Stepping out, and the Scene list's rows ---
 
-    /// [`Action::StepOut`]: leave the innermost thing. Edit mode first,
+    /// [`Action::StepOut`]: leave the innermost thing. The frame of the
+    /// level's picture first, then edit mode,
     /// then the selection (placements, a volume), then the picked BSP
     /// area, then the tool in hand: Select is under them all.
     #[cfg(feature = "native")]
     pub(super) fn step_out(&mut self) {
+        // The frame of the level's picture is over all the tools.
+        if self.map_picture.framing() {
+            let _ = self.frame_picture(false);
+            return;
+        }
         if self.path_tool.on {
             return self.desk_mut().path_step_out();
         }

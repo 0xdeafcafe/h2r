@@ -10,6 +10,7 @@ use studio_proto::method as m;
 
 use super::items::Pictures;
 use super::command;
+use crate::app::Action;
 use crate::app::graph::Address;
 use crate::app::patch_store::SCRATCH;
 use crate::ui::file_dialog::FileDialog;
@@ -197,6 +198,10 @@ impl About {
             let no_map = cx.app.loaded_map().is_none().then_some("Open a level first");
             if MenuRow::new("package-picture-view", "What the view shows").does("The open level as the World's view has it now").off(no_map).show(ui) {
                 command(cx, m::PACKAGE_PICTURE, json!({"id": id, "view": true}));
+            }
+            let off = cx.app.picture_off();
+            if MenuRow::new("package-picture-level", "The open level's picture\u{2026}").does("Frames the one the game lists the level by, in the World").off(off).show(ui) {
+                cx.actions.push(Action::LevelPicture);
             }
             menu::rule(ui);
             let none = image.is_none().then_some("It has no picture");

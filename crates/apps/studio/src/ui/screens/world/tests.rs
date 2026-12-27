@@ -938,3 +938,38 @@ fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
         assert!(h.scene.find("win:screen-training").is_ok());
     });
 }
+
+#[test]
+fn the_levels_picture_is_framed_in_the_world_and_escape_puts_the_frame_away() {
+    world("world-picture", |h, app| {
+        let form = app.session.form_defaults();
+        app.save_map_package(&form);
+        frames(h, app, 3);
+        press(h, app, "tools-world>###world-view");
+        press(h, app, "###menu-view-picture");
+        frames(h, app, 3);
+        assert!(app.map_picture.framing());
+        for part in ["##aside-leave", "###picture-use", "###picture-file", "###picture-back", "###picture-none", "###picture-game", "###picture-words"] {
+            assert!(h.scene.find(&format!("pane-world-picture>{part}")).is_ok(), "{part}");
+        }
+        // The frame first, then the tool.
+        app.dispatch(Action::StepOut);
+        frames(h, app, 3);
+        assert!(!app.map_picture.framing() && app.map_picture.open());
+        assert!(h.scene.find("pane-world-picture>###picture-frame").is_ok(), "the way to bring it back");
+        press(h, app, "pane-world-picture>###picture-frame");
+        assert!(app.map_picture.framing());
+        press(h, app, "pane-world-picture>##aside-leave");
+        assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.framing());
+    });
+}
+
+#[test]
+fn a_level_with_nowhere_to_keep_a_picture_says_so() {
+    world("world-picture-none", |h, app| {
+        // The invented map is a file with no main menu beside it.
+        app.dispatch(Action::LevelPicture);
+        frames(h, app, 3);
+        assert!(h.scene.find("win:pane-world-picture").is_err() && !app.map_picture.open());
+    });
+}

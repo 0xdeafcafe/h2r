@@ -17,7 +17,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use ::workspace::edit::{SetLine, hex_bytes, hex_text};
+use ::workspace::{SetLine, hex_bytes, hex_text};
 use ::workspace::patches::{self, Patch};
 use boot::ui_kit::preview::level_preview::{Kind as Played, Level, Screen, Shape};
 use boot::ui_kit::preview::{Canvas, Image};
@@ -135,13 +135,9 @@ struct Made {
     rev: u64,
 }
 
-/// The game's screens with the level on them.
-pub(crate) struct Previews {
-    /// Select Map, or Select Level, and the lobby.
-    pub screens: Vec<(Screen, Canvas)>,
-    /// Bumped on every new pair, for the textures.
-    pub rev: u64,
-}
+/// The game's screens with the level on them: Select Map, or Select Level,
+/// and the lobby.
+type Previews = Vec<(Screen, Arc<Picture>)>;
 
 /// The state of the page.
 #[derive(Default)]
@@ -171,7 +167,6 @@ pub(crate) struct MapPicture {
     facts: Option<(u64, Instant, Result<Facts, String>)>,
     made: Option<(Made, Instant)>,
     pub previews: Option<Result<Previews, String>>,
-    shots: u64,
 }
 
 impl MapPicture {
@@ -283,7 +278,6 @@ impl App {
             border: was.border,
             disc_card: was.disc_card,
             rev: was.rev + 1,
-            shots: was.shots,
             ..Default::default()
         };
     }
@@ -588,6 +582,9 @@ impl App {
         let home = self.picture_home()?;
         if on && let Some(why) = self.picture_fixed(&home) {
             return Err(why);
+        }
+        if on && self.pairing.play_state == crate::play::warm::PlayState::Playing {
+            return Err("Stop playing first: the picture is of the level at rest".to_owned());
         }
         let p = &mut self.map_picture;
         match (on, p.up) {
@@ -895,15 +892,8 @@ impl App {
         let shape = made.shape;
         let screens = self.picture_screens(shape);
         let p = &mut self.map_picture;
-        p.shots += 1;
-        p.previews = Some(screens.map(|screens| Previews { screens, rev: p.shots }));
+        p.previews = Some(screens.map(|s| s.into_iter().filter_map(|(at, c)| Some((at, map_cards::picture(c.width, c.height, c.rgba)?))).collect()));
         p.made = Some((made, Instant::now()));
-    }
-
-    /// The part of a view `size` big that the picture is taken of, in its
-    /// pixels: `[x, y, width, height]`.
-    pub(crate) fn picture_part(&self, size: [u32; 2]) -> [f64; 4] {
-        part(self.map_picture.crop, [0.0, 0.0, f64::from(size[0]), f64::from(size[1])])
     }
 }
 

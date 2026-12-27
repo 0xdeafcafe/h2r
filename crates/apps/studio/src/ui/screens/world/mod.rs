@@ -30,6 +30,8 @@ mod lay;
 mod light;
 pub(super) mod level;
 #[cfg(feature = "native")]
+mod level_picture;
+#[cfg(feature = "native")]
 mod materials;
 #[cfg(feature = "native")]
 pub(super) mod mode;
@@ -127,6 +129,9 @@ pub(super) struct World {
     asides: aside::Asides,
     #[cfg(feature = "native")]
     beside: Vec<aside::Aside>,
+    /// The frame of the level's picture as the last frame left it.
+    #[cfg(feature = "native")]
+    framing: Option<crate::viewport::framing::Framing>,
     /// The piece carried over the picture last frame: its model stands under
     /// the pointer.
     carried: Option<String>,
@@ -152,6 +157,8 @@ impl Default for World {
             asides: Default::default(),
             #[cfg(feature = "native")]
             beside: Vec::new(),
+            #[cfg(feature = "native")]
+            framing: None,
             carried: None,
             properties: Properties::default(),
             #[cfg(not(feature = "native"))]
@@ -422,7 +429,9 @@ impl Screen for World {
         {
             cx.app.frame.dock_seen.push((dock::Panel::World, dock::Area::new(x, y, w, h)));
             let shown = cx.studio.take_world_picture(cx.app);
+            level_picture::lend(cx, self.framing.take());
             cx.studio.draw_world_picture(ui, cx.app, cx.gpu, shown, cx.actions);
+            level_picture::take_back(cx, &mut self.framing);
             // The status bar says what the tool in hand does. The picture's own
             // line stands while the game has the keys or a move is typed.
             if playing(cx.app).is_none() && cx.studio.viewport.modal.is_none() {
@@ -526,6 +535,8 @@ impl Screen for World {
     fn status(&self, app: &App) -> Status {
         let hand = self.hand(app).status(app);
         let hint = if app.session.is_open() { hand.hint } else { "Open a level to work on it.".to_owned() };
+        #[cfg(feature = "native")]
+        let hint = level_picture::hint(app).unwrap_or(hint);
         #[cfg(not(feature = "native"))]
         let hint = self.moving.clone().unwrap_or(hint);
         let mut cells = hand.cells;

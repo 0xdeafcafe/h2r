@@ -1,0 +1,287 @@
+//! The level's picture as the game lists it
+//! (docs/apps/studio/design/level-picture.md): the frame over the World it
+//! is taken in, how the game's screens show it, and the level's name and
+//! description. The state is `app::map_picture`'s.
+
+use boot::ui_kit::preview::level_preview::{Screen, Shape};
+use dear_imgui_rs::{Key, Ui};
+
+use super::land;
+use crate::app::map_picture::{Facts, shape_words, units, words_off};
+use crate::app::App;
+use crate::ui::file_dialog::FileDialog;
+use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::Level;
+use crate::ui::kit::field::{TextField, area};
+use crate::ui::kit::form::{Property, band};
+use crate::ui::kit::tabs;
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{size, space};
+use crate::ui::kit::touch::{end_at, scroll};
+use crate::ui::screens::model::free;
+use crate::ui::screens::parts::thumbnail;
+use crate::ui::shell::Cx;
+use crate::viewport::framing::Framing;
+
+pub(super) const ID: &str = "picture";
+
+const SHAPES: [(&str, &str); 2] = [("4:3", "The screens as an old television has them"), ("Wide", "The screens in a window of 16 by 9")];
+const DESCRIPTION_ROWS: f32 = 4.0;
+
+/// Whether its pane is in front.
+pub(super) fn holds(app: &App) -> bool {
+    app.map_picture.open() && app.session.is_open()
+}
+
+/// What a press does with the frame up, for the status bar.
+pub(super) fn hint(app: &App) -> Option<String> {
+    app.map_picture.framing().then(|| "Drag the frame to move it, a corner or the wheel to size it. Enter sets the picture, Escape puts the frame away.".to_owned())
+}
+
+/// Lends the World the frame before it is drawn, as `left` has it.
+pub(super) fn lend(cx: &mut Cx<'_, '_>, left: Option<Framing>) {
+    let p = &cx.app.map_picture;
+    cx.studio.viewport.framing = p.framing().then(|| {
+        let mut frame = left.unwrap_or_else(|| Framing::new(p.crop));
+        // The agent API moves it too.
+        frame.crop = p.crop;
+        frame
+    });
+}
+
+/// Takes it back into `left`, so that no other page has it, and does what
+/// its keys ask.
+pub(super) fn take_back(cx: &mut Cx<'_, '_>, left: &mut Option<Framing>) {
+    *left = cx.studio.viewport.framing.take();
+    let Some(frame) = left else { return };
+    cx.app.map_picture.crop = frame.crop;
+    let ui = cx.ui;
+    if !(cx.focused && free(ui)) {
+        return;
+    }
+    // Escape is the World's own (`App::step_out`).
+    if ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false) {
+        let done = cx.app.picture_from_view();
+        say(cx, done);
+    }
+}
+
+fn say(cx: &mut Cx<'_, '_>, done: Result<(), String>) {
+    if let Err(why) = done {
+        cx.app.info(why);
+    }
+}
+
+pub(super) struct LevelPicture {
+    picture: bool,
+    game: bool,
+    words: bool,
+}
+
+impl Default for LevelPicture {
+    fn default() -> Self {
+        Self { picture: true, game: true, words: true }
+    }
+}
+
+impl LevelPicture {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, room) = (cx.ui, cx.room);
+        let facts = match cx.app.picture_facts_held() {
+            Ok(facts) => facts,
+            Err(why) => {
+                land::say(ui, Level::Info, &why);
+                return;
+            }
+        };
+        cx.app.sync_picture_previews();
+        scroll(ui, "##level-picture", room, || {
+            band(ui, "picture-set", "Picture", "", &mut self.picture);
+            if self.picture {
+                Self::set(cx, &facts);
+            }
+            band(ui, "picture-game", "In the game", "", &mut self.game);
+            if self.game {
+                Self::shown(cx);
+            }
+            band(ui, "picture-words", "Name and description", "", &mut self.words);
+            if self.words {
+                Self::words(cx, &facts);
+            }
+        });
+    }
+
+    /// The ways to set it.
+    fn set(cx: &mut Cx<'_, '_>, facts: &Facts) {
+        let ui = cx.ui;
+        let fixed = facts.fixed.as_deref();
+        let up = cx.app.map_picture.framing();
+        row(ui, |w| {
+            if up {
+                let off = fixed.or_else(|| cx.app.picture_wait());
+                let does = "What is in the frame becomes the level's picture. Undo puts the old one back";
+                if Button::new("picture-use", "Use this view", does).tone(Tone::Primary).key(Bound::Own("Enter")).width(w).off(off).show(ui) {
+                    let done = cx.app.picture_from_view();
+                    say(cx, done);
+                }
+            } else if Button::new("picture-frame", "Frame the view", "Puts a frame of the picture's shape over the level").width(w).off(fixed).show(ui) {
+                let done = cx.app.frame_picture(true);
+                say(cx, done);
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let off = fixed.or((!cx.studio.dialogs).then_some("File pickers open in the window only"));
+            if Button::new("picture-file", "From a file\u{2026}", "The middle of a PNG or JPEG becomes the level's picture").width(w).off(off).show(ui)
+                && let Some(file) = FileDialog::new().set_title("A picture for the level").add_filter("Pictures", &["png", "jpg", "jpeg"]).pick_file()
+            {
+                let done = cx.app.picture_from_file(&file);
+                say(cx, done);
+            }
+        });
+        row(ui, |w| {
+            let off = (!facts.older).then_some("It has the picture it was opened with");
+            if Button::new("picture-back", "Put it back", "The picture the level had before you changed it here").width(w).off(off).show(ui) {
+                let done = cx.app.picture_put_back();
+                say(cx, done);
+            }
+            ui.same_line_with_spacing(0.0, space::WORD);
+            let (word, does, none) = if facts.disc {
+                ("The disc's own", "Drops your picture, and the game shows the disc's", "It is the disc's own")
+            } else {
+                ("No picture", "Takes the picture off", "It has no picture")
+            };
+            if Button::new("picture-none", word, does).width(w).off((!facts.own).then_some(none)).show(ui) {
+                let done = cx.app.picture_clear();
+                say(cx, done);
+            }
+        });
+        if let Some(why) = fixed {
+            land::say(ui, Level::Info, why);
+        }
+        land::say(ui, Level::Info, &kept_words(facts));
+    }
+
+    /// The game's screens with the level on them.
+    fn shown(cx: &mut Cx<'_, '_>) {
+        let ui = cx.ui;
+        let [x, y] = ui.cursor_screen_pos();
+        ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+        let shape = cx.app.map_picture.shape;
+        let on = Shape::ALL.iter().position(|s| *s == shape).unwrap_or(0);
+        if let Some(n) = tabs::switch(ui, "picture-shape", &SHAPES, on) {
+            cx.app.map_picture.shape = Shape::ALL[n];
+        }
+        end_at(ui, [x, y + size::TOOL + 2.0 * space::ICON]);
+        let shots = match &cx.app.map_picture.previews {
+            Some(Ok(shots)) => shots.clone(),
+            Some(Err(why)) => {
+                let why = why.clone();
+                land::say(ui, Level::Info, &why);
+                return;
+            }
+            None => return,
+        };
+        for (screen, picture) in shots {
+            let (id, name, does) = match screen {
+                Screen::Select => ("picture-select", "The list", "Where the level is chosen, with it picked"),
+                Screen::Lobby => ("picture-lobby", "The lobby", "The lobby once the level is chosen"),
+            };
+            let texture = cx.studio.map_list.picture(cx.gpu, id, &picture);
+            let [x, y] = ui.cursor_screen_pos();
+            let w = (ui.content_region_avail()[0] - 2.0 * space::EDGE).max(1.0);
+            let h = (w * picture.height as f32 / picture.width.max(1) as f32).round();
+            ui.set_cursor_screen_pos([x + space::EDGE, y]);
+            let tip = Tip::new(name, does).picture(texture);
+            thumbnail(ui, id, &tip, texture, [picture.width, picture.height], [w, h]);
+            end_at(ui, [x, y + h + space::WORD]);
+        }
+        land::say(ui, Level::Info, "The loading screen shows no level's picture");
+    }
+
+    /// The name and the description. They are kept once nobody is in the
+    /// field, and Escape leaves them as they were.
+    fn words(cx: &mut Cx<'_, '_>, facts: &Facts) {
+        let ui = cx.ui;
+        let mut typed = cx.app.map_picture.typed.clone().unwrap_or_else(|| [facts.name.clone(), facts.description.clone()]);
+        let mut changed = false;
+        let tip = Tip::new("Name", "What the game's lists call the level, in 31 characters or fewer");
+        Property { id: "picture-name", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            changed |= TextField::new("picture-name", tip, "", w).show(ui, &mut typed[0]);
+        });
+        let tip = Tip::new("Description", "What stands under its picture, in 127 characters or fewer");
+        Property { id: "picture-description", tip, fixed: true, ..Property::default() }.show(ui, |w, _| {
+            changed |= area(ui, "picture-description", tip, &mut typed[1], [w, DESCRIPTION_ROWS * size::ROW]);
+        });
+        if changed {
+            cx.app.map_picture.typed = Some(typed);
+        }
+        let Some([name, description]) = cx.app.map_picture.typed.clone() else { return };
+        if ui.is_key_pressed_with_repeat(Key::Escape, false) {
+            cx.app.map_picture.typed = None;
+            return;
+        }
+        let off = words_off(&name, &description);
+        match &off {
+            Some(why) => land::say(ui, Level::Warning, why),
+            None => land::say(ui, Level::Info, &format!("{} of 31 and {} of 127 characters", units(&name), units(&description))),
+        }
+        // Words that do not fit stay in the field, to be made shorter.
+        if off.is_none() && !ui.is_any_item_active() {
+            let done = cx.app.picture_words(Some(&name), Some(&description));
+            cx.app.map_picture.typed = None;
+            say(cx, done);
+        }
+    }
+}
+
+/// Two buttons side by side across the pane.
+fn row(ui: &Ui, draw: impl FnOnce(f32)) {
+    let [x, y] = ui.cursor_screen_pos();
+    let w = ui.content_region_avail()[0] - 2.0 * space::EDGE;
+    ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+    draw(land::half(w));
+    end_at(ui, [x, y + size::BUTTON + space::ICON + space::WORD]);
+}
+
+/// What the picture is, and where a change of it goes.
+fn kept_words(facts: &Facts) -> String {
+    let is = match (facts.own, facts.disc, facts.size) {
+        (true, _, Some([w, h])) => format!("Yours, {w} by {h}"),
+        (true, _, None) => "Yours".to_owned(),
+        (false, true, _) => "The disc's own".to_owned(),
+        (false, false, _) => "None yet".to_owned(),
+    };
+    let to = if facts.at_once { "Changes go in the level's package at once" } else { "Changes go in the package you save to, for the main menu" };
+    format!("{is}. The game's own is {}. {to}", shape_words())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn it_says_whose_the_picture_is_and_where_it_goes() {
+        let mut facts = Facts {
+            name: "Yard".into(),
+            description: String::new(),
+            own: false,
+            disc: true,
+            size: Some([220, 207]),
+            package: "mine".into(),
+            at_once: false,
+            older: false,
+            fixed: None,
+        };
+        assert!(kept_words(&facts).starts_with("The disc's own. The game's own is 220 by 207"));
+        facts = Facts { own: true, disc: false, at_once: true, size: Some([880, 828]), ..facts };
+        let words = kept_words(&facts);
+        assert!(words.starts_with("Yours, 880 by 828.") && words.ends_with("package at once"));
+        facts.own = false;
+        assert!(kept_words(&facts).starts_with("None yet."));
+    }
+
+    #[test]
+    fn it_is_in_front_only_with_a_level() {
+        let app = App::new();
+        assert!(!holds(&app) && hint(&app).is_none());
+    }
+}

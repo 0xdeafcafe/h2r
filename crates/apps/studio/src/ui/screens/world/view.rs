@@ -108,6 +108,14 @@ fn view_rows(cx: &mut Cx<'_, '_>) {
     if MenuRow::new("view-selected", "Go to what is selected").does("Brings it to the middle of the picture").key(Bound::Shell(Command::Frame)).off(off).show(ui) {
         cx.actions.push(Action::FocusSelected);
     }
+    #[cfg(feature = "native")]
+    {
+        menu::rule(ui);
+        let off = cx.app.picture_off();
+        if MenuRow::new("view-picture", "Use it as the level's picture\u{2026}").does("Frames the picture the game lists the level by").off(off).show(ui) {
+            cx.actions.push(Action::LevelPicture);
+        }
+    }
     menu::rule(ui);
     menu::sub(ui, "view-speed", "Flying speed", "How fast the camera flies", None, || {
         let now = cx.app.fly_speed();

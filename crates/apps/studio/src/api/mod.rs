@@ -120,6 +120,7 @@ mod environment;
 mod sky;
 mod path;
 mod other_games;
+mod level_picture;
 mod palettes;
 mod place;
 mod level_sky;

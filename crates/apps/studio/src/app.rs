@@ -463,6 +463,9 @@ pub enum Action {
     /// each BSP's lightmap among it
     /// (`App::show_lightmaps`, `lighting.view`).
     OpenLightmaps,
+    /// Puts the frame of the level's picture over the World, with its pane
+    /// (`map_picture`).
+    LevelPicture,
     /// Content > Sky: the open level's Sky tool, where its 3D sky
     /// is chosen (`env.sky`; docs/apps/studio/light-lens.md, "Original sky
     /// or 3D sky").
@@ -2189,6 +2192,11 @@ impl App {
             Action::OpenLightmaps => {
                 if let Err(why) = self.show_lightmaps() {
                     self.error(why);
+                }
+            }
+            Action::LevelPicture => {
+                if let Err(why) = self.show_picture(true).and_then(|()| self.open_world()) {
+                    self.info(why);
                 }
             }
             Action::OpenSky => {
