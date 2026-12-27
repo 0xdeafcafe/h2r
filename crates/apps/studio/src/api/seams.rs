@@ -24,7 +24,9 @@
 //!   `tags::effects::function` ([`super::curves`]).
 //! - **colours** (the colour picker of a colour field, rich editors C1):
 //!   `tag.colours`, every colour row of a tag ([`super::colours`]);
-//!   `tag.set` takes a colour as hex or `{rgba, intensity?}`.
+//!   `tag.set` takes a colour as hex or `{rgba, intensity?}`. `colour.*`,
+//!   the picker's sets and many colours changed together
+//!   ([`super::colour_sets`]).
 //! - **shaders** (the Shader tab, rich editors S1): `shader.read`,
 //!   `shader.set` (`tag.set` at the slot's path), `shader.preview` and
 //!   `shader.code` (a pass's programs as text, slice S4), `shader.override`, `shader.push` and `shader.revert` (slice S5)
@@ -133,6 +135,8 @@ pub fn register(api: &mut Api) {
     // Every colour field of a tag, with its form and hex (rich editors
     // C1).
     api.register(Box::new(super::colours::Colours));
+    // The colour picker's sets, and many colours changed together.
+    api.register(Box::new(super::colour_sets::ColourSets));
     // The effects family's tabs (rich editors, "Effects, particles,
     // decals and sky"): what each shows, and a level's placed decals.
     api.register(Box::new(super::fx::Fx));

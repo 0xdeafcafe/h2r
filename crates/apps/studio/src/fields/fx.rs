@@ -13,6 +13,8 @@ use serde_json::{Value, json};
 
 use super::rich::ViewCx;
 use super::{PanelState, colour};
+use crate::ui::kit::colour::ColourField;
+use crate::ui::kit::tips::Tip;
 use crate::App;
 use crate::app::fx::{self, Effect, Particle, Read, preview, render};
 use crate::app::map_pack::Picture;
@@ -222,38 +224,34 @@ pub(super) fn number_row(
     }
 }
 
-/// A colour field as a swatch: a click opens the panel's colour dialog
-/// on it (`element`, `offset` name the field).
+/// A colour as wide as its picker has to be told apart from the numbers
+/// under it.
+const COLOUR: f32 = 220.0;
+
+/// A tag's colour field with its name after it (`element`, `offset` name
+/// the field).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn swatch(
+pub(super) fn colour_row(
     ui: &Ui,
     doc: &TagDoc,
     tag: TagId,
     element: &[(u32, u32)],
     offset: u32,
     label: &str,
-    rgb: [f32; 3],
-    panel: &mut PanelState,
+    actions: &mut Vec<Action>,
 ) {
-    let _id = ui.push_id(format!("fx-swatch-{}", fx::path(element, offset)).as_str());
-    let shown = rgb.map(|x| if x.is_finite() { x.clamp(0.0, 1.0) } else { 0.0 });
-    let clicked = ui
-        .color_button_config("##swatch", [shown[0], shown[1], shown[2], 1.0])
-        .flags(dear_imgui_rs::ColorButtonFlags::NO_TOOLTIP)
-        .size([THUMB * 0.75, THUMB * 0.5])
-        .build();
-    if ui.is_item_hovered() {
-        ui.set_item_tooltip(format!(
-            "{label}: {:.3}, {:.3}, {:.3}. Click to pick",
-            rgb[0], rgb[1], rgb[2]
-        ));
+    let Some((at, layout)) = doc.resolve(tag, element) else { return };
+    let Some((field, form)) = layout.field_at(offset).and_then(|f| Some((f, colour::form(f)?))) else { return };
+    let address = at + field.offset;
+    let Some(bytes) = doc.read(tag, address, colour::width(form) as u32) else { return };
+    let id = format!("fx-colour-{}", fx::path(element, offset));
+    let of = ColourField::new(&id, Tip::new(label, field.doc.as_deref().unwrap_or_default()), COLOUR, colour::kept(field)).off(doc.refusal(tag));
+    let (wrote, done) = colour::edit(ui, of, form, &bytes);
+    if let Some(bytes) = wrote {
+        actions.push(super::write_action(tag, address, bytes, &field.name));
     }
-    if clicked
-        && let Some((at, layout)) = doc.resolve(tag, element)
-        && let Some(f) = layout.field_at(offset)
-    {
-        let f = f.clone();
-        panel.colour = colour::Open::new(doc, tag, at + f.offset, &f, label);
+    if done {
+        actions.push(Action::Tag(TagAction::Seal));
     }
     ui.same_line();
     ui.text_disabled(label);

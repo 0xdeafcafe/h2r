@@ -108,6 +108,9 @@ pub(super) fn offer(ui: &Ui, tip: &Tip<'_>, min: [f32; 2], max: [f32; 2]) {
     let (id, visible) = unsafe { (sys::igGetItemID(), sys::igIsItemVisible()) };
     #[cfg(test)]
     super::touch::roll::call(id, tip.name);
+    if visible {
+        super::colour::dropper::passes(tip.name, min, max);
+    }
     if visible && tip.key != Bound::None && super::keys::labels() {
         super::keys::label(tip.key.chord(), min, max);
     }

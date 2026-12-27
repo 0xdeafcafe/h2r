@@ -89,6 +89,7 @@ impl Headless {
             view_formats: &[],
         });
         let mut studio = Studio::new(fonts);
+        studio.can_read_picture();
         studio.dialogs = false;
         studio.play.dialogs = false;
         // Nor may a page reach for one itself (`ui::file_dialog`).
@@ -265,6 +266,10 @@ impl Headless {
                 .map_err(|e| anyhow!("imgui draw: {e}"))?;
         }
         self.queue.submit([enc.finish()]);
+        if self.studio.wants_picture() {
+            let read = self.read(&self.target).map(|rgba| (rgba, Self::pixels(self.size, self.scale)));
+            self.studio.read_picture(read.map_err(|e| format!("{e:#}")));
+        }
         // Dear ImGui's recoverable errors fail the frame, each naming its
         // window (docs/apps/studio/ui-quality-gate.md, "Dear ImGui errors").
         let errors = crate::imgui_errors::take();

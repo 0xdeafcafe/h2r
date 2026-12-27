@@ -1,9 +1,11 @@
 //! The colour forms on invented bytes: decode, encode, quantisation,
-//! hex, `tag.set` values, and the recent and saved colours.
+//! hex, `tag.set` values, the recent colours, and that nothing changes a
+//! byte nobody changed.
 use serde_json::json;
-use tags::registry::FieldView;
+use tags::registry::{FieldView, Layout};
 
 use super::*;
+use crate::fields::Settings;
 
 fn floats(v: &[f32]) -> Vec<u8> {
     v.iter().flat_map(|x| x.to_le_bytes()).collect()
@@ -222,34 +224,97 @@ fn recent_colours_are_newest_first_once_and_capped() {
 }
 
 #[test]
-fn saved_colours_keep_their_order_once_and_capped() {
-    let mut saved = Vec::new();
-    save(&mut saved, "#ff000001");
-    save(&mut saved, "#ff000002");
-    save(&mut saved, "#ff000001");
-    assert_eq!(saved, ["#ff000001", "#ff000002"]);
-    for i in 0..SAVED {
-        save(&mut saved, &format!("#ff0001{i:02x}"));
-    }
-    assert_eq!(saved.len(), SAVED);
-    assert_eq!(saved[0], "#ff000100", "the oldest go first");
-}
-
-#[test]
-fn recent_and_saved_colours_are_kept_with_the_layout() {
+fn recent_colours_are_kept_with_the_layout() {
     let settings = Settings {
-        recent_colours: vec!["#ff102030".into(), "#80ffffff".into()],
-        saved_colours: vec!["#ff000000".into()],
+        recent_colours: vec!["#ff102030".into(), "#80ffffff x2.5".into()],
         colour_clip: "#ff123456".into(),
         ..Settings::default()
     };
     let back = Settings::from_ini(&settings.ini());
     assert_eq!(back.recent_colours, settings.recent_colours);
-    assert_eq!(back.saved_colours, settings.saved_colours);
     assert_eq!(back.colour_clip, "", "the clip is not saved");
     // A line that is not a colour is skipped.
-    let bad = Settings::from_ini("[Studio][Tags]\nRecentColour=purple\nSavedColour=#ff00\n");
-    assert!(bad.recent_colours.is_empty() && bad.saved_colours.is_empty());
+    let bad = Settings::from_ini("[Studio][Tags]\nRecentColour=purple\nRecentColour=#ff000000 xx\nRecentColour=#ff000000 x0.5\n");
+    assert!(bad.recent_colours.is_empty());
+}
+
+#[test]
+fn a_recent_colour_has_its_strength_and_how_much_there_is() {
+    let c = Picked { shown: [1.0, 0.5019608, 0.0], strength: 6.25, alpha: 0.2 };
+    let text = to_remember(c);
+    assert_eq!(text, "#33ff8000 x6.25");
+    let back = remembered(&text).unwrap();
+    assert_eq!((back.bytes(), back.strength, back.alpha), ([255, 128, 0], 6.25, 0.2));
+    assert_eq!(to_remember(Picked::plain([0.0; 3])), "#ff000000");
+}
+
+/// What every colour field of a tag rests on: a colour nobody changed is
+/// written as the bytes it had, whatever they are.
+#[test]
+fn a_colour_nobody_changed_is_its_bytes() {
+    let awkward = [0.1f32, 0.333_333_34, 1.0e-7, 0.999_999_9, 3.3, 17.25, -0.5];
+    for form in [FieldView::Rgb, FieldView::HdrRgb, FieldView::Argb] {
+        for k in 0..awkward.len() {
+            let v: Vec<f32> = (0..width(form) / 4).map(|i| awkward[(k + i) % awkward.len()]).collect();
+            let old = floats(&v);
+            for kept in [Kept::Screen, Kept::Light] {
+                assert_eq!(stored(form, kept, seen(form, kept, &old), &old), old, "{form:?} {kept:?} {v:?}");
+            }
+        }
+    }
+    for form in [FieldView::Rgb8, FieldView::Argb8, FieldView::Xrgb8] {
+        for word in [0u32, 0x7f10_2030, 0xffff_ffff, 0x0101_fe80] {
+            let old = word.to_le_bytes();
+            assert_eq!(stored(form, Kept::Screen, seen(form, Kept::Screen, &old), &old), old, "{form:?} {word:08x}");
+        }
+    }
+}
+
+/// A packed colour goes there and back through every byte.
+#[test]
+fn every_byte_of_a_packed_colour_comes_back() {
+    for b in 0..=255u32 {
+        let word = b << 24 | b << 16 | (255 - b) << 8 | (b ^ 0x55);
+        let c = seen(FieldView::Argb8, Kept::Screen, &word.to_le_bytes());
+        assert_eq!(stored(FieldView::Argb8, Kept::Screen, c, &[0; 4]), word.to_le_bytes(), "{word:08x}");
+    }
+}
+
+#[test]
+fn a_picked_colour_is_written_in_each_form() {
+    let c = Picked { shown: [0.2, 0.4, 0.6], strength: 1.0, alpha: 0.8 };
+    let put = |form, old: &[u8]| stored(form, Kept::Screen, c, old);
+    assert_eq!(put(FieldView::Rgb, &[0; 12]), floats(&[0.2, 0.4, 0.6]));
+    assert_eq!(put(FieldView::Argb, &[0; 16]), floats(&[0.8, 0.2, 0.4, 0.6]));
+    assert_eq!(put(FieldView::Argb8, &[0; 4]), 0xcc33_6699u32.to_le_bytes());
+    let top = 0x7f00_0000u32.to_le_bytes();
+    assert_eq!(put(FieldView::Rgb8, &top), 0x7f33_6699u32.to_le_bytes(), "the top byte is kept");
+    let strong = Picked { strength: 3.0, ..c };
+    assert_eq!(stored(FieldView::HdrRgb, Kept::Screen, strong, &[0; 12]), floats(&[0.2 * 3.0, 0.4 * 3.0, 0.6 * 3.0]));
+}
+
+/// Which of the definitions' colours are light. The one place that says so
+/// is a field's own words.
+#[test]
+fn only_the_clouds_light_is_kept_as_light() {
+    fn walk(layout: &Layout, of: &str, out: &mut Vec<String>) {
+        for f in &layout.fields {
+            if form(f).is_some() && kept(f) == Kept::Light {
+                out.push(format!("{of}.{}", f.name));
+            }
+            if let Kind::Block(child) = &f.kind {
+                walk(child, of, out);
+            }
+        }
+    }
+    let registry = tags::registry::Registry::builtin();
+    let mut found = Vec::new();
+    for group in [b"clds", b"sky ", b"fog ", b"ligh", b"lens", b"prt3", b"cont", b"deca", b"scnr", b"sbsp", b"hudg", b"matg", b"shad", b"weat"] {
+        if let Some(layout) = registry.group(map::FourCC(*group)) {
+            walk(layout, std::str::from_utf8(group).unwrap(), &mut found);
+        }
+    }
+    assert_eq!(found, ["clds.sun_tint", "clds.ambient"]);
 }
 
 #[test]
@@ -280,21 +345,4 @@ fn retail_views_match_their_storage_and_preserve_unowned_bytes() {
     assert_eq!(form(light.field_at(0x58).unwrap()), Some(FieldView::Rgb));
     let Kind::Block(child) = &light.field_at(0xcc).unwrap().kind else { panic!("colour animation") };
     assert_eq!(child.field_at(0).unwrap().view, Some(FieldView::Function));
-}
-
-/// A colour row is an M control: the hex (six digits with no alpha, eight
-/// with), the alpha apart for a form with one, and an HDR colour's
-/// multiplier for the unit column, none at 1.
-#[test]
-fn a_colour_row_shows_its_hex_alpha_and_hdr_multiplier() {
-    let rgb = row_parts(FieldView::Rgb, Colour::new([1.0, 0.5, 0.0, 1.0], None));
-    assert_eq!(rgb, RowParts { hex: "#ff8000".into(), alpha: None, multiplier: None });
-    let argb = row_parts(FieldView::Argb, Colour::new([1.0, 0.0, 0.0, 0.5], None));
-    assert_eq!(argb.hex, "#80ff0000");
-    assert_eq!(argb.alpha, Some(0.5));
-    let hdr = row_parts(FieldView::HdrRgb, Colour::new([0.2, 0.4, 1.0, 1.0], Some(2.5)));
-    assert_eq!(hdr.multiplier.as_deref(), Some("×2.50"));
-    assert_eq!(hdr.alpha, None);
-    let one = row_parts(FieldView::HdrRgb, Colour::new([0.2, 0.4, 1.0, 1.0], Some(1.0)));
-    assert_eq!(one.multiplier, None, "no multiplier at 1");
 }

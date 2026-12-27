@@ -10,8 +10,9 @@ use effect_edit::{Drive, INPUTS, Line, Shape, WAVES, Wave};
 
 use super::value::{self, At, Dot, Preset, Unit};
 use crate::ui::kit::button::check;
+use crate::ui::kit::colour::{self as kit, Gradient};
 use crate::ui::kit::curve::CurveField;
-use crate::ui::kit::field::{self, Change, Combo, Number, note};
+use crate::ui::kit::field::{Change, Combo, Number, note};
 use crate::ui::kit::form::Property;
 use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::timeline::{Clock, Hit, Item, Key, Span, Timeline, Track};
@@ -22,12 +23,8 @@ use crate::ui::screens::parts::{Run, row};
 
 /// The open curve's height without its ruler.
 const HIGH: f32 = 96.0;
-/// A colour's keys lie on a plain track.
-const LOW: f32 = 24.0;
 /// The most a value's fields take of a form.
 const WIDE: f32 = 280.0;
-/// The alpha beside a colour.
-const ALPHA_W: f32 = 60.0;
 
 /// What a value's row is asked to be.
 #[derive(Clone, Debug, PartialEq)]
@@ -180,8 +177,10 @@ impl Curves {
     /// What is under the row of the open value.
     fn keys(&mut self, ui: &Ui, run: &mut Run, of: &Of<'_>) -> Option<Did> {
         let mut did = None;
-        if matches!(of.shape, Shape::Number { .. } | Shape::Colour { .. }) {
-            did = self.picture(ui, run, of);
+        match of.shape {
+            Shape::Number { .. } => did = self.picture(ui, run, of),
+            Shape::Colour { .. } => did = self.gradients(ui, run, of),
+            _ => {}
         }
         did = did.or_else(|| self.figures(ui, run, of));
         if let Some(drive) = of.drive {
@@ -190,11 +189,41 @@ impl Curves {
         did
     }
 
+    /// A colour's gradient, or the two it lies between.
+    fn gradients(&mut self, ui: &Ui, run: &mut Run, of: &Of<'_>) -> Option<Did> {
+        let held = self.held.as_ref().filter(|h| h.id == of.id);
+        let Shape::Colour { value, to } = held.map_or(of.shape, |h| &h.now).clone() else { return None };
+        let names = if to.is_some() { ["From", "To"] } else { ["Colour", ""] };
+        let mut both = [Some(value), to];
+        let mut hit = kit::Hit::default();
+        for (n, name) in names.into_iter().enumerate() {
+            let Some(value) = &mut both[n] else { continue };
+            let id = format!("{}-stops-{n}", of.id);
+            let tip = Tip::new(name, "The colour from start to end. Double click the bar to add a stop");
+            row(ui, of.wide, &Property { id: &id, tip, off: of.off, ..Property::default() }, |w| {
+                let one = Gradient { off: of.off, ..Gradient::new(&format!("{id}-bar"), tip, w.min(WIDE)) }.show(ui, value);
+                hit = kit::Hit { changed: hit.changed || one.changed, done: hit.done || one.done };
+            });
+        }
+        let [Some(value), to] = both else { return None };
+        let mut did = None;
+        if hit.changed {
+            let now = Shape::Colour { value, to };
+            self.hold(of, [0.0, 1.0]).now = now.clone();
+            did = Some(Did::Shape(now, run.dragged(hit.done)));
+        } else if hit.done {
+            run.dragged(true);
+        }
+        if hit.done {
+            self.held = None;
+        }
+        did
+    }
+
     /// Its line with its keys, to drag.
     fn picture(&mut self, ui: &Ui, run: &mut Run, of: &Of<'_>) -> Option<Did> {
         let [x, y] = ui.cursor_screen_pos();
         let room = ui.content_region_avail()[0];
-        let high = if matches!(of.shape, Shape::Colour { .. }) { LOW } else { HIGH };
         let held = self.held.as_ref().filter(|h| h.id == of.id);
         let ends = held.map(|h| h.ends);
         let shape = held.map_or(of.shape, |h| &h.now);
@@ -211,9 +240,9 @@ impl Curves {
         };
         let words = ends.map(|v| of.unit.say(v));
         let keys = dots.iter().map(|d| Key { id: d.id, at: d.at as f32, value: d.height });
-        let track = Track { high, keys: keys.collect(), lines: drawn.lines, ends: Some([words[1].as_str(), words[0].as_str()]).filter(|_| high > LOW), ..Track::default() };
+        let track = Track { high: HIGH, keys: keys.collect(), lines: drawn.lines, ends: Some([words[1].as_str(), words[0].as_str()]), ..Track::default() };
         let span = self.span.get_or_insert_with(Span::bare);
-        let tall = size::RULER + high + 2.0;
+        let tall = size::RULER + HIGH + 2.0;
         ui.set_cursor_screen_pos([x + space::EDGE, y]);
         let id = format!("{}-keys", of.id);
         let hits = Timeline { id: &id, length: 1.0, clock: Clock::Frames(100.0), step: 0.0, tracks: &[track], marks: &[], range: None, snap: false, takes: None, off: of.off }.show(
@@ -276,17 +305,10 @@ impl Curves {
             if figure(ui, of, &id("at"), Tip::new("At", "How far along the key is"), Unit { words: "%", by: 1.0 }, &mut when) {
                 to = Some(value::set_key(of.shape, *one, when / 100.0, now));
             }
-            match now {
-                At::Number(mut v) => {
-                    if figure(ui, of, &id("value"), Tip::new("Value", "What it is at the key"), of.unit, &mut v) {
-                        to = Some(value::set_key(of.shape, *one, at, At::Number(v)));
-                    }
-                }
-                At::Colour(mut c) => {
-                    if colour(ui, of, &id("colour"), Tip::new("Colour", "What it is at the key"), &mut c) {
-                        to = Some(value::set_key(of.shape, *one, at, At::Colour(c)));
-                    }
-                }
+            if let At::Number(mut v) = now
+                && figure(ui, of, &id("value"), Tip::new("Value", "What it is at the key"), of.unit, &mut v)
+            {
+                to = Some(value::set_key(of.shape, *one, at, At::Number(v)));
             }
         }
         match of.shape {
@@ -301,17 +323,8 @@ impl Curves {
                     }
                 }
             }
-            Shape::Colour { value, to: other } => {
-                let names = if other.is_some() { ["From", "To"] } else { ["Colour", ""] };
-                let mut both = [Some(value.clone()), other.clone()];
-                for (n, name) in names.into_iter().enumerate() {
-                    let Some(Keyed::Fixed(c)) = both[n].as_mut() else { continue };
-                    if colour(ui, of, &id(&format!("all-{n}")), Tip::new(name, "The same from start to end. Double click the line to add a key"), c) {
-                        let [Some(value), other] = both.clone() else { break };
-                        to = Some(Shape::Colour { value, to: other });
-                    }
-                }
-            }
+            // Its gradient has the figures of its stops.
+            Shape::Colour { .. } => {}
             Shape::Wave { value, to: other } => {
                 if let Some(wave) = self.wave(ui, of, *value) {
                     to = Some(Shape::Wave { value: wave, to: *other });
@@ -364,22 +377,6 @@ fn figure(ui: &Ui, of: &Of<'_>, id: &str, tip: Tip<'_>, unit: Unit, v: &mut f64)
     });
     if moved {
         *v = f64::from(shown) / unit.by;
-    }
-    moved
-}
-
-fn colour(ui: &Ui, of: &Of<'_>, id: &str, tip: Tip<'_>, c: &mut [f64; 4]) -> bool {
-    let mut rgb = [c[0] as f32, c[1] as f32, c[2] as f32];
-    let mut alpha = c[3] as f32;
-    let mut moved = false;
-    row(ui, of.wide, &Property { id, tip, off: of.off, ..Property::default() }, |w| {
-        moved |= field::colour(ui, &format!("{id}-field"), tip, &mut rgb, w.min(WIDE) - ALPHA_W - space::FIELD, Change::None, of.off);
-        ui.same_line_with_spacing(0.0, space::FIELD);
-        let tip = Tip::new("How much", "How much there is of the colour");
-        moved |= Number::new(&format!("{id}-alpha"), tip, ALPHA_W).ends([0.0, 1.0]).step(0.01, 2).off(of.off).show(ui, &mut alpha);
-    });
-    if moved {
-        *c = [rgb[0], rgb[1], rgb[2], alpha].map(f64::from);
     }
     moved
 }

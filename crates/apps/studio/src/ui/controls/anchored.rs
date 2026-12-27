@@ -350,7 +350,7 @@ mod tests {
 /// The windows that may move or are placed by something other than this
 /// module, by file prefix under `src/`, and why.
 #[cfg(test)]
-const MOVABLE: [(&str, &str); 4] = [
+const MOVABLE: [(&str, &str); 5] = [
     // The browser build's panels dock into its dock space, and a user may
     // float or redock them: the web shell's docking layout is the region.
     ("web/shell.rs", "the web shell's dock panels"),
@@ -358,6 +358,9 @@ const MOVABLE: [(&str, &str); 4] = [
     ("headless/", "test windows"),
     // What a drag carries follows the pointer.
     ("ui/kit/drag.rs", "the card under the pointer in a drag"),
+    // The colour picker kept open, which its title moves, and the
+    // eyedropper's loupe at the pointer.
+    ("ui/kit/colour/", "the colour picker's pane and the eyedropper's loupe"),
     // The helper itself.
     ("ui/controls/anchored.rs", "anchored_window"),
 ];
