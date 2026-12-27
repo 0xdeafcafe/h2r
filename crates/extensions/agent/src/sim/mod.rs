@@ -770,9 +770,17 @@ impl Sim {
     }
 
     /// `audio.play`: queue the game's own sound start for a sound tag at
-    /// a player's unit. Presentation only, so a co-op session may ask.
+    /// a player's unit, or at a point. Presentation only, so a co-op session
+    /// may ask.
     fn audio_play(&mut self, v: Value, ctx: &mut GameCtx<'_>) -> R {
         let p: wire::PlayParams = params(v)?;
+        if p.player.is_some() && p.pos.is_some() {
+            return Err(invalid("give player or pos, not both"));
+        }
+        let at = p.pos.map(|at| at.map(|v| v as f32));
+        if at.is_some_and(|at| at.iter().any(|v| !v.is_finite())) {
+            return Err(invalid("pos must be three finite numbers"));
+        }
         let index = self.target(p.player.as_deref().unwrap_or("player.0"))?;
         let q = self.calls()?;
         let tag = self.find_tag(&p.sound, &["snd!"])?;
@@ -782,25 +790,23 @@ impl Sim {
                 p.sound, tag.group
             )));
         }
-        let unit = ctx.with_guest(|m| state::unit_handle(m, index))?;
-        let ticket = calls::submit(
-            &q,
-            Call::Sound {
-                unit,
-                sound: tag.datum,
-            },
-        )
-        .map_err(unavailable)?;
+        let sound = tag.datum;
+        let call = match at {
+            Some(at) => Call::SoundAt { sound, at },
+            None => Call::Sound { unit: ctx.with_guest(|m| state::unit_handle(m, index))?, sound },
+        };
+        let ticket = calls::submit(&q, call).map_err(unavailable)?;
         ctx.defer(
             CALL_TICKS,
             Box::new(move |_ctx: &mut GameCtx<'_>| {
                 let out = ticket.outcome()?;
                 Some(out.map(|made| {
-                    json!({
-                        "player": format!("player.{index}"),
-                        "sound": tag.json(),
-                        "instance": made["instance"],
-                    })
+                    let mut played = json!({ "sound": tag.json(), "instance": made["instance"] });
+                    match at {
+                        Some(at) => played["pos"] = json!(at),
+                        None => played["player"] = json!(format!("player.{index}")),
+                    }
+                    played
                 }))
             }),
         );

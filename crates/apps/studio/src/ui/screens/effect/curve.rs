@@ -78,6 +78,11 @@ impl Curves {
         }
     }
 
+    fn open(&mut self, id: &str) {
+        self.close();
+        self.open = Some(id.to_owned());
+    }
+
     fn close(&mut self) {
         (self.open, self.span, self.held) = (None, None, None);
     }

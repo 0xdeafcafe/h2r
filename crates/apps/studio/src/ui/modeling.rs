@@ -170,7 +170,7 @@ pub(super) fn edit_target(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Tar
 }
 
 /// The tools of the target in edit mode, under its strip (this section's
-/// Leave, Undo and Redo, or the Geometry tool's `bsp_edit::rows`): what
+/// Leave, Undo and Redo): what
 /// its kind adds, the tool panel, the collision box, then the UV layout
 /// and the sculpt brush, each closed until it is used.
 pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Target, gpu: &mut crate::viewport::Gpu<'_>, pictures: &mut super::map_list::MapListUi, actions: &mut Vec<Action>) {

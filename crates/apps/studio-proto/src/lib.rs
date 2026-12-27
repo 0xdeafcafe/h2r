@@ -820,6 +820,12 @@ pub mod method {
     pub const GAME_PREVIEW: &str = "game.preview";
     pub const GAME_AUDIO: &str = "game.audio";
     pub const GAME_RESULT: &str = "game.result";
+    // A tag tried in the game (docs/apps/studio/design/tags.md, "Trying it
+    // in the game"; api/try_it.rs).
+    pub const PREVIEW_TRY: &str = "preview.try";
+    pub const PREVIEW_DO: &str = "preview.do";
+    pub const PREVIEW_STOP: &str = "preview.stop";
+    pub const PREVIEW_STATE: &str = "preview.state";
     pub const GAME_POGO: &str = "game.pogo";
     pub const GAME_SNAPSHOT: &str = "game.snapshot";
     pub const GAME_CAMERA: &str = "game.camera";
@@ -1205,6 +1211,14 @@ pub mod method {
     pub const CINE_NEW: &str = "cine.new";
     pub const CINE_SAVE: &str = "cine.save";
     pub const CINE_SHOT_IMPORT: &str = "cine.shot.import";
+    // A package cinematic's timeline (docs/tools/cine-edit/cinematic-timeline.md).
+    pub const CINE_TIMELINE: &str = "cine.timeline";
+    pub const CINE_EDIT: &str = "cine.edit";
+    pub const CINE_ABOUT: &str = "cine.about";
+    pub const CINE_FILL: &str = "cine.fill";
+    pub const CINE_PICK: &str = "cine.pick";
+    pub const CINE_MINE: &str = "cine.mine";
+    pub const CINE_SHOT_HERE: &str = "cine.shot.here";
     // Camera tracks (`trak`): read, edit, seed, import, check, assign, the
     // editor's selection and pitch, and the paired game's preview
     // (docs/apps/studio/camera-tracks.md).
@@ -1262,6 +1276,15 @@ pub mod method {
     pub const RULES_RELOAD: &str = "rules.reload";
     pub const RULES_EXTERNAL: &str = "rules.external";
     pub const RULES_RUN: &str = "rules.run";
+    pub const RULES_OPTIONS: &str = "rules.options";
+    pub const RULES_OPTION_SET: &str = "rules.option.set";
+    pub const RULES_SETTING_SET: &str = "rules.setting.set";
+    pub const RULES_SCENARIOS: &str = "rules.scenarios";
+    pub const RULES_SCENARIOS_RUN: &str = "rules.scenarios.run";
+    pub const RULES_SCENARIOS_KEEP: &str = "rules.scenarios.keep";
+    pub const RULES_AT: &str = "rules.at";
+    pub const RULES_RENAME: &str = "rules.rename";
+    pub const RULES_FIX: &str = "rules.fix";
 
     // Model poses (docs/apps/studio/agent-api/agent-api.md, "Model poses"; the M1 slice
     // of docs/apps/studio/rich-editors.md): a `jmad` tag's animations listed
@@ -1315,6 +1338,9 @@ pub mod method {
     pub const POSE_PRESETS: &str = "pose.presets";
     pub const POSE_PRESET_SAVE: &str = "pose.preset.save";
     pub const POSE_PRESET_APPLY: &str = "pose.preset.apply";
+    pub const POSE_PRESET_DELETE: &str = "pose.preset.delete";
+    pub const POSE_CLIPS: &str = "pose.clips";
+    pub const POSE_CLIP_APPLY: &str = "pose.clip.apply";
     pub const POSE_ANIMATION_SAVE: &str = "pose.animation.save";
     pub const POSE_MOUTH: &str = "pose.mouth";
     pub const POSE_BROW: &str = "pose.brow";

@@ -37,7 +37,7 @@ fn one_hit_brings_one_step_however_hard_it_is() {
         "all of its 100 and more, and one step"
     );
     assert_eq!(hurt.left(&plan, 1), 0.75);
-    let hurt = Hurt::replay(&plan, &[hit(1, 25.5); 3]);
+    let hurt = Hurt::replay(&plan, &[hit(1, 25.5), hit(1, 25.5), hit(1, 25.5)]);
     // Major comes before medium in the list, and a part only gets worse.
     assert_eq!(hurt.state("hull"), State::Major);
     assert!(hurt.came.is_empty(), "medium is passed over");

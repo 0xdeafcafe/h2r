@@ -4,7 +4,6 @@
 //! [`App`] as [`Action`]s.
 
 mod about;
-mod bsp_edit;
 mod bsp_summary;
 pub(crate) mod controls;
 pub(crate) mod kit;
@@ -97,12 +96,8 @@ mod play_setup;
 pub(crate) use play::vr_shots;
 mod playlists;
 mod cinematic_drafts;
-pub mod cinematic_curves;
-pub mod cinematic_frame;
-pub mod cinematic_lanes;
-pub mod cinematic_marks;
-pub mod cinematic_timeline;
-pub mod cinematics;
+/// The menu over a camera point or a mark of a cinematic in the picture.
+pub(crate) use screens::cinematic::world_menu as cinematic_menu;
 pub mod playtest;
 pub mod simulation;
 pub mod render_passes;
@@ -132,7 +127,6 @@ pub mod scripts;
 /// The shared loading, empty, error and stale widgets.
 pub(crate) mod states;
 pub mod tags;
-pub mod bytes_view;
 mod ui_screens;
 mod hud;
 mod image_gen;
@@ -155,9 +149,8 @@ pub mod rules_slot;
 use std::path::PathBuf;
 
 use dear_imgui_rs::{
-    Key, ListClipper, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
+    Key, MouseButton, StyleVar, Ui, WindowFlags, WindowHoveredFlags,
 };
-use editor_core::Status;
 use scenario_edit::BlockKind;
 
 use crate::app::panel_state::{Fix, Panel};
@@ -243,11 +236,6 @@ pub struct Studio {
     /// The dock's drag and what it last saw (`ui::frame::docking`).
     dock_ui: frame::docking::DockUi,
     hint: Option<String>,
-    /// Log lines already seen (to scroll to new ones).
-    log_seen: usize,
-    /// The Log shows its `Debug` lines.
-    log_debug: bool,
-    log_pick: console::Pick,
     /// The Outliner header's map facts, by level and world revision.
     map_facts: Option<(String, u64, Option<crate::app::MapFacts>)>,
     /// The trigger volume the Scene tab last brought into view.
@@ -326,7 +314,7 @@ pub struct Studio {
     pixels: pixels::PixelsUi,
     /// The Animation window over the Tags tool's selected `jmad`.
     anim: anim::AnimUi,
-    /// The Pose page (`LinkPage::Pose`): its stage and dials.
+    /// The Rig screen's picture of its character, and its dialogs.
     pose: pose::PoseUi,
     /// The voice document (`Doc::Voice`): the announcer and the clones.
     voices: voices::VoicesUi,
@@ -444,6 +432,7 @@ impl Studio {
             Fix::PairGame => self.play.open_link_menu = true,
             Fix::ShowLog => {
                 let _ = ui;
+                self.console.open_log();
                 self.show_drawer = Some(crate::app::frame::Drawer::Console);
             }
         }
@@ -470,9 +459,6 @@ impl Studio {
             show_drawer: None,
             dock_ui: Default::default(),
             hint: None,
-            log_seen: 0,
-            log_debug: false,
-            log_pick: Default::default(),
             map_facts: None,
             volume_shown: [None, None],
             placement_shown: [None, None],
@@ -757,6 +743,7 @@ impl Studio {
         if let Some(d) = self.show_drawer.take() {
             app.leave_home();
             app.frame.drawer = Some(d);
+            self.shell.go_foot();
         }
         if let Some(asset) = app.problems.reveal.take() {
             app.info(format!("{asset}: open it from the Library"));
@@ -825,7 +812,7 @@ impl Studio {
         };
         let bare = id.rsplit_once('-').map_or(id.as_str(), |(_, b)| b).to_owned();
         let drawer = match bare.as_str() {
-            "patches" | "generate" => Some(Drawer::Patches),
+            "patches" => Some(Drawer::Patches),
             "jobs" => Some(Drawer::Jobs),
             "problems" => Some(Drawer::Problems),
             "review" => Some(Drawer::Review),
@@ -833,10 +820,16 @@ impl Studio {
             _ => None,
         };
         if let Some(d) = drawer {
+            match bare.as_str() {
+                "log" => self.console.open_log(),
+                "console" => self.console.leave_chat(),
+                _ => {}
+            }
             app.frame.drawer = Some(d);
             return;
         }
         match bare.as_str() {
+            "generate" => app.image_panel.open = true,
             "browser" | "library" => frame::show_repository(app),
             // Imports is a page of the strip, not a drawer tab.
             "imports" => app.imports_show(true, None),
@@ -864,6 +857,9 @@ impl Studio {
         let level_shown = app.surface() != Surface::Scene
             || matches!(app.front_page(), Page::World | Page::Scripts | Page::Cinematics);
         let map = app.surface().is_map() && level_shown;
+        if screens::cinematic::has_keys(app) {
+            return Context::Cinematic;
+        }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
         }
@@ -1137,10 +1133,9 @@ impl Studio {
                         && self.native_menu
                         && app.visible_doc() == Some(crate::app::Doc::Rules);
                     if app.pose_in_front() {
-                        // Pose saves the pose: the Poses tab's name takes the keys.
-                        app.pose.panels.left = crate::app::pose::LeftTab::Poses;
-                        app.pose.panels.drawer = app.pose.panels.drawer.map(|_| crate::app::pose::LeftTab::Poses);
-                        app.pose.panels.save_asked = true;
+                        // The pose is kept: its name takes the keys.
+                        app.pose.asked = Some(crate::app::pose::RigPane::Poses);
+                        app.pose.save_asked = true;
                     } else if !rules_menu {
                         match app.save_action() {
                             Ok(action) => actions.push(action),
@@ -1157,12 +1152,11 @@ impl Studio {
                 C::PreviewInGame => actions.push(Action::PreviewInGame(None)),
                 C::LightLens => {
                     if map {
-                        bsp_edit::open_light_lens(app);
+                        app.choose_level_tab(crate::app::level_tab::LevelTab::Environment);
                     }
                 }
                 // The tag page's side panel, the user's setting on every tag.
-                // Pose's right column when Pose is in front.
-                C::ToggleAside if app.pose_in_front() => app.pose.panels.right_folded = !app.pose.panels.right_folded,
+
                 C::ToggleAside => app.frame.aside_folded = !app.frame.aside_folded,
                 C::TagTab(n) => frame::pick_tag_tab(app, usize::from(n)),
                 C::Peek => {
@@ -1342,6 +1336,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
+            && context != Context::Cinematic
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);
@@ -2092,105 +2087,10 @@ impl Studio {
         padding.pop();
     }
 
-    /// The Console drawer's Log pane: the drawer's head (the mark, Debug
-    /// and the one Copy) over the app log's rows, level with the
-    /// Terminal's head beside it.
-    fn log_window(&mut self, ui: &Ui, app: &mut App) {
-        let key = self.keys.panels(self.scope).log.clone();
-        frame::pane(ui.window(&key), WindowFlags::empty()).build(|| {
-            let _face = theme::panel_face(ui);
-            let mark = controls::drawer::mark(app, crate::app::frame::Drawer::Console);
-            let show_debug = self.log_debug;
-            let log: Vec<_> = app.log().iter().filter(|l| show_debug || !l.debug).collect();
-            let texts: Vec<String> = log.iter().map(|l| l.status.text().to_owned()).collect();
-            let picked = console::picked_text(&self.log_pick, &texts);
-            let lines = self.log_pick.range().map(|(a, b)| b.min(texts.len().saturating_sub(1)).saturating_sub(a) + 1);
-            let copy = console::copy_label(picked.as_ref().and(lines), "Copy all");
-            let tip = if picked.is_some() { "Copy the lines picked (Cmd+C)" } else { "Copy every line shown (Cmd+C)" };
-            let mut head = controls::drawer::head(ui, "Log", Some(&mark));
-            let acts = [
-                controls::drawer::Act::Switch { text: "Debug", id: "log-debug", on: show_debug, tip: "Show the debug lines too" },
-                controls::drawer::Act::button(&copy, "log-copy-all", theme::ButtonKind::Secondary).tip(tip),
-            ];
-            match head.actions(&acts) {
-                Some(0) => {
-                    self.log_debug = !self.log_debug;
-                    // The pick counts rows of the list shown, which Debug changes.
-                    self.log_pick.clear();
-                }
-                Some(1) => {
-                    console::copy_text(ui, &picked.clone().unwrap_or_else(|| texts.join("\n")));
-                    toast::push("Copied");
-                }
-                _ => {}
-            }
-            head.end();
-            if !states::panel(ui, app, Panel::Log) {
-                return;
-            }
-            if console::Pick::copy_pressed(ui) {
-                console::copy_text(ui, &picked.unwrap_or_else(|| texts.join("\n")));
-                toast::push("Copied");
-            }
-            if console::Pick::clear_pressed(ui) {
-                self.log_pick.clear();
-            }
-            theme::panel_body(ui, "##log-lines", || {
-                // Only the rows in view are built: the log only grows.
-                for i in ListClipper::new(log.len()).begin(ui).iter() {
-                    let line = log[i];
-                    let color = match &line.status {
-                        Status::Info(_) => theme::DIM,
-                        Status::Error(_) => theme::ERROR,
-                    };
-                    console::app_row(ui, &mut self.log_pick, i, line.at, color, line.status.text());
-                }
-                if app.log().len() != self.log_seen {
-                    self.log_seen = app.log().len();
-                    ui.set_scroll_here_y(1.0);
-                }
-            });
-        });
-    }
-
-    /// The Problems tab of the drawer (`ui/problems.rs`).
-    fn problems_window(&mut self, ui: &Ui, app: &mut App, actions: &mut Vec<Action>) {
-        let mut st = std::mem::take(&mut self.problems);
-        let focus = st.focus > 0;
-        st.focus = st.focus.saturating_sub(1);
-        let key = self.keys.panels(self.scope).problems.clone();
-        frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui);
-            problems::draw(ui, app, &mut st, actions);
-        });
-        self.problems = st;
-    }
-
-    /// The Review tab of the drawer (`ui/review.rs`), in the drawer's own
-    /// region under the page: it never covers the World or a column.
-    fn review_window(
-        &mut self,
-        ui: &Ui,
-        app: &mut App,
-        actions: &mut Vec<Action>,
-        gpu: &mut Gpu<'_>,
-    ) {
-        let mut st = std::mem::take(&mut self.review);
-        let focus = st.focus > 0;
-        st.focus = st.focus.saturating_sub(1);
-        let key = self.keys.panels(self.scope).review.clone();
-        frame::pane(ui.window(&key), WindowFlags::empty()).focused(focus).build(|| {
-            let _face = theme::panel_face(ui);
-            review::draw(ui, app, &mut st, actions, gpu);
-        });
-        self.review = st;
-    }
-
     /// An item opened from elsewhere (`review.get {open}`, the Chat's Open
     /// review) shows the Review tab of the drawer.
     fn review_focus(&mut self, app: &mut App) {
         if std::mem::take(&mut app.reviews.focus) {
-            self.review.focus = 3;
             self.show_drawer = Some(crate::app::frame::Drawer::Review);
         }
     }

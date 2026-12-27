@@ -374,7 +374,7 @@ impl Cx<'_, '_> {
         // The value as `tag.set` takes it, so another row can.
         let value = if change != Change::None && plain(r) { tag_api::value(self.doc, self.tag, at, r.field).to_string() } else { String::new() };
         let mut hit = RowHit::default();
-        let name = Property { id: &r.path, tip: tip(r, &facts), change, value: &value, selected: self.is_selected(r), off: None, was: "", note: "" };
+        let name = Property { id: &r.path, tip: tip(r, &facts), change, value: &value, selected: self.is_selected(r), off: None, was: "", note: "", fixed: false };
         let on = name.lead(ui, grid.label_w, &mut hit);
         if hit.selected {
             self.click(at, layout, r);
@@ -456,7 +456,7 @@ impl Cx<'_, '_> {
             .read_only
             .or(own.as_ref().and_then(|o| o.why.as_deref()))
             .or((!plain(r)).then_some("Its entries are put back one at a time"));
-        let words = Property { id: &r.path, tip: Tip::new(&r.label, ""), change, was: &was, note: &numbers_note(r.field), value: "", selected: false, off: fixed };
+        let words = Property { id: &r.path, tip: Tip::new(&r.label, ""), change, was: &was, note: &numbers_note(r.field), value: "", selected: false, off: fixed, fixed: false };
         ui.set_cursor_screen_pos([x, row.control_y]);
         words.trail(ui, (right - x).max(0.0), &mut hit);
         if hit.reset && own.is_some() {

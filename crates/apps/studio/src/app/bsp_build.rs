@@ -302,7 +302,9 @@ pub struct Trying {
 #[derive(Clone, Debug, PartialEq)]
 pub struct HealthNow {
     rev: u64,
-    surface: u64,
+    /// `None` for one made during a drag or a try: its counts are those
+    /// from before it.
+    surface: Option<u64>,
     pub health: Arc<Health>,
 }
 
@@ -327,7 +329,7 @@ impl Desk<'_> {
 
     /// The edge a cut goes round: the one under `ray`, else the lowest
     /// selected one.
-    pub(super) fn whole_cut_edge(&self, ray: Option<&Ray>) -> Option<(Target, EdgeId)> {
+    pub(crate) fn whole_cut_edge(&self, ray: Option<&Ray>) -> Option<(Target, EdgeId)> {
         let meshes = self.whole_meshes();
         let under = ray.and_then(|ray| {
             let (_, t, m) = meshes
@@ -360,6 +362,12 @@ impl Desk<'_> {
             (BuildOp::Bevel, SelectMode::Vert) => Some("Bevel works on edges: pick the edges to bevel".into()),
             _ => None,
         }
+    }
+
+    /// The rooms (clusters) that hold a selection, by number.
+    pub(crate) fn whole_rooms_selected(&self) -> Vec<u32> {
+        let meshes = self.whole_meshes();
+        meshes.iter().filter(|(t, m)| t.kind == TargetKind::Cluster && !m.selection().is_empty()).map(|(t, _)| t.index).collect()
     }
 
     /// Where a try works, [`Trying::about`].
@@ -600,26 +608,34 @@ impl App {
     }
 
     /// Whether the game takes the whole BSP as it is edited. The answer
-    /// stands until the surface changes, and while a drag or a try runs.
+    /// stands until the surface changes. While a drag or a try runs only
+    /// the opened edges are new: the rest follows when it is kept.
     pub fn whole_health(&mut self) -> Option<Arc<Health>> {
         let w = self.bsp.whole.as_ref()?;
         let tag = w.tag;
         let g = &self.modeling.session;
         let rev = g.rev();
         if let Some(h) = &mut self.bsp.health
-            && (h.rev == rev || w.drag == Some(rev))
+            && h.rev == rev
         {
             return Some(h.health.clone());
         }
+        if w.drag == Some(rev)
+            && let Some(h) = &self.bsp.health
+        {
+            let health = Arc::new(Health { seal: g.opened_edges(tag), ..(*h.health).clone() });
+            self.bsp.health = Some(HealthNow { rev, surface: None, health: health.clone() });
+            return Some(health);
+        }
         let surface = g.surface_key(tag);
         if let Some(h) = &mut self.bsp.health
-            && h.surface == surface
+            && h.surface == Some(surface)
         {
             h.rev = rev;
             return Some(h.health.clone());
         }
         let health = Arc::new(g.health(tag));
-        self.bsp.health = Some(HealthNow { rev, surface, health: health.clone() });
+        self.bsp.health = Some(HealthNow { rev, surface: Some(surface), health: health.clone() });
         Some(health)
     }
 }

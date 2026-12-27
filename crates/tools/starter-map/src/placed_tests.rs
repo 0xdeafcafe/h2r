@@ -351,6 +351,39 @@ fn things_come_move_and_go_with_their_structure() {
 }
 
 #[test]
+fn a_number_given_again_is_another_structure() {
+    let scenery = |tag: &str| vec![thing(ThingKind::Scenery, 0, tag, [1.0, 0.0, 0.0])];
+    let mut s = open(fixture::fixture_with_spare(*b"scen"));
+    let first = s.scenario().unwrap().block(BlockKind::Scenery).len();
+    let mut report = Report::default();
+    let mut one = placed([10.0, 0.0, 0.0], 0.0);
+    let tower_of = [tower("tower", scenery(KIT))];
+    bring(
+        &mut s,
+        &Placements::default(),
+        &mut one,
+        &tower_of,
+        &mut report,
+    )
+    .unwrap();
+
+    let mut other = one.clone();
+    other.remove(1).unwrap();
+    let stand = Stand {
+        at: [30.0, 0.0, 0.0],
+        turn: 0.0,
+    };
+    assert_eq!(other.add(&recipe("bridge"), stand), 1);
+    let bridge_of = [tower("bridge", scenery(KIT))];
+    bring(&mut s, &one, &mut other, &bridge_of, &mut report).unwrap();
+    let sc = s.scenario().unwrap();
+    assert_eq!(sc.block(BlockKind::Scenery).len(), first + 1);
+    let at = sc.get(BlockKind::Scenery, first, "position").unwrap();
+    assert_eq!(at.as_vec3().unwrap(), [31.0, 0.0, 0.0]);
+    assert_eq!(other.placed[0].things.len(), 1);
+}
+
+#[test]
 fn a_teleporters_two_ends_get_a_channel_of_their_own() {
     let structures = [tower(
         "tower",
@@ -432,6 +465,26 @@ fn a_door_is_in_a_powered_group_of_the_maps() {
         .unwrap()
         .as_f32();
     assert_eq!(on, Some(1.0));
+}
+
+#[test]
+fn what_is_not_built_yet_waits_beside_what_is() {
+    let dir = tempfile::tempdir().unwrap();
+    assert_eq!(load_waiting(dir.path(), "yard").unwrap(), None);
+    let want = placed([1.0, 2.0, 3.0], 45.0);
+    keep_waiting(dir.path(), "yard", Some(&want)).unwrap();
+    assert_eq!(load_waiting(dir.path(), "yard").unwrap(), Some(want));
+    assert_eq!(
+        load_placed(dir.path(), "yard").unwrap(),
+        Placements::default()
+    );
+    // All taken away is something to build too.
+    let none = Placements::default();
+    keep_waiting(dir.path(), "yard", Some(&none)).unwrap();
+    assert_eq!(load_waiting(dir.path(), "yard").unwrap(), Some(none));
+    keep_waiting(dir.path(), "yard", None).unwrap();
+    keep_waiting(dir.path(), "yard", None).unwrap();
+    assert_eq!(load_waiting(dir.path(), "yard").unwrap(), None);
 }
 
 #[test]

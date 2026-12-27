@@ -4924,6 +4924,7 @@ dependencies = [
  "agent-proto",
  "anyhow",
  "asf",
+ "assets",
  "audio",
  "blockout-build",
  "building-chunks",

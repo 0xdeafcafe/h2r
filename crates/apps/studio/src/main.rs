@@ -335,6 +335,12 @@ fn main() -> Result<()> {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
+    // The maps a killed Studio played from, each time: one is a few hundred
+    // megabytes. This one's go when `main` is left, after its game.
+    let _ = std::thread::Builder::new()
+        .name("tidy-temp".into())
+        .spawn(|| host_dirs::tidy::studio_temp(&std::env::temp_dir()));
+    let _scratch = studio::play::launch::ScratchGuard;
     let data = args
         .data
         .clone()
@@ -1658,6 +1664,11 @@ impl ApplicationHandler for Runner {
                     self.app.dispatch(action);
                 } else if let Some(import) = self.app.textures.png_drop(&path) {
                     self.app.dispatch(Action::Bitmap(import));
+                } else if let Some(shot) = self.app.cinematic_file_drop(&path) {
+                    // A camera animation is a shot of the cinematic in front.
+                    for action in shot {
+                        self.app.dispatch(action);
+                    }
                 } else {
                     let package = match self.app.frame.chain.current().map(|l| &l.address) {
                         Some(studio::app::graph::Address::Other { kind, rest }) if kind == "pkg" => Some(rest.clone()),

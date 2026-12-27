@@ -8,7 +8,7 @@ use dear_imgui_rs::{Condition, PopupQueryFlags, StyleVar, Ui, WindowFlags};
 
 use super::focus::{self, Holder, Part};
 use super::places::{self, Placed};
-use super::window_panes::WindowPane;
+use super::window_panes::{self, WindowPane};
 #[cfg(feature = "native")]
 use super::doc_tabs;
 use super::{Cx, FLAGS, Pane, Place, Rect, Shell};
@@ -499,16 +499,6 @@ impl Shell {
                 asks.push(Ask::Front(g.here[to]));
             }
         };
-        if let Kind::Window(window) = item.kind {
-            let (head, rest) = r.cut_top(size::PANE_TITLE);
-            let (body, tail) = if foot > 0.0 { rest.cut_top(rest.size[1] - foot) } else { (rest, rest) };
-            part(cx, &name, head, has, over, |cx| title(cx, item, i, g.place, me, look, asks));
-            if foot > 0.0 {
-                part(cx, "###pane-foot", tail, has, over, |cx| tabs(cx.ui, cx.room[0], asks));
-            }
-            frame::raised(over, || cx.studio.draw_window_pane(cx.ui, cx.app, cx.gpu, window, body, cx.actions));
-            return;
-        }
         let (screens, shared) = (&mut self.screens, &mut self.shared);
         part(cx, &name, r, has, over, |cx| {
             let ui = cx.ui;
@@ -517,6 +507,7 @@ impl Shell {
             title(cx, item, i, g.place, me, look, asks);
             cx.room = [w, (h - size::PANE_TITLE - foot).max(1.0)];
             touch::scroll(ui, &format!("##pane-{}", p.id), cx.room, || match (item.kind, n) {
+                (Kind::Window(p), _) => window_panes::draw_window_pane(cx, p),
                 (Kind::Shared(i), _) => shared[i].draw(cx),
                 (_, Some(n)) => screens[n].pane(p.id, cx),
                 _ => {}
@@ -609,6 +600,13 @@ impl Shell {
         }
         self.out = None;
         self.want = Some((*part, TRIES));
+    }
+
+    /// Send the keyboard to what is docked at the foot, as something else
+    /// opened it.
+    pub(in crate::ui) fn go_foot(&mut self) {
+        self.out = None;
+        self.want = Some((Part::Pane(Place::Foot), TRIES));
     }
 
     /// Escape: a pane gives the keyboard back to the document, and one

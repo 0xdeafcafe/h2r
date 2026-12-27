@@ -4,10 +4,10 @@ Status: Built. Studio draws native conversations with Claude and Codex. Rush kee
 Code: `crates/apps/studio/src/ui/console/chat.rs` (`Chat`, the sign-in card, `pump`, `link`), `crates/apps/studio/src/ui/console/chat/native.rs` (the transcript, history and the bar's row), `crates/apps/studio/src/ui/palette.rs` (the command pane's Ask row and sending card), `crates/apps/studio/src/api/command.rs` (`route`, `names`, `shell.command`), `crates/apps/studio/src/app/chat_session.rs` (command lines, sign-in state, binding, first message, session id, `script_edit_message`, the outbox, `send_to_agent`, `ChatLink`, `ChatSend`), `crates/apps/studio/src/ui/script_ai.rs` (Ask AI), `crates/apps/studio/src/ui/console/ask.rs` (Ask Agent's box and request card), `crates/apps/studio/src/app/agent_edit.rs` (Agent requests: gate, attribution, comparison, grouping, rollback), `crates/apps/studio/src/api/scope.rs` (`Actor::Chat`, `OWNER_ONLY`, `chat_refusal`), `api/server.rs` (`Listener::chat`). Tests: the `chat_` tests in `ui/console/chat.rs` and `app/chat_session.rs`, `shell_command_runs_a_match_and_sends_anything_else_to_the_agent` (`api/tests/shell_tests.rs`), `the_bar_runs_a_row_that_names_the_text_and_sends_the_rest` (`api/command.rs`), the Ask row tests in `ui/palette.rs`, `several_words_each_start_a_word_of_the_row` (`app/commands/bar.rs`), `chat_command_run_of_an_owners_verdict_is_refused` (`api/tests/chat_scope_tests.rs`), the captures of `the_one_bar_sends_what_matches_nothing_to_the_agent` (`headless/frame_shots.rs`), `app/agent_edit_tests.rs`, the tests in `ui/console/ask.rs`, and `crates/apps/studio/src/api/tests/chat_scope_tests.rs`.
 Switch: none. The environment Studio gives the session is under Interfaces; Studio reads none of it.
 
-Open **Console → Agent** and choose Claude or Codex for a new conversation,
+Open the **Chat** pane and choose Claude or Codex for a new conversation,
 or select a previous Studio session. Opening an empty history sends no
 prompt. Studio remembers the selected session in the workspace. Closing
-the view leaves the Rush host running.
+the pane leaves the Rush host running.
 
 | Control | Action |
 |---|---|
@@ -15,7 +15,7 @@ the view leaves the Rush host running.
 | New chat | Pick Claude or Codex. Finish a draft, send or active edit request before switching. |
 | The bar's button | **Ask in the command pane** (a button with the bar's key beside it) opens the command pane, the one place to type ([One bar](#one-bar)); what it does not run goes to this conversation through Rush. The native transcript shows the last 80 entries, including tool failures, and the reply. |
 | Rush view | Answer questions and permissions, inspect subagents or read the complete conversation. **Messages** returns to the native transcript. |
-| History → Close chat | Return to Terminal. The Rush session remains available. |
+| History → Close chat | Puts the Chat away. The Rush session remains available. |
 
 `ui/console/chat/native.rs` reads a snapshot on a worker while the view
 is visible. Studio filters Rush sessions by the checkout and a digest of
@@ -39,7 +39,7 @@ button on the start view.
 | > * Ask the agent  "make the grunts..."  |   "make the grunts ..." |
 |                                          |   Goes to the agent     |
 |                                          |   session 0f1e2d3c in   |
-|                                          |   the Agent panel ...   |
+|                                          |   the Chat ...          |
 |                                          | ⏎ Send to the agent     |
 +--------------------------------------------------------------------+
 ```
@@ -49,7 +49,7 @@ button on the start view.
 | The first row names it: each word is in that row's label or shortcut, a destination's place (a tag's path) or a field's crumbs and value (`api::command::names`) | runs that row as it always has; the **Ask the agent** row sits under the results |
 | It starts with `>` `#` `@` `:` `=` `/` or `?` | runs the first row of that kind |
 | Anything else: no row, or a first row that holds the words only in a command's description | the Ask row comes first, so Enter sends the text to the agent; the results still list beneath it |
-| The bar was opened from the Agent panel (`shell.dialog` mode `agent`) | the Ask row comes first whatever matches |
+| The bar was opened from the Chat (`shell.dialog` mode `agent`) | the Ask row comes first whatever matches |
 
 Several words are a phrase, not letters to scatter: with more than one
 word, a row (fields and tags keep their own matching) is listed only
@@ -65,7 +65,7 @@ API method, as the pane lists those last.
 
 **Sending.** The Ask row calls `App::send_to_agent`: it names a session
 when there is none (a new UUID the Chat starts under, as for a forgotten
-one), queues the text as `ask_chat` does and opens the Agent panel. The
+one), queues the text as `ask_chat` does and opens the Chat. The
 bar then shows the message and how its send stands, from `App::chat_sent`
 (written by `Chat::pump`) and `App::chat_link` (written by the pane each
 frame it draws):
@@ -74,12 +74,12 @@ frame it draws):
 |---|---|
 | Queued while the session starts | Starting agent session `<short id>`… |
 | `rush session send` runs | Sending to session `<short id>`… |
-| Rush took it | nothing: the bar closes on the Agent panel, where the reply opens |
-| Signed out, or no `rush` | Waiting: sign in (or install Rush) in the Agent panel, and the message goes |
+| Rush took it | nothing: the bar closes on the Chat, where the reply opens |
+| Signed out, or no `rush` | Waiting: sign in (or install Rush) in the Chat, and the message goes |
 | The panel stopped on an error | the error; the message waits for the panel's Try again |
 | The send failed | Not sent, in Rush's words; the message is kept and the panel's Try again sends it |
 
-**Open Agent panel** and **Close** leave the card; Esc closes it and the
+**Open the Chat** and **Close** leave the card; Esc closes it and the
 message still goes. The Ask row is off while the session waits on a
 question or an approval in Rush view (`ChatLink::NeedsYou`).
 
@@ -294,7 +294,7 @@ The id is stored as `chat` in `<data>/studio/session.json` (`App::restore_snapsh
 | **Test**. The Chat's own rename keeps a squad request; the owner's makes it stale; the squad is not removed. | `the_chats_own_rename_keeps_the_squad_request`, `the_owners_rename_of_the_squad_still_makes_the_request_stale`, `the_chat_cannot_remove_the_requested_squad`, `a_squad_request_may_remove_its_spawns_but_not_the_squad` (`app/agent_edit_tests.rs`) |
 | **Test**. The bar runs a row that names the text and sends the rest; `shell.command` answers which, and the Chat's socket may not call it. | `the_bar_runs_a_row_that_names_the_text_and_sends_the_rest` (`api/command.rs`), `shell_command_runs_a_match_and_sends_anything_else_to_the_agent` (`api/tests/shell_tests.rs`) |
 | **Test**. Where the Ask row sits and what the sending card says. | `the_ask_row_comes_first_unless_the_first_row_names_the_text`, `the_sending_card_says_where_the_message_stands` (`ui/palette.rs`) |
-| **Capture**. The bar with a match, with none, while sending, failed, signed out, long and narrow, and the Agent panel with the reply under the bar's row. | `the_one_bar_sends_what_matches_nothing_to_the_agent` (`headless/frame_shots.rs`, PNGs in `<temp>/studio-one-bar-shots/`) |
+| **Capture**. The bar with a match, with none, while sending, failed, signed out, long and narrow, and the Chat with the reply under the bar's row. | `the_one_bar_sends_what_matches_nothing_to_the_agent` (`headless/frame_shots.rs`, PNGs in `<temp>/studio-one-bar-shots/`) |
 | **Code**. The Rush host starts in its own process session. | Rush's `rush-host` client (`setsid` before exec) |
 
 ## Not verified

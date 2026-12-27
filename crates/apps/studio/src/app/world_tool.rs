@@ -11,7 +11,11 @@ use scenario_edit::BlockKind;
 use scenario_edit::native_view::Lighting;
 
 #[cfg(feature = "native")]
-use super::bsp_areas::{AreaAction, AreaMode};
+use super::bsp_areas::AreaMode;
+#[cfg(feature = "native")]
+use super::bsp_edit::BspAction;
+#[cfg(feature = "native")]
+use super::bsp_whole::WholeAction;
 use super::shortcuts::{self, Command, Run};
 #[cfg(feature = "native")]
 use super::terrain::Holding;
@@ -219,7 +223,15 @@ impl App {
             WorldTool::Water => self.desk_mut().water_set_tool(true)?,
             WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
             WorldTool::Paint => self.paint_hold(None)?,
-            WorldTool::Geometry => self.dispatch(Action::Area(AreaAction::Mode(AreaMode::Geometry))),
+            WorldTool::Geometry => {
+                // The whole level, not the one area picked last: a level
+                // with none to open says so (`WholeAction::Open`).
+                self.areas.mode = AreaMode::Geometry;
+                self.areas.hover = None;
+                if self.bsp.whole.is_none() && !self.reads.opening() {
+                    self.dispatch(Action::Bsp(BspAction::Whole(WholeAction::Open { tag: None, instances: false })));
+                }
+            }
             WorldTool::Place => self.world.pieces_asked = true,
             _ => {}
         }

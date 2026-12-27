@@ -1,7 +1,7 @@
 # The cinematic timeline
 
-Status: Partly built. Built: the document, its picture at any time, its edits, its file, the scripts it compiles to (`cine-edit`), and putting them in a built map (`workspace`). Design: Studio's panels over it and its agent API. Not yet played in the game.
-Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`, `ending.rs` (the script for a stop), `walk.rs` (an actor on its way). In a map: `crates/tools/workspace/src/cinematic/install.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
+Status: Partly built. Built: the document, its picture at any time, its edits, its file, the scripts it compiles to (`cine-edit`), putting them in a built map (`workspace`), and Studio's screen and agent API over it. Not yet played in the game.
+Code: `crates/tools/cine-edit/src/`: `timeline.rs` (tracks, clips and what they hold), `play.rs` (`Player`, `Frame`), `edit.rs` (`Edit`), `change.rs` (`Change`), `snap.rs`, `history.rs`, `file.rs` (`File`), `upgrade.rs` (`Cinematic::to_timeline`), `compile.rs` (`LIMITS`), `check.rs`, `shake.rs`, `ending.rs` (the script for a stop), `walk.rs` (an actor on its way). In a map: `crates/tools/workspace/src/cinematic/install.rs`. Keys: `crates/formats/key-curves` ([key-curves.md](../../formats/key-curves/key-curves.md)). Paths: `crates/tools/path-array`.
 Switch: none.
 
 A package cinematic holds camera, actors, dialogue, sound, lights, effects,
@@ -29,6 +29,7 @@ same `cinematics/<map>/<script>.cine.yaml`
 | Thing | Rule |
 |---|---|
 | Cast | who acts: a name, the scenario object that plays it, and where it stands until a move takes it somewhere. With a `tag` (`bipd:objects\characters\...`) the build places that object. The script makes it at the first tick and takes it away at the last |
+| Watching | what the player is while it plays (`player`), and whether the picture has the game's black bars (`bars`) |
 | Start | `event` (left out of the file): a rules event or a script runs it by name. `level`: it runs when the level loads. `script`: it runs at the end of the named level script |
 | Sequence | tracks, marks, a work area and an optional length. The cinematic plays `main`. The others are played by clips |
 | Track | one kind of clip. It mutes, solos and locks, and so does a folder for all that is in it. An actor's tracks sit in a folder that names the actor |
@@ -38,7 +39,7 @@ same `cinematics/<map>/<script>.cine.yaml`
 
 | Track | A clip holds |
 |---|---|
-| `camera` | where it stands (a camera point, keys, a path, or a recorded key a tick), what it looks at (an actor, a flag or a place), roll, field of view, focus and blur, shake |
+| `camera` | where it stands (a camera point, keys, a path, along with somebody, or a recorded key a tick), what it looks at (an actor, a flag or a place), roll, field of view, focus and blur, shake |
 | `body` | an animation of a graph, or a recording |
 | `move` | a path, how far along it to be, and the way to face |
 | `face` | the mouth, and an expression |
@@ -92,6 +93,33 @@ play.
 
 A clip isn't split inside its fades. A pasted title gets a name of its own.
 A locked track refuses an edit and doesn't move when others ripple.
+
+## Changes
+
+A `Change` is one edit as data. The screen, the undo step and `cine.edit` all
+use it, so what a person can do an agent can do. A list of them is one step:
+all of it lands, or none.
+
+```json
+[{"do": "add_clip", "actor": "miranda", "at": 90, "len": 60,
+  "what": {"kind": "dialogue", "sound": "sound\\dialog\\example", "speaker": "miranda"}},
+ {"do": "set_prop", "clip": 4, "prop": "fov", "at": 90, "value": [35], "key": true}]
+```
+
+| `do` | Takes |
+|---|---|
+| `add_track`, `set_track`, `move_track`, `remove_track` | a kind and a name; `mute`, `solo`, `lock`; the folder it is in and the track it goes above |
+| `add_actor`, `set_actor`, `remove_actor` | one of the cast. An actor comes with a folder and a body track. A new name goes to all that has the old one |
+| `add_clip` | `at`, `len`, `what`, and a `track`. Without a track it goes on the first unlocked one of its kind, or on a new one |
+| `set_clip`, `remove_clips` | a name, `mute`, fades, `what` of the same kind |
+| `move_clips`, `trim`, `split`, `duplicate`, `speed` | ticks to move `by`; the `edge` and where `to`; where to cut |
+| `roll` | the line between two clips that meet: one gets longer, the next shorter |
+| `set_prop` | a value by its name at a tick of the cinematic: a key where it has keys or `key` is set, else the whole value |
+| `move_key`, `remove_key` | the key nearest a tick of the cinematic |
+| `add_mark`, `set_mark`, `remove_mark` | a named mark, or a label up to `to` |
+| `length`, `work` | how long it all is, and the part that repeats |
+
+`ripple` is `off`, `tracks` or `all` where it is taken.
 
 ## The file
 

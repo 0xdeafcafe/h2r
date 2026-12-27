@@ -37,6 +37,8 @@ pub(super) struct Terminal {
     session: Option<Session>,
     error: Option<String>,
     focused: bool,
+    /// The keyboard goes to it when it is next drawn.
+    takes: bool,
     selection: selection::Drag,
 }
 
@@ -80,6 +82,11 @@ impl Terminal {
         self.focused
     }
 
+    /// Give it the keyboard when it is next drawn.
+    pub(super) fn take_keys(&mut self) {
+        self.takes = true;
+    }
+
     /// Its program has exited (a sign-in that finished).
     pub(super) fn exited(&self) -> bool {
         self.session.as_ref().is_some_and(|s| s.exit.is_some())
@@ -106,6 +113,10 @@ impl Terminal {
             | WindowFlags::NO_SCROLLBAR
             | WindowFlags::NO_SCROLL_WITH_MOUSE;
         let words = self.words();
+        if std::mem::take(&mut self.takes) {
+            // SAFETY: sets only the next window on the UI thread's context.
+            unsafe { dear_imgui_rs::sys::igSetNextWindowFocus() };
+        }
         theme::panel_pane(ui, words.pane, 0.0, flags, || {
                 if let Some(error) = &self.error {
                     let failure = crate::app::panel_state::Failure::new(words.stopped, error);

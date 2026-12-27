@@ -186,7 +186,7 @@ a notch: how far one more or one less moves it.
 
 | Handle | Pulls |
 |---|---|
-| `x-low`, `x-high`, `y-low`, `y-high` | the shortest bay nearest that end that comes back the same; plain wall where there is no bay |
+| `x-low`, `x-high`, `y-low`, `y-high` | one whole bay, the nearest to that end: the shortest stretch whose cuts come round again beside it. Where none does, the shortest that ends as it begins, and plain wall where there is no bay |
 | `up` | a storey |
 | `wing-1` to `wing-8` | a bay of one wing |
 | `joint-1` and on | nothing: it is open there, and another structure can close it |

@@ -1209,7 +1209,6 @@ impl Play {
         let dir = launch::scratch().join(format!("reload-{id}"));
         app.sync_play_tags();
         let level = app.loaded_map().ok_or("open a scenario first")?;
-        let scenario = app.session.scenario().ok_or("open a scenario first")?;
         let file = launch::write_copy(&app.session, level, &dir)?;
         // A reload's copy is exact too: the 3D sky's copied tags (its donor
         // sky and far models, in the map's package) are applied to it.
@@ -1226,6 +1225,7 @@ impl Play {
         // the editor camera is back in it (`world_cut`).
         self.world_cut.reload(self.places_view(app));
         self.reload_why = Some((reload_what(&app.pairing.pending), Instant::now()));
+        let scenario = app.session.scenario().ok_or("open a scenario first")?;
         self.reload_copy = Some(ReloadCopy {
             id,
             world: app.session.world_rev(),

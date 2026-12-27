@@ -10,7 +10,7 @@ use scenario_edit::geometry::{Camera, Ortho};
 use scenario_edit::native_view::Lighting;
 use scenario_edit::native_view::preview::{MaterialPreview, MaterialSurface, Shape, material_draws};
 use shader_edit::canvas::Rect;
-use shader_edit::instance::{self, SlotKind};
+use shader_edit::instance::{self, Names, SlotKind};
 
 use crate::app::App;
 use crate::app::art_reads::{DiscLook, Got, LookKey, MapKey};
@@ -61,6 +61,8 @@ pub(super) struct Disc {
     rev: Option<u64>,
     /// The tag as a document, or why it does not open.
     pub doc: Option<Got<OpenShader>>,
+    /// What each of its slots is for.
+    pub names: Names,
     nodes: Option<Got<Nodes>>,
     pub view: View,
     asked: Option<LookKey>,
@@ -98,6 +100,7 @@ impl Disc {
             {
                 new.places.clone_from(&old.places);
             }
+            self.names = doc.as_ref().map(|d| d.shader.names()).unwrap_or_default();
             (self.doc, self.nodes) = (Some(doc), Some(nodes));
         }
         let want = (tag, rev, on);

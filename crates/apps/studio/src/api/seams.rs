@@ -69,7 +69,9 @@
 //!   `Action::Cinematic`'s commands ([`super::cinematics`]).
 //! - **game type scripts** (`app::rules_edit`): `rules.open`, `rules.get`,
 //!   `rules.set`, `rules.save`, `rules.format` and `rules.reload`
-//!   ([`super::game_script`]).
+//!   ([`super::game_script`]); its options, scenarios and language are
+//!   `rules.options`, `rules.scenarios` and `rules.at`
+//!   ([`super::game_type_script`]).
 //! - **content checks**: `sound.measure` ([`super::sound_measure`]),
 //!   `ui.check` ([`super::ui_check`]) and `check.run`, whose checks are
 //!   the rows of [`super::checks::CHECKS`].
@@ -251,6 +253,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::level_values::LevelValues));
     // model.damage.read: what damage does to a model (app/model_damage.rs).
     api.register(Box::new(super::model_damage::ModelDamage));
+    // preview.try: a tag tried in the game (play/try_it.rs).
+    api.register(Box::new(super::try_it::TryIt));
     // studio-hud: the HUD tool's HUDs, widgets, picture, checks and state strip.
     api.register(Box::new(super::hud::Hud));
     // The HUD bench's kit elements, files of the checkout (api/hud_kit.rs).
@@ -304,6 +308,9 @@ pub fn register(api: &mut Api) {
     // The game type script editor: open, check, save and reload a .rules
     // script (app::rules_edit).
     api.register(Box::new(super::game_script::GameScript));
+    // What the Game types screen does with that script: its options, its
+    // light, its scenarios and its language (app::rules_edit's form, cases).
+    api.register(Box::new(super::game_type_script::GameTypeScript));
     // The tag workspace's projects and edit files over the tree
     // (workspace::project, workspace::edits).
     api.register(Box::new(super::projects::Projects));

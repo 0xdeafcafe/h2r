@@ -100,20 +100,28 @@ impl GeometrySession {
         h.finish()
     }
 
+    fn open_rooms(&self, tag: TagId) -> Vec<Target> {
+        self.open_targets().into_iter().filter(|t| t.tag == tag && t.kind == TargetKind::Cluster).collect()
+    }
+
+    /// The edges structure `tag`'s edits opened ([`Health::seal`]), which
+    /// is known while a drag still runs.
+    pub fn opened_edges(&self, tag: TagId) -> Seal {
+        let rooms = self.open_rooms(tag);
+        if !rooms.iter().any(|t| self.state.get(*t).is_some()) {
+            return Seal::default();
+        }
+        let now: Vec<&Mesh> = rooms.iter().filter_map(|t| self.mesh(*t).map(|m| &**m)).collect();
+        let was: Vec<&Mesh> = rooms.iter().filter_map(|t| self.find(*t).map(|o| &*o.original)).collect();
+        seal_added(&now, &was)
+    }
+
     /// How structure `tag` stands, over its open areas. It exports every
     /// changed area, so a caller keeps the answer until the session's
     /// revision moves.
     pub fn health(&self, tag: TagId) -> Health {
-        let rooms: Vec<Target> =
-            self.open_targets().into_iter().filter(|t| t.tag == tag && t.kind == TargetKind::Cluster).collect();
-        let edited = rooms.iter().any(|t| self.state.get(*t).is_some());
-        let seal = if edited {
-            let now: Vec<&Mesh> = rooms.iter().filter_map(|t| self.mesh(*t).map(|m| &**m)).collect();
-            let was: Vec<&Mesh> = rooms.iter().filter_map(|t| self.find(*t).map(|o| &*o.original)).collect();
-            seal_added(&now, &was)
-        } else {
-            Seal::default()
-        };
+        let rooms = self.open_rooms(tag);
+        let seal = self.opened_edges(tag);
         let source = self.structure_level(tag);
         let faces = match self.level_change(tag) {
             Some(change) => change.rebuilt.level.bsp.surfaces.len(),

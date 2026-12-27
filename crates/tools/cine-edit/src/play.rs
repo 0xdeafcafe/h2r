@@ -608,7 +608,7 @@ impl Player {
             return None;
         };
         let time = f.content(t);
-        let (mut position, mut turn) = self.stand(c, f.clip.id, time)?;
+        let (mut position, mut turn) = self.stand(c, f.clip.id, time, t)?;
         let target = match &c.look {
             Some(Look::Actor { actor, lift }) => self
                 .place_of(actor, t)
@@ -646,14 +646,23 @@ impl Player {
         })
     }
 
-    /// Where a shot's camera is and the way that turns it.
-    fn stand(&self, c: &Camera, clip: u64, time: f64) -> Option<(Vec3, Vec3)> {
+    /// Where a shot's camera is and the way that turns it: at `time` of the
+    /// clip's content, `t` of the cinematic.
+    fn stand(&self, c: &Camera, clip: u64, time: f64, t: f64) -> Option<(Vec3, Vec3)> {
         Some(match &c.stand {
             Stand::Point { point } => {
                 let p = self.point(point)?;
                 (p.position.map(f64::from), p.orientation.map(f64::from))
             }
             Stand::Keys { position, turn } => (position.at(time), turn.at(time)),
+            Stand::With {
+                actor,
+                offset,
+                turn,
+            } => {
+                let (p, _) = self.place_of(actor, t)?;
+                (std::array::from_fn(|i| p[i] + offset[i]), *turn)
+            }
             Stand::Path(travel) => {
                 let path = self.paths.get(&clip)?;
                 let frame = path.frame_at(travel.along.at(time) * path.length());
