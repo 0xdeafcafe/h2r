@@ -29,7 +29,11 @@ pub const INDEX: &str = "structures.h2s";
 /// `starter_map::VERSION` and `building_chunks::stock::CUTTER` instead: a
 /// shared map is cut again by who receives it. A corrected cut in the recipe
 /// file raises neither, since a shared map carries its own.
-pub const FORMAT: u32 = 1;
+///
+/// What the pack has to hold for a structure to be drawn as it is raises
+/// this one, so that a pack without it says that it is old. 2 has
+/// [`Look::cut_out`], without which leaves and gratings are solid.
+pub const FORMAT: u32 = 2;
 const START: [u8; 4] = *b"H2ST";
 
 /// Where a structure's own file is.
@@ -290,9 +294,10 @@ impl std::fmt::Display for Unreadable {
         match self {
             Unreadable::NotOne => f.write_str("it is not a structure"),
             Unreadable::Format(n) => {
+                let age = if *n < FORMAT { "an older" } else { "a newer" };
                 write!(
                     f,
-                    "it is format {n}, and this build reads {FORMAT}; build the pack again"
+                    "{age} build cut it: it is format {n}, and this build reads {FORMAT}"
                 )
             }
             Unreadable::Short => f.write_str("it ends too soon"),
@@ -743,6 +748,14 @@ mod tests {
         let mut other = bytes;
         other[4] = 9;
         assert_eq!(Packed::decode(&other), Err(Unreadable::Format(9)));
+        // One from before what is cut out was in it.
+        other[4] = 1;
+        let why = Packed::decode(&other).unwrap_err();
+        assert_eq!(why, Unreadable::Format(1));
+        assert!(
+            why.to_string().starts_with("an older build cut it"),
+            "{why}"
+        );
     }
 
     #[test]
@@ -761,7 +774,9 @@ mod tests {
         let rows: Vec<(String, usize)> = index.structures.iter().map(is).collect();
         assert_eq!(rows, [("a".into(), 4), ("b".into(), 2), ("c".into(), 3)]);
         assert_eq!(index.get("a").unwrap().pictures, ["textures/stone.png"]);
-        assert_eq!(Index::decode(&index.encode()), Ok(index));
+        assert_eq!(Index::decode(&index.encode()), Ok(index.clone()));
+        index.format = 1;
+        assert_eq!(Index::decode(&index.encode()), Err(Unreadable::Format(1)));
     }
 
     #[test]

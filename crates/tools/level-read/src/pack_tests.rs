@@ -142,4 +142,12 @@ fn a_pack_that_does_not_read_is_never_written_over() {
     );
     write_atomic(&t.path().join(INDEX), b"not a list").unwrap();
     assert!(format!("{:#}", had(t.path()).unwrap_err()).contains("h2 structures pack"));
+    let old = Index {
+        format: 1,
+        structures: vec![row("kept")],
+    };
+    write_atomic(&t.path().join(INDEX), &disc_mark::seal(&old.encode())).unwrap();
+    let why = format!("{:#}", had(t.path()).unwrap_err());
+    assert!(why.contains("an older build cut it"), "{why}");
+    assert!(why.contains("h2 structures pack"), "{why}");
 }

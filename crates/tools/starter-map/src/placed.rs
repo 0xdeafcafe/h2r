@@ -81,7 +81,10 @@ impl Pack {
             Err(e) => return Err(unread(&at, e)),
         };
         let words = disc_mark::open(&file).map_err(|e| unread(&at, e))?;
-        let index = Index::decode(words).map_err(|e| unread(&at, e))?;
+        let index = Index::decode(words).map_err(|e| {
+            let why = format!("{e}; `h2 structures pack` builds it again from your disc");
+            unread(&at, why)
+        })?;
         Ok(Pack { dir, index })
     }
 
@@ -130,9 +133,10 @@ fn buildings(data_root: &Path) -> Pack {
     }
 }
 
-/// Whether the geometry of building `key` is there.
+/// Whether the geometry of building `key` is there, and is one this build
+/// reads: what an older one kept is made again.
 pub fn has_building(data_root: &Path, key: &str) -> bool {
-    data_root.join(BUILDINGS).join(file_of(key)).is_file()
+    building(data_root, key).is_ok()
 }
 
 /// Building `key` as it was kept.
@@ -263,13 +267,13 @@ pub(crate) fn read_all(data_root: &Path, placed: &Placements) -> Result<Vec<Pack
             continue;
         }
         if let Some(b) = placed.building(&p.key) {
-            if !has_building(data_root, &b.key) {
-                return Err(Error::Structure(format!(
-                    "{} is not in this machine's buildings: open {} with the Building tool and place it again as number {}",
+            let own = building(data_root, &b.key).map_err(|why| {
+                Error::Structure(format!(
+                    "{} is not in this machine's buildings: open {} with the Building tool and place it again as number {} ({why})",
                     b.name, b.file, p.id
-                )));
-            }
-            read.insert(&p.key, building(data_root, &b.key)?);
+                ))
+            })?;
+            read.insert(&p.key, own);
             continue;
         }
         let pack = match &mut pack {
