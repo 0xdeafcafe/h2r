@@ -488,3 +488,44 @@ fn an_inherited_section_starts_folded_and_opens_on_a_press() {
     assert!(drawn(&h, "speed"));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A string ID says how many places use it, and its open icon lists them:
+/// a rename asked for there takes the list's place and gives it back.
+#[test]
+fn a_string_opens_what_uses_it() {
+    use crate::script::Button::Left;
+    let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(mut h) = super::gate::renderer([1280.0, 800.0], 1.0) else {
+        return;
+    };
+    let dir = temp("strings");
+    let (mut app, ..) = crate::app::tag_tests::app_with_registry(&dir, crate::app::tag_tests::map(), crate::app::tag_tests::names_registry());
+    let weapon = crate::app::tag_tests::weap_id();
+    for (path, name) in [("label", "gunner"), ("marker", "gunner_enter"), ("parts[1].attach_to", "gunner")] {
+        let set = crate::app::tag_api::set_field(&app.tags, weapon, path, &serde_json::json!(name)).unwrap();
+        app.dispatch(Action::Tag(set));
+    }
+    h.frames(&mut app, 4).unwrap();
+    open_weapon(&mut h, &mut app);
+    h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("tag-string-used.png")).unwrap();
+
+    h.step(&mut app, &Step::Click("##tag-form>##v-open#0".into(), Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    h.screenshot(&mut app, 4, &super::frame_shots::out_dir().join("tag-string-ids.png")).unwrap();
+    assert!(h.scene.find("Use gunner###string-ids-ok").is_ok(), "the window of every string, on the field's own");
+    assert!(h.scene.find("###string-ids-use-1").is_ok(), "both fields that use it");
+    assert!(h.scene.find("###string-ids-use-2").is_err());
+
+    h.step(&mut app, &Step::Click("###string-ids-rename-it".into(), Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###string-ids-rename-ok").is_ok() && h.scene.find("###string-ids-ok").is_err(), "the rename is in its place");
+    h.step(&mut app, &Step::Click("###string-ids-rename-cancel".into(), Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###string-ids-ok").is_ok(), "the list is back");
+
+    // A press on a place that uses it goes there.
+    h.step(&mut app, &Step::Click("###string-ids-use-1".into(), Left)).unwrap();
+    h.frames(&mut app, 4).unwrap();
+    assert!(h.scene.find("###string-ids-ok").is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -11,6 +11,7 @@ use super::cursor::Place;
 use super::{Compare, Cx, EMPTY_FOLD, Element, Row, RowAt, Selected, empty_list, form, level, picker, row, view_as};
 use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::level_values::Reach;
+use crate::app::string_ids::Ask;
 use crate::app::{Action, TagAction, tag_api};
 use crate::play::LinkTone;
 use crate::play::tag_sync::Effect;
@@ -597,7 +598,7 @@ impl Cx<'_, '_> {
                 let why = name.is_none().then_some("It has no name");
                 let row = MenuRow::new("rename-name", "Rename it everywhere\u{2026}").does("Gives the name another in every field that uses it").icon(Icon::Text);
                 if row.off(why).show(ui) {
-                    self.st.rename = name.map(|name| super::RenameName { from: name.clone(), to: name });
+                    self.actions.extend(name.map(|name| Action::StringIds(Ask::Rename(name))));
                 }
                 menu::rule(ui);
             }

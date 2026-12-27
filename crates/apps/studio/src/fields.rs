@@ -385,14 +385,6 @@ pub(crate) struct CopyTo {
     pub to: std::collections::BTreeSet<TagId>,
 }
 
-/// A name of the level to give another (**Rename it everywhere**), and
-/// what is typed for it.
-#[derive(Clone, Debug)]
-pub(crate) struct RenameName {
-    pub from: String,
-    pub to: String,
-}
-
 /// The panel's UI state (one per place the panel is drawn).
 #[derive(Default)]
 pub struct PanelState {
@@ -415,8 +407,6 @@ pub struct PanelState {
     pub open_bytes: std::cell::Cell<bool>,
     /// **Copy to other tags**, while its dialog is open.
     pub(crate) copy_to: Option<CopyTo>,
-    /// **Rename it everywhere**, while its dialog is open.
-    pub(crate) rename: Option<RenameName>,
     /// **Find who else sets it**: what to look for in every tag.
     pub(crate) find_others: Option<String>,
     /// The settings drawn with ([`PanelState::follow`]); a change waits
@@ -426,11 +416,12 @@ pub struct PanelState {
     /// Unnamed fields groups opened for a changed or marked field, by
     /// element address, so a person can fold them again.
     auto_opened: HashSet<(TagId, u32)>,
-    /// Text being typed into string ID and data fields, by address.
+    /// Text being typed into data fields, by address.
     text: HashMap<(TagId, u32), String>,
-    /// The suggestion list under the string ID box being edited
-    /// ([`string_id`]).
-    strings: Option<string_id::Open>,
+    /// The string ID field being typed in, and its list.
+    typing: crate::ui::kit::string_id::Typing,
+    /// What uses each name, and the frame it was asked in ([`string_id`]).
+    uses: (usize, Option<Arc<crate::app::string_ids::Index>>),
     /// What each list has picked, searched and scrolled to, by the address
     /// of its `(count, address)`.
     picked: HashMap<(TagId, u32), list::Picked>,
@@ -1184,7 +1175,7 @@ impl Cx<'_, '_> {
             f.kind,
             Kind::Int { .. } | Kind::Float { .. } | Kind::Word | Kind::Unknown { .. } | Kind::Text { .. } | Kind::StringId
         );
-        let off = theme::read_only(ui, r.read_only.is_some() && typed);
+        let off = theme::read_only(ui, r.read_only.is_some() && typed && !matches!(f.kind, Kind::StringId));
         // A line under the field: an integer's refused input, a range
         // whose min is above its max.
         let mut note: Option<(String, [f32; 4])> = None;

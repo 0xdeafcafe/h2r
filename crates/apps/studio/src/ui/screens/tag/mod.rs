@@ -16,7 +16,6 @@ mod levels;
 mod links;
 pub(in crate::ui) mod path;
 mod preview;
-mod rename;
 pub(in crate::ui) mod side;
 mod try_it;
 mod views;

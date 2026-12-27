@@ -142,7 +142,7 @@ the refusal's text):
 | Tags with no data in the map (shared-map tags) | Nothing to show here; the tree names the shared cache that has their data (`[in shared]`), and **Show it in ...** browses it there. |
 | Tags of a browsed map | Editable as the open map's are: a draft of its own, saved as patches over that map ([Browsing other maps](#browsing-other-maps-and-where-tags-live)). Its physics shapes, sky, variants, mouth curves and bundle imports are the open level's tools and refuse it, saying so. |
 | A group with no layout, a tag shorter than its layout | Read-only (hex only without a layout). |
-| String IDs | Any string the map's string table has, picked from a searched list, or new text added on **Add as new string ID** ([string-ids.md](string-ids.md)). |
+| String IDs | Any string the map's string table has, picked from a searched list, or new text added on **New string** ([string-ids.md](string-ids.md)). |
 | Data references | Their bytes, in place (same length) or resized (a curve), up to 4 KiB shown and edited. |
 
 **Blocks** (`BlockOp`, each one undo step; a move is `TagDoc::move_element`):
@@ -186,7 +186,7 @@ Elsewhere in the map, indices into a block are not updated when its elements
 move.
 
 **String IDs** are picked from a searched list or added as new text on
-**Add as new string ID**, then saved into the map's string tables: see
+**New string**, then saved into the map's string tables: see
 [string-ids.md](string-ids.md).
 
 ### Everywhere, or one level

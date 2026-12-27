@@ -8,7 +8,9 @@
 //! from this one, a marker the game's own code asks for.
 //!
 //! - [`Index`] is every string ID field of every tag that has a name, kept
-//!   in the document by its revision ([`TagDoc::string_uses`]).
+//!   in the document until an edit writes one of them
+//!   ([`TagDoc::string_uses`]). A form counts them a slice of a frame at a
+//!   time ([`TagDoc::string_uses_soon`]).
 //! - [`names`] lists the map's names, [`plan`] works out a rename or a
 //!   merge with nothing changed, and [`App::string_apply`] runs it.
 //! - The game finds some lists' entries by binary search over their string
@@ -16,6 +18,7 @@
 //!   names puts its list back in order in the same step ([`keep_order`]).
 use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use map::TagId;
 use serde_json::{Value, json};
@@ -95,28 +98,83 @@ pub struct Index {
     /// Tags of the map whose data is in a shared map: what they use is not
     /// known here.
     pub unread: usize,
+    /// Where it read, by address: the fields and the counts of the lists
+    /// they are in. A write anywhere else leaves it as it is.
+    reads: Vec<(u32, u32)>,
+    /// Which count of the document's this is: another number, other uses.
+    pub turn: u64,
 }
 
 impl Index {
-    pub(crate) fn build(doc: &TagDoc) -> Self {
-        let mut index = Self::default();
-        let mut walk = Walk { doc, named: HashMap::new(), out: &mut index.uses };
-        let mut unread = 0;
-        for t in doc.tags() {
-            if matches!(t.access, Access::None(_)) {
-                unread += 1;
-                continue;
-            }
-            if let Some(layout) = doc.layout(t.id) {
-                walk.element(t.id, t.address, &layout.clone(), "", 0);
-            }
-        }
-        index.unread = unread;
-        index
-    }
-
     pub fn uses(&self, value: u32) -> &[Use] {
         self.uses.get(&value).map_or(&[], Vec::as_slice)
+    }
+
+    /// Whether it read any of `len` bytes at `address`. Its reads are in
+    /// order, and none is longer than a list's count and address.
+    fn read_at(&self, address: u32, len: u32) -> bool {
+        const LONGEST: u32 = 8;
+        let end = address.saturating_add(len);
+        let from = self.reads.partition_point(|(at, _)| at.saturating_add(LONGEST) <= address);
+        self.reads[from..].iter().take_while(|(at, _)| *at < end).any(|(at, n)| at.saturating_add(*n) > address)
+    }
+}
+
+/// The uses of every name of a document, as they are counted
+/// (`TagDoc::string_uses_cache`).
+#[derive(Default)]
+pub struct Counting {
+    /// The last whole count.
+    done: Option<Arc<Index>>,
+    /// Whether it is of the document as it stands.
+    fresh: bool,
+    /// The count on its way, and the tags it has read.
+    part: Option<(Index, usize)>,
+    /// The shape of the document that was counted ([`TagDoc::shape_rev`]).
+    shape: u64,
+    turns: u64,
+}
+
+impl Counting {
+    /// The document wrote `len` bytes at `address`.
+    pub(super) fn wrote(&mut self, address: u32, len: u32) {
+        // The one on its way has no order yet, and may not have come to it.
+        self.part = None;
+        self.fresh &= self.done.as_ref().is_some_and(|index| !index.read_at(address, len));
+    }
+
+    /// Count on, until `until` or to the end. Whether the last whole count
+    /// is of the document as it stands.
+    fn go_on(&mut self, doc: &TagDoc, until: Option<Instant>) -> bool {
+        if self.shape != doc.shape_rev() {
+            (self.shape, self.fresh, self.part) = (doc.shape_rev(), false, None);
+        }
+        if self.fresh {
+            return true;
+        }
+        let (mut index, mut at) = self.part.take().unwrap_or_default();
+        let mut walk = Walk { doc, named: HashMap::new(), index: &mut index };
+        while let Some(t) = doc.tags().get(at) {
+            at += 1;
+            if matches!(t.access, Access::None(_)) {
+                walk.index.unread += 1;
+            } else if let Some(layout) = doc.layout(t.id) {
+                walk.element(t.id, t.address, layout, "", 0);
+            }
+            if until.is_some_and(|until| Instant::now() >= until) {
+                break;
+            }
+        }
+        if at < doc.tags().len() {
+            self.part = Some((index, at));
+            return false;
+        }
+        index.reads.sort_unstable();
+        self.turns += 1;
+        index.turn = self.turns;
+        self.done = Some(Arc::new(index));
+        self.fresh = true;
+        true
     }
 }
 
@@ -124,7 +182,7 @@ struct Walk<'w> {
     doc: &'w TagDoc,
     /// Whether a layout has a string ID in it or in a list under it.
     named: HashMap<*const Layout, bool>,
-    out: &'w mut HashMap<u32, Vec<Use>>,
+    index: &'w mut Index,
 }
 
 impl Walk<'_> {
@@ -152,14 +210,16 @@ impl Walk<'_> {
                 Kind::StringId => {
                     let address = at + f.offset;
                     let Some(value) = self.doc.read(tag, address, 4).map(|b| word(&b)) else { continue };
+                    self.index.reads.push((address, 4));
                     // The same text under another index is the same name.
                     let name = self.doc.string(value).filter(|s| !s.is_empty()).and_then(|s| self.doc.string_id(s));
                     if let Some(value) = name {
                         let path = format!("{prefix}{}", tag_api::step_name(layout, f));
-                        self.out.entry(value).or_default().push(Use { tag, path, address });
+                        self.index.uses.entry(value).or_default().push(Use { tag, path, address });
                     }
                 }
                 Kind::Block(child) if self.has_names(child, 0) => {
+                    self.index.reads.push((at + f.offset, 8));
                     let Some((n, a)) = self.doc.block(tag, at + f.offset, child) else { continue };
                     let step = tag_api::step_name(layout, f);
                     for i in 0..n {
@@ -174,6 +234,26 @@ impl Walk<'_> {
 
 fn word(b: &[u8]) -> u32 {
     b.iter().rev().fold(0, |v, &x| (v << 8) | u32::from(x))
+}
+
+/// A field a name is picked for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Field {
+    pub tag: TagId,
+    pub address: u32,
+    pub label: String,
+    /// Why it cannot be changed.
+    pub off: Option<String>,
+}
+
+/// What a field asks of the window that lists the names
+/// (`crate::ui::string_ids`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Ask {
+    /// Show a name and what uses it, to pick one for the field.
+    Show { name: String, field: Field },
+    /// **Rename it everywhere**.
+    Rename(String),
 }
 
 /// Where a name comes from.
@@ -696,18 +776,20 @@ impl TagDoc {
         out
     }
 
-    /// Every use of every name, kept while the document stays as it is.
+    /// Every use of every name, kept until one of them is written.
     pub fn string_uses(&self) -> Arc<Index> {
-        let rev = self.rev();
-        {
-            let kept = self.string_uses_cache.borrow();
-            if kept.0 == rev {
-                return kept.1.clone();
-            }
-        }
-        let index = Arc::new(Index::build(self));
-        *self.string_uses_cache.borrow_mut() = (rev, index.clone());
-        index
+        let mut count = self.string_uses_cache.borrow_mut();
+        count.go_on(self, None);
+        count.done.clone().unwrap_or_default()
+    }
+
+    /// The last whole count of [`Self::string_uses`], and whether it is of
+    /// the document as it stands. When it is not, the next one goes on for
+    /// `slice`: a level has thousands of tags to read, too many for a frame.
+    pub fn string_uses_soon(&self, slice: Duration) -> (Option<Arc<Index>>, bool) {
+        let mut count = self.string_uses_cache.borrow_mut();
+        let whole = count.go_on(self, Some(Instant::now() + slice));
+        (count.done.clone(), whole)
     }
 }
 
@@ -740,6 +822,18 @@ mod tests {
         assert_eq!(ascending(&[]), None);
         // The game compares them signed: a name of 128 letters is first.
         assert_eq!(ascending(&[0x0100_0001, 0x8000_0002_u32 as i32]), Some(vec![1, 0]));
+    }
+
+    #[test]
+    fn a_write_counts_again_only_where_it_was_read() {
+        let index = Index { reads: vec![(0x100, 4), (0x108, 8), (0x200, 4)], ..Index::default() };
+        assert!(index.read_at(0x100, 4) && index.read_at(0x0fe, 3) && index.read_at(0x10f, 1));
+        assert!(!index.read_at(0x104, 4) && !index.read_at(0x110, 0xf0) && !index.read_at(0x204, 4));
+        let mut count = Counting { done: Some(Arc::new(index)), fresh: true, ..Counting::default() };
+        count.wrote(0x104, 4);
+        assert!(count.fresh);
+        count.wrote(0x202, 1);
+        assert!(!count.fresh);
     }
 
     #[test]

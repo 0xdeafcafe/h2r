@@ -579,8 +579,8 @@ pub struct TagDoc {
     /// The reverse reference index over the map's tags, as built for
     /// `rev` ([`Self::reverse_index`], read by `tag_api::uses`).
     pub(super) uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::tag_api::UsesIndex>)>,
-    /// Every use of every name, by [`Self::rev`] (`app::string_ids`).
-    pub(super) string_uses_cache: std::cell::RefCell<(u64, std::sync::Arc<super::string_ids::Index>)>,
+    /// Every use of every name (`app::string_ids`).
+    pub(super) string_uses_cache: std::cell::RefCell<super::string_ids::Counting>,
     /// The lists the game finds entries of by name
     /// ([`super::string_ids::SORTED`]), which every edit leaves in order.
     pub(crate) searched: &'static [([u8; 4], &'static str)],
@@ -902,6 +902,7 @@ impl TagDoc {
         self.error = None;
         self.shared_ok.clear();
         self.shared_writes.clear();
+        self.string_uses_cache = Default::default();
         self.rev += 1;
         self.shape_rev += 1;
     }
@@ -1223,6 +1224,7 @@ impl TagDoc {
         if !overlay.is_empty() {
             l.overlay.insert(region, overlay);
         }
+        self.string_uses_cache.get_mut().wrote(address, bytes.len() as u32);
         self.rev += 1;
     }
 
