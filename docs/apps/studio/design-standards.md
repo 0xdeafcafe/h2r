@@ -281,7 +281,7 @@ and right edges.
 ## Page head
 
 [Home](design/start.md) has a head of its own. The other full-width link
-pages (Session, Rendering, Objects, Devices, Games, Imports, Pose,
+pages (Session, Rendering, Objects, Games, Imports, Pose,
 Extract and the tool pages) share the standard `controls::page_head`
 (`ui/controls/page_head.rs`).
 
@@ -308,8 +308,7 @@ row below the first.
 
 The head holds only what stays put while the page is open: its title,
 subtitle and actions. A count, a share or a state that changes (Imports'
-converted counts, Extract's tags and picks, Pose's last result, Devices'
-build state) is the body's stat line (`controls::stat_line`) at the top of
+converted counts, Extract's tags and picks, Pose's last result) is the body's stat line (`controls::stat_line`) at the top of
 the body, so nothing in the head moves when a number does. A filter's
 segments carry their words, not their counts.
 
@@ -321,7 +320,7 @@ same height on each page.
 ## Drawer panels
 
 Pages that are not made from the [component kit](component-kit.md) yet
-(Changes, Imports, Extract, Games, Devices) use `ui/controls/drawer.rs`
+(Imports, Extract, Games) use `ui/controls/drawer.rs`
 under the title the [frame](frame.md#docking) gives every pane.
 Each pane has the [pane bevel](#colour) and the pane in front
 has a lighter face.
@@ -364,7 +363,7 @@ the title. A running job fills a 2 pt bar along the foot of the row or
 | Pattern | Rule | Examples |
 |---|---|---|
 | Two panes side by side | Both heads share a height, so their rules line up | Imports |
-| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Devices and Imports |
+| A list and its item | The list's rows on the left and the item beside them where the item is a glance, a hairline between (`drawer::beside`) so the list's scrollbar stands against it. A full page gives the list a column of its own (a third of the page, 300 to 480 pt) and the item the rest, the list's first row standing for the whole (the game's sources) while no item is picked | Imports |
 | Words, not ids | A row names its thing as a person would: a patch by its tag, the field's label path and the change, its id in the tooltip. The row's meta (where it applies, a map's code) sits in the faint slot at its right, by its controls | the Changes page, Imports |
 
 Code: `ui/controls/drawer.rs`, `ui/imports_page.rs`, `ui/screens/changes/`.
