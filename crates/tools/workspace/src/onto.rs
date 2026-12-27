@@ -204,7 +204,7 @@ pub(crate) fn over(base_len: u64, build: StreamedBuild) -> Overlay {
 fn put_tail(set: &TagSet, report: &mut Report, overlay: &mut Overlay, base: Base<'_>) -> Result<(), String> {
     let mut source = base;
     let built = Reader::new(OverlayView { overlay: &*overlay, base: &mut source });
-    report.tail = crate::map_tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
+    report.tail = forge_doc::tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
     let at = tail_at(set, report, overlay.len())?;
     if !report.tail.is_empty() {
         overlay.write(at, &report.tail);
@@ -230,7 +230,7 @@ fn finish(set: TagSet, mut report: Report, base: Base<'_>) -> Result<BuiltMap, S
         .build()
         .map_err(|e| format!("building the map: {e}"))?;
     let built = Cursor::new(bytes.as_slice());
-    report.tail = crate::map_tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
+    report.tail = forge_doc::tail::of(base.reader(), built, report.laid.as_ref(), &mut report.skipped)?;
     tail_at(&set, &report, bytes.len() as u64)?;
     bytes.extend_from_slice(&report.tail);
     let raw = placements(&set, &layout);

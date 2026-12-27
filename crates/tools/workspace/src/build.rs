@@ -190,12 +190,12 @@ pub struct Report {
     /// Items that did nothing, each with its package, place and why
     /// (`bitmap-images` with no art yet).
     pub skipped: Vec<String>,
-    /// What follows the map in its file ([`crate::map_tail`]): the areas of
+    /// What follows the map in its file ([`forge_doc::tail`]): the areas of
     /// its flags and what Forge says of its spawners, the base's own with a
     /// `level` item's over them.
     pub tail: Vec<u8>,
     /// What a `level` item changes of the tail.
-    pub(crate) laid: Option<crate::map_tail::Laid>,
+    pub(crate) laid: Option<forge_doc::tail::Laid>,
     /// What an item was built as in place of what it asks for, and why.
     pub notes: Vec<String>,
 }
@@ -303,7 +303,7 @@ impl Cx<'_> {
     }
 
     /// Lay `laid` over what follows the map.
-    pub(crate) fn lay_tail(&mut self, laid: crate::map_tail::Laid) {
+    pub(crate) fn lay_tail(&mut self, laid: forge_doc::tail::Laid) {
         self.state.report.laid = Some(laid);
     }
 

@@ -58,6 +58,16 @@ impl Resolved {
             .find_map(|(_, rows)| rows.iter().position(|e| *e == end))
             .map(|i| i as u32)
     }
+
+    /// Where each of `block`'s rows after every op was in the base map; none
+    /// for one the document added. `None` when the block was not followed.
+    pub fn was(&self, block: BlockKind) -> Option<Vec<Option<u32>>> {
+        let was = |end: &Endpoint| match end {
+            Endpoint::Base { index, .. } => Some(*index),
+            Endpoint::Added(_) => None,
+        };
+        Some(self.rows.get(&block)?.iter().map(was).collect())
+    }
 }
 
 /// Lower the entry ops of `ops` to placement ops by running index. The
@@ -65,6 +75,16 @@ impl Resolved {
 /// a validated document's (`validate`); an op that names no entry here is
 /// refused all the same.
 pub fn resolve(ops: &[Op], base_counts: &BTreeMap<BlockKind, u32>) -> Result<Resolved> {
+    resolve_following(ops, base_counts, &[])
+}
+
+/// [`resolve`] that follows the rows of `blocks` too, whether or not an
+/// entry op names one: their base counts are needed.
+pub fn resolve_following(
+    ops: &[Op],
+    base_counts: &BTreeMap<BlockKind, u32>,
+    blocks: &[BlockKind],
+) -> Result<Resolved> {
     let covered = entry::covered(ops);
     let added: BTreeMap<OpId, BlockKind> = ops
         .iter()
@@ -82,18 +102,21 @@ pub fn resolve(ops: &[Op], base_counts: &BTreeMap<BlockKind, u32>) -> Result<Res
     };
 
     let mut resolved = Resolved::default();
+    let mut follow = |block: BlockKind, what: &str| -> Result<()> {
+        if let std::collections::btree_map::Entry::Vacant(slot) = resolved.rows.entry(block) {
+            let count = *base_counts.get(&block).ok_or_else(|| {
+                Refusal::invalid(what, format!("the map's {} count is needed", block.name()))
+            })?;
+            slot.insert((0..count).map(|i| Endpoint::base(block, i)).collect());
+        }
+        Ok(())
+    };
+    for &block in blocks {
+        follow(block, block.name())?;
+    }
     for op in ops {
         if let Edit::Entry(edit) = &op.edit {
-            let block = block_of(edit.target(), edit.what())?;
-            if let std::collections::btree_map::Entry::Vacant(slot) = resolved.rows.entry(block) {
-                let count = *base_counts.get(&block).ok_or_else(|| {
-                    Refusal::invalid(
-                        edit.what(),
-                        format!("the map's {} count is needed", block.name()),
-                    )
-                })?;
-                slot.insert((0..count).map(|i| Endpoint::base(block, i)).collect());
-            }
+            follow(block_of(edit.target(), edit.what())?, edit.what())?;
         }
     }
 
