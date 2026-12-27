@@ -7,6 +7,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use ::content::fog_doc::{Place, Shape as MistShape};
 #[cfg(feature = "native")]
 use agent_proto_render::PickRecord;
 #[cfg(feature = "native")]
@@ -24,6 +25,7 @@ use super::mirror::ModelBounds;
 use super::placed::Placed;
 use crate::app::Refused;
 use crate::app::environment::{CycleKind, EnvState, SkyPick};
+use crate::app::mist_places::{Hold, Placing};
 use crate::app::sky_pick::Lights;
 #[cfg(feature = "native")]
 use crate::app::{
@@ -77,6 +79,12 @@ pub(crate) trait Stage {
 
     /// The level's air and mist, while the Fog tool is in hand.
     fn fogs(&mut self) -> Option<&mut dyn Fogs> {
+        None
+    }
+
+    /// The mists that stand somewhere, while the Fog tool is in hand and they
+    /// are drawn.
+    fn mists(&mut self) -> Option<&mut dyn Mists> {
         None
     }
 
@@ -164,6 +172,42 @@ pub(crate) trait Fogs {
     fn held(&self) -> Option<super::fog_tool::Drag>;
     /// Holds a handle, or lets go: the drag is one step of Undo.
     fn hold(&mut self, drag: Option<super::fog_tool::Drag>);
+}
+
+/// The mists that stand somewhere on a level. What cannot be done is said, and
+/// changes nothing.
+pub(crate) trait Mists {
+    fn placing(&self) -> &Placing;
+    fn placing_mut(&mut self) -> &mut Placing;
+    fn mists(&self) -> &[Place];
+    fn picked(&self) -> Option<&Place>;
+    /// The hour they are shown and changed at.
+    fn hour(&self) -> f32;
+    /// Where `ray` meets the level.
+    fn ground(&self, ray: &Ray) -> Option<Vec3>;
+    /// The mist `ray` goes into before the ground at `ground`.
+    fn at(&self, ray: &Ray, ground: Option<Vec3>) -> Option<String>;
+
+    /// Holds something of a mist, or lets go: the drag is one step of Undo.
+    fn hold(&mut self, hold: Option<Hold>);
+    /// Changes a mist.
+    fn put(&mut self, place: Place);
+    /// The floor of the picked one, or its ceiling, at the hour.
+    fn set_end(&mut self, floor: bool, z: f32);
+    /// New mist of a shape on ground near a height, which is picked.
+    fn lay(&mut self, shape: MistShape, near: f32);
+    /// New mist that fills the low place round `at`.
+    fn fill(&mut self, at: Vec3);
+    /// The brush went over these places, on ground near `z`.
+    fn dab(&mut self, dabs: &[[f32; 2]], z: f32, thin: bool);
+    /// The outline that was drawn is mist.
+    fn close(&mut self);
+    /// The picked ceiling goes up by so much, or the level's own mist does.
+    fn lift(&mut self, by: f32);
+    /// Only the picked one shows, or they all do again.
+    fn only(&mut self);
+    /// The picked one has a key at the hour.
+    fn key_here(&mut self);
 }
 
 /// The level's time of day, its sun and its clouds.

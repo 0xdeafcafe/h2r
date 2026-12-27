@@ -188,6 +188,8 @@ level-objects = { path = "../../extensions/level-objects", optional = true }
 # The level drawn by the renderer in a process of its own: its protocol
 # (src/play/level_view.rs).
 level-view = { path = "../level-view", optional = true }
+# The mists of a level's fog document as the renderer draws them.
+level-mist = { path = "../../extensions/level-mist" }
 # The level's frame and its look, which that process and the browser draw too
 # (src/viewport/level.rs).
 level-picture = { path = "../../tools/level-picture" }

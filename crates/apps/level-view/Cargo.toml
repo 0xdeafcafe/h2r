@@ -31,6 +31,8 @@ gfx = { path = "../../platform/gfx" }
 level-frame = { path = "../../engine/level-frame" }
 # The sky model and the lit objects, by the stages the game draws them with.
 level-objects = { path = "../../extensions/level-objects" }
+# The mists of a level's fog document as the renderer draws them.
+level-mist = { path = "../../extensions/level-mist" }
 # The level's frame and its look, which Studio and the browser draw too.
 level-picture = { path = "../../tools/level-picture" }
 map.workspace = true

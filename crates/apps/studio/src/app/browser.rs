@@ -80,6 +80,7 @@ pub mod index_links;
 pub mod interact;
 pub mod kinds;
 pub mod level_fog;
+pub mod mist_places;
 pub mod level_tab;
 pub mod level_values {
     mod words;
@@ -288,6 +289,8 @@ pub enum Action {
     SaveRules,
     /// What is done to the level's own sky.
     Sky(sky_list::SkyAction),
+    /// What is done to the picked mist.
+    Fog(mist_places::FogAction),
     Mix(mixes::MixAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
@@ -775,6 +778,10 @@ impl App {
                     self.error(why);
                 }
             }
+            Action::Fog(action) => {
+                let done = self.fog_act(&action);
+                self.fog_said(done);
+            }
             Action::Mix(action) => self.run_mix(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
@@ -928,6 +935,11 @@ impl Stage for App {
 
     fn fogs(&mut self) -> Option<&mut dyn crate::viewport::stage::Fogs> {
         (self.world_tool() == world_tool::WorldTool::Fog).then_some(self as &mut dyn crate::viewport::stage::Fogs)
+    }
+
+    fn mists(&mut self) -> Option<&mut dyn crate::viewport::stage::Mists> {
+        let there = self.world_tool() == world_tool::WorldTool::Fog && self.mist_off().is_none();
+        there.then_some(self as &mut dyn crate::viewport::stage::Mists)
     }
 
     fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {

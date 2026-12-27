@@ -354,6 +354,16 @@ impl Plan {
     }
 }
 
+/// What a brush did in one box as it is in another: it stays where it is on
+/// the map. `outside` is how much there is where the first box was not.
+pub(super) fn carried(held: &Plan, was: &Frame, now: &Frame, outside: f32) -> Plan {
+    Plan::of(|share| {
+        let there = was.share(now.place(share));
+        let inside = there.iter().all(|v| (0.0..=1.0).contains(v));
+        if inside { held.at(there) } else { outside }
+    })
+}
+
 /// The middle of a cell as a share of the box.
 pub(super) fn middle(i: usize) -> [f32; 2] {
     [i % SIDE, i / SIDE].map(|k| (k as f32 + 0.5) / SIDE as f32)
@@ -582,11 +592,7 @@ impl Place {
         let base = if frame == was {
             held
         } else {
-            Plan::of(|share| {
-                let there = was.share(frame.place(share));
-                let inside = there.iter().all(|v| (0.0..=1.0).contains(v));
-                if inside { held.at(there) } else { outside }
-            })
+            carried(&held, &was, &frame, outside)
         };
         let mut cells = Arc::unwrap_or_clone(base.0);
         for dab in &dabs {

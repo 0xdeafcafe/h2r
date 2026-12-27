@@ -159,7 +159,9 @@ impl Studio {
         }
         let typing = ui.io().want_text_input();
         let world = app.front_page() == Page::World;
+        let mist = world && self.viewport.hovered() && app.world_tool() == WorldTool::Fog && app.mist_off().is_none();
         let context = match app.front_page() {
+            Page::World if mist => Context::Fog,
             Page::World => Context::Viewport,
             // The Sound screen answers its own keys.
             Page::Doc(Doc::Sound(_)) => Context::Sound,
@@ -212,6 +214,12 @@ impl Studio {
                     actions.extend(interact::tag_clip(ui, app, command));
                 }
                 _ if !world => {}
+                // The Fog tool's keys, on the picked mist.
+                Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
+                    if let Some(fog) = app.fog_key(command, || interact::system_text(ui)) =>
+                {
+                    actions.push(Action::Fog(fog));
+                }
                 // The Sky tool's keys, on what is picked in the sky.
                 Command::Copy | Command::Cut | Command::Paste | Command::Duplicate | Command::Delete
                     if let Some(sky) = app.sky_key(command, || interact::system_text(ui)) =>
@@ -264,6 +272,9 @@ impl Studio {
                         desk.terrain_drop() || desk.terrain_stop()
                     };
                     if ended {
+                        continue;
+                    }
+                    if app.world_tool() == WorldTool::Fog && app.mist_step_out() {
                         continue;
                     }
                     if app.desk().encounter_in_hand().is_some() {

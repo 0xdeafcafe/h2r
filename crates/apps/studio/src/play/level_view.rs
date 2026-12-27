@@ -25,7 +25,6 @@ use scenario_edit::MapSource;
 use scenario_edit::geometry::Camera;
 
 use serde_json::{Value, json};
-use sky_edit::Veils;
 
 
 use self::compare::Comparison;
@@ -39,6 +38,7 @@ use super::playtest::Waiting;
 use super::warm::PlayState;
 use super::{MapMatch, Play};
 use crate::app::App;
+use crate::app::level_fog::Haze;
 use crate::app::rebuild::Part;
 use crate::viewport::worn::Worn;
 
@@ -133,7 +133,7 @@ struct Wanted {
     dress: Option<(u64, Worn)>,
     /// The air and mist of the level that opened at this `world_rev`; none
     /// for its own.
-    air: Option<(u64, Option<Arc<Veils>>)>,
+    air: Option<(u64, Haze)>,
     /// The height sheet of the level that opened at this `world_rev`.
     ground: Option<(u64, Laid)>,
     /// The plants laid on the level that opened at this `world_rev`.
@@ -359,8 +359,8 @@ fn talk(endpoint: &Endpoint, control: &Control, files: &Path) -> Result<(), Stri
         if let Some((world, air)) = wanted.air
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
         {
-            let air = air.map(|air| Veils::clone(&air));
-            let _ = call(&mut client, control, wire::method::AIR, json!(AirParams { serial, air }))?;
+            let (veils, mist) = (air.veils.map(Arc::unwrap_or_clone), air.mist.map(Arc::unwrap_or_clone));
+            let _ = call(&mut client, control, wire::method::AIR, json!(AirParams { serial, air: veils, mist }))?;
         }
         if let Some((world, laid)) = wanted.ground
             && let Some((_, serial)) = on.filter(|(w, _)| *w == world)
@@ -572,7 +572,7 @@ struct Sent {
     life: Option<(u64, Instant)>,
     look: Option<LevelLook>,
     dress: Worn,
-    air: Option<Arc<Veils>>,
+    air: Haze,
     /// It has a height sheet.
     ground: bool,
     plants: plants::Sets,
@@ -910,7 +910,7 @@ impl LevelView {
             // The open clears the process's camera, placements, images,
             // ground and what the level wears.
             (self.sent.placements, self.sent.pose, self.sent.dress) = (None, None, Worn::default());
-            self.sent.air = None;
+            self.sent.air = Haze::default();
             self.sent.ground = false;
             self.sent.life = None;
             self.sent.plants.clear();

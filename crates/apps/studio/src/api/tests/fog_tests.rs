@@ -7,12 +7,15 @@ use super::*;
 pub(super) fn setup(app: &mut App) {
     // Fog is kept in a package.
     app.edits_to_target();
+    // A hollow to fill, and mist in one place that is drawn.
+    crate::app::mist_places::tests::pit(app);
 }
 
 fn open(name: &str) -> (Temp, Api, App) {
     let t = Temp::new(name);
     let mut app = app(&t);
-    setup(&mut app);
+    app.edits_to_target();
+    app.pairing.engine.lighting = Some(crate::play::engine::Lighting::Retail);
     (t, Api::new(), app)
 }
 
@@ -24,7 +27,7 @@ fn close(v: &Value, to: f64) -> bool {
 fn every_fog_method_has_a_short_one_line_help() {
     let brief = call(&mut Api::new(), &mut App::new(), m::METHODS, json!({"prefix": "fog.", "brief": true}));
     let brief = brief.as_array().unwrap();
-    assert_eq!(brief.len(), 4, "{brief:?}");
+    assert_eq!(brief.len(), 7, "{brief:?}");
     for d in brief {
         let help = d["help"].as_str().unwrap();
         assert!(!help.is_empty() && !help.ends_with('\u{2026}') && help.chars().count() <= 100, "{d}");
@@ -101,6 +104,61 @@ fn what_is_taken_away_is_gone_and_the_level_can_have_its_own_again() {
 }
 
 #[test]
+fn mist_is_put_in_one_place_changed_filled_and_painted() {
+    let (_t, mut api, mut app) = open("fog-places");
+    setup(&mut app);
+    let laid = call(
+        &mut api,
+        &mut app,
+        m::FOG_PLACE,
+        json!({"name": "Over the pit", "shape": {"rectangle": {"at": [0, 0], "size": [4, 4]}}, "sight": 6, "body": {"glow": 0.5}}),
+    );
+    let one = &laid["places"][0];
+    assert_eq!((&one["name"], &one["sight"], &one["on_ground"]), (&json!("Over the pit"), &json!(6.0), &json!(false)));
+    assert!(one["floor"].as_f64().unwrap() < -1.9 && close(&one["body"]["glow"], 0.5), "{one}");
+    assert_eq!((&laid["picked"], &one["ground"]), (&json!("Over the pit"), &Value::Null));
+
+    let keyed = call(&mut api, &mut app, m::FOG_PLACE, json!({"name": "Over the pit", "at": 6, "amount": 0.25, "edge": 0.5}));
+    let one = &keyed["places"][0];
+    assert_eq!((one["amount"]["keys"].as_array().unwrap().len(), &one["edge"]), (1, &json!(0.5)));
+    assert_eq!(one["sight"], json!(6.0), "what is not given stays");
+    let lies = call(&mut api, &mut app, m::FOG_PLACE, json!({"name": "Over the pit", "on_ground": true, "ceiling": 0.5}));
+    let one = &lies["places"][0];
+    assert_eq!((&one["on_ground"], &one["ceiling"]), (&json!(true), &json!(0.5)));
+    assert!(close(&one["floor"], 0.0), "{one}");
+    for was in [&keyed, &laid] {
+        app.dispatch(crate::app::Action::Undo);
+        let now = call(&mut api, &mut app, m::FOG_STATE, json!({}));
+        assert_eq!(now["places"], was["places"], "a call is one step");
+    }
+
+    let two = call(&mut api, &mut app, m::FOG_FILL, json!({"at": [0.5, 0.5]}));
+    assert_eq!((two["places"].as_array().unwrap().len(), &two["picked"]), (2, &json!("mist-1")));
+    let three = call(&mut api, &mut app, m::FOG_BRUSH, json!({"dabs": [[20, 0], [21, 0]], "size": 1.5}));
+    let painted = &three["places"][2];
+    assert_eq!((&painted["painted"], &painted["on_ground"]), (&json!(true), &json!(true)));
+    let named = call(&mut api, &mut app, m::FOG_PLACE, json!({"name": "mist-2", "rename": "By the door"}));
+    assert_eq!(named["places"][2]["name"], json!("By the door"));
+    let gone = call(&mut api, &mut app, m::FOG_PLACE, json!({"name": "By the door", "off": true}));
+    assert_eq!(gone["places"].as_array().unwrap().len(), 2);
+
+    for (method, bad) in [
+        (m::FOG_PLACE, json!({"name": "new"})),
+        (m::FOG_PLACE, json!({"name": "nobody", "off": true})),
+        (m::FOG_PLACE, json!({"name": "mist-1", "rename": "a", "sight": 3})),
+        (m::FOG_PLACE, json!({"name": "mist-1", "brushed": "00"})),
+        (m::FOG_PLACE, json!({"name": "mist-1", "at": 30, "sight": 3})),
+        (m::FOG_PLACE, json!({"name": "new", "shape": {"painted": {"at": [0, 0], "size": [1, 1]}}})),
+        (m::FOG_FILL, json!({"at": [0]})),
+        (m::FOG_BRUSH, json!({"dabs": []})),
+        (m::FOG_BRUSH, json!({"dabs": [[0, 0]], "name": "nobody"})),
+    ] {
+        assert_eq!(code_of(api.call(&mut app, method, bad.clone())), code::INVALID_PARAMS, "{method} {bad}");
+    }
+    assert_eq!(code_of(api.call(&mut app, m::FOG_FILL, json!({"at": [25, 0]}))), code::REFUSED, "it runs off");
+}
+
+#[test]
 fn what_cannot_be_kept_or_drawn_is_refused() {
     let (_t, mut api, mut app) = open("fog-refused");
     for (method, bad) in [
@@ -113,7 +171,10 @@ fn what_cannot_be_kept_or_drawn_is_refused() {
         assert_eq!(code_of(api.call(&mut app, method, bad.clone())), code::INVALID_PARAMS, "{method} {bad}");
     }
     let glow = api.call(&mut app, m::FOG_MIST, json!({"body": {"glow": 1.0}}));
-    assert_eq!(code_of(glow), code::REFUSED, "nothing draws it");
+    assert_eq!(code_of(glow), code::REFUSED, "Retail draws none");
+    let shape = json!({"rectangle": {"at": [0, 0], "size": [4, 4]}});
+    let place = api.call(&mut app, m::FOG_PLACE, json!({"name": "new", "shape": shape}));
+    assert_eq!(code_of(place), code::REFUSED, "nothing draws that either");
     let sheets = api.call(&mut app, m::FOG_MIST, json!({"sheets": {"amount": 0.5}}));
     assert_eq!(code_of(sheets), code::REFUSED, "the level came with no drifting fog");
 

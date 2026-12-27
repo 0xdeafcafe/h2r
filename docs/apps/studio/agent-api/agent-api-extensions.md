@@ -1006,12 +1006,17 @@ The air of the open level and the mist over it ([design/fog.md](../design/fog.md
 
 | Method | Does |
 |---|---|
-| `fog.state {}` | `air`: whose it is (`level`, `document` or `sky`), its fogs `near` and `beyond`, and the `sight`; the `mist`, and the `mist_hour` it is shown at; whether it `mist_waits_for_build`; the package it is `kept_in`; `like`, what sheets can look like; the `ground`; `presets`; and why the air, the mist or its `body` cannot be changed (`air_refused`, `mist_refused`, `volumes_refused`) |
+| `fog.state {}` | `air`: whose it is (`level`, `document` or `sky`), its fogs `near` and `beyond`, and the `sight`; the `mist`, and the `mist_hour` it is shown at; the `places` mist stands in, and the `picked` one; whether it `mist_waits_for_build`; the package it is `kept_in`; `like`, what sheets can look like; the `ground`; `presets`; and why the air, the mist or its `body` cannot be changed (`air_refused`, `mist_refused`, `volumes_refused`) |
 | `fog.preset {name}` | a preset's air and mist, one undo step |
 | `fog.air {near?, beyond?, sight?, as_it_came?}` | changes what is given of either fog, `false` takes one away; `sight` scales both so that one sees so far; `as_it_came` gives the level its own again |
 | `fog.mist {height?, colour?, sight?, amount?, at?, hidden?, deep?, thickest?, sheets?, body?, off?}` | lays mist or changes what is given of it; `off` takes it away. The first four are one value or `{keys: [{at, value}]}`; with `at` a value is a key at that hour |
+| `fog.place {name, shape?, floor?, ceiling?, on_ground?, edge?, soft?, colour?, sight?, amount?, at?, body?, keeps_out?, hidden?, near?, rename?, off?}` | puts mist in one place or changes what is given of it. A new `name` takes a `shape`, `{rectangle: {at, size, turn}}`, `{round: …}` or `{outline: {points}}`. `keeps_out` keeps the other mist out of it. `rename` and `off` go with nothing else |
+| `fog.fill {at, near?}` | fills the low place `at` [x, y] is in up to its brim, and picks it |
+| `fog.brush {dabs, size?, name?, thin?, near?}` | paints on the mist `name`, or new mist with none; `thin` paints it away, or with no `name` a place that keeps mist out. 2048 dabs at most |
 
-Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky. No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body` while the game draws no volumes are `REFUSED`.
+Undo is `doc.undo`, and `level_sky.undo` for the air of a map made here by itself. Save (`doc.save`) puts it in the package. A map made here keeps its mist as it is changed, as it does its sky.
+
+No level open is `NO_DOCUMENT`. A level saved as a file of its own, sheets on a level with no drifting fog, and `body`, `fog.place`, `fog.fill` and `fog.brush` under Retail's lighting, which draws no volumes are `REFUSED`.
 
 ### Skybox
 

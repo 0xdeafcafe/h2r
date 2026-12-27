@@ -4,9 +4,11 @@ use super::super::Action;
 use super::super::level_file::tests::{Temp, said};
 use super::*;
 
+/// The invented level, lit as Retail.
 fn open(name: &str) -> (Temp, App) {
     let t = Temp::with(name, &fixture::fixture_with_spare(*b"DECR"));
-    let app = t.open();
+    let mut app = t.open();
+    app.pairing.engine.lighting = Some(Lighting::Retail);
     (t, app)
 }
 
@@ -22,7 +24,7 @@ fn full(app: &App) -> Option<f32> {
 fn a_drag_of_the_air_is_one_step_and_undo_gives_the_level_its_own() {
     let (_t, mut app) = open("fog-steps");
     let came = app.level_air();
-    assert_eq!((came.whose, app.level_veils()), (Whose::Level, None), "a level as it came is drawn as it came");
+    assert_eq!((came.whose, app.level_haze()), (Whose::Level, Haze::default()), "a level as it came is drawn as it came");
     for to in [90.0, 80.0, 70.0] {
         app.set_level_air(haze(to)).unwrap();
     }
@@ -110,13 +112,31 @@ fn the_handles_move_the_sight_and_the_mist() {
 fn the_picture_has_the_air_and_the_mist_of_the_document() {
     let (_t, mut app) = open("fog-veils");
     app.set_level_mist(Some(app.usual_mist())).unwrap();
-    let veils = app.level_veils().expect("mist");
+    let veils = app.level_haze().veils.expect("mist");
     assert_eq!((veils.mists.len(), veils.airs.len()), (1, usize::from(app.level_air().ramps != Ramps::default())));
     assert!(veils.air_is_drawn, "the level's own air is the picture's already");
     app.set_level_air(haze(60.0)).unwrap();
-    let veils = app.level_veils().expect("both");
+    let veils = app.level_haze().veils.expect("both");
     assert!(!veils.air_is_drawn && veils.airs.len() == 1 && veils.check().is_ok());
-    assert!(Arc::ptr_eq(&veils, &app.level_veils().unwrap()), "the same is drawn once");
+    assert!(Arc::ptr_eq(&veils, &app.level_haze().veils.unwrap()), "the same is drawn once");
+}
+
+#[test]
+fn the_picture_has_the_mist_as_a_plane_under_retail_and_as_volumes_under_evolve() {
+    let (_t, mut app) = open("fog-volumes");
+    app.set_level_air(haze(60.0)).unwrap();
+    app.set_level_mist(Some(app.usual_mist())).unwrap();
+    let retail = app.level_haze();
+    assert!(retail.mist.is_none() && retail.veils.unwrap().mists.len() == 1);
+    app.pairing.engine.lighting = Some(Lighting::Dynamic);
+    let evolve = app.level_haze();
+    let veils = evolve.veils.expect("its air");
+    assert!(veils.mists.is_empty() && veils.airs.len() == 1, "no mist twice");
+    let mist = evolve.mist.expect("a volume");
+    assert_eq!((mist.fog.mist.as_ref(), mist.fog.air.as_ref(), mist.hour), (app.level_mist(), None, app.mist_hour()));
+    assert!(Arc::ptr_eq(&mist, &app.level_haze().mist.unwrap()), "the same is sent once");
+    app.set_level_mist(None).unwrap();
+    assert!(app.level_haze().mist.is_none());
 }
 
 #[test]
@@ -130,7 +150,7 @@ fn mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it() {
     let low = app.fog_ground().low;
     let height = app.mist_height().unwrap();
     assert!((height - low - 1.8).abs() < 1e-3, "{height} over {low}");
-    assert_eq!(app.level_veils().unwrap().mists.len(), 1);
+    assert_eq!(app.level_haze().veils.unwrap().mists.len(), 1);
     app.set_mist_height(low + 3.0);
     let now = app.level_mist().unwrap();
     assert_eq!(now.height.curve().unwrap().keys().len(), laid.height.curve().unwrap().keys().len(), "its key moved");
@@ -139,7 +159,7 @@ fn mist_with_keys_is_shown_and_changed_at_the_hour_the_game_has_it() {
 
     app.set_level_mist(Some(LevelMist { hidden: true, ..laid })).unwrap();
     assert!(app.mist_now().is_none() && app.mist_height().is_none());
-    assert!(app.level_veils().is_none_or(|v| v.mists.is_empty()), "a hidden one is not drawn");
+    assert!(app.level_haze().veils.is_none_or(|v| v.mists.is_empty()), "a hidden one is not drawn");
 }
 
 #[test]
@@ -155,6 +175,6 @@ fn a_level_with_a_file_of_its_own_says_why_it_has_no_mist() {
 
 #[test]
 fn what_only_volumes_show_is_offered_where_they_are_drawn() {
-    assert_eq!(no_volumes(Lighting::Dynamic).is_none(), DRAWS_VOLUMES);
+    assert_eq!(no_volumes(Lighting::Dynamic), None);
     assert!(no_volumes(Lighting::Retail).is_some(), "Retail has none");
 }

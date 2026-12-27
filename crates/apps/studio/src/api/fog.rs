@@ -3,7 +3,7 @@
 //! (`app::level_fog`). Colours are as a screen shows them.
 
 use agent_proto::RpcError;
-use content::fog_doc::{LevelMist, linear};
+use content::fog_doc::{LevelMist, Place, Shape, linear};
 use key_curves::Keyed;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -14,9 +14,9 @@ use studio_proto::{code, method as m};
 use super::level_sky::{level, refused, written};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
-use crate::app::level_fog::{no_volumes, shown};
+use crate::app::level_fog::shown;
 
-const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","air":"{whose:level|document|sky,near,beyond,sight:{far,hides}|null}","mist":"object|null","places":"[object]","picked":"string|null","kept_in":"string|null","like":"[string]","ground":"{low,high}","presets":"[string]","hour":"number","mist_hour":"number","mist_waits_for_build":"boolean","air_refused":"string|null","mist_refused":"string|null","volumes_refused":"string|null"}"#;
 
 const STATE: MethodDef = def(
     m::FOG_STATE,
@@ -44,17 +44,44 @@ const AIR: MethodDef = def(
 
 const MIST: MethodDef = def(
     m::FOG_MIST,
-    "Lay mist over the whole level, or change it, as one step of Undo. What is given is changed and the rest stays; with none yet the rest is thin mist over the lowest ground. `height` is how high it lies, `sight` how far one sees in it, `amount` how much of it there is (0 to 1), `deep` how far under its height it is whole (more is a softer top), `thickest` the most it hides, `colour` 0 to 1 as a screen shows it. Height, colour, sight and amount are one value for all day, or {keys:[{at,value}]} by the hour; with `at` (an hour) those given as one value are a key at that hour among the others. The game's own fog has them as they are at fog.state's `mist_hour`. `hidden` keeps the mist and shows none of it. `sheets` {like, amount, far, speed} drift by in it, false for none; `like` is one of fog.state's. `body` {glow, takes, towards, patches, drift} is what a fog volume draws. `off` takes the mist away. REFUSED on a map saved as a file of its own, for sheets on a level with no drifting fog, and for `body` while the game draws no volumes",
+    "Lay mist over the whole level, or change it, as one step of Undo. What is given is changed and the rest stays; with none yet the rest is thin mist over the lowest ground. `height` is how high it lies, `sight` how far one sees in it, `amount` how much of it there is (0 to 1), `deep` how far under its height it is whole (more is a softer top), `thickest` the most it hides, `colour` 0 to 1 as a screen shows it. Height, colour, sight and amount are one value for all day, or {keys:[{at,value}]} by the hour; with `at` (an hour) those given as one value are a key at that hour among the others. The game's own fog has them as they are at fog.state's `mist_hour`. `hidden` keeps the mist and shows none of it. `sheets` {like, amount, far, speed} drift by in it, false for none; `like` is one of fog.state's. `body` {glow, takes, towards, patches, drift} is what a fog volume draws. `off` takes the mist away. REFUSED on a map saved as a file of its own, for sheets on a level with no drifting fog, and for `body` under Retail's lighting, which draws no volumes",
     r#"{"height?":"number|{keys}","colour?":"[r,g,b]|{keys}","sight?":"number|{keys}","amount?":"number|{keys}","at?":"number","hidden?":"boolean","deep?":"number","thickest?":"number","sheets?":"{like?,amount?,far?,speed?}|false","body?":"object","off?":"boolean"}"#,
     STATE_RESULT,
     r#"{"height":1.5,"colour":[0.4,0.58,0.29],"sight":9,"deep":3}"#,
 );
 
+const PLACE: MethodDef = def(
+    m::FOG_PLACE,
+    "Put mist in one place, or change it, as one step of Undo. `name` is one of fog.state's `places`, or a new one, which takes a `shape`: {rectangle:{at,size,turn}}, {round:{at,size,turn}} or {outline:{points}}, seen from above in world units, a turn in degrees. What is given is changed and the rest stays. It lies from `floor` up to `ceiling`: a new one from the lowest ground in its shape, 1 unit high. `on_ground` makes it go up and down with the ground, and the two are then over it. `edge` is how far inside its sides it comes in, `soft` how far under its ceiling it thins out, `sight` how far one sees in it, `amount` how much of it there is (0 to 1), `colour` 0 to 1 as a screen shows it, `body` what a fog volume draws besides (fog.mist). Floor, ceiling, colour, sight and amount are one value for all day or {keys:[{at,value}]}; with `at` (an hour) those given as one value are a key at that hour. `keeps_out` keeps the other mist out of its shape. `hidden` keeps it and shows none of it. `near` is a height the ground is by, where there are several floors. `rename` gives it another name, and `off` takes it away; each goes with nothing else. INVALID_PARAMS for a number that does not read, REFUSED under Retail's lighting, which draws no volumes",
+    r#"{"name":"string","shape?":"object","floor?":"number|{keys}","ceiling?":"number|{keys}","on_ground?":"boolean","edge?":"number","soft?":"number","colour?":"[r,g,b]|{keys}","sight?":"number|{keys}","amount?":"number|{keys}","at?":"number","body?":"object","keeps_out?":"boolean","hidden?":"boolean","near?":"number","rename?":"string","off?":"boolean"}"#,
+    STATE_RESULT,
+    r#"{"name":"Over the pit","shape":{"rectangle":{"at":[0,0],"size":[4.5,5]}},"sight":6}"#,
+);
+
+const FILL: MethodDef = def(
+    m::FOG_FILL,
+    "Fill a low place with mist up to where it would run over, as one step of Undo. `at` is [x, y] in it, and `near` a height its ground is by, where there are several floors. It is picked, and fog.place changes it. REFUSED where the ground has no higher ground all round it, and under Retail's lighting, which draws no volumes",
+    r#"{"at":"[x,y]","near?":"number"}"#,
+    STATE_RESULT,
+    r#"{"at":[0,0]}"#,
+);
+
+const BRUSH: MethodDef = def(
+    m::FOG_BRUSH,
+    "Paint mist with a brush, as one step of Undo. `dabs` are places [x, y] the brush is put down at, each a fifth of the mist in its middle, and `size` its radius in world units. `name` is the mist it thickens, or with `thin` thins; with none it paints new mist on the ground, and with `thin` a place that keeps mist out. `near` is a height the ground is by. REFUSED under Retail's lighting, which draws no volumes",
+    r#"{"dabs":"[[x,y]]","size?":"number","name?":"string","thin?":"boolean","near?":"number"}"#,
+    STATE_RESULT,
+    r#"{"dabs":[[0,0],[0.5,0]],"size":2}"#,
+);
+
+/// The most dabs one call makes.
+const MAX_DABS: usize = 2048;
+
 pub struct FogApi;
 
 impl Provider for FogApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, PRESET, AIR, MIST]
+        vec![STATE, PRESET, AIR, MIST, PLACE, FILL, BRUSH]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -64,6 +91,9 @@ impl Provider for FogApi {
             m::FOG_PRESET => preset,
             m::FOG_AIR => air,
             m::FOG_MIST => mist,
+            m::FOG_PLACE => place,
+            m::FOG_FILL => fill,
+            m::FOG_BRUSH => brush,
             _ => return None,
         };
         Some(level(app).and_then(|()| {
@@ -81,6 +111,17 @@ fn nothing(_: &mut App, _: &P) -> Result<(), RpcError> {
     Ok(())
 }
 
+/// A mist that stands somewhere, without the cells of its paint and of the
+/// ground under it.
+fn placed(place: &Place) -> Value {
+    let short = Place { brushed: None, ground: None, ..place.clone() };
+    let mut out = serde_json::to_value(short).unwrap_or(Value::Null);
+    out["name"] = json!(place.id);
+    out["painted"] = json!(place.brushed.is_some());
+    out["on_ground"] = json!(place.ground.is_some());
+    out
+}
+
 fn state(app: &App) -> Value {
     let air = app.level_air();
     let one = |r: Option<Ramp>| {
@@ -94,6 +135,8 @@ fn state(app: &App) -> Value {
             "sight": app.level_sight(),
         },
         "mist": app.level_mist(),
+        "places": app.placed_mists().iter().map(placed).collect::<Vec<_>>(),
+        "picked": app.placed_mist().map(|p| &p.id),
         "kept_in": app.level_file.fog.package,
         "like": app.drifting_fogs(),
         "ground": {"low": ground.low, "high": ground.high},
@@ -103,7 +146,7 @@ fn state(app: &App) -> Value {
         "mist_hour": app.mist_hour(),
         "mist_waits_for_build": app.mist_waits_for_build(),
         "mist_refused": app.fog_refusal(),
-        "volumes_refused": no_volumes(app.pairing.engine.lighting_shown()),
+        "volumes_refused": app.volumes_off(),
     })
 }
 
@@ -176,28 +219,27 @@ fn air(app: &mut App, p: &P) -> Result<(), RpcError> {
     app.set_level_air(to).map_err(refused)
 }
 
-/// Makes each of `changes` that is one value, and can have keys, a key at the
+/// The hour keys are to go in at.
+fn hour(p: &P) -> Result<Option<f32>, RpcError> {
+    match p.opt_f32("at")? {
+        Some(at) if !(0.0..=24.0).contains(&at) => Err(invalid("at: an hour, 0 to 24")),
+        at => Ok(at),
+    }
+}
+
+/// Makes what `changes` has under `name`, when that is one value, a key at the
 /// hour `at` of what `was` has.
-fn keys_at(changes: &mut Map<String, Value>, was: &LevelMist, at: f32) -> Result<(), RpcError> {
-    if !(0.0..=24.0).contains(&at) {
-        return Err(invalid("at: an hour, 0 to 24"));
-    }
-    fn put<V>(changes: &mut Map<String, Value>, name: &str, was: &Keyed<V>, at: f32) -> Result<(), RpcError>
-    where
-        V: key_curves::Value + Serialize + DeserializeOwned,
-        Keyed<V>: Serialize,
-    {
-        let Some(given) = changes.get(name).filter(|v| !v.is_object()) else { return Ok(()) };
-        let to: V = serde_json::from_value(given.clone()).map_err(|e| invalid(format!("{name}: {e}")))?;
-        let keyed = if was.is_keyed() { Some(was.clone()) } else { day::flipped(was, at) };
-        let next = keyed.and_then(|k| day::turned(&k, at, to)).ok_or_else(|| invalid(format!("{name}: not a number")))?;
-        changes.insert(name.to_owned(), serde_json::to_value(next).map_err(|e| refused(e.to_string()))?);
-        Ok(())
-    }
-    put(changes, "height", &was.height, at)?;
-    put(changes, "sight", &was.sight, at)?;
-    put(changes, "amount", &was.amount, at)?;
-    put(changes, "colour", &was.colour, at)
+fn key_at<V>(changes: &mut Map<String, Value>, name: &str, was: &Keyed<V>, at: f32) -> Result<(), RpcError>
+where
+    V: key_curves::Value + Serialize + DeserializeOwned,
+    Keyed<V>: Serialize,
+{
+    let Some(given) = changes.get(name).filter(|v| !v.is_object()) else { return Ok(()) };
+    let to: V = serde_json::from_value(given.clone()).map_err(|e| invalid(format!("{name}: {e}")))?;
+    let keyed = if was.is_keyed() { Some(was.clone()) } else { day::flipped(was, at) };
+    let next = keyed.and_then(|k| day::turned(&k, at, to)).ok_or_else(|| invalid(format!("{name}: not a number")))?;
+    changes.insert(name.to_owned(), serde_json::to_value(next).map_err(|e| refused(e.to_string()))?);
+    Ok(())
 }
 
 /// Puts what `given` has over `on`, part by part.
@@ -224,7 +266,7 @@ fn mist(app: &mut App, p: &P) -> Result<(), RpcError> {
         return app.set_level_mist(None).map_err(refused);
     }
     if p.has("body")
-        && let Some(why) = no_volumes(app.pairing.engine.lighting_shown())
+        && let Some(why) = app.volumes_off()
     {
         return Err(refused(format!("body: {why}")));
     }
@@ -232,8 +274,11 @@ fn mist(app: &mut App, p: &P) -> Result<(), RpcError> {
     let mut to = serde_json::to_value(&was).map_err(|e| refused(e.to_string()))?;
     let mut changes: Map<String, Value> =
         given.into_iter().filter(|(k, v)| !["off", "at"].contains(&k.as_str()) && !v.is_null()).collect();
-    if let Some(at) = p.opt_f32("at")? {
-        keys_at(&mut changes, &was, at)?;
+    if let Some(at) = hour(p)? {
+        for (name, number) in [("height", &was.height), ("sight", &was.sight), ("amount", &was.amount)] {
+            key_at(&mut changes, name, number, at)?;
+        }
+        key_at(&mut changes, "colour", &was.colour, at)?;
     }
     match changes.get("sheets") {
         Some(Value::Bool(false)) => {
@@ -260,6 +305,107 @@ fn mist(app: &mut App, p: &P) -> Result<(), RpcError> {
         )));
     }
     app.set_level_mist(Some(to)).map_err(refused)
+}
+
+/// The height the ground is by, or as low as players start.
+fn near(app: &App, p: &P) -> Result<f32, RpcError> {
+    Ok(p.opt_f32("near")?.unwrap_or_else(|| app.fog_ground().low))
+}
+
+fn drawn(app: &App) -> Result<(), RpcError> {
+    app.mist_off().map_or(Ok(()), |why| Err(refused(why)))
+}
+
+fn place(app: &mut App, p: &P) -> Result<(), RpcError> {
+    let name = p.str("name")?.to_owned();
+    let mut changes: Map<String, Value> = p.0.as_object().cloned().unwrap_or_default();
+    changes.retain(|k, v| k != "name" && !v.is_null());
+    let was = app.placed_mists().iter().find(|m| m.id == name).cloned();
+    if !p.bool("off")? {
+        changes.remove("off");
+    }
+    for alone in ["off", "rename"] {
+        if changes.contains_key(alone) && changes.len() > 1 {
+            return Err(invalid(format!("{alone}: goes with nothing else")));
+        }
+    }
+    let there = |was: Option<Place>| was.ok_or_else(|| invalid(format!("name: there is no mist called {name:?}")));
+    if p.bool("off")? {
+        there(was)?;
+        return app.mist_take_out(&name).map_err(refused);
+    }
+    if let Some(to) = p.opt_str("rename")? {
+        there(was)?;
+        app.fog.placing.pick(Some(name.clone()));
+        return app.mist_rename(to).map_err(refused);
+    }
+    drawn(app)?;
+    let shape = match changes.remove("shape") {
+        None => None,
+        Some(given) => {
+            let shape: Shape = serde_json::from_value(given).map_err(|e| invalid(format!("shape: {e}")))?;
+            if matches!(shape, Shape::Painted { .. }) {
+                return Err(invalid("shape: fog.brush paints one"));
+            }
+            Some(shape)
+        }
+    };
+    let near = near(app, p)?;
+    let was = match (was, shape) {
+        (Some(was), Some(shape)) => was.reshaped(shape),
+        (Some(was), None) => was,
+        (None, Some(shape)) => app.mist_made(name.clone(), shape, near),
+        (None, None) => return Err(invalid(format!("shape: there is no mist called {name:?} yet, and a new one takes a shape"))),
+    };
+    let was = match p.get("on_ground") {
+        None => was,
+        Some(_) => app.mist_grounded(was, p.bool("on_ground")?).map_err(refused)?,
+    };
+    if let Some(at) = hour(p)? {
+        for (name, number) in [("floor", &was.floor), ("ceiling", &was.ceiling), ("sight", &was.sight), ("amount", &was.amount)] {
+            key_at(&mut changes, name, number, at)?;
+        }
+        key_at(&mut changes, "colour", &was.colour, at)?;
+    }
+    changes.retain(|k, _| !["at", "near", "on_ground"].contains(&k.as_str()));
+    if let Some(other) = changes.keys().find(|k| ["id", "brushed", "ground"].contains(&k.as_str())) {
+        return Err(invalid(format!("{other}: no part of this call")));
+    }
+    // The cells of its paint and of its ground stay where they are.
+    let (brushed, ground) = (was.brushed.clone(), was.ground.clone());
+    let mut to = serde_json::to_value(Place { brushed: None, ground: None, ..was }).map_err(|e| refused(e.to_string()))?;
+    over(&mut to, &Value::Object(changes));
+    let to: Place = serde_json::from_value(to).map_err(|e| invalid(e.to_string()))?;
+    app.mist_put(Place { brushed, ground, ..to }).map_err(refused)?;
+    app.fog.placing.pick(Some(name));
+    Ok(())
+}
+
+/// A place seen from above.
+fn spot(v: &Value) -> Option<[f32; 2]> {
+    serde_json::from_value(v.clone()).ok().filter(|at: &[f32; 2]| at.iter().all(|v| v.is_finite()))
+}
+
+fn fill(app: &mut App, p: &P) -> Result<(), RpcError> {
+    let [x, y] = p.get("at").and_then(spot).ok_or_else(|| invalid("at: [x, y]"))?;
+    drawn(app)?;
+    let near = near(app, p)?;
+    app.mist_fill([x, y, near]).map(drop).map_err(refused)
+}
+
+fn brush(app: &mut App, p: &P) -> Result<(), RpcError> {
+    let dabs = p.get("dabs").and_then(Value::as_array).filter(|d| (1..=MAX_DABS).contains(&d.len()));
+    let dabs: Option<Vec<[f32; 2]>> = dabs.and_then(|d| d.iter().map(spot).collect());
+    let dabs = dabs.ok_or_else(|| invalid(format!("dabs: 1 to {MAX_DABS} of [x, y]")))?;
+    let name = p.opt_str("name")?.map(str::to_owned);
+    if let Some(name) = name.as_ref().filter(|name| !app.placed_mists().iter().any(|m| m.id == **name)) {
+        return Err(invalid(format!("name: there is no mist called {name:?}")));
+    }
+    drawn(app)?;
+    let size = p.opt_f32("size")?.unwrap_or(app.fog.placing.size);
+    let near = near(app, p)?;
+    app.fog.placing.pick(name);
+    app.mist_dab(&dabs, size, near, p.bool("thin")?).map_err(refused)
 }
 
 #[cfg(test)]
