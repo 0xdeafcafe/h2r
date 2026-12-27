@@ -356,7 +356,7 @@ runs, and the line the user reads while the game starts for it.
 | **Ask the game** in Scripts (`script`) | both | Starting the game to ask its scripts |
 | A tag's Live tab, Session, Objects, Rendering (`values`) | both | Starting the game to read its live values |
 | Warming up (`warm_up`) | both | Getting the game ready behind the picture |
-| Matches with no picture (`matches`) | simulation | Playing matches with no picture |
+| Matches, or a mission, with no picture (`matches`) | simulation | Playing matches with no picture |
 
 `game.need {for}` starts the game for one of them and answers at once;
 without `for` it lists them. What the simulation does alone, and what it

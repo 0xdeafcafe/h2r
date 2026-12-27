@@ -316,6 +316,16 @@ fn level_picture_off(app: &App) -> Option<String> {
     app.picture_off().map(str::to_owned)
 }
 
+/// Runs the open level with no picture, or ends the one that runs.
+fn apart(app: &App) -> Action {
+    use crate::play::apart::Op;
+    Action::Apart(if app.apart.runs() { Op::Stop } else { Op::Start(None) })
+}
+
+fn apart_off(app: &App) -> Option<String> {
+    crate::play::apart::off(app).filter(|_| !app.apart.runs()).map(str::to_owned)
+}
+
 fn game_content(_: &App) -> Action {
     Action::GameSetup(SetupAction::Hub(true))
 }
@@ -587,6 +597,7 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("take-over", M::Game, "Run", i::USERS, "Get in or take over", "Drive or be what is picked, or what the player looks at", R::Act(take_over)).when(nobody),
     def("give-back", M::Game, "Run", i::UNDO, "Get out or give back", "Out of the vehicle, or back to your own body", R::Act(give_back)).when(own_body),
     def("rebuild-game", M::Game, "Run", i::COG, "Rebuild the game", "Builds your source, then carries on right here", R::Act(rebuild)).key(K::Row("rebuild-game")).when(rebuilds),
+    def("run-apart", M::Game, "Run", i::ZAP, "Run a mission with no picture", "Runs the open campaign level out of sight, or ends it", R::Act(apart)).when(apart_off),
     def("game-edit", M::Game, "Run", i::PENCIL_RULER, "Edit", "Send edits to the running game as they are made", R::Window(W::Edit)),
     def("preview-in-game", M::Game, "Run", i::SEND, "Preview in game", "Show the document in front in the running game", R::Act(preview_in_game)).key(K::PreviewInGame).when(preview),
     def("game-content", M::Game, "Game types", i::SWORDS, "Game types", "Every game type, its presets and its script", R::Act(game_content)),

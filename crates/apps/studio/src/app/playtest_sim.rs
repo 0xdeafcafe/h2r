@@ -27,11 +27,6 @@ use super::playtest::{Batch, Built, Died, Finished, JobId, Outcome, SUPERBOUNCE,
 use crate::App;
 use host_shell::process::Tree;
 
-/// How much more politely than its neighbours a match asks for the
-/// processor: whoever works in the window goes first.
-#[cfg(unix)]
-const NICE: i32 = 10;
-
 /// What the open project gave the run.
 struct Prepared {
     map: String,
@@ -262,25 +257,7 @@ impl Source for SimSource {
             .stdin(Stdio::null())
             .stdout(out)
             .stderr(err);
-        #[cfg(unix)]
-        {
-            use std::os::unix::process::CommandExt;
-            // SAFETY: one system call between fork and exec, which takes
-            // numbers alone. The matches the batch starts inherit it.
-            unsafe {
-                cmd.pre_exec(|| {
-                    libc::setpriority(libc::PRIO_PROCESS, 0, NICE);
-                    Ok(())
-                });
-            }
-        }
-        #[cfg(windows)]
-        {
-            /// `BELOW_NORMAL_PRIORITY_CLASS`: the matches the batch starts
-            /// inherit it.
-            const BELOW_NORMAL: u32 = 0x4000;
-            std::os::windows::process::CommandExt::creation_flags(&mut cmd, BELOW_NORMAL);
-        }
+        crate::play::room::politely(&mut cmd);
         let (child, tree) = Tree::spawn(&mut cmd)
             .map_err(|e| format!("starting {}: {e}", self.h2.display()))?;
         self.running = Some(Running {

@@ -796,7 +796,8 @@ One game session per Studio instance, launched or connected locally or through a
   id or `baseline` (the first run of the session with a match that
   ended), kept on the run. `playtest.matches` gives each match that ended
   with its scores, speed and digest, and with `match` that one's players and
-  deaths. `playtest.watch` goes over one in the World with no game, and
+  deaths. `playtest.watch` goes over one in the World with no game.
+  `playtest.level` runs a campaign level with no picture, and
   `playtest.kinds` lists what runs with no picture
   ([playtest.md](../playtest.md#what-runs-with-no-picture)).
   `playtest.compare` compares two runs over the

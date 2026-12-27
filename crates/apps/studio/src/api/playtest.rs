@@ -35,6 +35,7 @@ const STATUS_RESULT: &str = r#"{"run":"string|null","state":"none|running|done|f
 const MATCHES_RESULT: &str = r#"{"run":"string|null","state":"string","script":"string|null","matches":"[{match,game_type,seed,swapped,seconds,ticks,deaths,walked: world units all of them went,end: game_over|tick_limit|wall_limit|stopped|aborted|null,winner: {player}|{team}|null,teams: [{team,score}]|null,speed: times real time|null,digest: string|null}]","match":"the one asked for, with players: [{player,name,team,score,kills,deaths}]|null and events: [{at: seconds,tick,kind,killer,victim,place,from}] | null"}"#;
 const WATCH_PARAMS: &str = r#"{"run?":"string","match?":"string: slayer-s3","play?":"boolean","at?":"seconds","speed?":"0.5 to 4","kill?":"next|last","close?":"boolean"}"#;
 const WATCH_RESULT: &str = r#"{"watching":"{run,match,map,at,long,playing,speed,open,bots: [{player,name,team,at: [x,y,z]|null while dead,kills,deaths}]}|null"}"#;
+const LEVEL_RESULT: &str = r#"{"level":"string|null","state":"none|starting|running","tick":"number|null","speed":"times real time over the last second|null","pace":"string|null: the one last given","memory":"bytes|null","refused":"string|null: why the last start, pace or look was not done","ended":"string|null: why the last one ended by itself","look":"{tick,map,players,clipped_nodes: things with more joints than it carries,things,units: [{id,vehicle,team,player,at}]}|null"}"#;
 const KINDS_RESULT: &str = r#"{"kinds":"[{id,name,method: string|null,params: object|null,lacks: string|null}]","at_once":"number: matches there is room for now, while none has been seen"}"#;
 const RESULT_PARAMS: &str =
     r#"{"run?":"string","game_type?":"string","measure?":"heat|spawns|flow|sight|items|stuck"}"#;
@@ -150,6 +151,13 @@ impl Provider for Playtest {
                 r#"{"match":"slayer-s1","at":30}"#,
             ),
             def(
+                m::PLAYTEST_LEVEL,
+                "Runs a campaign level with no window, drawing or sound, in a process of its own beside the game in the World. start answers at once: read status until state is running. The saved level is run, on the campaign's difficulty, with saves of its own. pace caps it (realtime, x4, unpaced) while it runs. look asks for the state of one tick, once: read it in status, and see it marked in the World while the level is open; it has no shots, effects or sounds. forget takes the marks away, stop ends the level. Needs an h2 that has it: refused or ended says so when it has not",
+                r#"{"action?":"status|start|pace|look|forget|stop","level?":"string (start): the open one by default","pace?":"string (pace)"}"#,
+                LEVEL_RESULT,
+                r#"{"action":"status"}"#,
+            ),
+            def(
                 m::PLAYTEST_KINDS,
                 "What Studio has the game's simulation do with no picture: the call that starts each kind of work, or in lacks what this build can't do yet",
                 "{}",
@@ -179,6 +187,7 @@ impl Provider for Playtest {
             m::PLAYTEST_CANCEL => self.cancel(app, &p),
             m::PLAYTEST_MATCHES => self.matches(app, &p),
             m::PLAYTEST_WATCH => self.watch(app, &p),
+            m::PLAYTEST_LEVEL => level(app, &p),
             m::PLAYTEST_KINDS => Ok(json!({
                 "kinds": crate::app::sim_work::json(),
                 "at_once": crate::play::room::matches(&host_shell::machine(), None),
@@ -186,6 +195,28 @@ impl Provider for Playtest {
             _ => return None,
         })
     }
+}
+
+/// `playtest.level`: a campaign level with no picture (`play::apart`).
+fn level(app: &mut App, p: &P) -> Reply {
+    use crate::play::apart::Op;
+    let op = match p.opt_str("action")?.unwrap_or("status") {
+        "status" => None,
+        "start" => Some(Op::Start(p.opt_str("level")?.map(str::to_owned))),
+        "pace" => Some(Op::Pace(p.str("pace")?.to_owned())),
+        "look" => Some(Op::Look),
+        "forget" => Some(Op::Forget),
+        "stop" => Some(Op::Stop),
+        other => {
+            let why = format!("action is status, start, pace, look, forget or stop, not {other:?}");
+            return Err(err(code::INVALID_PARAMS, why));
+        }
+    };
+    match op {
+        Some(op) => app.apart_act(op).map_err(|e| err(code::REFUSED, e))?,
+        None => app.apart.poll(),
+    }
+    Ok(app.apart.json())
 }
 
 fn simulation(app: &mut App, params: &Value) -> Reply {

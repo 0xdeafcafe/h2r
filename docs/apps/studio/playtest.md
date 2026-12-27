@@ -117,8 +117,8 @@ frame would need is the game's side, in
 
 `app::sim_work::ALL` lists what Studio has the simulation do on its own, each
 with the call that starts it or what this build lacks. `playtest.kinds` gives
-it. A kind whose seam lands in the game gets its call there and loses its
-refusal.
+it. What the running `h2` or game does not have is found out when it is asked,
+and refused in one plain line (`Lack`).
 
 | Kind | Started by |
 |---|---|
@@ -128,13 +128,41 @@ refusal.
 | A script's own scenarios (`scenarios`) | `rules.scenarios.run` |
 | Superbounce practice (`superbounce`) | `playtest.run {game_types: ["superbounce"]}` |
 | Training a clanker (`clankers`) | `train.start` |
+| A campaign level, a look at it, its pace (`campaign`, `snapshot`, `pace`) | `playtest.level {action}` |
 
 | Kind | This build can't yet, because |
 |---|---|
-| A campaign level (`campaign`) | it starts only with its whole game around it |
 | Squads, damage, physics (`squads`, `damage`, `physics`) | Studio sets them up in the World alone |
-| A picture of a match still being played (`snapshot`) | no snapshot is made on demand, and none is counted |
-| Another pace while a match is played (`pace`) | the pace is chosen when it starts |
+| A look at a match, or another pace, while it is played (`match_now`) | a run's matches open no socket |
+
+### A campaign level with no picture
+
+`play::apart` runs one campaign level by itself: `h2 serve --campaign-light`,
+with no window, no drawing and no sound, beside the game in the World.
+**Game > Run a mission with no picture** starts and ends it, as does
+**Mission with no picture** in the Session pane; `playtest.level` is the
+method. The saved level is run, so unsaved edits are refused.
+
+| Asked | Call of the game | Without it |
+|---|---|---|
+| Start | `h2 serve --campaign-light LEVEL` | the older `h2` ends at once, and `ended` says the build can't do that yet |
+| Pace: real time, 2, 4 or 8 times, or no limit | `match.pace {pace}` | refused; the pace stays |
+| Look | `live.snapshot {}`, once a press | refused; nothing is drawn |
+| How far and how fast | `session.status`, once a second: `speed` is its ticks against the clock | |
+
+A look is asked for only by a person or `playtest.level {action: "look"}`, and
+only while the level is the one in the World, where it is drawn
+(`viewport::apart_marks`). Each character and vehicle is a post in its team's
+colour, with the way it aims and a tick at each joint of its pose. Anything
+else is a small cross. `clipped_nodes` counts what had more joints than a look
+carries.
+
+A look has no shots, effects or sounds, and cannot be played on from. The
+marks stay until **Put the marks away** or the next look.
+
+The process has a data folder of its own, which goes with it. So the player's
+saves are not touched, and two games never write one cache. It asks for the
+processor after everything else, as matches do.
 
 ### Playing a rules script
 
@@ -644,6 +672,7 @@ and the stuck-spot measure to be tested against.
 | `playtest.compare` (**Code**) | read | `{a?, b?, game_type?}`: `a` is the run's `compare_to`, else `baseline`; `b` the newest run | `{compared, a, b, game_type, measures: [{name, a, b, spread, n_a, n_b, changed}], changed, traces, layers: {layer: {marks, top, refused?}}, static: {gained, lost}}`; `{compared: false, why}` with nothing to compare |
 | `playtest.matches` (**Code**) | read | `{run?, match?}`; a match is `slayer-s3`, or `slayer-s3-swapped` | `{run, state, script, matches: [{match, game_type, seed, swapped, seconds, ticks, deaths, walked, end, winner, teams, speed, digest}], match}`: `match` is the one named, with its `players` and `events` |
 | `playtest.watch` (**Code**) | act | `{run?, match?, play?, at?, speed?, kill?, close?}` | `{watching: {run, match, map, at, long, playing, speed, open, bots}}` at once |
+| `playtest.level` (**Code**) | act | `{action?, level?, pace?}`: `status` (default), `start`, `pace`, `look`, `forget`, `stop` | `{level, state, tick, speed, pace, memory, refused, ended, look}` at once; read `status` for what a start or a look came to |
 | `playtest.kinds` (**Code**) | read | `{}` | `{kinds: [{id, name, method, params, lacks}], at_once}` |
 | `playtest.cancel` (**Code**) | act | `{run?}` | `{cancelled}` |
 | `view.layers` (**Code**) | act | the playtest layers by name (`playtest_kills`, `playtest_deaths`, `playtest_spawns`, `playtest_traffic`, `playtest_flow`, `playtest_unvisited`, `playtest_sightlines`, `playtest_weapon_use`, `playtest_stuck`), the `playtest` preset; `diff` (`true`, a run id, `baseline`, or `false`) | as now, and `diff: {a, b, game_type}` or null; a playtest row's `count` is its marks (the difference's with `diff`) and its `refused` the refusal |
@@ -699,6 +728,10 @@ child's world stream as it takes a paired game's.
 - How fast a real match plays at the lower priority, and what it holds.
 - That a real script's match plays from its file.
 - A match watched in a window.
+- A campaign level with no picture: that it comes up, its pace and its look in
+  a real game. The tests give the replies.
+- That it ends when Studio is killed outright: `h2 serve` does not watch for
+  that, where `h2 play` does.
 - That matches with `bot_threads` off are the matches with it on.
 - How many seeds make each measure's spread small enough to act on.
 - That the difference layers' two-deviation rule calls out the changes a person would on a real edit, such as a moved spawn.

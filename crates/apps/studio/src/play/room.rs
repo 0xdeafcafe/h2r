@@ -98,6 +98,32 @@ pub fn matches(machine: &Machine, each: Option<u64>) -> usize {
     usize::try_from(free.saturating_sub(FREE) / each).unwrap_or(most).clamp(1, most)
 }
 
+/// Has `cmd` and what it starts ask for the processor after whoever works in
+/// the window.
+pub fn politely(cmd: &mut std::process::Command) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::process::CommandExt;
+        const NICE: i32 = 10;
+        // SAFETY: one system call between fork and exec, which takes numbers
+        // alone.
+        unsafe {
+            cmd.pre_exec(|| {
+                libc::setpriority(libc::PRIO_PROCESS, 0, NICE);
+                Ok(())
+            });
+        }
+    }
+    #[cfg(windows)]
+    {
+        /// `BELOW_NORMAL_PRIORITY_CLASS`.
+        const BELOW_NORMAL: u32 = 0x4000;
+        std::os::windows::process::CommandExt::creation_flags(cmd, BELOW_NORMAL);
+    }
+    #[cfg(not(any(unix, windows)))]
+    let _ = cmd;
+}
+
 /// How long a game that nothing needs stays.
 pub const UNUSED: Duration = Duration::from_secs(5 * 60);
 /// The same on a machine that is short of memory.

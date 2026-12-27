@@ -16,7 +16,7 @@ use super::stage::Stage;
 use super::tools::{Pointer, Press};
 use super::world_marks::{Marks, physics_trail};
 use super::{
-    GizmoSurface, Gpu, Over, StageAction, ViewportView, blockout, bsp_area, bsp_whole, building_tool,
+    GizmoSurface, Gpu, Over, StageAction, ViewportView, apart_marks, blockout, bsp_area, bsp_whole, building_tool,
     camera_track, cinematics, creatures, daylight, decals, encounters, event_tool, fog_tool, game_setup, ghost, light_tool, mesh_tool, mist_tool, open_sky, path_tool,
     picture_marks, place_tools, pool_tool, readiness, round_marks, sculpt, sky_tool, spots_overlay, structures, terrain_tool, water_tool, world_pick,
 };
@@ -86,6 +86,7 @@ impl ToolView {
         decals::world(desk, marks);
         readiness::world(desk, marks);
         round_marks::world(desk, marks);
+        apart_marks::world(desk, marks);
         spots_overlay::world(desk, marks);
         encounters::world(desk, marks);
         self.creature.world(desk, marks);
@@ -173,6 +174,7 @@ pub(super) fn under(ui: &Ui, desk: &Desk<'_>, over: &Over<'_>) {
     decals::overlay(ui, desk, camera, rect, by_game);
     readiness::overlay(ui, desk, camera, rect, by_game);
     round_marks::overlay(ui, desk, camera, rect, by_game);
+    apart_marks::overlay(ui, desk, camera, rect, by_game);
     spots_overlay::overlay(ui, desk, camera, rect, by_game);
     encounters::overlay(ui, desk, camera, rect, by_game);
     creatures::overlay(ui, desk, camera, rect);

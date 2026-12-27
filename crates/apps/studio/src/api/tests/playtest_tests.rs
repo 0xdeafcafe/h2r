@@ -768,5 +768,21 @@ fn what_runs_with_no_picture_is_listed_with_what_is_lacking() {
     assert!(r["at_once"].as_u64().unwrap() >= 1);
     let of = |id: &str| r["kinds"].as_array().unwrap().iter().find(|k| k["id"] == id).unwrap().clone();
     assert_eq!(of("script")["method"], m::PLAYTEST_RUN);
-    assert!(of("campaign")["lacks"].as_str().unwrap().contains("can't do that yet"));
+    assert_eq!(of("campaign")["method"], m::PLAYTEST_LEVEL);
+    assert!(of("squads")["lacks"].as_str().unwrap().contains("can't do that yet"));
+}
+
+#[test]
+fn a_level_with_no_picture_says_why_nothing_is_done() {
+    let mut api = Api::new();
+    let mut app = App::new();
+    let level = |api: &mut Api, app: &mut App, p: Value| api.call(app, m::PLAYTEST_LEVEL, p);
+    assert_eq!(level(&mut api, &mut app, json!({})).unwrap()["state"], "none");
+    for action in ["start", "look", "stop"] {
+        assert_eq!(code_of(level(&mut api, &mut app, json!({"action": action}))), code::REFUSED, "{action}");
+    }
+    assert_eq!(code_of(level(&mut api, &mut app, json!({"action": "pace"}))), code::INVALID_PARAMS, "which pace");
+    assert_eq!(code_of(level(&mut api, &mut app, json!({"action": "pace", "pace": "x4"}))), code::REFUSED);
+    assert_eq!(code_of(level(&mut api, &mut app, json!({"action": "sideways"}))), code::INVALID_PARAMS);
+    level(&mut api, &mut app, json!({"action": "forget"})).unwrap();
 }

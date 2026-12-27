@@ -55,6 +55,7 @@ Playing itself keeps nothing. `Cmd+S` still saves what you have edited.
 - *Game > Start the game > Start the game with the level* has it always there. It takes more memory.
 - *Game > Inspect > Session* shows the memory it takes, and the picture's.
 - Matches of bots need no picture. *Playtest* in Bots and training plays them out of sight, as fast as your machine lets them. Press a match to go over it in the level.
+- *Game > Run > Run a mission with no picture* runs a campaign level out of sight. *Session* says how fast it goes, and marks in the level where everybody is.
 
 ## What the game can't do
 - Some changes need the level loaded again, or the game started again. New bots come with the next start.

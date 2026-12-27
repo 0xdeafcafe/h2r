@@ -3,9 +3,10 @@
 //! that starts each, or what this build lacks for it. `play::need` says
 //! what needs a picture too.
 //!
-//! What is lacking of the game itself is the port session's side of
-//! docs/engine/sim-bridge/sim-render-split.md. A kind whose seam lands
-//! gets its call here and loses its [`Lack`].
+//! What the game itself gives for it is the port session's side of
+//! docs/engine/sim-bridge/sim-render-split.md. An `h2` or a game without
+//! that is found out when it is asked (`play::apart`), and refused in the
+//! words of [`Lack`].
 
 use serde_json::{Value, json};
 use studio_proto::method as m;
@@ -13,12 +14,14 @@ use studio_proto::method as m;
 /// Why this build cannot do a kind of work yet.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Lack {
-    /// A campaign level comes up only with its whole game around it.
+    /// `h2 serve` has no `--campaign-light`.
     LightStart,
-    /// No picture's worth of state is made on demand, and none is counted.
+    /// The game has no `live.snapshot`.
     Snapshots,
-    /// The pace is chosen when a match starts.
+    /// The game has no `match.pace`.
     Pace,
+    /// The matches of a run open no socket to be asked over.
+    Matches,
     /// The game can, and Studio sets none up away from the World.
     Setup,
 }
@@ -27,8 +30,9 @@ impl Lack {
     pub const fn says(self) -> &'static str {
         match self {
             Self::LightStart => "This build can't do that yet: a campaign level starts only with its picture. Play it in the World",
-            Self::Snapshots => "This build can't do that yet: a match still being played hands no picture out. Watch it once it has ended",
-            Self::Pace => "This build can't do that yet: a match keeps the pace it started with, as fast as the machine lets it",
+            Self::Snapshots => "This build can't do that yet: the game does not say where everything is at one moment",
+            Self::Pace => "This build can't do that yet: the game keeps the pace it started with",
+            Self::Matches => "This build can't do that yet: a match can't be asked while it is played. Watch it once it has ended",
             Self::Setup => "This build can't do that yet: Studio sets it up only in the World, where the game draws too",
         }
     }
@@ -51,19 +55,20 @@ const fn lacks(id: &'static str, name: &'static str, lack: Lack) -> Work {
     Work { id, name, by: Err(lack) }
 }
 
-pub const ALL: [Work; 12] = [
+pub const ALL: [Work; 13] = [
     done("matches", "Matches of bots on the open level", m::PLAYTEST_RUN, r#"{"preset":"standard"}"#),
     done("walk", "Whether the level starts and its bots can walk it", m::PLAYTEST_RUN, r#"{"preset":"probe","seeds":1,"minutes":1}"#),
     done("script", "Matches of a rules script", m::PLAYTEST_RUN, r#"{"script":"open"}"#),
     done("scenarios", "A rules script's own scenarios", m::RULES_SCENARIOS_RUN, "{}"),
     done("superbounce", "Bots practising the level's superbounces", m::PLAYTEST_RUN, r#"{"game_types":["superbounce"]}"#),
     done("clankers", "Training a clanker", m::TRAIN_START, "{}"),
-    lacks("campaign", "A campaign level", Lack::LightStart),
+    done("campaign", "A campaign level", m::PLAYTEST_LEVEL, r#"{"action":"start"}"#),
+    done("snapshot", "Where everything is in that level at one tick", m::PLAYTEST_LEVEL, r#"{"action":"look"}"#),
+    done("pace", "Another pace for that level while it runs", m::PLAYTEST_LEVEL, r#"{"action":"pace","pace":"x4"}"#),
     lacks("squads", "An encounter's squads against each other", Lack::Setup),
     lacks("damage", "Shots at an object, and what they do to it", Lack::Setup),
     lacks("physics", "A vehicle or an object let go", Lack::Setup),
-    lacks("snapshot", "A picture of a match still being played", Lack::Snapshots),
-    lacks("pace", "Another pace for a match being played", Lack::Pace),
+    lacks("match_now", "A look at a match, or another pace for it, while it is played", Lack::Matches),
 ];
 
 /// As `playtest.kinds` gives it.

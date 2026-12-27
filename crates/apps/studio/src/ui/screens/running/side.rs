@@ -13,7 +13,8 @@ use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::live;
-use crate::ui::kit::tips::Bound;
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::screens::parts::{button, fact, opens, words_in};
@@ -113,6 +114,7 @@ fn took(t: Duration) -> String {
 
 pub(super) struct Side {
     cost: bool,
+    apart: bool,
     level: bool,
     process: bool,
     code: bool,
@@ -127,6 +129,7 @@ impl Default for Side {
     fn default() -> Self {
         Self {
             cost: true,
+            apart: false,
             level: true,
             process: true,
             code: true,
@@ -166,6 +169,60 @@ impl Side {
         }
     }
 
+    /// The mission that runs with no picture (docs/apps/studio/playtest.md,
+    /// "A campaign level with no picture"): how far it is, how fast it goes,
+    /// and a look at it in the World.
+    fn apart(&mut self, ui: &Ui, app: &mut App) {
+        use crate::play::apart::{Op, PACES, off};
+        if !opens(ui, "running-apart", "Mission with no picture", "", &mut self.apart) {
+            return;
+        }
+        app.apart.poll();
+        let (said, runs) = (app.apart.said(), app.apart.runs());
+        let mut op = None;
+        if runs {
+            let state = if said.answers { "Running" } else { "Starting" };
+            given(ui, "apart-state", app.apart.level().unwrap_or("Level"), "It has no window, no drawing and no sound", Some(state));
+            given(ui, "apart-tick", "Tick", "How far the game is, 30 to a second of its clock", said.tick);
+            given(ui, "apart-speed", "Speed", "Over the last second", said.speed.map(crate::app::playtest_words::speed));
+            given(ui, "apart-memory", "Memory", "What the whole process holds", app.apart.pid().and_then(mem_watch::footprint).map(bytes));
+            let [x, y] = ui.cursor_screen_pos();
+            ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
+            let on = PACES.iter().position(|(id, _)| Some(*id) == said.pace.as_deref()).unwrap_or(0);
+            let names = PACES.map(|(_, name)| name);
+            let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
+            let tip = Tip::new("Pace", "The most it may go at. It is the same game at any pace");
+            if let Some(n) = Combo::new("running-apart-pace", tip, names[on], room).choose(ui, &names, on) {
+                op = Some(Op::Pace(PACES[n].0.to_owned()));
+            }
+            end_at(ui, [x, y + space::ICON + size::FIELD]);
+            if button(ui, Button::new("apart-look", "Look at it", "Marks in the World where everybody is at this moment").icon(Icon::Target)) {
+                op = Some(Op::Look);
+            }
+            if button(ui, Button::new("apart-stop", "Stop it", "Ends the mission. The last look stays").icon(Icon::Stop)) {
+                op = Some(Op::Stop);
+            }
+        } else {
+            let does = "Runs the open campaign level out of sight, beside any game in the World";
+            if button(ui, Button::new("apart-start", "Run it", does).icon(Icon::Play).off(off(app))) {
+                op = Some(Op::Start(None));
+            }
+        }
+        if app.apart.look.is_some() && button(ui, Button::new("apart-forget", "Put the marks away", "Takes the last look out of the World")) {
+            op = Some(Op::Forget);
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        end_at(ui, [x, y + space::ICON]);
+        if let Some(why) = said.refused.as_deref().or(app.apart.over().filter(|_| !runs)) {
+            words_in(ui, why);
+        }
+        if let Some(op) = op
+            && let Err(why) = app.apart_act(op)
+        {
+            app.error(why);
+        }
+    }
+
     /// The game's level, process, code and players.
     pub(super) fn session(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
         let ui = cx.ui;
@@ -177,6 +234,7 @@ impl Side {
             scroll(ui, "##running-cost", cx.room, || {
                 let top = ui.cursor_screen_pos()[1];
                 self.cost(ui, cx.app, now);
+                self.apart(ui, cx.app);
                 let used = ui.cursor_screen_pos()[1] - top;
                 say(ui, "running-no-session", &it, false, [w, (h - used).max(UNDER)]);
             });
@@ -192,6 +250,7 @@ impl Side {
         let room = live::above(ui, "running-session-said", &said, cx.room);
         scroll(ui, "##running-session", room, || {
             self.cost(ui, cx.app, now);
+            self.apart(ui, cx.app);
             if opens(ui, "running-level", "Level", s.map.as_deref().unwrap_or(""), &mut self.level) {
                 given(ui, "map", "Level", "The level the game has loaded", s.map.as_deref());
                 given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref());

@@ -820,6 +820,7 @@ pub mod method {
     pub const PLAYTEST_COMPARE: &str = "playtest.compare";
     pub const PLAYTEST_MATCHES: &str = "playtest.matches";
     pub const PLAYTEST_WATCH: &str = "playtest.watch";
+    pub const PLAYTEST_LEVEL: &str = "playtest.level";
     pub const PLAYTEST_KINDS: &str = "playtest.kinds";
     // Clanker training (docs/apps/studio/design/training.md; api/training.rs).
     pub const TRAIN_SETUP: &str = "train.setup";
