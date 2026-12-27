@@ -63,8 +63,8 @@ pub const GATED: &[Gated] = &[
         instead: "Place puts down what is in the level. Ground is built into a map made with File > New scenario, and saves its land as a file for any other level",
     },
     Gated {
-        name: "The scene behind a menu, new screen tags and the sheet of every screen",
-        why: "the scene is the menu's level as the game's renderer draws it, and a new screen is built into the menu's map",
+        name: "The scene behind a menu, and the sheet of every screen",
+        why: "the scene is the menu's level as the game's renderer draws it, and drawing every screen at once would hold the page up",
         instead: "UI Screens shows each screen as it moves, and Export downloads the one that is picked",
     },
     Gated {

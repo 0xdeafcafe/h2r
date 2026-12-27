@@ -100,6 +100,29 @@ fn open_off(_app: &mut App, _pick: &Pick) -> Option<&'static str> {
     None
 }
 
+/// Starts a screen of the user's own for the main menu.
+#[cfg(feature = "native")]
+fn new_tag(cx: &mut Cx<'_, '_>, _pick: Option<&Pick>) {
+    if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").show(cx.ui) {
+        crate::ui::new_tag::open(cx.app, NewTagScope::Screens);
+    }
+}
+
+/// Copies the screen that is picked to a tag of the visitor's own. It is
+/// built into the map that is open.
+#[cfg(not(feature = "native"))]
+fn new_tag(cx: &mut Cx<'_, '_>, pick: Option<&Pick>) {
+    let (tag, off) = match pick {
+        Some(pick @ Pick::Retail { tag, .. }) => (Some(tag), open_off(cx.app, pick).map(|_| "Its map is not the one that is open. Open it on Home, to copy this")),
+        _ => (None, Some("Pick one of the game's screens first: a new one starts as a copy of it")),
+    };
+    if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Copies the screen that is picked to a name of your own, in the package saves go to").off(off).show(cx.ui)
+        && let Some(tag) = tag
+    {
+        crate::ui::bring::open(cx.app, &format!("wgit:{tag}"), true);
+    }
+}
+
 /// Whether one of them is open on the screen that changes it.
 fn one_open(app: &App) -> bool {
     app.flat_front().is_some()
@@ -227,13 +250,9 @@ impl UiScreens {
 
     fn verbs(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        let off = (!cfg!(feature = "native")).then_some("A new screen is built into the main menu's map, which h2studio does");
-        if Tool::new("ui-new", Icon::New, "New screen tag\u{2026}", "Adds a screen to the main menu, in a package").off(off).show(ui) {
-            #[cfg(feature = "native")]
-            crate::ui::new_tag::open(cx.app, NewTagScope::Screens);
-        }
-        bar::gap(ui);
         let pick = cx.app.ui_screens.pick.clone();
+        new_tag(cx, pick.as_ref());
+        bar::gap(ui);
         let off = match &pick {
             Some(pick) => open_off(cx.app, pick),
             None => Some("Pick a screen first"),

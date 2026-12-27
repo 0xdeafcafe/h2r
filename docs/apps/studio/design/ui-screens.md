@@ -86,7 +86,7 @@ At the foot, **1 screen changed** picks the first one that is not saved, and
 | Part | There |
 |---|---|
 | Open | On the [HUD page](hud-ui.md), as here. One of the game's needs its map to be the one that is open |
-| New screen tag | Off: a new screen is built into the main menu's map |
+| New screen tag | Copies the game's screen that is picked to a name of its own, in the package saves go to ([New from this](../../../tools/workspace/tag-workspace.md#new-from-this-and-bring-into)). Its map is the one that is open. [Building the package](../../studio-web/web-editor.md#a-package-built) puts it in that map |
 | 3D scene | Says why it is not drawn |
 | Export | Downloads the picture, the pieces as JSON, and the file of a screen of ours that is changed |
 | Add one like it | Not there |
