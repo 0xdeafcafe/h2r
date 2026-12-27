@@ -64,7 +64,7 @@ impl CurveField<'_> {
             hit.menu = on.asks_menu(ui);
             ui.set_cursor_screen_pos([x + line_w, y]);
             let _off = theme::off(ui, self.off);
-            let tip = Tip::new("All of it", "Drag to scale the whole curve. Shift is finer").key(Bound::Own("Up, Down"));
+            let tip = Tip::new("All of it", "Drag to scale the whole curve. Shift is finer").key(Bound::Focused("Up, Down"));
             let number = touch(ui, &format!("##{}-all", self.id), [(self.width - line_w).max(1.0), CURVE], &tip);
             hit.menu |= number.asks_menu(ui);
             if self.scales && self.off.is_none() && theme::posed().is_none() {

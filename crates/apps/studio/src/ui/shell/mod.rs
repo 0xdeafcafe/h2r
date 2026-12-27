@@ -305,6 +305,14 @@ pub(crate) struct Shell {
     docked: Vec<Place>,
     /// The pane that fills the window.
     filled: Option<&'static str>,
+    /// Every pane is at the window's edge until one is asked for, on every
+    /// page.
+    folded: bool,
+    /// The window's own pane open at the foot in the last frame.
+    foot: Option<window_panes::WindowPane>,
+    /// The search of the pane at the left is asked for, and for how many
+    /// frames more it is looked for.
+    seek: Option<u8>,
     /// The pane slid out from the window's edge.
     out: Option<&'static str>,
     /// The page last drawn, by its arrangement's key.
@@ -353,6 +361,9 @@ impl Shell {
             stepped: false,
             docked: Vec::new(),
             filled: None,
+            folded: false,
+            foot: None,
+            seek: None,
             out: None,
             page: None,
             picked: None,

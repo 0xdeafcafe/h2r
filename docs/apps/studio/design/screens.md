@@ -176,7 +176,8 @@ and the file of the same name.
 | Script | built: `screens/script/` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |
 | Game content | built: `screens/game_content/` |
-| Game type: the rest | `game_presets.rs`, `game_setup.rs` |
+| Skulls, Campaigns | built: `screens/setup/` |
+| Game type: the rest | `game_presets.rs` |
 | Screen | `screens/hud/`, `hud.rs`, `font_edit.rs` |
 | UI screens | built: `screens/ui_screens/` |
 | Text | `text.rs` |

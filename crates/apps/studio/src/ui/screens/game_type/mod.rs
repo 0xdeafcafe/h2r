@@ -243,7 +243,7 @@ impl Screen for GameType {
             #[cfg(feature = "native")]
             Lens::Presets => super::parts::old(cx.ui, "##game-type-presets", cx.room, || {
                 let (fonts, dialogs) = (cx.studio.fonts(), cx.studio.dialogs);
-                crate::ui::game_presets::lens(cx.ui, cx.app, &fonts, &mut cx.studio.game_setup.presets, dialogs, cx.actions);
+                crate::ui::game_presets::lens(cx.ui, cx.app, &fonts, &mut cx.studio.presets, dialogs, cx.actions);
             }),
             #[cfg(feature = "native")]
             Lens::MapSetup => map::draw(cx, &mut self.map),

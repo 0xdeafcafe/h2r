@@ -190,7 +190,7 @@ be read and not typed over. How it works: [bytes-lens.md](../bytes-lens.md).
 |---|---|
 | Loading | The tab and the bar at once, then the form. The preview says which part it is loading |
 | No preview for this kind | No Preview pane. Changes takes its room |
-| A value out of range | A red edge, the range in the tooltip and the status bar. ⌥Return keeps it anyway |
+| A value out of range | It is not taken: a red edge, why under the row, and the range in the tooltip. ⌥Return opens the row's menu, whose first row is **Keep 1.5 anyway** |
 | A tag that is gone | The reference is red with its old path. Its search opens on near names |
 | A tag from another level | A line over the form: "From zanzibar. Not in coagulation." **Bring it in** |
 | A list that is full | Add is grey, and its tooltip gives the most the game holds |

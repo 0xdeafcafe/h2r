@@ -235,6 +235,12 @@ fn links_are_walked_both_ways() {
         ["tag:scnr:scenarios\\alpha", "tag:scnr:scenarios\\beta"]
     );
 
+    // The same tags, whichever levels they are in.
+    let Address::Tag { key, .. } = &rifle else { panic!("a tag") };
+    let users: Vec<String> = ix.users_of(key).iter().map(|k| k.path.clone()).collect();
+    assert_eq!(users, ["scenarios\\alpha", "scenarios\\beta"]);
+    assert_eq!(ix.users(key), 2);
+
     // The other end sees the same edge from its side.
     let pixels = a("tag:bitm:objects\\pixels");
     let (uses, used_by) = ix.links(&pixels, 50).unwrap();

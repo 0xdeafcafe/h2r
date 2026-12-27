@@ -176,7 +176,18 @@ and, for several things, a count.
 Holding **⌥** alone for 300 ms puts a small label on every control in view that
 has a shortcut. A toolbar's plate is under its icon, a tool strip's and a
 pane title's beside it, and none covers an icon. Letting go, or pressing anything else, hides them. The labels
-come from the shortcut table, so they are right after a key is changed.
+come from the shortcut table, so they are right after a key is changed. Keys a
+part answers only while it has the ring (`Bound::Focused`: Return, Space, the
+arrows) are shown on that part alone.
+
+Every other key that works where the keyboard is stands on one card at the
+foot of the window (`ui/kit/works.rs`), under the name of its place, the
+nearest first: a pane's own keys, then those that work everywhere. A label the
+card would cover is on the card instead. While text is typed the card has the
+field's keys and the few the window still answers. The shell offers the rows
+(`interact::offer_keys`, from `shortcuts::here`), in the browser only those the
+browser runs (`ui/browser.rs`); a menu that is open shows its own keys, so there
+is no card over it.
 
 ## Tooltips
 
@@ -187,7 +198,8 @@ come from the shortcut table, so they are right after a key is changed.
 | 3 | Its shortcut, its limits and unit, or why it is off |
 
 A tag reference's tooltip adds a picture and the full path. A list row cut
-short shows its whole name.
+short shows its whole name. `tips::last` gives one to an item the kit did not
+draw.
 
 ## The parts
 
@@ -200,7 +212,7 @@ short shows its whole name.
 | Web link (`button::web_link`) | Opens the page in the browser; its tooltip is the address | | Return |
 | Menu bar | Opens a menu; the pointer over another title then opens that one | Down into the menu picks on release | F10 opens the first, ⌥ and an underlined letter that one; Left and Right step |
 | Menu row with a menu | Pointing at it opens its menu beside it | Down into the menu picks on release | Right opens, Left closes; a pick closes every menu |
-| Find box | Opens the command pane, and is lit while it is open; the typing happens there | | ⌘K |
+| Find box | Opens the command pane, and is lit while it is open; the typing happens there. A right press has **Paste and search**, and a tag dropped on it lists what uses it | | ⌘K |
 | Status cell | Goes to what it names, when it lights under the pointer. One for running work holds a bar | | |
 | Text of several lines (`field::area`) | Types | Picks words | Return is a new line; ⌘Return and Tab leave it |
 | Number | Selects the value, ready to type sums such as `12*3` | Sideways scrubs. Shift is a tenth, ⌥ ten times | Up and Down step |
@@ -220,13 +232,14 @@ short shows its whole name.
 | What a search found | Its cross empties the search. Its rows stand under the name of their group | | Esc closes, Up and Down walk |
 | Table | Selects a row; a heading sorts. `row::table_row_with` has an icon in its first cell | A heading's edge sizes it; a heading moves it | Arrows by cell |
 | Message (`feedback::message`, `feedback::explain`) | An icon for how bad it is and its words: one line, or as many as it needs | | |
+| State (`feedback::state`) | How the thing before it stands, in a thin box: **Sent**, **Waiting**. It takes no press and no key; its tooltip says why | | |
 | Finding: what is wrong, where, and the link that puts it right. One for several folds | Selects, a double click goes there; the link puts it right. A heading sorts | | Return goes there, Tab to the link; Left and Right fold |
 | Levels: how many errors, warnings and notes a list has | Lists that level or leaves it out | | Space |
 | Lines of a log | Picks a line, Shift a run of them | Picks a run | Arrows by line; Tab passes them; ⌘C copies those picked, or all; Escape drops the pick |
 | Table with a choice in each row: `row::ChoiceRow` and `Combo::cell`. A row that still asks for its choice is gold | On the choice opens its list, elsewhere selects the row | Into the list picks where it is let go | Return selects, then Tab goes to the choice; Up and Down step it |
 | [Grid](#the-grid) | Picks a cell, Shift a box of them; a picked cell opens. A heading wears its column | A number changes; elsewhere it picks a box; a heading's edge sizes it | Arrows by cell, Shift with them, Return or typing opens, F2 names a heading, ⌘C, ⌘V, Delete |
 | [Bytes](#the-bytes) | Picks a byte, Shift a range; a double click opens what is there | Picks a range | Arrows by byte, Shift with them, hex digits type over, Tab by field, Return opens, ⌘C, ⌘V |
-| Document tab | Shows it; middle click closes | Reorders, or splits the view | ⌃Tab |
+| Document tab | Shows it; middle click closes. Double click keeps a preview's tab, and fills the window with any other or puts the panes back | Reorders, or splits the view | ⌃Tab |
 | Pane title | Focuses. Double click fills the window and puts it back | Docks at any edge, with the new place shown first | ⌥ and its number |
 | Pane tools (`bar::pane_tools`) | One row under a pane's title: what acts on what is picked at the left, what acts on all of it at the right. `bar::said` puts dim words among them | | Tab |
 | Tools of a bar (`bar::tools`) | What does not stand whole in the left end is left out, and an arrow after the rest opens all of it under the bar | | Tab |
@@ -247,6 +260,7 @@ short shows its whole name.
 | [Over a picture](#over-a-picture) | | | |
 | Small card: a pane's picture, its name and a note | Picks it | | Return |
 | Card to choose by (`Card::choice`): a small picture, a name and what it does, in one row | Chooses it | | Return |
+| Card of a set (`Card::member`): the same, with a box at its right that says whether the set has it; its picture is faint while it has not | The card picks it, the box puts it in or takes it out | | Return on the card, Space on the box |
 | Level by its picture (`card::Shot`): the picture cut to 16 by 9 and never stretched, its name as a link, a small dim line; `alone` is the picture by itself, `pick` is one of a grid to pick from, on a face that says whether it is picked, with a tag in the picture's corner | Opens it | | Return |
 | Tabs over a page's picture (`tabs::head_tabs`): 16 point words, the one shown white over a 3 point line | Shows the part | | Left and Right |
 | Link row (`start::Link`): an icon, the words as a link, its keys at the right; with `line`, a dim sentence under it. 24 high, 44 with the sentence | Runs it | | Return |
@@ -645,6 +659,7 @@ under its picture and facts, and only what it takes is there:
 | ⌘Return | opens it beside what is in front |
 | ⌥Return | shows it in its tree |
 | Tab | searches inside it. Escape, or Backspace with nothing typed, goes back |
+| ⌘U | lists the tags that use it, in any level (`command.list {users_of}`). Escape and Backspace go back the same way |
 | ⇧⌘C | copies its path |
 | ⌘Y | plays it, or stops it |
 | Up and Down, Page Up and Page Down | the next result, the next group |

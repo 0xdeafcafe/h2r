@@ -149,7 +149,7 @@ impl<'a> Finding<'a> {
         let [what_w, place_w, fix_w] = widths(w - LEAD);
         let lit = self.selected && self.focused;
         let dl = theme::paint();
-        let tip = Tip::new(self.what, self.does).note(self.place).key(Bound::Own("Return"));
+        let tip = Tip::new(self.what, self.does).note(self.place).key(Bound::Focused("Return"));
         let on = tight(ui, || touch(ui, &label(self.what, self.id), [LEAD + what_w + place_w, size::ROW], &tip));
         fill(&dl, on.min, on.max, row_fill(&on, self.selected, self.focused));
         icon::draw(ui, self.level.icon(), [x + space::FIELD, mid(y, size::ROW, size::ICON)]);

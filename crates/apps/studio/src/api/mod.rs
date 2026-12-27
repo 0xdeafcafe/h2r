@@ -1234,14 +1234,14 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::COMMAND_LIST,
         "What ick's command pane lists for `query`, best first: the open tag's fields, then tags, levels, packages, objects of the open level, commands, settings, keys and the API's methods. The first character narrows it to one kind: # tags, @ objects, : fields of the open tag, = its fields by value alone, > commands, / settings, ? keys. `in` is a tag of the level shown (`group:path`, an id or a name) to search inside: its fields are all there is, every one with no text. A setting's `on` says which way it stands",
-        r#"{"query":"string","in?":"string","limit?":"integer"}"#,
+        r#"{"query":"string","in?":"string","users_of?":"string","limit?":"integer"}"#,
         r#"{"entries":"[{id,kind,label,detail,shortcut,enabled,fields,field?,on?}]"}"#,
         r#"{"query":">level"}"#,
     ),
     def(
         m::COMMAND_RUN,
-        "Run a command.list entry by id, with the query (and `in`) it was listed for. Pass the form fields in params.",
-        r#"{"id":"string","query":"string","in?":"string","params?":"object"}"#,
+        "Run a command.list entry by id, with the query (and `in` or `users_of`) it was listed for. Pass the form fields in params.",
+        r#"{"id":"string","query":"string","in?":"string","users_of?":"string","params?":"object"}"#,
         r#"{"result":"the target method's reply or the action log"}"#,
         r#"{"id":"method:shell.front","query":">shell.front","params":{"tab":"home"}}"#,
     ),

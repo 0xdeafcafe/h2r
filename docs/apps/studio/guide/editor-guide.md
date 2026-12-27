@@ -318,8 +318,12 @@ Keyboard shortcuts (Cmd on macOS, Ctrl elsewhere):
 | Keys | Action |
 |---|---|
 | Cmd+O | Open a disc image or map |
+| Cmd+N | Name and build a new scenario |
 | Cmd+S | Save the front document |
-| Shift+Cmd+S | Export the open map |
+| Shift+Cmd+S | Save every document with unsaved work |
+| Shift+Cmd+E | Export the open map |
+| F11 | Fold every pane away, or bring them back |
+| Cmd+; | Search the pane at the left |
 | Cmd+K or Cmd+P | Open the command pane |
 | Cmd+Z | Undo in the front document: the tool's, or the tag's tab in front |
 | Cmd+Shift+Z or Cmd+Y | Redo |

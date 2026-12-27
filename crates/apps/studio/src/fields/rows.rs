@@ -13,13 +13,13 @@ use crate::app::interact::{ClipAction, PasteTo, Source};
 use crate::app::level_values::Reach;
 use crate::app::string_ids::Ask;
 use crate::app::{Action, TagAction, tag_api};
-use crate::play::LinkTone;
 use crate::play::tag_sync::Effect;
 use crate::theme;
 use crate::ui::controls::sheet;
 use crate::ui::controls::{self, popup_anchor::Rect};
 use crate::ui::interact as pick;
 use crate::ui::kit::button::{Button, Tone};
+use crate::ui::kit::feedback::{self, Level};
 use crate::ui::kit::field::Change;
 use crate::ui::kit::form::{Head, Property, RowHit, top_rail};
 use crate::ui::kit::icon::Icon;
@@ -207,8 +207,11 @@ impl Cx<'_, '_> {
             names.push_str(&format!(" and {} more", n - 16));
         }
         let does = format!("Lists with no entries: {names}");
+        let keyed = self.fold_line(Place::Empties(key.1), !hidden, &does);
         ui.indent_by(sheet::LEAD);
-        if Button::new(&format!("empty-lists-{:x}", key.1), &words, &does).tone(Tone::Link).beside_field().show(ui) {
+        let pressed = Button::new(&format!("empty-lists-{:x}", key.1), &words, &does).tone(Tone::Link).beside_field().show(ui);
+        self.fold_ring(&Place::Empties(key.1));
+        if pressed || keyed.is_some_and(|open| open == hidden) {
             if hidden {
                 self.st.show_empty.insert(key);
             } else {
@@ -216,6 +219,47 @@ impl Cx<'_, '_> {
             }
         }
         ui.unindent_by(sheet::LEAD);
+    }
+
+    /// The keys moved the cursor to the line about to be drawn: scroll to
+    /// it when it is out of view.
+    fn reveal_moved(&mut self) {
+        if !std::mem::take(&mut self.st.cursor.moved) {
+            return;
+        }
+        let ui = self.ui;
+        let y = ui.cursor_screen_pos()[1];
+        // The header that stays covers the form's first line.
+        let top = ui.window_pos()[1] + size::BLOCK;
+        if y < top || y + size::FORM_ROW > ui.window_pos()[1] + ui.window_size()[1] {
+            self.jump_y = Some(y);
+        }
+    }
+
+    /// A line that folds what is under it is about to be drawn. Whether a
+    /// key opened or closed it: Return either way, Right opens, Left closes.
+    fn fold_line(&mut self, place: Place, open: bool, does: &str) -> Option<bool> {
+        if !self.form || !self.st.cursor.visit(place) {
+            return None;
+        }
+        self.reveal_moved();
+        if self.st.cursor.marked {
+            self.st.help_line = does.to_owned();
+        }
+        match self.st.cursor.key {
+            Some("edit") => Some(!open),
+            Some("right") => Some(true),
+            Some("left") => Some(false),
+            _ => None,
+        }
+    }
+
+    /// The ring of a line that folds, which was drawn last.
+    fn fold_ring(&self, place: &Place) {
+        let cursor = &self.st.cursor;
+        if self.form && cursor.by_keys && cursor.here.as_ref() == Some(place) {
+            finish(self.ui, &theme::paint(), self.ui.item_rect_min(), self.ui.item_rect_max(), true, false);
+        }
     }
 
     fn draw_row(&mut self, at: u32, layout: &Arc<Layout>, r: &Row) {
@@ -227,14 +271,8 @@ impl Cx<'_, '_> {
             if focused || (here && self.st.cursor.moved) {
                 self.select(at, layout, r);
             }
-            if here && self.st.cursor.moved {
-                self.st.cursor.moved = false;
-                let y = ui.cursor_screen_pos()[1];
-                // The header that stays covers the form's first line.
-                let top = ui.window_pos()[1] + size::BLOCK;
-                if y < top || y + size::FORM_ROW > ui.window_pos()[1] + ui.window_size()[1] {
-                    self.jump_y = Some(y);
-                }
+            if here {
+                self.reveal_moved();
             }
         }
         self.st.drawn.push(r.drawn());
@@ -315,12 +353,16 @@ impl Cx<'_, '_> {
         }
         let open = forced || self.st.unnamed_open.contains(&key);
         let words = foot(group);
+        let does = "Fields nothing names yet";
+        let place = Place::Unnamed(key.1);
+        let keyed = self.fold_line(place.clone(), open, does);
         let hit = list_row::Row::new(&format!("unnamed{at:x}"), &words)
             .tree(0, Some(open))
             .dim(true)
-            .does("Fields nothing names yet")
+            .does(does)
             .show(ui);
-        let to = hit.fold.or((hit.clicked || hit.opened).then_some(!open));
+        self.fold_ring(&place);
+        let to = hit.fold.or((hit.clicked || hit.opened).then_some(!open)).or(keyed);
         match to {
             Some(true) => {
                 self.st.unnamed_open.insert(key);
@@ -431,17 +473,15 @@ impl Cx<'_, '_> {
         let mut x = row.x + row.place.x + row.place.w + 8.0;
         let right = row.x + row.grid.avail;
         if let Some(chip) = r.chip {
-            let w = ui.calc_text_size(chip)[0] + 18.0;
+            let w = feedback::state_width(ui, chip);
             if x + w <= right {
                 let warn = r.effect == Effect::Reload || r.sending == Some(row::Sending::NotSent);
+                let tip = match &r.live {
+                    Some(live) => Tip::new(chip, &live.text),
+                    None => Tip::new(chip, r.effect.sentence()).note(r.why),
+                };
                 ui.set_cursor_screen_pos([x, row.control_y]);
-                theme::link_badge(ui, if warn { LinkTone::Warn } else { LinkTone::View }, chip);
-                if ui.is_item_hovered() {
-                    match &r.live {
-                        Some(live) => ui.tooltip_text(&live.text),
-                        None => ui.tooltip_text(format!("{} {}", r.effect.sentence(), r.why)),
-                    }
-                }
+                feedback::state(ui, &format!("state-{}", r.path), warn.then_some(Level::Warning), &tip);
                 x += w + 6.0;
             }
         }
@@ -577,6 +617,20 @@ impl Cx<'_, '_> {
         let ui = self.ui;
         let Some(_menu) = menu::popup(ui, ROW_MENU) else { return };
         let f = r.field;
+        if let Some(keep) = self.st.keep.take_if(|k| k.tag == self.tag && k.address == r.address) {
+            let does = format!("The field takes {}. The tag holds it all the same", crate::app::field_range::words(f).unwrap_or_default());
+            if MenuRow::new("keep-anyway", &format!("Keep {} anyway", keep.words)).does(&does).icon(Icon::Warning).off(r.read_only).show(ui) {
+                if let Some(mut bytes) = self.doc.read(self.tag, r.address, f.kind.width()) {
+                    bytes[keep.from..keep.from + keep.number.len()].copy_from_slice(&keep.number);
+                    self.write(r.address, bytes, &f.name);
+                    self.actions.push(Action::Tag(TagAction::Seal));
+                }
+                sheet::forget_refusal();
+            } else {
+                self.st.keep = Some(keep);
+            }
+            menu::rule(ui);
+        }
         match &f.kind {
             Kind::TagRef { .. } | Kind::Datum { .. } => {
                 self.reference_menu(r);

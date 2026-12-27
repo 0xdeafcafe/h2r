@@ -689,6 +689,11 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let tip = Tip::new("warthog_gauss", "A model of 4 variants");
             Card { id: "card", tip, note: "vehicles\\warthog", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.show(ui);
         });
+        row("Card in a set", &mut |state| {
+            let tip = Tip::new("Low gravity", "Everything falls slowly");
+            let card = Card { id: "member", tip, note: "Everything falls slowly", picture: None, icon: Icon::Skull, selected: state.on(), off: state.off() };
+            card.member(ui, COLUMN - 8.0, state != State::Off, &Tip::new("In the set", "Puts it in the set or takes it out"));
+        });
         row("Small card", &mut |state| {
             let tip = Tip::new("minor", "Puts it on the look");
             Card { id: "small", tip, note: "minor damage", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.small(ui, SMALL[0], "");
@@ -944,6 +949,10 @@ fn floats(ui: &Ui) {
         for (level, words) in Level::ALL.into_iter().zip(["The level was read in 0.9 s", "Saved to My package", "Two spawns are inside a wall", "The tag could not be read"]) {
             feedback::message(ui, level, words, 260.0);
         }
+        heading(ui, "How a change stands");
+        feedback::state(ui, "kit-state", None, &Tip::new("Sent \u{b7} Next spawn", "The next one the game makes uses the new value."));
+        ui.same_line();
+        feedback::state(ui, "kit-state-bad", Some(Level::Warning), &Tip::new("Not sent", "The game holds another value."));
         heading(ui, "Progress");
         feedback::progress(ui, 260.0, Some(0.62));
         ui.dummy([1.0, space::EDGE]);
