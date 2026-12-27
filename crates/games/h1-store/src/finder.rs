@@ -10,9 +10,12 @@
 //! A level's mode is its header's cache type (`0x60`); the UI map is shared
 //! and Halo PC's resource maps (`bitmaps`, `sounds`, `loc`) carry no header,
 //! so nothing claims them.
+//!
+//! What a level has to place ([`Finder::things`]) is its map's own tag index,
+//! under the names the import keeps ([`crate::key::key`]).
 
-use h1_map::{CE_VERSION, CacheType, PC_RETAIL_VERSION, disc};
-use level_sources::{Claim, Disc, Finder, Found, GameInfo, MapFile, Mode, Registry};
+use h1_map::{CE_VERSION, CacheType, H1Map, PC_RETAIL_VERSION, disc};
+use level_sources::{Claim, Disc, Finder, Found, GameInfo, MapFile, Mode, Registry, Thing};
 use level_sources::Layout;
 
 /// The game's key.
@@ -56,6 +59,34 @@ fn is_daeh(head: &[u8], version: u32) -> bool {
     head.get(0..4) == Some(b"daeh") && word(head, 4) == Some(version)
 }
 
+/// Halo 1's groups a level can place, each with the Halo 2 group the import
+/// makes of it. An actor variant becomes a character of its own path.
+const PLACED: [(&[u8; 4], &[u8; 4]); 9] = [
+    (b"actv", b"char"),
+    (b"bipd", b"bipd"),
+    (b"vehi", b"vehi"),
+    (b"weap", b"weap"),
+    (b"eqip", b"eqip"),
+    (b"scen", b"scen"),
+    (b"mach", b"mach"),
+    (b"ctrl", b"ctrl"),
+    (b"ssce", b"ssce"),
+];
+
+/// What of `map` a level can place, by its name in the store. A name the
+/// store does not take is left out, as the import leaves it.
+fn things_of(map: &H1Map) -> Vec<Thing> {
+    let placed = |tag: &h1_map::Tag| {
+        let (_, group) = PLACED.iter().find(|(from, _)| h1_map::Group::new(from) == tag.group)?;
+        let key = crate::key::key(map::FourCC(**group), &tag.name).ok()?;
+        Some(Thing { group: **group, path: key.path })
+    };
+    let mut out: Vec<Thing> = map.tags().iter().filter_map(placed).collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
 impl Finder for Halo1 {
     fn game(&self) -> GameInfo {
         GameInfo { key: GAME, label: "Halo 1", order: 0 }
@@ -91,6 +122,16 @@ impl Finder for Halo1 {
     fn picture(&self, _source: &Found, stem: &str, data: &std::path::Path) -> Option<Vec<u8>> {
         let dir = data.join("tags").join(crate::key::Game::Halo1.dir());
         hostfs::read(crate::preview_path(&dir, stem)?).ok()
+    }
+
+    fn things(&self, source: &Found, stem: &str) -> Result<Vec<Thing>, String> {
+        let map = if source.slug == "halo1-xbox" {
+            disc::open_map(&source.path, stem)
+        } else {
+            let file = level_sources::map_file(&source.path, stem).ok_or_else(|| format!("no {stem}.map in {}", source.path.display()))?;
+            H1Map::open(file)
+        };
+        map.map(|map| things_of(&map)).map_err(|e| format!("{stem}: {e}"))
     }
 }
 
@@ -157,6 +198,33 @@ mod tests {
         std::fs::write(dir.join("preview.png"), b"\x89PNG invented").unwrap();
         assert_eq!(Halo1.picture(&src, "mymap", t.path()).as_deref(), Some(&b"\x89PNG invented"[..]));
         assert_eq!(Halo1.picture(&src, "other", t.path()), None);
+    }
+
+    #[test]
+    fn a_levels_things_are_named_as_the_import_names_them() {
+        use h1_map::testing::{Opts, Spec, build_with_extra_tags, compress, disc_image};
+        let spec = |group, name| Spec { group, parent: None, name, data: Some(vec![0; 0x10]) };
+        let extra = vec![
+            spec(b"vehi", "Vehicles\\Warthog\\Warthog"),
+            spec(b"actv", "characters\\grunt\\grunt minor"),
+            spec(b"snd!", "sound\\test"),
+        ];
+        let map = compress(&build_with_extra_tags(&Opts::default(), extra).file);
+        let t = tempfile::tempdir().unwrap();
+        let image = t.path().join("halo1.iso");
+        std::fs::write(&image, disc_image(disc::HALO1_TITLE_ID, &[("a30.map", map.clone())])).unwrap();
+        std::fs::write(t.path().join("Own.MAP"), map).unwrap();
+        let want = [
+            Thing { group: *b"char", path: "halo1\\characters\\grunt\\grunt minor".into() },
+            Thing { group: *b"vehi", path: "halo1\\vehicles\\warthog\\warthog".into() },
+        ];
+        let from = |slug, path| Found { game: GAME, slug, edition: "", path, levels: Vec::new() };
+        let on_disc = from("halo1-xbox", image);
+        assert_eq!(registry().things(&on_disc, "a30").unwrap(), want);
+        assert!(Halo1.things(&on_disc, "b30").unwrap_err().contains("b30"));
+        let loose = from("ce", t.path().to_path_buf());
+        assert_eq!(Halo1.things(&loose, "own").unwrap(), want);
+        assert!(Halo1.things(&loose, "gone").unwrap_err().contains("gone.map"));
     }
 
     #[test]
