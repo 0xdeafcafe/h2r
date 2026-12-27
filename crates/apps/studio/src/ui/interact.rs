@@ -27,7 +27,7 @@ use crate::app::interact::{Payload, Target};
 use crate::app::shortcuts::{Context, Typing};
 use crate::theme;
 
-pub(crate) use clip::{note_clip, tag_clip};
+pub(crate) use clip::{copy_row, note_clip, tag_clip, take_row_copy};
 #[cfg(feature = "native")]
 pub(crate) use keys::press;
 pub(crate) use keys::{key_of, pressed};
@@ -117,6 +117,7 @@ pub(crate) struct ReviewAsk {
 
 #[derive(Default)]
 struct State {
+    row_copy: Option<String>,
     page: Option<crate::app::shell::Page>,
     /// The rows picked in a field panel ([`RowPick`]).
     rows: RowPick,
@@ -170,6 +171,7 @@ fn with<R>(f: impl FnOnce(&mut State) -> R) -> R {
 /// panel's.
 pub(crate) fn begin_frame(popup: bool) {
     with(|s| {
+        s.row_copy = None;
         match s.focus.take() {
             Some(panel) => s.focused = Some(panel),
             None if popup => {}
@@ -224,6 +226,15 @@ pub(crate) fn viewport(ui: &Ui) {
 /// The panel that had the focus last frame.
 pub(crate) fn focused() -> Option<Panel> {
     with(|s| s.focused)
+}
+
+/// Read-only text can own a selection without requesting a keyboard.
+pub(crate) fn text_active(ui: &Ui) -> bool {
+    ui.io().want_text_input() || ui.with_bound_context(|| {
+        // SAFETY: this frame has the UI thread's context bound.
+        let ctx = unsafe { &*sys::igGetCurrentContext() };
+        ctx.ActiveId != 0 && ctx.ActiveId == ctx.InputTextState.ID
+    })
 }
 
 /// A document's last field cannot own keys on the page just opened.
@@ -706,8 +717,8 @@ pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     crate::ui::console::copy_text(ui, text);
 }
 
-/// Put `text` on the clipboard: Dear ImGui's own, which other pages
-/// cannot read (`web::gated`, "Clipboard").
+/// Browser clipboard events exchange this buffer with the system.
+/// A button outside such an event writes only to the local buffer.
 #[cfg(not(feature = "native"))]
 pub(crate) fn set_system_text(ui: &Ui, text: &str) {
     if let Ok(text) = std::ffi::CString::new(text.replace('\0', " ")) {

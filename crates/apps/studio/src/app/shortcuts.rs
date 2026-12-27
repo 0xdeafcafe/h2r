@@ -1224,6 +1224,12 @@ enum Nearest {
     Mesh,
 }
 
+/// A row can supply text only where neither a panel nor the shell owns
+/// Copy. A panel command also returns None from resolve().
+pub(crate) fn row_can_copy(leaf: Context) -> bool {
+    nearest(leaf, cmd("C")).is_none()
+}
+
 fn nearest(leaf: Context, chord: Chord) -> Option<Nearest> {
     leaf.chain().into_iter().find_map(|context| {
         if context == Context::MeshEdit && mesh_tool::KEYMAP.iter().any(|(c, _)| mesh_chord(*c) == chord) {

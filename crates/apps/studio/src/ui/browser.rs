@@ -230,7 +230,7 @@ impl Studio {
         if self.viewport.modal_active() || popup {
             return;
         }
-        let typing = ui.io().want_text_input();
+        let typing = interact::text_active(ui);
         let world = app.front_page() == Page::World;
         let in_fog = world && app.world_tool() == WorldTool::Fog;
         let day = world && app.fog.placing.day_has_keys(ui.frame_count());
@@ -276,6 +276,9 @@ impl Studio {
                 continue;
             }
             // A pane gives the keyboard back before the level's own Escape.
+            if chord.key == "Escape" && self.tags.panel.block_keys {
+                continue;
+            }
             if chord.key == "Escape" && !app.shape_has_keys() && !(world && self.viewport.hovered()) && self.shell.step_out() {
                 continue;
             }

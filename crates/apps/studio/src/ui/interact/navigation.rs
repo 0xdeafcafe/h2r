@@ -21,7 +21,7 @@ pub(crate) fn pane_context(page: Page, panel: Option<Panel>) -> Option<Context> 
 /// Move within a list that owns the keys. A search box may lend Up and
 /// Down to its results, keeping Home and End for the text.
 pub(crate) fn list_step(ui: &Ui, current: Option<usize>, len: usize, page: usize) -> Option<usize> {
-    if ui.io().want_text_input() {
+    if super::text_active(ui) || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP) {
         return None;
     }
     result_step(ui, current, len, page)
@@ -60,11 +60,37 @@ mod tests {
 
     fn pages() -> impl Iterator<Item = Page> {
         use Doc::*;
-        let docs = [Map, Playlists, Ui, Hud, Rules, Voice, Forge, Skulls, Campaigns, GameContent,
-            Package, Tag(map::TagId(1)), SourceAsset(0), Material(0), Sound(0)];
-        [Page::World, Page::Tag, Page::Scripts, Page::Cinematics, Page::Sky].into_iter()
-            .chain(LinkPage::ALL.into_iter().map(Page::Link))
-            .chain(docs.into_iter().map(Page::Doc))
+        // The same cases build the fixtures and check exhaustiveness.
+        // A new document or kind of page must have a representative here.
+        macro_rules! cases {
+            ($($pattern:pat => $example:expr),+ $(,)?) => {{
+                let check = |page: Page| match page { $($pattern => ()),+ };
+                [$($example),+].into_iter().inspect(move |page| check(*page))
+            }}
+        }
+        cases!(
+            Page::World => Page::World, Page::Tag => Page::Tag, Page::Scripts => Page::Scripts,
+            Page::Cinematics => Page::Cinematics, Page::Sky => Page::Sky,
+            Page::Link(_) => Page::Link(LinkPage::Home),
+            Page::Doc(Map) => Page::Doc(Map), Page::Doc(Playlists) => Page::Doc(Playlists),
+            Page::Doc(Ui) => Page::Doc(Ui), Page::Doc(Hud) => Page::Doc(Hud),
+            Page::Doc(Rules) => Page::Doc(Rules), Page::Doc(Voice) => Page::Doc(Voice),
+            Page::Doc(Forge) => Page::Doc(Forge), Page::Doc(Skulls) => Page::Doc(Skulls),
+            Page::Doc(Campaigns) => Page::Doc(Campaigns), Page::Doc(GameContent) => Page::Doc(GameContent),
+            Page::Doc(Package) => Page::Doc(Package), Page::Doc(Tag(_)) => Page::Doc(Tag(map::TagId(1))),
+            Page::Doc(SourceAsset(_)) => Page::Doc(SourceAsset(0)), Page::Doc(Material(_)) => Page::Doc(Material(0)),
+            Page::Doc(Sound(_)) => Page::Doc(Sound(0)),
+        ).chain(LinkPage::ALL.into_iter().filter(|p| *p != LinkPage::Home).map(Page::Link))
+    }
+
+    #[test]
+    fn a_text_row_never_takes_a_tools_copy_command() {
+        use crate::app::shortcuts::{TABLE, row_can_copy};
+        for context in Context::ALL {
+            let claimed = TABLE.iter().any(|row| context.within(row.context)
+                && row.chord == Chord { key: "C", cmd: true, ctrl: false, alt: false, shift: false });
+            assert_eq!(row_can_copy(context), !claimed, "{context:?}");
+        }
     }
 
     #[test]

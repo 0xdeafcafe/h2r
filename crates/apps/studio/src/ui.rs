@@ -1071,7 +1071,7 @@ impl Studio {
             return;
         }
         let io = ui.io();
-        let typing = io.want_text_input();
+        let typing = interact::text_active(ui);
         let map = app.surface().is_map();
         // Mouse buttons 4 and 5: Back and Forward through what the Bench
         // showed (`frame::step`), as the tag head's two buttons. Not under

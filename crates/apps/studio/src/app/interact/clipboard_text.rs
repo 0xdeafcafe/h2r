@@ -55,7 +55,20 @@ fn coordinate(value: f32) -> String {
 /// Keep each cell on one physical line and preserve readable tag paths.
 fn row<const N: usize>(out: &mut String, cells: [&str; N]) {
     out.push('\n');
-    for (index, cell) in cells.into_iter().enumerate() {
+    append(out, &cells);
+}
+
+pub(crate) fn row_text(cells: &[&str]) -> String {
+    if let [value] = cells {
+        return (*value).to_owned();
+    }
+    let mut out = String::new();
+    append(&mut out, cells);
+    out
+}
+
+fn append(out: &mut String, cells: &[&str]) {
+    for (index, cell) in cells.iter().enumerate() {
         if index != 0 {
             out.push('\t');
         }
@@ -79,6 +92,17 @@ mod tests {
     use tags::repo::TagKey;
 
     use super::*;
+
+    #[test]
+    fn a_single_value_is_verbatim_and_tables_keep_their_columns() {
+        for (cells, text) in [
+            (vec!["Résumé\t字\nline"], "Résumé\t字\nline"),
+            (vec!["one", "", "two"], "one\t\ttwo"),
+            (vec!["a\tb", "c\r\nd"], "a\\tb\tc\\r\\nd"),
+        ] {
+            assert_eq!(row_text(&cells), text);
+        }
+    }
     use crate::app::field_clip::{FieldClip, FieldsClip};
     use crate::app::interact::{Interact, ObjectClip, set_entry_position};
 

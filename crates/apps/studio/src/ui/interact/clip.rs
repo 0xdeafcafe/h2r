@@ -8,6 +8,27 @@ use crate::app::interact::{Clip, ClipAction, PasteTo, Source};
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App};
 
+/// Called on the row's item. A pointer click leaves the navigation ID
+/// there even while the keyboard ring is hidden. Hover never takes Copy.
+pub(crate) fn copy_row(ui: &Ui, cells: &[&str]) {
+    let io = ui.io();
+    if !(io.key_ctrl() || io.key_super()) || io.key_shift() || io.key_alt()
+        || !ui.is_key_pressed_with_repeat(dear_imgui_rs::Key::C, false)
+        || !ui.is_item_focused() || !ui.is_window_focused() || super::text_active(ui)
+        || ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP)
+        || crate::theme::posed().is_some() || crate::theme::off_now().is_some()
+        || !crate::app::shortcuts::row_can_copy(super::context())
+        || cells.iter().all(|cell| cell.is_empty())
+    {
+        return;
+    }
+    super::with(|s| s.row_copy = Some(crate::app::interact::row_text(cells)));
+}
+
+pub(crate) fn take_row_copy() -> Option<Action> {
+    super::with(|s| s.row_copy.take()).map(|text| Action::Clipboard(ClipAction::Copy(Source::Text(text))))
+}
+
 /// What Copy, Cut, Paste or Duplicate does there; nothing with no field
 /// picked, or when the paste asks its review first.
 pub(crate) fn tag_clip(ui: &Ui, app: &App, command: Command) -> Option<Action> {
