@@ -266,6 +266,9 @@ pick:
   label (`row.N.label`). The view is made with the edited docs standing
   in for the installed ones (`data::with_screens`), so the preview, the checks,
   `ui.widgets`, `ui.render` and `ui.animate` show the edit at once.
+  Cards, floating menus and layout samples take their content from the
+  edited doc and keep the preview's state and pad input as they redraw
+  (`UiScreens::scoped_spec`).
 - **Retail screens** (`edit::retail`). A retail screen is a `wgit` tag of
   the user's `mainmenu.map`. Its edits are tag field writes through the
   map's tag document (`App::tags`, `tag_api::set_field`, `TagAction::Write`).
