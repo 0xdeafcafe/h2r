@@ -12,7 +12,7 @@ use ::tags::repo::TagKey;
 
 use super::{Link, Scope};
 use crate::app::graph::Address;
-use crate::app::shell::LinkPage;
+use crate::app::shell::{LinkPage, Page};
 use crate::app::{App, Doc, NavAction, places, tag_api};
 
 /// The address of a placement of the open level.
@@ -398,6 +398,15 @@ impl App {
                 if let Some(states) = states {
                     let state = states.first().cloned().unwrap_or_default();
                     self.dispatch(crate::app::Action::UiPick(crate::app::Pick::Native { screen: name, state }));
+                }
+            }
+            // A package's HUD has no tag that opens a tab: with no page of
+            // a level or a document to be on, its page is the HUD tool's.
+            Some(Address::Other { kind, .. }) if kind == "hud" => {
+                if self.front_page() == Page::Link(LinkPage::Home) {
+                    self.tabs.hold(Doc::Hud);
+                    self.open_doc(Doc::Hud);
+                    self.frame.front_seen = self.front_doc();
                 }
             }
             // A hop to a brush picks it.
