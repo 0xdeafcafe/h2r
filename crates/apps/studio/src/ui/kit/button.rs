@@ -346,14 +346,14 @@ pub(crate) fn split(ui: &Ui, id: &str, icon: Icon, tip: &Tip<'_>, lit: bool, off
 
 /// What a box is ticked with.
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Mark {
+pub(super) enum Mark {
     Tick,
     Dot,
     Switch,
 }
 
 /// A box's face at `a`. `hot` is its row's.
-fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: bool, edge: [f32; 4]) {
+pub(super) fn box_face(dl: &Paint, a: [f32; 2], mark: Mark, on: bool, changed: bool, edge: [f32; 4]) {
     let side = size::CHECK;
     let edge = if changed { t::LINK } else { edge };
     match mark {

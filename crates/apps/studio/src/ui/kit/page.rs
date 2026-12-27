@@ -681,6 +681,11 @@ fn rows(ui: &Ui, s: &mut Sample) {
             let tip = Tip::new("warthog_gauss", "A model of 4 variants");
             Card { id: "card", tip, note: "vehicles\\warthog", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.show(ui);
         });
+        row("Card in a set", &mut |state| {
+            let tip = Tip::new("Low gravity", "Everything falls slowly");
+            let card = Card { id: "member", tip, note: "Everything falls slowly", picture: None, icon: Icon::Skull, selected: state.on(), off: state.off() };
+            card.member(ui, COLUMN - 8.0, state != State::Off, &Tip::new("In the set", "Puts it in the set or takes it out"));
+        });
         row("Small card", &mut |state| {
             let tip = Tip::new("minor", "Puts it on the look");
             Card { id: "small", tip, note: "minor damage", picture: None, icon: Icon::Crate, selected: state.on(), off: state.off() }.small(ui, SMALL[0], "");
