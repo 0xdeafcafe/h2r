@@ -977,7 +977,7 @@ impl App {
         let mouth = becomes.mouth(&bytes, &take.text)?;
         let maker = self.voice_maker(engine_of(&character)).name();
         self.mouths_leave(&target, &tag)?;
-        let path = self.save_voice_item(&target, &said.file, "", Some(&tag))?;
+        let path = self.save_voice_item(&target, &said.file, "", Some((tag.as_str(), Default::default())))?;
         let half = |what: &str, e: String| format!("the sound was kept ({}) but {what}: {e}", path.display());
         let entry = json!({
             "tag": tag,
@@ -1008,7 +1008,7 @@ impl App {
     }
 
     /// Writes the kept sound's settings beside its WAV.
-    fn keep_settings(
+    pub(super) fn keep_settings(
         &self,
         package: &str,
         file: &std::path::Path,

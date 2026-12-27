@@ -339,7 +339,7 @@ The job's `voice.dataset.status` entry carries the last `loss` and the
 
 `app/voice_batch.rs` holds the rows of `voice.say_batch` and `voice.batch.*`. A row
 is a line, its voice (its own, else the batch's), an output name (a clip
-id) and optionally the `snd!` tag it replaces. Rows are given one at a
+id) and optionally the `snd!` tag it is kept as. Rows are given one at a
 time, pasted (one per line; `name<Tab>text` names a row) or read from a
 text file of at most 1 MB.
 
@@ -356,6 +356,18 @@ alone with why, and the next run asks the failed rows again.
 `voice.batch.save` (`App::voice_batch_save`) writes completed
 lines as `sound` items in the edit target. Each item's identity is its target sound or clip
 name. A tag names a sound as a whole, including every permutation.
+
+A line with a tag gets its settings beside its WAV (`voice_batch_keep`), with
+the mouth heard in it:
+
+| The tag is | Class | Levels |
+|---|---|---|
+| a sound of the game | the replaced sound's own, kept at the build (`replace: true`) | those that have the sound |
+| any other path | `mission_dialog`, or the one chosen for the line since | every level |
+
+The levels come from the Index. With no Index they are the open level, when it
+has the sound, else the level the voice's own copy of the line was read from.
+A line with only an output name is a WAV with no class.
 
 A row needs an output name or a game line to replace (`Batch::blocked`). A row's failure is shown as a sentence
 (`voice::readable`): a known failure says what to do, a
