@@ -598,6 +598,17 @@ pub struct Kept(Mutex<Vec<(Key, Arc<KeptLevel>)>>);
 const KEPT: usize = 2;
 
 impl Kept {
+    pub fn count(&self) -> usize {
+        lock(&self.0).len()
+    }
+
+    /// Lets go of every level. What is on show has its own.
+    pub fn clear(&self) {
+        let levels = std::mem::take(&mut *lock(&self.0));
+        // Dropped with the list open to the next read.
+        drop(levels);
+    }
+
     fn get(&self, key: &Key) -> Option<Arc<KeptLevel>> {
         let mut levels = lock(&self.0);
         let at = levels.iter().position(|(k, _)| k == key)?;

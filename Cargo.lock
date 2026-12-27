@@ -7913,6 +7913,7 @@ dependencies = [
  "level-picture",
  "libc",
  "map",
+ "mem-watch",
  "native-render",
  "scenario-edit",
  "scene-extract",

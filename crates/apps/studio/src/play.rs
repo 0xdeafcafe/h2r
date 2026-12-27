@@ -17,6 +17,7 @@ pub mod auto;
 mod blockout_live;
 pub mod camera;
 pub mod camera_link;
+pub mod cost;
 pub mod latest;
 pub mod level_view;
 pub mod link_watch;
@@ -33,7 +34,10 @@ pub mod issues;
 pub mod launch;
 pub mod link;
 pub mod mode;
+pub mod need;
+pub mod room;
 pub mod start;
+mod upkeep;
 pub mod setup;
 pub mod pair;
 pub mod objects;
@@ -304,6 +308,9 @@ pub struct LinkView {
     /// Play and Walk here are kept until the game at rest shows the level
     /// (`Play::play_waits`).
     pub play_waits: bool,
+    /// So is everything else that needs the game ([`need::Need`]); under
+    /// [`pair::GameStart::Play`] nothing else starts it.
+    pub need_waits: bool,
     /// No game runs and the setting starts none ([`pair::GameStart::Never`]).
     pub game_never: bool,
     pub paired: bool,
@@ -367,6 +374,8 @@ pub struct Play {
     /// Whether the renderer's picture stays after that cut
     /// (`level_view::handover`).
     handover: level_view::handover::Handover,
+    /// The game started and ended unasked (`upkeep`).
+    upkeep: upkeep::Upkeep,
     /// Next read of the binary stream's writer counters over the control link.
     next_live_status: Instant,
     /// What of the level's ground the game was sent (`play::terrain`).
@@ -579,6 +588,7 @@ impl Play {
             status_activation: None,
             world_cut: world_cut::Cut::default(),
             handover: Default::default(),
+            upkeep: Default::default(),
             next_live_status: Instant::now(),
             terrain: terrain::Sent::default(),
             next_forge_pool: Instant::now(),
@@ -889,6 +899,7 @@ impl Play {
                 || app.pairing.requests.contains(&Request::StartAtRest),
             own: self.own_view(),
             play_waits: self.play_waits(app),
+            need_waits: app.pairing.starts_for(need::Need::Drive) && self.play_waits(app),
             game_never: app.pairing.game_start() == pair::GameStart::Never && self.child.is_none() && !paired,
             paired,
             over_lab: self.over_lab(),
@@ -2049,15 +2060,21 @@ impl Play {
             return;
         }
         app.log_debug(format!("the live view's engine ended: the open document changed to {here}"));
-        // The link to the old level's game goes with it now, not after the
-        // reconnect gives up, so the next frame boots the new level's game.
+        self.let_go(app, WarmEvent::MapSwitch);
+    }
+
+    /// Ends Studio's own game with its link, as though none had been started:
+    /// the World is not stopped, and what wants a game next starts one.
+    fn let_go(&mut self, app: &mut App, event: WarmEvent) {
+        // The link goes with it now, not after the reconnect gives up, so the
+        // next frame can boot another game.
         let paired_own = self.is_paired() && self.child_endpoint.is_some() && self.endpoint() == self.child_endpoint.as_ref();
-        self.release_game(app, WarmEvent::MapSwitch);
+        self.release_game(app, event);
         if paired_own {
             self.disconnect(app);
         }
-        // `stop_game` forgets the game only once its child is reaped; the
-        // old level's game is no longer the one to follow either way.
+        // `stop_game` forgets the game only once its child is reaped; it is
+        // no longer the one to follow either way.
         self.own_game = None;
         self.own_document = None;
         self.child_endpoint = None;
@@ -2067,7 +2084,7 @@ impl Play {
         self.warm_placed = false;
         self.rest_tried = None;
         self.rest_due = None;
-        // The next level's game is a first start, not the old one's reload.
+        // The next game is a first start, not the old one's reload.
         self.reload_why = None;
     }
 
@@ -2091,7 +2108,7 @@ impl Play {
             self.release_game(app, WarmEvent::MapSwitch);
         } else if self.warm_pressure_at.is_none_or(|due| now >= due) {
             self.warm_pressure_at = Some(now + warm::PRESSURE_EVERY);
-            if warm::memory_pressure() {
+            if host_shell::machine().short_of_memory() {
                 app.log_debug("the kept engine ended: the machine is short of memory");
                 self.release_game(app, WarmEvent::Release);
             }
@@ -2393,8 +2410,15 @@ impl Play {
         for r in reqs {
             let mut link = self.link_view(app);
             link.start_due |= start_due;
-            // The newest thing asked of the game replaces a Play that waits.
-            let waits = link.play_waits && matches!(r, Request::Play | Request::WalkHere(_));
+            // A game on its way for something serves a read of it too.
+            if matches!(r, Request::Need(_)) && app.pairing.play_due.is_some() {
+                continue;
+            }
+            // The newest thing asked of the game replaces what waits for it.
+            let waits = link.waits(&r);
+            if matches!(r, Request::Stop | Request::EndGame | Request::Unpair | Request::Mode { play: false, .. }) {
+                self.upkeep.drop_getting_in();
+            }
             if waits || r.replaces_play() {
                 app.pairing.play_due = None;
             }
@@ -2532,6 +2556,9 @@ impl Play {
                 }
                 Request::PlayHere => self.teleport_to_camera(app),
                 Request::WalkHere(at) => self.walk_here(app, at),
+                Request::GetIn(entry) => self.get_in(app, entry, now),
+                // The game is there: it stays while it is used.
+                Request::Need(_) => self.upkeep.needed(now),
                 Request::Simulate => self.simulate_here(app),
                 Request::Mode { play, here } => self.mode_request(app, play, here),
                 Request::Launch(ref variant) | Request::LaunchSimulation { ref variant, .. } => {

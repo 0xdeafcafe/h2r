@@ -1,12 +1,13 @@
 //! The panes round the objects and the passes: the game's session, what it
 //! holds in memory, and the object that is picked.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use dear_imgui_rs::Ui;
 use serde_json::Value;
 
 use super::{Does, GO, TAG, instead, lacks, old, say};
+use crate::app::App;
 use crate::play::engine::live::{Live, Selected, State, Which, bytes, span};
 use crate::ui::kit::button::Button;
 use crate::ui::kit::feedback::{self, Level};
@@ -102,7 +103,16 @@ fn unread(live: &Live) -> &'static str {
     }
 }
 
+/// Room for what stands under the two programs' numbers in a short pane.
+const UNDER: f32 = 160.0;
+
+/// How long a picture took.
+fn took(t: Duration) -> String {
+    format!("{:.1} s", t.as_secs_f32())
+}
+
 pub(super) struct Side {
+    cost: bool,
     level: bool,
     process: bool,
     code: bool,
@@ -116,6 +126,7 @@ pub(super) struct Side {
 impl Default for Side {
     fn default() -> Self {
         Self {
+            cost: true,
             level: true,
             process: true,
             code: true,
@@ -129,24 +140,58 @@ impl Default for Side {
 }
 
 impl Side {
+    /// What the renderer and Studio's own game cost
+    /// (docs/apps/studio/level-view.md, "What it costs"). What was not
+    /// measured has no line.
+    fn cost(&mut self, ui: &Ui, app: &mut App, now: Instant) {
+        if !app.session.is_open() || !opens(ui, "running-cost", "Renderer and game", "", &mut self.cost) {
+            return;
+        }
+        app.pairing.cost.read(now);
+        let p = &app.pairing;
+        for (id, name, side) in [("renderer", "Renderer", p.cost.renderer), ("own-game", "Game", p.cost.game)] {
+            let runs = side.pid.map_or_else(|| "Not running".to_owned(), |pid| format!("Runs, process {pid}"));
+            given(ui, id, name, "Whether ick runs it for this level", Some(runs));
+            given(ui, &format!("{id}-memory"), "Memory", "What the whole process holds", side.memory.map(bytes));
+            given(ui, &format!("{id}-first"), "First picture", "How long the level took to be there at all", side.clock.first.map(took));
+            given(ui, &format!("{id}-whole"), "Whole picture", "How long it took with every texture and light in", side.clock.whole.map(took));
+        }
+        let own = &p.game_own;
+        if p.cost.game.pid.is_none() {
+            let early = own.warm_off.unwrap_or("Soon: this Mac is idle and has room");
+            given(ui, "early", "Ready early", "Whether the game starts before you need it, or why not yet", Some(early));
+        } else {
+            given(ui, "unused", "Not used for", "It ends after a while of this, and the renderer draws on", own.unused.map(|t| span(t.as_millis() as u64)));
+            given(ui, "kept", "Kept because", "Why it does not end by itself", own.kept);
+        }
+    }
+
     /// The game's level, process, code and players.
     pub(super) fn session(&mut self, cx: &mut Cx<'_, '_>) -> Option<Does> {
         let ui = cx.ui;
         cx.app.pairing.engine_live.want(Which::Session);
         let now = Instant::now();
+        cx.app.pairing.reads_game(now);
         if let Some(it) = instead(cx.app, Which::Session, now) {
-            say(ui, "running-no-session", &it, false, cx.room);
+            let [w, h] = cx.room;
+            scroll(ui, "##running-cost", cx.room, || {
+                let top = ui.cursor_screen_pos()[1];
+                self.cost(ui, cx.app, now);
+                let used = ui.cursor_screen_pos()[1] - top;
+                say(ui, "running-no-session", &it, false, [w, (h - used).max(UNDER)]);
+            });
             return None;
         }
         let mut said = lacks(cx.app, Which::Session, now);
         let at = cx.app.pairing.resolver.current().map(|s| (s.origin.name(), s.endpoint.to_string()));
         let live = &cx.app.pairing.engine_live;
-        let s = live.session.as_ref()?;
+        let s = live.session.clone()?;
         let gate = live.gate(Which::Session);
         // A load says its own age (`lacks`).
         said.extend(gate.answered.filter(|_| !gate.loading).and_then(|at| old(at, now)).map(|words| (Level::Warning, words)));
         let room = live::above(ui, "running-session-said", &said, cx.room);
         scroll(ui, "##running-session", room, || {
+            self.cost(ui, cx.app, now);
             if opens(ui, "running-level", "Level", s.map.as_deref().unwrap_or(""), &mut self.level) {
                 given(ui, "map", "Level", "The level the game has loaded", s.map.as_deref());
                 given(ui, "mode", "Mode", "Campaign, multiplayer or the menus", s.mode.as_deref());

@@ -703,9 +703,10 @@ is built once, and start work only when a Forge session or a Firefight
 round does. `load.timeline`'s `launch` reads the boot phase
 by phase, up to `first level frame`.
 
-**Start the game** in the Game menu, or `game.settings {game_start}`, turns
-the start at rest off ([level-view.md](level-view.md#starting-the-game);
-off under tests). A game that does not offer `sim.mount` plays and stops
+**Start the game** in the Game menu, or `game.settings {game_start}`, says
+when it starts at rest: when something needs it, with every level, on Play
+or never ([level-view.md](level-view.md#starting-the-game); on Play under
+tests). A game that does not offer `sim.mount` plays and stops
 as a paused warm game does ([Play and the warm game](#play-and-the-warm-game)).
 
 The picture reaches Studio through the game's shared GPU surfaces, drawn

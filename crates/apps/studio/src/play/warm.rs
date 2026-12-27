@@ -95,33 +95,6 @@ impl PlayState {
 pub const KEEP_PAUSED_EVERY: Duration = Duration::from_secs(2);
 pub const PRESSURE_EVERY: Duration = Duration::from_secs(10);
 
-/// Whether macOS's `kern.memorystatus_vm_pressure_level` (1 normal, 2
-/// warning, 4 critical) says the machine is short of memory.
-pub fn pressure_level_is_high(text: &str) -> bool {
-    text.trim().parse::<u32>().is_ok_and(|level| level >= 2)
-}
-
-/// Reads the machine's memory pressure. `false` where it cannot be read.
-pub fn memory_pressure() -> bool {
-    #[cfg(target_os = "macos")]
-    {
-        std::process::Command::new("sysctl")
-            .args(["-n", "kern.memorystatus_vm_pressure_level"])
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .is_some_and(|o| pressure_level_is_high(&String::from_utf8_lossy(&o.stdout)))
-    }
-    #[cfg(windows)]
-    {
-        host_shell::machine().short_of_memory()
-    }
-    #[cfg(not(any(target_os = "macos", windows)))]
-    {
-        false
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -185,13 +158,5 @@ mod tests {
     fn names_are_the_agent_api_words() {
         let names: Vec<_> = [Idle, Booting, Playing, Warm].iter().map(|s| s.name()).collect();
         assert_eq!(names, ["idle", "booting", "playing", "warm"]);
-    }
-
-    #[test]
-    fn memory_pressure_levels() {
-        assert!(!pressure_level_is_high("1\n"));
-        assert!(pressure_level_is_high("2\n"));
-        assert!(pressure_level_is_high("4"));
-        assert!(!pressure_level_is_high("x"));
     }
 }

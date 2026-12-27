@@ -394,11 +394,10 @@ impl Tree<'_> {
         #[cfg(feature = "native")]
         if kind == BlockKind::Vehicles {
             menu::rule(ui);
-            let live = crate::play::possession::placed(app, (kind, i));
-            let off = live.as_ref().err().map(String::as_str);
-            let hit = MenuRow::new("entry-get-in", "Get in").icon(Icon::Vehicle).does("Puts you at its wheel in the running level. Escape gets you out").off(off).show(ui);
-            if let (true, Ok(unit)) = (hit, live) {
-                actions.push(Action::TakeOver(Some(unit)));
+            let off = crate::play::possession::get_in_off(app, (kind, i));
+            let does = "Puts you at its wheel, starting the game if need be. Escape gets you out";
+            if MenuRow::new("entry-get-in", "Get in").icon(Icon::Vehicle).does(does).off(off.as_deref()).show(ui) {
+                actions.push(Action::GetIn((kind, i)));
             }
         }
         menu::rule(ui);

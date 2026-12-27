@@ -41,6 +41,7 @@ say the same and leave the button to the page.
 |---|---|---|
 | No game, a level is open | No game is running | **Start the game** |
 | No game, no level | No game is running | **Choose a game**: the games that run on this Mac, and one on another |
+| A game is starting for something | What for ([level-view.md](../level-view.md#what-needs-the-game)) | |
 | A game is starting | The step it is at | |
 | Starting failed | What failed and why | **Start the game** or **Choose a game** |
 | It was asked a moment ago | Waiting for the game to answer | |

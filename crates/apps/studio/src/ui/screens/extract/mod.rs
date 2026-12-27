@@ -279,7 +279,7 @@ impl Screen for Extract {
             let act = Some(("Choose a level", "Goes to Home, which lists the levels"));
             let hint = "Open one, or browse a map in the Library: its sounds, models and pictures list here";
             if feedback::empty(ui, "extract-no-map", Icon::Package, "No map is open", hint, act, cx.room) {
-                cx.studio.run_fix(ui, Fix::ShowLevels, cx.actions);
+                cx.studio.run_fix(ui, cx.app, Fix::ShowLevels, cx.actions);
             }
             return;
         }

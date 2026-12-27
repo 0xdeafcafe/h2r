@@ -3085,20 +3085,22 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     for field in ["sandbox", "loadout", "loadout_choices"] {
         existing.as_object_mut().unwrap().remove(field);
     }
-    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "game_audio":false}));
-    // The three starts are one setting, and `live_world` switches between
-    // two of them.
+    assert_eq!(existing, json!({"pause_while_editing":true, "spawn":"resume", "keep_game_loaded":true, "live_world":false, "game_start":"play", "warm_up":true, "game_audio":false}));
+    // The starts are one setting, and `live_world` switches between two of
+    // them.
     for (params, start, live) in [
         (json!({"game_start":"never"}), "never", false),
         (json!({"live_world":false}), "never", false),
         (json!({"live_world":true}), "background", true),
         (json!({"live_world":false}), "play", false),
+        (json!({"game_start":"auto"}), "auto", false),
+        (json!({"warm_up":false}), "auto", false),
     ] {
         let set = call(&mut api, &mut app, m::GAME_SETTINGS, params);
         assert_eq!((&set["game_start"], &set["live_world"]), (&json!(start), &json!(live)));
     }
     assert_eq!(code_of(api.call(&mut app, m::GAME_SETTINGS, json!({"game_start":"later"}))), code::INVALID_PARAMS);
-    assert!(app.pairing.pause_while_editing);
+    assert!(app.pairing.pause_while_editing && !app.pairing.game_warms);
     // Play's own game is kept after Stop unless this is turned off.
     let kept = call(&mut api, &mut app, m::GAME_SETTINGS, json!({"keep_game_loaded": false}));
     assert_eq!(kept["keep_game_loaded"], false);
@@ -3106,6 +3108,35 @@ fn pair_playtest_and_settings_share_the_window_controls() {
     let state = call(&mut api, &mut app, m::PLAY_STATE, json!({}));
     assert_eq!(state, json!({"state":"idle", "keep_game_loaded":false, "paused":false, "figure":null}));
     assert_eq!(app.pairing.spawn, Some(crate::play::Spawn::Resume));
+}
+
+/// `game.need` lists what needs which program and starts the game for one of
+/// them; `game.cost` gives a number only where one was taken.
+#[test]
+fn the_game_is_asked_for_by_what_needs_it() {
+    let t = Temp::new("game-need");
+    let mut app = app(&t);
+    let mut api = Api::new();
+    crate::play::Play::new().update(&mut app);
+    let all = call(&mut api, &mut app, m::GAME_NEED, Value::Null);
+    let runs = |id: &str| all["needs"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap()["runs"].clone();
+    assert_eq!((runs("level"), runs("drive"), runs("matches")), (json!("picture"), json!("both"), json!("simulation")));
+    assert_eq!(all["starting"], Value::Null);
+    for wrong in ["later", "level", "matches"] {
+        assert_eq!(code_of(api.call(&mut app, m::GAME_NEED, json!({"for": wrong}))), code::INVALID_PARAMS);
+    }
+    app.pairing.set_game_start(crate::play::pair::GameStart::Never);
+    app.pairing.requests.clear();
+    crate::play::Play::new().update(&mut app);
+    assert_eq!(code_of(api.call(&mut app, m::GAME_NEED, json!({"for": "drive"}))), code::REFUSED);
+    assert!(app.pairing.requests.is_empty());
+
+    let cost = call(&mut api, &mut app, m::GAME_COST, Value::Null);
+    for side in ["renderer", "game"] {
+        assert_eq!(cost[side], json!({"pid":null, "memory":null, "first_picture_ms":null, "whole_picture_ms":null}));
+    }
+    assert_eq!(cost["studio"]["pid"], json!(std::process::id()));
+    assert_eq!(cost["own"]["unused_s"], Value::Null);
 }
 
 /// `game.play`'s two ways in: **Walk here** needs the level's game at rest;

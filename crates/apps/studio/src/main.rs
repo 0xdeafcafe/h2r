@@ -380,6 +380,7 @@ fn run() -> Result<()> {
     if let Some(start) = studio::play::pair::game_start_from_ini(&ini) {
         app.pairing.set_game_start(start);
     }
+    app.pairing.game_warms = studio::play::pair::game_warms_from_ini(&ini);
     app.frame.read_ini(&ini);
     app.refresh_packages();
     let disc = editor_core::default_disc(args.source.clone()).filter(|_| !args.no_disc);
@@ -1295,7 +1296,7 @@ impl Win {
         ini.push_str(&app.tag_fields.ini());
         ini.push_str(&app.workspace.ini());
         ini.push_str(&studio::play::pair::game_audio_ini(app.pairing.game_audio));
-        ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start()));
+        ini.push_str(&studio::play::pair::game_start_ini(app.pairing.game_start(), app.pairing.game_warms));
         ini.push_str(&app.frame.ini());
         if let Err(e) = std::fs::write(ini_path(), ini) {
             eprintln!("h2studio: the layout was not saved: {e}");
@@ -1550,7 +1551,9 @@ impl ApplicationHandler for Runner {
                     ElementState::Pressed => self.keys.insert(key.physical_key),
                     ElementState::Released => self.keys.remove(&key.physical_key),
                 };
-                self.redraw.wake(std::time::Instant::now(), "input");
+                let now = std::time::Instant::now();
+                self.app.pairing.hand.key(now);
+                self.redraw.wake(now, "input");
             }
             WindowEvent::MouseInput { state, button, .. } => {
                 match state {
