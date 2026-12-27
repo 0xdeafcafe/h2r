@@ -6,6 +6,7 @@
 //! join into one ([`Edit::then`]).
 
 use crate::Result;
+use crate::cave::Dug;
 use crate::join::Join;
 use crate::paint::{Paint, Weights};
 use crate::sheet::{BlockId, Ground};
@@ -30,6 +31,8 @@ pub struct Edit {
     pub(crate) locks: Vec<(u32, bool)>,
     /// Every join before and after.
     pub(crate) joins: Option<(Vec<Join>, Vec<Join>)>,
+    /// Every cave before and after.
+    pub(crate) caves: Option<(Vec<Dug>, Vec<Dug>)>,
     /// The water level before and after, in height units.
     pub(crate) water: Option<(Option<i32>, Option<i32>)>,
     /// The materials and rules before and after.
@@ -43,6 +46,7 @@ impl Edit {
             && self.holes.is_empty()
             && self.locks.is_empty()
             && self.joins.is_none()
+            && self.caves.is_none()
             && self.water.is_none()
             && self.paint.is_none()
     }
@@ -61,6 +65,7 @@ impl Edit {
             holes: back(&self.holes),
             locks: back(&self.locks),
             joins: self.joins.clone().map(|(before, after)| (after, before)),
+            caves: self.caves.clone().map(|(before, after)| (after, before)),
             water: self.water.map(|(before, after)| (after, before)),
             paint: self.paint.clone().map(|(before, after)| (after, before)),
         }
@@ -76,6 +81,7 @@ impl Edit {
             holes: flips(&self.holes, &next.holes),
             locks: flips(&self.locks, &next.locks),
             joins: chain(&self.joins, &next.joins),
+            caves: chain(&self.caves, &next.caves),
             water: chain(&self.water, &next.water),
             paint: chain(&self.paint, &next.paint),
         }

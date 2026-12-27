@@ -5,6 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::area::Area;
 use crate::brush::{Ramp, Stroke};
+use crate::cave::{self, Cave};
 use crate::cut::{Extrude, Slice};
 use crate::edit::Change;
 use crate::erode::Erode;
@@ -44,6 +45,10 @@ pub enum Op {
     Join(Join),
     /// Takes a join off again.
     Unjoin { id: String },
+    /// Digs a tunnel or a chamber under the ground, with its openings.
+    Cave(Cave),
+    /// Fills a cave in again.
+    Uncave { id: String },
     /// Sets the materials and the rules that lay them.
     Paint(Repaint),
     /// Paints an area by hand, or gives it back to the rules.
@@ -70,6 +75,8 @@ impl Op {
             }
             Op::Join(j) => j.draft(ground),
             Op::Unjoin { id } => join::unjoin(ground, id),
+            Op::Cave(c) => c.draft(ground),
+            Op::Uncave { id } => cave::fill_in(ground, id),
             Op::Paint(p) => p.draft(ground),
             Op::Fill(f) => f.draft(ground),
             Op::Erode(_) | Op::Regenerate(_) => Run::new(ground, self)?.whole(ground),

@@ -8,6 +8,7 @@
 //! two blocks is one sample, read by both.
 
 use crate::edit::{Change, Edit, Was, Work};
+use crate::cave::Dug;
 use crate::join::{self, Join};
 use crate::paint::{Coat, Paint, Weights};
 use crate::rules::Stale;
@@ -80,6 +81,8 @@ pub(crate) struct Draft {
     pub locks: Vec<(u32, bool)>,
     /// Every join after the op, when it changes them.
     pub joins: Option<Vec<Join>>,
+    /// Every cave after the op, when it changes them.
+    pub caves: Option<Vec<Dug>>,
     /// The water level after the op, when it changes it.
     pub water: Option<Option<i32>>,
     /// Cells' hand paint.
@@ -103,6 +106,8 @@ pub struct Ground {
     /// A bit a sample: no op moves it.
     locked: Bits,
     joins: Vec<Join>,
+    /// What is dug under it. Their mouths are among the joins.
+    caves: Vec<Dug>,
     /// A bit a cell: a join takes its ground. Follows `joins`.
     covered: Bits,
     /// The water level, in height units.
@@ -141,6 +146,7 @@ impl Ground {
             holes: Bits::new((cols - 1) * (rows - 1)),
             locked: Bits::new(cols * rows),
             joins: Vec::new(),
+            caves: Vec::new(),
             covered: Bits::new((cols - 1) * (rows - 1)),
             water: None,
             pools: Vec::new(),
@@ -237,6 +243,11 @@ impl Ground {
     /// The joins to mesh pieces, in the order they were made.
     pub fn joins(&self) -> &[Join] {
         &self.joins
+    }
+
+    /// The caves in it, in the order they were dug.
+    pub fn caves(&self) -> &[Dug] {
+        &self.caves
     }
 
     /// Whether cell `(c, r)` has no ground: a hole, or taken by a join.
@@ -372,6 +383,7 @@ impl Ground {
             }
         }
         edit.joins = draft.joins.filter(|after| *after != self.joins).map(|after| (self.joins.clone(), after));
+        edit.caves = draft.caves.filter(|after| *after != self.caves).map(|after| (self.caves.clone(), after));
         edit.water = draft.water.filter(|after| *after != self.water).map(|after| (self.water, after));
         edit.paint = draft.paint.filter(|p| *p != self.coat.paint).map(|after| (self.coat.paint.clone(), after));
         let (blocks, painted) = self.write(&edit);
@@ -392,6 +404,7 @@ impl Ground {
             && edit.holes.iter().all(|&(i, on)| (i as usize) < cells && self.holes.get(i as usize) != on)
             && edit.locks.iter().all(|&(i, on)| (i as usize) < samples && self.locked.get(i as usize) != on)
             && edit.joins.as_ref().is_none_or(|(before, _)| *before == self.joins)
+            && edit.caves.as_ref().is_none_or(|(before, _)| *before == self.caves)
             && edit.water.is_none_or(|(before, _)| before == self.water)
             && edit.hand.iter().all(|h| (h.at as usize) < cells && self.coat.hand[h.at as usize] == h.before)
             && edit.paint.as_ref().is_none_or(|(before, _)| *before == self.coat.paint);
@@ -437,6 +450,9 @@ impl Ground {
             }
             self.covered = next;
             self.joins = after.clone();
+        }
+        if let Some((_, after)) = &edit.caves {
+            self.caves = after.clone();
         }
         if let Some((_, after)) = edit.water {
             self.water = after;

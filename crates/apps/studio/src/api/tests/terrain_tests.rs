@@ -186,6 +186,35 @@ fn the_last_step_is_changed_by_its_handles_and_stays_one_step() {
 }
 
 #[test]
+fn a_cave_is_dug_changed_and_filled_in() {
+    let t = Temp::new("terrain-cave");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    setup(&mut api, &mut app);
+    let short = api.call(&mut app, m::TERRAIN_CAVE, json!({"path": [[0, -20], [0, -16]]})).unwrap_err();
+    assert!(short.code == code::INVALID_PARAMS && short.message.contains("further in"), "{}", short.message);
+    let dug = call(&mut api, &mut app, m::TERRAIN_CAVE, json!({"path": [[0, -20], [0, 8]], "width": 4, "end": "wall"}));
+    let cave = &dug["ground"]["caves"][0];
+    assert_eq!((&cave["id"], &cave["width"], &cave["in_map"]), (&json!("cave-1"), &json!(4.0), &json!(false)));
+    assert_eq!((cave["openings"].as_array().unwrap().len(), &cave["roof_gone"]), (1, &Value::Null));
+    assert!((cave["length"].as_f64().unwrap() - 28.0).abs() < 1.0, "{cave}");
+    assert_eq!(dug["handles"], json!([]), "Cave is not in hand");
+    let held = call(&mut api, &mut app, m::TERRAIN_TOOL, json!({"hand": "ground", "tool": "cave"}));
+    let handles = held["handles"].as_array().unwrap();
+    let of = |id: &str| handles.iter().find(|h| h["handle"] == json!(id)).map(|h| h["at"].clone());
+    assert!(["start", "end", "width", "depth", "height"].iter().all(|id| of(id).is_some()) && of("room").is_none(), "{handles:?}");
+    let high = of("height").unwrap();
+    let to = json!([high[0], high[1], high[2].as_f64().unwrap() + 1.0]);
+    let higher = call(&mut api, &mut app, m::TERRAIN_ADJUST, json!({"handle": "height", "to": to}));
+    assert_eq!((&higher["ground"]["caves"][0]["height"], &higher["ground"]["steps"]), (&json!(3.0), &dug["ground"]["steps"]));
+
+    for bad in [json!({"path": [[0, 0]]}), json!({"path": [[0, -20], [0, 8]], "end": "door"}), json!({"fill": true}), json!({"fill": true, "id": "den"})] {
+        assert_eq!(code_of(api.call(&mut app, m::TERRAIN_CAVE, bad.clone())), code::INVALID_PARAMS, "{bad}");
+    }
+    let none = call(&mut api, &mut app, m::TERRAIN_CAVE, json!({"fill": true, "id": "cave-1"}));
+    assert_eq!((&none["ground"]["caves"], &none["ground"]["last"]), (&json!([]), &json!("Fill in a cave")));
+}
+
+#[test]
 fn another_one_is_in_the_last_ones_place() {
     let t = Temp::new("terrain-another");
     let (mut api, mut app) = (Api::new(), app(&t));

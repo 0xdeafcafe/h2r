@@ -5,6 +5,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::cave::Cave;
 use crate::look::{Look, Offer};
 use crate::op::Op;
 use crate::pools::Stretch;
@@ -63,6 +64,21 @@ impl Recipe {
             blocks[a] = n as usize;
         }
         Recipe { at, blocks, z: lo[2], steps: Vec::new(), pools: Vec::new() }
+    }
+
+    /// The caves its steps leave.
+    pub fn caves(&self) -> Vec<Cave> {
+        let mut out: Vec<Cave> = Vec::new();
+        for op in self.steps.iter().flat_map(|s| &s.ops) {
+            let (id, dug) = match op {
+                Op::Cave(c) => (&c.id, Some(c)),
+                Op::Uncave { id } => (id, None),
+                _ => continue,
+            };
+            out.retain(|c| c.id != *id);
+            out.extend(dug.cloned());
+        }
+        out
     }
 
     /// The sheet before any step.

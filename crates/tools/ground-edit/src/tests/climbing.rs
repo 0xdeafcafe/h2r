@@ -8,7 +8,7 @@ use crate::{Brush, Climber, Falloff, Ground, Op, Ramp, Side, Stroke};
 
 /// Someone with a slope, a width and a step of this test's own.
 fn who(width: f32, slope: Option<f32>, step: Option<f32>) -> Climber {
-    Climber { name: "warthog".into(), width, slope, step }
+    Climber { name: "warthog".into(), width, tall: Some(1.0), slope, step }
 }
 
 fn apply(g: &mut Ground, op: Op) {

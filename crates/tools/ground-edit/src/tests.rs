@@ -7,6 +7,7 @@ use crate::sheet::CELLS;
 use crate::{BlockId, Change, Ground, Op, Paint, Repaint, Rule};
 
 mod built;
+mod caves;
 mod climbing;
 mod copies;
 mod cuts;

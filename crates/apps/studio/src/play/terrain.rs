@@ -191,7 +191,8 @@ impl Play {
             return;
         }
         let Some(sheet) = app.terrain.sheet() else { return };
-        let patches: Vec<Value> = blocks.iter().filter_map(|b| sheet.ground().patch(*b)).map(|p| entry(&p)).collect();
+        let there = app.terrain.built_caves();
+        let patches: Vec<Value> = sheet.ground().patches_with(blocks.iter().copied(), &there).iter().map(entry).collect();
         for block in &blocks {
             app.terrain.outbox.remove(block);
             if self.terrain.first.remove(block) && self.terrain.first.is_empty() {

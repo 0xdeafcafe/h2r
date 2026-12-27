@@ -12,7 +12,7 @@ fn trench() -> Ground {
 
 /// What it climbs and fords is these tests' own: a Warthog's is not known.
 fn car(slope: Option<f32>, ford: Option<f32>) -> Wader {
-    Wader { who: Climber { name: "car".into(), width: 2.0, slope, step: None }, ford }
+    Wader { who: Climber { name: "car".into(), width: 2.0, tall: None, slope, step: None }, ford }
 }
 
 #[test]

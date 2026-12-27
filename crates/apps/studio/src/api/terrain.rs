@@ -9,6 +9,7 @@ use studio_proto::{code, method as m};
 
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
+use crate::app::terrain::caves::{self, CaveWays, End};
 use crate::app::terrain::coat::{LAYERS, THINGS, material_words};
 use crate::app::terrain::grips::Which;
 use crate::app::terrain::sheet::Recipe;
@@ -19,11 +20,11 @@ use crate::app::world_tool::WorldTool;
 const MOST_OPS: usize = 64;
 
 const STATE_PARAMS: &str = r#"{"offers?":"boolean"}"#;
-const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","things?":"{copied,taken,left_out}","offers?":"[{material,kind}]"}"#;
+const STATE_RESULT: &str = r#"{"map":"string","ground":"{at,blocks,size,of,z,water,layers,steps,last,holes,caves,cannot_climb,counted,in_map}|null","plate":"[string]","opening":"{done,of}|null","running":"{name,done,of}|null","problem":"string|null","game_refused":"string|null","built_stays":"string|null","tool":"{hand,tool,size,strength,soft,layer,things,picked}","handles":"[{handle,at}]","can_undo":"boolean","can_redo":"boolean","things?":"{copied,taken,left_out}","offers?":"[{material,kind}]"}"#;
 
 const STATE: MethodDef = def(
     m::TERRAIN_STATE,
-    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet, `in_map` whether the built map has the ground as it is now (terrain.build puts it there). `plate` names the floor plate a ground can take the place of (terrain.take_plate). `game_refused` is why the running game does not show the ground, `built_stays` why it still draws the one its map was built with as well. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, what a ground can be made of (each with its title, its kind and the level it is from), by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
+    "The open level's height sheet, its painted layers and the tool in hand. `ground` is null where the level has no sheet: its ground is structure, and terrain.new lays one. `ground.at` and `size` are its south-west corner and its size in world units, `blocks` its blocks east and north, of `of` at most, `layers` what it is painted in from the bottom up, each with its share of the ground, `caves` each cave with its size, where it opens, who it `lets_in` and whether the built map has it, `cannot_climb` the share of it each vehicle or player cannot pass (null when not known), `counted` whether those shares are whole yet, `in_map` whether the built map has the ground as it is now (terrain.build puts it there). `plate` names the floor plate a ground can take the place of (terrain.take_plate). `game_refused` is why the running game does not show the ground, `built_stays` why it still draws the one its map was built with as well. `opening` and `running` say how far a file being opened, or weather and new ground, is. With `offers`, what a ground can be made of (each with its title, its kind and the level it is from), by the names Paint takes. NO_DOCUMENT with no level open. See docs/apps/studio/ground.md",
     STATE_PARAMS,
     STATE_RESULT,
     r#"{"offers":true}"#,
@@ -63,23 +64,31 @@ const BUILD: MethodDef = def(
 
 const DO: MethodDef = def(
     m::TERRAIN_DO,
-    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals and plants, with red and blue changed over unless `swap_teams` is false. `things` in the reply counts them. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
+    "Change the ground: raise, dig, smooth, cut, paint or weather it, as one step of Undo. Each of `ops` is a change to a ground (docs/apps/studio/ground.md, \"Operations\"): stroke, ramp, stamp, mirror, slice, extrude, lock, water, paint, fill, erode, regenerate, join, unjoin, cave, uncave. All of them go in or none does. `name` is what Undo calls the step. With `things`, a mirror stands what is on the half it keeps on the other half too, in place of what stands there: placements, starts, goals and plants, with red and blue changed over unless `swap_teams` is false. `things` in the reply counts them. terrain.cave plans a cave from a path. An erode or a regenerate goes alone and runs a step a frame: terrain.state says how far it is, terrain.stop ends it there. INVALID_PARAMS for a change that does not read or that the ground cannot take, REFUSED with no sheet or while something else is under way",
     r#"{"ops":"[{op,...}] (1 to 64)","name?":"string","things?":"boolean","swap_teams?":"boolean"}"#,
     STATE_RESULT,
     r#"{"ops":[{"op":"stroke","brush":{"raise":{"by":3}},"path":[[0,0],[8,0]],"radius":6}],"name":"Hill"}"#,
 );
 
+const CAVE: MethodDef = def(
+    m::TERRAIN_CAVE,
+    "Dig a cave, as the Cave tool does: the opening, a tunnel with floor, walls and roof of the ground's own rock, and at its end a `chamber`, a `wall` of rock or another `opening`. `path` goes from where one goes in inwards, and the cave runs level into a hillside, or down until there is ground enough for a roof, and comes out by itself where the path leaves the hill. World units: `width` 1 to 24, `height` 0.8 to 16, `room` how far a chamber's walls are from its middle, `deeper` how much further down than it has to go, `rough` how uneven the rock is, 0 to 0.6. `id` digs that cave anew; without one it gets a name. It is taken in hand, so terrain.adjust has its handles when the Cave tool is (terrain.tool). With `fill` the stretches of caves within half of `width` of `path` are filled in instead, or all of `id` without a path. `ground.caves` in the reply says how long it is, where it opens and who goes in. One step of Undo. A running game shows its rock once the ground is built (terrain.build). INVALID_PARAMS when there is no ground for it, naming why, REFUSED with no sheet or while something is under way",
+    r#"{"path?":"[[x,y]] (2 to 256, left out only to fill in all of `id`)","width?":"number","height?":"number","end?":"chamber|wall|opening","room?":"number","deeper?":"number","rough?":"number","id?":"string","fill?":"boolean"}"#,
+    STATE_RESULT,
+    r#"{"path":[[0,-20],[0,8]],"width":3,"height":2,"end":"chamber","room":4}"#,
+);
+
 const ADJUST: MethodDef = def(
     m::TERRAIN_ADJUST,
-    "Drag one of the handles on the last step of the ground: the step is done again from there, and is still one step. `terrain.state` lists the `handles` there are and where: a ramp's `start` and `end` and their `start_height` and `end_height`, the ends and `height` of a cut, the ends of a mirror's line, the `place` and `height` of what was pulled up, the `place` and `turn` of a copy. There are some while the tool that made the last step is in hand. `to` is where the handle goes, in world units: a height only looks at its z, the others at its x and y. REFUSED with no such handle, or when the ground cannot take it: then it is as it was",
-    r#"{"handle":"start|end|start_height|end_height|place|turn|height","to":"[x,y,z]"}"#,
+    "Drag one of the handles on the last step of the ground: the step is done again from there, and is still one step. `terrain.state` lists the `handles` there are and where: a ramp's `start` and `end` and their `start_height` and `end_height`, the ends and `height` of a cut, the ends of a mirror's line, the `place` and `height` of what was pulled up, the `place` and `turn` of a copy, and of a cave its `start`, its `end` and each `point_1`, `point_2` between them, its `width`, its `height`, its `depth` and the `room` of its chamber. There are some while the tool that made the last step is in hand; a cave dug before the last step has them too, and changing it is a step of its own. `to` is where the handle goes, in world units: a height and a depth only look at its z, the others at its x and y. REFUSED with no such handle, or when the ground cannot take it: then it is as it was",
+    r#"{"handle":"start|end|start_height|end_height|place|turn|height|width|depth|room|point_N","to":"[x,y,z]"}"#,
     STATE_RESULT,
     r#"{"handle":"end","to":[12,4,3]}"#,
 );
 
 const AGAIN: MethodDef = def(
     m::TERRAIN_AGAIN,
-    "Make what the last step of the ground made again, from the next seed: other hills, gullies or bumps in the same place, as far and as high. It takes the last one's place and is still one step of Undo. New ground and weather run a step a frame: terrain.state says how far, and terrain.stop with `keep` false brings the last one back. REFUSED when the last step has no seed (it takes regenerate, erode, or a noise or cliff stroke), or while something is under way",
+    "Make what the last step of the ground made again, from the next seed: other hills, gullies or bumps in the same place, as far and as high. It takes the last one's place and is still one step of Undo. New ground and weather run a step a frame: terrain.state says how far, and terrain.stop with `keep` false brings the last one back. REFUSED when the last step has no seed (it takes regenerate, erode, a cave, or a noise or cliff stroke), or while something is under way",
     r#"{}"#,
     STATE_RESULT,
     r#"{}"#,
@@ -111,7 +120,7 @@ const STOP: MethodDef = def(
 
 const TOOL: MethodDef = def(
     m::TERRAIN_TOOL,
-    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, cut_out, cliff, hole, smooth, flatten, ramp, roughen, erode, new_land, copy, pull_up, slice, mirror, water, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
+    "Take Ground or Paint in hand and set its brush, as the strip and the panes do. `hand` is ground, paint or none. `tool` is one of Ground's (raise, dig, cut_out, cliff, hole, cave, smooth, flatten, ramp, roughen, erode, new_land, copy, pull_up, slice, mirror, water, lock) or, with Paint, brush, eraser, fill or pick. `size` is in world units, `strength` and `soft` go from 0 to 1, `layer` counts from 0 at the bottom. With `things` Paint lays things from the palettes: `picked` names all of them (palettes.list ids, 32 at most) and only what the open level holds can be laid. Fields not given stay. NO_DOCUMENT with no level open, INVALID_PARAMS for a tool, a layer or a thing there is not",
     r#"{"hand?":"ground|paint|none","tool?":"string","size?":"number","strength?":"number","soft?":"number","layer?":"integer","things?":"boolean","picked?":"[string]"}"#,
     STATE_RESULT,
     r#"{"hand":"paint","tool":"brush","layer":1,"size":4}"#,
@@ -121,7 +130,7 @@ pub struct TerrainApi;
 
 impl Provider for TerrainApi {
     fn methods(&self) -> Vec<MethodDef> {
-        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, ADJUST, AGAIN, LOOK, UNDO, STOP, TOOL]
+        vec![STATE, AT, NEW, TAKE_PLATE, BUILD, DO, CAVE, ADJUST, AGAIN, LOOK, UNDO, STOP, TOOL]
     }
 
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
@@ -133,6 +142,7 @@ impl Provider for TerrainApi {
             m::TERRAIN_TAKE_PLATE => take_plate,
             m::TERRAIN_BUILD => build,
             m::TERRAIN_DO => change,
+            m::TERRAIN_CAVE => cave,
             m::TERRAIN_ADJUST => adjust,
             m::TERRAIN_AGAIN => again,
             m::TERRAIN_LOOK => look,
@@ -178,6 +188,29 @@ fn layers(app: &App) -> Vec<Value> {
     coat.materials.iter().enumerate().map(of).collect()
 }
 
+/// The caves, and who goes in each.
+fn dug(app: &App) -> Vec<Value> {
+    let g = &app.terrain;
+    let Some(ground) = g.sheet().map(|s| s.ground()) else { return Vec::new() };
+    let (built, thin) = (g.built_caves(), ground.thin_roofs());
+    let of = |d: &ground_edit::Dug| {
+        let rings = d.lining.rings();
+        let lets: serde_json::Map<String, Value> = g.goes_in(d).into_iter().map(|w| (w.name, json!(w.ok))).collect();
+        json!({
+            "id": d.cave.id,
+            "width": d.cave.width,
+            "height": d.cave.height,
+            "room": d.cave.room,
+            "length": caves::length(d),
+            "openings": d.lining.mouths().iter().map(|m| rings[(m[0] + m[1]) / 2].at).collect::<Vec<_>>(),
+            "lets_in": lets,
+            "roof_gone": thin.iter().find(|(id, _)| *id == d.cave.id).map(|(_, at)| at),
+            "in_map": built.contains(&d.cave),
+        })
+    };
+    ground.caves().iter().map(of).collect()
+}
+
 fn state(app: &App) -> Value {
     let g = &app.terrain;
     let ground = g.sheet().map(|sheet| {
@@ -194,6 +227,7 @@ fn state(app: &App) -> Value {
             "steps": recipe.steps.len(),
             "last": recipe.steps.last().map(|s| s.name.as_str()),
             "holes": tally.holes,
+            "caves": dug(app),
             "cannot_climb": climbs,
             "counted": tally.whole,
             "in_map": g.as_built(),
@@ -364,11 +398,53 @@ fn look(app: &mut App, p: &P) -> Reply {
     Ok(json!({"missing": missing, "layers": layers(app)}))
 }
 
+/// The most places a cave's path is given by.
+const MOST_PLACES: usize = 256;
+
+fn cave(app: &mut App, p: &P) -> Reply {
+    let path: Vec<[f32; 2]> = match p.get("path") {
+        None => Vec::new(),
+        Some(v) => serde_json::from_value(v.clone()).map_err(|_| invalid("path: expected a list of [x, y]"))?,
+    };
+    if path.len() > MOST_PLACES {
+        return Err(invalid(format!("path: {MOST_PLACES} places at most")));
+    }
+    let id = p.opt_str("id")?.map(str::to_owned);
+    let usual = CaveWays::default();
+    let wide = p.opt_f32("width")?.unwrap_or(usual.wide);
+    if p.bool("fill")? {
+        if path.is_empty() && id.is_none() {
+            return Err(invalid("fill: say where, by a path or the id of a cave"));
+        }
+        app.desk_mut().terrain_ready().map_err(refused)?;
+        app.desk_mut().terrain_uncave(&path, wide, id.as_deref()).map_err(invalid)?;
+        return Ok(state(app));
+    }
+    if path.len() < 2 {
+        return Err(invalid("path: 2 places or more, from the opening inwards"));
+    }
+    let end = match p.opt_str("end")? {
+        None => usual.end,
+        Some(id) => End::from_id(id).ok_or_else(|| invalid(format!("end: chamber, wall or opening, not {id:?}")))?,
+    };
+    let ways = CaveWays {
+        wide,
+        high: p.opt_f32("height")?.unwrap_or(usual.high),
+        deep: p.opt_f32("deeper")?.unwrap_or(usual.deep),
+        end,
+        room: p.opt_f32("room")?.unwrap_or(usual.room),
+        rough: p.opt_f32("rough")?.unwrap_or(usual.rough),
+    };
+    app.desk_mut().terrain_ready().map_err(refused)?;
+    app.desk_mut().terrain_cave(&path, ways, id).map_err(invalid)?;
+    Ok(state(app))
+}
+
 fn adjust(app: &mut App, p: &P) -> Reply {
     let id = p.str("handle")?;
     let which = Which::from_id(id).ok_or_else(|| {
         let ids = Which::ALL.map(Which::id).join(", ");
-        invalid(format!("handle: one of {ids}, not {id:?}"))
+        invalid(format!("handle: one of {ids} or point_N, not {id:?}"))
     })?;
     let to: [f32; 3] = p.get("to").and_then(|v| serde_json::from_value(v.clone()).ok()).ok_or_else(|| invalid("to: expected [x, y, z]"))?;
     app.desk_mut().terrain_adjust(which, to).map_err(refused)?;

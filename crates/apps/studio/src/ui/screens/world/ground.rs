@@ -3,12 +3,14 @@
 //! `app::terrain`'s; the pointer is `viewport::terrain_tool`'s.
 
 use dear_imgui_rs::Ui;
+use ground_edit::cave::{HEIGHTS, MAX_ROOM, MAX_ROUGH, WIDTHS};
 use ground_edit::sheet::MAX_BLOCKS;
 use ground_edit::{Falloff, Op, Side, Style, Symmetry};
 
 use super::hand::Hand;
 use super::land::{self, Draft};
 use crate::app::App;
+use crate::app::terrain::caves::{self, CaveWays, End};
 use crate::app::terrain::{Halves, ShapeTool, TerrainTool, Ways};
 use crate::app::world_tool::WorldTool;
 use crate::ui::kit::button::{self, Button, Tone};
@@ -46,6 +48,7 @@ const fn icon(tool: ShapeTool) -> Icon {
         ShapeTool::CutOut => Icon::Trench,
         ShapeTool::Cliff => Icon::Cliff,
         ShapeTool::Hole => Icon::Hole,
+        ShapeTool::Cave => Icon::Cave,
         ShapeTool::Smooth => Icon::Smooth,
         ShapeTool::Flatten => Icon::Flatten,
         ShapeTool::Ramp => Icon::Ramp,
@@ -67,7 +70,8 @@ const fn does(tool: ShapeTool) -> &'static str {
         ShapeTool::Dig => "Digs the ground along a drag",
         ShapeTool::CutOut => "Cuts a trench along a drag, or a pit where you press, with walls and a level floor",
         ShapeTool::Cliff => "Raises a cliff along a drag, on its left",
-        ShapeTool::Hole => "Opens the ground, for a cave, a cellar or a lift to come up through",
+        ShapeTool::Hole => "Opens the ground, for a cellar or a lift to come up through",
+        ShapeTool::Cave => "Digs a cave along a drag from its opening inwards, or a tunnel where it comes out again",
         ShapeTool::Smooth => "Evens out what is bumpy",
         ShapeTool::Flatten => "Brings the ground to one height, or to one slope",
         ShapeTool::Ramp => "Lays an even slope from where a drag starts to where it ends",
@@ -95,6 +99,9 @@ fn hint(tool: &TerrainTool) -> String {
         ShapeTool::Flatten if tool.ways.level.is_some() => format!("Drag brings the ground to the height in the pane. {SIZE}"),
         ShapeTool::Flatten => format!("Drag brings the ground to the height where you press. Option and a press takes the height and slope there. {SIZE}"),
         ShapeTool::Hole => format!("Drag opens the ground. Hold Ctrl to close it again. {SIZE}"),
+        ShapeTool::Cave => {
+            "Drag from where one goes in to where it ends. Go back along the drag to shorten it. Hold Ctrl to fill a stretch in. [ and ] change the width.".into()
+        }
         ShapeTool::Roughen => format!("Drag makes the ground bumpy. Hold Shift to smooth. {SIZE}"),
         ShapeTool::Ramp => "Drag from the foot of the ramp to its top.".into(),
         ShapeTool::Erode => format!("Press to wear down what is under the brush. Escape stops it. {SIZE}"),
@@ -121,6 +128,7 @@ const SIDES: [(Side, &str); 3] = [(Side::Both, "Cut and fill"), (Side::Cut, "Onl
 const HALVES: [(Halves, &str); 4] =
     [(Halves::One, "Off"), (Halves::EastWest, "East and west"), (Halves::NorthSouth, "North and south"), (Halves::HalfTurn, "Half a turn")];
 const SYMMETRIES: [(Symmetry, &str); 2] = [(Symmetry::Mirror, "As in a mirror"), (Symmetry::HalfTurn, "Turned half round")];
+const ENDS: [(End, &str); 3] = [(End::Chamber, "A chamber"), (End::Wall, "A wall of rock"), (End::Opening, "Another opening")];
 
 const fn style(style: Style) -> &'static str {
     match style {
@@ -138,6 +146,24 @@ fn one<T: Copy + PartialEq, const N: usize>(ui: &Ui, id: &str, tip: Tip<'_>, of:
     if let Some(n) = land::choice(ui, id, tip, &of.map(|(_, words)| words), on) {
         *value = of[n].0;
     }
+}
+
+/// How the next cave is dug.
+fn cave(ui: &Ui, w: &mut CaveWays) {
+    let (usual, units) = (CaveWays::default(), "units");
+    let tip = Tip::new("Wide", "How wide its floor is. The handle on its wall changes that afterwards");
+    land::number(ui, "ground-cave-wide", tip, usual.wide, &mut w.wide, |n| n.step(0.05, 1).ends(WIDTHS).unit(units));
+    let tip = Tip::new("High", "How high its roof is over its floor. The arrow at its opening changes that afterwards");
+    land::number(ui, "ground-cave-high", tip, usual.high, &mut w.high, |n| n.step(0.05, 1).ends(HEIGHTS).unit(units));
+    let tip = Tip::new("Deeper", "How much further down it goes than it has to for a roof. The arrow over its middle changes that afterwards");
+    land::number(ui, "ground-cave-deep", tip, usual.deep, &mut w.deep, |n| n.step(0.05, 1).ends([0.0, 32.0]).unit(units));
+    one(ui, "ground-cave-end", Tip::new("Ends in", "What is at its far end. It opens by itself where it comes out of a hillside"), &ENDS, &mut w.end);
+    if w.end == End::Chamber {
+        let tip = Tip::new("Chamber", "How far the chamber's walls are from its middle");
+        land::number(ui, "ground-cave-room", tip, usual.room, &mut w.room, |n| n.step(0.05, 1).ends([1.0, MAX_ROOM]).unit(units));
+    }
+    let tip = Tip::new("Rock", "How uneven its walls and its roof are");
+    land::number(ui, "ground-cave-rough", tip, usual.rough, &mut w.rough, |n| n.step(0.01, 2).ends([0.0, MAX_ROUGH]).unit(units));
 }
 
 /// How the tool in hand works, beyond the brush.
@@ -236,7 +262,8 @@ fn options(ui: &Ui, tool: ShapeTool, w: &mut Ways, here: f32) {
             land::optional(ui, "ground-taller", tip, "As it is larger", 1.0, &mut w.taller, |n| n.step(0.02, 2).ends([-4.0, 4.0]).unit("x"));
         }
         ShapeTool::Water => land::say(ui, Level::Info, "The ground at the shore turns to sand by itself, where the ground has a look"),
-        ShapeTool::Hole => land::say(ui, Level::Info, "Build the floor, the walls and the roof of a cave under it with the block-out: whoever falls through a hole leaves the level"),
+        ShapeTool::Hole => land::say(ui, Level::Info, "Whoever falls through a hole leaves the level: build something under it. Cave digs one with its rock"),
+        ShapeTool::Cave => cave(ui, &mut w.cave),
         ShapeTool::Smooth | ShapeTool::Lock => {}
     }
     if !matches!(tool, ShapeTool::Mirror | ShapeTool::Slice | ShapeTool::Erode | ShapeTool::Land | ShapeTool::Water) {
@@ -358,8 +385,54 @@ fn checks(ui: &Ui, app: &App) {
         let (level, words) = land::climbs(name, *part);
         land::say(ui, level, &words);
     }
+    for (level, words) in cave_checks(&app.terrain) {
+        land::say(ui, level, &words);
+    }
     let level = if tally.blocks * 10 >= MAX_BLOCKS * 9 { Level::Warning } else { Level::Done };
     land::say(ui, level, &format!("{} of {MAX_BLOCKS} ground blocks used", tally.blocks));
+}
+
+/// Who goes in each cave, where a roof is gone, and that the game has none of
+/// their rock till the ground is built.
+fn cave_checks(tool: &TerrainTool) -> Vec<(Level, String)> {
+    let mut out = Vec::new();
+    let list = |who: &[String]| match who {
+        [] => String::new(),
+        [one] => one.clone(),
+        [most @ .., last] => format!("{} and {last}", most.join(", ")),
+    };
+    for dug in tool.caves() {
+        let title = caves::title(&dug.cave.id);
+        let who = tool.goes_in(dug);
+        let named = |ok: Option<bool>| who.iter().filter(|w| w.ok == ok).map(|w| format!("the {}", w.name.replace('_', " "))).collect::<Vec<_>>();
+        let (fit, not, unknown) = (named(Some(true)), named(Some(false)), named(None));
+        let mut words = Vec::new();
+        if !fit.is_empty() {
+            words.push(format!("{title} lets in {}", list(&fit)));
+        }
+        if !not.is_empty() {
+            words.push(if fit.is_empty() { format!("{title} does not let in {}", list(&not)) } else { format!("Not {}", list(&not)) });
+        }
+        if !unknown.is_empty() {
+            words.push(format!("Whether {} would fit in {title} is not known", list(&unknown)));
+        }
+        if !words.is_empty() {
+            // One that is too narrow for the first of them, the player, is no
+            // way in for anyone.
+            let level = if who.first().is_some_and(|w| w.ok == Some(false)) { Level::Warning } else { Level::Done };
+            out.push((level, words.join(". ")));
+        }
+    }
+    let Some(ground) = tool.sheet().map(|s| s.ground()) else { return out };
+    for (id, at) in ground.thin_roofs() {
+        let words = format!("The roof of {} comes out of the ground at {:.0}, {:.0}: raise the ground there, or take its arrow down", caves::title(id), at[0], at[1]);
+        out.push((Level::Warning, words));
+    }
+    let built = tool.built_caves();
+    if ground.caves().iter().any(|c| !built.contains(&c.cave)) {
+        out.push((Level::Info, "A running game shows a new cave once the ground is built in".to_owned()));
+    }
+    out
 }
 
 /// What the built map has of the ground, what puts the rest in, and the
@@ -500,7 +573,7 @@ impl Hand for Ground {
 
     fn options(&mut self, cx: &mut Cx<'_, '_>) {
         let tool = cx.app.terrain.tool;
-        if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water) {
+        if matches!(tool, ShapeTool::Slice | ShapeTool::Mirror | ShapeTool::Water | ShapeTool::Cave) {
             return;
         }
         let strength = (tool.brushes() || tool == ShapeTool::Erode).then_some("Strength");
@@ -524,7 +597,11 @@ impl Hand for Ground {
 
     fn status(&self, app: &App) -> Status {
         let hint = land::not_ready(app).unwrap_or_else(|| {
-            let more = if app.terrain.grips().is_empty() { "" } else { " Its handles change what you just did." };
+            let more = match app.terrain.grips().is_empty() {
+                true => "",
+                false if app.terrain.caving() => " The handles change the cave you dug or pressed last.",
+                false => " Its handles change what you just did.",
+            };
             format!("{}{more}", hint(&app.terrain))
         });
         Status { hint, cells: Vec::new() }
@@ -548,6 +625,20 @@ mod tests {
         hints.sort();
         hints.dedup();
         assert_eq!(hints.len(), ShapeTool::ALL.len());
+    }
+
+    #[test]
+    fn a_new_cave_says_it_waits_for_the_build() {
+        use ground_edit::{Recipe, Step};
+        let field = Recipe { at: [0, 0], blocks: [1, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() };
+        let mut tool = TerrainTool::default();
+        assert!(cave_checks(&tool).is_empty());
+        let cave = CaveWays::default().plan(1).cave("den", &field.make().unwrap(), &[[16.0, 8.0], [16.0, 40.0]]).unwrap();
+        tool.lay_for_test(Recipe { steps: vec![Step::new("Cave", vec![Op::Cave(cave)])], ..field });
+        let said = cave_checks(&tool);
+        assert!(matches!(&said[..], [(Level::Info, words)] if words.contains("built in")), "{}", said.len());
+        tool.build_for_test();
+        assert!(cave_checks(&tool).is_empty());
     }
 
     #[test]

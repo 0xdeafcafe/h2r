@@ -8,7 +8,7 @@
 //! own lines are drawn here.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
-use ground_edit::Op;
+use ground_edit::{Dug, Op};
 use scenario_edit::geometry::{Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
@@ -22,6 +22,8 @@ use crate::ui::controls;
 const SHAPE: [f32; 4] = [1.0, 1.0, 1.0, 0.95];
 const COAT: [f32; 4] = [1.0, 0.62, 0.20, 0.95];
 const FROM: [f32; 4] = theme::ACCENT;
+/// The caves that are not in hand.
+const CAVES: [f32; 4] = [1.0, 1.0, 1.0, 0.45];
 const ARROW: [f32; 4] = theme::MARK_GREEN;
 const SHEET: [f32; 4] = [0.75, 0.80, 0.85, 0.35];
 const CHIP_TEXT: [f32; 4] = [1.0, 1.0, 1.0, 1.0];
@@ -127,6 +129,25 @@ fn holds(tool: &TerrainTool) -> Vec<(Grip, Hold)> {
     out
 }
 
+/// Every so many rings of a cave one is drawn over it.
+const ARCHES: usize = 4;
+
+/// The shape of a cave: its walls as they run under the ground, seen on it
+/// from above, the edges of its floor, and its rock at its ends and every few
+/// units.
+fn burrow(tool: &TerrainTool, dug: &Dug, colour: [f32; 4]) -> Vec<Line> {
+    let rings = dug.lining.rings();
+    let last = rings.len().saturating_sub(1);
+    let foot = |k: usize| -> Vec<Vec3> { rings.iter().map(|r| r.arch()[k]).collect() };
+    let line = |points: Vec<Vec3>, dashed: bool| Line { points, closed: false, dashed, colour };
+    let end = rings.first().map_or(0, |r| r.arch().len() - 1);
+    let sides = [foot(0), foot(end)];
+    let above = sides.iter().map(|side| line(side.iter().filter_map(|p| over(tool, [p[0], p[1]])).collect(), true)).collect::<Vec<_>>();
+    let arches = rings.iter().enumerate().filter(|(k, _)| k % ARCHES == 0 || *k == last).map(|(_, r)| line(r.arch().to_vec(), false));
+    let arches: Vec<Line> = arches.collect();
+    above.into_iter().chain(sides.map(|side| line(side, false))).chain(arches).collect()
+}
+
 /// What the pointer shows on the ground.
 fn lines(tool: &TerrainTool) -> Vec<Line> {
     let mut out = Vec::new();
@@ -141,6 +162,16 @@ fn lines(tool: &TerrainTool) -> Vec<Line> {
         if b.soft > 0.0 && inner > 0.1 {
             let inner = ring(tool, at, inner);
             out.push(Line { closed: !ragged(&inner), points: inner, dashed: true, colour });
+        }
+    }
+    if tool.caving() {
+        if let Some(at) = tool.cursor {
+            let points = ring(tool, [at[0], at[1]], tool.ways.cave.wide / 2.0);
+            out.push(Line { closed: points.len() == ROUND, points, dashed: false, colour });
+        }
+        let own = tool.cave().map(|c| c.id.clone());
+        for dug in tool.caves() {
+            out.extend(burrow(tool, dug, if own.as_ref() == Some(&dug.cave.id) { COAT } else { CAVES }));
         }
     }
     if let (Holding::Shape, ShapeTool::Copy, Some(from)) = (tool.holding, tool.tool, tool.source) {
@@ -262,6 +293,10 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         }
         for (key, up) in [(Key::LeftBracket, false), (Key::RightBracket, true)] {
             if ui.is_key_pressed(key) {
+                if desk.terrain.caving() {
+                    desk.terrain.ways.cave.resize(up);
+                    continue;
+                }
                 let b = desk.terrain.bristles_mut();
                 if held.smooth { b.press_harder(up) } else { b.resize(up) }
             }
@@ -381,6 +416,10 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
         if let Some(p) = place(grip.at) {
             chip([p[0] + 14.0, p[1] + 8.0], CHIP_TEXT, &words);
         }
+        return;
+    }
+    if let (Some((words, warns)), Some(p)) = (tool.cave_says(), tool.cursor.and_then(place)) {
+        chip([p[0] + 18.0, p[1] + 10.0], if warns { theme::WARN } else { CHIP_TEXT }, &words);
         return;
     }
     let (Some(at), Some(under)) = (tool.cursor, tool.under()) else { return };

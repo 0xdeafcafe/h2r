@@ -53,6 +53,7 @@ operation gives the same bits on every machine.
 | `extrude` | pulls an outlined area up or down on walls, keeping its shape or level |
 | `lock` | locks an area, or frees it |
 | `water` | sets the level everything under is water. The ground stays |
+| `cave`, `uncave` | digs a tunnel or a chamber under the ground, with its rock ([Caves](#caves)), or fills it in |
 | `join`, `unjoin` | meets a mesh piece's open rim, or lets go |
 | `paint` | sets the materials and the rules that lay them |
 | `fill` | paints an area by hand, or gives it back to the rules |
@@ -68,7 +69,7 @@ ground the whole stroke would give (**Test**
 `a_six_unit_stroke_touches_only_its_blocks`).
 
 A height sheet has no upright wall and no overhang. The steepest wall is
-one cell wide, and a cave is a mesh piece with a join.
+one cell wide, and a cave is rock of its own under the sheet, joined to it.
 
 ### Weather and new ground
 
@@ -296,7 +297,7 @@ level differ by up to `Built.worst`.
 
 ### Joins
 
-A join is the open rim of a cave or a building. The cells it covers or
+A join is the open rim of a cave's mouth or a building. The cells it covers or
 crosses leave the sheet, the ground round it eases to the rim's height, and
 a strip of triangles fills the gap between the sheet's own samples and the
 rim's own corners. The strip is worked out when it is asked for, so it
@@ -317,6 +318,9 @@ A structure from the library is placed on the ground with its measured rim:
 ground or take a cell another join has. The strip uses the rim's corners as
 they are, so it meets the piece without a crack only when they are the
 piece's own vertices.
+
+The joins of a cave's mouths are named `cave/<cave>/<n>`. They come and go with
+the cave, and `join` and `unjoin` refuse those names.
 
 ### Lakes
 
@@ -435,7 +439,8 @@ The renderer's own process does the same without being told the parts
 | Raise, Dig | shapes along the drag | Ctrl does the other, Shift smooths |
 | Cut out | a trench along the drag, or a pit where one presses: walls and a level floor, or one as deep under the ground all along | |
 | Cliff | the ground on the left of the drag goes up on a ragged wall and eases back over the soft edge | Ctrl drops it |
-| Hole | takes the ground away along the drag: the mouth of a cave, or of a lift. What is under it is the block-out's ([below](#caves)) | Ctrl closes it, also from inside it (**Test** `a_hole_is_opened_and_closed_by_a_pointer_that_is_over_it`) |
+| Hole | takes the ground away along the drag, for a cellar or a lift. What is under it is the block-out's | Ctrl closes it, also from inside it (**Test** `a_hole_is_opened_and_closed_by_a_pointer_that_is_over_it`) |
+| Cave | digs from where one goes in to where the drag ends: the opening, a tunnel with its rock, and a chamber, a wall or another opening ([below](#caves)). Going back along the drag shortens it | Ctrl fills in the stretch under the drag |
 | Smooth, Roughen | evens out, or makes bumpy | Shift smooths |
 | Flatten | brings to the height of the press, or the one in the pane, level or at an angle | Shift smooths, Option takes the height and slope under the pointer |
 | Ramp | from its foot to its top | |
@@ -448,14 +453,16 @@ The renderer's own process does the same without being told the parts
 | Water | sets the ground's water level: at the ground one presses, then up and down with the drag. In the water it goes on from the height it has | Ctrl takes the water away |
 | Lock | keeps ground as it is | Ctrl lets it go |
 
-`[` and `]` change the brush's size, with Shift its strength. Shift held in
+`[` and `]` change the brush's size, with Shift its strength, and how wide the
+next cave is. Shift held in
 a drag keeps a line to every 15 degrees. `.`, or **Another one** in the pane,
 does the last step again from the next seed where it has one: new land or
-ground, weather, Roughen, Cliff. It is in the last one's place, still one step
+ground, weather, Roughen, Cliff, Cave. It is in the last one's place, still one step
 of Undo, and **Put it back** gives the last one back.
 **Mirror as I go** does each stroke on the other half as well. The pane also
 has New ground and weather over the whole sheet, the water level, and the
-checks: holes, and how much of the ground each vehicle cannot climb. **In the
+checks: holes, how much of the ground each vehicle cannot climb, and who goes
+in each cave. **In the
 built map** says whether the map has the ground as it is. Its buttons are
 **Build it in**, once the level is saved, and **Take the floor plate away**,
 while there is one.
@@ -491,15 +498,48 @@ Undo, and the editor says so.
 
 ### Caves
 
-The sheet has one height at a place, so no tool of Ground makes a roof over
-its own floor. A cave, a tunnel or an overhang is a piece under the ground or
-on it, with **Hole** where one goes in:
+The sheet has one height at a place, so a cave is rock of its own under it
+(`ground_edit::cave`). One drag makes all of it, as one step of Undo:
 
-| Step | With |
+```
+ drag ─► Plan::cave ─► Op::Cave {path, width, height, room, rough, seed}
+          how deep        │ rings of rock along the path, bands between them
+                          ├─ ground over the roof ≥ 0.5 ──► floor, walls, roof
+                          └─ less ──► a mouth: the walls go up to the ground,
+                                      and their rim is a Join
+```
+
+| Part | Is |
 |---|---|
-| 1. The way in | Cut out for the approach, Cliff for the face, Hole for the mouth |
-| 2. The cave | the block-out's floor, wall and roof pieces under the hill, or a `tunnel` or `cave` of a plan ([blockout.md](blockout.md)); Geometry to give it rock's shape |
-| 3. The mouth | rocks from Paint's Things over the edge of the hole, or for a structure with a measured rim `Op::Join` by `terrain.do` ([Joins](#joins)) |
+| How deep | level from its opening while the hill ahead covers it, or else down at 20 degrees until there is ground for a roof. It dips under thin ground. **Deeper** takes it further down |
+| Its far end | **Ends in**: a chamber, a wall of rock, or another opening. Where the drag comes out of a hillside it opens by itself, and ends there |
+| Mouth | every stretch with too little ground over it. The ground meets its rim corner for corner, so there is no seam (**Test** `a_bend_and_a_shaking_hand_still_close`) |
+| Rock | the first rock among the ground's layers, else what lies at the first opening (`Ground::rock`) |
+| Refused, with why | a bend too tight for its width, a cave that meets itself or another, one that leaves the sheet, one with no opening or no roof |
+| Afterwards | strokes and paint go on over it. New land and weather leave the ground over it as it is. Dug down to, its roof is named in the checks (`Ground::thin_roofs`) |
+| Filled in | with Ctrl, the stretch under the drag. What is left on either side is a cave while it has an opening and a roof (**Test** `a_stretch_taken_out_of_the_middle_leaves_two_caves`) |
+
+The last cave, or one that is pressed, has [handles](#handles). While Cave is
+in hand the shape of each shows as lines, dashed where its walls run under the
+ground.
+
+**Checks** says who goes in each cave: the player and each vehicle, by its
+width and height against the room between the walls, and by the steepest place
+of the floor (`Dug::lets`). What has not been measured is said to be not known.
+
+In a build (`starter_map::ground`) the rock is triangles of the structure as
+the ground is: drawn, solid, and in the collision the AI's paths are made from
+(`starter_map::navigation`), so they go in where the floor is no steeper than
+they take. It wears the rock's picture and is lit with the rest, its floor by
+what comes in at its mouths.
+
+The running game has no rock for a cave that is not in its map: it is sent the
+ground closed over that one (`Ground::patches_with`) until **Build it in**, and
+the checks say so.
+
+A cave out of pieces is made with the block-out's floor, walls and roof, or a
+`tunnel` or `cave` of a plan ([blockout.md](blockout.md)), with Hole or a
+`join` where one goes in.
 
 ### Handles
 
@@ -517,6 +557,13 @@ it is still one step of Undo, and Escape puts it back.
 | Pull up | where it is | how far it is pulled |
 | Copy | where it is; the blue one on its rim turns it | |
 | Water | | how high it stands |
+| Cave | its opening, its far end and each point between; the wall, for its width; the chamber's wall | at its opening, how high it is; halfway along, how deep |
+
+A cave's handles lie on the ground over it. It has them after other steps too,
+once it is pressed, and there a drag is a step of its own (**Test**
+`a_caves_handles_change_it_and_an_older_ones_are_a_step_of_their_own`). A
+higher roof or a larger chamber takes the floor down where there is too little
+ground over it (`Cave::under_roof`).
 
 What it comes to stands beside the handle: a ramp's angle and rise, a line's
 length and way, a turn. Shift turns and lays lines by 15 degrees. What stands
@@ -543,6 +590,7 @@ The calls are `terrain.*`
 ## Not verified
 
 - How the ring, the marks and the handles look on screen. No picture of them has been taken.
+- A cave in a game: how its rock and its mouths look, how dark it is inside, whether a player and a Warthog go over the mouth without a catch, and whether the AI's paths go in. The tests check that ground and rock close, face inwards and build.
 - How the materials look on a hill in a game, and that each reads (`h2 playspace grounds` checks all).
 - The looks' limits (how steep is rock, how deep is a hollow) are chosen, not measured from retail levels, and no look has been seen in a game.
 - How erosion and the styles look in a game. The tests count what they move.
