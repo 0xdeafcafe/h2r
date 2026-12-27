@@ -281,6 +281,9 @@ pub(super) fn keep_light(app: &mut App, map: &str) -> Result<(), String> {
         return Ok(());
     }
     let doc = EnvDoc { package: Some(package), ..doc };
+    if saved.as_ref() == Some(&doc) {
+        return Ok(());
+    }
     store.save(map, &doc)?;
     if env.map.as_deref() == Some(map) {
         env.saved = Some(doc);
@@ -288,14 +291,21 @@ pub(super) fn keep_light(app: &mut App, map: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// The documents of a level were read.
-pub(super) fn opened(app: &mut App, sources: Option<&Path>) {
+/// The documents of the level `map` were read. One that was built under its
+/// sky since the environment file was written has more of the light in it than
+/// that file knew, and the game would set the rest over it a second time: the
+/// file is written again.
+pub(super) fn opened(app: &mut App, sources: Option<&Path>, map: &str) {
     let own = &mut app.pairing.environment.own;
     let Some(sky) = &own.sky.doc else { return };
     if let Some(sources) = sources {
         own.loaded = Arc::new(built::load(sources, sky));
     }
+    let built = own.made.as_ref().is_some_and(|made| made.worn.is_some());
     settle(app, false);
+    if built && let Err(why) = keep_light(app, map) {
+        app.error(format!("{map}: the light of its sky is not in the environment file: {why}"));
+    }
 }
 
 /// The sky is `sky` from here on.

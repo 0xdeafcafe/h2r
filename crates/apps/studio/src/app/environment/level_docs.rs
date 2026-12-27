@@ -385,7 +385,7 @@ pub(in crate::app) fn follow(app: &mut App) -> Result<(), String> {
     if let Home::Edits(package) = &key.home {
         level_clouds::opened(app, package, &key.map);
     }
-    level_sky::opened(app, sources.as_deref());
+    level_sky::opened(app, sources.as_deref(), &key.map);
     Ok(())
 }
 
