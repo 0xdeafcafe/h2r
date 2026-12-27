@@ -8,7 +8,7 @@
 //! much of them lies well in is what there is to go into. A doorway high up
 //! with no stairs to it, a niche and a hole right through one wall have none.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 
 use building_kit::geom::{Vec2, Vec3, normalize};
 
@@ -33,6 +33,12 @@ const BODY: [f32; 2] = [0.5, 0.7];
 const ROOF: f32 = 8.0;
 /// Floor this many squares from any that is open to the sky lies well in.
 const DEEP: u32 = 4;
+/// Ways in nearer to each other than this are one doorway's.
+const DOORWAY: f32 = 1.0;
+/// How far out from the door, and to its side, someone stands beside it.
+const ASIDE: f32 = 0.8;
+/// No floor.
+const NONE: usize = usize::MAX;
 
 /// Things kept by place.
 struct Places<T> {
@@ -75,6 +81,8 @@ struct Floor {
 }
 
 struct Grid {
+    /// The middle of the first square.
+    first: Vec2,
     size: [usize; 2],
     floors: Places<Floor>,
     /// Along x and along y: what stands between a square and the next, from
@@ -183,6 +191,7 @@ impl Grid {
             }
         }
         Some(Grid {
+            first,
             size,
             floors: Places::new(count, floors),
             walls: walls.map(|w| Places::new(count, w)),
@@ -237,31 +246,43 @@ impl Grid {
         }
     }
 
-    /// How many squares of floor under a roof lie well in, of those a player
-    /// can walk to from outside.
-    fn inside(&self) -> usize {
-        const FAR: u32 = u32::MAX;
-        let count = self.floors.all.len();
-        let mut reached = vec![false; count];
-        let mut queue: VecDeque<usize> = self.floors.range(0).take(1).collect();
-        queue.iter().for_each(|i| reached[*i] = true);
+    /// Everything a player can walk to from the open ground outside, nearest
+    /// first, and the floor each is walked to from.
+    fn reach(&self) -> (Vec<usize>, Vec<usize>) {
+        let mut from = vec![NONE; self.floors.all.len()];
+        // Nothing of the building is over the outermost squares.
+        let [wide, high] = self.size;
+        let edge = (0..wide * high).filter(|at| {
+            let (x, y) = (at % wide, at / wide);
+            x == 0 || y == 0 || x + 1 == wide || y + 1 == high
+        });
+        let mut queue: VecDeque<usize> =
+            edge.flat_map(|at| self.floors.range(at).take(1)).collect();
+        queue.iter().for_each(|i| from[*i] = *i);
         let mut next = Vec::new();
         let mut order = Vec::new();
         while let Some(i) = queue.pop_front() {
             order.push(i);
             self.next(i, &mut next);
             for j in &next {
-                if !reached[*j] {
-                    reached[*j] = true;
+                if from[*j] == NONE {
+                    from[*j] = i;
                     queue.push_back(*j);
                 }
             }
         }
+        (order, from)
+    }
+
+    /// The floors under a roof that lie well in, of those in `order`.
+    fn deep(&self, order: &[usize]) -> Vec<usize> {
+        const FAR: u32 = u32::MAX;
         // How far each is from the nearest that is open to the sky.
-        let mut far = vec![FAR; count];
-        let open = order.into_iter().filter(|i| !self.floors.all[*i].roofed);
-        queue.extend(open);
+        let mut far = vec![FAR; self.floors.all.len()];
+        let open = order.iter().filter(|i| !self.floors.all[**i].roofed);
+        let mut queue: VecDeque<usize> = open.copied().collect();
         queue.iter().for_each(|i| far[*i] = 0);
+        let mut next = Vec::new();
         while let Some(i) = queue.pop_front() {
             self.next(i, &mut next);
             for j in &next {
@@ -271,16 +292,124 @@ impl Grid {
                 }
             }
         }
-        far.iter().filter(|d| **d >= DEEP && **d != FAR).count()
+        let all = 0..far.len();
+        all.filter(|i| far[*i] >= DEEP && far[*i] != FAR).collect()
     }
+
+    fn place(&self, floor: usize) -> Vec3 {
+        let Floor { cell, z, .. } = self.floors.all[floor];
+        let [x, y] = [0, 1].map(|k| self.first[k] + cell[k] as f32 * CELL);
+        [x, y, z]
+    }
+
+    fn way_in(&self) -> Option<WayIn> {
+        let (order, from) = self.reach();
+        // The last floor in the open on the way to each, and the first under
+        // a roof.
+        let mut entry: Vec<Option<(usize, usize)>> = vec![None; from.len()];
+        for i in &order {
+            let before = from[*i];
+            let goes_in = self.floors.all[*i].roofed && before != *i;
+            entry[*i] = entry[before].or(goes_in.then_some((before, *i)));
+        }
+        // How much of the inside each is the way to, and which way on.
+        let mut ways: BTreeMap<usize, (usize, Vec2)> = BTreeMap::new();
+        for (open, under) in self.deep(&order).into_iter().filter_map(|i| entry[i]) {
+            let (a, b) = (self.place(open), self.place(under));
+            let (count, on) = ways.entry(open).or_default();
+            *count += 1;
+            for k in 0..2 {
+                on[k] += b[k] - a[k];
+            }
+        }
+        // One doorway is many squares wide.
+        let near = |a: usize, b: usize| {
+            let (a, b) = (self.place(a), self.place(b));
+            (0..2).all(|k| (a[k] - b[k]).abs() <= DOORWAY) && (a[2] - b[2]).abs() <= STEP
+        };
+        let of = |door: usize| {
+            let own = ways.iter().filter(|(open, _)| near(door, **open));
+            own.map(|(open, (count, on))| (self.place(*open), *count, *on))
+                .collect::<Vec<_>>()
+        };
+        let much = |door: &usize| of(*door).iter().map(|(_, count, _)| *count).sum::<usize>();
+        let own = of(ways.keys().rev().copied().max_by_key(much)?);
+        let all = own.iter().map(|(_, count, _)| *count).sum::<usize>() as f32;
+        let (mut middle, mut on) = ([0.0; 2], [0.0; 2]);
+        for (place, count, way) in &own {
+            for k in 0..2 {
+                middle[k] += place[k] * *count as f32 / all;
+                on[k] += way[k];
+            }
+        }
+        let away = |p: Vec3, to: Vec2| (p[0] - to[0]).powi(2) + (p[1] - to[1]).powi(2);
+        let doors = own.iter().map(|(place, _, _)| *place);
+        let door = doors.min_by(|a, b| away(*a, middle).total_cmp(&away(*b, middle)))?;
+        let long = on[0].hypot(on[1]);
+        let to = if long > 1e-3 {
+            on.map(|x| x / long)
+        } else {
+            [1.0, 0.0]
+        };
+
+        let mut at = order.iter().copied().find(|i| self.place(*i) == door)?;
+        let mut path = vec![door];
+        while from[at] != at {
+            at = from[at];
+            path.push(self.place(at));
+        }
+        path.reverse();
+        // In the open, and out of the way.
+        let open = order.iter().filter(|i| !self.floors.all[**i].roofed);
+        let open = open.map(|i| self.place(*i));
+        let open: Vec<Vec3> = open
+            .filter(|p| (p[2] - door[2]).abs() <= 2.0 * STEP)
+            .collect();
+        let aside = [-1.0, 1.0].map(|side| {
+            let to = [
+                door[0] - ASIDE * (to[0] + side * to[1]),
+                door[1] - ASIDE * (to[1] - side * to[0]),
+            ];
+            let places = open.iter().map(|p| (away(*p, to), *p));
+            let nearest = places.min_by(|a, b| a.0.total_cmp(&b.0));
+            nearest.unwrap_or((f32::INFINITY, door))
+        });
+        let [a, b] = aside;
+        Some(WayIn {
+            door,
+            to,
+            path,
+            beside: if b.0 < a.0 { b.1 } else { a.1 },
+        })
+    }
+}
+
+/// Where a player goes into a building.
+#[derive(Clone, Debug, PartialEq)]
+pub struct WayIn {
+    /// The last place in the open, before the roof.
+    pub door: Vec3,
+    /// The way on in, level and one long.
+    pub to: Vec2,
+    /// The way there from the open ground outside, a place every quarter of
+    /// a unit; the last is the door.
+    pub path: Vec<Vec3>,
+    /// A place in the open by the door that leaves the way free.
+    pub beside: Vec3,
 }
 
 /// How many square units of floor under a building's roof, a unit or more in
 /// from the open, a player can walk to from the ground outside. `is_there`
 /// says which materials stop one.
 pub(crate) fn inside(mass: &Mass, is_there: &dyn Fn(u16) -> bool) -> f32 {
-    let grid = Grid::new(mass, is_there);
-    grid.map_or(0.0, |g| g.inside() as f32 * CELL * CELL)
+    let deep = Grid::new(mass, is_there).map(|g| g.deep(&g.reach().0).len());
+    deep.unwrap_or(0) as f32 * CELL * CELL
+}
+
+/// Its way in: of several, the one that is the nearest for most of what
+/// there is inside.
+pub(crate) fn way_in(mass: &Mass, is_there: &dyn Fn(u16) -> bool) -> Option<WayIn> {
+    Grid::new(mass, is_there)?.way_in()
 }
 
 #[cfg(test)]
@@ -334,6 +463,30 @@ mod tests {
         let mut low = room([2.0, 3.5], 0.0);
         front(&mut low, [2.0, 3.5], [0.6, 2.0], 0.0);
         assert_eq!(of(&low), 0.0);
+    }
+
+    #[test]
+    fn the_way_in_is_through_the_doorway() {
+        let way = way_in(&room([2.0, 3.5], 0.0), &|_| true).unwrap();
+        let WayIn {
+            door,
+            to,
+            path,
+            beside,
+        } = way;
+        assert!((2.0..=3.5).contains(&door[0]), "{door:?}");
+        assert!((-0.3..=0.0).contains(&door[1]), "{door:?}");
+        assert!(to[1] > 0.95, "{to:?}");
+        assert_eq!(path.last(), Some(&door));
+        assert!(path[0][1] < -0.6, "{path:?}");
+        assert!(
+            path.iter().all(|p| p[1] <= door[1] && p[2] == 0.0),
+            "{path:?}"
+        );
+        let aside = (beside[0] - door[0]).abs();
+        assert!((0.6..=1.0).contains(&aside), "{beside:?}");
+        assert!(beside[1] < door[1], "{beside:?}");
+        assert_eq!(way_in(&hall(3), &|_| true), None);
     }
 
     #[test]

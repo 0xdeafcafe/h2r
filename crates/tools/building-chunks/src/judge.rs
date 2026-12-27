@@ -715,6 +715,12 @@ fn looks(materials: &[Material]) -> Vec<Looks> {
         .collect()
 }
 
+/// Which of a palette's materials stop a player.
+pub(crate) fn stops(materials: &[Material]) -> impl Fn(u16) -> bool + use<> {
+    let looks = looks(materials);
+    move |m| looks.get(usize::from(m)) != Some(&Looks::Nothing)
+}
+
 /// The doorways, windows and arches on a building's four sides, side by side
 /// and from the lowest up.
 pub fn doors(mass: &Mass, materials: &[Material]) -> Vec<Door> {
@@ -770,9 +776,7 @@ pub fn judge(mass: &Mass, materials: &[Material]) -> Judged {
         floating: found.floating,
         under: 1.0,
         stairs: stairs(mass),
-        inside: inside(mass, &|m| {
-            looks.get(usize::from(m)) != Some(&Looks::Nothing)
-        }),
+        inside: inside(mass, &stops(materials)),
         ..Judged::default()
     };
     let Some((bounds, area)) = mass.standing() else {

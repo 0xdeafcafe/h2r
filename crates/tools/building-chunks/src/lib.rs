@@ -18,7 +18,8 @@
 //! - [`glow`]: glowing strips, built unlit.
 //! - [`stairs`](mod): its flights, their rhythm and where they lead.
 //! - [`judge`]: a building in numbers, the same for the game's and ours.
-//! - [`walk`](mod): whether a player can walk into it from the ground.
+//! - [`walk`](mod): whether a player can walk into it from the ground, and
+//!   where.
 //! - [`grow`]: many buildings tried from a style's structures, the best kept.
 //! - [`hold`]: a building in a person's hand: its handles, what else fits,
 //!   and what is wrong with it.
@@ -81,6 +82,7 @@ pub use stairs::{Flight, Stairs, flights, stairs};
 pub use stand::{Footing, Frame, Standing, footing};
 pub use step::{Puts, Seam, Step, apply};
 pub use stock::Stock;
+pub use walk::WayIn;
 pub use wing::{Cuts, Place, Wing};
 
 /// Metres to a unit.
