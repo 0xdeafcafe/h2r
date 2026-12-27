@@ -259,7 +259,8 @@ gains little.
 - A light in more than one BSP bakes them whole.
 - An object's picture has the change colours of the object's own look, not of
   another that is shown. Two of one object in a picture wear one look.
-- A spot is lit as its floor is: a start in the shade gives a dark picture.
+- A spot is lit as its floor is: one in the shade, picked by hand, gives a dark
+  picture.
 
 ## Related
 
