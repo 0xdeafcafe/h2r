@@ -1427,6 +1427,7 @@ pub struct App {
     pub(crate) object_lights: object_lights::ObjectLights,
     /// What moves by itself in the pictures of an object goes by this.
     pub(crate) object_clock: object_clock::Clock,
+    pub preview_light: object_light::PreviewLight,
     /// What every object picture shares (`app::object_picture`).
     pub(crate) object_pictures: object_picture::Pictures,
     /// What the pictures a page asks for are drawn with, once one was
@@ -1838,6 +1839,7 @@ impl App {
             art_reads: art_reads::ArtReads::default(),
             object_lights: object_lights::ObjectLights::default(),
             object_clock: object_clock::Clock::default(),
+            preview_light: Default::default(),
             object_pictures: object_picture::Pictures::default(),
             page_gpu: None,
             cinematics: CinematicsTool::default(),

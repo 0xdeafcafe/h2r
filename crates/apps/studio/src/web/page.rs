@@ -15,6 +15,7 @@
 
 use js_sys::{Array, Function, Reflect, Uint8Array};
 
+use crate::app::object_light::PreviewLight;
 use crate::app::pose_background::Backdrop;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::prelude::*;
@@ -26,6 +27,7 @@ use super::shell::{Cut, DiscMap, Incoming, Request, cut_too_big, file_too_big, l
 /// The page's status line over the canvas (`web/halo2/editor/index.html`).
 const STATUS_ID: &str = "studio-status";
 const BACKDROP_KEY: &str = "h2r.studio.preview-backdrop";
+const LIGHT_KEY: &str = "h2r.studio.preview-light";
 
 fn storage_method(name: &str) -> Option<(JsValue, Function)> {
     let window = web_sys::window()?;
@@ -43,6 +45,18 @@ pub(super) fn stored_backdrop() -> Option<Backdrop> {
 pub(super) fn store_backdrop(backdrop: Backdrop) {
     if let Some((storage, set)) = storage_method("setItem") {
         let _ = set.call2(&storage, &JsValue::from_str(BACKDROP_KEY), &JsValue::from_str(backdrop.id()));
+    }
+}
+
+pub(super) fn stored_preview_light() -> Option<PreviewLight> {
+    let (storage, get) = storage_method("getItem")?;
+    let fields = get.call1(&storage, &JsValue::from_str(LIGHT_KEY)).ok()?.as_string()?;
+    Some(PreviewLight::from_ini(&format!("[Studio][Preview]\n{fields}")))
+}
+
+pub(super) fn store_preview_light(light: &PreviewLight) {
+    if let Some((storage, set)) = storage_method("setItem") {
+        let _ = set.call2(&storage, &JsValue::from_str(LIGHT_KEY), &JsValue::from_str(&light.ini_fields()));
     }
 }
 

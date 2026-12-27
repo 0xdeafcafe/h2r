@@ -1160,3 +1160,29 @@ fn disc_a_hammers_glow_moves_with_the_time_asked_for() {
         assert_eq!(other(8.0), 0, "lit {lit}: it is back after its swing");
     }
 }
+
+#[test]
+fn model_render_light_uses_its_own_backdrop_and_keeps_the_windows_settings() {
+    use super::{Backdrop, P, render_light};
+
+    let mut app = App::new();
+    app.model_view.backdrop = Backdrop::Grid;
+    app.pick_object_light(Some("Studio")).unwrap();
+    app.preview_light.brightness = 175.0;
+    let (backdrop, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "level"})), "ground").unwrap();
+    assert_eq!((backdrop, light.name.as_str(), brightness), (Backdrop::Level, "Daylight", 175.0));
+
+    app.pick_object_light(Some("Daylight")).unwrap();
+    let (_, (light, _)) = render_light(&mut app, &P(&json!({})), "ground").unwrap();
+    assert_eq!(light.name, "Daylight");
+    let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "plain", "light": "studio", "brightness": 250})), "ground").unwrap();
+    assert_eq!((light.name.as_str(), brightness), ("Studio", 250.0));
+    let (_, (light, brightness)) = render_light(&mut app, &P(&json!({"backdrop": "grid", "brightness": null})), "ground").unwrap();
+    assert_eq!((light.name.as_str(), brightness), ("Studio", 100.0));
+    for params in [json!({"light": "moon"}), json!({"light": false}), json!({"brightness": 401})] {
+        let why = render_light(&mut app, &P(&params), "ground").unwrap_err();
+        assert_eq!(why.code, code::INVALID_PARAMS);
+    }
+    assert_eq!(app.object_light().name, "Daylight");
+    assert_eq!(app.preview_light.brightness, 175.0);
+}

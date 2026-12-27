@@ -425,6 +425,10 @@ impl WebStudio {
         self.editor.backdrop()
     }
 
+    pub(crate) fn preview_light(&mut self) -> &mut crate::app::object_light::PreviewLight {
+        self.editor.preview_light()
+    }
+
     pub(crate) fn set_backdrop(&mut self, backdrop: crate::app::pose_background::Backdrop) {
         self.editor.set_backdrop(backdrop);
     }

@@ -20,6 +20,7 @@ use super::params::vec3;
 use super::{P, Reply, err};
 use crate::App;
 use crate::app::Action;
+use crate::app::object_light::checked_brightness;
 use crate::app::object_lights::Light as ObjectLight;
 use crate::viewport::StageAction;
 
@@ -700,19 +701,31 @@ pub fn lighting(app: &mut App, p: &P) -> Reply {
 }
 
 /// `view.object_light`: the light the pictures of an object are in
-/// (`app::object_lights`), and every one they can be in. `name` picks one;
-/// null is the level's own first.
+/// (`app::object_lights`) and their brightness. Null restores the backdrop's
+/// default light or 100% brightness.
 pub fn object_light(app: &mut App, p: &P) -> Reply {
     let _ = m::VIEW_OBJECT_LIGHT;
+    let brightness = preview_brightness(p)?;
     app.follow_object_lights();
     if p.0.get("name").is_some() {
         app.pick_object_light(p.opt_str("name")?).map_err(|why| err(code::INVALID_PARAMS, why))?;
     }
+    if let Some(brightness) = brightness {
+        app.preview_light.brightness = brightness;
+    }
     Ok(json!({
         "light": app.object_light().name,
+        "brightness": app.preview_light.brightness,
         "lights": app.object_light_choices().iter().map(ObjectLight::json).collect::<Vec<_>>(),
         "waiting": app.object_lights_wait(),
     }))
+}
+
+pub(super) fn preview_brightness(p: &P<'_>) -> Result<Option<f32>, agent_proto::RpcError> {
+    p.0.get("brightness").map(|_| {
+        let value = p.opt_f32("brightness")?.unwrap_or(crate::app::object_light::DEFAULT_BRIGHTNESS);
+        checked_brightness(value).map_err(|why| err(code::INVALID_PARAMS, why))
+    }).transpose()
 }
 
 /// `view.object_time`: the clock of what moves by itself in the pictures of

@@ -19,7 +19,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, Weak};
 
 use game_render::native_objects_glue::SEAMS;
-use game_render::native_objects_glue::host::{Dress, FloorTexels, HostObjects, HostPlacement, Lacks, LeftOut, ShadowGround};
+use game_render::native_objects_glue::host::{Dress, HostObjects, HostPlacement, Lacks, LeftOut, ShadowGround};
 use level_frame::{LevelFrame, Look, SceneLayer, SharedScene};
 use map::{FourCC, Map, TagId};
 use native_render::debug_mode::{self, DebugMode};
@@ -27,6 +27,7 @@ use native_render::frame_graph::targets::{COLOUR_FORMAT, DEPTH_FORMAT};
 use native_render::options::{AntiAliasing, Shadows, TextureFiltering};
 use native_render::{HostedFrame, Lighting, RenderOptions, Renderer};
 use scenario_edit::GeometryChanges;
+use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::preview;
 use scenario_edit::render::lock;
 use tags::object::Context;
@@ -36,7 +37,7 @@ use super::{Floor, Shot, Stood, Worn};
 use super::stood::dressed;
 use crate::app::App;
 use crate::app::art_reads::MapKey;
-use crate::app::object_light::by_its_colours;
+use crate::app::object_light::{LightKey, studio_light};
 use crate::app::picture_lacks::{Lack, What};
 use crate::app::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use crate::app::pose_background::{Background, Kind, Sweep};
@@ -220,14 +221,14 @@ impl Shared {
         read
     }
 
-    /// `stood` of `whole` as `shot` has them, lit by `floor`.
+    /// `stood` of `whole` as `shot` has them, in its `light`.
     pub(super) fn take(
         &mut self,
         ctx: &gfx::GfxContext,
         whole: &Arc<Mutex<Whole>>,
         stood: &[Stood],
         shot: &Shot,
-        floor: &FloorTexels,
+        light: LightKey,
         level: Option<&Arc<Mutex<crate::app::pose_level::PoseLevel>>>,
         lighting: Lighting,
     ) -> Result<Taken, Missed> {
@@ -236,7 +237,7 @@ impl Shared {
         let (mut left_out, bounds) = {
             let mut whole = lock(whole);
             whole.seconds = shot.seconds.unwrap_or(0.0);
-            let missing = whole.stand(stood, (!shot.flat).then_some(floor)).map_err(Missed::Look)?;
+            let missing = whole.stand(stood, light, &shot.camera).map_err(Missed::Look)?;
             let bounds = shot.bounds(stood.first().and_then(|one| whole.bounds(one.object)));
             let foot = bounds.map(|b| b.0[2]);
             whole.objects.ground = None;
@@ -427,10 +428,9 @@ pub(super) struct Whole {
 }
 
 impl Whole {
-    /// The next frame shows `stood` in the light of `floor`, or in none:
-    /// [`by_its_colours`]. The objects of one definition wear one look in a
+    /// The next frame shows `stood` in `light`. The objects of one definition wear one look in a
     /// picture. Gives why each that is left out is.
-    fn stand(&mut self, stood: &[Stood], floor: Option<&FloorTexels>) -> Result<Vec<Lack>, String> {
+    fn stand(&mut self, stood: &[Stood], light: LightKey, camera: &Camera) -> Result<Vec<Lack>, String> {
         self.stands.clear();
         let mut missing = Vec::new();
         for one in stood {
@@ -465,7 +465,7 @@ impl Whole {
                 key: key + before.min(EACH - 1),
                 definition,
                 placement: one.place,
-                light: Some(floor.map_or_else(|| by_its_colours().into(), |floor| self.objects.light_over(definition, floor))),
+                light: Some(light.resolve(camera, |floor| self.objects.light_over(definition, floor))),
                 nodes: one.nodes.clone(),
                 colours: self.objects.change_colours(definition),
             });
@@ -557,7 +557,7 @@ fn load(
     let formats = app.session.stream_formats.clone();
     let defaults = app.session.object_defaults;
     let emblem = app.pose.host_emblem;
-    let floor = app.object_light().floor;
+    let light = studio_light(&Camera::default());
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     let objects = objects.to_vec();
     Ok(move || {
@@ -589,7 +589,7 @@ fn load(
                 key: OBJECTS,
                 definition,
                 placement: preview::Matrix::IDENTITY,
-                light: Some(read.light_over(definition, &floor)),
+                light: Some(light.into()),
                 nodes: None,
                 colours: read.change_colours(definition),
             };

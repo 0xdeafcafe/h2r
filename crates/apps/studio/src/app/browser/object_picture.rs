@@ -6,8 +6,7 @@
 //! its object stage plans every part (the opaque ones, the lights' and the
 //! sorted ones), and the frame goes through the game's renderer and its post
 //! chain into a picture of its own. It stands at rest, or as an animation
-//! has its bones ([`Stood::nodes`]), in its own colours, in the light of the
-//! level's sun and sky ([`level_light`]).
+//! has its bones ([`Stood::nodes`]), with the selected preview light.
 //!
 //! An edit reads the object again, one read at a time. The picture stays as
 //! it was until the new object has all its pipelines, which the read builds:
@@ -35,7 +34,7 @@ use scenario_edit::render::lock;
 use super::App;
 use super::art_reads::{Again, MapKey};
 use super::model_view::{Posed, Shading, framing};
-use super::object_light::{by_its_colours, level_light};
+use super::object_light::{DAYLIGHT, LightKey, STUDIO, daylight, level_light, studio_light};
 use super::picture_lacks::Lack;
 use super::pose_backdrop_gpu::{self as backdrop, Scene, stage_view};
 use super::pose_background::{Background, Backdrop, Kind};
@@ -200,7 +199,7 @@ fn load(
     let palettes = scenario_edit::native_view::ScenePalette::stage_palettes(palette);
     let formats = app.session.stream_formats.clone();
     let defaults = app.session.object_defaults;
-    let light = level_light(app);
+    let light = studio_light(&Camera::default());
     let (device, queue) = (ctx.device.clone(), ctx.queue.clone());
     let wanted = wanted.to_vec();
     Ok(move || {
@@ -334,7 +333,7 @@ pub(crate) struct ObjectPicture {
 
 type SetKey = ([[f32; 3]; 5], Background);
 /// The read it is of, how it was taken, the pose and what it stands in.
-type Shows = (u64, Shot, Vec<Stood>, Option<SetKey>, native_render::Lighting);
+type Shows = (u64, Shot, Vec<Stood>, Option<SetKey>, Option<LightKey>, native_render::Lighting);
 
 /// The lamps the character on the Rig screen stands in, and what is behind
 /// him.
@@ -462,6 +461,16 @@ impl ObjectPicture {
     /// object has drawn once, or when the object stage refuses it, which the
     /// next [`Self::follow`] says.
     pub(crate) fn draw(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let light = app.preview_light_key(shot.backdrop.unwrap_or(app.model_view.backdrop), shot.flat);
+        self.draw_lit(app, gpu, shot, stood, light)
+    }
+
+    pub(crate) fn draw_thumbnail(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood]) -> Option<TextureId> {
+        let shot = Shot { backdrop: Some(Backdrop::Plain), flat: false, ..shot };
+        self.draw_lit(app, gpu, shot, stood, LightKey::default())
+    }
+
+    fn draw_lit(&mut self, app: &mut App, gpu: &mut Gpu<'_>, shot: Shot, stood: &[Stood], light: LightKey) -> Option<TextureId> {
         let (Some((rev, whole)), Some(ctx)) = (&self.whole, gpu.ctx) else {
             return None;
         };
@@ -495,19 +504,16 @@ impl ObjectPicture {
             }
         } else { None };
         let stands = set.as_ref().map(Set::key);
+        let light_key = set.is_none().then_some(light);
         let lighting = match app.pairing.engine.lighting_shown() {
             crate::play::engine::Lighting::Retail => native_render::Lighting::Retail,
             crate::play::engine::Lighting::Dynamic => native_render::Lighting::Dynamic,
         };
-        if !self.shows.as_ref().is_some_and(|(of, taken, posed, was, lit)| (*of, *taken) == (rev, shot) && posed.as_slice() == stood && *was == stands && *lit == lighting) {
+        if !self.shows.as_ref().is_some_and(|(of, taken, posed, was, key, lit)| (*of, *taken) == (rev, shot) && posed.as_slice() == stood && *was == stands && *key == light_key && *lit == lighting) {
             let (w, h) = (shot.size[0].max(1), shot.size[1].max(1));
             {
                 let mut whole = lock(whole);
-                whole.light = match set {
-                    Some(set) => set.light,
-                    None if shot.flat => by_its_colours(),
-                    None => level_light(app),
-                };
+                whole.light = set.map_or_else(|| light.resolve(&shot.camera), |set| set.light);
                 whole.seconds = seconds;
                 let wearing = stood.first().and_then(|one| one.wears.as_ref());
                 if whole.wearing.as_ref() != wearing {
@@ -581,7 +587,7 @@ impl ObjectPicture {
                 });
                 let behind = under.as_ref().map(|(frame, far)| backdrop::Behind::Level { colour: &frame.colour, depth: &frame.depth, far: *far });
                 self.keep(gpu, &scene, &background, [w, h], behind);
-                self.shows = Some((rev, shot, stood.to_vec(), stands, lighting));
+                self.shows = Some((rev, shot, stood.to_vec(), stands, light_key, lighting));
                 let words = app.lack_words(&lacks);
                 if self.lacks != words {
                     self.lacks = words;
@@ -715,8 +721,9 @@ pub(crate) struct Light {
     pub name: String,
 }
 
-/// The page reads no floor of the level, so the sun and the sky are the one
-/// light there is ([`super::object_light`]).
+const LEVEL_SUN: &str = "Level sun";
+
+/// The page uses the level's sun and sky for a Level backdrop.
 impl App {
     /// What a picture lacks, in words. The log has it in full
     /// ([`ObjectPicture::draw`]).
@@ -730,20 +737,73 @@ impl App {
     pub(crate) fn follow_object_lights(&mut self) {}
 
     pub(crate) fn object_light(&self) -> Light {
-        Light { name: "Daylight".to_owned() }
+        Light { name: self.light_name(self.model_view.backdrop).to_owned() }
+    }
+
+    fn light_name(&self, backdrop: Backdrop) -> &str {
+        self.preview_light.picked.as_deref().unwrap_or(match backdrop {
+            Backdrop::Level => LEVEL_SUN,
+            Backdrop::Grid | Backdrop::Plain => STUDIO,
+        })
     }
 
     pub(crate) fn object_light_choices(&self) -> Vec<Light> {
-        vec![self.object_light()]
+        [STUDIO, DAYLIGHT, LEVEL_SUN].map(|name| Light { name: name.to_owned() }).into()
     }
 
     pub(crate) fn object_lights_wait(&self) -> Option<&str> {
-        Some("the browser reads no floor of the level")
+        Some("The browser uses the sun for level lighting")
     }
 
-    pub(crate) fn pick_object_light(&mut self, _: Option<&str>) -> Result<(), String> {
-        Err("the browser has one light".to_owned())
+    pub(crate) fn pick_object_light(&mut self, name: Option<&str>) -> Result<(), String> {
+        self.preview_light.picked = name.map(|name| {
+            [STUDIO, DAYLIGHT, LEVEL_SUN].into_iter().find(|l| l.eq_ignore_ascii_case(name))
+                .map(str::to_owned).ok_or_else(|| format!("no light is called {name:?}"))
+        }).transpose()?;
+        Ok(())
     }
 
-    pub(crate) fn step_object_light(&mut self, _: bool) {}
+    pub(crate) fn step_object_light(&mut self, back: bool) {
+        let choices = [STUDIO, DAYLIGHT, LEVEL_SUN];
+        let now = self.light_name(self.model_view.backdrop);
+        let at = choices.iter().position(|&l| l == now).unwrap_or(0);
+        let to = (at + if back { choices.len() - 1 } else { 1 }) % choices.len();
+        self.preview_light.picked = Some(choices[to].to_owned());
+    }
+
+    pub(crate) fn light_key(&self) -> LightKey {
+        self.preview_light_key(self.model_view.backdrop, !self.lit())
+    }
+
+    fn preview_light_key(&self, backdrop: Backdrop, flat: bool) -> LightKey {
+        if flat {
+            return LightKey::Flat;
+        }
+        let brightness = self.preview_light.brightness;
+        match self.light_name(backdrop) {
+            LEVEL_SUN => LightKey::direct(level_light(self), brightness),
+            DAYLIGHT => LightKey::direct(daylight(), brightness),
+            _ => LightKey::studio(brightness),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn preview_lighting_follows_the_backdrop_and_ignores_brightness_with_the_light_off() {
+        let mut app = App::new();
+        assert_eq!(app.object_light().name, STUDIO);
+        assert_eq!(app.light_name(Backdrop::Level), LEVEL_SUN);
+        assert_eq!(app.light_name(Backdrop::Plain), STUDIO);
+        assert_eq!(app.object_light_choices()[1].name, DAYLIGHT);
+        app.pick_object_light(Some("daylight")).unwrap();
+        assert_eq!(app.light_name(Backdrop::Level), DAYLIGHT);
+        let previous = app.preview_light_key(Backdrop::Grid, false);
+        app.preview_light.brightness = 200.0;
+        assert_ne!(app.preview_light_key(Backdrop::Grid, false), previous);
+        assert_eq!(app.preview_light_key(Backdrop::Grid, true), LightKey::Flat);
+    }
 }
