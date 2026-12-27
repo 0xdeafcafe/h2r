@@ -18,6 +18,7 @@
 //! | `shoot` | draws them, in a Studio with no window, and keeps them on disk |
 //! | `act` | what a press does ([`Ask`]) |
 //! | `points` | the save points |
+//! | `maps` | the maps that were replaced, and those that came back |
 //! | `waits` | what an assistant made, and its verdict |
 //! | `commits` | the commits of a package kept in Git |
 //! | `play` | hearing a sound before and after |
@@ -32,6 +33,8 @@ mod commits;
 mod detail;
 mod kept;
 mod level;
+#[cfg(feature = "native")]
+mod maps;
 mod play;
 #[cfg(feature = "native")]
 mod pages;
@@ -52,6 +55,8 @@ use std::sync::Arc;
 
 use super::map_pack::Picture;
 
+#[cfg(feature = "native")]
+pub(crate) use maps::MapChange;
 pub use points::SavePoint;
 
 /// A picture an entry is shown by.

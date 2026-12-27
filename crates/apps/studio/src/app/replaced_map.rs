@@ -9,7 +9,10 @@
 //!    have for it alone:              rest_aside            ─┴► studio/replaced-maps/
 //!    what is held of it here:         forget_map
 //!  map.bring_back, File > Bring back the replaced map ─► the same, the other way
+//!  structure.import {map}: a copy goes to studio/replaced-maps/, and the rest stays
 //! ```
+//!
+//! Each of them is an entry in History (`app::past::maps`).
 
 use std::path::{Path, PathBuf};
 
@@ -42,6 +45,7 @@ fn move_labels(name: &str, package: &Path, from: &Path, to: &Path) -> Result<(),
 }
 
 /// A map that is back.
+#[derive(Debug)]
 pub struct Back {
     pub map: Replaced,
     /// The number of the one that made way for it, if there was one.
@@ -81,9 +85,17 @@ impl App {
         })
     }
 
+    /// [`Self::ready_name`] for a map that another takes the place of, and a
+    /// save point before that.
+    pub(super) fn clear_name(&mut self, name: &str) -> Result<(), String> {
+        self.ready_name(name)?;
+        self.past_before(&format!("Before {} was replaced", replaced::title(&self.data_root(), name)));
+        Ok(())
+    }
+
     /// Has all that is known of map `name` in its files, which are about to be
     /// moved, and nothing at work on them.
-    pub(super) fn clear_name(&mut self, name: &str) -> Result<(), String> {
+    fn ready_name(&mut self, name: &str) -> Result<(), String> {
         if let Some(why) = self.replace_refusal(name) {
             return Err(why);
         }
@@ -94,7 +106,6 @@ impl App {
             self.light_bake_stop(job)?;
         }
         super::environment::level_docs::flush(self);
-        self.past_before(&format!("Before {name} was replaced"));
         Ok(())
     }
 
@@ -181,41 +192,79 @@ impl App {
     /// among the replaced, so it can be brought back in turn.
     pub fn bring_back_map(&mut self, name: &str, id: Option<u32>) -> Result<Back, StructureError> {
         self.structure_package_dir(name)?;
-        if self.new_map_running().is_some() {
-            return Err(Refused("a map is being built: ask again when it is done".into()));
-        }
-        if self.loads.busy() {
-            return Err(Refused("a level is opening: ask again when it is there".into()));
-        }
-        self.held_by_sharing().map_err(Refused)?;
-        let data = self.data_root();
-        let map = replaced::list(&data, name).into_iter().find(|r| id.is_none_or(|id| r.id == id));
+        self.swaps_now().map_err(Refused)?;
+        let map = replaced::list(&self.data_root(), name).into_iter().find(|r| id.is_none_or(|id| r.id == id));
         let map = map.ok_or_else(|| {
             NoDocument(match id {
                 Some(id) => format!("there is no replaced map {id} called {name}: map.replaced lists them"),
                 None => format!("no map called {name} was replaced"),
             })
         })?;
-        let folder = replaced::folder(&data, name, map.id);
-        let shares = recorded(&folder).map_err(Failed)?;
-        self.clear_name(name).map_err(Refused)?;
-        let now = replaced::bring_back(&data, name, map.id).map_err(|e| Failed(e.to_string()))?;
-        if let Some(now) = now {
-            self.rest_aside(name, now);
+        let title = map.title.clone();
+        let back = self.swap_map(name, map, true)?;
+        self.dispatch(Action::OpenPackageEntry(name.to_owned()));
+        self.info(match back.replaced {
+            Some(_) => format!("{title} is back as it was. How it was until now can be brought back the same way"),
+            None => format!("{title} is back"),
+        });
+        Ok(back)
+    }
+
+    /// Whether maps can be moved now, or why not.
+    pub(super) fn swaps_now(&self) -> Result<(), String> {
+        if self.new_map_running().is_some() {
+            return Err("a map is being built: ask again when it is done".into());
         }
-        let left = self.rest_back(name, &folder, &shares);
-        if left.is_empty() {
+        if self.loads.busy() {
+            return Err("a level is opening: ask again when it is there".into());
+        }
+        self.held_by_sharing()
+    }
+
+    /// Puts replaced map `map` of `name` where the one of that name is, which
+    /// takes its place among the replaced, and opens nothing. `point` has a
+    /// save point made first.
+    pub(super) fn swap_map(&mut self, name: &str, map: Replaced, point: bool) -> Result<Back, StructureError> {
+        let data = self.data_root();
+        // The same level keeps its labels and what the packages have for it.
+        // For another they are with the one of that level that was moved.
+        let same = replaced::same_level(&data, name, map.id);
+        let with = replaced::moved_with(&data, name, map.id).unwrap_or(map.id);
+        let folder = replaced::folder(&data, name, with);
+        let shares = if same { Vec::new() } else { recorded(&folder).map_err(Failed)? };
+        self.ready_name(name).map_err(Refused)?;
+        if point {
+            self.past_before(&format!("Before an earlier {} came back", map.title));
+        }
+        let now = replaced::bring_back(&data, name, map.id).map_err(|e| Failed(e.to_string()))?;
+        let mut left = Vec::new();
+        if !same {
+            if let Some(now) = now {
+                self.rest_aside(name, now);
+            }
+            left = self.rest_back(name, &folder, &shares);
+        }
+        if left.is_empty() && !same && with != map.id {
+            // It is put back once.
+            let _ = fs::remove_file(folder.join(RECORD));
+            let _ = fs::remove_dir_all(folder.join(FILES));
+        }
+        if left.is_empty() || with != map.id {
             replaced::forget(&data, name, map.id);
-        } else {
+        }
+        if !left.is_empty() {
             self.error(format!("{name} is back, but for {}. That is still in {}", left.join("; "), folder.display()));
         }
         self.refresh_packages();
         self.forget_map(name);
-        self.dispatch(Action::OpenPackageEntry(name.to_owned()));
         self.game_maps_stale = true;
-        self.info(match now {
-            Some(_) => format!("{} is back. The one that was in its place can be brought back the same way", map.title),
-            None => format!("{} is back", map.title),
+        self.past_map_changed(super::past::MapChange {
+            map: name.to_owned(),
+            title: map.title.clone(),
+            gone: now,
+            back: Some(map.id),
+            structure: same,
+            by: super::package_journal::by(),
         });
         Ok(Back { map, replaced: now, left, folder })
     }

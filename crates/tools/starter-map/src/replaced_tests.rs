@@ -147,3 +147,46 @@ fn the_last_few_of_a_name_are_kept() {
     let ids: Vec<u32> = list(data, "yard").iter().map(|r| r.id).collect();
     assert_eq!(ids, [5, 4, 3]);
 }
+
+#[test]
+fn a_level_with_another_structure_is_the_same_one_and_goes_back() {
+    let data = tempfile::tempdir().unwrap();
+    let data = data.path();
+    write(&built("Yard"), data, false).unwrap();
+    let file = data.join("maps/yard/report.json");
+    let had = files(data);
+    let mut report: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+
+    // What a restructure does: the copy, then the package written over.
+    let id = keep_copy(data, "yard", &mut report).unwrap();
+    assert_eq!(files(data), had, "a copy moves nothing");
+    std::fs::write(&file, report.to_string()).unwrap();
+    put(data, "maps/yard/sources/yard/structure.glb", "the new one");
+    assert!(same_level(data, "yard", id));
+    assert!(list(data, "yard")[0].same_level);
+
+    let now = bring_back(data, "yard", id).unwrap().unwrap();
+    assert!(!data.join("maps/yard/sources/yard/structure.glb").exists());
+    assert!(same_level(data, "yard", now), "and the other way again");
+
+    // Another map in its place is another level, and what others have for the
+    // first went with that one.
+    write(&built("Yard"), data, true).unwrap();
+    let moved = last(data, "yard").unwrap();
+    assert!(!same_level(data, "yard", now));
+    assert_eq!(moved_with(data, "yard", now), Some(moved));
+}
+
+#[test]
+fn copies_do_not_push_out_the_maps_that_were_moved() {
+    let data = tempfile::tempdir().unwrap();
+    let data = data.path();
+    write(&built("Yard"), data, false).unwrap();
+    write(&built("Yard"), data, true).unwrap();
+    for _ in 0..KEPT + 1 {
+        keep_copy(data, "yard", &mut serde_json::json!({})).unwrap();
+        trim(data, "yard");
+    }
+    let ids: Vec<u32> = list(data, "yard").iter().map(|r| r.id).collect();
+    assert_eq!(ids, [5, 4, 3, 1]);
+}

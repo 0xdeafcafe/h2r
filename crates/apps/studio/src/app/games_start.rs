@@ -118,7 +118,7 @@ fn write(from: &Source, data: &Path, name: &str, title: &str, plays: Plays) -> R
         store::StoreError::Io(io) if io.kind() == std::io::ErrorKind::StorageFull => "there is no room left on the disk, and nothing was written".to_owned(),
         _ => e.to_string(),
     })?;
-    Ok(Written { name: name.to_owned(), kind: plays, dir, map_id: manifest.map_id().to_string(), scenario: String::new(), replaced: None, timings: Vec::new() })
+    Ok(Written { name: name.to_owned(), kind: plays, dir, map_id: manifest.map_id().to_string(), scenario: String::new(), replaced: None, before: None, timings: Vec::new() })
 }
 
 impl App {

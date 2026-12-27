@@ -99,11 +99,10 @@ fn written_map(w: &super::new_map::Written) -> String {
         .unwrap_or_else(|| w.name.clone())
 }
 
-/// What a replace says before it runs: the structure and the level's edits
-/// made in Studio are overwritten.
+/// What a replace says before it runs: what goes, and that it can come back.
 pub fn overwrite_warning(package: &str) -> String {
     format!(
-        "Replacing the structure of {package} overwrites the level: every edit made to it in ick is lost."
+        "Replacing the structure of {package} puts other walls and ground in. The level as it is now is kept: Undo it in History puts it back whole."
     )
 }
 
@@ -549,6 +548,7 @@ mod tests {
             map_id: "yard".into(),
             scenario: r"levels\yard\yard".into(),
             replaced: None,
+            before: None,
             timings: Vec::new(),
         };
         let ImportBake::Job(job) = app.bake_imported(&w) else { panic!("no bake started") };

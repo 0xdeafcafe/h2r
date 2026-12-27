@@ -252,8 +252,8 @@ nothing else. Until ick closes it stands in its day as undone, and **Put it
 back** puts it back. The one that something is tried from can't be forgotten.
 
 ick makes one by itself before a package is built for every level, before a
-map takes another's place, before a file or a package is brought in, before
-an assistant's work is kept, and before going back. Files that are brought in
+map takes another's place or gets a new structure, before a file or a package
+is brought in, before an assistant's work is kept, and before going back. Files that are brought in
 one after the other have one. It makes none where nothing changed since the
 last one. It keeps the newest 100 of its own, and every one that a person made
 or renamed.
@@ -268,6 +268,29 @@ and plays as always. The page says since when, with **Keep it** and **Drop
 it**. Drop it, and everything goes back to that moment as a new entry, so what
 was tried can be brought back too. What was not saved in the level goes back
 by Undo, and Redo has it.
+
+### Maps
+
+A map made here is no package with a journal: its level is a folder. When
+another map takes its place, or a mesh takes the place of its structure, the
+level as it was is kept whole
+([In place of another map](../editor-scenario.md#in-place-of-another-map)),
+and that is an entry.
+
+| What was done | Reads as | **Undo it** |
+|---|---|---|
+| A new map got its name | "Yard was replaced by another map" | Puts the earlier map back, with its labels and what packages had for it alone |
+| A mesh took the place of its structure | "Yard has a new structure" | Puts the level back as it was. Its labels, and what packages have for it, stay |
+| One of them was undone | "Undid: Yard has a new structure" | Does it again |
+
+- The whole level goes back, with what was edited in it since. How it was
+  until then is kept too, so **Do it again** has it.
+- The last three of each kind are kept for a map. An entry whose level is gone
+  says so when it is undone.
+- A save point knows which level each map had. **Bring this back** puts those
+  back first, then the packages.
+- A map that is open with unsaved edits stays as it is, and so does everything
+  else. Save them or let them go first.
 
 ## Commits
 
@@ -325,9 +348,10 @@ holds nothing else but the zoom and what is being typed. Every press is an
 | `app/past/shoot.rs` | Draws them and keeps them on disk |
 | `app/past/act.rs` | Does what a press asks for |
 | `app/past/points.rs` | The save points, in `<data>/studio/history/points.json`. They are of this machine |
+| `app/past/maps.rs` | The maps that were replaced and came back, in `<data>/studio/history/maps.json` |
 | `app/past/waits.rs` | What waits for a verdict |
 | `app/past/commits.rs` | The commits |
-| `app/past/alone.rs` | The browser, where nothing waits and there is no Git |
+| `app/past/alone.rs` | The browser, where nothing waits, no map takes another's place and there is no Git |
 
 A value reads as its form writes it (`app/field_says.rs`), with no map open:
 an angle in degrees, a number with its unit, and a choice, a switch or a tag
@@ -406,9 +430,10 @@ this with 20,000 entries: one counts the changes that are read
   the level can.
 - **Look at it then** shows what is different. The open level itself stays as
   it is now.
-- A mesh that takes the place of a map's structure, and a sound or music that
-  is replaced a second time, are not in the history: the file that was there
-  is written over.
+- A map that was replaced has no picture before and after. What it holds is
+  said in words.
+- A sound or music that is replaced a second time is not in the history: the
+  file that was there is written over.
 - What comes from another game goes to the store of tags, which is no package,
   and is no entry.
 - A package cannot be put in a repository from its Properties. The Git page

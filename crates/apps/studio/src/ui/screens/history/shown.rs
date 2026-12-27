@@ -121,6 +121,7 @@ pub(super) fn taken_back(entry: &Entry) -> (&'static str, &'static str, Icon) {
     match entry.stands {
         Stands::Waiting => ("Discard", "Drops what was made. It stays in the list of its day, to put back", Icon::Close),
         Stands::Point { .. } => ("Forget it", "Takes this save point off the list. Nothing else changes, and it can be put back until ick closes", Icon::Close),
+        _ if entry.key.starts_with("map:") => ("Undo it", "Puts the whole level back as it was before this. How it is now is kept, and can come back", Icon::Undo),
         _ => ("Undo it", "Takes this back and keeps what came after it", Icon::Undo),
     }
 }
