@@ -48,6 +48,7 @@ source = "design.yaml"
 maps = ["mainmenu", "shared", "single_player_shared"]
 inputs = [
     "icons.yaml",
+    "links.yaml",
     "screens/account.yaml",
     "screens/browser.filters.yaml",
     "screens/campaign-home.yaml",

@@ -3,7 +3,7 @@
 //! their name and no account. [`crate::Offer::Vault`] says whether there is
 //! one. No error holds a secret.
 
-use crate::{Offer, can};
+use crate::{Host, Offer, can, host};
 
 /// The secret this app kept there.
 pub fn read(service: &str, account: &str) -> Option<String> {
@@ -44,11 +44,40 @@ pub fn has(service: &str) -> Result<bool, String> {
     Ok(crate::sys::vault::find(service, false)?.is_some())
 }
 
+/// The command that keeps a secret under `service` for [`find`], for a user to
+/// run once in a terminal. `secret` is what to write where the secret goes;
+/// with none, the command asks for it, which keeps it out of the shell's
+/// history. Where there is no vault, why not.
+pub fn add_command(service: &str, secret: Option<&str>) -> Result<String, &'static str> {
+    can(Offer::Vault)?;
+    Ok(adds(host(), service, secret))
+}
+
+fn adds(host: Host, service: &str, secret: Option<&str>) -> String {
+    match (host, secret) {
+        (Host::Windows, None) => format!("cmdkey /generic:{service} /user:me /pass"),
+        (Host::Windows, Some(secret)) => format!("cmdkey /generic:{service} /user:me /pass:{secret}"),
+        (_, None) => format!("security add-generic-password -s {service} -a \"$USER\" -w"),
+        (_, Some(secret)) => format!("security add-generic-password -s {service} -a \"$USER\" -w '{secret}'"),
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    use super::*;
+
+    #[test]
+    fn a_secret_is_added_with_the_systems_own_command() {
+        assert_eq!(adds(Host::Mac, "h2-test", None), "security add-generic-password -s h2-test -a \"$USER\" -w");
+        assert_eq!(adds(Host::Mac, "h2-test", Some("<key>")), "security add-generic-password -s h2-test -a \"$USER\" -w '<key>'");
+        assert_eq!(adds(Host::Windows, "h2-test", None), "cmdkey /generic:h2-test /user:me /pass");
+        assert_eq!(adds(Host::Windows, "h2-test", Some("<key>")), "cmdkey /generic:h2-test /user:me /pass:<key>");
+        assert_eq!(add_command("h2-test", None).is_ok(), can(Offer::Vault).is_ok(), "no command where there is no vault");
+    }
+
     #[test]
     fn a_secret_that_a_shell_could_read_is_refused_and_not_repeated() {
-        let why = super::keep("h2-test", "none", "two words; and more").unwrap_err();
+        let why = keep("h2-test", "none", "two words; and more").unwrap_err();
         assert!(!why.contains("words"), "{why}");
     }
 }

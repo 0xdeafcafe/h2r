@@ -7,49 +7,85 @@ use studio_proto::{code, method as m};
 use super::super::{P, err};
 use super::{Answer, Desk, RpcError};
 
-/// What can be tried: the method that starts it, and for one that runs on
-/// after it answered, the methods that say how far it is and what came of
-/// it.
-struct Try {
-    what: &'static str,
-    starts: &'static str,
-    follows: Option<(&'static str, &'static str)>,
-    says: &'static str,
-}
-
-const TRIES: &[Try] = &[
-    Try { what: "rules", starts: m::RULES_SCENARIOS_RUN, follows: None, says: "The script's scenarios ran on the fake game." },
-    Try { what: "bots", starts: m::PLAYTEST_RUN, follows: Some((m::PLAYTEST_STATUS, m::PLAYTEST_RESULT)), says: "Bots play the saved level." },
-    Try { what: "walk", starts: "simulate.walk", follows: None, says: "The route was walked." },
-];
+// Methods a Studio may be without: they are looked up before they are
+// called, so they are names here and not `m::` constants.
+const LEVEL: &str = "playtest.level";
+const MATCHES: &str = "playtest.matches";
+const KINDS: &str = "playtest.kinds";
 
 pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
     let what = p.str("what")?;
-    let one = TRIES.iter().find(|t| t.what == what).ok_or_else(|| err(code::INVALID_PARAMS, format!("what {what:?}: rules, bots or walk")))?;
-    let there = desk.api.methods().iter().any(|d| d.name == one.starts && d.planned.is_none());
-    if !there {
-        return Err(err(code::NOT_YET, format!("{what} cannot be simulated in this Studio yet")));
-    }
     let run = p.opt_str("run")?;
-    let mut options = p.get("options").cloned().unwrap_or_else(|| json!({}));
-    let Some((status, result)) = one.follows else {
-        if run.is_some() {
-            return Err(err(code::INVALID_PARAMS, format!("run: {what} answers at once and has no run to ask about")));
+    let options = p.get("options").cloned().unwrap_or_else(|| json!({}));
+    if run.is_some() && what != "bots" {
+        return Err(err(code::INVALID_PARAMS, format!("run: only bots have runs to ask about, not {what}")));
+    }
+    match (what, run) {
+        ("rules", _) => {
+            let done = desk.act(m::RULES_SCENARIOS_RUN, options)?;
+            Ok(Answer::new("The script's scenarios ran on the fake game.", json!({"what": what, "result": done})))
         }
-        let done = desk.act(one.starts, options)?;
-        return Ok(Answer::new(one.says, json!({"what": what, "result": done})));
-    };
-    let Some(run) = run else {
-        let started = desk.act(one.starts, options)?;
-        let answer = Answer::new(one.says, json!({"what": what, "run": started["run"], "started": started}));
-        return Ok(answer.next("It runs on by itself. Do something else, then simulate with this run says how far it is."));
-    };
-    let at = desk.ask(status, json!({"run": run}))?;
+        ("bots", None) => {
+            let started = desk.act(m::PLAYTEST_RUN, options)?;
+            let answer = Answer::new("Bots play the saved level, with no picture.", json!({"what": what, "run": started["run"], "started": started}));
+            Ok(answer.next("It runs on by itself. Do something else, then simulate with this run says how far it is. call playtest.cancel stops it."))
+        }
+        ("bots", Some(run)) => played(desk, run, &options),
+        ("level", _) => {
+            if !has(desk, LEVEL) {
+                return Err(not_here(what));
+            }
+            let now = desk.act(LEVEL, options)?;
+            let answer = Answer::new("A campaign level with no picture.", json!({"what": what, "result": now}));
+            Ok(answer.next("options {\"action\":\"start\"} runs the saved level, {\"action\":\"status\"} says how it is and why something was not done, {\"action\":\"stop\"} ends it."))
+        }
+        ("kinds", _) => {
+            if !has(desk, KINDS) {
+                return Err(not_here(what));
+            }
+            let kinds = desk.ask(KINDS, json!({}))?;
+            Ok(Answer::new("What can be simulated with no picture, and what this Studio lacks for the rest.", json!({"what": what, "result": kinds})))
+        }
+        _ => Err(err(code::INVALID_PARAMS, format!("what {what:?}: rules, bots, level or kinds"))),
+    }
+}
+
+fn has(desk: &Desk, method: &str) -> bool {
+    desk.api.methods().iter().any(|d| d.name == method && d.planned.is_none())
+}
+
+fn not_here(what: &str) -> RpcError {
+    err(code::NOT_YET, format!("{what} is not in this Studio yet"))
+}
+
+/// How far a run is, or what came of it.
+fn played(desk: &mut Desk, run: &str, options: &Value) -> Result<Answer, RpcError> {
+    let at = desk.ask(m::PLAYTEST_STATUS, json!({"run": run}))?;
     if at["state"] == "running" {
-        let answer = Answer::new("Still playing.", json!({"what": what, "run": run, "done": at["done"], "of": at["total"]}));
+        let answer = Answer::new("Still playing.", json!({"what": "bots", "run": run, "done": at["done"], "of": at["total"]}));
         return Ok(answer.next("Ask again in a while."));
     }
-    options["run"] = json!(run);
-    let came: Value = desk.ask(result, options)?;
-    Ok(Answer::new("The run is over.", json!({"what": what, "run": run, "state": at["state"], "failed": at["failed"], "result": came})))
+    let mut data = json!({"what": "bots", "run": run, "state": at["state"], "failed": at["failed"]});
+    let matches = has(desk, MATCHES);
+    if let Some(one) = options.get("match") {
+        if !matches {
+            return Err(not_here("one match by itself"));
+        }
+        data["match"] = desk.ask(MATCHES, json!({"run": run, "match": one}))?;
+        return Ok(Answer::new("One match of the run, with its players and each death.", data));
+    }
+    let mut asked = json!({"run": run});
+    for key in ["game_type", "measure"] {
+        if let Some(given) = options.get(key) {
+            asked[key] = given.clone();
+        }
+    }
+    data["result"] = desk.ask(m::PLAYTEST_RESULT, asked)?;
+    let answer = if matches {
+        data["matches"] = desk.ask(MATCHES, json!({"run": run}))?;
+        Answer::new("The run is over.", data).next("options {\"match\": one of them} answers its players and each death. Walked 0 is a match where nobody could move.")
+    } else {
+        Answer::new("The run is over.", data)
+    };
+    Ok(answer)
 }

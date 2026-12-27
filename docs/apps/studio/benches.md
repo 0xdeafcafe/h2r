@@ -1,13 +1,13 @@
 # Benches: HUD, screens, cutscenes, motion, lip sync, effects and light
 
 Status: B0, B1 and B2 are built (the shared registry, the stage switch and the diff, the host reloads). The HUD and Screen benches are one screen, for `nhdt`, `wgit`, `hud:` and `screen:` alike ([hud-ui.md](design/hud-ui.md)); HUD edits as patches (H1, `App::hud_sync_patches`; `hud.save_as` is removed); the kit methods `hud.kit.list`, `read`, `set`, `revert`, `new` and `render` and the `differs` and `why` check (H2); `hud.state`; and, from the Screen bench, `ui.open`, `hud.inputs.set`, `ui.setting.list`, `ui.screen.new`, `ui.flow`, `ui.rule.check` and `ui.rule.fix`. Not built: `ui.screenshot`, `h2 ui compare` and `ui.data` (U5), the Draft of what hud-editor.md's "Not modelled" lists (H4), and generated icons into a sprite (H5). The HUD and UI Screens tools' own windows stay for a map that is not the open level
-Code: `crates/apps/studio/src/ui/` (`hud.rs`, `screens/ui_screens/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
+Code: `crates/apps/studio/src/ui/` (`hud.rs`, `screens/menus/`, `cinematics.rs`, `anim/`, `sound.rs`, `voices/`, `sky.rs`, `layers.rs`, `modeling/`, `image_gen/`, `vr_grip.rs`), `app/frame.rs` (`NodeType::of_group`), `app/live.rs` (`Fanout`), `app/bench_stage.rs`, `api/preview.rs` (`game.preview`, `bench.stage`), `api/bench_compare.rs` (`bench.compare`), `game-core/src/ui_reload.rs` and `hud_kit.rs` (the reloads). Tests: each slice names its proof.
 Switch: none.
 
 | # | Bench | Mark and lens | Opens for | Body it re-homes | Here shows |
 |---|---|---|---|---|---|
-| 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the HUD and menu screen (`ui/screens/hud/`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
-| 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | UI screens (`ui/screens/ui_screens/`) to find one, the HUD and menu screen (`ui/screens/hud/`) to change it | the game on that screen |
+| 1 | [HUD](#1-hud) | `U`, HUD | `nhdt`, `hudg`, a kit HUD (`hud:`) | the Design view of Menus and HUD (`ui/screens/hud/`, `hud-edit`), the kit's preview (`hud-kit`) | the game's frame, the HUD at the bench's state |
+| 2 | [Screen](#2-screen) | `U`, Screen | `wgit`, `wgtz`, `wigl`, `skin`, a screen of ours (`screen:`) | Menus and HUD (`ui/screens/menus/`) to find one, its Design view (`ui/screens/hud/`) to change it | the game on that screen |
 | 3 | [Cutscene](#3-cutscene) | `C`, Plan | `cine:` | the Cinematic screen (`ui/screens/cinematic/`), Recordings | the level through the shot's camera |
 | 4 | [Motion](#4-motion) | `A`, Animate; Rig on `mode`, `hlmt` | `jmad` | the Clip screen (`ui/screens/clip/`), `ui/screens/world/physics/shapes.rs`, `ui/vr_grip.rs` | the object in the level, on the bench's frame |
 | 5 | [Lip sync](#5-lip-sync) | `S`, the Mouth lens | `snd!`, `udlg` | the Lips screen (`ui/screens/lips/`, [lips.md](lips.md)), Voices (`ui/screens/voice/`) | the speaker in the level, saying the line |
@@ -72,7 +72,7 @@ The preview method is `game.preview` with `game.result` (`studio_proto::GAME_PRE
 The owner's rule: a HUD element copies Halo 2 exactly, through the
 [HUD kit](../../tools/hud-kit/hud-kit.md). The bench draws retail widgets and kit
 elements in one picture and never offers a blank element. Both open on
-the [HUD and menu screen](design/hud-ui.md), which is the page as built.
+the page [Menus and HUD](design/hud-ui.md), which is the page as built.
 
 ```text
 +----------------------------------------------------------------------------------------------------------+
@@ -140,7 +140,7 @@ The owner's rules: UI is defined in content packages
 ([adding-ui.md](../../extensions/game/adding-ui.md), "Decisions"), a choice opens a dialog,
 and an icon is a flat white silhouette. So the bench writes package files, never a `wgit`
 patch, and its checks hold the other two. The game's menus and the screens of
-ours open on the [HUD and menu screen](design/hud-ui.md).
+ours open on [Menus and HUD](design/hud-ui.md).
 
 ```text
 +----------------------------------------------------------------------------------------------------------+

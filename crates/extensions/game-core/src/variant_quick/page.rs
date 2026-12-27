@@ -67,6 +67,7 @@ use super::{DIALOG_ROWS, Mark, QuickRow, ROWS};
 use crate::h1_options_row::{self as h1row, QUICK_OPTIONS};
 use crate::list_class;
 use crate::ui_kit::ids::{self, Family};
+use crate::ui_kit::links::Link;
 use crate::ui_kit::picker::Pick;
 use crate::ui_kit::screen::{Filled, KitScreen, KitTexts};
 use crate::ui_kit::settings::{self, Bindings};
@@ -78,6 +79,8 @@ pub const GUEST_CALLS: &[u32] = &[
 
 /// The page's screen name (`crate::ui_kit::screens::NAMES`).
 pub const SCREEN: &str = "variant-quick";
+/// Game Setup's Quick Options.
+pub const SETUP_LINK: Link = Link::new("game:23", "quick");
 /// The page's list class (`features.variant-quick-screen`).
 pub const SCREEN_FEATURE: &str = "variant-quick-screen";
 /// Game Setup's row and the setter's driver (`features.variant-quick-row`).
@@ -621,7 +624,7 @@ impl hooks::Feature for SetupRow {
                     Entry::Ours => {
                         let ir = ir.expect("Ours has a script");
                         dialog.open(record, ir, crate::community_variants::last_offered());
-                        h1row::open_from_setup(c, request_at, p, SCREEN, "variant quick")
+                        h1row::open_from_setup(c, request_at, p, SETUP_LINK.to(), "variant quick")
                     }
                 }
             })

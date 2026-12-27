@@ -2252,7 +2252,7 @@ impl TagDoc {
             self.redo.clear();
         }
     }
-    /// Edits from here on may be taken back whole ([`Self::take_back`]).
+    /// Edits from here on may be taken back whole ([`Self::take_back_tried`]).
     /// What Redo had is set aside, for a new edit drops it.
     pub fn try_out(&mut self) -> TryOut {
         self.seal();
@@ -2261,7 +2261,7 @@ impl TagDoc {
 
     /// Take back every edit since `tried` as if none had been made: Undo,
     /// Redo and the tabs that answered **Edit both** are as they were.
-    pub fn take_back(&mut self, tried: TryOut) {
+    pub fn take_back_tried(&mut self, tried: TryOut) {
         self.rollback(tried.mark);
         self.redo = tried.redo;
         self.shared_ok = tried.shared_ok;

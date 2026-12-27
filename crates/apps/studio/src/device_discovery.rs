@@ -8,6 +8,7 @@ use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::time::Duration;
 
 use cmd_import::Kind;
+use host_shell::words;
 use serde_json::{Value, json};
 
 use crate::device_build::{Action, Carry, CarryGame, Target};
@@ -77,10 +78,10 @@ fn apple_unavailable(target: Option<Target>, simulator: bool, pairing: &str, tun
         return (!target.takes_simulator(Action::Install)).then(|| SIMULATOR.into());
     }
     if pairing != "paired" {
-        return Some("Not paired: trust this Mac on the device, then Refresh".into());
+        return Some(words::fixed("Not paired: trust this Mac on the device, then Refresh").into());
     }
     if tunnel == "unavailable" {
-        return Some("Unavailable: unlock it or connect it to this Mac's network, then Refresh".into());
+        return Some(words::fixed("Unavailable: unlock it or connect it to this Mac's network, then Refresh").into());
     }
     None
 }
@@ -622,8 +623,7 @@ pub fn detect_content(data: &Path, sources: &[(Kind, PathBuf)]) -> Vec<Content> 
             slot: None,
             carry: None,
             unavailable: Some(
-                "Content packages stay on this Mac: the device takes the packages built into the game"
-                    .into(),
+                words::fixed("Content packages stay on this Mac: the device takes the packages built into the game").into(),
             ),
             levels: Vec::new(),
             custom: None,

@@ -16,12 +16,14 @@ impl Studio {
     /// second check when a queued command reaches the window thread.
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
         match item {
-            OpenSource | OpenFolder | ExportMap | ExportHud | ImportPng | ExportPng | ExportPlaylist
+            OpenSource | OpenFolder | ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
                 if !self.dialogs => Some("Open an ick window to choose files"),
             OpenSource | OpenFolder | ImportWav | ImportModel => None,
             ExportMap => (!app.session.is_open()).then_some("Open a scenario first"),
+            ExportXbox => app.xbox_export_off(),
             ShareMap => app.share_map_off(),
+            BringBackMap => app.bring_back_off(),
             // Local packages open with no scenario; its own are listed when one is.
             OpenPackage => None,
             CloseScenario => (!app.tabs().iter().any(|t| t.doc == Doc::Map)).then_some("Open a scenario first"),
@@ -105,7 +107,9 @@ impl Studio {
             OpenSource => self.open_source_dialog(actions),
             OpenFolder => self.open_folder_dialog(actions),
             ExportMap => self.save_map_dialog(app, actions),
+            ExportXbox => app.ask_xbox_export(),
             ShareMap => app.run_share_map(),
+            BringBackMap => app.run_bring_back(),
             // The scenario closes here, not from the strip: World is pinned
             // (docs/apps/studio/frame.md, "Pages and focus"). Its edits are
             // asked about first.

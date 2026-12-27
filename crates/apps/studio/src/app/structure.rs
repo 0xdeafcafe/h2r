@@ -599,6 +599,7 @@ mod tests {
             dir,
             map_id: "yard".into(),
             scenario: r"levels\yard\yard".into(),
+            replaced: None,
             timings: Vec::new(),
         };
         let ImportBake::Job(job) = app.bake_imported(&w) else { panic!("no bake started") };

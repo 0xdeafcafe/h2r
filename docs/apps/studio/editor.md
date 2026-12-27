@@ -123,7 +123,9 @@ no menu bar of its own: the menus are the system's
 ([native-menu.md](native-menu.md)).*
 
 - **Main menu**: File (open a disc or map, open a folder of maps, **Save**,
-  **Export map...**, **Share map**, open a package, the front editor's file
+  **Export map for this game...**, **Export map for the original Xbox
+  (2004)...** ([xbox-export.md](xbox-export.md)), **Share map**,
+  **Bring back the replaced map**, open a package, the front editor's file
   commands, quit), Edit (**Command pane...**, undo, redo, duplicate,
   delete, allow growing full blocks), View (frame the map, frame the
   selection, **Editors** (start the map, playlist, UI screen
@@ -344,8 +346,8 @@ Moved to [editor-tags.md](editor-tags.md#the-windows-and-the-panel).
 
 The UI builder's preview, checks and pages (docs/extensions/game/ui-builder.md) in
 the editor. `app/ui_screens.rs` (`UiScreens`) holds the state, with no
-UI. The page that finds and shows them is [design/ui-screens.md](design/ui-screens.md);
-the one that changes a screen is [design/hud-ui.md](design/hud-ui.md).
+UI. The page is Menus and HUD: [design/ui-screens.md](design/ui-screens.md) finds and
+shows a screen, [design/hud-ui.md](design/hud-ui.md) changes it.
 
 - **The folders**: two trees under one search.
   `boot::ui_kit::screens::NAMES` with each page's named states
@@ -379,14 +381,14 @@ the one that changes a screen is [design/hud-ui.md](design/hud-ui.md).
   the preview, thumbnails, `ui.check` and `check.run`. It checks for changes
   on source sync, screen reload and the preview's file poll.
   Missing or unreadable required icons remain errors.
-- **The pad**, on the HUD and menu screen, sends `Action::UiPress(Input)` to the
+- **The pad**, in the Design view, sends `Action::UiPress(Input)` to the
   `Live` page; the effect goes to the log. List screens step their real
   `ListClass` over an in-memory profile store, so nothing is written.
 - **Export** (`Action::UiExport(dir)`): the PNG, the JSON and
   `preview::write_sheet`'s files, refused inside a Git checkout (any
   folder with `.git` at or above it).
 - **Editing** (`Action::UiEdit`, `app/ui_screens/edit.rs`): select,
-  drag, resize, nudge and retype widgets on the HUD and menu screen. Our
+  drag, resize, nudge and retype widgets in the Design view. Our
   screens' edits change their
   `content/ui/screens/<name>.yaml` docs (`edit::ours`, saved into the
   checkout and reloaded when the files change on disk); a retail
@@ -400,8 +402,7 @@ the one that changes a screen is [design/hud-ui.md](design/hud-ui.md).
   `ui.set_string` are tag edits past a rect (`edit::retail_tag`). The design, the
   refusals and the `ui.*` edit methods are in docs/extensions/game/ui-builder.md
   "Editing in the editor".
-- **Opening and closing** (`ui/screens/ui_screens/play.rs`) plays beside the
-  list. `ui.animate` writes the same transition as a filmstrip.
+- **Opening and closing** (`ui/screens/menus/timeline.rs`) plays at the foot. `ui.animate` writes the same transition as a filmstrip.
 
 **Why the studio depends on `boot`.** The pure parts (view, spec,
 preview, checks) could move to a crate of their own, but the pages can't:
@@ -423,7 +424,7 @@ presses, hover and JSON, findings with their widgets, export and its
 refusal; `with_the_disc` is ignored without `H2_DISC`), and
 `headless::tests::a_screen_of_ours_is_found_opened_and_stepped_through`,
 which finds a screen, picks a state, opens it and presses the pad through the
-test-engine hooks. The page's own are `ui::screens::ui_screens::tests`.
+test-engine hooks. The page's own are `ui::screens::menus::tests`.
 
 ## HUD
 

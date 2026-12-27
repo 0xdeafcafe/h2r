@@ -408,12 +408,30 @@ impl HudSession {
 
     /// Draws the current HUD (and those drawn with it) at `st`.
     pub fn draw(&mut self, st: &HudState) -> Option<Picture> {
+        self.draw_of(st, None)
+    }
+
+    /// Draws of the current HUD the widgets `keep` keeps, and nothing with
+    /// it: a layer of it.
+    pub fn draw_only(&mut self, st: &HudState, keep: &dyn Fn(WidgetKey) -> bool) -> Option<Picture> {
+        let mut some = self.open.get(&self.current?.0)?.clone();
+        some.widgets.retain(|w| keep(w.key));
+        self.draw_of(st, Some(&some))
+    }
+
+    fn draw_of(&mut self, st: &HudState, only: Option<&Hud>) -> Option<Picture> {
         let id = self.current?;
         if self.tables.is_none() {
             self.tables = Localization::read(&mut self.map).ok();
         }
-        let mut huds = vec![self.open.get(&id.0)?];
-        huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
+        let huds = match only {
+            Some(hud) => vec![hud],
+            None => {
+                let mut huds = vec![self.open.get(&id.0)?];
+                huds.extend(self.with.iter().filter_map(|w| self.open.get(&w.0)));
+                huds
+            }
+        };
         let said = said(&self.map, &huds, self.tables.as_ref(), &self.typed, &self.strings, self.say);
         let added = Added { strings: &self.strings, st, said };
         Some(render::draw_answered(&mut self.map, &mut self.art, self.fonts.as_ref(), &huds, st, &added))

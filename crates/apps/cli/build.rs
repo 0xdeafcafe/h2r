@@ -279,7 +279,9 @@ fn main() {
         }
     }
     // `h2 lab` runs the h2-lab binary; its verbs' help tables hold the forms.
-    read(Path::new("../h2-lab/src"), &mut forms, None);
+    for src in ["../h2-lab/src", "../h2-lab-client/src"] {
+        read(Path::new(src), &mut forms, None);
+    }
     read(Path::new("../../tools/perf-cli/src/usage.rs"), &mut forms, None);
     read(
         Path::new("../studio-proto/src/lib.rs"),
@@ -295,7 +297,7 @@ fn main() {
     let ast = syn::parse_file(&fs::read_to_string("src/main.rs").unwrap()).unwrap();
     let mut roots = completion_dispatch::roots(&ast);
     read(Path::new("src/tools.rs"), &mut roots, None);
-    // `h2 lab` is forwarded to h2-lab (tools.rs `LAB`); its forms come from that crate.
+    // `h2 lab` is forwarded to h2-lab (tools.rs `LAB`); its forms come from there.
     roots.insert("lab".to_owned());
     forms.retain(|form| {
         form.split_whitespace()

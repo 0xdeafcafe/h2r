@@ -15,6 +15,9 @@ states:
     focus: 21
   full:
     focus: 12
+links:
+  review: { text: "Review Mission", open: skulls.start }
+  sandbox: { text: "Sandbox", open: skulls.sandbox }
 widgets:
   title:
     text: "SKULLS"

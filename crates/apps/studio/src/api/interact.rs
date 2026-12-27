@@ -10,6 +10,7 @@ use agent_proto::RpcError;
 use map::TagId;
 use scenario_edit::BlockKind;
 use scenario_edit::layers::LayerId;
+use host_shell::words;
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};
 
@@ -405,9 +406,9 @@ fn shortcut_list(p: &P) -> Reply {
         .filter(|r| only.is_none_or(|c| r.context == c))
         .map(|r| {
             json!({
-                "keys": r.chord.label(),
+                "keys": words::say(&r.chord.label()),
                 "context": r.context.id(),
-                "does": r.label,
+                "does": words::say(&r.label),
                 "run": match r.run { Run::Shell(_) => "shell", Run::Panel => "panel" },
                 "over": r.over,
             })
@@ -420,6 +421,6 @@ fn shortcut_list(p: &P) -> Reply {
     Ok(json!({
         "contexts": contexts,
         "shortcuts": list,
-        "clashes": shortcuts::clashes(&rows),
+        "clashes": shortcuts::clashes(&rows).iter().map(|c| words::say(c)).collect::<Vec<_>>(),
     }))
 }

@@ -16,6 +16,9 @@ states:
     focus: 2
   full:
     focus: 0
+links:
+  new: { text: "New Campaign", open: campaigns }
+  coop: { text: "Co-op", open: campaigns }
 widgets:
   title:
     text: "Campaign"

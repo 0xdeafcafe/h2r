@@ -234,6 +234,54 @@ An existing screen that keeps its own `Rows` gets the checks and previews by
 implementing `ui_kit::spec::Describe` (see `ui_kit/screens.rs` for the skulls
 and co-op ones, and `signin_screen::spec_for`).
 
+## Links
+
+Where a button goes is in a file, not in Rust. A row, a card or a floating
+action that the file has names its screen by `open:`. A button that Rust
+presses is an entry of the file's `links:`, before `widgets:`:
+
+```yaml
+links:
+  new: { text: "New Campaign", open: campaigns }
+  coop:
+    text: "Co-op Campaign"
+    when:
+      guest: coop.join
+    open: coop
+```
+
+| Key | What it is |
+|---|---|
+| `text` | What the button says, for Studio's map |
+| `press` | The button of the pad, when it is not A |
+| `when` | Conditions Rust answers, each with its screen. The first that holds wins |
+| `open` | The screen it opens |
+
+A button on a screen with no file (one of the game's, Forge's place in a level,
+a page Rust draws) is in `content/ui/links.yaml`, under the screen it is on:
+`game:186`, `place:forge`, `pause-game-setup`.
+
+Rust names the button once and asks it where to go
+(`crates/extensions/game-core/src/ui_kit/links.rs`):
+
+```rust
+pub const COOP_LINK: Link = Link::new("game:186", "coop").when(&[GUEST]);
+COOP_LINK.to_when(guest.then_some(GUEST))
+```
+
+A decision stays in Rust as a condition the file lists. A test holds the two
+lists equal, and another every link of Rust against the files.
+
+A link goes only where the game can open the screen
+(`data::links::takes`, tables `MENUS`, `PAUSE` and `FORGE`). Some screens show
+what the press before them made ready: `mods.detail` needs the map that was
+chosen. The table names the links that do it, and any other is an error that
+says what the screen needs. A new screen goes in its table.
+
+These stay with Rust: a setting's list of values, a question, the keyboard, a
+page of the thing a row stands for (a round, a film, a variant), and what comes
+with no press.
+
 ## Cards and the card row
 
 A card is a framed tile. A card row lays cards side by side; a carousel is

@@ -186,7 +186,7 @@ A sound's header, its take and the codec's tables are read on demand like a pict
 
 ## UI screens
 
-**Tools > UI Screens** is the native page ([ui-screens.md](../studio/design/ui-screens.md)): our menus and the game's, drawn by the game's own kit (`game_core::ui_kit`).
+**Tools > Menus and HUD** is the native page ([ui-screens.md](../studio/design/ui-screens.md)): our menus and the game's, drawn by the game's own kit (`game_core::ui_kit`).
 
 | Part | Where |
 |---|---|
@@ -398,7 +398,7 @@ Every native part the web build leaves out is a row of `gated::GATED`, shown in 
 | Announcer voice and image generation | `ureq` with TLS, `std::process::Command` | none |
 | Screenshots and scripted input | Dear ImGui's test engine is native-only | none |
 | Windows outside the main window | no multi-viewport on one canvas | panes dock inside the page |
-| The browser's own keys | it may keep Ctrl or Cmd W, T, N and Tab | a tab's cross and the middle button |
+| The browser's own keys | it may keep the keys that open, close and change its own tabs | a tab's cross and the middle button |
 | The computer's clipboard | dear-imgui-rs 0.23 wires none on wasm32 | copying works inside the page |
 | The layout from visit to visit | the native build's is in a file on disk | the default panes each visit |
 

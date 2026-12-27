@@ -568,7 +568,7 @@ impl App {
             Err(VoiceError::NoKey) => json!({
                 "state": "missing",
                 "service": voice::key::SERVICE,
-                "command": voice::key::ADD_COMMAND,
+                "command": voice::key::add_command(),
             }),
             Err(e) => json!({"state": "unreadable", "why": e.to_string()}),
         };

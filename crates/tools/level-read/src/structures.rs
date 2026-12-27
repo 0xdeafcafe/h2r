@@ -31,6 +31,16 @@ pub struct Structures {
 
 /// Reads the level `name`. `light` reads how each face is lit as well.
 pub fn level(source: &MapSource, name: &str, light: bool) -> Result<Structures> {
+    read(source, name, light, true)
+}
+
+/// The same without its light and what stops things in it, for what is only
+/// drawn of a structure (`structure_pack::Extent::Drawn`).
+pub fn drawn(source: &MapSource, name: &str) -> Result<Structures> {
+    read(source, name, false, false)
+}
+
+fn read(source: &MapSource, name: &str, light: bool, solid: bool) -> Result<Structures> {
     let read = if light {
         building::lit(source, name)?
     } else {
@@ -54,8 +64,12 @@ pub fn level(source: &MapSource, name: &str, light: bool) -> Result<Structures> 
     let mut levels = Vec::with_capacity(bsps.len());
     let structures = read.structures.into_iter().zip(read.rooms);
     for ((structure, rooms), &id) in structures.zip(&bsps) {
-        let collision = collision(&mut map, id, &mut notes)
-            .with_context(|| format!("{name}, structure {}", structure.bsp))?;
+        let collision = if solid {
+            collision(&mut map, id, &mut notes)
+                .with_context(|| format!("{name}, structure {}", structure.bsp))?
+        } else {
+            Collision::default()
+        };
         levels.push(Level {
             structure,
             clusters: rooms

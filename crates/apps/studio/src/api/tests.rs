@@ -1281,6 +1281,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
         | m::MENUS_TYPE
+        | m::MENUS_MEND
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -1296,6 +1297,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // retail screen, so their examples meet our example screen and
         // are refused with the owner.
         m::UI_HIDE
+        | m::MENUS_TRACK
         | m::UI_DUPLICATE
         | m::UI_SET_STRING
         | m::UI_SET_SKIN
@@ -2860,6 +2862,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                 if matches!(
                     d.name,
                     m::UI_HIDE
+                        | m::MENUS_TRACK
                         | m::UI_DUPLICATE
                         | m::UI_SET_STRING
                         | m::UI_SET_SKIN
@@ -2890,6 +2893,9 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                     && e.message.contains("two different BSPs") => {}
             (None, Err(e))
                 if d.name == m::MAP_FORK && e.code == code::REFUSED && e.message.contains("ascension") => {}
+            // No map took the place of another
+            // (`a_map_in_place_of_another_starts_afresh_and_the_other_comes_back`).
+            (None, Err(e)) if d.name == m::MAP_BRING_BACK && e.code == code::NO_DOCUMENT => {}
             // Only a map made by map.new has a recipe
             // (`map_share_names_why_it_cannot_start`).
             (None, Err(e))

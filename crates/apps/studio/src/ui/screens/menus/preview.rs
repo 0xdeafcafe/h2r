@@ -8,7 +8,8 @@ use tags::localization::Language;
 use tags::say::Say;
 
 use crate::app::Action;
-use crate::app::menus::texts::language_name;
+use crate::app::menus::elsewhere::Where;
+use crate::app::menus::texts::{language_name, say_name};
 use crate::app::menus::{MenusAction, OWN, Size};
 use crate::app::pieces::Front;
 use crate::ui::kit::button::Tool;
@@ -33,16 +34,26 @@ const POSITIONS: [(&str, &str); 2] = [
     ("Edges", "HUD Position in the game's settings: out at the edges of a wide window"),
     ("Centred", "HUD Position in the game's settings: in the 4:3 box in its middle"),
 ];
-const PLAYERS: [&str; 4] = ["1 player", "2 players", "3 players", "4 players"];
 
-/// What the words are called in the list of languages.
-pub(super) fn say_words(say: Say) -> &'static str {
-    match say {
-        Say::Longest => "Longest",
-        Say::Stretched => "Stretched",
-        Say::Ids => "String IDs",
-        say => language_name(say.language().unwrap_or(Language::English)),
+/// What the checks found there of what is in front, for its entry in a
+/// picker: "2 faults". Empty for nothing.
+fn faults(cx: &Cx<'_, '_>, there: Where) -> String {
+    match cx.app.menus.elsewhere.at(there).len() {
+        0 => String::new(),
+        1 => "1 fault".to_owned(),
+        n => format!("{n} faults"),
     }
+}
+
+/// An entry of a picker, marked when something is wrong there.
+fn entry<'a>(row: MenuRow<'a>, faults: &'a str) -> MenuRow<'a> {
+    if faults.is_empty() { row } else { row.icon(Icon::Warning).note(faults) }
+}
+
+/// The picker's own icon: a warning while something is wrong at another of
+/// its entries.
+fn icon_of(icon: Icon, wrong: bool) -> Icon {
+    if wrong { Icon::Warning } else { icon }
 }
 
 /// Draws it over the document and answers how tall it is. `front` is what is
@@ -50,7 +61,7 @@ pub(super) fn say_words(say: Say) -> &'static str {
 pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
     let (ui, room) = (cx.ui, cx.room);
     let top = ui.cursor_screen_pos()[1];
-    let right = 2.0 * size::TOOL + bar::NEXT;
+    let right = 3.0 * size::TOOL + 2.0 * bar::NEXT;
     bar::pane_bar(ui, "menus-preview", room[0], right, |end, _| match end {
         bar::End::Left => {
             sizes(cx);
@@ -60,6 +71,8 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
             words(cx);
         }
         bar::End::Right => {
+            super::walk::button(cx, front);
+            bar::next(ui);
             let safe = cx.app.menus.safe;
             let does = "Marks how much of a menu every television shows, and where a HUD is held";
             if Tool::new("menus-safe", Icon::Marquee, "Safe area", does).key(Bound::Own("G")).switch(safe).show(ui) {
@@ -80,12 +93,15 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, front: Option<&Front>) -> f32 {
 fn sizes(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let on = cx.app.menus.size;
-    let tip = Tip::new("Size", "How large the window is that everything is drawn in");
+    let wrong = Size::ALL.into_iter().any(|size| size != on && !faults(cx, Where::Size(size)).is_empty());
+    let does = if wrong { "How large the window is that everything is drawn in. Something is wrong in one of the others" } else { "How large the window is that everything is drawn in" };
+    let tip = Tip::new("Size", does);
     let mut to = None;
-    Combo::new("menus-size", tip, on.words().0, SIZE_W).bar().icon(Icon::Device).list(ui, || {
+    Combo::new("menus-size", tip, on.words().0, SIZE_W).bar().icon(icon_of(Icon::Device, wrong)).list(ui, || {
         for size in Size::ALL {
             let (words, does) = size.words();
-            if MenuRow::new(&format!("menus-size-{}", size.key()), words).does(does).radio(size == on).show(ui) {
+            let (id, faults) = (format!("menus-size-{}", size.key()), faults(cx, Where::Size(size)));
+            if entry(MenuRow::new(&id, words).does(does).radio(size == on), &faults).show(ui) {
                 to = Some(size);
             }
         }
@@ -106,16 +122,26 @@ fn sizes(cx: &mut Cx<'_, '_>) {
 
 fn players(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
     let ui = cx.ui;
-    let on = usize::from(cx.app.menus.players.clamp(1, 4)) - 1;
+    let on = cx.app.menus.players.clamp(1, 4);
     let off = match front {
         Some(front) if front.is_menu() => Some("A menu takes the whole screen, however many play"),
         Some(front) if !splits(front) => Some("It is put together for one player"),
         _ => None,
     };
-    let shown = if off.is_some() { PLAYERS[0] } else { PLAYERS[on] };
+    let shown = Where::Players(if off.is_some() { 1 } else { on }).words();
+    let wrong = off.is_none() && (1..=4).any(|n| n != on && !faults(cx, Where::Players(n)).is_empty());
     let tip = Tip::new("Split screen", "How many play on one screen. A HUD is drawn for one of them. 1 to 4");
-    if let Some(n) = Combo::new("menus-players", tip, shown, PLAYERS_W).bar().icon(Icon::Players).off(off).choose(ui, &PLAYERS, on) {
-        cx.actions.push(Action::Menus(MenusAction::Players(n as u8 + 1)));
+    let mut to = None;
+    Combo::new("menus-players", tip, &shown, PLAYERS_W).bar().icon(icon_of(Icon::Players, wrong)).off(off).list(ui, || {
+        for n in 1..=4 {
+            let (id, words, faults) = (format!("menus-players-{n}"), Where::Players(n).words(), faults(cx, Where::Players(n)));
+            if entry(MenuRow::new(&id, &words).does("Draws the HUD of one of them").radio(n == on), &faults).show(ui) {
+                to = Some(n);
+            }
+        }
+    });
+    if let Some(n) = to {
+        cx.actions.push(Action::Menus(MenusAction::Players(n)));
     }
     let wide = cx.app.shapes.on || cx.app.menus.window().size[0] > 640;
     if wide && front.is_some_and(Front::is_hud) {
@@ -129,9 +155,11 @@ fn players(cx: &mut Cx<'_, '_>, front: Option<&Front>) {
 fn words(cx: &mut Cx<'_, '_>) {
     let ui = cx.ui;
     let on = cx.app.menus.say;
-    let tip = Tip::new("Language", "The words everything is drawn in");
+    let wrong = |say: Say| !cx.app.menus.elsewhere.at(Where::Say(say)).is_empty();
+    let wrong = Language::ALL.map(Say::In).into_iter().chain([Say::Longest, Say::Stretched]).any(|say| say != on && wrong(say));
+    let tip = Tip::new("Language", if wrong { "The words everything is drawn in. Something is wrong in one of the others" } else { "The words everything is drawn in" });
     let mut to = None;
-    Combo::new("menus-language", tip, say_words(on), LANGUAGE_W).bar().icon(Icon::Text).list(ui, || {
+    Combo::new("menus-language", tip, say_name(on), LANGUAGE_W).bar().icon(icon_of(Icon::Text, wrong)).list(ui, || {
         for language in Language::ALL {
             let coverage = cx.app.ui_screens.coverage(language);
             let does = match &coverage {
@@ -140,8 +168,8 @@ fn words(cx: &mut Cx<'_, '_>) {
                 Some(c) if c.broken > 0 => format!("{} of its {} texts have a letter no font has", c.broken, c.texts),
                 _ => String::new(),
             };
-            let id = format!("menus-language-{}", language.code());
-            let mut row = MenuRow::new(&id, language_name(language)).does(&does).radio(on.language() == Some(language));
+            let (id, faults) = (format!("menus-language-{}", language.code()), faults(cx, Where::Say(Say::In(language))));
+            let mut row = entry(MenuRow::new(&id, language_name(language)).does(&does).radio(on.language() == Some(language)), &faults);
             if coverage.is_some_and(|c| c.no_font()) {
                 row = row.icon(Icon::Warning);
             }
@@ -155,8 +183,9 @@ fn words(cx: &mut Cx<'_, '_>) {
             (Say::Stretched, "The English drawn out as long as a translation may be, its vowels said again"),
         ];
         for (say, does) in more {
-            let words = say_words(say);
-            if MenuRow::new(&format!("menus-language-{}", words.to_lowercase()), words).does(does).radio(on == say).show(ui) {
+            let words = say_name(say);
+            let (id, faults) = (format!("menus-language-{}", words.to_lowercase()), faults(cx, Where::Say(say)));
+            if entry(MenuRow::new(&id, words).does(does).radio(on == say), &faults).show(ui) {
                 to = Some(say);
             }
         }
@@ -206,6 +235,10 @@ pub(super) fn keys(ui: &Ui, cx: &mut Cx<'_, '_>) {
         if hit(key) {
             cx.actions.push(Action::Menus(MenusAction::Players(n as u8 + 1)));
         }
+    }
+    if hit(Key::P) {
+        let on = cx.app.menus.walk.on;
+        cx.actions.push(Action::Menus(MenusAction::Play(!on)));
     }
     let (safe, ids, every) = (cx.app.menus.safe, cx.app.menus.ids, cx.app.shapes.on);
     for (key, act) in [(Key::G, MenusAction::Safe(!safe)), (Key::I, MenusAction::Ids(!ids)), (Key::A, MenusAction::AllSizes(!every))] {

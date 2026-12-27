@@ -15,15 +15,16 @@ use std::path::{Path, PathBuf};
 #[cfg(feature = "native")]
 use std::time::{Duration, Instant, SystemTime};
 
-use hud_edit::Mode;
 use hud_edit::place::Frame;
+use hud_edit::render::{Canvas, Picture, Placed};
 use hud_edit::shapes::{Sheet, Window};
+use hud_edit::{Mode, WidgetKey, WidgetKind, checks};
 use hud_kit::layout::Profile;
 use hud_kit::model::{Anchor, Art, Element, Font, Hud, HudRef, Justify, Kind, Origin};
 use hud_kit::{data, pieces, views};
 use serde_json::{Value as Json, json};
 
-use super::pieces::{Check, Front, Piece, SIZE, Sort};
+use super::pieces::{Check, Front, Piece, SIZE, Sort, of_finding};
 use super::{App, hud_kit as kit, shapes};
 
 /// The layouts a HUD can be placed by, as the files name them.
@@ -402,6 +403,29 @@ pub fn art_words(art: &Art) -> String {
     }
 }
 
+/// What `job` finds of the pieces of `shot` that have a fixed place, as it
+/// reads widgets. Each is named by its number among them.
+fn found_in(shot: &hud_kit::preview::Shot, job: impl FnOnce(&Picture) -> Vec<checks::Finding>) -> Vec<Check> {
+    let placed = shot.elements.iter().enumerate().filter(|(_, d)| !d.channel && !d.projected).map(|(index, d)| Placed {
+        hud: 0,
+        key: WidgetKey { kind: if d.text.is_some() { WidgetKind::Text } else { WidgetKind::Bitmap }, index },
+        name: d.id.to_owned(),
+        held: d.held,
+        point: None,
+        rect: d.rect,
+        shown: d.shown,
+        drawn: d.drawn,
+        text: d.text.clone(),
+        cover: d.cover.clone(),
+        notes: Vec::new(),
+    });
+    // The checks read where the pieces are, not the pixels.
+    let canvas = Canvas { width: 0, height: 0, rgba: Vec::new() };
+    let picture = Picture { canvas, placed: placed.collect(), frame: shot.frame, fonts_found: true };
+    let named = |_: usize, key: WidgetKey| shot.elements.get(key.index).map(|d| d.id.to_owned());
+    job(&picture).iter().map(|f| of_finding(f, &named)).collect()
+}
+
 /// A departure from the piece it copies, in words.
 fn departed(d: &kit::Departure) -> String {
     let what = if d.field == "at.anchor" { "It is held to" } else { "The point it hangs by is" };
@@ -571,12 +595,30 @@ impl App {
     /// of the kit's checks draw every state: `check.run`.
     pub(super) fn package_checks(&self, name: &str) -> Vec<Check> {
         let Some(read) = self.package_huds.read(name) else { return Vec::new() };
-        let found = |d: &kit::Departure| Check { warning: true, text: format!("{}. Its file does not say why", departed(d)), pieces: vec![d.element.clone()] };
+        let found = |d: &kit::Departure| Check { warning: true, kind: "departs".into(), text: format!("{}. Its file does not say why", departed(d)), pieces: vec![d.element.clone()], ..Check::default() };
         let departs = read.departs.iter().filter(|d| read.why(&d.element).is_none()).map(found);
-        let note = |text: String, pieces: Vec<String>| Check { warning: false, text, pieces };
+        let note = |text: String, pieces: Vec<String>| Check { kind: "fed".into(), text, pieces, ..Check::default() };
         let waits = read.fed.waits.iter().map(|id| note(format!("{id} is drawn in the game once the package's code gives it a value"), vec![id.clone()]));
         let lost = read.fed.lost.iter().map(|id| note(format!("The package's code gives {id} a value, and no piece has that name"), Vec::new()));
-        departs.chain(waits).chain(lost).collect()
+        let drawn = self.package_seen(checks::check);
+        drawn.into_iter().chain(departs).chain(waits).chain(lost).collect()
+    }
+
+    /// What `job` finds of the drawing of the HUD shown, whose pieces it
+    /// has as widgets.
+    pub(super) fn package_seen(&self, job: impl FnOnce(&Picture) -> Vec<checks::Finding>) -> Vec<Check> {
+        let shot = self.package_huds.drawn(false).and_then(Result::ok).map(|d| &d.shot);
+        shot.map(|shot| found_in(shot, job)).unwrap_or_default()
+    }
+
+    /// What the checks find of the drawing of `name` in another part of a
+    /// split screen.
+    pub(super) fn package_checks_in(&self, name: &str, mode: Mode) -> Option<Vec<Check>> {
+        let huds = &self.package_huds;
+        let state = (!huds.state.is_empty()).then_some(huds.state.as_str());
+        let profile = Profile::named(LAYOUTS[huds.layout.min(LAYOUTS.len() - 1)])?;
+        let drawing = kit::shoot(self, &huds.read(name)?.hud, profile, mode, state).ok()?;
+        Some(found_in(&drawing.shot, checks::check))
     }
 
     /// The fields that move `piece` by whole pixels.

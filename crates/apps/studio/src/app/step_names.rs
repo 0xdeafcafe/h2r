@@ -158,12 +158,12 @@ impl App {
     }
 
     fn ui_steps(&self, undo: bool, most: usize) -> Vec<String> {
-        use super::ui_screens::Pick;
+        use super::ui_screens::edit::Sink;
         // What is being typed is a step of its own, taken first.
         let typing = (undo && self.ui_screens.edit.pending_text().is_some()).then_some("edit a text");
-        match &self.ui_screens.pick {
-            Some(Pick::Native { .. }) => own(typing.into_iter().chain(self.ui_screens.edit.ours.labels(undo)), most),
-            Some(Pick::Retail { .. }) => own(typing.into_iter().chain(self.tags.steps(undo, None).map(|(_, label)| label)), most),
+        match self.ui_sink() {
+            Some(Sink::Ours) => own(typing.into_iter().chain(self.ui_screens.edit.ours.labels(undo)), most),
+            Some(Sink::Retail) => own(typing.into_iter().chain(self.tags.steps(undo, None).map(|(_, label)| label)), most),
             None => own(typing.into_iter(), most),
         }
     }

@@ -3,10 +3,10 @@
 use std::cell::Cell;
 use std::io::{self, BufRead, BufReader, IsTerminal, Read, Seek, Write};
 use std::net::SocketAddr;
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use agent_proto::local_socket::UnixStream;
 use anyhow::{Context, Result, bail, ensure};
 use cli_help::{Help, Row};
 use content::disc_mark::{self, Way};
@@ -14,18 +14,18 @@ use serde_json::{Value, json};
 
 use super::proto::{self, BuildSpec, RunReq, SimReq};
 use super::transfer::Artifacts;
-use super::{HELP, buildtime, default_socket, discovery, forensics, lan, simbench, transfer, watch};
+use super::{HELP, buildtime, default_socket, discovery, forensics, lan, simbench, transfer};
 
 mod studio;
 
 /// The flags every client command takes (see `remote`).
-pub(crate) const CONNECT: &[Row] = &[
+pub const CONNECT: &[Row] = &[
     ("--host <NAME|IP[:PORT]|local>", "the lab host: a Bonjour name, an address, or this Mac (default: $H2_LAB_HOST)"),
     ("--socket <PATH>", "with --host local, the host's socket (default: $H2_LAB_SOCKET, else the cache's lab.sock)"),
 ];
 
 /// Which commit a run or build uses (see `Source`).
-pub(crate) const SOURCE: &[Row] = &[
+pub const SOURCE: &[Row] = &[
     ("--branch <NAME>", "build this branch, synced first (default: this checkout's branch)"),
     ("--rev <REV>", "build this commit, which the host already has"),
     ("--current", "run the host's own h2 and image as they are"),
@@ -33,7 +33,7 @@ pub(crate) const SOURCE: &[Row] = &[
 ];
 
 /// What a build is made with.
-pub(crate) const BUILD: &[Row] = &[
+pub const BUILD: &[Row] = &[
     ("--feature <F>", "a cargo feature to build with (repeatable)"),
     ("--build-env <KEY=VALUE>", "a build variable such as H2_OPT=2 (repeatable)"),
 ];
@@ -59,7 +59,7 @@ const PLAY: &[Row] = &[
     ("--set <KEY=VALUE>", "a setting for this run (repeatable)"),
 ];
 
-pub(crate) static HELP_RUN: Help = Help {
+pub static HELP_RUN: Help = Help {
     name: "h2 lab run",
     usage: &[
         "h2 lab run --name <TEXT> [OPTIONS] [-- PLAY FLAGS]",
@@ -122,7 +122,7 @@ pub(crate) static HELP_RUN: Help = Help {
     see: &["docs/apps/cli/lab-runs.md"],
 };
 
-pub(crate) static HELP_AGENT: Help = Help {
+pub static HELP_AGENT: Help = Help {
     name: "h2 lab agent",
     usage: &["h2 lab agent <ID|player> <METHOD> [JSON-PARAMS] [--timeout <S>] [--pid <N>] [--act]"],
     summary: "Make one `h2 agent` call against a run's game, on the host.",
@@ -146,7 +146,7 @@ pub(crate) static HELP_AGENT: Help = Help {
     see: &["docs/apps/cli/lab-runs.md"],
 };
 
-pub(crate) static HELP_BENCH: Help = Help {
+pub static HELP_BENCH: Help = Help {
     name: "h2 lab bench",
     usage: &["h2 lab bench --name <TEXT> --level <MAP> [OPTIONS] [-- PLAY FLAGS]"],
     summary: "Run a level on the host, capture its ticks and print one summary line of the frame times.",
@@ -176,7 +176,7 @@ pub(crate) static HELP_BENCH: Help = Help {
     see: &["docs/apps/cli/lab-runs.md"],
 };
 
-pub(crate) static HELP_RECORD: Help = Help {
+pub static HELP_RECORD: Help = Help {
     name: "h2 lab record",
     usage: &["h2 lab record --name <TEXT> --level <MAP> [OPTIONS] [-- PLAY FLAGS]"],
     summary: "Play a level with your input recorded, through the host when it runs, else directly.",
@@ -206,7 +206,7 @@ pub(crate) static HELP_RECORD: Help = Help {
     see: &["docs/apps/cli/lab-runs.md"],
 };
 
-pub(crate) static HELP_BUILD: Help = Help {
+pub static HELP_BUILD: Help = Help {
     name: "h2 lab build",
     usage: &["h2 lab build [--branch <NAME> | --rev <REV>] [OPTIONS]"],
     summary: "Build an image or check selected Rust packages on the host.",
@@ -227,7 +227,7 @@ pub(crate) static HELP_BUILD: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_TEST: Help = Help {
+pub static HELP_TEST: Help = Help {
     name: "h2 lab test",
     usage: &["h2 lab test --name <TEXT> [--branch <NAME> | --rev <REV>] -p <PACKAGE>... [OPTIONS]"],
     summary: "Run Rust test suites on the host with cargo xtask test and summarize the results.",
@@ -252,7 +252,7 @@ pub(crate) static HELP_TEST: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_WAIT: Help = Help {
+pub static HELP_WAIT: Help = Help {
     name: "h2 lab wait",
     usage: &["h2 lab wait <ID> [--until running] [--timeout <SECONDS>]"],
     summary: "Wait for a job to finish, or to start running, and print its state.",
@@ -277,7 +277,7 @@ pub(crate) static HELP_WAIT: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_KACHE: Help = Help {
+pub static HELP_KACHE: Help = Help {
     name: "h2 lab kache",
     usage: &["h2 lab kache status | limit <GiB> | update"],
     summary: "Inspect the host's compiler cache or maintain it between jobs.",
@@ -306,7 +306,7 @@ fn kache_request(args: &[String]) -> Result<Value> {
     Ok(req)
 }
 
-pub(crate) static HELP_CLEAN: Help = Help {
+pub static HELP_CLEAN: Help = Help {
     name: "h2 lab clean",
     usage: &["h2 lab clean [--all]"],
     summary: "Free the host's disk: old runs, unused image folders, the object cache and the Cargo target.",
@@ -317,7 +317,7 @@ pub(crate) static HELP_CLEAN: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_RUNS: Help = Help {
+pub static HELP_RUNS: Help = Help {
     name: "h2 lab runs",
     usage: &["h2 lab runs [--limit <N>] [--json]"],
     summary: "List the host's recent jobs.",
@@ -328,21 +328,22 @@ pub(crate) static HELP_RUNS: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_STUDIO: Help = Help {
+pub static HELP_STUDIO: Help = Help {
     name: "h2 lab studio",
-    usage: &["h2 lab studio <ID|player> [--pid <N>] [--act]"],
+    usage: &["h2 lab studio <ID|player> [--pid <N>] [--act] [--connect <PATH>]"],
     summary: "Relay agent API requests from stdin to one game on the host, one session, responses on stdout.",
     commands: &[],
     options: &[
         ("--pid <N>", "with `player`, which of several games"),
         ("--act", "allow calls that may change the game, not only reads"),
+        ("--connect <PATH>", "relay on the local socket listening at PATH instead of stdin and stdout"),
     ],
     sections: &[("CONNECTION", CONNECT)],
     examples: &["h2 lab studio --host mac player", "h2 lab studio --host mac 0003 --act"],
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_LOGS: Help = Help {
+pub static HELP_LOGS: Help = Help {
     name: "h2 lab logs",
     usage: &["h2 lab logs <ID|current> [--follow]"],
     summary: "Show recent output of one job or of the active job.",
@@ -353,7 +354,7 @@ pub(crate) static HELP_LOGS: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_FETCH: Help = Help {
+pub static HELP_FETCH: Help = Help {
     name: "h2 lab fetch",
     usage: &["h2 lab fetch <ID> [--to <DIR>]"],
     summary: "Copy a job's runs/<id> folder here and print where it went.",
@@ -364,7 +365,7 @@ pub(crate) static HELP_FETCH: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_MEM: Help = Help {
+pub static HELP_MEM: Help = Help {
     name: "h2 lab mem",
     usage: &["h2 lab mem <ID> [--to <DIR>]"],
     summary: "Fetch a job's memory evidence and print its largest growers.",
@@ -375,7 +376,7 @@ pub(crate) static HELP_MEM: Help = Help {
     see: &["docs/apps/cli/lab.md"],
 };
 
-pub(crate) static HELP_PLAYER_DATA: Help = Help {
+pub static HELP_PLAYER_DATA: Help = Help {
     name: "h2 lab player-data",
     usage: &["h2 lab player-data [--last <N>] [--to <DIR>]"],
     summary: "Fetch the player's newest `h2 play` sessions from the host, with no consent, and print each headline.",
@@ -389,7 +390,7 @@ pub(crate) static HELP_PLAYER_DATA: Help = Help {
     see: &["docs/apps/cli/lab-runs.md"],
 };
 
-pub(crate) static HELP_PUT: Help = Help {
+pub static HELP_PUT: Help = Help {
     name: "h2 lab put",
     usage: &["h2 lab put <FILE> [--as <NAME>] [--level <MAP>] [--difficulty <D>] [--commit <SHA>] [--pgo]"],
     summary: "Upload an input recording, or a PGO profile, to the host.",
@@ -406,7 +407,7 @@ pub(crate) static HELP_PUT: Help = Help {
     see: &["docs/apps/cli/lab-runs.md"],
 };
 
-pub(crate) static HELP_SYNC: Help = Help {
+pub static HELP_SYNC: Help = Help {
     name: "h2 lab sync",
     usage: &["h2 lab sync [--branch <NAME>]..."],
     summary: "Send branches to the host's checkout as lab/<name>.",
@@ -424,6 +425,9 @@ enum Remote {
         name: String,
         addr: Cell<Option<SocketAddr>>,
     },
+    /// The near ends of connections a test answers, in order.
+    #[cfg(test)]
+    Memory(std::cell::RefCell<std::collections::VecDeque<wire_tests::Pipe>>),
 }
 
 impl Remote {
@@ -452,6 +456,11 @@ impl Remote {
                     }
                 };
                 Ok(Conn::new(lan::connect(name, address)?))
+            }
+            #[cfg(test)]
+            Self::Memory(pipes) => {
+                let pipe = pipes.borrow_mut().pop_front();
+                Ok(Conn::new(pipe.context("no connection is left")?))
             }
         }
     }
@@ -1308,6 +1317,16 @@ fn player_data_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// One line of a job's output, its `[0007]` coloured on a terminal.
+pub fn write_line(out: &mut impl Write, line: &str, color: bool) -> io::Result<()> {
+    if color && let Some((prefix, rest)) = line.split_once(']') {
+        writeln!(out, "\x1b[36m{prefix}]\x1b[0m{rest}")?;
+    } else {
+        writeln!(out, "{line}")?;
+    }
+    out.flush()
+}
+
 fn logs_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     let mut id = None;
     let mut follow = false;
@@ -1328,7 +1347,7 @@ fn logs_cmd(r: &Remote, args: Vec<String>) -> Result<()> {
     let mut stdout = io::stdout().lock();
     let color = stdout.is_terminal();
     let received = transfer::receive_logs(&mut conn.0, |line| {
-        watch::write_line(&mut stdout, line, color)
+        write_line(&mut stdout, line, color)
     });
     if received
         .as_ref()
@@ -1479,7 +1498,10 @@ fn current_branch() -> Result<String> {
 /// Sends committed branch contents as git bundles and updates the host's
 /// lab refs. Known commits only need a ref update.
 fn sync(r: &Remote, branches: &[String]) -> Result<Vec<(String, String)>> {
-    let repo = Path::new(".");
+    sync_from(Path::new("."), r, branches)
+}
+
+fn sync_from(repo: &Path, r: &Remote, branches: &[String]) -> Result<Vec<(String, String)>> {
     let dirty = transfer::git(repo)
         .args(["status", "--porcelain", "--untracked-files=no"])
         .output()?;
@@ -1499,7 +1521,7 @@ fn sync(r: &Remote, branches: &[String]) -> Result<Vec<(String, String)>> {
         } else {
             let bases: Vec<String> = serde_json::from_value(info["bases"].clone())?;
             transfer::check_marks(repo, &source, &bases)?;
-            Some(transfer::make_bundle(&source, &bases)?)
+            Some(transfer::make_bundle(repo, &source, &bases)?)
         };
         let bytes = match &bundle {
             Some(bundle) => bundle.file.metadata()?.len(),
@@ -1529,8 +1551,9 @@ fn sync(r: &Remote, branches: &[String]) -> Result<Vec<(String, String)>> {
 
 /// `h2 lab record`: the user plays; their input goes to
 /// `recordings/<name>`. Through the host when it is up (so the agent sees
-/// the run), else straight from here into the default lab root.
-pub fn record(args: Vec<String>) -> Result<()> {
+/// the run), else `direct` plays it from here, given the host's own
+/// arguments and the run.
+pub fn record(args: Vec<String>, direct: impl FnOnce(&[String], &RunReq) -> Result<()>) -> Result<()> {
     let mut req = RunReq {
         stats: Some(false),
         ..RunReq::default()
@@ -1584,19 +1607,9 @@ pub fn record(args: Vec<String>) -> Result<()> {
         print(&v)?;
         return finished_ok(&v);
     }
-    let mut cfg_args = host_args;
-    cfg_args.push("--socket".into());
-    cfg_args.push(socket.display().to_string());
-    let cfg = super::host_config(&cfg_args)?;
-    eprintln!(
-        "lab: no host on {}; recording {name} directly into {}",
-        socket.display(),
-        cfg.root.display()
-    );
-    let st = super::host::run_direct(&cfg, &req)?;
-    ensure!(st.success(), "the game exited with {st}");
-    println!("{}", cfg.root.join("recordings").join(&name).display());
-    Ok(())
+    host_args.push("--socket".into());
+    host_args.push(socket.display().to_string());
+    direct(&host_args, &req)
 }
 
 /// What one forwarded `h2 agent` call answered.
@@ -1927,6 +1940,9 @@ pub fn bench_summary(cap: &Value, level: &str, tag: &str) -> String {
 }
 
 #[cfg(test)]
+mod wire_tests;
+
+#[cfg(test)]
 mod tests {
     #[test]
     fn maintenance_requests_validate_before_connecting() {
@@ -1945,7 +1961,7 @@ mod tests {
         // --abbrev-ref and --porcelain are arguments to git.
         // The other flags are the play flags a run passes on after `--`; proto.rs checks them.
         cli_help::assert_help_documented!(
-            [super::HELP_RUN, super::HELP_AGENT, super::HELP_STUDIO, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_TEST, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
+            [super::HELP_RUN, super::HELP_AGENT, super::HELP_BENCH, super::HELP_RECORD, super::HELP_BUILD, super::HELP_TEST, super::HELP_WAIT, super::HELP_CLEAN, super::HELP_RUNS, super::HELP_LOGS, super::HELP_FETCH, super::HELP_MEM, super::HELP_PLAYER_DATA, super::HELP_PUT, super::HELP_SYNC],
             &[
             "--abbrev-ref",
             "--porcelain",
@@ -2051,7 +2067,7 @@ mod tests {
                 args.extend(["--name".into(), label.into()]);
             }
             assert!(
-                record(args.clone())
+                record(args.clone(), |_, _| panic!("nothing plays without a name"))
                     .unwrap_err()
                     .to_string()
                     .contains("--name")

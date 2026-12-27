@@ -14,6 +14,9 @@ use super::tokens::{self as t, size, space};
 use super::touch::{Touch, aside, end_at, fill, label, line, still, text, tight, touch};
 use crate::theme::{self, Paint};
 
+mod measure;
+pub(crate) use measure::{Distance, Line, Measure, Wrong};
+
 /// The zooms the wheel steps through. A fitted picture may stand between.
 const ZOOMS: [f32; 12] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0];
 /// How much of a pinch is a step of the zoom.
@@ -108,6 +111,8 @@ pub(crate) enum Hit {
     Menu(Option<usize>),
     /// Its right edge was dragged, to make it this wide ([`View::edge`]).
     Widen { to: f32, done: bool },
+    /// One of the things that are wrong was pressed ([`Flat::wrongs`]).
+    Wrong(usize),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -137,11 +142,13 @@ pub(crate) struct View {
     pub snaps: bool,
     /// The picture's right edge can be dragged ([`Hit::Widen`]).
     pub edge: bool,
+    /// The part that was under the pointer in the last frame.
+    over: Option<usize>,
 }
 
 impl Default for View {
     fn default() -> Self {
-        Self { at: [0.0; 2], zoom: 1.0, fitted: true, hand: Hand::None, pinch: 0.0, snaps: true, edge: false }
+        Self { at: [0.0; 2], zoom: 1.0, fitted: true, hand: Hand::None, pinch: 0.0, snaps: true, edge: false, over: None }
     }
 }
 
@@ -158,6 +165,11 @@ impl View {
     /// A pixel of it to a point of the window.
     pub(crate) fn whole(&mut self) {
         (self.zoom, self.fitted) = (1.0, false);
+    }
+
+    /// The part under the pointer.
+    pub(crate) fn over(&self) -> Option<usize> {
+        self.over
     }
 
     /// A part is being dragged.
@@ -283,6 +295,7 @@ impl Place {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Flat<'a> {
     pub id: &'a str,
     /// The picture, or while there is none why.
@@ -300,6 +313,10 @@ pub(crate) struct Flat<'a> {
     pub beside: &'a [[f32; 4]],
     /// From where the picked part is counted, to where it is.
     pub held: Option<[[f32; 2]; 2]>,
+    /// What is wrong on it, in red over everything else.
+    pub wrongs: &'a [Wrong<'a>],
+    /// The rulers, the lines and the distances, while it is measured.
+    pub measure: Option<Measure<'a>>,
 }
 
 impl Flat<'_> {
@@ -342,6 +359,7 @@ impl Flat<'_> {
         // The first laid has the press: the grips, then the top part down.
         let edge = view.edge.then(|| self.touch_edge(ui, &place)).flatten();
         let grips = self.touch_grips(ui, &place);
+        let wrongs = self.touch_wrongs(ui, &place);
         let parts = self.touch_parts(ui, &place);
         ui.set_cursor_screen_pos(corner);
         let sheet = aside(ui, || touch(ui, &format!("##{}", self.id), room, &Tip::new("Picture", "A press picks a piece")));
@@ -354,6 +372,7 @@ impl Flat<'_> {
                 view.hand = Hand::Edge { off: at[0] - self.size[0], fitted: view.fitted };
                 view.fitted = false;
             }
+            hits.extend(wrongs.iter().position(|on| on.clicked).map(Hit::Wrong));
             self.press(ui, view, at, mouse, &grips, &parts, &sheet, hits);
             lines = self.drag(ui, view, at, mouse, hits);
             self.keys(ui, view, sheet.id, hits);
@@ -377,11 +396,20 @@ impl Flat<'_> {
             fill(&dl, [x, (mid - tall).round()], [x + EDGE_GRIP, (mid + tall).round()], if held { t::ACCENT } else { on.ease(t::DISABLED, t::LINK, t::ACCENT) });
             on.ring(ui, &dl, false);
         }
+        if let Some(measure) = &self.measure {
+            self.paint_lines(ui, &dl, &place, measure);
+        }
         for frame in self.frames {
             self.paint_frame(ui, &dl, &place, frame);
         }
         let hovered = parts.iter().find(|(_, on)| on.hovered).map(|(i, _)| *i);
+        view.over = hovered;
         self.paint_parts(&dl, &place, hovered, &grips);
+        self.paint_wrongs(ui, &dl, &place, &wrongs);
+        if let Some(measure) = &self.measure {
+            self.paint_distances(ui, &dl, &place, measure);
+            self.paint_rulers(ui, &dl, &place, measure);
+        }
         for (i, to) in lines.into_iter().enumerate() {
             let Some(to) = to else { continue };
             let p = place.to([to, to]);

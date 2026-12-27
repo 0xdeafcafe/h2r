@@ -291,7 +291,7 @@ pub fn check(data: &Path, store: &Path, id: &str, who: Option<(&str, Xuid)>, uns
             }
             None => {
                 c.stop(why.to_string(), None);
-                c.note("Studio can't make its recipe yet, so it stays on this Mac.", None);
+                c.note(host_shell::words::fixed("Studio can't make its recipe yet, so it stays on this Mac."), None);
             }
         }
     }

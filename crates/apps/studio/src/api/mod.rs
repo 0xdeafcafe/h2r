@@ -273,6 +273,15 @@ pub struct MethodDef {
     pub planned: Option<&'static str>,
 }
 
+impl MethodDef {
+    /// The same with its texts as `say` has them: this system's words for
+    /// the machine, its keys and its password store
+    /// (`host_shell::words::fixed`). No field's name is one of those words.
+    pub(crate) fn said(self, say: impl Fn(&'static str) -> &'static str) -> MethodDef {
+        MethodDef { summary: say(self.summary), params: say(self.params), result: say(self.result), ..self }
+    }
+}
+
 const fn def(
     name: &'static str,
     summary: &'static str,
@@ -759,7 +768,7 @@ pub const METHODS: &[MethodDef] = &[
     def(
         m::PROBLEMS_LIST,
         "The Problems panel's list, read again: every source or one. `check` is check.run's models and sounds, `ui` is ui.check, `hud` is hud.check and the HUD kit's, `package` is the manifest checks over the packages under <data>/packages/, `build` is what the game's package set refuses to load and background job diagnostics (area jobs); the open script's diagnostics are `check` rows of area `scripts`, with their `line` and `col`. `asset` (an asset id) keeps the rows about that asset, as the count on the header's Check is. For a package item it refreshes package checks and open-script diagnostics. Worst first; each row names what opens it (`asset`: a tag, a package or an item; `field`; or the `tool` that holds a screen or a HUD). A check that cannot run is under `skipped`",
-        r#"{"source?":"check|ui|hud|package|build|ground","asset?":"string"}"#,
+        r#"{"source?":"check|ui|hud|package|build|ground|xbox","asset?":"string"}"#,
         r#"{"problems":"[{source,area,code,severity,message,target,path?,asset?,field?,tool?,line?,col?}]","counts":"{error,warning,note,total,by_source:{source:integer}}","ran":"[{source,check,findings}]","skipped":"[{source,check,why}]"}"#,
         r#"{"source":"package"}"#,
     ),
@@ -1594,6 +1603,9 @@ impl MethodTable {
     fn extend(&mut self, definitions: impl IntoIterator<Item = MethodDef>) {
         use std::collections::hash_map::Entry;
         for d in definitions {
+            // Here, so that the list, the Chat's tools and the command pane
+            // all have it.
+            let d = d.said(host_shell::words::fixed);
             match self.index.entry(d.name) {
                 Entry::Occupied(slot) => self.ordered[*slot.get()] = d,
                 Entry::Vacant(slot) => {

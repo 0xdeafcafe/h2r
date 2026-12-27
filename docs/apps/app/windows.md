@@ -63,7 +63,8 @@ PR owns device and surface setup, render passes, shaders, GPU readback and
 Metal integration. The desktop host uses Direct3D 12
 (`gfx::GpuHost::backends`; `WGPU_BACKEND` names another). The `gfx` tests
 share a Direct3D 12 texture between two processes on the runner's software
-adapter, and `host-shell`'s watch and end other processes. Studio's tests are
+adapter, and `host-shell`'s watch and end other processes. `h2-lab-client`'s
+pair with and drive a lab host made in the test. Studio's tests are
 built once and run in three groups beside the other jobs. Those that need a
 disc, and those that draw Studio's own pages, are left out by name: the
 runner's one adapter is a software one, and `studio.yml` draws the pages on a
@@ -92,6 +93,7 @@ Studio is one program on every system. What it asks of the system is in
 | The Terminal's shell | the user's | `pwsh`, else Windows PowerShell |
 | Programs by name (`codex`, `code`, `adb`, `go`) | `NAME` | `NAME.exe`, then `NAME.cmd` |
 | The menu bar | the system's and the window's | the window's |
+| A game on a lab machine (`lab://`) | `h2-lab` beside Studio, Bonjour through the system | `h2-lab.exe` beside Studio, a multicast DNS query of its own ([below](#a-lab-from-windows)) |
 
 ### The console
 
@@ -103,6 +105,24 @@ console, open none either. Started from a terminal it stays there and prints.
 A start that fails with no console to say so shows a message box.
 
 What Studio cannot do on Windows is in [unfinished.md](../../unfinished.md#studio-on-windows).
+
+### A lab from Windows
+
+A PC drives a lab on a Mac ([lab.md](../cli/lab.md)). It cannot be one.
+The zip leaves `h2-lab.exe` out, as no install holds the lab. Build it into
+the folder `h2.exe` and `h2studio.exe` are in:
+
+```bat
+cargo build --release -p h2-lab
+target\release\h2.exe lab pair laptop PASTE_CODE_HERE
+target\release\h2.exe lab status --host laptop
+```
+
+If the name is not found, pair with the Mac's address instead, as in
+`h2.exe lab pair 192.0.2.7 PASTE_CODE_HERE`, and use `lab://192.0.2.7/player`
+in Studio. `h2 lab host status` on the Mac lists its addresses. The commands
+that send a branch need `git` on `PATH`. Fetched runs are unpacked by Windows'
+own `tar.exe`.
 
 ## Toolchain (on the Mac)
 

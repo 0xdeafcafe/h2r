@@ -1715,7 +1715,7 @@ pub fn loader_of(screen: &str) -> Option<u32> {
     LOADERS
         .lock()
         .unwrap_or_else(|e| e.into_inner())
-        .get(screen)
+        .get(crate::ui_kit::links::class_of(screen))
         .map(|&(loader, _)| loader)
 }
 

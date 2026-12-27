@@ -439,7 +439,8 @@ pub fn chat_prompt(d: &Draft, name: &str, count: usize) -> String {
          wording, not just in order.\n\
          Answer by calling the Studio socket: voice.newline.offer {{\"draft\": {draft}, \
          \"lines\": [\"...\", ...]}}. Do not generate audio yourself; Studio does that on \
-         this Mac.",
+         {here}.",
+        here = host_shell::words::this_computer(),
         id = d.character.as_deref().unwrap_or(""),
         draft = d.id,
         place = d

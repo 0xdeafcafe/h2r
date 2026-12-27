@@ -10,6 +10,11 @@ through JSON methods on a local socket. The style is the game's agent API
 object per line, short forms on the command line, scripts on stdin, and a
 `session.methods` call that lists every method with its params and result. An AI starts with the ten tools over them ([Studio's tools for an AI](studio-tools.md), `h2studio mcp`). It narrows: `prefix` (`shell.`), `match` (words of the name or summary, any case: `new map`) and `brief` (one line of help a method, to scan the list in a screenful).
 
+The descriptions and the answers of every method are in the system's own words: "this Mac",
+"the Keychain" and `Cmd+S` on a Mac are "this PC", "Windows Credential
+Manager" and `Ctrl+S` on Windows
+([host-shell.md](../../../platform/host-shell/host-shell.md#words-wordsrs)).
+
 Status: first slice built (`crates/apps/studio/src/api`, `crates/apps/studio-proto`).
 The Tags tool (`tag.*`), the HUD tool (`hud.*`) and the models provider
 (`model.*`) answer through providers. `model.colors`, `model.emblem` and
@@ -286,8 +291,9 @@ What goes through actions, from both sides:
 | The Live account and a variant's upload | `Live(LiveAction::{SignIn, SignOut, Menu})`, `Forge(ForgeAction::{Preview, Upload})` | **Tools > Live account** (the sign-in boxes, or your gamertag, **Sign out**, and **Playlists** for a Live admin), the Forge variant window's **Sign in to Live**, **Preview** and **Upload to Live** | `live.sign_in`, `live.sign_out`, `forge.upload`, `live.status` |
 | Command pane | Document, placement, scope and panel navigation, menu commands and registered API actions; what matches nothing goes to the agent | Cmd/Ctrl+K or Cmd/Ctrl+P, the Chat's row | `command.list`, `command.run`, `shell.command` |
 | Playlist edits | `EditPlaylist(PlaylistEdit)`, `SetEntryVariant`, `PlaylistLive(PlaylistLiveAction)` | the Playlists page: its cards, its pickers, the kinds of an unused slot, the old playlists, and its Live pane | `playlist.set`, `playlist.entry`, `playlist.entry_variant`, `playlist.live.*` |
-| UI screens | `UiPick`, `UiPress`, `UiBrowse` | the UI Screens tool | `ui.pick`, `ui.press`, `ui.select_folder` |
-| UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the UI Screens tool's canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
+| Menus and HUD | `Menus(MenusAction)`: the view, the screen, what it is drawn at, the walk, mends | the page Menus and HUD | `menus.*` |
+| UI screens | `UiPick`, `UiPress`, `UiBrowse` | the page Menus and HUD | `ui.pick`, `ui.press`, `ui.select_folder` |
+| UI screen edits | `UiEdit(EditAction)`, `UndoIn(UiScreens)`, `RedoIn(UiScreens)` | the page Menus and HUD: canvas drags, handles, nudges, inline text, Selected section and Save | `ui.select`, `ui.move`, `ui.set_rect`, `ui.set_text`, `ui.hide`, `ui.duplicate`, `ui.set_string`, `ui.revert`, `ui.undo`, `ui.redo`, `ui.save` |
 | Playtest | `play::playtest::decide` | F5, Play button, Game menu and confirmation dialog | `game.play {confirm?, prompt?}` |
 | Playtest settings | `play::pair::Bridge` | World and Playtest Setup, Game menu and spawn picker | `game.settings {sandbox?, loadout?, spawn?, pause_while_editing?, keep_game_loaded?, game_start?, warm_up?, live_world?, game_audio?}` |
 | Live selection | `play::select` | click a live object, Aim select in the bar or Game menu | `mirror.pick`, `mirror.aim_select` |
@@ -693,7 +699,7 @@ Edit the open scenario as a map variant with `forge.mode`; turning it off brings
 Studio signs in to the h2 Live service with a gamertag and its sign-in code,
 the dashboard's flow ([accounts.md](../../../live/web/xdash/accounts.md),
 "Sign in with a code"), and uploads the open Forge map variant to the
-account's list. The code makes this Mac a device of the account: its key is
+account's list. The code makes this computer a device of the account: its key is
 kept in the macOS Keychain or Windows Credential Manager (`h2-studio-live`) and is in no file, log,
 error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 `ui/shell/account.rs` (Tools > Live account), `ui/forge_variant.rs`. Live's routes are
@@ -703,7 +709,7 @@ error or answer. Code: `app/live_account.rs`, `api/live_account.rs`,
 |---|---|---|
 | `live.status` | none | `{signed_in, gamertag?, xuid?, server?, admin, busy}`; `admin` is whether Live counts the account one of its admins |
 | `live.sign_in` | `{gamertag, code, server?}` | the status; REFUSED with Live's reason (a wrong code, no such gamertag, Live unreachable) |
-| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key from the Keychain, and is no error when signed out |
+| `live.sign_out` | none | `{signed_in: false, busy}`; `admin` goes false; removes the key, and is no error when signed out |
 | `forge.upload` | `{preview?}`: a PNG path, at most 512 KB | `{id, name, created, gamertag, document_url}` |
 
 `forge.upload` sends the open variant in its play form (without the
@@ -725,7 +731,7 @@ session's kit) and the picture.
 - Whether the account is one of Live's admins is Live's `admin` on its
   account read (`GET /v1/accounts/{gamertag}`,
   [live-admin.md](../../../live/live-server/admin/live-admin.md#1-the-admin-role)),
-  asked at sign-in and once a run for a sign-in kept in the Keychain
+  asked at sign-in and once a run for a sign-in the system keeps
   (`LiveAccount::is_admin`, `LiveAccount::admin_now`). A read Live cannot
   answer counts as not an admin.
 - Playlists are a Live admin's tool. For an admin the Live menu holds

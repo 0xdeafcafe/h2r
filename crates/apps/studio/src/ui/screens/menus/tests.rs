@@ -3,6 +3,8 @@
 
 use super::*;
 use crate::app::menus::Size;
+use crate::app::menus::moments::Moment;
+use crate::app::screen_kit::ui_kit::input::Input;
 use crate::headless::{Headless, ONE_CONTEXT};
 use crate::script::{Button, Step};
 use dear_imgui_rs::Key;
@@ -140,7 +142,7 @@ fn it_plays_and_another_pick_stands_still() {
         pick(app, "account");
         frames(h, app, 3);
         let rest = app.ui_screens.shot().unwrap().rev;
-        press(h, app, "screen-menus>##ui-round", Button::Left);
+        press(h, app, "pane-menus-timeline>##ui-round", Button::Left);
         // Why the window goes on drawing, once the small pictures are there.
         let moves = |h: &mut Headless, app: &mut App| {
             for _ in 0..600 {
@@ -151,13 +153,118 @@ fn it_plays_and_another_pick_stands_still() {
             }
             h.studio.busy()
         };
-        assert_ne!(moves(h, app), Some("ui-screen"), "nothing moves until it is played");
-        press(h, app, "screen-menus>##ui-play", Button::Left);
-        assert_eq!(moves(h, app), Some("ui-screen"), "it moves");
+        assert_ne!(moves(h, app), Some("menus-moment"), "nothing moves until it is played");
+        press(h, app, "pane-menus-timeline>##ui-play", Button::Left);
+        assert_eq!(moves(h, app), Some("menus-moment"), "it moves");
+        assert!(app.menus.play.on && app.menus.play.shows);
         assert_eq!(app.ui_screens.shot().unwrap().rev, rest, "the picture at rest is left alone");
         pick(app, OURS);
         frames(h, app, 3);
-        assert!(!matches!(moves(h, app), Some("ui-screen" | "menus")), "the next one waits to be played");
+        assert!(!matches!(moves(h, app), Some("menus-moment" | "menus")), "the next one waits to be played");
+    });
+}
+
+#[test]
+fn another_moment_is_picked_and_rest_is_one_press_away() {
+    page(|h, app| {
+        pick(app, "account");
+        frames(h, app, 3);
+        app.menus.play.pick(Moment::Close);
+        app.menus.play.hold(0.1);
+        frames(h, app, 2);
+        assert!(h.studio.busy() != Some("menus-moment"), "it is held");
+        press(h, app, "pane-menus-timeline>##ui-rest", Button::Left);
+        assert!(!app.menus.play.shows);
+        let motion = app.menus_motion(&Front::Ours("account".into())).unwrap();
+        assert!(motion.fixed.is_some() && motion.length > 0.0, "the kit's code has its times");
+        assert!(motion.lines.iter().any(|l| l.id == "pane"), "{:?}", motion.lines);
+    });
+}
+
+#[test]
+fn the_menus_are_gone_through_with_the_keys() {
+    page(|h, app| {
+        pick(app, "account");
+        frames(h, app, 3);
+        press(h, app, "screen-menus>##menus-walk", Button::Left);
+        assert!(app.menus.walk.on);
+        app.dispatch(Action::Menus(MenusAction::Take(Front::Ours(OURS.into()))));
+        frames(h, app, 120);
+        assert_eq!(app.menus_picked(), Some(Front::Ours(OURS.into())), "the first one closes, and the next is there");
+        app.dispatch(Action::Menus(MenusAction::Press(Input::B)));
+        frames(h, app, 120);
+        assert_eq!(app.menus_picked(), Some(Front::Ours("account".into())), "and back");
+        press(h, app, "screen-menus>##menus-walk-end", Button::Left);
+        assert!(!app.menus.walk.on);
+    });
+}
+
+/// A screen of ours open in Design.
+fn design(test: impl FnOnce(&mut Headless, &mut App, Front)) {
+    page(|h, app| {
+        pick(app, "kit.example");
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        frames(h, app, 4);
+        test(h, app, Front::Ours("kit.example".into()));
+    });
+}
+
+#[test]
+fn it_is_measured_by_its_button_and_by_a_key() {
+    design(|h, app, front| {
+        press(h, app, "tools-menus>##hud-measure", Button::Left);
+        assert!(app.menus.measure);
+        app.dispatch(App::piece_pick(&front, Some("title")));
+        frames(h, app, 3);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("hud-margin-0")), "its margins are numbers");
+        press(h, app, "tools-menus>##hud-measure", Button::Left);
+        assert!(!app.menus.measure);
+    });
+}
+
+#[test]
+fn a_margin_moves_the_piece() {
+    design(|_, app, front| {
+        use crate::app::menus::measure;
+        let at = |app: &mut App| app.pieces(&front).unwrap().iter().find(|p| p.id == "title").unwrap().clone();
+        let was = at(app);
+        let gap = measure::gaps(was.at, &[], None, measure::SCREEN)[0];
+        let put = app.piece_put(&front, &was, measure::margin(was.at, &gap, gap.px + 10.0), None, false).unwrap();
+        app.dispatch(put);
+        assert_eq!(at(app).at[0], was.at[0] + 10.0);
+        assert_eq!(at(app).at[2], was.at[2] + 10.0, "it keeps its size");
+    });
+}
+
+#[test]
+fn the_layers_come_apart_and_the_pieces_are_listed_by_them() {
+    design(|h, app, front| {
+        press(h, app, "tools-menus>##hud-apart", Button::Left);
+        assert!(app.menus.apart && app.menus.by_layer);
+        let stack = app.menus_stack(&front).unwrap();
+        assert!(stack.sheets > 1);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("hud-piece-title")), "every piece is listed");
+        press(h, app, "tools-menus>##hud-apart", Button::Left);
+        assert!(!app.menus.apart);
+    });
+}
+
+#[test]
+fn a_piece_dragged_off_the_screen_is_marked_and_mended() {
+    design(|h, app, front| {
+        let title = app.pieces(&front).unwrap().iter().find(|p| p.id == "title").unwrap().clone();
+        let wide = title.at[2] - title.at[0];
+        let off = [-wide * 0.5, title.at[1], wide * 0.5, title.at[3]];
+        let put = app.piece_put(&front, &title, off, None, false).unwrap();
+        app.dispatch(put);
+        frames(h, app, 3);
+        let faults: Vec<_> = app.piece_checks(&front).into_iter().filter(|c| c.marked() && c.pieces.contains(&"title".to_owned())).collect();
+        assert!(!faults.is_empty(), "it is off the screen");
+        let mend = faults.iter().flat_map(|c| &c.mends).next().expect("a way to put it right").clone();
+        app.dispatch(Action::Menus(MenusAction::Mend(front.clone(), mend.fix)));
+        frames(h, app, 3);
+        let left = app.piece_checks(&front).into_iter().filter(|c| c.marked() && c.kind == faults[0].kind && c.pieces == faults[0].pieces).count();
+        assert_eq!(left, 0, "{faults:?}");
     });
 }
 

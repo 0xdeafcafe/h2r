@@ -50,6 +50,7 @@ mod campaign_evolved_scan;
 pub(crate) use screens::camera_track;
 mod new_tag;
 mod new_map_dialog;
+mod xbox_dialog;
 pub mod file_dialog;
 mod dialog_sync;
 pub(crate) mod reference;
@@ -521,6 +522,7 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_sharing();
+        app.poll_xbox();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -595,6 +597,7 @@ impl Studio {
         app.poll_loads();
         app.poll_new_map();
         app.poll_sharing();
+        app.poll_xbox();
         app.poll_structures();
         app.poll_cards();
         app.poll_live();
@@ -1399,7 +1402,7 @@ impl Studio {
             theme::group_header(ui, "Find placements");
         }
         if ui.is_window_hovered_with_flags(WindowHoveredFlags::CHILD_WINDOWS) && map_is_visible(app) {
-            self.hint = Some("Click to select · Cmd/Ctrl toggles · Shift selects a range · arrows move".into());
+            self.hint = Some("Click to select · Cmd toggles · Shift selects a range · arrows move".into());
         }
         let slot = usize::from(hierarchy);
         if let Some(view) = app.halo1_view() {
@@ -2148,6 +2151,7 @@ impl Studio {
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions);
+        xbox_dialog::modal(ui, app, &mut self.problems);
         bring::dialog(ui, app);
         self.tag_action_dialogs(ui, app, actions);
         dialog_sync::close_stale(ui, app);

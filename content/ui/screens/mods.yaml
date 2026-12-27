@@ -26,6 +26,9 @@ states:
     focus: 0
   long-name:
     focus: 0
+links:
+  map: { text: "A map", open: mods.detail }
+  pack: { text: "A pack", open: mods.pack }
 widgets:
   title:
     component: title

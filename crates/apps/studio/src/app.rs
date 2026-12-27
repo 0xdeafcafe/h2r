@@ -62,8 +62,10 @@ pub(crate) mod standing;
 pub(crate) mod structure_shelf;
 pub(crate) mod thing_pictures;
 pub(crate) mod new_map;
+pub(crate) mod replaced_map;
 pub mod notices;
 pub(crate) mod share_map;
+pub mod xbox;
 pub mod structure;
 pub mod history;
 pub(crate) mod restore;
@@ -572,6 +574,8 @@ pub enum Action {
         title: String,
         kind: starter_map::Kind,
         template: &'static str,
+        /// In place of the map of its name (`app::replaced_map`).
+        replace: bool,
     },
     Undo,
     Redo,
@@ -1356,6 +1360,8 @@ pub struct App {
     new_map_error: Option<String>,
     new_map_written: Option<new_map::Written>,
     sharing: share_map::Sharing,
+    /// The level made for the original Xbox.
+    pub(crate) xbox: xbox::Xbox,
     /// Seconds the last mesh import took to read its file (`structure.import`'s `read`).
     structure_read: f32,
     /// A map package was written under `<data>/maps` (File > New scenario, a
@@ -1788,6 +1794,7 @@ impl App {
             new_map_error: None,
             new_map_written: None,
             sharing: Default::default(),
+            xbox: Default::default(),
             structure_read: 0.0,
             game_maps_stale: false,
             ui_screens: Default::default(),
@@ -2501,10 +2508,10 @@ impl App {
             }
             // Render is the running game's picture, Edit Studio's own: the
             // switch is instant, the game stays booted.
-            Action::NewMap { title, kind, template } => {
+            Action::NewMap { title, kind, template, replace } => {
                 self.dialogs.land = true;
                 let built = starter_map::Template::named(template).map_err(|why| why.to_string())
-                    .and_then(|selected| self.start_new_map_with(&title, kind, false, selected));
+                    .and_then(|selected| self.start_new_map_with(&title, kind, replace, selected));
                 if let Err(e) = built {
                     self.dialogs.land = false;
                     self.error(format!("New map: {e}"));
