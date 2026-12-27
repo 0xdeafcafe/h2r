@@ -478,6 +478,7 @@ fn another_map_of_the_name_has_none_of_the_structures() {
 fn a_mirror_of_the_ground_stands_the_tower_on_the_other_half_and_leaves_its_things_to_it() {
     use crate::app::terrain::{Along, Count};
     let (_t, mut app) = yard("standing-mirror");
+    app.dispatch(Action::SetAllowGrowth(true));
     let ground = ground_edit::Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() };
     app.desk_mut().terrain_lay(ground).unwrap();
     while app.terrain.opening().is_some() {

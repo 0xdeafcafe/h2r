@@ -166,6 +166,7 @@ fn a_mirror_says_what_it_stood_on_the_other_half() {
 fn a_mirror_takes_water_along_and_volumes_only_with_things() {
     let t = Temp::new("terrain-water-along");
     let (mut api, mut app) = (Api::new(), app(&t));
+    app.dispatch(Action::SetAllowGrowth(true));
     setup(&mut api, &mut app);
     let pond = json!({"id": "pond", "look": "sea", "shape": {"rectangle": {"at": [12, 0], "size": [4, 4], "z": 1.2}}});
     call(&mut api, &mut app, m::LEVEL_WATER_DO, json!({"ops": [{"op": "put", "body": pond}]}));

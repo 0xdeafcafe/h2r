@@ -282,6 +282,8 @@ pub(super) mod tests {
     }
 
     pub fn on_ground(mut app: App) -> App {
+        // The mirror also copies the flag and scenery, growing their full blocks.
+        app.dispatch(crate::app::Action::SetAllowGrowth(true));
         app.desk_mut().terrain_lay(Recipe { at: [-1, -1], blocks: [2, 2], z: 0.0, steps: Vec::new(), pools: Vec::new() }).unwrap();
         for _ in 0..200 {
             app.desk_mut().terrain_tick();
