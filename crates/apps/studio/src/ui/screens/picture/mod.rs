@@ -47,6 +47,7 @@ use self::wrap::{Of, Wrap};
 use super::parts::Run;
 use super::tag;
 pub(in crate::ui) use self::start::NewPicture;
+use crate::app::bitmap_preview::things;
 use crate::app::picture_material::{Material, PaintOn};
 use crate::app::pixels::{Sides, View, tag_text};
 use crate::app::shell::Page;
@@ -185,7 +186,7 @@ pub(in crate::ui) struct Picture {
     of: Option<(Front, u64)>,
     at: LayerId,
     /// The picture `see` was chosen for, and the copy of it in front.
-    seen: Option<(Front, LayerId, u32)>,
+    led_by: Option<(Front, LayerId, u32)>,
     state: State,
     /// Why it cannot be painted.
     off: Option<String>,
@@ -308,8 +309,8 @@ impl Picture {
             self.which_copy(cx.app, at);
         }
         let seen = (at, self.at, cx.app.pixels.copy);
-        if self.state == State::Open && self.seen != Some(seen) {
-            let was = self.seen.replace(seen);
+        if self.state == State::Open && self.led_by != Some(seen) {
+            let was = self.led_by.replace(seen);
             let other = was.is_none_or(|(a, b, _)| (a, b) != (at, self.at));
             if seen.2 > 0 || was.is_some_and(|s| s.2 > 0) {
                 // A place on one copy is another place on the next.
@@ -406,7 +407,7 @@ impl Picture {
     /// it had, and one that somebody else chose is shown.
     fn which_copy(&mut self, app: &mut App, at: Front) {
         let now = app.pixels.copy;
-        if self.seen != Some((at, self.at, now)) {
+        if self.led_by != Some((at, self.at, now)) {
             self.copy = now;
         } else if self.copy != now
             && app.picture_copies_stay().is_none()
@@ -576,6 +577,7 @@ impl Picture {
         if let Some(at) = self.wrap.go.take() {
             self.sheet.view.go(at);
         }
+        self.wrap.other = self.seen.lit();
         let lies = self.wrap.lies(cx, &self.hand);
         let bands = self.bands.on_picture();
         let mut marks = lies.marks();
@@ -729,8 +731,8 @@ impl Screen for Picture {
                 panes.push(pane);
             }
         }
-        // What only the level wears is seen where it is.
-        if app.bitmap_has_ways() {
+        // What one surface of the level alone wears is seen where it is.
+        if app.bitmap_has_ways() || app.bitmap_users_there().is_some_and(|users| things(users).len() > 1) {
             panes.push(Pane::new("seen", "Everywhere it is seen", Icon::Show, Place::Foot));
         }
         panes

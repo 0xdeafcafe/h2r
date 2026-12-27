@@ -447,13 +447,39 @@ fn a_face_is_picked_on_the_picture_or_on_what_wears_it() {
     assert!(near(&app));
     assert_eq!(names(&app).len(), 1);
 
-    // The list has the level's floor, and brings it back.
-    let tag = format!("bitm:{FLOOR}");
-    app.bitmap_preview.pick(&tag, Subject::Shape(Shape::Sphere));
-    frames(&mut h, &mut app, 3);
-    click(&mut h, &mut app, "##picture-worn>floor");
-    let users = app.bitmap_users(&tag).unwrap();
-    assert_eq!(app.bitmap_preview_subject(&users), Subject::User(SURFACE.into()));
+}
+
+/// Two weapons wear the one picture: both are under the page, beside where
+/// the one that is on is seen, and a press on the other puts that on.
+#[test]
+fn all_that_wear_the_picture_are_beside_where_one_is_seen() {
+    let _one = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = Temp::new("worn-by");
+    let name = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    let (mut app, mut h) = opened_on(&dir, crate::api::models::tests::with_another(), name);
+    let card = |n: usize| format!("pane-picture-seen>###picture-worn-{n}");
+    let ground = "pane-picture-seen>###picture-seen-ground";
+    for _ in 0..200 {
+        frames(&mut h, &mut app, 1);
+        if h.scene.find(&card(1)).is_ok() && h.scene.find(ground).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let [last, first] = [ground, &card(0)].map(|part| h.scene.find(part).unwrap().0);
+    assert!(last[2] <= first[0], "{last:?} {first:?}");
+    let tag = format!("bitm:{name}");
+    let on = |app: &mut App| {
+        let users = app.bitmap_users(&tag).unwrap();
+        app.bitmap_preview_subject(&users)
+    };
+    let weapon = |name: &str| Subject::User(format!(r"weap:objects\weapons\multiplayer\pogo\unsc\{name}"));
+    assert_eq!((on(&mut app), app.pixels.page.sides()), (weapon("pogo_unsc"), Sides::Flat));
+    click(&mut h, &mut app, &card(1));
+    frames(&mut h, &mut app, 2);
+    assert_eq!((on(&mut app), app.pixels.page.sides()), (weapon("pogo_worn"), Sides::Both));
+    let ways = app.bitmap_ways_now().unwrap();
+    assert!(ways.path.ends_with("pogo_worn"), "the cards are of the one that is on");
 }
 
 #[test]

@@ -508,6 +508,35 @@ fn what_wears_the_picture_is_seen_every_way_with_the_paint_on_it() {
     }
 }
 
+/// All that wears it is named, and any of it is put on the page.
+#[test]
+fn another_thing_that_wears_the_picture_is_put_on() {
+    const WEAPON: &str = r"objects\weapons\multiplayer\pogo\unsc\pogo_unsc";
+    const WORN: &str = r"weap:objects\weapons\multiplayer\pogo\unsc\pogo_worn";
+    let t = Temp::new("pixels-worn-by");
+    let mut app = App::new();
+    app.set_data_root(t.path("data"));
+    let mut api = Api::new();
+    super::super::models::tests::open_court(&mut app, &t.path("two.map"), &super::super::models::tests::with_another());
+    let v = call(&mut api, &mut app, m::PIXELS_SEEN, json!({"tag": format!("bitm:{WEAPON}")}));
+    let is = |v: &Value| -> Vec<(String, bool)> {
+        let all = v["worn_by"].as_array().unwrap().iter();
+        all.map(|w| (w["name"].as_str().unwrap().to_owned(), w["on"] == true)).collect()
+    };
+    assert_eq!(is(&v), [("pogo_unsc".to_owned(), true), ("pogo_worn".to_owned(), false)], "{v}");
+    let v = call(&mut api, &mut app, m::PIXELS_SEEN, json!({"thing": WORN}));
+    assert_eq!((&v["object"], is(&v)[1].1), (&json!(WORN), true), "{v}");
+    let e = api.call(&mut app, m::PIXELS_SEEN, json!({"thing": "weap:nobody"}));
+    assert_eq!(code_of(e), code::INVALID_PARAMS);
+
+    // The level's floor is worn in one place, and has no ways.
+    super::super::models::tests::open_court(&mut app, &t.path("floor.map"), &fixture::fixture_with_glow());
+    let v = call(&mut api, &mut app, m::PIXELS_SEEN, json!({"tag": r"bitm:levels\test\bitmaps\floor"}));
+    assert_eq!((&v["object"], &v["ways"]), (&Value::Null, &json!([])), "{v}");
+    assert_eq!((&v["worn_by"][0]["surface"], &v["worn_by"][0]["on"]), (&json!(true), &json!(true)), "{v}");
+    assert!(v["why"].is_string());
+}
+
 #[test]
 fn a_weapon_with_no_arms_says_where_they_are_set_up_and_who_has_it() {
     let t = Temp::new("pixels-bare");
