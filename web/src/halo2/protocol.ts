@@ -39,6 +39,13 @@ export type Request = Base &
      * which a package keeps (`DocPatched`). `over` is the file the changes
      * were made to when `doc.lay` made one. `text` is its description. */
     | { op: "doc.patch"; handle: number; inside?: string; over?: number; text: string; changes: ArrayBuffer }
+    /** What the buildings of `level` are kept under, a string, by the map
+     * they are cut from: the first of `files`. */
+    | { op: "buildings.key"; files: DiscFile[]; level: string }
+    /** Cut the buildings of `level` out of `files` (`BuildingsCut`). It takes
+     * minutes and says how far it is (`Heard`), so it has a worker of its
+     * own (side.ts). */
+    | { op: "buildings.cut"; files: DiscFile[]; level: string }
     /** Open a movie (intro.ts): the file at `inside` of the disc image
      * `handle`, or a loose `file` (a game folder's). Answers MovieInfo. */
     | { op: "movie.open"; handle: number; inside: string }
@@ -68,7 +75,12 @@ export interface MovieFrame {
 /** Where the worker holds a map: a loose map's handle, or a disc image's and the map's path in it. */
 export type Held = { handle: number; inside?: string };
 
-export type Reply = { id: number } & ({ ok: unknown } | { error: string });
+/** The answer to a request, or how far its job is while it runs. */
+export type Reply = { id: number } & ({ ok: unknown } | { error: string } | { heard: Heard });
+
+/** What a job is at, and how many of how many are done: 0 of 0 while that is
+ * not known. */
+export interface Heard { doing: string; done: number; of: number }
 
 /** What `doc.open` answers: the map's name, its scenario, its tag count,
  * the bytes held and the map's own size, and the ranges buffer
@@ -77,6 +89,14 @@ export interface DocOpened { name: string; scenario: string; tags: number; held:
 
 /** One file `scenario.open` reads: its name and where the worker holds it. */
 export type LevelFile = Held & { name: string };
+
+/** One file handed to a worker that holds none of the disc: a loose map, or
+ * the disc image and the map's path in it. */
+export interface DiscFile { name: string; file: File; inside?: string }
+
+/** What `buildings.cut` answers: the buildings (building-chunks,
+ * `Stock::to_bytes`), transferred, their size and how many there are. */
+export interface BuildingsCut { bytes: number; buildings: number; stock: ArrayBuffer }
 
 /** What `scenario.open` answers: how much the level holds, the bytes sent,
  * and the files buffer (crates/apps/h2-web/src/scenario.rs, `encode`), transferred. */

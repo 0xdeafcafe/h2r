@@ -24,6 +24,9 @@
 //! a model or a sound needs beside those comes by `h2w_files_read` when a
 //! screen shows it ([`on_demand`]).
 //!
+//! The buildings a level has (`buildings`, feature `buildings`, on by
+//! default) are cut out of it for Studio's Building tool.
+//!
 //! The boot load (`boot`, feature `boot`, on by default) runs the game's
 //! asset loads for the main menu over the page's files, one step per
 //! `h2w_boot_step`.
@@ -33,6 +36,8 @@
 //! on the room's TV while the game comes up.
 
 pub mod api;
+#[cfg(all(target_arch = "wasm32", feature = "module", feature = "buildings"))]
+mod buildings;
 #[cfg(feature = "boot")]
 pub mod boot;
 pub mod doc;
@@ -213,7 +218,7 @@ mod editor {
     ///
     /// # Safety
     /// As `arg`'s, when `len` is not 0.
-    unsafe fn path_arg(ptr: *const u8, len: u32) -> String {
+    pub(super) unsafe fn path_arg(ptr: *const u8, len: u32) -> String {
         // SAFETY: the caller's contract.
         if len == 0 { String::new() } else { unsafe { arg(ptr, len) } }
     }
@@ -249,8 +254,8 @@ mod editor {
     /// One file of a level: its name, and where it is as `region` takes it.
     #[cfg(feature = "scenario")]
     #[derive(serde::Deserialize)]
-    struct LevelFile {
-        name: String,
+    pub(super) struct LevelFile {
+        pub(super) name: String,
         handle: u32,
         #[serde(default)]
         inside: String,
@@ -258,7 +263,7 @@ mod editor {
 
     /// A region of a page file, as a file of its own.
     #[cfg(feature = "scenario")]
-    struct PageRegion {
+    pub(super) struct PageRegion {
         handle: u32,
         base: u64,
         len: u64,
@@ -278,6 +283,19 @@ mod editor {
         }
     }
 
+    /// The bytes of `f`.
+    #[cfg(feature = "scenario")]
+    pub(super) fn page_region(f: &LevelFile) -> Result<PageRegion, String> {
+        let (base, len) = region(f.handle, &f.inside)?;
+        Ok(PageRegion { handle: f.handle, base, len })
+    }
+
+    /// Makes `bytes` the binary result.
+    #[cfg(feature = "buildings")]
+    pub(super) fn save(bytes: Vec<u8>) {
+        SAVED.with_borrow_mut(|s| *s = bytes);
+    }
+
     /// Open a level's scenario document for Studio: `files` is a JSON list
     /// of `{name, handle, inside?}`, the level first and then the shared
     /// caches of its disc. What was read of each goes in the binary result
@@ -295,9 +313,7 @@ mod editor {
             let files: Vec<LevelFile> = serde_json::from_str(&files).map_err(|e| e.to_string())?;
             let mut open = Vec::new();
             for f in files {
-                let (base, len) = region(f.handle, &f.inside)?;
-                let file: std::sync::Arc<dyn hostfs::ReadOnly> =
-                    std::sync::Arc::new(PageRegion { handle: f.handle, base, len });
+                let file: std::sync::Arc<dyn hostfs::ReadOnly> = std::sync::Arc::new(page_region(&f)?);
                 open.push((f.name, file));
             }
             let (summary, ranges) = scenario::record(open, registry())?;
@@ -328,9 +344,7 @@ mod editor {
             let files: Vec<Part> = serde_json::from_str(&files).map_err(|e| e.to_string())?;
             let mut open = Vec::new();
             for Part { file: f, runs } in files {
-                let (base, len) = region(f.handle, &f.inside)?;
-                let file: std::sync::Arc<dyn hostfs::ReadOnly> =
-                    std::sync::Arc::new(PageRegion { handle: f.handle, base, len });
+                let file: std::sync::Arc<dyn hostfs::ReadOnly> = std::sync::Arc::new(page_region(&f)?);
                 open.push((f.name, file, runs));
             }
             let bytes = on_demand::read_parts(open)?;
