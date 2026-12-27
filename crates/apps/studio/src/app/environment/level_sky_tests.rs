@@ -53,7 +53,30 @@ fn the_light_goes_over_what_else_is_saved() {
     assert_ne!(running.period_minutes, 48.0, "its own day");
     assert!(running.check().is_ok() && doc.check().is_ok(), "the game reads it");
     let none = Light::default().over(&doc);
-    assert_eq!((none.sun, none.hour, none.strength), (None, None, 1.0));
+    assert_eq!((none.sun, none.hour, none.strength, none.own_light), (None, None, 1.0, None));
+}
+
+/// The clouds and the mist of a level under a moon have that moon, on a level
+/// of the disc and on a map built under the sky.
+#[test]
+fn a_sky_that_stands_still_lights_the_clouds_and_the_mist() {
+    let moon = presets::named("harvest moon").expect("a preset");
+    let built = own(moon.clone(), Some(worn(&moon)));
+    let mut disc = own(moon.clone(), None);
+    (disc.made, disc.tag_power) = (None, 2.0);
+    let (light, there) = (Light::of(&built).0.own_light.expect("its light"), Light::of(&disc).0);
+    assert_eq!(for_game(&disc, there.clone()).own_light, Some(light), "the game's file has it, though the tag has the sun");
+    let [red, green, blue] = light.lamp;
+    assert!(red > 2.0 * green && green > blue && red < 0.6, "dim and orange: {:?}", light.lamp);
+
+    let day = Light::of(&own(presets::named("clear day").expect("a preset"), None)).0.own_light.expect("its light");
+    assert!(day.lamp[1] > 2.0 * green && day.above[2] > light.above[2], "{day:?}");
+    let running = Light::of(&own(presets::named("a day that runs").expect("a preset"), None)).0;
+    assert_eq!(running.own_light, None, "the hour's sun and moon light them");
+    let mut keeps = moon;
+    keeps.light.keeps_level = true;
+    (disc.sky.doc, disc.tag_power) = (Some(keeps), 2.0);
+    assert_eq!(Light::of(&disc).0.own_light, None, "the level keeps its own");
 }
 
 #[test]

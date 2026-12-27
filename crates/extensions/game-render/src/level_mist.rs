@@ -9,6 +9,10 @@
 //! the last map's when another loads. While they draw, the plane of fog the
 //! build wrote for the same mist does not ([`stands_in`], `native_fog_glue`).
 //!
+//! The lights that move and switch with the game shine in it too: [`shine`]
+//! gives them for each view of each frame, where the frame's glow lights are
+//! made (`native_glow_lights`).
+//!
 //! A map with none there, a disc map, has the one [`install_packaged`] was given
 //! for it: `levels/<map>.fog.toml`, a `fog` item of a package that is on.
 use std::collections::BTreeMap;
@@ -16,8 +20,10 @@ use std::sync::Mutex;
 
 use ::level_mist::{LevelMists, lamp_of};
 use content::fog_doc::{FogDoc, LevelFog};
+use frame_scene::{FrameScene, Light, View};
+use guest_layout::memory::GuestMemory;
 use native_render::lighting::Lighting;
-use native_render::mist;
+use native_render::mist::{self, Lamp};
 use render_bridge::native_map_work;
 
 /// The hour with no clock set, as a map with no sky of its own is built at
@@ -117,8 +123,36 @@ pub fn frame() {
         let set = set.lock().unwrap_or_else(|e| e.into_inner());
         set.lights()
     });
-    let lamps = lights.iter().flatten().map(lamp_of);
+    // One that is not baked is the game's to draw, and comes with the frame.
+    let lamps = lights.iter().flatten().filter(|l| l.bake_only).map(lamp_of);
     mist::set(l.mists.as_mut().map(|m| m.at(hour, lamps)));
+}
+
+/// The share of a cone, from its edge in, over which it comes up to full.
+const CONE_SOFT: f32 = 0.6;
+
+/// `light` as a lamp in the mist, drawn so many times further and brighter
+/// than its tag says (`native_lights_glue::drawn_over_tag`). `None` for one
+/// that lights nothing.
+fn lamp(light: &Light, (further, brighter): (f32, f32)) -> Option<Lamp> {
+    let l = h3_render::lights::of_scene(light).ok()?;
+    let fall = l.falloff;
+    let cone = (fall.cone_scale > 0.0).then(|| {
+        let gone = -fall.cone_bias / fall.cone_scale;
+        (l.forward, [gone + (1.0 - gone) * CONE_SOFT, gone])
+    });
+    Some(Lamp { at: l.position, reach: fall.reach_squared()?.sqrt() * further, colour: l.colour.map(|c| c * brighter), cone })
+}
+
+/// Lights the mist of game view `view` with the game's own lights that are
+/// drawn in it and with those `made` for it (glow, bolts, shields).
+pub fn shine(mem: &dyn GuestMemory, scene: &FrameScene, view: &View, made: &[Light]) {
+    if !loaded().as_ref().is_some_and(|l| l.mists.is_some()) {
+        return;
+    }
+    let drawn = scene.lights_of(view).iter().filter(|l| l.guest_selected || l.host.is_some());
+    let lamps = drawn.chain(made).filter_map(|l| lamp(l, crate::native_lights_glue::drawn_over_tag(mem, l)));
+    mist::shine(scene.id, view.key.view, lamps);
 }
 
 /// Whether the volume draws the mist that lies over the whole level, for a
@@ -140,6 +174,29 @@ mod tests {
         assert!(l.turns((6.5, None)) && l.turns((6.5, Some(1))) && !l.turns((6.5, Some(1))));
         l.mists = None;
         assert!(!l.turns((7.0, None)), "a map with none has nothing to put");
+    }
+
+    #[test]
+    fn a_light_of_the_game_s_is_a_lamp_in_the_mist() {
+        let flash = Light::host_light(0, [1.0, 2.0, 3.0], [0.5, 0.4, 0.3], 4.0);
+        let all_round = lamp(&flash, (1.0, 1.0)).expect("a lamp");
+        assert_eq!((all_round.at, all_round.colour, all_round.cone), ([1.0, 2.0, 3.0], [0.5, 0.4, 0.3], None));
+        assert!((all_round.reach - 4.0).abs() < 1e-3);
+        let mut torch = flash.clone();
+        let c = torch.candidate.as_mut().expect("made with one");
+        c.volume = Some(frame_scene::LightVolume::Projected {
+            kind: 2,
+            origin: [1.0, 2.0, 3.0],
+            axis: [1.0, 0.0, 0.0],
+            near: 0.0,
+            far: 10.0,
+            far_extent: [5.0, 5.0],
+        });
+        let beam = lamp(&torch, (2.0, 3.0)).expect("a lamp");
+        let (way, [whole, gone]) = beam.cone.expect("a cone");
+        assert!(way[0] > 0.999 && (gone - 0.894).abs() < 1e-3 && whole > gone && whole < 1.0, "{way:?} {whole} {gone}");
+        assert!(beam.reach > 20.0 && (beam.colour[0] - 1.5).abs() < 1e-6, "a headlight goes further than its tag says");
+        assert!(lamp(&Light::host_light(0, [0.0; 3], [0.0; 3], 4.0), (1.0, 1.0)).is_none(), "a dark one");
     }
 
     #[test]

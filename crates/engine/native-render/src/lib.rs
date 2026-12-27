@@ -278,6 +278,7 @@ pub mod sky_compose;
 pub mod sky_phase;
 pub mod sky_ring;
 pub mod sun_live;
+pub mod own_light;
 // The sun of the world being drawn, as the frame noted it (world_sun.rs).
 pub mod world_sun;
 pub mod sun_cycle;

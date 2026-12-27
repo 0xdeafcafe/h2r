@@ -114,7 +114,7 @@ The weather map, a tile of `weather_size` over ten times the shape's, places the
 | Light march | `d`, the optical depth towards the sun at the full extinction: 4 samples, each 2.4 times the last (`LIGHT_GROWTH`), over the layer's thickness along the sun (its elevation's sine counted as 0.35 at least, `LIGHT_LOW`), so the first are short enough for a billow to shade itself and the last reach the far side of a deep cloud. The first takes the cloud with its detail (`FINE_LIGHT`), the rest the shape eroded by the detail's mean. The first three take the point's own weather, the last (`OWN_WEATHER`) the weather where it is; all take the point's larger sample. The march ends where it leaves the layer | `light_depth`, `light::light_reach`, `light::light_samples` |
 | Sun through the cloud | `Σ b^i · e^(-a^i·d) · phase(cos, c^i)` over 4 octaves, `a = 0.4`, `b` the tag's `multi` (0.7 by default), `c = 0.5` (`MS_ATTEN`, `MS_ECC`): the first octave is single scattering (Beer's law), the later ones the multiply scattered light, going further, dimmer and more evenly spread, so a thick mass is shaded but keeps its form and its light. The last octave is light spread out through the body and falls as `2.6 / (1 + 0.16 d)` (`DEEP_SHARE`, `DEEP_LOSS`); a higher `multi` lifts a thick body and lets a sunward edge glow | `light::sun_scatter` |
 | Phase | `4π · mix(HG(-0.25k), HG(0.85k), silver)` (`G_BACK`, `G_FORWARD`, the tag's `silver`, 0.5 by default), `k` the octave's eccentricity: a narrow forward lobe, about 85 times the light across the sun at single scattering (the bright rims and the glow round the sun where it breaks through), and a broad back one that lights the sunlit side, over isotropic | `light::phase_k` |
-| Uneven light | the sun's light times 2 (`SUNLIT`), and all of it times: down to 0.62 where the detail has cut deep into the uncut lump (`CREVICE`); down to 0.5 in the hollows of a tower's base (`HOLLOW`); from 0.62 under a closed deck's rolls to 1.3 in its thin places (`ROLL_DARK`, `ROLL_LIGHT`). A closed deck's light is 0.85 the sun's hue alone (`DECK_WHITE`): grey-white at noon, amber at dusk | `march_layer` |
+| Uneven light | the sun's light times 2 (`SUNLIT`), and all of it times: down to 0.62 where the detail has cut deep into the uncut lump (`CREVICE`); down to 0.5 in the hollows of a tower's base (`HOLLOW`) and to 0.35 in those of a roll with sky beside it, the more the thicker the cloud over the point (`SHEET_HOLLOW`, `SHEET_THICK`), so a wide flat underside has relief and a thin sheet has none; from 0.62 under a closed deck's rolls to 1.3 in its thin places (`ROLL_DARK`, `ROLL_LIGHT`). A closed deck's light is 0.85 the sun's hue alone (`DECK_WHITE`): grey-white at noon, amber at dusk | `march_layer` |
 | Powder | `mix(1, 1 - e^(-2(c + d)), powder · (1 - smoothstep(0.7, 1, cos)))` on the first octave only: a point with little cloud round it has had little light scattered in, so the cracks between billows are darker wherever the view is more than about 45 degrees from the sun. The multiply scattered light is left whole, so a sunward edge glows rather than going brown | `light::powder_dim` |
 | Sky's light | `mix(mean, local, 0.5)` (`LOCAL_SKY`) times the tag's `sky_strength` (3 by default; 2 on the shipped tags): `mean` the cube's upper hemisphere (`ambient`), `local` the cube's light blurred to 2 texels a face (`LOCAL_LEVEL`) along the ray lifted half way to the zenith (`LOCAL_UP`). A cloud by the painted glow is lit by the glow and one across the sky by the sky there; the cirrus takes the same light. Its hue is whitened, half where it is cold and 0.15 where it is warm (`whitened`: the painting's display value squared is bluer than daylight), and 0.75 of it is taken (`SKY_SHARE`), as of the light from below. The tag's `ambient` with no cube | `sky_light_at`, `light::local_light` |
 | Ambient | the sky's light times `mix(ambient_bottom, 1, hl) · mix(0.6, 1, hn) · mix(0.18, 1, e^(-0.22 d_up))` (`OWN_BASE`, `SKY_FLOOR`, `SKY_ATTEN`), `d_up` the optical depth up to the cloud's own top, from the cloud at the point and 0.4 of the way up (`AMBIENT_PROBE`): the inside and the base of a deep cloud are dark, a thin veil keeps nearly all of its sky light. So a veil's underside is a soft grey-blue a little darker than the top (a shipped veil's base keeps 0.36 of the top's sky light, about fair-weather cumulus's contrast), never heavy or brown; plus the bounce, `bounce · ring · (1 - hl)` (the tag's `bounce`, 0.35 by default), `ring` the light from below times `sky_strength`: the cube's horizon ring's mean and, by half how far the ray is from the zenith, the cube's own horizon at the ray's heading (0.2 above the horizon, blurred to 4 texels a face: `GROUND_UP`, `GROUND_LEVEL`), so an underside takes the colour of the painted horizon it hangs over (the tag's `ambient` with no cube) | `ground_light_at`, `light::local_light`, `light::ambient_share`, `light::sky_occlusion`, `light::bounce` |
@@ -123,6 +123,37 @@ The weather map, a tile of `weather_size` over ten times the shape's, places the
 | Aerial perspective | `h = 0.99 · (1 - e^(-2x²))`, `x = dist / (0.4 · max_distance)` (`HAZE`, `HAZE_REACH`), by the front's distance, so a cloud overhead stays white and a far one goes: `h` of the cloud's colour is taken to the sky cube's blurred texel along the ray (the tag's `ambient` with no cube), while its cover stays: the haze is in front of the cloud, and the sun, the ring and the stars behind it are hidden | `light::haze`, `haze_colour`, `march` |
 
 `the_shader_constants_are_the_twins` holds the shader's constants to `light`'s; `a_cloud_takes_the_light_of_the_sky_about_it` holds the local light's mix.
+
+### A sky of the level's own
+
+The renderer's sun is white at the hour a level was made for, which is wrong
+for a level made under a moon. Where a level has a sky document whose clock
+stands still, its clouds and its mist have that sky's light instead.
+
+```text
+ sky document ─► Studio: level_sky::own_light ─┬─► the map's environment file ─► the map load ─┐
+                                               └─► own.* params, while it is being made ───────┤
+                                                                          own_light::now ◄─────┘
+                                                                            │
+                                                  the clouds (on_clouds) ◄──┴──► the mist (Light::noted)
+```
+
+| Number | From the sky document | On the clouds |
+|---|---|---|
+| `lamp`, `through` | the sun or the moon, whichever casts, as the ground gets it; the share the painted clouds let through | `lamp / through` in place of `sun_tint` times `sun_strength`: clouds with depth are not under the painted ones. A fifth of the way to white (`WHITER`), as light that scatters many times loses its colour: a deep orange moon leaves them tan |
+| `above` | the sky's light from above | in place of `ambient`, which is used where there is no sky cube |
+| `below` | the light from below | not used; the mist takes it |
+
+| When | The light |
+|---|---|
+| the level's sky document stands still and lights the level | that sky's (`sky_light::own_light::OwnLight`) |
+| its day runs, or a clock is set (`sun.time`) | the hour's sun or moon, as on any level |
+| the sky is a picture for a level that keeps its own light (`keeps_level`), or there is no sky document | the same |
+| Lighting Retail | none of this |
+
+On the Incursion map a match can bring a day of its own (`MatchClock::Fallback`).
+It runs over such a sky, and its hour lights the level, the clouds and the mist
+alike. The layer's own light stays in its tag and is not seen there.
 
 ### The paint grade
 

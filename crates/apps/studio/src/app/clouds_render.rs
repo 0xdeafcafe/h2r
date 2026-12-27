@@ -16,6 +16,7 @@ use native_render::atmosphere;
 use native_render::clouds::{Clock, Clouds, Sun};
 use native_render::frame_graph::targets::COLOUR_FORMAT;
 use sky_clouds::SkyClouds;
+use sky_light::own_light::OwnLight;
 
 /// Frames of one camera before the picture is still.
 pub const SETTLE: u32 = 12;
@@ -58,6 +59,9 @@ pub fn sun_for(lights_sun: Option<[f32; 3]>, layer: &SkyClouds) -> Sun {
 pub struct Daylight {
     pub to_sun: [f32; 3],
     pub authored: [f32; 3],
+    /// The light of the level's own sky, which the game takes in place of the
+    /// layer's and the hour's.
+    pub own: Option<OwnLight>,
 }
 
 /// A moon's light in a small picture: brighter than the game's, which the eye
@@ -75,7 +79,7 @@ const NIGHT_SKY: f32 = 0.12;
 /// moon after it. The game does it with the sky's own colours too
 /// (`native_render::frame_graph`, `lit_clouds`).
 pub fn by_day(layer: &SkyClouds, light: Daylight) -> (SkyClouds, Sun) {
-    let Daylight { to_sun, authored } = light;
+    let Daylight { to_sun, authored, own } = light;
     let authored = if authored[2] < AUTHORED_UP { [0.6, 0.0, 0.8] } else { authored };
     let (_, tables) = atmosphere::tables();
     let height = atmosphere::cloud_height_km(layer.altitude, 0.0);
@@ -86,6 +90,9 @@ pub fn by_day(layer: &SkyClouds, light: Daylight) -> (SkyClouds, Sun) {
         // Across the sky from the sun, as a full moon is.
         (MOONLIGHT, to_sun.map(|c| -c))
     };
+    if let Some(own) = own {
+        return (native_render::own_light::on_clouds(layer, &own), Sun::Fixed(to_light));
+    }
     let up = ((to_sun[2] + 0.12) / 0.42).clamp(0.0, 1.0);
     let sky = NIGHT_SKY + (1.0 - NIGHT_SKY) * up * up * (3.0 - 2.0 * up);
     let lit = SkyClouds {
@@ -251,14 +258,19 @@ mod tests {
     fn a_small_picture_is_lit_by_the_hour() {
         let layer = SkyClouds::default();
         let up = |deg: f32| [deg.to_radians().cos(), 0.0, deg.to_radians().sin()];
-        let at = |deg: f32| by_day(&layer, Daylight { to_sun: up(deg), authored: up(45.0) });
+        let at = |deg: f32| by_day(&layer, Daylight { to_sun: up(deg), authored: up(45.0), own: None });
         let red = |tint: [f32; 3]| tint[0] / tint[2].max(1e-6);
         let ((noon, _), (dusk, sun), (night, moon)) = (at(45.0), at(3.0), at(-40.0));
         assert!(red(dusk.sun_tint) > 1.5 * red(noon.sun_tint), "{:?} {:?}", dusk.sun_tint, noon.sun_tint);
         assert_eq!(dir_of(sun), up(3.0));
         assert!(dir_of(moon)[2] > 0.6 && night.ambient[0] < 0.2 * noon.ambient[0]);
         // A level whose own sun is under the horizon has its day all the same.
-        let (day, _) = by_day(&layer, Daylight { to_sun: up(45.0), authored: up(-10.0) });
+        let (day, _) = by_day(&layer, Daylight { to_sun: up(45.0), authored: up(-10.0), own: None });
         assert!(day.sun_tint[0] > 0.5 * layer.sun_tint[0]);
+        // Under a sky of the level's own it is that sky's light.
+        let own = OwnLight { lamp: [0.3, 0.1, 0.0], above: [0.02; 3], below: [0.0; 3], through: 1.0 };
+        let (moonlit, _) = by_day(&layer, Daylight { to_sun: up(45.0), authored: up(45.0), own: Some(own) });
+        assert_eq!((moonlit.sun_tint[0], moonlit.sun_strength), (own.lamp[0], 1.0));
+        assert!(moonlit.sun_tint[2] < 0.5 * moonlit.sun_tint[0], "orange: {:?}", moonlit.sun_tint);
     }
 }

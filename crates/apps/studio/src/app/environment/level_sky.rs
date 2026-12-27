@@ -13,6 +13,7 @@ use std::sync::Arc;
 use level_packs::water_sheets::Mirror;
 use level_picture::dress::Dome;
 use sky_edit::{Clock, Day, Now, Op, Sky, Veils};
+use sky_light::own_light::OwnLight;
 use skybox::Picture;
 use starter_map::sky as built;
 
@@ -175,6 +176,11 @@ impl Light {
             None => doc.sun = today.sun.map(|[yaw, pitch]| [yaw.rem_euclid(360.0), pitch]),
         }
         let hour = sky.day.hour(0.0);
+        // What the clouds and the mist are lit by. A day that runs has the
+        // renderer's own sun and moon at each hour.
+        if doc.kind == CycleKind::Static && !sky.light.keeps_level {
+            doc.own_light = own_light(sky, hour, loaded.pictures());
+        }
         // A level of the disc has it in its sky tag, or keeps its own.
         if own.tag_has_light() {
             if sky.light.keeps_level {
@@ -204,11 +210,20 @@ impl Light {
 
     /// Puts it over `doc`, whose sky, bodies and exposure stay.
     fn over(self, doc: &EnvDoc) -> EnvDoc {
-        let EnvDoc { kind, hour, sun, start_hour, strength, night, period_minutes, .. } = self.0;
+        let EnvDoc { kind, hour, sun, start_hour, strength, night, own_light, period_minutes, .. } = self.0;
         // How long a day would take is kept while the clock stands.
         let period_minutes = if kind == CycleKind::Cycle { period_minutes } else { doc.period_minutes };
-        EnvDoc { kind, hour, sun, period_minutes, start_hour, strength, night, ..doc.clone() }
+        EnvDoc { kind, hour, sun, period_minutes, start_hour, strength, night, own_light, ..doc.clone() }
     }
+}
+
+/// What `sky` gives the clouds and the mist at `hour`, linear.
+fn own_light(sky: &Sky, hour: f32, pictures: sky_edit::Pictures<'_>) -> Option<OwnLight> {
+    let now = sky.drawn(hour, 0.0, pictures).ok()?;
+    let light = now.light();
+    let lamp = light.casts().map_or([0.0; 3], |lamp| lamp.colour);
+    let own = OwnLight { lamp, above: light.above, below: light.below, through: now.through_clouds.clamp(0.0, 1.0) };
+    own.check().is_ok().then_some(own)
 }
 
 /// Where the light would stand, and how strong it would be, with `sky`, which

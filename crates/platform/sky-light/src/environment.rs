@@ -176,6 +176,9 @@ pub struct EnvDoc {
     /// game's `render.param`s of the same names. Empty: the preset, which
     /// is Halo's night look. Game-neutral: Halo 1, 2 and 3 maps alike.
     pub night: crate::night::Set,
+    /// What the level's own sky, one whose clock stands, gives its clouds
+    /// and its mist (`"own_light"`). `None`: it has no such sky.
+    pub own_light: Option<crate::own_light::OwnLight>,
 }
 
 impl Default for EnvDoc {
@@ -196,6 +199,7 @@ impl Default for EnvDoc {
             clouds: BTreeMap::new(),
             exposure: crate::exposure::ExposureDoc::default(),
             night: BTreeMap::new(),
+            own_light: None,
         }
     }
 }
@@ -211,6 +215,9 @@ impl EnvDoc {
         }
         if !self.resolved {
             v["bodies"] = crate::sky3d::json(&self.bodies);
+        }
+        if let Some(light) = &self.own_light {
+            v["own_light"] = light.json();
         }
         if !self.edits.is_empty() {
             v["edits"] = crate::selection::edits_json(&self.edits);
@@ -340,7 +347,12 @@ impl EnvDoc {
             }
             Some(_) => return Err("night is {dial: number}".into()),
         }
+        let own_light = match v.get("own_light") {
+            None | Some(Value::Null) => None,
+            Some(light) => Some(crate::own_light::OwnLight::from_json(light)?),
+        };
         let doc = Self {
+            own_light,
             package,
             exposure,
             night,
@@ -410,6 +422,7 @@ impl EnvDoc {
         crate::sky3d::check(&self.bodies)?;
         self.exposure.check()?;
         crate::night::check(&self.night)?;
+        self.own_light.as_ref().map_or(Ok(()), crate::own_light::OwnLight::check)?;
         if let Some(p) = &self.preset
             && !valid_preset_name(p)
         {
@@ -466,6 +479,7 @@ impl EnvDoc {
         Start {
             clouds: self.clouds.clone(),
             night: self.night.clone(),
+            own_light: self.own_light,
             sky: self.sky,
             preset: self.preset.clone(),
             edits: self.edits.clone(),
@@ -491,6 +505,9 @@ pub struct Start {
     /// The night's dials set over the preset ([`EnvDoc::night`]); every
     /// other dial goes back to the preset at the map load.
     pub night: crate::night::Set,
+    /// What the level's own sky gives its clouds and mist
+    /// ([`EnvDoc::own_light`]).
+    pub own_light: Option<crate::own_light::OwnLight>,
     /// The sky the map is seen under.
     pub sky: SkyChoice,
     /// The sky preset picked ([`EnvDoc::preset`]).
@@ -558,6 +575,11 @@ mod tests {
         let dim = EnvDoc { night: crate::night::Set::from([("night.floor".to_owned(), 0.05), ("moon.strength".to_owned(), 0.2)]), ..EnvDoc::default() };
         assert_eq!(EnvDoc::parse(&dim.to_text()).unwrap(), dim, "a map's night dials are saved with its environment");
         assert_eq!(dim.start().night, dim.night, "and go to the map's load");
+        let light = crate::own_light::OwnLight { lamp: [0.3, 0.1, 0.0], above: [0.1; 3], below: [0.0; 3], through: 1.0 };
+        let own = EnvDoc { own_light: Some(light), ..EnvDoc::default() };
+        assert_eq!(EnvDoc::parse(&own.to_text()).unwrap(), own, "what the level's own sky gives is saved with it");
+        assert_eq!(own.start().own_light, Some(light));
+        assert!(EnvDoc::default().json().get("own_light").is_none());
         assert!(EnvDoc::default().night.is_empty(), "the preset is the default");
         let picked = EnvDoc::from_json(&json!({"sky": {"preset": "delta_halo"}})).unwrap();
         assert_eq!((picked.sky, picked.preset.as_deref()), (SkyChoice::Threed, Some("delta_halo")), "a pick is a 3D sky");
