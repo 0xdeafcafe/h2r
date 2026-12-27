@@ -111,7 +111,8 @@ impl Machine for Reaches {
                     if app.devices.board.device(device).is_some_and(|d| d.kind == Kind::Xbox) {
                         return Err("A single level can't be sent to an Xbox. Play the game itself there".to_owned());
                     }
-                    What::Front(crate::play::Play::front_for(app, &folder(device))?)
+                    let mission = app.mission_on(device).cloned();
+                    What::Front(crate::play::Play::front_for(app, &folder(device), mission.as_ref())?)
                 }
             });
         }

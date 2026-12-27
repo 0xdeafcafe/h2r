@@ -160,7 +160,9 @@ impl super::App {
             }
             SetupAction::PlayMission(n) => self.campaign_play(n).map(|played| {
                 let map = played.mission.map;
-                if played.started {
+                if let Some(on) = played.on {
+                    self.info(format!("{map} is on its way to {on}. {}", campaign::MISSION_SETTINGS_SENT));
+                } else if played.started {
                     self.info(format!("Asked the game to start {map}. {}", campaign::MISSION_SETTINGS_SENT));
                 } else {
                     self.info(format!("Opening {map}"));

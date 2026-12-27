@@ -11,7 +11,7 @@ use crate::client::{Client, NoLink, Stopped};
 use crate::host::{App, Host, Next, begin};
 use crate::pairing::{HOLD, Kept, Listens, PAIR, STATE, Where, new};
 use crate::store::tests::{Temp, bytes, want};
-use crate::wire::{Set, Start, State};
+use crate::wire::{Bots, Set, Start, State};
 
 fn app(temp: &Temp) -> App {
     App {
@@ -148,6 +148,11 @@ fn a_held_game_takes_its_files_and_then_starts() {
         play: true,
         set: vec![("video.fps".into(), "60".into())],
         variant: Some("[variant]".into()),
+        bots: Some(Bots {
+            count: 5,
+            difficulty: "heroic".into(),
+        }),
+        mission: Some("map = \"lockout\"".into()),
     };
     client.start(how.clone()).unwrap();
     assert_eq!(host.next(), Next::Go(how.clone()));

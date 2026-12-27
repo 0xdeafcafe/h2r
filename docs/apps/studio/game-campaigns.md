@@ -105,6 +105,12 @@ difficulty left to the player it is Normal, the level boot's own. A
 relaunch of the same map for an edit plays the mission again on the same
 settings; Play after the game has ended is the level alone.
 
+Where Play goes to a [device](design/devices.md#from-anywhere) the mission is
+played there (`App::mission_there`). The device gets the same `[[level]]` as
+text with the start (`device_link::wire::Start::mission`), and each new start
+there plays it again until its game has ended. A level of Halo or Halo 3 is
+refused, for a device is sent Halo 2 levels only.
+
 A multiplayer map is refused, and so is a mission whose settings need a
 feature that is off (`campaigns`, `campaign-missions`, `skulls`), by name.
 

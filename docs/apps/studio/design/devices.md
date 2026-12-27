@@ -51,6 +51,7 @@ can't reach devices here.
 | `Board` | The devices, the runs, the games that answer, crashes, what is on each, a set-up |
 | `Ask` | Look, play, stop, pause, step, debugger, read, send, remove, bring, clean, forget, and the steps of a set-up |
 | `Hub::goes` | Where Play goes, kept in `play-on.json` |
+| `Hub::mission` | The mission a device was last sent, for each new start there until its game has ended |
 | `Hub::sends` | What goes to each kind of device and who signs it, kept in `device-sends.json` |
 | `device_hub::stand_in` | Devices that are nobody's, for the tests and the captures |
 

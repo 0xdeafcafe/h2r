@@ -2236,6 +2236,7 @@ impl Play {
     /// to send.
     pub fn update(&mut self, app: &mut App) {
         self.update_at(app, Instant::now());
+        app.pairing.bots = self.bots;
     }
 
     fn update_at(&mut self, app: &mut App, now: Instant) {

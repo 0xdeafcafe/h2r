@@ -168,15 +168,34 @@ fn the_first_time_does_all_and_the_second_only_what_changed() {
     assert_eq!(there.unwrap(), "coagulation");
     fs::remove_file(mark).unwrap();
 
+    // Nor are bots, and the app and its files stay.
+    let What::Front(mut front) = desk.front(2) else {
+        unreachable!()
+    };
+    let bots = crate::run::Bots {
+        count: 3,
+        difficulty: "mixed".into(),
+    };
+    front.bots = Some(bots.clone());
+    front.mission = Some("map = \"coagulation\"".into());
+    let order = desk.order(What::Front(front));
+    desk.go(&order).1.expect("it plays");
+    assert_eq!(desk.count(), [1, 1, 3]);
+    let start = desk.device.started.lock().unwrap().clone().unwrap();
+    assert_eq!(start.bots, Some(bots));
+    assert_eq!(start.mission.as_deref(), Some("map = \"coagulation\""));
+    desk.go(&order).1.expect("it plays on");
+    assert_eq!(desk.count(), [1, 1, 3], "the same bots are no new start");
+
     // The sources changed: the app is new, and its files stay.
     desk.device.version.store(2, Ordering::Relaxed);
     desk.go(&desk.order(desk.front(2))).1.expect("it plays");
-    assert_eq!(desk.count(), [2, 2, 3]);
+    assert_eq!(desk.count(), [2, 2, 4]);
 
     // The game itself brings the rest of the disc.
     desk.go(&desk.order(What::Game)).1.expect("it plays");
     assert!(desk.there("disc/maps/zanzibar.map").is_file());
-    assert_eq!(desk.count(), [2, 2, 4]);
+    assert_eq!(desk.count(), [2, 2, 5]);
 }
 
 #[test]

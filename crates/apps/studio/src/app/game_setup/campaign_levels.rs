@@ -87,15 +87,34 @@ impl App {
         out
     }
 
+    /// Sends the open level as `mission` to the device Play goes to, which is
+    /// told by name. `None` when that is this computer.
+    fn mission_there(&mut self, mission: &content::campaign_list::LevelInfo) -> Option<Result<String, String>> {
+        let device = self.devices.goes().device.clone()?;
+        if !self.session.map_name().is_some_and(|m| m.eq_ignore_ascii_case(&mission.map)) {
+            return Some(Err(format!("{} is not a Halo 2 level, and a device is sent only those", mission.name)));
+        }
+        let before = self.devices.mission.replace((device, Box::new(mission.clone())));
+        let went = self.play_there(crate::devices::Play::Front);
+        if !matches!(went, Some(Ok(_))) {
+            self.devices.mission = before;
+        }
+        went
+    }
+
     /// Play the open campaign from mission `n`: when its level is the open
     /// document, ask for the editor's own game on it with the mission's
-    /// settings as the page has them, saved or not (`started` true); else
+    /// settings as the page has them, saved or not (`started` true), or for
+    /// the game on the device Play goes to (`on`); else
     /// open the level as the Open level picker does, to be played once it
     /// is open. The page's button says which: Open level or Start mission.
     pub fn campaign_play(&mut self, n: usize) -> Result<Played, String> {
         use crate::app::level_catalog::{OpenWith, What};
         let mission = self.game_setup.campaign.missions.get(n).cloned().ok_or_else(|| format!("no mission {n}"))?;
         if self.campaign_mission_open(&mission.map) {
+            if let Some(went) = self.mission_there(&mission) {
+                return Ok(Played { mission, started: true, on: Some(went?) });
+            }
             let req = crate::play::pair::Request::StartMission(Box::new(mission.clone()));
             let (Some(_), Some(link)) = (self.pairing.published.as_ref(), self.pairing.link.as_deref()) else {
                 return Err("the game starts from the editor window or h2studio --serve: this editor has neither".into());
@@ -104,7 +123,7 @@ impl App {
                 return Err(why.to_string());
             }
             self.pairing.requests.push(req);
-            return Ok(Played { mission, started: true });
+            return Ok(Played { mission, started: true, on: None });
         }
         let game = mission.game.clone().unwrap_or_else(|| "halo2".into());
         let action = {
@@ -128,6 +147,6 @@ impl App {
         let action =
             action.ok_or_else(|| format!("{game} {}: no source ick can open holds it (levels.list)", mission.map))?;
         self.dispatch(action);
-        Ok(Played { mission, started: false })
+        Ok(Played { mission, started: false, on: None })
     }
 }

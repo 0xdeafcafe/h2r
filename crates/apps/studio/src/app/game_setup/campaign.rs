@@ -417,6 +417,9 @@ pub struct Played {
     pub mission: LevelInfo,
     /// The game was asked for; else the level was opened.
     pub started: bool,
+    /// What the device is called that the game was asked of; nothing for
+    /// this computer.
+    pub on: Option<String>,
 }
 
 /// What a mission's play button sends with the level.

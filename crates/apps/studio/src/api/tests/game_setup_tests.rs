@@ -149,6 +149,32 @@ fn playing_an_open_mission_sends_its_settings() {
     assert_eq!(setup.end.as_deref(), Some("tv_end"));
 }
 
+/// Where Play goes to a device the mission is played there, again with each
+/// new start until its game has ended.
+#[test]
+fn a_mission_is_played_where_play_goes() {
+    use crate::devices::{Ask, Play};
+    let t = Temp::new("mission-device");
+    let (mut app, mut api) = (app(&t), Api::new());
+    let asked = super::devices_tests::setup(&mut app);
+    let map = app.session.map_name().unwrap().to_owned();
+    call(&mut api, &mut app, m::CAMPAIGN_EDIT, json!({"add": {"game": "halo2", "map": map}}));
+    call(&mut api, &mut app, m::DEVICE_TARGET, json!({"device": "phone"}));
+    let r = call(&mut api, &mut app, m::CAMPAIGN_PLAY, json!({"mission": 0}));
+    assert_eq!((&r["started"], &r["on"]), (&json!(true), &json!("Sam's iPhone")));
+    assert_eq!(asked.borrow().last(), Some(&Ask::Play { device: "phone".into(), play: Play::Front }));
+    assert!(app.pairing.requests.is_empty(), "no game is started here");
+    app.poll_devices();
+    assert_eq!(app.mission_on("phone"), Some(&app.game_setup.campaign.missions[0]));
+    assert_eq!(app.mission_on("tv"), None);
+    // One is on its way: refused, and what is played there stays.
+    assert_eq!(code_of(api.call(&mut app, m::CAMPAIGN_PLAY, json!({"mission": 0}))), code::REFUSED);
+    assert!(app.mission_on("phone").is_some());
+    app.ask_device(&Ask::Stop { device: "phone".into() }).unwrap();
+    app.poll_devices();
+    assert_eq!(app.mission_on("phone"), None);
+}
+
 /// skulls.save and campaign.save over a different set or campaign: left
 /// out, `replace` refuses naming the one there, which stays; false saves a
 /// copy under a free name; true overwrites it, as the page's Replace.
