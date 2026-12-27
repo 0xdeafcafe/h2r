@@ -7,7 +7,7 @@
 
 use anyhow::Result;
 
-use super::{Canvas, Disc, Image, Retail, RetailEdits};
+use super::{Canvas, Disc, Image, Retail, RetailEdits, Setting};
 
 /// One model scene of the pane drawn, as a picture of its viewport.
 pub struct ModelPicture {
@@ -46,7 +46,8 @@ impl Disc {
     /// `scene`. A dialog is drawn over its opener on the same ground; the
     /// opener's own model scenes are not drawn.
     pub fn render_retail_scene(&self, r: &Retail<'_>, edits: &RetailEdits, scene: &ScenePictures) -> Result<Canvas> {
-        self.render_retail_on(r, edits, true, scene.ground.as_ref(), &scene.models)
+        let on = Setting { ground: scene.ground.as_ref(), models: &scene.models, ..Setting::default() };
+        self.render_retail_on(r, edits, true, &on)
     }
 }
 
