@@ -2,10 +2,11 @@
 
 use std::time::SystemTime;
 
+use host_shell::Host;
 use host_shell::words::this_computer;
 use serde_json::{Value, json};
 
-use crate::devices::{Beside, Board, Crash, Device, Holds, Item, Kind, Level, Line, Live, Met, Need, Reach, Run, SetUp, Sort, Stage, Stands, Step, Store, Trouble, View};
+use crate::devices::{Beside, Board, Crash, Device, Holds, Item, Kind, Level, Line, Live, Mend, Met, Need, Reach, Run, SetUp, Sort, Stage, Stands, Step, Store, Trouble, View};
 
 /// How long ago `time` was, in a few words.
 pub fn ago(time: SystemTime) -> String {
@@ -246,6 +247,46 @@ pub fn met(of: &Met) -> String {
         Met::Doing(words) | Met::Yes(words) | Met::Never(words) => words.clone(),
         Met::Unseen => "ick can't see this one. Say when it is done".to_owned(),
     }
+}
+
+/// What puts a failure right, as a button: its word and what it does.
+pub fn mend(of: &Mend) -> (&'static str, &'static str) {
+    match of {
+        Mend::Again => ("Try again", "Does it again. What is done already is kept"),
+        Mend::SetUp(kind, need) => (need_short(*need, *kind), "Goes to that step of its set-up"),
+        Mend::ChooseDisc => ("Choose the disc…", "Picks the Halo 2 disc image, then does it again"),
+        Mend::MakeRoom => ("See what is on it", "Shows what takes the room, so some of it can go"),
+        Mend::Signing => ("Pick who signs it", "Opens Details at who signs the game"),
+        Mend::Clean => ("Build it all again", "Builds and sends everything anew, which takes longer"),
+    }
+}
+
+/// A need as a button that goes to it.
+fn need_short(of: Need, kind: Kind) -> &'static str {
+    match of {
+        Need::Connect => "Connect it…",
+        _ => need(of, kind),
+    }
+}
+
+/// Why nothing for `kind` can be done on this computer, whatever is set up.
+pub fn kind_off(kind: Kind, host: Host) -> Option<String> {
+    if host == Host::Browser {
+        return Some("A browser can't reach your devices. Install ick on a computer to play on them".to_owned());
+    }
+    let here = if host == Host::Windows { "Windows" } else { "Linux" };
+    (kind.apple() && host != Host::Mac).then(|| format!("{} needs a Mac: Apple's tools run nowhere else. From {here}, ick plays on a Quest and an Xbox", kind.words()))
+}
+
+/// How much of a run is done, by its steps, for a bar too small to have
+/// them all.
+pub fn share(run: &Run) -> f32 {
+    let done = run.steps.iter().map(|s| match s.stands {
+        Stands::Done(_) => 1.0,
+        Stands::Now { share, .. } => share.unwrap_or(0.0),
+        Stands::Waits | Stands::Failed => 0.0,
+    });
+    done.sum::<f32>() / run.steps.len().max(1) as f32
 }
 
 /// A line of the log as text.
