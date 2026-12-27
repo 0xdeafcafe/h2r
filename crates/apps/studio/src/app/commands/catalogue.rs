@@ -481,8 +481,8 @@ pub(crate) const CATALOGUE: &[Def] = &[
     def("light-tool", M::Level, "Land", i::SPARKLES, "Light", "Picks the level's lights and changes how they shine", R::Tool(WorldTool::Light)).key(K::Take(WorldTool::Light)),
     def("geometry-tool", M::Level, "Land", i::BOXES, "Geometry", "Changes the level's own surface: its walls, floors and openings", R::Tool(WorldTool::Geometry)).key(K::Take(WorldTool::Geometry)),
     def("building-tool", M::Level, "Land", i::BOXES, "Building", "Makes whole buildings, pulls them into shape and stands them in the level", R::Tool(WorldTool::Building)).key(K::Take(WorldTool::Building)),
-    def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level, and says where they stand and fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
-    def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when something else does, as when a player enters an area", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
+    def("squad-tool", M::Level, "Match", i::USERS, "Squad", "Puts characters in the level, and says where they fight", R::Tool(WorldTool::Squad)).key(K::Take(WorldTool::Squad)),
+    def("event-tool", M::Level, "Match", i::ZAP, "Event", "Makes something happen when something else does", R::Tool(WorldTool::Event)).key(K::Take(WorldTool::Event)),
     // Tag: the library, and the game's words, fonts and screens.
     def("tags", M::Tag, "Library", i::TREE, "Tag library", "Every tag in the store, across all maps", R::Page("tags")),
     def("all", M::Tag, "Library", i::FOLDER_OPEN, "Clear tag filters", "Show all tags in the library", R::Row(Row::All)),
