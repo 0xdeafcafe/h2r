@@ -238,14 +238,16 @@ the bots walk, and a film that fits nowhere is refused in the pane.
 
 A match with a film can be watched before it ends: **Being played** on the
 page lists those, and `playtest.matches` gives them as `now`. What there is of
-it grows, and **Newest** (End) goes to its end and stays there. A film is
-written 150 ticks at a time, so its end is up to 5 s of the match's time
-behind.
+it grows. A film is written 150 ticks at a time, so its end is up to 5 s of the
+match's time behind, and it goes by from one end to the next: at real time
+without a stop, and faster where the match is played faster. Going back leaves
+the newest, and **Newest** (End) follows it again.
 
 **Pace** in the pane, or `playtest.watch {pace}`, has the match go in real
 time, 2, 4 or 8 times that, or as fast as it can (`match.pace` on the match's
-own socket). It is refused where the `h2` opened no socket. Once the match has
-ended its trace takes the place of what was gathered.
+own socket). It is refused where the `h2` opened no socket. A match that ends
+while it is watched stays on show as its film had it, and a press of it on the
+page has its report's names and scores.
 
 ### Superbounce as a game type
 

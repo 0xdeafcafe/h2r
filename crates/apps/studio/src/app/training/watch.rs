@@ -33,6 +33,11 @@ const TRAIL: f32 = 2.0;
 /// How long the place of a kill stays marked, seconds.
 const FELL: f32 = 3.0;
 
+/// How far behind the newest a match that is followed stays, seconds: it
+/// comes a block of its film at a time, so at real time one has been gone
+/// through as the next is there. Past that it goes by faster.
+const BEHIND: f32 = film::state::BLOCK_TICKS as f32 / TICK_RATE;
+
 /// Where a bot was at a tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Stand {
@@ -83,6 +88,8 @@ pub struct Watching {
     pub playing: bool,
     /// It is still being played: it grows, and goes on when more is there.
     pub live: bool,
+    /// It keeps up with the newest, however fast the match is played.
+    follows: bool,
     /// What each player controls at this moment, out of the film.
     units: BTreeMap<u8, u32>,
     start: u32,
@@ -186,6 +193,7 @@ impl Watching {
             speed: 1.0,
             playing: true,
             live: false,
+            follows: false,
             units: BTreeMap::new(),
             start,
             ticked: None,
@@ -199,14 +207,16 @@ impl Watching {
             run: Some(run.id.clone()),
             round: job.id(),
             live: true,
+            follows: true,
             ..Watching::laid(&Trace { header, events: Vec::new() }, None)
         }
     }
 
     /// Takes in what the film has more by now: `end` is the tick after its
-    /// last. Whoever looks at the newest stays at the newest.
+    /// last. It begins at the newest, and goes on from where it is.
     fn grow(&mut self, more: Gathered, first: u32, end: u32, whole: bool) {
-        if self.long == 0.0 {
+        let begins = self.long == 0.0;
+        if begins {
             self.start = first;
         }
         let for_all = more.players.values().all(|(_, team)| *team < 0);
@@ -231,12 +241,12 @@ impl Watching {
             victim: k.victim,
             place: k.place,
         }));
-        let newest = self.at >= self.long;
         self.long = end.saturating_sub(self.start + 1) as f32 / TICK_RATE;
-        if newest && self.live {
+        if begins && self.follows {
             self.at = self.long;
         }
         self.live = !whole;
+        self.follows &= self.live;
     }
 
     /// The match's own tick it is at.
@@ -320,7 +330,8 @@ impl Watching {
             return false;
         }
         let was = self.at;
-        self.to(self.at + by * self.speed);
+        let speed = if self.follows { ((self.long - self.at) / BEHIND).max(1.0) } else { self.speed };
+        self.to(self.at + by * speed);
         self.playing = self.live || self.at < self.long;
         self.at != was || !self.playing
     }
@@ -342,20 +353,25 @@ impl Training {
         let w = self.watching.as_mut().ok_or("nothing is being watched")?;
         match op {
             Op::Play(on) => {
-                if on && w.at >= w.long {
+                if on && w.at >= w.long && !w.live {
                     w.at = 0.0;
                 }
                 w.playing = on;
+                w.follows &= on;
             }
-            Op::To(at) => w.to(at),
+            Op::To(at) => {
+                w.to(at);
+                w.follows = false;
+            }
             Op::Speed(x) => w.speed = x.clamp(SPEEDS[0], SPEEDS[SPEEDS.len() - 1]),
             Op::Newest if !w.live => return Err("it has ended: nothing newer comes".into()),
-            Op::Newest => (w.at, w.playing) = (w.long, true),
+            Op::Newest => (w.at, w.playing, w.follows) = (w.long, true, true),
             Op::Kill { next } => {
                 // A second before it, to see it come.
                 let ats: Vec<f32> = w.fell.iter().map(|f| (f.at_s - 1.0).max(0.0)).collect();
                 let to = if next { ats.iter().copied().find(|a| *a > w.at + 0.05) } else { ats.iter().rev().copied().find(|a| *a < w.at - 0.05) };
                 w.to(to.ok_or(if next { "no one is killed after this" } else { "no one was killed before this" })?);
+                w.follows = false;
             }
             Op::Close => (self.watching, self.reel, self.line) = (None, None, None),
         }
@@ -553,7 +569,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_match_that_is_played_grows_and_is_followed_at_its_newest() {
-        let mut w = Watching { live: true, ..Watching::laid(&Trace { events: Vec::new(), ..trace("lockout") }, None) };
+        let mut w = Watching { live: true, follows: true, ..Watching::laid(&Trace { events: Vec::new(), ..trace("lockout") }, None) };
         w.long = 0.0;
         let more = |from: u32, to: u32| Gathered {
             players: [(0, ("One".to_owned(), 0)), (1, ("Two".to_owned(), 1))].into(),
@@ -564,11 +580,18 @@ pub(crate) mod tests {
         assert_eq!((w.long, w.at, w.live), (5.0, 5.0, true), "at the newest");
         assert_eq!((w.tracks[1].name.as_str(), w.tracks[1].team, w.game_tick()), ("Two", 1, 1050));
         assert!(!w.run(1.0) && w.playing, "it waits for more");
-        w.to(2.0);
-        w.grow(more(1050, 1200), 900, 1201, true);
-        assert_eq!((w.long, w.at, w.live), (10.0, 2.0, false), "it stays where it is looked at");
-        assert_eq!(w.fell.iter().map(|f| f.at_s).collect::<Vec<_>>(), [0.0, 5.0]);
-        assert!(w.run(20.0) && !w.playing, "it has ended");
+        w.grow(more(1050, 1200), 900, 1201, false);
+        assert_eq!((w.long, w.at), (10.0, 5.0), "it goes on from where it was");
+        assert!(w.run(1.0));
+        assert_eq!(w.at, 6.0, "at its own speed, so close to the newest");
+        w.grow(more(1200, 1500), 900, 1501, false);
+        assert!(w.run(1.0));
+        assert!(w.at > 8.0 && w.at < w.long, "faster the more it is behind: {}", w.at);
+        (w.at, w.follows) = (2.0, false);
+        w.grow(more(1500, 1650), 900, 1651, true);
+        assert_eq!((w.long, w.at, w.live), (25.0, 2.0, false), "it stays where it is looked at");
+        assert_eq!(w.fell.iter().map(|f| f.at_s).collect::<Vec<_>>(), [0.0, 5.0, 10.0, 20.0]);
+        assert!(w.run(30.0) && !w.playing, "it has ended");
     }
 
     #[test]

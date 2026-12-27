@@ -140,10 +140,6 @@ impl Gathered {
         }
         self.killed.extend(shot.kills.iter().map(|k| (shot.tick, k.clone())));
     }
-
-    fn is_empty(&self) -> bool {
-        self.players.is_empty() && self.stood.is_empty() && self.killed.is_empty()
-    }
 }
 
 #[derive(Debug, Default)]
@@ -437,6 +433,6 @@ pub(crate) mod tests {
         }
         assert_eq!(g.players[&1], ("Bot 1".into(), 1));
         assert_eq!(g.stood.len(), 4, "each of two, twice");
-        assert!(!g.is_empty() && Gathered::default().is_empty());
+        assert!(g.killed.is_empty());
     }
 }
