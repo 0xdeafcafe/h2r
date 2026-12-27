@@ -30,6 +30,7 @@ use crate::theme;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::colour::{ColourField, Kept};
 use crate::ui::kit::field::Shown;
+use crate::ui::kit::row::Row as ChoiceRow;
 use crate::ui::kit::tips::{self, Bound, Tip};
 
 /// Why a function of a type the engine does not evaluate (6, 8, unknown)
@@ -529,11 +530,9 @@ fn editor(ui: &Ui, doc: &TagDoc, open: &mut Open, actions: &mut Vec<Action>, doc
     if f.is_ranged() {
         ui.text_disabled("Range input");
         ui.same_line();
-        ui.set_next_item_width(size[0] * 0.5);
-        ui.slider_config("##blend", 0.0, 1.0)
-            .display_format(dear_imgui_rs::NumericFormat::<f32>::new("%.2f").expect("a valid float format"))
-            .build(&mut open.blend);
-        tips::last(ui, &Tip::new("Range input", "Where between the two sets the plot is drawn. Nothing is stored"));
+        let tip = Tip::new("Range input", "Where between the two sets the plot is drawn. Nothing is stored");
+        crate::ui::kit::field::Slider::typed(ui, "##blend", tip, &mut open.blend, size[0] * 0.5, [0.0, 1.0],
+            dear_imgui_rs::NumericFormat::new("%.2f").expect("a valid float format"), dear_imgui_rs::SliderFlags::empty());
     }
 
     // The type row and the ranged switch.
@@ -956,7 +955,8 @@ fn choices(
             }
             list.extend(TYPES);
             for t in list {
-                if tips::told(ui, ui.selectable_config(format!("{}##type", type_name(t))).selected(t == f.kind).build(), format!("{}: draws the function this way, and keeps what values fit", type_name(t)))
+                if ChoiceRow::from_label(&format!("{}##type", type_name(t))).list().selected(t == f.kind, true)
+                    .does("Draws the function this way, and keeps what values fit").show(ui).clicked
                 {
                     open.pick = None;
                     open.problem = None;
@@ -976,7 +976,11 @@ fn choices(
             };
             ui.text_disabled(label);
             for sub in 0..count {
-                if tips::told(ui, ui.selectable_config(format!("{}##{label}-{sub}", name(sub))).selected(f.sub_types[set] == sub).build(), format!("{}: uses this {} for the function", name(sub), label.to_lowercase()))
+                let words = format!("{}##{label}-{sub}", name(sub));
+                let does = format!("Uses this {} for the function", label.to_lowercase());
+                let note = if waves && !Tables::procedural().has_wave(sub) { "(engine tables)" } else { "" };
+                if ChoiceRow::from_label(&words).list().selected(f.sub_types[set] == sub, true)
+                    .does(&does).note(note).show(ui).clicked
                 {
                     open.pick = None;
                     open.problem = None;
@@ -985,10 +989,6 @@ fn choices(
                     write(actions, open, start, &next);
                     actions.push(Action::Tag(TagAction::Seal));
                     return done;
-                }
-                if waves && !Tables::procedural().has_wave(sub) {
-                    ui.same_line();
-                    ui.text_disabled("(engine tables)");
                 }
             }
         }

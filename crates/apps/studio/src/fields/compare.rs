@@ -8,7 +8,7 @@
 //! the second pane draws the same table with [`table`].
 use std::sync::Arc;
 
-use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, TableFlags, Ui};
+use dear_imgui_rs::{TableColumnWidth, Ui};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
@@ -17,6 +17,7 @@ use super::{Cx, Row, row, titles};
 use crate::app::{TagDoc, tag_api};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
+use crate::ui::kit::row::Table;
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::touch;
 
@@ -91,25 +92,24 @@ pub fn json(lines: &[Line]) -> Value {
 /// The comparison's table: field, left, right; a differing row barred.
 /// `heads` names the two sides.
 pub fn table(ui: &Ui, id: &str, lines: &[Line], heads: (&str, &str), only_differing: bool) {
-    let flags = theme::table_flags().flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X);
-    let Some(_t) = ui.begin_table_with_flags(id, 3, flags) else {
+    let Some(table) = Table::data(ui, id, 3, [0.0; 2]) else {
         return;
     };
-    ui.table_setup_column("Field", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-    ui.table_setup_column(heads.0, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
-    ui.table_setup_column(heads.1, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.2)));
-    theme::table_head(ui, &[]);
+    table.column("Field", Some(TableColumnWidth::Stretch(1.0)));
+    table.column(heads.0, Some(TableColumnWidth::Stretch(1.2)));
+    table.column(heads.1, Some(TableColumnWidth::Stretch(1.2)));
+    table.head(&[]);
     for l in lines.iter().filter(|l| l.differs || !only_differing) {
-        ui.table_next_row();
-        ui.table_next_column();
+        table.row(0.0);
+        table.next_cell();
         if l.differs {
             let [x, y] = ui.cursor_screen_pos();
             touch::fill(&theme::paint(), [x - 4.0, y], [x - 2.0, y + ui.text_line_height()], theme::ACCENT);
         }
         ui.text(&l.label);
-        ui.table_next_column();
+        table.next_cell();
         ui.text(&l.left);
-        ui.table_next_column();
+        table.next_cell();
         if l.differs {
             ui.text(&l.right);
         } else {

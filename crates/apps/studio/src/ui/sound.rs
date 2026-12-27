@@ -48,7 +48,7 @@ use crate::app::tag_doc::Access;
 use crate::app::{Action, App};
 #[cfg(feature = "native")]
 use crate::app::Doc;
-use crate::ui::kit::tips;
+use crate::ui::kit::{row::Table, tips::{self, Bound, Tip}, touch};
 #[cfg(feature = "native")]
 use tags::repo::TagKey;
 use crate::theme::{self, icon};
@@ -627,7 +627,7 @@ const VISIBLE_TAKES: usize = 6;
 /// when one is voiced. A click on a row picks it: the permutation it
 /// returns.
 fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usize)) -> Option<(usize, usize)> {
-    use dear_imgui_rs::{SelectableFlags, TableColumnFlags, TableColumnWidth, TableFlags, TableRowFlags};
+    use dear_imgui_rs::TableColumnWidth;
     let gain = |row: &SoundRow| {
         info.ranges.get(row.range).and_then(|r| r.get(row.permutation)).map_or(0, |p| p.gain_db)
     };
@@ -649,41 +649,30 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
         .collect();
     let row_h = theme::row_h();
     let width = ui.content_region_avail()[0].min(TAKES_MAX_W);
-    let mut flags = theme::table_flags();
     let height = if rows.len() > VISIBLE_TAKES {
-        flags.flags |= TableFlags::SCROLL_Y;
         (VISIBLE_TAKES + 1) as f32 * row_h
     } else {
         0.0
     };
     let mut picked = None;
-    let Some(_t) = ui.begin_table_with_sizing("##sound-takes", heads.len(), flags, [width, height], 0.0) else {
-        return None;
-    };
-    ui.table_setup_scroll_freeze(0, 1);
+    let table = Table::data(ui, "##sound-takes", heads.len(), [width, height])?;
+    table.freeze_head();
     for (head, weight) in &heads {
-        ui.table_setup_column(*head, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(*weight)));
+        table.column(*head, Some(TableColumnWidth::Stretch(*weight)));
     }
-    theme::table_head(ui, &numbers);
+    table.head(&numbers);
     for row in rows {
         let at = (row.range, row.permutation);
         let c = row_cells(row, ranges);
-        ui.table_next_row_with_flags(TableRowFlags::NONE, row_h);
-        ui.table_next_column();
-        {
-            let _align = ui.push_style_var(dear_imgui_rs::StyleVar::SelectableTextAlign([0.0, 0.5]));
-            if ui
-                .selectable_config(format!("{}##sound-perm-{}-{}", c.index, row.range, row.permutation))
-                .size([0.0, row_h])
-                .selected(pick == at)
-                .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
-                .build()
-            {
-                picked = Some(at);
-            }
+        table.row(row_h);
+        table.next_cell();
+        let label = format!("{}##sound-perm-{}-{}", c.index, row.range, row.permutation);
+        let tip = Tip::new(&c.index, "Shows this take's waveform and playback controls");
+        if table.pick(&label, &tip, pick == at, row_h) {
+            picked = Some(at);
         }
         let cell = |text: &str, tip: Option<&str>| {
-            ui.table_next_column();
+            table.next_cell();
             ui.align_text_to_frame_padding();
             theme::cell_right(ui, text);
             if let Some(t) = tip {
@@ -695,7 +684,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
             Ok(_) => cell(&c.loudness, None),
             // Why it has no levels, cut to the cell (whole on hover).
             Err(why) => {
-                ui.table_next_column();
+                table.next_cell();
                 ui.align_text_to_frame_padding();
                 let shown = controls::fit_text(ui, why, ui.content_region_avail()[0]);
                 ui.text_colored(theme::WARN, &shown);
@@ -703,7 +692,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
             }
         }
         cell(&c.peak, c.peak_tip.as_deref());
-        ui.table_next_column();
+        table.next_cell();
         ui.align_text_to_frame_padding();
         if let Some(tip) = &c.clipped {
             ui.text_colored(theme::WARN, format!("{} Clipped", icon::ALERT));
@@ -714,7 +703,7 @@ fn permutations(ui: &Ui, info: &SoundInfo, rows: &[SoundRow], pick: (usize, usiz
             cell(&if g != 0 { format!("{g:+}") } else { String::new() }, None);
         }
         if voiced {
-            ui.table_next_column();
+            table.next_cell();
             ui.align_text_to_frame_padding();
             ui.text_disabled(c.mouth.as_deref().unwrap_or(""));
         }
@@ -830,15 +819,16 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
             st.peaks = Some((pk, clip.peaks(bins)));
         }
         let origin = ui.cursor_screen_pos();
-        tips::told(ui, ui.invisible_button("##sound-wave", [width, WAVE_HEIGHT]), "Sound wave: click to play from there, or drag over a part to pick it");
-        let active = ui.is_item_active();
+        let tip = Tip::new("Sound wave", "Click to play from there, or drag over a part to pick it")
+            .key(Bound::Focused("Return"));
+        let wave = touch::touch(ui, "##sound-wave", [width, WAVE_HEIGHT], &tip);
         let peaks = st.peaks.as_ref().map_or(&[][..], |(_, peaks)| peaks.as_slice());
         draw_waveform(ui, origin, width, peaks);
         let dl = ui.get_window_draw_list();
         // A press plays from there; a drag selects a part.
         let mx = ui.io().mouse_pos()[0];
         let ms_at = |x: f32| (((x - origin[0]) / width).clamp(0.0, 1.0) as f64 * duration as f64) as u64;
-        if active && ui.is_mouse_down(MouseButton::Left) {
+        if wave.held && ui.is_mouse_down(MouseButton::Left) {
             let (start, sx) = *st.anchor.get_or_insert((ms_at(mx), mx));
             if (mx - sx).abs() > 3.0 {
                 let now = ms_at(mx);
@@ -847,6 +837,9 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
         } else if let Some((start, sx)) = st.anchor.take()
             && (mx - sx).abs() <= 3.0
         {
+            play_from(app, st, id, start, duration);
+        } else if wave.clicked && wave.focused && !ui.is_mouse_released(MouseButton::Left) {
+            let start = st.selection.map_or(0, |(start, _)| start);
             play_from(app, st, id, start, duration);
         }
         if let Some((a, b)) = st.selection
@@ -871,6 +864,7 @@ fn body(ui: &Ui, app: &mut App, st: &mut SoundUi, id: TagId, key: Key) {
         }
 
         drop(dl);
+        wave.ring(ui, &theme::paint(), false);
         if heard {
             if tips::told(ui, controls::action(ui, "Stop", "sound-stop"), "Stops the sound") {
                 app.sound_stop();

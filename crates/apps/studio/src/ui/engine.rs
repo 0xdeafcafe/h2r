@@ -5,8 +5,8 @@
 //! section is drawn when it has data; until either has some, one quiet
 //! status line says what is awaited.
 use crate::theme;
-use crate::ui::kit::tips;
-use dear_imgui_rs::{TableColumnFlags, TableColumnWidth, Ui};
+use crate::ui::kit::{row::Table, tips};
+use dear_imgui_rs::{TableColumnWidth, Ui};
 
 use crate::app::App;
 use crate::play::engine::Ask;
@@ -45,18 +45,18 @@ pub fn draw(ui: &Ui, app: &mut App) {
     if let Some(perf) = perf {
         theme::group_header(ui, "Timing");
         ui.text_disabled(format!("{:.0} fps over {} frames", perf.fps, perf.frames));
-        if let Some(_t) = ui.begin_table_with_flags("##engine-perf", 4, theme::table_flags()) {
-            ui.table_setup_column("Pass", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(2.0)));
+        if let Some(table) = Table::data(ui, "##engine-perf", 4, [0.0; 2]) {
+            table.column("Pass", Some(TableColumnWidth::Stretch(2.0)));
             for head in ["Mean ms", "p95", "Max"] {
-                ui.table_setup_column(head, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
+                table.column(head, Some(TableColumnWidth::Stretch(1.0)));
             }
-            theme::table_head(ui, &[1, 2, 3]);
+            table.head(&[1, 2, 3]);
             for r in &perf.rows {
-                ui.table_next_row();
-                ui.table_next_column();
+                table.row(0.0);
+                table.next_cell();
                 ui.text(&r.label);
                 for v in [r.mean, r.p95, r.max] {
-                    ui.table_next_column();
+                    table.next_cell();
                     theme::cell_right(ui, &format!("{v:.2}"));
                 }
             }

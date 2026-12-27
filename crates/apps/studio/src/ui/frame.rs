@@ -4,7 +4,7 @@
 //! drawn here, in windows of its own over the rectangle it is given: the
 //! dock of the World, the Bench of a document, or the page itself.
 use dear_imgui_rs::{
-    Key, StyleVar, TableColumnFlags, Ui, Window, WindowFlags,
+    Key, StyleVar, Ui, Window, WindowFlags,
 };
 
 use super::{Studio, controls, map_is_visible};
@@ -14,7 +14,7 @@ use crate::app::shell::{Body, Page};
 use crate::app::shortcuts::Command;
 use crate::app::{Action, App, Doc, Surface};
 use crate::theme;
-use crate::ui::kit::tips;
+use crate::ui::kit::{menu::MenuRow, row::{Row, Table}, tips};
 use crate::viewport::Gpu;
 
 pub(crate) mod docking;
@@ -106,10 +106,11 @@ fn tags_empty(ui: &Ui, app: &App, state: &crate::app::tags_side::TagsEmpty) -> O
         for id in recent {
             ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
             let text = crate::fields::row::reference_text(doc, id.0);
-            if ui.selectable_config(format!("{text}###tags-recent-{}", id.0)).size([w, 0.0]).build() {
+            if Row::new(&format!("tags-recent-{}", id.0), &text).list()
+                .does("Opens this tag, which you had open before").show_width(ui, w).clicked
+            {
                 picked = Some(id);
             }
-            tips::says(ui, format!("{text}: opens this tag, which you had open before"));
         }
         return picked.map(EmptyBench::OpenTag);
     }
@@ -223,18 +224,18 @@ pub(in crate::ui) fn live_rows(ui: &Ui, app: &mut App, a: &Address) {
         ui.text_disabled("No live objects");
         return;
     }
-    let Some(_t) = ui.begin_table_with_flags("##live-objects", 3, theme::table_flags()) else { return };
+    let Some(table) = Table::data(ui, "##live-objects", 3, [0.0; 2]) else { return };
     for name in ["Kind", "Tag", "Position"] {
-        ui.table_setup_column(name, TableColumnFlags::NONE, None);
+        table.column(name, None);
     }
-    theme::table_head(ui, &[]);
+    table.head(&[]);
     for o in objects.iter().take(64) {
-        ui.table_next_row();
-        ui.table_next_column();
+        table.row(0.0);
+        table.next_cell();
         ui.text(o["kind"].as_str().unwrap_or(""));
-        ui.table_next_column();
+        table.next_cell();
         ui.text(o["tag"].as_str().unwrap_or(""));
-        ui.table_next_column();
+        table.next_cell();
         let at: Vec<String> = o["position"].as_array().map(|p| p.iter().map(|n| format!("{:.1}", n.as_f64().unwrap_or(0.0))).collect()).unwrap_or_default();
         ui.text(at.join(", "));
     }
@@ -326,9 +327,7 @@ fn inspector_views(ui: &Ui, labels: &[&str], id: &str, on: usize) -> Option<usiz
     let current = controls::fit_text(ui, labels[on], (ui.content_region_avail()[0] - 34.0).max(0.0));
     let _picker = controls::menu(ui, &current, id, "Inspector view")?;
     labels.iter().enumerate().find_map(|(i, label)| {
-        let clicked = ui.selectable_config(label).selected(i == on).build();
-        tips::says(ui, format!("{label}: {}", view_does(label)));
-        clicked.then_some(i)
+        MenuRow::from_label(label).mark(i == on).does(view_does(label)).show(ui).then_some(i)
     })
 }
 

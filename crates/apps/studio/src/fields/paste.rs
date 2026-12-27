@@ -6,9 +6,7 @@
 //! The dialog has a set width: the tag identities are in **From** and
 //! **To**, a row names its field alone, and every column wraps, so old and
 //! new values stay in view.
-use dear_imgui_rs::{
-    Key, TableColumnFlags, TableColumnWidth, TableOptions, TableSizingPolicy, Ui,
-};
+use dear_imgui_rs::{Key, TableColumnWidth, Ui};
 use map::TagId;
 use serde_json::Value;
 
@@ -103,23 +101,22 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
         }
         Ok(plan) => {
             if !plan.changes.is_empty()
-                && let Some(_t) = ui.begin_table_with_sizing(
+                && let Some(table) = crate::ui::kit::row::Table::plain(
+                    ui,
                     "##review-changes",
                     3,
-                    TableOptions::new().sizing_policy(TableSizingPolicy::StretchProp),
                     [width, 0.0],
-                    0.0,
                 )
             {
                 for (name, weight) in [("Field", 2.0), ("Old", 1.0), ("New", 1.0)] {
-                    ui.table_setup_column(name, TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(weight)));
+                    table.column(name, Some(TableColumnWidth::Stretch(weight)));
                 }
-                ui.table_headers_row();
+                table.head(&[]);
                 // Each cell wraps at its own right edge.
                 let _wrap = ui.push_text_wrap_pos(0.0);
                 for c in &plan.changes {
-                    ui.table_next_row();
-                    ui.table_next_column();
+                    table.row(0.0);
+                    table.next_cell();
                     ui.text(field_names(&c.from, &c.to));
                     if ui.is_item_hovered() {
                         tips::says(ui, format!(
@@ -128,9 +125,9 @@ pub(super) fn draw(ui: &Ui, doc: &TagDoc, tag: TagId, st: &mut PanelState, actio
                             field_clip::display_field(&destination, &c.to)
                         ));
                     }
-                    ui.table_next_column();
+                    table.next_cell();
                     ui.text_disabled(show(&c.old));
-                    ui.table_next_column();
+                    table.next_cell();
                     ui.text(show(&c.new));
                 }
             }

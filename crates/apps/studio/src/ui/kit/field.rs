@@ -267,6 +267,7 @@ pub(super) fn item_focused(ui: &Ui) -> bool {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Combo<'a> {
     id: &'a str,
+    label: Option<&'a str>,
     tip: Tip<'a>,
     shown: &'a str,
     icon: Option<Icon>,
@@ -289,7 +290,12 @@ thread_local! {
 
 impl<'a> Combo<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
-        Self { id, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+        Self { id, label: None, tip, shown, width, bar: false, cell: false, icon: None, change: Change::None, open: false, ink: t::TEXT, off: None }
+    }
+
+    /// Keep a full Dear ImGui label, including its original ID separators.
+    pub(crate) fn from_label(label: &'a str, tip: Tip<'a>, shown: &'a str, width: f32) -> Self {
+        Self { label: Some(label), ..Self::new(label, tip, shown, width) }
     }
 
     /// It is a cell of a table's row ([`super::row::choice_row`]): as tall as
@@ -335,7 +341,8 @@ impl<'a> Combo<'a> {
     fn face(&self, ui: &Ui) -> Touch {
         let _off = field_off(ui, self.off);
         let h = if self.cell { size::ROW } else { size::FIELD };
-        let part = || touch(ui, &label(self.shown, self.id), [self.width, h], &self.tip);
+        let default_label = label(self.shown, self.id);
+        let part = || touch(ui, self.label.unwrap_or(&default_label), [self.width, h], &self.tip);
         let on = if self.bar { super::bar::centred(ui, h, part) } else { part() };
         let dl = theme::paint();
         let well = Well { hover: on.hovered, disabled: theme::off_now().is_some() };
@@ -529,6 +536,22 @@ impl<'a> TextField<'a> {
         well.finish(ui, &dl, a, b, FieldBorder::Value(self.change), item_focused(ui));
         changed
     }
+}
+
+/// A number that is typed directly. Keep the whole label for its value ID.
+pub(crate) fn input_f32(ui: &Ui, label: &str, tip: Tip<'_>, value: &mut f32, width: f32) -> bool {
+    Boxed { tip, width, ..Default::default() }.show(ui, |w| {
+        ui.set_next_item_width(w);
+        ui.input_float(label, value)
+    })
+}
+
+/// A whole number with the native step buttons and keyboard editing.
+pub(crate) fn input_i32(ui: &Ui, label: &str, tip: Tip<'_>, value: &mut i32, width: f32) -> bool {
+    Boxed { tip, width, ..Default::default() }.show(ui, |w| {
+        ui.set_next_item_width(w);
+        ui.input_int(label, value)
+    })
 }
 
 /// Whether Return was pressed in the one-line field just drawn, which lets
@@ -957,6 +980,18 @@ thread_local! {
 }
 
 impl Slider<'_> {
+    /// A slider that also accepts an exact value. Uses the full label so
+    /// the item keeps its identity and the caller can track the edit.
+    pub(crate) fn typed(
+        ui: &Ui, label: &str, tip: Tip<'_>, value: &mut f32, width: f32,
+        [lo, hi]: [f32; 2], format: dear_imgui_rs::NumericFormat<f32>, flags: dear_imgui_rs::SliderFlags,
+    ) -> bool {
+        Boxed { tip, width, along: Some(theme::bar_fraction(*value, lo, hi)), ..Default::default() }.show(ui, |w| {
+            ui.set_next_item_width(w);
+            ui.slider_config(label, lo, hi).display_format(format).flags(flags).build(value)
+        })
+    }
+
     pub(crate) fn show(&self, ui: &Ui, value: &mut f32) -> bool {
         let [lo, hi] = self.ends;
         let _off = field_off(ui, self.off);

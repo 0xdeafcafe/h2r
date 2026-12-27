@@ -7,6 +7,7 @@ use dear_imgui_rs::Ui;
 
 use crate::app::{Action, App};
 use crate::theme;
+use crate::ui::kit::row::Row;
 use crate::ui::kit::tips;
 
 pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
@@ -45,8 +46,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     ui.spacing();
     let mut title_changed = false;
     if let Some(draft) = app.cinematic_drafts.active.as_mut() {
-        ui.set_next_item_width(-1.0);
-        title_changed = tips::told(ui, ui.input_text("##cinematic-draft-title", &mut draft.title).build(), "Title: what the draft is called in the list");
+        let tip = crate::ui::kit::tips::Tip::new("Title", "What the draft is called in the list");
+        title_changed = crate::ui::kit::field::TextField::new("cinematic-draft-title", tip, "", ui.content_region_avail()[0] - 1.0)
+            .show(ui, &mut draft.title);
     }
     theme::section(ui, "Timeline");
     let source = app.cinematic_drafts.active.as_ref().map(|d| d.source.clone()).unwrap_or_default();
@@ -61,7 +63,10 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
                     event.call,
                     event.args.join(" ")
                 );
-                if tips::told(ui, ui.selectable_config(label).build(), "Script call: puts this line in the field below to edit, with its time in the scene") {
+                if Row::from_label(&label).list()
+                    .does("Puts this script call in the field below to edit, with its time in the scene")
+                    .show(ui).clicked
+                {
                     pick = Some(event.span);
                 }
             }
@@ -73,8 +78,9 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     }
     let mut apply = false;
     if let Some(cue) = app.cinematic_drafts.cue.as_mut().filter(|c| c.draft == id) {
-        ui.set_next_item_width(-1.0);
-        tips::told(ui, ui.input_text("##cinematic-cue", &mut cue.text).hint("Cue source").build(), "Cue: the script of the line picked above");
+        let tip = crate::ui::kit::tips::Tip::new("Cue", "The script of the line picked above");
+        crate::ui::kit::field::TextField::new("cinematic-cue", tip, "Cue source", ui.content_region_avail()[0] - 1.0)
+            .show(ui, &mut cue.text);
         apply = tips::told(ui, super::controls::action(ui, "Update cue", "update-cinematic-cue"), "Writes this line back into the draft's script");
         if cue.edited() {
             ui.text_disabled("Compile, another cue or another draft writes this cue first");
@@ -87,7 +93,8 @@ pub(super) fn draw(ui: &Ui, app: &mut App, _actions: &mut Vec<Action>) {
     if theme::fold(ui, "Cinematic source", false)
         && let Some(draft) = app.cinematic_drafts.active.as_mut()
     {
-        source_changed = tips::told(ui, ui.input_text_multiline("##cinematic-draft-source", &mut draft.source, [-1.0, 160.0]).build(), "Script: the whole cutscene, in the game's script language");
+        let tip = crate::ui::kit::tips::Tip::new("Script", "The whole cutscene, in the game's script language");
+        source_changed = crate::ui::kit::field::area(ui, "cinematic-draft-source", tip, &mut draft.source, [-1.0, 160.0]);
     }
     // A cue nobody typed in follows the source; a typed one is kept, and
     // its write says so if the source moved under it.

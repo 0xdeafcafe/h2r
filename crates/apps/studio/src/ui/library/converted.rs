@@ -7,7 +7,7 @@ use crate::app::{
 };
 use crate::theme;
 use crate::ui::controls;
-use crate::ui::kit::tips;
+use crate::ui::kit::{menu::MenuRow, row::Row, tips, tokens::size};
 use dear_imgui_rs::{Key, ListClipper, Ui};
 
 pub(crate) fn game(query: &str) -> Option<&'static str> {
@@ -107,7 +107,7 @@ impl Results {
             }
         }
         let keyboard = next != self.selected;
-        let pitch = ui.text_line_height_with_spacing();
+        let pitch = size::ROW;
         let height = (ui.content_region_avail()[1] * 0.55).max(pitch * 2.0);
         crate::theme::fixed_pane(ui, "##matches", [0., height], || {
             if keyboard {
@@ -131,20 +131,15 @@ impl Results {
                     - ui.calc_text_size(state)[0];
                 let cut =
                     controls::fit_text(ui, &label, (end - ui.cursor_pos()[0] - 8.).max(1.));
-                if ui
-                    .selectable_config(format!("{cut}##hit{i}"))
-                    .selected(i == next)
-                    .build()
+                let does = format!("{} · {}", hit.key.path, hit.reason);
+                if Row::from_label(&format!("{cut}##hit{i}")).list().selected(i == next, true)
+                    .note(state).does(&does).show(ui).clicked
                 {
                     next = i;
                 }
                 if hit.here {
                     crate::ui::tags::preview::offer(ui, &hit.key, &hit.reason);
-                } else {
-                    tips::says(ui, format!("{} · {}", hit.key.path, hit.reason));
                 }
-                ui.same_line_with_pos(end);
-                ui.text_disabled(state);
             }
         });
         self.select(next);
@@ -180,7 +175,8 @@ impl Results {
                     tips::told(ui, theme::combo(ui, "##source", &self.donor, ui.content_region_avail()[0]), "Source map: the map the tag is taken from")
                 {
                     for map in &hit.maps {
-                        if tips::told(ui, ui.selectable_config(map).selected(map == &self.donor).build(), format!("{map}: takes the tag from this map"))
+                        if MenuRow::from_label(map).mark(map == &self.donor)
+                            .does("Takes the tag from this map").show(ui)
                             && self.donor != *map
                         {
                             self.donor = map.clone();

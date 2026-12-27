@@ -24,7 +24,7 @@
 //! `tag.table` answers.
 use std::cmp::Ordering;
 
-use dear_imgui_rs::{Key, ListClipper, TableColumnFlags, TableColumnWidth, TableFlags};
+use dear_imgui_rs::{Key, ListClipper, TableColumnWidth};
 use map::TagId;
 use serde_json::{Value, json};
 use tags::registry::{Field, Kind, Layout};
@@ -498,8 +498,6 @@ impl Cx<'_, '_> {
         };
         let height = (shown_rows.min(order.len().max(1) as u32) + 1) as f32 * row_h + 4.0;
         let picked = pick::picked_elements(tag, &r.path);
-        let flags = theme::table_flags()
-            .flags(TableFlags::ROW_BG | TableFlags::BORDERS_INNER_H | TableFlags::PAD_OUTER_X | TableFlags::SCROLL_Y);
         // A name-only list uses its editable name as the title column.
         // Otherwise keep a title slot even for elements with no name.
         let titled = !name_column(child, &cols);
@@ -519,30 +517,30 @@ impl Cx<'_, '_> {
         // moment it begins, where a token may not be dropped, and Dear
         // ImGui reads the padding again at every row. Held to the table's end.
         let _cell_pad = theme::push_cell_padding(cell);
-        let begun = ui.begin_table_with_sizing("##element-table", ncols, flags, [0.0, height], 0.0);
-        if let Some(_t) = begun {
-            ui.table_setup_scroll_freeze(0, 1);
-            ui.table_setup_column("##grip", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(grip_w)));
-            ui.table_setup_column("#", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(index_w)));
+        let begun = crate::ui::kit::row::Table::data(ui, "##element-table", ncols, [0.0, height]);
+        if let Some(table) = begun {
+            table.freeze_head();
+            table.column("##grip", Some(TableColumnWidth::Fixed(grip_w)));
+            table.column("#", Some(TableColumnWidth::Fixed(index_w)));
             if titled {
-                ui.table_setup_column("Title", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(160.0)));
+                table.column("Title", Some(TableColumnWidth::Stretch(160.0)));
             }
             // Each field's share follows its header's words, so a long
             // header is not the one cut.
             for f in &cols {
                 let w = ui.calc_text_size(row::label(f))[0].max(64.0) + 2.0 * pad;
-                ui.table_setup_column(row::label(f), TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(w)));
+                table.column(row::label(f), Some(TableColumnWidth::Stretch(w)));
             }
-            ui.table_setup_column("##actions", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(sheet::MENU)));
+            table.column("##actions", Some(TableColumnWidth::Fixed(sheet::MENU)));
             // The header: a click sorts by the column.
-            ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::HEADERS, row_h);
+            table.heading(row_h);
             let heads: Vec<(String, SortBy)> = [("#".to_owned(), SortBy::Index), ("Title".to_owned(), SortBy::Title)]
                 .into_iter()
                 .filter(|(_, by)| titled || *by != SortBy::Title)
                 .chain(cols.iter().map(|f| (row::label(f), SortBy::Field(f.name.clone()))))
                 .collect();
             for (k, (label, by)) in heads.iter().enumerate() {
-                ui.table_set_column_index(k + 1);
+                table.cell(k + 1);
                 let arrow = match &view.sort {
                     Some(s) if &s.by == by => {
                         if s.descending {
@@ -569,8 +567,8 @@ impl Cx<'_, '_> {
             for k in ListClipper::new(order.len()).items_height(row_h).begin(ui).iter() {
                 let i = order[k];
                 let at = list.address + i * child.size;
-                ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::empty(), row_h);
-                ui.table_next_column();
+                table.row(row_h);
+                table.next_cell();
                 let [x, y] = ui.cursor_screen_pos();
                 if element_changed(doc, tag, at, child) {
                     let top = y - cell[1];
@@ -585,7 +583,7 @@ impl Cx<'_, '_> {
                 if let Some(action) = pick::drop_target(ui, target, |p, t| doc_drop_check(doc, p, t)) {
                     moved = Some((action, i));
                 }
-                ui.table_next_column();
+                table.next_cell();
                 // Level with the row's wells: a selectable alone would sit under them.
                 theme::level_with_cell(ui);
                 let mut selected = controls::list_row(ui, &format!("{i}##row{i}"), on);
@@ -593,7 +591,7 @@ impl Cx<'_, '_> {
                     moved = Some((action, i));
                 }
                 if titled {
-                    ui.table_next_column();
+                    table.next_cell();
                     let title = titles::title(&titles, i).map(str::to_owned).unwrap_or_else(|| i.to_string());
                     // Level with the row's wells: a selectable alone would sit under them.
                     theme::level_with_cell(ui);
@@ -603,7 +601,7 @@ impl Cx<'_, '_> {
                     }
                 }
                 for f in &cols {
-                    ui.table_next_column();
+                    table.next_cell();
                     let value = titles::cell(doc, tag, at, f);
                     let mut text = titles::value_words(&value);
                     let fixed = titles::text_kind(&f.kind);
@@ -649,7 +647,7 @@ impl Cx<'_, '_> {
                     };
                     clicked = Some((i, how));
                 }
-                ui.table_next_column();
+                table.next_cell();
                 let menu = format!("##element-actions-{i}");
                 let right = ui.cursor_screen_pos()[0] + sheet::MENU;
                 let context = ui.is_window_hovered_with_flags(dear_imgui_rs::WindowHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM)

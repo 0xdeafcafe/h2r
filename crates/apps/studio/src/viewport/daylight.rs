@@ -28,7 +28,7 @@ use dear_imgui_rs::{MouseButton, MouseCursor, Ui};
 use crate::app::environment::{self as env, CycleKind, PRESETS, SkyPick, SunAt};
 use crate::app::level_tab::LevelTab;
 use crate::app::{clouds, sky_pick};
-use crate::ui::kit::tips;
+use crate::ui::kit::menu::MenuRow;
 use super::desk::Desk;
 use super::stage::{Sky, Stage};
 use scenario_edit::geometry::Camera;
@@ -445,18 +445,17 @@ impl Daylight {
         // The menus.
         if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-speed") {
             for (name, minutes) in speeds {
-                if tips::told(ui, ui.selectable_config(name).selected((minutes - period).abs() < 1e-3).build(), format!("{name}: how long a day of the sky takes here")) {
+                if MenuRow::from_label(name).mark((minutes - period).abs() < 1e-3)
+                    .does("How long a day of the sky takes here").show(ui)
+                {
                     said = Some(sky.set_speed(minutes));
                 }
             }
         }
         if let Some(_p) = crate::ui::controls::begin_popup_below(ui, "##daylight-kind") {
             for k in CycleKind::ALL {
-                if ui.selectable_config(k.label()).selected(k == kind).build() {
+                if MenuRow::from_label(k.label()).mark(k == kind).does(k.blurb()).show(ui) {
                     said = Some(sky.set_kind(k));
-                }
-                if ui.is_item_hovered() {
-                    tips::says(ui, k.blurb());
                 }
             }
         }

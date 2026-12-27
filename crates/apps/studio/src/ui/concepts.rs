@@ -22,7 +22,7 @@ use crate::app::concepts::{CellState, ConceptAction, Outcome};
 use crate::app::map_pack::Picture;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
-use crate::ui::kit::tips;
+use crate::ui::kit::{row::Table, tips};
 use crate::viewport::Gpu;
 
 /// The tallest a clay or a painting is drawn on the board.
@@ -98,17 +98,17 @@ pub(super) fn draw(
     let samples = e.samples();
     let columns = samples.len() + 1;
     let mut settled: Vec<String> = Vec::new();
-    if let Some(_t) = ui.begin_table(format!("##concept-board-{id}"), columns) {
-        ui.table_next_row();
-        ui.table_next_column();
+    if let Some(table) = Table::plain(ui, format!("##concept-board-{id}"), columns, [0.0; 2]) {
+        table.row(0.0);
+        table.next_cell();
         ui.text_disabled("View · clay");
         for s in &samples {
-            ui.table_next_column();
+            table.next_cell();
             ui.text_disabled(s);
         }
         for v in &e.views {
-            ui.table_next_row();
-            ui.table_next_column();
+            table.row(0.0);
+            table.next_cell();
             let pick = set.picks.get(&v.name);
             ui.text(match (key_view.as_deref() == Some(v.name.as_str()), pick) {
                 (true, _) => format!("{} (key)", v.name),
@@ -117,7 +117,7 @@ pub(super) fn draw(
             });
             st.show(ui, gpu, &format!("concepts/{id}/{}/clay", v.name), &v.clay.path);
             for cell in set.cells.iter().filter(|c| c.view == v.name) {
-                ui.table_next_column();
+                table.next_cell();
                 let at = cell.address();
                 let is_key = set.key.as_deref() == Some(at.as_str());
                 let is_pick = pick == Some(&at);

@@ -6,6 +6,8 @@ use dear_imgui_rs::Ui;
 use crate::ui::kit::grid::{Cell, Cells, Grid, GridHit, Heading, Place, Slide, Spot, Takes};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::menu::MenuRow;
+use crate::ui::kit::row;
+use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens as t;
 
 const CHOICES: [&str; 4] = ["None", "base", "minor", "major"];
@@ -32,6 +34,7 @@ pub(in crate::ui::kit) struct Table {
     pub(in crate::ui::kit) wide: f32,
     worn: usize,
     copied: usize,
+    picked_row: usize,
 }
 
 impl Default for Table {
@@ -44,6 +47,7 @@ impl Default for Table {
             wide: 120.0,
             worn: 0,
             copied: 1,
+            picked_row: 0,
         }
     }
 }
@@ -188,5 +192,23 @@ pub(super) fn draw(ui: &Ui, table: &mut Table) {
     table.cells = cells;
     if let Some(hit) = hit {
         table.act(hit);
+    }
+
+    super::heading(ui, "Table of parts");
+    if let Some(layout) = row::Table::data(ui, "##kit-table-of-parts", 2, [0.0; 2]) {
+        layout.column("Part", None);
+        layout.column("Its health", None);
+        layout.head(&[1]);
+        for (i, part) in PARTS.iter().take(2).enumerate() {
+            layout.row(t::size::ROW);
+            layout.next_cell();
+            let tip = Tip::new(part, "Picks the part across the whole row");
+            let label = format!("{part}###kit-table-part-{i}");
+            if layout.pick(&label, &tip, table.picked_row == i, t::size::ROW) {
+                table.picked_row = i;
+            }
+            layout.next_cell();
+            crate::theme::cell_right(ui, &share(table.shares[i]));
+        }
     }
 }

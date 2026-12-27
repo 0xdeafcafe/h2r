@@ -203,6 +203,7 @@ pub(crate) fn context<'ui>(ui: &'ui Ui, id: &str, on: &super::touch::Touch) -> O
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct MenuRow<'a> {
     id: &'a str,
+    label: Option<&'a str>,
     words: &'a str,
     does: &'a str,
     icon: Option<Icon>,
@@ -221,6 +222,12 @@ impl<'a> MenuRow<'a> {
     /// `words` may mark a mnemonic: `&Open`.
     pub(crate) fn new(id: &'a str, words: &'a str) -> Self {
         Self { id, words, ..Self::default() }
+    }
+
+    /// An option with an existing Dear ImGui label, including its ID.
+    pub(crate) fn from_label(label: &'a str) -> Self {
+        let words = label.split("##").next().unwrap_or(label);
+        Self { label: Some(label), ..Self::new(label, words) }
     }
 
     /// What it does, in one sentence.
@@ -285,7 +292,11 @@ impl<'a> MenuRow<'a> {
     }
 
     fn show_row(&self, ui: &Ui) -> (Touch, bool) {
-        let (words, letter) = mnemonic(self.words);
+        let (words, letter) = if self.label.is_some() {
+            (self.words.to_owned(), None)
+        } else {
+            mnemonic(self.words)
+        };
         let chord = if self.note.is_empty() { self.key.chord() } else { self.note.into() };
         let chord_w = ui.calc_text_size(&chord)[0];
         let more = if self.more { MORE_SIZE } else { 0.0 };
@@ -294,7 +305,8 @@ impl<'a> MenuRow<'a> {
         let off = theme::off(ui, self.off);
         let disabled = theme::off_now().is_some();
         let tip = Tip::new(&words, self.does).key(self.key);
-        let on = tight(ui, || touch(ui, &label(&words, &format!("menu-{}", self.id)), [w, size::MENU_ROW], &tip));
+        let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(&words, &format!("menu-{}", self.id))), std::borrow::Cow::Borrowed);
+        let on = tight(ui, || touch(ui, &item, [w, size::MENU_ROW], &tip));
         drop(off);
         let (popup, press) = popup_press(ui);
         if !disabled

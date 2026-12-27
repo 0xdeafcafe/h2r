@@ -11,12 +11,12 @@ pub use rows::{Click, click, folds};
 pub(crate) use rows::placement_matches;
 pub(super) use rows::{instance_columns, matches};
 
-use dear_imgui_rs::{MouseCursor, StyleVar, Ui};
+use dear_imgui_rs::{StyleVar, Ui};
 use crate::app::panel_state::Panel;
 use crate::app::{Action, App};
 use crate::theme::{self, icon};
 use crate::ui::controls::{self, drawer};
-use crate::ui::kit::tips;
+use crate::ui::kit::{pane::Splitter, tips, tokens::size};
 use crate::viewport::Gpu;
 
 /// The tree's share of the room it shares with Properties, until the grip
@@ -30,7 +30,7 @@ const TREE_ROWS: f32 = 5.0;
 const PROPS_MIN: f32 = theme::PANE_HEAD_H + 1.0 + theme::GAP
     + 6.0 * theme::ROW_H_COMPACT + 5.0 * theme::TIGHT;
 const TREE_MIN: f32 = 3.0 * theme::ROW_H_COMPACT;
-const GRIP: f32 = theme::GAP;
+const GRIP: f32 = size::PANE_GAP;
 const FILTER: f32 = theme::CONTROL_H_COMPACT + theme::GAP;
 
 /// Keep the usual five rows until they would crowd out the six field rows.
@@ -103,21 +103,19 @@ impl super::Studio {
 /// The grip between the tree and Properties: a dragged grip moves the
 /// split, kept for the session.
 fn split_grip(ui: &Ui, state: &mut tree::TreeState, room: f32) {
-    let w = ui.content_region_avail()[0].max(1.0);
-    let [x, y] = ui.cursor_screen_pos();
-    ui.invisible_button("##outliner-split", [w, GRIP]);
-    let active = ui.is_item_active();
-    let hot = active || ui.is_item_hovered();
-    if hot {
-        ui.set_mouse_cursor(Some(MouseCursor::ResizeNS));
-        tips::says(ui, "Drag to share the panel between the tree and Properties");
+    let room = room.max(1.0);
+    let mut height = state.split.unwrap_or(TREE_SHARE) * room;
+    let splitter = Splitter {
+        id: "outliner-split",
+        upright: false,
+        length: ui.content_region_avail()[0].max(1.0),
+        after: false,
+        usual: &[room * TREE_SHARE],
+        ends: [room * 0.1, room * 0.9],
+    };
+    if splitter.show(ui, &mut height) {
+        state.split = Some(height / room);
     }
-    if active && room > 1.0 {
-        let share = state.split.unwrap_or(TREE_SHARE);
-        state.split = Some((share + ui.io().mouse_delta()[1] / room).clamp(0.1, 0.9));
-    }
-    let mid = (y + GRIP * 0.5).round() + 0.5;
-    theme::splitter_line(&ui.get_window_draw_list(), [x, mid], [x + w, mid], hot, active);
 }
 
 /// The card's text keeps this much beside the thumbnail; a row narrower
@@ -305,33 +303,6 @@ impl super::Studio {
         ui.unindent_by(indent);
         theme::gap_after_item(ui, theme::GAP);
     }
-}
-
-/// Fit the name and its index inside the Name cell. The suffix is painted
-/// over the selectable so it shares the row's click, drag and context menu.
-pub(super) fn instance_row(ui: &Ui, id: &str, name: &str, suffix: Option<&str>, dim: bool, selected: bool) -> bool {
-    const GAP: f32 = 4.0;
-    let [x, y] = ui.cursor_screen_pos();
-    let width = ui.content_region_avail()[0];
-    let suffix = suffix.filter(|s| theme::caption_width(ui, s) + GAP < width);
-    let reserve = suffix.map_or(0.0, |s| theme::caption_width(ui, s) + GAP);
-    let text = theme::fit_key(ui, name, width - reserve);
-    let _dim = dim.then(|| ui.push_style_color(dear_imgui_rs::StyleColor::Text, theme::DIM));
-    let clicked = ui.selectable_config(format!("{text}###{id}"))
-        .span_all_columns(true)
-        .selected(selected)
-        .allow_double_click(true)
-        .build();
-    if let Some(suffix) = suffix {
-        let left = x + ui.calc_text_size(&text)[0] + GAP;
-        if left + theme::caption_width(ui, suffix) <= x + width {
-            theme::caption_text(ui, &theme::paint(), [left, y + 1.0], theme::FAINT, suffix);
-        }
-    }
-    if text != name {
-        tips::says(ui, name);
-    }
-    clicked
 }
 
 #[cfg(test)]

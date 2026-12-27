@@ -1,8 +1,9 @@
 //! The shared, progressive browser for one Campaign Evolved container or a folder.
 use std::{cell::RefCell, collections::HashMap, path::Path};
-use dear_imgui_rs::{ListClipper, SelectableFlags, TableColumnFlags, TableColumnWidth, Ui};
+use dear_imgui_rs::{ListClipper, TableColumnWidth, Ui};
 use serde_json::Value;
 use crate::{app::{App, campaign_evolved_scan::Scan}, theme};
+use crate::ui::kit::{feedback, field::Combo, row::Table, tips::Tip};
 use super::controls::{self, drawer};
 
 #[derive(Default)]
@@ -126,21 +127,34 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
         } else {
             ui.text_wrapped(format!("{} / {} containers indexed · {} / {} assets processed", state["containers_indexed"], state["containers_found"], state["assets_processed"], state["assets_total"]));
             let total = state["assets_total"].as_u64().unwrap_or(0);
-            if total > 0 { ui.progress_bar(state["assets_processed"].as_u64().unwrap_or(0) as f32 / total as f32).size([ui.content_region_avail()[0], theme::row_h()]).build(); }
+            if total > 0 {
+                let progress = state["assets_processed"].as_u64().unwrap_or(0) as f32 / total as f32;
+                feedback::progress(ui, ui.content_region_avail()[0], Some(progress));
+            }
         }
         if state["has_more"] == true { ui.text_disabled("Receiving results…"); }
         if let Some(error) = &rows.error { ui.text_wrapped(error); }
-        ui.set_next_item_width(140.0);
-        if ui.combo_simple_string("##campaign-evolved-kind", &mut rows.kind, &["Halo tags", "All package files"]) { rows.class.clear(); }
+        let kinds = ["Halo tags", "All package files"];
+        let kind_tip = Tip::new("Contents", "Shows the Halo tags or all the files in the packages");
+        if let Some(kind) = Combo::from_label("##campaign-evolved-kind", kind_tip, kinds[rows.kind], 140.0).choose(ui, &kinds, rows.kind)
+            && kind != rows.kind
+        {
+            rows.kind = kind;
+            rows.class.clear();
+        }
         ui.same_line();
-        ui.set_next_item_width(140.0);
-        ui.combo_simple_string("##campaign-evolved-state", &mut rows.status, &["All states", "Ready", "On demand", "Errors"]);
+        let states = ["All states", "Ready", "On demand", "Errors"];
+        let state_tip = Tip::new("State", "Filters the entries by whether they are ready, on demand or have errors");
+        if let Some(status) = Combo::from_label("##campaign-evolved-state", state_tip, states[rows.status], 140.0).choose(ui, &states, rows.status) {
+            rows.status = status;
+        }
         if ui.content_region_avail()[0] >= 440.0 { ui.same_line(); }
         let mut classes: Vec<_> = std::iter::once("All types".to_owned()).chain(rows.classes[rows.kind].iter().cloned()).collect();
         if !rows.class.is_empty() && !classes.contains(&rows.class) { classes.push(rows.class.clone()); }
-        let mut class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
-        ui.set_next_item_width(140.0);
-        if ui.combo_simple_string("##campaign-evolved-type", &mut class, &classes) {
+        let class = if rows.class.is_empty() { 0 } else { classes.iter().position(|c| *c == rows.class).unwrap_or(0) };
+        let labels: Vec<_> = classes.iter().map(String::as_str).collect();
+        let type_tip = Tip::new("Type", "Shows every type or only the selected type");
+        if let Some(class) = Combo::from_label("##campaign-evolved-type", type_tip, labels[class], 140.0).choose(ui, &labels, class) {
             rows.class = if class == 0 { String::new() } else { classes[class].clone() };
         }
         let wide = ui.content_region_avail()[0] >= 650.0;
@@ -150,9 +164,11 @@ pub(super) fn draw(ui: &Ui, app: &mut App, query: &str, only_errors: bool) {
             ui.same_line();
         } else {
             let names: Vec<_> = std::iter::once("All containers".to_owned()).chain(rows.containers.iter().map(|c| container_label(text(c, "path")))).collect();
-            let mut selected = rows.container.as_ref().and_then(|c| rows.containers.iter().position(|v| text(v, "path") == c)).map_or(0, |i| i + 1);
-            ui.set_next_item_width(ui.content_region_avail()[0]);
-            if ui.combo_simple_string("##campaign-evolved-container", &mut selected, &names) {
+            let selected = rows.container.as_ref().and_then(|c| rows.containers.iter().position(|v| text(v, "path") == c)).map_or(0, |i| i + 1);
+            let labels: Vec<_> = names.iter().map(String::as_str).collect();
+            let tip = Tip::new("Container", "Shows the entries in one package or in all containers");
+            let width = ui.content_region_avail()[0];
+            if let Some(selected) = Combo::from_label("##campaign-evolved-container", tip, labels[selected], width).choose(ui, &labels, selected) {
                 rows.container = selected.checked_sub(1).map(|i| text(&rows.containers[i], "path").to_owned());
             }
         }
@@ -184,35 +200,35 @@ fn entries(ui: &Ui, scan: &Scan, rows: &mut Rows) {
     ui.text_disabled(format!("{} matching entries", rows.visible.len()));
     let columns = if ui.content_region_avail()[0] >= 440.0 { 4 } else { 2 };
     let selected = scan.inspection();
-    if let Some(_table) = ui.begin_table_with_flags("##campaign-evolved-table", columns, theme::table_flags()) {
-        ui.table_setup_column("Name", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(3.0)));
+    if let Some(table) = Table::data(ui, "##campaign-evolved-table", columns, [0.0; 2]) {
+        table.column("Name", Some(TableColumnWidth::Stretch(3.0)));
         if columns == 4 {
-            ui.table_setup_column("Type", TableColumnFlags::NONE, Some(TableColumnWidth::Stretch(1.0)));
-            ui.table_setup_column("Size", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(76.0)));
+            table.column("Type", Some(TableColumnWidth::Stretch(1.0)));
+            table.column("Size", Some(TableColumnWidth::Fixed(76.0)));
         }
-        ui.table_setup_column("State", TableColumnFlags::NONE, Some(TableColumnWidth::Fixed(76.0)));
-        theme::table_head(ui, &[]);
+        table.column("State", Some(TableColumnWidth::Fixed(76.0)));
+        table.head(&[]);
         let entries = if rows.kind == 0 { &rows.assets } else { &rows.files };
         for visible in ListClipper::new(rows.visible.len()).begin(ui).iter() {
             let i = rows.visible[visible];
             let asset = &entries[i];
             let name = text(asset, "name");
             let container = text(asset, "container");
-            ui.table_next_row_with_flags(dear_imgui_rs::TableRowFlags::NONE, theme::row_h());
-            ui.table_next_column();
+            table.row(theme::row_h());
+            table.next_cell();
             let picked = selected.as_ref().is_some_and(|s| text(s, "container") == container && text(s, "name") == name);
             let shown = theme::fit(ui, short(name), ui.content_region_avail()[0]);
             let label = format!("{shown}###source-{}-{i}", rows.kind);
-            if ui.selectable_config(label).selected(picked).flags(SelectableFlags::SPAN_ALL_COLUMNS).build() {
+            let tip = Tip::new(name, "Shows this entry in the inspector").note(container);
+            if table.pick(&label, &tip, picked, 0.0) {
                 let result = if rows.kind == 0 { scan.select_asset(container, name) } else { scan.select_file(container, name) };
                 rows.error = result.err();
             }
-            crate::ui::controls::tooltip_data(ui, &[container, name]);
             if columns == 4 {
-                ui.table_next_column(); ui.text(text(asset, "class"));
-                ui.table_next_column(); theme::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));
+                table.next_cell(); ui.text(text(asset, "class"));
+                table.next_cell(); theme::cell_right(ui, &human_bytes(asset["size"].as_u64().unwrap_or(0)));
             }
-            ui.table_next_column();
+            table.next_cell();
             ui.text_colored(if asset["error"].is_string() { theme::WARN } else { theme::DIM }, status(asset));
         }
     }

@@ -1,12 +1,15 @@
 //! Rows: a tree's and a list's, and a table's head and rows.
 
-use dear_imgui_rs::{Key, MouseButton, StyleVar, TextureId, Ui};
+use dear_imgui_rs::{
+    Key, MouseButton, SelectableFlags, StyleColor, StyleVar, TableColumnFlags,
+    TableColumnWidth, TableFlags, TableOptions, TableRowFlags, TableToken, TextureId, Ui,
+};
 
 use super::button::Tool;
 use super::field::Change;
 use super::icon::{self, Icon};
 use super::tokens::{self as t, size, space};
-use super::tips::{Bound, Tip};
+use super::tips::{self, Bound, Tip};
 use super::touch::{Touch, aside, cut_to, end_at, fill, label, line, mid, over, text, tight, touch};
 use crate::theme;
 
@@ -74,6 +77,7 @@ const SWATCH_W: f32 = 18.0;
 #[derive(Clone, Copy, Debug, Default)]
 pub(crate) struct Row<'a> {
     id: &'a str,
+    label: Option<&'a str>,
     words: &'a str,
     icon: Option<Icon>,
     picture: Option<TextureId>,
@@ -99,6 +103,12 @@ pub(crate) struct Row<'a> {
 impl<'a> Row<'a> {
     pub(crate) fn new(id: &'a str, words: &'a str) -> Self {
         Self { id, words, focused: true, ..Self::default() }
+    }
+
+    /// A named row with an existing Dear ImGui label, including its ID.
+    pub(crate) fn from_label(label: &'a str) -> Self {
+        let (words, id) = label.split_once("###").or_else(|| label.split_once("##")).unwrap_or((label, label));
+        Self { label: Some(label), ..Self::new(id, words) }
     }
 
     pub(crate) fn icon(mut self, icon: Icon) -> Self {
@@ -206,15 +216,21 @@ impl<'a> Row<'a> {
 
     /// Draw it across `ui`'s width.
     pub(crate) fn show(&self, ui: &Ui) -> RowHit {
+        self.show_width(ui, ui.content_region_avail()[0])
+    }
+
+    /// Draw a row in the part of the window's width kept for its list.
+    pub(crate) fn show_width(&self, ui: &Ui, width: f32) -> RowHit {
         let _alpha = self.off.map(|_| ui.push_style_var(StyleVar::DisabledAlpha(1.0)));
         let _off = theme::off(ui, self.off);
         let disabled = self.off.is_some() || theme::off_now().is_some() || theme::read_only_now();
         let [x, y] = ui.cursor_screen_pos();
-        let w = ui.content_region_avail()[0].max(1.0);
+        let w = width.min(ui.content_region_avail()[0]).max(1.0);
         let trail = if self.trail.is_some() { size::ROW.min(w - 1.0) } else { 0.0 };
         let a = [x, y];
         let b = [x + w, y + size::ROW];
-        let on = row_touch(ui, &label(self.words, self.id), w - trail, &Tip::new(self.words, self.does).note(self.note), disabled);
+        let item = self.label.map_or_else(|| std::borrow::Cow::Owned(label(self.words, self.id)), std::borrow::Cow::Borrowed);
+        let on = row_touch(ui, &item, w - trail, &Tip::new(self.words, self.does).note(self.note), disabled);
         crate::ui::interact::copy_row(ui, &[self.words]);
         let dl = theme::paint();
         let face = Touch { hovered: on.hovered || (!disabled && trail > 0.0 && over(ui, [on.max[0], y], b)), ..on };
@@ -303,6 +319,99 @@ impl<'a> Row<'a> {
             hit.trail = side.clicked;
         }
         hit
+    }
+}
+
+/// A table whose cells can grow to hold images, words or other kit parts.
+/// The table lays the cells out and clips them. A cell can report its own
+/// action, or the whole row can be picked before its other cells draw.
+pub(crate) struct Table<'ui> {
+    ui: &'ui Ui,
+    _table: TableToken<'ui>,
+}
+
+impl<'ui> Table<'ui> {
+    /// A table embedded in a page without data row fills or borders.
+    pub(crate) fn plain(ui: &'ui Ui, id: impl AsRef<str>, columns: usize, room: [f32; 2]) -> Option<Self> {
+        let options = if room[0] == 0.0 {
+            TableOptions::new()
+        } else {
+            TableOptions::new().sizing_policy(dear_imgui_rs::TableSizingPolicy::StretchProp)
+        };
+        Self::begin(ui, id, columns, room, options)
+    }
+
+    /// A table of data. A bounded height gives the rows their own scroll.
+    pub(crate) fn data(ui: &'ui Ui, id: &str, columns: usize, room: [f32; 2]) -> Option<Self> {
+        let mut options = theme::table_flags();
+        if room[1] > 0.0 {
+            options.flags |= TableFlags::SCROLL_Y;
+        }
+        Self::begin(ui, id, columns, room, options)
+    }
+
+    fn begin(ui: &'ui Ui, id: impl AsRef<str>, columns: usize, room: [f32; 2], options: TableOptions) -> Option<Self> {
+        let table = ui.begin_table_with_sizing(id, columns, options, room, 0.0)?;
+        Some(Self { ui, _table: table })
+    }
+
+    /// Name and optionally give a width or share to each column, before
+    /// drawing any rows.
+    pub(crate) fn column(&self, name: impl AsRef<str>, width: Option<TableColumnWidth>) {
+        self.ui.table_setup_column(name, TableColumnFlags::NONE, width);
+    }
+
+    pub(crate) fn freeze_head(&self) {
+        self.ui.table_setup_scroll_freeze(0, 1);
+    }
+
+    /// A heading made of the columns' names.
+    pub(crate) fn head(&self, right: &[usize]) {
+        theme::table_head(self.ui, right);
+    }
+
+    /// Start a heading whose cells hold their own controls.
+    pub(crate) fn heading(&self, height: f32) {
+        self.ui.table_next_row_with_flags(TableRowFlags::HEADERS, height);
+    }
+
+    pub(crate) fn row(&self, height: f32) {
+        self.ui.table_next_row_with_flags(TableRowFlags::NONE, height);
+    }
+
+    pub(crate) fn next_cell(&self) {
+        self.ui.table_next_column();
+    }
+
+    pub(crate) fn cell(&self, column: usize) {
+        self.ui.table_set_column_index(column);
+    }
+
+    /// Pick this row from any of its columns. Its other cells still draw
+    /// their values and show their own tips.
+    pub(crate) fn pick(&self, label: &str, tip: &Tip<'_>, selected: bool, height: f32) -> bool {
+        let ui = self.ui;
+        let posed = theme::posed();
+        let pressed = posed == Some(theme::Pose::Pressed);
+        let hovered = posed == Some(theme::Pose::Hovered);
+        let fill = if pressed { t::SELECTED } else if hovered { t::ROW_LIT } else { t::SELECTED_IDLE };
+        let _align = ui.push_style_var(StyleVar::SelectableTextAlign([0.0, 0.5]));
+        let _header = ui.push_style_color(StyleColor::Header, fill);
+        let _hover = ui.push_style_color(StyleColor::HeaderHovered, t::ROW_LIT);
+        let _active = ui.push_style_color(StyleColor::HeaderActive, t::SELECTED);
+        let clicked = ui.selectable_config(label)
+            .size([0.0, height])
+            .selected(selected || hovered || pressed)
+            .flags(SelectableFlags::SPAN_ALL_COLUMNS | SelectableFlags::ALLOW_OVERLAP)
+            .build();
+        #[cfg(feature = "native")]
+        crate::probe::label_last_item(label);
+        tips::drawn(label);
+        tips::last(ui, &tip.key(Bound::Focused("Return")));
+        ui.with_table_background_channel(|| {
+            super::touch::finish(ui, &theme::paint(), ui.item_rect_min(), ui.item_rect_max(), theme::keyboard_focus(ui), false);
+        });
+        clicked && posed.is_none()
     }
 }
 

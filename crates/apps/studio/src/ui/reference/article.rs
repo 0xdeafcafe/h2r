@@ -309,11 +309,11 @@ fn draw_blocks(
                 if cols == 0 {
                     continue;
                 }
-                if let Some(_t) = ui.begin_table(format!("##article-table-{tables}"), cols) {
+                if let Some(table) = crate::ui::kit::row::Table::plain(ui, format!("##article-table-{tables}"), cols, [0.0; 2]) {
                     let mut row = |cells: &[Vec<Span>], bold: bool| {
-                        ui.table_next_row();
+                        table.row(0.0);
                         for c in 0..cols {
-                            ui.table_next_column();
+                            table.next_cell();
                             let mut w = cells.get(c).map(|s| words(s, title_of)).unwrap_or_default();
                             if bold {
                                 w.iter_mut().for_each(|w| w.bold = true);
