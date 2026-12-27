@@ -215,9 +215,8 @@ impl LinkPage {
         })
     }
 
-    /// The address it opens on the first time (`package` names the write
-    /// target, for the packages).
-    pub fn address(self, _package: &str) -> Address {
+    /// The address it opens on the first time.
+    pub fn address(self) -> Address {
         let other = |kind: &str, rest: &str| Address::Other { kind: kind.into(), rest: rest.into() };
         match self {
             LinkPage::Home => other("home", "Home"),
@@ -232,12 +231,10 @@ impl LinkPage {
             LinkPage::Pose => other("pose", "Pose"),
             LinkPage::Extract => other("extract", "Extract"),
             LinkPage::Films => other(LIBRARY, LIBRARY_REST),
-
             LinkPage::Strings => other("text", "Text"),
             LinkPage::Fonts => other("font", "Fonts"),
             LinkPage::Make => other("tool", "make"),
             LinkPage::History => other("tool", "history"),
-
             LinkPage::Shortcuts => other("tool", "shortcuts"),
             LinkPage::NewPicture => other("tool", "new-asset"),
             LinkPage::GenerateLightmaps => other("tool", "generate-lightmaps"),
@@ -260,12 +257,10 @@ impl LinkPage {
         LinkPage::Pose,
         LinkPage::Extract,
         LinkPage::Films,
-
         LinkPage::Strings,
         LinkPage::Fonts,
         LinkPage::Make,
         LinkPage::History,
-
         LinkPage::Shortcuts,
         LinkPage::NewPicture,
         LinkPage::GenerateLightmaps,
@@ -302,12 +297,10 @@ impl LinkPage {
             LinkPage::Pose => "pose",
             LinkPage::Extract => "extract",
             LinkPage::Films => "films",
-
             LinkPage::Strings => "strings",
             LinkPage::Fonts => "fonts",
             LinkPage::Make => "make",
             LinkPage::History => "history",
-
             LinkPage::Shortcuts => "shortcuts",
             LinkPage::NewPicture => "new-asset",
             LinkPage::GenerateLightmaps => "generate-lightmaps",
@@ -345,12 +338,10 @@ impl LinkPage {
             LinkPage::Pose => "Pose",
             LinkPage::Extract => "Extract",
             LinkPage::Films => "Captures",
-
             LinkPage::Strings => "Strings",
             LinkPage::Fonts => "Fonts",
             LinkPage::Make => "Make",
             LinkPage::History => "History",
-
             LinkPage::Shortcuts => "Keyboard shortcuts",
             LinkPage::NewPicture => "New picture",
             LinkPage::GenerateLightmaps => "Generate lightmaps",

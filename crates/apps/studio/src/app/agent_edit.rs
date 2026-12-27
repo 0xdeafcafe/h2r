@@ -22,7 +22,7 @@
 //!   steps of the tag, refused while an edit of the owner's to the same tag
 //!   is newer than them; a linked pending review is then discarded with
 //!   the owner's comment. Nothing here accepts a review: Accept stays the
-//!   owner's, in the Review panel.
+//!   owner's, in History.
 //!
 //! A squad's edits are steps of the map's own undo (`encounters.edit`):
 //! they are gated and listed, but neither grouped nor rolled back here.

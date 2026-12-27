@@ -911,7 +911,7 @@ impl App {
         if let Some(Target::Card(card)) = &item.target {
             if verdict == State::Accepted && !owner {
                 return Err(
-                    "only the owner's verdict approves a card: accept it in the Review panel".to_owned()
+                    "only the owner's verdict approves a card: accept it in History".to_owned()
                 );
             }
             if let Some(to) = self.reference_verdict_plan(card, verdict)? {
@@ -925,7 +925,7 @@ impl App {
             && verdict == State::Accepted
         {
             if !owner {
-                return Err("only the owner accepts a concept set: Accept it in the Review panel".to_owned());
+                return Err("only the owner accepts a concept set: Accept it in History".to_owned());
             }
             let receipt = self.concept_accept(set)?;
             moved = Some(format!(
@@ -938,7 +938,7 @@ impl App {
         if let Some(Target::LookProposal(look)) = &item.target {
             match verdict {
                 State::Accepted if !owner => {
-                    return Err("only the owner accepts a look: Accept it in the Review panel".to_owned());
+                    return Err("only the owner accepts a look: Accept it in History".to_owned());
                 }
                 State::Accepted => {
                     let receipt = self.look_accept(look)?;
@@ -960,7 +960,7 @@ impl App {
         if let Some(Target::ChangeSet(set)) = &item.target {
             match verdict {
                 State::Accepted if !owner => {
-                    return Err("only the owner accepts a change set: Accept it in the Review panel".to_owned());
+                    return Err("only the owner accepts a change set: Accept it in History".to_owned());
                 }
                 State::Accepted => moved = Some(self.change_set_accept(set)?),
                 State::Discarded => moved = Some("your level stays as it is".to_owned()),
@@ -979,7 +979,7 @@ impl App {
                 State::Accepted => {
                     if !owner {
                         return Err(
-                            "only the owner moves the debug key: Accept it in the Review panel"
+                            "only the owner moves the debug key: Accept it in History"
                                 .to_owned(),
                         );
                     }

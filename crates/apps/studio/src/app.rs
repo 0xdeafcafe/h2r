@@ -780,7 +780,7 @@ pub enum Action {
     Bitmap(textures::BitmapAction),
     /// Have a picture made on its own page (`app::image_gen`).
     Image(image_gen::ImageAction),
-    /// A Review panel command: open an item, give its verdict, regenerate
+    /// A History command: open an item, give its verdict, regenerate
     /// its candidate (`app::review`).
     Review(review::ReviewAction),
     /// The owner's concept picks and Accept (`app::concepts`): the window
@@ -1218,7 +1218,7 @@ pub struct App {
     pub(crate) together: together::Groups,
     /// How assistants work here (`app::assistants`).
     pub(crate) assistants: assistants::Assistants,
-    /// How the change set in the Review panel stands (`app::change_sets`).
+    /// How the change set in History stands (`app::change_sets`).
     compared: change_sets::Compared,
     pub session: Session,
     /// The level open in flight on its worker thread, and whether opens
@@ -1399,7 +1399,7 @@ pub struct App {
     pub font_edit: font_edit::FontEdit,
     /// Films & Screenshots (docs/apps/studio/films.md).
     pub films: films::Films,
-    /// What the Changes page shows and has picked.
+    /// What the package page shows and has picked.
     pub changes_page: changes_view::ChangesPage,
     pub map_text: map_text::MapText,
     /// Unsaved string edits, kept across a switch of map, language or

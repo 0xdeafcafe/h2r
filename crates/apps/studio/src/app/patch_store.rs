@@ -150,7 +150,7 @@ pub fn tree_guard(
     }
 }
 
-/// Where a patch stands for the Changes page and the picker.
+/// Where a patch stands for the package page and the picker.
 pub fn resolution_json(patch: &Patch, r: &Resolution) -> Value {
     json!({
         "applies": r.applying().len(),

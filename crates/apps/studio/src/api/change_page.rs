@@ -1,6 +1,6 @@
 //! `change.page` and `change.disc` (docs/apps/studio/agent-api/agent-api-workspace.md,
-//! "Changes"), routed from `api/changes.rs`: what a package's page and the
-//! Changes page show and have picked, read and set, and a package against the
+//! "Changes"), routed from `api/changes.rs`: what a package page and its
+//! saved entries show and have picked, read and set, and a package against the
 //! disc, level by level.
 use serde_json::{Value, json};
 use studio_proto::{code, method as m};

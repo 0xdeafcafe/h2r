@@ -817,7 +817,7 @@ impl App {
         self.hold_page(page);
         // The guide comes back on the page it was left on.
         let address = if page == LinkPage::Guide { crate::app::guide::address(&format!("guide:{}", self.guide_page())) } else { None };
-        let link = Link { address: address.unwrap_or_else(|| page.address("")), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
+        let link = Link { address: address.unwrap_or_else(|| page.address()), lens: "primary".to_owned(), selection: None, scope: Scope::Everywhere };
         self.frame.chain.open(link);
     }
 

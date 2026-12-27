@@ -283,9 +283,9 @@ whole package off for a map. **Rescope** rewrites `maps`; **Revert**
 removes the patch; a patch that is off (`on: false`) lowers to nothing.
 
 Studio shows a patch as the change it makes, in words: in the Changes pane
-beside a tag, and on the Changes page with every package's
+beside a tag, and on a package's page with its
 ([tag-fields.md](../../apps/studio/tag-fields.md#changes),
-[changes.md](../../apps/studio/design/changes.md)).
+[package.md](../../apps/studio/design/package.md#what-it-changes)).
 
 `patches::lower` turns the applying patches into the package's items
 (`patches/<id>.yaml`, each with its `maps` and `tag`), and `patches::receipt`

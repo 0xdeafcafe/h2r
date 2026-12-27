@@ -86,6 +86,20 @@ A person's own words win. Empty, the entry gets its own back.
 | Yellow dot | It is not saved |
 | Faint | It was undone, or it is later than what is looked at |
 
+## Saved entries
+
+**Its history** on a package opens History filtered to that package. **Saved
+entries**, in the package's About pane and in History for a package, opens
+every save on its own. Each row says who saved it, when, how many rows it
+changed and which levels it reaches. Search by name, author, level or field.
+Choose **Anyone**, **You** or **Agents**, or press a column heading to sort.
+
+Pick a save to rename it, follow a related save or undo it. Its rows show the
+game's value and the value before and after the save. Pick a text row to see
+its lines, with additions and removals marked. Command+C copies the lines
+picked, or all the lines. Undoing an individual save adds another. If a
+later save wrote the same place, the reason stands by the save.
+
 ## Before and after
 
 | Thing | Shown as |
@@ -125,6 +139,13 @@ There is nothing to list, so there is no list. No path is asked for.
 
 What an assistant made is shown like any other entry, with what it was asked
 for and a field to say what to change. **Keep this one** leaves a part out.
+The review state filter also finds proposals after a verdict or a request
+for changes. **View > Review** opens History on proposals.
+
+A proposal's detail has its note, its target and the controls for what it is.
+Pictures can be made again. Concept boards have Key, Pick and Settle, and
+look proposals have the measured outlines to confirm. **Open it** goes to
+an editable target. The owner gives the verdict in History.
 
 ```text
 Outpost by the ruin [a]                                          [Keep] [Discard]
@@ -296,13 +317,11 @@ and that is an entry.
 - A map that is open with unsaved edits stays as it is, and so does everything
   else. Save them or let them go first.
 
-## Commits
+## Versions saved outside Studio
 
-A package folder that is in a Git repository of its own has its commits in the
-same list, by their author's name. A repository round the whole of Studio's
-data folder does not count. A commit shows its files before and after, 60 of
-them at most. It is not undone here: that is Git's, on
-[the Git page](../project-history.md#the-git-page).
+Versions saved outside Studio in a package's own folder appear by author.
+One shows up to 60 files before and after. The controls for those versions
+are in [the package's About pane](../project-history.md#keep-a-package-in-git).
 
 ## Keys
 
@@ -441,8 +460,6 @@ this with 20,000 entries: one counts the changes that are read
   levels again, and the Games page has a deleted one back
   ([games.md](games.md)). It could be one by a log beside `maps.json`, with
   **Undo it** and **Do it again** as the Games page's own delete and put back.
-- A package cannot be put in a repository from its Properties. The Git page
-  does that.
 
 ## Not verified
 
@@ -450,6 +467,5 @@ this with 20,000 entries: one counts the changes that are read
 
 ## Related
 
-[Component kit](../component-kit.md), [Changes](changes.md),
-[the project's history](../project-history.md),
+[Component kit](../component-kit.md), [Package](package.md),
 [the package's journal](../../../tools/workspace/package-journal.md).

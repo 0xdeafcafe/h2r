@@ -3,7 +3,7 @@
 //! accepted key read back from the package, the drafts and proposals the
 //! socket's `look.*` stage and read (`api::look`), and the owner's outline
 //! confirmations and Accept, which only the window gives ([`LookAction`], the
-//! Review panel's Accept on a `look_proposal` item).
+//! History's Accept on a `look_proposal` item).
 //!
 //! | Step | What it does | Writes |
 //! |---|---|---|

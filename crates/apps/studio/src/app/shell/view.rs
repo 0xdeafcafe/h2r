@@ -1009,7 +1009,7 @@ impl App {
             // The films' first open reads the folder too.
             None if page == LinkPage::Films => self.open_films(),
             None => {
-                let address = page.address(&self.write_target_name());
+                let address = page.address();
                 self.frame.chain.open(Link {
                     address,
                     lens: "primary".into(),

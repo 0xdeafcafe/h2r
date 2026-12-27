@@ -518,14 +518,14 @@ element table, as `glyph-*.png` in `<temp>/studio-frame-shots/`):
 
 | Band | Says | Offers |
 |---|---|---|
-| Receipt | The name of the change and its package, such as `Saved “battle_rifle · 3 fields” to Reach BR` (`Unsorted` when no package is chosen). Outcomes list skipped fields, fields that need Export map, failures and other packages that change the tag | **Rename**, **Move…**, **Show in Changes**, **Show skipped**, **Export map…**, **Save again**, **Applies to ▾**, **Close** |
+| Receipt | The name of the change and its package, such as `Saved “battle_rifle · 3 fields” to Reach BR` (`Unsorted` when no package is chosen). Outcomes list skipped fields, fields that need Export map, failures and other packages that change the tag | **Rename**, **Move…**, **Show in History**, **Show skipped**, **Export map…**, **Save again**, **Applies to ▾**, **Close** |
 | Recovered draft | a run that did not end left a draft of the map | **Restore 3 unsaved changes** (`App::restore_draft`), **Discard** (`App::discard_draft`) |
 | Shared data | an edit into bytes other tags share, naming them (`App::shared_ask`) | **Edit both**, remembered for the tab, then the edit is made; **Cancel**; **Open the other** |
 
 **Rename** changes the journal entry's name. **Move…** files the rows
 written by the Save in another package and takes those rows out of the
-source package. **Show in Changes** opens the entry in
-[the package's history](design/changes.md#history-of-a-package).
+source package. **Show in History** opens the entry in
+[the package's history](design/history.md#saved-entries).
 
 After a save that applied, **Applies to** shows where the tag's saves
 apply. A pick moves the tag's patches in the package to the chosen reach
@@ -560,7 +560,7 @@ element or a data payload.
 
 Where a tag's saved changes apply is the receipt's **Applies to** and
 `patches.rescope`; what a package holds in full is
-[the Changes page](design/changes.md).
+[the package's page](design/package.md#what-it-changes).
 
 Undo and conflicts follow [live-mirror.md](../live-mirror/live-mirror.md), "Undo and
 sync". The Pending tab's headings are the effect sentences, and each row

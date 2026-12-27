@@ -1023,9 +1023,9 @@ impl App {
         match newest {
             Some(id) => {
                 let _ = self.review_open(id);
-                "The concept board is in the Review panel: Key a painting, then the look is made from it".into()
+                "The concept board is in History: Key a painting, then the look is made from it".into()
             }
-            None => "No concept board yet: an agent makes one (concept.generate), and it shows in the Review panel".into(),
+            None => "No concept board yet: an agent makes one (concept.generate), and it shows in History".into(),
         }
     }
 }

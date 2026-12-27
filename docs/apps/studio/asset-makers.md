@@ -36,7 +36,7 @@ makers are built.
 | New sound from a file..., New model from a file... | a file dialog, then `App::make_import` into the package saves go to, under the file's name |
 | New effect..., New tag... | [New tag](new-asset.md#new-tag), on `effe` or on what is picked |
 | Block-out materials | block-out on, a brush picked, so its bench shows Material by face role. Off until a scenario is open |
-| Material look from a concept | the Review panel on the newest concept board. Off until a scenario is open |
+| Material look from a concept | History on the newest concept board. Off until a scenario is open |
 
 | Kind | Classic | AI maker |
 |---|---|---|

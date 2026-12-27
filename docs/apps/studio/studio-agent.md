@@ -40,7 +40,7 @@ Agent docks on the right, opens from View or the toolbar and can move to a docum
 | Surface | Behaviour |
 |---|---|
 | Conversation | The [assistant](assistant.md#the-panel)'s own pane shows it. The command pane sends there what it does not run (`shell.command`). |
-| Needs you | Show the affected map or package, proposed effect, reason and expiry. A Studio permission has Allow once and Deny. A review opens the native Review panel. A Rush question opens the conversation. A dot on the tab marks outstanding items. |
+| Needs you | Show the affected map or package, proposed effect, reason and expiry. A Studio permission has Allow once and Deny. A review opens History. A Rush question opens the conversation. A dot on the tab marks outstanding items. |
 | Changes | Show admitted edits by document and turn, including committed partial work after Stop. A click selects the object. Builds, created files, game activity and provider charges have their own outcome. |
 | Renders and refusals | Show session-owned pictures from Studio's journal. A refused call shows the same reason as the CLI. Keep denied, expired and failed requests distinguishable from completed work. |
 
@@ -193,7 +193,7 @@ A refusal is `REFUSED` (11) with `data: {scope: "agent", why, method}`.
 | Owner decides | Allow once claims the pending ticket atomically. For a file, the owner picks the actual input or destination. Adding a package is a separate, explicit grant change. Recheck mode, target, grant, revision, dirty state and resource availability immediately before execution. A stale call requires a fresh preview and decision. |
 | Agent waits | Proposed `agent.wait {ticket,timeout_ms}` returns pending, done with the original result, denied, expired, cancelled or stale. A wait timeout leaves the ticket intact. Cap parked waits as for a bounded `review.wait`; the UI stays responsive. Only the issuing session and native window can read the ticket. Return a bounded wait before the CLI's default 120-second timeout. |
 | Disconnect or Stop | A lost CLI connection never approves or repeats work. Stop, ended turn, project removal or session replacement cancels unclaimed tickets. A dispatched operation reports completion, cancellation or unknown outcome. Reconcile from its durable request ID before retry. A late approval cannot act on the next project. |
-| Review | Show the pinned proposal, package and revision in Review. `review.wait` reports the owner's verdict. In headless Studio, leave the item pending for a window/owner and report how to open it. A missing owner or a timeout leaves it unpublished. |
+| Review | Show the pinned proposal, package and revision in History. `review.wait` reports the owner's verdict. In headless Studio, leave the item pending for a window/owner and report how to open it. A missing owner or a timeout leaves it unpublished. |
 
 | Edit history | Semantics |
 |---|---|
