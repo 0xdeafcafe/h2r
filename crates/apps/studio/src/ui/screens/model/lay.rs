@@ -26,7 +26,8 @@ use crate::app::map_pack::Picture;
 use crate::app::model_view::bright;
 use crate::app::model_view::laid::held::{Held, Map};
 use crate::app::model_view::laid::{Laid, Made, Sheet, Shown, Skinned, Survey, Tile};
-use crate::app::model_view::wrap_edit::{Named, WrapOp};
+use crate::app::model_view::wrap_edit::{Done, Named, WrapOp};
+use crate::app::model_view::wrap_paint::Paint;
 use crate::app::{Action, App, Doc};
 use crate::theme;
 use crate::ui::kit::bar;
@@ -107,6 +108,8 @@ struct Read {
 /// A picture of the material, flat.
 struct Flat {
     bitmap: Option<(TagId, usize)>,
+    /// What was painted on it when it was read.
+    rev: u64,
     picture: Result<Arc<Picture>, String>,
     /// How much brighter that starts, and it as it is shown.
     usual: f32,
@@ -117,13 +120,18 @@ impl Flat {
     fn read(app: &App, sheet: Option<&Sheet>) -> Self {
         let bitmap = sheet.map(|s| (s.bitmap, s.image));
         let picture = bitmap.ok_or_else(|| "The material has no picture".to_owned());
-        let picture = picture.and_then(|(id, image)| app.bitmap_picture(id, image)).map(Arc::new);
+        let picture = picture.and_then(|(id, image)| app.worn_picture(id, image)).map(Arc::new);
         let usual = picture.as_ref().map_or(1.0, |p| bright::usual(p));
-        Self { bitmap, picture, usual, solid: None }
+        Self { bitmap, rev: Self::rev(app, sheet), picture, usual, solid: None }
     }
 
-    fn is(&self, sheet: Option<&Sheet>) -> bool {
-        self.bitmap == sheet.map(|s| (s.bitmap, s.image))
+    /// Changes with what is painted on it. A stroke shows once it ends.
+    fn rev(app: &App, sheet: Option<&Sheet>) -> u64 {
+        sheet.map_or(0, |s| app.paint_rev(s.bitmap))
+    }
+
+    fn is(&self, app: &App, sheet: Option<&Sheet>) -> bool {
+        self.bitmap == sheet.map(|s| (s.bitmap, s.image)) && (app.textures.stroke.is_some() || self.rev == Self::rev(app, sheet))
     }
 
     fn size(&self) -> [u32; 2] {
@@ -238,6 +246,8 @@ pub(super) struct Lay {
     off: Option<String>,
     /// Why the last thing asked was not done.
     why: Option<String>,
+    /// What becomes of the paint of what is moved.
+    paint: Paint,
     /// The piece that is picked, or all that is, to take hold of, and
     /// whether there is room for it somewhere else.
     held: Option<Held>,
@@ -281,6 +291,7 @@ impl Default for Lay {
             tag: None,
             off: None,
             why: None,
+            paint: Paint::default(),
             held: None,
             own: OnceCell::new(),
             press: None,
@@ -455,11 +466,14 @@ impl Lay {
         let faces: Vec<u32> = if op == WrapOp::Flat { picked } else { whole }.unwrap_or_default();
         let done = match self.off.clone() {
             Some(off) => Err(off),
-            None => cx.app.wrap_edit(tag, &laid, &faces, op),
+            None => cx.app.wrap_edit(tag, &laid, &faces, op, self.paint),
         };
         match done {
-            Ok(names) => {
+            Ok(Done { names, said }) => {
                 self.why = None;
+                if !said.is_empty() {
+                    cx.app.info(said.join(". "));
+                }
                 self.kept = self.picked.filter(|_| !names.is_empty()).map(|what| (names, what));
             }
             Err(why) => {
@@ -595,9 +609,9 @@ impl Lay {
             }
             _ => (None, None, None),
         };
-        let flat = flat.filter(|f| f.is(sheet)).unwrap_or_else(|| Flat::read(cx.app, sheet));
+        let flat = flat.filter(|f| f.is(cx.app, sheet)).unwrap_or_else(|| Flat::read(cx.app, sheet));
         let below = under.map(|s| {
-            let held = below.filter(|(name, f)| *name == s.name && f.is(Some(s)));
+            let held = below.filter(|(name, f)| *name == s.name && f.is(cx.app, Some(s)));
             held.unwrap_or_else(|| (s.name.clone(), Flat::read(cx.app, Some(s))))
         });
         // Another picture of the same size lies the same way.

@@ -10,7 +10,8 @@ use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::edit_lines::tag_ref;
 use crate::app::model_view::laid::{Laid, Made, Sheet};
-use crate::app::model_view::wrap_edit::WrapOp;
+use crate::app::model_view::wrap_edit::{Done, WrapOp};
+use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
 
 /// The provider.
 #[derive(Default)]
@@ -31,9 +32,9 @@ const READ: MethodDef = def(
 
 const SET: MethodDef = def(
     m::MODEL_WRAP_SET,
-    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others (it takes no faces). Every picture of the material lies the same way, and none of them is painted. faces are what they are called after it. Refused for a shape in a file every level shares, and with no level open to edit",
-    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","op":"move|turn|size|mirror|straighten|flat|own|pack","by?":"number or [number,number]"}"#,
-    r#"{"faces":"[integer]"}"#,
+    "Changes how the pictures of one of a model's materials lie on it, as one step of Undo. material and picture are as in model.wrap.read, and faces its numbers for them; whole takes every piece one of them is in. op: move by [across,down] pixels; turn by degrees, clockwise, and size by [across,down] times, about the middle of them; mirror, left to right; straighten, the least turn that lines their longest side up; flat, laid out again from the model as sharp as the rest; own, to room nothing lies on; pack, every piece of the material beside the others (it takes no faces). Every picture of the material lies the same way. paint (default true) takes what is painted along: what the faces showed is painted where they go, on every picture they share, in the same step, with room rings of pixels round it (0 to 16, default 2), and what other faces of the model show is not painted over; false, and they show what is painted where they go. faces are what they are called after it, and said what there is to know of the pictures: one that repeats is not painted, and pixels others show are left. Refused when a picture can't be painted and paint is not false. Refused for a shape in a file every level shares, and with no level open to edit",
+    r#"{"tag":"string (hlmt, mode, vehi, bipd, weap or another object)","material?":"integer","picture?":"string","faces?":"[integer]","whole?":"bool","op":"move|turn|size|mirror|straighten|flat|own|pack","by?":"number or [number,number]","paint?":"bool","room?":"integer"}"#,
+    r#"{"faces":"[integer]","said":"[string]"}"#,
     r#"{"tag":"bipd:invented\\stickman","faces":[0],"op":"flat"}"#,
 );
 
@@ -71,8 +72,25 @@ fn op(p: &P) -> Result<WrapOp, RpcError> {
     })
 }
 
+/// What becomes of the paint.
+fn paint(p: &P) -> Result<Paint, RpcError> {
+    let invalid = |why: String| err(code::INVALID_PARAMS, why);
+    let along = match p.get("paint") {
+        None => true,
+        Some(v) => v.as_bool().ok_or_else(|| invalid("paint: true or false".into()))?,
+    };
+    let usual = Paint::default();
+    match (along, p.opt_u64("room")?) {
+        (false, None) => Ok(Paint::Stays),
+        (false, Some(_)) => Err(invalid("room: goes with the paint, which stays".into())),
+        (true, None) => Ok(usual),
+        (true, Some(n)) if n <= u64::from(MOST_ROOM) => Ok(Paint::Along { room: n as u32 }),
+        (true, Some(_)) => Err(invalid(format!("room: 0 to {MOST_ROOM} pixels"))),
+    }
+}
+
 fn set(app: &mut App, p: &P) -> Reply {
-    let op = op(p)?;
+    let (op, paint) = (op(p)?, paint(p)?);
     let (tag, of) = (resolve(app, p)?, one_of(app, p)?);
     let Some(laid) = of.laid else { return Err(err(code::REFUSED, "nothing it shows has a material")) };
     let mut faces: Vec<u32> = match p.get("faces") {
@@ -86,8 +104,8 @@ fn set(app: &mut App, p: &P) -> Reply {
         let pieces: std::collections::BTreeSet<u32> = faces.iter().filter_map(|n| laid.piece_of(*n)).collect();
         faces = pieces.into_iter().flat_map(|n| laid.faces_in(n)).collect();
     }
-    let names = app.wrap_edit(tag, &laid, &faces, op).map_err(|why| err(code::REFUSED, why))?;
-    Ok(json!({ "faces": app.wrap_drawn(tag, &names) }))
+    let Done { names, said } = app.wrap_edit(tag, &laid, &faces, op, paint).map_err(|why| err(code::REFUSED, why))?;
+    Ok(json!({ "faces": app.wrap_drawn(tag, &names), "said": said }))
 }
 
 /// What a call is about: one picture of one material, and how it lies.

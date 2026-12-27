@@ -64,7 +64,7 @@ fn kept(format: PixelFormat, alpha: Alpha) -> (String, &'static str) {
         F::A8Y8 => (and("Greys"), "Two bytes a pixel"),
         F::Ay8 => ("Greys that fade out".to_owned(), "One byte a pixel, for both how light it is and how clear"),
         F::A8 => ("The fourth channel alone".to_owned(), "One byte a pixel, and no colour"),
-        F::P8Bump => ("Bumps".to_owned(), "Which way each pixel leans, from a list of 256. It is not written"),
+        F::P8Bump => ("Bumps".to_owned(), "Which way each pixel leans, from a list of 256. It is not painted by hand"),
         other => (format!("{other:?}"), "Read here, and not written"),
     }
 }

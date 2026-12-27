@@ -87,6 +87,9 @@ fn a_change_that_makes_no_sense_is_refused_by_what_is_wrong() {
         ("by", json!({ "op": "move", "by": 3.0, "faces": [0] })),
         ("by", json!({ "op": "turn", "faces": [0] })),
         ("by", json!({ "op": "size", "by": "large", "faces": [0] })),
+        ("paint", json!({ "op": "mirror", "faces": [0], "paint": "no" })),
+        ("room", json!({ "op": "mirror", "faces": [0], "room": 40 })),
+        ("room", json!({ "op": "mirror", "faces": [0], "paint": false, "room": 2 })),
         ("faces", json!({ "op": "mirror", "faces": "all" })),
         ("faces", json!({ "op": "mirror", "faces": [4_000_000] })),
     ];

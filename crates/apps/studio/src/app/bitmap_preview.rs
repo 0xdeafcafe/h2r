@@ -62,7 +62,7 @@ use super::tag_browse::AnyMap;
 
 mod shading;
 mod skin;
-pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
+pub use shading::{Mode, NormalAxes, RENDERED_UNAVAILABLE, Role, role_json, role_of};
 pub(crate) use skin::{Marked, Met, Skin};
 
 /// The picture's background (sRGB 0..1): the Model tab's.

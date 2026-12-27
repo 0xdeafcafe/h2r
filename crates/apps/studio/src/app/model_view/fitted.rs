@@ -99,7 +99,7 @@ impl App {
     fn read_hung(&mut self, object: &str, child: &str, notes: &mut Vec<String>) -> Result<Pieces, String> {
         let id: TagId = tag_api::find_tag(self.shown_tags(), object).ok_or("this level does not have it")?;
         let mut map = self.open_shown_map()?;
-        let mut files = self.shown_raw_files()?;
+        let mut files = self.painted_raw_files()?;
         let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
         let pieces = attach::hung(&mut map, &ctx, &mut files, id, child, (Matrix::IDENTITY, 1), notes)?;
         Ok(pieces.into_iter().map(|(piece, at)| (Arc::new(piece), at)).collect())

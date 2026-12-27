@@ -522,7 +522,7 @@ Code: `api/anim/player.rs`.
 | `model.look.own_health` | `{tag, look, place?}` | `{tag, hlmt, made, placed, on_level}` |
 | `model.look.users` | `{tag, look}` | `{look, uses: [{name, how, times}]}` |
 | `model.wrap.read` | `{tag, material?, picture?, at?}` | `{materials: [{material, shader, pictures: [{name, bitmap, image, repeats, starts}]}], lies: {material, picture, size, faces, pieces, stretch, check, at?}}` |
-| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, op, by?}` | `{faces}` |
+| `model.wrap.set` | `{tag, material?, picture?, faces?, whole?, op, by?, paint?, room?}` | `{faces, said}` |
 | `model.view` | `{tag, bench?, wrap?, brighter?}` | `{tag, bench, benches, wrap, brighter}` |
 | `model.needs` | `{tag}` | `{blank, needs: [{what, has}], off}` |
 | `model.start` | `{tag, from}` | `{hlmt, copied}` |
@@ -544,11 +544,16 @@ Code: `api/anim/player.rs`.
   of Undo. `faces` are `model.wrap.read`'s numbers, and `whole` takes every
   piece one of them is in. `op` is `move`, `turn`, `size`, `mirror`,
   `straighten`, `flat`, `own` or `pack`, and `by` is in pixels, degrees or
-  times. Every picture of the material lies the same way, and none is
-  painted. The result has the numbers of the faces after it. Refused with
-  the reason for a shape in a file every level shares, and with no level open
-  to edit.
-  Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`.
+  times. Every picture of the material lies the same way. `paint` (default
+  `true`) paints what the faces showed where they go, on every picture they
+  share, in the same step, with `room` rings of pixels round it (0 to 16,
+  default 2). `false` leaves the pictures. The result has the numbers of the
+  faces after it, and `said` is what there is to know of the pictures: one
+  that repeats is not painted, and pixels other faces show are left. Refused
+  with the reason for a shape in a file every level shares, with no level
+  open to edit, and for a picture that can't be painted.
+  Code: `api/model_wrap.rs`, `app/model_view/wrap_edit.rs`,
+  `app/model_view/wrap_paint.rs`.
 - `model.view`: what the Model page is set up for. `bench` is its tab
   (`looks`, `damage`, `shape`, `wrap`, `bumps`; `benches` lists the model's,
   and a render model by itself has `looks`, `shape` and `wrap`). `wrap` is

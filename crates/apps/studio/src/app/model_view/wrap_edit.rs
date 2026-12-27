@@ -18,6 +18,7 @@ use scenario_edit::native_view::preview::Piece;
 
 use super::laid::held::{self, Map};
 use super::laid::{Laid, triangles};
+use super::wrap_paint::{Paint, Rest};
 use crate::app::App;
 
 /// Why nothing of it can be changed.
@@ -56,10 +57,27 @@ pub(crate) enum WrapOp {
 #[derive(Default)]
 pub(crate) struct Wraps {
     at: Option<(Key, Result<Vec<MeshTarget>, String>)>,
+    /// What of the model is not shown.
+    pub(super) rest: Rest,
+}
+
+impl Wraps {
+    pub(super) fn key(&self) -> Option<&Key> {
+        self.at.as_ref().map(|(key, _)| key)
+    }
 }
 
 /// The level, the tags as they are, and what is shown of which model.
-type Key = (u64, u64, TagId, Vec<(String, Option<String>)>);
+pub(super) type Key = (u64, u64, TagId, Vec<(String, Option<String>)>);
+
+/// A change that was made.
+pub(crate) struct Done {
+    /// What the faces are called in their meshes, to find them by once the
+    /// model is drawn again.
+    pub names: Vec<Named>,
+    /// What there is to say of the pictures.
+    pub said: Vec<String>,
+}
 
 /// A corner: where it is, and where it lies.
 type Corner = ([u32; 3], [u32; 2]);
@@ -168,7 +186,7 @@ impl App {
 
     /// The meshes of the parts of `tag`'s model that are shown, as the
     /// nearest copies of them are drawn.
-    fn wrap_targets(&mut self, tag: TagId) -> Result<Vec<MeshTarget>, String> {
+    pub(super) fn wrap_targets(&mut self, tag: TagId) -> Result<Vec<MeshTarget>, String> {
         if self.browsing().is_some() || !self.session.is_open() {
             return Err(NO_LEVEL.to_owned());
         }
@@ -207,7 +225,7 @@ impl App {
 
     /// Those meshes, read where they are not in hand yet. The one in edit
     /// mode stays the one that is.
-    fn wrap_meshes(&mut self, tag: TagId) -> Result<Vec<(MeshTarget, Arc<Mesh>)>, String> {
+    pub(crate) fn wrap_meshes(&mut self, tag: TagId) -> Result<Vec<(MeshTarget, Arc<Mesh>)>, String> {
         let targets = self.wrap_targets(tag)?;
         self.sync_modeling();
         let closed: Vec<MeshTarget> = targets.iter().copied().filter(|t| !self.modeling.session.is_open(*t)).collect();
@@ -238,9 +256,8 @@ impl App {
     }
 
     /// Does `op` to `faces` of one material of the model `tag` shows, as one
-    /// step of Undo. What they are called in their meshes, to find them by
-    /// once the model is drawn again.
-    pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp) -> Result<Vec<Named>, String> {
+    /// step of Undo with what `paint` says becomes of its pictures.
+    pub(crate) fn wrap_edit(&mut self, tag: TagId, laid: &Laid, faces: &[u32], op: WrapOp, paint: Paint) -> Result<Done, String> {
         let names = self.wrap_names(tag)?;
         let mut steps: Vec<(MeshTarget, Vec<MeshOp>)> = Vec::new();
         for (faces, ops) in plan(laid, faces, op)? {
@@ -268,11 +285,15 @@ impl App {
                 }
             }
         }
+        self.modeling.session.seal();
+        let (pictures, said) = self.paint_along(tag, &steps, paint)?;
         let session = &mut self.modeling.session;
-        session.seal();
         session.apply_many(&steps, None).map_err(|e| e.to_string())?;
+        if let Some(serial) = session.step_serial() {
+            self.repaint_with(serial, pictures)?;
+        }
         self.push_geometry_changes();
-        Ok(names.of(faces))
+        Ok(Done { names: names.of(faces), said })
     }
 }
 

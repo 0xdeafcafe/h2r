@@ -297,7 +297,7 @@ impl App {
             .collect();
         if !missing.is_empty() {
             let mut map = self.open_shown_map()?;
-            let mut files = self.shown_raw_files()?;
+            let mut files = self.painted_raw_files()?;
             let source = self.model_view.source.as_mut().ok_or("no model read")?;
             for one in missing {
                 let picks: Vec<_> = source

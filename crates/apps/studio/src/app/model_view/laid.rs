@@ -52,7 +52,7 @@ impl Default for Tile {
 }
 
 impl Tile {
-    fn at(&self, uv: [f32; 2]) -> [f32; 2] {
+    pub(super) fn at(&self, uv: [f32; 2]) -> [f32; 2] {
         [0, 1].map(|i| uv[i] * self.times[i] + self.from[i])
     }
 
@@ -406,13 +406,25 @@ fn texel(picture: &Picture, uv: [f32; 2]) -> [u8; 3] {
 impl App {
     /// The materials `piece` is drawn with, and the pictures of each.
     pub fn model_materials(&self, piece: &Piece) -> Vec<Made> {
-        let read = tag_api::read_tag(self.shown_tags(), piece.mode).unwrap_or_default();
+        self.made_of(piece.mode, |_| materials(piece))
+    }
+
+    /// Every material render model `mode` has, drawn or not.
+    pub(super) fn all_materials(&self, mode: TagId) -> Vec<Made> {
+        self.made_of(mode, |n| (0..n).collect())
+    }
+
+    /// The materials of `mode` that `which` picks, told how many there are.
+    fn made_of(&self, mode: TagId, which: impl FnOnce(u16) -> Vec<u16>) -> Vec<Made> {
+        let read = tag_api::read_tag(self.shown_tags(), mode).unwrap_or_default();
+        let all = &read["fields"]["materials"];
         let made = |material: u16| {
-            let shader = read["fields"]["materials"][usize::from(material)]["shader"].as_str().unwrap_or_default().to_owned();
+            let shader = all[usize::from(material)]["shader"].as_str().unwrap_or_default().to_owned();
             let sheets = tag_api::lookup(self.shown_tags(), &serde_json::json!(shader)).map(|id| self.shader_sheets(id)).unwrap_or_default();
             Made { material, shader, sheets }
         };
-        materials(piece).into_iter().map(made).collect()
+        let many = all.as_array().map_or(0, |a| u16::try_from(a.len()).unwrap_or(u16::MAX));
+        which(many).into_iter().map(made).collect()
     }
 
     /// The pictures of `shader` that lie on what wears it. One whose

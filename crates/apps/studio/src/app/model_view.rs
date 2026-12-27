@@ -64,7 +64,9 @@ pub mod pick;
 pub mod raster;
 pub(crate) mod shape;
 pub mod users;
+mod worn;
 pub(crate) mod wrap_edit;
+pub(crate) mod wrap_paint;
 
 /// The groups the Model tab is a view of.
 pub const GROUPS: [FourCC; 5] = [
@@ -521,6 +523,8 @@ struct Source {
     markers: Vec<ModelMarker>,
     /// The graph chain, and how many session documents it listed.
     chain: Option<(usize, Result<Chain, String>)>,
+    /// What was painted on the level's pictures when it was read.
+    painted: Vec<(TagId, u64)>,
     /// The piece last built.
     built: Option<Built>,
     /// The parts built one by one ([`App::model_parts`]).
@@ -750,6 +754,7 @@ impl App {
             pickable,
             markers,
             chain: None,
+            painted: self.painted_now(),
             built: None,
             parts: HashMap::new(),
             hung: HashMap::new(),
@@ -918,14 +923,19 @@ impl App {
         })
     }
 
-    /// The model drawn with `picks` and the unsaved geometry of its open
-    /// sections, built again only when either changes.
+    /// The model drawn with `picks`, the unsaved geometry of its open
+    /// sections and what is painted on its pictures, built again only when
+    /// one of those changes. A stroke shows once it ends.
     fn model_view_piece(&mut self, picks: &[(String, Option<String>)]) -> Result<Arc<Piece>, String> {
+        let painted = self.painted_now();
+        let drawing = self.textures.stroke.is_some();
         let source = self.model_view.source.as_ref().ok_or("no model read")?;
+        let repainted = !drawing && source.painted != painted;
         let meshes = self.model_section_meshes(source.target.mode, source.pickable.sections());
         // Until the far one is open the near one is shown.
         let far = self.model_view.state.far.filter(|(_, far)| meshes.iter().any(|(i, _)| i == far));
         if let Some(built) = &source.built
+            && !repainted
             && built.picks == picks
             && built.far == far
             && same_meshes(&built.meshes, &meshes)
@@ -940,6 +950,7 @@ impl App {
         }
         // A selection gives a section another mesh and the same geometry.
         if let Some(built) = self.model_view.source.as_mut().and_then(|s| s.built.as_mut())
+            && !repainted
             && built.picks == picks
             && built.edits == edits
         {
@@ -955,9 +966,16 @@ impl App {
             .filter(|b| b.picks == picks)
             .and_then(|b| b.framing);
         let mut map = self.open_shown_map()?;
-        let mut files = self.shown_raw_files()?;
+        let mut files = self.painted_raw_files()?;
         let source = self.model_view.source.as_mut().expect("read above");
         let key = source.target.tag;
+        if repainted {
+            // It keeps the pictures it has read.
+            source.pickable = Pickable::read(&mut map, &mut files, source.target.mode)?;
+            source.painted = painted;
+            source.parts.clear();
+            source.hung.clear();
+        }
         let mut refused = source.pickable.set_edits(&edits);
         let mut drawn = None;
         if !refused.is_empty() {

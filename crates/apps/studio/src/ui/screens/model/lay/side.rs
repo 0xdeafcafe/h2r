@@ -11,6 +11,7 @@ use super::{Lay, What, Wrong, repeats, sheet_of};
 use crate::app::frame::plural;
 use crate::app::model_view::laid::{EVEN, Laid, Row as Piece, Survey};
 use crate::app::model_view::wrap_edit::WrapOp;
+use crate::app::model_view::wrap_paint::{MOST_ROOM, Paint};
 use crate::theme;
 use crate::ui::kit::button::{self, Button};
 use crate::ui::kit::easel::Corners;
@@ -18,6 +19,7 @@ use crate::ui::kit::form::Property;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::piece::{PIECE, PieceCard};
 use crate::ui::kit::row::Row;
+use crate::ui::kit::tabs;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::touch::{end_at, text};
@@ -27,6 +29,11 @@ use crate::ui::shell::Cx;
 const APART: f32 = 6.0;
 /// The rows of cards that show until all of them are asked for.
 const ROWS: usize = 3;
+/// What becomes of the paint, as the switch has it.
+const PAINT: [(&str, &str); 2] = [
+    ("Moves with it", "What it shows is painted where it goes, on every picture of the material, so it looks as it did"),
+    ("Stays", "The pictures are left as they are: it shows what is painted where it goes"),
+];
 
 /// A piece as its card shows it, in the order of [`Survey::rows`].
 pub(super) struct Cut {
@@ -141,6 +148,7 @@ impl Lay {
         }
         self.refresh();
         self.place(cx, bands);
+        self.after(ui, bands);
         self.piece(ui, bands);
         self.worn(cx, bands);
         self.check(ui, bands);
@@ -204,10 +212,38 @@ impl Lay {
         }
         let [x, y] = ui.cursor_screen_pos();
         end_at(ui, [x, y + space::ICON]);
-        words_in(ui, "It moves on every picture of the material. The pictures are not painted: the faces show what lies where they go.");
+        words_in(ui, "It moves on every picture of the material.");
         if let Some(op) = asked {
             self.change(cx, op);
         }
+    }
+
+    /// What becomes of the paint when something is moved.
+    fn after(&mut self, ui: &Ui, bands: &mut Side) {
+        if !bands.band(ui, "lay-after", "After a move", "", true) {
+            return;
+        }
+        let off = self.off.as_deref();
+        let stays = self.paint == Paint::Stays;
+        let tip = Tip::new("Your paint", "What becomes of what is painted on the faces that are moved");
+        property(ui, "lay-paint-row", tip, "", off, |_| {
+            match tabs::switch(ui, "lay-paint", &PAINT, usize::from(stays)) {
+                Some(0) => self.paint = Paint::default(),
+                Some(_) => self.paint = Paint::Stays,
+                None => {}
+            }
+        });
+        let Paint::Along { room } = self.paint else {
+            return words_in(ui, "The pictures are left as they are: the faces show what is painted where they go.");
+        };
+        let tip = Tip::new("Room round it", "How many rings of its colours are painted round it, so none of what is beside it shows at its edge");
+        property(ui, "lay-room-row", tip, "", off, |w| {
+            let to = self.draft.number(ui, "lay-room", tip, room as f32, w, |n| n.step(1.0, 0).unit("dots").ends([0.0, MOST_ROOM as f32]).off(off));
+            if let Some(to) = to {
+                self.paint = Paint::Along { room: (to.round().max(0.0) as u32).min(MOST_ROOM) };
+            }
+        });
+        words_in(ui, "What other faces show is never painted over, and what was painted at its old place is left there.");
     }
 
     fn piece(&mut self, ui: &Ui, bands: &mut Side) {
