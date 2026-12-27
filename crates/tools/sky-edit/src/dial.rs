@@ -2,12 +2,12 @@
 //!
 //! A name is the part and the field: `sun.strength`, `sky.top`,
 //! `clouds.cover` for the layer called `clouds`, `mist.starts` for the fog
-//! called `mist`.
+//! called `mist`, `lake.ceiling` for the mist called `lake`.
 
 use key_curves::Keyed;
 use serde::Serialize;
 
-use crate::air::Tint;
+use crate::air::{FULL, STARTS, Tint};
 use crate::doc::{Backdrop, Kind, Op, Place, Sky};
 use crate::{Colour, Number, Result, bad, day, within};
 
@@ -36,6 +36,8 @@ pub struct Dial {
 
 /// The brightest a strength may be.
 const BRIGHT: f32 = 64.0;
+/// Where a floor or a ceiling may be.
+const HEIGHTS: [f32; 2] = [-1e5, 1e5];
 
 /// All of them, in the order a panel shows them.
 fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
@@ -106,10 +108,28 @@ fn all(sky: &mut Sky) -> Vec<(String, Slot<'_>)> {
     out.extend(number("light", "moon", &mut light.moon, share, ""));
     for fog in &mut sky.fog {
         let id = &*fog.id;
-        out.extend(number(id, "starts", &mut fog.starts, [0.0, 100_000.0], "units"));
-        out.extend(number(id, "full", &mut fog.full, [0.01, 100_000.0], "units"));
+        out.extend(number(id, "starts", &mut fog.starts, STARTS, "units"));
+        out.extend(number(id, "full", &mut fog.full, FULL, "units"));
         out.extend(number(id, "thickest", &mut fog.thickest, share, ""));
         if let Tint::Own(value) = &mut fog.colour {
+            out.extend(colour(id, "colour", value));
+        }
+        if let Some(beyond) = &mut fog.beyond {
+            out.extend(number(id, "beyond_starts", &mut beyond.starts, STARTS, "units"));
+            out.extend(number(id, "beyond_full", &mut beyond.full, FULL, "units"));
+            out.extend(number(id, "beyond_thickest", &mut beyond.thickest, share, ""));
+            if let Tint::Own(value) = &mut beyond.colour {
+                out.extend(colour(id, "beyond_colour", value));
+            }
+        }
+    }
+    for mist in &mut sky.mist {
+        let id = &*mist.id;
+        out.extend(number(id, "amount", &mut mist.amount, share, ""));
+        out.extend(number(id, "sight", &mut mist.sight, [0.1, 10_000.0], "units"));
+        out.extend(number(id, "floor", &mut mist.floor, HEIGHTS, "units"));
+        out.extend(number(id, "ceiling", &mut mist.ceiling, HEIGHTS, "units"));
+        if let Tint::Own(value) = &mut mist.colour {
             out.extend(colour(id, "colour", value));
         }
     }

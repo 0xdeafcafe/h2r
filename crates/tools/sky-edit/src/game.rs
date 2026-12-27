@@ -35,7 +35,7 @@ const fn row(part: &'static str, shows: Shows, how: &'static str, needs: &'stati
 }
 
 /// Every part of a sky and what the game does with it.
-pub const ROWS: [Row; 19] = [
+pub const ROWS: [Row; 20] = [
     row(
         "day",
         Shows::Partly,
@@ -77,12 +77,7 @@ pub const ROWS: [Row; 19] = [
         "clouds that drift, and a level of the disc wearing them",
     ),
     row("far", Shows::Partly, "painted on the sky of a map made here", "a level of the disc wearing them"),
-    row(
-        "plain",
-        Shows::Yes,
-        "what the view is cleared to, or the painted sky's colour when anything is painted",
-        "",
-    ),
+    row("plain", Shows::Yes, "what the view is cleared to, or the painted sky's colour when anything is painted", ""),
     row(
         "piece",
         Shows::Partly,
@@ -92,8 +87,14 @@ pub const ROWS: [Row; 19] = [
     row(
         "fog",
         Shows::Partly,
-        "one fog over all of a map made here, by distance",
-        "the view's fog set from the areas the eye is in (Air::ramp)",
+        "the air at a player's start, both of its ramps, over all of a map made here",
+        "the view's fog set each frame from where the eye is, how high it is and the hour (Now::veils)",
+    ),
+    row(
+        "mist",
+        Shows::Partly,
+        "the first that shows, as one level mist: everything lower than its ceiling, on a map made here",
+        "a pass that draws each mist in its shape, after the sky and the water (Now::veils)",
     ),
     row(
         "rain",
@@ -211,6 +212,7 @@ impl Sky {
             "picture" => matches!(self.backdrop, Backdrop::Picture(_)),
             "plain" => matches!(self.backdrop, Backdrop::Plain(_)),
             "fog" => self.fog.iter().any(|f| !f.hidden),
+            "mist" => self.mist.iter().any(|m| !m.hidden),
             "rain" => falls(&self.weather.rain.amount),
             "snow" => falls(&self.weather.snow.amount),
             "lightning" => falls(&self.weather.lightning.often),
@@ -221,10 +223,11 @@ impl Sky {
         };
         let one = |row: &Row| -> Row {
             // Fog over the whole map is the one fog a view has.
-            let whole = |f: &crate::Fog| f.hidden || (f.area == Area::Everywhere && f.low.is_none());
+            let whole =
+                |f: &crate::Fog| f.hidden || (f.area == Area::Everywhere && f.low.is_none() && f.heights.is_none());
             if row.part == "fog" && self.fog.iter().all(whole) {
                 return Row {
-                    how: "one fog over all of a map made here, by distance",
+                    how: "both of its ramps over all of a map made here, by distance",
                     needs: "a level of the disc wearing it",
                     ..*row
                 };

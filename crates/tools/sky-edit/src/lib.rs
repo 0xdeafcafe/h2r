@@ -14,7 +14,10 @@
 //! - [`panorama`]: a sky as one picture: read, mended at its seam and poles,
 //!   painted on, or drawn from layers.
 //! - [`light`]: the light a sky gives the map, so the two match.
-//! - [`air`]: fog areas, rain, snow and wind.
+//! - [`air`]: the fog of the air, rain, snow and wind.
+//! - [`mist`]: fog that stands somewhere, and all of a sky's fog as an eye
+//!   sees it ([`Veils`]).
+//! - [`fogs`]: air and mist to start from.
 //! - [`presets`]: skies to start from.
 //! - [`game`]: what of it a running game takes today, and what it cannot
 //!   draw.
@@ -30,22 +33,26 @@ pub mod art;
 pub mod day;
 pub mod dial;
 pub mod doc;
+pub mod fogs;
 pub mod game;
 pub mod light;
+pub mod mist;
 pub mod now;
 pub mod panorama;
 pub mod piece;
 pub mod presets;
 
-pub use air::{Air, Area, Fall, Falls, Fog, Lightning, Low, Ramp, Shape, Strike, Tint, Volume, Weather, Wind};
+pub use air::{
+    Air, Area, Beyond, Fall, Falls, Fog, Frame, Lightning, Low, Ramp, Ramps, Shape, Sight, Standing, Strike, Tint,
+    Volume, Weather, Wind,
+};
 pub use art::{Art, Pictures, Wants};
 pub use day::{Clock, Day, Path};
 pub use dial::{Dial, Worth};
-pub use doc::{
-    Backdrop, Clouds, Far, Gradient, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun,
-};
+pub use doc::{Backdrop, Clouds, Far, Gradient, Kind, Layer, Lit, Op, Orb, Picture, Place, Ring, Sky, Stars, Sun};
 pub use game::{Row, Shows, Today};
 pub use light::{Lamp, Light};
+pub use mist::{Dab, Drift, Mist, Patches, Plane, Plans, Veil, Veils};
 pub use now::Now;
 pub use panorama::{Found, Panorama, Patch, Stroke};
 pub use piece::{Cut, GameCut, Piece, Stands};
