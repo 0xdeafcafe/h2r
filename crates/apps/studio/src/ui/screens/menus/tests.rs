@@ -199,6 +199,75 @@ fn the_menus_are_gone_through_with_the_keys() {
     });
 }
 
+/// A screen of ours open in Design.
+fn design(test: impl FnOnce(&mut Headless, &mut App, Front)) {
+    page(|h, app| {
+        pick(app, "kit.example");
+        app.dispatch(Action::Menus(MenusAction::View(View::Design)));
+        frames(h, app, 4);
+        test(h, app, Front::Ours("kit.example".into()));
+    });
+}
+
+#[test]
+fn it_is_measured_by_its_button_and_by_a_key() {
+    design(|h, app, front| {
+        press(h, app, "tools-menus>##hud-measure", Button::Left);
+        assert!(app.menus.measure);
+        app.dispatch(App::piece_pick(&front, Some("title")));
+        frames(h, app, 3);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("hud-margin-0")), "its margins are numbers");
+        press(h, app, "tools-menus>##hud-measure", Button::Left);
+        assert!(!app.menus.measure);
+    });
+}
+
+#[test]
+fn a_margin_moves_the_piece() {
+    design(|_, app, front| {
+        use crate::app::menus::measure;
+        let at = |app: &mut App| app.pieces(&front).unwrap().iter().find(|p| p.id == "title").unwrap().clone();
+        let was = at(app);
+        let gap = measure::gaps(was.at, &[], None, measure::SCREEN)[0];
+        let put = app.piece_put(&front, &was, measure::margin(was.at, &gap, gap.px + 10.0), None, false).unwrap();
+        app.dispatch(put);
+        assert_eq!(at(app).at[0], was.at[0] + 10.0);
+        assert_eq!(at(app).at[2], was.at[2] + 10.0, "it keeps its size");
+    });
+}
+
+#[test]
+fn the_layers_come_apart_and_the_pieces_are_listed_by_them() {
+    design(|h, app, front| {
+        press(h, app, "tools-menus>##hud-apart", Button::Left);
+        assert!(app.menus.apart && app.menus.by_layer);
+        let stack = app.menus_stack(&front).unwrap();
+        assert!(stack.sheets > 1);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("hud-piece-title")), "every piece is listed");
+        press(h, app, "tools-menus>##hud-apart", Button::Left);
+        assert!(!app.menus.apart);
+    });
+}
+
+#[test]
+fn a_piece_dragged_off_the_screen_is_marked_and_mended() {
+    design(|h, app, front| {
+        let title = app.pieces(&front).unwrap().iter().find(|p| p.id == "title").unwrap().clone();
+        let wide = title.at[2] - title.at[0];
+        let off = [-wide * 0.5, title.at[1], wide * 0.5, title.at[3]];
+        let put = app.piece_put(&front, &title, off, None, false).unwrap();
+        app.dispatch(put);
+        frames(h, app, 3);
+        let faults: Vec<_> = app.piece_checks(&front).into_iter().filter(|c| c.marked() && c.pieces.contains(&"title".to_owned())).collect();
+        assert!(!faults.is_empty(), "it is off the screen");
+        let mend = faults.iter().flat_map(|c| &c.mends).next().expect("a way to put it right").clone();
+        app.dispatch(Action::Menus(MenusAction::Mend(front.clone(), mend.fix)));
+        frames(h, app, 3);
+        let left = app.piece_checks(&front).into_iter().filter(|c| c.marked() && c.kind == faults[0].kind && c.pieces == faults[0].pieces).count();
+        assert_eq!(left, 0, "{faults:?}");
+    });
+}
+
 #[test]
 fn a_changed_screen_is_said_at_the_foot_and_a_press_goes_to_it() {
     page(|h, app| {

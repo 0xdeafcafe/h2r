@@ -151,6 +151,7 @@ pub(crate) struct MenuRow<'a> {
     does: &'a str,
     icon: Option<Icon>,
     key: Bound,
+    note: &'a str,
     checked: bool,
     picked: bool,
     lit: bool,
@@ -179,6 +180,12 @@ impl<'a> MenuRow<'a> {
 
     pub(crate) fn key(mut self, key: Bound) -> Self {
         self.key = key;
+        self
+    }
+
+    /// A few words at its end, where one with a key has that.
+    pub(crate) fn note(mut self, note: &'a str) -> Self {
+        self.note = note;
         self
     }
 
@@ -219,7 +226,7 @@ impl<'a> MenuRow<'a> {
     /// Whether it was picked. A pick closes the menu.
     pub(crate) fn show(&self, ui: &Ui) -> bool {
         let (words, letter) = mnemonic(self.words);
-        let chord = self.key.chord();
+        let chord = if self.note.is_empty() { self.key.chord() } else { self.note.into() };
         let trail = if chord.is_empty() { 0.0 } else { ui.calc_text_size(&chord)[0] + 24.0 };
         let more = if self.more { size::ICON } else { 0.0 };
         let natural = ICON_W + space::ICON + ui.calc_text_size(&words)[0] + trail + more + space::WORD;
