@@ -364,6 +364,40 @@ open file’s header checksum with the original. A modified copy still
 needs Map native after saving and reopening it. The [loadout](playtest.md#play-setup) applies to a scratch
 variant and the saved source stays unchanged.
 
+## With the package
+
+Play takes along what a package has for the open level, so a sound, picture,
+model or tag that was saved is in the game at the next Play
+(`app/play_package.rs`, `play/with_package.rs`).
+
+| Part | What it is |
+|---|---|
+| The package in front | the one last saved to, while saves go where they went then; else the one [saves go to](frame.md#saves-to). It is on, and something in it is for this level |
+| What goes in | what the level as it is open has not: the package's sounds, pictures, models, new tags, plants and cinematics, those of its `edits` lines the document does not say, and the same of the packages it requires. Its placements and the fields read into the document are in the play copy already |
+| What wins | an unsaved change of the same field. A tag with unsaved changes to a list keeps the document's version of it, and the Log says so |
+| The build | on a thread, over a copy of its own (`build_over_copy`), a few seconds. The finished copy is kept until the document, the packages or the game type change: every start and reload takes it as it is |
+| Play's tooltip | `Play with <package>`. The arrow's list has **Without the package**, kept for the level until it is chosen again (`App::set_play_with`) |
+| Meanwhile | the toolbar says `Building <package> into <level>, <n> s`, and so does the World with no game yet ([game-view.md](game-view.md#the-worlds-loading-and-recovery-screen)). Stop calls it off |
+| It does not build | Play says `<package> can't be built into <level>: <why>`. The game at rest starts without it |
+
+```text
+no game yet      Play ─> build ─> start            (nothing changed: start)
+game at rest     a save ─> build ─> it loads the level again ─> Play at once
+while you play   a save ─> build ─> Pending lists the package; the next Play
+                                    or Reload map brings it
+```
+
+**Simulate** does not wait for it. The other
+[sandboxes](playtest.md#play-setup) are built by the game out of the
+packages that are on, so Play takes nothing along there.
+
+**Game audio.** The game Studio starts plays no sound until **Game audio** is
+on. When a sound was saved from the open level and it is off, `Game audio is
+off` and **Turn on** stand beside Play (`App::saved_sound_is_silent`).
+
+`game.play` and `game.start` do the same, and take `package: false` for a
+start without it ([agent-api-pairing.md](agent-api/agent-api-pairing.md)).
+
 ## Walk here and Launch
 
 The World's bar has two actions on an open level (`ui/play.rs`,

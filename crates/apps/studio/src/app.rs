@@ -149,6 +149,7 @@ pub mod sky_library;
 pub mod path_tool;
 pub mod brush_tool;
 pub mod place_bring;
+pub(crate) mod play_package;
 pub(crate) mod place_piece;
 pub mod pools;
 pub mod place_tools;
@@ -1447,6 +1448,8 @@ pub struct App {
     /// The package set the window reads each frame, read once per change
     /// (`app::package_set`).
     pub(crate) package_sets: package_set::Cache,
+    /// What Play takes along (`app::play_package`).
+    pub(crate) play_package: play_package::PlayPackage,
     /// `edit_target` as last read, and when (`edit_target.rs`).
     pub(crate) edit_target_seen: std::sync::Mutex<Option<(std::time::Instant, PathBuf, Option<String>)>>,
 }
@@ -1671,6 +1674,7 @@ impl App {
             bench_share: Default::default(),
             patch_state: Default::default(),
             package_sets: Default::default(),
+            play_package: Default::default(),
             edit_target_seen: Default::default(),
         };
         app.session.share_steps(app.tags.step_clock());

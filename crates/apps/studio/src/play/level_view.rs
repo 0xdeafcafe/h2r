@@ -1035,10 +1035,17 @@ impl Play {
             picture.show(now);
             picture.poll(now);
         }
-        if self.rest_ready(app)
-            && let Some((_, request)) = app.pairing.play_due.take()
-        {
-            app.pairing.requests.push(request);
+        match self.package_wait(app, self.rest_ready(app)) {
+            Ok(false) => {}
+            Ok(true) => {
+                if let Some((_, request)) = app.pairing.play_due.take() {
+                    app.pairing.requests.push(request);
+                }
+            }
+            Err(why) => {
+                app.pairing.play_due = None;
+                app.error(format!("Play: {why}"));
+            }
         }
     }
 }

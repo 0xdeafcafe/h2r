@@ -57,6 +57,12 @@ pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
     let recovery = &app.pairing.recovery;
     let waits = app.pairing.play_due.is_some();
     match recovery {
+        Recovery::Building(b) => (waits || b.asked).then(|| Line {
+            text: format!("Play begins when the game is ready: {}", lower(&b.line())),
+            share: Some(0.0),
+            way: waits.then_some(Way::CancelPlay),
+            ..Line::default()
+        }),
         Recovery::Starting(s) => {
             let cancel = waits.then_some(Way::CancelPlay);
             if !waits && s.reload.is_none() && app.pairing.play_state != crate::play::warm::PlayState::Booting {
@@ -115,6 +121,12 @@ pub(super) fn line(app: &App, link: &LinkView, loading: bool) -> Option<Line> {
 fn share(step: Step) -> f32 {
     let done = Step::ALL.iter().position(|s| *s == step).unwrap_or(0);
     done as f32 / Step::ALL.len() as f32
+}
+
+/// `text` as it goes on in a sentence.
+fn lower(text: &str) -> String {
+    let mut chars = text.chars();
+    chars.next().map(|c| c.to_lowercase().chain(chars).collect()).unwrap_or_default()
 }
 
 fn one_line(text: &str) -> String {

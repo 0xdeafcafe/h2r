@@ -461,6 +461,8 @@ pub struct Bridge {
     /// The next editor-mode launch boots held (`--editor-hold`): set by a
     /// test, taken by the launch.
     pub hold_next: bool,
+    /// The package that is being built for the game (`play::with_package`).
+    pub package_build: Option<super::with_package::PackageBuild>,
     /// The simulation's seats, overriding the Game panel's picker when
     /// the variant launch is queued.
     pub bots_next: Option<u8>,
@@ -627,6 +629,7 @@ impl Default for Bridge {
             keep_game_loaded: true,
             superbounce: false,
             hold_next: false,
+            package_build: None,
             bots_next: None,
             sim_speed_next: None,
             sim_speed: 1,

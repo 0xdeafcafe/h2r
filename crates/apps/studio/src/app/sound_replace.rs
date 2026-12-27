@@ -397,6 +397,7 @@ impl App {
         })?;
         // What is given to the sound's own audio is in these files now.
         self.mouths_leave(&pkg, &path)?;
+        self.play_sound_saved(&pkg);
         let key = self.sound_key(id);
         let duration_ms = trimmed.duration_ms();
         self.audition

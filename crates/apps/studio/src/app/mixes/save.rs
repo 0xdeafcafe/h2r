@@ -132,6 +132,7 @@ impl App {
     /// Sound `id` is what the document at `path` of `package` has.
     pub(super) fn mix_written(&mut self, id: u64, package: &str, path: &Path) -> Result<(), String> {
         self.packages_changed();
+        self.play_sound_saved(package);
         let mix = self.mixes.get_mut(id)?;
         mix.saved = mix.project().clone();
         mix.path = Some(path.to_owned());

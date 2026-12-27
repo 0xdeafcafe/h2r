@@ -1155,7 +1155,7 @@ impl PlayUi {
         // The renderer's picture of the level is moments away: a game
         // starting behind it has nothing to say yet.
         if app.pairing.level_view.coming(app.session.world_rev())
-            && matches!(app.pairing.recovery, play::recovery::Recovery::None | play::recovery::Recovery::Starting(_))
+            && matches!(app.pairing.recovery, play::recovery::Recovery::None | play::recovery::Recovery::Building(_) | play::recovery::Recovery::Starting(_))
         {
             loading::draw(ui, [x, y, w, h], &format!("Drawing {level}\u{2026}"));
             return;
