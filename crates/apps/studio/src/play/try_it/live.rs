@@ -7,6 +7,15 @@ use tags::registry::Kind as FieldKind;
 use super::{App, Effect, Instant, On, Play, QUIET, Step, TagDoc, TagId, Value, Went, hot, json, range::Built, tag_api};
 use crate::play::{raw_sync, tag_sync};
 
+const JOURNAL: &str = "Live editing is unavailable until the game supplies its journal";
+const LISTS: &str = "Restart the range to load the changed lists";
+
+fn changed_lists(base: &tag_sync::TagBaseline, doc: &TagDoc) -> bool {
+    // The block move planner also returns rows for lists it cannot move.
+    // A simple field undo advances shape_rev but has no such rows.
+    !tag_sync::block_moves(base, doc).1.is_empty()
+}
+
 impl Built {
     fn translated(&self, doc: &TagDoc, field: &FieldKind, bytes: &mut [u8]) -> Result<(), String> {
         let start = match field {
@@ -60,13 +69,17 @@ impl Play {
             return;
         }
         if !self.edits.journal_ready {
-            on.restart = Some("Live editing is unavailable until the game supplies its journal".into());
+            on.restart.get_or_insert_with(|| JOURNAL.into());
             return;
         }
         range.revision = app.tags.rev();
-        if range.shape != app.tags.shape_rev() {
-            on.restart = Some("Restart the range to load the changed lists".into());
-            return;
+        if matches!(on.restart.as_deref(), Some(JOURNAL | LISTS)) {
+            on.restart = None;
+        }
+        if changed_lists(&range.base, &app.tags) {
+            // diff already excludes the elements of those lists. Independent
+            // fields can still be resolved against the packed map.
+            on.restart = Some(LISTS.into());
         }
         let (writes, rows) = tag_sync::diff(&range.base, &app.tags);
         if let Some(row) = rows.iter().find(|r| Effect::is_reload(r)) {
@@ -117,7 +130,7 @@ mod tests {
             tags: packed.tags,
             checksum: 0,
         };
-        let baseline = tag_sync::TagBaseline::of(&app.tags);
+        let mut baseline = tag_sync::TagBaseline::of(&app.tags);
         let set = tag_api::set_field(&app.tags, tag_tests::weap_id(), "speed", &json!(4.5)).unwrap();
         app.dispatch(Action::Tag(set));
         let (mut writes, _) = tag_sync::diff(&baseline, &app.tags);
@@ -129,6 +142,13 @@ mod tests {
         assert_eq!(built.wire(&app.tags, write).unwrap(), expected);
         write.nav_path = "missing".into();
         assert!(built.wire(&app.tags, write).is_err());
+        baseline.wrote(tag_tests::WEAP, &write.value);
+        app.tags.undo().unwrap();
+        assert!(!changed_lists(&baseline, &app.tags));
+        let (undo, _) = tag_sync::diff(&baseline, &app.tags);
+        assert_eq!(undo.len(), 1);
+        assert_eq!(undo[0].value, write.was);
+        assert_eq!(undo[0].was, write.value);
     }
 }
 

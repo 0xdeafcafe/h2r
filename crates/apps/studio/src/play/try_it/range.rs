@@ -24,7 +24,6 @@ pub(super) struct Building {
     pub done: mpsc::Receiver<Result<Built, String>>,
     pub base: TagBaseline,
     pub revision: u64,
-    pub shape: u64,
     pub raw: u64,
 }
 
@@ -65,7 +64,7 @@ pub(super) fn start(app: &mut App, subject: TagId, mode: Effects) -> Result<Buil
         .map_err(|why| format!("Starting the range build: {why}"))?;
     Ok(Building {
         done, base: TagBaseline::of(&app.tags), revision: app.tags.rev(),
-        shape: app.tags.shape_rev(), raw: raw_sync::doc_rev(app),
+        raw: raw_sync::doc_rev(app),
     })
 }
 
@@ -158,7 +157,6 @@ pub(super) struct Running {
     pub built: Built,
     pub base: TagBaseline,
     pub revision: u64,
-    pub shape: u64,
     pub raw: u64,
     pub sent: Vec<Write>,
 }
@@ -195,7 +193,7 @@ impl super::Play {
         on.pairing = self.pairing_id;
         on.range = Some(Running {
             built, base: building.base, revision: building.revision,
-            shape: building.shape, raw: building.raw, sent: Vec::new(),
+            raw: building.raw, sent: Vec::new(),
         });
         Ok(super::Went::Done)
     }
