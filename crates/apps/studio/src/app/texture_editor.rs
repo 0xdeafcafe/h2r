@@ -11,7 +11,6 @@
 
 use std::path::Path;
 
-use ::workspace::patches::{self, Patch, RawOp};
 use ::workspace::pixels as px;
 use assets::write::Reshape;
 use bitmap_edit::{BitmapOp, Channels, LayerId, Rect, encode_png, paste};
@@ -21,7 +20,6 @@ use tags::{PixelFormat, TextureKind};
 
 use super::App;
 use super::pixels::tag_text;
-use super::sound_import::package_dir;
 use super::textures::{BitmapAction, Textures};
 
 /// How many recent colours the swatches keep.
@@ -290,64 +288,16 @@ impl App {
             .bitmap
             .layer(layer)
             .ok_or_else(|| format!("the bitmap has no layer {layer}"))?;
-        let (w, h) = (l.canvas.width(), l.canvas.height());
-        let png = encode_png(w, h, &l.canvas.to_rgba()).map_err(|e| e.to_string())?;
+        let (mut w, mut h) = (l.canvas.width(), l.canvas.height());
+        let mut rgba = l.canvas.to_rgba();
+        if let Some(r) = self.textures.reshape.get(&(tag, image)).filter(|r| (r.width, r.height) != (w, h)) {
+            rgba = bitmap_edit::resample(&rgba, w, h, r.width, r.height).map_err(|e| e.to_string())?;
+            (w, h) = (r.width, r.height);
+        }
+        let png = encode_png(w, h, &rgba).map_err(|e| e.to_string())?;
         let tag_key = tag_text(&open.name);
-        let name = px::name_of(&tag_key);
-        let source = if image == 0 {
-            px::source_path(&name)
-        } else {
-            format!("sources/{name}.image{image}.png")
-        };
-        let pkg = self.patch_package(package);
-        let data = self.data_root();
-        if pkg == super::patch_store::SCRATCH {
-            super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
-        }
-        let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
-        let path = dir.join(&source);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
-        }
-        content::store::write_atomic(&path, &png).map_err(|e| format!("{}: {e}", path.display()))?;
-        let maps = self.default_maps(&tag_key);
-        let index = image as u32;
-        let mut id = String::new();
-        self.patches_edit(&pkg, |list| {
-            let same = list.iter_mut().find(|p| {
-                p.tag == tag_key
-                    && p.maps == maps
-                    && p.raw.as_ref().is_some_and(|r| r.image.unwrap_or(0) == index)
-            });
-            match same {
-                Some(p) => {
-                    id = p.id.clone();
-                    if let Some(r) = p.raw.as_mut() {
-                        r.source = source.clone();
-                    }
-                }
-                None => {
-                    id = patches::next_id(list);
-                    list.push(Patch {
-                        id: id.clone(),
-                        label: Some(format!("{name} image {image} painted")),
-                        tag: tag_key.clone(),
-                        maps: maps.clone(),
-                        on: true,
-                        block: Vec::new(),
-                        set: Vec::new(),
-                        raw: Some(RawOp {
-                            image: Some(index),
-                            source: source.clone(),
-                            was: None,
-                        }),
-                        new: None,
-                        take: None,
-                    });
-                }
-            }
-            Ok(())
-        })?;
+        let source = px::source_path(&super::pixels::file_name(&tag_key, image as u32));
+        let (pkg, id) = self.put_picture(package, &tag_key, image as u32, None, &[(source.clone(), png)])?;
         Ok(PackageSave {
             package: pkg,
             patch: id,

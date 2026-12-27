@@ -728,7 +728,9 @@ impl App {
     /// is dirty while it has changed bytes in an unsaved map.
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
-            Doc::Tag(id) => self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id),
+            Doc::Tag(id) => {
+                (self.tool_dirty(ToolKind::Scenario) && self.tags.is_changed(id)) || self.picture_dirty(id)
+            }
             // The game type page: its script, its variant and its map setup.
             Doc::Rules => super::game_setup::game_type::Lens::ALL.iter().any(|&lens| self.game_type_dirty(lens)),
             Doc::SourceAsset(_) => self.vr_grip(doc).is_some_and(|grip| grip.dirty()),

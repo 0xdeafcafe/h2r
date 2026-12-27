@@ -3192,6 +3192,15 @@ impl App {
             }
             self.push_geometry_changes();
         }
+        if self.edits.uses_target() {
+            let (kept, not) = self.save_pictures(id);
+            match kept.as_slice() {
+                [] => {}
+                [one] => held.push(format!("the picture {one}")),
+                many => held.push(format!("{} pictures", many.len())),
+            }
+            missed.extend(not);
+        }
         // What the level places of other maps goes in before the level,
         // which names it.
         let brought = if self.level_goes_to_package() {

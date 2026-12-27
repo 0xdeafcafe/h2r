@@ -73,7 +73,7 @@ impl App {
     /// not.
     pub fn package_holds(&self) -> &'static str {
         if self.level_goes_to_package() {
-            "tag edits, placements, plants and level geometry only"
+            "tag edits, pictures, placements, plants and level geometry only"
         } else {
             "tag edits and level geometry only"
         }

@@ -1,22 +1,28 @@
-//! The Pixels bench's document (docs/apps/studio/pixels.md): one bitmap tag
-//! being painted, as a stack of layers over the image (`workspace::pixels`).
-//! Every edit goes through [`App`]'s `pixels_*` methods, the ones the bench's
-//! mouse and the `pixels.*` methods both call.
+//! The picture being painted (docs/apps/studio/design/picture.md): one image
+//! of a bitmap tag as a stack of layers (`workspace::pixels`), the ones
+//! painted before it beside it. The Picture screen and `pixels.*` both edit
+//! it here.
 //!
-//! A stroke reaches a paired game on the next frame the way every bitmap
-//! edit does: the composite is written into the open map's copy of the
-//! bitmap (`bitmap_edit::BitmapOp::Import`), and the pairing's raw sync sends
-//! the changed tiles (`play::raw_sync`). That needs the tag in the open map
-//! at the document's size; a resize or a format is a patch that reloads.
+//! An edit is one step of the bitmap's undo list ([`super::textures`]), and
+//! what the layers show then is written into the open map's copy of the
+//! bitmap. So the level, a paired game (`play::raw_sync`) and the map's save
+//! have it as they have any bitmap edit. That needs the tag in the open map
+//! at the document's size. What another tool paints on the map's copy goes
+//! into the document ([`App::pixels_follow`]).
+//!
 //! Save writes the flattened PNG and the layers into the package and puts
 //! one `raw` patch in the package's list, in the scope the edit strip names.
+
 use ::workspace::patches::{self, Patch, RawOp};
 use ::workspace::pixels::{self as px, Brush, Doc, Tool};
-use bitmap_edit::{BitmapOp, LayerId, Rect};
+use std::collections::BTreeMap;
+
+use bitmap_edit::{Applied, Canvas, Document, LayerId, Paint, Rect, encode_png, resample};
 use content::package::Maps;
 use map::TagId;
 
 use super::sound_import::package_dir;
+use super::side_reads::Want;
 use super::textures::BitmapAction;
 use super::{Action, App};
 
@@ -42,14 +48,134 @@ impl Pen {
     }
 }
 
-/// The bench's state.
+/// What a picture's alpha is for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Alpha {
+    /// How clear each pixel is.
+    #[default]
+    Clear,
+    /// How much each shines.
+    Shine,
+    /// Where the player's colour goes.
+    Team,
+}
+
+impl Alpha {
+    pub const ALL: [Alpha; 3] = [Alpha::Clear, Alpha::Shine, Alpha::Team];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Alpha::Clear => "See-through",
+            Alpha::Shine => "Shine",
+            Alpha::Team => "Team colour",
+        }
+    }
+
+    /// What the alpha of bitmap `path` is most likely for: a bitmap whose
+    /// usage blends by it, a sprite, a decal and the interface are cut out
+    /// by it, and an object's or a wall's holds its shine or where the
+    /// player's colour goes.
+    fn guess(path: &str, usage: Option<u16>, sprites: bool) -> Alpha {
+        let path = path.to_ascii_lowercase();
+        let has = |words: &[&str]| words.iter().any(|w| path.contains(w));
+        if has(&["_multi", "change_color", "_cc_", "color_change"]) || path.ends_with("_cc") {
+            Alpha::Team
+        } else if usage == Some(0) || sprites || has(&["ui\\", "effects\\", "decal", "hud", "font"]) {
+            Alpha::Clear
+        } else {
+            Alpha::Shine
+        }
+    }
+}
+
+/// A picture as its layers show it, and as the open map's copy has it.
+#[derive(Clone, Default)]
+struct OnMap {
+    /// What the layers show.
+    shown: Option<Canvas>,
+    /// The map's copy as it was last written or read.
+    seen: Option<Canvas>,
+    /// The two are the same.
+    same: bool,
+    /// Where the layers changed since the map's copy was written.
+    todo: Rect,
+    /// The document's steps that are in the bitmap's undo list.
+    steps: u64,
+}
+
+impl OnMap {
+    /// A document just opened over the map's copy `seen`.
+    fn new(doc: &Doc, seen: Option<Canvas>) -> OnMap {
+        let shown = kept(doc);
+        let same = matches!((&shown, &seen), (Some(a), Some(b)) if a.changed_rect(b).is_empty());
+        // The tiles that are the same are then the same memory, and quick to
+        // compare.
+        let shown = if same { seen.clone() } else { shown };
+        OnMap { shown, seen, same, todo: Rect::default(), steps: doc.picture().steps_made() }
+    }
+
+    /// Draws again what changed in the layers.
+    fn draw(&mut self, doc: &mut Doc) {
+        let dirty = doc.picture_mut().take_dirty();
+        let Some(shown) = self.shown.as_mut().filter(|c| same_size(doc, c)) else {
+            self.shown = kept(doc);
+            self.same = false;
+            self.todo = doc.picture().bounds();
+            return;
+        };
+        if !dirty.is_empty() {
+            let (r, rgba) = doc.picture().kept_rect(dirty);
+            self.todo = self.todo.union(shown.write_changed(r, &rgba).unwrap_or_default());
+        }
+    }
+
+    /// The map's copy is `flat` now, whoever wrote it.
+    fn has(&mut self, flat: Option<Canvas>) {
+        self.same = matches!((&self.shown, &flat), (Some(a), Some(b)) if a.changed_rect(b).is_empty());
+        if self.same {
+            self.shown.clone_from(&flat);
+        }
+        self.seen = flat;
+        self.todo = Rect::default();
+    }
+}
+
+/// The picture `doc` shows, the colour under what is clear kept.
+fn kept(doc: &Doc) -> Option<Canvas> {
+    Canvas::from_rgba(doc.width(), doc.height(), &doc.picture().composite_kept()).ok()
+}
+
+/// A document that is not in front.
+struct Draft {
+    doc: Doc,
+    active: usize,
+    alpha: Alpha,
+    map: OnMap,
+}
+
+/// The pictures being painted.
 pub struct Pixels {
     /// The tag being painted as `bitm:<path>`.
     pub tag: Option<String>,
+    /// Which of its images, sides or slices.
+    pub at: LayerId,
     pub doc: Option<Doc>,
-    /// Other edited documents, with the layer that was active. Live map
-    /// handles are resolved again when the tag comes back into view.
-    drafts: std::collections::BTreeMap<String, (Doc, usize)>,
+    /// What its alpha is for, when that is kept apart from how clear it is.
+    alpha: Alpha,
+    /// Other documents with edits or steps to undo, with the layer that was
+    /// active. Live map handles are resolved again when the tag comes back
+    /// into view.
+    drafts: BTreeMap<(String, LayerId), Draft>,
+    map: OnMap,
+    /// The map's copy of the picture at the last look for another tool's
+    /// paint: its bitmap's revision.
+    looked: Option<u64>,
+    /// The open map the document was found in.
+    world: Option<u64>,
+    /// The drag whose edits are one step, once its step was made.
+    run: Option<u64>,
+    /// The bitmap that did not read, in which map, and why.
+    failed: Option<(u64, TagId, String)>,
     /// The open map's bitmap the strokes are sent to, with its size.
     pub live: Option<(TagId, (u32, u32))>,
     pub pen: Pen,
@@ -72,16 +198,21 @@ pub struct Pixels {
     pub drag: Vec<[f32; 2]>,
     /// The composite the canvas shows, with the revision it was made at.
     pub shown: Option<(u64, Vec<u8>)>,
-    /// The revision last sent to the game.
-    sent: u64,
 }
 
 impl Default for Pixels {
     fn default() -> Self {
         Self {
             tag: None,
+            at: LayerId::default(),
             doc: None,
-            drafts: Default::default(),
+            alpha: Alpha::default(),
+            drafts: BTreeMap::new(),
+            map: OnMap::default(),
+            looked: None,
+            world: None,
+            run: None,
+            failed: None,
             live: None,
             pen: Pen::Brush,
             brush: Brush::default(),
@@ -96,16 +227,76 @@ impl Default for Pixels {
             status: String::new(),
             drag: Vec::new(),
             shown: None,
-            sent: 0,
         }
     }
 }
 
 impl Pixels {
+    /// The bitmaps with edits no package has, each once, the one in front
+    /// first.
     pub(crate) fn unsaved(&self) -> impl Iterator<Item = &str> {
-        self.tag.as_deref().filter(|_| self.doc.as_ref().is_some_and(Doc::is_edited))
-            .into_iter().chain(self.drafts.keys().map(String::as_str))
+        let front = self.tag.as_deref().filter(|_| self.doc.as_ref().is_some_and(Doc::is_edited));
+        let mut last = None;
+        let behind = self.drafts.iter().filter(|(_, d)| d.doc.is_edited()).map(|((tag, _), _)| tag.as_str());
+        let others = behind.filter(move |tag| Some(*tag) != front && last.replace(*tag) != Some(*tag));
+        front.into_iter().chain(others)
     }
+
+    /// The document of `tag`'s picture `at`, in front or not.
+    fn find(&mut self, tag: &str, at: LayerId) -> Option<(&mut Doc, &mut OnMap)> {
+        if self.tag.as_deref() == Some(tag) && self.at == at {
+            return self.doc.as_mut().map(|d| (d, &mut self.map));
+        }
+        self.drafts.get_mut(&(tag.to_owned(), at)).map(|d| (&mut d.doc, &mut d.map))
+    }
+
+    /// The pictures of `tag` with edits no package has.
+    fn edited_of(&self, tag: &str) -> Vec<LayerId> {
+        let front = self.tag.as_deref() == Some(tag) && self.doc.as_ref().is_some_and(Doc::is_edited);
+        let others = self.drafts.iter().filter(|((t, _), d)| t == tag && d.doc.is_edited());
+        front.then_some(self.at).into_iter().chain(others.map(|((_, at), _)| *at)).collect()
+    }
+
+    /// Whether any picture of `tag` has edits no package has.
+    pub(crate) fn is_edited(&self, tag: &str) -> bool {
+        self.unsaved().any(|t| t == tag)
+    }
+
+    /// Drops the documents of `tag`: its bitmap was read again.
+    pub(super) fn forget(&mut self, tag: &str) {
+        self.drafts.retain(|(t, _), _| t != tag);
+        if self.tag.as_deref() == Some(tag) {
+            (self.tag, self.doc, self.live) = (None, None, None);
+            self.map = OnMap::default();
+        }
+    }
+
+    /// What the picture in front shows, the stroke in progress with it.
+    pub fn canvas(&self) -> Option<&Canvas> {
+        self.map.shown.as_ref().filter(|_| self.doc.is_some())
+    }
+
+    /// What the alpha of the picture in front is for.
+    pub fn alpha(&self) -> Alpha {
+        let apart = self.doc.as_ref().is_some_and(|d| d.picture().is_apart());
+        match self.alpha {
+            _ if !apart => Alpha::Clear,
+            Alpha::Clear => Alpha::Shine,
+            kept => kept,
+        }
+    }
+
+    /// Why the picture asked for last did not open.
+    pub fn refusal(&self, tag: TagId) -> Option<&str> {
+        let (world, id, why) = self.failed.as_ref()?;
+        (self.world == Some(*world) && *id == tag).then_some(why.as_str())
+    }
+}
+
+/// The name the files of image `image` of `tag` are kept under.
+pub(super) fn file_name(tag: &str, image: u32) -> String {
+    let name = px::name_of(tag);
+    if image == 0 { name } else { format!("{name}.image{image}") }
 }
 
 /// `tag` as `bitm:<path>`, a bare path taken as a bitmap.
@@ -125,71 +316,244 @@ impl App {
             .ok_or_else(|| "no bitmap is open in Pixels: import a PNG (pixels.import) or open a bitmap".to_owned())
     }
 
-    /// Make `tag` the one being painted. The document is the open map's
-    /// image 0 of that bitmap when there is one (its pixels as the disc has
-    /// them); otherwise the package's saved layers, when `package` has them;
-    /// otherwise there is none until a PNG is imported.
+    /// Make the first image of `tag` the one being painted
+    /// ([`App::picture_open`]).
     pub fn pixels_open(&mut self, tag: &str, package: Option<&str>) -> Result<(), String> {
-        let tag = tag_text(tag);
-        if self.pixels.tag.as_deref() == Some(&tag) && self.pixels.doc.is_some() {
+        self.picture_open(tag, LayerId::default(), package)
+    }
+
+    /// Make picture `at` of `tag` the one being painted. The document is the
+    /// open map's copy of it when there is one (its pixels as the disc has
+    /// them, and what was done to them since); the package's saved layers,
+    /// when `package` has them; otherwise there is none until a PNG is
+    /// imported.
+    pub fn picture_open(&mut self, tag: &str, at: LayerId, package: Option<&str>) -> Result<(), String> {
+        let mut tag = tag_text(tag);
+        self.pixels_world();
+        let open = |app: &App, tag: &str| {
+            app.pixels.tag.as_deref() == Some(tag) && app.pixels.at == at && app.pixels.doc.is_some()
+        };
+        if open(self, &tag) {
             return Ok(());
+        }
+        // The map may be asked for the end of a path alone.
+        if let Some((_, name)) = self.map_bitmap(&tag) {
+            tag = tag_text(&name);
+        }
+        if open(self, &tag) {
+            return Ok(());
+        }
+        if self.pixels.doc.as_ref().is_some_and(|d| d.picture().stroke_active()) {
+            return Err("a stroke is being painted: finish it first".into());
         }
         // Prepare the next document before moving anything out of the old
         // one. A malformed package cannot strand the user's active work.
+        let (live, flat, edits) = match self.live_picture(&tag, at) {
+            Some((id, canvas, edits)) => (Some((id, (canvas.width(), canvas.height()))), Some(canvas), edits),
+            None => (None, None, Rect::default()),
+        };
+        let key = (tag.clone(), at);
         let mut next = None;
-        let mut live = None;
-        let path = tag.split_once(':').map_or(tag.as_str(), |(_, p)| p).to_owned();
-        if let Ok(id) = self.resolve_bitmap(&path)
-            && self
-                .inline(|app| app.perform(Action::Bitmap(BitmapAction::Select { tag: id, image: 0 }), false))
-                .is_ok()
-        {
-            let layer = LayerId::new(0, 0, 0);
-            let read = self.textures.open.get(&id).and_then(|o| {
-                let l = o.bitmap.layer(layer)?;
-                let (w, h) = (l.canvas.width(), l.canvas.height());
-                let (_, rgba) = o.bitmap.pixels(layer, Rect::new(0, 0, w, h)).ok()?;
-                Some((w, h, rgba))
-            });
-            if let Some((w, h, rgba)) = read {
-                live = Some((id, (w, h)));
-                if !self.pixels.drafts.contains_key(&tag) {
-                    next = Some(Doc::new(w, h, rgba)?);
+        let mut alpha = self.alpha_guess(&tag, live.map(|(id, _)| id));
+        if !self.pixels.drafts.contains_key(&key) {
+            if let Some(c) = &flat {
+                let rgba = c.to_rgba();
+                let opaque = rgba.chunks_exact(4).all(|p| p[3] == 255);
+                let mut doc = Doc::new(c.width(), c.height(), rgba)?;
+                doc.picture_mut().open_apart(!opaque && alpha != Alpha::Clear);
+                next = Some(doc);
+            }
+            if (at.face, at.slice) == (0, 0)
+                && let Some(pkg) = package.map(str::to_owned).or_else(|| self.edit_target())
+                && let Ok(dir) = package_dir(&self.data_root(), &pkg)
+            {
+                let read = |p: &str| std::fs::read(dir.join(p)).ok();
+                if let Some(mut saved) = Doc::load(&file_name(&tag, at.image), &read)? {
+                    // The saved layers win over the disc's pixels: they are
+                    // what the package patches the tag to. What was painted
+                    // on the map's copy since goes over them.
+                    if let Some(c) = flat.as_ref().filter(|c| same_size(&saved, c) && !edits.is_empty()) {
+                        let (r, rgba) = c.read_rect(edits);
+                        saved.picture_mut().take_in(ELSEWHERE, r, &rgba).map_err(|e| e.to_string())?;
+                    }
+                    next = Some(saved);
                 }
             }
         }
-        if !self.pixels.drafts.contains_key(&tag)
-            && let Some(pkg) = package.map(str::to_owned).or_else(|| self.edit_target())
-            && let Ok(dir) = package_dir(&self.data_root(), &pkg)
-        {
-            let read = |p: &str| std::fs::read(dir.join(p)).ok();
-            if let Some(saved) = Doc::load(&px::name_of(&tag), &read)? {
-                // The saved layers win over the disc's pixels: they are what
-                // the package patches the tag to.
-                next = Some(saved);
-            }
-        }
+        let mut map = next.as_ref().map(|d| OnMap::new(d, flat.clone())).unwrap_or_default();
         let px = &mut self.pixels;
-        if let (Some(previous), Some(doc)) = (px.tag.take(), px.doc.take())
-            && doc.is_edited()
+        let front = (px.tag.take(), px.doc.take());
+        if let (Some(previous), Some(doc)) = front
+            && (doc.is_edited() || doc.undo_len() + doc.redo_len() > 0)
         {
-            px.drafts.insert(previous, (doc, px.active));
+            let draft = Draft { doc, active: px.active, alpha: px.alpha, map: std::mem::take(&mut px.map) };
+            px.drafts.insert((previous, px.at), draft);
         }
         px.active = 0;
-        if let Some((draft, layer)) = px.drafts.remove(&tag) {
-            next = Some(draft);
-            px.active = layer;
+        if let Some(draft) = px.drafts.remove(&key) {
+            next = Some(draft.doc);
+            px.active = draft.active;
+            alpha = draft.alpha;
+            map = draft.map;
         }
         px.tag = Some(tag);
+        px.at = at;
         px.doc = next;
+        px.alpha = alpha;
+        px.map = map;
         px.live = live;
+        px.looked = None;
+        px.run = None;
         px.shown = None;
-        px.sent = 0;
         px.mip = 0;
         px.drag.clear();
         px.status.clear();
         self.pixels_sync_size();
+        self.pixels_follow();
         Ok(())
+    }
+
+    /// As [`App::picture_open`] for bitmap `id` of the open map, for a page
+    /// that shows it each frame: a refusal is kept ([`Pixels::refusal`]) and
+    /// not asked for again. Whether its picture is the one in front.
+    pub fn picture_show(&mut self, id: TagId, tag: &str, at: LayerId) -> bool {
+        self.pixels_world();
+        if self.pixels.refusal(id).is_some() {
+            return false;
+        }
+        let world = self.session.world_rev();
+        let opened = self.picture_open(tag, at, None).and_then(|()| match self.pixels.doc {
+            Some(_) => Ok(()),
+            None => match self.ensure_bitmap(id) {
+                Err(why) => Err(why),
+                Ok(()) => Err("this picture did not read".to_owned()),
+            },
+        });
+        if let Err(why) = opened {
+            self.pixels.failed = Some((world, id, why));
+            return false;
+        }
+        self.pixels_follow();
+        true
+    }
+
+    /// Whether bitmap `id` of the open map is still being read, which begins
+    /// here: a page asks again when it is in.
+    pub fn picture_waits(&mut self, id: TagId) -> bool {
+        self.sync_textures();
+        self.sync_tags();
+        let want = Want::Bitmap { rev: self.session.world_rev(), tag: id };
+        !self.textures.open.contains_key(&id) && self.pixels.refusal(id).is_none() && self.read_waits(&want, None)
+    }
+
+    /// Whether bitmap `id` of the open map has edits no package was given.
+    pub fn picture_dirty(&self, id: TagId) -> bool {
+        let Some(open) = self.textures.open.get(&id) else {
+            return false;
+        };
+        self.textures.not_kept().contains(&id) || self.pixels.is_edited(&tag_text(&open.name))
+    }
+
+    /// The open map's copy of picture `at` of `tag`: its bitmap, its pixels,
+    /// and where they differ from the disc's.
+    fn live_picture(&mut self, tag: &str, at: LayerId) -> Option<(TagId, Canvas, Rect)> {
+        let (id, _) = self.map_bitmap(tag)?;
+        let select = BitmapAction::Select { tag: id, image: at.image as usize };
+        self.inline(|app| app.perform(Action::Bitmap(select), false)).ok()?;
+        let l = self.textures.open.get(&id)?.bitmap.layer(at)?;
+        Some((id, l.canvas.clone(), l.canvas.changed_rect(&l.source)))
+    }
+
+    /// The open map's bitmap whose path is `tag`'s, or ends with it.
+    fn map_bitmap(&mut self, tag: &str) -> Option<(TagId, String)> {
+        let path = tag.split_once(':').map_or(tag, |(_, p)| p);
+        let id = self.resolve_bitmap(path).ok()?;
+        let name = self.tags.tag(id)?.name.clone();
+        (name == path || name.ends_with(&format!("\\{path}"))).then_some((id, name))
+    }
+
+    fn alpha_guess(&self, tag: &str, id: Option<TagId>) -> Alpha {
+        let open = id.and_then(|id| self.textures.open.get(&id));
+        let sprites = open.is_some_and(|o| o.sequences().iter().any(|s| s.sprites > 0));
+        Alpha::guess(tag, open.and_then(|o| o.usage), sprites)
+    }
+
+    /// Another map is open, or the same one was read again: the documents are
+    /// looked for in it. One with nothing to lose is read again when it is
+    /// next shown.
+    fn pixels_world(&mut self) {
+        self.sync_textures();
+        let world = self.session.world_rev();
+        if self.pixels.world == Some(world) {
+            return;
+        }
+        let first = self.pixels.world.replace(world).is_none();
+        self.pixels.failed = None;
+        self.pixels.looked = None;
+        self.pixels.run = None;
+        self.pixels.drafts.retain(|_, d| d.doc.is_edited());
+        for d in self.pixels.drafts.values_mut() {
+            d.map = OnMap::new(&d.doc, None);
+        }
+        let Some(tag) = self.pixels.tag.clone().filter(|_| !first || self.session.is_open()) else {
+            return;
+        };
+        if let Some(d) = self.pixels.doc.as_mut() {
+            d.picture_mut().cancel_stroke();
+        }
+        let found = self.live_picture(&tag, self.pixels.at);
+        self.pixels.live = found.as_ref().map(|(id, c, _)| (*id, (c.width(), c.height())));
+        let Some(doc) = self.pixels.doc.as_ref() else {
+            return;
+        };
+        let map = OnMap::new(doc, found.map(|(_, c, _)| c));
+        let nothing_kept = !doc.is_edited() && doc.undo_len() + doc.redo_len() == 0;
+        if self.pixels.live.is_some() && nothing_kept && !map.same {
+            self.pixels.forget(&tag);
+        } else {
+            self.pixels.map = map;
+        }
+    }
+
+    /// Take in what another tool wrote on the open map's copy of the picture
+    /// since the last look: into the image while the document has no edits,
+    /// else as a layer over the others.
+    pub fn pixels_follow(&mut self) {
+        let Some((id, _)) = self.pixels.live else {
+            return;
+        };
+        if self.textures.stroke.is_some() {
+            return;
+        }
+        let Some(open) = self.textures.open.get(&id) else {
+            return;
+        };
+        let rev = open.bitmap.rev();
+        if self.pixels.looked.replace(rev) == Some(rev) {
+            return;
+        }
+        let Some(flat) = open.bitmap.layer(self.pixels.at).map(|l| l.canvas.clone()) else {
+            return;
+        };
+        let px = &mut self.pixels;
+        let Some(doc) = px.doc.as_mut() else {
+            return;
+        };
+        let Some(seen) = px.map.seen.replace(flat.clone()) else {
+            px.map = OnMap::new(doc, Some(flat));
+            return;
+        };
+        let r = flat.changed_rect(&seen);
+        if r.is_empty() || !same_size(doc, &flat) {
+            return;
+        }
+        let (r, rgba) = flat.read_rect(r);
+        if doc.picture_mut().take_in(ELSEWHERE, r, &rgba).is_err() {
+            return;
+        }
+        px.map.draw(doc);
+        px.map.has(Some(flat));
+        px.active = px.active.min(doc.layers().len() - 1);
     }
 
     /// Read the UV edges of the model open in the Modeling tool's edit mode
@@ -231,7 +595,9 @@ impl App {
         }
         let layer = match (self.pixels.doc.as_mut(), as_layer) {
             (None, _) => {
-                self.pixels.doc = Some(Doc::from_png(png)?);
+                let doc = Doc::from_png(png)?;
+                self.pixels.map = OnMap::new(&doc, None);
+                self.pixels.doc = Some(doc);
                 0
             }
             (Some(d), Some(name)) => d.import_layer(name, png)?,
@@ -245,43 +611,218 @@ impl App {
         Ok(layer)
     }
 
-    /// Send the composite to the paired game when the document is the open
-    /// map's bitmap at its size and something changed since the last send.
+    /// Whether the open map's copy can show the document, with why not in the
+    /// status.
+    fn pixels_live(&mut self) -> Option<TagId> {
+        let doc = self.pixels.doc.as_ref()?;
+        let why = match self.pixels.live {
+            None => "not in the open scenario: saved edits reload",
+            Some((_, size)) if (doc.width(), doc.height()) != size => "resized: the patch reloads the map",
+            Some((id, _)) if self.textures.open.contains_key(&id) => return Some(id),
+            Some(_) => "the open scenario no longer has this bitmap",
+        };
+        self.pixels.status = why.into();
+        None
+    }
+
+    /// Have the open map's copy show what the document does: the level, the
+    /// paired game and the map's save then have it. What was done to the
+    /// document since the last call goes into the bitmap's undo list.
     /// Answers `Ok(true)` when it went, `Ok(false)` with the reason in the
     /// status when it cannot.
     pub fn pixels_send(&mut self) -> Result<bool, String> {
-        let Some((id, size)) = self.pixels.live else {
-            self.pixels.status = "not in the open scenario: saved edits reload".into();
+        let Some(id) = self.pixels_live() else {
+            let px = &mut self.pixels;
+            if let Some(d) = px.doc.as_mut() {
+                px.map.draw(d);
+                px.map.steps = d.picture().steps_made();
+            }
             return Ok(false);
         };
-        let Some(d) = self.pixels.doc.as_ref() else {
-            return Ok(false);
-        };
-        if (d.width(), d.height()) != size {
-            self.pixels.status = "resized: the patch reloads the map".into();
-            return Ok(false);
+        let px = &mut self.pixels;
+        if let Some(d) = px.doc.as_mut() {
+            px.map.draw(d);
+            if px.map.todo.is_empty() && px.map.steps == d.picture().steps_made() {
+                return Ok(true);
+            }
         }
-        if d.rev() == self.pixels.sent {
-            return Ok(true);
+        let at = px.at;
+        let bitmap = &mut self.textures.open.get_mut(&id).ok_or("the bitmap closed")?.bitmap;
+        bitmap.begin_show(at).map_err(|e| e.to_string())?;
+        let sent = self.picture_go_on(id);
+        let applied = self.textures.open.get_mut(&id).and_then(|o| o.bitmap.end_stroke());
+        self.picture_noted(id, applied);
+        sent.map(|()| true)
+    }
+
+    /// Writes what the layers show into bitmap `id`, which was begun.
+    fn picture_go_on(&mut self, id: TagId) -> Result<(), String> {
+        let px = &mut self.pixels;
+        let doc = px.doc.as_mut().ok_or("no picture is open")?;
+        px.map.draw(doc);
+        let mut r = std::mem::take(&mut px.map.todo);
+        let shown = px.map.shown.as_ref().ok_or("the picture could not be drawn")?;
+        if let Some(seen) = px.map.seen.as_ref().filter(|_| !px.map.same) {
+            r = r.union(shown.changed_rect(seen));
         }
-        let (rev, rgba) = (d.rev(), d.composite());
-        let op = BitmapOp::Import {
-            layer: LayerId::new(0, 0, 0),
-            rect: None,
-            width: size.0,
-            height: size.1,
-            rgba,
+        if r.is_empty() {
+            return Ok(());
+        }
+        let (r, rgba) = shown.read_rect(r);
+        let open = self.textures.open.get_mut(&id).ok_or("the bitmap closed")?;
+        open.bitmap.show(r, &rgba).map_err(|e| e.to_string())?;
+        let flat = open.bitmap.layer(px.at).map(|l| l.canvas.clone());
+        px.map.seen = flat;
+        px.map.same = true;
+        px.looked = Some(open.bitmap.rev());
+        Ok(())
+    }
+
+    /// Puts the steps the document made since the last call into the undo
+    /// list of bitmap `id`, the pixels they changed there with the last.
+    fn picture_noted(&mut self, id: TagId, applied: Option<Applied>) {
+        let px = &mut self.pixels;
+        let made = px.doc.as_ref().map_or(0, |d| d.picture().steps_made());
+        let steps = made.saturating_sub(std::mem::replace(&mut px.map.steps, made));
+        let at = px.at;
+        self.note_picture(id, at, steps, applied);
+    }
+
+    /// One edit of the picture in front: `f` on its document, shown on the
+    /// open map's copy, and one step of the bitmap's undo list. With `run`,
+    /// a drag's number, the edits of the same drag are one step: each is made
+    /// in place of the one before it.
+    pub fn picture_edit<T>(
+        &mut self,
+        run: Option<u64>,
+        f: impl FnOnce(&mut Document) -> Result<T, bitmap_edit::Error>,
+    ) -> Result<T, String> {
+        self.pixels_doc()?;
+        if self.textures.stroke.is_some() {
+            return Err("a stroke is being painted: finish it first".into());
+        }
+        // Its last step can be made again only while nothing came after it.
+        let rev = self.pixels.live.and_then(|(id, _)| Some(self.textures.open.get(&id)?.bitmap.rev()));
+        let last = rev.is_none() || rev == self.pixels.looked;
+        let again = run.is_some() && self.pixels.run == run && last;
+        if !again {
+            self.pixels_follow();
+            self.pixels_send()?;
+        }
+        self.pixels.run = None;
+        if again {
+            self.pixels_undo(false)?;
+        }
+        let doc = self.pixels_doc()?.picture_mut();
+        let before = doc.steps_made();
+        let done = f(doc).map_err(|e| e.to_string());
+        let made = doc.steps_made() != before;
+        if again && done.is_err() {
+            self.pixels_undo(true)?;
+        }
+        if made || (again && done.is_err()) {
+            self.pixels.run = run;
+        }
+        let layers = self.pixels_doc()?.layers().len();
+        self.pixels.active = self.pixels.active.min(layers - 1);
+        self.pixels_send()?;
+        done
+    }
+
+    /// Starts a stroke of `paint` in the picture in front. It is one step
+    /// when it ends ([`App::picture_end`]).
+    pub fn picture_begin(&mut self, paint: &Paint) -> Result<(), String> {
+        self.pixels_doc()?;
+        if self.textures.stroke.is_some() {
+            return Err("a stroke is being painted: finish it first".into());
+        }
+        self.pixels_follow();
+        self.pixels_send()?;
+        self.pixels.run = None;
+        let live = self.pixels_live();
+        let at = self.pixels.at;
+        self.pixels_doc()?.picture_mut().begin_stroke(paint).map_err(|e| e.to_string())?;
+        if let Some(id) = live {
+            let begun = self.textures.open.get_mut(&id).map(|o| o.bitmap.begin_show(at));
+            if let Some(Err(e)) = begun {
+                self.pixels_doc()?.picture_mut().cancel_stroke();
+                return Err(e.to_string());
+            }
+            self.textures.stroke = Some(id);
+        }
+        Ok(())
+    }
+
+    /// Takes the stroke on: `f` moves it. The open map's copy shows it as it
+    /// goes.
+    pub fn picture_go(&mut self, f: impl FnOnce(&mut Document) -> Result<Rect, bitmap_edit::Error>) -> Result<(), String> {
+        let px = &mut self.pixels;
+        let doc = px.doc.as_mut().ok_or("no picture is open")?;
+        f(doc.picture_mut()).map_err(|e| e.to_string())?;
+        match self.textures.stroke {
+            Some(id) => self.picture_go_on(id),
+            None => {
+                px.map.draw(doc);
+                Ok(())
+            }
+        }
+    }
+
+    /// Ends the stroke: one step when it changed anything. The pixels it
+    /// changed.
+    pub fn picture_end(&mut self) -> Result<usize, String> {
+        let n = self.pixels_doc()?.picture_mut().end_stroke().map_err(|e| e.to_string());
+        let Some(id) = self.textures.stroke.take() else {
+            self.pixels_send()?;
+            return n;
         };
-        self.perform(Action::Bitmap(BitmapAction::Apply { tag: id, op }), false)
-            .map_err(|e| e.to_string())?;
-        self.pixels.sent = rev;
-        Ok(true)
+        let went = self.picture_go_on(id);
+        let applied = self.textures.open.get_mut(&id).and_then(|o| o.bitmap.end_stroke());
+        self.picture_noted(id, applied);
+        went?;
+        n
+    }
+
+    /// Drops the stroke and what it painted.
+    pub fn picture_cancel(&mut self) {
+        let px = &mut self.pixels;
+        let Some(doc) = px.doc.as_mut() else {
+            return;
+        };
+        doc.picture_mut().cancel_stroke();
+        px.map.draw(doc);
+        if let Some(id) = self.textures.stroke.take()
+            && let Some(open) = self.textures.open.get_mut(&id)
+        {
+            open.bitmap.cancel_stroke();
+            px.map.has(open.bitmap.layer(px.at).map(|l| l.canvas.clone()));
+            px.looked = Some(open.bitmap.rev());
+        }
+    }
+
+    /// Whether a stroke of the picture in front is being painted.
+    pub fn picture_painting(&self) -> bool {
+        self.pixels.doc.as_ref().is_some_and(|d| d.picture().stroke_active())
+    }
+
+    /// Say what the alpha of the picture in front is for, as one step when
+    /// that changes how its layers are drawn.
+    pub fn picture_alpha(&mut self, alpha: Alpha) -> Result<(), String> {
+        self.picture_edit(None, |d| {
+            if d.is_apart() != (alpha != Alpha::Clear) {
+                d.set_apart(alpha != Alpha::Clear);
+            }
+            Ok(())
+        })?;
+        self.pixels.alpha = alpha;
+        Ok(())
     }
 
     /// One pointer action of the bench's pen over `points` of the active
     /// layer. Answers the pixels changed (the picker answers 0 and sets the
     /// brush colour).
     pub fn pixels_pen(&mut self, pen: Pen, points: &[[f32; 2]]) -> Result<usize, String> {
+        self.pixels_follow();
         let (active, brush, tol) = (self.pixels.active, self.pixels.brush, self.pixels.tolerance);
         let d = self.pixels_doc()?;
         let first = *points.first().ok_or("a stroke needs a point")?;
@@ -302,61 +843,148 @@ impl App {
         Ok(n)
     }
 
+    /// Undo or redo the last step of the picture's bitmap, whichever tool
+    /// made it. A document that no open map has steps by itself.
     pub fn pixels_undo(&mut self, redo: bool) -> Result<bool, String> {
+        self.pixels_doc()?;
+        self.pixels_send()?;
+        if let Some((id, _)) = self.pixels.live
+            && self.textures_undo_in(id, !redo)
+        {
+            return Ok(true);
+        }
         let d = self.pixels_doc()?;
         let done = if redo { d.redo() } else { d.undo() }.is_some();
         if done {
-            let n = d.layers().len();
-            self.pixels.active = self.pixels.active.min(n - 1);
-            self.pixels_sync_size();
+            self.picture_stepped();
             self.pixels_send()?;
         }
         Ok(done)
     }
 
-    /// Save the Pixels draft of `tag` (a tag of [`Pixels::unsaved`]) as
-    /// the bench's Save does, into the write target: the unsaved-edits
-    /// list's Save. The draft comes into the bench to be saved, and the
-    /// bitmap the bench had open comes back after.
-    pub fn pixels_save_draft(&mut self, tag: &str) -> Result<(), String> {
-        let tag = tag_text(tag);
-        let before = self.pixels.tag.clone().filter(|t| *t != tag);
-        self.pixels_open(&tag, None)?;
-        let saved = self.pixels_save(None, None).map(|_| ());
-        if let Some(back) = before {
-            let _ = self.pixels_open(&back, None);
-        }
-        saved
+    /// What follows a step of the document in front that was undone or made
+    /// again.
+    fn picture_stepped(&mut self) {
+        let n = self.pixels.doc.as_ref().map_or(1, |d| d.layers().len());
+        self.pixels.active = self.pixels.active.min(n - 1);
+        self.pixels.run = None;
+        self.pixels_sync_size();
     }
 
-    /// Save into `package` (the write target by default): the PNG and the
-    /// layers under `sources/`, and one `raw` patch for the tag in `maps`
-    /// (the edit strip's scope by default). The patch updates the one of the
-    /// same tag and maps. Answers the patch's id.
+    /// Take a step back (or again) in the document of picture `at` of bitmap
+    /// `id`, whose pixels the open map's copy has already.
+    pub(super) fn picture_step(&mut self, id: TagId, at: LayerId, undo: bool) {
+        let Some(open) = self.textures.open.get(&id) else {
+            return;
+        };
+        let tag = tag_text(&open.name);
+        let flat = open.bitmap.layer(at).map(|l| l.canvas.clone());
+        let rev = open.bitmap.rev();
+        let front = self.pixels.tag.as_deref() == Some(&tag) && self.pixels.at == at;
+        let Some((doc, map)) = self.pixels.find(&tag, at) else {
+            return;
+        };
+        if undo { doc.undo() } else { doc.redo() };
+        map.draw(doc);
+        map.has(flat);
+        map.steps = doc.picture().steps_made();
+        if front {
+            self.pixels.looked = Some(rev);
+            self.picture_stepped();
+        }
+    }
+
+    /// Save every edited picture of `tag` (a tag of [`Pixels::unsaved`]) into
+    /// the write target: the unsaved-edits list's Save.
+    pub fn pixels_save_draft(&mut self, tag: &str) -> Result<(), String> {
+        let tag = tag_text(tag);
+        for at in self.pixels.edited_of(&tag) {
+            self.save_picture(&tag, at, None, None)?;
+        }
+        Ok(())
+    }
+
+    /// Save the picture in front into `package` (the write target by
+    /// default), with one `raw` patch for the tag in `maps` (the edit
+    /// strip's scope by default). Answers the package and the patch's id.
     pub fn pixels_save(&mut self, package: Option<&str>, maps: Option<Maps>) -> Result<(String, String), String> {
         let tag = self.pixels.tag.clone().ok_or("no bitmap is open in Pixels")?;
+        self.save_picture(&tag, self.pixels.at, package, maps)
+    }
+
+    /// Save picture `at` of `tag`: the PNG and the layers under `sources/`,
+    /// and one `raw` patch.
+    fn save_picture(&mut self, tag: &str, at: LayerId, package: Option<&str>, maps: Option<Maps>) -> Result<(String, String), String> {
+        if (at.face, at.slice) != (0, 0) {
+            return Err(format!("a side of {tag}: a package holds flat pictures only, so save the whole map instead"));
+        }
+        if let Some(kind) = self.not_flat(tag, at.image) {
+            return Err(format!("{tag} is {kind}: a package holds flat pictures only, so save the whole map instead"));
+        }
+        let size = self.asked_size(tag, at.image);
+        let (doc, _) = self.pixels.find(tag, at).ok_or("no picture is open")?;
+        let mut files = doc.files(&file_name(tag, at.image))?;
+        if let Some((w, h)) = size.filter(|s| *s != (doc.width(), doc.height()))
+            && let Some(flat) = files.first_mut()
+        {
+            let rgba = resample(&doc.picture().composite_kept(), doc.width(), doc.height(), w, h);
+            flat.1 = rgba.and_then(|px| encode_png(w, h, &px)).map_err(|e| e.to_string())?;
+        }
+        let saved = self.put_picture(package, tag, at.image, maps, &files)?;
+        if let Some((doc, _)) = self.pixels.find(tag, at) {
+            doc.mark_saved();
+        }
+        Ok(saved)
+    }
+
+    /// What image `image` of `tag` is, when it is not one flat picture.
+    fn not_flat(&self, tag: &str, image: u32) -> Option<&'static str> {
+        let open = self.textures.open.values().find(|o| tag_text(&o.name) == tag)?;
+        kind_words(&open.images.get(image as usize)?.kind)
+    }
+
+    /// The size asked for image `image` of `tag`, which its save writes.
+    fn asked_size(&self, tag: &str, image: u32) -> Option<(u32, u32)> {
+        let open = self.textures.open.values().find(|o| tag_text(&o.name) == tag)?;
+        let r = self.textures.reshape.get(&(open.tag, image as usize))?;
+        Some((r.width, r.height))
+    }
+
+    /// Write `files` (the flattened PNG first) into `package` (the write
+    /// target by default) and have one `raw` patch put it in image `image` of
+    /// `tag`, in `maps` (the edit strip's scope by default). The patch
+    /// updates the one of the same tag, image and maps. Answers the package
+    /// and the patch's id.
+    pub(super) fn put_picture(
+        &mut self,
+        package: Option<&str>,
+        tag: &str,
+        image: u32,
+        maps: Option<Maps>,
+        files: &[(String, Vec<u8>)],
+    ) -> Result<(String, String), String> {
+        let source = files.first().ok_or("no picture to save")?.0.clone();
         let pkg = self.patch_package(package);
         let data = self.data_root();
         if pkg == super::patch_store::SCRATCH {
             super::package_doc::ensure_unsorted(&data).map_err(|e| e.to_string())?;
         }
         let dir = package_dir(&data, &pkg).map_err(|e| format!("{e:?}"))?;
-        let name = px::name_of(&tag);
-        let files = self.pixels_doc()?.files(&name)?;
-        for (rel, bytes) in &files {
+        for (rel, bytes) in files {
             let path = dir.join(rel);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
             }
             content::store::write_atomic(&path, bytes).map_err(|e| format!("{}: {e}", path.display()))?;
         }
-        let maps = maps.unwrap_or_else(|| self.default_maps(&tag));
-        let source = px::source_path(&name);
+        let maps = maps.unwrap_or_else(|| self.default_maps(tag));
+        let name = px::name_of(tag);
+        let label = if image == 0 { format!("{name} painted") } else { format!("{name} image {image} painted") };
         let mut id = String::new();
         self.patches_edit(&pkg, |list| {
-            let same = list
-                .iter_mut()
-                .find(|p| p.tag == tag && p.maps == maps && p.raw.is_some());
+            let same = list.iter_mut().find(|p| {
+                p.tag == tag && p.maps == maps && p.raw.as_ref().is_some_and(|r| r.image.unwrap_or(0) == image)
+            });
             match same {
                 Some(p) => {
                     id = p.id.clone();
@@ -368,14 +996,14 @@ impl App {
                     id = patches::next_id(list);
                     list.push(Patch {
                         id: id.clone(),
-                        label: Some(format!("{name} painted")),
-                        tag: tag.clone(),
+                        label: Some(label.clone()),
+                        tag: tag.to_owned(),
                         maps: maps.clone(),
                         on: true,
                         block: Vec::new(),
                         set: Vec::new(),
                         raw: Some(RawOp {
-                            image: Some(0),
+                            image: Some(image),
                             source: source.clone(),
                             was: None,
                         }),
@@ -386,9 +1014,99 @@ impl App {
             }
             Ok(())
         })?;
-        if let Some(d) = self.pixels.doc.as_mut() {
-            d.mark_saved();
-        }
         Ok((pkg, id))
     }
+
+    /// Save every edited picture into package `id`: the documents with their
+    /// layers, and the bitmaps another tool painted as they are. What a
+    /// package cannot hold is in the second list, by name.
+    pub(crate) fn save_pictures(&mut self, id: &str) -> (Vec<String>, Vec<String>) {
+        let (mut held, mut missed) = (Vec::new(), Vec::new());
+        let mut done = Vec::new();
+        let tags: Vec<String> = self.pixels.unsaved().map(str::to_owned).collect();
+        for tag in tags {
+            for at in self.pixels.edited_of(&tag) {
+                if self.not_flat(&tag, at.image).is_some() {
+                    // Said below, with the map's copy of it.
+                    continue;
+                }
+                match self.save_picture(&tag, at, Some(id), None) {
+                    Ok(_) => held.push(px::name_of(&tag)),
+                    Err(e) => missed.push(e),
+                }
+                done.push((tag.clone(), at));
+            }
+        }
+        for tag in self.textures.not_kept() {
+            let Some(open) = self.textures.open.get(&tag) else { continue };
+            let (key, name) = (tag_text(&open.name), px::name_of(&open.name));
+            let stamp = self.textures.stamp(open);
+            let mut whole = true;
+            if open.grown() {
+                missed.push(format!("the pictures added to {name}: a package holds the ones it had"));
+                whole = false;
+            }
+            let mut to_save = Vec::new();
+            for info in &open.images {
+                let asked = self.textures.reshape.get(&(tag, info.index)).copied();
+                let painted = info.layers.iter().any(|l| open.bitmap.layer(*l).is_some_and(bitmap_edit::Layer::is_edited));
+                if info.added.is_some() || !painted && asked.is_none() {
+                    continue;
+                }
+                if let Some(kind) = kind_words(&info.kind) {
+                    missed.push(format!("{name}, which is {kind}: a package holds flat pictures only"));
+                    whole = false;
+                    continue;
+                }
+                if let (Some(r), Some(src)) = (asked, &info.source)
+                    && r.format != src.format
+                {
+                    missed.push(format!("what {name} is kept as: a package keeps its pictures whole"));
+                    whole = false;
+                }
+                to_save.push(info.index);
+            }
+            for image in to_save {
+                let at = LayerId::new(image as u32, 0, 0);
+                if done.contains(&(key.clone(), at)) {
+                    continue;
+                }
+                let layers = self.pixels.find(&key, at).is_some();
+                let saved = if layers {
+                    self.save_picture(&key, at, Some(id), None).map(drop)
+                } else {
+                    self.save_bitmap_to_package(tag, image, Some(id)).map(drop)
+                };
+                match saved {
+                    Ok(()) => held.push(name.clone()),
+                    Err(e) => {
+                        missed.push(e);
+                        whole = false;
+                    }
+                }
+            }
+            if whole {
+                self.textures.kept.insert(tag, stamp);
+            }
+        }
+        held.sort_unstable();
+        held.dedup();
+        (held, missed)
+    }
+}
+
+/// The layer another tool's paint goes into when there are layers already.
+const ELSEWHERE: &str = "From another tool";
+
+/// What an image of kind `kind` is, when it is not one flat picture.
+fn kind_words(kind: &str) -> Option<&'static str> {
+    match kind {
+        "D2" => None,
+        "Cube" => Some("a cube of six sides"),
+        _ => Some("a stack of slices"),
+    }
+}
+
+fn same_size(doc: &Doc, c: &Canvas) -> bool {
+    (doc.width(), doc.height()) == (c.width(), c.height())
 }
