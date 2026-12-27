@@ -151,9 +151,9 @@ impl Fonts {
         Self::read(&mut IsoFiles::open(iso)?)
     }
 
-    /// The fonts of `files`.
-    pub fn read(files: &mut dyn Files) -> Result<Self> {
-        let table = String::from_utf8_lossy(&files.font("font_table.txt")?).into_owned();
+    /// The fonts of `disc`.
+    pub fn read(disc: &mut dyn Files) -> Result<Self> {
+        let table = String::from_utf8_lossy(&disc.font("font_table.txt")?).into_owned();
         let table: Vec<String> = table
             .split(['\r', '\n'])
             .filter(|l| !l.trim().is_empty())
@@ -165,7 +165,7 @@ impl Fonts {
                 // As the game opens it: with the bot mark, the Mods
                 // list's marks and, in the message fonts, the superbounce
                 // medals added (`bot_mark::patch`).
-                let raw = files.font(name)?;
+                let raw = disc.font(name)?;
                 let font = crate::bot_mark::patch(name, &raw).unwrap_or(raw);
                 files.insert(name.clone(), font);
             }
