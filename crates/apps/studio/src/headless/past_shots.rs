@@ -127,7 +127,17 @@ fn what_an_assistant_made_waits_to_be_kept_whole_or_in_part() {
 
 #[test]
 fn a_new_thing_says_it_was_not_there() {
-    state("waiting-new", sample::waiting, &["###history-thing-1"], |h, app| click(h, app, "###history-thing-1"));
+    state("waiting-new", sample::waiting, &["###history-compare"], |h, app| {
+        if h.scene.find("###history-thing-1").is_ok() {
+            click(h, app, "###history-thing-1");
+        } else {
+            click(h, app, "###history-thing");
+            click(h, app, "###menu-history-thing-1");
+        }
+        assert_eq!(app.past.page.thing, 1, "the added thing is picked");
+        let thing = &app.past.details["outpost"].things[app.past.page.thing];
+        assert!(matches!(&thing.sides, crate::app::past::Sides::Pictures { before: None, after: Some(_), .. }));
+    });
 }
 
 #[test]

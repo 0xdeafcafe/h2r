@@ -88,6 +88,9 @@ A person's own words win. Empty, the entry gets its own back.
 
 ## Before and after
 
+An entry with several things has a card for each. In a short window a picker
+keeps every thing in reach and leaves room for the picture.
+
 | Thing | Shown as |
 |---|---|
 | Level, object, sky | One view of the level that has the change in it, before and after. Things that moved have a box where they stood (dashed) and where they stand |
