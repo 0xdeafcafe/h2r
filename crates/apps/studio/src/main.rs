@@ -1664,13 +1664,10 @@ impl ApplicationHandler for Runner {
                 studio::ui::interact::files_hover(false);
                 // A film opens in the player, a screenshot in the viewer
                 // (docs/apps/studio/films.md).
-                // A PNG dropped while the Bitmaps canvas is on show
-                // replaces its image, or the selection
-                // (`Textures::png_drop`, docs/apps/studio/texture-editor.md).
                 if let Some(action) = studio::app::films::opens(&path) {
                     self.app.dispatch(action);
-                } else if let Some(import) = self.app.textures.png_drop(&path) {
-                    self.app.dispatch(Action::Bitmap(import));
+                } else if self.app.picture_drop(&path) {
+                    // A picture is put on the one in front.
                 } else if let Some(import) = self.app.mix_file_drop(&path) {
                     // A sound goes on a track of the one in front.
                     self.app.dispatch(import);

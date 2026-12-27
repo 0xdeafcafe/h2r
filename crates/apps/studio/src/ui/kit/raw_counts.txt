@@ -23,6 +23,7 @@
 1 ui/console/director.rs
 4 ui/console/terminal.rs
 10 ui/console/terminal/paint.rs
+1 ui/destination.rs
 2 ui/engine_objects.rs
 2 ui/extract_page.rs
 13 ui/films.rs
@@ -41,8 +42,6 @@
 9 ui/games_page.rs
 3 ui/history.rs
 14 ui/hud.rs
-1 ui/image_gen.rs
-1 ui/image_gen/editor.rs
 11 ui/imports_page.rs
 1 ui/inspector.rs
 4 ui/interact.rs
@@ -59,8 +58,6 @@
 2 ui/modeling.rs
 7 ui/modeling/physics.rs
 13 ui/music.rs
-3 ui/new_asset.rs
-1 ui/new_asset/destination.rs
 1 ui/new_map_dialog.rs
 1 ui/new_tag.rs
 2 ui/outliner.rs
@@ -69,7 +66,6 @@
 3 ui/package_bar.rs
 1 ui/path_tool.rs
 1 ui/pending_edits.rs
-23 ui/pixels.rs
 5 ui/play.rs
 3 ui/play/lab.rs
 1 ui/play/loading.rs
@@ -95,7 +91,6 @@
 2 ui/states.rs
 10 ui/tag_preview.rs
 18 ui/text.rs
-73 ui/textures.rs
 1 ui/toolbar.rs
 3 ui/ui_screens.rs
 13 ui/ui_screens/edit.rs

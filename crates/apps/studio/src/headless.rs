@@ -1145,7 +1145,6 @@ mod tests {
             (Surface::Playlists, "playlists", ["playlists-list", "playlists-entries", "playlists-inspector"]),
             (Surface::UiScreens, "ui", ["screens-list", "screens-preview", "screens-inspector"]),
             (Surface::Hud, "hud", ["hud-list", "hud-preview", "hud-inspector"]),
-            (Surface::Textures, "textures", ["textures-list", "textures-canvas", "textures-inspector"]),
         ];
         h.frames(&mut app, 1).unwrap();
         let mut regions = None;
@@ -1163,10 +1162,6 @@ mod tests {
             }
             regions = Some(actual);
         }
-        app.close_front_page().unwrap();
-        h.frames(&mut app, 2).unwrap();
-        assert_eq!(app.surface(), Surface::Hud);
-        h.scene.find("win:###hud-preview").expect("the HUD behind Textures");
     }
 
     /// An item opened for review docks the Review pane under the World: it

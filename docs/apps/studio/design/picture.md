@@ -1,12 +1,13 @@
 # Picture
 
-Status: Planned. Painting a picture in layers and seeing it on the model as it
-is painted. Drawn with the Warthog's paint and with a new picture.
-Code: `crates/apps/studio/src/ui/textures.rs`, `crates/apps/studio/src/ui/pixels.rs`, `crates/tools/bitmap-edit` (`BitmapOp`), `crates/apps/studio/src/ui/image_gen.rs`.
+Status: Built, in the desktop window. Painting a picture in layers and seeing
+it on the model as it is painted.
+Code: `crates/apps/studio/src/ui/screens/picture/` (`Picture`, `NewPicture`), `crates/apps/studio/src/ui/kit/easel.rs` (`Easel`), `crates/apps/studio/src/app/pixels.rs` (`Pixels`), `crates/apps/studio/src/app/own_picture.rs` (`OwnPicture`), `crates/apps/studio/src/app/bitmap_preview.rs`, `crates/tools/bitmap-edit`.
+Tests: `ui::screens::picture`, `ui::kit::easel`, `app::own_picture`, `app::picture_files`, `app::bitmap_preview`, `crates/tools/bitmap-edit/tests/`.
 Switch: none.
 
 ```text
- Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Paint|Wrap|Make]
+ Size [36] Flow [60%] Soft edge [50%] Mix [Normal] | mirror repeat    See [Colour] grid | [Paint|Wrap|Make|Form]
 +--+------------------------------------------------------------+  +---------------+
 |  |                                                            |  | Preview       |
 |to|                 the picture                                |  | on the model  |
@@ -21,6 +22,7 @@ Switch: none.
 | Paint | The picture flat |
 | Wrap | The model with its skin's outline over the picture; a stroke on the model lands in the picture |
 | Make | Words or a picture in, four to choose from, then back to Paint as a new layer |
+| Form | Every field of the tag, by its name |
 
 | Size | Points |
 |---|---|
@@ -85,4 +87,19 @@ name: see-through, shine, or team colour.
 | Its size and kind | `bitmap.image.resize`, `bitmap.reshape`, `bitmap.read` |
 | In and out | `bitmap.import`, `bitmap.export`, `clipboard.copy`, `clipboard.paste` |
 | On the model | `bitmap.preview`, `mesh.uv.get` |
-| Make | `image.generate`, `image.variations`, `image.result`, `image.accept`, `image.discard` |
+| Make | `image.generate`, `image.result`, `image.stop`, `image.accept` |
+| A new one | `asset.new.open`, `import.bitmap` |
+
+## A picture of a package
+
+| | One of the level's | One a package adds |
+|---|---|---|
+| Opened from | A tag, a list, the World | The package's list, the New page. No level has to be open |
+| Kept | A layer over the disc's own | Whole, as `sources/<name>.png` and its layers |
+| Its size | One the game takes, resampled at Save | Any, up to what the game takes |
+| Smaller copies, kind | The kind it has | None: one plain picture of 32 bits a pixel |
+| In the game | As it is painted, when it runs beside Studio | Once a level is built with the package |
+
+The New page makes the second kind. **Start from one in the game** takes that
+picture's size and use, never its pixels, so nothing of the disc goes into a
+package.

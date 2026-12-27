@@ -1,11 +1,11 @@
 //! New picture (docs/apps/studio/new-asset.md): one entry for making a
 //! picture. Pick what it is (texture, icon, decal, sprite), say what
 //! it shows, and the image source in use (Codex by default) makes it at the
-//! kind's size; the picture is previewed, then **Keep** puts it into a
-//! local package as a `bitmap` item (`import.bitmap`'s rules) with the
+//! kind's size; the picture waits on the New picture page, where a press
+//! (or `asset.new.keep`) puts it into a local package as a `bitmap` item (`import.bitmap`'s rules) with the
 //! prompt, the generator and the cards cited beside it.
 //!
-//! The window (`ui::new_asset`), `asset.kinds`, `asset.new`,
+//! The page (`ui::screens::picture`), `asset.kinds`, `asset.new`,
 //! `asset.new.result`, `asset.new.keep`, `asset.new.open` and
 //! `asset.new.close` (`api::new_asset`) all call
 //! what is here. The picture is an ordinary image job
@@ -266,14 +266,11 @@ pub(crate) struct PackageDraft {
 /// The window's fields.
 #[derive(Clone, Debug, Default)]
 pub struct Form {
-    pub source: Option<String>,
-    pub settings: bool,
     pub open: bool,
     pub kind: usize,
     pub prompt: String,
     pub name: String,
     pub package: String,
-    pub line: String,
     /// The size against the kind's own: -1 small (half), 0 normal, 1 large (double).
     pub scale: i8,
     /// The art brief the picture is steered by (a `reference.brief` sha256).
@@ -307,8 +304,6 @@ pub fn keep_words(e: &CopyRefusal) -> String {
 pub struct NewAsset {
     pub form: Form,
     pub made: Vec<Pending>,
-    /// What the New picture dialog's last Codex action said (or why it failed).
-    pub codex_note: Option<Result<String, String>>,
 }
 
 impl NewAsset {
@@ -352,9 +347,9 @@ fn clean_name(name: &str) -> Result<String, String> {
 /// What to do about a picture the source could not make.
 pub fn fix_for(error: &str) -> Option<&'static str> {
     match error {
-        "missing" => Some("Install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then choose File > New picture > Codex > Sign in."),
-        "unauthenticated" => Some("Choose File > New picture > Codex > Sign in (it opens your browser), or run `codex login` and sign in with ChatGPT."),
-        "quota" => Some("The ChatGPT allowance is used up: try again after it resets, or sign in to another account (File > New picture > Codex > Sign out, then Sign in)."),
+        "missing" => Some("Install the Codex CLI (`npm install -g @openai/codex` or `brew install codex`), then search for \"Codex: Sign in\"."),
+        "unauthenticated" => Some("Search for \"Codex: Sign in\" (it opens your browser), or run `codex login` and sign in with ChatGPT."),
+        "quota" => Some("The ChatGPT allowance is used up: try again after it resets, or sign in to another account (\"Codex: Sign out\", then \"Codex: Sign in\")."),
         "no_image" => Some("Codex answered without a picture: try again, or say more plainly what the picture shows."),
         _ => None,
     }
@@ -386,12 +381,9 @@ impl App {
         };
         // Codex has to be there and signed in: say so before a job that
         // would only fail, with the fix.
-        let source: Option<std::sync::Arc<dyn crate::imagegen::ImageSource>> = match req.source.as_deref() {
+        let source = match req.source.as_deref() {
             None => None,
-            Some(id) if id == self.imagegen.source_name() => None,
-            Some("claude") => Some(std::sync::Arc::new(crate::imagegen::claude::ClaudeCli::default())),
-            Some("codex") => Some(std::sync::Arc::new(crate::codex_link::Linked(self.codex.clone()))),
-            Some(id) => return Err(NewError::Params(format!("unknown picture source {id:?}, choose codex or claude"))),
+            Some(id) => self.image_source(id).map_err(NewError::Params)?,
         };
         if source.as_ref().map_or(self.imagegen.source_name(), |s| s.name()) == "codex" {
             let st = self.codex.status(Some(STALE));

@@ -1,7 +1,8 @@
 //! The Pixels bench's 3D preview (docs/apps/studio/pixels.md, "On an
 //! object"): the bitmap being painted, wrapped on an object of the shown
-//! map that draws it, or on a sphere, a cube or a plane when nothing does.
-//! The bench's picture and `bitmap.preview` share the state here
+//! map that draws it, or on a sphere, a cube or a plane: the plane when
+//! nothing draws it, or what does cannot be drawn.
+//! The Preview pane and `bitmap.preview` share the state here
 //! ([`BitmapPreview`]), so what one picks the other draws.
 //!
 //! - **Users.** A bitmap reaches an object through tag references:
@@ -18,14 +19,15 @@
 //!   ([`BitmapPreview::pick`]).
 //! - **Drawing.** The picture is drawn on the CPU ([`render`]) so it draws
 //!   on any machine and in tests. A face whose material names the bitmap
-//!   samples the document's composite (alpha ignored: in Halo 2 a
+//!   samples what the document shows (alpha ignored: in Halo 2 a
 //!   bitmap's alpha is often a mask, not cut-out); every other face keeps
 //!   its own decoded base map, or grey. Faces are lit from the eye, as
-//!   the Model tab's Shaded view is. The picture is drawn again when the
-//!   document's revision, the subject, the orbit or the size changes, so
-//!   a stroke shows on the object at once.
+//!   the Model tab's Shaded view is. The picture is drawn again when a
+//!   pixel, the subject, the orbit or the size changes, so a stroke shows
+//!   on the object as it is painted.
 //! - **Shapes.** A sphere (one wrap of the bitmap round its middle), a
-//!   cube (the whole bitmap on each face) and a plane (the bitmap once):
+//!   cube (the whole bitmap on each face) and a plane (the bitmap twice each
+//!   way, so how it repeats shows):
 //!   [`shape_mesh`].
 //! - **Mode.** [`Mode::Mapping`] is the drawing above. [`Mode::Shaded`]
 //!   ([`shading`]) puts the draft in the slot it fills (base, detail or
@@ -39,6 +41,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use bitmap_edit::Canvas as Flat;
 use map::{FourCC, TagId};
 use scenario_edit::geometry::{self, Camera};
 use scenario_edit::native_view::preview::{self, Piece};
@@ -47,11 +50,15 @@ use tags::object::Context;
 
 use super::App;
 use super::anim::GraphKey;
+use super::art_reads::Got;
 use super::map_pack::Picture;
 use super::model_view::{self, Orbit, raster::Canvas};
+use super::tag_browse::AnyMap;
 
 mod shading;
+mod skin;
 pub use shading::{Mode, RENDERED_UNAVAILABLE, Role, role_json, role_of};
+pub(crate) use skin::{Met, Skin};
 
 /// The most users listed: a bitmap such as a shared detail map can be
 /// drawn by hundreds of objects.
@@ -272,7 +279,7 @@ pub fn shape_mesh(shape: Shape) -> Mesh {
                 [0.5, 0.5, 0.0],
                 [-0.5, 0.5, 0.0],
             ],
-            uv,
+            uv.map(|at| at.map(|v: f32| v * 2.0)),
         ),
         Shape::Cube => {
             let h = 0.5;
@@ -457,7 +464,7 @@ pub fn render(
 /// user that `from` (tags as `group:path`, nearest first: what the bitmap
 /// was opened from) names as the object, its render model or one of its
 /// shaders; else the window's `remembered` pick for the bitmap; else the
-/// first user; else the sphere.
+/// first user; else the plane.
 pub fn choose(
     chosen: Option<&Subject>,
     from: &[String],
@@ -501,11 +508,14 @@ pub fn choose(
             ),
         ),
         None => (
-            Subject::Shape(Shape::Sphere),
+            Subject::Shape(Shape::Plane),
             Some("nothing in the map draws it".to_owned()),
         ),
     }
 }
+
+/// Who draws a bitmap, and its usage (`bitm +0x4`).
+pub(super) type Users = (Vec<User>, Option<u16>);
 
 /// The preview's state and caches (`App::bitmap_preview`).
 #[derive(Default)]
@@ -525,10 +535,17 @@ pub struct BitmapPreview {
     users: Option<((GraphKey, String), Result<Vec<User>, String>)>,
     /// The bitmap's usage (`bitm +0x4`) in a map, read once.
     usage: Option<((GraphKey, String), Option<u16>)>,
-    /// The piece last read, by user key.
-    piece: Option<(String, Result<Arc<Piece>, String>)>,
-    /// The last picture and what it was drawn from.
-    shown: Option<(Stamp, Arc<Shown>)>,
+    /// The piece last read, by its map and user key.
+    piece: Option<((GraphKey, String), Result<Arc<Piece>, String>)>,
+    /// What the document shows, and its pixels in one piece, with how often
+    /// they changed.
+    flat: Option<(Flat, Vec<u8>)>,
+    changes: u64,
+    /// What wears it, laid on a picture of its size.
+    skin: Option<((GraphKey, String, [u32; 2]), Got<Arc<Skin>>)>,
+    /// The last pictures and what each was drawn from: the pane's, and the
+    /// large one that is painted on.
+    shown: Vec<(Stamp, Arc<Shown>)>,
 }
 
 /// What a picture was drawn from.
@@ -538,7 +555,7 @@ struct Stamp {
     tag: String,
     subject: Subject,
     mode: Mode,
-    rev: u64,
+    changes: u64,
     orbit: [u32; 3],
     size: [u32; 2],
 }
@@ -556,6 +573,29 @@ impl BitmapPreview {
         self.chosen = None;
         self.from = None;
         self.remembered = self.picks.get(tag).cloned();
+    }
+
+    /// `now` is what the document shows: its pixels that changed are taken
+    /// over.
+    fn follow(&mut self, now: &Flat) {
+        let size = (now.width(), now.height());
+        match &mut self.flat {
+            Some((seen, rgba)) if (seen.width(), seen.height()) == size => {
+                let r = now.changed_rect(seen);
+                if r.is_empty() {
+                    return;
+                }
+                let (r, part) = now.read_rect(r);
+                let (wide, row) = (size.0 as usize * 4, r.w as usize * 4);
+                for (y, line) in part.chunks_exact(row.max(1)).enumerate() {
+                    let at = (r.y as usize + y) * wide + r.x as usize * 4;
+                    rgba[at..at + row].copy_from_slice(line);
+                }
+                *seen = now.clone();
+            }
+            _ => self.flat = Some((now.clone(), now.to_rgba())),
+        }
+        self.changes += 1;
     }
 }
 
@@ -587,13 +627,66 @@ impl App {
         {
             return users.clone();
         }
-        let (users, usage) = match self.read_bitmap_users(tag) {
+        let read = self.bitmap_users_job(tag).and_then(|job| job());
+        self.keep_bitmap_users(key, read)
+    }
+
+    fn keep_bitmap_users(
+        &mut self,
+        key: (GraphKey, String),
+        read: Result<Users, String>,
+    ) -> Result<Vec<User>, String> {
+        let (users, usage) = match read {
             Ok((u, usage)) => (Ok(u), usage),
             Err(e) => (Err(e), None),
         };
         self.bitmap_preview.users = Some((key.clone(), users.clone()));
         self.bitmap_preview.usage = Some((key, usage));
         users
+    }
+
+    /// Whether [`Self::bitmap_users`] of `tag` has its answer already.
+    pub(crate) fn bitmap_preview_users_known(&self, tag: &str) -> bool {
+        let map = self.anim_graph_key(TagId::NULL);
+        matches!(&self.bitmap_preview.users, Some(((m, t), _)) if *m == map && t == tag)
+    }
+
+    /// Whether what the window's preview of bitmap `tag` needs is still
+    /// being read, on a worker. Asked each frame before
+    /// [`Self::bitmap_preview`], which then reads nothing itself.
+    pub(crate) fn bitmap_preview_waits(&mut self, tag: &str) -> bool {
+        let map = self.anim_graph_key(TagId::NULL);
+        let key = (map.clone(), tag.to_owned());
+        if !matches!(&self.bitmap_preview.users, Some((k, _)) if *k == key) {
+            let want = tag.to_owned();
+            let read = self.art_read(
+                &want,
+                |art| &mut art.bitmap_users,
+                |app| app.bitmap_users_job(&want),
+            );
+            let Some(read) = read else { return true };
+            // What goes wrong is said with the picture.
+            let _ = self.keep_bitmap_users(key, read);
+        }
+        let users = self.bitmap_users(tag).unwrap_or_default();
+        let Subject::User(name) = self.bitmap_preview_subject(&users) else {
+            return false;
+        };
+        let key = (map, name);
+        if matches!(&self.bitmap_preview.piece, Some((k, _)) if *k == key) {
+            return false;
+        }
+        let Some(user) = users.into_iter().find(|u| u.key() == key.1) else {
+            return false;
+        };
+        let read = self.art_read(
+            &key.1,
+            |art| &mut art.pieces,
+            |app| app.bitmap_piece_job(&user),
+        );
+        let Some(read) = read else { return true };
+        self.bitmap_preview.piece = Some((key, read.map(Arc::new)));
+        false
     }
 
     /// The `image_usage` of bitmap `tag` in the shown map (`bitm +0x4`),
@@ -651,35 +744,68 @@ impl App {
             .collect()
     }
 
-    fn read_bitmap_users(&self, tag: &str) -> Result<(Vec<User>, Option<u16>), String> {
+    /// The read of who draws bitmap `tag`, for a worker or here.
+    fn bitmap_users_job(
+        &self,
+        tag: &str,
+    ) -> Result<impl FnOnce() -> Result<Users, String> + Send + 'static + use<>, String> {
         let path = tag
             .split_once(':')
             .map_or(tag, |(_, p)| p)
             .replace('/', "\\");
-        let mut map = self.open_shown_map()?;
-        let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+        let map = self.shown_map()?;
+        // A browsed map is not the scenario's: its ids do not compare.
+        let placed = self.session.scenario().filter(|_| self.browsing().is_none());
+        let in_scenario = placed.map_or_else(HashSet::new, |s| {
+            s.blocks
+                .iter()
+                .flat_map(|b| b.palette.iter().map(|r| r.id))
+                .collect()
+        });
+        Ok(move || {
+            let (mut map, _) = map.open()?;
+            Self::read_users(&mut map, &path, in_scenario)
+        })
+    }
+
+    /// The read of the model of `user`, for a worker or here.
+    fn bitmap_piece_job(
+        &self,
+        user: &User,
+    ) -> Result<impl FnOnce() -> Result<Piece, String> + Send + 'static + use<>, String> {
+        let (map, tag, mode) = (self.shown_map()?, user.tag, user.mode);
+        Ok(move || {
+            let (mut map, mut files) = map.open()?;
+            if tag == mode {
+                preview::render_model(&mut map, &mut files, mode)
+            } else {
+                let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
+                preview::object(&mut map, &ctx, &mut files, tag, None)
+            }
+        })
+    }
+
+    fn read_users(
+        map: &mut AnyMap,
+        path: &str,
+        in_scenario: HashSet<TagId>,
+    ) -> Result<Users, String> {
+        let ctx = Context::read(map).map_err(|e| format!("the map's tags: {e}"))?;
         let bitmap = ctx
             .catalog
             .tags
             .values()
-            .find(|t| t.group.0 == *b"bitm" && t.name.as_deref() == Some(path.as_str()))
+            .find(|t| t.group.0 == *b"bitm" && t.name.as_deref() == Some(path))
             .map(|t| t.id)
             .ok_or_else(|| format!("{path} is not a bitmap of the shown map"))?;
         let usage = map
             .read_tag_bytes(bitmap)
             .ok()
             .and_then(|b| b.get(4..6).map(|u| u16::from_le_bytes([u[0], u[1]])));
-        let mut graph = Graph::default();
-        // A browsed map is not the scenario's: its ids do not compare.
-        if self.browsing().is_none()
-            && let Some(s) = self.session.scenario()
-        {
-            graph.in_scenario = s
-                .blocks
-                .iter()
-                .flat_map(|b| b.palette.iter().map(|r| r.id))
-                .collect();
-        }
+        let mut graph = Graph {
+            in_scenario,
+            ..Graph::default()
+        };
         let all: Vec<(TagId, FourCC, Option<String>)> = ctx
             .catalog
             .tags
@@ -696,7 +822,7 @@ impl App {
             );
             match &group.0 {
                 b"shad" => {
-                    if let Ok((_, bitmaps)) = native_render::load::shader_bitmaps(&mut map, *id)
+                    if let Ok((_, bitmaps)) = native_render::load::shader_bitmaps(map, *id)
                         && bitmaps.contains(&bitmap)
                     {
                         graph.shaders.push((*id, bitmaps));
@@ -704,7 +830,7 @@ impl App {
                 }
                 b"mode" => {
                     if let Ok(shaders) =
-                        tags::model::material_shaders(&mut map, *id, Some(&ctx.meta))
+                        tags::model::material_shaders(map, *id, Some(&ctx.meta))
                     {
                         graph.modes.push((*id, shaders));
                     }
@@ -748,30 +874,23 @@ impl App {
 
     /// The model of `user`, read once per user.
     fn bitmap_preview_piece(&mut self, user: &User) -> Result<Arc<Piece>, String> {
-        let key = user.key();
+        let key = (self.anim_graph_key(TagId::NULL), user.key());
         if let Some((k, piece)) = &self.bitmap_preview.piece
             && *k == key
         {
             return piece.clone();
         }
-        let piece = (|| {
-            let mut map = self.open_shown_map()?;
-            let mut files = self.shown_raw_files()?;
-            if user.tag == user.mode {
-                preview::render_model(&mut map, &mut files, user.mode)
-            } else {
-                let ctx = Context::read(&mut map).map_err(|e| format!("the map's tags: {e}"))?;
-                preview::object(&mut map, &ctx, &mut files, user.tag, None)
-            }
-        })()
-        .map(Arc::new);
+        let piece = self
+            .bitmap_piece_job(user)
+            .and_then(|job| job())
+            .map(Arc::new);
         self.bitmap_preview.piece = Some((key, piece.clone()));
         piece
     }
 
-    /// The picture of the Pixels document `tag` on its subject at `size`,
-    /// drawn again only when the document, the subject, the orbit or the
-    /// size changed. The document must be open (`pixels_open`).
+    /// The picture in front on its subject at `size`, drawn again only when
+    /// a pixel of it, the subject, the orbit or the size changed. It must be
+    /// open (`pixels_open`).
     pub fn bitmap_preview(&mut self, size: [u32; 2]) -> Result<Arc<Shown>, String> {
         let tag = self
             .pixels
@@ -793,6 +912,8 @@ impl App {
         {
             notes.push(format!("{k} does not draw this bitmap in the shown map"));
         }
+        let now = self.pixels.canvas().ok_or("no picture is open")?;
+        self.bitmap_preview.follow(now);
         let (role, usage) = self.bitmap_role(&tag);
         let mode = self.bitmap_preview.mode;
         let o = self.bitmap_preview.orbit;
@@ -801,42 +922,31 @@ impl App {
             tag: tag.clone(),
             subject: subject.clone(),
             mode,
-            rev: self.pixels.doc.as_ref().map_or(0, |d| d.rev()),
+            changes: self.bitmap_preview.changes,
             orbit: [o.yaw.to_bits(), o.pitch.to_bits(), o.zoom.to_bits()],
             size,
         };
-        if let Some((s, shown)) = &self.bitmap_preview.shown
-            && *s == stamp
-        {
+        if let Some((_, shown)) = self.bitmap_preview.shown.iter().find(|(s, _)| *s == stamp) {
             return Ok(shown.clone());
         }
-        let d = self
-            .pixels
-            .doc
-            .as_ref()
-            .ok_or("no bitmap is open in Pixels")?;
-        let (bw, bh, rev) = (d.width(), d.height(), d.rev());
-        let composite = match &self.pixels.shown {
-            Some((r, p)) if *r == rev => p.clone(),
-            _ => {
-                let p = d.composite();
-                self.pixels.shown = Some((rev, p.clone()));
-                p
-            }
+        let user = match &subject {
+            Subject::User(k) => users.iter().find(|u| u.key() == *k),
+            Subject::Shape(_) => None,
         };
+        let piece = user.map(|user| (user, self.bitmap_preview_piece(user)));
+        let (now, rgba) = self
+            .bitmap_preview
+            .flat
+            .as_ref()
+            .ok_or("no picture is open")?;
         let bitmap = Texels {
-            width: bw,
-            height: bh,
-            rgba: &composite,
+            width: now.width(),
+            height: now.height(),
+            rgba,
         };
         let (mut subject, mut drawn) = (subject, None);
-        if let Subject::User(k) = &subject {
-            let user = users
-                .iter()
-                .find(|u| u.key() == *k)
-                .cloned()
-                .expect("the subject is a user");
-            match self.bitmap_preview_piece(&user) {
+        if let Some((user, piece)) = piece {
+            match piece {
                 Ok(piece) => {
                     let others: HashMap<u16, Texels<'_>> = piece
                         .model
@@ -868,8 +978,8 @@ impl App {
                     });
                 }
                 Err(e) => {
-                    notes.push(format!("{}: {e}: drawn on the sphere", user.label()));
-                    subject = Subject::Shape(Shape::Sphere);
+                    notes.push(format!("{}: {e}: drawn on a flat sheet", user.label()));
+                    subject = Subject::Shape(Shape::Plane);
                 }
             }
         }
@@ -887,7 +997,7 @@ impl App {
                     size,
                 ),
             },
-            (None, Subject::User(_)) => unreachable!("a user drawn or fallen back to the sphere"),
+            (None, Subject::User(_)) => unreachable!("a user drawn or fallen back to the plane"),
         };
         let covered = drawn.canvas.covered(BACKGROUND);
         let shown = Arc::new(Shown {
@@ -906,53 +1016,12 @@ impl App {
             covered,
             notes,
         });
-        self.bitmap_preview.shown = Some((stamp, shown.clone()));
+        let kept = &mut self.bitmap_preview.shown;
+        kept.retain(|(s, _)| s.size != stamp.size);
+        kept.insert(0, (stamp, shown.clone()));
+        kept.truncate(2);
         Ok(shown)
     }
-}
-
-// ---- The image strip (docs/apps/studio/pixels.md, "The bench") ----
-
-/// One image of a bitmap, as the Pixels strip shows it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct StripImage {
-    pub index: usize,
-    pub width: u32,
-    pub height: u32,
-    pub format: String,
-}
-
-impl StripImage {
-    /// `12 · 64 x 32 · A8R8G8B8`: the index, size and format under a
-    /// thumbnail.
-    pub fn caption(&self) -> String {
-        format!("{} \u{b7} {} x {} \u{b7} {}", self.index, self.width, self.height, self.format)
-    }
-}
-
-/// The images of a bitmap from `App::tag_media`'s answer, in order.
-pub fn strip_of(media: &serde_json::Value) -> Vec<StripImage> {
-    let word = |v: &serde_json::Value| v.as_u64().unwrap_or(0) as u32;
-    media["bitmap"]
-        .as_array()
-        .map(|images| {
-            images
-                .iter()
-                .enumerate()
-                .map(|(index, i)| StripImage {
-                    index,
-                    width: word(&i["width"]),
-                    height: word(&i["height"]),
-                    format: i["format"].as_str().unwrap_or("?").to_owned(),
-                })
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
-/// The Tag data and Bytes path of a bitmap's image `n`: `images[n]`.
-pub fn image_path(n: usize) -> String {
-    format!("images[{n}]")
 }
 
 #[cfg(test)]
@@ -1101,7 +1170,7 @@ mod tests {
         assert_eq!(choose(Some(&gone), &[], None, &users).0, a);
         assert_eq!(
             choose(None, &[], None, &[]).0,
-            Subject::Shape(Shape::Sphere)
+            Subject::Shape(Shape::Plane)
         );
     }
 
@@ -1136,7 +1205,7 @@ mod tests {
             });
             assert_eq!(
                 (lo, hi),
-                ([0.0, 0.0], [1.0, 1.0]),
+                ([0.0; 2], if s == Shape::Plane { [2.0; 2] } else { [1.0; 2] }),
                 "{s:?} wraps the whole bitmap"
             );
             assert_eq!(Shape::parse(s.id()), Some(s));
@@ -1267,21 +1336,5 @@ mod tests {
             .filter(|p| p[1] > 60 && p[0] < 20)
             .count();
         assert!(reds > 20 && greens > 20, "reds {reds}, greens {greens}");
-    }
-
-    /// The strip reads every image's size and format in order, and a pick
-    /// of image n names `images[n]`.
-    #[test]
-    fn the_strip_lists_every_image_and_a_pick_names_its_element() {
-        let media = serde_json::json!({ "bitmap": [
-            { "width": 64, "height": 32, "format": "A8R8G8B8" },
-            { "width": 16, "height": 16, "format": "Dxt1" },
-        ] });
-        let strip = strip_of(&media);
-        assert_eq!(strip.len(), 2);
-        assert_eq!(strip[1], StripImage { index: 1, width: 16, height: 16, format: "Dxt1".into() });
-        assert_eq!(strip[0].caption(), "0 \u{b7} 64 x 32 \u{b7} A8R8G8B8");
-        assert_eq!(image_path(12), "images[12]");
-        assert!(strip_of(&serde_json::Value::Null).is_empty());
     }
 }

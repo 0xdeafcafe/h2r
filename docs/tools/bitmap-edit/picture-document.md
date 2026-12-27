@@ -1,6 +1,6 @@
 # The picture document, painting and developing
 
-Status: Partly built. In Studio only the Pixels bench uses the document, as a flat stack of layers; model painting, developing and the format output have no tool yet.
+Status: Partly built. Studio's [Picture](../../apps/studio/design/picture.md) screen paints it, flat and on the model; developing and the format output have no tool yet.
 Code: `crates/tools/bitmap-edit/src/document.rs` (`Document`), `painting.rs`, `mesh.rs`, `develop.rs`; `crates/tools/workspace/src/picture_output.rs` (the game's formats).
 Tests: `crates/tools/bitmap-edit/tests/{document,selection,painting}.rs`, `src/{mesh,pad,develop}_tests.rs`; `workspace::picture_output::tests`.
 Switch: none.

@@ -64,7 +64,7 @@ also lists commands such as `Open editor: Playlists` (a Live admin's alone). The
 the Browser's **Voices** kind, the command pane or **Open with** on a
 dialogue sound.
 
-The floating Sound, Animation and Generate windows become the
+The floating Sound and Animation windows become the
 centre of their document or a pane of it, as studio-redesign's "What goes
 away" says. A tab's editor is always in the centre.
 
@@ -241,7 +241,7 @@ Open and another font in the Font editor all ask one list (`app/pending_edits.rs
 | The rules script (`Rules script · title`), its rules and presets | yes | no (it outlives the map); closing the game type page asks about it in one row | the file, rules and presets together, as the game type page saves it | put back as last opened or saved, the typed numbers dropped | the game type page on its Rules lens, while the same file is open |
 | A skull set, a campaign, by name (`Skull set · Winter tour`) | yes | no | as their tab saves | goes with the exit | the tab |
 | An animation | yes | no | in its own editor: the row says so | goes with the exit | the graph's tag with that clip picked, while its map is open |
-| A Pixels draft (`Pixels · bitm:path`), one row a bitmap | yes | no | as the bench saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | the bitmap's page with that draft in the bench, while the open map holds the bitmap; else the row says to open its map or Save |
+| A picture with unsaved layers (`Picture · bitm:path`), one row a bitmap | yes | no | as its page saves it, into the write target (`App::pixels_save_draft`) | goes with the exit | its page, while the open map holds the bitmap; else the row says to open its map or Save |
 | A cutscene draft (`Cinematic draft · name · map (did not compile: why)`), a shot edit whose recompile failed (`App::cinematic_draft_rows`) | yes | the open map's | in no list: the map's scripts do not hold it; the row says so (`PendingEdit::saved_by`) | dropped (`App::cinematic_drop_draft`) | the Cinematics page on that cutscene, while its map is open |
 | A package cinematic (`Cinematic · title · map (package source, unsaved)`): it differs from what the edit target holds (`App::cinematic_authored_unsaved`) | yes | the open map's | written to the edit target as package source (`App::cinematic_save`); with no target the row says so | the package's put back, a new one dropped (`App::cinematic_authored_revert`) | the Cinematics page on it, while its map is open |
 | A Forge variant, a pose, a shader override (`Shader override · tag · pass N`, one row a pass), a HaloScript draft (`HaloScript draft name (map)`, by its map and name) | yes | no | in its own editor: the row's Review tooltip says where (`PendingEdit::saved_by`); a shader override is pushed to the paired game, not saved | goes with the exit | the Forge or pose tab; the shader tag's page, while the open map holds that tag; the Scripts tool with that script or global selected, while its map is open (`App::reveal_script_draft`); otherwise the row says which map to open |

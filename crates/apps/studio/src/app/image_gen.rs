@@ -1,13 +1,13 @@
 //! Image generation on the app (docs/apps/studio/guide/editor-guide.md, "Generating
 //! an image"): the slot and the references read from the open map, a job
 //! started on [`crate::imagegen::ImageGen`], and the picture applied,
-//! accepted or discarded through the Textures tool's own edits, so the
-//! window, `image.*` and `bitmap.*` make the same undo steps and saves.
+//! accepted or discarded through the bitmap's own edits, so the page,
+//! `image.*` and `bitmap.*` make the same undo steps and saves.
 //!
 //! - **Apply** writes the fitted picture into its slot as one
 //!   `BitmapAction::Import` (one undo step), after keeping the slot's
 //!   pixels as `original.png` in the job's directory. From there it shows
-//!   where the slot is used: the Textures canvas, the UI Screens tool's
+//!   where the slot is used: the picture's page, the UI Screens tool's
 //!   picture and `ui.render` (through the disc's picture of the bitmap,
 //!   `UiScreens::show_image`), and the paired game (the Textures tool's
 //!   live sync, `play::raw_sync`).
@@ -23,7 +23,9 @@ use std::path::{Path, PathBuf};
 use bitmap_edit::LayerId;
 use map::TagId;
 
-use super::App;
+use super::{App, Doc};
+use super::pixels::MakeFrom;
+use super::shell::Dest;
 use super::textures::BitmapAction;
 use crate::imagegen::{Alpha, Applied, RefOrigin, Reference, Slot, Spec};
 
@@ -35,7 +37,7 @@ pub enum RefInput {
     Map { bitmap: String, image: usize },
 }
 
-/// A generation as the window or `image.generate` asks for it.
+/// A generation as the picture's page or `image.generate` asks for it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GenInput {
     pub prompt: String,
@@ -51,40 +53,14 @@ pub struct GenInput {
 
 pub use crate::imagegen::edit::EditMask;
 
-/// One image generation command.
+/// What another page asks of a picture it shows.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ImageAction {
-    /// Show the Generate window for an image of a bitmap.
+    /// Have an image of a bitmap made, on the picture's own page.
     Open { bitmap: String, image: usize },
-    /// Add an image to the bitmap, shaped like image `like`, and make it
-    /// the window's slot.
+    /// Add an image to the bitmap, shaped like image `like`, and have it
+    /// made.
     NewSlot { bitmap: String, like: usize },
-    /// Start a generation.
-    Generate(Box<GenInput>),
-    Edit(Box<GenInput>, EditMask),
-    /// Write a finished picture into its slot.
-    Apply(u64),
-    /// Keep it; `save` is a directory the art and its provenance are
-    /// copied into.
-    Accept { id: u64, save: Option<PathBuf> },
-    /// Take it out of its slot.
-    Discard(u64),
-}
-
-/// The Generate window's state.
-#[derive(Clone, Debug, Default)]
-pub struct Panel {
-    pub open: bool,
-    /// The slot: the bitmap's path and the image.
-    pub slot: Option<(String, usize)>,
-    pub prompt: String,
-    /// The images of the slot's bitmap picked as references.
-    pub picked: Vec<usize>,
-    /// PNG files added as references.
-    pub files: Vec<PathBuf>,
-    pub alpha: Alpha,
-    /// The job shown.
-    pub job: Option<u64>,
 }
 
 impl App {
@@ -186,15 +162,41 @@ impl App {
         n: usize,
         brief: Option<reference_kit::brief::Stamp>,
     ) -> Result<Vec<u64>, String> {
+        self.image_generate_set_by(input, n, brief, None)
+    }
+
+    /// As [`Self::image_generate_set`], made by `source` in place of the one
+    /// that is set ([`Self::image_source`]).
+    pub(crate) fn image_generate_set_by(
+        &mut self,
+        input: GenInput,
+        n: usize,
+        brief: Option<reference_kit::brief::Stamp>,
+        source: Option<std::sync::Arc<dyn crate::imagegen::ImageSource>>,
+    ) -> Result<Vec<u64>, String> {
         let mut ids = Vec::with_capacity(n);
         for _ in 0..n {
-            match self.start_image(input.clone(), None, !ids.is_empty(), brief.clone(), None) {
+            match self.start_image(input.clone(), None, !ids.is_empty(), brief.clone(), source.clone()) {
                 Ok(id) => ids.push(id),
                 Err(e) if ids.is_empty() => return Err(e),
                 Err(e) => return Err(format!("candidates {ids:?} started; the rest could not: {e}")),
             }
         }
         Ok(ids)
+    }
+
+    /// What makes pictures by the name `id`: `None` when that is what is set
+    /// already.
+    pub(crate) fn image_source(
+        &self,
+        id: &str,
+    ) -> Result<Option<std::sync::Arc<dyn crate::imagegen::ImageSource>>, String> {
+        match id {
+            id if id == self.imagegen.source_name() => Ok(None),
+            "claude" => Ok(Some(std::sync::Arc::new(crate::imagegen::claude::ClaudeCli::default()))),
+            "codex" => Ok(Some(std::sync::Arc::new(crate::codex_link::Linked(self.codex.clone())))),
+            id => Err(format!("unknown picture source {id:?}, choose codex or claude")),
+        }
     }
 
     pub fn image_edit(&mut self, input: GenInput, mask: EditMask) -> Result<u64, String> {
@@ -573,51 +575,27 @@ impl App {
 
     /// Runs one [`ImageAction`], logging why it failed.
     pub(super) fn run_image(&mut self, action: ImageAction) {
-        let r = match action {
-            ImageAction::Open { bitmap, image } => {
-                let slot = self.resolve_bitmap(&bitmap).and_then(|tag| {
-                    self.ensure_bitmap(tag)?;
-                    Ok(self.textures.open[&tag].name.clone())
-                });
-                match slot {
-                    Ok(name) => {
-                        let p = &mut self.image_panel;
-                        if p.slot.as_ref() != Some(&(name.clone(), image)) {
-                            p.picked.clear();
-                            p.job = None;
-                        }
-                        p.slot = Some((name, image));
-                        p.open = true;
-                        Ok(())
-                    }
-                    Err(e) => Err(e),
-                }
-            }
+        let done = match action {
+            ImageAction::Open { bitmap, image } => self.picture_make(&bitmap, image),
             ImageAction::NewSlot { bitmap, like } => {
-                self.image_new_slot(&bitmap, like, None).and_then(|image| {
-                    let tag = self.resolve_bitmap(&bitmap)?;
-                    let name = self.textures.open[&tag].name.clone();
-                    let p = &mut self.image_panel;
-                    p.picked.retain(|i| *i != image);
-                    p.slot = Some((name, image));
-                    p.job = None;
-                    p.open = true;
-                    Ok(())
-                })
+                self.image_new_slot(&bitmap, like, None).and_then(|image| self.picture_make(&bitmap, image))
             }
-            ImageAction::Generate(input) => self.image_generate(*input).map(|id| {
-                self.image_panel.job = Some(id);
-            }),
-            ImageAction::Edit(input, mask) => self.image_edit(*input, mask).map(|id| {
-                self.image_panel.job = Some(id);
-            }),
-            ImageAction::Apply(id) => self.image_apply(id).map(drop),
-            ImageAction::Accept { id, save } => self.image_accept(id, save.as_deref()).map(drop),
-            ImageAction::Discard(id) => self.image_discard(id).map(drop),
         };
-        if let Err(e) = r {
+        if let Err(e) = done {
             self.error(format!("image: {e}"));
         }
+    }
+
+    /// Brings image `image` of `bitmap` forward on its page, to have it made.
+    fn picture_make(&mut self, bitmap: &str, image: usize) -> Result<(), String> {
+        let tag = self.resolve_bitmap(bitmap)?;
+        self.ensure_bitmap(tag)?;
+        self.go(Dest::Doc(Doc::Tag(tag)))?;
+        self.pixels.make_from = Some(MakeFrom {
+            at: Some(LayerId::new(image as u32, 0, 0)),
+            ..MakeFrom::default()
+        });
+        Ok(())
     }
 }
 

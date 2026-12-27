@@ -259,8 +259,6 @@ impl CodeRun {
 #[derive(Default)]
 pub struct MakeUi {
     pub open: bool,
-    /// The bitmap and image the window makes one like.
-    pub like: Option<(String, usize)>,
     /// The maker chosen in the table, kind and route: nothing generates
     /// before one is (`App::make_choose`).
     pub chosen: Option<(crate::app::asset_maker::MakeKind, crate::app::asset_maker::MakeRoute)>,

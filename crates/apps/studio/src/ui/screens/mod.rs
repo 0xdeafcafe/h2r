@@ -26,6 +26,8 @@ mod parts;
 #[cfg(feature = "native")]
 mod pick;
 #[cfg(feature = "native")]
+pub(in crate::ui) mod picture;
+#[cfg(feature = "native")]
 mod profiler;
 #[cfg(feature = "native")]
 mod rig;
@@ -54,6 +56,8 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(rig::Rig::default()),
         Box::new(profiler::Profiler::default()),
         Box::new(effect::EffectScreen::default()),
+        Box::new(picture::Picture::default()),
+        Box::new(picture::NewPicture::default()),
         Box::new(hud::Hud::default()),
         Box::new(sound::Sound::default()),
         Box::new(voice::Voice::default()),

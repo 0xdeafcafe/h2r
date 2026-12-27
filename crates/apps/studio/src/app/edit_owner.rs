@@ -30,8 +30,8 @@ use super::{App, Doc, ToolKind};
 /// One edit stack Undo and Redo can take a step from.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EditOwner {
-    /// A document's own stack (a tag tab in front, the bitmap on the
-    /// Textures canvas).
+    /// A document's own stack (a tag tab in front, the picture that was
+    /// last chosen).
     Doc(Doc),
     /// The Water tool's.
     Water,
@@ -81,9 +81,6 @@ impl App {
                 // What is picked for a bone is kept, no step.
                 RigBench::Match => Vec::new(),
             };
-        }
-        if self.textures_in_front() {
-            return self.textures.selected.map(|id| EditOwner::Doc(Doc::Tag(id))).into_iter().collect();
         }
         // Home and a link page (Strings, Session, Devices, ...) show no
         // editor's stack: the tool behind them is not in front, so a step

@@ -2,7 +2,7 @@
 //! SVG shapes is rasterized locally. The CLI gets no tools or input files.
 use std::path::PathBuf;
 
-use super::{GenError, GenRequest, Generated, ImageSource, codex};
+use super::{GenError, GenRequest, Generated, ImageSource, Stop, codex};
 use resvg::{tiny_skia, usvg};
 
 pub struct ClaudeCli(pub PathBuf);
@@ -19,6 +19,10 @@ impl ImageSource for ClaudeCli {
     }
 
     fn generate(&self, req: &GenRequest) -> Result<Generated, GenError> {
+        self.generate_until(req, &Stop::default())
+    }
+
+    fn generate_until(&self, req: &GenRequest, stop: &Stop) -> Result<Generated, GenError> {
         if req.edit.is_some() || !req.references.is_empty() {
             return Err(GenError::Failed(
                 "Claude draws from text only. Choose Codex for edits or reference pictures.".into(),
@@ -43,12 +47,13 @@ impl ImageSource for ClaudeCli {
             "--disable-slash-commands",
         ]
         .map(String::from);
-        let (ok, output, err) = codex::run(
+        let (ok, output, err) = codex::run_until(
             &self.0,
             &args,
             Some(&req.work_dir),
             Some(&prompt),
             codex::TIMEOUT,
+            stop,
         )
         .map_err(|e| match e {
             GenError::Missing(_) => GenError::Missing(

@@ -339,7 +339,7 @@ have no right column and no Game):
   its own, and back ([game-view.md](game-view.md), "Pop out").
 - **Editors as centre tabs.** The sound and animation editors dock
   beside Disc's viewport, the voice document in Engine's centre, a Forge
-  variant in its level's. The Generate image window floats.
+  variant in its level's.
 - **Browser** (left). One tree for everything Studio can open, in place
   of the Maps list, the Tags tab, the Variants and Playlists lists, the
   screen folders and the HUD list.
@@ -523,7 +523,7 @@ Studio's own game, starting it if needed. The
 | a model (`mode`, `coll`, `phmo`) | the model view and the Modeling tools | | the Modeling section |
 | an animation graph (`jmad`) | the animation editor | the Timeline | nothing (new) |
 | a sound (`snd!`, `lsnd`, `udlg`) | the sound editor | the Timeline | the Sound window and the voice document |
-| a bitmap (`bitm`) | the canvas: paint, import, export | | the Textures tool, image generation |
+| a bitmap (`bitm`) | the picture: paint, wrap, make | | the Picture screen |
 | a shader (`shad`, `stem`, `spas`) | the Shader tab and its preview | | the field panel |
 | an effect (`effe`, `prt3` and their kin) | the effect editor | the Timeline; the paired game as preview | the field panel |
 | a screen (`wgit`) or our screen YAML | the 640 by 480 canvas | Problems | the UI Screens tool |
@@ -604,7 +604,7 @@ the end of the frame.
 | A command that stops the window (open a source, open a Halo 1 source, check for problems) is held one frame behind a notice naming its step, then runs; picking a map is held the same frame, then reads on a worker while the notice shows its stage, a bar and **Cancel** ([loading.md](loading.md)) | `Studio::finish_actions`, `Studio::run_held`, `Studio::busy_notice` in `ui.rs` |
 | A tooltip is one line in plain words, at most 90 characters, with no full stop and the shortcut in brackets at its end: `Preview in game (Cmd+Enter)` | `states::tip`, `states::tip_key` |
 | Help longer than a line is behind a **?** beside the control, in a popover | `states::help` |
-| In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs`, `ui/new_map_dialog.rs`, `ui/new_asset.rs`, `ui/new_tag.rs` |
+| In a dialog the command is the rightmost button, with **Cancel** to its left | `ui.rs`, `ui/browser.rs`, `ui/forge_palette.rs`, `ui/console/form.rs`, `ui/new_map_dialog.rs`, `ui/new_tag.rs` |
 | Labels are in sentence case and name things as the user sees them: no method names | `ui/`, `fields/` |
 
 The held commands run on the UI thread: the notice is on screen while
@@ -754,6 +754,7 @@ maps = "multiplayer"
 | `cinematic` | one package cinematic, `cinematics/<map>/<script>.cine.yaml` (`cine_edit::Cinematic`: title, script, map, camera points, cutscene flags, titles, shots), written by Studio's Cinematics page and `cine.save`; `maps` names its map ([cinematics.md](cinematics.md#package-cinematics)) | the map's `scnr`: camera points, cutscene flags, actors and scripts ([cinematics.md](cinematics.md#in-a-built-map)); Studio compiles it to the cutscene script it times and plays | sim |
 | `level` | one map's level document, `levels/<map>.level.toml` (`content::level_doc::LevelDoc`: the placements, names and volumes that differ from the map's own, by row id), written by Studio's Save; `maps` names its map ([level-document.md](../../tools/scenario-edit/level-document.md)) | the map's scenario with those rows (built: `workspace::level_item`); one for a map; lists under **Levels** | sim |
 | `plants` | the plants laid in one map, `levels/<map>.plants.toml` (`content::plants_doc::PlantsDoc`); `maps` names its map ([plants-document.md](../../tools/scenario-edit/plants-document.md)) | the map's decorator caches with those plants, after every other item (built: `workspace::plants_item`); one for a map | client |
+| `colours` | how a map's own pictures are recoloured, `levels/<map>.colours.toml` (`workspace::colours::ColoursDoc`): a recipe for each; `maps` names its map ([level-colours.md](../../tools/workspace/level-colours.md)) | the map's `bitm` tags with recoloured copies of their pixels, after every other item (built: `workspace::colours`) | client |
 | `strings` | `strings/<map>.yaml`: lines of `{id, language, text}`, one file and one item (`maps` that map) for each map, as Studio's Text bench writes it (built: `workspace::strings`) | the map's locale tables: each row of the key in that language gets the text, and the changed languages are new raw resources the globals' descriptors point at; a key the map lacks is skipped with a note | client |
 | `rules` | `.rules`; `inputs` are joined after the source (CTF and Assault are a header then the shared body) | a compiled script in the rules registry (built: checked at build, read by `workspace::script_registry`; a `rules` item of `core` is a retail type's game) | sim |
 | `variant` | a settings or scripted `.rules` file or a portable `.h2variant` record; or, with no source, `preset = "<game type>/<preset name>"`, a preset of a game type the set holds ([rules-presets.md](../../formats/rules/rules-presets.md#preset-references)) | the boot list reads script-based and preset entries in manifest order | sim |

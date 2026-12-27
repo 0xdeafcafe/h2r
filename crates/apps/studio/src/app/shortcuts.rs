@@ -43,8 +43,8 @@ pub enum Context {
     Voice,
     /// The Clip screen: a clip's bones and its timeline.
     Clip,
-    /// The Textures canvas.
-    Textures,
+    /// A picture.
+    Picture,
     /// The UI Screens canvas.
     UiScreens,
     /// The game type script's text.
@@ -72,7 +72,7 @@ impl Context {
         Context::Sound,
         Context::Voice,
         Context::Clip,
-        Context::Textures,
+        Context::Picture,
         Context::UiScreens,
         Context::Script,
         Context::Console,
@@ -91,7 +91,7 @@ impl Context {
             | Context::Sound
             | Context::Voice
             | Context::Clip
-            | Context::Textures
+            | Context::Picture
             | Context::UiScreens
             | Context::Script
             | Context::Console
@@ -134,7 +134,7 @@ impl Context {
             Context::Sound => "sound",
             Context::Voice => "voice",
             Context::Clip => "clip",
-            Context::Textures => "textures",
+            Context::Picture => "picture",
             Context::UiScreens => "ui-screens",
             Context::Script => "script",
             Context::Console => "console",
@@ -157,7 +157,7 @@ impl Context {
             Context::Sound => "Sound",
             Context::Voice => "Voice",
             Context::Clip => "Clip",
-            Context::Textures => "Textures",
+            Context::Picture => "Picture",
             Context::UiScreens => "UI Screens",
             Context::Script => "Script editor",
             Context::Console => "Terminal",
@@ -650,15 +650,31 @@ pub const TABLE: &[Shortcut] = &[
     panel(key("Left"), X::Clip, "The bone beside it, or the picked keys earlier"),
     panel(key("Right"), X::Clip, "The bone on its other side, or the picked keys later"),
     panel(key("Escape"), X::Clip, "Let go of the keys picked, then the bones"),
-    // The Textures canvas (`ui::textures`).
-    panel(key("B"), X::Textures, "Brush"),
-    panel(key("E"), X::Textures, "Eraser"),
-    panel(key("S"), X::Textures, "Clone"),
-    panel(key("G"), X::Textures, "Fill"),
-    panel(key("I"), X::Textures, "Eyedropper"),
-    panel(key("X"), X::Textures, "Swap the two colours"),
-    panel(key("["), X::Textures, "A smaller brush"),
-    panel(key("]"), X::Textures, "A larger brush"),
+    // A picture (`ui::screens::picture`).
+    panel(key("V"), X::Picture, "Move the layer, or what is selected"),
+    panel(key("M"), X::Picture, "Select a box"),
+    panel(key("L"), X::Picture, "Select what you draw round"),
+    panel(key("I"), X::Picture, "Pick a colour"),
+    panel(key("B"), X::Picture, "Brush"),
+    panel(key("E"), X::Picture, "Eraser"),
+    panel(key("S"), X::Picture, "Copy brush"),
+    panel(key("G"), X::Picture, "Fill"),
+    panel(key("R"), X::Picture, "Smooth"),
+    panel(key("D"), X::Picture, "Put a mark on"),
+    panel(key("T"), X::Picture, "Write"),
+    panel(key("P"), X::Picture, "A straight line"),
+    panel(key("X"), X::Picture, "Swap the two colours"),
+    panel(key("["), X::Picture, "A smaller brush"),
+    panel(key("]"), X::Picture, "A larger brush"),
+    panel(shift("["), X::Picture, "A harder edge"),
+    panel(shift("]"), X::Picture, "A softer edge"),
+    panel(cmd("A"), X::Picture, "Select everything"),
+    panel(cmd("C"), X::Picture, "Copy what is selected of the layer"),
+    panel(cmd("X"), X::Picture, "Cut what is selected of the layer"),
+    panel(cmd("V"), X::Picture, "Put what was copied on as a layer"),
+    panel(key("Enter"), X::Picture, "Put down what was put on"),
+    panel(key("Delete"), X::Picture, "Clear what is selected of the layer"),
+    panel(key("Escape"), X::Picture, "Take off what was put on, or select nothing"),
     // The UI Screens canvas (`ui::ui_screens::edit`).
     panel(key("Left"), X::UiScreens, "Move the widget left"),
     panel(key("Right"), X::UiScreens, "Move the widget right"),
@@ -946,7 +962,7 @@ mod tests {
         // context with no row of its own falls to no one.
         assert_eq!(resolve(X::Viewport, cmd("C")), Some(C::Copy));
         assert_eq!(resolve(X::TagData, cmd("C")), Some(C::Copy));
-        assert_eq!(resolve(X::Textures, cmd("C")), None);
+        assert_eq!(resolve(X::Picture, cmd("C")), None);
         // Global rows reach every context.
         assert_eq!(resolve(X::Outliner, cmd("Z")), Some(C::Undo));
         assert_eq!(resolve(X::Browser, shift_cmd("Z")), Some(C::Redo));
@@ -1057,7 +1073,7 @@ mod tests {
         assert_eq!(panel_text("No such row"), "");
         assert_eq!(label_in(X::TagData, C::Copy).map(|l| l.starts_with("Copy the selected field")), Some(true));
         assert_eq!(label_in(X::Viewport, C::Copy), Some("Copy the selected placements"));
-        assert_eq!(label_in(X::Textures, C::Copy), None);
+        assert_eq!(label_in(X::Picture, C::Copy), None);
     }
 
     /// Pause is the key F6 in every context, with no other row on it.

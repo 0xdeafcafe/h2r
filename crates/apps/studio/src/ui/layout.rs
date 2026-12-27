@@ -66,7 +66,6 @@ pub(super) struct Keys {
     pub playlists: ToolWindows,
     pub screens: ToolWindows,
     pub hud: ToolWindows,
-    pub textures: ToolWindows,
 }
 
 fn key(id: &str, icon: &str, title: &str) -> WindowKey {
@@ -100,11 +99,6 @@ impl Keys {
                 ("hud-preview", "HUD"),
                 "hud-inspector",
             ),
-            textures: ToolWindows::new(
-                ("textures-list", "Bitmaps"),
-                ("textures-canvas", "Canvas"),
-                "textures-inspector",
-            ),
         }
     }
 
@@ -129,7 +123,7 @@ mod tests {
                 assert!(seen.insert(key.stable_id().to_owned()), "{}", key.stable_id());
             }
         }
-        let tools = [&keys.playlists, &keys.screens, &keys.hud, &keys.textures];
+        let tools = [&keys.playlists, &keys.screens, &keys.hud];
         let own = [
             &keys.scripts,
             &keys.playtest,

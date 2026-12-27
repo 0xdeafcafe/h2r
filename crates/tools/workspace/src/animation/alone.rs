@@ -165,7 +165,7 @@ pub(super) fn skeleton(graph: &Block, strings: &[Option<String>]) -> Result<Vec<
 }
 
 /// `len` bytes of a resource of this map, `from` in.
-fn raw_bytes(cx: &Cx<'_>, raw: RawRef, from: u32, len: usize) -> Result<Vec<u8>, String> {
+pub(crate) fn raw_bytes(cx: &Cx<'_>, raw: RawRef, from: u32, len: usize) -> Result<Vec<u8>, String> {
     const HEADER: u64 = 0x800;
     let past = || "its resource ends after the map does".to_owned();
     let from = u64::from(from);
