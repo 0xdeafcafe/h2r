@@ -42,6 +42,18 @@ fn pump(r: &mut Runner, f: &Fake, now: f64) {
     r.pump(&mut f.clone(), now);
 }
 
+/// Two matches on show in `app`: one played, one failed.
+pub(crate) fn on_show(app: &mut crate::app::App) {
+    let (_t, f, mut r) = setup("on-show");
+    go(&mut r, &f, &Spec { seeds: Some(2), ..Spec::default() }, &["Slayer"], 0.0).unwrap();
+    let jobs = f.jobs();
+    f.end(&jobs[0]);
+    f.fail(&jobs[1], "the guest faulted");
+    pump(&mut r, &f, 5.0);
+    app.playtest.sync(&r);
+    app.playtest.show(r.run(None).unwrap().unwrap(), None);
+}
+
 #[test]
 fn a_probe_plays_four_seeds_of_the_first_ready_game_type_and_writes_its_files() {
     let (_t, f, mut r) = setup("probe");
@@ -686,7 +698,7 @@ fn practice_pools_tries_and_awards_separately_across_seeds() {
     shown.sync(&r);
     shown.show(run, None);
     shown.set_diff(None).unwrap();
-    let rows = crate::ui::playtest::rows(&shown);
+    let rows = crate::app::playtest_words::rows(&shown);
     for part in [
         "1 of 4 attempts bounced (25.0%)",
         "1 of 2 made (50.0%)",

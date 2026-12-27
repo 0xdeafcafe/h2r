@@ -160,9 +160,11 @@ pub mod modeling;
 pub mod playlist_table;
 pub mod playlist_variants;
 pub mod playtest;
+pub mod playtest_ask;
 pub mod playtest_sim;
 pub mod playtest_shown;
 pub mod playtest_static;
+pub mod playtest_words;
 pub mod map_review;
 pub mod simulation;
 pub mod external;
@@ -1274,9 +1276,11 @@ pub struct App {
     pub imports: imports::Imports,
     /// The Extract tool: the picked tags, the options and a run (`extract`).
     pub extract: extract::Extract,
-    /// The playtest result the layers draw and the Playtest panel lists
+    /// The playtest result the layers draw and the pages list
     /// (`app::playtest_shown`).
     pub playtest: playtest_shown::Shown,
+    /// What the next playtest is asked to be (`app::playtest_ask`).
+    pub playtest_ask: playtest_ask::Ask,
     /// The Playtest panel's level check, run after each edit
     /// (`app::playtest_static::Readiness`).
     pub readiness: playtest_static::Readiness,
@@ -1475,6 +1479,7 @@ impl App {
             imports: Default::default(),
             extract: Default::default(),
             playtest: Default::default(),
+            playtest_ask: Default::default(),
             readiness: Default::default(),
             map_review: Default::default(),
             sim: Default::default(),

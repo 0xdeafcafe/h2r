@@ -5,10 +5,15 @@
 //! to be ([`setup`]), the numbers a step came to ([`values`]) and two
 //! clankers against each other ([`versus`]).
 //!
+//! Two more views share the page: matches of the game's own bots on the open
+//! level ([`matches`]), and its superbounces tried one by one ([`proving`]).
+//!
 //! What it shows and does is the app's (`app::training`), which `train.*`
 //! works on too. Drawing it starts nothing: a round is played after Start,
 //! Go on or Play them, and never by opening the page.
 
+mod matches;
+mod proving;
 mod runs;
 mod setup;
 #[cfg(test)]
@@ -23,7 +28,7 @@ use sim_bench::config::{GameType, Skill};
 
 use super::model::free;
 use crate::app::shell::{LinkPage, Page};
-use crate::app::training::{KEPT, State, Training as Kept, TrainingAction, act};
+use crate::app::training::{KEPT, State, Training as Kept, TrainingAction, View, act};
 use crate::app::{Action, App};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::TextField;
@@ -33,7 +38,7 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{self as t, space};
 use crate::ui::kit::words::paragraph;
-use crate::ui::kit::bar;
+use crate::ui::kit::{bar, tabs};
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 use crate::ui::{controls, interact};
 
@@ -51,6 +56,17 @@ const KEYS: [(Key, Does); 8] = [
     (Key::C, Does::Compare),
     (Key::G, Does::Seat),
     (Key::Escape, Does::Latest),
+];
+
+/// The keys of the other two views.
+const MATCH_KEYS: [(Key, Does); 3] = [(Key::P, Does::Go), (Key::X, Does::Stop), (Key::W, Does::Watch)];
+const SPOT_KEYS: [(Key, Does); 3] = [(Key::P, Does::Go), (Key::X, Does::Stop), (Key::K, Does::Save)];
+
+/// The views, in the order of [`View::ALL`].
+const VIEWS: [(&str, &str); 3] = [
+    ("Training", "A clanker learns, step by step"),
+    ("Playtest", "The game's own bots play matches on the open level"),
+    ("Superbounce", "Spartans try the level's superbounces one by one"),
 ];
 
 /// Something the screen does.
@@ -75,6 +91,7 @@ pub(in crate::ui) struct Training {
     setup: setup::Sheet,
     values: values::Values,
     versus: versus::Pair,
+    matches: matches::Matches,
     /// The name being typed for the clanker of the step shown.
     save: Option<String>,
     /// Open the list of seats when its tool is next drawn.
@@ -179,6 +196,21 @@ fn seat_rows(ui: &Ui, app: &App, model: &str, actions: &mut Vec<Action>) {
 
 impl Training {
     fn run(&mut self, cx: &mut Cx<'_, '_>, does: Does) {
+        let refused = match (cx.app.training.view, does) {
+            (View::Train, _) => return self.train_does(cx, does),
+            (View::Playtest, Does::Go) => matches::run(cx.app).map(str::to_owned),
+            (View::Playtest, Does::Stop) => matches::stop(cx.app).map(str::to_owned),
+            (View::Playtest, _) => matches::to_world(cx.app).map(str::to_owned),
+            (View::Superbounce, Does::Go) => proving::run(cx.app),
+            (View::Superbounce, Does::Stop) => proving::stop(cx.app),
+            (View::Superbounce, _) => proving::save(cx.app),
+        };
+        if let Some(why) = refused {
+            cx.app.info(why);
+        }
+    }
+
+    fn train_does(&mut self, cx: &mut Cx<'_, '_>, does: Does) {
         let app = &*cx.app;
         let refused = match does {
             Does::Go => {
@@ -243,9 +275,14 @@ impl Training {
         if !cx.focused || !free(ui) || io.key_ctrl() || io.key_super() || io.key_alt() {
             return;
         }
-        for (key, does) in KEYS {
-            if ui.is_key_pressed_with_repeat(key, false) {
-                self.run(cx, does);
+        let keys: &[(Key, Does)] = match cx.app.training.view {
+            View::Train => &KEYS,
+            View::Playtest => &MATCH_KEYS,
+            View::Superbounce => &SPOT_KEYS,
+        };
+        for (key, does) in keys {
+            if ui.is_key_pressed_with_repeat(*key, false) {
+                self.run(cx, *does);
             }
         }
     }
@@ -385,13 +422,20 @@ impl Screen for Training {
         page == Page::Link(LinkPage::Training)
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
-        vec![
-            Pane::new("runs", "Runs", Icon::Graph, Place::Left),
-            Pane::new("setup", "Setup", Icon::Settings, Place::Right).size(340.0),
-            Pane::new("values", "Numbers", Icon::Curve, Place::Right).size(340.0),
-            Pane::new("compare", "Compare", Icon::Players, Place::Below).size(260.0),
-        ]
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        match app.training.view {
+            View::Train => vec![
+                Pane::new("runs", "Runs", Icon::Graph, Place::Left),
+                Pane::new("setup", "Setup", Icon::Settings, Place::Right).size(340.0),
+                Pane::new("values", "Numbers", Icon::Curve, Place::Right).size(340.0),
+                Pane::new("compare", "Compare", Icon::Players, Place::Below).size(260.0),
+            ],
+            View::Playtest => vec![Pane::new("matches", "Setup", Icon::Settings, Place::Right).size(340.0)],
+            View::Superbounce => vec![
+                Pane::new("spots", "Setup", Icon::Settings, Place::Right).size(340.0),
+                Pane::new("spartans", "Spartans", Icon::Players, Place::Right).size(340.0),
+            ],
+        }
     }
 
     fn starts_on(&self, place: Place) -> Option<&'static str> {
@@ -409,6 +453,7 @@ impl Screen for Training {
             "setup" => (!app.training.form.problems().is_empty()).then(|| "not ready".to_owned()),
             "values" => app.training.shown().map(|s| format!("step {}", s.n)),
             "compare" => two_play(&app.training).then(|| "playing".to_owned()),
+            "spartans" => (!app.sim.spartans.is_empty()).then(|| app.sim.spartans.len().to_string()),
             _ => None,
         }
     }
@@ -421,6 +466,9 @@ impl Screen for Training {
             "setup" => self.setup.draw(cx),
             "values" => self.values.draw(cx),
             "compare" => self.versus.draw(cx),
+            "matches" => matches::setup(cx),
+            "spots" => proving::setup(cx),
+            "spartans" => proving::spartans(cx),
             _ => {}
         }
     }
@@ -430,19 +478,43 @@ impl Screen for Training {
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
-        self.verbs(cx);
+        let ui = cx.ui;
+        let mut to = None;
+        bar::ends(ui, cx.room[0], tabs::switch_width(ui, &VIEWS), |end| match end {
+            bar::End::Left => match cx.app.training.view {
+                View::Train => self.verbs(cx),
+                View::Playtest => matches::tools(cx),
+                View::Superbounce => proving::tools(cx),
+            },
+            bar::End::Right => to = tabs::switch(ui, "training-view", &VIEWS, cx.app.training.view as usize),
+        });
         self.save_dialog(cx);
+        if let Some(n) = to {
+            cx.app.training.view = View::ALL[n];
+        }
     }
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         interact::panel(cx.ui, interact::Panel::Page);
         cx.app.training.read();
         self.keys(cx);
-        self.train.draw(cx);
+        match cx.app.training.view {
+            View::Train => self.train.draw(cx),
+            View::Playtest => self.matches.draw(cx),
+            View::Superbounce => proving::draw(cx),
+        }
     }
 
     fn status(&self, app: &App) -> Status {
         let training = &app.training;
+        let hint = match training.view {
+            View::Train => "",
+            View::Playtest => "P plays the matches Setup asks for. W shows their marks in the World.",
+            View::Superbounce => "P has Spartans try the spots. Press a spot to look at it, Space to fly the best again.",
+        };
+        if !hint.is_empty() {
+            return Status { hint: hint.into(), cells: Vec::new() };
+        }
         let mut cells = Vec::new();
         if let Some(open) = &training.open {
             cells.push(Cell { id: "run", words: open.run.name.clone(), does: "The run that is open. Press to see its folder", acts: true });

@@ -194,9 +194,24 @@ struct Pace {
     seconds: f64,
 }
 
+/// What Bots and training shows: a clanker's training, matches of bots on
+/// the open level, or its superbounces tried one by one.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum View {
+    #[default]
+    Train,
+    Playtest,
+    Superbounce,
+}
+
+impl View {
+    pub const ALL: [View; 3] = [View::Train, View::Playtest, View::Superbounce];
+}
+
 /// The screen's and the calls' state (`App::training`).
 #[derive(Default)]
 pub struct Training {
+    pub view: View,
     /// What the next run is asked to be.
     pub form: Setup,
     /// The next run's name; empty, it is named after its map.

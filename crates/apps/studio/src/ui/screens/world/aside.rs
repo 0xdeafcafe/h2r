@@ -4,7 +4,7 @@
 //! tool in hand's.
 
 use super::mode::Setup;
-use super::{blockout, parts, round};
+use super::{blockout, parts, playtest, round};
 use crate::app::App;
 use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
@@ -78,6 +78,7 @@ pub(super) fn here(app: &App) -> Vec<Aside> {
 pub(super) struct Asides {
     blockout: blockout::Blockout,
     setup: Setup,
+    playtest: playtest::Playtest,
 }
 
 impl Asides {
@@ -109,9 +110,17 @@ impl Asides {
         cx.room = [room[0], (room[1] - size::PANE_TOOLS).max(1.0)];
         match aside {
             Aside::Mode(mode) => self.setup.draw(cx, mode),
-            _ => parts::old(ui, "##old-playtest", cx.room, || {
-                cx.studio.level_tool_body(ui, cx.app, cx.gpu, LevelTab::Playtest, cx.actions);
-            }),
+            _ => {
+                playtest::tools(cx);
+                cx.room[1] = (cx.room[1] - size::PANE_TOOLS).max(1.0);
+                if cx.app.physics_lab.open {
+                    parts::old(ui, "##old-playtest", cx.room, || {
+                        cx.studio.level_tool_body(ui, cx.app, cx.gpu, LevelTab::Playtest, cx.actions);
+                    });
+                } else {
+                    self.playtest.draw(cx);
+                }
+            }
         }
         cx.room = room;
         if leave {

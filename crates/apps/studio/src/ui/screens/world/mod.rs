@@ -21,6 +21,7 @@ mod paint;
 pub(super) mod parts;
 pub(in crate::ui) mod pieces;
 mod place;
+mod playtest;
 mod properties;
 mod round;
 mod sky;

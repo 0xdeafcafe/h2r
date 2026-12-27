@@ -683,3 +683,21 @@ fn a_light_is_picked_from_the_list_copied_and_taken_away() {
         assert!(h.scene.find(&format!("{LIGHT}>###lights-placed:0")).is_err());
     });
 }
+
+#[test]
+fn the_playtest_pane_checks_the_level_and_leads_to_the_matches() {
+    world("world-playtest", |h, app| {
+        app.choose_level_tab(LevelTab::Playtest);
+        frames(h, app, 4);
+        assert!(h.scene.find("pane-world-playtest>##playtest-check").is_ok());
+        press(h, app, "pane-world-playtest>###playtest-review");
+        assert!(app.map_review.open, "Map Review opens in it");
+        press(h, app, "pane-world-playtest>##playtest-physics");
+        assert!(app.physics_lab.open);
+        press(h, app, "pane-world-playtest>##playtest-physics");
+        assert!(!app.physics_lab.open);
+        press(h, app, "pane-world-playtest>##playtest-spots");
+        assert_eq!(app.training.view, crate::app::training::View::Superbounce);
+        assert!(h.scene.find("win:screen-training").is_ok());
+    });
+}

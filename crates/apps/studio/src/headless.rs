@@ -1576,8 +1576,8 @@ mod tests {
             "##command-pane-fields",
             "##empty-card",
             "##browser-rows",
-            // The Playtest lens's readiness report (`ui/playtest.rs`).
-            "##playtest-readiness",
+            // The World's Playtest pane.
+            "##world-playtest",
             // The foot panes' lists, each its own scroll, and the panes
             // themselves.
             "##pane-problems",

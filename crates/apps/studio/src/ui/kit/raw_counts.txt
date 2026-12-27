@@ -90,7 +90,6 @@
 4 ui/rebuild.rs
 1 ui/script_ai.rs
 13 ui/scripts.rs
-10 ui/simulation.rs
 13 ui/sound.rs
 1 ui/source_view.rs
 2 ui/states.rs

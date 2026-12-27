@@ -106,7 +106,7 @@ impl Studio {
             LevelTab::Environment => super::super::light::draw(ui, app, &mut self.light, gpu, &mut self.tags.clouds),
             LevelTab::Geometry => self.level_bsp(ui, app, gpu, actions),
             LevelTab::Encounters => self.level_encounters(ui, app),
-            LevelTab::Playtest => super::super::playtest::draw(ui, app, &mut self.playtest_ui, actions),
+            LevelTab::Playtest => self.physics_pages.draw(ui, app, actions),
             // Firefight and Siege are set up in the World (`screens::world::mode`).
             LevelTab::Firefight | LevelTab::Siege => {}
             LevelTab::Outliner | LevelTab::Lighting | LevelTab::Scripts | LevelTab::Cinematics => {}

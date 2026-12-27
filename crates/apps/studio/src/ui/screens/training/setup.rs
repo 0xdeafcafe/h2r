@@ -82,8 +82,8 @@ impl Field<'_> {
     }
 }
 
-/// A whole number of the form, from 1.
-fn whole(ui: &Ui, wide: bool, id: &str, tip: Tip<'_>, value: &mut u32, base: u32, most: u32) {
+/// A whole number of a form, from 1.
+pub(super) fn whole(ui: &Ui, wide: bool, id: &str, tip: Tip<'_>, value: &mut u32, base: u32, most: u32) {
     let note = format!("1 to {most}");
     let field = Field { id, tip: tip.note(&note), value: f64::from(*value), base: f64::from(base), ends: [1.0, f64::from(most)], step: 1.0, digits: 0, filled: true };
     if let Some(v) = field.show(ui, wide) {
@@ -91,8 +91,8 @@ fn whole(ui: &Ui, wide: bool, id: &str, tip: Tip<'_>, value: &mut u32, base: u32
     }
 }
 
-/// A choice of the form: the place of the one taken.
-fn choice(ui: &Ui, wide: bool, id: &str, tip: Tip<'_>, words: &[&str], on: usize, base: usize, other: &str) -> Option<usize> {
+/// A choice of a form: the place of the one taken.
+pub(super) fn choice(ui: &Ui, wide: bool, id: &str, tip: Tip<'_>, words: &[&str], on: usize, base: usize, other: &str) -> Option<usize> {
     let change = if on == base { Change::None } else { Change::Everywhere };
     let now = words.get(on).copied().unwrap_or(other);
     let property = Property { id, tip, change, was: words.get(base).copied().unwrap_or(""), value: now, ..Property::default() };

@@ -65,7 +65,11 @@ pub(crate) fn run(app: &mut App, row: Row) {
         Row::MapTags => frame::show_map_tags(app),
         Row::Lightmaps => app.dispatch(Action::OpenLightmaps),
         Row::RulesScript => app.dispatch(Action::OpenPage("rules".into())),
-        Row::EnginePhysics | Row::MapReview | Row::EngineSimulations => {
+        Row::EngineSimulations => {
+            app.training.view = crate::app::training::View::Superbounce;
+            app.dispatch(Action::OpenPage("training".into()));
+        }
+        Row::EnginePhysics | Row::MapReview => {
             app.choose_level_tab(crate::app::level_tab::LevelTab::Playtest);
             app.physics_lab.open = matches!(row, Row::EnginePhysics);
             app.map_review.open = matches!(row, Row::MapReview);

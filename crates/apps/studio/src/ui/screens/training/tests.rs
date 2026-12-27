@@ -121,3 +121,53 @@ fn a_player_is_found_among_those_listed() {
     own.params.aggression = Some(0.9);
     assert_eq!(place(&all, &own), 4, "numbers of its own are none of them");
 }
+
+#[test]
+fn each_view_has_its_own_panes_and_starts_nothing() {
+    page(|h, app, log| {
+        press(h, app, &format!("{TOOLS}###training-view-1"));
+        assert_eq!(app.training.view, View::Playtest);
+        assert!(h.scene.find("win:pane-training-matches").is_ok());
+        assert!(h.scene.find("win:pane-training-runs").is_err(), "a run's panes are Training's");
+        // Nothing to play without a level: the key says why.
+        key(h, app, Key::P);
+        assert!(!app.playtest.is_shown());
+
+        press(h, app, &format!("{TOOLS}###training-view-2"));
+        assert_eq!(app.training.view, View::Superbounce);
+        assert!(h.scene.find("win:pane-training-spots").is_ok());
+        assert!(h.scene.find(&format!("{PAGE}##sim-flight")).is_err(), "no flight yet");
+        press(h, app, &format!("{TOOLS}###training-view-0"));
+        assert!(h.scene.find("win:pane-training-runs").is_ok());
+        assert_eq!(app.training.state, State::Idle);
+        assert!(log.lock().unwrap().is_empty());
+    });
+}
+
+#[test]
+fn matches_that_were_played_are_read_on_the_page() {
+    page(|h, app, _| {
+        crate::app::playtest::tests::on_show(app);
+        app.training.view = View::Playtest;
+        frames(h, app, 3);
+        assert!(h.scene.items.iter().any(|i| i.label.contains("playtest-failed-0")), "the failed one, with what is known of it");
+        press(h, app, "###playtest-failed");
+        assert!(!h.scene.items.iter().any(|i| i.label.contains("playtest-failed-0")), "folded away");
+    });
+}
+
+#[test]
+fn a_flight_is_played_and_gone_along() {
+    page(|h, app, _| {
+        crate::app::simulation::said::tests::tried(&mut app.sim);
+        app.training.view = View::Superbounce;
+        frames(h, app, 3);
+        assert!(h.scene.find("###sim-spot-7").is_ok(), "the spots are listed");
+        press(h, app, &format!("{PAGE}##sim-flight"));
+        assert!(app.sim.cursor > 0.0 && !app.sim.playing, "a press goes there and holds");
+        press(h, app, &format!("{PAGE}##sim-play"));
+        assert!(app.sim.playing);
+        press(h, app, &format!("{PAGE}##sim-play"));
+        assert!(!app.sim.playing);
+    });
+}

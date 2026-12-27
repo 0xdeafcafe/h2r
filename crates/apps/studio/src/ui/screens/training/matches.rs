@@ -1,0 +1,249 @@
+//! The Playtest view: matches of the game's own bots on the open level, how
+//! they are asked for and what they came to. The marks they leave are drawn
+//! in the World, whose Playtest pane says what the level lacks.
+
+use dear_imgui_rs::Ui;
+
+use super::setup::{choice, whole};
+use crate::app::App;
+use crate::app::frame::plural;
+use crate::app::level_tab::LevelTab;
+use crate::app::playtest::{BOTS, MAX_MINUTES, MAX_SEEDS, Run, SUPERBOUNCE};
+use crate::app::playtest_ask::Ask;
+use crate::app::playtest_words::{Tone, failures, rows};
+use crate::ui::kit::button::Tool;
+use crate::ui::kit::feedback::{self, Level};
+use crate::ui::kit::field::Combo;
+use crate::ui::kit::icon::Icon;
+use crate::ui::kit::row::{Row, group};
+use crate::ui::kit::tips::{Bound, Tip};
+use crate::ui::kit::tokens::{self as t, size, space};
+use crate::ui::kit::words::paragraph;
+use crate::ui::kit::{bar, touch};
+use crate::ui::screens::parts::{opens, words_in};
+use crate::ui::shell::Cx;
+
+/// The pane's width from which a row has its value beside its name.
+const WIDE: f32 = 560.0;
+/// The list of game types over a result.
+const TYPES_W: f32 = 150.0;
+
+pub(super) struct Matches {
+    /// The matches that failed, folded away or not.
+    failed: bool,
+}
+
+impl Default for Matches {
+    fn default() -> Self {
+        Self { failed: true }
+    }
+}
+
+fn running(app: &App) -> bool {
+    app.playtest.is_shown() && app.playtest.state == "running"
+}
+
+/// Why no match can be asked for.
+pub(super) fn run_off(app: &App) -> Option<&'static str> {
+    if !app.session.is_open() {
+        Some("Open a level first")
+    } else if running(app) {
+        Some("Matches are being played: stop them first")
+    } else {
+        None
+    }
+}
+
+pub(super) fn stop_off(app: &App) -> Option<&'static str> {
+    (!running(app)).then_some("No match is being played")
+}
+
+pub(super) fn run(app: &mut App) -> Option<&'static str> {
+    let off = run_off(app);
+    if off.is_none() {
+        app.playtest_ask.run();
+    }
+    off
+}
+
+pub(super) fn stop(app: &mut App) -> Option<&'static str> {
+    let off = stop_off(app);
+    if off.is_none() {
+        let id = app.playtest.run.clone();
+        app.playtest_ask.stop(&id);
+    }
+    off
+}
+
+/// The World with its Playtest pane.
+pub(super) fn to_world(app: &mut App) -> Option<&'static str> {
+    (!app.choose_level_tab(LevelTab::Playtest)).then_some("Open a level first")
+}
+
+/// The view's tools: whether to run, to stop, and to go to the World.
+pub(super) fn tools(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let (mut go, mut end) = (false, false);
+    let does = "Plays the matches Setup asks for, out of sight and with no game of yours";
+    if Tool::new("playtest-run", Icon::Play, "Run", does).key(Bound::Own("P")).off(run_off(cx.app)).show(ui) {
+        go = true;
+    }
+    bar::next(ui);
+    if Tool::new("playtest-stop", Icon::Stop, "Stop", "Ends the matches. Those that finished keep their result").key(Bound::Own("X")).off(stop_off(cx.app)).show(ui) {
+        end = true;
+    }
+    bar::gap(ui);
+    let off = (!cx.app.session.is_open()).then_some("Open a level first");
+    let world = Tool::new("playtest-world", Icon::Level, "Show in the World", "Opens the level with the marks the matches left").key(Bound::Own("W")).off(off).show(ui);
+    if go {
+        run(cx.app);
+    } else if end {
+        stop(cx.app);
+    } else if world {
+        to_world(cx.app);
+    }
+}
+
+/// What the next run is asked to be.
+pub(super) fn setup(cx: &mut Cx<'_, '_>) {
+    let ui = cx.ui;
+    let wide = cx.room[0] >= WIDE;
+    if cx.app.session.is_open() {
+        cx.app.poll_readiness();
+    }
+    let ready: Vec<&'static str> = match &cx.app.readiness.report {
+        Some(Ok(report)) => report.ready.iter().filter(|r| r.ok).map(|r| r.game_type).collect(),
+        _ => Vec::new(),
+    };
+    let ask = &mut cx.app.playtest_ask;
+    touch::scroll(ui, "##playtest-setup", cx.room, || {
+        // None, each type the level is ready for, then the practice.
+        let mut words = vec!["Every type it is ready for"];
+        words.extend(&ready);
+        words.push("Superbounce practice");
+        let on = match ask.game_type.as_deref() {
+            None => 0,
+            Some(SUPERBOUNCE) => words.len() - 1,
+            Some(name) => ready.iter().position(|r| *r == name).map_or(words.len(), |n| n + 1),
+        };
+        let tip = Tip::new("Game type", "What the matches are. A type the level is not ready for is not listed");
+        let other = ask.game_type.clone().unwrap_or_default();
+        if let Some(n) = choice(ui, wide, "playtest-type", tip, &words, on, 0, &other) {
+            ask.game_type = match n {
+                0 => None,
+                n if n == words.len() - 1 => Some(SUPERBOUNCE.into()),
+                n => Some(ready[n - 1].into()),
+            };
+        }
+        let base = Ask::default();
+        let tip = Tip::new("Matches", "How many of each type. Eight or more tell a habit from luck");
+        whole(ui, wide, "playtest-seeds", tip, &mut ask.seeds, base.seeds, MAX_SEEDS);
+        let tip = Tip::new("Minutes", "How long a match lasts at most, in the game's own time");
+        whole(ui, wide, "playtest-minutes", tip, &mut ask.minutes, base.minutes, MAX_MINUTES);
+        let tip = Tip::new("Bots", "How many play in each match, from 2");
+        whole(ui, wide, "playtest-bots", tip, &mut ask.bots, base.bots, *BOTS.end());
+        ask.bots = ask.bots.max(*BOTS.start());
+        words_in(ui, "The level is played as it is saved, so save your changes first.");
+    });
+}
+
+/// How the matches stand, in a line, and how far they are.
+fn said(app: &App) -> (Level, String, Option<f32>) {
+    let shown = &app.playtest;
+    let Some(run) = shown.current_run() else {
+        return (Level::Info, format!("Run {}", shown.run), None);
+    };
+    let (done, all) = (run.done(), run.total());
+    let far = done as f32 / all.max(1) as f32;
+    let failed = run.failed().len();
+    match shown.state {
+        "running" => (Level::Info, format!("{done} of {} played", plural(all, "match", "matches")), Some(far)),
+        _ if failed > 0 => (Level::Warning, format!("{} played, {failed} failed", plural(done, "match", "matches")), None),
+        "done" => (Level::Done, format!("All {} played", plural(all, "match", "matches")), None),
+        state => (Level::Info, format!("{done} of {} played, then {state}", plural(all, "match", "matches")), None),
+    }
+}
+
+impl Matches {
+    pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>) {
+        let (ui, [w, h]) = (cx.ui, cx.room);
+        if !cx.app.playtest.is_shown() {
+            let (words, hint) = if cx.app.session.is_open() {
+                ("No match has been played", "Pick the game type and how many matches in Setup, then Run")
+            } else {
+                ("No level is open", "Open one from the Library, then have its bots play it")
+            };
+            feedback::empty(ui, "playtest-none", Icon::Bot, words, hint, None, cx.room);
+            return;
+        }
+        let [x, y] = ui.cursor_screen_pos();
+        let (level, words, far) = said(cx.app);
+        self.head(cx, w);
+        let mut top = ui.cursor_screen_pos()[1];
+        ui.set_cursor_screen_pos([x + space::EDGE, top + space::ICON]);
+        feedback::message(ui, level, &words, w - 2.0 * space::EDGE);
+        top += size::ROW + 2.0 * space::ICON;
+        if let Some(far) = far {
+            ui.set_cursor_screen_pos([x, top]);
+            feedback::progress(ui, w, Some(far));
+            top += space::ICON;
+        }
+        touch::end_at(ui, [x, top]);
+        let shown = &cx.app.playtest;
+        touch::scroll(ui, "##playtest-result", [w, (h - (top - y)).max(1.0)], || {
+            // Its first line is the head's.
+            for line in rows(shown).iter().skip(1) {
+                let [x, y] = ui.cursor_screen_pos();
+                ui.set_cursor_screen_pos([x + space::EDGE, y]);
+                let room = (ui.content_region_avail()[0] - space::EDGE).max(1.0);
+                match line.tone {
+                    Tone::Plain => paragraph(ui, &line.text, t::TEXT, room),
+                    Tone::Dim => paragraph(ui, &line.text, t::DIM, room),
+                    Tone::Warn => feedback::explain(ui, Level::Warning, &line.text, room),
+                }
+                touch::end_at(ui, [x, ui.item_rect_max()[1].max(y + size::ROW)]);
+            }
+            let Some(run) = shown.current_run().filter(|r| !r.failed().is_empty()) else { return };
+            if opens(ui, "playtest-failed", "Matches that failed", &run.failed().len().to_string(), &mut self.failed) {
+                failed_rows(ui, run);
+            }
+        });
+    }
+
+    /// Which game type's result is on show, and which run and build it is.
+    fn head(&self, cx: &mut Cx<'_, '_>, w: f32) {
+        let ui = cx.ui;
+        let shown = &cx.app.playtest;
+        let words = format!("Run {}, build {}", shown.run, shown.build);
+        let types: Vec<String> = shown.current_run().map(|r| r.game_types.clone()).unwrap_or_default();
+        let (run, on) = (shown.run.clone(), types.iter().position(|g| *g == shown.game_type));
+        let mut to = None;
+        bar::pane_tools(ui, w, ui.calc_text_size(&words)[0].ceil() + space::EDGE, |end| match end {
+            bar::End::Left => match types.as_slice() {
+                [] => {}
+                [one] => bar::said(ui, one),
+                more => {
+                    let more: Vec<&str> = more.iter().map(String::as_str).collect();
+                    let tip = Tip::new("Game type", "Whose matches are read here and marked in the World");
+                    let shown = on.map_or("", |n| more[n]);
+                    to = Combo::new("playtest-shown", tip, shown, TYPES_W).bar().choose(ui, &more, on.unwrap_or(more.len()));
+                }
+            },
+            bar::End::Right => bar::said(ui, &words),
+        });
+        if let Some(name) = to.and_then(|n| types.get(n)) {
+            cx.app.playtest_ask.show(&run, name);
+        }
+    }
+}
+
+/// Each match that failed: why, and what is known of where it was.
+fn failed_rows(ui: &Ui, run: &Run) {
+    for (n, (one, (_, why))) in failures(run).iter().zip(run.failed()).enumerate() {
+        group(ui, &one.title);
+        let why = std::iter::once(("Why", why));
+        for (what, value) in why.chain(one.rows.iter().map(|(what, value)| (*what, value))) {
+            Row::new(&format!("playtest-failed-{n}-{what}"), what).list().note(value).does(value).show(ui);
+        }
+    }
+}
