@@ -13,7 +13,7 @@ use super::super::{P, encounters, err, params, scenario};
 use super::history::What;
 use super::ids::{self, Id};
 use super::read::field;
-use super::{Answer, Desk, bring, copy, cut_text, refused};
+use super::{Answer, Desk, bring, copy, cut_text, notes, refused};
 use crate::app::change_sets::Entry;
 use crate::app::tag_api;
 
@@ -46,9 +46,14 @@ impl Row {
 }
 
 pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
-    copy::may_change(desk)?;
     let edits = p.get("edits").and_then(Value::as_array).cloned().unwrap_or_default();
     let dry = p.bool("dry_run")?;
+    match edits.iter().filter(|e| notes::is_note(&e["id"])).count() {
+        0 => {}
+        n if n == edits.len() => return notes::change(desk, &edits, dry),
+        _ => return Err(err(code::INVALID_PARAMS, "notes go in a change of their own: they are no part of the level. Make two changes")),
+    }
+    copy::may_change(desk)?;
     let label = label(p.opt_str("label")?, &edits);
     let texts = edits.iter().filter(|e| e["id"].as_str().is_some_and(|id| id.trim().starts_with("string:"))).count();
     if texts == edits.len() {

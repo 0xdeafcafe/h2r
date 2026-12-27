@@ -8,6 +8,7 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
+use super::assistant_notes::{self, Notes};
 use super::kept::Kept;
 
 const CHOICES: &str = "assistant.json";
@@ -44,17 +45,18 @@ struct Choices {
 
 pub(crate) struct Assistant {
     choices: Kept<Choices>,
+    pub(super) notes: Kept<Notes>,
 }
 
 impl Default for Assistant {
     fn default() -> Self {
-        Self { choices: Kept::named(CHOICES) }
+        Self { choices: Kept::named(CHOICES), notes: Kept::named(assistant_notes::FILE) }
     }
 }
 
 impl Assistant {
     pub(super) fn at(root: &Path) -> Self {
-        Self { choices: Kept::at(root, CHOICES) }
+        Self { choices: Kept::at(root, CHOICES), notes: Kept::at(root, assistant_notes::FILE) }
     }
 
     pub(crate) fn works_in(&self) -> WorksIn {

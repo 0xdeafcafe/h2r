@@ -18,6 +18,7 @@ pub(crate) mod gate;
 mod help;
 mod history;
 mod ids;
+pub(super) mod notes;
 mod picture;
 mod read;
 mod simulate;

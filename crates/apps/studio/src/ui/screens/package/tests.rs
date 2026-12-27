@@ -112,3 +112,38 @@ fn an_item_is_taken_out_from_its_menu() {
         assert!(app.data_root().join("packages/mine/edits/kit.yaml").is_file(), "its file stays");
     });
 }
+
+#[test]
+fn what_an_ai_noted_is_read_put_right_and_taken_away() {
+    use crate::app::assistant_notes::{By, NoteEdit};
+    page("package-ai-notes", |h, app| {
+        app.assistant.change_notes("mine", By::Assistant, &[NoteEdit::Add("The red base is called Alpha".into())]).unwrap();
+        frames(h, app, 2);
+        let tab = h.scene.items.iter().find(|i| i.label.starts_with("AI notes")).map(|i| i.label.clone()).expect("the pane has a tab");
+        press(h, app, &tab, Button::Left);
+        h.screenshot(app, 3, &std::env::temp_dir().join("studio-package-shots").join("package-ai-notes.png")).unwrap();
+        // A new one is typed, and kept once the field is left.
+        press(h, app, "pane-package-ai-notes>##package-note-new", Button::Left);
+        h.step(app, &Step::Type("Night, never day".into())).unwrap();
+        frames(h, app, 2);
+        assert_eq!(app.assistant.notes("mine").len(), 1, "not while it is being typed");
+        press(h, app, &tab, Button::Left);
+        let notes = app.assistant.notes("mine");
+        assert_eq!((notes.len(), notes[1].by, notes[1].text.as_str()), (2, By::Owner, "Night, never day"));
+        // One the owner changes is theirs.
+        press(h, app, "pane-package-ai-notes>##package-note-1", Button::Left);
+        h.step(app, &Step::Type("!".into())).unwrap();
+        press(h, app, &tab, Button::Left);
+        assert_eq!(app.assistant.notes("mine")[0].by, By::Owner);
+        press(h, app, "pane-package-ai-notes>##package-note-1-out", Button::Left);
+        assert_eq!(app.assistant.notes("mine").len(), 1);
+        let files = app.data_root().join("packages/mine");
+        let kept = walk(&files).into_iter().filter(|file| std::fs::read_to_string(file).is_ok_and(|text| text.contains("never day")));
+        assert_eq!(kept.count(), 0, "no package holds a note");
+    });
+}
+
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let there = std::fs::read_dir(dir).unwrap().map(|entry| entry.unwrap().path());
+    there.flat_map(|path| if path.is_dir() { walk(&path) } else { vec![path] }).collect()
+}

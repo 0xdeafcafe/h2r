@@ -198,6 +198,41 @@ fn a_squad_is_changed_by_its_fields() {
 }
 
 #[test]
+fn a_note_is_there_the_next_time_and_the_owners_is_left_alone() {
+    use crate::app::assistant_notes::{By, NoteEdit};
+    let t = Temp::new("tools-notes");
+    let (mut api, mut app) = (Api::new(), app(&t));
+    let package = app.patch_package(None);
+    app.assistant.change_notes(&package, By::Owner, &[NoteEdit::Add("Night, never day".into())]).unwrap();
+    let edits = json!({"edits": [{"id": "notes", "value": "The red base is called Alpha"}], "dry_run": true});
+    good(&mut api, &mut app, "change", edits.clone());
+    assert_eq!(app.assistant.notes(&package).len(), 1);
+    let steps = app.edit_steps(true, 9);
+    let said = good(&mut api, &mut app, "change", json!({"edits": edits["edits"]}));
+    assert_eq!((&said["data"]["rows"][0]["id"], &said["data"]["rows"][0]["was"]), (&json!("note:2"), &Value::Null));
+    assert_eq!(app.edit_steps(true, 9), steps, "a note is no edit of the level");
+    // The next conversation starts with them.
+    let (mut api, said) = (Api::new(), good(&mut Api::new(), &mut app, "context", json!({})));
+    let notes = &said["data"]["notes"];
+    assert_eq!((&notes[0]["by"], &notes[1]["by"]), (&json!("owner"), &json!("assistant")), "{said}");
+    for (edits, why) in [
+        (json!([{"id": "note:2", "do": "remove"}, {"id": "note:1", "value": "Day"}]), "owner's own"),
+        (json!([{"id": "note:9", "do": "remove"}]), "no note:9"),
+        (json!([{"id": "notes"}]), "the note's words"),
+        (json!([{"id": "notes", "value": "a"}, {"id": "netgame_flags[0]", "position": [1, 2, 3]}]), "of their own"),
+    ] {
+        let said = tool(&mut api, &mut app, "change", json!({"edits": edits}));
+        assert_eq!(said["failed"], true, "{said}");
+        assert!(said["data"].to_string().contains(why), "{why}: {said}");
+    }
+    assert_eq!(good(&mut api, &mut app, "read", json!({"id": "notes"}))["data"]["rows"].as_array().unwrap().len(), 2);
+    let raw = api.call(&mut app, m::NOTES_WRITE, json!({"note": 1}));
+    assert_eq!(code_of(raw), code::REFUSED, "nobody is the owner over the socket");
+    good(&mut api, &mut app, "change", json!({"edits": [{"id": "note:2", "do": "remove"}]}));
+    assert_eq!(app.assistant.notes(&package).len(), 1);
+}
+
+#[test]
 fn context_names_what_is_open_and_selected() {
     let t = Temp::new("tools-context");
     let (mut api, mut app) = (Api::new(), app(&t));

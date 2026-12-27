@@ -22,6 +22,8 @@ pub(crate) enum Id {
     Strings,
     Level,
     Package(Option<String>),
+    /// The notes on the package edits go to, or one of them.
+    Notes(Option<u32>),
     /// A level of the disc.
     Map(String),
     Guide(String),
@@ -56,6 +58,7 @@ pub(crate) fn parse(app: &mut App, text: &str) -> Result<Id, RpcError> {
         "level" => return Ok(Id::Level),
         "package" => return Ok(Id::Package(None)),
         "strings" => return Ok(Id::Strings),
+        "notes" => return Ok(Id::Notes(None)),
         "squads" => return Ok(Id::Squad(None)),
         "" => return Err(err(code::INVALID_PARAMS, "id is empty: context and find answer ids")),
         _ => {}
@@ -65,6 +68,10 @@ pub(crate) fn parse(app: &mut App, text: &str) -> Result<Id, RpcError> {
         match kind {
             "string" => return Ok(Id::Text(name())),
             "package" => return Ok(Id::Package(Some(name()))),
+            "note" => {
+                let id = name().parse().map_err(|_| err(code::INVALID_PARAMS, format!("{text:?} is no note: read notes answers them")))?;
+                return Ok(Id::Notes(Some(id)));
+            }
             "map" => return Ok(Id::Map(name())),
             "guide" => return Ok(Id::Guide(name())),
             "doc" => return Ok(Id::Doc(name())),

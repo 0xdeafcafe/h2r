@@ -261,7 +261,7 @@ pub(crate) fn inspection(method: &str) -> bool {
         | m::EVENTS_LIST | m::EVENTS_SELECT
         | m::CREATURE_LIST | m::CREATURE_KINDS | m::CREATURE_SELECT
         | m::REVIEW_GET | m::REVIEW_LIST | m::REVIEW_WAIT
-        | m::COPY_START | m::COPY_READ)
+        | m::COPY_START | m::COPY_READ | m::NOTES_READ)
 }
 
 /// The draft operations that can be attributed to a request.

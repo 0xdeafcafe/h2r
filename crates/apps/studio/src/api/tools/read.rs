@@ -9,7 +9,7 @@ use studio_proto::{code, library, method as m};
 use super::super::strings::MAX_TEXT;
 use super::super::{P, encounters, err, params, scenario};
 use super::ids::{self, Id};
-use super::{Answer, Desk, RpcError, cut_text, help, more, page, page_of, paged};
+use super::{Answer, Desk, RpcError, cut_text, help, more, notes, page, page_of, paged};
 use crate::app::tag_api;
 
 /// Letters of a doc one answer holds.
@@ -72,6 +72,7 @@ pub(super) fn call(desk: &mut Desk, p: &P) -> Result<Answer, RpcError> {
         }
         Id::Level => level(desk),
         Id::Package(id) => package(desk, p, id),
+        Id::Notes(id) => notes::read(desk, id),
         Id::Map(map) => {
             let known = desk.app.maps().contains(&map);
             if !known {
