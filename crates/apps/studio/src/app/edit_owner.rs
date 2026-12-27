@@ -128,6 +128,11 @@ impl App {
         if matches!(self.front_page(), super::shell::Page::Cinematics) {
             return vec![EditOwner::Cinematic];
         }
+        // The Scripts page claims them for the compiles, whichever of the
+        // level's tools is in hand behind it.
+        if self.front_page() == super::shell::Page::Scripts {
+            return vec![EditOwner::Tool(ToolKind::Scripts)];
+        }
         // A model's own page: a change to it can be in any of its tags.
         if self.model_in_front() {
             return vec![EditOwner::Model];

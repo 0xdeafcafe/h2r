@@ -856,7 +856,7 @@ impl App {
                 let floor = top.map_or(0, |(_, serial)| serial);
                 (top.is_some(), self.doc_redo(id, floor).is_some())
             }
-            Doc::Map if self.tool == ToolKind::Scripts => {
+            Doc::Map if self.scripts_in_front() => {
                 self.scripts.edit.as_ref().map_or((false, false), |d| {
                     let (undo, redo) = d.depth();
                     (undo > 0, redo > 0)
@@ -1773,7 +1773,7 @@ impl App {
         let Doc::Tag(id) = doc else {
             // The map's scripts are the map document's while the Scripts
             // surface shows them: a compile is its step.
-            let tool = if doc == Doc::Map && self.tool == ToolKind::Scripts {
+            let tool = if doc == Doc::Map && self.scripts_in_front() {
                 ToolKind::Scripts
             } else {
                 self.doc_tool(doc)
@@ -1817,6 +1817,13 @@ impl App {
             ToolKind::Textures => self.textures.selected.map(Doc::Tag),
             _ => None,
         }
+    }
+
+    /// The map's scripts are what is shown: the Scripts page, or the
+    /// Scripts tool, which is not taken by opening the page. The compiles
+    /// are the map's steps then.
+    pub(super) fn scripts_in_front(&self) -> bool {
+        self.tool == ToolKind::Scripts || self.front_page() == Page::Scripts
     }
 
     /// The tag whose tab is in front while the Tags tool shows it: the
