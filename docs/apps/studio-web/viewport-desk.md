@@ -156,7 +156,7 @@ What each waits for:
 | Cinematic: played in the game, a look through a shot there, a take | a running game |
 | Lips: a new line, and the mouth drawn from one | a voice, which is a program on the computer |
 | Model: one put together of pieces | the native `app::extract`, which reads the pieces out of the game's models |
-| Preview: Drive, Fire and Damage | the running game |
+| Preview: Drive, Fire and live Damage | The browser has no running game. The controls are disabled with an explanation beside the still (`ui/screens/tag/browser.rs`) |
 
 ### Geometry in a page
 

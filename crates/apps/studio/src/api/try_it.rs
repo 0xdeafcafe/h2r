@@ -32,7 +32,7 @@ const METHODS: &[MethodDef] = &[
         STATE,
         r#"{"do":"ramp"}"#,
     ),
-    def(m::PREVIEW_STOP, "Cancel a try that is starting, or stop trying the tag and put back the player, camera and Edit or Play mode. With nothing starting or running it does nothing", "{}", STATE, "null"),
+    def(m::PREVIEW_STOP, "Cancel setup, close the range game or restore the player, camera and Edit or Play mode in the open level. With nothing starting or running it does nothing", "{}", STATE, "null"),
     def(m::PREVIEW_STATE, "The place, phase, readiness and any reason a try ended or needs a restart", "{}", STATE, "null"),
 ];
 

@@ -1033,14 +1033,15 @@ The tests are `api/preview/tests.rs` on the invented game.
 `preview.try` drives a vehicle, fires a weapon or shoots at a thing in
 Studio's own game (`play/try_it.rs`, `api/try_it.rs`). The **Range** is a
 temporary grid map built with the open level's edited tag and its
-dependencies. **Level** tries the tag in the open level itself.
+dependencies. It replaces Studio's own running game and keeps the editor
+document open. **Open level** tries the tag in that level itself.
 [The tag pane](../design/tags.md#trying-it-in-the-game) uses the same calls.
 
 | Call | Does |
 |---|---|
 | `preview.try {tag, as?, seat?, place?}` | Starts a try. `as` is `drive`, `fire` or `damage` and defaults to the first the tag's kind supports. `seat` selects a vehicle seat by label and defaults to the first |
 | `preview.do {do, seat?, weapon?}` | `start_over` makes a new subject at the start. For `drive`, use `upright`, `seat`, `start`, `ramp`, `slope` or `drop`. For the others, `hold` hands over the named `weapon` |
-| `preview.stop` | Cancels a try that is waiting or still starting, or ends a running try and restores the level and player |
+| `preview.stop` | Cancels setup, closes the range game or restores the player in the open level |
 | `preview.state` | Reads the state without changing the try |
 
 `place` takes `"range"` or `"level"`. Studio remembers the choice between
@@ -1063,8 +1064,9 @@ explanation if a try returns to `still` before it is ready.
 | `stage`, `thing`, `seats`, `seat`, `holds`, `keys` | Whether the stage is available, the game object, seat labels, current seat, the held weapon and whether the pane has keyboard control |
 | `body`, `shield` | Remaining body and shield fractions in the game, or `null` |
 
-A try started by the API stays until stopped. Once the pane has shown
-it, leaving the pane also ends it. Use `input.pad` on the game's own
+A try started by the API stays until stopped. If the tag's Preview pane
+is open it selects the trial tab. Leaving it also ends the try.
+Use `input.pad` on the game's own
 socket to drive it.
 
 ```sh
