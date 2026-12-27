@@ -130,7 +130,7 @@ impl Baked {
             cx.app.light_bake.pick_tier = n;
         }
         let area = self.of(cx);
-        let moving = cx.app.light_picked().filter(|r| self.area.is_none() && r.bake == Some(Bake::Dynamic)).is_some();
+        let moving = self.area.is_none() && cx.app.light_picked().is_some_and(|r| r.bake == Some(Bake::Dynamic));
         let off = cx.app.light_bake.queue.active().then_some("Other levels are being baked: wait for them, or stop them in Jobs");
         let mut ask = None;
         land::acts(ui, |w| {
