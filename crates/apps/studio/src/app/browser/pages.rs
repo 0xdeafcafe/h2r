@@ -194,7 +194,7 @@ impl App {
     pub fn doc_dirty(&self, doc: Doc) -> bool {
         match doc {
             Doc::Tag(id) => self.tags.is_changed(id),
-            Doc::Map => self.session.is_dirty(),
+            Doc::Map => self.map_edited(),
             Doc::Material(id) => self.shader_graphs.get(id).is_ok_and(|g| g.is_changed()),
             Doc::Rules => self.rules.dirty(),
             Doc::Sound(id) => self.mixes.get(id).is_ok_and(|m| m.is_changed()),

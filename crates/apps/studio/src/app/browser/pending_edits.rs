@@ -44,7 +44,7 @@ impl App {
     /// What is placed on the open map has edits no copy has. A tag's go into
     /// a package, and are [`PendingEdit::Tags`].
     pub(crate) fn map_edited(&self) -> bool {
-        self.session.is_open() && self.session.is_dirty()
+        self.session.is_level_dirty()
     }
 
     pub fn pending_edits(&self, _scope: Scope) -> Vec<PendingEdit> {

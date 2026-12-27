@@ -1224,20 +1224,34 @@ impl Scenario {
         self.changes_with(&self.geometry, &self.bitmap)
     }
 
+    /// [`Self::changes`] without the tag editor's: what is placed on the
+    /// level, and what the other tools changed.
+    pub fn changes_but_tags(&self) -> Changes {
+        self.changes_over(Changes::default(), &self.geometry, &self.bitmap)
+    }
+
     /// [`Self::changes`] with these writes in place of the Modeling and
     /// Textures tools' last ones.
     pub(crate) fn changes_with(&self, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Changes {
-        let mut out = Changes {
+        let tags = Changes {
             patches: self.tag_patches.clone(),
             bsp_patches: self.bsp_patches.clone(),
             tag_grown: self.tag_grown.clone(),
             tree_grown: self.tag_trees.clone(),
             strings: self.tag_strings.clone(),
+            ..Changes::default()
+        };
+        self.changes_over(tags, geometry, bitmap)
+    }
+
+    /// The other tools' writes, after the tag editor's in `tags`.
+    fn changes_over(&self, tags: Changes, geometry: &GeometryChanges, bitmap: &GeometryChanges) -> Changes {
+        let mut out = Changes {
             raw_patches: geometry.raw_patches.clone(),
             raw_appends: geometry.raw_appends.clone(),
             geometry_grown: geometry.grown.clone(),
             geometry_refusal: geometry.refusal.clone(),
-            ..Changes::default()
+            ..tags
         };
         // The areas count as a change when they are not the ones the map
         // was opened with; a map opened with areas and left alone has none.

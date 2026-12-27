@@ -57,6 +57,8 @@ struct Doc {
     history: History,
     /// Changes at the last save (or the source's, empty), for `is_dirty`.
     saved: Changes,
+    /// The same without the tag editor's, for `is_level_dirty`.
+    saved_level: Changes,
     /// The plants at the last save to a package: no map file has them.
     saved_plants: content::plants_doc::Plants,
     /// The fog at the last save to a package, as the plants.
@@ -533,12 +535,16 @@ impl Session {
             }
             (SaveTo::Package { .. }, Saved::File(_)) => unreachable!("a package save writes a package"),
         }
+        if let Some(doc) = self.doc.as_mut() {
+            doc.saved_level = job.scenario.changes_but_tags();
+        }
         true
     }
 
     fn record_package_save(&mut self, saved: &SavedPackage, dir: &str, activate: bool, changes: Changes) {
         let doc = self.doc.as_mut().expect("a package save needs an open map");
         doc.saved = changes;
+        doc.saved_level = doc.scenario.changes_but_tags();
         doc.package = Some(dir.to_owned());
         self.last_package = Some((dir.to_owned(), saved.id));
         self.status = format!(
@@ -1154,6 +1160,18 @@ impl Session {
             })
     }
 
+    /// [`Self::is_dirty`] of what is placed on the level and what the other
+    /// tools changed: the tag editor's edits are not counted, for a document
+    /// that saves those by themselves.
+    pub fn is_level_dirty(&self) -> bool {
+        self.doc.as_ref().is_some_and(|d| {
+            *d.scenario.plants() != d.saved_plants
+                || *d.scenario.fog() != d.saved_fog
+                || d.scenario.flocks() != d.saved_flocks
+                || d.scenario.changes_but_tags() != d.saved_level
+        })
+    }
+
     /// [`Scenario::edits_beyond_lines`] of the open map; none with no map.
     pub fn edits_beyond_lines(&self) -> Vec<&'static str> {
         self.doc
@@ -1168,6 +1186,7 @@ impl Session {
     pub fn mark_saved(&mut self) {
         if let Some(doc) = self.doc.as_mut() {
             doc.saved = doc.scenario.changes();
+            doc.saved_level = doc.scenario.changes_but_tags();
             doc.saved_plants = doc.scenario.plants().clone();
             doc.saved_fog = doc.scenario.fog().clone();
             doc.saved_flocks = doc.scenario.flocks().to_vec();

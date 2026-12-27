@@ -202,6 +202,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// A document that saves its tags by themselves counts the level's own
+    /// edits alone, in whatever order the two were made.
+    #[test]
+    fn a_level_edit_undone_after_a_tag_edit_leaves_the_level_unchanged() {
+        let (dir, mut ed) = open("level-dirty");
+        ed.remove_entry(BlockKind::Weapons, 0).unwrap();
+        assert!(ed.is_level_dirty());
+        ed.set_tag_strings(vec!["a_new_name".to_owned()]).unwrap();
+        assert!(ed.undo());
+        assert!(ed.is_dirty() && !ed.is_level_dirty(), "the tags' edit alone is left");
+        assert!(ed.redo() && ed.is_level_dirty());
+        ed.mark_saved();
+        assert!(!ed.is_dirty() && !ed.is_level_dirty());
+        assert!(ed.undo() && ed.is_level_dirty(), "the file has it");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// What a page keeps of a level: its flocks, and the boxes they stay in.
     #[test]
     fn flocks_come_back_with_their_boxes_and_no_other_edit() {
