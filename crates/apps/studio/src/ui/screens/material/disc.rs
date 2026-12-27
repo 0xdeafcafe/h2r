@@ -6,14 +6,16 @@
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
 use map::TagId;
-use scenario_edit::geometry::{Camera, Ortho};
+use scenario_edit::geometry::Camera;
 use scenario_edit::native_view::Lighting;
-use scenario_edit::native_view::preview::{MaterialPreview, MaterialSurface, Shape, material_draws};
+use scenario_edit::native_view::preview::{self, MaterialPreview, MaterialSurface, Shape, material_draws};
 use shader_edit::canvas::Rect;
 use shader_edit::instance::{self, Names, SlotKind};
 
+use super::preview::FILL;
 use crate::app::App;
 use crate::app::art_reads::{DiscLook, Got, LookKey, MapKey};
+use crate::app::object_picture::{ObjectPicture, Shot, Stands};
 use crate::app::shader::{BACKGROUND, PreviewPasses, ShaderRead};
 use crate::app::shader_edit::OpenShader;
 use crate::app::shader_users::{self, User};
@@ -45,6 +47,35 @@ fn moved(view: &instance::View, n: usize) -> String {
     to.map_or_else(|| format!("Curve {n}"), |(node, into)| format!("{}: {into}", node.title))
 }
 
+/// How the preview is looked at.
+#[derive(Clone, Copy)]
+pub(super) struct Look {
+    pub on: Shape,
+    /// In texels.
+    pub size: [u32; 2],
+    /// Something is dragged: a picture of another size waits.
+    pub moving: bool,
+    /// Yaw and pitch, and how many times nearer than usual.
+    pub turn: [f32; 2],
+    pub near: f32,
+    pub seconds: f64,
+}
+
+/// Where the object it stands on is.
+#[derive(Default)]
+enum On {
+    /// It stands on none.
+    #[default]
+    None,
+    Reading,
+    Whole {
+        fresh: bool,
+    },
+    /// The game's renderer does not draw it, and why: its parts that have
+    /// the material are drawn alone.
+    Parts(String),
+}
+
 /// The picture on the device, and what is drawn in it.
 struct Face {
     surface: MaterialSurface,
@@ -70,11 +101,14 @@ pub(super) struct Disc {
     /// What the compiled part of the tag says.
     pub read: Option<Got<ShaderRead>>,
     look: Option<Got<MaterialPreview>>,
-    base: Option<Camera>,
-    /// What of the material the preview leaves out, a sentence each.
-    pub left: Vec<String>,
+    /// What of the material the look leaves out, a sentence each.
+    left: Vec<String>,
     /// The look that shows is not of the tag as it is now.
-    pub waiting: bool,
+    waiting: bool,
+    /// The object it stands on, all of it.
+    on: On,
+    whole: ObjectPicture,
+    whole_left: Vec<String>,
     face: Option<Face>,
     id: Option<ExternalTextureId>,
     graph: Option<(MapKey, Got<shader_users::Graph>)>,
@@ -82,13 +116,19 @@ pub(super) struct Disc {
 }
 
 impl Disc {
-    /// The tag in front is `tag`, shown on `on`.
-    pub(super) fn follow(&mut self, app: &mut App, tag: TagId, on: Shape) {
+    /// The tag in front is `tag`: lets go what is of another.
+    pub(super) fn open(&mut self, app: &App, tag: TagId) {
         let of = (tag, app.art_map());
         if self.of.as_ref() != Some(&of) {
             let graph = self.graph.take().filter(|(map, _)| *map == of.1);
-            *self = Self { graph, id: self.id.take(), of: Some(of), ..Self::default() };
+            // The next material is often on the same object.
+            let whole = std::mem::take(&mut self.whole);
+            *self = Self { graph, whole, id: self.id.take(), of: Some(of), ..Self::default() };
         }
+    }
+
+    /// Reads `tag`, the one that is open, as it is now, on `on`.
+    pub(super) fn follow(&mut self, app: &mut App, tag: TagId, on: Shape) {
         let rev = app.shown_tags().rev();
         if self.rev != Some(rev) {
             self.rev = Some(rev);
@@ -130,7 +170,6 @@ impl Disc {
             (Err(why), _) => vec![why.clone()],
             _ => Vec::new(),
         };
-        self.base = look.as_ref().ok().map(|l| l.camera);
         self.look = Some(look);
         self.read = Some(read);
         self.face = None;
@@ -156,16 +195,45 @@ impl Disc {
         self.users.as_deref().unwrap_or_default()
     }
 
+    /// Whether [`Self::users`] has its answer.
+    pub(super) fn users_known(&self) -> bool {
+        self.users.is_some() || matches!(self.graph, Some((_, Err(_))))
+    }
+
     /// Whether something in it moves with time.
     pub(super) fn plays(&self) -> bool {
         matches!(&self.read, Some(Ok(read)) if !read.animations.is_empty() && read.clock_length() > 0.0)
     }
 
-    /// The picture, `size` in texels, turned to `turn` from `near` times
-    /// nearer than usual, `seconds` in. One of another size is made when
-    /// nothing is `moving`.
-    pub(super) fn paint(&mut self, gpu: &mut Gpu<'_>, size: [u32; 2], moving: bool, turn: [f32; 2], near: f32, seconds: f64) -> Option<TextureId> {
-        let (Some(Ok(look)), Some(base)) = (&mut self.look, &self.base) else { return None };
+    /// The picture `at` asks for. An object is drawn whole by the game's
+    /// renderer; one that has none, by the parts that have the material.
+    pub(super) fn paint(&mut self, app: &App, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
+        self.on = match at.on {
+            Shape::Object(object) => match self.whole.follow(app, object, gpu.ctx) {
+                Stands::Reading => On::Reading,
+                Stands::Ready { fresh } => On::Whole { fresh },
+                Stands::Refused(why) => On::Parts(why.to_owned()),
+            },
+            _ => On::None,
+        };
+        match self.on {
+            On::Reading => None,
+            On::Whole { .. } => self.paint_whole(app, gpu, at),
+            On::None | On::Parts(_) => self.paint_shape(gpu, at),
+        }
+    }
+
+    fn paint_whole(&mut self, app: &App, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
+        let size = self.whole.size().filter(|_| at.moving).unwrap_or(at.size);
+        let camera = seen(at.on, self.whole.bounds()?, at.turn, at.near, size);
+        let picture = self.whole.draw(app, gpu, Shot { camera, size, seconds: at.seconds, flat: self.flat, background: BACKGROUND });
+        self.whole_left = self.whole.left_out();
+        picture
+    }
+
+    fn paint_shape(&mut self, gpu: &mut Gpu<'_>, at: &Look) -> Option<TextureId> {
+        let Look { size, moving, turn, near, seconds, .. } = *at;
+        let Some(Ok(look)) = &mut self.look else { return None };
         let lit = !self.flat;
         if self.face.as_ref().is_none_or(|f| f.lit != lit || f.size != size && !moving) {
             look.lighting = if lit { Lighting::Game } else { Lighting::Flat };
@@ -178,32 +246,45 @@ impl Disc {
         let face = self.face.as_mut()?;
         if face.drawn != Some((turn, near)) {
             face.drawn = Some((turn, near));
-            look.camera = turned(base, turn, near);
+            look.camera = seen(look.shape, look.bounds, turn, near, face.size);
             face.surface.draw(gpu.device, gpu.queue, look, BACKGROUND);
         }
         face.surface.draw_at(gpu.device, gpu.queue, look, BACKGROUND, seconds);
         self.id.map(|id| id.texture_id())
     }
 
+    /// Whether the picture is not yet of the tag as it is now.
+    pub(super) fn busy(&self) -> bool {
+        match self.on {
+            On::Reading => true,
+            On::Whole { fresh } => !fresh || self.whole.size().is_none(),
+            On::None | On::Parts(_) => self.waiting,
+        }
+    }
+
+    /// What the picture leaves out, each in words.
+    fn not_drawn(&self) -> &[String] {
+        if matches!(self.on, On::Whole { .. }) { &self.whole_left } else { &self.left }
+    }
+
     /// The line at the foot of the picture.
     pub(super) fn said(&self) -> String {
-        match &self.look {
-            None => "Reading it\u{2026}".to_owned(),
-            Some(Err(why)) => why.clone(),
-            Some(Ok(look)) => {
-                let on = match &look.coverage {
-                    Some(c) if !c.isolated() => "It is on no part of this object, so it covers every one",
-                    Some(_) => "The parts that have it",
-                    None => "",
-                };
-                let left = match self.left.len() {
-                    0 => String::new(),
-                    1 => "1 thing not drawn".to_owned(),
-                    n => format!("{n} things not drawn"),
-                };
-                [on, left.as_str()].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join("   ")
-            }
-        }
+        let left = match self.not_drawn().len() {
+            0 => String::new(),
+            1 => "1 thing not drawn".to_owned(),
+            n => format!("{n} things not drawn"),
+        };
+        let on = match (&self.on, &self.look) {
+            (On::Whole { .. }, _) if self.whole.size().is_some() => "",
+            (On::Reading | On::Whole { .. }, _) | (_, None) => return "Reading it\u{2026}".to_owned(),
+            (_, Some(Err(why))) => return why.clone(),
+            (_, Some(Ok(look))) => match &look.coverage {
+                Some(c) if !c.isolated() => "It is on no part of this object, so it covers every one",
+                Some(_) => "Only the parts that have it",
+                None => "",
+            },
+        };
+        [on, left.as_str()].into_iter().filter(|w| !w.is_empty()).collect::<Vec<_>>().join("   ")
     }
 
     /// The tag as nodes, to read: each line goes from what gives a value to
@@ -279,7 +360,10 @@ impl Disc {
         if let Some(Ok(read)) = &self.read {
             out.extend(read.problems.iter().cloned());
         }
-        out.extend(self.left.iter().map(|l| format!("The preview: {l}")));
+        if let On::Parts(why) = &self.on {
+            out.push(format!("The preview shows only the parts that have it: {why}"));
+        }
+        out.extend(self.not_drawn().iter().map(|l| format!("The preview: {l}")));
         out
     }
 
@@ -292,11 +376,12 @@ impl Disc {
     }
 }
 
-/// `base` turned to `[yaw, pitch]` and `near` times nearer.
-fn turned(base: &Camera, [yaw, pitch]: [f32; 2], near: f32) -> Camera {
-    let near = near.max(0.05);
-    let ortho = base.ortho.map(|o| Ortho { span: o.span / near, ..o });
-    Camera { yaw, pitch, distance: base.distance / near, exact: None, ortho, ..*base }
+/// The whole of `shape` turned to `turn` in a picture of `size`, from
+/// `near` times nearer.
+pub(super) fn seen(shape: Shape, bounds: ([f32; 3], [f32; 3]), turn: [f32; 2], near: f32, size: [u32; 2]) -> Camera {
+    let mut camera = preview::framing_whole(shape, bounds, turn, size, FILL);
+    camera.distance /= near.max(0.05);
+    camera
 }
 
 fn kind(id: &instance::NodeId) -> (Icon, &'static str) {
@@ -328,14 +413,27 @@ fn ink(id: &instance::NodeId) -> [f32; 4] {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use scenario_edit::native_view::preview;
 
     #[test]
-    fn it_is_turned_and_gone_nearer_from_where_it_was_framed() {
-        let base = preview::framing(([-1.0; 3], [1.0; 3]), 0.4, 0.3);
-        let near = turned(&base, [1.0, 0.5], 2.0);
-        assert_eq!((near.yaw, near.pitch, near.distance), (1.0, 0.5, base.distance / 2.0));
-        assert_eq!(near.target, base.target);
+    fn it_is_turned_and_gone_nearer_from_where_it_fits() {
+        let bounds = ([-1.0; 3], [1.0; 3]);
+        let whole = seen(Shape::Sphere, bounds, [0.4, 0.3], 1.0, [200, 300]);
+        let near = seen(Shape::Sphere, bounds, [1.0, 0.5], 2.0, [200, 300]);
+        assert_eq!((near.yaw, near.pitch, near.distance), (1.0, 0.5, whole.distance / 2.0));
+        assert_eq!(near.target, whole.target);
+    }
+
+    /// The picture of a whole object has its own list of what is left out,
+    /// and says it reads until there is one.
+    #[test]
+    fn an_object_drawn_whole_says_what_it_leaves_out() {
+        let mut disc = Disc { left: vec!["of the look".into()], whole_left: vec!["a".into(), "b".into()], ..Disc::default() };
+        disc.on = On::Whole { fresh: true };
+        assert_eq!(disc.not_drawn(), ["a", "b"]);
+        assert_eq!((disc.said().as_str(), disc.busy()), ("Reading it\u{2026}", true));
+        disc.on = On::Parts("it has no tables".into());
+        assert_eq!(disc.not_drawn(), ["of the look"]);
+        assert!(disc.unknown().iter().any(|l| l.ends_with("it has no tables")));
     }
 
     #[test]

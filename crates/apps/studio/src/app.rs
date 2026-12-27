@@ -175,6 +175,7 @@ pub mod films;
 pub mod glyph_set;
 pub mod shader;
 pub mod graph_picture;
+pub(crate) mod object_picture;
 pub(crate) mod art_reads;
 pub mod material;
 pub mod shader_edit;

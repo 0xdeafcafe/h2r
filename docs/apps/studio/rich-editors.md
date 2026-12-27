@@ -319,8 +319,9 @@ the accumulation target. Layer 3 and the later layers draw the visible material.
 **In use.** The form lists the objects of the shown map whose model draws the
 shader (`app::shader_users`: the render models with a material that is the
 shader, then the objects that draw them, the open scenario's first), and the
-preview starts on the first. On an object the
-preview draws only the triangles of the render model's materials whose
+preview starts on the first, drawn whole by the game's renderer
+([design/material.md](design/material.md), "Preview"). `shader.preview` on an
+object draws only the triangles of the render model's materials whose
 shader reference is the shader, from the default variant's opaque and
 transparent draws (`native_view::preview::object_section`); the rest of
 the model is not drawn, and the camera frames the kept surfaces.
@@ -329,8 +330,8 @@ Only the vertices those triangles name are kept, so a surface of a model
 past 65,536 vertices still draws. An object with no such material is a
 test shape that the shader covers whole. `shader.preview` answers the
 `coverage` (`native_view::preview::Coverage`, the materials and the
-triangles painted of the total). The surface is lit as
-the sphere is, not by the scenario's lighting.
+triangles painted of the total). `shader.preview`
+draws every shape unlit, so its pictures compare from level to level.
 
 A particle's shader is its `prt3`: the Particle tab's **In use** draws it
 in the effects that emit it ("Effects, particles, decals and sky").
