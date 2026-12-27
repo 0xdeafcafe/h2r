@@ -69,6 +69,8 @@ if [[ -s $stage/knowledge.tsv ]]; then
     bash "$dir/datum.sh" "$stage"
     bash "$dir/tag-fields.sh" "$stage"
 fi
+awk -f "$dir/field-names.awk" "$stage/fields.tsv" > "$stage/normalized"
+mv "$stage/normalized" "$stage/fields.tsv"
 cat "$stage/summary"
 mv "$stage/summary" "$stage/summary.tsv"
 mv "$stage"/*.tsv "$stage/export.cksum" "$out/"

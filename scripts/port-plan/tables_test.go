@@ -297,6 +297,22 @@ func TestRecordAllocationAndAliases(t *testing.T) {
 	}
 }
 
+func TestFieldAccessorNames(t *testing.T) {
+	run := func(rows string) (string, error) {
+		cmd := exec.Command("awk", "-f", "tables/field-names.awk")
+		cmd.Stdin = strings.NewReader("type\tfield\toffset\n" + rows)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	got, err := run("TagSbspDecoratorsGroups\tset_index\t0\nTagSbspDecoratorsDecals\tset_index\t0\nT\tread_flags\t1\nT\tset_mask\t2\nT\treset_mask\t3\n")
+	if err != nil || got != "type\tfield\toffset\nTagSbspDecoratorsGroups\tdecorator_set_index\t0\nTagSbspDecoratorsDecals\tdecorator_set_index\t0\nT\tfield_read_flags\t1\nT\tfield_set_mask\t2\nT\treset_mask\t3\n" {
+		t.Fatalf("field names: %v %q", err, got)
+	}
+	if _, err := run("T\tread_flags\t1\nT\tfield_read_flags\t2\n"); err == nil {
+		t.Fatal("accepted colliding field names")
+	}
+}
+
 func TestReachableTagFields(t *testing.T) {
 	dir := t.TempDir()
 	file := func(n string) string { return filepath.Join(dir, n+".tsv") }

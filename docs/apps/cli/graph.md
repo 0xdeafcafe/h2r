@@ -359,6 +359,11 @@ file. The export supplies its own signature decisions and source index.
 Output stays private under `~/Library/Caches/h2recomp/rewrite-pairs/tables/`.
 The optional third argument selects another private directory.
 
+The final field naming pass reserves `read_` and `set_` for converter
+accessors. Decorator groups and decals use `decorator_set_index`. Other
+fields with a reserved prefix gain `field_`. A name collision within an
+owner stops publication.
+
 For the retail render-submit signature at `00041040`, `tables/render.awk`
 adds camera vectors, LOD scales, 850 render records, particle interfaces,
 tag lookup, primitive lists and the transparent queue. Model sections,
