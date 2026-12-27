@@ -525,7 +525,7 @@ the first animation's graph and nothing else).
 | The script puts the actor at the start, plays the clip, stops it at the end and puts the actor there | the place is exact at both ends |
 | The clip starts at no distance and faces along x | the same way elsewhere is the same clip |
 | Poses are mixed as the timeline mixes them, a later Body clip over an earlier one by its fade | a stop or a turn can blend in on the way |
-| The feet move as fast as the Body track's animation does | match the way's speed to the animation's, or the feet slide. Use an animation that walks in place: the travel of one that moves adds to the way |
+| The feet move as fast as the Body track's animation does | match the way's speed to the animation's, or the feet slide. Use an animation that walks in place: the travel of one that moves its first bone adds to the way. One the game itself moves him by (its frame info) is as good as one in place: the way has the say |
 | With nothing on the Body track | the actor is put at the start and then at the end, and the build's report says so |
 
 #### A mouth on the timeline
@@ -559,7 +559,7 @@ for [an actor on its way](#an-actor-on-its-way).
 | Two actors who do the same share a clip only with the same face | each has its own shapes |
 | With no animation under it, or one longer than an animation can be | the mouth stays shut there, and the build's report says so |
 | A line whose sound has a mouth of its own | the game plays that as well, so the jaw opens further than the keys say |
-| A body animation that moves the actor itself | that movement is not in the baked clip: use a way on the Movement track |
+| A body animation that moves the actor itself | the baked clip moves him as far, a step a frame, turned and blended as the poses are (`tags::anim_move`). One that carries him with its first bone does too, and the next animation starts where that bone got to |
 
 ## The screen
 

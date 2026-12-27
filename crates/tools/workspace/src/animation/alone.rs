@@ -4,6 +4,7 @@
 //! map").
 use content::patch::{OverlayView, Source as _};
 use tags::anim::{DataSizes, INHERITANCE_SIZE};
+use tags::anim_move;
 use tags::anim_sample::AnimationClip;
 
 use super::*;
@@ -13,6 +14,9 @@ pub(crate) struct Found {
     pub clip: AnimationClip,
     /// The frame it goes on from when it starts over.
     pub loops_from: usize,
+    /// What it moves the object by at each frame, empty for one that
+    /// doesn't.
+    pub moves: Vec<anim_move::Step>,
     pub nodes: Vec<anim_edit::Node>,
 }
 
@@ -145,6 +149,7 @@ fn read(cx: &Cx<'_>, graph: &Block, record: &[u8], want: AnimationType) -> Resul
         .filter(|r| at + RESOURCE_SIZE <= r.bytes.len())
         .ok_or_else(|| format!("animation resource {} is missing", anim.resource_index))?;
     let len = AnimationClip::declared_len(&anim).map_err(|e| e.to_string())?;
+    let len = len + usize::from(half(record, MOVEMENT_SIZE));
     let end = (anim.data_offset as usize).checked_add(len);
     if end.is_none_or(|end| end > word(&resources.bytes, at + 4) as usize) {
         return Err("its data ends after its resource".into());
@@ -160,6 +165,11 @@ fn read(cx: &Cx<'_>, graph: &Block, record: &[u8], want: AnimationType) -> Resul
         _ => return Err("its resource pointer is invalid".into()),
     };
     let bytes = raw_bytes(cx, raw, anim.data_offset, len)?;
+    let own = Animation {
+        data_offset: 0,
+        ..anim.clone()
+    };
+    let moves = anim_move::steps(&own, &bytes).map_err(|e| e.to_string())?;
     let clip = AnimationClip::new(&anim, bytes).map_err(|e| e.to_string())?;
     if clip.is_aim_grid() {
         return Err("it is a grid of aims, which has no time".into());
@@ -176,6 +186,7 @@ fn read(cx: &Cx<'_>, graph: &Block, record: &[u8], want: AnimationType) -> Resul
     Ok(Found {
         loops_from: loops_from.min(clip.frame_count() - 1),
         clip,
+        moves,
         nodes,
     })
 }
@@ -205,7 +216,7 @@ fn animation(record: &[u8]) -> Animation {
         sizes: DataSizes {
             static_flags: record[STATIC_FLAGS],
             animated_flags: record[ANIMATED_FLAGS],
-            unknown: [0; 2],
+            unknown: half(record, MOVEMENT_SIZE).to_le_bytes(),
             unknown_4: 0,
             static_size: half(record, STATIC_SIZE),
             unknown_8: 0,
@@ -278,25 +289,39 @@ fn raw_bytes(cx: &Cx<'_>, raw: RawRef, from: u32, len: usize) -> Result<Vec<u8>,
 }
 
 /// Adds the graph `path`, on the skeleton of the graph `like`, with `doc` as
-/// its only animation.
+/// its only animation, which moves whoever plays it by `moves`, a step a
+/// frame or none at all.
 pub(crate) fn install(
     cx: &mut Cx<'_>,
     path: &str,
     like: TagId,
     doc: &AnimDoc,
+    moves: &[anim_move::Step],
 ) -> Result<(), String> {
     let from = cx.read_owned_block(like)?;
     let mut graph = bare(&from)?;
     let checksum = rows(&from, hdr::ANIMATIONS, ANIMATION_SIZE)?
         .filter(|r| !r.bytes.is_empty())
         .map_or(0, |r| word(&r.bytes, 4));
-    let encoded = encode(doc, ClipKind::Base)?;
+    let mut encoded = encode(doc, ClipKind::Base)?;
+    let (kind, moves) = anim_move::write(moves);
+    let size = u16::try_from(moves.len()).map_err(|_| {
+        let frame = moves.len() / doc.frames();
+        let most = usize::from(u16::MAX) / frame;
+        format!(
+            "its {} frames move the actor, and the game reads the moves of {most} at the most",
+            doc.frames()
+        )
+    })?;
+    encoded.bytes.extend(moves);
     let key = Cx::key(JMAD, path);
     let id = cx.add_tag(&key, Block::zeroed(HEADER_SIZE))?;
     let raw = RawRef::Local(cx.set.add_raw(encoded.bytes.clone(), RAW_ALIGN));
     let resource = install_resource(&mut graph, id, &encoded, raw, None)?;
     let mut record = new_record(doc.name(), checksum, ClipKind::Base);
     install_stream(&mut record, 0, doc, &encoded, resource);
+    record.bytes[FRAME_INFO] = kind;
+    record.put_u16(MOVEMENT_SIZE, size);
     let (count, records) = rows_mut(&mut graph, hdr::ANIMATIONS, ANIMATION_SIZE)?;
     append(count, records, record);
     cx.write_block(id, &key, graph)

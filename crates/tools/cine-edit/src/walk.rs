@@ -29,6 +29,8 @@ pub struct Walk {
     pub steps: Vec<Step>,
     /// The object whose character has the mouth shapes, when a step has any.
     pub face: Option<String>,
+    /// The actor has no way to go: what its animations move it by is kept.
+    pub stands: bool,
 }
 
 impl Walk {
@@ -60,6 +62,8 @@ pub struct Step {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Pose {
+    /// Which of the Body track's clips on the way it is of.
+    pub clip: usize,
     /// The place of its animation in [`Walk::plays`].
     pub play: usize,
     /// How far in, in frames. Past the end a looped one starts over, and
@@ -245,6 +249,7 @@ impl Way<'_> {
             plays,
             steps,
             face: actor.filter(|_| talks).map(|a| a.object.clone()),
+            stands: !self.moves(),
         })
     }
 
@@ -260,22 +265,24 @@ impl Way<'_> {
             return Vec::new();
         };
         let at = t.clamp(under.start, under.end);
-        let mut poses: Vec<Pose> = pose(plays, under, at, 1.0).into_iter().collect();
+        let nth = |b: &Flat| self.bodies.iter().position(|o| std::ptr::eq(*o, b));
+        let mut pose = |b, t, weight| pose(plays, nth(b).unwrap_or(0), b, t, weight);
+        let mut poses: Vec<Pose> = pose(under, at, 1.0).into_iter().collect();
         for b in started().filter(|b| t < b.end && !std::ptr::eq(*b, under)) {
             let weight = b.weight(t);
             if weight >= 1.0 {
                 poses.clear();
             }
             if weight > 0.0 {
-                poses.extend(pose(plays, b, t, weight));
+                poses.extend(pose(b, t, weight));
             }
         }
         poses
     }
 }
 
-/// A body clip as a pose at a main time.
-fn pose(plays: &mut Vec<Play>, b: &Flat, t: f64, weight: f64) -> Option<Pose> {
+/// A body clip, the `clip`th on the way, as a pose at a main time.
+fn pose(plays: &mut Vec<Play>, clip: usize, b: &Flat, t: f64, weight: f64) -> Option<Pose> {
     let What::Body(Body::Animation {
         graph,
         animation,
@@ -294,6 +301,7 @@ fn pose(plays: &mut Vec<Play>, b: &Flat, t: f64, weight: f64) -> Option<Pose> {
         plays.len() - 1
     });
     Some(Pose {
+        clip,
         play,
         frame: b.content(t).max(0.0),
         weight,

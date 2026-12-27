@@ -566,8 +566,10 @@ impl Writer<'_> {
 
     /// The path of the graph a walk is in. Two the same share one.
     fn walk(&mut self, f: &Flat, mut walk: Walk) -> String {
-        let same =
-            |w: &&Walk| (&w.plays, &w.steps, &w.face) == (&walk.plays, &walk.steps, &walk.face);
+        let same = |w: &&Walk| {
+            let (a, b) = (*w, &walk);
+            (&a.plays, &a.steps, &a.face, a.stands) == (&b.plays, &b.steps, &b.face, b.stands)
+        };
         if let Some(made) = self.walks.iter().find(same) {
             return made.graph.clone();
         }

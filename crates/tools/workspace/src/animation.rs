@@ -30,6 +30,7 @@ const DATA_OFFSET: usize = 0x28;
 const LOOP_FRAME: usize = 0x2e;
 const STATIC_FLAGS: usize = 0x3c;
 const ANIMATED_FLAGS: usize = 0x3d;
+const MOVEMENT_SIZE: usize = 0x3e;
 const STATIC_SIZE: usize = 0x42;
 const ANIMATED_SIZE: usize = 0x48;
 

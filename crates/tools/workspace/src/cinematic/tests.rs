@@ -652,6 +652,11 @@ fn hero_nodes() -> Vec<anim_edit::Node> {
 /// The animation "stride" for the hero's graph: 11 frames in place, hips
 /// half up, and a leg that swings a tenth a frame.
 fn stride() -> (String, Vec<u8>) {
+    stride_by(0.0)
+}
+
+/// The same, with the hips `along` by its last frame.
+fn stride_by(along: f32) -> (String, Vec<u8>) {
     use anim_edit::{AnimDoc, ClipKind, Operation, Source};
     use tags::anim_keys::Kind;
     let mut doc = AnimDoc::new("stride".into(), 11, hero_nodes()).unwrap();
@@ -662,6 +667,10 @@ fn stride() -> (String, Vec<u8>) {
         (1, Kind::Translation, 10, [1.0, 0.0, 0.0, 0.0]),
     ] {
         doc.set_key(node, kind, frame, value, None).unwrap();
+    }
+    if along != 0.0 {
+        let there = [along, 0.0, 0.5, 0.0];
+        doc.set_key(0, Kind::Translation, 10, there, None).unwrap();
     }
     let operation = Operation::Add {
         mode: "combat".into(),
@@ -852,6 +861,12 @@ fn talking_package(doc: &Cinematic, with_talk: bool) -> Loaded {
 
 /// The one clip of a graph of the built map.
 fn only_clip(set: &TagSet, path: &str) -> tags::anim_sample::AnimationClip {
+    let (graph, data) = only(set, path);
+    graph.clip_from_resource(0, &data).unwrap()
+}
+
+/// A graph of the built map with one clip, and the clip's bytes.
+fn only(set: &TagSet, path: &str) -> (tags::anim::AnimationGraph, Vec<u8>) {
     let id = set.find(cc(b"jmad"), path).expect(path);
     let mut map = Map::from_reader(Cursor::new(set.build().unwrap().0)).unwrap();
     let graph = tags::anim::AnimationGraph::read(&mut map, id).unwrap();
@@ -862,7 +877,45 @@ fn only_clip(set: &TagSet, path: &str) -> tags::anim_sample::AnimationClip {
         .read_file_range(offset.into(), resource.size.into())
         .unwrap();
     assert_eq!(graph.engine_problems(0, &data), Vec::<String>::new());
-    graph.clip_from_resource(0, &data).unwrap()
+    (graph, data)
+}
+
+/// Has "stride", the last clip of the hero's graph, move him a tenth a
+/// frame, as a clip of the game's own does.
+fn give_moves(set: &mut TagSet) {
+    use tags::anim::{ANIMATION_SIZE, RESOURCE_SIZE, hdr};
+    fn child(block: &mut Block, at: usize) -> &mut Block {
+        let row = block.fixups.iter_mut().find(|f| f.offset as usize == at);
+        match &mut row.unwrap().kind {
+            FixupKind::Block { child, .. } => child,
+            _ => panic!("no block at {at:#x}"),
+        }
+    }
+    let (kind, moves) = tags::anim_move::write(&[[0.1, 0.0, 0.0, 0.0]; 11]);
+    let id = set.find(cc(b"jmad"), GRAPH).unwrap();
+    let TagPayload::Built(graph) = &mut set.tag_mut(id).unwrap().payload else {
+        panic!("not built");
+    };
+    let clips = child(graph, hdr::ANIMATIONS);
+    let at = clips.bytes.len() - ANIMATION_SIZE;
+    clips.bytes[at + 0x11] = kind;
+    clips.put_u16(at + 0x3e, moves.len() as u16);
+    let resources = child(graph, hdr::RESOURCES);
+    let at = resources.bytes.len() - RESOURCE_SIZE;
+    let raw = resources
+        .fixups
+        .iter()
+        .find(|f| f.offset as usize == at + 8);
+    let FixupKind::Raw(map::build::RawRef::Local(raw)) = raw.unwrap().kind else {
+        panic!("its bytes are not this build\x27s");
+    };
+    let bytes = &mut set.raw[raw.0].bytes;
+    bytes.extend(moves);
+    let size = bytes.len() as u32;
+    let TagPayload::Built(graph) = &mut set.tag_mut(id).unwrap().payload else {
+        panic!("not built");
+    };
+    child(graph, hdr::RESOURCES).put_u32(at + 4, size);
 }
 
 #[test]
@@ -905,6 +958,71 @@ fn an_actors_mouth_moves_as_he_goes_and_as_he_stands() {
             "{what}: at {x}, want {along} within 0.01"
         );
     }
+}
+
+/// Two strides one after the other, with a mouth over them. Each takes the
+/// hips one along, and the game moves him a tenth a frame besides.
+#[test]
+fn what_an_animation_moves_an_actor_by_is_kept_where_he_stands() {
+    let mut set = empty_map();
+    give_model(&mut set);
+    let ((path, stride), (talk_path, talk)) = (stride_by(1.0), talk());
+    let items = [&talk_path, &path].map(|p| ("animation", p.as_str(), Some(GRAPH), "all"));
+    let files: [(&str, &[u8]); 2] = [(&talk_path, &talk), (&path, &stride)];
+    build(
+        &mut set,
+        &[pkg("moves", &[], &items, &files)],
+        &target(),
+        None,
+    )
+    .unwrap();
+    give_moves(&mut set);
+    let open = r#"{"mouth": {"open": {"keys": [{"at": 0, "value": 0}, {"at": 10, "value": 1}]}}}"#;
+    let mut stands = scene("scene");
+    put(&mut stands, 0, 10, walk("stride"));
+    put(&mut stands, 10, 10, walk("stride"));
+    put(
+        &mut stands,
+        5,
+        10,
+        What::Face(serde_json::from_str(open).unwrap()),
+    );
+    let mut goes = scene("goes");
+    put(&mut goes, 0, 20, walk("stride"));
+    put(&mut goes, 0, 20, go());
+    put_in(&mut set, &[&stands, &goes]).unwrap();
+
+    let moved = |path: &str| {
+        let (graph, data) = only(&set, path);
+        let clip = &graph.animations[0];
+        let steps = tags::anim_move::steps(clip, &data).unwrap();
+        (clip.frame_info_type, tags::anim_move::path(&steps))
+    };
+    let path = r"cinematics\scene\hero_walk";
+    let (kind, along) = moved(path);
+    assert_eq!((kind, along.len()), (1, 23));
+    let clip = only_clip(&set, path);
+    // The second starts where the hips were a tick before it, 0.9 along.
+    for (frame, hips, by) in [
+        (0, 0.0, 0.0),
+        (5, 0.5, 0.5),
+        (10, 0.9, 1.0),
+        (15, 1.4, 1.5),
+        (22, 1.9, 2.0),
+    ] {
+        let x = clip.sample_frame(frame).unwrap().nodes[0].translation[0];
+        assert!(
+            (x - hips).abs() < 0.01,
+            "frame {frame}: the hips at {x}, want {hips} within 0.01"
+        );
+        let x = along[frame][0];
+        assert!(
+            (x - by).abs() < 0.001,
+            "frame {frame}: moved {x}, want {by} within 0.001"
+        );
+    }
+    // On a way he is where the way has him.
+    assert_eq!(moved(r"cinematics\goes\hero_walk"), (0, Vec::new()));
 }
 
 #[test]

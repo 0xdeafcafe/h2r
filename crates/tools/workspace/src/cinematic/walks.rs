@@ -1,13 +1,15 @@
 //! The animations a cinematic's actors go their ways by, and talk with: at
 //! each tick the poses its Body track has there, mixed as the timeline mixes
 //! them, with the mouth its Face track has laid over them and the first bone
-//! put where the way is.
+//! put where the way is. Where the actor stands, what the animations move it
+//! by themselves is kept: the way has the say only where there is one.
 use std::collections::BTreeMap;
 
 use anim_edit::{AnimDoc, Node};
 use cine_edit::walk::{Step, Walk};
 use map::{FourCC, TagId};
 use tags::anim_keys::{Kind, Tolerance, lerp, reduce};
+use tags::anim_move;
 use tags::anim_sample::{NodeTransform, Pose, hamilton};
 
 use crate::animation::alone::{self, Found};
@@ -22,6 +24,8 @@ pub(super) struct Made {
     /// The graph whose skeleton it moves.
     like: TagId,
     doc: AnimDoc,
+    /// What it moves the actor by.
+    moves: Vec<anim_move::Step>,
 }
 
 /// The animations of `walks`, made of the map's own. `unit` is the character
@@ -90,7 +94,7 @@ pub(super) fn made(
 
 pub(super) fn install(cx: &mut Cx<'_>, made: &[Made]) -> Result<(), String> {
     for walk in made {
-        alone::install(cx, &walk.graph, walk.like, &walk.doc)?;
+        alone::install(cx, &walk.graph, walk.like, &walk.doc, &walk.moves)?;
     }
     Ok(())
 }
@@ -117,11 +121,17 @@ fn make(
     let nodes = alone::nodes(cx, like)?;
     let mouth = face.map(|f| f.on(&nodes)).transpose()?;
     let poses = bake(walk, clips, &nodes, mouth.as_ref())?;
+    let moves = if walk.stands {
+        travel(walk, clips)
+    } else {
+        Vec::new()
+    };
     let keys = reduce(&poses, Tolerance::DEFAULT);
     Ok(Made {
         graph: walk.graph.clone(),
         like,
         doc: AnimDoc::from_reduced(Walk::ANIMATION.to_owned(), nodes, keys)?,
+        moves,
     })
 }
 
@@ -140,17 +150,33 @@ fn bake(
             nodes.iter().map(place).collect()
         })
         .collect();
+    // Where the actor is when each of the Body track's clips starts: the
+    // game stands it where the first bone of the last one got to. `got` is
+    // that, of the clip on top at the step before.
+    let mut stands: BTreeMap<usize, [f32; 2]> = BTreeMap::new();
+    let mut got = [0.0; 2];
+    let mut now = got;
     let mut poses = Vec::with_capacity(walk.steps.len());
     for step in &walk.steps {
         let mut pose = vec![NodeTransform::default(); nodes.len()];
         for p in &step.poses {
-            let sampled = sample(clips[p.play], walk.plays[p.play].looped, p.frame)?;
+            let mut sampled = sample(clips[p.play], walk.plays[p.play].looped, p.frame)?;
+            if walk.stands {
+                let from = *stands.entry(p.clip).or_insert(got);
+                let first = clips[p.play].nodes.iter().position(|n| n.parent < 0);
+                if let Some(first) = first {
+                    let [x, y, _] = &mut sampled.nodes[first].translation;
+                    (*x, *y) = (*x + from[0], *y + from[1]);
+                    now = [*x, *y];
+                }
+            }
             for (to, place) in pose.iter_mut().zip(&places[p.play]) {
                 if let Some(at) = place {
                     mix(to, &sampled.nodes[*at], p.weight as f32);
                 }
             }
         }
+        got = now;
         poses.push(Pose { nodes: pose });
     }
     hold(&mut poses, nodes.len());
@@ -200,6 +226,53 @@ fn sample(from: &Found, looped: bool, frame: f64) -> Result<Pose, String> {
         }
     }
     Ok(pose)
+}
+
+/// What the animations of `walk` move the actor by at each step, mixed as
+/// their poses are.
+fn travel(walk: &Walk, clips: &[&Found]) -> Vec<anim_move::Step> {
+    let frame = |step: usize, clip: usize| {
+        let poses = &walk.steps.get(step)?.poses;
+        poses.iter().find(|p| p.clip == clip).map(|p| p.frame)
+    };
+    let step = |i: usize| {
+        let mut by = [0.0; 4];
+        for p in &walk.steps[i].poses {
+            // One that is not there at the next step goes on as it did.
+            let next = frame(i + 1, p.clip).unwrap_or_else(|| {
+                let before = i.checked_sub(1).and_then(|i| frame(i, p.clip));
+                p.frame + before.map_or(1.0, |before| p.frame - before)
+            });
+            let own = moved(clips[p.play], walk.plays[p.play].looped, p.frame, next);
+            for (by, own) in by.iter_mut().zip(own) {
+                *by += (own - *by) * p.weight as f32;
+            }
+        }
+        by
+    };
+    (0..walk.steps.len()).map(step).collect()
+}
+
+/// What a clip moves its object by from one frame to another, as the object
+/// faces at the first. Past the end a looped one goes on, and another stays
+/// where it is.
+fn moved(from: &Found, looped: bool, frame: f64, to: f64) -> anim_move::Step {
+    let count = from.clip.frame_count();
+    let mut by = [0.0; 4];
+    let mut at = frame;
+    while !from.moves.is_empty() && at < to {
+        let n = at as usize;
+        let n = match looped {
+            true if n >= count => from.loops_from + (n - count) % (count - from.loops_from),
+            false if n + 1 >= count => break,
+            _ => n,
+        };
+        let next = (at.floor() + 1.0).min(to);
+        let part = from.moves[n].map(|v| v * (next - at) as f32);
+        by = anim_move::after(by, part);
+        at = next;
+    }
+    by
 }
 
 /// `t` of `from` over `to`, for the channels `from` has.

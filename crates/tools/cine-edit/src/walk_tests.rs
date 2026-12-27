@@ -76,7 +76,7 @@ fn a_walk_is_measured_from_its_first_step() {
     let walk = &only(&doc);
     assert_eq!(walk.graph, r"cinematics\test\chief_walk");
     assert_eq!(walk.plays.len(), 1);
-    assert!(walk.plays[0].looped);
+    assert!(walk.plays[0].looped && !walk.stands);
     // 20 ticks have 21 places, and two spare frames stay at the last.
     assert_eq!(walk.steps.len(), 23);
     near(walk.steps[0].position, [0.0; 3]);
@@ -176,6 +176,8 @@ fn a_mouth_moves_where_the_actor_stands() {
     );
     assert_eq!(poses(walk, 10), [("walk", 10.0, 1.0)]);
     assert_eq!(poses(walk, 25), [("stop", 5.0, 1.0)]);
+    let clips = [10, 25].map(|step| walk.steps[step].poses[0].clip);
+    assert_eq!((walk.stands, clips), (true, [0, 1]));
     let made = open(walk, 20);
     assert!((made - 0.5).abs() < 1e-9, "{made}, want 0.5");
     assert_eq!(walk.face.as_deref(), Some("chief_object"));
