@@ -212,13 +212,6 @@ impl Laid {
         self.index(face).is_some()
     }
 
-    /// The face at `pixel` of the picture, and with `last` the next one that
-    /// lies there.
-    pub fn next_at(&self, pixel: [f32; 2], last: Option<u32>) -> Option<u32> {
-        let uv = [0, 1].map(|i| pixel[i] / self.size[i].max(1) as f32);
-        let last = last.and_then(|n| self.index(n));
-        self.unwrap.next_at(uv, OURS, last).map(|n| self.unwrap.faces()[n].name.face)
-    }
 
     /// The first `most` faces that lie at `uv` of the picture, 0 to 1.
     pub fn all_at(&self, uv: [f32; 2], most: usize) -> Vec<u32> {
@@ -226,14 +219,6 @@ impl Laid {
         there.map(|n| self.unwrap.faces()[n].name.face).collect()
     }
 
-    /// `face` alone, or with `whole` every face of the piece it is in.
-    pub fn with(&self, face: u32, whole: bool) -> Vec<u32> {
-        let piece = self.index(face).and_then(|n| self.unwrap.piece_of(n)).filter(|_| whole);
-        match piece {
-            Some(piece) => self.unwrap.piece(piece).map(|n| self.unwrap.faces()[n].name.face).collect(),
-            None => vec![face],
-        }
-    }
 
     /// Where `faces` lie on the picture, in pixels.
     pub fn lie(&self, faces: &[u32]) -> Vec<[[f32; 2]; 3]> {
@@ -242,15 +227,6 @@ impl Laid {
         on.map(|uv| uv.map(|p| [p[0] * size[0], p[1] * size[1]])).collect()
     }
 
-    /// The lines round `face`, or round its piece, on the picture in pixels.
-    pub fn round(&self, face: u32, whole: bool) -> Vec<Line> {
-        let Some(n) = self.index(face) else { return Vec::new() };
-        let lines = match self.unwrap.piece_of(n).filter(|_| whole) {
-            Some(piece) => self.unwrap.piece_outline(piece, Lay::OnPicture),
-            None => self.unwrap.face_outline(n, Lay::OnPicture),
-        };
-        unwrap::in_pixels(&lines, self.size)
-    }
 }
 
 /// The faces of a posed model where they are, to find one under the pointer

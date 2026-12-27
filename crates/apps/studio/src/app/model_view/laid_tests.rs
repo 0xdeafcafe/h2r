@@ -38,11 +38,10 @@ fn a_material_has_its_own_faces_and_they_hang_together() {
     let laid = Laid::new(&piece, 1, Tile::default(), [64, 64]);
     assert_eq!((laid.faces(), laid.pieces()), (2, 1));
     assert!(laid.has(2) && laid.has(3) && !laid.has(0), "a face goes by its number in the whole piece");
-    assert_eq!(laid.with(2, false), [2]);
-    assert_eq!(laid.with(2, true), [2, 3]);
-    assert_eq!(laid.round(2, false).len(), 3);
-    assert_eq!(laid.round(2, true).len(), 4, "the side between its two faces is inside the piece");
-    assert!(laid.round(0, true).is_empty());
+    assert_eq!(laid.faces_in(laid.piece_of(2).unwrap()), [2, 3]);
+    assert_eq!(laid.rim_of(&[2]).len(), 3);
+    assert_eq!(laid.rim_of(&[2, 3]).len(), 4, "the side between its two faces is inside the piece");
+    assert!(laid.piece_of(0).is_none() && laid.rim_of(&[0]).is_empty());
     assert_eq!(Laid::new(&piece, 7, Tile::default(), [64, 64]).faces(), 0);
 }
 
@@ -50,10 +49,8 @@ fn a_material_has_its_own_faces_and_they_hang_together() {
 fn a_press_on_the_picture_finds_the_face_there() {
     let laid = Laid::new(&piece(), 0, Tile::default(), [64, 64]);
     // The corner at y -0.5, z -0.5 is at the picture's bottom left.
-    let low = laid.next_at([48.0, 60.0], None).unwrap();
-    let high = laid.next_at([16.0, 4.0], None).unwrap();
-    assert_eq!((low, high), (0, 1));
-    assert_eq!(laid.next_at([48.0, 60.0], Some(low)), Some(low), "nothing else lies there");
+    assert_eq!(laid.all_at([0.75, 0.94], 9), [0], "nothing else lies there");
+    assert_eq!(laid.all_at([0.25, 0.06], 9), [1]);
 }
 
 #[test]
