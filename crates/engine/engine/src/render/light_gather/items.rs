@@ -702,12 +702,12 @@ mod tests {
         // Only the group word is mapped. An ordinary shader must try entry + 8.
         let mut mem = guest_layout::memory::FlatMemory::new(TAGS, 8);
         mem.write(TAGS, &(TAGS + 4).to_le_bytes()).unwrap();
-        // Immediate bytes of the two little-endian comparisons at 0x1bf6c and 0x1bf73.
-        for bytes in [b"MTPR", b"3trp"] {
-            mem.write(TAGS + 4, bytes).unwrap();
+        // Immediate values of the comparisons at 0x1bf6c and 0x1bf73.
+        for group in [0x5052_544d_u32, 0x7072_7433] {
+            mem.write(TAGS + 4, &group.to_le_bytes()).unwrap();
             assert!(matches!(Lod::read(&mem, 0), Err(Refusal::Unsupported)));
         }
-        for bytes in [b"dahs", b"PRTM", b"prt3"] {
+        for bytes in [b"dahs", b"PRTM", b"prt3", b"MTPR"] {
             mem.write(TAGS + 4, bytes).unwrap();
             assert!(matches!(Lod::read(&mem, 0), Err(Refusal::Memory)));
         }
