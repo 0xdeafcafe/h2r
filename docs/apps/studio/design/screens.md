@@ -167,7 +167,7 @@ and the file of the same name.
 | Rig | `pose/*`, `vr_grip.rs` |
 | Animation graph, Clip | `screens/clip/`, `camera_track.rs` |
 | Cinematic | `screens/cinematic/`, `cinematic_drafts.rs` |
-| Sound | `screens/sound/`, `sound.rs`, `music.rs`, `lipsync.rs`, `lipsync_face.rs`, `dialog_sync.rs` |
+| Sound | `screens/sound/`, `screens/lips/`, `sound.rs`, `music.rs`, `dialog_sync.rs` |
 | Voice | `screens/voice/` |
 | Script | `scripts.rs`, `script_ai.rs` |
 | Game type: the script | built: `screens/game_type/*`, with `rules_slot.rs` for the web editor's trial |

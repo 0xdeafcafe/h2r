@@ -102,8 +102,6 @@ mod concepts;
 mod look;
 mod preview_switch;
 pub(crate) mod sound;
-mod lipsync;
-mod lipsync_face;
 mod music;
 pub(crate) mod sky;
 pub mod scripts;
@@ -290,6 +288,8 @@ pub struct Studio {
     new_asset_ui: new_asset::Pictures,
     /// The Sound window over the Tags tool's selected `snd!`.
     sound: sound::SoundUi,
+    /// The face on the Lips screen.
+    lips_face: screens::lips::Portrait,
     music: music::MusicUi,
     /// The Pixels bench's pictures (`ui::pixels`).
     pixels: pixels::PixelsUi,
@@ -469,7 +469,8 @@ impl Studio {
             level_picker: Default::default(),
             image_editor: Default::default(),
             new_asset_ui: Default::default(),
-            sound: sound::SoundUi::new(),
+            sound: sound::SoundUi::default(),
+            lips_face: screens::lips::Portrait::default(),
             music: music::MusicUi::default(),
             pixels: pixels::PixelsUi::default(),
             pose: pose::PoseUi::default(),
@@ -777,7 +778,7 @@ impl Studio {
         self.finish_actions(app, actions);
         self.open_find();
         drop(actions_span);
-        self.sound.face.end_frame(gpu);
+        self.lips_face.end_frame(gpu);
         self.busy = self.moving(app, own);
     }
 
@@ -852,6 +853,9 @@ impl Studio {
         }
         if screens::clip::has_keys(app) {
             return Context::Clip;
+        }
+        if screens::lips::has_keys(app) {
+            return Context::Lips;
         }
         if map && (crate::viewport::mesh_tool::mesh_target(&app.modeling).is_some() || app.bsp.whole.is_some()) {
             return Context::MeshEdit;
@@ -1277,7 +1281,7 @@ impl Studio {
             && !self.viewport.looking()
             && !io.key_alt()
             && app.surface() == Surface::Scene
-            && !matches!(context, Context::Cinematic | Context::Sound | Context::Voice | Context::Clip)
+            && !matches!(context, Context::Cinematic | Context::Sound | Context::Voice | Context::Clip | Context::Lips)
             && self.viewport.hovered()
         {
             tool_options::nudge_keys(ui, app, self.viewport.local, actions);

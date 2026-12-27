@@ -1,6 +1,6 @@
 //! Mouth curves, write (docs/apps/studio/rich-editors.md, "Sounds and facial
-//! animation", slice A4): redrawing a permutation's curve on the Sound
-//! window's track or with the API, and **From the sound**, which fills it
+//! animation", slice A4): redrawing a permutation's curve on the Lips
+//! screen or with the API, and `sound.mouth`'s `from_sound`, which fills it
 //! from the sound's loudness.
 //!
 //! **What is written.** A redraw has the curve's own length (a curve
@@ -22,7 +22,7 @@
 //! curve of another length (raw data cannot be appended yet); a map that
 //! is browsed, not open.
 //!
-//! **From the sound** ([`envelope`]) is our own generator and claims
+//! `from_sound` ([`envelope`]) is our own generator and claims
 //! nothing about how the retail curves were made: the RMS of each 30 Hz
 //! tick of the decoded audio, scaled so the loudest tick is `gain`, then
 //! smoothed forward by `smoothing`.
@@ -35,6 +35,7 @@ use tags::sound::{MOUTH_HZ, MouthSpan};
 
 use super::App;
 use super::audition::{Clip, SoundError};
+use super::lips::Sheet;
 
 /// A permutation, in the map and sound the edit belongs to.
 type Slot = (String, TagId, usize, usize);
@@ -53,7 +54,21 @@ struct Step {
     span: MouthSpan,
     before: Option<Arc<[u8]>>,
     after: Option<Arc<[u8]>>,
+    /// The line's words before and after, for a step that has them.
+    sheets: Option<[Option<Arc<Sheet>>; 2]>,
+    /// The drag it is of: while it goes on it is one step.
+    run: Option<u64>,
     serial: u64,
+}
+
+/// What a step undone or redone shows.
+struct Shown {
+    slot: Slot,
+    span: MouthSpan,
+    /// `None`: as the file stores it.
+    drawn: Option<Arc<[u8]>>,
+    /// The words to show, for a step that has them.
+    sheet: Option<Option<Arc<Sheet>>>,
 }
 
 /// The redrawn curves of the shown map and their steps, not undone and
@@ -61,19 +76,16 @@ struct Step {
 #[derive(Default)]
 pub struct Edits {
     edits: BTreeMap<Slot, Edit>,
+    /// The words of the lines that were changed (`super::lips`).
+    sheets: BTreeMap<Slot, Arc<Sheet>>,
     undo: Vec<Step>,
     redo: Vec<Step>,
 }
 
 impl Edits {
     /// Take the last step `of` accepts from the undo list (`undo`) or the
-    /// redo list, and put it on the other: the slot, where its curve is
-    /// stored, and the curve it shows now (`None`: as the file stores it).
-    fn step_back(
-        &mut self,
-        undo: bool,
-        of: impl Fn(&Step) -> bool,
-    ) -> Option<(Slot, MouthSpan, Option<Arc<[u8]>>)> {
+    /// redo list, and put it on the other: what is shown now.
+    fn step_back(&mut self, undo: bool, of: impl Fn(&Step) -> bool) -> Option<Shown> {
         let (from, to) = if undo {
             (&mut self.undo, &mut self.redo)
         } else {
@@ -81,21 +93,38 @@ impl Edits {
         };
         let i = from.iter().rposition(of)?;
         let step = from.remove(i);
-        let shown = if undo {
-            step.before.clone()
-        } else {
-            step.after.clone()
+        let shown = Shown {
+            slot: step.slot.clone(),
+            span: step.span.clone(),
+            drawn: if undo {
+                step.before.clone()
+            } else {
+                step.after.clone()
+            },
+            sheet: step
+                .sheets
+                .as_ref()
+                .map(|s| s[usize::from(!undo)].clone()),
         };
-        let place = (step.slot.clone(), step.span.clone());
         to.push(step);
-        Some((place.0, place.1, shown))
+        Some(shown)
     }
 
     /// Record `step` as made: the curve at its slot was `before` and is
-    /// `after`. A new step leaves nothing of the same sound's to redo.
+    /// `after`. A new step leaves nothing of the same sound's to redo. One
+    /// of the drag the last step is of goes on from there.
     fn note(&mut self, step: Step) {
         let (key, sound, ..) = &step.slot;
         self.redo.retain(|s| s.slot.0 != *key || s.slot.1 != *sound);
+        let last = self.undo.last_mut();
+        if let Some(last) = last.filter(|l| step.run.is_some() && l.run == step.run && l.slot == step.slot) {
+            last.after = step.after;
+            last.sheets = match (last.sheets.take(), step.sheets) {
+                (Some([before, _]), Some([_, after])) => Some([before, after]),
+                (was, now) => was.or(now),
+            };
+            return;
+        }
         self.undo.push(step);
     }
 }
@@ -199,24 +228,50 @@ impl App {
         self.mouth_edited(id, range, permutation).is_some()
     }
 
-    /// Show `drawn` (`None`: the file's curve) as the curve at `slot`: what
-    /// an undone or a redone step leaves.
-    fn mouth_show(&mut self, slot: &Slot, span: &MouthSpan, drawn: Option<Arc<[u8]>>) {
+    /// Show what an undone or a redone step leaves.
+    fn mouth_show(&mut self, shown: Shown) {
+        let Shown {
+            slot,
+            span,
+            drawn,
+            sheet,
+        } = shown;
+        let mouth = &mut self.audition.mouth;
+        match sheet {
+            Some(Some(sheet)) => {
+                mouth.sheets.insert(slot.clone(), sheet);
+            }
+            Some(None) => {
+                mouth.sheets.remove(&slot);
+            }
+            None => {}
+        }
         match drawn {
             Some(drawn) => {
-                self.audition.mouth.edits.insert(
-                    slot.clone(),
-                    Edit {
-                        span: span.clone(),
-                        drawn,
-                    },
-                );
+                mouth.edits.insert(slot, Edit { span, drawn });
             }
             None => {
-                self.audition.mouth.edits.remove(slot);
+                mouth.edits.remove(&slot);
             }
         }
         self.push_sound_changes();
+    }
+
+    /// The words of a line that were changed and not undone.
+    pub(super) fn mouth_sheet(&self, id: TagId, range: usize, permutation: usize) -> Option<Arc<Sheet>> {
+        let slot = (self.sound_key(id).0, id, range, permutation);
+        self.audition.mouth.sheets.get(&slot).cloned()
+    }
+
+    /// Every line of the shown map whose words were changed: its sound, its
+    /// range and its permutation.
+    pub(super) fn mouth_sheets(&self) -> Vec<(TagId, usize, usize, Arc<Sheet>)> {
+        let (key, ..) = self.sound_key(TagId(0));
+        let sheets = self.audition.mouth.sheets.iter();
+        sheets
+            .filter(|(slot, _)| slot.0 == key)
+            .map(|(slot, sheet)| (slot.1, slot.2, slot.3, sheet.clone()))
+            .collect()
     }
 
     /// The number of sound `id`'s newest step not undone, in the map shown.
@@ -248,14 +303,14 @@ impl App {
     /// or the oldest undone. Whether one moved.
     pub(super) fn sound_mouth_step_in(&mut self, id: TagId, undo: bool) -> bool {
         let (key, ..) = self.sound_key(id);
-        let Some((slot, span, shown)) = self
+        let Some(shown) = self
             .audition
             .mouth
             .step_back(undo, |s| s.slot.0 == key && s.slot.1 == id)
         else {
             return false;
         };
-        self.mouth_show(&slot, &span, shown);
+        self.mouth_show(shown);
         true
     }
 
@@ -270,6 +325,17 @@ impl App {
         permutation: usize,
         curve: &[u8],
     ) -> Result<MouthWrite, SoundError> {
+        self.sound_mouth_put(id, range, permutation, curve, None, None)
+    }
+
+    /// Whether the permutation's curve can be redrawn: where it is stored,
+    /// or why it cannot ([`check_writable`]).
+    pub(super) fn sound_mouth_open(
+        &mut self,
+        id: TagId,
+        range: usize,
+        permutation: usize,
+    ) -> Result<(MouthSpan, u16), SoundError> {
         if self.browsing().is_some() || !self.session.is_open() {
             return Err(SoundError::Refused(
                 "open the map in the Scenario tool first: a mouth curve is written into the map's raw data, which only the open map's save writes"
@@ -282,12 +348,29 @@ impl App {
                     .into(),
             ));
         };
-        check_writable(&span, p.chunk_count, curve).map_err(SoundError::Refused)?;
+        check_writable(&span, p.chunk_count, &span.curve).map_err(SoundError::Refused)?;
+        Ok((span, p.chunk_count))
+    }
+
+    /// [`Self::sound_mouth_write`], with the line's words when the change is
+    /// theirs too. The changes of one `run` are one step.
+    pub(super) fn sound_mouth_put(
+        &mut self,
+        id: TagId,
+        range: usize,
+        permutation: usize,
+        curve: &[u8],
+        sheet: Option<Arc<Sheet>>,
+        run: Option<u64>,
+    ) -> Result<MouthWrite, SoundError> {
+        let (span, chunks) = self.sound_mouth_open(id, range, permutation)?;
+        check_writable(&span, chunks, curve).map_err(SoundError::Refused)?;
         let key = self.sound_key(id).0;
         // Other maps' edits are gone with their map.
         self.audition.mouth.edits.retain(|s, _| s.0 == key);
         self.audition.mouth.undo.retain(|s| s.slot.0 == key);
         self.audition.mouth.redo.retain(|s| s.slot.0 == key);
+        self.audition.mouth.sheets.retain(|s, _| s.0 == key);
         let slot = (key, id, range, permutation);
         let shown: Arc<[u8]> = self
             .audition
@@ -298,13 +381,19 @@ impl App {
         let changed = shown.iter().zip(curve).filter(|(a, b)| a != b).count();
         let before = self.mouth_edited(id, range, permutation);
         let edited = curve != span.curve.as_slice();
+        let was = self.audition.mouth.sheets.get(&slot).cloned();
         self.audition.mouth.note(Step {
             serial: self.tags.next_step(),
             slot: slot.clone(),
             span: span.clone(),
             before,
             after: edited.then_some(curve.into()),
+            sheets: sheet.clone().map(|sheet| [was, Some(sheet)]),
+            run,
         });
+        if let Some(sheet) = sheet {
+            self.audition.mouth.sheets.insert(slot.clone(), sheet);
+        }
         // Permutations that share a descriptor share the bytes: the last
         // drawing wins for all of them.
         let at = span.offset;
@@ -369,6 +458,8 @@ impl App {
             span: old.span,
             before: Some(old.drawn),
             after: None,
+            sheets: None,
+            run: None,
         });
         self.push_sound_changes();
         Ok(true)
@@ -378,12 +469,13 @@ impl App {
     /// `None` when there is nothing to undo.
     pub fn sound_mouth_undo(&mut self) -> Option<(TagId, usize, usize)> {
         let key = self.sound_key(TagId(0)).0;
-        let (slot, span, shown) = self
+        let shown = self
             .audition
             .mouth
             .step_back(true, |s| s.slot.0 == key)?;
-        self.mouth_show(&slot, &span, shown);
-        Some((slot.1, slot.2, slot.3))
+        let slot = (shown.slot.1, shown.slot.2, shown.slot.3);
+        self.mouth_show(shown);
+        Some(slot)
     }
 
     /// What the save writes for the redrawn curves: each one a raw patch of

@@ -16,6 +16,8 @@ mod hud;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
 mod library;
+#[cfg(feature = "native")]
+pub(in crate::ui) mod lips;
 mod material;
 #[cfg(feature = "native")]
 mod model;
@@ -61,6 +63,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(playlists::Playlists::default()),
         Box::new(voice::Voice::default()),
         Box::new(clip::Clip::default()),
+        Box::new(lips::Lips::default()),
         Box::new(tag::Tag::default()),
         Box::new(game_type::GameType::default()),
         Box::new(training::Training::default()),

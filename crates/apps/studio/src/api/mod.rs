@@ -177,6 +177,7 @@ mod shell_capture;
 pub mod server;
 pub(crate) mod sound;
 mod lsnd;
+mod lips;
 mod lipsync;
 mod string_ids;
 mod strings;

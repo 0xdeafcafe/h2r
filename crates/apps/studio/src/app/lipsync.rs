@@ -1,6 +1,7 @@
 //! The lipsync editor (docs/apps/studio/rich-editors.md, "Lipsync"): a
-//! permutation's mouth curve as keys on a track under the waveform, the
-//! shapes they draw, and **Auto from audio**.
+//! permutation's mouth curve as keys, the shapes they draw, and a curve
+//! drawn from audio. The Lips screen has them with the line's words
+//! (`app::lips`).
 //!
 //! The curve is the one [`App::sound_mouth`] shows (one jaw-aperture byte
 //! per 30 Hz tick, `tags::sound::MOUTH_HZ`); keys are a sparse view of it
@@ -9,7 +10,7 @@
 //! a lipsync edit is a mouth redraw: one undo step, saved with the map,
 //! refused where that write is refused.
 //!
-//! **Auto** (`sound_edit::lipsync::auto`, ours, not retail's method)
+//! **From the sound** (`sound_edit::lipsync::auto`, ours, not retail's method)
 //! classifies each tick as silence, vowel, fricative or closure from its
 //! loudness, zero-crossing rate and high-band share, and falls back to
 //! loudness alone below 8 kHz or when asked. Its audio is the permutation's
@@ -128,9 +129,17 @@ impl App {
             .sound_mouth(id, range, permutation)?
             .ok_or_else(|| SoundError::Refused("this permutation is unvoiced: it has no mouth curve to draw".into()))?
             .len();
-        let wave = match source {
-            AutoSource::Sound => wave_of(&*self.sound_clip(id, range, permutation)?),
-            AutoSource::File(path) => read_wave(path)?,
+        let wave = self.lipsync_wave(id, range, permutation, source)?;
+        let auto = lipsync::auto(&wave, ticks, options).map_err(SoundError::Refused)?;
+        let wrote = self.sound_mouth_write(id, range, permutation, &auto.curve)?;
+        Ok((wrote, auto))
+    }
+
+    /// The audio `source` names.
+    pub(super) fn lipsync_wave(&mut self, id: TagId, range: usize, permutation: usize, source: &AutoSource) -> Result<Wave, SoundError> {
+        match source {
+            AutoSource::Sound => Ok(wave_of(&*self.sound_clip(id, range, permutation)?)),
+            AutoSource::File(path) => read_wave(path),
             AutoSource::Line(row) => {
                 let file = self
                     .voices
@@ -143,12 +152,9 @@ impl App {
                     .as_ref()
                     .map(|s| s.file.clone())
                     .ok_or_else(|| SoundError::Refused(format!("line {row} is not said yet: say it first")))?;
-                read_wave(&file)?
+                read_wave(&file)
             }
-        };
-        let auto = lipsync::auto(&wave, ticks, options).map_err(SoundError::Refused)?;
-        let wrote = self.sound_mouth_write(id, range, permutation, &auto.curve)?;
-        Ok((wrote, auto))
+        }
     }
 }
 

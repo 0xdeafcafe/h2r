@@ -21,6 +21,7 @@ pub mod take;
 pub mod target;
 pub mod tempo;
 mod wave;
+pub mod words;
 
 #[cfg(test)]
 mod tests;

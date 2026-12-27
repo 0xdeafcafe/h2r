@@ -1544,17 +1544,16 @@ marks runs of three or more samples in a row at full scale
 (`clip_runs`); a lone sample at full scale is Xbox ADPCM's overshoot,
 which the decoder clamps to the rail, and only the Peak cell's tooltip
 counts it. Under the waveform the transport: **Play** or **Stop**,
-**Loop** and the playhead over the length. The waveform and
-the mouth track sit under the rows on one time axis; an **Actor** row
-picks whose head draws beside the mouth track with its `talk` overlay at
-the playhead's weight ([rich-editors.md](rich-editors.md), "Lipsync
-face"). Only speech has the **Lines** pane under it: a sound of a
+**Loop** and the playhead over the length. A sound with a voiced
+permutation has **Wave** and **Lips** at its top: Lips is its words and
+the mouth that says them, on the speaker's face ([lips.md](lips.md)).
+Only speech has the **Lines** pane under it: a sound of a
 dialogue class (unit_dialog, cortana_mission, cortana_cinematic,
 mission_dialog, cinematic_dialog), one with a voiced permutation, or one
 with lines already started (`ui::sound::is_dialogue`). The Tag data
 tab's aside keeps a play toggle and the length only. `sound.read`,
 `sound.play`, `sound.stop`, `sound.mouth`, `sound.face`,
-`sound.measure` and `lipsync.*` are the API; they wait for a read of the
+`sound.measure`, `lips.*` and `lipsync.*` are the API; they wait for a read of the
 same sound in flight rather than read it twice.
 
 **No map open.** A sound no shown map holds is read, on a worker, from
@@ -1903,7 +1902,7 @@ Rows are in build order.
 | AN5 (built) | **Retarget and glTF**: `anim.retarget`, `anim.import`, the node table | M | AN3 | a clip retargeted to a skeleton with one renamed and one longer bone keeps the end position within a bound; unmatched nodes are listed. `crates/tools/anim-edit/src/retarget/tests.rs`, `gltf/tests.rs` and `api/anim/transfer_tests.rs` |
 | AN6 | **Animation in the game** (built: `world.object.animate`, `game.preview {what: "animation"}`; the channel start is unconfirmed on a running game): the game's `world.object.animate`, `game.preview {what: "animation"}` | S | AN4 | on the fake game the preview sends spawn, animate, wait and capture in order |
 | A2, A3, A4 | **Mouth curves** (rich-editors) | S, S, M | A1; M1 for A3 | as there |
-| SN1 (built) | **The sound editor as a document** (built: `ui/sound.rs` draws the sound of its Wave tab's address, `App::sound_rows`, `App::sound_read`): the audition as a document, permutations with loudness, the mouth track row | S | SH1 | an invented sound opens as a tab; each permutation row carries `sound.measure`'s numbers |
+| SN1 (built) | **The sound editor as a document** (built: `ui/sound.rs` draws the sound of its Wave tab's address, `App::sound_rows`, `App::sound_read`): the audition as a document, permutations with loudness | S | SH1 | an invented sound opens as a tab; each permutation row carries `sound.measure`'s numbers |
 | SN2 | **Import and encode** (built): `import.sound`, the `sound` builder, resample, ADPCM, the gestalt merge moved to `workspace::import` | M | PK2 | an invented WAV builds to a `snd!` that `app/audition.rs` decodes to the same samples within the codec's error; the gestalt of an invented map gains its rows and keeps the others |
 | SN3 (built) | **Waveform edits** (built: `crates/tools/sound-edit`, `app/sound_edit.rs`, `api/sound_edit.rs`): the edit list, `sound.edit`, `sound.render`, permutations as files | M | SN1, SN2 | each op on an invented wave gives the expected samples; the source file's bytes never change; reorder and undo give the earlier render |
 | SN4 (built: `App::voice_commit_sound`, `api/voice.rs`) | **Voices into packages**: `voice.commit` and cloned lines to the edit target | S | PK7 | a committed line is a `sound` item; a dataset or weights path is refused |

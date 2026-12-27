@@ -566,6 +566,11 @@ pub mod method {
     pub const LIPSYNC_READ: &str = "lipsync.read";
     pub const LIPSYNC_SET: &str = "lipsync.set";
     pub const LIPSYNC_AUTO: &str = "lipsync.auto";
+    // The Lips screen: a line, its words and the mouth that says them
+    // (api/lips.rs, app/lips.rs).
+    pub const LIPS_VIEW: &str = "lips.view";
+    pub const LIPS_DO: &str = "lips.do";
+    pub const LIPS_LINES: &str = "lips.lines";
     // The lipsync face: the actor's head by the curve (api/lipsync.rs,
     // app/lipsync_face.rs).
     pub const LIPSYNC_FACE: &str = "lipsync.face";

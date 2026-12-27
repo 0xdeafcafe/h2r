@@ -62,7 +62,8 @@ fn views(link: &Link) -> Vec<(&'static str, &'static str, &'static str)> {
         let at = usize::from(k.lens != "primary");
         out.insert(at, (k.label, "Shows the tag in the editor for its kind", k.lens));
         for (n, (lens, words)) in k.views.iter().skip(1).enumerate() {
-            out.insert(at + 1 + n, (*words, "Shows how it is held in a headset", *lens));
+            let does = if *lens == "mouth" { "Shows the words of a line, and the mouth that says them" } else { "Shows how it is held in a headset" };
+            out.insert(at + 1 + n, (*words, does, *lens));
         }
     }
     if link.lens == View::Live.id() {
