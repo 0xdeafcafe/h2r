@@ -721,7 +721,7 @@ impl WebStudio {
         }
     }
 
-    fn say(&mut self, tone: Tone, text: impl AsRef<str>) {
+    pub(super) fn say(&mut self, tone: Tone, text: impl AsRef<str>) {
         self.editor.say(tone, text.as_ref());
     }
 

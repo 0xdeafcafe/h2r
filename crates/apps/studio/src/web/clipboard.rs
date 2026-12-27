@@ -109,7 +109,10 @@ mod tests {
     #[test]
     fn copy_then_cut_the_same_selection_once_each_and_never_replay_it() {
         let text = "selected".to_owned();
-        let mut panel = Panel { selection: Some(text.clone()), ..Panel::default() };
+        let mut panel = Panel {
+            selection: Some(text.clone()),
+            ..Panel::default()
+        };
         for event in ["copy", "cut"] {
             assert_eq!(transfer(&mut panel, event, || unreachable!()), Reply::Write(text.clone()));
         }
@@ -121,7 +124,10 @@ mod tests {
 
     #[test]
     fn only_a_readable_paste_reaches_the_owner_and_uses_that_events_text() {
-        let mut panel = Panel { text: "earlier clip".into(), ..Panel::default() };
+        let mut panel = Panel {
+            text: "earlier clip".into(),
+            ..Panel::default()
+        };
         for read in [None, Some(""), Some("a\0b")] {
             assert_eq!(transfer(&mut panel, "paste", || read.map(str::to_owned)), Reply::Ignore);
         }
@@ -132,5 +138,32 @@ mod tests {
             assert_eq!(panel.selection.as_deref(), Some(text));
         }
         assert_eq!(panel.handled, [Key::V, Key::V, Key::V]);
+    }
+
+    #[cfg(feature = "native")]
+    #[test]
+    fn studio_list_entries_survive_a_plain_text_transfer_between_windows() {
+        use crate::app::interact::{BlockClip, Clip, Interact};
+        let clip = Clip::Block(BlockClip {
+            layout: "parts".into(),
+            size: 2,
+            elements: vec![vec![0, 0xff], vec![1, 2]],
+            from: None,
+        });
+        let mut source = Interact::default();
+        source.set(clip.clone());
+        let mut panel = Panel {
+            selection: source.take_outgoing(),
+            ..Panel::default()
+        };
+        let Reply::Write(text) = transfer(&mut panel, "copy", || unreachable!()) else {
+            panic!("Studio did not publish its clip");
+        };
+        let mut other = Panel::default();
+        assert_eq!(transfer(&mut other, "paste", || Some(text)), Reply::Pasted);
+        let mut destination = Interact::default();
+        destination.sync_system(other.selection.as_deref().unwrap());
+        assert_eq!(destination.clip(), Some(&clip));
+        assert_eq!(destination.take_outgoing(), None);
     }
 }

@@ -802,6 +802,11 @@ impl Editor {
             self.studio.picture.close(gpu);
         }
         self.studio.frame(ui, &mut self.app, gpu, Rect::new(pos[0], pos[1], size[0], size[1]));
+        // Actions run at the end of Studio::frame. Publish their text in
+        // this frame, while the browser still accepts the copy or cut.
+        if let Some(text) = self.app.take_clipboard_text() {
+            crate::ui::interact::set_system_text(ui, &text);
+        }
         self.app.feed_sound();
     }
 
