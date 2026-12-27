@@ -16,29 +16,23 @@ mod building;
 mod colours;
 #[cfg(feature = "native")]
 mod creatures;
-#[cfg(feature = "native")]
 mod events;
 #[cfg(feature = "native")]
 mod gauges;
 #[cfg(feature = "native")]
 mod geometry;
-#[cfg(feature = "native")]
 mod ground;
 mod hand;
 pub(super) mod land;
 #[cfg(feature = "native")]
 mod lay;
-#[cfg(feature = "native")]
 mod light;
 pub(super) mod level;
-#[cfg(feature = "native")]
 mod materials;
 #[cfg(feature = "native")]
 pub(super) mod mode;
-#[cfg(feature = "native")]
 mod paint;
 pub(super) mod parts;
-#[cfg(feature = "native")]
 mod path;
 #[cfg(feature = "native")]
 mod physics;
@@ -50,19 +44,14 @@ mod playtest;
 mod properties;
 #[cfg(feature = "native")]
 mod round;
-#[cfg(feature = "native")]
 mod sky;
-#[cfg(feature = "native")]
 mod squads;
 #[cfg(feature = "native")]
 mod structures;
-#[cfg(feature = "native")]
 mod swatch;
 pub(super) mod view;
-#[cfg(feature = "native")]
 mod water;
 
-#[cfg(feature = "native")]
 use crate::app::env_tab;
 use crate::app::interact::{Payload, Target};
 use crate::app::level_tab::LevelTab;
@@ -84,6 +73,8 @@ use crate::ui::{Studio, interact};
 use crate::viewport::GizmoOp;
 #[cfg(not(feature = "native"))]
 use crate::viewport::action::queued;
+#[cfg(not(feature = "native"))]
+use crate::viewport::edit_picture::Land;
 use hand::Hand;
 use properties::Properties;
 
@@ -391,7 +382,6 @@ impl Screen for World {
         }
         // A part of the sky or of the light is asked for: its pane comes in
         // front, opens it and has done with it.
-        #[cfg(feature = "native")]
         if cx.app.env_tab.want.is_some_and(|id| env_tab::tab_of(id) == LevelTab::of_tool(self.held)) {
             cx.show_pane(if self.held == WorldTool::Light { "light" } else { "sky" });
         }
@@ -605,7 +595,10 @@ impl World {
         let scale = ui.io().display_framebuffer_scale();
         let size = [cx.room[0] * scale[0], cx.room[1] * scale[1]].map(|v| v.max(1.0) as u32);
         let level = cx.app.level;
-        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &camera, size) else {
+        let dug = std::mem::take(&mut cx.app.terrain.undrawn);
+        let day = crate::app::environment::picture_light(cx.app, timeline::host_clock::Instant::now());
+        let land = Land { dug: &dug, worn: cx.app.pairing.environment.own.dressing(), day };
+        let Some(picture) = cx.studio.picture.draw(cx.gpu, &cx.app.desk(), level, &land, &camera, size) else {
             feedback::empty(ui, "no-picture", Icon::Warning, "The level could not be drawn", "The browser would not make its picture", None, cx.room);
             return false;
         };

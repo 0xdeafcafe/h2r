@@ -38,7 +38,7 @@ use super::warm::PlayState;
 use super::{MapMatch, Play};
 use crate::app::App;
 use crate::app::rebuild::Part;
-use crate::viewport::level::Worn;
+use crate::viewport::worn::Worn;
 
 /// How long the process has to open its socket.
 const CONNECT_FOR: Duration = Duration::from_secs(20);

@@ -9,10 +9,8 @@ use scenario_edit::{BlockKind, MapSource};
 use scenario_edit::geometry::{Camera, Ray, Vec3};
 use timeline::host_clock::Instant;
 
-use super::environment::{self as env, CycleKind, EnvState, SkyPick};
 use super::interact::{Payload, Target};
 use super::lighting::{self, Edit};
-use super::sky_pick::{self, Lights};
 use super::tag_browse::AnyMap;
 use super::{App, Refused, clouds};
 use super::world_pick::{Picked, Source, taken};
@@ -25,6 +23,8 @@ use crate::ui::{camera_track, forge_palette};
 use crate::viewport::desk::{Desk, DeskMut};
 use crate::viewport::mirror::Scene;
 use crate::viewport::stage::{Live, LiveScene, MapFiles, Sky, Stage};
+
+mod sky;
 
 impl Stage for App {
     fn desk(&self) -> Desk<'_> {
@@ -141,76 +141,6 @@ impl Stage for App {
 
     fn authored_menu(&mut self, ui: &Ui, id: &str) {
         crate::ui::cinematic_menu(ui, self, id);
-    }
-}
-
-impl Sky for App {
-    fn ensure(&mut self) -> bool {
-        env::ensure(self).is_ok()
-    }
-
-    fn state(&self) -> &EnvState {
-        &self.pairing.environment
-    }
-
-    fn lights(&mut self) -> Option<Lights> {
-        sky_pick::lights(self, Instant::now())
-    }
-
-    fn scripted_by(&mut self) -> Option<String> {
-        env::scripted_by(self)
-    }
-
-    fn speeds(&mut self) -> [(&'static str, f32); 5] {
-        env::speeds(self)
-    }
-
-    fn has_clouds(&self) -> bool {
-        sky_pick::has_clouds(self)
-    }
-
-    fn cover(&mut self) -> Option<(f32, bool)> {
-        clouds::cover(self)
-    }
-
-    fn set_hour(&mut self, hour: f32) -> Result<(), String> {
-        env::set_hour(self, hour).map(drop)
-    }
-
-    fn set_kind(&mut self, kind: CycleKind) -> Result<(), String> {
-        env::set_kind(self, kind).map(drop)
-    }
-
-    fn set_playing(&mut self, on: bool) -> Result<(), String> {
-        env::set_playing(self, on).map(drop)
-    }
-
-    fn set_speed(&mut self, minutes: f32) -> Result<(), String> {
-        env::set_speed(self, minutes).map(drop)
-    }
-
-    fn set_sun(&mut self, yaw: f32, pitch: f32) -> Result<(), String> {
-        env::set_sun(self, yaw, pitch).map(drop)
-    }
-
-    fn reset_sun(&mut self) -> Result<(), String> {
-        env::reset_sun(self).map(drop)
-    }
-
-    fn set_cover(&mut self, cover: Option<f32>, begin: bool) -> Result<(), String> {
-        clouds::set_cover(self, cover, begin).map(drop)
-    }
-
-    fn pick(&mut self, pick: Option<SkyPick>) {
-        self.pairing.environment.picked = pick;
-    }
-
-    fn say(&mut self, why: String) {
-        self.pairing.environment.said = Some(why);
-    }
-
-    fn open_clouds(&mut self) {
-        clouds::open_editor(self);
     }
 }
 

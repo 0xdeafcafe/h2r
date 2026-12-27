@@ -39,14 +39,24 @@ pub const GATED: &[Gated] = &[
         instead: "the Model page's Looks, Damage and Clips",
     },
     Gated {
-        name: "Block-out, cinematics, encounters, creatures and lighting in a level",
+        name: "Block-out, cinematics, creatures and baked light in a level",
         why: "each has a document of its own that reads and writes files beside the map",
         instead: "the level's placements, areas, collision and paths are drawn and edited",
     },
     Gated {
-        name: "Water, sky, ground, paint, building and geometry in a level",
-        why: "each works on the level's art or on files beside the map",
-        instead: "the World's Select, Move, Rotate, Size, Place and Volume",
+        name: "Building and geometry in a level",
+        why: "a building is made of pieces of every level on the disc, and the page reads only the shape of the level's own surface",
+        instead: "the World's Select, Move, Rotate, Size, Place, Path, Volume, Ground, Paint, Water, Sky, Light, Squad and Event",
+    },
+    Gated {
+        name: "A light with a look of its own",
+        why: "it is a new tag, which a package's build adds to a map",
+        instead: "Light puts down any light the level has, and changes how they shine",
+    },
+    Gated {
+        name: "Painting with things, and building the ground into the map",
+        why: "both read every map of the disc",
+        instead: "Place puts down what is in the level, and Ground saves its land as a file for h2studio",
     },
     Gated {
         name: "HUD editor",
@@ -59,9 +69,9 @@ pub const GATED: &[Gated] = &[
         instead: "their tags open from the Library",
     },
     Gated {
-        name: "Game types",
-        why: "the script editor reads and watches files on the computer",
-        instead: "h2 rules checks and runs a script, and the VS Code extension edits one",
+        name: "A game type's presets and map setup",
+        why: "the presets as forms, and Firefight's and Siege's places on a map, are kept with the packages of h2studio",
+        instead: "the script holds its presets as text, and its options, its check and its scenarios are beside it",
     },
     Gated {
         name: "Every map's tags at once",

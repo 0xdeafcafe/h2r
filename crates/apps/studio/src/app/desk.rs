@@ -1,21 +1,37 @@
 //! [`App::desk`] and [`App::desk_mut`]: the pieces of the `App` the viewport
-//! reads and its tools change (docs/apps/studio-web/viewport-desk.md).
+//! reads and its tools change (docs/apps/studio-web/viewport-desk.md), and
+//! [`HostStore`], where the tools keep their documents in both builds.
 use std::path::{Path, PathBuf};
 
 use content::package::{Kind, Maps};
+use hostfs as fs;
 
-use super::{App, blockout, package_doc, patch_store, path_tool, sound_replace};
-use crate::viewport::desk::{Desk, DeskMut, ToolStore};
+use super::{package_doc, patch_store};
+#[cfg(feature = "native")]
+use super::{App, blockout, path_tool};
+use crate::viewport::desk::ToolStore;
+#[cfg(feature = "native")]
+use crate::viewport::desk::{Desk, DeskMut};
 
-/// The packages and files on this machine.
+/// The packages and files on this machine, or the page's own
+/// (docs/apps/studio-web/web-editor.md, "What is kept").
 #[derive(Default)]
 pub(crate) struct HostStore {
-    data_root: PathBuf,
-    package: String,
+    pub(super) data_root: PathBuf,
+    pub(super) package: String,
     /// The package that has the open level's document.
-    level: Option<String>,
+    #[cfg(feature = "native")]
+    pub(super) level: Option<String>,
     /// The map package that is open, by its folder.
-    opened: Option<String>,
+    pub(super) opened: Option<String>,
+}
+
+impl HostStore {
+    /// The folder of the package an edit goes to. Unsorted is made by its
+    /// first edit.
+    fn package_dir(&self) -> Result<PathBuf, String> {
+        package_doc::package_dir(&self.data_root, &self.package)
+    }
 }
 
 /// What a home of ground in a map package starts with, before its folder: no
@@ -32,7 +48,7 @@ impl ToolStore for HostStore {
     }
 
     fn write_water(&self, map: &str, text: &str) -> Result<String, String> {
-        sound_replace::package_dir_in(&self.data_root, &self.package)?;
+        self.package_dir()?;
         let file = level_packs::water_authored::file_for(map);
         package_doc::put_item_file(&self.data_root, &self.package, Kind::Water, &file, Maps::Names(vec![map.to_owned()]), text)
             .map_err(|e| e.to_string())?;
@@ -54,7 +70,7 @@ impl ToolStore for HostStore {
                 Err(e) => return Err(e.to_string()),
             }
         };
-        match std::fs::read_to_string(&file) {
+        match fs::read_to_string(&file) {
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(format!("{}: {e}", file.display())),
@@ -62,48 +78,59 @@ impl ToolStore for HostStore {
     }
 
     fn built_ground(&self) -> Option<ground_edit::Recipe> {
-        let name = self.opened.as_ref()?;
-        starter_map::ground::read_built(&content::store::maps_dir(&self.data_root).join(name).join("sources").join(name))
+        // A map made here is built where the whole disc is read.
+        #[cfg(not(feature = "native"))]
+        return None;
+        #[cfg(feature = "native")]
+        {
+            let name = self.opened.as_ref()?;
+            starter_map::ground::read_built(&content::store::maps_dir(&self.data_root).join(name).join("sources").join(name))
+        }
     }
 
     fn write_terrain(&self, map: &str, text: &str) -> Result<String, String> {
         let file = match &self.opened {
             Some(name) => terrain_file(&content::store::maps_dir(&self.data_root).join(name), name),
-            None => terrain_file(&sound_replace::package_dir_in(&self.data_root, &self.package)?, map),
+            None => terrain_file(&self.package_dir()?, map),
         };
         let said = |e: std::io::Error| format!("{}: {e}", file.display());
         // Written beside it and moved over it: a write that stops halfway
         // leaves the last one.
         let beside = file.with_extension("json.new");
         if let Some(folder) = file.parent() {
-            std::fs::create_dir_all(folder).map_err(said)?;
+            fs::create_dir_all(folder).map_err(said)?;
         }
-        std::fs::write(&beside, text).map_err(said)?;
-        std::fs::rename(&beside, &file).map_err(said)?;
+        fs::write(&beside, text).map_err(said)?;
+        fs::rename(&beside, &file).map_err(said)?;
         Ok(self.ground_home())
     }
 
+    #[cfg(feature = "native")]
     fn level_paths_file(&self, map: &str) -> Option<PathBuf> {
         let (_, dir) = package_doc::loaded_local(&self.data_root, self.level.as_deref()?).ok()?;
         Some(path_tool::paths_file_beside(&dir.join("levels").join(map.to_ascii_lowercase())))
     }
 
+    #[cfg(feature = "native")]
     fn read_paths(&self, file: &Path) -> std::io::Result<Option<String>> {
-        match std::fs::read_to_string(file) {
+        match fs::read_to_string(file) {
             Ok(text) => Ok(Some(text)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
             Err(e) => Err(e),
         }
     }
 
+    #[cfg(feature = "native")]
     fn write_blockout(&self, file: &Path, text: &str) -> Result<(), String> {
-        std::fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
+        fs::write(file, text).map_err(|e| format!("{}: {e}", file.display()))
     }
 
+    #[cfg(feature = "native")]
     fn read_file(&self, file: &Path) -> Result<Option<Vec<u8>>, String> {
         blockout::read_bytes(file)
     }
 
+    #[cfg(feature = "native")]
     fn put_file(&self, file: &Path, bytes: Option<&[u8]>) -> Result<(), String> {
         blockout::put_file(file, bytes)
     }
@@ -115,6 +142,7 @@ fn terrain_file(package: &Path, map: &str) -> PathBuf {
     package.join("sources").join(map).join(ground_edit::recipe::FILE)
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// The packages and files the tools keep their documents in.
     pub(crate) fn tool_store(&self) -> HostStore {

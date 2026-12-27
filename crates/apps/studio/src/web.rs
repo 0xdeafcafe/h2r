@@ -12,7 +12,9 @@
 //! - `shell`: the menu bar, and what goes to and comes from the page,
 //!   platform-independent, so the host tests cover its logic.
 //! - `start`: what there is to open, which Home shows.
-//! - `files`: the open map as a file the documents open.
+//! - `files`: the open map as a file the documents open, and what the
+//!   tools write.
+//! - `kept`: what they wrote, from one visit to the next.
 //! - `editor`: the pages and the map they show
 //!   (docs/apps/studio-web/viewport-desk.md, "The shell"). Where the
 //!   browser build's `app` and `ui` are not compiled, `web/no_editor.rs`
@@ -34,6 +36,7 @@ mod editor;
 mod editor;
 pub mod files;
 pub mod gated;
+pub mod kept;
 pub mod shell;
 pub mod start;
 

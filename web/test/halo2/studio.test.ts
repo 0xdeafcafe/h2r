@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { Batch } from "../../src/halo2/studio/kept";
 import { askedFiles, droppedSounds, hostEvents, levelFiles, routeDrop } from "../../src/halo2/studio/model";
 import type { DiscReport, MapReport } from "../../src/halo2/report";
 
@@ -83,5 +84,16 @@ describe("routeDrop", () => {
     expect("why" in routeDrop([{ name: "notes.txt" }])).toBe(true);
     const r = routeDrop([{ name: "default.xbe" }]);
     expect("why" in r && r.why).toContain("Open game folder");
+  });
+});
+
+describe("Batch", () => {
+  test("a frame's changes are written together, the last of each path", () => {
+    const b = new Batch<string>();
+    expect(b.put("/data/a", "1")).toBe(true);
+    expect(b.put("/data/b", "2")).toBe(false);
+    expect(b.put("/data/a", null)).toBe(false);
+    expect([...b.take()]).toEqual([["/data/a", null], ["/data/b", "2"]]);
+    expect(b.put("/data/a", "3")).toBe(true);
   });
 });

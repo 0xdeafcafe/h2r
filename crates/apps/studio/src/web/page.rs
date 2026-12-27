@@ -103,6 +103,7 @@ fn incoming(e: &JsValue) -> Option<Incoming> {
             if kind == "file" { Incoming::File { name, bytes } } else { Incoming::Dropped { name, bytes } }
         }
         "remembered" => Incoming::Remembered(field(e, "name").as_string()),
+        "kept" => Incoming::Kept { path: string(e, "path"), bytes: field(e, "bytes").dyn_into::<Uint8Array>().ok()?.to_vec() },
         "failed" => Incoming::Failed(string(e, "why")),
         _ => return None,
     })
@@ -129,8 +130,12 @@ pub fn ask(request: Request) -> Option<Incoming> {
         Request::ReadBytes(ask) => host_request("readBytes", &ask.json(), None),
         Request::Save { name, patches } => host_request("save", &name, Some(Uint8Array::from(&patches[..]))),
         Request::PickMaterial => host_request("pickMaterial", "", None),
+        Request::PickPicture => host_request("pickPicture", "", None),
+        Request::PickScript => host_request("pickScript", "", None),
         Request::PickSound => host_request("pickSound", "", None),
         Request::Download { name, bytes } => host_request("download", &name, Some(Uint8Array::from(&bytes[..]))),
+        Request::Keep { path, bytes: Some(bytes) } => host_request("keep", &path, Some(Uint8Array::from(&bytes[..]))),
+        Request::Keep { path, bytes: None } => host_request("drop", &path, None),
         Request::Navigate(href) => {
             navigate(&href);
             Ok(())

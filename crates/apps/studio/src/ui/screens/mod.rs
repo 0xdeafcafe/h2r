@@ -15,7 +15,6 @@ mod effect;
 mod hud;
 #[cfg(feature = "native")]
 mod game_content;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod game_type;
 mod colour;
 mod library;
@@ -95,6 +94,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(model::Model::default()),
         Box::new(sound::Sound::default()),
         Box::new(tag::Tag::default()),
+        Box::new(game_type::GameType::default()),
     ]
 }
 

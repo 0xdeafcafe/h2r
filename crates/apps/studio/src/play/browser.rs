@@ -4,6 +4,16 @@
 
 pub mod effect;
 
+/// What the level's light and air are set through.
+pub mod engine {
+    mod light;
+    mod page;
+    pub use light::{Lighting, sun_params};
+    pub use page::Engine;
+}
+pub mod local;
+pub mod sun;
+
 /// The marks a game's answers put on the form's rows: none come here.
 pub mod issues {
     mod index;
@@ -19,6 +29,25 @@ pub mod try_it {
 /// The words for when an edit shows in a game.
 pub mod tag_sync {
     pub use super::effect::{Effect, LOADED_BSP_NOTE, effect, row};
+}
+
+/// What a game says of its lights: nothing comes here.
+pub mod light_tools {
+    #[derive(Debug, Default)]
+    pub struct LightTools {
+        pub inspect: crate::app::light_inspect::Inspector,
+    }
+}
+
+/// What the native build keeps beside its game: here, the level's light, air
+/// and water of its own.
+#[derive(Debug, Default)]
+pub struct Bridge {
+    /// The game that is paired: none.
+    pub published: Option<serde_json::Value>,
+    pub light_tools: light_tools::LightTools,
+    pub engine: engine::Engine,
+    pub environment: crate::app::environment::EnvState,
 }
 
 pub use effect::LinkTone;

@@ -9,17 +9,28 @@
 //! ```
 //!
 //! A session that builds no scenes has no native worlds, and the level is
-//! its grey triangles.
+//! its grey triangles, in the light of the time of day. The ground's sheet
+//! lies over either ([`super::ground_picture`]), then the sky, the fog and the
+//! water the level has of its own and the water placed on it
+//! ([`super::water_picture`]), then every mark.
+
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 use dear_imgui_rs::TextureId;
 use dear_imgui_wgpu::ExternalTextureId;
-use level_picture::{Level, LevelLook, LevelPicture};
+use ground_edit::sheet::BlockId;
+use level_packs::water_authored::Placed;
+use level_picture::dress::{DressStage, Dressing};
+use level_picture::{Attached, Level, LevelLook, LevelPicture};
 use scenario_edit::geometry::Camera;
 use scenario_edit::layers::{LayerId, Layers};
-use scenario_edit::render::{HostedBase, Viewport};
+use scenario_edit::native_view::render_camera;
+use scenario_edit::render::{DEPTH_FORMAT, DayLight, HostedBase, UI_FORMAT, Viewport, Wear};
 
 use super::desk::Desk;
-use super::{Gpu, nav, upload_collision, upload_overlays};
+use super::worn::Worn;
+use super::{Gpu, ground_picture, nav, upload_collision, upload_overlays, water_picture};
 
 /// What was uploaded last: the level, its placements and its marks, as the
 /// session counts them, and the layers shown.
@@ -30,6 +41,16 @@ struct Shown {
     layers: Layers,
 }
 
+/// What of the level's own documents lies over it.
+pub(crate) struct Land<'a> {
+    /// The blocks of the ground that changed since they were drawn last.
+    pub(crate) dug: &'a BTreeSet<BlockId>,
+    /// The sky, the fog and the water the level has of its own.
+    pub(crate) worn: Worn,
+    /// The light of the hour it stands at; `None` for the editor's own.
+    pub(crate) day: Option<DayLight>,
+}
+
 /// The renderers of one level, kept from frame to frame.
 struct Open {
     /// Which level: its number and the session's count of what it opened.
@@ -37,6 +58,13 @@ struct Open {
     vp: Viewport,
     picture: LevelPicture,
     shown: Option<Shown>,
+    /// How many cells a square of the ground is across, once it is uploaded.
+    ground: Option<usize>,
+    /// The level's own sky, fog and water.
+    own: DressStage,
+    /// The water that is placed, and what it is drawn from.
+    placed: (Vec<Placed>, Arc<Dressing>),
+    ponds: DressStage,
 }
 
 /// The picture of the level that is open, and its texture.
@@ -52,7 +80,15 @@ impl EditPicture {
     /// Draws the level of `desk` from `camera` at `size` pixels. `level` is
     /// a number each level opened has of its own. `None` when the texture
     /// could not be made.
-    pub(crate) fn draw(&mut self, gpu: &mut Gpu<'_>, desk: &Desk<'_>, level: u64, camera: &Camera, size: [u32; 2]) -> Option<TextureId> {
+    pub(crate) fn draw(
+        &mut self,
+        gpu: &mut Gpu<'_>,
+        desk: &Desk<'_>,
+        level: u64,
+        land: &Land<'_>,
+        camera: &Camera,
+        size: [u32; 2],
+    ) -> Option<TextureId> {
         let key = (level, desk.session.world_rev());
         if self.open.as_ref().is_none_or(|o| o.level != key) {
             // The level before goes first: two do not fit beside each other.
@@ -61,7 +97,9 @@ impl EditPicture {
         }
         let open = self.open.as_mut()?;
         open.follow(gpu, desk);
-        let resized = open.draw(gpu, desk, camera, size, &mut self.gaps);
+        open.follow_ground(gpu, desk, land.dug);
+        open.vp.set_day(land.day);
+        let resized = open.draw(gpu, desk, &land.worn, camera, size, &mut self.gaps);
         let view = open.vp.ui_view()?;
         let id = match self.texture {
             Some(id) if resized => gpu.renderer.update_external_texture(id, view).map(|()| id),
@@ -105,7 +143,16 @@ impl Open {
             vp.set_native_models(gpu.device, gpu.queue, session.native_models().cloned().unwrap_or_default());
         }
         vp.set_overlays(true);
-        Self { level, vp, picture: LevelPicture::default(), shown: None }
+        Self {
+            level,
+            vp,
+            picture: LevelPicture::default(),
+            shown: None,
+            ground: None,
+            own: DressStage::default(),
+            placed: Default::default(),
+            ponds: DressStage::default(),
+        }
     }
 
     /// Uploads what changed since the last frame.
@@ -126,16 +173,75 @@ impl Open {
         self.shown = Some(now);
     }
 
+    /// Uploads the blocks of the ground's sheet that changed, and all of it
+    /// when none of it is there.
+    fn follow_ground(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>, dug: &BTreeSet<BlockId>) {
+        let Some(sheet) = desk.terrain.sheet() else {
+            if self.ground.take().is_some() {
+                self.vp.keep_ground(&BTreeSet::new());
+            }
+            return;
+        };
+        let ground = sheet.ground();
+        let step = if ground.block_ids().count() <= ground_picture::FINE { 1 } else { 2 };
+        let whole = self.ground.replace(step) != Some(step);
+        if !whole && dug.is_empty() {
+            return;
+        }
+        for id in ground.block_ids().filter(|id| whole || dug.contains(id)) {
+            if let Some(patch) = ground.patch(id) {
+                self.vp.set_ground(gpu.device, patch.at, &ground_picture::vertices(&patch, step));
+            }
+        }
+        let at = ground.at();
+        self.vp.keep_ground(&ground.block_ids().map(|[i, j]| [at[0] + i as i32, at[1] + j as i32]).collect());
+    }
+
     /// Whether the target was made again, so its texture is another.
-    fn draw(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>, camera: &Camera, size: [u32; 2], gaps: &mut Vec<String>) -> bool {
+    fn draw(&mut self, gpu: &Gpu<'_>, desk: &Desk<'_>, worn: &Worn, camera: &Camera, size: [u32; 2], gaps: &mut Vec<String>) -> bool {
+        let fog = desk.layers.visible(LayerId::Fog);
+        let own = worn.0.as_ref();
+        if let Some(own) = own {
+            self.own.wear(own, fog, desk.layers.visible(LayerId::Sky));
+        }
+        let placed = desk.water.shown();
+        if self.placed.0 != placed {
+            let ponds = Dressing { water: water_picture::pools(&placed), ..Dressing::default() };
+            self.placed = (placed, Arc::new(ponds));
+        }
+        self.ponds.wear(&self.placed.1, false, false);
+        // A view with no perspective has no sky, and what is worn is drawn by
+        // the eye alone.
+        let wears = camera.ortho.is_none() && (own.is_some() || !self.placed.0.is_empty());
+        let eye = render_camera(camera, Viewport::target_size(size));
+        let (stage, ponds) = (&mut self.own, &mut self.ponds);
+        let mut lay = |encoder: &mut wgpu::CommandEncoder, colour: &wgpu::TextureView, depth: &wgpu::TextureView| {
+            let [width, height] = Viewport::target_size(size);
+            let on = Attached {
+                device: gpu.device.clone(),
+                queue: gpu.queue.clone(),
+                color: colour.clone(),
+                color_format: UI_FORMAT,
+                depth: depth.clone(),
+                depth_format: DEPTH_FORMAT,
+                size: (width, height),
+                lighting: native_render::Lighting::Dynamic,
+            };
+            if own.is_some() {
+                stage.lay(&on, encoder, &eye);
+            }
+            ponds.lay(&on, encoder, &eye);
+        };
+        let wear: Option<Wear<'_>> = if wears { Some(&mut lay) } else { None };
         let (true, Some(ctx)) = (self.vp.has_native(), gpu.ctx) else {
-            return self.vp.render(gpu.device, gpu.queue, camera, size);
+            return self.vp.render_worn(gpu.device, gpu.queue, camera, size, None, wear);
         };
         let (worlds, objects) = self.vp.native_shared();
         let look = LevelLook {
             world: desk.layers.visible(LayerId::Structure),
             objects: desk.layers.visible(LayerId::Objects),
-            fog: desk.layers.visible(LayerId::Fog),
+            // The level's own document has the fog where it has one.
+            fog: fog && !own.is_some_and(|own| own.fog.is_some()),
             sky: desk.layers.visible(LayerId::Sky),
             transparent: desk.layers.transparent_geometry,
             ..LevelLook::default()
@@ -153,6 +259,6 @@ impl Open {
         *gaps = drawn.gaps;
         let (width, height) = drawn.frame.size;
         let base = HostedBase { colour: &drawn.frame.colour, depth: &drawn.frame.depth, size: [width, height] };
-        self.vp.render_over(gpu.device, gpu.queue, camera, size, Some(&base))
+        self.vp.render_worn(gpu.device, gpu.queue, camera, size, Some(&base), wear)
     }
 }

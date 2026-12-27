@@ -20,10 +20,18 @@ use super::{CycleKind, Dragged, EnvDoc, PATH_SNAP_DEGREES, Sent};
 use crate::app::App;
 use crate::app::environment_undo::Step;
 
-/// Rows of the picture while a control is dragged.
-const ROWS_DRAGGED: usize = 256;
-/// Rows once it rests: a build's own. An unoptimised test draws few.
-pub(super) const ROWS_AT_REST: usize = if cfg!(test) { 64 } else { built::ROWS };
+/// Rows of the picture while a control is dragged. The page draws it in the
+/// frame that asks.
+const ROWS_DRAGGED: usize = if cfg!(feature = "native") { 256 } else { 64 };
+/// Rows once it rests: a build's own, but in the page, which builds none. An
+/// unoptimised test draws few.
+pub(super) const ROWS_AT_REST: usize = if cfg!(test) {
+    64
+} else if cfg!(feature = "native") {
+    built::ROWS
+} else {
+    512
+};
 /// Texels a side of a face of what water mirrors.
 const MIRROR: u32 = 32;
 /// The furthest a map's light may be from the one it was baked under and
@@ -486,9 +494,17 @@ impl App {
     /// Puts the picture `from` (PNG or JPEG) in the package, for the sky to
     /// name: its backdrop, or the art on a moon, a planet or a ring. Answers
     /// the name.
+    #[cfg(feature = "native")]
     pub fn level_sky_add_picture(&mut self, from: &Path) -> Result<String, String> {
+        let bytes = std::fs::read(from).map_err(|e| format!("{}: {e}", from.display()))?;
+        self.level_sky_take_picture(from, &bytes)
+    }
+
+    /// [`Self::level_sky_add_picture`] of a file that was read: `from` names
+    /// it, `bytes` are what it holds.
+    pub fn level_sky_take_picture(&mut self, from: &Path, bytes: &[u8]) -> Result<String, String> {
         let said = |e: &dyn std::fmt::Display| format!("{}: {e}", from.display());
-        let picture = image::load_from_memory(&std::fs::read(from).map_err(|e| said(&e))?).map_err(|e| said(&e))?;
+        let picture = image::load_from_memory(bytes).map_err(|e| said(&e))?;
         let picture = picture.to_rgba8();
         let most = sky_edit::art::MAX_SIDE as u32;
         if picture.width() > most || picture.height() > most {
@@ -500,7 +516,7 @@ impl App {
         let sources = level_docs::folder(self)?;
         for name in names(&stem) {
             let at = built::picture_file(&sources, &name).map_err(|e| e.to_string())?;
-            match std::fs::read(&at) {
+            match hostfs::read(&at) {
                 Ok(there) if there == png => return Ok(name),
                 Ok(_) => {}
                 Err(_) => {

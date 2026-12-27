@@ -62,6 +62,18 @@ web = [
     "dep:audio", "dep:wma", "dep:sound-clips", "dep:sound-edit", "dep:workspace",
     # The changes of a tag: their records and the sums of their payloads.
     "dep:serde", "dep:content-hash",
+    # The ground, and the packages the World's tools keep it in.
+    "dep:content", "dep:workspace", "dep:level-packs", "dep:ground-edit",
+    # The water, the sky and the light a level has of its own.
+    "dep:water-edit", "dep:sky-edit", "dep:sky-light", "dep:starter-map", "dep:hot-render",
+    # The pictures a sky is made from.
+    "dep:image",
+    # Pieces laid along a curve.
+    "dep:path-array",
+    # A game type's script, and the events of a level, which are lines of one.
+    "dep:rules", "dep:firefight",
+    # The fields of a light tag as a package has them.
+    "dep:serde_yaml_ng",
     "dear-imgui-rs/wasm",
     "dear-imgui-rs/wasm-font-atlas-experimental",
     "dear-imgui-wgpu/webgpu",

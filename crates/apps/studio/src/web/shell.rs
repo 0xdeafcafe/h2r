@@ -10,7 +10,7 @@
 
 use std::sync::Arc;
 
-use dear_imgui_rs::{Key, Ui};
+use dear_imgui_rs::{Key, MouseButton, Ui};
 use h2_web::on_demand::{self, DiscBytes};
 use h2_web::ranges::{Ranges, SentMap};
 use h2_web::scenario::{self, Session};
@@ -18,6 +18,7 @@ use h2_web::scenario::{self, Session};
 use super::editor::{Editor, Gpu};
 use super::files::Files;
 use super::gated;
+use super::kept::Kept;
 use super::start::{Ask, Disc};
 use crate::theme::{self, icon};
 
@@ -107,13 +108,16 @@ pub enum Incoming {
     Bytes { id: u32, got: Result<Vec<u8>, String> },
     /// The disc worker wrote the patched map and the browser downloads it.
     Saved { name: String, bytes: u64 },
-    /// A file of the visitor's own that was picked: a material or a sound.
+    /// A file of the visitor's own that was picked: a material, a script, a
+    /// sound or a picture.
     File { name: String, bytes: Vec<u8> },
     /// A sound of the visitor's own that was dropped on the window.
     Dropped { name: String, bytes: Vec<u8> },
     /// The disc or folder the site remembers (`web/src/halo2/remember.ts`),
     /// which File > Continue opens, or none.
     Remembered(Option<String>),
+    /// A file of the tools' own that the page kept from the last visit.
+    Kept { path: String, bytes: Vec<u8> },
     /// Something could not be read or written.
     Failed(String),
 }
@@ -142,10 +146,17 @@ pub enum Request {
     Save { name: String, patches: Vec<u8> },
     /// Show the picker for a material saved before (`.h2shader`).
     PickMaterial,
+    /// Show the picker for a picture (PNG or JPEG).
+    PickPicture,
+    /// Show the picker for a game type script (`.rules`).
+    PickScript,
     /// Show the picker for a sound (`.wav`, `.flac`).
     PickSound,
     /// Download `bytes` as the file `name`.
     Download { name: String, bytes: Vec<u8> },
+    /// Keep a file of the tools' own for the next visit, or drop it when it
+    /// is gone (`crate::web::kept`).
+    Keep { path: String, bytes: Option<Vec<u8>> },
     /// Go to another page of the site.
     Navigate(String),
 }
@@ -218,6 +229,7 @@ pub struct WebStudio {
     switch_to: Option<String>,
     /// The files a document opens: the open map, over what the tools wrote.
     files: Files,
+    kept: Kept,
     requests: Vec<Request>,
 }
 
@@ -229,7 +241,9 @@ impl Default for WebStudio {
 
 impl WebStudio {
     pub fn new() -> Self {
-        Self { editor: Editor::new(), switch_to: None, files: Files::new(), requests: Vec::new() }
+        let files = Files::new();
+        files.install();
+        Self { editor: Editor::new(), switch_to: None, files, kept: Kept::default(), requests: Vec::new() }
     }
 
     /// What the page should do, in order; taken once.
@@ -254,10 +268,16 @@ impl WebStudio {
                 self.editor.saved(bytes);
                 self.say(Tone::Info, format!("Saved {name}: {bytes} bytes. Your browser downloads it"));
             }
+            Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".h2shader") => self.editor.open_material(&name, &bytes),
+            Incoming::File { name, bytes } if name.to_ascii_lowercase().ends_with(".rules") => self.editor.open_script(&name, &bytes),
             Incoming::File { name, bytes } if is_sound(&name) => self.editor.sound_came(&name, &bytes),
-            Incoming::File { name, bytes } => self.editor.open_material(&name, &bytes),
+            Incoming::File { name, bytes } => self.editor.picture_came(name, bytes),
             Incoming::Dropped { name, bytes } => self.editor.sound_dropped(&name, &bytes),
             Incoming::Remembered(name) => self.editor.start_mut().remembered = name,
+            Incoming::Kept { path, bytes } => match self.kept.put_back(&self.files, &path, &bytes) {
+                Ok(()) => self.editor.files_came_back(),
+                Err(why) => self.say(Tone::Bad, format!("{path} did not come back from the last visit: {why}")),
+            },
             Incoming::Failed(why) => {
                 self.read();
                 self.say(Tone::Bad, why);
@@ -491,6 +511,10 @@ impl WebStudio {
         self.menu_bar(ui);
         let area = ui.main_viewport();
         self.editor.frame(ui, gpu, area.work_pos(), area.work_size());
+        // A drag writes its file when it is let go of.
+        if !ui.is_mouse_down(MouseButton::Left) {
+            self.requests.extend(self.kept.changed(&self.files).into_iter().map(|(path, bytes)| Request::Keep { path, bytes }));
+        }
         self.ask_bytes();
         for ask in self.editor.start_mut().take() {
             match ask {
@@ -499,6 +523,8 @@ impl WebStudio {
                 Ask::Files => self.requests.push(Request::PickMap),
                 Ask::Last => self.requests.push(Request::ContinueLast),
                 Ask::Map(path) => self.ask_map(&path),
+                Ask::Picture => self.requests.push(Request::PickPicture),
+                Ask::Script => self.requests.push(Request::PickScript),
                 Ask::Sound => self.requests.push(Request::PickSound),
                 Ask::Download { name, bytes } => self.requests.push(Request::Download { name, bytes }),
             }
@@ -520,10 +546,11 @@ impl WebStudio {
         }
         let shift = io.key_shift();
         let typing = io.want_text_input();
-        if ui.is_key_pressed(Key::O) {
+        // With Shift it finds a name of the script in front.
+        if ui.is_key_pressed(Key::O) && !(shift && self.editor.script_in_front()) {
             self.requests.push(if shift { Request::PickFolder } else { Request::PickDisc });
         }
-        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_sound() {
+        if ui.is_key_pressed(Key::S) && !self.editor.save_material() && !self.editor.save_script() && !self.editor.save_sound() {
             self.save();
         }
         // A text field keeps its own undo while it has the keyboard.
@@ -559,6 +586,9 @@ impl WebStudio {
             if theme::MenuEntry::new("Open material...").show(ui) {
                 self.requests.push(Request::PickMaterial);
             }
+            if theme::MenuEntry::new("Open game type script...").show(ui) {
+                self.requests.push(Request::PickScript);
+            }
             if theme::MenuEntry::new("New sound").icon(icon::SOUND).show(ui) {
                 self.editor.new_sound();
             }
@@ -584,12 +614,17 @@ impl WebStudio {
             if theme::menu_item(ui, "Save the material", material.then_some("Ctrl+S"), false, no_material) {
                 self.editor.save_material();
             }
+            let script = self.editor.script_in_front();
+            let no_script = (!script).then_some("Open the game type script first");
+            if theme::menu_item(ui, "Save the script", script.then_some("Ctrl+S"), false, no_script) {
+                self.editor.save_script();
+            }
             let sound = self.editor.sound_in_front();
             let no_sound = (!sound).then_some("Open a sound first");
             if theme::menu_item(ui, "Save the sound", sound.then_some("Ctrl+S"), false, no_sound) {
                 self.editor.save_sound();
             }
-            let map_key = (!material && !sound).then_some("Ctrl+S");
+            let map_key = (!material && !script && !sound).then_some("Ctrl+S");
             if theme::menu_item(ui, format!("{} Save patched copy", icon::SAVE), map_key, false, no_map) {
                 self.save();
             }
@@ -617,7 +652,9 @@ impl WebStudio {
         }
         if let Some(_m) = ui.begin_menu("Tools") {
             gated_item(ui, "HUD", "HUD editor");
-            gated_item(ui, "Game types", "Game types");
+            if theme::MenuEntry::new("Game type script").show(ui) {
+                self.editor.show_script();
+            }
             for tool in gated::TOOLS {
                 gated_item(ui, tool, gated::TOOLS_ROW);
             }

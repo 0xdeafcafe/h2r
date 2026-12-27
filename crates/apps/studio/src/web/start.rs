@@ -29,6 +29,10 @@ pub enum Ask {
     Last,
     /// The map at this [`DiscMap::path`].
     Map(String),
+    /// The picker for a picture.
+    Picture,
+    /// The picker for a game type script.
+    Script,
     /// The picker for a WAV or a FLAC.
     Sound,
     /// Give the visitor a file of this name.

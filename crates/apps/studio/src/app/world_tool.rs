@@ -17,7 +17,6 @@ use super::bsp_edit::BspAction;
 #[cfg(feature = "native")]
 use super::bsp_whole::WholeAction;
 use super::shortcuts::{self, Command, Run};
-#[cfg(feature = "native")]
 use super::terrain::Holding;
 #[cfg(feature = "native")]
 use super::Action;
@@ -291,22 +290,50 @@ impl App {
 #[cfg(not(feature = "native"))]
 impl App {
     pub fn world_tool(&self) -> WorldTool {
-        self.world.hand
+        match self.world.hand {
+            _ if self.path_tool.on => WorldTool::Path,
+            _ if self.water.on => WorldTool::Water,
+            WorldTool::Path | WorldTool::Water => WorldTool::Select,
+            tool => tool,
+        }
     }
 
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
         match tool {
             tool if tool.arranges() => None,
-            WorldTool::Place | WorldTool::Volume => (!self.session.is_open()).then(|| "Open a level first".into()),
-            _ => Some("This tool is not in the browser yet".into()),
+            WorldTool::Place | WorldTool::Volume | WorldTool::Ground | WorldTool::Paint | WorldTool::Sky | WorldTool::Light | WorldTool::Squad | WorldTool::Event => (!self.session.is_open()).then(|| "Open a level first".into()),
+            WorldTool::Water => self.water_off(),
+            WorldTool::Path => self.desk().path_off().map(str::to_owned),
+            WorldTool::Building => Some("Not in the browser: a building is made of pieces of every level on the disc, and stands in a map made in h2studio".into()),
+            WorldTool::Geometry => Some("Not in the browser: the page reads the shape of the level's surface, not the data an edit of it writes".into()),
+            _ => Some("Not in the browser".into()),
         }
     }
 
     pub fn take_world_tool(&mut self, tool: WorldTool) -> Result<(), String> {
+        let before = self.world_tool();
+        if before == tool {
+            return Ok(());
+        }
         if let Some(why) = self.world_tool_off(tool) {
             return Err(why);
         }
-        self.world.pieces_asked |= tool == WorldTool::Place && self.world.hand != tool;
+        match before {
+            WorldTool::Path => self.desk_mut().path_set_tool(false)?,
+            WorldTool::Water => self.desk_mut().water_set_tool(false)?,
+            WorldTool::Ground | WorldTool::Paint => self.terrain_let_go()?,
+            _ => {}
+        }
+        match tool {
+            WorldTool::Path => self.desk_mut().path_set_tool(true)?,
+            WorldTool::Water => self.desk_mut().water_set_tool(true)?,
+            WorldTool::Ground => self.terrain_hold(Holding::Shape)?,
+            WorldTool::Paint => self.paint_hold(None)?,
+            WorldTool::Place => self.world.pieces_asked = true,
+            _ => {}
+        }
+        self.lighting_tool.moving = tool == WorldTool::Light;
+        self.lighting_tool.grab = None;
         self.world.hand = tool;
         Ok(())
     }

@@ -12,11 +12,13 @@ use scenario_edit::encounters::{EncounterState, Target};
 
 use super::hand::Hand;
 use super::parts;
+#[cfg(feature = "native")]
 use crate::app::agent_edit::Subject;
 use crate::app::encounters::{Placing, fresh_name};
 use crate::app::encounters_live::paired_endpoint;
 use crate::app::world_tool::WorldTool;
 use crate::app::{Action, App, EncounterAction};
+#[cfg(feature = "native")]
 use crate::ui::console::{AskSubject, ask_about_squad};
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::icon::Icon;
@@ -65,6 +67,7 @@ fn put_off(app: &App, put: Placing) -> Option<&'static str> {
 }
 
 /// The line under the pane that asks an agent about the squad.
+#[cfg(feature = "native")]
 const ASK_H: f32 = size::BUTTON + 2.0 * space::ICON;
 
 impl Hand for Squads {
@@ -233,7 +236,11 @@ impl Squads {
         let mut fill = cx.app.encounters.fill;
         let mut acts = Vec::new();
         let picked = cx.app.desk().encounter_selected();
-        let asks = squad_of(picked).is_some();
+        // No agent runs beside the browser's.
+        #[cfg(feature = "native")]
+        let ask = if squad_of(picked).is_some() { ASK_H } else { 0.0 };
+        #[cfg(not(feature = "native"))]
+        let ask = 0.0;
         if let Some(state) = readable(cx.app) {
             match picked {
                 None => {
@@ -257,13 +264,14 @@ impl Squads {
                         focused: cx.focused,
                         acts: &mut acts,
                     };
-                    self.form.show(&mut about, target, [w, (h - if asks { ASK_H } else { 0.0 }).max(1.0)]);
+                    self.form.show(&mut about, target, [w, (h - ask).max(1.0)]);
                 }
             }
         }
         cx.app.encounters.fill = fill;
         cx.actions.extend(acts.into_iter().map(Action::Encounter));
-        if asks {
+        #[cfg(feature = "native")]
+        if ask > 0.0 {
             let [x, y] = ui.cursor_screen_pos();
             ui.set_cursor_screen_pos([x + space::EDGE, y + space::ICON]);
             let subject = subject(cx.app);
@@ -323,6 +331,7 @@ fn hint(app: &App) -> String {
 }
 
 /// What **Ask Agent** is about: the picked squad, or the picked member's.
+#[cfg(feature = "native")]
 fn subject(app: &mut App) -> Option<AskSubject> {
     let index = squad_of(app.desk().encounter_selected())?;
     let context = app.edit_context(None)?;

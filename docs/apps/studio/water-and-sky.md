@@ -191,6 +191,10 @@ The sun, the time of day and the sky a map wears have one home in Studio,
 `app::environment` (`tag_sun`, `preview_now`). It holds the document and
 answers for it; no other tool keeps a sun.
 
+In the browser the page draws the same dome, fog and light over the level's
+grey shape, and a picture comes from the page's file picker
+([viewport-desk.md](../studio-web/viewport-desk.md#the-picture)).
+
 ### Pictures
 
 A `Panorama` is twice as wide as high. Column `u` is azimuth `180 - 360u`

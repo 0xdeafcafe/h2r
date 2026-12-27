@@ -40,16 +40,36 @@ pub(crate) mod attach;
 pub mod audition;
 pub mod byte_map;
 pub mod byte_place;
+/// What a cloud cover does to the light.
+pub mod clouds {
+    mod weather;
+    pub use weather::Weather;
+}
 pub mod crumbs;
+mod desk;
 mod editing;
 pub(crate) mod edited_map;
 pub mod edit_lines;
+pub mod encounters;
+pub mod encounters_live;
+pub mod env_tab;
+pub mod environment;
+pub mod environment_undo;
+pub mod events;
 pub mod field_addr;
 pub mod field_clip;
 pub mod field_range;
 pub mod field_units;
 pub(crate) mod flat_picture;
 pub mod frame;
+/// The game type page: its lenses, and where its script is saved.
+pub mod game_setup {
+    pub mod game_type;
+    mod map_mode;
+    pub mod steps;
+    pub use super::script_page::{GameSetup, SetupAction};
+    pub use map_mode::MapMode;
+}
 pub mod graph;
 pub mod graph_picture;
 pub mod index_links;
@@ -60,6 +80,14 @@ pub mod level_values {
     mod words;
     pub use words::{FieldValues, ListLevel, Reach, Stamp, from_word, label, word};
 }
+/// Which map a level's light is kept for.
+pub mod light_sets {
+    mod of_map;
+    pub use of_map::{bare, map_of};
+}
+pub mod light_hand;
+pub mod light_inspect;
+pub mod lighting;
 pub mod live;
 pub mod log;
 mod map_facts;
@@ -76,13 +104,27 @@ pub(crate) mod modeling {
     pub(crate) use section::section_edit;
 }
 pub mod navigation;
+pub mod new_light;
+/// The packages the World's tools keep their documents in.
+pub mod package_doc {
+    mod files;
+    pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, package_dir, put_item_file};
+}
 pub(crate) mod object_light;
 pub(crate) mod object_picture;
 pub mod package_journal;
 pub mod panes;
+pub mod path_tool;
+pub mod patch_store {
+    mod unsorted;
+    pub use unsorted::{SCRATCH, SCRATCH_LABEL, UNSORTED_OFF, package_label};
+}
+pub mod pools;
 pub mod pose_backdrop_gpu;
 pub mod pose_background;
 pub mod props;
+pub mod rays;
+pub mod rules_edit;
 pub mod shader;
 pub mod shader_edit;
 pub(crate) mod shader_users;
@@ -105,6 +147,13 @@ pub mod tags_side {
     mod folder;
     pub use folder::{SideView, TagsSide};
 }
+/// What the viewport asks of the level.
+mod stage {
+    mod sky;
+}
+pub mod sky_pick;
+pub mod terrain;
+pub mod water;
 pub(crate) mod word_match;
 pub mod world_tool;
 
@@ -134,6 +183,8 @@ pub mod links;
 mod materials;
 #[path = "browser/pages.rs"]
 mod pages;
+#[path = "browser/game_type.rs"]
+mod script_page;
 #[path = "browser/patch_lines.rs"]
 mod patch_lines;
 #[path = "browser/played.rs"]
@@ -152,6 +203,8 @@ pub mod map_pack {
     }
 }
 
+pub use encounters::{EncounterAction, EncountersTool};
+pub use events::{EventAction, EventsTool};
 use log::{Log, LogLine};
 pub use map_facts::MapFacts;
 pub use navigation::{NavAction, NavHistory, NavLocation, Selection};
@@ -208,6 +261,10 @@ pub enum Action {
     Structure(tag_structure::Command),
     Disc(disc::DiscAction),
     Material(material::MaterialAction),
+    Encounter(EncounterAction),
+    Event(EventAction),
+    GameSetup(game_setup::SetupAction),
+    SaveRules,
     Mix(mixes::MixAction),
     Clipboard(interact::ClipAction),
     Drop { payload: interact::Payload, target: interact::Target },
@@ -245,6 +302,16 @@ impl std::fmt::Display for Refused {
     }
 }
 
+/// The documents the World's tools change, each with steps of its own.
+#[derive(Clone, Copy, Debug)]
+enum Steps {
+    /// The rectangles of `app::water`.
+    Water,
+    Ground,
+    /// The level's own sky, light and water.
+    Environment,
+}
+
 /// The number the next level opened gets.
 static LEVELS: AtomicU64 = AtomicU64::new(1);
 
@@ -263,6 +330,25 @@ pub struct App {
     pub tool_options: ToolOptions,
     /// The tool in hand over the level.
     pub world: world_tool::WorldState,
+    /// Ground and Paint.
+    pub terrain: terrain::TerrainTool,
+    /// Water.
+    pub water: water::Water,
+    /// Light.
+    pub lighting_tool: lighting::Editor,
+    /// Path.
+    pub path_tool: path_tool::PathTool,
+    /// The part of the sky or of the light that is asked for.
+    pub env_tab: env_tab::EnvTab,
+    /// Squad.
+    pub encounters: EncountersTool,
+    /// Event.
+    pub events: EventsTool,
+    /// The game type script, which holds the events.
+    pub rules: rules_edit::RulesEditor,
+    pub game_setup: game_setup::GameSetup,
+    /// The level's light, air and water of its own.
+    pub pairing: crate::play::Bridge,
     /// Where the panes round the level are.
     pub frame: frame::Frame,
     pub(crate) highlighted: BTreeSet<(BlockKind, usize)>,
@@ -307,6 +393,9 @@ pub struct App {
     recent: Vec<map::TagId>,
     /// What the page has to open, which Home shows.
     pub(crate) start: crate::web::start::Start,
+    pub(crate) pictures: documents::Pictures,
+    /// The time of day that could not be kept, so it is not tried each frame.
+    unkept: Option<environment::EnvDoc>,
 }
 
 impl App {
@@ -318,6 +407,16 @@ impl App {
             layers: Layers::default(),
             tool_options: ToolOptions::default(),
             world: Default::default(),
+            terrain: Default::default(),
+            water: Default::default(),
+            lighting_tool: Default::default(),
+            path_tool: Default::default(),
+            env_tab: Default::default(),
+            encounters: Default::default(),
+            events: Default::default(),
+            rules: Default::default(),
+            game_setup: Default::default(),
+            pairing: Default::default(),
             frame: Default::default(),
             highlighted: BTreeSet::new(),
             log: Log::default(),
@@ -333,6 +432,8 @@ impl App {
             tag_run: None,
             string_ids_asked: None,
             shader_graphs: Default::default(),
+            pictures: Default::default(),
+            unkept: None,
             mixes: Default::default(),
             audition: Default::default(),
             art_reads: Default::default(),
@@ -373,16 +474,56 @@ impl App {
         self.log.error_seen();
     }
 
-    /// Whether the material of our own in front, or else the map, its level
-    /// or its tags, can undo and redo.
+    /// Whether the material of our own or the script in front, what a tool of
+    /// the World in hand changes, or else the map, its level or its tags, can
+    /// undo and redo.
     pub(crate) fn can_step(&self) -> (bool, bool) {
         if let Some(id) = self.front_material() {
             return self.shader_graphs.get(id).map_or((false, false), |g| (g.doc.can_undo(), g.doc.can_redo()));
         }
+        if self.script_in_front() {
+            return self.rules.form.can(&self.rules.text);
+        }
         if let Some(id) = self.front_sound() {
             return self.mixes.get(id).map_or((false, false), |m| m.can());
         }
-        self.map_can()
+        let (undo, redo) = self.map_can();
+        (undo || self.tool_steps(true).is_some(), redo || self.tool_steps(false).is_some())
+    }
+
+    /// Whose the next step is while a tool of the World that has edits of its
+    /// own is in hand; `None` for the level's.
+    fn tool_steps(&self, undo: bool) -> Option<Steps> {
+        if self.front_page() != shell::Page::World {
+            return None;
+        }
+        let mut chain = Vec::new();
+        if self.water.takes_undo() {
+            chain.extend(self.water.pools.last.first(Steps::Environment, Steps::Water, Steps::Ground));
+        }
+        if self.terrain.takes_undo() {
+            chain.push(Steps::Ground);
+        }
+        if self.environment_takes_undo() {
+            chain.push(Steps::Environment);
+        }
+        chain.into_iter().find(|steps| match steps {
+            Steps::Water => if undo { self.water.can_undo() } else { self.water.can_redo() },
+            Steps::Ground => if undo { self.terrain.can_undo() } else { self.terrain.can_redo() },
+            Steps::Environment => self.environment_can_undo(undo),
+        })
+    }
+
+    fn tool_step(&mut self, steps: Steps, undo: bool) {
+        match steps {
+            Steps::Water => {
+                self.desk_mut().water_undo_redo(undo);
+            }
+            Steps::Ground => self.desk_mut().terrain_undo_redo(undo),
+            Steps::Environment => {
+                self.environment_undo_redo(undo);
+            }
+        }
     }
 
     pub fn info(&mut self, msg: impl Into<String>) {
@@ -463,6 +604,12 @@ impl App {
             Action::Undo | Action::Redo if self.front_material().is_some() => {
                 if let Some(id) = self.front_material() {
                     self.step_material(id, action == Action::Undo);
+                }
+            }
+            Action::Undo | Action::Redo if self.script_in_front() => self.step_rules(action == Action::Undo),
+            Action::Undo | Action::Redo if self.tool_steps(action == Action::Undo).is_some() => {
+                if let Some(steps) = self.tool_steps(action == Action::Undo) {
+                    self.tool_step(steps, action == Action::Undo);
                 }
             }
             Action::Undo | Action::Redo if self.front_sound().is_some() => {
@@ -555,6 +702,10 @@ impl App {
             }
             Action::StringIds(ask) => self.string_ids_asked = Some(ask),
             Action::Material(action) => self.run_material(action),
+            Action::Encounter(action) => self.run_encounter(action),
+            Action::Event(action) => self.run_event(action),
+            Action::GameSetup(action) => self.run_game_setup(action),
+            Action::SaveRules => self.save_rules(),
             Action::Mix(action) => self.run_mix(action),
             Action::Disc(action) => {
                 if let Err(why) = self.run_disc(action) {
@@ -579,6 +730,9 @@ impl App {
 
     /// One step of `doc`'s own edits: a tag's, else the map's.
     fn step_doc(&mut self, doc: Doc, undo: bool) {
+        if doc == Doc::Rules {
+            return self.step_rules(undo);
+        }
         if let Doc::Material(id) = doc {
             return self.step_material(id, undo);
         }
@@ -615,17 +769,44 @@ impl App {
     }
 
     pub(crate) fn desk(&self) -> Desk<'_> {
-        Desk { session: &self.session, highlighted: &self.highlighted, layers: &self.layers, tool_options: &self.tool_options, filter: &self.filter }
+        Desk {
+            session: &self.session,
+            highlighted: &self.highlighted,
+            layers: &self.layers,
+            filter: &self.filter,
+            terrain: &self.terrain,
+            water: &self.water,
+            lighting_tool: &self.lighting_tool,
+            path_tool: &self.path_tool,
+            encounters: &self.encounters,
+            level_tab: self.level_tab(),
+            tool_options: &self.tool_options,
+        }
+    }
+
+    /// Where the tools keep their documents: Unsorted, of the page's files.
+    fn tool_store(&self) -> desk::HostStore {
+        desk::HostStore { data_root: self.data_root(), package: self.patch_package(None), opened: None }
     }
 
     pub(crate) fn desk_mut(&mut self) -> DeskMut<'_> {
         self.log.front = Some(Doc::Map);
+        let store = self.tool_store();
+        let level_tab = self.level_tab();
         DeskMut {
             session: &mut self.session,
             highlighted: &self.highlighted,
             layers: &self.layers,
             filter: &self.filter,
+            loaded_map: self.map.as_deref(),
+            terrain: &mut self.terrain,
+            water: &mut self.water,
+            lighting_tool: &mut self.lighting_tool,
+            path_tool: &mut self.path_tool,
+            encounters: &self.encounters,
             tool_options: &mut self.tool_options,
+            level_tab,
+            store: Box::new(store),
             log: &mut self.log,
         }
     }
@@ -654,5 +835,33 @@ impl Stage for App {
 
     fn set_fly_speed(&mut self, speed: f32) {
         App::set_fly_speed(self, speed);
+    }
+
+    fn sky(&self) -> Option<&dyn crate::viewport::stage::Sky> {
+        Some(self)
+    }
+
+    fn sky_mut(&mut self) -> Option<&mut dyn crate::viewport::stage::Sky> {
+        Some(self)
+    }
+
+    fn pools(&mut self) -> Option<&mut dyn crate::viewport::stage::Pools> {
+        Some(self)
+    }
+
+    fn light_position(&mut self, id: &str) -> Option<geometry::Vec3> {
+        lighting::find(self, id)?.position
+    }
+
+    fn move_light(&mut self, id: &str, to: geometry::Vec3) -> Result<(), String> {
+        lighting::edit(self, id, &lighting::Edit { position: Some(to), ..Default::default() }, false).map(drop)
+    }
+
+    fn pick_light(&mut self, id: Option<String>) {
+        self.light_pick(id);
+    }
+
+    fn lay_light(&mut self, at: geometry::Vec3, ray: geometry::Vec3) -> Result<(), String> {
+        self.light_lay(at, ray)
     }
 }

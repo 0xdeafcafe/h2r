@@ -14,6 +14,7 @@ use scenario_edit::{SaveJob, Saved};
 use super::files::Files;
 use super::shell::Tone;
 use super::start::Start;
+use crate::app::environment::level_docs;
 use crate::app::material::MaterialAction;
 use crate::app::mixes::MixAction;
 use crate::app::shell::{Doc, LinkPage, Page};
@@ -164,6 +165,17 @@ impl Editor {
         }
     }
 
+    /// Files of the last visit came back: the ground, the water and the sky
+    /// are read again, unless there is one already.
+    pub fn files_came_back(&mut self) {
+        self.app.water_read_again();
+        level_docs::read_again(&mut self.app);
+        self.app.time_of_day_came_back();
+        if self.app.terrain.sheet().is_none() {
+            self.app.desk_mut().terrain_forget();
+        }
+    }
+
     /// Whether a material of the visitor's own is in front.
     pub fn material_in_front(&self) -> bool {
         self.app.front_material().is_some()
@@ -177,6 +189,35 @@ impl Editor {
     /// Open the material whose file is `name` and holds `bytes`.
     pub fn open_material(&mut self, name: &str, bytes: &[u8]) {
         self.app.open_material(name, bytes);
+    }
+
+    /// Whether the game type script is in front.
+    pub fn script_in_front(&self) -> bool {
+        self.app.script_in_front()
+    }
+
+    /// The game type script, in front: a blank one when none is open.
+    pub fn show_script(&mut self) {
+        self.app.dispatch(Action::OpenDoc(Doc::Rules));
+    }
+
+    /// Open the script whose file is `name` and holds `bytes`.
+    pub fn open_script(&mut self, name: &str, bytes: &[u8]) {
+        self.app.open_script(name, bytes);
+    }
+
+    /// Save the script in front. Whether it is.
+    pub fn save_script(&mut self) -> bool {
+        let front = self.script_in_front();
+        if front {
+            self.app.dispatch(Action::SaveRules);
+        }
+        front
+    }
+
+    /// A picture was picked, for what asked for one.
+    pub fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
+        self.app.picture_came(name, bytes);
     }
 
     /// Save the material in front. Whether there is one.

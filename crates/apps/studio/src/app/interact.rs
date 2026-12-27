@@ -1761,11 +1761,6 @@ impl App {
                     return Err("the drop point is not a finite position".into());
                 }
                 let t = asset_tag(&self.tags, asset)?;
-                #[cfg(not(feature = "native"))]
-                if &t.group.0 == b"char" {
-                    return Err("squads are placed in h2studio".into());
-                }
-                #[cfg(feature = "native")]
                 if &t.group.0 == b"char" {
                     if let Some(why) = self.squad_growth_off() {
                         return Err(why);
@@ -1882,7 +1877,6 @@ impl App {
                 let t = asset_tag(&self.tags, asset)?;
                 let (group, id) = (t.group, t.id);
                 let name = tag_tree::leaf(&t.name).to_owned();
-                #[cfg(feature = "native")]
                 if &group.0 == b"char" {
                     let character = Some(t.name.clone());
                     // It faces the camera.
@@ -2016,12 +2010,7 @@ impl App {
         }
         // The Water tool: the picked surface first, then the tool.
         if self.water.on {
-            if self.water.drag.take().is_some() || self.water.pools.let_go() || self.water.picker {
-                self.water.picker = false;
-            } else if !self.water.deselect() {
-                let _ = self.desk_mut().water_set_tool(false);
-            }
-            return;
+            return self.water_step_out();
         }
         // Ground and Paint: the stroke, then the weather that runs, then the
         // tool.

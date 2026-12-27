@@ -382,6 +382,7 @@ impl App {
                 env::apply(self)?;
                 now
             }
+            #[cfg(feature = "native")]
             Step::WorldTag(id) => {
                 self.sync_tags();
                 self.doc_step(id, undo).map(|_| ())?;
@@ -397,6 +398,7 @@ impl App {
                 env::sync_world(self);
                 now
             }
+            #[cfg(feature = "native")]
             Step::Clouds => {
                 if !undo {
                     return Err("the clouds' undo has no redo".into());
@@ -406,6 +408,9 @@ impl App {
                 }
                 return Ok(());
             }
+            // The browser makes neither.
+            #[cfg(not(feature = "native"))]
+            Step::WorldTag(_) | Step::Clouds => return Err("Not in the browser: the page edits no cloud tag and no world tag".into()),
             Step::LevelSky(before) => Step::LevelSky(before.put_back(self)?),
             Step::LevelWater(before) => Step::LevelWater(before.put_back(self)),
             Step::LevelColours(ManyBefore { run, serial, sky, water, tags }) => {

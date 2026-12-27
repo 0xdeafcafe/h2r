@@ -29,13 +29,14 @@ use std::sync::{Arc, Mutex};
 use game_render::native_objects_glue::SEAMS;
 use game_render::native_objects_glue::host::{HostObjects, HostPlacement, HostSky, HostStage, MapReader};
 use level_frame::{SceneLayer, SharedScene, Sun};
-use level_picture::dress::Dressing;
 use level_picture::{Level, LevelLook, LevelPicture};
 use native_render::HostedFrame;
 use scenario_edit::layers::{LayerId, Layers};
 use scenario_edit::native_view::Lighting as WorldLook;
 use scenario_edit::render::{Viewport, lock};
 use timeline::host_clock::Instant;
+
+use super::worn::Worn;
 
 /// What a frame's look needs from the document, read before the frame
 /// (natively by `app::environment::level_inputs`).
@@ -53,16 +54,6 @@ pub(crate) struct Inputs {
     /// What the open map's own documents put over it
     /// (`app::environment::level_sky`).
     pub dressing: Worn,
-}
-
-/// A dressing told from another by which one it is, not by its picture.
-#[derive(Clone, Debug, Default)]
-pub(crate) struct Worn(pub Option<Arc<Dressing>>);
-
-impl PartialEq for Worn {
-    fn eq(&self, other: &Self) -> bool {
-        self.0.as_ref().map(Arc::as_ptr) == other.0.as_ref().map(Arc::as_ptr)
-    }
 }
 
 impl Default for Inputs {

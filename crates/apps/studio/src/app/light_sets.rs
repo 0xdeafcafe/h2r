@@ -22,6 +22,10 @@ use crate::app::App;
 use crate::play::engine::{Engine, Lighting};
 use crate::play::look;
 
+mod of_map;
+
+pub use of_map::{bare, map_of};
+
 fn listed<'a>(params: &'a [Value], name: &str) -> Option<&'a Value> {
     params.iter().find(|p| p["name"].as_str() == Some(name))
 }
@@ -274,18 +278,6 @@ impl SetStore for FileStore {
 /// The store sets go through: the one place to repoint them.
 pub fn store(app: &App) -> impl SetStore {
     FileStore { dir: app.data_root().join("light-sets") }
-}
-
-/// The map's bare name: `ascension` for `maps/Ascension.map`.
-pub fn bare(map: &str) -> String {
-    let file = map.rsplit(['/', '\\']).next().unwrap_or(map);
-    file.strip_suffix(".map").unwrap_or(file).to_ascii_lowercase()
-}
-
-/// The map sets are kept for: the open level, else the paired game's.
-pub fn map_of(app: &App) -> Option<String> {
-    let game = || app.pairing.published.as_ref().and_then(|p| p["map"].as_str()).map(str::to_owned);
-    crate::app::places::here_map(app).or_else(game).map(|m| bare(&m)).filter(|m| !m.is_empty())
 }
 
 /// What an A or B slot flips to.

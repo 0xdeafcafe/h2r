@@ -17,19 +17,24 @@ use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use ::workspace::journal::{self, Note, Row};
+use ::workspace::journal::Note;
 use ::workspace::{
-    Loaded, PACKAGES_DIR, Target, added_tag, build_map, builder, changes_map, check_package,
+    Loaded, Target, added_tag, build_map, builder, changes_map, check_package,
     check_set, forbidden_files, lock_findings, read_lock, scope_of, store_findings,
 };
 use content::disc_mark::{self, Way};
 use content::package::{
-    ALWAYS_ON, Credit, Header, Item, Kind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, Maps, PACKAGE_FORMAT,
-    SET_FILE, Set, SetFile, valid_slug,
+    ALWAYS_ON, Item, Kind, LOCK_FILE, MANIFEST_FILE, Manifest, MapScope, Maps, Set, valid_slug,
 };
 use serde_json::{Value, json};
 
 use super::assets::read_set;
+
+mod files;
+pub(super) use files::relock;
+pub use files::{Refusal, ensure_unsorted, item_file, loaded, loaded_local, local_dir, new, package_dir, put_item_file};
+use files::Refusal::{Failed, Params, Refused};
+use files::{Known, Res, Wrote, changed, commit, journal_file, known, new_with_item, ordered, root, safe_path, set_file, write_set_file};
 
 mod field_patch;
 pub(crate) use field_patch::put_field_patch;
@@ -42,127 +47,6 @@ pub(crate) mod scenery;
 /// The edit target's file under `<data>/packages/`: the package id and a
 /// newline.
 pub const TARGET_FILE: &str = "target.txt";
-
-/// Why a call is refused.
-#[derive(Debug)]
-pub enum Refusal {
-    /// A parameter is wrong.
-    Params(String),
-    /// The package, the set or the build cannot take it.
-    Refused(String),
-    /// A file did not read or write.
-    Failed(String),
-}
-
-impl std::fmt::Display for Refusal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Refusal::Params(m) | Refusal::Refused(m) | Refusal::Failed(m) => f.write_str(m),
-        }
-    }
-}
-
-type Res<T = Value> = Result<T, Refusal>;
-
-use Refusal::{Failed, Params, Refused};
-
-fn root(data: &Path) -> PathBuf {
-    data.join(PACKAGES_DIR)
-}
-
-/// Every package that reads: the built-in ones, then the folders under
-/// `<data>/packages/`, with the folder of a local one.
-struct Known {
-    data: PathBuf,
-    all: Vec<(Loaded, Option<PathBuf>)>,
-}
-
-fn known(data: &Path) -> Known {
-    let (baked, _) = boot::packages::baked();
-    let mut all: Vec<(Loaded, Option<PathBuf>)> = baked.into_iter().map(|l| (l, None)).collect();
-    let mut dirs: Vec<PathBuf> = std::fs::read_dir(root(data))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.join(MANIFEST_FILE).is_file())
-        .collect();
-    dirs.sort();
-    for dir in dirs {
-        if let Ok(l) = Loaded::from_dir(&dir)
-            && !all
-                .iter()
-                .any(|(b, _)| b.package.name() == l.package.name())
-        {
-            all.push((l, Some(dir)));
-        }
-    }
-    Known {
-        data: data.to_owned(),
-        all,
-    }
-}
-
-impl Known {
-    fn packages(&self) -> Vec<content::package::Package> {
-        self.all.iter().map(|(l, _)| l.package.clone()).collect()
-    }
-
-    fn get(&self, id: &str) -> Option<&(Loaded, Option<PathBuf>)> {
-        self.all.iter().find(|(l, _)| l.package.name() == id)
-    }
-
-    /// The package, or why it is not here (a folder that does not read says
-    /// what is wrong with it).
-    fn need(&self, id: &str) -> Res<&(Loaded, Option<PathBuf>)> {
-        if let Some(found) = self.get(id) {
-            return Ok(found);
-        }
-        let dir = root(&self.data).join(id);
-        if dir.join(MANIFEST_FILE).is_file()
-            && let Err(e) = Loaded::from_dir(&dir)
-        {
-            return Err(Failed(e.to_string()));
-        }
-        Err(Params(format!(
-            "no package {id:?} (package.list names them)"
-        )))
-    }
-
-    /// A package under `<data>/packages/`, with its folder.
-    fn local(&self, id: &str) -> Res<(&Loaded, PathBuf)> {
-        let (loaded, dir) = self.need(id)?;
-        match dir {
-            Some(d) => Ok((loaded, d.clone())),
-            None => Err(Refused(format!(
-                "package {id:?} is built in: only a package under <data>/packages/ is edited"
-            ))),
-        }
-    }
-}
-
-/// `set.toml`, or the default when there is none. A file that does not read
-/// (or turns an always-on package off) is refused by what it says.
-fn set_file(data: &Path) -> Res<SetFile> {
-    match std::fs::read_to_string(root(data).join(SET_FILE)) {
-        Ok(text) => SetFile::from_toml(&text).map_err(|e| Refused(e.to_string())),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(SetFile::default()),
-        Err(e) => Err(Failed(format!("{SET_FILE}: {e}"))),
-    }
-}
-
-fn write_set_file(data: &Path, file: &SetFile) -> Res<()> {
-    file.check().map_err(|e| Refused(e.to_string()))?;
-    let dir = root(data);
-    std::fs::create_dir_all(&dir).map_err(|e| Failed(format!("{}: {e}", dir.display())))?;
-    let path = dir.join(SET_FILE);
-    std::fs::write(&path, file.to_toml()).map_err(|e| Failed(format!("{}: {e}", path.display())))
-}
-
-/// The set the packages and `file` make, or why they cannot be ordered.
-fn ordered(known: &Known, file: &SetFile) -> Res<Set> {
-    Set::new(known.packages(), file).map_err(|e| Refused(e.to_string()))
-}
 
 // ---- the edit target ----
 
@@ -429,58 +313,6 @@ pub fn check_with(data: &Path, id: &str, store: Option<&Path>) -> Res {
 
 // ---- writing the manifest ----
 
-fn safe_path(path: &str) -> bool {
-    !path.is_empty()
-        && !path.contains("..")
-        && !path.starts_with(['/', '\\'])
-        && !path.contains(':')
-        && !path.contains('\0')
-}
-
-fn check_item_paths(item: &Item) -> Res<()> {
-    for f in item.source.iter().chain(item.inputs.iter()) {
-        if !safe_path(f) {
-            return Err(Refused(format!(
-                "{f:?} is not a path inside the package: no .., no drive or leading slash"
-            )));
-        }
-    }
-    Ok(())
-}
-
-/// Write `manifest` to `dir`, read the package back, put it in the set and
-/// lock it. Anything refused puts the old manifest back.
-fn commit(data: &Path, dir: &Path, manifest: &Manifest) -> Res<Loaded> {
-    manifest.validate().map_err(|e| Refused(e.to_string()))?;
-    for item in &manifest.items {
-        check_item_paths(item)?;
-    }
-    let path = dir.join(MANIFEST_FILE);
-    let old =
-        std::fs::read_to_string(&path).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
-    content::store::write_atomic(&path, manifest.to_toml().as_bytes())
-        .map_err(|e| Failed(format!("{}: {e}", path.display())))?;
-    let undo = |why: Refusal| {
-        let _ = content::store::write_atomic(&path, old.as_bytes());
-        why
-    };
-    let loaded = Loaded::from_dir(dir).map_err(|e| undo(Refused(e.to_string())))?;
-    let file = set_file(data).map_err(&undo)?;
-    ordered(&known(data), &file).map_err(&undo)?;
-    let lock = dir.join(LOCK_FILE);
-    content::store::write_atomic(&lock, loaded.package.lock.to_toml().as_bytes())
-        .map_err(|e| undo(Failed(format!("{}: {e}", lock.display()))))?;
-    Ok(loaded)
-}
-
-/// Writes the lock of the package in `dir` again: a file of it changed.
-pub(super) fn relock(dir: &Path) -> Res<()> {
-    let loaded = Loaded::from_dir(dir).map_err(|e| Refused(e.to_string()))?;
-    let lock = dir.join(LOCK_FILE);
-    content::store::write_atomic(&lock, loaded.package.lock.to_toml().as_bytes())
-        .map_err(|e| Failed(format!("{}: {e}", lock.display())))
-}
-
 /// Save an editor's source, updating its original item when it belongs to
 /// this target. A new document gets an unused path even if the title matches.
 pub(super) fn put_document(
@@ -677,48 +509,6 @@ fn put_source(
     Ok((path, at.unwrap_or(manifest.items.len() - 1)))
 }
 
-/// One change in package `id`'s journal (`app::package_journal`): file
-/// `rel` from `before` to `after`, with the manifest entry `item` the
-/// write added or took out.
-fn journal_file(id: &str, dir: &Path, rel: &str, item: Option<Item>, before: Option<&[u8]>, after: Option<&[u8]>) -> Res<()> {
-    let row = journal::file_row(dir, rel, item, before, after).map_err(Failed)?;
-    super::package_journal::record(id, dir, Note::default(), row.into_iter().collect())
-        .map(drop)
-        .map_err(Failed)
-}
-
-/// What a package write leaves in its journal: the manifest before and
-/// after, the files it wrote with their bytes before and after, and the
-/// change's name when Studio's own does not say it.
-#[derive(Default)]
-struct Wrote<'a> {
-    manifest: Option<(&'a Manifest, &'a Manifest)>,
-    files: Vec<(&'a str, Option<&'a [u8]>, Option<&'a [u8]>)>,
-    note: Note,
-}
-
-impl<'a> Wrote<'a> {
-    fn manifest(before: &'a Manifest, after: &'a Manifest) -> Self {
-        Self { manifest: Some((before, after)), ..Self::default() }
-    }
-
-    fn named(mut self, name: String) -> Self {
-        self.note.name = Some(name);
-        self
-    }
-
-    /// One change in package `id`'s journal; none when nothing changed.
-    fn record(self, id: &str, dir: &Path, mut rows: Vec<Row>) -> Res<()> {
-        for (rel, before, after) in self.files {
-            rows.extend(journal::file_row(dir, rel, None, before, after).map_err(Failed)?);
-        }
-        if let Some((before, after)) = self.manifest {
-            rows.extend(journal::diff_manifest(before, after).map_err(Failed)?);
-        }
-        super::package_journal::record(id, dir, self.note, rows).map(drop).map_err(Failed)
-    }
-}
-
 /// The manifest of local package `id`.
 pub(super) fn manifest_of(data: &Path, id: &str) -> Res<Manifest> {
     Ok(known(data).local(id)?.0.package.manifest.clone())
@@ -729,11 +519,6 @@ pub(super) fn manifest_of(data: &Path, id: &str) -> Res<Manifest> {
 pub(super) fn restore_manifest(data: &Path, id: &str, manifest: &Manifest) -> Res<()> {
     let dir = local_dir(data, id)?;
     commit(data, &dir, manifest).map(drop)
-}
-
-/// The folder of local package `id`.
-pub fn local_dir(data: &Path, id: &str) -> Res<PathBuf> {
-    known(data).local(id).map(|(_, d)| d)
 }
 
 /// A revert's file (`App::change_revert`): put `bytes` in `rel` and add the
@@ -780,90 +565,6 @@ pub fn restore_file(data: &Path, id: &str, rel: &str, item: Option<&Item>, bytes
         }
     }
     Ok(())
-}
-
-fn changed(id: &str, loaded: &Loaded) -> Value {
-    json!({
-        "id": id,
-        "package_id": loaded.package.id.to_string(),
-        "items": loaded.package.manifest.items.len(),
-    })
-}
-
-/// `package.new`: an empty package folder with its manifest and lock.
-pub fn new(data: &Path, id: &str, name: &str) -> Res {
-    new_with_item(data, id, name, None)
-}
-
-/// Make Unsorted (the local package `scratch`, `patch_store::SCRATCH`)
-/// when it is not there: every save with no package chosen goes to it
-/// (docs/apps/studio/frame.md, "Saves to"). Answers whether it was made.
-pub fn ensure_unsorted(data: &Path) -> Res<bool> {
-    let id = super::patch_store::SCRATCH;
-    if read(data, id).is_ok() {
-        return Ok(false);
-    }
-    new(data, id, super::patch_store::SCRATCH_LABEL)?;
-    Ok(true)
-}
-
-fn new_with_item(data: &Path, id: &str, name: &str, first: Option<(Item, &[u8])>) -> Res {
-    if !valid_slug(id) {
-        return Err(Params(format!(
-            "{id:?} is not a package id: lowercase letters, digits and '-'"
-        )));
-    }
-    if ALWAYS_ON.contains(&id) {
-        return Err(Refused(format!(
-            "{id:?} is always on and is ours: choose another id"
-        )));
-    }
-    let dir = root(data).join(id);
-    if known(data).get(id).is_some() || dir.exists() {
-        return Err(Refused(format!("package {id:?} exists")));
-    }
-    let manifest = Manifest {
-        package: Header {
-            format: PACKAGE_FORMAT,
-            id: id.to_owned(),
-            name: name.to_owned(),
-            description: None,
-            image: None,
-            requires: Vec::new(),
-            after: Vec::new(),
-            features: Vec::new(),
-            built_from_disc: false,
-        },
-        credit: Credit::default(),
-        items: first.iter().map(|(item, _)| item.clone()).collect(),
-    };
-    manifest.validate().map_err(|e| Params(e.to_string()))?;
-    std::fs::create_dir_all(root(data)).and_then(|()| std::fs::create_dir(&dir)).map_err(|e| Failed(format!("{}: {e}", dir.display())))?;
-    let made = (|| -> Res<Loaded> {
-        if let Some((item, bytes)) = first {
-            let source = item.source.expect("the first patch has a source");
-            content::store::write_atomic(&dir.join(&source), bytes)
-                .map_err(|e| Failed(format!("{source}: {e}")))?;
-        }
-        let path = dir.join(MANIFEST_FILE);
-        std::fs::write(&path, manifest.to_toml())
-            .map_err(|e| Failed(format!("{}: {e}", path.display())))?;
-        let loaded = Loaded::from_dir(&dir).map_err(|e| Failed(e.to_string()))?;
-        std::fs::write(dir.join(LOCK_FILE), loaded.package.lock.to_toml())
-            .map_err(|e| Failed(format!("{LOCK_FILE}: {e}")))?;
-        Ok(loaded)
-    })();
-    match made {
-        Ok(loaded) => {
-            let mut v = changed(id, &loaded);
-            v["dir"] = json!(dir.display().to_string());
-            Ok(v)
-        }
-        Err(e) => {
-            let _ = std::fs::remove_dir_all(&dir);
-            Err(e)
-        }
-    }
 }
 
 /// The manifest with `path` set in its `[package]` table (`name`,
@@ -1123,111 +824,6 @@ pub fn put_edits_at(
     text: &str,
 ) -> Res<bool> {
     put_item_file(data, id, content::package::Kind::Edits, rel, maps, text)
-}
-
-/// The text of file `rel` of the local package `id`, when one of its items
-/// of `kind` has it as its source; `None` when there is no such item or the
-/// file is not there.
-pub fn item_file(data: &Path, id: &str, kind: Kind, rel: &str) -> Res<Option<String>> {
-    let k = known(data);
-    let (loaded, dir) = k.local(id)?;
-    let has = loaded
-        .package
-        .manifest
-        .items
-        .iter()
-        .any(|i| i.kind == kind && i.source.as_deref() == Some(rel));
-    if !has {
-        return Ok(None);
-    }
-    match std::fs::read_to_string(dir.join(rel)) {
-        Ok(t) => Ok(Some(t)),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Failed(format!("{}: {e}", dir.join(rel).display()))),
-    }
-}
-
-/// [`put_edits_at`] for an item of any `kind` whose source is one text
-/// file: put `text` in `rel` with the item that names it, and lock the
-/// package; empty text removes the file and its item.
-pub fn put_item_file(
-    data: &Path,
-    id: &str,
-    kind: Kind,
-    rel: &str,
-    maps: content::package::Maps,
-    text: &str,
-) -> Res<bool> {
-    if !safe_path(rel) {
-        return Err(Refused(format!(
-            "{rel:?} is not a path inside the package: no .., no drive or leading slash"
-        )));
-    }
-    let k = known(data);
-    let (loaded, dir) = k.local(id)?;
-    let path = dir.join(rel);
-    let at = loaded
-        .package
-        .manifest
-        .items
-        .iter()
-        .position(|i| i.kind == kind && i.source.as_deref() == Some(rel));
-    let relock = |dir: &Path| -> Res<()> {
-        let l = Loaded::from_dir(dir).map_err(|e| Refused(e.to_string()))?;
-        let lock = dir.join(LOCK_FILE);
-        std::fs::write(&lock, l.package.lock.to_toml())
-            .map_err(|e| Failed(format!("{}: {e}", lock.display())))
-    };
-    if text.is_empty() {
-        let Some(at) = at else {
-            return Ok(false);
-        };
-        let mut manifest = loaded.package.manifest.clone();
-        let item = manifest.items.remove(at);
-        let old = loaded.files.get(rel).cloned();
-        commit(data, &dir, &manifest)?;
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(Failed(format!("{}: {e}", path.display()))),
-        }
-        relock(&dir)?;
-        journal_file(id, &dir, rel, Some(item), old.as_deref(), None)?;
-        return Ok(true);
-    }
-    if at.is_some() && std::fs::read_to_string(&path).is_ok_and(|t| t == text) {
-        return Ok(false);
-    }
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)
-            .map_err(|e| Failed(format!("{}: {e}", parent.display())))?;
-    }
-    let old = std::fs::read(&path).ok();
-    std::fs::write(&path, text).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
-    if at.is_some() {
-        relock(&dir)?;
-        journal_file(id, &dir, rel, None, old.as_deref(), Some(text.as_bytes()))?;
-        return Ok(true);
-    }
-    let mut manifest = loaded.package.manifest.clone();
-    let item = Item {
-        kind,
-        source: Some(rel.to_owned()),
-        inputs: Vec::new(),
-        tag: None,
-        maps,
-        replaces: None,
-        was: None,
-        like: None,
-        preset: None,
-    };
-    manifest.items.push(item.clone());
-    if let Err(e) = commit(data, &dir, &manifest) {
-        let _ = std::fs::remove_file(&path);
-        return Err(e);
-    }
-    journal_file(id, &dir, rel, Some(item), old.as_deref(), Some(text.as_bytes()))?;
-    Ok(true)
 }
 
 /// The patches of local package `id` (`patches.yaml`); none when it has no
@@ -1634,19 +1230,6 @@ fn scope_at(base: &BaseMap) -> Result<MapScope, String> {
 /// The class of `base`'s map, read from its header.
 pub fn scope_of_base(base: &BaseMap) -> Result<MapScope, String> {
     scope_at(base)
-}
-
-/// The package `id` as loaded, built in or local: its manifest and files.
-pub fn loaded(data: &Path, id: &str) -> Res<Loaded> {
-    Ok(known(data).need(id)?.0.clone())
-}
-
-/// The local package `id` as loaded, with its folder; a built-in one is
-/// refused.
-pub fn loaded_local(data: &Path, id: &str) -> Res<(Loaded, PathBuf)> {
-    let k = known(data);
-    let (l, dir) = k.local(id)?;
-    Ok((l.clone(), dir))
 }
 
 /// Every package the set has on, in load order: what a level is built over.

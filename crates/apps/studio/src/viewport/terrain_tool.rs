@@ -3,8 +3,9 @@
 //! is drawn with, the last hill's arrow, and the line of a ramp, a cut or a
 //! mirror while it is dragged. What a press does is `app::terrain`'s.
 //!
-//! The ground itself is the game's picture (`play::terrain`). With no game
-//! drawing the level, the sheet's own lines are drawn here.
+//! The ground itself is the game's picture (`play::terrain`), or the page's
+//! (`viewport::ground_picture`). With no game drawing the level, the sheet's
+//! own lines are drawn here.
 
 use dear_imgui_rs::{Key, MouseButton, Ui};
 use ground_edit::Op;
@@ -12,7 +13,7 @@ use scenario_edit::geometry::{Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
 use super::{Pointer, Press};
-use crate::app::blockout::axis_param;
+use crate::app::rays::axis_param;
 use crate::app::terrain::{Held, Holding, ShapeTool, TerrainTool};
 use crate::theme;
 use crate::ui::controls;
@@ -66,7 +67,13 @@ pub(super) fn head(a: [f32; 2], b: [f32; 2]) -> [[f32; 2]; 2] {
 /// Whether the ground has the pointer: another tool of the World that was
 /// taken over it has it first.
 fn on(desk: &Desk<'_>) -> bool {
-    desk.terrain.holding != Holding::Nothing && !desk.path_tool.on && !desk.water.on
+    if desk.path_tool.on {
+        return false;
+    }
+    if desk.water.on {
+        return false;
+    }
+    desk.terrain.holding != Holding::Nothing
 }
 
 /// A place a little over the ground.

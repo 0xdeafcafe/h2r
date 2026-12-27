@@ -3,8 +3,10 @@
 //! `app::material`. What is open stays while maps come and go.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use super::App;
+use super::map_pack::Picture;
 use super::shader_edit::GRAPH_FILE;
 use super::shell::Doc;
 use super::slug::slug_of;
@@ -17,6 +19,13 @@ impl App {
             super::shell::Page::Doc(Doc::Material(id)) => Some(id),
             _ => None,
         }
+    }
+
+    /// The picture of a material of the disc's levels, `name` as a layer of
+    /// the ground names it. The page is not sent the textures one is drawn
+    /// from, so there is none and a list shows its words.
+    pub(crate) fn material_picture(&mut self, _name: &str) -> Option<Arc<Picture>> {
+        None
     }
 
     /// Opens the material whose file is `name` and holds `bytes`, in front.

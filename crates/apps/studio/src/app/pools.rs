@@ -11,8 +11,9 @@ use scenario_edit::geometry::{Ray, Vec3};
 use water_edit::{Bend, Body, LEVEL, Op, Shape, Waters, lake, river};
 
 use super::App;
-use super::blockout::ground_hit;
+#[cfg(feature = "native")]
 use super::edit_owner::EditOwner;
+use super::rays::ground_hit;
 use super::water::snap;
 use crate::viewport::stage::Pools;
 
@@ -57,6 +58,17 @@ pub enum Last {
     Sheets,
     /// The water level, or a stream's bed.
     Ground,
+}
+
+impl Last {
+    /// The three documents' own, the one changed last first.
+    pub fn first<T>(self, bodies: T, sheets: T, ground: T) -> [T; 3] {
+        match self {
+            Last::Bodies => [bodies, sheets, ground],
+            Last::Sheets => [sheets, bodies, ground],
+            Last::Ground => [ground, bodies, sheets],
+        }
+    }
 }
 
 /// A gesture under way.
@@ -445,13 +457,9 @@ impl App {
     }
 
     /// Whose Undo is first while the Water tool is in hand.
+    #[cfg(feature = "native")]
     pub(super) fn water_owners(&self) -> [EditOwner; 3] {
-        use EditOwner::{Environment, Terrain, Water};
-        match self.water.pools.last {
-            Last::Bodies => [Environment, Water, Terrain],
-            Last::Sheets => [Water, Environment, Terrain],
-            Last::Ground => [Terrain, Environment, Water],
-        }
+        self.water.pools.last.first(EditOwner::Environment, EditOwner::Water, EditOwner::Terrain)
     }
 
     fn pools_say<T>(&mut self, done: Result<T, String>) {

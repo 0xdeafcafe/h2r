@@ -16,9 +16,18 @@ use crate::app::tag_doc::TagDoc;
 use crate::app::tag_run::TagsOf;
 use crate::app::tag_shared::SharedAsk;
 use crate::app::edit_lines;
+use crate::web::start::Ask;
 
 /// How many tags the picker offers as opened of late.
 const RECENT: usize = 12;
+
+/// A picture the visitor is asked for: what it is for, and the file they
+/// picked.
+#[derive(Default)]
+pub struct Pictures {
+    asked: Option<String>,
+    came: Option<(String, Vec<u8>)>,
+}
 
 /// What the last edits left to say.
 #[derive(Default)]
@@ -52,6 +61,10 @@ impl App {
         self.session = session;
         self.level = super::next_level();
         self.highlighted.clear();
+        self.lighting_tool = Default::default();
+        self.path_tool = Default::default();
+        self.encounters = Default::default();
+        self.events = Default::default();
         self.sync_tags();
         self.push_tag_patches();
         self.hold_level();
@@ -59,11 +72,25 @@ impl App {
 
     /// Close the level. The tags stay open, with their edits.
     pub(crate) fn close_level(&mut self) {
+        self.put_tool_away();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.highlighted.clear();
+        self.lighting_tool = Default::default();
+        self.path_tool = Default::default();
+        self.encounters = Default::default();
+        self.events = Default::default();
         self.sync_tags();
         self.drop_level();
+    }
+
+    /// Select, in place of a tool that works on the level that goes. What it
+    /// had under way is kept first.
+    fn put_tool_away(&mut self) {
+        if let Err(why) = self.take_world_tool(super::world_tool::WorldTool::Select) {
+            self.error(why);
+        }
+        self.desk_mut().terrain_forget();
     }
 
     /// What a copy of the open level named `name` writes, its tags' edits
@@ -75,11 +102,16 @@ impl App {
 
     /// Close the map: its tags, its level and their tabs.
     pub(crate) fn close_map(&mut self) {
+        self.put_tool_away();
         self.tags.close();
         self.session = scenario_edit::Session::new();
         self.level = super::next_level();
         self.map = None;
         self.highlighted.clear();
+        self.lighting_tool = Default::default();
+        self.path_tool = Default::default();
+        self.encounters = Default::default();
+        self.events = Default::default();
         self.recent.clear();
         self.edits = Edits::default();
         self.nav = Default::default();
@@ -176,6 +208,90 @@ impl App {
 
     pub fn sharing_text(&self, _key: &tags::repo::TagKey, _map: Option<&str>) -> Option<String> {
         None
+    }
+
+    /// Where the World's tools keep their documents
+    /// (docs/apps/studio-web/web-editor.md, "What is kept").
+    pub(crate) fn data_root(&self) -> std::path::PathBuf {
+        crate::web::files::DATA.into()
+    }
+
+    /// The package they are in: `id` when named, else Unsorted.
+    pub fn patch_package(&self, id: Option<&str>) -> String {
+        id.unwrap_or(super::patch_store::SCRATCH).to_owned()
+    }
+
+    pub fn save_package(&self, id: Option<&str>) -> Result<String, String> {
+        let package = self.patch_package(id);
+        super::package_doc::package_dir(&self.data_root(), &package)?;
+        Ok(package)
+    }
+
+    /// No map made here is open: they are built where the whole disc is read.
+    pub fn opened_package(&self) -> Option<&str> {
+        None
+    }
+
+    /// An edit of the level goes in the patched copy, with the tags'.
+    pub fn level_goes_to_package(&self) -> bool {
+        false
+    }
+
+    /// Nothing here lists what the packages hold.
+    pub fn packages_changed(&self) {}
+
+    /// Takes back the tag steps past `mark` (an undo-length mark), for an
+    /// edit that was refused after it changed something.
+    pub(crate) fn roll_back_tags(&mut self, mark: usize) {
+        if self.tags.undo_len() > mark {
+            self.tags.rollback(mark);
+            self.push_tag_patches();
+        }
+    }
+
+    /// Shows the picker for a picture. What is picked is for `id`.
+    pub(crate) fn ask_picture(&mut self, id: &str) {
+        self.pictures = Pictures { asked: Some(id.to_owned()), came: None };
+        self.start.ask(Ask::Picture);
+    }
+
+    pub(crate) fn picture_came(&mut self, name: String, bytes: Vec<u8>) {
+        if self.pictures.asked.is_none() {
+            self.error(format!("{name}: nothing here takes this file"));
+            return;
+        }
+        self.pictures.came = Some((name, bytes));
+    }
+
+    /// The picture that was picked for `id`, once: its file's name and bytes.
+    pub(crate) fn take_picture(&mut self, id: &str) -> Option<(String, Vec<u8>)> {
+        if self.pictures.asked.as_deref() != Some(id) {
+            return None;
+        }
+        self.pictures.came.take()
+    }
+
+    /// Writes the level's time of day once nothing is `held`: the browser has
+    /// no Save for it. A sky of the level's own is kept with its light.
+    pub(crate) fn keep_time_of_day(&mut self, held: bool) {
+        let env = &self.pairing.environment;
+        if held || !env.dirty() || self.level_sky().is_some() || self.unkept.as_ref() == Some(&env.draft) {
+            return;
+        }
+        let draft = env.draft.clone();
+        if let Err(why) = crate::app::environment::save(self) {
+            self.unkept = Some(draft);
+            self.error(format!("The time of day is not kept: {why}"));
+        }
+    }
+
+    /// The files of the last visit are back: the time of day is read again,
+    /// unless it was changed since.
+    pub(crate) fn time_of_day_came_back(&mut self) {
+        let env = &mut self.pairing.environment;
+        if !env.dirty() {
+            env.map = None;
+        }
     }
 
     /// The package Save writes to: none.

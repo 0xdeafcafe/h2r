@@ -277,6 +277,7 @@ pub mod sound_import;
 pub mod bitmap_import;
 pub mod tag_tree;
 pub mod tags_side;
+pub mod rays;
 pub mod terrain;
 pub mod textures;
 pub mod texture_editor;

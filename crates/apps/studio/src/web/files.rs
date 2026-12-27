@@ -15,6 +15,9 @@ use h2_web::on_demand::DiscBytes;
 use h2_web::scenario::maps_path;
 use hostfs::{Fs, MemFs, Overlay};
 
+/// The folder of what the tools write: their packages.
+pub const DATA: &str = "/data";
+
 /// Studio's file system with at most one map open in it.
 pub struct Files {
     /// What the tools write, kept from one map to the next.
@@ -53,6 +56,16 @@ impl Files {
     /// These files with no map.
     pub fn without_map(&self) -> Self {
         Self { all: self.written.clone(), written: Arc::clone(&self.written) }
+    }
+
+    /// Goes up with every change to what the tools wrote.
+    pub fn changes(&self) -> u64 {
+        self.written.changes()
+    }
+
+    /// Run `f` with `hostfs::portable` on what the tools wrote alone.
+    pub fn in_written<R>(&self, f: impl FnOnce() -> R) -> R {
+        hostfs::portable::scoped(self.written.clone(), f)
     }
 
     /// Run `f` with `hostfs::portable` on these files, installed or not.

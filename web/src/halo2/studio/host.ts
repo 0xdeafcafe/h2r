@@ -16,6 +16,7 @@ import { ask, open, type Opened } from "../disc";
 import type { DocOpened, DocSaved, FilesRead, LevelFile, ScenarioOpened } from "../protocol";
 import { canRemember, last, pickFolder, pickIso, reopen, type Remembered } from "../remember";
 import type { MapReport } from "../report";
+import { keep, kept as keptFiles } from "./kept";
 import { askedFiles, droppedSounds, EXECUTABLE, fileName, hostEvents, levelFiles, routeDrop, type BytesAsk, type HostEvent } from "./model";
 
 let queue: HostEvent[] = [];
@@ -155,11 +156,23 @@ async function request(kind: string, text: string, bytes?: Uint8Array) {
     case "pickMaterial":
       for (const file of await input(".h2shader", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
+    case "pickScript":
+      for (const file of (await input(".rules", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
+    case "pickPicture":
+      for (const file of (await input(".png,.jpg,.jpeg", false)).slice(0, 1)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
+      break;
     case "pickSound":
       for (const file of await input(".wav,.flac", false)) push({ kind: "file", name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) });
       break;
     case "download":
       download(new Blob([(bytes ?? new Uint8Array()).slice()]), text);
+      break;
+    case "keep":
+      await keep(text, bytes ?? new Uint8Array());
+      break;
+    case "drop":
+      await keep(text, null);
       break;
     case "save":
       await save(text, bytes ?? new Uint8Array());
@@ -214,4 +227,5 @@ export function install(canvas: HTMLElement) {
   (globalThis as unknown as { h2rStudioHost: StudioHost }).h2rStudioHost = host;
   listenForDrops(canvas);
   remember().catch(() => {});
+  keptFiles().then((files) => queue.push(...files.map((f) => ({ kind: "kept" as const, ...f })))).catch(fail);
 }

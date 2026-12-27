@@ -1,8 +1,7 @@
 # Game types
 
-Status: Built in the native Studio. In a browser the script's language and
-its scenarios work, and the screen does not
-([In a browser](#in-a-browser)).
+Status: Built. In a browser it has the script and its panes, without the
+presets, the map setup and the game ([In a browser](#in-a-browser)).
 Code: `crates/apps/studio/src/ui/screens/game_type/mod.rs` (`GameType`), `crates/apps/studio/src/ui/kit/code.rs` (the drawn text), `crates/apps/studio/src/app/rules_edit.rs` (`RulesEditor`), `crates/apps/studio/src/app/rules_edit/form.rs`, `crates/apps/studio/src/app/rules_edit/cases.rs`, `crates/apps/studio/src/app/rules_edit/said.rs`, `crates/apps/studio/src/api/game_type_script.rs` (its calls).
 Switch: none.
 
@@ -204,10 +203,17 @@ Every action has a call on the same script
 
 ## In a browser
 
-| Works | Does not |
+The browser's Studio has this screen over the same `RulesEditor`, whose files
+go through `hostfs`.
+
+| Part | In a browser |
 |---|---|
-| The `rules` crate: the language, the check, the options as a form, the scenarios and the fake game. It reads no file and no clock | This screen. `RulesEditor` reads and watches files, and the page is on the native `App` |
-| | Reload and what the game says: they go over the play link |
+| The script, its list at the caret, Options, Check, Problems, Scenarios | the same |
+| Save | `rules/<name>.rules` in Unsorted, which the page keeps. A new script never takes the place of one of its name |
+| Open | a `.rules` file of the visitor's own, or one of the scripts the page keeps |
+| Export | downloads |
+| Open in, Reload, In the game | off: a page starts no program, and no game is on the line |
+| Presets, Map setup | they say they are not there. The presets are text in the script |
 
 ## Not here
 

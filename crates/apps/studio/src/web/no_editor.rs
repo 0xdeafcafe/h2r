@@ -99,6 +99,8 @@ impl Editor {
         }
     }
 
+    pub fn files_came_back(&mut self) {}
+
     pub fn material_in_front(&self) -> bool {
         false
     }
@@ -107,7 +109,21 @@ impl Editor {
 
     pub fn open_material(&mut self, _name: &str, _bytes: &[u8]) {}
 
+    pub fn picture_came(&mut self, _name: String, _bytes: Vec<u8>) {}
+
     pub fn save_material(&mut self) -> bool {
+        false
+    }
+
+    pub fn script_in_front(&self) -> bool {
+        false
+    }
+
+    pub fn show_script(&mut self) {}
+
+    pub fn open_script(&mut self, _name: &str, _bytes: &[u8]) {}
+
+    pub fn save_script(&mut self) -> bool {
         false
     }
 

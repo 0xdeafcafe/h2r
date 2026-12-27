@@ -8,12 +8,15 @@
 //! a new entry where the cursor meets the level.
 pub(crate) mod action;
 pub(crate) mod area;
+pub(crate) mod daylight;
 pub(crate) mod desk;
 #[cfg(not(feature = "native"))]
 pub(crate) mod edit_picture;
 pub(crate) mod gameplay;
 pub(crate) mod gizmo_look;
 pub(crate) mod gizmo_mark;
+#[cfg(not(feature = "native"))]
+mod ground_picture;
 pub(crate) mod live_records;
 pub(crate) mod menus;
 pub(crate) mod mirror;
@@ -24,9 +27,15 @@ pub(crate) mod picture_marks;
 pub(crate) mod placed;
 pub(crate) mod placements;
 pub(crate) mod placing;
+mod pool_tool;
 pub(crate) mod stage;
+pub(crate) mod terrain_tool;
 pub(crate) mod tools;
+#[cfg(any(test, not(feature = "native")))]
+mod water_picture;
+pub(crate) mod water_tool;
 pub(crate) mod world_marks;
+pub(crate) mod worn;
 
 // The tools with documents of their own, and the game's picture.
 #[cfg(feature = "native")]
@@ -39,7 +48,6 @@ mod level_tools;
 pub(crate) mod blockout;
 #[cfg(feature = "native")]
 pub(crate) mod blockout_textured;
-#[cfg(feature = "native")]
 pub(crate) mod brush;
 #[cfg(feature = "native")]
 pub(crate) mod bsp_area;
@@ -58,12 +66,8 @@ pub(crate) mod cinematics;
 #[cfg(feature = "native")]
 pub(crate) mod creatures;
 #[cfg(feature = "native")]
-pub(crate) mod daylight;
-#[cfg(feature = "native")]
 mod decals;
-#[cfg(feature = "native")]
 pub(crate) mod encounters;
-#[cfg(feature = "native")]
 pub(crate) mod event_tool;
 #[cfg(feature = "native")]
 mod game_setup;
@@ -73,15 +77,12 @@ pub(crate) mod ghost;
 pub(crate) mod launch;
 #[cfg(feature = "native")]
 pub(crate) mod level;
-#[cfg(feature = "native")]
 mod light_tool;
-#[cfg(feature = "native")]
 mod lighting;
 #[cfg(feature = "native")]
 pub(crate) mod mesh_tool;
 #[cfg(feature = "native")]
 mod paint;
-#[cfg(feature = "native")]
 pub(crate) mod path_tool;
 #[cfg(feature = "native")]
 pub(crate) mod place_tools;
@@ -91,20 +92,13 @@ pub(crate) mod playtest;
 pub(crate) mod readiness;
 #[cfg(feature = "native")]
 mod round_marks;
-#[cfg(feature = "native")]
 pub(crate) mod scatter;
 #[cfg(feature = "native")]
 pub(crate) mod sculpt;
 #[cfg(feature = "native")]
 mod spots_overlay;
 #[cfg(feature = "native")]
-pub(crate) mod terrain_tool;
-#[cfg(feature = "native")]
-mod pool_tool;
-#[cfg(feature = "native")]
 mod structures;
-#[cfg(feature = "native")]
-pub(crate) mod water_tool;
 #[cfg(feature = "native")]
 mod world_pick;
 
