@@ -7,6 +7,7 @@
 //! (`ViewportView::creature_gizmo`).
 use ::content::creatures_doc::{Flock, Sink, Source};
 use dear_imgui_rs::Ui;
+use dear_imguizmo::{GuizmoExt, Mode, Operation};
 use scenario_edit::geometry::{self, Camera, Ray, Vec3};
 use scenario_edit::marker_view::game_markers::look;
 use scenario_edit::volumes::Frame;
@@ -15,7 +16,9 @@ use super::desk::Desk;
 use super::stage::Stage;
 use super::tools::{Pointer, Press, drawn_volume};
 use super::world_marks::{MARK_WIDTH, Marks, SELECTED_WIDTH};
-use super::{GizmoOp, StageAction, ViewportView, volume_gizmo_frame};
+use super::{
+    GizmoAt, GizmoOp, GizmoSurface, StageAction, ViewportView, gizmo_look, gizmo_snap, volume_gizmo_frame, volume_gizmo_operation,
+};
 use crate::app::CreatureAction;
 use crate::app::creatures::life::nose;
 use crate::app::creatures::{Change, Pick, Put, tall};
@@ -255,6 +258,66 @@ pub(super) fn overlay(ui: &Ui, desk: &Desk<'_>, cam: &Camera, rect: [f32; 4]) {
 }
 
 impl ViewportView {
+    /// The gizmo on what is selected with the Creature tool
+    /// (docs/apps/studio/creatures.md): it moves, turns and sizes a flock's
+    /// area, moves a place, and turns where they come from. A whole drag is
+    /// one undo step.
+    pub(super) fn creature_gizmo(
+        &mut self,
+        ui: &Ui,
+        stage: &mut dyn Stage,
+        origin: [f32; 2],
+        size: [f32; 2],
+        view: &[f32; 16],
+        proj: &[f32; 16],
+    ) -> Option<(bool, bool)> {
+        let handle = handle(&stage.desk())?;
+        let mut model = handle.matrix()?;
+        let start = model;
+        let gizmo = ui.guizmo();
+        gizmo.set_drawlist_window();
+        gizmo.set_rect(origin[0], origin[1], size[0], size[1]);
+        gizmo.set_orthographic(false);
+        let slot = GizmoSurface::Viewport.index();
+        gizmo_look::begin(&gizmo, size, self.handle[slot]);
+        let kind = handle.op(self.op);
+        let op = match (&handle, kind) {
+            (Handle::Place(..), GizmoOp::Rotate) => Operation::ROTATE_Z,
+            _ => volume_gizmo_operation(kind),
+        };
+        let mode = if self.local || kind == GizmoOp::Scale { Mode::Local } else { Mode::World };
+        let snap = self.snap_now(ui);
+        let mut config = gizmo.manipulate_config(view, proj, &mut model).operation(op).mode(mode);
+        if let Some(snap) = gizmo_snap(kind, &snap) {
+            config = config.snap(snap);
+        }
+        let changed = config.build();
+        let r = (gizmo.is_over(), gizmo.is_using());
+        let at = GizmoAt {
+            surface: GizmoSurface::Viewport,
+            camera: *stage.desk().session.camera(),
+            origin,
+            size,
+            aspect: size[0] / size[1].max(1.0),
+        };
+        self.decorate(ui, &gizmo, &at, &start, &model, op, &snap);
+        if !r.1 {
+            self.drag[slot] = None;
+        }
+        if changed {
+            let action = handle.dragged(stage.desk().session.flocks(), kind, &model);
+            if let Some(action) = action {
+                stage.dispatch(action);
+                self.tools.creature.handles = true;
+            }
+        }
+        // Its own drag only: the pane and the pointer drag too.
+        if !r.1 && std::mem::take(&mut self.tools.creature.handles) {
+            stage.dispatch(StageAction::Creature(CreatureAction::EndGesture));
+        }
+        Some(r)
+    }
+
     /// Its frame, while it is in hand. `free` is a pointer on the picture
     /// and off every handle. Answers whether it took the pointer.
     pub(super) fn creature_input(&mut self, stage: &mut dyn Stage, pointer: &Pointer, press: Press, free: bool, size: [f32; 2]) -> bool {
@@ -393,7 +456,7 @@ fn lifted(desk: &Desk<'_>, flock: usize, at: Vec3) -> Vec3 {
     geometry::add(at, [0.0, 0.0, up])
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "native"))]
 mod tests {
     use scenario_edit::fixture;
     use scenario_edit::geometry::Tri;

@@ -4,6 +4,7 @@
 
 use ::content::creatures_doc::CREATURE;
 use dear_imgui_rs::Key;
+#[cfg(feature = "native")]
 use level_palettes::Source;
 
 use crate::app::App;
@@ -15,7 +16,6 @@ use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
 use crate::ui::kit::{find, menu};
-use crate::ui::screens::world::pieces;
 use crate::ui::shell::Cx;
 
 const ACROSS: usize = 4;
@@ -41,6 +41,7 @@ impl Offer {
 }
 
 /// What there is to pick: the level's own first, each once.
+#[cfg(feature = "native")]
 fn offers(app: &App) -> Vec<Offer> {
     let known = app.palettes.known();
     let named = |id: &str| known.and_then(|c| c.entries.iter().find(|e| e.id().strip_prefix("tag:") == Some(id))).map(|e| e.own_name().to_owned());
@@ -57,6 +58,13 @@ fn offers(app: &App) -> Vec<Offer> {
         }
     }
     out
+}
+
+/// What there is to pick: the level's own.
+#[cfg(not(feature = "native"))]
+fn offers(app: &App) -> Vec<Offer> {
+    let own = app.species().into_iter();
+    own.map(|s| Offer { id: s.id, name: s.name, from: String::new(), here: true }).collect()
 }
 
 /// What a flock's creature is called.
@@ -90,7 +98,9 @@ impl Picker {
             let tip = Tip::new("Find a creature", "By its name or the level it is in");
             field::search(ui, &format!("{id}-find"), tip, "Find a creature", &mut self.find, LIST[0]);
             // The others' come from the disc's palettes, read once.
+            #[cfg(feature = "native")]
             let mut reading = None;
+            #[cfg(feature = "native")]
             if cx.app.palettes.known().is_none() && self.why.is_none() {
                 match cx.app.palettes_stand() {
                     Ok((_, at)) => reading = Some(at.unwrap_or_default()),
@@ -113,12 +123,21 @@ impl Picker {
                         picked = Some(id);
                     }
                 }
+                let none = found.is_empty() && !typed.is_empty();
+                #[cfg(not(feature = "native"))]
+                {
+                    if none {
+                        menu::group(ui, "No creature by that name");
+                    }
+                    menu::group(ui, "Not in the browser: a creature of another level, which a package brings in");
+                }
+                #[cfg(feature = "native")]
                 if let Some(at) = &reading {
                     menu::group(ui, &format!("Reading the other levels off the disc: {} of {}", at.done, at.of));
                     crate::perf::keep_drawing("palettes");
                 } else if let Some(why) = &self.why {
                     menu::group(ui, &format!("The other levels were not read: {why}"));
-                } else if found.is_empty() && !typed.is_empty() {
+                } else if none {
                     menu::group(ui, "No creature by that name");
                 }
             });
@@ -138,7 +157,7 @@ fn cards(cx: &mut Cx<'_, '_>, of: &[&Offer], on: &str) -> Option<String> {
     for (at, offer) in of.iter().enumerate() {
         ui.set_cursor_screen_pos([x + GAP + (at % ACROSS) as f32 * (SMALL[0] + GAP), y + (at / ACROSS) as f32 * (SMALL[1] + GAP)]);
         // Only what is on screen is drawn off the disc.
-        let picture = if ui.is_rect_visible(SMALL) { pieces::picture(cx, &format!("tag:{}", offer.id)) } else { None };
+        let picture = if ui.is_rect_visible(SMALL) { super::picture(cx, &offer.id) } else { None };
         let does = if offer.here { "Makes the flock of this" } else { "Brings it into this level, and makes the flock of it" };
         let tip = Tip::new(&offer.name, does).note(&offer.id);
         let card = Card { id: &offer.id, tip, note: &offer.from, picture, icon: Icon::Creature, selected: offer.id == on, off: None };
