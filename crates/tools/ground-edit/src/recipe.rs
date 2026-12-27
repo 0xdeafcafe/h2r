@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::look::{Look, Offer};
 use crate::op::Op;
+use crate::pools::Stretch;
 use crate::sheet::{Ground, MAX_BLOCKS, SIZE};
 use crate::{Result, bad};
 
@@ -40,6 +41,11 @@ pub struct Recipe {
     pub z: f32,
     #[serde(default)]
     pub steps: Vec<Step>,
+    /// Where the level's lakes, rivers and pools stand on it when every step
+    /// is done ([`Ground::set_pools`]). It follows from them and the steps;
+    /// it is here for whoever has only this file.
+    #[serde(default)]
+    pub pools: Vec<Stretch>,
 }
 
 impl Recipe {
@@ -56,7 +62,7 @@ impl Recipe {
             at[a] = first + (last - first - n) / 2;
             blocks[a] = n as usize;
         }
-        Recipe { at, blocks, z: lo[2], steps: Vec::new() }
+        Recipe { at, blocks, z: lo[2], steps: Vec::new(), pools: Vec::new() }
     }
 
     /// The sheet before any step.
@@ -72,6 +78,7 @@ impl Recipe {
                 ground.apply(op).map_err(|e| bad("steps", format!("step {} ({}): {e}", i + 1, step.name)))?;
             }
         }
+        ground.set_pools(&self.pools)?;
         Ok(ground)
     }
 
@@ -93,6 +100,7 @@ impl Recipe {
         let steps: Vec<String> = self.steps.iter().map(line).collect::<std::result::Result<_, _>>()?;
         let (at, blocks, z) = (serde_json::json!(self.at), serde_json::json!(self.blocks), serde_json::json!(self.z));
         let body = if steps.is_empty() { String::new() } else { format!("\n{}\n", steps.join(",\n")) };
-        Ok(format!("{{\"at\":{at},\"blocks\":{blocks},\"z\":{z},\"steps\":[{body}]}}\n"))
+        let pools = if self.pools.is_empty() { String::new() } else { format!(",\"pools\":{}", serde_json::json!(self.pools)) };
+        Ok(format!("{{\"at\":{at},\"blocks\":{blocks},\"z\":{z}{pools},\"steps\":[{body}]}}\n"))
     }
 }

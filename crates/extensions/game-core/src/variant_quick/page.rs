@@ -761,66 +761,8 @@ pub fn samples() -> Vec<(&'static str, crate::ui_kit::page::ListPage, usize)> {
 
 /// The page's states for `h2 ui preview variant-quick` and the checks
 /// (`crate::ui_kit::screens::live`).
-pub struct Samples {
-    states: Vec<(&'static str, crate::ui_kit::page::ListPage, usize)>,
-    at: usize,
-    focus: crate::ui_kit::page::Focus,
-}
-
-impl Samples {
-    pub fn new() -> Self {
-        let states = samples();
-        let focus = crate::ui_kit::page::Focus(states[0].2);
-        Samples {
-            states,
-            at: 0,
-            focus,
-        }
-    }
-}
-
-impl Default for Samples {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl crate::ui_kit::page::Live for Samples {
-    fn press(&mut self, input: crate::ui_kit::input::Input) -> String {
-        use crate::ui_kit::page::Page;
-        format!("{:?}", self.states[self.at].1.step(&mut self.focus, input))
-    }
-    fn audit_press(&mut self, input: crate::ui_kit::input::Input) -> Option<bool> {
-        use crate::ui_kit::page::{ListPage, Page};
-        Some(ListPage::handled(
-            &self.states[self.at].1.step(&mut self.focus, input),
-        ))
-    }
-    fn spec(&self) -> crate::ui_kit::spec::ScreenSpec {
-        use crate::ui_kit::page::Page;
-        self.states[self.at].1.spec(&self.focus)
-    }
-    fn summary(&self) -> String {
-        crate::ui_kit::page::focus_line(&self.spec())
-    }
-    fn state_names(&self) -> Vec<String> {
-        self.states.iter().map(|(n, _, _)| n.to_string()).collect()
-    }
-    fn specs(&self) -> Vec<(String, crate::ui_kit::spec::ScreenSpec)> {
-        use crate::ui_kit::page::{Focus, Page};
-        self.states
-            .iter()
-            .map(|(n, p, f)| (n.to_string(), p.spec(&Focus(*f))))
-            .collect()
-    }
-    fn go(&mut self, name: &str) -> bool {
-        let Some(i) = self.states.iter().position(|(n, _, _)| *n == name) else {
-            return false;
-        };
-        self.at = i;
-        self.focus = crate::ui_kit::page::Focus(self.states[i].2);
-        true
-    }
+pub fn live() -> crate::ui_kit::page::Samples {
+    crate::ui_kit::page::Samples::new(samples())
 }
 
 #[cfg(test)]

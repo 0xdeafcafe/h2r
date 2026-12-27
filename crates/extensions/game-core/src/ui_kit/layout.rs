@@ -862,7 +862,7 @@ mod tests {
     #[test]
     fn a_description_over_the_rows_is_found() {
         let mut s = spec(3);
-        // The account menu's block: right half, from y 110 down, where rows
+        // A block on the right half, from y 110 down, where rows
         // 1 to 3 are.
         s.description = Some(crate::ui_kit::spec::DescriptionBlock {
             rect: [110, -40, -130, 300],

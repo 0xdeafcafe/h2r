@@ -18,6 +18,7 @@ mod levels;
 mod links;
 pub(in crate::ui) mod path;
 mod preview;
+pub(in crate::ui) mod reach;
 pub(in crate::ui) mod side;
 #[cfg(feature = "native")]
 pub(in crate::ui) mod steer;

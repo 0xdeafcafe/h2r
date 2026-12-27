@@ -79,6 +79,9 @@ mod package_dialogs;
 mod bring;
 mod pending_edits;
 mod play;
+mod play_as;
+#[cfg(feature = "native")]
+mod play_on;
 mod play_setup;
 
 mod cinematic_drafts;
@@ -646,6 +649,7 @@ impl Studio {
         // The kit's icons, once.
         kit::icon::upload(gpu, &mut self.map_list);
         kit::art::upload(gpu, &mut self.map_list);
+        kit::device::upload(gpu, &mut self.map_list);
         kit::begin_frame(ui);
         // What the agent API opened or closed since the last frame. The
         // scope names the editor a document with no address opens in; the

@@ -18,7 +18,7 @@ use crate::app::screen_kit::ui_kit::input::Input;
 use crate::app::screen_kit::ui_kit::layout::Rules;
 use crate::app::screen_kit::ui_kit::page::Live;
 use crate::app::screen_kit::ui_kit::preview::motion::{self, Poses};
-use crate::app::screen_kit::ui_kit::preview::words::{self, Coverage, Told};
+use crate::app::screen_kit::ui_kit::preview::words::{Coverage, Told};
 use crate::app::screen_kit::ui_kit::preview::{self, Canvas, Disc};
 use crate::app::screen_kit::ui_kit::screens;
 use crate::app::screen_kit::ui_kit::spec::ScreenSpec;
@@ -28,6 +28,7 @@ use tags::localization::Language;
 use tags::say::Say;
 
 use super::art_reads::{Place, is_reading};
+use super::pieces::{Check, of_found};
 
 pub mod browse;
 #[cfg(feature = "native")]
@@ -38,6 +39,8 @@ pub use browse::{Browse, Root};
 pub use gallery::Gallery;
 pub mod edit;
 pub mod ingame;
+pub mod inspect;
+pub mod kit;
 pub mod menu;
 pub mod moments;
 pub mod scene;
@@ -74,27 +77,13 @@ impl Pick {
     }
 }
 
-/// One finding of the kit's checks, with the widgets it names.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Finding {
-    pub text: String,
-    pub ids: Vec<String>,
-}
-
-impl Finding {
-    /// A text that is not drawn whole.
-    fn of(fault: &words::Fault) -> Self {
-        Self { text: fault.text(), ids: vec![fault.piece.clone()] }
-    }
-}
-
 /// The picture of the current pick and what was found in it.
 pub struct Shot {
     pub canvas: Canvas,
     /// The view (none for a retail screen: only its picture is drawn).
     pub view: Option<View>,
-    /// The checks' findings (`ui_kit::findings::of_state`).
-    pub findings: Vec<Finding>,
+    /// The checks' findings (`ui_kit::findings`).
+    pub findings: Vec<Check>,
     /// A retail screen's widgets (with the map's moves), for the editing;
     /// none for ours (`view` has them) or without the disc.
     pub retail_view: Option<View>,
@@ -177,6 +166,8 @@ pub struct UiScreens {
     pub made: Vec<String>,
     /// How the screens link, as it was read last ([`UiScreens::flow`]).
     pub(super) flow: super::ui_flow::Kept,
+    /// The screen the game was asked to open.
+    pub in_game: super::ui_flow::in_game::InGame,
     /// The retail screen shown's model scenes, preloads and background,
     /// read once per screen ([`menu::Extras`]).
     menu: Option<menu::Extras>,
@@ -229,6 +220,7 @@ impl Default for UiScreens {
             edit: edit::UiEdit::default(),
             made: Vec::new(),
             flow: super::ui_flow::Kept::default(),
+            in_game: super::ui_flow::in_game::InGame::default(),
             menu: None,
             scene: scene::SceneView::default(),
             ingame: ingame::InGame::default(),
@@ -677,23 +669,9 @@ impl UiScreens {
             None => preview::From::Synthetic,
         };
         let src = from.source();
-        let mut view = from.view(&spec, state)?;
-        words::say_over(&mut view, say, src);
+        let (view, report) = inspect::ours(&from, &spec, state, say)?;
         let rules = Rules::for_spec(&spec);
-        // Every check's findings, as `h2 ui preview` prints them
-        // (`ui_kit::findings`).
-        let report = ui_kit::findings::of_state(&from, &spec, &view)?;
-        let mut findings: Vec<Finding> = report
-            .findings
-            .iter()
-            .map(|f| Finding {
-                text: f.to_string(),
-                ids: f.ids.clone(),
-            })
-            .collect();
-        // The layout checks have the words as they come: these are of those
-        // that stand in for them, and of what a font lacks.
-        findings.extend(words::faults(&view, src, None).iter().filter(|f| say != Say::default() || !f.missing.is_empty()).map(Finding::of));
+        let findings = report.findings.iter().map(of_found).collect();
         let view = if phase == Phase::Rest {
             view
         } else {
@@ -726,29 +704,18 @@ impl UiScreens {
     fn draw_retail_with(&mut self, tag: &str, sample: Option<&str>, edits: &preview::RetailEdits) -> Result<Shot> {
         let (rev, say) = (self.rev, self.say);
         let scene = self.scene_pictures();
-        let map = self.map_of(tag);
-        let typed: BTreeMap<u32, [Option<String>; 9]> = self.typed.iter().filter(|((of, _), _)| *of == map).map(|((_, id), words)| (*id, words.clone())).collect();
+        let typed = self.typed_in(tag);
         let d = self.disc_of(tag).context("retail screens need the disc")?;
         d.set_say(say);
         let r = edit::retail_pick(tag, sample);
-        let mut edits = edits.clone();
-        if say != Say::Ids && !typed.is_empty() {
-            for t in d.retail_told(&r, &edits)? {
-                let Some(over) = typed.get(&t.id) else { continue };
-                let words = over_words(&t.words, Some(over));
-                if let Some(said) = say.words(&|language| words[language as usize].clone(), &|| t.name.clone()) {
-                    edits.texts.insert(t.id, said);
-                }
-            }
-        }
-        let edits = &edits;
+        let edits = &inspect::over_typed(d, &r, edits, &typed, say)?;
         let canvas = match &scene {
             Some(scene) => d.render_retail_scene(&r, edits, scene)?,
             None => d.render_retail_edited(&r, edits)?,
         };
         let retail_view = d.retail_view_edited(&r, edits)?;
         // The text of a piece on its way is where it is at rest.
-        let findings = if edits.poses.is_empty() { d.faults(&retail_view, true).iter().map(Finding::of).collect() } else { Vec::new() };
+        let findings = if edits.poses.is_empty() { inspect::games(d, &retail_view) } else { Vec::new() };
         Ok(Shot {
             canvas,
             view: None,
@@ -1037,7 +1004,7 @@ mod tests {
     #[test]
     fn export_writes_outside_git_only() {
         let mut s = UiScreens::default();
-        s.select(native("account", "focus-1")).unwrap();
+        s.select(native("kit.choices", "focus-1")).unwrap();
         let dir = std::env::temp_dir().join(format!("h2studio-ui-{}", std::process::id()));
         let written = s.export(&dir).unwrap();
         let names: Vec<String> = written
@@ -1046,7 +1013,7 @@ mod tests {
             .collect();
         assert_eq!(
             names,
-            ["account-focus-1.png", "account-focus-1.json", "sheet.png"]
+            ["kit.choices-focus-1.png", "kit.choices-focus-1.json", "sheet.png"]
         );
         assert!(dir.join("skulls-focus-0.png").exists(), "the sheet's tiles");
         std::fs::remove_dir_all(&dir).unwrap();

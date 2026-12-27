@@ -96,6 +96,10 @@
 //!   `voice_lines`, `voice_made` and `voice_cast`.
 //! - **New map**: `map.new` builds a starter map and opens it
 //!   ([`super::new_map`], `app::new_map`, the `starter_map` crate).
+//! - **Devices**: `device.target`, `device.play` and the rest of `device.*`
+//!   ([`super::devices`], `app::device_hub`).
+//! - **Export**: `map.check` and `map.export`, for this game or the original
+//!   Xbox ([`super::xbox`], `app::xbox`, the `workspace` crate's `xbox`).
 //!
 //! [`Action`]: crate::app::Action
 //! [`App::perform`]: crate::App::perform
@@ -279,6 +283,8 @@ pub fn register(api: &mut Api) {
     api.register(Box::new(super::string_ids::StringIds));
     // tag.level.*: values for the open level alone (app/level_values.rs).
     api.register(Box::new(super::level_values::LevelValues));
+    // tag.own.*: a tag of its own for one use (app/own_tags.rs).
+    api.register(Box::new(super::own_tags::OwnTags));
     // model.damage.read: what damage does to a model (app/model_damage.rs).
     api.register(Box::new(super::model_damage::ModelDamage));
     // model.look.*: a look with its own health (app/model_view/own_health.rs).
@@ -440,6 +446,11 @@ pub fn register(api: &mut Api) {
     // map.new: File > New scenario, a starter map built and opened
     // (app::new_map, starter_map).
     api.register(Box::new(super::new_map::NewMap));
+    // map.check, map.export: what the open level is on the original Xbox, and
+    // its file for that game or this one (app::xbox).
+    api.register(Box::new(super::xbox::XboxMap));
+    // device.*: playing on the person's own devices (app::device_hub).
+    api.register(Box::new(super::devices::Devices));
     api.register(Box::new(super::scenery::Scenery));
     // history.*: the authoring folder's Git history, status, diff, stage,
     // commit, restore and per-asset log (workspace::history).

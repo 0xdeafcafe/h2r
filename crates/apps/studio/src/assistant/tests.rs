@@ -15,6 +15,9 @@ pub fn setup() -> Setup {
             args: vec!["mcp".into(), "--asks".into()],
             env: vec![("H2_STUDIO".into(), "/tmp/chat.sock".into())],
         }),
+        servers: Vec::new(),
+        folders: Vec::new(),
+        strange: true,
         rules: "Be brief.".into(),
         model: None,
         session: Some("0f1e2d3c-4b5a-4697-8877-665544332211".into()),
@@ -51,7 +54,8 @@ impl Pipe for FakePipe {
     }
 }
 
-struct FakeKeys(Mutex<HashMap<Harness, String>>);
+#[derive(Default)]
+struct FakeKeys(Mutex<HashMap<Harness, String>>, Mutex<HashMap<(String, String), String>>);
 
 impl Keys for FakeKeys {
     fn get(&self, of: Harness) -> Option<String> {
@@ -62,6 +66,18 @@ impl Keys for FakeKeys {
         match key {
             "" => all.remove(&of),
             key => all.insert(of, key.to_owned()),
+        };
+        Ok(())
+    }
+    fn secret(&self, server: &str, key: &str) -> Option<String> {
+        self.1.lock().unwrap().get(&(server.to_owned(), key.to_owned())).cloned()
+    }
+    fn set_secret(&self, server: &str, key: &str, value: &str) -> Result<(), String> {
+        let mut all = self.1.lock().unwrap();
+        let of = (server.to_owned(), key.to_owned());
+        match value {
+            "" => all.remove(&of),
+            value => all.insert(of, value.to_owned()),
         };
         Ok(())
     }
@@ -86,7 +102,9 @@ impl Fakes {
                 Ok(Box::new(FakePipe(theirs.clone())) as Box<dyn Pipe>)
             }),
             open: Arc::new(|_| Ok(())),
-            keys: Arc::new(FakeKeys(Mutex::default())),
+            keys: Arc::new(FakeKeys::default()),
+            text: Arc::new(|_| Err("no web in a test".to_owned())),
+            tools: Arc::new(|_, _| Err("no server in a test".to_owned())),
         });
         Self(fake)
     }
@@ -130,7 +148,7 @@ impl Bench {
         self.app.poll_assistant();
     }
 
-    fn started(&self) -> Vec<Start> {
+    pub fn started(&self) -> Vec<Start> {
         self.fake.lock().unwrap().started.clone()
     }
 

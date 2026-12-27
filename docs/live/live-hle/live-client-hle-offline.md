@@ -92,9 +92,8 @@ checked in a run.
 Making or recovering a Live account from inside the game. Built: the host
 calls, and the sign-in
 prompt below, which recovers an account made elsewhere and can create one
-for an open server. Not built: the Create / Recover menu
-(`boot::account_screen::AccountScreen`) as a screen; only its layout helpers
-are used, by the prompt.
+for an open server. Not built: a menu to create or recover an account
+without signing in first.
 
 **Host side, `live_hle::account_setup`** (no guest memory; blocking HTTP, so
 run each call on a `Job` thread and poll it from the frame loop):
@@ -127,25 +126,14 @@ run each call on a `Job` thread and poll it from the frame loop):
   that are signed in stay signed in, and if the file is broken nothing
   changes.
 
-**Screen logic, `boot::account_screen::AccountScreen`** (pure Rust): a menu
-with Create, Recover and Cancel. Create asks for a gamertag, then an invite
-if the server needs one, then works, then shows "Write this down" (the
-current code with its seconds left, the authenticator key in groups of
-four, and how to recover). Recover asks for a gamertag, then the code, then
-works.
+**Page text, `game_core::dialog_text`** (pure Rust): at most five lines of
+40 characters, broken with `\r\n` and never holding `|`, as for the notice.
+`recovery_lines` is the "Write this down" page: the current code with its
+seconds left, the authenticator key in groups of four, and how to recover.
 
-A picks, B goes back, and B never skips the secret. The glue opens
-the keyboard for each `Effect::Keyboard` and answers with `typed`. It runs
-each `Effect::Start` as a `Job`, saves the entry, and answers with
-`finished`.
-
-On `Effect::Close { signed_up: true }` it calls
-`reload_accounts`. Page text is at most five lines of 40 characters, broken
-with `\r\n` and never holding `|`, as for the notice.
-
-**Pending (needs facts from a run):** an entry point for the Create /
-Recover menu, and the drawing. The sign-in prompt (below) is the entry for
-an account that exists on the server. Either of these would do for the menu:
+**Pending (needs facts from a run):** an entry point for such a menu. The
+sign-in prompt (below) is the entry for an account that exists on the
+server. Either of these would do for the menu:
 
 1. A list screen like Video and Skulls (`list_class`), opened from a row or
    from the error `0x23` dialog's button. This needs the retail handler for
@@ -167,8 +155,8 @@ gamertag, lockout, reset, an unreachable server, saving with other entries
 kept at 0600, and a saved account signing in after `reload_accounts`. All of
 them run against the in-process memory server.
 `crates/live/live-hle/src/account_setup.rs` maps refusals to errors.
-`crates/extensions/game-core/src/account_screen.rs` covers every transition and checks that
-every page fits.
+`crates/extensions/game-core/src/dialog_text.rs` checks that the recovery page fits and
+counts down.
 
 ### In-game sign-in
 

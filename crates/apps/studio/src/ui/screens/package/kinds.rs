@@ -45,6 +45,7 @@ pub(super) fn is(kind: &str) -> Is {
         "sandbox" => (4, "Which tags a game uses", Icon::List),
         "screens" => (5, "Menu screen", Icon::Layers),
         "screen-edits" => (5, "Changes to a menu", Icon::Layers),
+        "links" => (5, "Where the game's buttons go", Icon::Path),
         "skin" => (5, "How a list looks", Icon::List),
         "settings" => (5, "Settings page", Icon::Settings),
         "hud" => (5, "HUD", Icon::Target),

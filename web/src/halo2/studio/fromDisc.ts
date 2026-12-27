@@ -1,10 +1,10 @@
 // What Studio made of the visitor's own disc, kept in this browser so that it
 // is made once (docs/apps/studio-web/web-editor.md, "What is kept"): the
-// buildings cut out of a level (buildings.ts), and the tags each map holds
-// (tagLists.ts). Each record is marked as built from the visitor's disc. It is
+// buildings cut out of a level (buildings.ts), the tags each map holds
+// (tagLists.ts) and the maps the visitor builds (madeMaps.ts). Each record is marked as built from the visitor's disc. It is
 // never sent anywhere, and Studio does not put it in what it downloads.
 
-const STORES = ["levels", "tags"] as const;
+const STORES = ["levels", "tags", "maps"] as const;
 export type Store = (typeof STORES)[number];
 
 /** The mark on each record. */
@@ -21,7 +21,7 @@ interface Row {
 function db(): Promise<IDBDatabase> {
   return new Promise((ok, err) => {
     // A database of its own, so it can be dropped without the visitor's work.
-    const r = indexedDB.open("h2studio-from-your-disc", 2);
+    const r = indexedDB.open("h2studio-from-your-disc", 3);
     r.onupgradeneeded = () => {
       for (const store of STORES) if (!r.result.objectStoreNames.contains(store)) r.result.createObjectStore(store);
     };
@@ -57,13 +57,12 @@ export async function ids(store: Store): Promise<Set<string>> {
   return new Set(await read<string[]>(store, (s) => s.getAllKeys()));
 }
 
-/** Keeps `bytes` in the place of what was kept as `id` before. */
-export async function keep(store: Store, id: string, key: string, bytes: Uint8Array): Promise<void> {
+async function write(store: Store, change: (s: IDBObjectStore) => void): Promise<void> {
   const d = await db();
   try {
     await new Promise<void>((ok, err) => {
       const t = d.transaction(store, "readwrite");
-      t.objectStore(store).put({ key, from: FROM, bytes } satisfies Row, id);
+      change(t.objectStore(store));
       t.oncomplete = () => ok();
       t.onabort = () => err(t.error);
     });
@@ -71,3 +70,10 @@ export async function keep(store: Store, id: string, key: string, bytes: Uint8Ar
     d.close();
   }
 }
+
+/** Keeps `bytes` in the place of what was kept as `id` before. */
+export const keep = (store: Store, id: string, key: string, bytes: Uint8Array): Promise<void> =>
+  write(store, (s) => s.put({ key, from: FROM, bytes } satisfies Row, id));
+
+/** Lets go of what is kept as `id`. */
+export const drop = (store: Store, id: string): Promise<void> => write(store, (s) => s.delete(id));

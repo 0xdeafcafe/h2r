@@ -21,6 +21,10 @@ pub(crate) fn apple_keys() -> bool {
     ["Mac", "iPhone", "iPad"].iter().any(|apple| platform.starts_with(apple))
 }
 
+pub(crate) fn device_picture(_: &str, _: u32) -> Option<crate::Rgba> {
+    None
+}
+
 pub(crate) fn look() -> Look {
     let says = |query: &str| web_sys::window().and_then(|w| w.match_media(query).ok().flatten()).map(|m| m.matches());
     Look { reduced_motion: says("(prefers-reduced-motion: reduce)").unwrap_or(false), dark: says("(prefers-color-scheme: dark)"), accent: None }

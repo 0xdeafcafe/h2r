@@ -1,7 +1,7 @@
 //! Ground and Paint over the World (docs/apps/studio/ground.md, "In the
 //! editor"): the pointer that draws on the level's height sheet, the ring it
 //! is drawn with, the last hill's arrow, and the line of a ramp, a cut or a
-//! mirror while it is dragged. What a press does is `app::terrain`'s.
+//! mirror with the handles on it. What a press does is `app::terrain`'s.
 //!
 //! The ground itself is the game's picture (`play::terrain`), or the page's
 //! (`viewport::ground_picture`). With no game drawing the level, the sheet's
@@ -13,7 +13,8 @@ use scenario_edit::geometry::{Camera, Vec3};
 
 use super::desk::{Desk, DeskMut};
 use super::{Pointer, Press};
-use crate::app::rays::axis_param;
+use crate::app::rays::{axis_param, ground_hit};
+use crate::app::terrain::grips::{Grip, Which};
 use crate::app::terrain::{Held, Holding, ShapeTool, TerrainTool};
 use crate::theme;
 use crate::ui::controls;
@@ -102,11 +103,28 @@ fn along(tool: &TerrainTool, a: [f32; 2], b: [f32; 2]) -> Vec<Vec3> {
         .collect()
 }
 
-/// The last hill's arrow, from its foot to its tip.
-fn arrow(tool: &TerrainTool) -> Option<[Vec3; 2]> {
-    let (top, _) = tool.hill()?;
+/// An arrow straight up from `at`, from its foot to its tip.
+fn arrow(tool: &TerrainTool, at: Vec3) -> [Vec3; 2] {
     let long = (tool.bristles().size * 0.5).clamp(1.5, 8.0);
-    Some([top, [top[0], top[1], top[2] + long]])
+    [at, [at[0], at[1], at[2] + long]]
+}
+
+/// A handle of the last step as it is on the picture: a dot, or an arrow
+/// with its foot and tip.
+enum Hold {
+    Dot(Vec3),
+    Arrow([Vec3; 2]),
+}
+
+/// The handles, the dots first: a dot at an arrow's foot is taken before it.
+fn holds(tool: &TerrainTool) -> Vec<(Grip, Hold)> {
+    let mut out: Vec<(Grip, Hold)> = tool
+        .grips()
+        .into_iter()
+        .map(|g| (g, if g.which.upright() { Hold::Arrow(arrow(tool, g.at)) } else { Hold::Dot([g.at[0], g.at[1], g.at[2] + OVER]) }))
+        .collect();
+    out.sort_by_key(|(g, _)| g.which.upright());
+    out
 }
 
 /// What the pointer shows on the ground.
@@ -128,10 +146,20 @@ fn lines(tool: &TerrainTool) -> Vec<Line> {
     if let (Holding::Shape, ShapeTool::Copy, Some(from)) = (tool.holding, tool.tool, tool.source) {
         out.push(Line { points: ring(tool, from, b.size), closed: true, dashed: true, colour: FROM });
     }
-    let line = match tool.trial() {
+    let line = match tool.marked() {
         Some(Op::Ramp(r)) => r.path.windows(2).flat_map(|w| [w[0], w[1]]).map(|p| [p[0], p[1], p[2] + OVER]).collect(),
         Some(Op::Slice(s)) => along(tool, s.line[0], s.line[1]),
         Some(Op::Mirror(m)) => along(tool, m.line[0], m.line[1]),
+        // The way a slope rises.
+        Some(Op::Stroke(s)) => match (s.path.first(), tool.grips().first()) {
+            (Some(from), Some(rim)) => along(tool, *from, [rim.at[0], rim.at[1]]),
+            _ => Vec::new(),
+        },
+        // From the middle of the copy to where it is turned by.
+        Some(Op::Stamp(_)) => match tool.grips()[..] {
+            [a, b] => along(tool, [a.at[0], a.at[1]], [b.at[0], b.at[1]]),
+            _ => Vec::new(),
+        },
         _ => Vec::new(),
     };
     if !line.is_empty() {
@@ -201,9 +229,10 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         // The ground comes up under a pointer that is still: only a move of
         // it draws on.
         if io.mouse_delta() != [0.0, 0.0] {
-            let to = match desk.terrain.upright() {
-                Some(p) => axis_param(&pointer.ray, p, UP).map(|t| [p[0], p[1], p[2] + t]),
-                None => desk.terrain.hit(&pointer.ray),
+            let to = match (desk.terrain.upright(), desk.terrain.level()) {
+                (Some(p), _) => axis_param(&pointer.ray, p, UP).map(|t| [p[0], p[1], p[2] + t]),
+                (_, Some(z)) => ground_hit(&pointer.ray, z),
+                _ => desk.terrain.hit(&pointer.ray),
             };
             if let Some(to) = to {
                 desk.terrain_drag(to);
@@ -226,6 +255,11 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         return false;
     }
     if !io.want_text_input() {
+        if ui.is_key_pressed_with_repeat(Key::Period, false) && desk.terrain.holding == Holding::Shape {
+            if let Err(why) = desk.terrain_again() {
+                desk.info(why);
+            }
+        }
         for (key, up) in [(Key::LeftBracket, false), (Key::RightBracket, true)] {
             if ui.is_key_pressed(key) {
                 let b = desk.terrain.bristles_mut();
@@ -238,12 +272,23 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
     }
     let here = [pointer.uv[0] * size[0], pointer.uv[1] * size[1]];
     let place = |p: Vec3| pointer.camera.project(p, pointer.aspect).map(|s| [s[0] * size[0], s[1] * size[1]]);
-    if let Some([foot, tip]) = arrow(desk.terrain)
-        && let (Some(a), Some(b)) = (place(foot), place(tip))
-        && off(here, a, b) <= HANDLE_REACH
-        && let Some(t) = axis_param(&pointer.ray, foot, UP)
-    {
-        desk.terrain_lift(foot[2] + t);
+    let near = |[foot, tip]: [Vec3; 2]| match (place(foot), place(tip)) {
+        (Some(a), Some(b)) if off(here, a, b) <= HANDLE_REACH => axis_param(&pointer.ray, foot, UP).map(|t| foot[2] + t),
+        _ => None,
+    };
+    if let Some(z) = desk.terrain.hill().and_then(|(top, _)| near(arrow(desk.terrain, top))) {
+        desk.terrain_lift(z);
+        return true;
+    }
+    let taken = holds(desk.terrain).into_iter().find_map(|(grip, hold)| match hold {
+        Hold::Arrow(line) => near(line).map(|z| (grip.which, [grip.at[0], grip.at[1], z])),
+        Hold::Dot(at) => {
+            place(at).filter(|p| dist(*p, here) <= HANDLE_REACH)?;
+            ground_hit(&pointer.ray, grip.at[2]).map(|p| (grip.which, p))
+        }
+    });
+    if let Some((which, from)) = taken {
+        desk.terrain_grip(which, from);
         return true;
     }
     match desk.terrain.cursor {
@@ -302,14 +347,41 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
             }
         }
     }
-    if let Some([foot, tip]) = arrow(tool)
-        && let (Some(a), Some(b)) = (place(foot), place(tip))
-    {
+    let raises = |name: &str, [foot, tip]: [Vec3; 2]| {
+        let (Some(a), Some(b)) = (place(foot), place(tip)) else { return };
         list.add_line(a, b, ARROW).thickness(3.0).build();
         for side in head(a, b) {
             list.add_line(b, side, ARROW).thickness(3.0).build();
         }
-        controls::record_overlay_block("hill arrow", [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
+        controls::record_overlay_block(name, [b[0] - 8.0, b[1] - 8.0], [16.0, 16.0]);
+    };
+    if let Some((top, _)) = tool.hill() {
+        raises("hill arrow", arrow(tool, top));
+    }
+    for (grip, hold) in holds(tool) {
+        let name = format!("ground handle {}", grip.which.id());
+        match hold {
+            Hold::Arrow(line) => raises(&name, line),
+            Hold::Dot(at) => {
+                let Some(p) = place(at) else { continue };
+                list.add_circle(p, 6.0, CHIP_FILL).filled(true).build();
+                list.add_circle(p, 4.5, if grip.which == Which::Turn { FROM } else { ARROW }).filled(true).build();
+                controls::record_overlay_block(&name, [p[0] - 8.0, p[1] - 8.0], [16.0, 16.0]);
+            }
+        }
+    }
+    let chip = |p: [f32; 2], colour: [f32; 4], words: &str| {
+        let [w, h] = ui.calc_text_size(words);
+        list.add_rect([p[0] - 5.0, p[1] - 3.0], [p[0] + w + 5.0, p[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
+        list.add_text(p, colour, words);
+        controls::record_overlay(words, p, [w, h]);
+        h + 6.0
+    };
+    if let Some((grip, words)) = tool.gripped() {
+        if let Some(p) = place(grip.at) {
+            chip([p[0] + 14.0, p[1] + 8.0], CHIP_TEXT, &words);
+        }
+        return;
     }
     let (Some(at), Some(under)) = (tool.cursor, tool.under()) else { return };
     if tool.holding != Holding::Shape || under.shape.is_empty() {
@@ -321,11 +393,7 @@ pub(crate) fn overlay(ui: &Ui, desk: &Desk<'_>, camera: &Camera, origin: [f32; 2
     p[0] = (p[0] + edge.min(size[0] * 0.25) + 14.0).min(origin[0] + size[0] - 180.0);
     for (words, colour) in [(Some(under.shape.as_str()), CHIP_TEXT), (under.blocks.as_deref(), theme::WARN)] {
         let Some(words) = words else { continue };
-        let [w, h] = ui.calc_text_size(words);
-        list.add_rect([p[0] - 5.0, p[1] - 3.0], [p[0] + w + 5.0, p[1] + h + 3.0], CHIP_FILL).filled(true).rounding(4.0).build();
-        list.add_text(p, colour, words);
-        controls::record_overlay(words, p, [w, h]);
-        p[1] += h + 6.0;
+        p[1] += chip(p, colour, words);
     }
 }
 

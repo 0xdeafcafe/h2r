@@ -134,7 +134,8 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
                     if let Some(text) = text_over(doc, id, w, &slot, &t.text.clone())? {
                         t.text = text;
                     }
-                    if let Some((font, colour)) = style(&w.component)? {
+                    // The tab that is on has its own style, by state.
+                    if let Some((font, colour)) = style(&w.component)?.filter(|_| !id.starts_with("tab.")) {
                         t.font = font;
                         t.colour = colour;
                     }
@@ -143,6 +144,27 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
                     }
                     t.rect = placed(t.rect, w.at, w.size);
                     continue;
+                }
+                // A part's piece, which only the doc has.
+                if let (Some(_), Some(at), Some(size), Some(c)) =
+                    (crate::ui_kit::parts::owner(&doc.parts, id), w.at, w.size, &w.component)
+                {
+                    if let Some(a) = w.art {
+                        let art = Art::Screen { screen_id: a.screen, pane: a.pane, index: a.index, image: a.image };
+                        if !s.art.iter().any(|drawn| drawn.at == at && drawn.art == art) {
+                            s.art.push(crate::ui_kit::view::PaneArt { art, at, size, depth: 0 });
+                        }
+                    } else if let Some(text) = &w.text {
+                        let (font, colour) = design.text_style(c)?;
+                        s.texts.push(crate::ui_kit::spec::PaneText {
+                            id: id.clone(),
+                            rect: placed([0; 4], Some(at), Some(size)),
+                            font,
+                            colour,
+                            right: design.component(c)?.justify.as_deref() == Some("right"),
+                            text: text.clone(),
+                        });
+                    }
                 }
             }
         }
@@ -153,10 +175,12 @@ pub fn present(s: &ScreenSpec, doc: &ScreenDoc, design: &DesignDoc) -> Result<Sc
     {
         s.list = crate::ui_kit::spec::ListPlace::from(Some(l));
     }
-    let label = |i: usize| doc.row_text(i).filter(|t| !lone_slot(t));
+    // What stands in for the rows (loading, empty, failed) is none of them.
+    let stands_in = matches!(s.rows.as_slice(), [r] if doc.blank.values().any(|b| b.text == r.label));
+    let label = |i: usize| doc.row_text(i).filter(|t| !stands_in && !lone_slot(t));
     for (i, row) in s.rows.iter_mut().enumerate() {
         if let Some(label) = label(i) {
-            row.label = label.into();
+            row.label = if row.heading { label.to_uppercase() } else { label.into() };
         }
     }
     if let Some(d) = &mut s.dialog {

@@ -1,0 +1,86 @@
+//! The New scenario dialog's fields and what it says of a starter, the same
+//! wherever the map is built.
+
+use std::path::Path;
+
+use starter_map::{Kind, Template, replaced};
+
+/// The New scenario dialog's fields.
+#[derive(Clone, Debug)]
+pub struct NewMapForm {
+    pub title: String,
+    pub kind: Kind,
+    /// A starter's name (`map.templates`).
+    pub template: &'static str,
+    /// The new map takes the place of the one of its name.
+    pub replace: bool,
+    /// The map name looked up last, and what is said of the map that has it.
+    pub there: (String, Option<There>),
+    /// Build was pressed: the dialog closes when the new map opens.
+    pub built: bool,
+}
+
+/// A map that has the name the dialog was given.
+#[derive(Clone, Debug, PartialEq)]
+pub struct There {
+    pub title: String,
+    /// What it has that a new map in its place has not.
+    pub holds: String,
+}
+
+impl NewMapForm {
+    /// The map that is called `name`, looked up when the name is another. The
+    /// yes to replacing was to the last one.
+    pub fn look_up(&mut self, data: &Path, name: &str) -> Option<&There> {
+        if self.there.0 != name {
+            if !self.there.0.is_empty() {
+                self.replace = false;
+            }
+            self.there = (name.to_owned(), There::of(data, name));
+        }
+        self.there.1.as_ref()
+    }
+}
+
+impl There {
+    fn of(data: &Path, name: &str) -> Option<Self> {
+        if name.is_empty() || !hostfs::exists(content::store::maps_dir(data).join(name)).unwrap_or(false) {
+            return None;
+        }
+        let mut holds = vec!["its level".to_owned(), "all that is placed in it".to_owned()];
+        holds.extend(replaced::holds(data, name));
+        let last = holds.pop().unwrap_or_default();
+        Some(There { title: replaced::title(data, name), holds: format!("{} and {last}", holds.join(", ")) })
+    }
+}
+
+impl Default for NewMapForm {
+    fn default() -> Self {
+        Self {
+            title: String::new(),
+            kind: Kind::Multiplayer,
+            template: starter_map::FIRST,
+            replace: false,
+            there: Default::default(),
+            built: false,
+        }
+    }
+}
+
+/// What a map of `kind` from `t` holds, in one line.
+pub(crate) fn holds_line(t: &Template, kind: Kind) -> String {
+    match kind {
+        Kind::Multiplayer => format!(
+            "Holds {} spawns, {} flags, {} equipment spawners; starts {}",
+            t.multiplayer.spawns.len(),
+            t.multiplayer.flags.len(),
+            t.multiplayer.items.len(),
+            t.multiplayer.modes.iter().map(|m| m.name()).collect::<Vec<_>>().join(", ")
+        ),
+        Kind::Campaign => format!(
+            "Holds the player's start and a squad of {} with {} firing positions",
+            t.campaign.ai.squad.count,
+            t.campaign.ai.zone.firing_positions.len()
+        ),
+    }
+}

@@ -36,13 +36,13 @@ use crate::ui::kit::tips;
 pub const CAPTION_SIZE: f32 = 11.0;
 pub const FONT_SIZE: f32 = 12.0;
 /// A page's or a document's title: one per region.
-pub const TITLE_SIZE: f32 = 15.0;
+pub const TITLE_SIZE: f32 = 16.0;
 /// A pane's, a section's and a dialog's title, SemiBold.
 pub const PANE_TITLE_SIZE: f32 = 12.0;
 /// Chip and badge text and key caps, Medium.
 pub const MICRO_SIZE: f32 = 11.0;
 /// Home's name and the Agent's setup only: one per screen.
-pub const HERO_SIZE: f32 = 30.0;
+pub const HERO_SIZE: f32 = 28.0;
 /// Code (JetBrains Mono): hex, digests, paths in a well.
 pub const CODE_SIZE: f32 = 12.0;
 /// Code being edited (the rules and scripts editors): the body size, so
@@ -50,8 +50,9 @@ pub const CODE_SIZE: f32 = 12.0;
 /// interval is about 17 points.
 pub const EDITOR_CODE_SIZE: f32 = 12.0;
 /// The terminal (JetBrains Mono with the symbol cut): the Console's shell
-/// and the Agent's conversation.
-pub const TERMINAL_SIZE: f32 = 12.0;
+/// and the Agent's conversation. The line's whole height, so box drawing
+/// meets from row to row: the letters are 12.
+pub const TERMINAL_SIZE: f32 = 16.0;
 /// The icon size other than 13 (in text), drawn in [`Fonts::icons`]: an
 /// icon button and a toast.
 pub const ICON_BUTTON_SIZE: f32 = 16.0;
@@ -180,6 +181,20 @@ fn terminal_symbols(size: f32) -> Option<FontSource<'static>> {
     )
 }
 
+/// The design gives a text size as the font's em, as CSS does. Dear ImGui
+/// takes it as the height from the font's tallest point to its lowest, so a
+/// face asked for at 12 comes out at 10. These are those heights over the em,
+/// from each file's `hhea` table.
+const TEXT_EM: f32 = (2027.0 + 431.0) / 2048.0;
+const MONO_EM: f32 = (1020.0 + 300.0) / 1000.0;
+
+/// A font entry's first source: it gives the line its height and its baseline
+/// at `size` and no character of its own, so the faces merged in after it are
+/// drawn at their true size while every row keeps its height.
+fn line_box(face: &[u8], size: f32) -> FontSource<'static> {
+    source(face, size).with_config(FontConfig::new().glyph_exclude_ranges(&[(1, 0xFFFF)]))
+}
+
 fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
     let data = StbTrueTypeFontData::from_slice(bytes).expect("a bundled font is valid");
     FontSource::stb_truetype_with_size(data, size)
@@ -187,10 +202,12 @@ fn source(bytes: &[u8], size: f32) -> FontSource<'static> {
 
 /// `face` at `size` with everything a label may hold merged in behind it:
 /// Inter, the icons and the arrows.
-fn text_font(face: &[u8], size: f32) -> [FontSource<'static>; 4] {
-    let inter = source(INTER_REGULAR, size).with_config(FontConfig::new().merge_mode(true));
-    let face = source(face, size).with_config(FontConfig::new().glyph_exclude_ranges(&CUT_IN_SELAWIK));
-    [face, inter, icons(size), arrows(size)]
+fn text_font(face: &[u8], size: f32) -> [FontSource<'static>; 5] {
+    let em = size * TEXT_EM;
+    let line = line_box(face, size);
+    let inter = source(INTER_REGULAR, em).with_config(FontConfig::new().merge_mode(true));
+    let face = source(face, em).with_config(FontConfig::new().merge_mode(true).glyph_exclude_ranges(&CUT_IN_SELAWIK));
+    [line, face, inter, icons(size), arrows(em)]
 }
 
 /// The characters Selawik puts together from several marks under the box of
@@ -200,7 +217,7 @@ const CUT_IN_SELAWIK: [(u32, u32); 2] = [(0x201e, 0x201e), (0x2026, 0x2026)];
 
 /// The icons as a font entry of their own, with the text face merged in after them.
 fn icon_font(size: f32) -> [FontSource<'static>; 2] {
-    let text = source(SELAWIK, size).with_config(FontConfig::new().merge_mode(true));
+    let text = source(SELAWIK, size * TEXT_EM).with_config(FontConfig::new().merge_mode(true));
     [source(LUCIDE, size), text]
 }
 
@@ -287,7 +304,10 @@ pub fn load_fonts(ctx: &mut Context) -> Fonts {
     let hero = atlas.add_font(&text_font(SELAWIK_SEMILIGHT, HERO_SIZE));
     let icons = atlas.add_font(&icon_font(FONT_SIZE));
     let device_marks = atlas.add_font(&[source(DEVICE_MARKS, 18.0)]);
-    let code = atlas.add_font(&[source(MONO, CODE_SIZE)]);
+    let code = atlas.add_font(&[
+        line_box(MONO, CODE_SIZE),
+        source(MONO, CODE_SIZE * MONO_EM).with_config(FontConfig::new().merge_mode(true)),
+    ]);
     let mut terminal = vec![source(MONO, TERMINAL_SIZE)];
     terminal.extend(terminal_symbols(TERMINAL_SIZE));
     let terminal = atlas.add_font(&terminal);
@@ -2148,7 +2168,7 @@ impl Paint {
     /// Text in the current font at its current size.
     pub(crate) fn add_text(&self, at: [f32; 2], colour: [f32; 4], text: impl AsRef<str>) {
         let text = text.as_ref();
-        let begin = text.as_ptr().cast::<std::os::raw::c_char>();
+        let begin = text.as_ptr().cast::<std::ffi::c_char>();
         // SAFETY: draws on the frame's live draw list; the text is read
         // between its begin and end pointers only, during the call.
         unsafe {

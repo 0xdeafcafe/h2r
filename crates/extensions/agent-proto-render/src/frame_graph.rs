@@ -4,14 +4,6 @@ use serde::{Deserialize, Serialize};
 
 use crate::{CaptureLighting, CaptureOptions};
 
-/// Which recorder to arm or read with `render.frame`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Source {
-    Display,
-    Private,
-}
-
 /// A graph pass can span slots when their attachments stay bound.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PassSlot {

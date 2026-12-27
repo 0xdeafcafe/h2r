@@ -35,7 +35,7 @@ serde.workspace = true
 serde_json.workspace = true
 toml.workspace = true
 # Paired connections (TLS 1.3 and HMAC).
-ring = "0.17"
+paired-link = { path = "../../platform/paired-link" }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std"] }
 
 [target.'cfg(unix)'.dependencies]

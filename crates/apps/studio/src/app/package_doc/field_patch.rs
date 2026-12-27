@@ -1,5 +1,7 @@
 //! Saving an individual document field with its map scope.
 
+use std::collections::BTreeSet;
+
 use super::*;
 
 /// Save one named field and its map selection together as a portable edits item.

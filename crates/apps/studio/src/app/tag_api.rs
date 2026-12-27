@@ -568,9 +568,8 @@ pub fn set_field(doc: &TagDoc, tag: TagId, path: &str, v: &Value) -> Result<TagA
             .collect()
     };
     let lookup = |text: &str| -> Result<(FourCC, u32), String> {
-        doc.tags()
-            .iter()
-            .find(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name) == text)
+        find_tag(doc, text)
+            .and_then(|id| doc.tag(id))
             .map(|t| (t.group, t.id.0))
             .ok_or_else(|| format!("no tag {text:?} in this scenario"))
     };
@@ -1038,10 +1037,11 @@ pub(crate) fn bitmap_images(doc: &TagDoc, path: &str) -> u16 {
 
 /// A tag by `group:name`.
 pub fn find_tag(doc: &TagDoc, text: &str) -> Option<TagId> {
-    doc.tags()
-        .iter()
-        .find(|t| format!("{}:{}", tags::defs::fourcc_text(t.group), t.name) == text)
-        .map(|t| t.id)
+    let (group, name) = text.split_once(':')?;
+    // A sky is `sky:` as people and `tag.search` write it, and by its code
+    // where the space that ends it counts.
+    let names = |g: FourCC| tags::defs::fourcc_text(g) == group || super::kinds::group_id(g) == group.trim_end();
+    doc.tags().iter().find(|t| t.name == name && names(t.group)).map(|t| t.id)
 }
 
 /// The tag `key` names, its path in either case.

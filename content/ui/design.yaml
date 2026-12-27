@@ -26,6 +26,7 @@ spacing:
   gap_large: 16
   gap_wide: 24
   line: 20
+  hud_line: 21
   heading: 26
   page_left: -258
   page_right: 259
@@ -167,6 +168,23 @@ components:
     font: body
     colour: white
     justify: left
+  text.alert:
+    role: "what went wrong, under the thing it is about"
+    font: body
+    colour: alert
+    justify: left
+  text.tab:
+    role: "a list's tab that is off"
+    font: body
+    colour: hint_blue
+    justify: left
+  text.tab.on:
+    role: "a list's tab that is on"
+    font: body
+    colour: white
+    justify: left
+  row.heading:
+    role: "the name of the rows under it, in capitals; the focus passes over it"
   row.action:
     role: "a row A runs"
     variants: [focused, unfocused, long]

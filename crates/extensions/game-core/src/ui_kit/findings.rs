@@ -17,6 +17,7 @@ use serde::Serialize;
 use tags::ui::Rect;
 
 use crate::ui_kit::data::{self, ScreenDoc};
+use crate::ui_kit::input::Glyph;
 use crate::ui_kit::layout::{self, Issue, Rules, area, ink, inside, intersect, row_of};
 use crate::ui_kit::preview::{self, Source, words::Fault};
 use crate::ui_kit::spec::{self, ScreenSpec};
@@ -221,8 +222,8 @@ impl On<'_> {
     /// Whether a doc places the piece by hand: not a row's, and not one its
     /// view places.
     fn placed_by_hand(&self, id: &str) -> bool {
-        row_of(id).is_none()
-            && !self.doc.and_then(|d| d.placed.as_ref()).is_some_and(|p| p.widgets.contains_key(id))
+        let views = |d: &ScreenDoc| d.placed.as_ref().is_some_and(|p| p.piece_named(id).is_some()) && d.part_of(id).is_none();
+        row_of(id).is_none() && !self.doc.is_some_and(views)
     }
 
     /// What `w` draws when its place is `to`.
@@ -537,12 +538,16 @@ impl On<'_> {
         out
     }
 
-    /// A legend that says nothing of how to leave.
+    /// A legend that says nothing of how to leave. A dialog of words alone
+    /// is left with A.
     fn no_way_back(&self) -> Option<Found> {
-        const B: char = '\u{e101}';
         let legend = self.widget("legend").filter(|w| w.alpha > 0)?;
         let text = legend.text().filter(|t| !t.is_empty())?;
-        (!text.contains(B)).then(|| Found {
+        let has = |g: Glyph| text.contains(g.char());
+        let any = |on: &dyn Fn(&Widget) -> bool| self.view.widgets.iter().any(on);
+        let words_alone = any(&|w| w.layer == Layer::Panel) && !any(&|w| w.id.starts_with("row.") || w.id.starts_with("cell."));
+        let left = has(Glyph::B) || (words_alone && has(Glyph::A));
+        (!left).then(|| Found {
             check: "layout",
             kind: "no_back".into(),
             ids: vec!["legend".into()],
@@ -676,5 +681,17 @@ mod tests {
         }
         let r = of_state(&from, spec, &v).unwrap();
         assert!(r.findings.iter().any(|f| f.kind == "no_back"), "{:?}", r.findings);
+        // A notice is closed with A; a question with rows is not.
+        for (page, wanting) in [("layout.dialog.notice", false), ("layout.dialog.small", true)] {
+            let (name, spec) = crate::ui_kit::screens::states(page).unwrap().swap_remove(0);
+            let mut v = from.view(&spec, &name).unwrap();
+            for w in v.widgets.iter_mut().filter(|w| w.id == "legend") {
+                if let Kind::Text { text, .. } = &mut w.kind {
+                    *text = format!("{} OK", Glyph::A.char());
+                }
+            }
+            let r = of_state(&from, &spec, &v).unwrap();
+            assert_eq!(r.findings.iter().any(|f| f.kind == "no_back"), wanting, "{page}: {:?}", r.findings);
+        }
     }
 }

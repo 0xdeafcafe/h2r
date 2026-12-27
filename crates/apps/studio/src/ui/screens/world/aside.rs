@@ -2,11 +2,13 @@
 //! Siege ask of it, its playtests, what moves in the game that runs it, and
 //! a round of a clanker's training that is watched, and the picture the
 //! game lists it by. Each has a pane of its own while it is in front, beside
-//! the tool in hand's. The browser has what Firefight and Siege ask.
+//! the tool in hand's. The browser has the block-out and what Firefight and
+//! Siege ask.
 
+use super::blockout;
 use super::mode::Setup;
 #[cfg(feature = "native")]
-use super::{blockout, level_picture, physics, playtest, round};
+use super::{level_picture, physics, playtest, round};
 use crate::app::App;
 use crate::app::game_setup::MapMode;
 use crate::app::level_tab::LevelTab;
@@ -18,7 +20,6 @@ use crate::ui::shell::{Cx, Pane, Place};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Aside {
-    #[cfg(feature = "native")]
     Blockout,
     Mode(MapMode),
     #[cfg(feature = "native")]
@@ -32,7 +33,7 @@ pub(super) enum Aside {
 }
 
 #[cfg(not(feature = "native"))]
-const ALL: [Aside; 2] = [Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege)];
+const ALL: [Aside; 3] = [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege)];
 #[cfg(feature = "native")]
 const ALL: [Aside; 7] =
     [Aside::Blockout, Aside::Mode(MapMode::Firefight), Aside::Mode(MapMode::Siege), Aside::Playtest, Aside::Physics, Aside::Picture, Aside::Round];
@@ -40,7 +41,6 @@ const ALL: [Aside; 7] =
 impl Aside {
     pub(super) fn id(self) -> &'static str {
         match self {
-            #[cfg(feature = "native")]
             Aside::Blockout => blockout::ID,
             Aside::Mode(mode) => mode.word(),
             #[cfg(feature = "native")]
@@ -56,7 +56,6 @@ impl Aside {
 
     fn face(self) -> (&'static str, Icon) {
         match self {
-            #[cfg(feature = "native")]
             Aside::Blockout => ("Block-out", Icon::Ramp),
             Aside::Mode(MapMode::Firefight) => ("Firefight", Icon::Skull),
             Aside::Mode(MapMode::Siege) => ("Siege", Icon::Flag),
@@ -74,8 +73,9 @@ impl Aside {
     /// The level's tab it comes and goes with, if it is one's.
     pub(super) fn tab(self) -> Option<LevelTab> {
         match self {
+            Aside::Blockout => None,
             #[cfg(feature = "native")]
-            Aside::Blockout | Aside::Physics | Aside::Picture | Aside::Round => None,
+            Aside::Physics | Aside::Picture | Aside::Round => None,
             Aside::Mode(mode) => Some(mode.tab()),
             #[cfg(feature = "native")]
             Aside::Playtest => Some(LevelTab::Playtest),
@@ -84,7 +84,6 @@ impl Aside {
 
     fn here(self, app: &App) -> bool {
         match self {
-            #[cfg(feature = "native")]
             Aside::Blockout => blockout::holds(app),
             #[cfg(feature = "native")]
             Aside::Physics => physics::holds(app),
@@ -115,7 +114,6 @@ pub(super) fn here(app: &App) -> Vec<Aside> {
 /// What they keep between frames.
 #[derive(Default)]
 pub(super) struct Asides {
-    #[cfg(feature = "native")]
     blockout: blockout::Blockout,
     setup: Setup,
     #[cfg(feature = "native")]
@@ -133,7 +131,6 @@ impl Asides {
         // These two have their own way out: a pane is here for as long as
         // its mode is on, or its round is watched.
         match aside {
-            #[cfg(feature = "native")]
             Aside::Blockout => self.blockout.draw(cx),
             #[cfg(feature = "native")]
             Aside::Round => round::draw(cx),
@@ -157,6 +154,8 @@ impl Asides {
         cx.room = [room[0], (room[1] - size::PANE_TOOLS).max(1.0)];
         match aside {
             Aside::Mode(mode) => self.setup.draw(cx, mode),
+            #[cfg(not(feature = "native"))]
+            Aside::Blockout => {}
             #[cfg(feature = "native")]
             Aside::Physics => self.physics.draw(cx),
             #[cfg(feature = "native")]
@@ -194,7 +193,7 @@ mod tests {
         let mut ids: Vec<&str> = ALL.iter().map(|a| a.id()).collect();
         ids.dedup();
         if !cfg!(feature = "native") {
-            return assert_eq!(ids, ["firefight", "siege"]);
+            return assert_eq!(ids, ["blockout", "firefight", "siege"]);
         }
         assert_eq!(ids, ["blockout", "firefight", "siege", "playtest", "physics", "picture", "round"]);
     }

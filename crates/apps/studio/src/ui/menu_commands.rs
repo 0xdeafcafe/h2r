@@ -9,12 +9,62 @@ use crate::app::asset_maker::MakeKind;
 use crate::app::commands::menu_bar::WindowItem;
 use crate::app::commands::menu_bar::WindowItem::*;
 use crate::app::{Action, App, Doc, Surface};
+use crate::devices::Ask;
 use crate::play::pair::{GameStart, Request};
+
+/// Why `item` is off, or that it is not, where it is the device's that Play
+/// goes to. `None` for one that is this computer's.
+fn device_off(item: WindowItem, app: &App) -> Option<Option<&'static str>> {
+    let hub = &app.devices;
+    hub.goes().device.as_ref()?;
+    match item {
+        Play => Some(hub.goes_off()),
+        Stop => hub.target_busy().then_some(None),
+        Pause | Resume => {
+            let live = hub.target_live()?;
+            Some(match (item == Pause, live.paused) {
+                (true, true) => Some("The game is already paused"),
+                (false, false) => Some("The game is not paused"),
+                _ => live.steps_off.is_some().then_some("The game on that device can't be paused from here"),
+            })
+        }
+        _ => None,
+    }
+}
+
+/// Does `item` on the device Play goes to. Whether it was the device's.
+fn device_run(item: WindowItem, app: &mut App) -> bool {
+    if device_off(item, app).is_none() {
+        return false;
+    }
+    let Some(device) = app.devices.goes().device.clone() else { return false };
+    let ask = match item {
+        Play => {
+            let play = app.what_plays(&device);
+            match app.play_there(play) {
+                None => return false,
+                Some(Ok(name)) => super::toast::push(format!("It is on its way to {name}")),
+                Some(Err(why)) => app.error(why),
+            }
+            return true;
+        }
+        Stop => Ask::Stop { device },
+        Pause => Ask::Pause { device },
+        _ => Ask::Resume { device },
+    };
+    if let Err(why) = app.ask_device(&ask) {
+        app.error(why);
+    }
+    true
+}
 
 impl Studio {
     /// The same preconditions drive drawing, socket requests and the
     /// second check when a queued command reaches the window thread.
     pub(super) fn item_off(&self, item: WindowItem, app: &App) -> Option<&'static str> {
+        if let Some(off) = device_off(item, app) {
+            return off;
+        }
         match item {
             OpenSource | OpenFolder | ExportMap | ExportXbox | ExportHud | ImportPng | ExportPng | ExportPlaylist
             | ImportMesh | ImportWav | ImportModel | ReplaceStructure | ExportStructure
@@ -135,6 +185,7 @@ impl Studio {
             Blockout => {
                 app.blockout_toggle(!app.blockout.on);
             }
+            Play | Stop | Pause | Resume if device_run(item, app) => {}
             Play => self.play.play_shortcut(app),
             Stop => self.play.play.request(Request::Stop),
             PauseEditing => app.pairing.pause_while_editing = !app.pairing.pause_while_editing,

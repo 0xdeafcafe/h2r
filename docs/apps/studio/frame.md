@@ -83,6 +83,7 @@ Each kind of item has one place, and none is listed in two (a test in
 | Save, Save all | the document in front, or every one with unsaved work |
 | Undo, Redo | as the Edit menu, naming the edit |
 | Play | plays the open level, and is lit and says **Playing** while the game has the pointer and keys. Its arrow lists the ways to play, and the box after it what you play as. With a package that changes the level its tooltip says `Play with <package>` and the list has **Without the package** ([With the package](editor-play.md#with-the-package)) |
+| Where Play goes | after Play: this computer, or a [device](design/devices.md#from-anywhere). Play then says **Play on Living Room**, and Pause, Resume and Stop are that device's |
 | Building, Game audio is off | beside Play: the package on its way in and how long it has taken; and, once a sound was saved from the level, that the game is silent, with **Turn on** |
 | Pause, Stop, Restart | the running game |
 | Rebuild the game | builds `h2` from your source and starts the game again on it (⌘B); lit while it builds, when a press stops the build. **Before and after** stands beside it once a build has run ([engine-loop.md](engine-loop.md)). It is there while the last game's `h2` came from a cargo target directory |
@@ -286,8 +287,9 @@ of each page; opening one that is open brings it forward.
 |---|---|---|
 | Game > Session, Rendering, Objects | `session`, `rendering`, `objects` | no game: the page says so and has the button that starts or chooses one ([Running game](design/running-game.md#with-no-game)) |
 | Game > VR | `vr` | no headset: the VR page's own state |
-| Tag > UI screens | `ui` | no screen: the tab shows all of them ([design/ui-screens.md](design/ui-screens.md)) and stays until it is closed |
-| Tag > HUD | `hud` | no HUD: the tab opens empty (`Tabs::hold`) and stays until it is closed |
+| Tag > Menus and HUD | `ui` | the page in the view it was in ([design/hud-ui.md](design/hud-ui.md)) |
+| Tag > HUD | `hud` | the same page on the level's HUD, or with the pictures of every HUD when there is none |
+| Tag > Strings | `strings` | the same page with **Every string** at the foot |
 | Tools > Devices | `devices` | no device: the page says what is missing |
 | File > Sources > Games | `games` | no disc folder or store: it asks for the Halo 2 disc |
 | Animate > Pose | `pose` | with no map the page offers **Open Home**, with no character the list of them (`ui::screens::rig`) |

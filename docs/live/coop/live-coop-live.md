@@ -25,7 +25,7 @@ It opens the co-op screen:
 | Level | the level's name as the level select shows it (read from the disc's `mainmenu.map` at boot), else its map stem | the next level |
 | Difficulty | Easy, Normal, Heroic, Legendary | the next one |
 | Invite a Friend | | opens the friends screen |
-| Status | `Invite a friend`, `Waiting for <gamertag>`, `<gamertag> is in; ready`, `... the lobby holds the level`, or what blocks Start | logs the status |
+| Status | `Invite a friend`, `Waiting for <gamertag>`, `<gamertag> is in; ready`, or what blocks Start | logs the status |
 | Ping | the round trip to the guest, `42 ms`, or `-` with no guest (10.6) | logs it |
 | Start | Ready / Not ready | when ready: the campaign menu's setters put the level and difficulty on the session (as the probe's tick setup does) and the screen closes, back to the lobby; otherwise logs why not |
 

@@ -1555,6 +1555,32 @@ mod fan_out_tests {
         assert!(app.pairing.pending.iter().all(|r| r["doc"] != "host"));
     }
 
+    /// A screen of the menus' map tried in the game: its file goes first,
+    /// then the screen opens. What the game says is kept.
+    #[test]
+    fn a_screen_opens_in_the_game_with_its_file() {
+        use agent_proto::method::{UI_OPEN, UI_RELOAD};
+        let seen = Arc::new(std::sync::Mutex::new(Vec::<(&str, Value)>::new()));
+        let record = Arc::clone(&seen);
+        let (_t, _game, mut app, mut play, _) = paired_with("menu-open", true, move |game| {
+            for name in [UI_RELOAD, UI_OPEN] {
+                let seen = Arc::clone(&record);
+                game.agent.add_method(name, Access::Act, move |p| {
+                    seen.lock().unwrap().push((name, p));
+                    Ok(json!({}))
+                });
+            }
+        });
+        // The invented game is in a level: its menu is said here.
+        app.pairing.published = Some(json!({"state": "connected", "phase": "menu"}));
+        app.flow_open("video").unwrap();
+        until(&mut play, &mut app, "the screen", |_, a| a.ui_screens.in_game.json()["state"] == "open");
+        let got = seen.lock().unwrap().clone();
+        assert_eq!(got.iter().map(|(n, _)| *n).collect::<Vec<_>>(), [UI_RELOAD, UI_OPEN]);
+        assert!(got[0].1["screens"]["video"].as_str().is_some_and(|text| text.starts_with("screen: video\n")));
+        assert_eq!(got[1].1, json!({"screen": "video"}));
+    }
+
     /// An element added to a block is one batch with one move, alone, not
     /// a reload; undoing it is a second move of the source's elements, and
     /// the game's last answer is the `was` of the next.

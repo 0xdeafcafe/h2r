@@ -63,6 +63,19 @@ fn a_copy_turns_and_grows() {
 }
 
 #[test]
+fn a_copy_is_turned_over_and_then_round() {
+    let before = hills(3);
+    let (from, to) = ([60, 60], [120, 110]);
+    for (turn, lands) in [(0.0, (|[x, y]| [-x, y]) as fn([i64; 2]) -> [i64; 2]), (90.0, |[x, y]| [-y, -x])] {
+        let mut g = before.clone();
+        checked(&mut g, &Op::Stamp(Stamp { turn, flip: true, ..stamp(&before, from, to, 8.0) }));
+        for at in disc(16) {
+            assert_eq!(off(&g, to, lands(at)), off(&before, from, at), "{at:?} turned {turn}");
+        }
+    }
+}
+
+#[test]
 fn a_copys_soft_edge_eases_into_the_ground() {
     let mut g = level(3);
     let mut table = Stroke::new(Brush::Raise { by: 5.0 }, vec![[24.0, 24.0]], 10.0);

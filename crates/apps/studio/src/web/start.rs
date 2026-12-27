@@ -5,6 +5,7 @@
 
 use h2_web::on_demand::DiscBytes;
 
+use super::made::Own;
 use super::shell::DiscMap;
 
 /// The open disc image or game folder.
@@ -67,6 +68,21 @@ pub enum Ask {
     Lists { read: bool },
     /// End that reading.
     StopLists,
+    /// Build a map of the visitor's own out of the disc
+    /// (`h2_web::made_maps::Ask`, as JSON), or the package `own` again.
+    Build { ask: String, own: Option<Own> },
+    /// End that build.
+    StopBuild,
+    /// Build a package on levels of the disc (`h2_web::package_build::Ask`, as
+    /// JSON), with the `files` of what the build applies.
+    Pack { ask: String, files: Vec<(String, Vec<u8>)> },
+    /// End that build.
+    StopPack,
+    /// Give the visitor this level as that build made it.
+    PackedLevel(String),
+    /// Let go of the map the browser keeps for the package of this name,
+    /// which is gone.
+    ForgetMade(String),
     /// Give the visitor a file of this name.
     Download { name: String, bytes: Vec<u8> },
 }
@@ -90,6 +106,8 @@ pub struct Start {
     pub reading: Option<String>,
     /// The open map's file name.
     pub file: Option<String>,
+    /// The package of the open map when it was made here ([`super::made`]).
+    pub made: Option<String>,
     /// It opened with the geometry that was saved of it ([`Lay`]).
     pub laid: bool,
     /// Its files, for what is read of them when a screen needs it.

@@ -16,12 +16,15 @@ use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::end_at;
 use crate::ui::shell::{Bars, Cell, Cx, Pane, Screen, Status};
 
+#[cfg(feature = "native")]
+mod assistant;
+
 const ASK: (&str, &str) = ("Allow notifications", "Asks this browser, or the system, to let ick show them");
 
 pub(super) struct Settings {
     notices: bool,
     #[cfg(feature = "native")]
-    assistants: bool,
+    assistant: assistant::Assistant,
 }
 
 impl Default for Settings {
@@ -29,7 +32,7 @@ impl Default for Settings {
         Self {
             notices: true,
             #[cfg(feature = "native")]
-            assistants: true,
+            assistant: Default::default(),
         }
     }
 }
@@ -68,22 +71,21 @@ fn notice(ui: &Ui, app: &App, kind: Kind) -> Option<bool> {
     switch(ui, &format!("settings-notice-{}", kind.key()), tip, app.notices.is_on(kind))
 }
 
-/// How assistants work here.
+/// Whether assistants work in a copy: the panel's, and any other that ick's
+/// tools are given to.
 #[cfg(feature = "native")]
-fn assistants(ui: &Ui, app: &mut App, open: &mut bool) {
+fn in_a_copy(ui: &Ui, app: &mut App) {
     use crate::app::assistants::WorksIn;
     let tip = Tip::new(
         "Work in a copy",
         "An AI edits a copy of your level, not the one you have open. What it made comes to Review as one set, with each field you have changed since, and only your Accept brings it in",
     )
     .note("Off, its edits are made in the open level, unsaved, and Undo takes them back");
-    form::section(ui, "settings-assistants", "Assistants", "", open, || {
-        if let Some(on) = switch(ui, "settings-assistant-copy", tip, app.assistants.works_in() == WorksIn::Copy)
-            && let Err(why) = app.assistants.set_works_in(if on { WorksIn::Copy } else { WorksIn::Live })
-        {
-            app.error(format!("The setting was not kept: {why}"));
-        }
-    });
+    if let Some(on) = switch(ui, "settings-assistant-copy", tip, app.assistants.works_in() == WorksIn::Copy)
+        && let Err(why) = app.assistants.set_works_in(if on { WorksIn::Copy } else { WorksIn::Live })
+    {
+        app.error(format!("The setting was not kept: {why}"));
+    }
 }
 
 impl Screen for Settings {
@@ -118,8 +120,9 @@ impl Screen for Settings {
                     }
                 }
             });
+            // A page in a browser has no assistant.
             #[cfg(feature = "native")]
-            assistants(ui, cx.app, &mut self.assistants);
+            self.assistant.draw(cx);
         });
         if let Some((kind, on)) = turned
             && let Err(why) = cx.app.notices.set(kind, on)

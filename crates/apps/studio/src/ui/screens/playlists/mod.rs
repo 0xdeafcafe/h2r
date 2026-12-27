@@ -9,24 +9,25 @@
 
 mod about;
 mod entries;
+#[cfg(feature = "native")]
 mod live;
 mod pick;
+/// What each build has of its own.
+#[cfg_attr(feature = "native", path = "native.rs")]
+#[cfg_attr(not(feature = "native"), path = "web.rs")]
+mod own;
 
 use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::PathBuf;
 
 use dear_imgui_rs::{FocusedFlags, Key, PopupQueryFlags};
 use hopper_edit::model::{self, EditHopper};
 use hopper_edit::players;
 use live_proto::hopper::{HOPPERS, MAX_RECORDS};
 
-use crate::app::commands::playlist_title;
-use crate::app::live_account::{LiveAction, PLAYLISTS_NOT_ADMIN};
 use crate::app::patch_store::package_label;
-use crate::app::playlist_live::PlaylistLiveAction;
+use crate::app::playlist_edit::playlist_title;
 use crate::app::shell::{Doc, Page};
 use crate::app::{Action, App, PlaylistEdit, PlaylistPlace};
-use crate::ui::file_dialog::FileDialog;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::card::{CARD, Card};
@@ -50,18 +51,8 @@ pub(in crate::ui) fn has_keys(app: &App) -> bool {
     app.front_page() == Page::Doc(Doc::Playlists) && app.hoppers.is_open()
 }
 
-/// Where a copy of the playlist file goes.
-pub(in crate::ui) fn save_dialog(dialogs: bool, app: &App) -> Option<PathBuf> {
-    if !dialogs {
-        return None;
-    }
-    let name = app.hoppers.path().and_then(|p| p.file_name()).map(|n| n.to_string_lossy().into_owned());
-    FileDialog::new()
-        .set_title("Export the playlists")
-        .add_filter("Playlists", &["dat"])
-        .set_file_name(name.unwrap_or_else(|| "multiplayer_hopper.dat".into()))
-        .save_file()
-}
+#[cfg(feature = "native")]
+pub(in crate::ui) use own::save_dialog;
 
 /// The playlist in front, by number.
 fn at(app: &App) -> usize {
@@ -131,20 +122,20 @@ impl Origin {
     }
 
     fn go(self, cx: &mut Cx<'_, '_>) {
-        cx.actions.push(match self {
-            Origin::Live => Action::PlaylistLive(PlaylistLiveAction::Open),
-            Origin::Lineup => Action::NewDefaultHopper,
-            Origin::Blank => Action::NewHopper,
-            Origin::File => {
-                let asked = FileDialog::new().set_title("Open playlists").add_filter("Playlists", &["dat"]);
-                let Some(path) = asked.pick_file() else { return };
-                Action::OpenHopper(path)
-            }
-        });
+        match self {
+            Origin::Live => own::open_live(cx),
+            Origin::Lineup => own::open_built_in(cx),
+            Origin::Blank => own::open_blank(cx),
+            Origin::File => own::open_file(cx),
+        }
     }
 
     fn off(self, dialogs: bool) -> Option<&'static str> {
-        (matches!(self, Origin::File) && !dialogs).then_some("File pickers open in the window only")
+        match self {
+            Origin::Live => own::LIVE_OFF,
+            Origin::File if !dialogs => Some("File pickers open in the window only"),
+            _ => None,
+        }
     }
 }
 
@@ -171,7 +162,7 @@ impl Playlists {
         if self.place.as_ref().is_none_or(|(k, _)| *k != of) {
             self.place = Some((of, cx.app.playlist_save_place()));
         }
-        self.differ = cx.app.playlist_live.read().then(|| cx.app.playlist_changes().len());
+        self.differ = own::differ(cx.app);
     }
 
     fn keys(&mut self, cx: &mut Cx<'_, '_>, h: &EditHopper) {
@@ -299,14 +290,10 @@ impl Screen for Playlists {
 
     fn document(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
-        if !cx.app.live_account.is_admin() {
-            let act = Some(("The Live menu", "Opens the Live menu, where you sign in"));
-            let words = PLAYLISTS_NOT_ADMIN.split(':').next().unwrap_or(PLAYLISTS_NOT_ADMIN);
-            if feedback::empty(ui, "playlist-not-admin", Icon::Lock, words, "Sign in to Live as an admin to change them", act, cx.room) {
-                cx.actions.push(Action::Live(LiveAction::Menu));
-            }
-            return;
+        if !own::may(cx.app) {
+            return own::refused(cx);
         }
+        own::read(cx.app);
         let Some(h) = shown(cx.app) else {
             self.differ = None;
             return self.closed(cx);
@@ -318,7 +305,7 @@ impl Screen for Playlists {
     }
 
     fn panes(&self, app: &App) -> Vec<Pane> {
-        if !app.hoppers.is_open() || !app.live_account.is_admin() {
+        if !app.hoppers.is_open() || !own::may(app) {
             return Vec::new();
         }
         vec![
@@ -352,13 +339,13 @@ impl Screen for Playlists {
                 let on = self.entries.on(&h);
                 self.about.draw(cx, &h, on, &mut self.writing);
             }
-            "live" => live::draw(cx),
+            "live" => own::live(cx),
             _ => {}
         }
     }
 
     fn bars(&self, app: &App) -> Bars {
-        Bars { tools: app.hoppers.is_open() && app.live_account.is_admin(), strip: false }
+        Bars { tools: app.hoppers.is_open() && own::may(app), strip: false }
     }
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
@@ -382,10 +369,9 @@ impl Screen for Playlists {
         }
         bar::next(ui);
         let no_dialogs = (!cx.studio.dialogs).then_some("File pickers open in the window only");
-        if Tool::new("playlist-export", Icon::Download, "Export", "Writes them to a file of their own").off(no_dialogs).show(ui)
-            && let Some(path) = save_dialog(cx.studio.dialogs, cx.app)
-        {
-            cx.actions.push(Action::ExportPlaylist(path));
+        let (export, does) = own::EXPORT;
+        if Tool::new("playlist-export", Icon::Download, export, does).off(no_dialogs).show(ui) {
+            own::export(cx);
         }
         bar::gap(ui);
         let unused = model::is_unused(&h).then_some("There is no playlist here yet");
@@ -409,7 +395,7 @@ impl Screen for Playlists {
     }
 
     fn status(&self, app: &App) -> Status {
-        let Some(h) = shown(app).filter(|_| app.live_account.is_admin()) else { return Status::default() };
+        let Some(h) = shown(app).filter(|_| own::may(app)) else { return Status::default() };
         let mut cells = Vec::new();
         match &self.differ {
             Some(0) => cells.push(Cell { id: "live", words: "As Live has them".into(), does: "Live serves these playlists", acts: true }),

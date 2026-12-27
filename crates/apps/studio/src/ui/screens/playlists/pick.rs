@@ -96,7 +96,7 @@ pub(super) fn games(cx: &mut Cx<'_, '_>, id: &str, typed: &mut String, on: Optio
                 last = *group;
             }
             let label = variant_label(&c.variant);
-            let name = crate::app::playlist_live::game_name(&c.variant);
+            let name = crate::app::playlist_edit::game_name(&c.variant);
             let why: Vec<&str> = c.problems.iter().map(|p| p.what.as_str()).collect();
             let why = format!("The game would not take it: {}", why.join(", "));
             let does = kind(&label);

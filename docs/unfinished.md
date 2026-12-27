@@ -122,7 +122,7 @@ picking one up. Finished features are in [features.md](features.md).
 | [Play modes](apps/studio/game-view.md) | the paired Game panel, input, `game.start`, F5, starts with bots and in Forge from the Launch dialog and `game.start` | a normal round, not a Forge session, in a map variant (`h2 play` refuses `--map-variant` without `--forge`), the picture of a game over `tcp://` | M | window |
 | [Sketch and concepts](apps/studio/concepts.md) | reading a sketch, drawing its marks, the concept board, the look and lighting | depth and normal passes, a scoped agent session, a picked sky, props | L | owner |
 | [Inspect](apps/studio/inspect.md) | the Inspect tool, the Face lens, Shading | the Why, Layers, Values, Mind, Targets and Sim lenses, the ring (I2 to I7, I9) | L | game |
-| [Click to edit](apps/studio/click-to-edit.md) | C1 to C5 | a unique copy of a tag chain (C6): new tags in the document, a save that rebuilds the map | L | game |
+| [Click to edit](apps/studio/click-to-edit.md) | C1 to C6 | a map with tags of its own loaded by the game, on disc and made maps; the Halo 1 slices (H1 to H5) | L | game |
 | [Gameplay objects](apps/studio/view-gameplay-objects.md) | markers, grouping | start and item previews, links, motion and flight previews (GO4 to GO11) | L | |
 | [Path tool](tools/path-array/studio-path-tool.md) | drawing a curve, repeating pieces along it on a level, `path.*` | Forge variants, which have no field for a recipe | M | |
 | [Rules editor](apps/studio/rules-editor.md) | the single-script editor | four owner checks on the web view spike, then the multi-document editor and scoped agent edits | L | owner |
@@ -246,6 +246,26 @@ offers what the game reads and nothing more. For more, the engine needs:
 | [Day and night](engine/native-render/lighting/day-night.md) | the sweep of hours on the listed maps; one day on Coagulation has been captured | S | game, owner |
 | [Adaptive exposure](engine/native-render/lighting/adaptive-exposure.md) | settle the target and bands against day, night and interior pictures | S | game, owner |
 | [Soft sun shadows](engine/native-render/lighting/sun-soft-shadows.md) | run the tests and look at them on screen | S | game |
+
+### A level on an original Xbox
+
+A level can be [written for Halo 2 on the original Xbox](apps/studio/xbox-export.md)
+and played in this build of the original's code. No console has played one.
+Only a console can show:
+
+| What | Why nothing here can | Size |
+|---|---|---|
+| That the game loads the file at all, in place of a map of the disc and from an installed package | [the original's own loading code](apps/studio/xbox-export.md#tried-on-the-originals-loader) is run here on memory and a disc that are ours | S |
+| That it has room: the console has 64 MB for everything, and tag memory, textures and geometry are streamed through caches of the original's size | this build's pools and caches are larger | S |
+| How fast it runs, and what a level with everything in view does | this build draws with another renderer on another processor | S |
+| That each picture shows: a smaller copy, one of half its bytes, one at the largest size on the disc | the console's own graphics chip reads the texture | S |
+| That a new level's shaders look as they do here | the preview draws the original's shader templates with code of ours | M |
+| That sounds play, and stream without a gap from a disc | the console's own sound chip decodes them | S |
+| That a null slot in the middle of the tag index does no harm | retail's maps have some, but not where a removed tag was | S |
+| What a title update does with a map that is not on its list | none has been run with one | S |
+
+Each needs hardware. Start with a stock level exported unchanged, then one
+with a single edit, then a new map: a refusal then says which step it is.
 
 ## Designed only
 

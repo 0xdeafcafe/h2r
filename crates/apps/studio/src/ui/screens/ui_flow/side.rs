@@ -37,7 +37,9 @@ fn steps(graph: &Graph, route: &Route) -> Option<Vec<WalkStep>> {
             }
             return None;
         };
-        let press = step.link.map_or("B", |n| graph.links[n].port()).to_owned();
+        // What comes after a colon is the case, and no button.
+        let press = step.link.map_or("B", |n| graph.links[n].port());
+        let press = press.split(':').next().unwrap_or(press).to_owned();
         out.push(WalkStep { screen, press: Some(press) });
     }
     out.push(WalkStep { screen: graph.screens[route.to].front()?, press: None });
@@ -110,10 +112,19 @@ impl FlowView {
         if button(ui, Button::new("flow-send-side", "Send it elsewhere\u{2026}", "Chooses the screen this button opens").icon(Icon::Link).off(why.as_deref())) {
             self.asked = Some(n);
         }
-        if let To::Screen(to) = link.to
-            && button(ui, Button::new("flow-follow-side", "Go where it goes", "Picks the screen it opens").icon(Icon::Forward))
+        if let Some(was) = link.was
+            && button(ui, Button::new("flow-reset-side", "Send it where the game does", "Takes it out of the package").icon(Icon::Back))
         {
-            self.pick(cx, to);
+            self.send(cx, n, was.to_owned());
+        }
+        if let To::Screen(to) = link.to {
+            if button(ui, Button::new("flow-follow-side", "Go where it goes", "Picks the screen it opens").icon(Icon::Forward)) {
+                self.pick(cx, to);
+            }
+            let off = cx.app.flow_open_off(&graph.screens[to]);
+            if button(ui, Button::new("flow-in-game-side", "Open it in the game", "Opens the screen on the main menu of the game that runs, as its file is here").icon(Icon::Play).off(off.as_deref())) {
+                cx.actions.push(Action::Menus(MenusAction::InGame(graph.screens[to].id.clone())));
+            }
         }
     }
 
@@ -184,7 +195,7 @@ impl FlowView {
 /// Properties. A press on a row picks the screen at its other end.
 pub(in crate::ui) fn goes_to(cx: &mut Cx<'_, '_>, screen: &Front) {
     let ui = cx.ui;
-    let graph = cx.app.ui_screens.flow();
+    let graph = cx.app.ui_flow();
     let Some(n) = graph.find(screen) else { return };
     let mut to = None;
     let out: Vec<_> = graph.out(n).collect();

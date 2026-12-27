@@ -1,0 +1,600 @@
+//! The device's end. [`begin`] is the first thing the app does; without a
+//! pairing it makes nothing and nothing listens.
+#![allow(unsafe_code)]
+
+use std::fs::{self, File};
+use std::io::{self, BufReader, Read, Write};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, Shutdown, TcpListener, TcpStream};
+use std::os::unix::fs::OpenOptionsExt;
+use std::os::unix::net::UnixStream;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, ensure};
+use paired_link::duplex::{Ends, Reads, Writes};
+use paired_link::{AUTH, Key, challenge, duplex, read_array, tls};
+
+use crate::pairing::{HOLD, Listens, PAIR, Pair, STATE, UNPAIR, Where};
+use crate::store::{Places, Store};
+use crate::tail::Tail;
+use crate::wire::{Answer, Ask, Start, State, Status, hear, say};
+use crate::{PORT, SPEAKS, parts};
+
+/// How many connections there are at once: a computer has a copy, the log
+/// and a few of the agent API.
+const MOST: usize = 16;
+
+/// A held start goes on by itself when no computer has been there this long:
+/// the person opened the app, and does not wait for a cable.
+const ALONE: Duration = Duration::from_secs(45);
+
+/// Where the app is, and what it is.
+#[derive(Clone, Debug)]
+pub struct App {
+    /// The folder the computer reaches with its system's own tool.
+    pub shared: PathBuf,
+    /// A folder only this app reads.
+    pub private: PathBuf,
+    pub places: Places,
+    pub commit: String,
+    /// What it was built of ([`Status::build`]).
+    pub build: String,
+}
+
+/// The device's end of the link, while the app runs.
+#[derive(Clone)]
+pub struct Host(Arc<Inner>);
+
+struct Inner {
+    app: App,
+    store: Store,
+    pair: Pair,
+    key: Key,
+    tail: Arc<Tail>,
+    began: Instant,
+    now: Mutex<Now>,
+    open: AtomicUsize,
+    /// How many there were, to tell them apart.
+    came: AtomicUsize,
+    /// The listener makes itself anew: a system that stopped the app took
+    /// its socket away.
+    renew: AtomicBool,
+    unpaired: AtomicBool,
+}
+
+struct Now {
+    state: State,
+    start: Start,
+    /// The last time a computer was connected, or the start.
+    seen: Instant,
+    /// Where the game's agent listens.
+    agent: Option<PathBuf>,
+    module: String,
+    /// The open connections, to end them with the pairing.
+    ends: Vec<(usize, Ends)>,
+}
+
+/// What the app does next.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Next {
+    /// It shows these words and asks again.
+    Wait(String),
+    Go(Start),
+}
+
+/// Takes a pairing the computer left, and listens if there is one. `held`
+/// says why the game can't start yet by itself, if it can't.
+pub fn begin(app: App, held: Option<String>) -> Result<Option<Host>> {
+    fs::create_dir_all(&app.shared).context("making the folder a computer reaches")?;
+    let _ = fs::remove_file(app.shared.join(STATE));
+    let Some(pair) = pairing(&app)? else {
+        return Ok(None);
+    };
+    let (_, tls) = tls::identity(SPEAKS, pair.identity.clone())?;
+    let asked = fs::remove_file(app.shared.join(HOLD)).is_ok();
+    let state = match held {
+        Some(why) => State::Held { why },
+        None if asked => State::Held {
+            why: format!("Waiting for {}", pair.computer),
+        },
+        None => State::Starting,
+    };
+    let host = Host(Arc::new(Inner {
+        store: Store::new(app.places.clone()),
+        key: pair.key()?,
+        pair,
+        app,
+        tail: Arc::default(),
+        began: Instant::now(),
+        now: Mutex::new(Now {
+            state,
+            start: Start::default(),
+            seen: Instant::now(),
+            agent: None,
+            module: String::new(),
+            ends: Vec::new(),
+        }),
+        open: AtomicUsize::new(0),
+        came: AtomicUsize::new(0),
+        renew: AtomicBool::new(false),
+        unpaired: AtomicBool::new(false),
+    }));
+    let listener = host.listen()?;
+    let of = host.clone();
+    thread::Builder::new()
+        .name("device-link".into())
+        .spawn(move || of.accept(listener, tls))?;
+    Ok(Some(host))
+}
+
+/// The pairing that holds: a new one from the computer first, moved to where
+/// only this app reads it.
+fn pairing(app: &App) -> Result<Option<Pair>> {
+    let kept = app.private.join(PAIR);
+    if fs::remove_file(app.shared.join(UNPAIR)).is_ok() {
+        let _ = fs::remove_file(&kept);
+    }
+    let given = app.shared.join(PAIR);
+    if let Ok(bytes) = fs::read(&given) {
+        fs::remove_file(&given)?;
+        Pair::read(&bytes)?;
+        fs::create_dir_all(&app.private)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .mode(0o600)
+            .open(&kept)?;
+        file.write_all(&bytes)?;
+    }
+    match fs::read(&kept) {
+        Ok(bytes) => match Pair::read(&bytes) {
+            Ok(pair) => Ok(Some(pair)),
+            Err(e) => {
+                eprintln!("device link: {e:#}; pair this device again");
+                Ok(None)
+            }
+        },
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(e).context("reading the pairing"),
+    }
+}
+
+impl Host {
+    fn now(&self) -> MutexGuard<'_, Now> {
+        self.0.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The app's log. Its owner lets it take what the app prints
+    /// ([`Tail::catch`]).
+    pub fn tail(&self) -> &Arc<Tail> {
+        &self.0.tail
+    }
+
+    /// Whether the game is held, and how it starts when it is not.
+    pub fn next(&self) -> Next {
+        let mut now = self.now();
+        if self.0.open.load(Ordering::Relaxed) > 0 {
+            now.seen = Instant::now();
+        }
+        match &now.state {
+            State::Held { why } => {
+                if now.seen.elapsed() < ALONE {
+                    return Next::Wait(why.clone());
+                }
+                now.state = State::Starting;
+            }
+            State::Starting | State::Runs | State::Ended { .. } => {}
+        }
+        Next::Go(now.start.clone())
+    }
+
+    /// The game can't start: `why`, until the computer has sent what lacks.
+    pub fn hold(&self, why: &str) {
+        let mut now = self.now();
+        now.state = State::Held {
+            why: why.to_owned(),
+        };
+        now.seen = Instant::now();
+    }
+
+    /// The game runs, with its agent at `agent` and the module `module`.
+    pub fn runs(&self, agent: PathBuf, module: String) {
+        let mut now = self.now();
+        now.state = State::Runs;
+        now.agent = Some(agent);
+        now.module = module;
+    }
+
+    pub fn ended(&self, why: &str) {
+        let mut now = self.now();
+        now.state = State::Ended {
+            why: why.to_owned(),
+        };
+        now.agent = None;
+    }
+
+    /// The app is on the screen again: its system may have taken the socket.
+    pub fn woke(&self) {
+        self.0.renew.store(true, Ordering::Relaxed);
+        // The listener waits for a connection; this is one.
+        let port = Where::read(&self.0.app.shared.join(STATE)).map_or(PORT, |w| w.port);
+        let _ = TcpStream::connect_timeout(
+            &(Ipv4Addr::LOCALHOST, port).into(),
+            Duration::from_millis(200),
+        );
+    }
+
+    pub fn status(&self) -> Status {
+        let now = self.now();
+        let (free, whole) = room(&self.0.app.places.content);
+        Status {
+            commit: self.0.app.commit.clone(),
+            build: self.0.app.build.clone(),
+            pid: std::process::id(),
+            state: now.state.clone(),
+            for_s: self.0.began.elapsed().as_secs_f32(),
+            free,
+            whole,
+            log: self.0.tail.next(),
+            agent: now.agent.as_ref().is_some_and(|p| p.exists()),
+            module: now.module.clone(),
+        }
+    }
+
+    fn listen(&self) -> Result<TcpListener> {
+        let on = |port| match self.0.pair.listens {
+            Listens::Inside => TcpListener::bind((Ipv4Addr::LOCALHOST, port)),
+            // Both kinds of address: Apple's own cable has the newer.
+            Listens::Network => TcpListener::bind((Ipv6Addr::UNSPECIFIED, port)),
+        };
+        let listener = on(PORT)
+            .or_else(|_| on(0))
+            .context("listening for the computer")?;
+        let at = match self.0.pair.listens {
+            Listens::Inside => vec![Ipv4Addr::LOCALHOST.to_string()],
+            Listens::Network => addresses().iter().map(ToString::to_string).collect(),
+        };
+        let here = Where {
+            port: listener.local_addr()?.port(),
+            at,
+            pid: std::process::id(),
+        };
+        let path = self.0.app.shared.join(STATE);
+        let new = path.with_extension("new");
+        fs::write(&new, serde_json::to_vec(&here)?)?;
+        fs::rename(new, path)?;
+        Ok(listener)
+    }
+
+    fn accept(&self, mut listener: TcpListener, tls: Arc<paired_link::tls::Listener>) {
+        loop {
+            let came = listener.accept();
+            if self.0.unpaired.load(Ordering::Relaxed) {
+                return;
+            }
+            // Asked for by [`Self::woke`], whose connection this is.
+            if self.0.renew.swap(false, Ordering::Relaxed) || came.is_err() {
+                drop(listener);
+                listener = loop {
+                    match self.listen() {
+                        Ok(listener) => break listener,
+                        Err(e) => {
+                            eprintln!("device link: {e:#}");
+                            thread::sleep(Duration::from_secs(2));
+                        }
+                    }
+                };
+                continue;
+            }
+            let Ok((socket, from)) = came else { continue };
+            if self.0.open.fetch_add(1, Ordering::Relaxed) >= MOST {
+                self.0.open.fetch_sub(1, Ordering::Relaxed);
+                continue;
+            }
+            let (of, tls) = (self.clone(), Arc::clone(&tls));
+            let served = thread::Builder::new()
+                .name("device-link-in".into())
+                .spawn(move || {
+                    if let Err(e) = of.serve(socket, tls) {
+                        // What is not the paired computer learns nothing, and
+                        // the log says that it was there.
+                        if !of.0.unpaired.load(Ordering::Relaxed) {
+                            eprintln!("device link: {from}: {e:#}");
+                        }
+                    }
+                    of.0.open.fetch_sub(1, Ordering::Relaxed);
+                    of.now().seen = Instant::now();
+                });
+            if served.is_err() {
+                self.0.open.fetch_sub(1, Ordering::Relaxed);
+            }
+        }
+    }
+
+    fn serve(&self, socket: TcpStream, tls: Arc<paired_link::tls::Listener>) -> Result<()> {
+        let mut stream = tls::accept(SPEAKS, tls, socket)?;
+        ensure!(
+            read_array::<1>(&mut stream)?[0] == AUTH,
+            "it did not say who it is"
+        );
+        ensure!(
+            challenge(&mut stream, &self.0.key)?,
+            "it is not the paired computer"
+        );
+        // A computer that sleeps is gone after a while; a log or a paused
+        // game is quiet for longer than that, and says so itself.
+        stream.sock.authenticated(None)?;
+        let (reads, writes, ends) = duplex::of_server(stream)?;
+        let id = self.0.came.fetch_add(1, Ordering::Relaxed);
+        self.now().ends.push((id, ends.clone()));
+        let done = self.answer(BufReader::new(reads), writes, &ends);
+        ends.end();
+        self.now().ends.retain(|(other, _)| *other != id);
+        done
+    }
+
+    fn answer(&self, mut reads: BufReader<Reads>, mut writes: Writes, ends: &Ends) -> Result<()> {
+        while let Some(ask) = hear::<Ask>(&mut reads)? {
+            ensure!(
+                !self.0.unpaired.load(Ordering::Relaxed),
+                "the pairing was taken back"
+            );
+            match ask {
+                Ask::Agent => {
+                    let at = self.now().agent.clone();
+                    let game = at
+                        .context("the game does not run")
+                        .and_then(|at| Ok(UnixStream::connect(at)?));
+                    match game {
+                        Err(e) => say(&mut writes, &no(&e))?,
+                        Ok(game) => {
+                            say(&mut writes, &Answer::Done)?;
+                            return both(reads, writes, game, ends);
+                        }
+                    }
+                }
+                Ask::Log { from } => {
+                    say(&mut writes, &Answer::Done)?;
+                    return self.log(from, &mut writes);
+                }
+                Ask::Put { file, blocks } => match self.0.store.begin(&file, blocks) {
+                    Err(e) => say(&mut writes, &no(&e))?,
+                    Ok(part) => take(part, &mut reads, &mut writes)?,
+                },
+                Ask::Get { set, path } => match self.0.store.open(set, &path) {
+                    Err(e) => say(&mut writes, &no(&e))?,
+                    Ok((size, file)) => {
+                        say(&mut writes, &Answer::Sends { size })?;
+                        send(file, size, &mut writes)?;
+                    }
+                },
+                Ask::Quit => {
+                    say(&mut writes, &Answer::Done)?;
+                    writes.close();
+                    eprintln!("device link: the computer ended the app");
+                    std::process::exit(0);
+                }
+                Ask::Unpair => {
+                    self.0.unpaired.store(true, Ordering::Relaxed);
+                    let _ = fs::remove_file(self.0.app.private.join(PAIR));
+                    // The listener hears of it by a connection.
+                    self.woke();
+                    let _ = fs::remove_file(self.0.app.shared.join(STATE));
+                    say(&mut writes, &Answer::Done)?;
+                    let all = std::mem::take(&mut self.now().ends);
+                    for (_, other) in all {
+                        other.end();
+                    }
+                    return Ok(());
+                }
+                ask => {
+                    let answer = self.at_once(ask).unwrap_or_else(|e| no(&e));
+                    say(&mut writes, &answer)?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn at_once(&self, ask: Ask) -> Result<Answer> {
+        let store = &self.0.store;
+        Ok(match ask {
+            Ask::Status => Answer::Status(Box::new(self.status())),
+            Ask::Files { set } => Answer::Files {
+                files: store.files(set)?,
+            },
+            Ask::Plan { set, files } => Answer::Lacks {
+                paths: store.lacks(set, &files)?,
+                free: room(&self.0.app.places.content).0,
+            },
+            Ask::Commit { set, files, only } => {
+                use crate::wire::Set;
+                // The game has the disc's files open and reads on in them.
+                ensure!(
+                    !matches!(set, Set::Disc | Set::Seed | Set::Module)
+                        || !matches!(self.now().state, State::Starting | State::Runs),
+                    "the game runs: it has to end before its own files change"
+                );
+                store.commit(set, &files, only)?;
+                Answer::Done
+            }
+            Ask::Remove { set, paths } => {
+                store.remove(set, &paths)?;
+                Answer::Done
+            }
+            Ask::Start { how } => {
+                let mut now = self.now();
+                ensure!(
+                    matches!(now.state, State::Held { .. }),
+                    "the game has started already"
+                );
+                now.start = how;
+                now.state = State::Starting;
+                Answer::Done
+            }
+            Ask::Put { .. }
+            | Ask::Get { .. }
+            | Ask::Quit
+            | Ask::Unpair
+            | Ask::Agent
+            | Ask::Log { .. } => {
+                unreachable!("answered where the connection is")
+            }
+        })
+    }
+
+    fn log(&self, mut from: u64, writes: &mut Writes) -> Result<()> {
+        while !self.0.unpaired.load(Ordering::Relaxed) {
+            let lines = self.0.tail.after(from, Duration::from_secs(5));
+            for line in &lines {
+                say(writes, line)?;
+                from = line.n + 1;
+            }
+            // A line nobody reads finds out that nobody is there.
+            if lines.is_empty() {
+                writes.write_all(b"\n")?;
+                writes.flush()?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn no(e: &anyhow::Error) -> Answer {
+    Answer::No {
+        why: format!("{e:#}"),
+    }
+}
+
+/// The blocks of one file.
+fn take(mut part: crate::store::Part, reads: &mut impl Read, writes: &mut Writes) -> Result<()> {
+    let needs = part.needs.clone();
+    say(
+        writes,
+        &Answer::Needs {
+            blocks: needs.clone(),
+        },
+    )?;
+    let mut bytes = Vec::new();
+    // A block that is refused does not stop the others from being read, or
+    // what follows them would be taken for a line.
+    let mut wrong = None;
+    for _ in &needs {
+        let [n, len] = [read_array::<4>(reads)?, read_array::<4>(reads)?].map(u32::from_le_bytes);
+        ensure!(u64::from(len) <= parts::BLOCK, "a block that is too long");
+        bytes.resize(len as usize, 0);
+        reads.read_exact(&mut bytes)?;
+        if let Err(e) = part.take(n, &bytes) {
+            wrong.get_or_insert(e);
+        }
+    }
+    let done = wrong.map_or_else(|| part.finish(), Err);
+    say(writes, &done.map_or_else(|e| no(&e), |()| Answer::Done))
+}
+
+fn send(file: File, size: u64, writes: &mut Writes) -> Result<()> {
+    let mut left = file.take(size);
+    let sent = io::copy(&mut left, writes)?;
+    // The size was said: a file that got shorter ends the connection.
+    ensure!(sent == size, "the file changed while it was read");
+    writes.flush()?;
+    Ok(())
+}
+
+/// The game's agent and the computer, until either is done.
+fn both(
+    mut reads: BufReader<Reads>,
+    mut writes: Writes,
+    game: UnixStream,
+    ends: &Ends,
+) -> Result<()> {
+    let mut to = game.try_clone()?;
+    let mut from = game;
+    let ends = ends.clone();
+    let out = thread::Builder::new()
+        .name("device-agent-out".into())
+        .spawn(move || {
+            let mut bytes = vec![0; 1 << 16];
+            while let Ok(n) = from.read(&mut bytes) {
+                if n == 0
+                    || writes
+                        .write_all(&bytes[..n])
+                        .and_then(|()| writes.flush())
+                        .is_err()
+                {
+                    break;
+                }
+            }
+            writes.close();
+            ends.end();
+        })?;
+    let _ = io::copy(&mut reads, &mut to);
+    let _ = to.shutdown(Shutdown::Both);
+    let _ = out.join();
+    Ok(())
+}
+
+/// The free room and the size of the disk `at` is on.
+fn room(at: &Path) -> (u64, u64) {
+    let there = at
+        .ancestors()
+        .find(|p| p.exists())
+        .unwrap_or(Path::new("/"));
+    let Ok(path) = std::ffi::CString::new(there.as_os_str().as_encoded_bytes()) else {
+        return (0, 0);
+    };
+    // SAFETY: all zeroes is a `statvfs`, which the call fills in.
+    let mut disk: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a C string and a record that live through the call.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut disk) } != 0 {
+        return (0, 0);
+    }
+    let block = disk.f_frsize as u64;
+    (disk.f_bavail as u64 * block, disk.f_blocks as u64 * block)
+}
+
+/// This device's addresses: those of a network first, then the ones only its
+/// cable has. Loopback is none.
+fn addresses() -> Vec<IpAddr> {
+    let mut first = std::ptr::null_mut();
+    // SAFETY: the list is made by the call and freed below.
+    if unsafe { libc::getifaddrs(&mut first) } != 0 {
+        return Vec::new();
+    }
+    let mut out = Vec::new();
+    let mut at = first;
+    // SAFETY: each entry is one of the list, which lives until it is freed;
+    // an address is read as the kind it says it is.
+    unsafe {
+        while let Some(entry) = at.as_ref() {
+            at = entry.ifa_next;
+            let Some(address) = entry.ifa_addr.as_ref() else {
+                continue;
+            };
+            let ip: IpAddr = match i32::from(address.sa_family) {
+                libc::AF_INET => {
+                    let v4 = entry.ifa_addr.cast::<libc::sockaddr_in>().read_unaligned();
+                    Ipv4Addr::from(u32::from_be(v4.sin_addr.s_addr)).into()
+                }
+                libc::AF_INET6 => {
+                    let v6 = entry.ifa_addr.cast::<libc::sockaddr_in6>().read_unaligned();
+                    Ipv6Addr::from(v6.sin6_addr.s6_addr).into()
+                }
+                _ => continue,
+            };
+            // One of a single link needs the computer's own name for it.
+            let link = matches!(ip, IpAddr::V6(v6) if v6.is_unicast_link_local());
+            if !ip.is_loopback() && !ip.is_unspecified() && !link {
+                out.push(ip);
+            }
+        }
+        libc::freeifaddrs(first);
+    }
+    out.sort_by_key(|ip: &IpAddr| ip.is_ipv6());
+    out.dedup();
+    out
+}

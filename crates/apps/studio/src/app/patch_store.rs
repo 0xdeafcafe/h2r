@@ -228,10 +228,46 @@ impl App {
         Some(world)
     }
 
+    /// The world patches `list` are resolved over: the maps of the disc once
+    /// each one's tags are read (`App::disc_maps`), and until then the maps
+    /// the list names, each taken at its word. Never a tree's, so with no
+    /// guard.
+    #[cfg(not(feature = "native"))]
+    pub fn patch_world(&mut self, list: &[Patch]) -> (Arc<World>, bool) {
+        let keys: Vec<TagKey> = list.iter().filter_map(|p| p.key().ok()).collect();
+        // A tag that is brought in is in the map it is of, and not in the one
+        // it goes to.
+        let takes: Vec<(&str, TagKey)> = list.iter().filter_map(|p| Some((p.take.as_ref()?.from.as_str(), p.key().ok()?))).collect();
+        let stays = |key: &&TagKey| !takes.iter().any(|(_, k)| k == *key);
+        let read = self.disc_maps(&keys);
+        let mut world = World { maps: read.unwrap_or_default(), ..World::default() };
+        let open = self.loaded_map().map(str::to_owned);
+        let named = list.iter().filter_map(|p| if let Maps::Names(n) = &p.maps { Some(n) } else { None }).flatten();
+        for name in open.iter().chain(named) {
+            let is_open = open.as_ref() == Some(name);
+            if let Some((_, info)) = world.maps.iter_mut().find(|(map, _)| map.eq_ignore_ascii_case(name)) {
+                // The open one also has what this visit put in it.
+                let here = keys.iter().filter(|k| is_open && stays(k) && super::tag_api::find_key(&self.tags, k).is_some());
+                info.tags.extend(here.map(|k| (k.clone(), None)));
+                continue;
+            }
+            // The page knows what kind of map the open one is, from its header.
+            let class = self.map_class(name).unwrap_or(MapScope::Shared);
+            let tags = keys.iter().filter(stays).map(|k| (k.clone(), None)).collect();
+            world.maps.insert(name.clone(), MapInfo { class, tags });
+        }
+        for (from, key) in takes {
+            if !world.maps.keys().any(|map| map.eq_ignore_ascii_case(from)) {
+                world.donors.entry(from.to_owned()).or_default().insert(key);
+            }
+        }
+        (Arc::new(world), false)
+    }
+
     /// The world patches `list` are resolved over, and whether it is the
     /// tree's (with a guard) or the open map's alone.
+    #[cfg(feature = "native")]
     pub fn patch_world(&mut self, list: &[Patch]) -> (Arc<World>, bool) {
-        #[cfg(feature = "native")]
         if let Some(w) = self.tree_world() {
             return (w, true);
         }
@@ -242,16 +278,11 @@ impl App {
             }
         }
         let keys: Vec<TagKey> = list.iter().filter_map(|p| p.key().ok()).collect();
-        // The page knows what kind of map the open one is, from its header.
-        #[cfg(not(feature = "native"))]
-        let class_of = |n: &str| self.map_class(n).unwrap_or(MapScope::Shared);
-        #[cfg(feature = "native")]
-        let class_of = |_: &str| MapScope::Shared;
         let maps = names
             .into_iter()
             .map(|n| {
                 let tags = keys.iter().map(|k| (k.clone(), None)).collect();
-                (n.clone(), MapInfo { class: class_of(&n), tags })
+                (n.clone(), MapInfo { class: MapScope::Shared, tags })
             })
             .collect();
         (Arc::new(World { maps, ..World::default() }), false)

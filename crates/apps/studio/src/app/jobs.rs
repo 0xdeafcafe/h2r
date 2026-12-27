@@ -382,6 +382,7 @@ impl App {
     /// the editor for their operation; child jobs only drain ready output.
     pub fn poll_jobs(&mut self) {
         self.device_build.poll();
+        self.poll_devices();
         self.poll_rebuild();
         self.poll_palettes();
         self.poll_script_names();

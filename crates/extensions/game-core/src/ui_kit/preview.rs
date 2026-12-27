@@ -34,6 +34,7 @@ use tags::ui::{self as tui, MapSource, Rect, UiTag};
 
 pub mod backdrop;
 pub use ui_raster::{Canvas, Image, Typeface};
+pub mod inspect;
 pub mod level_preview;
 pub mod motion;
 mod retail_edit;

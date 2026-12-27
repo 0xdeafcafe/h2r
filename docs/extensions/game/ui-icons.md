@@ -1,6 +1,6 @@
 # Icons: every picture and glyph a menu can use, by name
 
-Status: Built. Studio's picker: design.
+Status: Built. Studio's picker is the Kit pane of [Menus and HUD](../../apps/studio/design/hud-ui.md#icons).
 Code: `content/ui/icons.yaml`, `crates/extensions/game-core/src/ui_kit/icons.rs`. Tests: `ui_kit::icons::tests`, `the_catalogues_icons_are_on_the_disc_at_their_sizes`.
 
 A screen names an icon by its name in `content/ui/icons.yaml` (`crown`,
@@ -47,7 +47,7 @@ voice-muted:
 | `tint` | `white` takes any colour, `one` is a single pale colour, `colour` is never tinted |
 | `where` | the maps that hold it: `anywhere`, `menu` (the main menu only), `match` |
 | `instead` | the icon to take, where this one is a near copy |
-| `unsure` | what it shows is a guess |
+| `unsure` | what it shows is a guess: [the list](ui-icons-unsure.md) |
 
 A UI bitmap has no sequences: its images are a flat list, and `image` is the
 index in it.

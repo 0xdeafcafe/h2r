@@ -16,17 +16,23 @@
 //! made.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use agent_proto::RpcError;
 use blockout_build::{Brush, Built, Document, Form, Gauges, Starter};
 use forge_shapes::Shape;
 use forge_shapes::units::{MAX, MIN};
+use hostfs as fs;
 use scenario_edit::geometry::{Ray, Vec3};
 use serde_json::{Value, json};
 
 use super::App;
 pub use super::rays::{axis_param, ground_hit};
+use super::structure::StructureError;
+#[cfg(feature = "native")]
+use crate::api::{blockout_default_gauges as default_gauges, blockout_load as load};
+#[cfg(not(feature = "native"))]
+use super::blockout_live::{default_gauges, load};
 use crate::viewport::desk::ToolStore;
 
 /// What a tool of the strip makes: its name, shape, size in units and param.
@@ -115,7 +121,7 @@ pub struct FileChange {
 
 /// The bytes of `path`, `None` when there is no file.
 pub fn read_bytes(path: &std::path::Path) -> Result<Option<Vec<u8>>, String> {
-    match std::fs::read(path) {
+    match fs::read(path) {
         Ok(b) => Ok(Some(b)),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
         Err(e) => Err(format!("{}: {e}", path.display())),
@@ -129,15 +135,15 @@ pub fn put_bytes(path: &std::path::Path, bytes: Option<&[u8]>) -> Result<(), Str
     match bytes {
         Some(b) => {
             if let Some(dir) = path.parent() {
-                std::fs::create_dir_all(dir).map_err(at)?;
+                fs::create_dir_all(dir).map_err(at)?;
             }
             let mut name = path.file_name().unwrap_or_default().to_os_string();
             name.push(".partial");
             let tmp = path.with_file_name(name);
-            std::fs::write(&tmp, b).map_err(at)?;
-            std::fs::rename(&tmp, path).map_err(at)
+            fs::write(&tmp, b).map_err(at)?;
+            fs::rename(&tmp, path).map_err(at)
         }
-        None => match std::fs::remove_file(path) {
+        None => match fs::remove_file(path) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(at(e)),
             _ => Ok(()),
         },
@@ -159,7 +165,7 @@ pub fn put_file(path: &std::path::Path, bytes: Option<&[u8]>) -> Result<(), Stri
         // remove_dir refuses a directory that still holds anything.
         let mut dir = path.parent();
         while let Some(d) = dir {
-            if std::fs::remove_dir(d).is_err() {
+            if fs::remove_dir(d).is_err() {
                 break;
             }
             dir = d.parent();
@@ -874,6 +880,19 @@ pub fn resize_units(b: &Brush, axis: usize, high: bool, units: i32) -> Option<Br
     Some(n)
 }
 
+/// The folder of the map package `name` in `data`, and the document it keeps.
+pub(crate) fn document_of(data: &Path, name: &str) -> Result<(PathBuf, Document), StructureError> {
+    if name.is_empty() || name.contains(['/', '\\']) || name.contains("..") {
+        return Err(StructureError::Invalid(format!("map: {name:?} is not a package name")));
+    }
+    let dir = content::store::maps_dir(data).join(name);
+    let path = dir.join("sources").join(name).join(starter_map::BLOCKOUT_FILE);
+    let text = fs::read_to_string(&path)
+        .map_err(|e| StructureError::NoDocument(format!("{}: {e}; a package made by map.new has one", path.display())))?;
+    let doc = Document::parse(&text).map_err(|e| StructureError::Failed(format!("{}: {e}", path.display())))?;
+    Ok((dir, doc))
+}
+
 // The App's side.
 
 impl App {
@@ -884,7 +903,7 @@ impl App {
             .map(str::to_owned)
             .or_else(|| self.opened_package().map(str::to_owned))
             .or_else(|| self.blockout.map().map(str::to_owned));
-        let (name, dir, doc) = crate::api::blockout_load(self, named.as_deref())?;
+        let (name, dir, doc) = load(self, named.as_deref())?;
         let path = dir.join("sources").join(&name).join(starter_map::BLOCKOUT_FILE);
         self.blockout.sync(&name, path, doc);
         Ok(())
@@ -895,7 +914,7 @@ impl App {
         if !self.blockout.wants_gauges() {
             return;
         }
-        let read = crate::api::blockout_default_gauges(self);
+        let read = default_gauges(self);
         self.blockout.set_gauges(read);
     }
 
@@ -940,6 +959,7 @@ impl App {
             Ok(Some(what)) => {
                 self.info(format!("{} {what} in the block-out", if undo { "undid" } else { "redid" }));
                 // A plan's Accept also wrote the plan and its receipt.
+                #[cfg(feature = "native")]
                 self.plan_reload();
             }
             Ok(None) => self.info(if undo { "nothing to undo" } else { "nothing to redo" }),
@@ -972,6 +992,9 @@ impl App {
 }
 
 /// The status line when Block-out has no sketch to work on.
+#[cfg(not(feature = "native"))]
+pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map you made here: File > New scenario makes one";
+#[cfg(feature = "native")]
 pub const BLOCKOUT_NEEDS_MAP: &str = "Block-out works on a map made with New map: open or make one first";
 
 #[cfg(test)]

@@ -693,7 +693,10 @@ pub fn view_of(s: &ScreenSpec, g: &Geometry, m: &dyn Metrics, state: &str) -> Vi
         s.title.clone(),
         rgb(g.header_colour),
     ));
-    let first = s.focus.saturating_sub(g.visible.saturating_sub(1));
+    let first = match s.second {
+        Some(_) => 0,
+        None => s.focus.saturating_sub(g.visible.saturating_sub(1)),
+    };
     let style = if g.value.is_some() {
         s.style
     } else {
@@ -706,11 +709,13 @@ pub fn view_of(s: &ScreenSpec, g: &Geometry, m: &dyn Metrics, state: &str) -> Vi
         .iter()
         .enumerate()
         .skip(first)
-        .take(g.visible)
+        .take(g.visible * s.columns())
         .enumerate()
     {
-        let ox = g.anchor[0];
-        let oy = (i32::from(g.anchor[1]) - slot as i32 * g.item_height) as i16;
+        // The rows run on from the foot of one column to the top of the next.
+        let [ox, top] = s.second.filter(|_| slot >= g.visible).unwrap_or(g.anchor);
+        let slot = slot % g.visible.max(1);
+        let oy = (i32::from(top) - slot as i32 * g.item_height) as i16;
         let focused = i == s.focus;
         for (k, a) in art.iter().enumerate() {
             let top = oy + a.at[1] + a.size[1] as i16;
@@ -748,7 +753,9 @@ pub fn view_of(s: &ScreenSpec, g: &Geometry, m: &dyn Metrics, state: &str) -> Vi
             w.push(t);
         }
     }
-    w.extend(scroll_arrows(g, first, s.rows.len()));
+    if s.second.is_none() {
+        w.extend(scroll_arrows(g, first, s.rows.len()));
+    }
     for (k, a) in s.shown_art().iter().enumerate() {
         w.push(Widget {
             id: format!("art.{k}"),

@@ -41,11 +41,13 @@ pub fn session(tag: &str) -> (Temp, Session) {
 }
 
 /// An invented game for `play::stage`: it answers the calls the stage
-/// makes (`maps.load`, `session.*`, `render.view`, `render.capture`,
-/// `audio.meter`) by name and keeps every call, in order. A capture writes
-/// `picture` as a PNG under `dir` (a 1280 by 720 PNG header with none) and
-/// answers its path. `audio.meter {play}` answers a clip at -20 LUFS
-/// raised by `gain_db`.
+/// makes (`maps.load`, `session.*`, `settings.*`, `render.view`,
+/// `render.capture`, `audio.meter`) by name and keeps every call, in order.
+/// A capture is of a frame the game shows: it takes no params but `tick`,
+/// refuses a tick that has ended as the game does, writes `picture` as a
+/// PNG under `dir` (a 1280 by 720 PNG header with none) and answers its
+/// path. `audio.meter {play}` answers a clip at -20 LUFS raised by
+/// `gain_db`.
 pub(crate) struct StageGame {
     pub calls: Vec<(String, Value)>,
     dir: PathBuf,
@@ -65,8 +67,10 @@ pub(crate) struct StageGame {
     pub finds: bool,
     /// The clips the invented object's graph has.
     pub clips: Vec<&'static str>,
-    /// The tick the invented game is at after steps.
+    /// The tick the invented game is at after steps, waits and captures.
     pub ticks: u64,
+    /// The Lighting setting's value.
+    pub lighting: Value,
     captures: u64,
 }
 
@@ -87,6 +91,7 @@ impl StageGame {
             finds: true,
             clips: vec!["idle", "open"],
             ticks: 91,
+            lighting: json!(2),
             captures: 0,
         }
     }
@@ -115,7 +120,11 @@ impl crate::play::stage::Link for StageGame {
                 "map": {"id": params["map_id"], "path": "/maps/stage.map"},
                 "check": "ok", "queued": true, "expect": [],
             }),
-            "session.wait" => json!({"at": {"tick": 90, "activation": 7, "map_ticks": 90}, "ticks": 90}),
+            "session.wait" => {
+                self.ticks += params["until"]["ticks"].as_u64().unwrap_or(0);
+                self.ticks = self.ticks.max(params["until"]["tick"].as_u64().unwrap_or(0));
+                json!({"at": {"tick": self.ticks, "activation": 7, "map_ticks": self.ticks}, "ticks": self.ticks})
+            }
             "session.pause" => json!({"at": {"tick": 91, "activation": 7, "map_ticks": 91, "paused": true}}),
             "session.resume" => json!({"at": {"tick": 91, "paused": false}}),
             "render.view" | "render.view.live" => json!({"applied": true}),
@@ -123,8 +132,22 @@ impl crate::play::stage::Link for StageGame {
             "render.mode" => json!({"mode": params["name"]}),
             "render.toggle" => json!({"name": params["name"], "on": params["on"]}),
             "render.environment" => json!({"sky": params["sky"], "bodies": 0, "clouds": !params["clouds"].is_null()}),
-            "settings.set" => json!({"key": params["key"], "value": params["value"]}),
+            "settings.list" => json!({"settings": [{"key": "graphics.lighting", "value": self.lighting}]}),
+            "settings.set" => {
+                if params["key"] == "graphics.lighting" {
+                    self.lighting = params["value"].clone();
+                }
+                json!({"key": params["key"], "value": params["value"]})
+            }
             "render.capture" => {
+                if let Some(name) = params.as_object().into_iter().flatten().map(|(k, _)| k).find(|k| *k != "tick") {
+                    return Err(format!("render.capture: unknown field `{name}`"));
+                }
+                let tick = params["tick"].as_u64().unwrap_or(self.ticks + 1);
+                if tick <= self.ticks {
+                    return Err(format!("render.capture: tick {tick} has ended (the last was {})", self.ticks));
+                }
+                self.ticks = tick;
                 self.captures += 1;
                 let path = self.dir.join(format!("capture-{}.png", self.captures));
                 if let Some(picture) = &self.picture {
@@ -137,8 +160,8 @@ impl crate::play::stage::Link for StageGame {
                     std::fs::write(&path, head).unwrap();
                 }
                 json!({
-                    "path": path, "tick": params["tick"], "present": self.captures,
-                    "lighting": params["lighting"], "scene_hash": null,
+                    "at": {"tick": self.ticks}, "path": path, "tick": tick,
+                    "present": self.captures, "scene_hash": null,
                 })
             }
             "edit.tags" => {

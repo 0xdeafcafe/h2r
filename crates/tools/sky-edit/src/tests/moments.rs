@@ -2,7 +2,7 @@
 
 use super::{bright, near, plain, same_way};
 use crate::{
-    Clock, Clouds, Day, Kind, Layer, Number, Orb, Path, Place, Ring, Sky, Stars, angles, dot, presets, unit, way,
+    Backdrop, Clock, Clouds, Day, Gradient, Kind, Layer, Number, Orb, Path, Place, Ring, Sky, Stars, angles, dot, presets, unit, way,
 };
 
 fn arc(noon: f32, high: f32, rise: f32) -> Day {
@@ -323,22 +323,28 @@ fn a_coloured_moon_gives_its_own_light_and_the_author_may_give_another() {
 }
 
 #[test]
-fn a_harvest_moon_is_violet_overhead_orange_low_down_and_lights_the_level() {
-    let sky = presets::named("harvest moon").expect("a preset");
-    let now = sky.at(23.0, 0.0, None).expect("a sky");
-    let low = now.haze(way(200.0, 0.0));
-    assert!(low[0] > low[1] * 1.8 && low[1] > low[2], "orange low down: {low:?}");
-    // Overhead with no star and no cloud there.
-    let mut bare = sky.clone();
-    bare.layers.retain(|l| l.id == "moon");
-    let over = bare.at(23.0, 0.0, None).expect("a sky").colour([0.0, 0.0, 1.0]);
-    assert!(over[2] > over[0] * 1.4 && over[0] > over[1] * 1.4, "violet overhead: {over:?}");
+fn a_night_gradient_colours_the_sky_and_fog_while_the_moon_lights_the_level() {
+    let top = [0.01, 0.04, 0.08];
+    let gradient = Gradient {
+        top: top.into(),
+        horizon: [0.08, 0.04, 0.01].into(),
+        darkens: 0.0.into(),
+        stops: Vec::new(),
+        ..Gradient::default()
+    };
+    let low = gradient.colour(1.0, 0.0);
+    let mut sky = low_moon(|_| ());
+    sky.backdrop = Backdrop::Gradient(gradient);
+    sky.light.moon = 0.25.into();
+    let now = sky.at(0.0, 0.0, None).expect("a sky");
+    assert!(near(now.haze(way(180.0, 0.0)), low, 1e-5), "the gradient colours the haze");
+    assert!(near(now.colour([0.0, 0.0, 1.0]), top, 1e-5), "the gradient colours the sky overhead");
     let light = now.light();
     let lamp = light.casts().expect("the moon");
-    same_way(lamp.way, way(20.0, 17.0), 0.05);
-    assert!(lamp.colour[0] > lamp.colour[1] * 2.0 && (0.1..0.5).contains(&lamp.colour[0]), "dim and warm: {lamp:?}");
+    same_way(lamp.way, way(0.0, 20.0), 0.05);
+    assert!(lamp.colour[0] > lamp.colour[1] * 2.0 && (0.2..0.3).contains(&lamp.colour[0]), "dim and warm: {lamp:?}");
     assert!(bright(light.above) < bright(lamp.colour), "{light:?}");
-    assert!(light.horizon[0] > light.horizon[2], "fog that follows the sky is warm: {light:?}");
+    assert!(near(light.horizon, low, 1e-5), "fog that follows the sky has its horizon colour: {light:?}");
 }
 
 #[test]

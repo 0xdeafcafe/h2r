@@ -17,6 +17,7 @@
 
 pub(in crate::ui::screens) mod huds;
 mod list;
+mod over;
 mod package;
 mod picture;
 mod placement;
@@ -35,6 +36,7 @@ use super::parts::Run;
 use super::{model, tag};
 use crate::app::art_reads::{READING, is_reading};
 use crate::app::package_hud::PackageHudAction;
+use crate::app::menus::elsewhere::Where;
 use crate::app::menus::{MenusAction, View};
 use crate::app::pieces::{Check, Front, Piece, Show, Sort, key_of};
 #[cfg(not(feature = "native"))]
@@ -45,7 +47,7 @@ use crate::app::{Action, App, BlockOp, frame, tag_api};
 use crate::ui::interact;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::findings::{self, Finding};
+use crate::ui::kit::findings::{self, Finding, FindingHit};
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens::size;
@@ -133,13 +135,17 @@ struct Desk {
     peek: bool,
     /// The values are to go to the text of the piece.
     type_it: bool,
+    /// The words of this piece are to be typed over the picture.
+    type_over: Option<String>,
     /// The pieces the check under the mouse is about.
     hot: Vec<String>,
+    /// The check that was last pressed on the picture.
+    wrong: Option<Check>,
 }
 
 impl Default for Desk {
     fn default() -> Self {
-        Self { run: Run::default(), outlines: true, peek: false, type_it: false, hot: Vec::new() }
+        Self { run: Run::default(), outlines: true, peek: false, type_it: false, type_over: None, hot: Vec::new(), wrong: None }
     }
 }
 
@@ -333,6 +339,12 @@ impl Hud {
         if ui.is_key_pressed_with_repeat(Key::O, false) {
             self.desk.outlines ^= true;
         }
+        if ui.is_key_pressed_with_repeat(Key::M, false) {
+            cx.actions.push(Action::Menus(MenusAction::Measure(!cx.app.menus.measure)));
+        }
+        if ui.is_key_pressed_with_repeat(Key::L, false) {
+            cx.actions.push(Action::Menus(MenusAction::Apart(!cx.app.menus.apart)));
+        }
         if !list && (ui.is_key_pressed_with_repeat(Key::Delete, false) || ui.is_key_pressed_with_repeat(Key::Backspace, false)) {
             self.desk.copy(cx, f, true);
         }
@@ -346,6 +358,18 @@ impl Hud {
         bar::next(ui);
         if Tool::new("hud-outlines", Icon::Tiles, "Outlines", "Draws a line round every piece").key(Bound::Own("O")).on(self.desk.outlines).show(ui) {
             self.desk.outlines ^= true;
+        }
+        bar::next(ui);
+        let measure = cx.app.menus.measure;
+        let does = "Rulers, the design's lines, what the piece really draws in its box, and how far it is from the rest. A drag shows them too, and Option, which measures to the piece under the pointer";
+        if Tool::new("hud-measure", Icon::Measure, "Measure", does).key(Bound::Own("M")).switch(measure).show(ui) {
+            cx.actions.push(Action::Menus(MenusAction::Measure(!measure)));
+        }
+        bar::next(ui);
+        let apart = cx.app.menus.apart;
+        let does = "Draws the layers apart from each other, so what covers what is seen";
+        if Tool::new("hud-apart", Icon::Layers, "Layers apart", does).key(Bound::Own("L")).switch(apart).show(ui) {
+            cx.actions.push(Action::Menus(MenusAction::Apart(!apart)));
         }
         bar::gap(ui);
         if Tool::new("hud-copy", Icon::Duplicate, "Copy", COPIES).key(Bound::Own("Cmd+D")).off(f.fixed()).show(ui) {
@@ -401,19 +425,21 @@ impl Hud {
         }
         bar::gap(ui);
         if Tool::new("hud-fit", Icon::Fit, "Fit", "Shows the whole picture").key(Bound::Own("F")).show(ui) {
-            self.canvas.view.fit();
+            self.canvas.fit(cx.app);
         }
         bar::next(ui);
         if Tool::new("hud-own-size", Icon::Scale, "Its own size", "Shows a pixel of it as a point of the window").key(Bound::Own("0")).show(ui) {
-            self.canvas.view.whole();
+            self.canvas.whole(cx.app);
         }
     }
 
     fn checks(&mut self, cx: &mut Cx<'_, '_>, f: &Facts) {
         let ui = cx.ui;
         self.desk.hot.clear();
-        if f.checks.is_empty() {
-            return super::parts::words_in(ui, "Nothing was found at this state");
+        let others: Vec<(Where, Check)> = cx.app.menus.elsewhere.others(&f.checks).map(|(at, check)| (at, check.clone())).collect();
+        if f.checks.is_empty() && others.is_empty() {
+            let words = if cx.app.menus.elsewhere.done() { "Nothing was found at this state" } else { "Nothing was found here. The other sizes and languages are being looked at" };
+            return super::parts::words_in(ui, words);
         }
         findings::head(ui, "hud-checks", None);
         let room = [cx.room[0], (cx.room[1] - size::ROW).max(size::ROW)];
@@ -423,18 +449,40 @@ impl Hud {
                 let at: Vec<&Piece> = check.pieces.iter().filter_map(|id| f.pieces.iter().find(|p| p.id == *id)).collect();
                 let place = at.iter().map(|p| p.name.as_str()).collect::<Vec<_>>().join(", ");
                 let on = f.piece().is_some_and(|p| check.pieces.contains(&p.id));
-                let level = if check.warning { Level::Warning } else { Level::Info };
+                let level = match check.warning {
+                    true if check.marked() => Level::Error,
+                    true => Level::Warning,
+                    false => Level::Info,
+                };
                 let id = format!("hud-check-{n}");
+                let mend = check.mends.first().filter(|_| f.off().is_none());
                 let row = Finding::new(&id, level, &check.text, &place).does("A press picks the piece it is about").selected(on, cx.focused);
+                let row = row.fix(mend.map_or("", |m| &m.words), "Puts it right, as one step of Undo. The mark on the picture has the other ways");
                 let (hit, touch) = row.show(ui);
                 if touch.hovered || touch.focused {
                     self.desk.hot.clone_from(&check.pieces);
                 }
-                if hit.is_some() && !at.is_empty() {
+                if hit == Some(FindingHit::Fix) {
+                    if let Some(to) = mend {
+                        over::mend(cx, &f.front, &mut self.desk, to);
+                    }
+                } else if hit.is_some() && !at.is_empty() {
                     // Another press goes to the next piece it names.
                     let now = f.piece().and_then(|p| at.iter().position(|a| a.id == p.id));
                     let next = at[now.map_or(0, |i| (i + 1) % at.len())];
                     cx.actions.push(App::piece_pick(&f.front, Some(&next.id)));
+                }
+            }
+            for (n, (there, check)) in others.iter().enumerate() {
+                let id = format!("hud-check-there-{n}");
+                let words = format!("{}: {}", there.words(), check.text);
+                let place = there.words();
+                let row = Finding::new(&id, Level::Warning, &words, &place).does("It is not so at the size and in the words shown now").fix("Show it there", "Goes to that size or language, with the piece picked");
+                if row.show(ui).0.is_some() {
+                    cx.actions.push(Action::Menus(MenusAction::GoTo(*there)));
+                    if let Some(piece) = check.pieces.first() {
+                        cx.actions.push(App::piece_pick(&f.front, Some(piece)));
+                    }
                 }
             }
         });
@@ -653,6 +701,10 @@ impl Screen for Hud {
                 self.keys(cx, f, "document");
                 if f.pieces.is_empty() && f.front.is_hud() && !cx.app.flat_reads(&f.front) {
                     return self.bare(cx, f);
+                }
+                // One other size or language a frame, while nothing is dragged.
+                if !self.canvas.view.drags() && cx.app.menus_look(&f.front) {
+                    crate::perf::keep_drawing("other sizes and languages");
                 }
                 self.canvas.draw(cx, f, &mut self.desk);
             }

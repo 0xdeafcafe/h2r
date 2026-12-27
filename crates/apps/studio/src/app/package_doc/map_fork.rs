@@ -1,11 +1,11 @@
+use std::collections::BTreeSet;
 use std::io::Write;
 
-use ::workspace::{journal, patches};
+use ::workspace::{changes_map, journal, patches};
 use ::workspace::project::{self, Roots};
 
 use super::{
-    BTreeSet, Failed, File, Item, Kind, MapScope, Maps, Params, Refused, Res, Value, Wrote, changes_map,
-    commit, json, known, read_patches,
+    Failed, File, Item, Kind, MapScope, Maps, Params, Refused, Res, Value, Wrote, commit, json, known, read_patches,
 };
 
 /// Author a distinct map project with an explicit list of items to scope to it.

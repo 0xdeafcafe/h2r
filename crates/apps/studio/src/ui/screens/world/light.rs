@@ -41,7 +41,7 @@ const NO_GAME: &str = if cfg!(feature = "native") {
 };
 /// What Baked light says where no bake runs.
 #[cfg(not(feature = "native"))]
-const NO_BAKE: &str = "Not in the browser: a bake reads and writes files beside the map. The level keeps the light it came with";
+const NO_BAKE: &str = "Not in the browser: a new bake. The level keeps the light it came with, and a map made here has its sun's and its sky's from the last time it was built";
 /// What the ways the light is drawn say where no game draws the level: the
 /// band's number, its id, its name, the pane that asks for it, and why.
 #[cfg(not(feature = "native"))]

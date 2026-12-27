@@ -381,6 +381,24 @@ Notes on some:
   `for` when that is not the header's choice. A `tag.data` row with a
   value of the level's own has `level: {everywhere, text, why, unsaved}`.
 
+- **Only here.** A tag of its own for one use on the open level, and back to
+  the shared one ([click-to-edit.md](../click-to-edit.md#only-here-everywhere-on-this-map-in-every-map);
+  `api/own_tags.rs`). `here` is a list of `{block, index}`, for a placement,
+  or `{structure, names, list?}`, for the faces of a structure with the
+  shader `names`. Without it the uses are those selected on the level, or the
+  only one there is.
+
+  | Method | Params | Result |
+  |---|---|---|
+  | `tag.own.read` | `{tag, here?}` | `{tag, shared, count, uses, plan, refused, room}`: every use of the tag with `says`, `here` and `takes_own`; what a copy takes, or why there can be none; the tag memory it needs, with what is left here and on the original Xbox |
+  | `tag.own.list` | `{}` | `{tags: [{tag, shared, uses, built}]}`: every tag the level has for itself |
+  | `tag.own.make` | `{tag, here?, dry_run?}` | `{dry_run, tag, like, alone, others, copies, points, room}`: `tag` is the one to edit from here on. With `alone` nothing else uses it, so nothing is copied and the next edits are the level's |
+  | `tag.own.share` | `{tag, dry_run?}` | `{dry_run, tag, to, drops, stays, placed, points}`: `stays` are copies a build put in the level's file |
+
+  `dry_run` answers the same as the call and changes nothing. Both are one
+  undo step, and neither saves. A request open for review refuses them: they
+  change more than its one tag.
+
 - **Pick lists.** `tag.choices {tag, path, query?, kind?, limit?}`
   returns the options available to the field at
   `path` (`fields::picker`). A choice gives `{values: [{value, name}]}`,

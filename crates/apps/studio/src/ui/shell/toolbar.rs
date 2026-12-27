@@ -31,7 +31,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::{bar, touch};
 use crate::ui::native_menu::bound;
 use crate::ui::play::{PAUSE, WalkPick};
-use crate::ui::{Studio, chain_row, package_bar, package_dialogs, rebuild};
+use crate::ui::{Studio, chain_row, package_bar, package_dialogs, play_on, rebuild};
 use crate::update::Restart;
 use crate::viewport::Gpu;
 
@@ -41,7 +41,10 @@ const SETUP_NARROW: f32 = 90.0;
 const PACKAGE: f32 = 168.0;
 const PACKAGE_LEAST: f32 = 60.0;
 /// The window's width under which the setup's combo is narrow.
-const NARROW: f32 = 900.0;
+const NARROW: f32 = 1100.0;
+/// The choice of where Play goes, and in a narrow window.
+const PLACE: f32 = 132.0;
+const PLACE_NARROW: f32 = 90.0;
 /// The setup's game types: how wide they are, and how many show at once.
 /// The rest scroll, so the rows under them are always in reach.
 const TYPES: f32 = 240.0;
@@ -97,7 +100,7 @@ impl Studio {
             bar::next(ui);
             self.step(ui, app, false, actions);
             bar::gap(ui);
-            self.game(ui, app, if w < NARROW { SETUP_NARROW } else { SETUP }, actions);
+            self.game(ui, app, if w < NARROW { [PLACE_NARROW, SETUP_NARROW] } else { [PLACE, SETUP] }, actions);
             bar::gap(ui);
             let left = ui.cursor_screen_pos()[0];
             self.right(ui, app, left, x + w - space::EDGE, actions);
@@ -186,14 +189,16 @@ impl Studio {
         self.command(ui, app, "save-all", Icon::SaveAll, actions);
     }
 
-    /// Play and the other ways to start, what it is played as, then Pause,
-    /// Stop, Restart, who you are in it and the build of the game's own
-    /// source.
-    fn game(&mut self, ui: &Ui, app: &mut App, setup: f32, actions: &mut Vec<Action>) {
+    /// Play and the other ways to start, where it goes and what it is played
+    /// as, then Pause, Stop, Restart, who you are in it and the build of the
+    /// game's own source. Pause and Stop are the device's while Play goes to
+    /// one that runs the game.
+    fn game(&mut self, ui: &Ui, app: &mut App, [place, setup]: [f32; 2], actions: &mut Vec<Action>) {
         let d = catalogue::get("play");
         let why = catalogue::off(app, d);
         let playing = app.pairing.input.captured();
-        let named = app.play_with().map(|with| format!("Play with {}", with.name));
+        let on = app.devices.target_name().map(|name| format!("Play on {name}"));
+        let named = on.or_else(|| app.play_with().map(|with| format!("Play with {}", with.name)));
         let name = if playing { "Playing" } else { named.as_deref().unwrap_or("Play") };
         let tip = Tip::new(name, d.explain).key(bound(d));
         let hit = button::split(ui, "bar-play", Icon::Play, &tip, playing, why.as_deref());
@@ -203,10 +208,12 @@ impl Studio {
         button::fly_out(ui, "bar-play-ways", hit == Some(Split::Menu), || self.play_rows(ui, app, actions));
         self.silent(ui, app);
         bar::next(ui);
+        self.place(ui, app, place);
+        bar::next(ui);
         self.setup(ui, app, setup);
         bar::next(ui);
         let view = self.play.play.displayed_link(app);
-        if view.paused {
+        if app.devices.target_live().map_or(view.paused, |live| live.paused) {
             self.command(ui, app, "resume", Icon::Play, actions);
         } else {
             self.command(ui, app, "pause", Icon::Pause, actions);
@@ -229,6 +236,16 @@ impl Studio {
                 rebuild::press(app, &mut self.rebuild, offer.id);
             }
         }
+    }
+
+    /// Where Play goes: this computer, or a device or a headset.
+    fn place(&mut self, ui: &Ui, app: &mut App, width: f32) {
+        let shown = play_on::shown(app);
+        let tip = Tip::new("Play on", "Where Play starts the game: here, or on a device or a headset of yours").note(&shown);
+        if width >= PLACE && play_on::picture(ui, app, &self.fonts) {
+            bar::next(ui);
+        }
+        Combo::new("bar-play-on", tip, &shown, width).bar().list(ui, || play_on::rows(ui, app, &self.fonts));
     }
 
     /// Who you are in the running level: the vehicles and the characters
@@ -333,7 +350,7 @@ impl Studio {
     }
 
     /// What the open level is played as: "Slayer, 4 bots".
-    pub(super) fn played_as(&mut self, app: &App) -> String {
+    pub(in crate::ui) fn played_as(&mut self, app: &App) -> String {
         match app.session.map_name() {
             Some(_) if self.play.campaign(app) => "Mission".to_owned(),
             Some(doc) => setup_words(&app.pairing.modes.launch_mode(doc).label(), self.play.play.bots.map_or(0, |b| b.count)),

@@ -7,12 +7,13 @@ use std::sync::Arc;
 use dear_imgui_rs::TextureId;
 use hud_edit::place::Frame;
 
+use super::over::{self, Ground, Rule};
 use super::{COPIES, DELETES, Desk, Facts, shape, typing};
 #[cfg(feature = "native")]
 use crate::app::image_gen::ImageAction;
 use crate::app::art_reads::READING;
 use crate::app::map_pack::Picture;
-use crate::app::menus::MenusAction;
+use crate::app::menus::{MenusAction, measure};
 use crate::app::pieces::{Front, Piece, SIZE, Show, key_of};
 use crate::app::shapes::Sheet;
 use crate::app::ui_screens::edit::EditAction;
@@ -25,12 +26,16 @@ use crate::ui::kit::menu::{self, MenuRow};
 use crate::ui::kit::tips::Bound;
 use crate::ui::kit::tokens as t;
 use crate::ui::kit::tokens::space;
+use crate::ui::screens::menus;
 use crate::ui::screens::parts::{on_glass, open_tag};
 use crate::ui::shell::Cx;
 
 /// What the GPU has the picture as.
 const KEY: &str = "hud-picture";
 const SHEET: &str = "hud-shapes";
+const LAYERS: &str = "hud-layers";
+/// Why a piece is not moved while the layers stand apart.
+const APART: &str = "The layers stand apart. Put them back together to move it";
 const MENU: &str = "##hud-piece-menu";
 
 #[derive(Default)]
@@ -44,6 +49,8 @@ pub(super) struct Canvas {
     window: usize,
     /// The drawing on the GPU, by what it is of and its number.
     shown: Option<((Front, Show, u64), Arc<Picture>)>,
+    /// How the layers are looked at while they stand apart.
+    layers: flat::View,
     /// A drag has sent its first step.
     dragging: bool,
     /// Parts of the menu's 3D scene are still to come.
@@ -127,7 +134,7 @@ fn in_one(sheet: &Sheet, all: &[InCell], pieces: &[Piece], now: hud_edit::Mode, 
             }
             Hit::Put { part, at: spot.back(at), done }
         }
-        Hit::Pick(None) | Hit::Menu(None) | Hit::Widen { .. } => hit,
+        Hit::Pick(None) | Hit::Menu(None) | Hit::Widen { .. } | Hit::Wrong(_) => hit,
     })
 }
 
@@ -167,6 +174,27 @@ impl Canvas {
         let marked = sheet.cells.iter().filter(|_| safe || self.every);
         let frames: Vec<flat::Frame<'_>> = marked.map(|c| flat::Frame { name: &c.name, at: if safe { c.frame } else { c.whole } }).collect();
         let picked = f.piece().and_then(|p| all.iter().position(|part| part.cell == home && spot(part).piece.id == p.id));
+        let rule = over::measures(cx, &self.view).then(|| {
+            let mine = |part: &InCell| part.cell == home;
+            let under = self.view.over().filter(|n| cx.ui.io().key_alt() && Some(*n) != picked).and_then(|n| all.get(n)).filter(|part| mine(part));
+            let screen = sheet.cells[home].whole;
+            let ground = Ground {
+                at: picked.map(|n| spot(&all[n]).at()),
+                others: all.iter().enumerate().filter(|(n, part)| mine(part) && Some(*n) != picked && spot(part).piece.drawn).map(|(_, part)| spot(part).at()).collect(),
+                to: under.map(|part| spot(part).at()),
+                screen,
+                middle: over::middle(screen, now),
+                moved: picked.map_or([0.0; 2], |n| spot(&all[n]).moved()),
+            };
+            Rule::of(cx.app, f, &ground)
+        });
+        let distances = rule.as_ref().map(Rule::distances).unwrap_or_default();
+        // The checks are of the part of a split screen that is shown.
+        let marks = over::marks(&f.checks, |check| {
+            let first = check.pieces.first()?;
+            Some(sheet.cells[home].spots.iter().find(|s| s.piece.id == *first)?.moved())
+        });
+        let wrongs = over::wrongs(&marks, &f.checks);
         let flat = Flat {
             id: SHEET,
             picture: cx.studio.map_list.picture(cx.gpu, SHEET, &sheet.picture),
@@ -178,6 +206,8 @@ impl Canvas {
             outlines: desk.outlines,
             beside: &[],
             held: picked.and_then(|n| spot(&all[n]).held()),
+            wrongs: &wrongs,
+            measure: rule.as_ref().map(|r| r.measure(&distances)),
         };
         self.typing.at = picked.map(|n| spot(&all[n]).at());
         for hit in flat.show(cx.ui, cx.room, &mut self.view) {
@@ -189,7 +219,9 @@ impl Canvas {
                     shape(cx, cell.mode);
                 }
             }
-            if let Some(hit) = in_one(sheet, &all, &f.pieces, now, hit) {
+            if let Hit::Wrong(n) = hit {
+                over::press(cx, f, desk, marks[n].check);
+            } else if let Some(hit) = in_one(sheet, &all, &f.pieces, now, hit) {
                 self.answer(cx, f, desk, hit);
             }
         }
@@ -247,6 +279,17 @@ impl Canvas {
             crate::perf::keep_drawing("menu scene");
         }
         let show = if desk.peek { Show::Before } else { cx.app.board.show };
+        if let Some(p) = desk.type_over.take().and_then(|id| f.pieces.iter().find(|p| p.id == id))
+            && (cx.app.menus.apart || !self.typing.open(cx, f, p))
+        {
+            desk.type_it = true;
+            cx.show_pane("properties");
+        }
+        if show == Show::Now && cx.app.menus.apart {
+            self.apart(cx, f, desk);
+            self.context(cx, f, desk);
+            return crate::ui::kit::touch::end_at(ui, corner);
+        }
         let sheet = if desk.peek { None } else { cx.app.flat_shapes(&f.front) };
         self.turn(sheet.is_some() && cx.app.shapes_shown());
         self.view.edge = !self.every && show == Show::Now;
@@ -270,6 +313,21 @@ impl Canvas {
             .collect();
         let (name, at) = frame_of(cx.app, &f.front);
         let frames = [flat::Frame { name, at }];
+        let rule = (live && over::measures(cx, &self.view)).then(|| {
+            let under = self.view.over().filter(|n| ui.io().key_alt() && Some(*n) != f.picked).and_then(|n| f.pieces.get(n));
+            let ground = Ground {
+                at: f.piece().map(|p| p.at),
+                others: f.pieces.iter().enumerate().filter(|(n, p)| Some(*n) != f.picked && p.drawn).map(|(_, p)| p.at).collect(),
+                to: under.map(|p| p.at),
+                screen: measure::screen(&f.front, cx.app.flat_mode(&f.front)),
+                middle: [0.0; 2],
+                moved: [0.0; 2],
+            };
+            Rule::of(cx.app, f, &ground)
+        });
+        let distances = rule.as_ref().map(Rule::distances).unwrap_or_default();
+        let marks = if live { over::marks(&f.checks, |_| Some([0.0; 2])) } else { Vec::new() };
+        let wrongs = over::wrongs(&marks, &f.checks);
         let sheet = Flat {
             id: "hud",
             picture: drawn.picture,
@@ -281,11 +339,19 @@ impl Canvas {
             outlines: desk.outlines,
             beside: &beside,
             held: f.piece().and_then(|p| p.held).filter(|_| live),
+            wrongs: &wrongs,
+            measure: rule.as_ref().map(|r| r.measure(&distances)),
         };
         self.typing.at = f.piece().map(|p| p.at);
         let hits = sheet.show(ui, cx.room, &mut self.view);
         for hit in hits {
-            self.answer(cx, f, desk, hit);
+            match hit {
+                Hit::Wrong(n) => over::press(cx, f, desk, marks[n].check),
+                hit => self.answer(cx, f, desk, hit),
+            }
+        }
+        if live {
+            self.land(cx, f, corner);
         }
         self.context(cx, f, desk);
         self.typing.draw(cx, f, &self.view, corner);
@@ -293,8 +359,76 @@ impl Canvas {
         crate::ui::kit::touch::end_at(ui, corner);
     }
 
+    /// An icon carried from the Kit goes on the piece under the pointer, the
+    /// smallest where several are.
+    fn land(&self, cx: &mut Cx<'_, '_>, f: &Facts, corner: [f32; 2]) {
+        let [x, y] = cx.ui.io().mouse_pos();
+        let area = |p: &Piece| (p.at[2] - p.at[0]) * (p.at[3] - p.at[1]);
+        let under = f.pieces.iter().filter(|p| {
+            let (a, b) = self.view.on_screen(corner, cx.room, &p.at);
+            p.drawn && (a[0]..b[0]).contains(&x) && (a[1]..b[1]).contains(&y)
+        });
+        let over = under.min_by(|a, b| area(a).total_cmp(&area(b))).map(|p| p.id.clone());
+        menus::kit::land(cx, &f.front, over, corner, [corner[0] + cx.room[0], corner[1] + cx.room[1]]);
+    }
+
+    /// The layers apart from each other, the lowest at the left foot. Its
+    /// pieces are picked there, and moved in the picture.
+    fn apart(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
+        let Some((layers, stack)) = cx.app.menus_apart(&f.front).zip(cx.app.menus_stack(&f.front)) else {
+            let why = if cx.app.flat_reads(&f.front) { READING } else { "It has nothing to draw" };
+            Flat { id: LAYERS, words: why, size: SIZE, ..Flat::default() }.show(cx.ui, cx.room, &mut self.layers);
+            return;
+        };
+        let hot = std::mem::take(&mut desk.hot);
+        let near = |n: usize| {
+            let on = f.picked.filter(|on| stack.over[*on].contains(&n) || stack.under[*on].contains(&n));
+            if on.is_some() { Tone::Lit } else { tone(f, &hot, &f.pieces[n], true) }
+        };
+        let all: Vec<(usize, [f32; 4], String)> = layers.parts.iter().filter(|(n, _)| *n < f.pieces.len()).map(|(n, at)| (*n, *at, super::tree::covers(&f.pieces, &stack, *n))).collect();
+        let parts: Vec<Part<'_>> = all
+            .iter()
+            .map(|(n, at, does)| Part { id: &f.pieces[*n].id, name: &f.pieces[*n].name, does, at: *at, stays: Some(APART), keeps: Some(APART), tone: near(*n) })
+            .collect();
+        let names: Vec<String> = (0..layers.sheets.len()).map(|n| format!("Layer {}", n + 1)).collect();
+        let frames: Vec<flat::Frame<'_>> = names.iter().zip(&layers.sheets).map(|(name, at)| flat::Frame { name, at: *at }).collect();
+        let flat = Flat {
+            id: LAYERS,
+            picture: cx.studio.map_list.picture(cx.gpu, LAYERS, &layers.picture),
+            words: "It could not be drawn",
+            size: [layers.picture.width as f32, layers.picture.height as f32],
+            parts: &parts,
+            picked: f.picked.and_then(|on| all.iter().position(|(n, ..)| *n == on)),
+            frames: &frames,
+            outlines: desk.outlines,
+            ..Flat::default()
+        };
+        for hit in flat.show(cx.ui, cx.room, &mut self.layers) {
+            let of = |n: usize| all[n].0;
+            match hit {
+                Hit::Pick(to) => desk.pick(cx, f, to.map(of)),
+                Hit::Menu(on) => self.answer(cx, f, desk, Hit::Menu(on.map(of))),
+                Hit::Open(_) => {
+                    desk.type_it = true;
+                    cx.show_pane("properties");
+                }
+                _ => {}
+            }
+        }
+    }
+
+    /// Fits the picture that is shown.
+    pub(super) fn fit(&mut self, app: &App) {
+        if app.menus.apart { self.layers.fit() } else { self.view.fit() }
+    }
+
+    pub(super) fn whole(&mut self, app: &App) {
+        if app.menus.apart { self.layers.whole() } else { self.view.whole() }
+    }
+
     fn answer(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, hit: Hit) {
         match hit {
+            Hit::Wrong(_) => {}
             // One of a package's is always picked, as in its list.
             Hit::Pick(None) if matches!(f.front, Front::Package(_)) => {}
             Hit::Pick(to) => {
@@ -345,9 +479,10 @@ impl Canvas {
         }
     }
 
-    /// The menu of the piece picked.
+    /// The menu of the piece picked, and that of a fault.
     fn context(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk) {
         let ui = cx.ui;
+        over::offer(cx, f, desk);
         let Some(_menu) = menu::here(ui, MENU) else { return };
         let Some(p) = f.piece() else {
             if MenuRow::new("hud-menu-fit", "Fit the picture").does("Shows the whole picture").icon(Icon::Fit).key(Bound::Own("F")).show(ui) {

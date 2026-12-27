@@ -37,12 +37,9 @@ use crate::ui::shell::Cx;
 
 /// Where a sound with no sound of the game goes when it is saved: with a
 /// path of its own, and without one.
-#[cfg(feature = "native")]
 const SAVED: [&str; 2] = ["Saved as a new sound of the package", "Save makes a new sound of it, called what its tab is"];
 /// Said of a sound that has takes: this one is one of them, or one more.
 const AGAIN: [&str; 2] = ["This take of it is saved over, the others stay", "Saved as one more take of it"];
-#[cfg(not(feature = "native"))]
-const SAVED: [&str; 2] = ["Save downloads it as a WAV. h2studio puts it in the game"; 2];
 
 /// Metres in a world unit.
 const METRES: f64 = 3.048;
@@ -587,9 +584,6 @@ impl Side {
             return;
         };
         let Some(now) = now else { return };
-        if cfg!(not(feature = "native")) {
-            land::say(ui, Level::Info, SAVED[0]);
-        }
         pitch(cx, id, &now, &own.info);
         take(cx, id, &now, Some(&own.info));
         self.kind(cx, id, &now, Some(&own.info), held);
@@ -742,11 +736,21 @@ fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
     }
 }
 
+/// No game runs beside the page: the finished sound as a file, in its place.
 #[cfg(not(feature = "native"))]
-fn try_it(cx: &mut Cx<'_, '_>, _: u64) {
-    land::acts(cx.ui, |w| {
-        game(w).off(Some("Not in the browser: no game runs beside the page")).show(cx.ui);
+fn try_it(cx: &mut Cx<'_, '_>, id: u64) {
+    let ui = cx.ui;
+    land::acts(ui, |w| {
+        game(w).off(Some("Not in the browser: no game runs beside the page")).show(ui);
     });
+    let mut hit = false;
+    land::acts(ui, |w| {
+        let does = "Gives you the finished sound as a WAV, or its start, its loop and its end. Its tracks are not in it: Save keeps those";
+        hit = Button::new("sound-download", "Download it", does).icon(Icon::Download).width(w).show(ui);
+    });
+    if hit {
+        cx.actions.push(Action::Mix(MixAction::Download(id)));
+    }
 }
 
 fn game(w: f32) -> Button<'static> {

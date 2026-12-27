@@ -68,6 +68,7 @@ mod tag_range_tests;
 mod string_id_tests;
 mod tag_units_tests;
 mod level_values_tests;
+mod own_tags_tests;
 mod tag_outline_tests;
 mod mesh_tool_tests;
 mod model_edit_tests;
@@ -109,6 +110,8 @@ mod reference_articles_tests;
 mod siege_tests;
 mod game_setup_tests;
 mod new_map_tests;
+mod devices_tests;
+mod xbox_tests;
 mod history_tests;
 mod project_levels_tests;
 mod perf_tests;
@@ -311,6 +314,13 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         call(api, app, m, p);
     };
     match name {
+        // The invented map with its index laid out as retail's.
+        m::MAP_CHECK => {
+            let map = t.path("retail/example.map");
+            std::fs::create_dir_all(t.path("retail")).unwrap();
+            std::fs::write(&map, scenario_edit::fixture::fixture_retail()).unwrap();
+            app.dispatch(Action::OpenSource(map));
+        }
         // A built-in has scenarios of its own.
         m::RULES_SCENARIOS_RUN => app.rules.open_starter("Slayer").unwrap(),
         // A script's scenarios are kept beside its file.
@@ -352,6 +362,10 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             .device_build
             .scan
             .set_for_test(crate::device_discovery::Found::default()),
+        // Devices that are nobody's, one of them with a paused game.
+        n if n.starts_with("device.") && !matches!(n, m::DEVICE_BUILD | m::DEVICE_SIGNING) => {
+            devices_tests::setup(app);
+        }
         m::JOB_START | m::JOB_LOG | m::JOB_STOP => {
             // The Rust test executable handles --help without an installed h2.
             app.jobs.set_program(std::env::current_exe().unwrap());
@@ -404,6 +418,8 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         // A ground with two layers, and materials to look like something with
         // (api/tests/terrain_tests.rs).
         m::TERRAIN_AT | m::TERRAIN_DO | m::TERRAIN_LOOK | m::TERRAIN_UNDO | m::TERRAIN_TOOL => terrain_tests::setup(api, app),
+        m::TERRAIN_ADJUST => terrain_tests::ramped(api, app),
+        m::TERRAIN_AGAIN => terrain_tests::bumpy(api, app),
         // Room for the pieces, and a path to change (api/tests/path_tests.rs).
         n if n.starts_with("path.") => path_tests::setup(api, app, n),
         // A folder with every map in it, as far as its names go.
@@ -696,6 +712,17 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
                     m::TAG_BLOCK_REMOVE,
                     json!({"tag": "weap", "path": "parts", "index": 0}),
                 );
+            }
+        }
+        // An invented level with two rifles of one tag.
+        m::TAG_OWN_READ | m::TAG_OWN_LIST | m::TAG_OWN_MAKE | m::TAG_OWN_SHARE => {
+            let map = t.path("example.map");
+            std::fs::write(&map, crate::app::own_tags::tests::level()).unwrap();
+            app.dispatch(Action::OpenSource(map));
+            app.dispatch(Action::SetAllowGrowth(true));
+            if name == m::TAG_OWN_SHARE {
+                let rifle = r"weap:objects\test\rifle";
+                call(api, app, m::TAG_OWN_MAKE, json!({"tag": rifle, "here": [{"block": "weapons", "index": 0}]}));
             }
         }
         m::TAG_LEVEL_READ | m::TAG_LEVEL_CLEAR | m::TAG_LEVEL_MOVE => {
@@ -1280,9 +1307,12 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
         | m::FLOW_PATH
         | m::FLOW_CHECK
         | m::FLOW_LINK
+        | m::FLOW_OPEN
         | m::UI_RULE_CHECK
         | m::UI_RULE_FIX
         | m::MENUS_TYPE
+        | m::MENUS_MEND
+        | m::MENUS_USE
         | m::UI_ANIMATE => {
             // Our example screen, its files saved into a temporary checkout.
             ui_edit_checkout(app, t);
@@ -4895,9 +4925,10 @@ impl Provider for Colors {
 #[test]
 fn indexed_methods_match_the_provider_overlay_in_listing_order() {
     let api = Api::new();
-    let mut expected = METHODS.to_vec();
+    let said = |d: MethodDef| d.said(host_shell::words::fixed);
+    let mut expected: Vec<_> = METHODS.iter().cloned().map(said).collect();
     for provider in &api.providers {
-        for definition in provider.methods() {
+        for definition in provider.methods().into_iter().map(said) {
             if let Some(slot) = expected.iter_mut().find(|d| d.name == definition.name) {
                 *slot = definition;
             } else {

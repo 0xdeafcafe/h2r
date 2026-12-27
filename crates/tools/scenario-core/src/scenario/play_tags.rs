@@ -69,7 +69,10 @@ impl Scenario {
     /// [`Self::play_tags`] does not build.
     pub fn left_out_of_play(&self) -> Vec<(BlockKind, usize)> {
         let built = self.play_ids().unwrap_or_default();
-        let left = |&(kind, i): &(BlockKind, usize)| self.object_tag(kind, i).is_none_or(|t| !built.contains_key(&t.id));
+        let left = |&(kind, i): &(BlockKind, usize)| {
+            let to_come = |t: &TagRef| self.is_expected(t.id) && !built.contains_key(&t.id);
+            self.placed_tags(kind, i).iter().any(to_come)
+        };
         self.expected_rows().into_iter().filter(left).collect()
     }
 
@@ -84,24 +87,37 @@ impl Scenario {
         let mut gone = Vec::new();
         // As [`Self::playable`] took them out: from the last.
         for (kind, i) in self.left_out_of_play().into_iter().rev() {
-            gone.push((self.object_tag(kind, i), without.remove(kind, i)?));
+            gone.push((self.placed_tags(kind, i), without.remove(kind, i)?));
         }
         let mut back = false;
-        for (tag, mut row) in gone.into_iter().rev() {
-            let Some(tag) = tag.filter(|t| built(t.id)) else { continue };
-            let name = self.tags.get(&tag.id).and_then(|t| t.name.as_deref()).ok_or(Error::Value("tag", "a tag to come has a path"))?;
-            let id = copy.expect_tag(tag.group, name);
-            let listed = copy.block(row.kind).palette.iter().position(|t| t.id == id);
-            let index = match listed {
-                Some(index) => index,
-                None => copy.add_palette(row.kind, TagRef { group: tag.group, id })?,
+        for (tags, mut row) in gone.into_iter().rev() {
+            if tags.iter().any(|t| self.is_expected(t.id) && !built(t.id)) {
+                continue;
+            }
+            // The copy's own id of a tag, by its path.
+            let mut there = |tag: TagRef| -> Result<TagRef> {
+                let name = self.tags.get(&tag.id).and_then(|t| t.name.as_deref());
+                let name = name.ok_or(Error::Value("tag", "a tag to come has a path"))?;
+                Ok(TagRef { group: tag.group, id: copy.expect_tag(tag.group, name) })
             };
-            let index = i16::try_from(index).map_err(|_| Error::Value("tag", "the palette is full"))?;
-            let at = layout::block(row.kind)
-                .role(Role::PaletteIndex)
-                .map(|f| f.offset as usize)
-                .ok_or(Error::Value("tag", "the block has no palette"))?;
-            row.entry[at..at + 2].copy_from_slice(&index.to_le_bytes());
+            if let Some(field) = layout::block(row.kind).role(Role::PaletteIndex) {
+                let tag = there(*tags.first().ok_or(Error::Value("tag", "the placement names no tag"))?)?;
+                let listed = copy.block(row.kind).palette.iter().position(|t| t.id == tag.id);
+                let index = match listed {
+                    Some(index) => index,
+                    None => copy.add_palette(row.kind, tag)?,
+                };
+                let index = i16::try_from(index).map_err(|_| Error::Value("tag", "the palette is full"))?;
+                let at = field.offset as usize;
+                row.entry[at..at + 2].copy_from_slice(&index.to_le_bytes());
+            } else {
+                for at in palette::tag_fields(row.kind) {
+                    let tag = TagRef::decode(&row.entry[at..at + 8]);
+                    if self.is_expected(tag.id) {
+                        row.entry[at..at + 8].copy_from_slice(&there(tag)?.encode());
+                    }
+                }
+            }
             row.id = PlacementId::Added(next_layout_rev());
             row.index = row.index.min(copy.block(row.kind).len());
             copy.unremove(&row)?;
@@ -135,6 +151,18 @@ impl Scenario {
             }
             while b.palette.last().is_some_and(|t| expected.contains(&t.id)) {
                 b.palette.pop();
+            }
+            // A row that names its tags itself: those left have all theirs
+            // built.
+            let kind = b.def.kind;
+            for entry in b.entries.iter_mut().filter(|_| b.def.palette.is_none()) {
+                for at in palette::tag_fields(kind) {
+                    let tag = TagRef::decode(&entry[at..at + 8]);
+                    if let Some(id) = built.get(&tag.id) {
+                        entry[at..at + 8].copy_from_slice(&TagRef { id: *id, ..tag }.encode());
+                        used = true;
+                    }
+                }
             }
             // One with an entry after it keeps its place, naming nothing.
             for t in b.palette.iter_mut().filter(|t| expected.contains(&t.id)) {

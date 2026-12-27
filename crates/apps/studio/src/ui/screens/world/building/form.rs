@@ -330,6 +330,13 @@ fn acts(cx: &mut Cx<'_, '_>) {
             let done = cx.app.building_download();
             told(cx.app, done);
         }
+        ui.same_line_with_spacing(0.0, space::WORD);
+        let off = busy.or((!stands).then_some("It is not in the level yet")).or_else(|| cx.app.replace_structure_off());
+        let does = "Builds the map again without the building. It stays in hand, and Undo puts it back";
+        if Button::new("building-out", "Take it out", does).width(w).off(off).show(ui) {
+            let done = cx.app.building_take_out();
+            told(cx.app, done);
+        }
     });
 }
 

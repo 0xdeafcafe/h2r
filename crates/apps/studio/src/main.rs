@@ -346,6 +346,10 @@ fn run() -> Result<()> {
         library::install();
         return studio_proto::mcp::run(std::env::args().skip(2).collect());
     }
+    // A server of tools the owner added, for the assistant.
+    if std::env::args().nth(1).as_deref() == Some(studio::assistant::serve::VERB) {
+        return studio::assistant::serve::run(std::env::args().skip(2).collect());
+    }
     // Expired captures, old bakes and dead sockets, in the background at
     // most every six hours (docs/runtime/vfs/storage.md, "Tidying").
     host_dirs::tidy::run_due(&[]);
@@ -365,6 +369,11 @@ fn run() -> Result<()> {
     // Tags of a map as standard files, with no window: `h2studio extract`.
     if std::env::args().nth(1).as_deref() == Some("extract") {
         return studio::extract_cli::run(&std::env::args().skip(2).collect::<Vec<_>>());
+    }
+    // An assistant tried on twenty small jobs, with no window: `h2studio tasks`.
+    if std::env::args().nth(1).as_deref() == Some("tasks") {
+        library::install();
+        return studio::tasks::command(&std::env::args().skip(2).collect::<Vec<_>>());
     }
     let args = args()?;
     library::install();

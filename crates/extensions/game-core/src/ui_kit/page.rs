@@ -11,7 +11,6 @@
 //!   handler (up and down move the focus, A presses the row, B and Back
 //!   close). Its rows keep their own state (the profile store, the
 //!   lobby); the page's state is the focus.
-//! - [`AccountPage`]: the account screen ([`AccountScreen`], already pure).
 //! - [`crate::signin_screen::SigninPage`]: the sign-in prompt, with the
 //!   HLE's own transitions ([`live_hle::signin`]).
 //!
@@ -21,12 +20,10 @@
 use std::fmt::Debug;
 use std::sync::Arc;
 
-use crate::account_screen::{self, AccountScreen, Outcome};
 use crate::list_class::{self, Button, ListClass, Route};
 use crate::ui::Chosen;
 use crate::ui_kit::input::Input;
 use crate::ui_kit::spec::{ScreenSpec, ValueStyle};
-use live_hle::account_setup::SetupError;
 
 /// A screen's behaviour.
 pub trait Page {
@@ -161,6 +158,15 @@ impl Page for ListPage {
                 }
             }
             Route::Controls => {}
+        }
+        if matches!(input, Input::Up | Input::Down)
+            && let Some(to) = b.rows.vertical_focus(row, input == Input::Down)
+        {
+            if to == focus.0 {
+                return ListEffect::None;
+            }
+            focus.0 = to;
+            return ListEffect::Focus(to);
         }
         match input {
             Input::Up if focus.0 > 0 => {
@@ -356,73 +362,6 @@ impl Page for StackPage {
     }
 }
 
-// ---- the account screen ----
-
-/// What steps the account screen: the pad, the keyboard's text, the
-/// server's answer.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum AccountEvent {
-    Press(Input),
-    Typed(Option<String>),
-    Finished(Result<Outcome, SetupError>),
-}
-
-impl From<Input> for AccountEvent {
-    fn from(i: Input) -> Self {
-        AccountEvent::Press(i)
-    }
-}
-
-/// The account screen ([`AccountScreen`]) as a page.
-pub struct AccountPage;
-
-impl Page for AccountPage {
-    type State = AccountScreen;
-    type Event = AccountEvent;
-    type Effect = account_screen::Effect;
-
-    fn step(&self, s: &mut AccountScreen, event: AccountEvent) -> account_screen::Effect {
-        use account_screen::Press;
-        match event {
-            AccountEvent::Press(i) => match i {
-                Input::Up => s.press(Press::Up),
-                Input::Down => s.press(Press::Down),
-                Input::A => s.press(Press::A),
-                Input::B => s.press(Press::B),
-                _ => account_screen::Effect::None,
-            },
-            AccountEvent::Typed(t) => s.typed(t.as_deref()),
-            AccountEvent::Finished(r) => s.finished(r),
-        }
-    }
-
-    fn handled(effect: &account_screen::Effect) -> bool {
-        *effect != account_screen::Effect::None
-    }
-
-    fn spec(&self, s: &AccountScreen) -> ScreenSpec {
-        crate::ui_kit::screens::account_spec(s, 0)
-    }
-
-    /// The menu with each row focused.
-    fn states(&self) -> Vec<(String, AccountScreen)> {
-        (0..account_screen::MENU.len())
-            .map(|f| {
-                let mut s = AccountScreen::new(None);
-                for _ in 0..f {
-                    s.press(account_screen::Press::Down);
-                }
-                (format!("focus-{f}"), s)
-            })
-            .collect()
-    }
-
-    fn summary(&self, s: &AccountScreen) -> String {
-        let spec = self.spec(s);
-        format!("{} | {}", spec.title, focus_line(&spec))
-    }
-}
-
 // ---- driven live ----
 
 /// A page and its state behind one type, for a tool that steps any screen
@@ -489,6 +428,77 @@ impl<P: Page> Live for Driven<P> {
             }
             None => false,
         }
+    }
+}
+
+/// A list screen whose named states are samples of their own, each a page
+/// with its own rows, and the row it has the focus on.
+pub struct Samples {
+    states: Vec<(String, Arc<ListPage>, Focus)>,
+    at: usize,
+    focus: Focus,
+}
+
+impl Samples {
+    /// `states` in order, the first the one it opens in.
+    pub fn new(states: impl IntoIterator<Item = (&'static str, ListPage, usize)>) -> Samples {
+        Samples::of(
+            states
+                .into_iter()
+                .map(|(n, p, f)| (n.to_string(), Arc::new(p), Focus(f)))
+                .collect(),
+        )
+    }
+
+    /// `page`'s own states, then [`crate::ui_kit::views::FULL`]: `full`
+    /// with the focus on row `focus`, as much as the screen ever holds.
+    pub fn with_full(page: ListPage, full: ListPage, focus: usize) -> Samples {
+        let page = Arc::new(page);
+        let mut states: Vec<_> = page
+            .states()
+            .into_iter()
+            .map(|(n, f)| (n, Arc::clone(&page), f))
+            .collect();
+        states.push((crate::ui_kit::views::FULL.into(), Arc::new(full), Focus(focus)));
+        Samples::of(states)
+    }
+
+    fn of(states: Vec<(String, Arc<ListPage>, Focus)>) -> Samples {
+        let focus = states.first().expect("a page has a state").2;
+        Samples { states, at: 0, focus }
+    }
+
+    fn page(&self) -> &ListPage {
+        &self.states[self.at].1
+    }
+}
+
+impl Live for Samples {
+    fn press(&mut self, input: Input) -> String {
+        format!("{:?}", self.states[self.at].1.step(&mut self.focus, input))
+    }
+    fn audit_press(&mut self, input: Input) -> Option<bool> {
+        Some(ListPage::handled(&self.states[self.at].1.step(&mut self.focus, input)))
+    }
+    fn spec(&self) -> ScreenSpec {
+        self.page().spec(&self.focus)
+    }
+    fn summary(&self) -> String {
+        focus_line(&self.spec())
+    }
+    fn state_names(&self) -> Vec<String> {
+        self.states.iter().map(|(n, ..)| n.clone()).collect()
+    }
+    fn specs(&self) -> Vec<(String, ScreenSpec)> {
+        self.states.iter().map(|(n, p, f)| (n.clone(), p.spec(f))).collect()
+    }
+    fn go(&mut self, name: &str) -> bool {
+        let Some(i) = self.states.iter().position(|(n, ..)| n == name) else {
+            return false;
+        };
+        self.at = i;
+        self.focus = self.states[i].2;
+        true
     }
 }
 

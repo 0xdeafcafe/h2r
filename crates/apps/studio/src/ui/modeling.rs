@@ -102,9 +102,12 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
             crate::ui::states::failed(ui, "The edit was refused", why);
         }
     }
+    #[cfg(feature = "native")]
     if let Some(state) = app.modeling_in_game(t) {
         in_game_line(ui, &state);
     }
+    // Over the page's Save button already.
+    #[cfg(feature = "native")]
     if let Some(why) = app.geometry_save_refusal() {
         ui.text_wrapped(format!("Save refused: {}", crate::plain::said(&why)));
     }
@@ -117,6 +120,7 @@ pub(super) fn edit_body(ui: &Ui, app: &mut App, st: &mut ModelingPanel, t: Targe
 /// How far an edit has reached the paired game, whose picture the World
 /// is (`App::modeling_in_game`): green once the game took it, dim while
 /// it is on its way, amber with what to do while some of it waits.
+#[cfg(feature = "native")]
 pub(super) fn in_game_line(ui: &Ui, state: &crate::app::modeling::InGame) {
     let colour = match state {
         crate::app::modeling::InGame::Taken { .. } => theme::OK,

@@ -44,7 +44,7 @@ use crate::ui::shell::{Bars, Cell, Cx, Pane, Place, Screen, Status};
 /// The preview's height with its title and its tools.
 const PREVIEW_H: f32 = 316.0;
 const STARTS_W: f32 = 128.0;
-const REACH_W: f32 = 180.0;
+const REACH_W: f32 = 200.0;
 /// Under this the words before the lists go.
 const NARROW: f32 = 760.0;
 
@@ -266,10 +266,10 @@ impl Material {
         right -= space::WORD + REACH_W;
         if right > left {
             ui.set_cursor_screen_pos([right, y]);
-            tag::bar::reach(ui, cx.app, &mut cx.studio.tags, id, REACH_W);
-            let w = ui.calc_text_size(tag::bar::REACH_WORDS)[0].ceil() + space::FIELD;
+            tag::reach::draw(ui, cx.app, &mut cx.studio.tags, id, REACH_W, Bound::None, cx.actions);
+            let w = ui.calc_text_size(tag::reach::WORDS)[0].ceil() + space::FIELD;
             if right - w > left {
-                text(ui, &theme::paint(), right - w, y, size::TOOL, w, t::DIM, tag::bar::REACH_WORDS);
+                text(ui, &theme::paint(), right - w, y, size::TOOL, w, t::DIM, tag::reach::WORDS);
             }
         }
     }

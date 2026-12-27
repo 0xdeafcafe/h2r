@@ -670,8 +670,8 @@ impl Screen for Model {
                 // What was just started, or is a copy of yours, says what it lacks.
                 let whole = self.desk.part.is_none() && self.desk.point.is_none();
                 if let Some(hlmt) = f.setup.target.hlmt.filter(|_| whole) {
-                    let tip = Tip::new(tag::bar::REACH_WORDS, "Which levels the edits you save to the model change");
-                    parts::property(cx.ui, "model-reach", tip, "", None, |w| tag::bar::reach(cx.ui, cx.app, &mut cx.studio.tags, hlmt, w));
+                    let tip = Tip::new(tag::reach::WORDS, "What an edit of the model changes: one thing, all that uses it on this map, or every map");
+                    parts::property(cx.ui, "model-reach", tip, "", None, |w| tag::reach::draw(cx.ui, cx.app, &mut cx.studio.tags, hlmt, w, Bound::None, cx.actions));
                 }
                 if whole && bench == Bench::Looks && (self.desk.brought || cx.app.lacks_of_its_own(f.tag)) {
                     self.blank.needs(cx, &mut self.desk, f.tag);

@@ -541,6 +541,43 @@ fn a_save_job_writes_on_another_thread_and_counts_only_what_it_took() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A save can have a build finish the map's bytes: what a map writer cannot
+/// hold is left out for it, and one that fails writes nothing.
+#[test]
+fn a_save_is_finished_by_a_build_or_writes_nothing() {
+    let dir = std::env::temp_dir().join(format!("scenario-edit-finish-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let (src, to) = (dir.join("source.map"), dir.join("whole.map"));
+    std::fs::write(&src, crate::fixture::fixture_with_spare_weapon()).unwrap();
+    let mut ed = crate::Session::new();
+    ed.open(MapSource::file(&src)).unwrap();
+    let own = ed.expect_tag(FourCC(*b"weap"), r"objects\test\own").unwrap();
+    let slot = ed.scenario().unwrap().palette_slot(own).unwrap();
+    let mut entry = ed.scenario().unwrap().new_entry(slot.kind, None, Some([1.0; 3])).unwrap();
+    entry[..2].copy_from_slice(&slot.index.to_le_bytes());
+    let ops = slot.op().into_iter().chain([crate::edit::Op::Add { block: slot.kind, entry }]).collect();
+    ed.apply(Command { label: "place".into(), ops, merge: None }).unwrap();
+    ed.set_added(7);
+
+    assert!(ed.file_save(&to).unwrap().write().is_err(), "a map file cannot name it");
+    let failing = ed.file_save(&to).unwrap().with_finish(std::sync::Arc::new(|_| Err("over the limit".into())));
+    assert!(failing.write().unwrap_err().to_string().contains("over the limit"));
+    assert!(!to.exists());
+    let onto = ed.file_save(&src).unwrap().with_finish(std::sync::Arc::new(|bytes: Vec<u8>| Ok::<_, String>(bytes)));
+    assert!(onto.write().is_err(), "never its own source");
+
+    let job = ed.file_save(&to).unwrap().with_finish(std::sync::Arc::new(|mut bytes| {
+        bytes.extend([0; 0x200]);
+        Ok(bytes)
+    }));
+    let saved = job.write().unwrap();
+    assert_eq!(std::fs::metadata(&to).unwrap().len(), saved.bytes());
+    assert!(ed.is_dirty() && ed.landed(&job, &saved) && !ed.is_dirty());
+    ed.set_added(8);
+    assert!(ed.is_dirty(), "what a build adds changed since");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 #[test]
 fn rotation_matches_the_placement_convention() {
     let close = |a: [f32; 3], b: [f32; 3]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-5);

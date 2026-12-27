@@ -25,6 +25,7 @@ use studio_proto::{code, method as m};
 use super::{MethodDef, P, Provider, Reply, def, err};
 use crate::App;
 use crate::app::bench_stage::{Need, StageView};
+use crate::app::xbox::PlayAs;
 use crate::app::{preview_switch::Route, rules_edit::reload_params};
 use crate::play::pair::Request;
 
@@ -70,9 +71,9 @@ const RESULT_SHAPE: &str = r#"{"id":"integer","what":"weapon|object|animation|ui
 const METHODS: &[MethodDef] = &[
     def(
         m::GAME_PREVIEW,
-        "Preview the front document (or doc) in game. A variant boots ick's own game with its current record; a script reloads into ick's own game, starting it if needed. With what, run an explicit paired preview: give a weapon, spawn an object, play an animation, check the menu or HUD, or play and sample a sound. Paired jobs send pending edits first and answer with a game.result job id",
-        r#"{"doc?":"string (tab id, without what)","what?":"weapon|object|animation|ui|hud|sound","target?":"string","animation?":"string","player?":"integer","seconds?":"number","pos?":"[x,y,z]","distance?":"number","keep?":"boolean","ticks?":"integer","view?":"render|screen","out?":"string","edits?":"send|skip"}"#,
-        r#"{"id?":"integer","state?":"sending|running","requested?":"boolean"}"#,
+        "Preview the front document (or doc) in game. A variant boots ick's own game with its current record; a script reloads into ick's own game, starting it if needed. With what, run an explicit paired preview: give a weapon, spawn an object, play an animation, check the menu or HUD, or play and sample a sound. Paired jobs send pending edits first and answer with a game.result job id. With as, the open level plays as this game has it, or as the original Xbox does: its exported file is made and played with what is ours switched off, by our build of the original's code and not the console itself, until as is this. screen is that picture at 640 by 480",
+        r#"{"doc?":"string (tab id, without what)","what?":"weapon|object|animation|ui|hud|sound","target?":"string","animation?":"string","player?":"integer","seconds?":"number","pos?":"[x,y,z]","distance?":"number","keep?":"boolean","ticks?":"integer","view?":"render|screen","out?":"string","edits?":"send|skip","as?":"this|xbox (without doc and what)","screen?":"boolean (640 by 480, 4:3)"}"#,
+        r#"{"id?":"integer","state?":"sending|running","requested?":"boolean","as?":"this|xbox","screen?":"boolean"}"#,
         r#"{"what":"weapon","target":"objects\\weapons\\rifle\\battle_rifle\\battle_rifle"}"#,
     ),
     def(
@@ -106,6 +107,7 @@ impl Provider for Preview {
     fn call(&mut self, app: &mut App, method: &str, params: &Value) -> Option<Reply> {
         let p = P(params);
         Some(match method {
+            m::GAME_PREVIEW if p.has("as") || p.has("screen") => play_as(app, &p),
             m::GAME_PREVIEW if !p.has("what") => self.document(app, &p),
             m::GAME_PREVIEW if p.has("doc") => Err(err(code::INVALID_PARAMS, "use doc or what")),
             m::GAME_PREVIEW => self.preview(app, &p),
@@ -115,6 +117,30 @@ impl Provider for Preview {
             _ => return None,
         })
     }
+}
+
+/// `game.preview {as, screen}`: the World's switch between this game and the
+/// original Xbox (docs/apps/studio/xbox-export.md, "Play it as the original
+/// has it").
+fn play_as(app: &mut App, p: &P) -> Reply {
+    if p.0.as_object().is_some_and(|p| p.keys().any(|key| key != "as" && key != "screen")) {
+        return Err(err(code::INVALID_PARAMS, "as and screen stand alone: leave out doc and what"));
+    }
+    let to = super::xbox::game(p, "as")?;
+    let screen = p.has("screen").then(|| p.bool("screen")).transpose()?;
+    if to == Some(PlayAs::Xbox) {
+        let (_, link) = super::game_link::need_window(app)?;
+        if link.game_never {
+            return Err(err(code::REFUSED, crate::play::pair::GAME_NEVER));
+        }
+    }
+    if let Some(on) = screen {
+        app.set_xbox_screen(on);
+    }
+    if let Some(to) = to {
+        app.set_plays_as(to).map_err(|why| err(code::REFUSED, why))?;
+    }
+    Ok(json!({"as": app.plays_as().id(), "screen": app.xbox_screen(), "requested": to.is_some()}))
 }
 
 /// The paired game's socket, from what the window published.

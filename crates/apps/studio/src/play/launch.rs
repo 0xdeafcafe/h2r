@@ -65,8 +65,16 @@ impl PackageMap {
             map::Header::read_region(&mut file, 0, size)
                 .map_err(|e| format!("reading the built package map {}: {e}", built.display()))?
         };
-        let level =
-            resolve_launch_level(disc, data, &self.level, &header.name, &header.scenario_path)?.name;
+        let level = match find_launch_level(disc, data, &self.level, &header.name, &header.scenario_path)? {
+            Ok((level, _)) => level.name,
+            // A map that stands in for none of the disc's opens from its
+            // own tags, as a document of one does ([`tags_launch`]).
+            Err(why) => {
+                let level = boot::level_boot::tags_request(Some(self.dir()), Some(data), &self.level, Default::default());
+                level.ok_or(why)?;
+                self.level.clone()
+            }
+        };
         if level != self.level {
             std::fs::rename(&built, self.dir().join(format!("{level}.map")))
                 .map_err(|e| format!("preparing the override for {level}: {e}"))?;
@@ -367,19 +375,9 @@ fn tags_launch(
 
 /// Prefer the name the document was opened with. For a renamed file, both
 /// identities in the header must agree if both identify a launchable level.
-fn resolve_launch_level(
-    disc: &Path,
-    data: &Path,
-    document: &str,
-    cache: &str,
-    scenario: &str,
-) -> Result<boot::level_boot::Request, String> {
-    find_launch_level(disc, data, document, cache, scenario)?.map(|(level, _)| level)
-}
-
-/// [`resolve_launch_level`], with a level that is not the disc's or an
-/// installed campaign's kept apart (the inner `Err`, with its reason) from a
-/// disc that cannot answer or two levels that disagree (the outer `Err`).
+/// A level that is not the disc's or an installed campaign's is kept apart
+/// (the inner `Err`, with its reason) from a disc that cannot answer or two
+/// levels that disagree (the outer `Err`).
 fn find_launch_level(
     disc: &Path,
     data: &Path,
@@ -547,7 +545,31 @@ pub struct Launch {
     /// --editor`, the film's game on its own map
     /// (docs/apps/studio/films.md, "The film player").
     pub film: Option<PathBuf>,
+    /// The level is the original Xbox's file, and nothing of ours is on
+    /// ([`ORIGINAL_SETS`], [`ORIGINAL_OFF`];
+    /// docs/apps/studio/xbox-export.md, "Play it as the original has it").
+    pub original: bool,
+    /// `--variant`: a game type as it is on the disc.
+    pub stock_variant: Option<&'static str>,
 }
+
+/// The settings the original's own picture is, for its one run: each is what
+/// `h2` calls the game's own. `scripts/xbox-boot-check.sh` has them and
+/// [`ORIGINAL_OFF`] too: change both together.
+pub const ORIGINAL_SETS: [&str; 8] = [
+    "graphics.preset=retail",
+    "graphics.lighting=retail",
+    "graphics.clouds=off",
+    "graphics.fov=70",
+    "graphics.lod_distance=retail",
+    "graphics.hud_position=centered",
+    "graphics.fps=30",
+    "game.sandbox=native",
+];
+/// What this build adds to a multiplayer game by itself, switched off for it
+/// (`H2_FEATURES`, docs/runtime/switches.md).
+pub const ORIGINAL_OFF: &str =
+    "-rules,-game-variants,-pogo,-superbounce,-superbounce-assist,-match-time-of-day,-medal-announcer";
 
 impl Launch {
     /// The program, its arguments and the environment it adds.
@@ -570,11 +592,15 @@ impl Launch {
             // window's rate, not the player's Frame Rate setting (30 by
             // default, the game's own), so a camera move in the World is as
             // smooth as Studio's own drawing. For this run only.
-            if let Some(sandbox) = self.sandbox {
-                args.extend(["--set".to_owned(), format!("game.sandbox={}", sandbox.id())]);
+            if self.original {
+                args.extend(ORIGINAL_SETS.iter().flat_map(|set| ["--set".to_owned(), (*set).to_owned()]));
+            } else {
+                if let Some(sandbox) = self.sandbox {
+                    args.extend(["--set".to_owned(), format!("game.sandbox={}", sandbox.id())]);
+                }
+                let fps = editor_fps(super::picture::display_hz());
+                args.extend(["--set".to_owned(), format!("graphics.fps={fps}")]);
             }
-            let fps = editor_fps(super::picture::display_hz());
-            args.extend(["--set".to_owned(), format!("graphics.fps={fps}")]);
             args.push("--editor".to_owned());
             // The light engine (docs/apps/studio/game-view.md, "The one
             // session"): the tool reads the picture and the meters, so no
@@ -602,6 +628,9 @@ impl Launch {
         if let Some(path) = &self.variant_file {
             args.extend(["--game-variant".to_owned(), path.display().to_string()]);
         }
+        if let Some(name) = self.stock_variant {
+            args.extend(["--variant".to_owned(), name.to_owned()]);
+        }
         if let Some(bots) = self.bots.filter(|_| self.editor) {
             args.extend([
                 "--bots".to_owned(),
@@ -625,6 +654,11 @@ impl Launch {
         )];
         if let Some(d) = &self.map_dir {
             env.push(("H2_MAP_DIR".to_owned(), d.display().to_string()));
+        }
+        if self.original {
+            // What the person has switched off stays off.
+            let theirs = std::env::var("H2_FEATURES").ok().filter(|v| !v.trim().is_empty());
+            env.push(("H2_FEATURES".to_owned(), theirs.into_iter().chain([ORIGINAL_OFF.to_owned()]).collect::<Vec<_>>().join(",")));
         }
         if self.editor {
             // The game is Studio's: it ends when this process goes
@@ -1263,6 +1297,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let args = l.command().1;
         let level = args.windows(2).find(|w| w[0] == "--level").map(|w| w[1].clone()).unwrap();
@@ -1332,6 +1368,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/home/u/.cargo/bin/h2"));
@@ -1385,6 +1423,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (_, args, env) = l.command();
         assert_eq!(args.last().map(String::as_str), Some("--no-audio"));
@@ -1477,6 +1517,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (_, args, env) = l.command();
         assert!(!args.iter().any(|a| a == "--window"), "{args:?}");
@@ -1509,6 +1551,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let args = l.command().1;
         // No audio device, the World view's size, straight to the level.
@@ -1550,6 +1594,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let (_, args, _) = l.command();
         assert!(args.ends_with(&[
@@ -1600,6 +1646,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         assert!(l.command().1.ends_with(&["--editor-size".into(), "1280x720".into(), "--editor-hold".into()]));
         assert!(l.shell_line().ends_with(" --editor-hold"));
@@ -1646,6 +1694,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: None,
+            original: false,
+            stock_variant: None,
         };
         let args = l.command().1;
         assert!(args.ends_with(&["--no-audio".into(), "--forge".into()]), "{args:?}");
@@ -1718,6 +1768,8 @@ scenario = 'scnr:halo3\levels\multi\zanzibar\zanzibar'
             mission_file: None,
             audio: false,
             film: Some("/d/films/auto-1.h2film".into()),
+            original: false,
+            stock_variant: None,
         };
         let (prog, args, env) = l.command();
         assert_eq!(prog, PathBuf::from("/b/h2"));

@@ -51,6 +51,21 @@ export type Request = Base &
      * minutes and says how far it is (`Heard`), so it has a worker of its
      * own (side.ts). */
     | { op: "buildings.cut"; files: DiscFile[]; level: string }
+    /** Build a map of the visitor's own (`MapBuilt`). `files` are every map of
+     * the disc by its name in small letters, and Studio's own files by their
+     * path under `/data/`; `ask` is what to build
+     * (crates/apps/h2-web/src/made_maps.rs, `Ask`). It says how far it is
+     * (`Heard`) and has a worker of its own (side.ts). */
+    | { op: "map.build"; files: DiscFile[]; ask: string }
+    /** The map of the package `name` whole, a Blob, out of the package's `files`. */
+    | { op: "map.whole"; files: DiscFile[]; name: string }
+    /** Build a package on one level (`LevelBuilt`), or null when it has nothing
+     * for it. `files` are the packages' files by their path under `/data/`, and
+     * the maps of the disc by their names in small letters, the level first;
+     * `ask` is what to build
+     * (crates/apps/h2-web/src/package_build.rs, `Ask`). For a worker of its own
+     * (side.ts). */
+    | { op: "package.level"; files: DiscFile[]; ask: string }
     /** What the list of a map's tags is kept under, a string (crates/apps/h2-web/src/tag_lists.rs, `key`). */
     | { op: "tags.key"; handle: number; inside?: string }
     /** The tags of a map and which of them each names (`TagsListed`), for a
@@ -107,6 +122,21 @@ export interface DiscFile { name: string; file: File; inside?: string }
 /** What `buildings.cut` answers: the buildings (building-chunks,
  * `Stock::to_bytes`), transferred, their size and how many there are. */
 export interface BuildingsCut { bytes: number; buildings: number; stock: ArrayBuffer }
+
+/** What `map.build` answers: the map's name, what there is to say of it, which
+ * of Studio's files are new or changed, and which are gone. `bytes` has the
+ * files one after another, transferred. `layer` is the SHA-256 of the package's
+ * own map when it is among them. */
+export interface MapBuilt { name: string; notes: string[]; files: { path: string; len: number }[]; gone: string[]; layer: string | null; bytes: ArrayBuffer }
+
+/** What a package gives a level, as `package.build` says it
+ * (crates/tools/workspace/src/one_level.rs, `LevelRow`). Studio reads the rest. */
+export interface LevelRow { map: string; touched: boolean; problems: string[]; took_ms?: number }
+
+/** What `package.level` answers: what there is to say, and the built level,
+ * whose bytes are mostly the disc's file's own. A level that does not build has
+ * no file. */
+export interface LevelBuilt { row: LevelRow; file: Blob | null }
 
 /** What `tags.list` answers: how many tags there are, and the list
  * (crates/apps/h2-web/src/tag_lists.rs, `MapTags::encode`), transferred. */

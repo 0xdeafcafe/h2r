@@ -45,7 +45,7 @@ pub struct Ground {
 }
 
 /// Every preset by the name a panel shows.
-pub const NAMES: [&str; 7] = ["dawn mist", "marsh", "graveyard", "blizzard", "dust", "Flood spores", "deep blue"];
+pub const NAMES: [&str; 6] = ["dawn mist", "marsh", "blizzard", "dust", "Flood spores", "deep blue"];
 
 /// A preset's air and its mist, over a ground.
 fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
@@ -96,18 +96,6 @@ fn made(name: &str, on: &Ground) -> Option<(Fog, Lies)> {
                 ..lies(1.1, [0.21, 0.25, 0.15])
             };
             (Fog { colour: own([0.13, 0.16, 0.09]), ..air(4.0, 95.0, 0.78) }, mist)
-        }
-        // A brown haze over what is far, and green mist that is brightest on
-        // the ground. Its moon is dim and orange: it takes more of that than
-        // its colour says, and glows.
-        "graveyard" => {
-            let mist = Lies {
-                sight: 18.0.into(),
-                moves: Moves { glow: 1.25, takes: 5.0, ..moves(0.45, 12.0, 20.0, 0.25) },
-                soft: 1.0,
-                ..lies(2.6, [0.075, 0.125, 0.045])
-            };
-            (Fog { colour: own([0.065, 0.025, 0.032]), ..air(12.0, 190.0, 0.82) }, mist)
         }
         "blizzard" => {
             let mist = Lies {

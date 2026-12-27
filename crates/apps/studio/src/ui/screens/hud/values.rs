@@ -16,6 +16,7 @@ use super::picture::bitmap_of;
 use super::{Desk, Facts, block_of};
 use crate::app::art_reads::is_reading;
 use crate::app::map_pack::Picture;
+use crate::app::menus::measure;
 use crate::app::pieces::{Front, Piece, Sort, key_of};
 use crate::app::string_ids::{Ask, Field};
 use crate::app::ui_screens::edit::EditAction;
@@ -30,8 +31,9 @@ use crate::ui::kit::string_id::{StringField, StringHit};
 use crate::ui::kit::tips::Tip;
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
+use crate::ui::screens::menus;
 use crate::ui::screens::model::parts::Draft;
-use crate::ui::screens::parts::{button, fact, leaf, open_tag, opens};
+use crate::ui::screens::parts::{button, fact, leaf, open_tag, opens, words_in};
 use crate::ui::screens::pick::Pick;
 use crate::ui::shell::Cx;
 
@@ -187,6 +189,19 @@ impl Values {
     pub(super) fn draw(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, words: &mut super::Said<'_>) {
         let ui = cx.ui;
         let Some(piece) = f.piece() else {
+            // A screen of ours is what its view and its options make it.
+            if let Front::Ours(screen) = &f.front {
+                let mut on = false;
+                scroll(ui, "##hud-view", cx.room, || {
+                    on = menus::kit::of_screen(cx, &mut self.draft, screen, f.off());
+                    if on {
+                        words_in(ui, "Press a piece in the picture for its own values");
+                    }
+                });
+                if on {
+                    return;
+                }
+            }
             let hint = "Press one in the picture, or in the list of pieces";
             feedback::empty(ui, "hud-none-picked", Icon::Select, "No piece is picked", hint, None, cx.room);
             return;
@@ -218,6 +233,8 @@ impl Values {
         let ui = cx.ui;
         if self.band(ui, "Place", false) {
             self.place(cx, desk, &of, key, &w);
+            self.box_of(cx, f, desk, piece, 2);
+            self.margins(cx, f, desk, piece);
         }
         match key.kind {
             WidgetKind::Bitmap => {
@@ -558,7 +575,8 @@ impl Values {
     fn menu(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, piece: &Piece) {
         let ui = cx.ui;
         if self.band(ui, "Place", false) {
-            self.box_of(cx, f, desk, piece);
+            self.box_of(cx, f, desk, piece, 0);
+            self.margins(cx, f, desk, piece);
         }
         let Front::Menu(_) = &f.front else {
             if piece.text.is_some() && self.band(ui, "Text", false) {
@@ -602,8 +620,36 @@ impl Values {
         back(cx, of, &path, &hit);
     }
 
-    /// The box of a menu's piece, in pixels of the picture.
-    fn box_of(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, piece: &Piece) {
+    /// How far a piece is from the edges of the panel it is in, or of the
+    /// screen. One of them set moves it.
+    pub(super) fn margins(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, piece: &Piece) {
+        const ROWS: [&str; 4] = ["Left margin", "Top margin", "Right margin", "Bottom margin"];
+        let ui = cx.ui;
+        let off = f.off().or(piece.stays);
+        let screen = measure::screen(&f.front, cx.app.flat_mode(&f.front));
+        let all = measure::gaps(piece.at, &[], cx.app.menus_panel(&f.front), screen);
+        for (n, (name, gap)) in ROWS.into_iter().zip(all).enumerate() {
+            let does = match gap.end {
+                measure::End::Panel => "How far it is from that side of its panel. A change moves it",
+                _ => "How far it is from that side of a 4:3 screen. A change moves it",
+            };
+            let id = format!("hud-margin-{n}");
+            let tip = Tip::new(name, does);
+            let value = format!("{:.0}", gap.px);
+            let mut to = None;
+            let row = Property { id: &id, tip, value: &value, off, ..Property::default() };
+            row.show(ui, |w, _| {
+                to = self.draft.number(ui, &id, tip, gap.px, w, |field| field.step(0.25, 0).unit("px").off(off));
+            });
+            if let Some(to) = to {
+                cx.actions.extend(cx.app.piece_put(&f.front, piece, measure::margin(piece.at, &gap, to.round()), desk.step(false), false));
+            }
+        }
+    }
+
+    /// The box of a piece, in pixels of the picture, from row `first`: a
+    /// HUD's is counted from its corner, and has its size alone here.
+    pub(super) fn box_of(&mut self, cx: &mut Cx<'_, '_>, f: &Facts, desk: &mut Desk, piece: &Piece, first: usize) {
         const ROWS: [(&str, &str); 4] = [
             ("Left", "How far its left side is from the picture's"),
             ("Top", "How far its top is from the picture's"),
@@ -613,7 +659,7 @@ impl Values {
         let ui = cx.ui;
         let [left, top, right, bottom] = piece.at;
         let now = [left, top, right - left, bottom - top];
-        for (n, (name, does)) in ROWS.into_iter().enumerate() {
+        for (n, (name, does)) in ROWS.into_iter().enumerate().skip(first) {
             let off = f.off().or(if n < 2 { piece.stays } else { piece.keeps });
             let id = format!("hud-box-{n}");
             let tip = Tip::new(name, does);

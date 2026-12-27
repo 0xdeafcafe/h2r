@@ -286,7 +286,10 @@ impl App {
             0 => match ways.first() {
                 Some((_, To::Stays)) => self.walk_said(Sound::Go, "It does something in the game, and stays"),
                 Some((_, To::Back)) => self.walk_back(),
-                Some((_, To::Screen(_))) => self.walk_said(Sound::Go, "It leads into a level"),
+                Some((_, To::Screen(n))) => {
+                    let why = graph.screens[*n].shut().unwrap_or("It leads into a level");
+                    self.walk_said(Sound::Go, why);
+                }
                 Some((_, To::Missing(name))) => self.walk_said(Sound::Refused, &format!("It opens {name}, which isn't there")),
                 Some((_, To::Unread)) => self.walk_said(Sound::Refused, "Where it goes is not known"),
                 // Any screen without a B of its own goes back with it.
@@ -408,7 +411,7 @@ mod tests {
         assert_eq!(did("None"), Did::Nothing);
         assert_eq!(did(""), Did::Nothing);
         assert_eq!(did("Focus(3)"), Did::Moved);
-        assert_eq!(did("Open(\"account\")"), Did::Opens("account".into()));
+        assert_eq!(did("Open(\"clankers\")"), Did::Opens("clankers".into()));
         assert_eq!(did("Open { card: 1, screen: Some(\"mods\") }"), Did::Opens("mods".into()));
         assert_eq!(did("Open { card: 1, screen: None }"), Did::Acts);
         assert_eq!(did("Close"), Did::Closes);

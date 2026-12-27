@@ -214,11 +214,13 @@ impl App {
 
 /// Why Play here is off, or `None` when a game is paired to drop the
 /// player into.
+#[cfg(feature = "native")]
 pub fn play_here_off(app: &App) -> Option<&'static str> {
     let paired = app.pairing.published.as_ref().is_some_and(|s| s["state"] == "connected");
     (!paired).then_some("No game is paired: start one from the game bar to play here")
 }
 
+#[cfg(feature = "native")]
 impl App {
     /// Block-out's Play here: the player stands at the World camera's
     /// ground point in the paired game (`Play::teleport_to_camera`, the

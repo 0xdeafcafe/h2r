@@ -10,8 +10,7 @@ use ::workspace::Loaded;
 use content::package::{Item, Kind as ItemKind, LOCK_FILE, MANIFEST_FILE, Manifest, Maps};
 use sound_edit::{Edit, SoundDoc, Wave};
 
-use super::assets::CopyRefusal;
-use super::sound_import::package_dir;
+use super::into_package::{CopyRefusal, package_dir};
 
 use CopyRefusal::{Failed, Refused};
 
@@ -31,7 +30,7 @@ pub struct Opened {
 }
 
 fn read_wave(path: &Path) -> Result<Wave, CopyRefusal> {
-    let bytes = std::fs::read(path).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
+    let bytes = hostfs::read(path).map_err(|e| Failed(format!("{}: {e}", path.display())))?;
     Wave::from_wav(&bytes).map_err(|e| Refused(format!("{}: {e}", path.display())))
 }
 
@@ -43,7 +42,7 @@ pub fn open(data_root: &Path, package: &str, source: &str) -> Result<Opened, Cop
         return Err(CopyRefusal::Params(format!("{source:?} is not a path inside the package")));
     }
     let manifest_path = dir.join(MANIFEST_FILE);
-    let text = std::fs::read_to_string(&manifest_path)
+    let text = hostfs::read_to_string(&manifest_path)
         .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
     let manifest = Manifest::from_toml(&text)
         .map_err(|e| Failed(format!("{}: {e}", manifest_path.display())))?;
@@ -57,7 +56,7 @@ pub fn open(data_root: &Path, package: &str, source: &str) -> Result<Opened, Cop
     let wave = read_wave(&dir.join(source))?;
     let sidecar = ::workspace::import::sidecar_path(source);
     let side_path = dir.join(&sidecar);
-    let doc = match std::fs::read_to_string(&side_path) {
+    let doc = match hostfs::read_to_string(&side_path) {
         Ok(text) => SoundDoc::from_yaml(&text)
             .map_err(|e| Refused(format!("{}: {e}", side_path.display())))?,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => SoundDoc::default(),
@@ -118,7 +117,7 @@ impl Opened {
             self.rendered(Some(i), None)?;
         }
         let side = self.dir.join(&self.sidecar);
-        std::fs::write(&side, self.doc.to_yaml())
+        hostfs::write(&side, self.doc.to_yaml())
             .map_err(|e| Failed(format!("{}: {e}", side.display())))?;
         self.ensure_item(ItemKind::Data, &self.sidecar.clone());
         for f in self.doc.permutations.iter().map(|p| p.file.clone()).collect::<Vec<_>>() {
@@ -126,11 +125,11 @@ impl Opened {
         }
         self.manifest.validate().map_err(|e| Refused(e.to_string()))?;
         let path = self.dir.join(MANIFEST_FILE);
-        std::fs::write(&path, self.manifest.to_toml())
+        hostfs::write(&path, self.manifest.to_toml())
             .map_err(|e| Failed(format!("{}: {e}", path.display())))?;
         // The lock follows the files, as `package.check` expects.
         let loaded = Loaded::from_dir(&self.dir).map_err(|e| Failed(e.to_string()))?;
-        std::fs::write(self.dir.join(LOCK_FILE), loaded.package.lock.to_toml())
+        hostfs::write(self.dir.join(LOCK_FILE), loaded.package.lock.to_toml())
             .map_err(|e| Failed(format!("{LOCK_FILE}: {e}")))?;
         Ok(())
     }
@@ -192,6 +191,6 @@ pub fn render_target(dir: &Path, out: &Path) -> Result<PathBuf, CopyRefusal> {
             out.display()
         )));
     }
-    std::fs::create_dir_all(&landing).map_err(|e| Failed(format!("{}: {e}", landing.display())))?;
+    hostfs::create_dir_all(&landing).map_err(|e| Failed(format!("{}: {e}", landing.display())))?;
     Ok(landing.join(name))
 }

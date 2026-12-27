@@ -63,6 +63,13 @@ impl Then {
 
 type Get<T> = Arc<dyn Fn() -> T + Send + Sync>;
 
+/// A list's tabs ([`KitScreen::tabs`]): the one that is on, and what turns
+/// to another.
+struct Tabs {
+    on: Get<usize>,
+    turn: Arc<dyn Fn(usize) -> String + Send + Sync>,
+}
+
 struct LiveHelp {
     get: Get<String>,
     drawn: Mutex<String>,
@@ -123,9 +130,16 @@ pub struct Row {
     /// The screen of ours A pushes from a value row in place of the value
     /// picker ([`Row::opens`]).
     opens: Option<&'static str>,
+    /// A section's name ([`Row::heading`]).
+    heading: bool,
 }
 
 impl Row {
+    /// The name of the section under it, in capitals; the focus passes over
+    /// it. Never a list's first row, which is where a list opens.
+    pub fn heading(label: &str) -> Self {
+        Row { heading: true, ..Self::info(label, String::new) }
+    }
     /// A runs `press`.
     pub fn action(label: &str, press: impl Fn() -> Then + Send + Sync + 'static) -> Self {
         Self::of(label, Kind::Action(Arc::new(press)))
@@ -262,6 +276,7 @@ impl Row {
             description: None,
             explain: None,
             opens: None,
+            heading: false,
         }
     }
     fn spec(&self) -> RowSpec {
@@ -282,6 +297,9 @@ impl Row {
     }
 
     fn spec_with_source(&self) -> (RowSpec, bool) {
+        if self.heading {
+            return (RowSpec::heading(&self.label), true);
+        }
         let (row, loaded) = match &self.kind {
             Kind::Action(_) => (RowSpec::action(&self.label), true),
             Kind::Value { values, get, .. } => {
@@ -548,9 +566,62 @@ pub struct Header {
 /// `design.yaml` component's place, font and colour).
 #[derive(Clone, Debug, PartialEq)]
 pub struct HeaderLine {
-    pub id: &'static str,
+    pub id: String,
     pub text: String,
     pub block: TextBlock,
+    pub right: bool,
+}
+
+/// The texts view `p` places on `doc` that the title, the legend, the rows
+/// and the description do not draw, as lines of the pane.
+fn placed_lines(
+    doc: &crate::ui_kit::data::ScreenDoc,
+    p: &crate::ui_kit::views::Placed,
+) -> Result<Vec<HeaderLine>, crate::ui_kit::data::DataError> {
+    let design = crate::ui_kit::data::active_design();
+    let dialog = doc.kind != "list";
+    let mut lines = Vec::new();
+    for (id, w) in &p.widgets {
+        if id == "description" || !doc.widgets.contains_key(id) {
+            continue;
+        }
+        let animation = if dialog { crate::ui_kit::dialog::PICKER_ANIMATION } else { crate::skulls_menu::DESCRIPTION_ANIMATION };
+        let (Some(c), Some(block)) = (&w.component, p.block(id, animation)) else { continue };
+        let text = doc.widget(id).and_then(|w| w.text.clone()).filter(|t| !crate::ui_kit::data::lone_slot(t));
+        let line = HeaderLine {
+            id: id.clone(),
+            text: text.unwrap_or_default(),
+            block,
+            right: design.component(c)?.justify() == crate::ui_kit::view::Justify::Right,
+        };
+        if id.starts_with("tab.") {
+            let (font, colour) = design.text_style("text.tab.on")?;
+            lines.push(HeaderLine {
+                id: format!("{id}.on"),
+                block: TextBlock { font, colour, ..block },
+                ..line.clone()
+            });
+        }
+        lines.push(line);
+    }
+    Ok(lines)
+}
+
+/// Picture `a` as the class makes it: the game's block it is drawn through,
+/// and the image it shows, which for an icon is seldom the block's own.
+fn panel_picture(a: &crate::ui_kit::view::PaneArt) -> Option<(crate::list_class::PictureSpec, i16)> {
+    let crate::ui_kit::view::Art::Screen { screen_id, pane, index, image } = a.art else { return None };
+    let block = crate::ui_kit::data::ArtDoc { screen: screen_id, pane, index, image };
+    let spec = crate::list_class::PictureSpec {
+        screen_id: u32::from(screen_id.unsigned_abs()),
+        pane: u32::from(pane),
+        bitmap: u32::from(index),
+        image: crate::ui_kit::parts::image_of_block(&block),
+        at: a.at,
+        // The class gives it the pane's.
+        animation: 0,
+    };
+    Some((spec, image))
 }
 
 /// A button besides the rows' ([`KitScreen::extra`]): its input, and what
@@ -589,8 +660,16 @@ pub struct KitScreen {
     doc_rows: Vec<Option<(String, Option<String>)>>,
     /// A settings dialog's static header ([`Header`]).
     header: Option<Header>,
-    /// The header's name line from a binding ([`KitScreen::header_name`]).
-    header_name: Option<Get<String>>,
+    /// The texts its view places that belong to no row: a dialog's words, a
+    /// form's error, a table's cells ([`KitScreen::from_doc`]).
+    placed: Vec<HeaderLine>,
+    /// The pictures its view and its parts place.
+    pictures: Vec<crate::ui_kit::view::PaneArt>,
+    /// Lines read each time they are drawn, by id ([`KitScreen::line`]).
+    live_lines: Vec<(String, Get<String>)>,
+    /// The live lines last drawn, and the tab: a change draws them again.
+    lines_drawn: Mutex<Vec<String>>,
+    tabs: Option<Tabs>,
     /// The slot rows' fills last drawn: a change redraws the help.
     slots_drawn: Mutex<Vec<Option<Filled>>>,
     /// Buttons besides the rows' ([`KitScreen::extra`]).
@@ -646,11 +725,11 @@ impl KitScreen {
             ("list", "level_select") => {
                 s = s.layout(crate::skulls_menu::LIST_LAYOUT, ValueStyle::Inline);
             }
-            ("dialog", "settings" | "large") => {
-                let base = if layout == "settings" {
-                    DialogBase::QuickOptions
-                } else {
-                    DialogBase::Large
+            ("dialog", "settings" | "large" | "small") => {
+                let base = match layout {
+                    "settings" => DialogBase::QuickOptions,
+                    "small" => DialogBase::Small,
+                    _ => DialogBase::Large,
                 };
                 let opener = match (doc.backing.as_deref(), doc.opener.as_deref()) {
                     (Some("over"), Some(o)) => data::opener_named(o)
@@ -658,11 +737,13 @@ impl KitScreen {
                     _ => return Err(bad("backing", "a kit dialog is over an opener (backing: over)")),
                 };
                 s = s.dialog(base, opener);
+                // Its view's answers, under its words.
+                s.layout = doc.placed.as_ref().and_then(|p| p.list);
             }
             (k, l) => {
                 return Err(bad(
                     "layout",
-                    &format!("a kit screen is a list (controls, level_select) or a dialog (settings, large), not {k} {l}"),
+                    &format!("a kit screen is a list (controls, level_select) or a dialog (settings, large, small), not {k} {l}"),
                 ));
             }
         }
@@ -698,6 +779,17 @@ impl KitScreen {
             });
             if !is_base_help {
                 s.description = Some(block);
+            }
+        }
+        if let Some(p) = doc.placed.as_ref().filter(|_| doc.settings.is_none()) {
+            if p.second.is_some() {
+                return Err(bad("options.columns", "a kit screen has one list: two columns need a class of their own"));
+            }
+            s.placed = placed_lines(doc, p)?;
+            s.pictures = p.pictures();
+            let most = crate::list_class::MAX_PANEL_ART;
+            if s.pictures.len() > most {
+                return Err(bad("parts", &format!("{} pictures on a screen that draws {most}: take some out", s.pictures.len())));
             }
         }
         for (id, r) in &doc.rows {
@@ -742,15 +834,17 @@ impl KitScreen {
         let mut lines = Vec::new();
         if let Some(name) = &st.name {
             lines.push(HeaderLine {
-                id: "header.name",
+                id: "header.name".into(),
                 text: name.clone(),
                 block: block("settings.name", animation)?,
+                right: false,
             });
         }
         lines.push(HeaderLine {
-            id: "header.about",
+            id: "header.about".into(),
             text: st.about().to_string(),
             block: block("settings.about", animation)?,
+            right: false,
         });
         self.header = Some(Header {
             icon: st.icon.as_deref().and_then(crate::ui_kit::dialog::icon::named),
@@ -788,7 +882,11 @@ impl KitScreen {
             dialog: None,
             doc_rows: Vec::new(),
             header: None,
-            header_name: None,
+            placed: Vec::new(),
+            pictures: Vec::new(),
+            live_lines: Vec::new(),
+            lines_drawn: Mutex::new(Vec::new()),
+            tabs: None,
             slots_drawn: Mutex::new(Vec::new()),
             extras: Vec::new(),
             texts_id: OnceLock::new(),
@@ -867,15 +965,40 @@ impl KitScreen {
     /// The header's name line from `name`, read each time it is drawn
     /// (a settings doc whose `settings.name` is a lone slot, such as
     /// Quick Options' variant name). It does not change with the focus.
-    pub fn header_name(mut self, name: impl Fn() -> String + Send + Sync + 'static) -> Self {
-        self.header_name = Some(Arc::new(name));
+    pub fn header_name(self, name: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        self.line("header.name", name)
+    }
+    /// Text `id` of its view (`status`, `error`, `line.0.1`) from `text`,
+    /// read each time it is drawn. It does not change with the focus.
+    pub fn line(mut self, id: &str, text: impl Fn() -> String + Send + Sync + 'static) -> Self {
+        self.live_lines.push((id.into(), Arc::new(text)));
         self
     }
-    /// Header line `line`'s text now.
+    /// Its view's tabs: `on` is the one that is on, from 0, and left and
+    /// right run `turn` with the next, which says what to log. The rows of a
+    /// tab that is off are slots with nothing in them ([`Row::slot`]).
+    pub fn tabs(
+        mut self,
+        on: impl Fn() -> usize + Send + Sync + 'static,
+        turn: impl Fn(usize) -> String + Send + Sync + 'static,
+    ) -> Self {
+        self.tabs = Some(Tabs { on: Arc::new(on), turn: Arc::new(turn) });
+        self
+    }
+    fn tab(&self) -> usize {
+        self.tabs.as_ref().map_or(0, |t| (t.on)())
+    }
+    /// Line `line`'s text now. A tab has two lines at one place, one for each
+    /// colour, and one of them is empty.
     fn header_text(&self, line: &HeaderLine) -> String {
-        match (&self.header_name, line.id) {
-            (Some(name), "header.name") => name(),
-            _ => line.text.clone(),
+        if let Some(tab) = line.id.strip_prefix("tab.") {
+            let (k, lit) = tab.strip_suffix(".on").map_or((tab, false), |k| (k, true));
+            let on = k.parse() == Ok(self.tab());
+            return if on == lit { line.text.clone() } else { String::new() };
+        }
+        match self.live_lines.iter().find(|(id, _)| *id == line.id) {
+            Some((_, text)) => text(),
+            None => line.text.clone(),
         }
     }
     /// The rows drawn, by their index among all the rows: every row but a
@@ -990,9 +1113,9 @@ impl KitScreen {
             + u32::from(self.row_label.is_some())
             + u32::from(self.row_help.is_some())
     }
-    /// The header's lines.
+    /// The header's lines, or the texts its view places.
     fn header_lines(&self) -> &[HeaderLine] {
-        self.header.as_ref().map_or(&[], |h| h.lines.as_slice())
+        self.header.as_ref().map_or(&self.placed, |h| &h.lines)
     }
     /// The header's icon and the base's picture it shows in.
     fn header_icon(&self) -> Option<(crate::list_class::PictureSpec, u16)> {
@@ -1163,15 +1286,17 @@ impl KitScreen {
         if let Some((picture, _)) = self.header_icon() {
             c = c.picture(picture);
         }
-        if !self.header_lines().is_empty() {
-            c = c.panel(Panel {
-                art: Vec::new(),
+        if !self.header_lines().is_empty() || !self.pictures.is_empty() {
+            let pictures = self.pictures.iter().filter_map(panel_picture);
+            let (art, images): (Vec<_>, Vec<_>) = pictures.unzip();
+            c = c.panel_images(images).panel(Panel {
+                art,
                 texts: self
                     .header_lines()
                     .iter()
                     .map(|l| PanelText {
                         block: l.block,
-                        right: false,
+                        right: l.right,
                         bias: 0,
                     })
                     .collect(),
@@ -1190,6 +1315,9 @@ impl KitScreen {
         }
         if let Some(l) = self.layout {
             c = c.layout(l);
+        }
+        if self.rows.iter().any(|r| r.heading) {
+            c = c.steps();
         }
         if let Some((base, _)) = self.dialog {
             // Laid out for every row: a slot filled later draws on it.
@@ -1304,7 +1432,16 @@ impl Rows for KitScreen {
             }
         }
     }
+    fn vertical_focus(&self, row: i16, down: bool) -> Option<usize> {
+        let rows: Vec<RowSpec> = self.shown().into_iter().map(|i| self.rows[i].spec()).collect();
+        spec::step_over(&rows, usize::try_from(row).ok()?, down)
+    }
     fn sideways(&self, row: i16, right: bool) -> Option<String> {
+        if let Some(t) = &self.tabs {
+            let n = self.placed.iter().filter(|l| l.id.starts_with("tab.") && l.id.ends_with(".on")).count().max(1);
+            let to = if right { (self.tab() + 1) % n } else { (self.tab() + n - 1) % n };
+            return Some((t.turn)(to));
+        }
         let (_, r) = self.at(row)?;
         let Kind::Value { values, get, set } = &r.kind else {
             return None;
@@ -1350,10 +1487,21 @@ impl Rows for KitScreen {
             *drawn = fills;
             changed
         };
+        let lines = {
+            let mut now: Vec<String> = self.live_lines.iter().map(|(_, text)| text()).collect();
+            now.extend(self.tabs.is_some().then(|| self.tab().to_string()));
+            let mut drawn = Self::lock(&self.lines_drawn);
+            let changed = *drawn != now;
+            *drawn = now;
+            changed
+        };
         LiveText {
-            redraw: redraw || slots,
+            redraw: redraw || slots || lines,
             ..Default::default()
         }
+    }
+    fn live_panel(&self) -> bool {
+        self.tabs.is_some() || !self.live_lines.is_empty()
     }
 
     fn write_texts(&self, m: &mut dyn GuestMemory) -> Result<(), MemFault> {
@@ -1405,15 +1553,16 @@ impl Describe for KitScreen {
             s.art = vec![crate::ui_kit::dialog::quick_icon(icon)];
             s.content.required_icons.push("art.0".into());
         }
+        s.art.extend(self.pictures.iter().cloned());
         s.texts = self
             .header_lines()
             .iter()
             .map(|l| PaneText {
-                id: l.id.into(),
+                id: l.id.clone(),
                 rect: l.block.rect,
                 font: l.block.font,
                 colour: l.block.colour,
-                right: false,
+                right: l.right,
                 text: self.header_text(l),
             })
             .collect();
@@ -1434,10 +1583,17 @@ impl Describe for KitScreen {
         if let Some((base, opener)) = self.dialog {
             let list = self.list_layout(base, shown.len());
             s.list = ListPlace::from(Some(list));
+            // Its view's words are the dialog's own.
+            let mut words = |id: &str| {
+                let at = s.texts.iter().position(|t| t.id == id)?;
+                Some(s.texts.remove(at).text).filter(|t| !t.is_empty())
+            };
+            let (body, status) = (words("body").unwrap_or_default(), words("status"));
             s.dialog = Some(DialogSpec {
                 base,
                 rows: s.rows.clone(),
-                ..DialogSpec::new("", opener)
+                status,
+                ..DialogSpec::new(&body, opener)
             });
         }
         s
@@ -1645,7 +1801,7 @@ mod tests {
         );
         let h = s.header().expect("a header");
         assert_eq!(h.icon, Some(icon::CROWN));
-        let lines: Vec<(&str, &str)> = h.lines.iter().map(|l| (l.id, l.text.as_str())).collect();
+        let lines: Vec<(&str, &str)> = h.lines.iter().map(|l| (l.id.as_str(), l.text.as_str())).collect();
         assert_eq!(lines, [("header.name", "The name"), ("header.about", "What it is for.")]);
         assert_eq!(h.lines[0].block.rect, QUICK_NAME_TEXT.rect);
         assert_eq!(h.lines[1].block.rect, SETTINGS_ABOUT_TEXT.rect);

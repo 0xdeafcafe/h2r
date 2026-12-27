@@ -55,7 +55,6 @@ mod material;
 mod menus;
 mod model;
 pub(in crate::ui) mod package;
-#[cfg(feature = "native")]
 pub(in crate::ui) mod playlists;
 mod parts;
 mod pick;
@@ -169,6 +168,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(script::Scripts::default()),
         Box::new(setup::Skulls::default()),
         Box::new(setup::Campaigns::default()),
+        Box::new(playlists::Playlists::default()),
     ]
 }
 

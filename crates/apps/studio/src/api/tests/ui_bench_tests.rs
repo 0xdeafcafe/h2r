@@ -218,7 +218,7 @@ fn an_edit_changes_the_headless_draft_picture() {
     // At every shape of the window, with the menu in the middle of each.
     let r = call(&mut api, &mut app, m::UI_RENDER, json!({"out": was.display().to_string(), "shapes": true}));
     let cells = r["cells"].as_array().unwrap();
-    assert_eq!(cells.len(), 3, "a menu has no split screen: {r}");
+    assert_eq!(cells.len(), 4, "a menu has no split screen: {r}");
     let left = |c: &Value| c["frame"][0].as_i64().unwrap() - c["at"][0].as_i64().unwrap();
     assert_eq!(left(&cells[2]) - left(&cells[0]), 240);
 }

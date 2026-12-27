@@ -602,8 +602,11 @@ fn bake_one(
     let started = std::time::Instant::now();
     let map_name = map.header().name.clone();
     // The native map's checksum names the bundle, not the image's
-    // (`tags::bake_lights::native_map_checksum`).
-    let map_checksum = tags::bake_lights::native_map_checksum(b.root, &map_name, map.header().checksum);
+    // (`tags::bake_lights::own_map_checksum`).
+    let map_checksum = tags::bake_lights::own_map_checksum(b.root, &map_name, map.header().checksum);
+    // A saved map can be the very bytes of a Play copy: it is lit by this
+    // bake from here on, not by the one before its edits.
+    tags::bake_lights::stand_alone(b.root, map.header().checksum);
     let structure_checksum = bsp.checksum;
     // The recipe over the package stack, and the light state after patches.
     let resolved = recipe::resolve(&recipe::stack(b.checkout, b.root), &map_name);

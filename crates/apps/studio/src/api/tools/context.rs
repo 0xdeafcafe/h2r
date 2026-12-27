@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use studio_proto::method as m;
 
 use super::super::tool_name;
-use super::{Answer, Desk, RpcError, copy, cut_text, ids};
+use super::{Answer, Desk, RpcError, copy, cut_text, ids, notes};
 use crate::app::shell::Doc;
 use crate::app::string_drafts::DraftFilter;
 use crate::app::{App, Selection, tag_api};
@@ -37,6 +37,10 @@ pub(super) fn call(desk: &mut Desk) -> Result<Answer, RpcError> {
     });
     if selected.len() > MOST_NAMED {
         data["selected_in_all"] = json!(selected.len());
+    }
+    let kept = notes::rows(app, &app.patch_package(None));
+    if !kept.is_empty() {
+        data["notes"] = json!(kept);
     }
     if works_in_a_copy {
         data["works_in"] = json!("copy");

@@ -13,7 +13,6 @@
 //! the lightmap's, so [`dress`] turns the light into the levels at which a
 //! face in the sun and one in the shade look as the document has them.
 
-use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{Read, Seek};
 use std::path::Path;
@@ -21,6 +20,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use content_kit::stage::layout::{Dome, DomeFog, Lights, Sun};
 use content_kit::stage::texture::Image;
+use content_kit::stage::timing;
 use map::{Map, ResourceFile};
 use serde::{Deserialize, Serialize};
 use sky_edit::{Art, Cut, Kind, Layer, Panorama, Pictures, Ramp, Ramps, Sky};
@@ -30,7 +30,8 @@ use tags::repo::TagSource;
 use tags::schema::Schema;
 
 use crate::build::SHARED;
-use crate::{Error, Result};
+use crate::disc::{Disc, Whole};
+use crate::{Error, Result, progress};
 
 /// The document.
 pub const FILE: &str = "sky.json";
@@ -307,6 +308,7 @@ fn drawn(sky: &Sky, loaded: &Loaded, eye: [f32; 3], rows: usize) -> Result<Dress
 /// last one has dropped them and they are laid each time.
 pub(crate) fn lay_clouds(bytes: Vec<u8>, template: &crate::Template, map: &str) -> Result<Vec<u8>> {
     let Some(worn) = template.worn.as_ref().filter(|worn| !worn.clouds.is_empty()) else { return Ok(bytes) };
+    timing::starts(progress::CLOUDS);
     let built = workspace::lay_clouds(&bytes, map, &worn.clouds);
     built.map(|b| b.bytes).map_err(|why| Error::Sky(format!("its clouds with depth: {why}")))
 }
@@ -360,18 +362,8 @@ pub fn with_sources<T>(
     with: impl FnOnce(&mut dyn skybox::Sources) -> T,
 ) -> T {
     // The shared ones are read once for all of the maps.
-    let shared = RefCell::new(BTreeMap::<String, Arc<[u8]>>::new());
-    let open = |name: &str| -> std::result::Result<std::io::Cursor<Arc<[u8]>>, String> {
-        if let Some(bytes) = shared.borrow().get(name) {
-            return Ok(std::io::Cursor::new(Arc::clone(bytes)));
-        }
-        let bytes: Arc<[u8]> = disc(name)?.into();
-        if SHARED.iter().any(|(stem, _)| *stem == name) {
-            shared.borrow_mut().insert(name.to_owned(), Arc::clone(&bytes));
-        }
-        Ok(std::io::Cursor::new(bytes))
-    };
-    with_files(most, files, &open, with)
+    let disc = Whole::new(disc);
+    with_files(most, files, &|name: &str| disc.open(name), with)
 }
 
 /// The same of a disc whose maps are read only where a sky needs them.
@@ -467,16 +459,17 @@ impl Dressed {
     pub(crate) fn cut(
         &mut self,
         folder: &str,
-        disc: &dyn Fn(&str) -> std::result::Result<Vec<u8>, String>,
+        disc: &impl Disc,
     ) -> Result<()> {
         let Some(of) = self.pieces.take() else { return Ok(()) };
+        timing::starts(progress::SKY);
         let (sky, files) = &*of;
         let hour = self.worn.hour;
         let painted = sky.is_painted(hour).then(|| {
             let Image { width, height, pixels } = Image::clone(&self.dome.picture);
             skybox::Picture { width, height, rgba: pixels }
         });
-        let made = with_sources(maps_of(sky), files, disc, |sources| {
+        let made = with_files(maps_of(sky), files, &|name: &str| disc.open(name), |sources| {
             skybox::build::prepare(sky, hour, painted, folder, &mut Cutter::default(), sources)
         });
         let made = made.map_err(|e| Error::Sky(e.to_string()))?;
