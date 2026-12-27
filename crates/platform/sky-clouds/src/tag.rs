@@ -274,6 +274,7 @@ mod tests {
         let def = Defs::builtin().group(parse_fourcc("clds").unwrap()).expect("a clds definition");
         assert_eq!(def.size as usize, SIZE);
         let mut floats = Vec::new();
+        let mut flag_words = 0;
         for f in &def.fields {
             match &f.kind {
                 Kind::Float { count: 1 } => floats.push((f.name.clone(), f.offset as usize)),
@@ -286,6 +287,7 @@ mod tests {
                 }
                 Kind::Flags { bits, .. } => {
                     assert_eq!((f.name.as_str(), f.offset as usize, bits.as_slice()), ("flags", FLAGS, &FLAG_NAMES.map(str::to_owned)[..]));
+                    flag_words += 1;
                 }
                 Kind::Block(element) => {
                     assert_eq!((f.name.as_str(), f.offset as usize, element.size as usize), ("painted_clouds", PAINTED_BLOCK, PAINTED_ELEMENT));
@@ -296,6 +298,7 @@ mod tests {
         }
         let layout: Vec<(String, usize)> = LAYOUT.iter().map(|(n, at)| ((*n).to_owned(), *at)).collect();
         assert_eq!(floats, layout);
+        assert_eq!(flag_words, 1, "the flags word is in the definition");
         // Each field's default is the layer's.
         let d = SkyClouds::default();
         for f in &def.fields {
