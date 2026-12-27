@@ -12,6 +12,11 @@ Switch: none.
 | [Tags](tags.md) | The form, its search and its bytes |
 | [Home](start.md), [Material](material.md), [Effect](effect.md), [Picture](picture.md) | One screen each |
 | [Model](model.md), [Rig](rig.md), [Animation](animation.md), [Cinematic](cinematic.md) | Things, their bones and how they move |
+| [Colour](colour.md) | One colour, a gradient, or many colours at once |
+| [Level textures](level-textures.md) | A level's pictures as a sheet, recoloured together as its own copies |
+| [Wrap](wrap.md) | How a picture lies on a model, from either side |
+| [Games](games.md) | Every disc and folder, its levels, and converting them |
+| [The guide](guide.md) | Getting started, a page for each editor, and the outline of them all |
 | [Sound](sound.md) | One sound: its tracks, its changes and where it goes |
 | [Voice](voice.md) | One voice: its lines, new ones for it, and what it needs first |
 | [Game types](game-types.md) | A game type's script, its options, its scenarios and the game that plays it |
@@ -82,7 +87,7 @@ Each has its own tab. **Views** are the switch at the right of its bar.
 | Devices | A console, phone, Mac or headset | Build, Headset | Devices, signing |
 | Profiler | The running game | Frames, Drawing, Memory | Engine pages, render passes, performance |
 | Pictures | Pictures and films | Library, Develop, Film | Films and screenshots |
-| Games and imports | A disc folder | Games, Imports, Take out | Games, Imports, Extract, Campaign Evolved scan |
+| Games | A disc, a folder or `.map` files | Games, Take out | Games, Imports, Extract, Campaign Evolved scan |
 | Settings | ⌘, | | Shortcuts, accounts, Codex, updates, write rules |
 
 Two more open as tabs and are not screens of their own. **Reading** shows
