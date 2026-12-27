@@ -16,7 +16,10 @@ type Pixel = [f32; 4];
 
 fn validate(src: &Source, scale: u32) -> Result<()> {
     ensure!(matches!(scale, 2 | 4), "Choose 2x or 4x");
-    ensure!(src.kind != Kind::Skip, "This picture must stay at its own size");
+    ensure!(
+        src.kind != Kind::Skip,
+        "This picture must stay at its own size"
+    );
     ensure!(
         !src.cube || (src.sprites.is_empty() && src.width == src.height),
         "Invalid cube map"
@@ -76,13 +79,27 @@ pub fn uses_model(src: &Source, faces: &[Vec<u8>]) -> bool {
     if src.kind != Kind::Cutout {
         return src.kind == Kind::Colour;
     }
-    if validate(src, 2).is_err() || faces.iter().any(|f| f.len() != (src.width * src.height * 4) as usize) {
+    if validate(src, 2).is_err()
+        || faces
+            .iter()
+            .any(|f| f.len() != (src.width * src.height * 4) as usize)
+    {
         return false;
     }
     let Ok(Some(rects)) = regions(src, src.width, src.height) else {
         return false;
     };
-    (0..faces.len()).any(|face| rects.iter().any(|&rect| Input { src, faces, face, rect }.opaque()))
+    (0..faces.len()).any(|face| {
+        rects.iter().any(|&rect| {
+            Input {
+                src,
+                faces,
+                face,
+                rect,
+            }
+            .opaque()
+        })
+    })
 }
 
 pub fn process(
@@ -92,14 +109,18 @@ pub fn process(
     mut network: Option<&mut Network<'_>>,
 ) -> Result<Vec<Vec<Vec<u8>>>> {
     validate(src, scale)?;
-    ensure!(faces.len() == if src.cube { 6 } else { 1 }, "Missing picture faces");
+    ensure!(
+        faces.len() == if src.cube { 6 } else { 1 },
+        "Missing picture faces"
+    );
     ensure!(
         faces
             .iter()
             .all(|face| face.len() == (src.width * src.height * 4) as usize),
         "Invalid picture size"
     );
-    let mut rects = regions(src, src.width, src.height)?.ok_or_else(|| anyhow::anyhow!("Sprites overlap"))?;
+    let mut rects =
+        regions(src, src.width, src.height)?.ok_or_else(|| anyhow::anyhow!("Sprites overlap"))?;
     let (mut w, mut h) = (src.width * scale, src.height * scale);
     let mut binary = Vec::with_capacity(faces.len());
     let mut chains = vec![Vec::new(); faces.len()];
@@ -108,11 +129,21 @@ pub fn process(
         let mut cutouts = Vec::with_capacity(rects.len());
         let mut pixels = vec![0; (w * h * 4) as usize];
         for &rect in &rects {
-            let input = Input { src, faces, face, rect };
+            let input = Input {
+                src,
+                faces,
+                face,
+                rect,
+            };
             cutouts.push(src.kind == Kind::Cutout && input.every_alpha(|a| a == 0 || a == 255));
             let target = rect.map(|v| v * scale);
-            let opaque = network.is_some() && matches!(src.kind, Kind::Colour | Kind::Cutout) && input.opaque();
-            if let Some(run) = network.as_deref_mut().filter(|_| opaque || src.kind == Kind::Colour) {
+            let opaque = network.is_some()
+                && matches!(src.kind, Kind::Colour | Kind::Cutout)
+                && input.opaque();
+            if let Some(run) = network
+                .as_deref_mut()
+                .filter(|_| opaque || src.kind == Kind::Colour)
+            {
                 if !opaque {
                     // Shine or team colour must stay separate from the model.
                     input.cubic(scale, &mut pixels);
@@ -140,7 +171,9 @@ pub fn process(
             break;
         }
         let (nw, nh) = ((w / 2).max(1), (h / 2).max(1));
-        let Some(next) = regions(src, nw, nh)? else { break };
+        let Some(next) = regions(src, nw, nh)? else {
+            break;
+        };
         level = Vec::with_capacity(faces.len());
         for (chain, cutouts) in chains.iter().zip(&binary) {
             let mut mip = vec![0; (nw * nh * 4) as usize];
@@ -255,7 +288,11 @@ impl Input<'_> {
         let (face, x, y) = if self.src.cube {
             cube::neighbour(self.face, x, y, w)
         } else if self.src.wrap && self.src.sprites.is_empty() {
-            (self.face, x.rem_euclid(w as i32) as u32, y.rem_euclid(h as i32) as u32)
+            (
+                self.face,
+                x.rem_euclid(w as i32) as u32,
+                y.rem_euclid(h as i32) as u32,
+            )
         } else {
             (
                 self.face,
@@ -346,7 +383,12 @@ fn taps(i: u32, scale: u32) -> (i32, [f32; 4]) {
     let d = -0.65 * q * t * t;
     (
         s.floor() as i32 - 1,
-        [a, q * q * (1.0 + 2.0 * t) - d, t * t * (1.0 + 2.0 * q) - a, d],
+        [
+            a,
+            q * q * (1.0 + 2.0 * t) - d,
+            t * t * (1.0 + 2.0 * q) - a,
+            d,
+        ],
     )
 }
 
@@ -403,7 +445,11 @@ fn reduce(
                     let a = right.min((i + 1) * dw) - left.max(i * dw);
                     let at = offset(width, x + i, y + j);
                     let weight = a * b;
-                    add(&mut sum, unpack(kind, &old[at..at + 4]), weight as f32 / (w * h) as f32);
+                    add(
+                        &mut sum,
+                        unpack(kind, &old[at..at + 4]),
+                        weight as f32 / (w * h) as f32,
+                    );
                     if cutout && old[at + 3] >= 128 {
                         coverage += weight as u64;
                     }
@@ -458,7 +504,8 @@ pub fn check(src: &Source, original: &[u8], scaled: &[u8], scale: u32) -> Result
             && scaled.len() == original.len() * (scale * scale) as usize,
         "Wrong size for picture check"
     );
-    let rects = regions(src, src.width, src.height)?.ok_or_else(|| anyhow::anyhow!("Sprites overlap"))?;
+    let rects =
+        regions(src, src.width, src.height)?.ok_or_else(|| anyhow::anyhow!("Sprites overlap"))?;
     let coverage = has_coverage(src.kind);
     let sample = |p: &[u8], k: usize| {
         let n = p[k] as u32;

@@ -49,7 +49,10 @@ pub(super) fn join(kind: Kind, faces: &mut [Vec<u8>], width: u32) {
         let mut insert = |u: u32, v: u32| {
             let coord = |a| (2 * a) as i32 - last as i32;
             let dir = direction(face, coord(u), coord(v), last as i32);
-            edges.entry(dir).or_default().push((face, offset(width, u, v)));
+            edges
+                .entry(dir)
+                .or_default()
+                .push((face, offset(width, u, v)));
         };
         for u in 0..width {
             insert(u, 0);
@@ -65,7 +68,11 @@ pub(super) fn join(kind: Kind, faces: &mut [Vec<u8>], width: u32) {
     for group in edges.into_values() {
         let mut sum = [0.0; 4];
         for &(f, i) in &group {
-            add(&mut sum, unpack(kind, &faces[f][i..i + 4]), 1.0 / group.len() as f32);
+            add(
+                &mut sum,
+                unpack(kind, &faces[f][i..i + 4]),
+                1.0 / group.len() as f32,
+            );
         }
         let p = pack(kind, sum);
         for (f, i) in group {

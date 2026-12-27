@@ -42,7 +42,10 @@ fn the_model_receives_repeated_borders_and_only_its_centre_returns() {
     let chain = process(&src, std::slice::from_ref(&original), 2, Some(&mut infer)).unwrap();
     check(&src, &original, &chain[0][0], 2).unwrap();
     assert_eq!(chain[0][0][..8], [10, 0, 0, 255, 10, 0, 0, 255]);
-    assert_eq!(chain[0].iter().map(Vec::len).collect::<Vec<_>>(), [48, 12, 4]);
+    assert_eq!(
+        chain[0].iter().map(Vec::len).collect::<Vec<_>>(),
+        [48, 12, 4]
+    );
 }
 
 #[test]
@@ -85,7 +88,13 @@ fn normals_remain_unit_length_even_with_clear_alpha() {
 #[test]
 fn no_alpha_weight_or_gamma_on_packed_channels() {
     let src = image(Kind::Mask, 2, 1);
-    let chain = process(&src, &[vec![0, 255, 80, 0, 255, 0, 80, 255]], 2, Some(&mut no_photo)).unwrap();
+    let chain = process(
+        &src,
+        &[vec![0, 255, 80, 0, 255, 0, 80, 255]],
+        2,
+        Some(&mut no_photo),
+    )
+    .unwrap();
     let last = chain[0].last().unwrap();
     assert!(last[0].abs_diff(128) <= 1 && last[1].abs_diff(128) <= 1);
     assert_eq!(last[2], 80);
@@ -121,7 +130,9 @@ fn cube_padding_turns_into_the_adjacent_face_and_levels_join() {
     assert_eq!(cube::neighbour(0, 2, -1, 8), (2, 7, 5));
     let mut src = image(Kind::Colour, 4, 4);
     src.cube = true;
-    let faces = (0u8..6).map(|i| [32 * i, 0, 0, 255].repeat(16)).collect::<Vec<_>>();
+    let faces = (0u8..6)
+        .map(|i| [32 * i, 0, 0, 255].repeat(16))
+        .collect::<Vec<_>>();
     let chain = process(&src, &faces, 2, None).unwrap();
     for mip in 0..4 {
         let n = 8u32 >> mip;
@@ -163,8 +174,9 @@ fn unsafe_inputs_and_short_model_output_are_refused() {
 fn shine_can_be_zero_on_bright_colours_with_or_without_the_model() {
     let src = image(Kind::Colour, 2, 1);
     let original = [vec![170, 20, 30, 0, 170, 20, 30, 255]];
-    let mut run =
-        |_: &[u8], w: u32, h: u32, scale: u32| Ok([170, 20, 30, 255].repeat((w * h * scale * scale) as usize));
+    let mut run = |_: &[u8], w: u32, h: u32, scale: u32| {
+        Ok([170, 20, 30, 255].repeat((w * h * scale * scale) as usize))
+    };
     let cpu = process(&src, &original, 2, None).unwrap();
     let model = process(&src, &original, 2, Some(&mut run)).unwrap();
     assert_eq!(cpu, model);
