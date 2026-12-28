@@ -8,9 +8,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-/// A widget of Dear ImGui's, a stroke on a draw list, or the hit box one
-/// is made with.
-const RAW: [&str; 24] = [
+/// Raw widgets, draw-list strokes, words and row layout in screens.
+const RAW: &[&str] = &[
     ".add_rect(",
     ".add_rect_down(",
     ".add_rect_across(",
@@ -35,9 +34,19 @@ const RAW: [&str; 24] = [
     ".begin_menu(",
     ".menu_item(",
     "theme::press_box(",
+    "ui.text(",
+    ".text_disabled(",
+    ".text_wrapped(",
+    ".text_colored(",
+    ".progress_bar(",
+    ".same_line(",
+    ".same_line_with_pos(",
+    ".same_line_with_spacing(",
+    ".set_next_item_width(",
 ];
 
 const COUNTS: &str = "src/ui/kit/raw_counts.txt";
+const THEME_COUNTS: &str = "src/ui/kit/legacy_theme_counts.txt";
 
 /// Whether the file at `path` (from `src`) is a screen's: not the kit, the
 /// theme, the 3D view's overlays, or a test.
@@ -96,6 +105,9 @@ pub(super) fn may_only_fall(list: &str, what: &str, fix: &str, screen: fn(&str) 
                 return None;
             }
             let (n, name) = entry.split_once(' ').expect("a count, then a file");
+            if matches!(list, COUNTS | THEME_COUNTS) {
+                assert!(!why.trim().is_empty(), "{list}: give a reason beside {name}");
+            }
             Some((name.trim().to_owned(), (n.parse().expect("a count"), why.trim())))
         })
         .collect();
@@ -130,5 +142,63 @@ fn a_raw_call_is_counted_once_and_not_in_a_comment() {
     let count = |text| raw(text).len();
     assert_eq!(count("dl.add_rect(a, b, c).build(); // ui.button(\"x\")\nui.button(\"y\");"), 2);
     assert_eq!(count("kit::touch(ui)\n\n#[cfg(test)]\nmod tests {\n ui.button(\"y\");"), 0);
+    assert_eq!(count(r#"ui.text("Ok"); ui.progress_bar(p); ui.same_line(); ui.set_next_item_width(w);"#), 4);
+    assert_eq!(count("amount.text();"), 0);
     assert!(screen("ui/tags.rs") && !screen("ui/kit/button.rs") && !screen("viewport/menus.rs"));
+}
+
+/// Names the kit owns. The ledger admits the existing modal callers.
+const KIT_THEME_PARTS: &[&str] = &[
+    "Density", "DensityGuard", "Off", "Pose", "ReadOnly", "Space",
+    "accent_edge", "active_field_ring", "bold_text", "bounded_list", "boxed", "caption",
+    "caption_fit_middle", "caption_label", "caption_line", "caption_text", "caption_width", "card_key_ring",
+    "card_nav_ring", "cell_right", "cell_right_coloured", "chevron", "chevron_on", "code_pane",
+    "control_h", "current_density", "cursor_set_last", "density", "editing_input", "enter_ring",
+    "fade_floating", "field_input", "field_row", "fit", "fit_caption", "fit_key",
+    "fit_middle", "fixed_pane", "flagged_pane", "float_edges", "focus_ring", "focus_ring_ink",
+    "form_well", "gap_after_item", "group_header", "group_header_reserving", "hero", "icon_size",
+    "inset_pane", "key_glyphs", "keyboard_focus", "leave_panel", "leave_text", "level_with_cell",
+    "nav_ring", "off", "off_if", "off_now", "off_tip", "off_told",
+    "paint_card_face", "paint_face", "paint_face_at_radius", "panel_body", "panel_body_with", "panel_face",
+    "panel_list_above", "panel_pane", "placed_pane", "popup_padding", "popup_style", "pose",
+    "posed", "preview_alpha", "preview_skeleton", "preview_slot", "primary_key_ring", "push_bold",
+    "push_caption", "push_code", "push_medium", "push_title", "push_title_at", "read_only",
+    "read_only_now", "row_h", "scroll_region", "section", "section_gap", "settle_cursor",
+    "space", "table_flags", "table_head", "text_top", "thousands", "title",
+    "type_glyph::lead", "unset_ink", "wrap_lines",
+];
+
+fn legacy_theme(text: &str) -> Vec<usize> {
+    let code = crate::source_scan::shipped(text);
+    let mut lines = Vec::new();
+    for (at, _) in code.match_indices("theme::") {
+        if code[..at].bytes().last().is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_') {
+            continue;
+        }
+        let line = code[..at].bytes().filter(|b| *b == b'\n').count() + 1;
+        let tail = code[at + "theme::".len()..].trim_start();
+        if let Some((imports, _)) = tail.strip_prefix('{').and_then(|tail| tail.split_once('}')) {
+            lines.extend(imports.split(',').filter(|part| {
+                KIT_THEME_PARTS.contains(&part.split_whitespace().next().unwrap_or(""))
+            }).map(|_| line));
+        } else if KIT_THEME_PARTS.iter().any(|name| {
+            tail.strip_prefix(*name).is_some_and(|rest| {
+                !rest.bytes().next().is_some_and(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+        }) {
+            lines.push(line);
+        }
+    }
+    lines
+}
+
+#[test]
+fn drawing_helpers_are_owned_by_the_kit() {
+    may_only_fall(
+        THEME_COUNTS,
+        "legacy theme references",
+        "use the kit's own part",
+        |path| path != "theme.rs" && path != "source_scan.rs" && !path.contains("test"),
+        legacy_theme,
+    );
 }

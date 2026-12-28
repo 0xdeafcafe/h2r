@@ -151,7 +151,7 @@ fn raw_widgets(code: &str) -> impl Iterator<Item = (usize, &str)> {
         "begin_table_with_sizing", "color_button", "color_edit3", "color_edit3_config",
         "color_edit4", "color_edit4_config", "color_picker3", "color_picker4",
         "collapsing_header", "collapsing_header_with_close_button", "tree_node", "tree_node_config",
-        "begin_modal_popup", "begin_modal_popup_config",
+        "begin_modal_popup", "begin_modal_popup_config", "progress_bar", "text_link_open_url",
     ];
 
     fn word(end: &str) -> (&str, &str) {

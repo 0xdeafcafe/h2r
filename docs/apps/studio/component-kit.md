@@ -1153,10 +1153,16 @@ The other 2× fixtures use the same directory and keep the 1× files.
   and line of each raw Dear ImGui widget call outside `ui/kit`. It ignores
   comments, quoted samples and test code. Native and browser sources
   follow the same rule.
-- The draw-list and tooltip counts in `ui/kit/raw.rs` and `ui/kit/told.rs`
-  track drawing and tooltip call sites. Each retained drawing file has a
-  reason in `ui/kit/raw_counts.txt`. Give a caller-supplied tooltip
-  where the control is drawn, or name its source on that line with `// tip:`.
+- `ui/kit/raw.rs` counts raw strokes, words, progress bars, same-line
+  placement and next-item widths. Each line in `ui/kit/raw_counts.txt`
+  gives the file's remaining count and its reason. The count may only fall.
+- The kit owns headings and text styles (`words`), child panes and lists
+  (`pane::window`), and popup surfaces (`popup_anchor`). The legacy theme
+  count records modal callers that share those implementations through
+  re-exports. Screen settings use measured `form::Settings` or `Property`
+  rows. The bar's `ActionGroup` measures buttons and wraps them at the pane edge.
+- Give a caller-supplied tooltip where the control is drawn, or name its
+  source on that line with `// tip:`. `ui/kit/told.rs` tracks these call sites.
 - A box means that a value can be changed. `ui/kit/never.rs` checks for
   empty choices and fields that can never be edited. Draw these with
   `field::Shown`. A field that is temporarily unavailable keeps its box.

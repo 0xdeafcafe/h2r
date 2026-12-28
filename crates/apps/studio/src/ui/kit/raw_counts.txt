@@ -1,8 +1,21 @@
-# Raw draw calls retained in Studio screens (raw.rs). Counts may only fall.
+# Raw drawing and row layout in Studio screens. Counts may only fall.
 8 fields/curve.rs # function axes, cursor guide and fixed-point colour samples
 10 fields/fx/sky.rs # sky projection and light-direction dial
 8 fields/view_as_ui.rs # controller vectors and stick guides
+1 ui.rs # viewport toolbar fits a second group at the measured split
+1 ui/about.rs # modal shortcut grid keeps its measured half-column
+1 ui/areas/cells.rs # area grid balances the final row of size cells
+1 ui/campaign_evolved_scan.rs # package and entry panes scroll independently
+4 ui/console/ask.rs # separate inks within a request status line and before/after prose
 10 ui/console/terminal/paint.rs # terminal glyphs, selection and cursor
-11 ui/music.rs # looping-sound timeline and its markers
+2 ui/frame.rs # measured Bench heading fits an optional caption and anchors its lens tabs
+13 ui/music.rs # looping-sound timeline and its markers, with solo and mute targets aligned to its gutter
+2 ui/new_map_dialog.rs # starter grid and build actions in the modal under redesign
+1 ui/reference/article.rs # measured punctuation and link spacing within rich prose
+1 ui/screens/game_type/pick.rs # replace-script modal footer under redesign
+1 ui/screens/history/shown.rs # comparison cards on one horizontally scrolling strip
+1 ui/screens/setup/mod.rs # unsaved-work modal footer under redesign
+1 ui/screens/skybox/open.rs # sky picker modal filter header under redesign
 1 ui/source_view.rs # source mesh wireframe projection
+1 ui/toolbar.rs # viewport menus anchored to a measured right edge
 2 ui/uv.rs # selected UV edges and pinned points
