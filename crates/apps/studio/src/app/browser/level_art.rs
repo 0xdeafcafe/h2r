@@ -545,9 +545,8 @@ impl App {
             Ok(Came::Done) => {
                 reading.left_out.iter().for_each(|why| self.info(why.clone()));
                 self.level_art.not_live = reading.not_live.take();
-                if let Some(why) = &self.level_art.not_live {
-                    self.info(format!("Some of the level is in the light it came with and not in Evolve's, because {why}"));
-                }
+                let words = self.level_art.not_live.as_ref().map(|why| format!("Some of the level is in the light it came with and not in Evolve's, because {why}"));
+                words.into_iter().for_each(|words| self.info(words));
                 if let Some((why, _)) = reading.refused.first_key_value() {
                     let passes: usize = reading.refused.values().sum();
                     self.info(format!("{passes} passes of the level's materials are not drawn. One is because of {why}"));
