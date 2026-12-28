@@ -38,7 +38,7 @@ use crate::ui::kit::tokens::{self as t, size, space};
 use crate::ui::kit::layout::{self, Area, Len, Stick};
 #[cfg(feature = "native")]
 use crate::ui::screens::world::other_games;
-use crate::ui::screens::world::{items, land, parts};
+use crate::ui::screens::world::{items, land, links, parts};
 use crate::ui::shell::Cx;
 use crate::ui::tags::class;
 use crate::viewport::modal::Kind as Run;
@@ -192,6 +192,7 @@ struct Asked {
     steer: bool,
     rename: Option<String>,
     ground: Option<bool>,
+    link: Option<links::End>,
 }
 
 struct Sheet<'a> {
@@ -786,6 +787,7 @@ pub(super) struct Placed {
     open: [bool; 8],
     pub(super) find: String,
     item_find: String,
+    links_open: bool,
     steps: Steps,
 }
 
@@ -793,7 +795,7 @@ impl Default for Placed {
     fn default() -> Self {
         let mut open = [true; 8];
         open[3] = false;
-        Self { open, find: String::new(), item_find: String::new(), steps: Steps::default() }
+        Self { open, find: String::new(), item_find: String::new(), links_open: true, steps: Steps::default() }
     }
 }
 
@@ -806,6 +808,11 @@ impl Placed {
         let (title, note) = head(app, scenario, &all);
         out.add("Name", title);
         out.add("Kind", note);
+        if all.len() == 1 {
+            for link in links::read(app, links::End::Placement((kind, index)), None) {
+                out.add(&link.why, link.name);
+            }
+        }
         for f in app.session.shared_fields() {
             if f.name == "name index" {
                 continue;
@@ -888,6 +895,9 @@ impl Placed {
             cx.actions.push(Action::EditSelection { field: field.to_owned(), edit, merge: merge_key(&all, step) });
         }
         cx.actions.extend(asked.actions);
+        if let Some(target) = asked.link {
+            links::visit(cx, target);
+        }
         if asked.steer {
             cx.actions.push(Action::FocusSelected);
             cx.studio.viewport.begin_modal(ui, cx.app, Run::Steer, None);
@@ -953,7 +963,16 @@ impl Placed {
         let item = kind == BlockKind::NetgameEquipment && single_kind;
         let named = items::named(kind) && single_kind;
         let mut found = Self::identity(sheet, &query);
+        let at = links::End::Placement((kind, sheet.index));
+        let mut related = if sheet.all.len() == 1 { links::read(sheet.app, at, None) } else { Vec::new() };
+        let link_handle = sheet.all.len() == 1 && at.handle(sheet.app, &related);
         if !query.is_empty() {
+            let links_match = "links".contains(query.as_str());
+            if !links_match {
+                related.retain(|link| link.why.to_lowercase().contains(&query) || link.name.to_lowercase().contains(&query));
+            }
+            found |= !related.is_empty() || links_match && link_handle;
+            sheet.asked.link = links::properties(ui, &mut self.links_open, &related, links_match && link_handle);
             if named && "on the ground".contains(query.as_str()) {
                 Self::ground(sheet);
                 found = true;
@@ -1005,6 +1024,7 @@ impl Placed {
                 parts::lines(ui, Icon::Info, t::TEXT, &why);
             }
         }
+        sheet.asked.link = links::properties(ui, &mut self.links_open, &related, link_handle);
         if !place.is_empty() {
             form::band(ui, "placed-place", "Place", "", &mut self.open[1]);
             if self.open[1] {

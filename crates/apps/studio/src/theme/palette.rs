@@ -96,6 +96,7 @@ palette! {
     0x1b1b1e => 0xf0f0f4, 0xf1f1f1, 0.0; // Deeper branches
     0x37373d => 0xe1e1ea, 0xf1f1f1, 0.0; // Tree hover
     0x55555c => 0x898b99, 0x252526, 0.0; // Tree guide
+    0xf0b43c => 0x8c5a00, 0x252526, 0.0; // Relationship
     0x4a4a50 => 0x747681, 0x2d2d30, 3.0; // Dialog outline
     0x35353a => 0xfafafc, 0xf1f1f1, 0.0; // Dialog title
     0x252527 => 0xe6e6ec, 0xf1f1f1, 0.0; // Dialog foot

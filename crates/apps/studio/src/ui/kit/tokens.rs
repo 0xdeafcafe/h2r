@@ -165,6 +165,7 @@ pub(crate) const TREE_DEPTH_TWO: [f32; 4] = rgb(32, 32, 35);
 pub(crate) const TREE_DEPTH_DEEP: [f32; 4] = rgb(27, 27, 30);
 pub(crate) const TREE_HOVER: [f32; 4] = rgb(55, 55, 61);
 pub(crate) const TREE_GUIDE: [f32; 4] = rgb(85, 85, 92);
+pub(crate) const TREE_LINK: [f32; 4] = rgb(240, 180, 60);
 
 /// The status bar while the game has the controls, and with nothing open.
 pub(crate) const PLAYING: [f32; 4] = [0.796, 0.333, 0.012, 1.0];

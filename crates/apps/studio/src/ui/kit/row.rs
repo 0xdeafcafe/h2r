@@ -2,6 +2,7 @@
 
 pub(crate) mod facts;
 mod grid;
+pub(crate) mod links;
 pub(crate) mod tree;
 pub(super) use grid::RowGrid;
 pub(crate) use grid::Rows;
@@ -91,6 +92,8 @@ pub(crate) struct RowHit {
     /// F2, or a click on the name of one already selected: rename it.
     pub rename: bool,
     pub at: Touch,
+    pub extent: [[f32; 2]; 2],
+    pub link: Option<Touch>,
 }
 
 /// A row of a tree or a list.
@@ -128,6 +131,7 @@ pub(crate) struct Row<'a> {
     trail: Option<(Icon, &'a str, &'a str)>,
     trail_waits: bool,
     hidden_eye: bool,
+    link_handle: bool,
     does: &'a str,
     off: Option<&'a str>,
 }
@@ -305,6 +309,11 @@ impl<'a> Row<'a> {
         self.trail(Icon::Show, name, does)
     }
 
+    pub(crate) fn link_handle(mut self, on: bool) -> Self {
+        self.link_handle = on;
+        self
+    }
+
     pub(crate) fn off(mut self, why: Option<&'a str>) -> Self {
         self.off = why;
         self
@@ -350,7 +359,8 @@ impl<'a> Row<'a> {
         let leading_tick = self.tick.is_some() && (self.icon.is_some() || self.picture_slot || self.swatch.is_some());
         let level = rows.level(self.depth, self.list) + usize::from(leading_tick);
         let action = if self.trail.is_some() { size::row() } else { rows.action_width() };
-        let mut grid = if self.list { RowGrid::new(ui, x, w, level, action) } else { RowGrid::tree(ui, x, w, level, action) };
+        let gutter = if !self.list && rows.linked { links::GUTTER.min(w * 0.25) } else { 0.0 };
+        let mut grid = if self.list { RowGrid::new(ui, x, w, level, action) } else { RowGrid::tree(ui, x, w - gutter, level, action) };
         if self.landscape || self.art_side.is_some() {
             grid.icon = x + space::EDGE;
         }
@@ -386,7 +396,7 @@ impl<'a> Row<'a> {
             let width = if natural { 0.0 } else { w };
             tight(ui, || selectable(ui, &item, self.selected, [width, height], flags, &tip.key(Bound::Focused("Return"))))
         } else {
-            let on = row_target(ui, &item, if trail { grid.action - x } else { w }, height, &tip, disabled);
+            let on = row_target(ui, &item, if trail { grid.action - x } else { w - gutter }, height, &tip, disabled);
             crate::ui::interact::copy_row(ui, &[self.words]);
             on
         };
@@ -403,7 +413,7 @@ impl<'a> Row<'a> {
         let outlined = !disabled && self.art_side.is_some() && self.selected;
         let lit = !disabled && !outlined && row_lit(&on, self.selected, self.focused);
         if !self.list {
-            let branch = RowGrid::tree(ui, x, w, rows.level(self.depth, false), action);
+            let branch = RowGrid::tree(ui, x, w - gutter, rows.level(self.depth, false), action);
             tree::visit(self.depth, y, height, branch, self.open, self.selected);
         }
         if outlined {
@@ -437,7 +447,7 @@ impl<'a> Row<'a> {
                 inks(lit, self.dim, self.change)
             };
             let icon_alpha = if disabled { DISABLED_ICON } else if self.dim && !lit { 0.5 } else { 1.0 };
-            let mut hit = RowHit { clicked: on.clicked, at: on, ..RowHit::default() };
+            let mut hit = RowHit { clicked: on.clicked, at: on, extent: [[x, y], b], ..RowHit::default() };
             let requested = crate::paint_probe::pose::anchor(self.id, self.words, [y, b[1]], self.open);
             hit.fold = requested.filter(|open| Some(*open) != self.open);
             let icon_y = mid(y, height, size::ICON);
@@ -554,6 +564,15 @@ impl<'a> Row<'a> {
                 }
                 side.ring(ui, &dl, lit || side.held);
                 hit.trail = side.clicked;
+            }
+            if self.link_handle && gutter > 0.0 && !disabled {
+                let slot = super::layout::Area::new([x + w - gutter, y], [gutter, height]);
+                slot.overlay(ui, |area| {
+                    let tip = Tip::new("Link", "Drag this dot onto another row to link them");
+                    let dot = row_target(ui, &format!("##{}-link", self.id), area.width(), height, &tip, false);
+                    dot.ring(ui, &dl, lit);
+                    hit.link = Some(dot);
+                });
             }
             hit
         };
