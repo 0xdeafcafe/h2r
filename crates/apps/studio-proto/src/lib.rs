@@ -628,6 +628,10 @@ pub mod method {
     pub const MIX_CHANGE: &str = "mix.change";
     pub const MIX_TRACK: &str = "mix.track";
     pub const MIX_EFFECT: &str = "mix.effect";
+    pub const MIX_LABELS: &str = "mix.labels";
+    pub const MIX_EDITING: &str = "mix.editing";
+    pub const MIX_GENERATE: &str = "mix.generate";
+    pub const MIX_COMPARE: &str = "mix.compare";
     pub const MIX_LINE: &str = "mix.line";
     pub const MIX_MARK: &str = "mix.mark";
     pub const MIX_TARGET: &str = "mix.target";

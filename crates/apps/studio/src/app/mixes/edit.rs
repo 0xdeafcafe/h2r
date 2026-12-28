@@ -5,6 +5,7 @@ use sound_edit::envelope::{Envelope, Fade, Point, Shape};
 use sound_edit::fx::{Chain, Effect};
 use sound_edit::project::{Change, Edge, Loop, On, Project, Ripple, Selection};
 
+use super::editing::Editing;
 use super::{Copied, Mix};
 
 /// Frames a fade across takes when no stretch says, ms.
@@ -48,6 +49,7 @@ pub enum Edit {
     /// How long the end of that part turns into its start, ms.
     Seam(f64),
     Target(Option<Target>),
+    Editing(Editing),
 }
 
 /// Settings of clips; one left out stays.
@@ -90,6 +92,9 @@ pub enum EffectOp {
     Remove(usize),
     /// A ready made chain, after what is there.
     Lay(Chain),
+    SavePreset(String),
+    LoadPreset(String),
+    RemovePreset(String),
 }
 
 /// What is done to a volume line. A point is named by its place in it, the
@@ -145,7 +150,7 @@ fn put<T>(to: &mut T, from: Option<T>) {
     }
 }
 
-fn chain(p: &mut Project, whose: Whose) -> Result<&mut Chain, String> {
+pub(super) fn chain(p: &mut Project, whose: Whose) -> Result<&mut Chain, String> {
     Ok(match whose {
         Whose::Clip(id) => &mut p.clip_mut(id)?.effects,
         Whose::Track(id) => &mut p.track_mut(id)?.effects,
@@ -365,9 +370,21 @@ impl Mix {
                 let name = match &op {
                     EffectOp::Add { .. } | EffectOp::Lay(_) => "Add an effect",
                     EffectOp::Remove(_) => "Remove an effect",
+                    EffectOp::SavePreset(_) => "Save effect preset",
+                    EffectOp::LoadPreset(_) => "Load effect preset",
+                    EffectOp::RemovePreset(_) => "Remove effect preset",
                     _ => "Effect",
                 };
                 self.step(name, run, |p| {
+                    let op = match op {
+                        EffectOp::SavePreset(name) => {
+                            let saved = chain(p, on)?.clone();
+                            return p.presets.put(name, saved);
+                        }
+                        EffectOp::LoadPreset(name) => EffectOp::Lay(p.presets.get(&name)?.clone()),
+                        EffectOp::RemovePreset(name) => return p.presets.remove(&name),
+                        op => op,
+                    };
                     let chain = chain(p, on)?;
                     match op {
                         EffectOp::Add { effect, at } => chain.insert(effect, at).map(drop),
@@ -383,6 +400,7 @@ impl Mix {
                             chain.slots.extend(made.slots);
                             Ok(())
                         }
+                        EffectOp::SavePreset(_) | EffectOp::LoadPreset(_) | EffectOp::RemovePreset(_) => unreachable!(),
                     }
                 })?;
                 Ok(if let Whose::Clip(id) = on { vec![id] } else { Vec::new() })
@@ -406,6 +424,7 @@ impl Mix {
                 })?;
                 Ok(Vec::new())
             }
+            Edit::Editing(edit) => self.editing(edit, run),
             Edit::Target(target) => {
                 self.step("Goes into", run, |p| {
                     (p.target, p.taken) = (target, None);

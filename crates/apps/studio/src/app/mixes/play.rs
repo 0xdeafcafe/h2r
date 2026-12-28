@@ -57,6 +57,7 @@ struct Wants {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum PlayMode {
     Editor,
+    Comparison,
     Recording { without: Option<u64> },
 }
 
@@ -113,7 +114,7 @@ impl Source for Player {
                     PlayMode::Editor => until.min(mixer.frames()),
                     // The click of stopping playback must not lose the
                     // recording clock at the last of the backing audio.
-                    PlayMode::Recording { .. } => until,
+                    PlayMode::Recording { .. } | PlayMode::Comparison => until,
                 }
             }
         };
@@ -128,7 +129,11 @@ impl Source for Player {
         let step = (to - self.gain) / frames.max(1) as f32;
         for frame in out.as_chunks_mut::<2>().0 {
             self.gain += step;
-            *frame = frame.map(|s| s.clamp(-1.0, 1.0) * self.gain);
+            *frame = if self.mode == PlayMode::Comparison {
+                frame.map(|s| (s * self.gain).clamp(-1.0, 1.0))
+            } else {
+                frame.map(|s| s.clamp(-1.0, 1.0) * self.gain)
+            };
         }
         self.gain = to;
         frames
@@ -378,7 +383,7 @@ impl App {
             return Err("its sounds are still being read".into());
         };
         let mixer = match mode {
-            PlayMode::Editor => mixer,
+            PlayMode::Editor | PlayMode::Comparison => mixer,
             PlayMode::Recording { without } => {
                 let mut monitor = mixer.lock().unwrap_or_else(PoisonError::into_inner).clone();
                 if let Some(track) = without {
@@ -414,6 +419,34 @@ impl App {
         if let Ok(mix) = self.mixes.get_mut(id) {
             mix.head = began;
         }
+        Ok(())
+    }
+
+    pub(super) fn mix_play_compared(
+        &mut self,
+        id: u64,
+        mut mixer: Mixer,
+        from: u64,
+        to: u64,
+        gain_db: f64,
+    ) -> Result<(), String> {
+        mixer.seek(from)?;
+        let gain = 10.0_f64.powf(gain_db / 20.0) as f32;
+        let rate = mixer.project().rate;
+        let wants = Arc::new(Wants {
+            from: AtomicU64::new(0),
+            to: AtomicU64::new(0),
+            until: AtomicU64::new(to),
+            gain: AtomicU32::new(gain.to_bits()),
+            over: AtomicBool::new(false),
+        });
+        let mode = PlayMode::Comparison;
+        let player = Player { mixer: Arc::new(Mutex::new(mixer)), wants: wants.clone(), rate, gain, mode };
+        let turn = self.sound_stream(Box::new(player)).map_err(|e| e.to_string())?;
+        if let Some(last) = &self.mixes.playing {
+            last.wants.over.store(true, Relaxed);
+        }
+        self.mixes.playing = Some(Playing { mix: id, turn, began: from, wants, round: None, mode });
         Ok(())
     }
 
@@ -486,7 +519,7 @@ impl App {
         mix.head = at;
         let on = self.mixes.playing.as_mut().filter(|p| {
             // A moment gives way to the next one.
-            playing && p.wants.until.load(Relaxed).saturating_sub(p.began) > moment
+            playing && p.mode == PlayMode::Editor && p.wants.until.load(Relaxed).saturating_sub(p.began) > moment
         });
         if let Some(p) = on {
             p.began = at;
