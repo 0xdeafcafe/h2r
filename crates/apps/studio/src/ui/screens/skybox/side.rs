@@ -10,14 +10,15 @@ use super::library::Library;
 use super::{PIECES, arrange, edit, told};
 use crate::app::sky_list::{Arrange, Item, kind_name};
 use crate::app::sky_scene::Deed;
-use crate::app::{clouds, pools};
-use crate::ui::kit::bar::{self, End};
+use crate::app::{clouds, environment as env, pools};
+use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tool};
-use crate::ui::kit::card::{Card, PICTURE_ROW};
+use crate::ui::kit::card::Card;
 use crate::ui::kit::feedback::{self, Level};
-use crate::ui::kit::field::Number;
+use crate::ui::kit::field::{Number, Shown};
 use crate::ui::kit::form;
 use crate::ui::kit::icon::Icon;
+use crate::ui::kit::{menu, words};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::{end_at, scroll};
@@ -37,32 +38,38 @@ const SIZE: &str = "Size";
 const COLOUR: &str = "Colour";
 const GLOW: &str = "Glow";
 const LIGHTS: &str = "What it lights";
-const HAZE: &str = "The haze";
 const ITSELF: &str = "What it is";
 const IN_GAME: &str = "In a game";
+const SUN_IN_GAME: &str = "In the game";
+const ORB_COLOUR: &[(&str, &str)] = &[("tint", "Lit"), ("dark", ""), ("strength", ""), ("phase", ""), ("edge", "Edge")];
+const ORB_GLOW: &[(&str, &str)] = &[("glow_colour", "Colour"), ("glow_reach", "Reach"), ("glow", "Strength")];
+type Fields = &'static [(&'static str, &'static str)];
 
 /// The bands of a kind, each with the numbers it has. A piece's middle is by
 /// how it is seen, and not by the three numbers the document has.
-fn bands(kind: &Kind) -> &'static [(&'static str, &'static [&'static str])] {
+fn bands(kind: &Kind) -> &'static [(&'static str, Fields)] {
     match kind {
         Kind::Moon(_) => &[
-            (PLACE, &["azimuth", "up", "roll"]),
-            (SIZE, &["size"]),
-            (COLOUR, &["tint", "dark", "strength", "phase", "edge"]),
-            (GLOW, &["glow_colour", "glow_reach", "glow"]),
-            (LIGHTS, &["on_clouds", "on_ground"]),
+            (PLACE, &[("azimuth", "Across"), ("up", "Up"), ("size", ""), ("roll", "Turned")]),
+            (COLOUR, ORB_COLOUR),
+            (GLOW, ORB_GLOW),
+            (LIGHTS, &[("on_clouds", "Clouds"), ("on_ground", "Ground")]),
         ],
         Kind::Planet(_) => &[
-            (PLACE, &["azimuth", "up", "roll"]),
-            (SIZE, &["size"]),
-            (COLOUR, &["tint", "dark", "strength", "phase", "edge"]),
-            (GLOW, &["glow_colour", "glow_reach", "glow"]),
+            (PLACE, &[("azimuth", "Across"), ("up", "Up"), ("size", ""), ("roll", "Turned")]),
+            (COLOUR, ORB_COLOUR),
+            (GLOW, ORB_GLOW),
         ],
-        Kind::Piece(_) => &[(PLACE, &["heading", "tip", "roll"]), (SIZE, &["size"]), (COLOUR, &["tint", "strength"]), (HAZE, &["haze", "foot"])],
-        Kind::Clouds(_) => &[(PLACE, &["height", "drift"]), (SIZE, &["cover"]), (COLOUR, &["tint", "strength", "moonlit"])],
-        Kind::Far(_) => &[(SIZE, &["high"]), (COLOUR, &["tint", "strength", "haze"])],
-        Kind::Stars(_) => &[(SIZE, &["size"]), (COLOUR, &["tint", "strength"])],
-        Kind::Ring(_) => &[(COLOUR, &["tint", "strength"])],
+        Kind::Piece(_) => &[
+            (PLACE, &[("heading", "Turned")]),
+            (SIZE, &[]),
+            (COLOUR, &[("tint", ""), ("strength", ""), ("haze", ""), ("foot", "")]),
+            (ITSELF, &[("tip", ""), ("roll", ""), ("size", "")]),
+        ],
+        Kind::Clouds(_) => &[(PLACE, &[("height", ""), ("drift", "")]), (SIZE, &[("cover", "")]), (COLOUR, &[("tint", ""), ("strength", ""), ("moonlit", "")])],
+        Kind::Far(_) => &[(SIZE, &[("high", "")]), (COLOUR, &[("tint", ""), ("strength", ""), ("haze", "")])],
+        Kind::Stars(_) => &[(SIZE, &[("size", "")]), (COLOUR, &[("tint", ""), ("strength", "")])],
+        Kind::Ring(_) => &[(COLOUR, &[("tint", ""), ("strength", "")])],
     }
 }
 
@@ -78,6 +85,7 @@ pub(super) struct Side {
     whole: Sky,
     list: List,
     folded: BTreeSet<&'static str>,
+    details: bool,
     /// A piece's height goes with its width.
     keep_shape: bool,
     sizing: Option<Sizing>,
@@ -93,6 +101,7 @@ impl Default for Side {
             whole: Sky::beside_the_list(),
             list: List::default(),
             folded: BTreeSet::new(),
+            details: false,
             keep_shape: true,
             sizing: None,
             clouds: Volume::default(),
@@ -143,6 +152,11 @@ impl Side {
                 scroll(ui, "##skybox-picked", room, || self.layer(cx, &dials, &layer, library));
             }
             (_, _, Some(Item::Volume)) => scroll(ui, "##skybox-volume", room, || self.clouds(cx)),
+            (Some(sky), _, _) if cx.app.pairing.environment.picked == Some(env::SkyPick::Sun) => {
+                let hour = cx.app.sky_hour();
+                let runs = cx.app.pairing.environment.playing();
+                scroll(ui, "##skybox-sun", room, || self.sun(cx, &Dials::new(sky, hour, runs)));
+            }
             _ => {
                 let hint = match sky {
                     Some(_) => "Press something in the picture or in the list",
@@ -150,6 +164,50 @@ impl Side {
                     None => "",
                 };
                 feedback::empty(ui, "skybox-unpicked", Icon::Select, "Nothing is picked", hint, None, room);
+            }
+        }
+    }
+
+    fn sun(&mut self, cx: &mut Cx<'_, '_>, dials: &Dials<'_>) {
+        let ui = cx.ui;
+        if self.band(ui, "Time", "") {
+            let tip = Tip::new("At", "The current preview hour. Change it in The day");
+            let at = env::clock(dials.hour);
+            land::property(ui, "skybox-sun-at", tip, None, |w| {
+                Shown::new("skybox-sun-at", tip, &at, w).show(ui);
+            });
+            if let sky_edit::day::Clock::Runs { mut minutes, .. } = dials.sky.day.clock {
+                let tip = Tip::new("One day lasts", "From one midnight to the next, while one plays");
+                if row(ui, "skybox-day-lasts", tip, &mut minutes, [0.5, env::PERIOD_MAX], 0.25, "min", None) {
+                    let done = env::set_speed(cx.app, minutes).map(drop);
+                    told(cx.app, done);
+                }
+            }
+        }
+        if self.band(ui, PLACE, "") {
+            let [mut across, mut up] = sky_edit::angles(dials.sky.day.sun(dials.hour));
+            let off = dials.runs.then_some("Hold the day before changing the sun");
+            let mut changed = row(ui, "skybox-sun-across", Tip::new("Across", "Which way the sun is from the level"), &mut across, [0.0, 360.0], 0.25, DEGREES, off);
+            changed |= row(ui, "skybox-sun-up", Tip::new("Up", "How far over the horizon the sun is"), &mut up, [-90.0, 90.0], 0.25, DEGREES, off);
+            if changed {
+                let done = env::set_sun(cx.app, across, up).map(drop);
+                told(cx.app, done);
+            }
+            let op = dials.show_named(cx, "sun", &[("size", "")]);
+            edit(cx.app, op.as_slice());
+        }
+        if self.band(ui, COLOUR, "") {
+            let op = dials.show_named(cx, "sun", &[("colour", "Sun"), ("strength", "Strength"), ("glow", "")]);
+            edit(cx.app, op.as_slice());
+        }
+        if self.band(ui, SUN_IN_GAME, "") {
+            land::say(ui, Level::Info, "Preview follows the clock");
+            let build = env::clock(dials.sky.day.hour(0.0));
+            land::say(ui, Level::Info, &format!("Build keeps {build} only"));
+            if dials.sky.light.keeps_level {
+                land::say(ui, Level::Info, "The level keeps the light it was made with");
+            } else if !cx.app.pairing.environment.own.made_here() {
+                land::say(ui, Level::Info, "Baked shadows stay in place");
             }
         }
     }
@@ -179,44 +237,48 @@ impl Side {
         let ui = cx.ui;
         let id = &*layer.id;
         self.head(cx, layer, library);
-        let done = self.list.name(cx, id);
-        told(cx.app, done);
         for (band, fields) in bands(&layer.kind) {
-            if !self.band(ui, band, "") {
+            if *band == ITSELF || !self.band(ui, band, "") {
                 continue;
             }
             match *band {
                 PLACE => place(cx, dials, layer),
                 SIZE => self.size(cx, dials, layer),
-                COLOUR => looks(cx, layer),
+                _ => {}
+            }
+            let op = dials.show_named(cx, id, fields);
+            edit(cx.app, op.as_slice());
+            match *band {
+                PLACE => held_to(cx, layer),
                 LIGHTS => lights(cx, layer),
                 _ => {}
             }
-            let op = dials.show(cx, id, fields);
-            edit(cx.app, op.as_slice());
         }
-        if self.band(ui, ITSELF, kind_name(&layer.kind)) {
+        if self.details && self.band(ui, ITSELF, kind_name(&layer.kind)) {
+            let done = self.list.name(cx, id);
+            told(cx.app, done);
+            looks(cx, layer);
+            if let Some((_, fields)) = bands(&layer.kind).iter().find(|(band, _)| *band == ITSELF) {
+                let op = dials.show_named(cx, id, fields);
+                edit(cx.app, op.as_slice());
+            }
             let op = layers::own_of(cx, dials, id);
             edit(cx.app, op.as_slice());
         }
         if self.band(ui, IN_GAME, "") {
             let said = cx.app.sky_in_game(id);
             if said.is_empty() {
-                land::say(ui, Level::Done, "A game draws it as you see it here");
+                land::say(ui, Level::Done, "Drawn as you see it");
             }
             for why in said {
                 land::say(ui, Level::Info, &why);
             }
         }
-        let picked = cx.app.sky_picked().clone();
-        let done = layers::order(cx, dials.sky, &picked);
-        told(cx.app, done);
     }
 
     /// Its picture and where it is from, and what is done to it.
     fn head(&mut self, cx: &mut Cx<'_, '_>, layer: &Layer, library: &mut Library) {
         let ui = cx.ui;
-        let [x, y] = ui.cursor_screen_pos();
         let w = ui.content_region_avail()[0];
         let face = cx.app.sky_small_picture(&layer.id).and_then(|(key, face)| cx.studio.map_list.picture(cx.gpu, &key, &face));
         let note = match &layer.kind {
@@ -230,41 +292,60 @@ impl Side {
         let name = pools::words(&layer.id);
         let tip = Tip::new(&name, "Press to look at it").key(Bound::Panel("Look at what is picked"));
         let id = format!("skybox-face-{}", layer.id);
-        if (Card { id: &id, tip, note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }).row(ui, w).clicked {
+        let piece = matches!(layer.kind, Kind::Piece(_));
+        let swaps = library.swaps() == Some(&*layer.id);
+        let side = crate::ui::kit::card::SMALL_PICTURE[0];
+        let hit = bar::action_group_spaced(ui, space::WORD, |row| {
+            let hit = row.item(side, |ui| {
+                Card { id: &id, tip: tip.note(&note), note: &note, picture: face, icon: layers::icon(&layer.kind), selected: false, off: None }
+                    .plain(ui, [side; 2])
+            });
+            row.item((w - side - space::WORD).max(1.0), |ui| {
+                ui.group(|| {
+                    ui.text(&name);
+                    words::muted(ui, &note);
+                    bar::action_group_spaced(ui, space::FIELD, |buttons| {
+                        let off = (!piece).then_some("A piece of the game's skies can be swapped");
+                        let does = "Keeps where it is, how large it is and its keys, and takes another piece in its place";
+                        let words = if swaps { "Pick the other" } else { "Swap" };
+                        if buttons.show(Button::new("skybox-swap", words, does).icon(Icon::Repeat).off(off)) {
+                            if swaps {
+                                library.stop();
+                            } else {
+                                library.swap(&layer.id);
+                                cx.show_pane(PIECES);
+                            }
+                        }
+                        if buttons.show(Button::new("skybox-paint", "Paint", "Shows the picture and settings of this piece").icon(Icon::Colour)) {
+                            self.details = !self.details;
+                        }
+                    });
+                });
+            });
+            hit
+        });
+        if hit.clicked {
             let done = cx.app.sky_look_at_picked();
             told(cx.app, done);
         }
-        ui.set_cursor_screen_pos([x, y + PICTURE_ROW]);
-        let piece = matches!(layer.kind, Kind::Piece(_));
-        let swaps = library.swaps() == Some(&*layer.id);
-        bar::pane_tools(ui, w, 2.0 * size::TOOL + bar::NEXT, |end| match end {
-            End::Left => {
-                let off = (!piece).then_some("It is painted, and is made of its own numbers. A piece of the game's skies can be swapped");
-                let does = "Keeps where it is, how large it is and its keys, and takes another piece in its place";
-                let words = if swaps { "Pick the other" } else { "Swap" };
-                if Button::new("skybox-swap", words, does).icon(Icon::Repeat).off(off).show(ui) {
-                    if swaps {
-                        library.stop();
-                    } else {
-                        library.swap(&layer.id);
-                        cx.show_pane(PIECES);
-                    }
-                }
+        if let Some(_menu) = menu::context(ui, "skybox-picked-menu", &hit) {
+            let does = "Puts a key at this hour on where it is and how large it is, or takes those away";
+            if Tool::new("skybox-key", Icon::Key, "Key it here", does).key(Bound::Panel("A key at this hour on what is picked")).show(ui) {
+                let done = cx.app.sky_key_here();
+                told(cx.app, done);
             }
-            End::Right => {
-                let does = "Puts a key at this hour on where it is and how large it is, or takes those away";
-                if Tool::new("skybox-key", Icon::Key, "Key it here", does).key(Bound::Panel("A key at this hour on what is picked")).show(ui) {
-                    let done = cx.app.sky_key_here();
-                    told(cx.app, done);
-                }
-                bar::next(ui);
-                let shown = !layer.hidden;
-                let does = "Whether it is in the sky. Hidden, it is kept here and a build leaves it out";
-                if Tool::new("skybox-shown", Icon::Show, "Shown", does).key(Bound::Panel("Hide what is picked, or show it")).switch(shown).show(ui) {
-                    arrange(cx.app, &Arrange::Hide(shown));
-                }
+            bar::next(ui);
+            let shown = !layer.hidden;
+            let does = "Whether it is in the sky. Hidden, it is kept here and a build leaves it out";
+            if Tool::new("skybox-shown", Icon::Show, "Shown", does).key(Bound::Panel("Hide what is picked, or show it")).switch(shown).show(ui) {
+                arrange(cx.app, &Arrange::Hide(shown));
             }
-        });
+            if let Some(sky) = cx.app.level_sky().cloned() {
+                let picked = cx.app.sky_picked().clone();
+                let done = layers::order(cx, &sky, &picked);
+                told(cx.app, done);
+            }
+        }
     }
 
     /// How wide and how tall a piece is, in the units it is seen in.
@@ -288,7 +369,7 @@ impl Side {
             let done = cx.app.sky_size_to(&layer.id, times(was, now, side, self.keep_shape), drag);
             told(cx.app, done);
         }
-        land::tick(ui, "skybox-keep-shape", "Shape", "Keep its shape", "Its height goes with its width. Off, each is on its own", &mut self.keep_shape);
+        land::tick(ui, "skybox-keep-shape", "Shape", "Keep shape", "Its height goes with its width. Off, each is on its own", &mut self.keep_shape);
     }
 }
 
@@ -321,6 +402,11 @@ fn place(cx: &mut Cx<'_, '_>, dials: &Dials<'_>, layer: &Layer) {
         let done = cx.app.sky_do(Deed::Face { id: id.to_owned(), on: faces });
         told(cx.app, done);
     }
+}
+
+fn held_to(cx: &mut Cx<'_, '_>, layer: &Layer) {
+    let Kind::Piece(piece) = &layer.kind else { return };
+    let ui = cx.ui;
     let tip = Tip::new("Held to", "What it stays with as one goes about the level");
     let on = usize::from(piece.held == Held::Level);
     if let Some(n) = land::choice(ui, "skybox-held", tip, &["The eye", "The level"], on) {
@@ -433,7 +519,7 @@ mod tests {
         ];
         for kind in kinds {
             let sky = one(kind.clone());
-            let named: Vec<&str> = bands(&kind).iter().flat_map(|(_, fields)| fields.iter().copied()).collect();
+            let named: Vec<&str> = bands(&kind).iter().flat_map(|(_, fields)| fields.iter().map(|(field, _)| *field)).collect();
             for dial in sky.dials(12.0) {
                 let Some(field) = dial.name.strip_prefix("a.") else { continue };
                 if matches!(kind, Kind::Piece(_)) && ["x", "y", "z"].contains(&field) {

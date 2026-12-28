@@ -130,12 +130,11 @@ impl Left {
         let does = "Behind all of the sky. Its numbers are under Sky, at the right";
         if Row::new("skybox-behind", "Behind it all").icon(Icon::Colour).list().selected(picked, cx.focused).note(what).does(does).show(ui).clicked {
             cx.app.sky_pick(Vec::new());
+            cx.app.pairing.environment.picked = Some(crate::app::environment::SkyPick::Sky);
             cx.show_pane(super::SKY);
         }
         if sky.layers.is_empty() {
             land::say(ui, Level::Info, "Nothing is in the sky but its colours");
-        } else {
-            land::say(ui, Level::Info, "Nearest at the top");
         }
         let Backdrop::Gradient(gradient) = &sky.backdrop else { return };
         let marks = marks(gradient, hour);

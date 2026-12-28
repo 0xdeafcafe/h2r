@@ -181,8 +181,8 @@ impl Open {
             self.name = None;
         }
         let mut opened = (opening || ui.is_popup_open(POPUP)) && !self.leave && !drag::carrying();
-        Dialog::new(POPUP).title("Open a sky").close_id("skybox-open-close").preview()
-            .lead("Choose a sky for this level or add pieces to its sky.").show(ui, &mut opened, |d| self.window(cx, d));
+        Dialog::new(POPUP).title("Open one of the game's skies").close_id("skybox-open-close").preview()
+            .show(ui, &mut opened, |d| self.window(cx, d));
         (self.leave, cx.app.sky_screen.window) = (false, opened);
         if !opened {
             self.over = None;
@@ -244,23 +244,40 @@ impl Open {
             ("Campaign", "The levels of the campaign"),
             ("Mine", "The skies you have kept, for any level"),
         ];
-        if let Some(tab) = tabs::switch(ui, "skybox-open-kind", &words, self.tab) {
-            self.tab = tab;
-            (self.trouble, self.name) = (None, None);
-        }
-        let (hint, does) = if self.tab == MINE { ("Search my skies", "Shows only what has this in its name") } else { ("Search levels", "Shows only the levels with this in their name") };
         let width = ui.content_region_avail()[0];
-        let [x, y] = ui.cursor_screen_pos();
         let clock = ["Its own hour", "Dawn", "Noon", "Dusk", "Midnight"];
         let hours = [None, Some(6), Some(12), Some(18), Some(0)];
-        let clock_width = clock.iter().map(|text| ui.calc_text_size(text)[0]).fold(size::COMBO_MIN, f32::max);
-        let room = if self.tab == MINE { 0.0 } else { clock_width + ui.calc_text_size("At")[0].ceil() + 2.0 * space::icon() };
-        bar::ends(ui, width, room, |end| match end {
-            bar::End::Left => {
-                let search = (width - room - space::edge()).max(1.0);
-                field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, search);
+        let clock_width = 96.0;
+        let kinds = tabs::switch_width(ui, &words);
+        let clocks = clock_width + ui.calc_text_size("At")[0].ceil() + 2.0 * space::icon();
+        let stacked = width < kinds + clocks + size::COMBO_MIN + 2.0 * space::WORD;
+        let kind_tabs = |this: &mut Self, ui: &Ui| {
+            if let Some(tab) = tabs::switch(ui, "skybox-open-kind", &words, this.tab) {
+                this.tab = tab;
+                (this.trouble, this.name) = (None, None);
             }
-            bar::End::Right if room > 0.0 => {
+        };
+        if stacked {
+            kind_tabs(self, ui);
+        }
+        let room = if self.tab == MINE { 0.0 } else { clocks };
+        bar::pane_tools(ui, width, room, |end| match end {
+            bar::End::Left => {
+                bar::action_group_spaced(ui, space::WORD, |row| {
+                    if !stacked {
+                        row.item(kinds, |ui| kind_tabs(self, ui));
+                    }
+                    let (hint, does) = if self.tab == MINE {
+                        ("Search my skies", "Shows only what has this in its name")
+                    } else {
+                        ("Search levels", "Shows only the levels with this in their name")
+                    };
+                    let used = if stacked { 0.0 } else { kinds + space::WORD };
+                    let search = (width - room - used - 2.0 * space::WORD).clamp(1.0, 220.0);
+                    row.item(search, |ui| field::search(ui, "skybox-open-find", Tip::new(hint, does), hint, &mut self.typed, search));
+                });
+            }
+            bar::End::Right if room > 0.0 && self.tab != MINE => {
                 bar::word(ui, "At");
                 let selected = hours.iter().position(|at| *at == *hour).unwrap_or(0);
                 let tip = Tip::new("Preview hour", "Shows the picked sky at this hour");
@@ -270,7 +287,6 @@ impl Open {
             }
             _ => {}
         });
-        end_at(ui, [x, y + size::toolbar()]);
     }
 
     /// The sky of the picked level; the one the pointer is on is read as well.
@@ -405,8 +421,9 @@ impl Open {
             self.orbit = [(self.orbit[0] - round).rem_euclid(360.0), (self.orbit[1] + up).clamp(-20.0, 85.0)];
             self.far = (self.far / hit.nearer).clamp(FAR[0], FAR[1]);
         }
+        let next = ui.cursor_screen_pos();
         bar::facts(ui, [x + space::WORD, y + HIGH - space::WORD], w - 2.0 * space::WORD, &cx.app.name_of_map(&looked.map), "from outside");
-        ui.set_cursor_screen_pos([x, y + HIGH]);
+        ui.set_cursor_screen_pos(next);
         let of = looked.opened.sky.layers.len();
         let mut open = !self.folded[0];
         form::band(ui, "skybox-open-made", "What it is made of", &of.to_string(), &mut open);
@@ -492,7 +509,10 @@ impl Open {
         let keep = Button::new("skybox-open-keep", words, "Keeps it under a name, for any level. Nothing changes here").off(none);
         let add = Button::new("skybox-open-add", "Add these pieces", "Puts the ticked pieces before the current sky").off(on_top);
         let go = Button::new("skybox-open-use", "Use for this level", "Replaces this level's sky in one undo step").tone(Tone::Primary).off(none);
-        if !mine { d.note(format!("{left} of {of} pieces")); }
+        if !mine && looked.is_some() {
+            let history = if cx.app.level_sky().is_some() { ". This level's sky is kept in History." } else { "" };
+            d.note(format!("{left} of {of} pieces{history}"));
+        }
         let mut choices = vec![(Foot::Does, go, Some(Does::Use))];
         if naming {
             let empty = self.name.as_ref().is_some_and(|s| s.trim().is_empty());
@@ -570,10 +590,7 @@ fn things(count: usize) -> String {
 
 /// A tick across the side, with its inset.
 fn tick(ui: &Ui, id: &str, words: &str, does: &str, on: &mut bool) {
-    let [x, y] = ui.cursor_screen_pos();
-    ui.set_cursor_screen_pos([x + space::ICON, y]);
     button::check(ui, id, &Tip::new(words, does).key(Bound::Focused("Space")), on, false, None);
-    end_at(ui, [x, y + size::BUTTON]);
 }
 
 #[cfg(test)]

@@ -51,8 +51,13 @@ and its hour are the same ones: a layer added there is in the list here.
 |---|---|
 | Left pane | 260 |
 | Right pane | the window's usual |
-| Foot: the day, the pieces | 260, 168 |
+| Foot: the day, the pieces | 260, 156 |
 | The other picture, in the corner | 248 by 180. Left out where the picture is less than 2.2 times as wide or 1.6 times as high |
+
+Picked pieces have a square preview beside their source and actions. **Paint**
+opens the picture and definition fields. The preview's menu holds keying,
+visibility and order. Clicking the sun from the level shows its time, position
+and colour in the right pane.
 
 ## What a piece is
 

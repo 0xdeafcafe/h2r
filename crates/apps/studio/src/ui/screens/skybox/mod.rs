@@ -23,7 +23,7 @@ use sky_edit::Op;
 use crate::app::environment as env;
 use crate::app::environment::level_sky::Built;
 use crate::app::shell::Page;
-use crate::app::sky_list::{Arrange, SkyAction, Turns};
+use crate::app::sky_list::{Arrange, Item, SkyAction, Turns};
 use crate::app::sky_screen::{From, Hand};
 use crate::app::App;
 #[cfg(feature = "native")]
@@ -275,13 +275,18 @@ impl Screen for Skybox {
         crate::ui::kit::touch::settle_cursor(ui);
     }
 
-    fn panes(&self, _app: &App) -> Vec<Pane> {
+    fn panes(&self, app: &App) -> Vec<Pane> {
+        let picked = match app.sky_picked().lead() {
+            Some(Item::Volume) => "Clouds",
+            None if app.pairing.environment.picked == Some(env::SkyPick::Sun) => "Sun",
+            _ => "Picked",
+        };
         vec![
             Pane::new(LAYERS, "In this sky", Icon::Layers, Place::Left).size(260.0),
-            Pane::new(PICKED, "Picked", Icon::Settings, Place::Right).size(size::RIGHT.0),
+            Pane::new(PICKED, picked, Icon::Settings, Place::Right).size(size::RIGHT.0),
             Pane::new(SKY, "Sky", Icon::Sky, Place::Right).size(size::RIGHT.0),
             Pane::new(DAY, "The day", Icon::Clock, Place::Foot).size(TALL + 92.0),
-            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(TALL),
+            Pane::new(PIECES, "Pieces of the game's skies", Icon::Mesh, Place::Foot).size(156.0),
         ]
     }
 

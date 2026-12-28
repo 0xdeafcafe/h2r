@@ -687,6 +687,11 @@ impl Picture {
                 told(cx.app, done);
             } else if cx.app.level_sky().is_some() {
                 click(cx.app, &drag, view, press(ui));
+                if cx.app.sky_picked().lead().is_none()
+                    && cx.app.pairing.environment.picked == Some(crate::app::environment::SkyPick::Sun)
+                {
+                    cx.show_pane(super::PICKED);
+                }
             }
             return;
         }
