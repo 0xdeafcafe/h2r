@@ -90,7 +90,7 @@ fn reload_refusal(view: &LinkView, needed: bool, loading: bool) -> Option<String
     view.reload_off.as_deref().map(crate::plain::from_game)
 }
 
-fn waiting_label(change: &Value, current_game: bool) -> &'static str {
+pub(super) fn waiting_label(change: &Value, current_game: bool) -> &'static str {
     if !current_game {
         "Game status unavailable"
     } else if change["unknown"] == true {
@@ -106,7 +106,7 @@ fn waiting_label(change: &Value, current_game: bool) -> &'static str {
     }
 }
 
-fn journal_label(change: &Value) -> &'static str {
+pub(super) fn journal_label(change: &Value) -> &'static str {
     if change["live"] == true {
         "Confirmed by game"
     } else {
@@ -163,7 +163,7 @@ fn draw_game_changes(ui: &Ui, app: &mut App, view: &LinkView, loading: bool) {
     }
 }
 
-fn journal_name(app: &App, change: &Value) -> String {
+pub(super) fn journal_name(app: &App, change: &Value) -> String {
     let name = change["name"].as_str().and_then(tag_api::path_leaf).unwrap_or("Game field edit");
     if let Ok(tag) = tag_api::lookup(&app.tags, &change["tag"])
         && let Some(path) = change["path"].as_str()
