@@ -37,7 +37,9 @@ pub fn stamp(data_root: &Path) -> u64 {
                 entries.push((rel, 0, 0));
                 continue;
             }
-            let Ok(meta) = std::fs::symlink_metadata(&path) else { continue };
+            let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                continue;
+            };
             let modified = meta
                 .modified()
                 .ok()
@@ -89,28 +91,35 @@ impl Watch {
         let shared = Arc::new(Shared::default());
         let (now, asked) = mpsc::channel();
         let (s, r) = (Arc::clone(&shared), root.to_path_buf());
-        let _ = std::thread::Builder::new().name("studio-package-stamp".into()).spawn(move || {
-            let mut last = None;
-            loop {
-                match asked.recv_timeout(STAMP_EVERY) {
-                    // Several actions ask for one look.
-                    Ok(()) => while asked.try_recv().is_ok() {},
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Err(RecvTimeoutError::Disconnected) => return,
+        let _ = std::thread::Builder::new()
+            .name("studio-package-stamp".into())
+            .spawn(move || {
+                let mut last = None;
+                loop {
+                    match asked.recv_timeout(STAMP_EVERY) {
+                        // Several actions ask for one look.
+                        Ok(()) => while asked.try_recv().is_ok() {},
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => return,
+                    }
+                    let (turn, stamp) = s.look(&r);
+                    if last.replace(stamp) == Some(stamp) {
+                        continue;
+                    }
+                    let set = Arc::new(read(&r));
+                    // Each package by itself too, for what asks for one of them.
+                    crate::app::package_doc::warm(&r);
+                    *s.read.lock().unwrap_or_else(|e| e.into_inner()) =
+                        Some(Read { turn, stamp, set });
+                    // The window takes it on its next turn.
+                    crate::app::new_map::wake();
                 }
-                let (turn, stamp) = s.look(&r);
-                if last.replace(stamp) == Some(stamp) {
-                    continue;
-                }
-                let set = Arc::new(read(&r));
-                // Each package by itself too, for what asks for one of them.
-                crate::app::package_doc::warm(&r);
-                *s.read.lock().unwrap_or_else(|e| e.into_inner()) = Some(Read { turn, stamp, set });
-                // The window takes it on its next turn.
-                crate::app::new_map::wake();
-            }
-        });
-        Self { root: root.to_path_buf(), shared, now }
+            });
+        Self {
+            root: root.to_path_buf(),
+            shared,
+            now,
+        }
     }
 
     pub(super) fn root(&self) -> &Path {
@@ -125,7 +134,13 @@ impl Watch {
 
     /// The set the thread read last, when it looked after `turn`.
     pub(super) fn newer(&self, turn: u64) -> Option<Read> {
-        self.shared.read.lock().unwrap_or_else(|e| e.into_inner()).as_ref().filter(|r| r.turn > turn).cloned()
+        self.shared
+            .read
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+            .filter(|r| r.turn > turn)
+            .cloned()
     }
 
     /// Has the thread look now.
