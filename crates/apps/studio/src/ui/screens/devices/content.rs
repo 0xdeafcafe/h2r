@@ -388,7 +388,8 @@ mod tests {
         assert_eq!(goes(Slot::MapPack, "", root, None), Some(t.0.join("disc/mappack.iso")));
         assert_eq!(goes(Slot::MapPack, &leave_out(Slot::MapPack), root, None), None);
         assert_eq!(goes(Slot::Halo2, "", root, None), None, "there is none");
-        assert_eq!(goes(Slot::Halo2, "/gone.iso", root, None), Some(PathBuf::from("/gone.iso")), "one that is gone is still said");
+        let gone = t.0.join("elsewhere/gone.iso");
+        assert_eq!(goes(Slot::Halo2, gone.to_str().unwrap(), root, None), Some(gone), "one that is gone is still said");
         assert_eq!(goes(Slot::Halo1, &leave_out(Slot::Halo1), root, None), None);
         let disc = t.0.join("mine.iso");
         std::fs::write(&disc, b"x").unwrap();
