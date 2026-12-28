@@ -105,6 +105,8 @@ web = [
     "dep:jma",
     # A game type's script, and the events of a level, which are lines of one.
     "dep:rules", "dep:firefight",
+    # What the levels of Halo and Halo 3 are called.
+    "dep:h1-store",
     # A level's own scripts.
     "dep:hs",
     # Which skulls a multiplayer game may name, and the playlists.

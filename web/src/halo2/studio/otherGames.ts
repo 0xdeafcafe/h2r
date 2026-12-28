@@ -50,6 +50,14 @@ export function convertedMap(path: string): string | null {
 /** The converted level as the maps of a disc are reported. */
 export const reportOf = (path: string, map: string, kind: string, bytes: number): MapReport => ({ path, name: map, kind, scenario: "", bytes, tags: 0, groups: [] });
 
+/** The converted levels named in the text of a package's files: a patch that
+ * takes a tag out of one has its name. */
+export function donorsIn(own: readonly { path: string; bytes: Uint8Array }[], rows: readonly Pick<StoreRow, "map">[]): string[] {
+  if (!rows.length) return [];
+  const text = own.filter((f) => /\.(toml|ya?ml)$/i.test(f.path)).map((f) => new TextDecoder().decode(f.bytes).toLowerCase());
+  return rows.map((r) => r.map).filter((map) => text.some((t) => new RegExp(`\\b${map.toLowerCase().replace(/[^\w]/g, "\\$&")}\\b`).test(t)));
+}
+
 /** What is said once a conversion ends early. */
 export const STOPPED = "Stopped. The levels that were done stay";
 

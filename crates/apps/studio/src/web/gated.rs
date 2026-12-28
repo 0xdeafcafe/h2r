@@ -89,11 +89,6 @@ pub const GATED: &[Gated] = &[
         instead: "Playlists plays the Forge maps of your packages",
     },
     Gated {
-        name: "Levels and things of Halo and Halo 3",
-        why: "h2studio makes them over from your discs of those games, and keeps them on the computer",
-        instead: "what the levels of your Halo 2 disc have, and Bring in a model takes one from a file",
-    },
-    Gated {
         name: "Whether a level is ready to play, and where its bots can walk",
         why: "both come from the bots' own code, which is not in the page",
         instead: "none",

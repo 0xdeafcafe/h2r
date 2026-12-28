@@ -21,10 +21,10 @@ import { droppedFiles, gameFolder, hasFolderPaths, missingFromFolder, type GameF
 import type { MapReport } from "../report";
 import { buildings, stopCut } from "./buildings";
 import { keep, kept as keptFiles } from "./kept";
-import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package } from "./madeMaps";
+import { asFile, build, forget, isNew, joined, parted, stopBuild, whole, type Package, type Named } from "./madeMaps";
 import { buildPackage, builtLevel, forgetLevels, stopPackage } from "./packageLevels";
 import { stopLists, tagLists } from "./tagLists";
-import { convertedMap, convertedPath, isOther, otherGames, reportOf } from "./otherGames";
+import { convertedMap, convertedPath, donorsIn, isOther, otherGames, reportOf } from "./otherGames";
 import { makeXbox, stopXbox, why as xboxWhy, xboxFile } from "./xbox";
 import { askedFiles, discFiles, droppedOwn, EXECUTABLE, fileName, fontName, hostEvents, levelFiles, routeDrop, type BuildAsk, type BytesAsk, type HostEvent, type MadeAsk, type MapAsk, type PackAsk, type StructureAsk, type XboxAsk } from "./model";
 
@@ -353,12 +353,21 @@ function everyMap(disc: Opened): DiscFile[] {
   });
 }
 
+/** The converted levels that the packages in `own` take tags from, as files
+ * beside the disc's. */
+async function donors(own: readonly Named[]): Promise<DiscFile[]> {
+  const of: DiscFile[] = [];
+  for (const map of donorsIn(own, others.rows())) of.push({ name: `${map}.map`, file: (await others.level(map)).file, inside: undefined });
+  return of;
+}
+
 /** Build a package on the levels of the open disc, and hand Studio a row for
  * each it changes. What stops the build asks for nothing more. */
 async function pack({ ask: what, files }: PackAsk, bytes: Uint8Array = new Uint8Array()) {
   try {
     if (!opened) throw new Error("Open your Halo 2 disc first: a package is built on its levels.");
-    const rows = await buildPackage(what, everyMap(opened), parted(files, bytes), (at) => push({ kind: "packing", ...at }));
+    const own = parted(files, bytes);
+    const rows = await buildPackage(what, everyMap(opened), own, await donors(own), (at) => push({ kind: "packing", ...at }));
     push({ kind: "packed", rows: JSON.stringify(rows) });
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") return;
@@ -372,7 +381,8 @@ async function xbox({ ask: what, own, files }: XboxAsk, bytes: Uint8Array = new 
   try {
     if (!opened) throw new Error("open your Halo 2 disc first");
     const before = own ? own.files.reduce((n, f) => n + f.len, 0) : 0;
-    const got = await makeXbox(what, everyMap(opened), own ? packageOf(own, bytes) : null, parted(files, bytes.subarray(before)), (at) => push({ kind: "makingXbox", ...at }));
+    const beside = parted(files, bytes.subarray(before));
+    const got = await makeXbox(what, [...everyMap(opened), ...(await donors(beside))], own ? packageOf(own, bytes) : null, beside, (at) => push({ kind: "makingXbox", ...at }));
     push({ kind: "madeXbox", check: JSON.stringify(got.check), ofDisc: got.of_disc });
   } catch (e) {
     if (e instanceof DOMException && e.name === "AbortError") return;

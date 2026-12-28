@@ -220,7 +220,7 @@ Without a direct start, import errors appear as notices and Halo 2 can boot.
 
 The data root (`/data`) is `hostfs`'s file system. When the worker can open
 two origin private files, `h2-data.pack` and `h2-data.index`, as sync access
-handles (`openDataFiles` in `gameWorker.ts`), it calls `h2rt_data_open` and
+handles (`dataRoot` in `web/src/halo2/dataRoot.ts`), it calls `h2rt_data_open` and
 the runtime installs a `hostfs::PackFs` over them (`src/data_root.rs`,
 [hostfs.md](../../formats/hostfs/hostfs.md), "The pack").
 
@@ -243,6 +243,24 @@ extraction reports its tags and `raw_new` bytes (the `Halo 2 tags: <map>:`
 lines on the console), and `h2rt_data_sync` reports files, bytes and the
 pack's length (`describe_synced`). The pack grows by every file written and
 is not compacted.
+
+### Studio on the page
+
+Studio's page converts and opens levels of Halo and Halo 3 with this same
+module, in a worker that starts no machine (`web/src/halo2/otherGamesWorker.ts`).
+There is one conversion and one store: the worker opens the data root as the
+game's does (`web/src/halo2/dataRoot.ts`), and ends after each job so that a game
+can have it.
+
+| Export | Answers |
+|---|---|
+| `h2rt_disc_levels(kind)` | The levels on the visitor's disc of that game, and in Halo's folders of loose maps, as JSON (`shelf::OnDisc`) |
+| `h2rt_store_levels()` | The levels in the store and those that did not convert (`shelf::Row`) |
+| `h2rt_import(step, only_ptr, only_len)` | The game's import step. `only` has the stems of the levels to convert, one a line |
+| `h2rt_level_open(name_ptr, len)` | The size and hash of a converted level as the map file the game loads |
+| `h2rt_level_read(offset, len)` | A part of that file |
+
+The page side is [web-editor.md](../studio-web/web-editor.md#halo-and-halo-3).
 
 ## Halo 3
 
