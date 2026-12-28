@@ -21,7 +21,6 @@ use crate::ui::kit::menu::MenuRow;
 use crate::ui::kit::tile::{self, Tile};
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
-use crate::ui::kit::touch::scroll;
 use crate::ui::shell::{Cx, Pane, Place, Status};
 #[cfg(not(feature = "native"))]
 use crate::web::start::Ask;
@@ -714,7 +713,7 @@ impl Hand for Ground {
 
     fn pane(&mut self, _id: &str, cx: &mut Cx<'_, '_>) {
         let (ui, room) = (cx.ui, cx.room);
-        scroll(ui, "##ground-pane", room, || self.draw(cx));
+        land::inspector(ui, "##ground-pane", room, || self.draw(cx));
     }
 
     fn facts(&self, app: &App) -> Option<(String, String)> {
