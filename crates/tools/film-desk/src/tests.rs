@@ -265,3 +265,30 @@ fn a_drag_that_comes_back_leaves_no_step_and_takes_none_before_it() {
     assert_eq!(desk.undo().as_deref(), Some("Black bars"));
     assert_eq!((desk.steps(false).count(), desk.film().black_bars, desk.film().shots.len()), (1, false, shots));
 }
+
+#[test]
+fn two_looks_of_one_body_are_two_people() {
+    let mut desk = desk();
+    let marine = Cast { model: "bipd:marine".to_owned(), ..cast("Marine") };
+    let johnson = Cast { variant: Some("johnson".to_owned()), ..marine.clone() };
+    // The written form is taken for the body too.
+    let dress = Cast { model: "bipd:marine#johnson_dress".to_owned(), ..marine.clone() };
+    for who in [marine, johnson, dress] {
+        desk.edit(&Edit::AddPerson { who, at: None }, None).unwrap();
+    }
+    let added: Vec<_> = desk.film().people[2..].iter().map(|p| (p.model.as_str(), p.variant.as_deref())).collect();
+    assert_eq!(added, [("bipd:marine", None), ("bipd:marine", Some("johnson")), ("bipd:marine", Some("johnson_dress"))]);
+    let size = [320, 180];
+    let drawn = moment::moment(desk.film(), 0.0, size, &|_, _| None);
+    let drawn: Vec<_> = drawn.people[2..].iter().map(|p| p.variant.as_deref()).collect();
+    assert_eq!(drawn, [None, Some("johnson"), Some("johnson_dress")], "each is drawn as he is");
+}
+
+#[test]
+fn a_film_that_names_only_bodies_still_opens() {
+    let person = desk().film().people[0].clone();
+    let mut old = serde_json::to_value(&person).unwrap();
+    old.as_object_mut().unwrap().remove("variant");
+    let read: short_film::Person = serde_json::from_value(old).unwrap();
+    assert_eq!((read.model.as_str(), read.variant), ("bipd:Johnson", None));
+}

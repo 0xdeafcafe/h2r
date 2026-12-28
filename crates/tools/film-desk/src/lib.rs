@@ -12,6 +12,7 @@ pub mod moment;
 mod shots;
 #[cfg(test)]
 mod tests;
+pub mod who;
 mod words;
 
 use serde::{Deserialize, Serialize};
