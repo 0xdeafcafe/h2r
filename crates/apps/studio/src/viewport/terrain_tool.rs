@@ -342,7 +342,7 @@ pub(crate) fn input(ui: &Ui, desk: &mut DeskMut<'_>, pointer: &Pointer, press: P
         Holding::Coat => matches!(desk.terrain.coat, CoatTool::Brush | CoatTool::Eraser),
         Holding::Nothing => false,
     };
-    if can_dab && !io.want_text_input() && !io.key_ctrl() && !io.key_super()
+    if can_dab && ui.is_window_focused() && !io.want_text_input() && !io.key_ctrl() && !io.key_super()
         && !press.pressed && !ui.is_mouse_down(MouseButton::Left)
         && let Some(at) = desk.terrain.cursor
         && (ui.is_key_pressed_with_repeat(Key::Enter, false) || ui.is_key_pressed_with_repeat(Key::KeypadEnter, false))
