@@ -147,7 +147,7 @@ structure). How it looks and what a tab carries:
 
 | Part | Looks | Does |
 |---|---|---|
-| **Workspace switch** | flat tabs with icons | Home stays pinned first (`page-home`). With a level open, World is pinned next (`document-Map`), followed by Scripts and Cinematics (`document-scripts`, `document-cinematics`). Other link pages (`page-<key>`) close with a middle-click or **Close page** |
+| **Workspace switch** | flat tabs with icons | Home (`page-home`) leads the strip on Home, Games and the Guide. Elsewhere the strip starts with the open level, World (`document-Map`), followed by Scripts and Cinematics (`document-scripts`, `document-cinematics`). Other link pages (`page-<key>`) close with a middle-click or **Close page** |
 | **Documents** | tabs with the document's icon, `*` for unsaved work, a pin and a cross; the front one is filled with the accent | click to focus, middle-click to close, right-click for **Keep open** (a preview), **Close page**, **Close other saved documents**. The lit tab is the page the body draws ([frame.md](frame.md#pages-and-focus)) |
 | The arrow | at the end | lists every open document, the front one marked, with where its edits land |
 
@@ -216,8 +216,8 @@ one move a frame (`play::MOVE_EVERY`).
 
 ### The shell
 
-The window keeps **Home** pinned first, followed by the other open
-pages and documents. The kind of the tab in front picks the window's
+The window keeps **Home** first in the document list. Its tab appears
+on Home, Games and the Guide. The kind of the tab in front picks the window's
 layout, a dock layout with its own panels. The layout is a private
 mapping (`app::shell::Scope`): nothing in the UI or the agent API sets
 it, and no bar names it.
@@ -268,7 +268,7 @@ have no right column and no Game):
   their windows draw over. The commands that bring a panel of another
   layout forward (`shell.panel`) switch the layout through
   `App::set_scope`, which is crate-private.
-- **Home** stays pinned first and has no close button. Bringing it
+- **Home** has no close button. Bringing it
   forward leaves every document open (`Action::ShowHome`, Cmd+1, Go,
   `shell.front`). Click a document tab to return to its editor.
   `App::home_front` says whether Home is in front.

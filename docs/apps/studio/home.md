@@ -6,10 +6,10 @@ Switch: `H2_DISC` names the disc folder (its folder when it names a file), else 
 
 ## Home
 
-Home (`LinkPage::Home`, key `home`, title **Home**) is pinned
-first in the strip. It opens in front on an ordinary launch and when the
-last other page closes. Cmd+W, Close others and middle-click leave it
-there. **View → Home** (Cmd+1) brings it forward without closing any
+Home (`LinkPage::Home`, key `home`, title **Home**) is first in the
+document list. Its tab shows on Home, Games and the Guide, including
+Getting started. Other editors use the space for their documents.
+Cmd+W, Close others and middle-click leave Home available. **View → Home** (Cmd+1) brings it forward without closing any
 work. How it looks is in [design/start.md](design/start.md).
 
 ```text

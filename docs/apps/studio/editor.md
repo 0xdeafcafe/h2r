@@ -142,7 +142,7 @@ no menu bar of its own: the menus are the system's
   Text that none of them names goes to the assistant
   ([assistant.md](assistant.md#the-command-pane)).
   Cmd/Ctrl+P opens it too. Keys: [component-kit.md](component-kit.md#command-pane).
-- **View → Home** (Cmd+1) brings the pinned first tab forward. The strip below the toolbar
+- **View → Home** (Cmd+1) brings Home forward. The strip below the toolbar
   switches between the open level, tags and other documents. The toolbar's
   **Open** opens the level picker.
 - **The game link** shows the paired session and whether it accepts edits.

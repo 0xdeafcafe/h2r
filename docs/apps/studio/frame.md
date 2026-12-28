@@ -1,6 +1,6 @@
 # The frame: Content, Chain, Bench
 
-[Home](home.md#home) stays pinned first in the strip. It opens or creates a
+[Home](home.md#home) stays first in the document list. It opens or creates a
 level, continues a session and opens Devices, Packages, Game content or
 Games. With content ready and no document or page explicitly opened,
 the desktop shows the empty document with the Library, Properties and
@@ -30,7 +30,7 @@ The words, one each across the window and the guide:
  | FILE EDIT VIEW LEVEL TAG GAME ANIMATE TOOLS WINDOW HELP                   |  menus
  | <- v ->  New v Open Save Save all | Undo Redo | > v || [] () # [Unsorted v] |  toolbar
  +------------+-------------------------------------------------+------------+
- | Level    v | Home | coagulation* | warthog.vehicle x       v | Properties |  documents
+ | Level    v | coagulation* | warthog.vehicle x              v | Properties |  documents
  |            +=================================================+            |
  |            |                                                 |            |
  |  a pane    |               the document in front             |  a pane    |
@@ -189,7 +189,9 @@ before resolves to one place.
 
 ### Documents
 
-The tabs over the document (`ui/shell/doc_tabs.rs`) are Home, the open level,
+The Home tab appears first on Home, Games and the Guide, including Getting
+started. Other pages keep Home in the list under the arrow at the right.
+The document strip (`ui/shell/doc_tabs.rs`) shows the open level,
 its Scripts and Cinematics once they have been opened, the link pages and the
 documents, in the order of [Pages and focus](#pages-and-focus). **World** is
 the level's tab and carries its name. The tabs are as wide as the document,
@@ -233,7 +235,7 @@ package or a file brings it in front of Home.
 |---|---|---|
 | Home | `home` | its own page (`page:home`, `ui::screens::home`): where you were, the ways in, and [what needs an answer](home.md#needs-attention) |
 | Guide | `guide` | its own page (`page:guide`, `ui::screens::guide`): [the guide](design/guide.md). `guide:<page>` opens one page of it, and the tab has that page's name |
-| World | `world` | the dock. Pinned after Home while a level is open. The map's tab is this page |
+| World | `world` | the dock. First when Home is hidden, otherwise just after Home. The map's tab is this page |
 | Scripts, Cinematics, Sky | `scripts:<map>`, `cinematics:<map>`, `sky:<map>` (`scripts`, `cinematics`, `sky` for the open level) | their own screens (`ui::screens::script`, `ui::screens::cinematic`, `ui::screens::skybox`). They are the open level's: another level's key is refused. Each has a tab from the first time it is opened until it is closed or its level is (`Tabs::level`, `App::close_level_page`) |
 | Session, Rendering, Objects | `session`, `rendering`, `objects` | one screen and one tab, opened at that part: [the running game](design/running-game.md) |
 | Devices | `devices` | its own screen (`page:devices`): [Devices](design/devices.md) |
@@ -261,7 +263,7 @@ tab of its own (`LinkPage`): `game:vr`, `game:session`, `game:rendering`,
 (`game:face/...` or `game:pixel/...`) brings up Inspect in the World.
 Following a live object or render pass opens Objects or Rendering.
 
-Home is always in the strip. Each other link page joins the strip the
+Home is always in the document list. Each other link page joins the strip the
 first time its link comes to the front (`App::sync_pages`). Selecting
 its tab returns to the link it was left on.
 
@@ -367,10 +369,10 @@ The tab store keeps the order tabs were last in front (`Tabs::history`):
 | The front tab closes | the most recently used tab left open, then World; with neither, Home |
 | A tab behind the front closes | the front stays |
 | A tab closes while Home is in front | Home stays |
-| Close Home | Home stays pinned first and the front page stays in place |
+| Close Home | Home stays in the list and the front page stays in place |
 | The unsaved-changes prompt is cancelled | nothing changes, the history included |
 
-**Closing.** Home and World have no close button. Middle-click, the cross
+**Closing.** Home has no close button. The cross on World closes the level. Middle-click, the cross
 and **Close page** close the others (`ui/shell/doc_tabs.rs`).
 **File > Close level** closes the level after checking for unsaved
 edits. Agents close the level with `shell.close {doc: "map"}`.
