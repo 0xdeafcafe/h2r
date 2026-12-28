@@ -29,7 +29,7 @@ fn skull_set_membership() -> Result<()> {
         });
         let before = w.last.clone();
         w.step("mouse", |w| {
-            w.click("##skull-card-iron-has")?;
+            w.click("pane-skulls-about>###skull-on")?;
             ensure!(
                 w.app
                     .game_setup
