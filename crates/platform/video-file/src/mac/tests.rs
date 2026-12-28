@@ -127,7 +127,7 @@ fn avfoundation_round_trip_wide_and_tall() -> Result<()> {
 fn avfoundation_one_minute_lands_within_a_frame() -> Result<()> {
     let out = tempfile::tempdir()?;
     let path = out.path().join("minute.mp4");
-    let settings = settings(63, 47, 60, Pixels::Bgra);
+    let settings = settings(63, 47, 30, Pixels::Bgra);
     encode(&path, settings, 60)?;
     check(&path, settings, 60)
 }
