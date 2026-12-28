@@ -27,7 +27,7 @@ use map::TagId;
 use mesh_edit::seal::{Seal, seal};
 use mesh_edit::{Affine, Mesh, MeshOp, SnipTo};
 
-use super::{Error, GeometrySession};
+use super::{Error, GeometrySession, Patches};
 use crate::target::{Target, TargetKind};
 
 /// Why a save with a snipped instance is refused.
