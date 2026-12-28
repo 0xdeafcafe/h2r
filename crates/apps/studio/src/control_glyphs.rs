@@ -39,7 +39,7 @@ impl App {
     }
 
     /// The file of the font the HUD writes in, by the game's font table.
-    fn controls_hud_font(&self) -> Option<String> {
+    fn controls_hud_font(&mut self) -> Option<String> {
         const HUD: usize = 6;
         #[cfg(feature = "native")]
         if let Some(origin) = self.font_origin() {

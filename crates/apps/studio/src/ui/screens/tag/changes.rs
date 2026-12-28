@@ -19,7 +19,7 @@ use crate::app::tag_api;
 use crate::app::tag_changes::{Counts, Record, SaveReceipt, State};
 use crate::app::tag_doc::TagDoc;
 use crate::app::model_view::shape::ShapeChange;
-use crate::app::{Action, App, TagAction, ToolKind, edit_lines, field_says};
+use crate::app::{Action, App, TagAction, edit_lines, field_says};
 use crate::fields::row as field_row;
 use crate::ui::kit::bar;
 use crate::ui::kit::button::{Button, Tone, Tool};
@@ -406,7 +406,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, id: TagId) {
     let view = &mut st.changes_view;
     let records = if view.all { account::records(cx.app, &mut st.changes, None, true).to_vec() } else { mine.clone() };
     let mut counts = Counts::of(&records);
-    let dirty = cx.app.tool_dirty(ToolKind::Scenario);
+    let dirty = cx.app.level_unsaved();
     let shapes = cx.app.shape_changes((!view.all).then_some(id));
     let made = Made { rev: cx.app.shown_tags().rev(), load: cx.app.shown_tags().for_rev, records, shapes, dirty };
     *(if dirty { &mut counts.unsaved } else { &mut counts.saved }) += made.shapes.len();

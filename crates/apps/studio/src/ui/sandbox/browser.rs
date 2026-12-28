@@ -14,3 +14,8 @@ pub(crate) fn entry(cx: &mut Cx<'_, '_>) {
     .show(cx.ui);
     bar::next(cx.ui);
 }
+
+/// The mixer is the window's: no tab here is named for a mix.
+pub(crate) fn mix_title(_app: &crate::app::App) -> Option<&str> {
+    None
+}

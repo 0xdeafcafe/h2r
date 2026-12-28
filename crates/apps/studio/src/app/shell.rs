@@ -739,6 +739,11 @@ impl App {
         }
     }
 
+    /// The open level has edits it was not saved with.
+    pub fn level_unsaved(&self) -> bool {
+        self.tool_dirty(ToolKind::Scenario)
+    }
+
     /// The tab's document has unsaved edits. A tag's are the map's: a tag
     /// is dirty while it has changed bytes in an unsaved map, or the shape it
     /// draws was edited there, and a graph while a clip of it is not saved.
