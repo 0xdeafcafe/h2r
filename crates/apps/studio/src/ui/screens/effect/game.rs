@@ -47,17 +47,17 @@ impl Trial {
             try_it::targets(app, from).is_none().then_some("Open this same level in the game and wait for its objects")
         };
         menu::rule(ui);
-        if MenuRow::from_label("Preview###effect-local").does("Show the local picture and its editable clock").check(!self.game && !self.needs).show(ui) {
+        if MenuRow::from_label("Preview###effect-local").does("Show the local picture and its editable clock").radio(!self.game && !self.needs).show(ui) {
             self.show(false);
         }
-        if MenuRow::from_label("In the game###effect-live").does("Pick a target in the running level").check(self.game && !self.needs).off(off).show(ui) {
+        if MenuRow::from_label("In the game###effect-live").does("Pick a target in the running level").radio(self.game && !self.needs).off(off).show(ui) {
             self.show(true);
         }
         let tags = app.shown_tags();
         let count = open.needs.iter().filter(|(_, id)| !id.is_some_and(|t| tags.resident(t))).count()
             + usize::from(!tags.resident(open.tag));
         let note = if count > 0 { format!("{count} missing") } else { String::new() };
-        if MenuRow::from_label("Dependencies###effect-needs").does("Show which tags are missing from the level").note(&note).check(self.needs).show(ui) {
+        if MenuRow::from_label("Dependencies###effect-needs").does("Show which tags are missing from the level").note(&note).radio(self.needs).show(ui) {
             self.needs = !self.needs;
         }
     }
