@@ -179,6 +179,7 @@ fn hud(name: &'static str, game: usize) -> Result<()> {
             Ok(())
         });
         w.step("save", |w| {
+            w.click("###hud-view")?;
             w.click("##hud-design-save")?;
             let designs =
                 workspace::hud_design::Designs::read(&w.app.tags_root()).map_err(string_error)?;
