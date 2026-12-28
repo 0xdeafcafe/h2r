@@ -125,6 +125,7 @@ fn playlist_rotation() -> Result<()> {
             w.shortcut(Key::P, false)?;
             w.gameplay_text(">doc.open")?;
             w.key(Key::Enter)?;
+            w.until("Open form", |w| w.h.scene.find("##arg-playlists").is_ok())?;
             w.click("##arg-playlists")?;
             w.gameplay_text(saved.to_str().context("Non-UTF-8 playlist path")?)?;
             w.click("###command-pane-run")?;

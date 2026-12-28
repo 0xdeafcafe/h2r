@@ -1566,9 +1566,7 @@ fn vr_page_shots(width: f32) {
     drop(turn);
 }
 
-/// The command pane's side, by kind (frame.md, "Command pane"): a
-/// bitmap's picture, a weapon's facts, a voice, a command; each with what
-/// the keys do to it. Then inside a tag.
+/// One list, the optional picture, a tag's context menu and an empty search.
 #[test]
 fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
     use dear_imgui_rs::Key;
@@ -1594,14 +1592,27 @@ fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
         h.ctx.io_mut().add_key_event(Key::ModCtrl, false);
         h.frames(app, 2).unwrap();
         h.step(app, &Step::Type(query.into())).unwrap();
-        // Past the 0.15 s the selection holds before its preview is read,
-        // and the frame of "Loading" before the read.
+        h.command_frame(app, "Ask the assistant###command-pane-", true).unwrap();
+        // Let the selected picture settle.
         h.frames(app, 30).unwrap();
     };
 
-    // A bitmap: the picture, then the actions of a tag.
+    open(&mut h, &mut app, "hello");
+    h.scene.find("Ask the assistant###command-pane-0").unwrap();
+    for absent in ["###command-pane-1", "###command-pane-kind-", "###command-pane-ok", "###command-pane-cancel", "###command-pane-go-"] {
+        assert!(h.scene.find(absent).is_err(), "unexpected {absent}");
+    }
+    shot(&mut h, &mut app, &dir, "palette-0-hello");
+    h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
+
+    // A bitmap and its context menu.
     open(&mut h, &mut app, "#pixels");
     shot(&mut h, &mut app, &dir, "palette-1-bitmap");
+    let menu = |h: &mut Headless, app: &mut App| {
+        h.step(app, &Step::Click("###command-pane-0".into(), Button::Right)).unwrap();
+        h.frames(app, 3).unwrap();
+    };
+    menu(&mut h, &mut app);
     // Open, beside, in the Library, inside, what uses it, copy.
     for n in 0..6 {
         h.scene.find(&format!("###command-pane-go-{n}")).unwrap_or_else(|e| panic!("{n}: {e}"));
@@ -1610,12 +1621,13 @@ fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
     h.frames(&mut app, 2).unwrap();
     assert!(h.scene.find("win:###palette").is_ok(), "copying a path keeps the pane open");
     // Shown in the Library, the pane closes.
+    menu(&mut h, &mut app);
     h.step(&mut app, &click("###command-pane-go-2")).unwrap();
     h.frames(&mut app, 3).unwrap();
     assert!(h.scene.find("win:###palette").is_err());
     shot(&mut h, &mut app, &dir, "palette-2-revealed-in-tags");
 
-    // A weapon tag: no picture, its facts and users.
+    // A tag with fields.
     open(&mut h, &mut app, "#blaster");
     shot(&mut h, &mut app, &dir, "palette-3-weapon");
     // Tab searches inside it, Backspace with nothing typed comes back out,
@@ -1626,18 +1638,18 @@ fn the_command_pane_shows_the_picked_result_and_what_it_takes() {
     assert!(h.scene.find("###command-pane-kind-0").is_err(), "no kinds inside a tag");
     h.step(&mut app, &Step::Key(Key::Backspace, 1)).unwrap();
     h.frames(&mut app, 3).unwrap();
-    h.scene.find("###command-pane-kind-0").expect("everything again");
+    h.command_frame(&mut app, "blaster###command-pane-", true).unwrap();
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
     h.frames(&mut app, 2).unwrap();
     assert!(h.scene.find("win:###palette").is_err());
 
-    // A voice with no dataset: its state, and Set up voice.
+    // A voice uses the whole width.
     open(&mut h, &mut app, "guilty");
     shot(&mut h, &mut app, &dir, "palette-4-voice");
-    h.scene.find("###command-pane-go-0").unwrap();
+    h.scene.find("###command-pane-0").unwrap();
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
 
-    // A command: its description, and Run.
+    // A command shows its shortcut.
     open(&mut h, &mut app, ">redo");
     shot(&mut h, &mut app, &dir, "palette-5-command");
     h.step(&mut app, &Step::Key(Key::Escape, 1)).unwrap();
@@ -1897,7 +1909,7 @@ fn the_command_panes_ask_goes_to_the_assistant() {
     };
     it.chord(Key::K, false);
     it.step(Step::Type(SENTENCE.into()));
-    it.frames(30);
+    it.h.command_frame(&mut it.app, "Ask the assistant###command-pane-0", true).unwrap();
     it.shot("07-command-pane");
     assert!(it.has("Ask the assistant###command-pane-"), "a sentence nothing matches can be asked");
     it.key(Key::Enter);
