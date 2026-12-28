@@ -318,11 +318,15 @@ Undo and Redo take the changes of all three in the order they were made
 
 | In the pane | Has |
 |---|---|
-| The picked water | its name, height, size, place, turn, depth, and for a stream its speed and width; **Dig its bed** cuts the ground with `river::dig`, which is a step of the ground's |
-| **Look** | each look as a picture. A press gives it to the picked water, or with none picked to the next one made |
-| **How it looks** | the look's numbers. They change all water of that look; **Keep as new** makes a look for this water alone, **As it was** puts a preset back |
-| **Moves**, **Being in it** | flow; whether things float, how far one sees under water, whether it drowns |
-| **In this level** | **All low ground**, the ground's own water level, then each body, then what [`water.add` placed](water.md) and the water the level came with |
+| The picked water | Its name, height and what the ground beneath it allows |
+| **Look** | Three pictures and the common settings. A press applies the look to the picked water or the next one made. **More looks** has the rest |
+| **Moves**, **Under the water** | Flow, whether things float, how far one sees under water and whether it drowns |
+| **More water settings** | Shape, position, wave and foam details. **Keep as new** makes a look for this water alone. **As it was** restores a preset |
+| **Shape** | Size, position and turn for a rectangle placed with [`water.add`](water.md) |
+
+Pick existing water under **Water** in **Level**. **All low ground** is
+available on a ground sheet. Pick built-in water for its style controls.
+The toolbar removes a selected sheet or body.
 
 What a gesture makes of a body is `app::pools`, with no screen. **Tests:**
 `app::pools`, `one_drag_on_the_ground_is_a_sheet_of_water`,
