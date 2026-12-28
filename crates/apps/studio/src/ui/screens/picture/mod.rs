@@ -810,7 +810,7 @@ impl Screen for Picture {
         }
         if let Some((model, _)) = app.upscale_showing() {
             if !app.upscale.desktop() { return Vec::new(); }
-            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right).size(size::RIGHT.0 + size::ICON)];
+            let mut panes = vec![Pane::new("upscale-queue", "Queue", Icon::Picture, Place::Right).size(size::UPSCALE_PANE)];
             if model {
                 panes.push(Pane::new("preview", "Preview", Icon::Show, Place::Below).size(PREVIEW_H));
             }

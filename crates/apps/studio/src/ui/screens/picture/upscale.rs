@@ -71,7 +71,7 @@ impl Page {
             bar::next(ui);
             let labels = ["Original", "2×", "4×"];
             let tip = Tip::new("Size", "Show the disc picture or one size from the pack");
-            Combo::new("upscale-size", tip, labels[index], size::FACT_LABEL[0]).bar().list(ui, || {
+            Combo::new("upscale-size", tip, labels[index], size::UPSCALE_SIZE).bar().list(ui, || {
                 for (i, label) in labels.into_iter().enumerate() {
                     if MenuRow::new(&format!("upscale-size-{i}"), label)
                         .does("Show this size alone").radio(i == index).show(ui)
