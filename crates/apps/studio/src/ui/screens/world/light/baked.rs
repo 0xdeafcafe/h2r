@@ -8,6 +8,7 @@ use crate::app::light_recipe::{RecipeEdit, SHADE_DENSITIES};
 use crate::app::lightmaps_view::age;
 use crate::ui::kit::button::{Button, Tone};
 use crate::ui::kit::card::Card;
+use crate::ui::kit::dialog::{Dialog, Foot};
 use crate::ui::kit::feedback::Level;
 use crate::ui::kit::icon::Icon;
 use crate::ui::kit::tips::Tip;
@@ -141,20 +142,19 @@ pub(super) fn several(cx: &mut Cx<'_, '_>) {
 /// A bake that was asked for elsewhere and waits for a yes. Whether one does.
 fn asked(cx: &mut Cx<'_, '_>) -> bool {
     let ui = cx.ui;
-    let Some(ask) = cx.app.light_bake.confirm.clone() else { return false };
-    land::say(ui, Level::Info, &ask.question());
-    let mut go = None;
-    land::action_row(ui, |w, buttons| {
-        let half = land::half(w);
-        if buttons.show(Button::new("light-bake-yes", "Bake", "Bakes the lighting now").tone(Tone::Primary).width(half)) {
-            go = Some(true);
-        }
-        if buttons.show(Button::new("light-bake-no", "Not now", "Leaves the lighting as it is").width(half)) {
-            go = Some(false);
-        }
+    let Some(ask) = &cx.app.light_bake.confirm else { return false };
+    let question = ask.question();
+    let bake = Button::new("light-bake-yes", "Bake", "Bakes the lighting now").tone(Tone::Primary);
+    let leave = Button::new("light-bake-no", "Not now", "Leaves the lighting as it is");
+    let mut shown = true;
+    let mut picked = None;
+    Dialog::new("Bake lightmaps?###light-bake-confirm").show(ui, &mut shown, |d| {
+        d.body(|| d.ask(&question, "The bake continues in Output."));
+        picked = d.buttons(&[(Foot::Does, bake), (Foot::Leaves, leave)]);
+        picked.is_some()
     });
-    if let Some(go) = go {
-        cx.app.light_bake.note = cx.app.light_bake_confirm(go).err();
+    if let Some(picked) = picked {
+        cx.app.light_bake.note = cx.app.light_bake_confirm(picked == Foot::Does).err();
     }
     true
 }
