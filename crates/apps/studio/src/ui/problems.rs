@@ -180,12 +180,14 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi) {
     let [w, h] = cx.room;
     let room = [w, (h - size::PANE_TOOLS).max(1.0)];
     st.shown.clear();
+    let pick = cx.app.problems.pick_for_view.take()
+        .and_then(|pick| cx.app.problems.rows.iter().position(|row| *row == pick));
     if !cx.app.problems.checked && cx.app.problems.rows.is_empty() {
         states::pane(ui, &cx.app.panel_state(Panel::Problems), "problems-none", Icon::Warning, [w, h]);
         return;
     }
     tools(cx, st, w);
-    list(cx, st, room);
+    list(cx, st, room, pick);
 }
 
 fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
@@ -268,7 +270,7 @@ fn tools(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, w: f32) {
     }
 }
 
-fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
+fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2], pick: Option<usize>) {
     let ui = cx.ui;
     let problems = &cx.app.problems;
     let typed = st.find.trim().to_lowercase();
@@ -278,6 +280,13 @@ fn list(cx: &mut Cx<'_, '_>, st: &mut ProblemsUi, [w, h]: [f32; 2]) {
     let alone = st.source == Some(xbox::AREA);
     let listed = |p: &Problem| alone || LEVELS.iter().zip(st.levels).any(|(s, on)| on && *s == p.severity);
     let mut groups = grouped(&problems.rows, |p| listed(p) && st.source.is_none_or(|s| p.source == s) && finds(p));
+    if let Some(index) = pick
+        && let Some(group) = groups.iter().find(|group| group.contains(&index))
+    {
+        st.selected = Some(index);
+        let p = &problems.rows[group[0]];
+        st.open.insert(format!("{}-{}-{}", p.source, p.code, group[0]));
+    }
     if let Some((by, down)) = st.sorted {
         let key = |g: &Vec<usize>| {
             let p = &problems.rows[g[0]];

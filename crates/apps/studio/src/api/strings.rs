@@ -47,7 +47,7 @@ const LIST: MethodDef = def(
 const SET: MethodDef = def(
     m::STRINGS_SET,
     "Override one string of the open map in one language: written as a line of the write target's strings/<map>.yaml (the package edits go to, scratch when none is chosen), which the map's build lays over the locale table; the game shows it from the map's next load. Every row of the key in that language changes, a key repeated across unic tags in each. Icons are private-use characters (U+E000 to U+F8FF) in the text. An id the map lacks in that language is REFUSED. With stage true nothing is written: the text is a draft for that map, language, id and package, which the Text pane shows and strings.draft.save writes",
-    r#"{"id":"string (0x08000001 or a number, as strings.list gives it)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)","stage?":"boolean (draft the text in the app, write nothing; strings.draft.save writes it)","map?":"string (the map the listing read, as strings.list gives it; REFUSED once another map is open)"}"#,
+    r#"{"id?":"string (0x08000001 or a number, as strings.list gives it; optional when staging the selected Menus and HUD string)","language":"string (en ja de fr es it ko zh pt)","text":"string (up to 255 UTF-16 units, the game UI buffer; no NUL)","package?":"string (default the write target)","stage?":"boolean (draft the text in the app, write nothing; strings.draft.save writes it)","map?":"string (the map the listing read, as strings.list gives it; REFUSED once another map is open)"}"#,
     r#"{"package":"string","file":"string","map":"string","id":"string","language":"string","text":"string","changed?":"boolean (false: the line already said it)","staged":"boolean","drafts?":"integer (drafts held, when staged)"}"#,
     r#"{"id":"0x08000001","language":"en","text":"Hello"}"#,
 );
@@ -114,13 +114,18 @@ impl Provider for Strings {
 impl App {
     /// Resolve the same ID and links as the String pane before asking it
     /// to reveal the row. Invalid names and use numbers leave it alone.
-    pub(crate) fn menus_show_string(&mut self, string: Option<&str>, query: Option<&str>, usage: Option<usize>) -> Result<(), String> {
+    pub(crate) fn menus_show_string(&mut self, string: Option<&str>, index: Option<usize>, query: Option<&str>, usage: Option<usize>) -> Result<(), String> {
         let map = open_name(self).ok_or("Open a level to see its strings")?.to_owned();
         let language = self.menus.language.code();
         let current = &self.menus.typed.dock;
         let query = query.unwrap_or(&current.query).to_owned();
         let wanted = string.or_else(|| (current.map == map).then_some(current.id.as_deref()).flatten());
-        let (id, name) = if let Some(wanted) = wanted {
+        let (id, name) = if let Some(index) = index {
+            let params = json!({"query":query, "language":language, "offset":index, "limit":1});
+            let rows = list(self, &P(&params)).map_err(|why| why.message)?;
+            let row = rows["strings"].get(0).ok_or("No such string result in this level and language")?;
+            (row["id"].as_str().map(str::to_owned), row["name"].as_str().map(str::to_owned))
+        } else if let Some(wanted) = wanted {
             let key = overrides::parse_id(wanted).map(overrides::id_text).unwrap_or_else(|_| wanted.to_owned());
             let params = json!({"query":key, "language":language, "limit": MAX_LIMIT});
             let rows = list(self, &P(&params)).map_err(|why| why.message)?;
@@ -445,11 +450,20 @@ fn write_one(
 }
 
 fn set(app: &mut App, p: &P) -> Reply {
-    let id = id_param(p)?;
+    let stage = p.bool("stage")?;
+    let id = if stage && !p.has("id") {
+        let dock = &app.menus.typed.dock;
+        if Some(dock.map.as_str()) != open_name(app) || dock.language != p.str("language")? {
+            return Err(err(code::REFUSED, "Select a string of the open level in this language first"));
+        }
+        let selected = dock.id.as_deref().ok_or_else(|| err(code::REFUSED, "Select a string in Menus and HUD first"))?;
+        overrides::parse_id(selected).map_err(|why| err(code::INVALID_PARAMS, why))?
+    } else {
+        id_param(p)?
+    };
     let language = language_param(p)?;
     let text = p.str("text")?;
     check_text(text)?;
-    let stage = p.bool("stage")?;
     // A listing of another map is refused before its key is looked up.
     same_map(p, &need_map(app)?)?;
     let map = check_key(app, id, language)?;
@@ -877,6 +891,8 @@ mod tests {
             (with("text", json!("a\0b")), code::INVALID_PARAMS),
             (with("text", json!("x".repeat(MAX_TEXT + 1))), code::INVALID_PARAMS),
             (ok.clone(), code::NO_DOCUMENT),
+            (json!({"language": "en", "text": "Hi", "stage": true}), code::REFUSED),
+            (json!({"language": "en", "text": "Hi"}), code::INVALID_PARAMS),
         ] {
             let got = api.call(&mut app, m::STRINGS_SET, params).unwrap_err();
             assert_eq!(got.code, wants, "{}", got.message);
@@ -889,6 +905,10 @@ mod tests {
             .call(&mut app, m::STRINGS_RESET, json!({"id": "0x08000001", "language": "en"}))
             .unwrap_err();
         assert_eq!(got.code, code::NO_DOCUMENT);
+        let got = api.call(&mut app, m::MENUS_SET, json!({
+            "string": "br_pickup", "string_index": 0, "query": "pick up"
+        })).unwrap_err();
+        assert_eq!(got.code, code::INVALID_PARAMS);
     }
 
     #[test]

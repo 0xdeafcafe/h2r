@@ -64,6 +64,25 @@ impl Move {
         Ok(Self::new(app, &saved.package, What::Save { id: saved.id.clone(), count }))
     }
 
+    /// Preset the regular Move modal from a saved change in an isolated capture.
+    #[cfg(feature = "native")]
+    pub(in crate::ui) fn for_capture(app: &App, request: &crate::probe::pose::PackageMove) -> Result<Self, String> {
+        let source = &request.from;
+        let mut dialog = app.change_list(source)?.iter().find_map(|change| {
+            Self::save(app, &ChangeRef::new(source, change)).ok()
+        }).ok_or_else(|| format!("{source} has no saved changes that can be moved"))?;
+        if let Some(to) = &request.to {
+            if to == source || !app.package_summaries().iter().any(|package| &package.id == to) {
+                return Err(format!("Choose a different local package for the move: {to}"));
+            }
+            dialog.picker = Picker { selected: Some(to.clone()), ..Picker::default() };
+        }
+        if let Some(name) = &request.new_name {
+            dialog.picker = Picker { creating: true, focus: true, new_name: name.clone(), ..Picker::default() };
+        }
+        Ok(dialog)
+    }
+
     fn count(&self) -> usize {
         match &self.what {
             What::Rows(rows) => rows.len(),

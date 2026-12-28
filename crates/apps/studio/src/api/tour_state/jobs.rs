@@ -74,8 +74,8 @@ pub(super) fn add_history(
             field: "sun_elevation".into(),
             maps: Default::default(),
             disc: None,
-            before: Some(json!(before)),
-            after: Some(json!(after)),
+            before: Some(serde_yaml_ng::Value::from(before)),
+            after: Some(serde_yaml_ng::Value::from(after)),
         });
         let at = journal::utc(now.saturating_sub(days * 86_400));
         let note = Note {
@@ -98,8 +98,8 @@ pub(super) fn add_history(
             field: field.into(),
             maps: Default::default(),
             disc: None,
-            before: Some(json!(before)),
-            after: Some(json!(after)),
+            before: Some(serde_yaml_ng::Value::from(before)),
+            after: Some(serde_yaml_ng::Value::from(after)),
         })
     })
     .collect();

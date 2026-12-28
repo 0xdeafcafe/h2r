@@ -173,6 +173,13 @@ by exact name or unique substring. The cropped pictures keep their
 point scale on a common canvas. `reference` also gives the theme,
 known structural gaps, and `no_disc` for an empty first-run state.
 
+A recipe can declare `reference.omissions` for a held drag or a second
+popup. Each omission names the transient state and the reason it is
+omitted. A selector can hide the overlay in the drawing without
+moving other elements. With `outline_only: true`, the target stays
+visible and only its drag outline is suppressed. All other state
+checks still apply, and the omission appears in the page report.
+
 The ordered calls open the pictured tools and documents and select
 real objects on the local disc. `$disc_dir` names the supplied disc's
 parent folder. `$example_picture` names the painted source saved by
@@ -185,10 +192,12 @@ Studio’s device board, game readings, job list, recordings, catalogue and
 conversation. Capture uses the page’s ordinary drawers and controls.
 The game, device, generator and account can all be absent.
 
+`tour.hud_compare` uses the real Halo 2 HUD and two local variants
+as stand-ins for the other columns. The native Compare editor draws
+the piece lists, controls and differences from those sessions.
 Fixed progress is a settled state for its own fixture. A missing input,
 such as a game picture or a page’s selected subtab, stays in
-`reference.gaps` until the recipe can reproduce it. Drawings containing
-multiple independent windows or dialogs also keep a replay gap.
+`reference.gaps` until the recipe can reproduce it.
 Photo-only registry cases remain available through `studio-tour`.
 
 A layout measurement requires comparable structure. The check uses the

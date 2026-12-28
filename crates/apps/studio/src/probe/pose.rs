@@ -24,6 +24,17 @@ pub(crate) struct Pose {
     weapon: Option<Weapon>,
     colour: Option<Colour>,
     shortcut: Option<Shortcut>,
+    pub(crate) package_move: Option<PackageMove>,
+    #[serde(default)]
+    pub(crate) close_level: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct PackageMove {
+    pub(crate) from: String,
+    pub(crate) to: Option<String>,
+    pub(crate) new_name: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -117,6 +128,15 @@ impl Pose {
 
     pub(crate) fn validate(&self) -> Result<(), String> {
         let blank = |s: &str| s.trim().is_empty();
+        if let Some(request) = &self.package_move
+            && (self.close_level
+                || blank(&request.from)
+                || request.to.is_some() == request.new_name.is_some()
+                || request.to.as_deref().is_some_and(blank)
+                || request.new_name.as_deref().is_some_and(blank))
+        {
+            return Err("pose package_move needs a source and either to or new_name, without close_level".into());
+        }
         if self.focus.as_deref().is_some_and(blank)
             || self
                 .scroll
@@ -762,6 +782,20 @@ mod tests {
                 .window,
             "form"
         );
+    }
+
+    #[test]
+    fn tour_pose_validates_package_move_dialog_intent() {
+        for (request, valid) in [
+            (json!({"package_move": {"from": "a", "to": "b"}}), true),
+            (json!({"package_move": {"from": "a", "new_name": "A package"}}), true),
+            (json!({"package_move": {"from": "a"}}), false),
+            (json!({"package_move": {"from": "a", "to": "b", "new_name": "A package"}}), false),
+            (json!({"package_move": {"from": "a", "to": "b"}, "close_level": true}), false),
+        ] {
+            let pose: Pose = serde_json::from_value(request).unwrap();
+            assert_eq!(pose.validate().is_ok(), valid);
+        }
     }
 
     #[test]

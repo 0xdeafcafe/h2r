@@ -124,6 +124,8 @@ pub struct Problems {
     pub checked: bool,
     /// A package or item the browser is to show, set by opening a row.
     pub reveal: Option<String>,
+    /// A finding to select on the next drawing of the pane.
+    pub(crate) pick_for_view: Option<Problem>,
     /// The conflict table's rows from the last build of each level
     /// (`package.diff` with a map): a package off for a level, and a field
     /// or an asset a later package takes. They list under `package`, and a

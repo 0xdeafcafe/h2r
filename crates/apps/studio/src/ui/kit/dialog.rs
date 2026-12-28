@@ -13,6 +13,9 @@ use super::touch::{end_at, fill, line, mid, text, touch};
 use super::{feedback, field, focus, popup_anchor, prose, row::Row, words};
 use crate::theme;
 
+/// The Open dialog's name, whose frame is its own.
+pub(crate) const OPEN: &str = "Open###studio-open";
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Foot {
     Does,
@@ -91,7 +94,7 @@ pub(crate) struct Dialog<'a> {
 
 impl<'a> Dialog<'a> {
     pub(crate) fn new(id: &'a str) -> Self {
-        let frame = if id == crate::ui::OPEN_DIALOG { Frame::Open } else { Frame::Standard };
+        let frame = if id == OPEN { Frame::Open } else { Frame::Standard };
         Self { id, title: id.split("##").next().unwrap_or(id), lead: "", frame, close_id: "dialog-close" }
     }
 

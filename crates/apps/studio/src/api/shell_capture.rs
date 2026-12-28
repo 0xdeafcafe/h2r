@@ -307,6 +307,9 @@ pub(super) fn call(
     let made = gpu.get_or_insert_with(|| Gpu::new().map_err(|e| format!("{e:#}")));
     let ctx = made.as_ref().map(|gpu| gpu.ctx.clone()).map_err(|why| none(why.clone()))?;
     let mut h = Headless::on(ctx, size, scale).map_err(|e| none(format!("{e:#}")))?;
+    if let Some(pose) = &pose {
+        h.studio.prepare_dialog_capture(app, pose).map_err(|why| err(code::REFUSED, why))?;
+    }
     // The capture never starts a game of its own. With the serve loop's
     // game link lent it draws that one (pill and status match the real
     // link); with none, it draws a link that is off.

@@ -10,8 +10,8 @@
       ["chain.layout",{"library":{"open":true,"scope":"scenario"}}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The animation graph opens, but its selected transition edge and transition preview mode have no replay control."]},
+    "capture": {"pose":{"lights":true,"focus":"clips"}},
+    "reference": {"theme":"dark","gaps":["The Clips page has no selectable transition row, transition Properties or transition preview. The graph API can read and edit transitions."]},
     "width": 1440,
     "height": 900
   },
@@ -84,6 +84,12 @@
       ["campaign.edit",{"new":true,"info":{"key":"ring-patrol","name":"Ring patrol"}}],
       ["campaign.edit",{"add":{"game":"halo2","map":"03a_oldmombasa","name":"Outskirts"}}],
       ["campaign.edit",{"add":{"game":"halo2","map":"05a_deltaapproach","name":"Delta Halo"}}],
+      ["campaign.edit",{"add":{"game":"halo3","map":"010_jungle","name":"Sierra 117"}}],
+      ["campaign.edit",{"add":{"game":"halo3","map":"020_base","name":"Crow’s Nest"}}],
+      ["campaign.edit",{"add":{"game":"halo3","map":"030_outskirts","name":"Tsavo Highway"}}],
+      ["campaign.edit",{"add":{"game":"halo3","map":"040_voi","name":"The Storm"}}],
+      ["campaign.edit",{"add":{"game":"halo3","map":"050_floodvoi","name":"Floodgate"}}],
+      ["campaign.save",{"package":"canyon-night"}],
       ["campaign.edit",{"mission":1,"set":{"difficulty":"heroic","start":2,"skulls":["iron","black-eye"]}}],
       ["shell.open",{"page":"skulls"}],
       ["shell.open",{"page":"campaigns"}],
@@ -91,7 +97,7 @@
       ["tour.stand_in",{"game":"none"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["Add a mission and the active reorder drag cannot be held open together in the replay."]},
+    "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"drag","reason":"The held mission card is transient; the mission order and selected mission replay.","selector":"div.a.glass[style*=\"top:350px\"]"},{"kind":"drag","reason":"The insertion marker only appears while dragging.","selector":"div.a[style*=\"top:380px;border-top\"]"},{"kind":"drag","reason":"The drawing includes the drag pointer.","selector":"svg.a[style*=\"left:88px;top:378px\"]"}]},
     "width": 1440,
     "height": 900
   },
@@ -220,10 +226,11 @@
       ["world.tool",{"tool":"sky"}],
       ["level_sky.start",{}],
       ["level_sky.do",{"ops":[{"op":"day","day":{"clock":{"still":{"hour":12}},"path":{"arc":{"noon":180,"high":58,"rise":6}}}}]}],
+      ["colour.together",{"shows":"both","brightness":-0.14,"recipe":{"tint":{"colour":[0.87843,0.43922,0.22745],"how_far":0.62,"keep_brightness":true}}}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Change many panel and split Before and Now comparison are required together."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -379,12 +386,6 @@
       ["tour.stand_in",{"catalogue":"states","jobs":true}],
       ["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night"}}]
     ],
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The sheet places seven independent dialogs together. The recipe opens New level after installing the stand-in job and game records."
-      ]
-    },
     "width": 1440,
     "height": 900
   },
@@ -666,12 +667,6 @@
       ["shell.open",{"page":"games"}],
       ["tour.stand_in",{"catalogue":"converting"}]
     ],
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The sheet places a compact native Games frame beside a browser frame. A single native capture has no matching state."
-      ]
-    },
     "width": 1440,
     "height": 900
   },
@@ -683,13 +678,6 @@
       ["shell.open",{"page":"games"}],
       ["tour.stand_in",{"catalogue":"states"}]
     ],
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The sheet places independent import stages and errors together. The catalogue supplies individual missing, unreadable and no-room rows."
-      ],
-      "no_disc": true
-    },
     "width": 1440,
     "height": 900
   },
@@ -720,19 +708,19 @@
   {
     "id": "geometry-cut",
     "area": "world",
-    "level": "coagulation",
+    "level": "geometry-tour",
     "calls": [
-      ["shell.open",{"map":"$level","discard":true}],
+      ["tour.geometry",{}],
       ["package.new",{"id":"blue-base","name":"Blue base"}],
       ["package.target",{"id":"blue-base"}],
+      ["bsp.mesh.snip",{"to":"structure","translate":[0,0,0.5]}],
+      ["doc.save",{"doc":"map"}],
       ["shell.open",{"asset":"package:blue-base"}],
       ["shell.open",{"page":"world"}],
-      ["world.tool",{"tool":"geometry"}],
-      ["shell.panel",{"panel":"problems"}],
-      ["tour.stand_in",{"game":"none"}]
+      ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true,"folds":[{"target":"Structure","open":true}]}},
-    "reference": {"theme":"dark","gaps":["Geometry needs a saved cut piece selected and its Checks pane populated."]},
+    "capture": {"pose":{"lights":true,"focus":"geometry-structure"}},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -786,12 +774,7 @@
       ["change.timeline",{"pick":"change:studio-tour-history/c-0005","comparison":"line"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The selected Evening light entry has four values and date groups. The before/after canyon imagery and a pending Review item are still needed."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":["The History timeline still needs a pending Review item."]},
     "width": 1440,
     "height": 900
   },
@@ -840,13 +823,6 @@
       ["tour.stand_in",{"jobs":true,"catalogue":"states"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {
-      "theme": "dark",
-      "no_disc": true,
-      "gaps": [
-        "The sheet combines separate Home states. The running and failed jobs can be shown together in one native frame."
-      ]
-    },
     "width": 1440,
     "height": 900
   },
@@ -903,7 +879,7 @@
       ["world.tool",{"tool":"select"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The active Pixel lens needs a picked-pixel sample to open the Passes pane and its source rows."]},
+    "reference": {"theme":"dark","gaps":["Inspect needs a paused pixel-pick sample. The current tool only has a Face foot pane and cannot show the drawing’s Passes at this pixel pane."]},
     "width": 1440,
     "height": 900
   },
@@ -924,7 +900,7 @@
       ["world.tool",{"tool":"select"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The selected Face and Neighbours table are available; the Pixel Colour and Other hits groups need a sampled pick alongside the inspected face."]},
+    "reference": {"theme":"dark","gaps":["The Face lens shows Neighbours, but has no Pixel colour band. Its Other hits also needs a second hit from a paused pick."]},
     "width": 1440,
     "height": 900
   },
@@ -936,12 +912,14 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
+      ["shell.open",{"page":"scripts:$level"}],
       ["shell.open",{"page":"cinematics:$level"}],
       ["shell.open",{"page":"scripts:$level"}],
+      ["script.source",{"name":"e1_main"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Calls pane needs a selected script call with the companion live Watch group."]},
+    "capture": {"pose":{"lights":true,"focus":"calls"}},
+    "reference": {"theme":"dark","gaps":["Studio can select the script and show Calls. The live pane groups sampled threads and globals, but has no Watch group for selected expressions."]},
     "width": 1440,
     "height": 900
   },
@@ -960,13 +938,14 @@
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
       ["shell.panel",{"panel":"library"}],
-      ["chain.layout",{"library":{"open":true,"width":240,"scope":"scenario"},"tags":{"group_by":"objects"}}]
+      ["chain.layout",{"library":{"open":true,"width":240,"scope":"scenario"},"tags":{"group_by":"objects"}}],
+      ["library.object",{"address":"tag:weap:objects\\weapons\\rifle\\sniper_rifle\\sniper_rifle","show":true,"scope":"scenario"}]
     ],
     "after": [
       ["chain.layout",{"library":{"width":null,"scope":"scenario"},"tags":{"group_by":"folders"}}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The selected object is in a drag-to-World state; the drag preview is not reachable through the current replay controls."]},
+    "capture": {"pose":{"lights":true,"focus":"library"}},
+    "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"drag","reason":"The floating Sniper rifle drag card is omitted. The actual rifle remains selected and expanded in Objects.","selector":".tip"}]},
     "width": 1440,
     "height": 900
   },
@@ -987,7 +966,7 @@
       ["world.tool",{"tool":"select"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The active doorway snap needs the Matching doorways pane and a selected structure-piece join."]},
+    "reference": {"theme":"dark","gaps":["Properties can list compatible openings from a local structure pack, but Studio has no standalone Matching doorways pane or active snap-to-opening mode."],"omissions":[{"kind":"drag","reason":"The pointer-held structure piece is omitted. Its Matching doorways pane remains required."}]},
     "width": 1440,
     "height": 900
   },
@@ -1053,12 +1032,15 @@
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
-      ["shell.panel",{"panel":"library"}],
+      ["shader.graph.new",{"template":"metal","name":"Metal"}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis","repeat":true}}},{"op":"settings","node":2,"kind":{"normal":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis_bump","repeat":true}}},{"op":"settings","node":5,"kind":{"detail":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis"}}}]}],
+      ["shell.front",{"tab":"material:1"}],
+      ["chain.layout",{"library":{"open":true},"tags":{"text":"warthog"}}],
+      ["shader.graph.select",{"graph":1,"node":4}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The shader surface needs the running-game material preview controls and in-game properties group."]},
+    "reference": {"theme":"dark","gaps":["The editable material graph cannot replace the retail shader in the running-game preview. The selected Tint node has no In the running game inspector band."]},
     "width": 1440,
     "height": 900
   },
@@ -1071,13 +1053,16 @@
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["shell.open",{"tag":"shad:objects\\vehicles\\warthog\\shaders\\chassis"}],
-      ["shell.panel",{"panel":"library"}],
-      ["tour.stand_in",{"game":"running"}],
-      ["shell.panel",{"panel":"problems"}]
+      ["shader.graph.new",{"template":"metal","name":"Metal"}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis","repeat":true}}},{"op":"settings","node":2,"kind":{"normal":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis_bump","repeat":true}}},{"op":"settings","node":5,"kind":{"detail":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis"}}}]}],
+      ["shell.front",{"tab":"material:1"}],
+      ["chain.layout",{"library":{"open":true},"tags":{"text":"warthog"}}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"name","node":1,"name":"Dirt"},{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassiss","repeat":true}}},{"op":"connect","from":{"node":4,"port":"colour"},"to":{"node":0,"port":"colour"}},{"op":"disconnect","to":{"node":4,"port":"tint"}}]}],
+      ["shader.graph.select",{"graph":1,"node":1,"problems":true}],
+      ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The shader surface needs a selected broken-slot preview with its repairable Findings rows."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1139,7 +1124,7 @@
       ["menus.set",{"view":"design","screen":"ours:variant-quick","kit":"icons:crown","pane":"views","size":"480p","players":1,"safe":false,"all_sizes":false,"measure":false,"layers_apart":false,"moment":"rest","language":"en","words":"text"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The header replacement drop target needs an in-flight Kit icon drag."]},
+    "reference": {"theme":"dark","omissions":[{"kind":"drag","reason":"The Crown drag ghost is hidden in the drawing while the Kit selection stays visible.","selector":".menupic > .glass.chip"},{"kind":"drag","reason":"The active banner drop target highlight depends on the same held drag.","selector":".menupic > [style*=\"outline:2px solid var(--ok)\"]","outline_only":true}],"gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1167,12 +1152,13 @@
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"looks"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"looks","selection":{"part":"lf_wheel"}}],
       ["model.setup.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","new":"patrol"}],
       ["tour.stand_in",{"game":"running"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Looks pane needs the selected model part and its per-part Properties groups."]},
+    "capture": {"pose":{"lights":true,"focus":"looks"}},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1185,15 +1171,17 @@
       ["package.target",{"id":"canyon-night"}],
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
-      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"damage"}],
+      ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
+      ["model.damage.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","edits":[{"do":"step","part":"lf_wheel","state":"major","left":0.25}]}],
+      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"damage","selection":{"part":"lf_wheel","damage_step":"major"}}],
       ["model.damage.hit",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","damage":107}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
     ],
-    "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Damage pane needs one selected per-part damage step and its When/Then details."]},
+    "capture": {"pose":{"lights":true,"focus":"damage"}},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1226,14 +1214,16 @@
       ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
-      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"shape"}],
+      ["model.view",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","bench":"shape","shape_tool":"move"}],
+      ["mesh.open",{"tag":"objects\\vehicles\\warthog\\warthog"}],
+      ["mesh.select",{"mode":"face","ids":[0,1,2,3]}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "after": [
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"looks"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Shape pane needs a multi-face selection with the active face-pull gizmo and its selection properties."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1248,7 +1238,7 @@
       ["model.view",{"tag":"hlmt:objects\\vehicles\\warthog\\warthog","bench":"shape"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The New model request and selected candidate-mesh comparison need the model-maker results surface."]},
+    "reference": {"theme":"dark","gaps":["Studio has no model request and candidate comparison page with the New model, Choose a model and selected candidate Properties panes."]},
     "width": 1440,
     "height": 900
   },
@@ -1337,7 +1327,7 @@
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
       ["shell.open",{"asset":"package:canyon-night"}],
-      ["change.page",{"package":"canyon-night","view":"changes","comparison":"beside","list":true}]
+      ["change.page",{"package":"canyon-night","view":"changes","comparison":"beside","list":false,"thing":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {"theme":"dark","gaps":[]},
@@ -1354,7 +1344,7 @@
       ["package.target",{"id":"canyon-night"}],
       ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
       ["shell.open",{"asset":"package:canyon-night"}],
-      ["change.page",{"package":"canyon-night","view":"changes","comparison":"beside","list":true}]
+      ["change.page",{"package":"canyon-night","view":"changes","comparison":"beside","list":false,"thing":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}]
     ],
     "capture": {"pose":{"lights":true}},
     "reference": {"theme":"light","gaps":[]},
@@ -1409,13 +1399,15 @@
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
+      ["tour.console",{"on":true}],
       ["shell.panel",{"panel":"console","query":"(object_get_"}]
     ],
     "after": [
-      ["chain.layout",{"drawer":""}]
+      ["chain.layout",{"drawer":""}],
+      ["tour.console",{"on":false}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Console needs a text-completion popup beside the draft and populated output rows."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1447,22 +1439,22 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
-      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
       ["shell.open",{"page":"game-type:Oddball (built in)"}],
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
+      ["tour.problem_start",{"index":13}],
       ["scenario.select",{"block":"starting_locations","index":13}],
-      ["shell.menu",{"item":"check"}],
+      ["problems.list",{"select":"start.13."}],
       ["shell.panel",{"panel":"problems"}]
     ],
     "after": [
       ["chain.layout",{"drawer":""}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The Problems pane needs a selected repair row in addition to the selected level placement."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1473,22 +1465,22 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["package.target",{"id":"canyon-night"}],
-      ["scenario.set",{"block":"starting_locations","index":0,"field":"position","value":[1,1,1]}],
       ["shell.open",{"tag":"vehi:objects\\vehicles\\warthog\\warthog"}],
       ["tag.set",{"tag":"vehi:objects\\vehicles\\warthog\\warthog","path":"maximum_forward_speed","value":8.75}],
       ["shell.open",{"page":"game-type:Oddball (built in)"}],
       ["shell.open",{"page":"world"}],
       ["world.tool",{"tool":"select"}],
       ["tour.stand_in",{"game":"running"}],
+      ["tour.problem_start",{"index":13}],
       ["scenario.select",{"block":"starting_locations","index":13}],
-      ["shell.menu",{"item":"check"}],
+      ["problems.list",{"select":"start.13."}],
       ["shell.panel",{"panel":"problems"}]
     ],
     "after": [
       ["chain.layout",{"drawer":""}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"light","gaps":["The Problems pane needs a selected repair row in addition to the selected level placement."]},
+    "reference": {"theme":"light","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1592,18 +1584,13 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
-      ["shell.open",{"tag":"bitm:objects\\vehicles\\warthog\\bitmaps\\warthog"}],
+      ["asset.new.open",{"kind":"texture","name":"temple_moss","package":"canyon-night","scale":"normal"}],
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
-      ["tour.stand_in",{"game":"running","picture":"empty"}]
+      ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "The stand-in temple_moss draft is empty. The drawing also needs the Lake temple level tab and its authored material preview."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1613,15 +1600,23 @@
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
       ["shell.open",{"page":"game-type:Slayer (built in)"}],
-      ["doc.open",{"playlists":"default","discard":true}],
-      ["shell.open",{"page":"playlists"}]
+      ["tour.playlists",{"mode":"ready"}],
+      ["playlist.live.open",{}],
+      ["playlist.entry",{"playlist":1,"op":"show"}],
+      ["playlist.entry",{"playlist":1,"op":"weight","entry":0,"weight":300}],
+      ["playlist.entry",{"playlist":1,"op":"weight","entry":1,"weight":100}],
+      ["tour.playlists",{"mode":"compare"}],
+      ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
     "page": "playlists",
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The local playlists editor lacks the opened Live comparison and its publish controls without an isolated publication fixture."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
-    "height": 900
+    "height": 900,
+    "after": [
+      ["tour.playlists",{"mode":"off"}]
+    ]
   },
   {
     "id": "pose",
@@ -1701,13 +1696,16 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["tour.stand_in",{"dirty":"world"}],
       ["pose.open",{"character":"bipd:objects\\characters\\marine\\marine"}],
+      ["pose.set",{"node":0,"angles":[5,0,0]}],
+      ["tour.rig_match",{}],
+      ["pose.match",{"select":"LeftHandPinky1","frame":17}],
       ["pose.panel",{"bench":"match","show":"properties","tool":"rotate","bones_hidden":false}],
       ["pose.camera",{"view":"three_quarter","frame":"character"}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "03a_oldmombasa",
-    "reference": {"theme":"dark","gaps":["The Match bench needs an imported source animation to display its match table and an unmatched bone selection. No source clip fixture is installed."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -1754,11 +1752,11 @@
       ["shell.open",{"map":"$level","discard":true}],
       ["sandbox.mixer",{"mode":"multiplayer"}],
       ["shell.open",{"page":"ui"}],
-      ["hud.design",{"game":"halo2","view":"compare","piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1}}]
+      ["tour.hud_compare",{"piece":"shield","state":{"shield":0.65,"body":0.75,"rounds":24,"spare":90,"frag":2,"plasma":1}}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The three-column Compare mode opens three HUD sessions before drawing. The isolated Halo 2 source has no sessions for the other two columns."]},
+    "reference": {"theme":"dark","gaps":["The three HUD sessions open in Compare, but Studio folds Sandbox, Menus and HUD, and Compare HUDs into one tab. The drawing shows them as three separate tabs."]},
     "width": 1440,
     "height": 900
   },
@@ -1923,7 +1921,7 @@
       ["shell.open",{"page":"settings"}],
       ["tour.stand_in",{"game":"running","assistant":"settings","upscale":"building"}]
     ],
-    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-general","align":"top"}}},
+    "capture": {"pose":{"lights":true,"scroll":{"target":"settings-appearance","align":"top"}}},
     "page": "settings",
     "level": "coagulation",
     "reference": {"theme":"light","gaps":[]},
@@ -1935,12 +1933,16 @@
     "area": "tags",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
-      ["shader.graph.new",{"template":"metal","name":"Ember","object":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["package.target",{"id":"canyon-night"}],
+      ["shader.graph.new",{"template":"glow_strip","name":"Ember","object":"vehi:objects\\vehicles\\warthog\\warthog"}],
+      ["shader.graph.edit",{"graph":1,"edits":[{"op":"settings","node":1,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis","repeat":true}}},{"op":"replace","node":2,"kind":{"texture":{"picture":"objects\\vehicles\\warthog\\bitmaps\\chassis_bump","repeat":true}}},{"op":"value","node":3,"input":"high","value":{"number":4}}]}],
+      ["shell.front",{"tab":"material:1"}],
+      ["shader.graph.select",{"graph":1,"node":3}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["The material graph needs a selected pulse node to open its inspector. The graph API opens the graph and edits its nodes without setting the canvas selection."]},
+    "reference": {"theme":"dark","gaps":["The Pulse node, its inspector and the two local previews can be opened. The native graph inspector has no In the game band for a live material replacement."]},
     "width": 1440,
     "height": 900
   },
@@ -1978,14 +1980,9 @@
       ["chain.layout",{"library":{"open":true,"width":240,"scope":"all"},"tags":{"group_by":"objects","text":""}}],
       ["tour.stand_in",{"game":"none"}]
     ],
-    "capture": {"pose":{"lights":true}},
+    "capture": {"pose":{"lights":true,"focus":"library"}},
     "page": "home",
-    "reference": {
-      "theme": "dark",
-      "gaps": [
-        "With no content ready, Studio shows the Start page for installation. The empty document uses the actual Library available to this session."
-      ]
-    },
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -2035,7 +2032,7 @@
     "capture": {"pose":{"lights":true,"focus":"level"},"menu":"game"},
     "page": "world",
     "level": "coagulation",
-    "reference": {"theme":"dark","gaps":["Two separate popup menus are visible at once. The capture API opens the menu-bar menu or an editor popup, but cannot compose the two."]},
+    "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"popup","reason":"The Warthog context menu is omitted while the Game menu stays open. Studio cannot hold both menus on the same frame.","selector":".pop[style^=\"left:640px;top:300px;\"]"}]},
     "width": 1440,
     "height": 900
   },
@@ -2180,15 +2177,19 @@
     "area": "level",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
+      ["package.target",{"id":"canyon-night"}],
       ["tour.stand_in",{"dirty":"world"}],
+      ["level_sky.start",{"preset":"clear day"}],
+      ["skybox.add",{"retail":{"map":"beavercreek"},"id":"far-peak","azimuth":182,"up":16.6,"distance":118}],
+      ["skybox.select",{"ids":["far-peak"],"show":true}],
       ["env.set",{"cycle":"static","time":21.7}],
-      ["skybox.view",{"from":"level","hand":"move","pane":"picked"}],
+      ["skybox.view",{"from":"level","look":[182,16.6],"hand":"move","pane":"pieces","day_below":true}],
       ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
     "level": "coagulation",
     "page": "sky",
-    "reference": {"theme":"dark","gaps":["The selected inspector is for a sky mesh piece under the Move hand. The shared sky’s moon is a body layer and has different controls. There is no staged mesh-piece drag."]},
+    "reference": {"theme":"dark","gaps":[],"omissions":[{"kind":"drag","reason":"The held drag preview is omitted. Move stays active with a real disc sky mesh piece selected at the drawing’s final angles and distance."}]},
     "width": 1440,
     "height": 900
   },
@@ -2276,14 +2277,16 @@
   {
     "id": "strings",
     "area": "audiovisual",
-    "page": "strings",
     "level": "coagulation",
     "calls": [
       ["shell.open",{"map":"$level","discard":true}],
-      ["shell.open",{"page":"strings"}]
+      ["package.target",{"id":"canyon-night"}],
+      ["menus.set",{"view":"screens","screen":"hud:ui\\hud\\masterchief","query":"pick up","size":"720p","players":1,"language":"en","words":"text","centred":false,"string_index":0}],
+      ["strings.set",{"stage":true,"language":"en","text":"Hold  to pick up the battle rifle","package":"canyon-night"}],
+      ["tour.stand_in",{"game":"running"}]
     ],
     "capture": {"pose":{"lights":true}},
-    "reference": {"theme":"dark","gaps":["The replay cannot enter a filtered Strings list with a selected string and a staged translation under the same active document."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -4164,10 +4167,60 @@
       ["shell.dialog",{"id":"new-asset","open":false}]
     ]
   },
-  {"id":"dialogs-move-to-package","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["No isolated action opens the Move to a package picker with the selected changes."],"crop":{"selector":"body > .dg","index":0,"viewport":[1440,1260],"studio_window":"###edit-target"}},"width":1440,"height":900},
-  {"id":"dialogs-move-to-new-package","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["No isolated action opens the package picker in its inline New package name field."],"crop":{"selector":"body > .dg","index":1,"viewport":[1440,1260],"studio_window":"###edit-target"}},"width":1440,"height":900},
-  {"id":"dialogs-close-unsaved","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["The headless close API refuses unsaved edits before presenting the Save, Discard and Cancel dialog."],"crop":{"selector":"body > .dg","index":2,"viewport":[1440,1260],"studio_window":"###unsaved"}},"width":1440,"height":900},
-  {"id":"dialogs-new-package-invalid","area":"dialogs","drawing":"dialogs","calls":[["shell.open",{"page":"home"}]],"reference":{"theme":"dark","gaps":["No isolated action opens the New package form with the duplicate-name validation visible."],"crop":{"selector":"body > .dg","index":3,"viewport":[1440,1260]}},"width":1440,"height":900},
+  {
+    "id": "dialogs-move-to-package",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["package.new",{"id":"tour-review","name":"Tour review"}],
+      ["package.target",{"id":"tour-review"}],
+      ["shell.open",{"asset":"package:canyon-night"}]
+    ],
+    "reference": {"theme":"dark","gaps":[],"crop":{"selector":"body > .dg","index":0,"viewport":[1440,1260],"studio_window":"###changes-moving"}},
+    "width": 1440,
+    "height": 900,
+    "capture": {"pose":{"package_move":{"from":"canyon-night","to":"tour-review"}}}
+  },
+  {
+    "id": "dialogs-move-to-new-package",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["package.new",{"id":"tour-review","name":"Tour review"}],
+      ["package.target",{"id":"tour-review"}],
+      ["shell.open",{"asset":"package:canyon-night"}]
+    ],
+    "reference": {"theme":"dark","gaps":[],"crop":{"selector":"body > .dg","index":1,"viewport":[1440,1260],"studio_window":"###changes-moving"}},
+    "width": 1440,
+    "height": 900,
+    "capture": {"pose":{"package_move":{"from":"canyon-night","new_name":"Relay tests"}}}
+  },
+  {
+    "id": "dialogs-close-unsaved",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["shell.open",{"map":"$level","discard":true}],
+      ["package.target",{"id":"canyon-night"}],
+      ["tour.stand_in",{"dirty":"world"}]
+    ],
+    "reference": {"theme":"dark","gaps":[],"crop":{"selector":"body > .dg","index":2,"viewport":[1440,1260],"studio_window":"###unsaved"}},
+    "width": 1440,
+    "height": 900,
+    "level": "coagulation",
+    "capture": {"pose":{"close_level":true}}
+  },
+  {
+    "id": "dialogs-new-package-invalid",
+    "area": "dialogs",
+    "drawing": "dialogs",
+    "calls": [
+      ["shell.open",{"page":"home"}]
+    ],
+    "reference": {"theme":"dark","gaps":["The native package picker shows validation inside a searchable package list and offers alternate IDs. Studio has no standalone invalid-name form with only a Name field."],"crop":{"selector":"body > .dg","index":3,"viewport":[1440,1260]}},
+    "width": 1440,
+    "height": 900
+  },
   {"id":"dialogs-new-level","area":"dialogs","dialog":"new-map","drawing":"dialogs","calls":[["shell.dialog",{"id":"new-map","fields":{"name":"Canyon night","kind":"multiplayer","starter":"ground"}}]],"reference":{"theme":"dark","gaps":[],"crop":{"selector":"body > .dg","index":4,"viewport":[1440,1260],"studio_window":"###new-map"}},"width":1440,"height":900},
   {"id":"dialogs-baking-lightmaps","area":"dialogs","dialog":"generate-lightmaps","drawing":"dialogs","calls":[["shell.dialog",{"id":"generate-lightmaps"}]],"reference":{"theme":"dark","gaps":["The running-bake progress dialog with background and cancellation actions needs an isolated lightmap job."],"crop":{"selector":"body > .dg","index":5,"viewport":[1440,1260]}},"width":1440,"height":900},
   {"id":"dialogs-choose-weapon","area":"dialogs","dialog":"play-setup","drawing":"dialogs","calls":[["shell.dialog",{"id":"play-setup"}]],"capture":{"pose":{"weapon":{"field":"primary","query":""},"pick":{"picker":"weapon","target":"Sniper Rifle"}}},"reference":{"theme":"dark","gaps":["The native weapon picker can select a row, but has no side preview pane or filter tabs."],"crop":{"selector":"body > .dg","index":6,"viewport":[1440,1260],"studio_window":"###play-setup-weapons"}},"width":1440,"height":900},
