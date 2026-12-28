@@ -66,7 +66,9 @@ pub const LEVEL: u32 = 264;
 /// and weapons that name them: raise [`LEVEL`] too.
 /// Score rows draw Halo 3's unfilled meter as a backing under the fill.
 /// The empty shield's glow is drawn, pulsed by the walk.
-pub const HUD: u32 = 263;
+/// HUD tags carry this part's version in the index so a refreshed HUD
+/// takes precedence over copies from levels still on an older HUD step.
+pub const HUD: u32 = 264;
 
 /// The strings step (`h3_store_strings`): the map's `unic` string lists.
 pub const STRINGS: u32 = 262;

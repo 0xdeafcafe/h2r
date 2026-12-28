@@ -41,8 +41,9 @@ use super::kit::tips::Tip;
 use super::kit::tokens::size;
 use super::kit::drag::{self, Cargo, Carried};
 use super::kit::touch::Touch;
+use super::kit::feedback;
 #[cfg(not(feature = "native"))]
-use super::kit::feedback::{self, Level};
+use super::kit::feedback::Level;
 use super::kit::keys;
 use super::kit::field;
 use super::tag_explorer;

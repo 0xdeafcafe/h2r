@@ -98,6 +98,15 @@ divider and the edge of a grid's column. The overlap of two such
 parts, narrow and text-cut leave them alone. Every other check still holds
 for them.
 
+A Menu Flow port straddles the edge of its own card. The overlap check
+allows the port over its card or preview and still checks it against other
+cards and controls.
+
+Flat picture targets follow the document's layer bounds, so they can be small
+or overlap. Their names appear in tooltips. The layout check treats those
+targets like timeline parts. HUD Checks still measure opaque pixels, text
+and placement in the rendered HUD.
+
 ## Narrow pages
 
 Pages the workspaces do not reach in the state a review found them cut

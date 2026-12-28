@@ -1026,7 +1026,7 @@ Moved to [agent-api-media.md](agent-api-media.md#voices).
 |---|---|
 | `sandbox.mixer {sandbox?,mode?,row?,apply?}` | Opens the draft on the current map. Returns `sandbox` and `applied`. Only `apply:true` changes the Play setup. |
 | `sandbox.try {sandbox?}` | Queues a one-off trial of that ID or the draft. Returns `queued` and `sandbox`. The game can still refuse the launch. |
-| `sandbox.preview {level,sandbox,open?,out?,halo2?,discard?}` | Builds a local inspection map and opens it unless `open:false`. Each `weapon_icons` entry gives `weapon,hud,source,bitmap,size,drawn`. The source is the donor sheet. |
+| `sandbox.preview {level,sandbox,open?,out?,halo2?,discard?}` | Builds a local inspection map and opens it unless `open:false`. Each `weapon_icons` entry gives `weapon,hud,source,bitmap,size,drawn`. The source is the donor sheet. Each `weapon_picture_gaps` entry names the weapon, its kept panel if present, and why the picture could not be fitted. An open preview also lists the warnings in Problems under HUD. |
 | `sandbox.library.save {package?,name,id}` | Saves a canonical ID under a name. Returns `package,name,id`. |
 | `sandbox.library.list {package?}` | Returns `package` and `mixes` with name and ID. |
 | `sandbox.library.bind {asset,name?}` | Sets a mix in the same package on `package:arena` or a variant or type such as `item:arena:0`. Omit name to clear. Returns the asset and name or null. |

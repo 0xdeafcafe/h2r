@@ -494,7 +494,7 @@ impl App {
         if body.of_the_disc() {
             glb = super::disc_mark::marked_glb(&glb)?;
         }
-        self.reading(FROM, file::keep_bytes(&glb, "glb", None, &Take::default()).map_err(said)?)
+        self.read_mesh(FROM, file::keep_bytes(&glb, "glb", None, &Take::default()).map_err(said)?)
     }
 
     /// Give `tag` the model `body` is, as one undo step. The model, and each

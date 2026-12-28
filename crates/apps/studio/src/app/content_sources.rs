@@ -403,6 +403,7 @@ impl App {
         });
         if let Some((source, result)) = ended {
             self.imports_forget();
+            self.sandbox_design.imported();
             self.content.install = None;
             let cancelled = result.as_ref().err().is_some_and(|why| why == ark_install::CANCELLED);
             let after = self.content.open_after.take();

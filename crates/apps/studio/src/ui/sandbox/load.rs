@@ -8,6 +8,7 @@ use std::sync::{Arc, mpsc};
 use tags::repo::TagKey;
 use vfs::level_map::Mix;
 use workspace::level_sandbox as level;
+use workspace::sandbox_source::WeaponPictureGap;
 
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Request {
@@ -18,6 +19,7 @@ pub(super) struct Request {
     mix: String,
     held: Option<String>,
     editor: bool,
+    import_stamp: u64,
 }
 
 struct Built {
@@ -25,6 +27,12 @@ struct Built {
     player: String,
     level: String,
     weapon: Option<String>,
+    gaps: Vec<WeaponPictureGap>,
+}
+
+pub(super) struct Opened {
+    pub(super) session: HudSession,
+    pub(super) gaps: Vec<WeaponPictureGap>,
 }
 
 impl Request {
@@ -38,6 +46,7 @@ impl Request {
             mix,
             held,
             editor: true,
+            import_stamp: app.sandbox_design.import_stamp,
         })
     }
 
@@ -107,6 +116,7 @@ impl Request {
             player: player.path.clone(),
             level,
             weapon,
+            gaps: file.applied.weapon_picture_gaps,
         })
     }
 
@@ -114,13 +124,13 @@ impl Request {
         Mix::parse(&self.mix).ok().map(|m| m.hud)
     }
 
-    pub(super) fn open(&self, app: &App) -> Result<HudSession, String> {
+    pub(super) fn open(&self, app: &App) -> Result<Opened, String> {
         self.build()?.open(app)
     }
 }
 
 impl Built {
-    fn open(self, app: &App) -> Result<HudSession, String> {
+    fn open(self, app: &App) -> Result<Opened, String> {
         let mut source = app.session.source().cloned().ok_or("Open a level first")?;
         source.store = None;
         source.bytes = Some(Arc::from(self.bytes));
@@ -144,7 +154,7 @@ impl Built {
         }
         if let Some(path) = self.weapon {
             let held = owners(*b"weap", &path);
-            if held.is_empty() {
+            if held.is_empty() && !self.gaps.iter().any(|gap| gap.weapon.path.eq_ignore_ascii_case(&path) && gap.panel.is_none()) {
                 return Err(format!("No panel for {path}"));
             }
             ids.extend(held);
@@ -153,7 +163,7 @@ impl Built {
         for id in ids.into_iter().skip(1) {
             session.set_with(id, true).map_err(|e| e.to_string())?;
         }
-        Ok(session)
+        Ok(Opened { session, gaps: self.gaps })
     }
 }
 
@@ -162,24 +172,24 @@ impl Built {
 #[derive(Default)]
 pub(super) struct Live {
     pending: Option<(Request, mpsc::Receiver<Result<Built, String>>)>,
-    shown: Option<(Request, Result<HudSession, String>)>,
+    shown: Option<(Request, Result<Opened, String>)>,
 }
 
 impl Live {
     pub(super) fn session(&self, wanted: &Request) -> Option<&HudSession> {
-        self.result(wanted)?.as_ref().ok()
+        Some(&self.result(wanted)?.as_ref().ok()?.session)
     }
 
-    pub(super) fn result(&self, wanted: &Request) -> Option<&Result<HudSession, String>> {
+    pub(super) fn result(&self, wanted: &Request) -> Option<&Result<Opened, String>> {
         let (request, result) = self.shown.as_ref()?;
         (request == wanted).then_some(result)
     }
 
     pub(super) fn update(
         &mut self,
-        app: &App,
+        app: &mut App,
         want: Request,
-    ) -> Option<&mut Result<HudSession, String>> {
+    ) -> Option<&mut Result<Opened, String>> {
         if let Some((request, rx)) = self.pending.take() {
             match rx.try_recv() {
                 Err(mpsc::TryRecvError::Empty) => self.pending = Some((request, rx)),
@@ -193,9 +203,13 @@ impl Live {
             }
         }
         if self.shown.as_ref().is_some_and(|(key, _)| key == &want) {
+            let (_, result) = self.shown.as_ref().expect("checked above");
+            let gaps = result.as_ref().map_or(&[][..], |opened| opened.gaps.as_slice());
+            app.problems.set_weapon_picture_gaps(gaps);
             return self.shown.as_mut().map(|(_, result)| result);
         }
         self.shown = None;
+        app.problems.set_weapon_picture_gaps(&[]);
         if self.pending.is_none() {
             let (tx, rx) = mpsc::channel();
             let work = want.clone();

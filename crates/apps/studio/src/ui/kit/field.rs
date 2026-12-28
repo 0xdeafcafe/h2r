@@ -1415,7 +1415,9 @@ impl TagField<'_> {
         let mut note = String::new();
         let tip = if path == shown { self.tip } else { self.tip.telling(shown, &mut note) };
         let on = touch(ui, &label(shown, self.id), [(tools - x).max(1.0), size::field()], &tip);
-        cut_to(shown, &path);
+        if on.id != 0 {
+            cut_to(shown, &path);
+        }
         if name_x <= max[0] {
             icon::draw_at(ui, self.icon, [left, mid(y, size::field(), size::ICON)], size::ICON, if well.disabled { 0.35 } else { 1.0 });
         }
@@ -1503,6 +1505,8 @@ pub(crate) struct Shown<'a> {
     pub id: &'a str,
     pub tip: Tip<'a>,
     pub words: &'a str,
+    /// A secondary readout after the value, in muted ink.
+    pub suffix: &'a str,
     pub width: f32,
     pub change: Change,
     pub ink: [f32; 4],
@@ -1515,7 +1519,7 @@ pub(crate) struct Shown<'a> {
 
 impl<'a> Shown<'a> {
     pub(crate) fn new(id: &'a str, tip: Tip<'a>, words: &'a str, width: f32) -> Self {
-        Self { id, tip, words, width, change: Change::None, ink: t::DIM, lead: 0.0, off: None, pressed: false }
+        Self { id, tip, words, suffix: "", width, change: Change::None, ink: t::DIM, lead: 0.0, off: None, pressed: false }
     }
 
     /// One that is pressed to open what holds it.
@@ -1539,6 +1543,12 @@ impl<'a> Shown<'a> {
         // Words with no box round them have nothing to keep clear of.
         let end = if self.pressed { on.max[0] - VALUE_PAD } else { on.max[0] };
         text(ui, &dl, x, on.min[1], height, end - x, ink, self.words);
+        if !self.suffix.is_empty() {
+            let after = x + ui.calc_text_size(self.words)[0] + space::WORD;
+            if after < end {
+                text(ui, &dl, after, on.min[1], height, end - after, t::DIM, self.suffix);
+            }
+        }
         if self.pressed {
             well.finish(ui, &dl, on.min, on.max, FieldBorder::Value(self.change), on.focused || on.held);
         } else {

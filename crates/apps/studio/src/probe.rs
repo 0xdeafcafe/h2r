@@ -44,6 +44,7 @@ pub struct Item {
     pub tip: String,
     /// The kit shortened its words on purpose ([`cut_last_item`]).
     pub cut: Option<Cut>,
+    pub(crate) graph_hit: Option<GraphHit>,
 }
 
 /// Words shortened to fit, as the kit drew them.
@@ -53,6 +54,15 @@ pub struct Cut {
     pub width: f32,
     /// All of them.
     pub whole: String,
+}
+
+/// A menu graph card's edge port takes the press before the card underneath.
+/// Both carry the node's ID within the canvas window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum GraphHit {
+    /// The card body or preview.
+    Card(u32),
+    Port(u32),
 }
 
 impl Window {
@@ -273,6 +283,11 @@ pub fn tip_last_item(said: [&str; 3]) {
 /// alone. Idle while nothing records.
 pub fn exact_last_item() {
     last_item(|item| item.exact = true);
+}
+
+/// Records which menu graph card owns this target.
+pub(crate) fn graph_last_item(hit: GraphHit) {
+    last_item(|item| item.graph_hit = Some(hit));
 }
 
 /// `does` to what was recorded of the last item, if anything was.

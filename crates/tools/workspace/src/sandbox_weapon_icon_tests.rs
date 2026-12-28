@@ -275,22 +275,38 @@ mod source {
         assert!(src.applied().weapon_icons.is_empty());
     }
 
-    /// A weapon with no model cannot be drawn: the build names it, and does
-    /// not fall back to the donor's picture.
     #[test]
-    fn a_weapon_that_cannot_be_drawn_is_a_named_error() {
+    fn a_weapon_without_a_model_keeps_its_own_panel_with_a_warning() {
         let (mut src, gun) = build("weapon_background_right", ICON, "");
-        let err = src.read(&gun).unwrap_err().to_string();
-        assert!(err.contains(r"h1\gun") && err.contains("no picture can be drawn"), "{err}");
+        let tag = src.read(&gun).unwrap().unwrap();
+        let rec = decode(def_of(gun.group).unwrap(), &tag).unwrap();
+        let own = k(b"nhdt", r"h1\gun_hud");
+        assert_eq!(rec.get("hud"), Some(&as_ref(&own)));
+        let [gap] = src.applied().weapon_picture_gaps.as_slice() else { panic!("expected one weapon picture gap") };
+        assert_eq!(gap.weapon, gun);
+        assert_eq!(gap.panel.as_ref(), Some(&own));
+        assert!(gap.why.contains("names no model"), "{}", gap.why);
     }
 
-    /// A HUD whose panel has no widget the sandbox names has nothing to
-    /// replace: an error naming the text.
     #[test]
-    fn a_panel_with_no_named_widget_is_a_named_error() {
+    fn a_panel_without_a_picture_slot_leaves_the_weapon_and_hud_readable() {
         let (mut src, gun) = build("crosshair", ICON, "");
-        let err = src.read(&gun).unwrap_err().to_string();
-        assert!(err.contains("\"background\""), "{err}");
+        let own = k(b"nhdt", r"h1\gun_hud");
+        let original = src.inner_mut().read(&own).unwrap().unwrap();
+        for _ in 0..2 {
+            let tag = src.read(&gun).unwrap().unwrap();
+            let rec = decode(def_of(gun.group).unwrap(), &tag).unwrap();
+            assert_eq!(rec.get("hud"), Some(&as_ref(&own)));
+        }
+        let served = src.read(&own).unwrap().unwrap();
+        let def = def_of(own.group).unwrap();
+        assert_eq!(decode(def, &served).unwrap(), decode(def, &original).unwrap());
+        let [gap] = src.applied().weapon_picture_gaps.as_slice() else { panic!("expected one weapon picture gap") };
+        assert_eq!(gap.weapon, gun);
+        assert_eq!(gap.panel.as_ref(), Some(&own));
+        assert!(gap.why.contains("\"background\""), "{}", gap.why);
+        assert!(src.applied().weapon_icons.is_empty());
+        assert!(!src.keys().iter().any(|key| key.path.contains("_icon_")));
     }
 
     /// `hud_icon: donor` keeps the donor's picture, drawn or not.
@@ -301,6 +317,7 @@ mod source {
         let rec = decode(def_of(FourCC(*b"weap")).unwrap(), &tag).unwrap();
         assert_eq!(rec.get("hud"), Some(&as_ref(&k(b"nhdt", r"ui\hud\magnum"))));
         assert!(src.applied().weapon_icons.is_empty());
+        assert!(src.applied().weapon_picture_gaps.is_empty());
     }
 
     #[test]
@@ -403,6 +420,81 @@ fn a_blank_linked_layer_uses_the_same_placement_and_its_own_ramp() {
     assert_eq!((dark.rect.width(), dark.rect.height()), size);
     assert!(dark.pixels.iter().any(|&i| overlay[i * 4 + 2..][..2] == [125, 177]));
     assert!(bright.pixels.iter().any(|&i| frame[i * 4 + 2] == 251));
+}
+
+#[test]
+fn a_near_edge_picture_is_replaced_in_both_bright_and_fade_layers() {
+    let mut bright = blank_frame(6);
+    let mut fade = vec![0; W * H * 4];
+    for y in 2..10 {
+        for x in 14..28 {
+            let i = (y * W + x) * 4;
+            bright[i + 2] = 251;
+            bright[i + 3] = 254;
+            fade[i..i + 4].copy_from_slice(&[0, 0, 125, 177]);
+        }
+    }
+    // A small fleck in the fade's margin is separate from the icon.
+    let fleck = (W + W - 2) * 4;
+    fade[fleck..fleck + 4].copy_from_slice(&[0, 0, 7, 85]);
+    let before = bright.clone();
+    let mut images = [(W, H, bright), (W, H, fade)];
+    let size = panel_linked(&mut images, &model()).unwrap();
+    assert_eq!(found(&images[0].2).pixels, found(&images[1].2).pixels);
+    assert_eq!(size, (14, 7));
+    assert_eq!(&images[0].2[..W * 4], &before[..W * 4]);
+    assert_eq!(&images[1].2[fleck..fleck + 4], &[0, 0, 7, 85]);
+}
+
+#[test]
+fn a_fade_mask_separates_a_picture_that_touches_the_bright_frame() {
+    let mut bright = blank_frame(6);
+    let mut fade = vec![0; W * H * 4];
+    for y in 1..11 {
+        for x in 12..30 {
+            let i = (y * W + x) * 4;
+            bright[i + 2] = 251;
+            bright[i + 3] = 254;
+            fade[i..i + 4].copy_from_slice(&[0, 0, 125, 177]);
+        }
+    }
+    assert!(find(&bright, W, H).is_none());
+    let frame = bright[..W * 4].to_vec();
+    let mut images = [(W, H, bright), (W, H, fade)];
+    let size = panel_linked(&mut images, &model()).unwrap();
+    assert_eq!(size, (18, 9));
+    assert_eq!(&images[0].2[..W * 4], frame.as_slice());
+    let blank = (10 * W + 12) * 4;
+    assert_eq!(images[0].2[blank + 2], 0);
+    assert_eq!(images[1].2[blank + 2], 0);
+    let centre = (5 * W + 20) * 4;
+    assert!(images[0].2[centre + 2] > 0);
+    assert!(images[1].2[centre + 2] > 0);
+}
+
+#[test]
+fn panel_sequences_include_flash_frames_and_exclude_the_scope_images() {
+    use std::collections::BTreeSet;
+
+    use map::FourCC;
+    use tags::defs::{Val, default_record};
+
+    use crate::edit::def_of;
+    use crate::sandbox_weapon_icon::panel_images;
+
+    let def = def_of(FourCC(*b"bitm")).unwrap();
+    let mut bitmap = default_record(def);
+    let sequence = |first| {
+        let mut sequence = default_record(def.child("sequences").unwrap());
+        sequence.set("first_image", Val::Int(first)).unwrap();
+        sequence.set("image_count", Val::Int(2)).unwrap();
+        sequence
+    };
+    bitmap.set("sequences", Val::Block([0, 2, 4, 6].map(sequence).into())).unwrap();
+    assert_eq!(
+        panel_images(&bitmap, &BTreeSet::from([0, 3]), 8).unwrap(),
+        BTreeSet::from([0, 1, 6, 7]),
+    );
 }
 
 #[test]
