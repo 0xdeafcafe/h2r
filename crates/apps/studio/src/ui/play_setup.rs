@@ -119,7 +119,7 @@ pub(super) fn popup(ui: &Ui, app: &mut App) {
         return put_away(app);
     }
     sized(ui);
-    if let Some(_popup) = super::kit::menu::popup(ui, LIST) {
+    if let Some(_popup) = super::kit::menu::form_popup(ui, LIST) {
         body(ui, app, map);
     }
 }
@@ -261,34 +261,18 @@ fn form(ui: &Ui, app: &mut App, draft: &mut Draft, choices: &Choices) -> bool {
 
 fn loadout_buttons(ui: &Ui, app: &mut App, draft: &mut Draft, unchanged: Option<&str>, width: f32) -> bool {
     let buttons = [
-        Some(Button::new("play-setup-defaults", "Defaults", "Restores the game's own choices").tone(Tone::Ghost)),
-        None,
-        Some(Button::new("play-setup-apply", "Apply", "Keeps the setup and restarts the game").tone(Tone::Primary).off(unchanged)),
-        Some(Button::new("play-setup-cancel", "Cancel", "Closes without changing the setup")),
+        Button::new("play-setup-apply", "Apply", "Keeps the set-up and restarts the game").tone(Tone::Primary).off(unchanged),
+        Button::new("play-setup-cancel", "Cancel", "Closes without changing the set-up"),
+        Button::new("play-setup-defaults", "Defaults", "Goes back to the game's own choices").tone(Tone::Ghost),
     ];
-    let parts: Vec<_> = buttons.into_iter().enumerate().filter_map(|(index, button)| {
-        let wide = button.map(|button| button.natural(ui)).or_else(|| unchanged.map(|why| ui.calc_text_size(why)[0]))?;
-        Some((index, button, [wide, size::button()]))
-    }).collect();
-    let sizes: Vec<_> = parts.iter().map(|&(_, _, size)| size).collect();
+    let sizes = buttons.map(|button| [button.natural(ui), size::button()]);
     let mut keep = true;
     layout::flow(ui, width, [space::edge(); 2], &sizes, |index, area| {
-        let (index, button, _) = parts[index];
-        let Some(button) = button else {
-            if let Some(why) = unchanged {
-                words::readout(ui, &words::fit(ui, why, area.width()), None);
-            }
-            return;
-        };
-        if !button.width(area.width()).show(ui) {
+        if !buttons[index].width(area.width()).show(ui) {
             return;
         }
         match index {
             0 => {
-                draft.staged = Setup::default();
-                draft.error = None;
-            }
-            2 => {
                 if same_map(&draft.map, app.session.map_name()) {
                     match setup::set(app, draft.staged.clone()) {
                         Ok(()) => keep = false,
@@ -297,6 +281,10 @@ fn loadout_buttons(ui: &Ui, app: &mut App, draft: &mut Draft, unchanged: Option<
                 } else {
                     keep = false;
                 }
+            }
+            2 => {
+                draft.staged = Setup::default();
+                draft.error = None;
             }
             _ => keep = false,
         }
@@ -424,7 +412,7 @@ mod tests {
                         ui.window("Setup harness").build(|| {
                             if !ui.is_popup_open(LIST) { ui.open_popup(LIST); }
                             sized(ui);
-                            if let Some(_popup) = kit::menu::popup(ui, LIST) {
+                            if let Some(_popup) = kit::menu::form_popup(ui, LIST) {
                                 assert!(form(ui, &mut app, &mut draft, &choices));
                             }
                         });
