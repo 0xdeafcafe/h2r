@@ -2384,7 +2384,7 @@
       ["tour.stand_in",{"devices":"list","vr":"hold"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"hold"}},
-    "reference": {"theme":"dark","gaps":["The dirty Magnum grip, left eye and headset connection are supplied. The drawing also needs the seated hand and reach pose."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },
@@ -2400,7 +2400,7 @@
       ["tour.stand_in",{"devices":"list","vr":"comfort"}]
     ],
     "capture": {"pose":{"lights":true,"focus":"comfort"}},
-    "reference": {"theme":"dark","gaps":["The held frame, saved comparison and headset status are supplied. The native tracking panel coalesces the head and hands into one reading."]},
+    "reference": {"theme":"dark","gaps":[]},
     "width": 1440,
     "height": 900
   },

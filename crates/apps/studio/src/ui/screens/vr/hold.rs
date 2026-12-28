@@ -600,7 +600,15 @@ impl Gun {
                 }
                 amount_row(cx, Amount::Roll, &docs, &saved);
                 let live = cx.studio.play.play.vr_grip_confirmed(cx.app);
-                let state = if live { "Right hand live in the solo game" } else { "Live changes need the weapon equipped in a paired solo game" };
+                let replay = cx.app.vr_desk.tour_headset.as_ref()
+                    .is_some_and(|headset| headset.grip_revision == Some(cx.app.vr_desk.grip_revision));
+                let state = if replay {
+                    "Right hand live in the stand-in"
+                } else if live {
+                    "Right hand live in the solo game"
+                } else {
+                    "Live changes need the weapon equipped in a paired solo game"
+                };
                 let does = "The right hand moves once the game accepts the live edit";
                 fact(ui, "hand-confirmed", state, "", does);
                 let does = "The left hand, stock, muzzle and roll apply when the level loads";

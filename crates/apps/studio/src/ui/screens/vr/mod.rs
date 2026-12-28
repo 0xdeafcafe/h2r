@@ -1062,6 +1062,14 @@ impl Screen for Vr {
             let words = if desk.fitting.moving { "The left hand has the gun" } else { "Fitted in the headset" };
             cells.push(Cell { id: "worn", words: words.into(), does: "The player's hands move the hold. Press to end it", acts: true });
         }
+        if desk.view == View::Weapons && let Some(headset) = desk.tour_headset.as_ref() {
+            if desk.wear.head_m < -0.2 {
+                cells.push(Cell { id: "seat", words: "Seated".into(), does: "The stand-in is seated", acts: false });
+            }
+            if headset.stream.on {
+                cells.push(Cell { id: "connected", words: "Headset connected".into(), does: "The stand-in headset is streaming", acts: false });
+            }
+        }
         let unsaved = desk.unsaved();
         if !unsaved.is_empty() {
             cells.push(Cell { id: "unsaved", words: format!("Not saved: {}", unsaved.join(", ")), does: "Changed since content/vr was saved. Save writes it", acts: false });

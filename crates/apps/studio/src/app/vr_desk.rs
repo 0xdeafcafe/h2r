@@ -246,6 +246,7 @@ pub struct Fitting {
 pub(crate) struct HeadsetStandIn {
     pub stream: agent_proto_vr::VrStreamStatus,
     pub hands: [bool; 2],
+    pub grip_revision: Option<u64>,
 }
 
 #[derive(Debug, Default)]

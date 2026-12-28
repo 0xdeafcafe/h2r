@@ -82,6 +82,7 @@ pub(super) fn desk(
     desk.tour_headset = Some(crate::app::vr_desk::HeadsetStandIn {
         stream: headset_status(),
         hands: [true; 2],
+        grip_revision: None,
     });
     match pose {
         Vr::Hold => {
@@ -113,6 +114,9 @@ pub(super) fn desk(
             docs.grip.grip.p[2] += 0.5 / cm;
             desk.show_tour_grip("magnum", saved, docs)
                 .map_err(super::failed)?;
+            if let Some(headset) = desk.tour_headset.as_mut() {
+                headset.grip_revision = Some(desk.grip_revision);
+            }
             desk.wear.sit(true);
             desk.view = View::Weapons;
         }
@@ -194,5 +198,9 @@ mod tests {
         assert!(desk.dirty());
         assert_eq!(desk.view, View::Weapons);
         assert!(desk.wear.head_m < -0.2);
+        assert_eq!(
+            desk.tour_headset.unwrap().grip_revision,
+            Some(desk.grip_revision)
+        );
     }
 }
