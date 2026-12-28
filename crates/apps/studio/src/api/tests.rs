@@ -3073,7 +3073,7 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e)) if matches!(d.name, m::GUIDE_TRY | m::GUIDE_PRACTICE) && e.code == code::REFUSED => {}
             // A picture off the disc goes nowhere until a person presses Make
             // (`asset_maker_tests` press it).
-            (None, Err(e)) if d.name == m::IMAGE_VARIATIONS && e.code == code::REFUSED && e.message.contains("ai.disc_upload") => {}
+            (None, Err(e)) if matches!(d.name, m::IMAGE_EDIT | m::IMAGE_VARIATIONS) && e.code == code::REFUSED && e.message.contains("ai.disc_upload") => {}
             // The invented map has no effe to draw: the example's params
             // pass and its tag is not found (api/fx/tests.rs checks the
             // other refusals, app/fx/render_picture_tests.rs the picture).
