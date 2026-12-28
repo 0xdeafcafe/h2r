@@ -11,6 +11,7 @@ use super::{Headless, ONE_CONTEXT, cine_shots};
 use crate::app::{App, package_doc};
 use crate::script::{Button, Step};
 
+mod asset_join;
 mod assets;
 mod geometry;
 mod gameplay;
@@ -56,19 +57,7 @@ impl Run {
     }
 
     fn open_with_world(&mut self, world: bool) -> Result<Walk<'_>> {
-        let h = Headless::new(SIZE, 1.)?;
-        // Launch settings only. Even the ISO is opened in the level picker.
-        let mut app = Box::new(App::new());
-        app.set_data_root(self.data.path().join("data"));
-        app.edits_to_target();
-        app.no_window = true;
-        app.loads.background = true;
-        app.pairing.game_never = true;
-        app.pairing.level_view.enabled = world;
-        if !world {
-            app.frame.world_beside = Some(false);
-        }
-        let mut w = Walk { run: self, h, app, faults: Vec::new(), last: None };
+        let mut w = self.window(world)?;
         w.step("disc", |w| {
             w.input(Step::Wait(5))?;
             w.click(OPEN)?;
@@ -86,11 +75,35 @@ impl Run {
         });
         Ok(w)
     }
+
+    fn window(&mut self, world: bool) -> Result<Walk<'_>> {
+        let h = Headless::new(SIZE, 1.)?;
+        // Launch settings only. The walk opens its own source.
+        let mut app = Box::new(App::new());
+        app.set_data_root(self.data.path().join("data"));
+        app.edits_to_target();
+        app.no_window = true;
+        app.loads.background = true;
+        app.pairing.game_never = true;
+        app.pairing.level_view.enabled = world;
+        if !world {
+            app.frame.world_beside = Some(false);
+        }
+        Ok(Walk { run: self, h, app, faults: Vec::new(), last: None })
+    }
 }
 
 /// A fatal setup error is a step too. Ordinary failures stay with their
 /// step, so an unavailable control cannot skip the rest of the walk.
 fn walk(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
+    walk_local(name, |run| {
+        let disc = cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
+        run.disc = disc.canonicalize()?.to_string_lossy().into_owned();
+        body(run)
+    })
+}
+
+fn walk_local(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result<()> {
     let _turn = ONE_CONTEXT.lock().unwrap_or_else(|e| e.into_inner());
     ensure!(!name.is_empty() && name.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-'), "bad walk name");
     let dir = std::env::temp_dir().join("studio-walks").join(name);
@@ -104,12 +117,7 @@ fn walk(name: &'static str, body: impl FnOnce(&mut Run) -> Result<()>) -> Result
     fs::create_dir_all(&dir)?;
     let mut run =
         Run { name, dir, data: tempfile::tempdir()?, disc: String::new(), number: 0, lines: Vec::new(), failed: false };
-    let setup = || {
-        let disc = cine_shots::disc().context("missing disc/halo2.iso or H2_DISC")?;
-        run.disc = disc.canonicalize()?.to_string_lossy().into_owned();
-        body(&mut run)
-    };
-    if let Err(e) = setup() {
+    if let Err(e) = body(&mut run) {
         run.record("setup", vec![format!("{e:#}")])?;
     }
     ensure!(!run.failed, "\n{}", run.lines.concat());

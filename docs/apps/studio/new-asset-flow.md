@@ -1,6 +1,9 @@
 # New asset: a vehicle, weapon or skybox, one step at a time
 
-Status: Built in the desktop window, except the two parts under [What is joined later](#what-is-joined-later). Code: `crates/tools/asset-flow` (the document, its steps, its marks), `crates/apps/studio/src/app/asset_docs.rs` and `app/asset_docs/`, `src/ui/screens/asset/`, `src/ui/new_asset_dialog.rs`, `src/api/asset_flow.rs`. Tests: `asset-flow`, `app::asset_docs::tests`, `api::tests::asset_flow_tests`.
+Code: `crates/tools/asset-flow`, `crates/tools/mesh-recipe`,
+`crates/tools/asset-compile` and `crates/apps/studio/src/app/asset_docs/`.
+Tests: `asset-flow`, `mesh-recipe`, `asset-compile` and
+`headless::walks::asset_join::new_asset_offline_box_car`.
 
 File > New > Asset makes one document for the whole thing, and its tab leads
 from the first drawing to trying it in a level. [New picture](new-asset.md)
@@ -50,23 +53,28 @@ effects and sounds (`Asset::borrowed`), and each page names what lends them.
 | Step | Ways |
 |---|---|
 | Concept | words, up to six pictures to go by, four tries at once, More like this, or a picture of your own. Then the model sheet: left, front, top and back, with its real size set by dragging a line of known length |
-| Model | Import a mesh file, Build here from pieces, or AI. The parts with what each is, triangles against the most there may be, the sheet over or beside the model |
+| Model | Import a mesh file, Build here from pieces, or build a recipe from the concept and scaled sheet. Show triangles, switch projection, and place the sheet beside the model or in its corner |
 | Materials | what each is made of, a shader of the game, or a picture of your own |
-| Physics and seats | marks on the model: wheels, lift, seats and ways in, muzzle, exhaust, lamps. The first ones are guessed from the parts (`asset_flow::guess`); drag one to move it |
-| Damage | its health, and which parts come off at 75, 50, 25 and 0 percent |
-| Effects, Sounds | what sets each off, one of the game's for it, and what is borrowed |
-| Try it | what is left, and Put it in the level |
+| Physics and seats | Copy another vehicle's marks or guess them from the parts. Switch to See through to inspect the marks inside the body. Drag a mark to move it |
+| Damage | Set health, choose which parts come off at 75, 50, 25 and 0 percent, or import a mesh for a state |
+| Effects, Sounds | Assign a tag or import a local effect description or sound for an event. The page shows borrowed tags and any slot the compiler cannot use |
+| Try it | Preview damage states, see what is left, put the vehicle in the level and open the drive or damage trial |
 
 Lengths in the document are world units, with ahead +X, left +Y and up +Z. The
 pages show metres (`UNITS_PER_METRE`).
 
-## Pictures of the game stay here
+## Pictures made from game references
 
 Making pictures runs through the image source in use
 (`App::asset_pictures`, `App::asset_sheet`). A reference drawn from your disc is
 sent only by a press of Make in the window; the same call through the agent API
 is refused (`asset_maker::references::access`). A picture made from one carries
-`made_from_halo_picture` beside it.
+`made_from_halo_picture` beside it. A press of **AI from the concept** in
+the Model page authorises using that generated concept and sheet for a
+recipe.
+
+The agent API refuses the same upload with `ai.disc_upload`. Local YAML
+recipes build without a provider.
 
 ## Agent API
 
@@ -75,9 +83,17 @@ Every action of the pages is a method ([list](agent-api/agent-api-media.md#new-a
 its path. `asset.pictures` and `asset.sheet` may cost money, so an assistant asks
 the owner for them.
 
-## What is joined later
+## Put it in the level
 
-`app/asset_docs/joins.rs` is the one place that calls the AI model builder and
-the compiler that turns the document into the game's tags. While either is not
-in the build, its button is off and says so, and `asset.try` is refused with the
-same words.
+Put it in the level compiles the vehicle into the level draft. The first
+placement uses the ground under the level camera's target. The API also
+accepts a position in world units. Putting the same vehicle in again
+rebuilds it at its existing placement, keeping its transform and palette
+slot.
+
+Undo and Redo on the level take the whole placement or replacement as one
+step. Save on the level keeps its placement and compiled inputs in the
+package.
+
+The compiler makes vehicle tags. A weapon or skybox can be authored and
+saved, and its Put button explains why it is off.

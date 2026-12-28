@@ -1,7 +1,7 @@
 # Vehicle compiler
 
-Status: Partly built. Alternate damage meshes and driving proof remain open.
-Code: `crates/tools/asset-compile/src/lib.rs` (`install`). Tests: `crates/tools/asset-compile/src/tests.rs` and `crates/tools/asset-compile/src/rig.rs`.
+Status: Built. Driving and damage transitions require a game check.
+Code: `crates/tools/asset-compile/src/lib.rs` (`install_with_damage`). Tests: `crates/tools/asset-compile/src/tests.rs`, `crates/tools/asset-compile/src/rig.rs` and `crates/tools/asset-compile/src/damage.rs`.
 Switch: none.
 
 | Input | Result |
@@ -15,10 +15,11 @@ Switch: none.
 | Step | Code | Rule |
 |---|---|---|
 | Find donor | `donor::Donor::read`, `workspace::model::disc_donor` | Read a vehicle already in the level or take its closure from the local disc. The package keeps the vehicle address. |
-| Fit model | `rig::prepare`, `content_kit::brought::install_rigged` | Keep the donor rig's node slots. Fit authored pivots to the new mesh. Wheels are absent from the solid hull and keep shot collision. |
+| Fit model | `rig::prepare`, `content_kit::brought::install_rigged_variants` | Keep the donor rig's node slots. Fit authored pivots to the new mesh. Wheels are absent from the solid hull and keep shot collision. |
 | Fit drive | `drive::write` | The wheel phantom's sphere order matches the friction rows. A hover vehicle casts through a box that encloses every lift ray. A whole-body flier keeps its donor's thrust. |
 | Fit seats | `seats::write` | Each authored seat has its own marker and entry, and uses the label and camera of a compatible donor seat. The label must resolve to a mode with an animation in a playable rider graph. |
-| Fit damage | `damage::write` | The new model owns its regions. References to the donor's effects and child objects are preserved. Parts marked lost get a hidden render permutation. |
+| Fit damage | `damage::write` | The model owns its regions and the render and shot permutations of each damage state. A part marked lost or omitted from a state has no visible or shootable faces there. |
+| Attach files | `workspace::vehicle_files::resolve` | The package's sound and tag builders make the references for each authored file. |
 | Check | `drive::check`, `seats::check` | Read the written blocks to check their links, markers, entries and flat-ground wheel support before keeping any tag. |
 
 The ground plane is `z = 0` in the document's world units. The compiler
@@ -34,7 +35,7 @@ that every written axle marker puts its tyre within 2 cm of the plane.
 | `asset.compile` | `{"asset":"fixture_vehicle"}` reads `assets/fixture_vehicle/asset.yaml` and its named GLB in the active package. It adds the resulting tags to the open level in one undo step. |
 | `borrowed` | The source address for each borrowed slot. Tuning stored inline in the Halo 2 format comes from the donor's fields. Graphs, tracks, sound and effect tags stay references. |
 | `refused` | The field or mark, the reason and the edit that can mend it. A refusal adds no vehicle tags. |
-| Save | The bring patch points at one GLB containing the asset document. The package builder runs the same compiler when it installs the patch. |
+| Save | The bring patch points at one GLB containing the asset document, damage meshes, sounds and effects. The package builder runs the same compiler when it installs the patch. |
 
 ## Halo 1 movement
 
@@ -58,8 +59,10 @@ maker runs. The sandbox also needs a Halo 1 drive donor of its type.
 |---|---|
 | Seat moves | The donor supplies the seat flag defaults and label. Additional passengers can share a label when each has a different place and way in. |
 | Wheel travel | The ground proof uses the loaded wheel and the static spring geometry. The borrowed animation graph owns its visual suspension curves. |
-| Damage | A lost part changes render and shot selection. The solid hull is compound and retains the original geometry. A separate mesh for a damage state or the solid hull needs its own build step. |
-| Effects and sounds | Tag addresses can fill supported attachment and vehicle reference slots. A new event or raw source needs a tag binding first. |
+| Damage | An alternate mesh uses the original origin and part names. Each part uses its original rigid bone. The newest applicable state mesh stays until another succeeds it. The compound hull retains its original geometry. |
+| Effects | Creation and plasma vent take an effect tag or your `.effe.yaml` description. Exhaust and headlamps can also take a light tag. Tyre dust takes a material effects tag. |
+| Sounds | Engine idle takes a loop or your WAV or FLAC, which builds as a loop. The suspension and impact use a single sound. |
+| Compiler limits | Horn, engine drive and skid sounds and hit and explosion effects have no compiled event. The compiler names the first unsupported binding. |
 
 ## Evidence
 
