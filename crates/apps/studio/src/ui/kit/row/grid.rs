@@ -11,6 +11,8 @@ use super::{size, space};
 pub(crate) struct Rows {
     rooted: bool,
     actions: bool,
+    table_level: usize,
+    table_width: Option<f32>,
 }
 
 thread_local! {
@@ -35,17 +37,37 @@ impl Rows {
         self
     }
 
+    pub(crate) fn table(mut self, width: f32) -> Self {
+        self.table_width = Some(width);
+        self
+    }
+
+    /// The table's first column starts one level below its folding groups.
+    pub(crate) fn grouped(mut self) -> Self {
+        self.table_level = self.level(1, false);
+        self
+    }
+
     pub(crate) fn scroll(self, ui: &Ui, id: &str, room: [f32; 2], draw: impl FnOnce()) {
-        super::super::touch::scroll(ui, id, room, || {
-            struct Restore(Option<(u32, Rows)>);
-            impl Drop for Restore {
-                fn drop(&mut self) {
-                    LIST.set(self.0);
-                }
+        super::super::touch::scroll(ui, id, room, || self.within(ui, draw));
+    }
+
+    /// The same columns for a fixed heading outside the scrolling child.
+    pub(crate) fn within<T>(self, ui: &Ui, draw: impl FnOnce() -> T) -> T {
+        struct Restore(Option<(u32, Rows)>);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                LIST.set(self.0);
             }
-            let _restore = Restore(LIST.replace(Some((window(ui), self))));
-            draw();
-        });
+        }
+        let _restore = Restore(LIST.replace(Some((window(ui), self))));
+        draw()
+    }
+
+    pub(super) fn table_grid(self, ui: &Ui) -> RowGrid {
+        let available = ui.content_region_avail()[0];
+        let width = self.table_width.unwrap_or(available).min(available);
+        RowGrid::new(ui, ui.cursor_screen_pos()[0], width, self.table_level, self.action_width())
     }
 
     pub(in crate::ui::kit) fn here(ui: &Ui) -> Option<Self> {

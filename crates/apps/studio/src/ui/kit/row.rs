@@ -666,22 +666,48 @@ pub(super) fn columns_at(columns: &[Column<'_>], room: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
+/// Drop complete detail columns if a list's fixed columns would leave
+/// no room for a name. Keep the final value as long as it fits. Blank
+/// cells retain their indices for sorting, copying and tooltips.
+fn table_cells(columns: &[Column<'_>], room: f32, lead: f32) -> Vec<(f32, f32)> {
+    let places = columns_at(columns, room);
+    let minimum = lead + 2.0 * size::ICON;
+    if columns.first().is_none_or(|c| c.width > 0.0) || places[0].1 >= minimum {
+        return places;
+    }
+    let mut fitted = columns.to_vec();
+    let mut slots = places;
+    while slots[0].1 < minimum && fitted.len() > 1 {
+        fitted.remove(1);
+        slots = columns_at(&fitted, room);
+    }
+    slots.splice(1..1, std::iter::repeat_n((0.0, 0.0), columns.len() - fitted.len()));
+    slots
+}
+
 /// A table's head: a column pressed is answered, to sort by. `sorted` is
 /// the column it is sorted by, and whether from the top down.
 pub(crate) fn table_head(ui: &Ui, id: &str, columns: &[Column<'_>], sorted: Option<(usize, bool)>) -> Option<usize> {
     let [x, y] = ui.cursor_screen_pos();
-    let w = RowGrid::width(ui, x, ui.content_region_avail()[0]);
+    let rows = Rows::here(ui);
+    let grid = rows.unwrap_or_default().table_grid(ui);
+    let w = grid.action + space::icon() - x;
     let dl = theme::paint();
     let mut hit = None;
     fill(&dl, [x, y], [x + w, y + size::BAND], t::WINDOW);
-    for (n, (c, (cx, cw))) in columns.iter().zip(columns_at(columns, w)).enumerate().filter(|(_, (_, (_, cw)))| *cw > 0.0) {
+    let places = if rows.is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
+    for (n, (c, (cx, cw))) in columns.iter().zip(places).enumerate().filter(|(_, (_, (_, cw)))| *cw > 0.0) {
         ui.set_cursor_screen_pos([x + cx, y]);
         let on = tight(ui, || touch(ui, &label(c.title, &format!("{id}-{n}")), [cw, size::BAND], &Tip::new(c.title, "Sorts by this column")));
         fill(&dl, on.min, on.max, row_fill(&on, false, false));
         let sort = sorted.filter(|(by, _)| *by == n && cw >= 2.0 * space::edge() + size::ICON);
         let ink = if on.held { t::ON_SELECTED } else { t::LABEL };
         let space_for_sort = if sort.is_some() { size::ICON } else { 0.0 };
-        cell(ui, c, on.min, cw - space_for_sort, size::BAND, ink, c.title);
+        if n == 0 && rows.is_some() && !c.right {
+            text(ui, &dl, grid.name, y, size::BAND, x + cw - space_for_sort - grid.name, ink, c.title);
+        } else {
+            cell(ui, c, on.min, cw - space_for_sort, size::BAND, ink, c.title);
+        }
         if let Some((_, down)) = sort {
             let mark = if down { Icon::Down } else { Icon::Opened };
             icon::draw_at(ui, mark, [on.max[0] - space::edge() - 12.0, mid(y, size::BAND, 12.0)], 12.0, 1.0);
@@ -759,15 +785,15 @@ pub(crate) fn table_row_with(
     let words = cells.first().copied().unwrap_or("");
     let values = cells.get(1..).unwrap_or_default().join(" · ");
     let tip = Tip::new(words, &values);
+    let grid = Rows::here(ui).unwrap_or_default().table_grid(ui);
     let hit = drawn_row(ui, id, &tip, columns, selected, focused, |n, [x, y], w, ink| {
         let words = cells.get(n).copied().unwrap_or("");
         if let Some(icon) = icon.filter(|_| n == 0) {
-            let grid = RowGrid::at(x, x + w, 0, 0.0);
             let alpha = if ink == t::DISABLED { DISABLED_ICON } else { 1.0 };
-            if w >= size::ICON {
+            if grid.icon + size::ICON <= x + w {
                 icon::on_face(ui, icon, [grid.icon, mid(y, size::row(), size::ICON)], size::ICON, alpha, ink == t::ON_SELECTED);
             }
-            text(ui, &theme::paint(), grid.name, y, size::row(), grid.value - grid.name, ink, words);
+            text(ui, &theme::paint(), grid.name, y, size::row(), x + w - space::icon() - grid.name, ink, words);
         } else {
             cell(ui, &columns[n], [x, y], w, size::row(), ink, words);
         }
@@ -788,7 +814,11 @@ pub(crate) fn drawn_row(
     focused: bool,
     mut draw: impl FnMut(usize, [f32; 2], f32, [f32; 4]),
 ) -> Touch {
-    let w = RowGrid::width(ui, ui.cursor_screen_pos()[0], ui.content_region_avail()[0]);
+    let rows = Rows::here(ui).unwrap_or_default();
+    let [x, y] = ui.cursor_screen_pos();
+    let grid = rows.table_grid(ui);
+    let w = grid.action + space::icon() - x;
+    super::audit::row(ui, id, grid, y, size::row());
     let disabled = crate::ui::kit::touch::disabled::off_now().is_some() || crate::ui::kit::field::state::read_only_now();
     let on = row_touch(ui, &label(tip.name, id), w, &tip.key(Bound::Focused("Return")), disabled);
     super::focus::row(ui);
@@ -798,7 +828,8 @@ pub(crate) fn drawn_row(
         fill(&dl, on.min, on.max, row_fill(&on, selected, focused));
     }
     let ink = if disabled { t::DISABLED } else if lit { t::ON_SELECTED } else { t::TEXT };
-    for (n, (cx, cw)) in columns_at(columns, w).into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
+    let places = if Rows::here(ui).is_some() { table_cells(columns, w, grid.name - x) } else { columns_at(columns, w) };
+    for (n, (cx, cw)) in places.into_iter().enumerate().filter(|(_, (_, cw))| *cw > 0.0) {
         let at = [on.min[0] + cx, on.min[1]];
         draw(n, at, cw, ink);
         if n + 1 < columns.len() && cx + cw < w {
@@ -964,6 +995,15 @@ mod tests {
     fn a_column_with_no_width_takes_what_is_left() {
         let c = |width| Column { title: "", width, right: false };
         assert_eq!(columns_at(&[c(50.0), c(0.0), c(30.0)], 200.0), [(0.0, 50.0), (50.0, 120.0), (170.0, 30.0)]);
+    }
+
+    #[test]
+    fn row_grid_keeps_the_last_value_before_optional_table_columns() {
+        let c = |width| Column { title: "", width, right: false };
+        let columns = [c(0.0), c(110.0), c(120.0)];
+        assert_eq!(table_cells(&columns, 250.0, 52.0), [(0.0, 130.0), (0.0, 0.0), (130.0, 120.0)]);
+        assert_eq!(table_cells(&columns, 180.0, 52.0), [(0.0, 180.0), (0.0, 0.0), (0.0, 0.0)]);
+        assert_eq!(table_cells(&columns, 400.0, 52.0), columns_at(&columns, 400.0));
     }
 
     #[test]
