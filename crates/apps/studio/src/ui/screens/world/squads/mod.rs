@@ -133,7 +133,9 @@ impl Hand for Squads {
         bar::next(ui);
         let off = (!stands).then_some("Pick a member or a firing point first");
         let drop = Tool::new("squad-drop", Icon::Drop, "Drop to the ground", "Lowers what is picked onto the ground under it");
-        if let Some(target) = picked.filter(|_| drop.key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround)).off(off).show(ui)) {
+        if drop.key(Bound::Shell(crate::app::shortcuts::Command::SnapToGround)).off(off).show(ui)
+            && let Some(target) = picked
+        {
             cx.actions.push(Action::Encounter(EncounterAction::Ground(target)));
         }
         bar::gap(ui);
@@ -203,13 +205,15 @@ impl Hand for Squads {
         let target = cx.app.desk().encounter_selected().filter(|&t| visible(cx.app, t)).or_else(|| {
             (0..readable(cx.app)?.now.squads.len()).map(Target::Squad).find(|&t| visible(cx.app, t))
         });
-        if let Some(target) = target
-            && !cx.actions.iter().any(|a| matches!(a, Action::Encounter(EncounterAction::Select(_))))
-        {
-            cx.actions.push(Action::Encounter(EncounterAction::Select(Some(target))));
-        }
+        let target = cx.actions.iter().rev().find_map(|action| match action {
+            Action::Encounter(EncounterAction::Select(pick)) => Some(*pick),
+            _ => None,
+        }).unwrap_or_else(|| {
+            cx.actions.push(Action::Encounter(EncounterAction::Select(target)));
+            target
+        });
         // What is picked already says what goes with it.
-        let put = if put_off(cx.app, Placing::Position).is_none() {
+        let put = if readable(cx.app).and_then(|state| area_of(state, target)).is_some() {
             Placing::Position
         } else if squad_of(target).is_some() {
             Placing::Start

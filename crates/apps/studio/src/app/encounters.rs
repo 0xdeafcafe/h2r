@@ -209,10 +209,19 @@ pub fn removal_off(state: &EncounterState, target: Target) -> Option<&'static st
     }
 }
 
-/// The zone with the firing position nearest `at`.
-fn nearest_zone(e: &Encounters, at: Vec3) -> Option<usize> {
+/// The zone with the firing position nearest `at` in its structure.
+fn nearest_zone(e: &Encounters, at: Vec3, bsp_at: impl Fn(Vec3) -> Option<usize>) -> Option<usize> {
+    let bsp = bsp_at(at)?;
+    let bsp_at = &bsp_at;
     let far = |p: Vec3| (0..3).map(|k| (p[k] - at[k]).powi(2)).sum::<f32>();
-    let all = e.zones.iter().enumerate().flat_map(|(z, zone)| zone.positions.iter().map(move |p| (z, far(position_at(p)))));
+    let all = e.zones.iter().enumerate().flat_map(|(index, zone)| {
+        let fixed = scenario_edit::encounters::audit::zone_bsp(&zone.raw);
+        zone.positions.iter().filter_map(move |raw| {
+            let point = position_at(raw);
+            let owner = fixed.or_else(|| bsp_at(point));
+            (owner == Some(bsp)).then(|| (index, far(point)))
+        })
+    });
     all.min_by(|a, b| a.1.total_cmp(&b.1)).map(|(z, _)| z)
 }
 
@@ -478,9 +487,11 @@ impl App {
         // A character the map's palette lacks goes in with the squad.
         let key = self.session.new_key();
         let own = character.map(|tag| self.session.add_encounter_character(tag, Some(key))).transpose()?;
+        let zone = self.session.encounters().and_then(|state| nearest_zone(&state.now, at, |point| {
+            self.session.collision()?.locate(point, self.session.current_bsp()).map(|hit| hit.bsp)
+        }));
         let made = self.session.edit_encounters("add squad", Some(key), |e, limits| {
             let name = name.unwrap_or_else(|| fresh_name("squad", e.ai_names()));
-            let zone = nearest_zone(e, at);
             let made = e.add_squad(&name)?;
             let squad = Target::Squad(made);
             match like {

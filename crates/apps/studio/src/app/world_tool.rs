@@ -231,6 +231,9 @@ impl App {
 
     /// Why `tool` cannot be taken here, in the user's words.
     pub fn world_tool_off(&self, tool: WorldTool) -> Option<String> {
+        if self.forge_mode_on() && tool == WorldTool::Scale {
+            return Some("A map variant has no scale".into());
+        }
         if tool.arranges() {
             return None;
         }

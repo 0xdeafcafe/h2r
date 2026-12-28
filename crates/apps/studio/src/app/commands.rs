@@ -122,7 +122,15 @@ impl MenuCommand {
             Self::Redo => (Action::Redo, (!app.can_redo()).then_some("Nothing to redo")),
             Self::Check => (Action::RefreshProblems(None), None),
             Self::Duplicate => (Action::Duplicate, selection),
-            Self::Delete => (Action::Delete, selection),
+            Self::Delete => {
+                if let Some(target) = app.desk().encounter_in_hand() {
+                    (Action::Encounter(super::EncounterAction::Remove(target)), app.placement_edit_refusal(false))
+                } else if app.session.selected_volume().is_some() {
+                    (Action::Delete, app.placement_edit_refusal(false))
+                } else {
+                    (Action::Delete, selection)
+                }
+            }
             Self::SnapToGround => (
                 Action::SnapToGround { align: None },
                 selection.or((!selected).then_some("Select a placement first")),

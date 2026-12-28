@@ -31,9 +31,11 @@ use super::{Action, App, Doc};
 use crate::app::bsp_areas::{AreaAction, AreaMode};
 
 /// Forge mode's state.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Default)]
 pub struct ForgeMode {
     pub on: bool,
+    /// The level's own history and selection, underneath the Forge preview.
+    preview: Option<Box<scenario_edit::TryOut>>,
     /// The gizmo drag in progress: the placement and where it started.
     gesture: Option<Gesture>,
     /// The variant's op counts after each finished drag that is shown in
@@ -766,6 +768,9 @@ impl App {
     pub fn forge_mode_set(&mut self, on: bool) -> Result<(), String> {
         if !on {
             let was_front = self.tabs.front() == Some(Doc::Forge);
+            if let Some(preview) = self.forge_mode.preview.take() {
+                self.session.take_back(*preview).map_err(|why| why.to_string())?;
+            }
             self.forge_mode.on = false;
             self.forge_mode.gesture = None;
             self.forge_mode.unshown.clear();
@@ -773,9 +778,7 @@ impl App {
             self.forge_mode.steps.clear();
             self.forge_mode.undone.clear();
             self.forge_mode.gone.clear();
-            while self.forge_mode.shown.pop().is_some() {
-                self.session.undo();
-            }
+            self.forge_mode.shown.clear();
             // The status line that said the mode was on goes; the Log keeps
             // both. The tab closes unless the variant has edits to keep.
             self.log.quieten("Forge mode on");
@@ -820,6 +823,7 @@ impl App {
                 self.forge_variants.open = Some(Open::new(&file, Origin::Store, doc));
             }
         }
+        self.forge_mode.preview = Some(Box::new(self.session.try_out().ok_or("Forge mode needs an editable level open")?));
         self.forge_mode.on = true;
         // The variant is shown over the map as it is: every op that adds,
         // moves, turns or deletes an entry, in the order it was made.

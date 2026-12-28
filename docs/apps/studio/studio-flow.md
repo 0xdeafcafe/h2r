@@ -413,7 +413,9 @@ and a short list of rows: pick a row, then a surface), and the variant's things 
 **Open variant...** is a searchable dialog of the variants of every map,
 grouped by map (`forge.variant.list`, `forge.variant.picker`). The selected
 thing's fields are typed controls: a switch, a number, a row of numbers, a
-text box for a text. Turning the mode off closes the tab when the variant has
+text box for a text. Opening another variant clears the old preview. Forge
+stays on and shows the new variant if it belongs to the open level.
+Turning the mode off closes the tab when the variant has
 no edits. Code: `app/forge_mode.rs`, `ui/forge_variant.rs`, `ui/toolbar.rs`,
 `api/forge_variants.rs`.
 
@@ -424,7 +426,7 @@ no edits. Code: `app/forge_mode.rs`, `ui/forge_variant.rs`, `ui/toolbar.rs`,
 | Edits go to | the map variant document (`Doc::Forge`, "Forge variants and items"): the open variant of this map, else a new one named `Forge <map>` over the map file's hash |
 | Undo, Redo, Save | act on the variant: `Action::Undo` and `Redo` run `UndoDoc(Doc::Forge)` and `RedoDoc(Doc::Forge)`, `Action::Save` runs `Forge(ForgeAction::Save)` (the `map-variant` item of the edit target, FL18) |
 | Export | `ForgeAction::Export(path)`, the header's **Export...**, `forge.export {path}`: the variant file, written after `check_variant` and read back with `forge_doc` |
-| Off | the scenario is as it was; the variant's tab closes, unless it has unsaved edits, which keep it open as a document |
+| Off | restores the scenario, its selection and its Undo and Redo history; the variant's tab stays open only if it has unsaved edits |
 
 The mode refuses to start with Block-out on, with no scenario open, or
 while another map's variant has unsaved edits.

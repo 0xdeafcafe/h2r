@@ -1126,8 +1126,19 @@ impl App {
         }
         match doc(self) {
             Ok(doc) => {
+                // Every preview step belongs to the old document. Clear it
+                // before installing the new variant and replay its own steps.
+                let active = self.forge_mode_on();
+                if active && let Err(why) = self.forge_mode_set(false) {
+                    return self.error(why);
+                }
+                let same_level = self.session.map_name() == Some(doc.base.map.as_str());
+                self.forge_variants.armed = None;
                 self.forge_variants.open = Some(Open::new(file, origin, doc));
                 self.open_doc(Doc::Forge);
+                if active && same_level && let Err(why) = self.forge_mode_set(true) {
+                    self.error(why);
+                }
             }
             Err(e) => self.error(e),
         }
