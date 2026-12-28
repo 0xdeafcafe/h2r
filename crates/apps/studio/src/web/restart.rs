@@ -22,17 +22,18 @@ pub(crate) struct Workspace {
     pub pages: Vec<PageRecord>,
     pub front: String,
     pub behind: Option<String>,
+    /// The page a new visit puts Home in front of.
+    #[serde(skip)]
+    pub was: Option<String>,
     pub layout: Value,
     pub strings: Option<Value>,
     pub ui: Value,
 }
 
 impl Workspace {
-    /// Home comes in front of the document that was in front, or behind
-    /// another page, and every tab stays open.
+    /// Home comes in front and what was there is behind it.
     pub fn open_on_home(&mut self) {
-        let front = std::mem::replace(&mut self.front, "home".into());
-        self.behind.get_or_insert(front);
+        self.was = Some(std::mem::replace(&mut self.front, "home".into()));
     }
 
     pub fn drop_map_pages(&mut self) {
@@ -44,6 +45,7 @@ impl Workspace {
             self.front = "home".into();
         }
         self.behind = self.behind.take().filter(|key| !map_page(key));
+        self.was = self.was.take().filter(|key| !map_page(key));
     }
 }
 
@@ -182,15 +184,13 @@ mod tests {
     }
 
     #[test]
-    fn a_new_visit_opens_on_home_with_the_document_behind_it() {
-        let visit = |front: &str, behind: Option<&str>| {
-            let mut kept = Workspace { front: front.into(), behind: behind.map(Into::into), ..Workspace::default() };
-            kept.open_on_home();
-            (kept.front, kept.behind)
-        };
-        assert_eq!(visit("world", None), ("home".into(), Some("world".into())));
-        assert_eq!(visit("history", Some("rules")), ("home".into(), Some("rules".into())));
-        assert_eq!(visit("home", Some("rules")), ("home".into(), Some("rules".into())));
+    fn a_new_visit_opens_on_home_and_knows_what_is_behind_it() {
+        let mut kept = Workspace { front: "world".into(), ..Workspace::default() };
+        kept.open_on_home();
+        assert_eq!((kept.front.as_str(), kept.was.as_deref()), ("home", Some("world")));
+        // The level is not on the disc: there is no page of it to go back to.
+        kept.drop_map_pages();
+        assert_eq!((kept.front.as_str(), kept.was.as_deref()), ("home", None));
     }
 
     #[test]
