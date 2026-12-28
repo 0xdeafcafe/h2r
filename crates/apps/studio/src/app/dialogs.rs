@@ -30,6 +30,7 @@ pub const DIALOGS: &[DialogInfo] = &[
     DialogInfo { id: "play-setup", label: "Play setup", about: "Choose the level's sandbox and starting loadout", window: false },
     DialogInfo { id: "command-bar", label: "Command pane", about: "Search commands and destinations without running a result", window: false },
     DialogInfo { id: "new-map", label: "New", about: "New with Level selected. Choose a starter, name and game types", window: false },
+    DialogInfo { id: "asset-new", label: "New vehicle, weapon or skybox", about: "Name a new vehicle, weapon or skybox, and say what it starts from", window: false },
     DialogInfo { id: "export-level", label: "Export level", about: "Choose this game or check the original Xbox file without saving", window: false },
     DialogInfo { id: "new-asset", label: "New asset", about: "The New picture page: paint one, bring one in or have one made, and keep it in a package", window: false },
     DialogInfo { id: "imports", label: "Games", about: "The Games page: every disc and folder of maps, its conversion, what failed and what was left out", window: false },
@@ -51,6 +52,8 @@ pub const DIALOGS: &[DialogInfo] = &[
 /// socket and the window's popups.
 #[derive(Default)]
 pub struct Dialogs {
+    /// The draft of a new vehicle, weapon or skybox, while its dialog is open.
+    pub asset_new: Option<super::asset_docs::NewForm>,
     /// The command pane's first text.
     pub command_query: Option<String>,
     pub open_path: Option<std::path::PathBuf>,
@@ -127,6 +130,7 @@ impl App {
     pub fn dialog_open(&self, id: &str) -> bool {
         match id {
             "new-map" => self.dialogs.new_map.is_some(),
+            "asset-new" => self.dialogs.asset_new.is_some(),
             "export-level" => self.xbox.asks,
             "imports" => self.imports_visible(),
             "git" => self.link_page_open(super::shell::LinkPage::History),
@@ -229,6 +233,8 @@ impl App {
                 preset_new_map(&mut form, fields)?;
                 self.dialogs.new_map = Some(form);
             }
+            ("asset-new", true) => self.ask_new_asset(),
+            ("asset-new", false) => self.dialogs.asset_new = None,
             ("new-map", false) => {
                 self.dialogs.new_map = None;
                 self.forget_new_drafts();

@@ -192,7 +192,7 @@ impl Yours {
     pub(crate) fn needs_make(&self) -> bool {
         use studio_proto::method as m;
         matches!(self.method.as_str(), m::MAKE_PICTURE_START | m::IMAGE_GENERATE | m::IMAGE_EDIT
-            | m::IMAGE_VARIATIONS | m::MAKE_LIKE | "ai.generate" | "asset.new" | "concept.generate")
+            | m::IMAGE_VARIATIONS | m::MAKE_LIKE | "ai.generate" | "asset.new" | "asset.pictures" | "asset.sheet" | "concept.generate")
     }
 }
 

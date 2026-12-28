@@ -205,7 +205,7 @@ pub fn level_page(key: &str) -> Option<(Page, Option<&str>)> {
 /// An item id `key` is ([`App::open_page`]): its kind and the rest.
 pub fn item_key(key: &str) -> Option<(&str, &str)> {
     let (kind, rest) = key.split_once(':')?;
-    let known = matches!(kind, "tag" | "package" | "item" | "voice" | "forge" | "clip")
+    let known = matches!(kind, "tag" | "package" | "item" | "voice" | "forge" | "clip" | "asset")
         || kind == crate::app::films::FILM
         || kind == crate::app::films::SHOT;
     (known && !rest.is_empty()).then_some((kind, rest))
@@ -253,6 +253,7 @@ impl App {
             },
             Doc::Material(id) => format!("material:{id}"),
             Doc::Sound(id) => format!("mix:{id}"),
+            Doc::Asset(_) => self.doc_id(doc),
             // The game type page is one tab, keyed by the game type it is on.
             Doc::Rules => match self.game_type_key() {
                 Some(key) => format!("{}:{key}", crate::app::game_setup::game_type::KIND),
@@ -897,6 +898,7 @@ impl App {
         let (kind, rest) = item_key(key).ok_or_else(no_page)?;
         self.leave_home();
         match kind {
+            super::super::asset_docs::KEY => self.asset_open_key(rest).map(drop),
             crate::app::films::FILM => self.open_film(std::path::Path::new(rest)),
             crate::app::films::SHOT => self.open_shot(std::path::Path::new(rest)),
             "clip" => {

@@ -102,6 +102,7 @@ mod asset_maker;
 pub(crate) mod assistant;
 mod codex;
 mod new_asset;
+mod asset_flow;
 
 /// The game a tag path is from (`halo1`, `halo2`, `halo3`).
 pub(crate) fn tag_search_game_of(path: &str) -> &'static str {

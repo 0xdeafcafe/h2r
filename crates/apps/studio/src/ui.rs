@@ -53,6 +53,7 @@ mod campaign_evolved_scan;
 #[cfg(feature = "native")]
 pub(crate) use screens::camera_track;
 mod new_tag;
+mod new_asset_dialog;
 mod new_map_dialog;
 mod xbox_dialog;
 mod export_host;
@@ -516,6 +517,7 @@ impl Studio {
         app.poll_live();
         app.poll_voice_batch();
         app.poll_mixes();
+        app.poll_assets();
         app.poll_new_lines();
         app.poll_assistant();
         app.poll_bot_nav();
@@ -593,6 +595,7 @@ impl Studio {
         app.poll_live();
         app.poll_voice_batch();
         app.poll_mixes();
+        app.poll_assets();
         app.poll_new_lines();
         app.poll_assistant();
         app.poll_bot_nav();
@@ -1730,6 +1733,7 @@ impl Studio {
         package_dialogs::picker_dialog(ui, app, actions);
         new_tag::modal(ui, app, actions);
         new_map_dialog::modal(ui, app, actions, &mut self.map_list, gpu);
+        new_asset_dialog::modal(ui, app, actions);
         self.level_export.modal(ui, app, gpu, &mut self.map_list, &mut self.problems, actions, self.dialogs);
         bring::draw(ui, app);
         self.tag_action_dialogs(ui, app, actions);

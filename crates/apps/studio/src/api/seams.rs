@@ -336,6 +336,8 @@ pub fn register(api: &mut Api) {
     // The link to the user's Codex account, and New asset made with it.
     api.register(Box::new(super::codex::CodexApi));
     api.register(Box::new(super::new_asset::NewAssetApi));
+    // asset.*: a new vehicle, weapon or skybox, one step at a time (app/asset_docs.rs).
+    api.register(Box::new(super::asset_flow::AssetFlowApi));
     // review.*: work left for the owner's verdict in History
     // (app::review).
     api.register(Box::new(super::review::ReviewApi));

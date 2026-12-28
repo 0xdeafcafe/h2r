@@ -35,6 +35,7 @@ mod image_gen_tests;
 mod controls_tests;
 #[cfg(unix)] // fakes Codex with a Unix-permission script (codex_link::tests)
 mod new_asset_tests;
+mod asset_flow_tests;
 mod review_tests;
 mod scope_tests;
 mod chat_scope_tests;
@@ -1281,6 +1282,7 @@ fn setup(api: &mut Api, app: &mut App, t: &Temp, name: &str) {
             app.codex.set_program(t.path("missing-codex"));
         }
         "codex.test" => image_gen_tests::fake(app, t),
+        n if asset_flow_tests::is(n) => asset_flow_tests::setup(api, app, t),
         n if n.starts_with("asset.new") => {
             image_gen_tests::fake(app, t);
             import_tests::package(&t.path("data/packages/mine"), "mine");
@@ -3165,6 +3167,8 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
             (None, Err(e)) if matches!(d.name, m::PLAYTEST_RUN | m::PLAYTEST_WATCH) && e.code == code::REFUSED => {}
             // A clanker is seated in a paired game (`training_tests`).
             (None, Err(e)) if d.name == m::TRAIN_PLAY && e.code == code::REFUSED => {}
+            // A box is not a vehicle yet, and says what it lacks (`asset_flow_tests`).
+            (None, Err(e)) if d.name == "asset.try" && e.code == code::REFUSED => {}
             // A grant binds on the agent listener only (`scope_tests`).
             (None, Err(e)) if d.name == m::SESSION_BIND && e.code == code::REFUSED => {}
             // No run was left unended here (`gate1_tests` offers a safe start).
@@ -3220,6 +3224,12 @@ fn run_examples(tag: &str, methods: &[MethodDef]) -> Vec<&'static str> {
                         let id = id.as_u64().unwrap();
                         assert!(app.imagegen.wait(id, std::time::Duration::from_secs(20)));
                         assert!(app.imagegen.job(id).unwrap().outcome().is_some(), "{}", d.name);
+                    }
+                }
+                if matches!(d.name, "asset.pictures" | "asset.sheet") {
+                    let ids = v["jobs"].as_array().cloned().unwrap_or_else(|| vec![v["job"].clone()]);
+                    for id in ids {
+                        assert!(app.imagegen.wait(id.as_u64().unwrap(), std::time::Duration::from_secs(20)));
                     }
                 }
                 if d.name.starts_with("anim.") {

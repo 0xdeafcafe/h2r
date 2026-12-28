@@ -58,6 +58,8 @@ pub enum Kind {
     Variant,
     Film,
     Screenshot,
+    /// A new vehicle, weapon or skybox, at one of its steps.
+    Made,
 }
 
 impl Kind {
@@ -137,6 +139,7 @@ impl Item {
             Kind::Variant => "Map variant".to_owned(),
             Kind::Film => "Film".to_owned(),
             Kind::Screenshot => "Screenshot".to_owned(),
+            Kind::Made => self.title.rsplit_once('.').map_or_else(|| "New asset".to_owned(), |(_, kind)| format!("New {kind}")),
         }
     }
 
@@ -163,6 +166,7 @@ impl Item {
             (kind, Row::Patch(p)) if kind.of_level() => p.after.as_ref().or(p.before.as_ref()).is_some_and(|p| of_map(&p.maps, &self.map)),
             (Kind::Tag, Row::Field(f)) => self.tag() == Some(f.key.as_str()),
             (Kind::Tag, Row::Patch(p)) => self.tag() == Some(p.key.as_str()),
+            (Kind::Made, Row::File(f)) => self.key.rsplit_once('/').is_some_and(|(_, name)| f.file.starts_with(&format!("assets/{name}/"))),
             (_, Row::File(f)) => f.file.rsplit(['/', '\\']).next() == Some(self.title.as_str()),
             _ => false,
         }
@@ -429,6 +433,7 @@ impl App {
             Doc::SourceAsset(_) => Kind::Thing,
             Doc::Voice => Kind::Voice,
             Doc::Forge => Kind::Variant,
+            Doc::Asset(_) => Kind::Made,
             _ => return None,
         };
         item_key(&key)?;

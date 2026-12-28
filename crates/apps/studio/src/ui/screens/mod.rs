@@ -8,6 +8,8 @@ pub(in crate::ui) mod changes;
 /// The browser build starts no program that could answer.
 #[cfg(feature = "native")]
 mod assistant;
+#[cfg(feature = "native")]
+mod asset;
 pub(crate) mod camera_track;
 pub(in crate::ui) mod cinematic;
 pub(in crate::ui) mod clip;
@@ -134,6 +136,7 @@ pub(super) fn all() -> Vec<Box<dyn Screen>> {
         Box::new(tag::Tag::default()),
         Box::new(extract::Extract::default()),
         Box::new(game_content::GameContent::default()),
+        Box::new(asset::AssetScreen::default()),
         Box::new(game_type::GameType::default()),
         Box::new(script::Scripts::default()),
         Box::new(setup::Skulls::default()),

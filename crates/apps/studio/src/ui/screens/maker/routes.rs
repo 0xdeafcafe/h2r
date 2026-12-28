@@ -225,6 +225,7 @@ fn recent(cx: &mut Cx<'_, '_>, folded: &mut BTreeSet<&'static str>, width: f32) 
         let icon = match doc {
             Doc::Map => Icon::Level,
             Doc::Sound(_) => Icon::Sound,
+            Doc::Asset(_) => Icon::Crate,
             Doc::Voice => Icon::Mic,
             Doc::Rules => Icon::Rules,
             Doc::Material(_) => Icon::Material,
