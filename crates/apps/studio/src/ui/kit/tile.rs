@@ -144,18 +144,56 @@ impl Plate<'_> {
 
     /// Draw it `width` wide.
     pub(crate) fn show(&self, ui: &Ui, width: f32) -> Touch {
+        self.show_as(ui, width, [4, 3])
+    }
+
+    pub(crate) fn show_as(&self, ui: &Ui, width: f32, pixels: [u32; 2]) -> Touch {
         let caption = size::row();
         let picture_h = Self::height(width) - caption;
-        self.show_with(ui, [width, picture_h], caption, |dl, min, max| match self.picture {
-            Some(picture) => {
-                picture::part(ui, picture, [min, max], [[0.0; 2], [1.0; 2]], theme::value_ink(theme::IMAGE));
-            }
-            None => {
-                let words = crate::ui::kit::words::fit(ui, self.nothing, width - 2.0 * space::icon());
-                let x = min[0] + ((width - ui.calc_text_size(&words)[0]) * 0.5).floor();
-                text(ui, dl, x, min[1], max[1] - min[1], width, t::DIM, &words);
-            }
-        })
+        self.show_with(ui, [width, picture_h], caption, |dl, min, max| self.preview(ui, dl, min, max, pixels))
+    }
+
+    /// The same picture with its name beside it, in a vertical strip.
+    pub(crate) fn beside(&self, ui: &Ui, width: f32, image_w: f32, pixels: [u32; 2]) -> Touch {
+        let edge = space::edge();
+        let tall = Self::beside_height(image_w);
+        let on = touch(ui, &label(self.tip.name, self.id), [width, tall], &self.tip);
+        let dl = theme::paint();
+        let rest = if self.selected { t::SELECTED_CARD } else { t::PANE };
+        fill(&dl, on.min, on.max, on.ease(rest, t::FIELD_HOVER, t::FIELD_HOVER));
+        let a = on.min.map(|v| v + edge);
+        let b = [a[0] + image_w, on.max[1] - edge];
+        fill(&dl, a, b, THUMB);
+        self.preview(ui, &dl, a, b, pixels);
+        thumb_edge(&dl, a, b, self.selected);
+        let left = b[0] + space::word();
+        let mut right = on.max[0] - edge;
+        if let Some((icon, _)) = self.mark {
+            right -= size::ICON;
+            icon::draw_at(ui, icon, [right, mid(on.min[1], tall, size::ICON)], size::ICON, 1.0);
+            right -= space::word();
+        }
+        let room = right - left;
+        let name = crate::ui::kit::words::fit_key(ui, self.tip.name, room.max(0.0));
+        text(ui, &dl, left, on.min[1], tall, room, t::TEXT, &name);
+        cut_to(self.tip.name, &name);
+        on.ring(ui, &dl, false);
+        on
+    }
+
+    pub(crate) fn beside_height(image_w: f32) -> f32 {
+        (image_w * 0.75).round() + 2.0 * space::edge()
+    }
+
+    fn preview(&self, ui: &Ui, dl: &Paint, min: [f32; 2], max: [f32; 2], pixels: [u32; 2]) {
+        let [w, h] = [max[0] - min[0], max[1] - min[1]];
+        if let Some(texture) = self.picture {
+            picture::fitted(ui, texture, pixels.map(|n| n as f32), [min, [w, h]], f32::INFINITY, theme::value_ink(theme::IMAGE));
+        } else {
+            let words = crate::ui::kit::words::fit(ui, self.nothing, (w - 2.0 * space::edge()).max(0.0));
+            let x = mid(min[0], w, ui.calc_text_size(&words)[0]);
+            text(ui, dl, x, min[1], h, w, t::DIM, &words);
+        }
     }
 
     /// Scale every view in a comparison by the same amount. A piece can
