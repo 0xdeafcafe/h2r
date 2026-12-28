@@ -418,7 +418,7 @@ impl Screen for Skulls {
             && !ui.is_popup_open_with_flags("", dear_imgui_rs::PopupQueryFlags::ANY_POPUP);
         let cmd = io.key_ctrl() || io.key_super();
         let find_w = (cx.room[0] * 0.26).min(size::SCREEN_STRIP[1]);
-        bar::ends(ui, cx.room[0], find_w, |end| match end {
+        bar::tools(ui, "skulls-tools-more", cx.room[0], find_w, |end, _| match end {
             bar::End::Left => {
                 let new = Tool::new("skulls-new", Icon::Add, "New set", "Starts an empty skull set").key(Bound::Panel("Start an empty skull set"));
                 if new.show(ui) || keys && !cmd && ui.is_key_pressed_with_repeat(Key::N, false) {
