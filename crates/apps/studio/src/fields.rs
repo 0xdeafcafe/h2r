@@ -880,23 +880,19 @@ struct Cx<'a, 'm> {
     depth: usize,
     /// The tag page's form, which has the row cursor and its keys.
     form: bool,
-    /// The Sheet row being drawn ([`Cx::label`] to [`Cx::tail`]).
+    /// The Sheet row being drawn, until [`Cx::tail`].
     row: Option<RowAt>,
     /// The row menu asked for a float run's math popover (by field
     /// address): the run opens it when it draws.
     math_asked: Option<u32>,
 }
 
-/// Where the row being drawn stands: its start in screen points (and in
-/// window points), its grid, where its field went and that line's top.
+/// The area of the current row, its grid, and the field's place in it.
 #[derive(Clone, Copy, Debug)]
 struct RowAt {
-    x: f32,
-    top: f32,
-    wx: f32,
+    area: crate::ui::kit::layout::Area,
     grid: sheet::Grid,
     place: sheet::Place,
-    control_y: f32,
 }
 
 fn key(address: u32) -> u64 {
@@ -1075,7 +1071,6 @@ impl Cx<'_, '_> {
             Kind::Data => return self.data(at, layout, r, &b),
             _ => {}
         }
-        self.label(at, layout, r);
         let Some(place) = self.row else { return };
         let width = place.place.w;
         if let Some(why) = f.storage_refusal() {
@@ -1456,7 +1451,6 @@ impl Cx<'_, '_> {
         {
             return curve::row(self, at, layout, r, fun);
         }
-        self.label(at, layout, r);
         let Some(place) = self.row else { return };
         let key = (self.tag, r.address);
         let mut open = n > 0 && self.st.data_open.contains(&key);
@@ -1516,15 +1510,17 @@ impl Cx<'_, '_> {
         let current = hex_lines(&bytes);
         let text = self.st.text.entry((self.tag, a)).or_insert_with(|| current.clone());
         let lines = (shown as f32 / 16.0).ceil().clamp(2.0, 16.0);
-        let [_, y] = ui.cursor_screen_pos();
-        ui.set_cursor_screen_pos([place.x + place.place.x, y]);
         let size = [place.place.w, lines * ui.text_line_height_with_spacing()];
-        let flags = if editable { dear_imgui_rs::InputTextMultilineFlags::empty() } else { dear_imgui_rs::InputTextMultilineFlags::READ_ONLY };
-        field::area_flags(ui, "hex", Tip::new("Bytes", "The field's data as hex digits, 16 bytes to a line"), text, size, flags);
-        let done = ui.is_item_deactivated_after_edit();
-        let active = ui.is_item_active();
-        let [_, y] = ui.item_rect_max();
-        touch::end_at(ui, [place.x, y + 2.0]);
+let flags = if editable { dear_imgui_rs::InputTextMultilineFlags::empty() } else { dear_imgui_rs::InputTextMultilineFlags::READ_ONLY };
+        let pad = crate::ui::kit::layout::Pad { left: place.place.x, bottom: size::form_field(), ..Default::default() };
+        let (done, active) = crate::ui::kit::layout::column_wide(ui, place.area.width(), |column| {
+            column.inset(pad, |value| {
+                value.put(|_| {
+                    field::area_flags(ui, "hex", Tip::new("Bytes", "The field's data as hex digits, 16 bytes to a line"), text, size, flags);
+                    (ui.is_item_deactivated_after_edit(), ui.is_item_active())
+                })
+            })
+        });
         if n > DATA_SHOWN {
             let words = format!("The first {DATA_SHOWN} of {n} bytes; more than that is edited elsewhere");
             self.under_note(place, &words, theme::DIM);
