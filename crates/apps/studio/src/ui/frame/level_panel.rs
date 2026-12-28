@@ -34,13 +34,6 @@ impl Studio {
         let Address::Other { kind, rest } = &app.frame.chain.current()?.address else { return None };
         (kind == "brush" || kind == crate::app::plan_marks::KIND).then(|| (kind.clone(), rest.clone()))
     }
-
-    /// The area browser is shared with the one-part Geometry editor.
-    pub(in crate::ui) fn level_tool_body(&mut self, ui: &Ui, app: &mut App, gpu: &mut Gpu<'_>, tab: LevelTab, actions: &mut Vec<Action>) {
-        if tab == LevelTab::Geometry {
-            self.level_bsp(ui, app, gpu, actions);
-        }
-    }
 }
 
 pub(super) fn picture(cx: &mut Cx<'_, '_>) {

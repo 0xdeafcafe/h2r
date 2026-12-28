@@ -42,6 +42,7 @@ fn sound_app(dir: &std::path::Path) -> App {
     let (mut app, ..) =
         crate::app::tag_tests::app_with_registry(dir, crate::api::sound::tests::sound_map(), sound_registry());
     app.audition.headless = true;
+    app.sound_rows(slot2()).unwrap();
     app
 }
 
@@ -98,10 +99,10 @@ fn the_sound_tags_head_at_each_width_clean_and_dirty() {
         let mut app = sound_app(&dir);
         h.frames(&mut app, 4).unwrap();
         open(&mut h, &mut app, slot2(), "primary");
-        let (bar, _) = h.scene.find("win:##bench-head").unwrap();
-        assert!((bar[3] - bar[1] - crate::ui::tags::grid::TABS_H).abs() < 0.5, "{width}: one row {bar:?}");
-        for id in ["###tag-path-crumb-0", "###tag-reach", "Wave###tag-lens", "##tag-head-more"] {
-            let (r, _) = h.scene.find(&format!("##bench-head>{id}")).unwrap();
+        h.scene.find("win:###screen-sound").expect("the Sound document");
+        let (bar, _) = h.scene.find("win:###tools-sound").unwrap();
+        for id in ["##sound-play", "##tag-head-more"] {
+            let (r, _) = h.scene.find(&format!("tools-sound>{id}")).unwrap();
             assert!(r[1] >= bar[1] && r[3] <= bar[3], "{width}: {id} inside the bar {bar:?}, got {r:?}");
         }
         h.screenshot(&mut app, 4, &shots().join(format!("tag-head-{width}-clean.png"))).unwrap();
@@ -138,7 +139,8 @@ fn the_tag_actions_and_scope_menus_open_from_the_head() {
         assert!(h.scene.find(id).is_ok(), "Tag actions has {id}");
     }
     h.screenshot(&mut app, 4, &shots().join("tag-actions-menu.png")).unwrap();
-    dismiss(&mut h, &mut app);
+    click(&mut h, &mut app, "###menu-tag-act-as-data");
+    h.scene.find("win:###screen-tag").expect("the sound's form");
 
     let package = app.write_target_name();
     click(&mut h, &mut app, "###tag-reach");
@@ -173,15 +175,18 @@ fn each_kinds_tab_row() {
     let mut app = sound_app(&dir);
     h.frames(&mut app, 4).unwrap();
     open(&mut h, &mut app, slot2(), "primary");
+    h.scene.find("win:###screen-sound").expect("the sound opens on Wave");
+    click(&mut h, &mut app, "##tag-head-more");
+    click(&mut h, &mut app, "###menu-tag-act-as-data");
     for id in ["Wave###tag-lens-0", "Lips###tag-lens-1", "Form###tag-lens-2", "Bytes###tag-lens-3"] {
         h.scene.find(id).unwrap();
     }
     h.screenshot(&mut app, 4, &shots().join("tag-tabs-sound.png")).unwrap();
-    click(&mut h, &mut app, "Form###tag-lens-2");
     h.scene.find("win:###screen-tag").expect("the sound's form");
     assert_eq!(app.frame.chain.current().unwrap().lens, "data");
     click(&mut h, &mut app, "Wave###tag-lens-0");
     assert_eq!(app.frame.chain.current().unwrap().lens, "primary");
+    h.scene.find("win:###screen-sound").expect("back on Wave");
     let _ = std::fs::remove_dir_all(&dir);
 
     // The weapon opens on its form, under the Tag screen's bar alone, which

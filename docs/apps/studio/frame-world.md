@@ -72,9 +72,12 @@ reason; `game.status`' `recovery` reports the screen and `world` the phase, map,
 
 ### A Halo 1 map read from its source
 
-A Halo 1 map opened from a disc or folder is read only: Studio reads its
-geometry and placements to look at (the Outliner's **Halo 1: read only**),
-and the game cannot run it. The game plays the level imported into the tag
+A Halo 1 map opened from a disc or folder is read only.
+`ui/frame/level_panel.rs` uses the World layout. Level lists the placements
+and Properties follows the selected row. Geometry, Characters and Camera
+tracks show the source's tags. Characters lists actor variants (`actv`)
+by their disc names. A map without actor variants has no character rows.
+Perspective and Show control the picture. The game plays the level imported into the tag
 store (`halo1_<map>`, [imports.md](imports.md)), so the World offers that
 level (`App::halo1_way`, `ui::play::no_level_card`):
 
@@ -93,13 +96,9 @@ level. Tests: `studio::headless::tests::an_open_halo1_map_draws_a_card_in_the_wo
 ### World never closes
 
 The World is the level's picture and the game's loading and recovery
-screen. It sits in the main region, which never hides: View → Panels
-lists no World row, and no layout, reset, restore or
-`layout.set` hides it (`Panel::closable`, `app::dock::Region::Main`,
-`ui/native_menu.rs`). It does not float and does not move to
-another region ([frame.md](frame.md#docking)). Tests:
-`studio::app::dock::tests::the_main_region_never_hides`,
-`studio::api::tests::layout_tests::the_side_panel_moves_hides_and_comes_back`.
+screen. It is the document of the level's pinned tab. Moving or folding
+the surrounding panes leaves the picture in place. File → Close level
+closes the tab ([frame.md](frame.md#docking)).
 
 A window built in a dock place ends on an item (`theme::settle_cursor`):
 Dear ImGui's `End()` checks that a window does not end on a cursor set
@@ -323,27 +322,22 @@ and terrain, is a design: [blockout.md](blockout.md).
 
 ## The game (Engine bench)
 
-`play/engine.rs` holds what the paired game answered and
-`ui/engine.rs` shows it in the Bench window (`ui/bench.rs`), beside Render passes, which keeps the pass tree:
+`play/engine.rs` holds the paired game's answers. The Rendering part of
+the running game screen shows the pass tree and timings.
 
 | Rows | Read from the game | Shown |
 |---|---|---|
 | Pass groups | `render.passes` (`passes`: id, requested, scheduled) | a box each; a change is `render.pass.set` (`on` releases it), the game's private view override |
 | Perf | `profile.capture {ticks: 30}` | `frame`, `busy`, then each phase (`cpu`, `submit`, `gpu-wait`, `render`, ...) as mean, p95 and max ms |
 
-The rows are the game's answers, not Studio's measures, so they are the
-numbers `h2 agent render.passes` and `h2 agent profile.capture` print. They
-are read about every two seconds while the bench is drawn or `bench.engine`
-is read, and the agent API's switches wait for the link's next frame.
-The bench shows the phases the capture names. Process memory, the data
-arrays and GPU memory are on the running game's screen (below); sim rows need a game
-method whose shape is not fixed yet.
+The game supplies the numbers through `render.passes` and `profile.capture`.
+The agent API's switches wait for the link's next frame.
 
 ## Engine pages
 
 Session, Rendering and Objects are one screen about the running game, never
 the open scenario ([design/running-game.md](design/running-game.md),
-`ui/screens/running/`). A Game → Inspect row or `shell.open {page}` opens it at
+`ui/screens/running/`). A Game → Running game row or `shell.open {page}` opens it at
 its part. What each part reads:
 
 | Part | Read from the game | Shown |

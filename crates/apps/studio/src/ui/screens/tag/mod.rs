@@ -259,7 +259,10 @@ impl Screen for Tag {
 
     fn tools(&mut self, cx: &mut Cx<'_, '_>) {
         let id = self.ready(cx).map(|t| t.id);
-        let view = view_of(cx.app).unwrap_or(View::Form);
+        // Structure shares the tag bar, but has no form to search.
+        let view = view_of(cx.app).unwrap_or_else(|| {
+            if front(cx.app).is_some_and(|(_, key)| key.group.0 == *b"sbsp") { View::Kind } else { View::Form }
+        });
         if let Some(link) = front(cx.app).map(|(link, _)| link.clone()) {
             bar::draw(cx, &link, id, view, &mut self.bytes);
         }

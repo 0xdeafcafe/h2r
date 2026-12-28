@@ -23,12 +23,6 @@ pub(crate) use rect::{PANE, Rect, next, pane, pinned};
 pub(crate) use tag_header::{delivery, foreign_game, issue_of, scope_json};
 pub(crate) use tag_tabs::{live_mark, tabs_json};
 
-/// The pitch of a head row, points.
-#[inline(always)]
-fn head_row() -> f32 {
-    crate::ui::kit::tokens::size::toolbar()
-}
-
 /// No map canvas to show: no level is open.
 fn repository(app: &App) -> bool {
     app.on_repository()
