@@ -134,6 +134,7 @@ pub(super) fn draw(cx: &mut Cx<'_, '_>, area: Area, caption: bool) {
     cx.app.game_says.lit = over;
     if hit.is_some() {
         // The World's keys go on after a press here.
+        ui.set_window_focus(None);
         crate::ui::interact::viewport(ui);
     }
     match hit {
