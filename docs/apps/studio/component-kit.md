@@ -82,6 +82,7 @@ each page against its drawing.
 
 The grid is 4 points. Tools have a 2 pt gap in the main toolbar, 4 pt in document bars and no gap in pane bars.
 A screen can supply a changing pane heading with `Screen::pane_title`. The tab keeps its short name and stable ID.
+A right pane can set `Pane::top_height` to reserve its initial height above a lower pane. A saved split takes precedence.
 
 | Part | Points |
 |---|---|

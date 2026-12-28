@@ -259,7 +259,8 @@ fn toolbar(cx: &mut Cx<'_, '_>, st: &mut Preview, t: &TagEntry, what: Shows, tab
         bar::End::Left => {
             if tabs::strip_width(ui, &words) <= available {
                 let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-                picked = tabs::named(ui, "tag-preview-tab", &ids, &words, on).map(|n| order[n]);
+                picked = bar::centred(ui, size::field(), || tabs::named(ui, "tag-preview-tab", &ids, &words, on))
+                    .map(|n| order[n]);
             } else {
                 let tip = Tip::new("Preview", "Choose what the preview shows");
                 Combo::new("tag-preview-tab", tip, words[on].0, available).bar().list(ui, || {

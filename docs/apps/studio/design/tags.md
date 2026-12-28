@@ -191,9 +191,10 @@ Drag to orbit around the model and scroll towards the pointer. Resizing the
 pane or changing a variant refits the view until you move the camera. Press
 **F** or **See it whole** to frame the model again.
 
-On a vehicle the tabs read **Drive**, **Look**, **Damage**, **Materials**.
+Preview starts 316 points tall above Changes. On a vehicle the tabs read **Drive**, **Look**, **Damage**, **Materials**.
 On a weapon they read **Fire**, **Look**, **Materials**. In the vehicle's
 **Preview settings**, **Fire** leaves the vehicle to try a weapon.
+The expanded vehicle strip reads **Drive**, **Fire**, **Damage**, **Look**, **Materials**.
 If the model has a turret region or a turret fitting, **Turret** over the
 picture previews its parts or the variants that carry them. It leaves the
 tag unchanged. The readout at the foot describes the displayed model.
@@ -219,8 +220,10 @@ level has already is merged into ([string-ids.md](../string-ids.md)).
 
 ## Trying it in the game
 
-**Try it** uses **Range** by default. Choose **Open level** beside the
-button to use the level in the editor. Studio remembers the choice in
+**Drive it**, **Try firing…** and **Try it** use **Range** by default.
+Choose **Open level** to use the level in the editor. When the launch button
+sits over the picture, the choice is in **Range options** at the foot.
+Otherwise it sits beside the button. Studio remembers the choice in
 `[Studio][TryIt]`. Both use the running game. In the browser the buttons
 are off and the pane explains why.
 

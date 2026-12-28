@@ -128,19 +128,25 @@ impl Go {
 
 /// How big a place is before it is dragged: what the first pane that
 /// starts there asks for.
-fn usual(items: &[Item], groups: &[Group], place: Place) -> f32 {
+fn usual(items: &[Item], groups: &[Group], place: Place, height: f32) -> f32 {
     let group = groups.iter().find(|g| g.place == place);
     if let Some(front) = group.map(|g| &items[g.front()]).filter(|i| i.fixed() || i.pane.use_size_when_front) {
         return front.pane.size;
+    }
+    if place == Place::Below
+        && let Some(top) = groups.iter().find(|g| g.place == Place::Right)
+            .and_then(|g| g.here.iter().find_map(|&i| items[i].pane.top_height))
+    {
+        return (height - size::PANE_GAP - top).max(places::PANE);
     }
     let first = group.and_then(|g| g.here.iter().map(|&i| &items[i].pane).find(|p| p.place == place));
     first.map_or_else(|| Pane::usual(place), |p| p.size)
 }
 
 /// How big it is now, and the width of the whole right column for `Right`.
-fn measure(app: &App, layout: &Layout, items: &[Item], groups: &[Group], place: Place) -> f32 {
+fn measure(app: &App, layout: &Layout, items: &[Item], groups: &[Group], place: Place, height: f32) -> f32 {
     let kept = if place == Place::Foot { app.frame.widths.drawer } else { layout.sizes.get(&place).copied() };
-    kept.unwrap_or_else(|| usual(items, groups, place))
+    kept.unwrap_or_else(|| usual(items, groups, place, height))
 }
 
 fn resize(app: &mut App, id: &str, place: Place, to: Option<f32>) {
@@ -494,7 +500,7 @@ impl Shell {
         self.out = out.map(|(_, i)| items[i].pane.id);
         if let Some((place, i)) = out {
             let column = if place == Place::Below { Place::Right } else { place };
-            let at = places::slid_out(r, place, measure(cx.app, &layout, &items, &away, column));
+            let at = places::slid_out(r, place, measure(cx.app, &layout, &items, &away, column, r.height()));
             let fresh = matches!(self.want, Some((Part::Out, _)));
             if fresh {
                 self.want = None;
@@ -875,7 +881,7 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Are
     let has = |place| docked.iter().any(|g| g.place == place);
     let cut = |app: &App| {
         let layout = app.frame.panes.layout(id);
-        places::place(r, has, |place| measure(app, &layout, items, docked, place))
+        places::place(r, has, |place| measure(app, &layout, items, docked, place, r.height()))
     };
     let placed = cut(cx.app);
     let mut dragged = false;
@@ -889,7 +895,7 @@ fn sized(cx: &mut Cx<'_, '_>, id: &str, items: &[Item], docked: &[Group], r: Are
             Place::Below => [places::PANE, r.height() - places::PANE - size::PANE_GAP],
             Place::Foot => [places::PANE, r.height() - places::DOCUMENT[1] - size::PANE_GAP],
         };
-        let usual = usual(items, docked, *place);
+        let usual = usual(items, docked, *place, r.height());
         let gap_id = format!("splitter-{}", place.id());
         let mut to = now;
         part(cx, &format!("###{gap_id}"), *gap, false, None, |cx| {
