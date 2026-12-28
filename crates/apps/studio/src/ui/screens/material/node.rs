@@ -456,7 +456,10 @@ fn values(cx: &mut Cx<'_, '_>, id: u64, sheet: &mut Sheet, n: &Node, wide: bool)
         let was = usual.map(words::value).unwrap_or_default();
         let said = now.map(words::value).unwrap_or_default();
         let does = format!("Takes {}", port.ty.label());
-        let tip = Tip::new(port.label, &does);
+        let mut tip = Tip::new(port.label, &does);
+        if port.id == "tint" && source.is_none() && now == Some(Value::Colour(shader_edit::graph::Template::SAND)) {
+            tip = tip.note("Sand");
+        }
         let property = Property { id: &key, tip, change, was: &was, value: &said, ..Property::default() };
         let mut set = None;
         let mut go = None;

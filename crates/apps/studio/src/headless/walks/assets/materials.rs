@@ -89,6 +89,12 @@ fn material_graph_edits_a_copy_and_keeps_the_source() -> Result<()> {
                 w.click(section)?;
             }
             property(w, "###material-last-change-name")?;
+            let swatch = format!("##node-{}-tint-swatch", paint.0);
+            property(w, &swatch)?;
+            let mark = format!("##node-{}-tint-mark", paint.0);
+            w.click(&mark)?;
+            exactly(w, id, before.clone(), Op::Reset { node: paint, input: "tint".into() })?;
+            w.shortcut(Key::Z, false)?;
             property(w, "##node-name-field")?;
             edit_box(w, "##node-name-field", "Panel")?;
             exactly(w, id, before, Op::Name { node: paint, name: "Panel".into() })?;

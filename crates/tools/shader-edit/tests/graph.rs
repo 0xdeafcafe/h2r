@@ -409,6 +409,7 @@ fn metal_keeps_its_start_and_edits_tiling_and_tint_without_recompiling() {
     let graph = Template::Metal.graph();
     let node = |name: &str| graph.nodes.iter().find(|n| n.title() == name).unwrap().id;
     let (dirt, paint) = (node("Dirt"), node("Paint"));
+    assert_eq!(graph.node(paint).unwrap().value("tint"), Some(Value::Colour(Template::SAND)));
     let mut doc = Document::open(graph).unwrap();
     doc.apply(&Op::Settings { node: dirt, kind: texture("test/dirt") }).unwrap();
     let before = doc.graph().clone();

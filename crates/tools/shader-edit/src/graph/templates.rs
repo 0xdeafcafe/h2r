@@ -81,6 +81,9 @@ fn bumps() -> Kind {
 }
 
 impl Template {
+    /// Sand, the starting colour for the paint over Metal's two pictures.
+    pub const SAND: [f32; 3] = [182.0 / 255.0, 153.0 / 255.0, 95.0 / 255.0];
+
     pub const ALL: [Self; 7] = [
         Self::GlowStrip,
         Self::Metal,
@@ -169,6 +172,7 @@ fn metal(name: &str) -> Graph {
     b.wire(dirt, "colour", scratches, "over");
     b.number(scratches, "mask", 0.7);
     b.wire(scratches, "colour", paint, "colour");
+    b.colour(paint, "tint", Template::SAND);
     b.wire(paint, "colour", SURFACE, "colour");
     b.wire(bump, "normal", SURFACE, "normal");
     b.wire(bump, "normal", edge, "normal");
