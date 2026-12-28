@@ -96,8 +96,12 @@ descendants.
 
 ## The clips
 
-**Clips** has the new ones, then the graph's own under who plays them. A
-press shows one. The graph's clip and the element the navigation names
+**Clips** has the new ones, then the graph's own. **By use** groups clips
+under their mode and weapon class. The counts come from the clips in each
+group, and **Show all** expands groups with more entries. **By name** lists
+the full names in alphabetical order. Cmd+; focuses the search. **From
+another graph** lists the graph's parent tags. A press on a clip shows it.
+The graph's clip and the element the navigation names
 follow each other: a press names `animations[n]` (`NavAction::Go`), and an
 element named elsewhere shows its clip (`grab::clip_of_path`).
 
@@ -108,6 +112,11 @@ A new clip with no key has four cards over him: pose him, start from
 another clip, bring in a JMA, GLB or glTF, and act it out. A file dropped on
 the window does what the third does. JMA must have the graph's bones and
 parent order. The editor reads its local transforms at 30 frames a second.
+
+The **Graph** keeps Clips and Bones in its left pane and the character in
+Preview. **Holding** chooses a preview weapon. The graph reports its zoom
+and counts the selected set's clips and transitions. Route properties show
+the clip's travel and the other weapon classes where it is used.
 
 ## Preview or saved
 

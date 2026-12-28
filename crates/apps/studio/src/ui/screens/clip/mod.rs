@@ -464,6 +464,10 @@ impl Clip {
                 cx.show_pane(CLIPS);
             }
         }
+        Self::holding(ui, app, rows);
+    }
+
+    fn holding(ui: &Ui, app: &mut App, rows: &Settings) {
         let current = app.anim.bench.weapon;
         let off = app.clip_hand_marker().err();
         let tags = app.shown_tags();
@@ -499,7 +503,7 @@ impl Clip {
         }
     }
 
-    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+    fn show_menu(&mut self, cx: &mut Cx<'_, '_>) {
         let ui = cx.ui;
         let tip = Tip::new("Show", "What stands over him, and where he is seen from");
         Combo::new("clip-show", tip, "Show", SHOW_W).bar().list(ui, || {
@@ -518,6 +522,11 @@ impl Clip {
                 self.view.fit(app);
             }
         });
+    }
+
+    fn view_tools(&mut self, cx: &mut Cx<'_, '_>, s: &Showing) {
+        let ui = cx.ui;
+        self.show_menu(cx);
         bar::gap(ui);
         Settings::popup(ui, "clip-settings", || self.settings(cx, s));
         bar::next(ui);
@@ -584,6 +593,7 @@ impl Screen for Clip {
         if self.graph.showing() {
             return vec![
                 Pane::new(CLIPS, "Clips", Icon::Film, Place::Left),
+                Pane::new(BONES, "Bones", Icon::Bone, Place::Left),
                 Pane::new(PREVIEW, "Preview", Icon::Show, Place::Right),
                 Pane::new(PROPERTIES, "Properties", Icon::Settings, Place::Below).size(graph::PROPERTIES_HEIGHT),
                 Pane::new(ALSO_PLAYS, "Also plays", Icon::Film, Place::Foot).size(graph::LIST_HEIGHT),
@@ -640,7 +650,16 @@ impl Screen for Clip {
             if let Some(why) = self.graph.unavailable {
                 feedback::empty(cx.ui, "clip-route-unavailable", Icon::Film, why, "", None, cx.room);
             } else if let Front::Here(s) = front.as_ref() {
-                self.view.preview(cx, s);
+                let (ui, room) = (cx.ui, cx.room);
+                let mut pane = Dock::new(ui, Area::here(ui, room));
+                pane.top(size::FIELD, |_| {
+                    Self::holding(ui, cx.app, &Settings::new(ui, &["Holding"]));
+                });
+                pane.fill(|picture| {
+                    cx.room = picture.size();
+                    self.view.preview(cx, s);
+                });
+                cx.room = room;
             }
             return;
         }
@@ -683,12 +702,17 @@ impl Screen for Clip {
         let front = self.ready(cx);
         let graph = cx.app.clip_graph_read();
         if self.graph.showing() && let Some(graph) = &graph {
-            let modes = tabs::switch_width(cx.ui, &graph::MODES);
+            let modes = SHOW_W + bar::gap_width() + tabs::switch_width(cx.ui, &graph::MODES);
             bar::tools(cx.ui, "clip-graph-tools", cx.room[0], modes, |end, _| match end {
                 bar::End::Left => self.graph.tools(cx.ui, graph),
                 bar::End::Right => {
+                    self.show_menu(cx);
+                    bar::gap(cx.ui);
                     if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
                         self.graph.show(n);
+                        if n == 0 {
+                            cx.show_pane(BONES);
+                        }
                     }
                 }
             });
@@ -707,6 +731,9 @@ impl Screen for Clip {
                 if graph.is_some() {
                     if let Some(n) = tabs::switch(cx.ui, "clip-display", &graph::MODES, self.graph.mode()) {
                         self.graph.show(n);
+                        if n != 0 {
+                            cx.show_pane(CLIPS);
+                        }
                     }
                     bar::gap(cx.ui);
                 }
@@ -792,6 +819,20 @@ impl Screen for Clip {
     }
 
     fn status(&self, app: &App) -> Status {
+        if self.graph.showing() && let Some(graph) = app.clip_graph_read() {
+            let (clips, ways) = self.graph.counts(&graph);
+            let words = format!("{}, {}", frame::plural(clips, "clip", "clips"), frame::plural(ways, "way", "ways"));
+            let mut cells = vec![Cell { id: "clip-graph-counts", words, does: "Clips and transitions used by the selected graph set", acts: false }];
+            if let Some(tag) = app.clip_graph() {
+                cells.extend(tag::cells(app, tag));
+            }
+            let hint = match &app.anim.bench.said {
+                Some(Ok(words) | Err(words)) => words.clone(),
+                None if self.graph.mode() == 1 => "Drag from one clip to another to say how it gets there. Space plays the selected clip.".into(),
+                None => "Choose a way to preview its clip. Space plays the selected clip.".into(),
+            };
+            return Status { hint, cells };
+        }
         let Some(Front::Here(s)) = self.front.as_ref().map(|(_, front)| front.as_ref()) else { return Status::default() };
         let mut cells = Vec::new();
         let words = format!("frame {} of {}", app.anim.bench.frame(), s.frames.saturating_sub(1));

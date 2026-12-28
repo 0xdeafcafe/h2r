@@ -2,15 +2,18 @@
 //! who plays them and with what. A press shows one. While a clip is asked
 //! what it starts from, a press starts a new one from the clip pressed.
 
+use std::collections::BTreeSet;
+
 use dear_imgui_rs::{ListClipper, StyleVar, Ui};
 
 use super::super::model::parts::{thousands, tools};
 use super::{act, bring};
-use crate::app::App;
+use crate::app::{Action, App, shell::Dest};
 use crate::app::anim::AnimSummary;
 use crate::app::anim::bench::{Act, Showing};
 use crate::app::anim::view::Clip;
 use crate::app::frame::plural;
+use crate::app::shortcuts::Command;
 use crate::ui::kit::button::Tool;
 use crate::ui::kit::field::search;
 use crate::ui::kit::icon::Icon;
@@ -20,7 +23,7 @@ use crate::ui::kit::rename::Draft;
 use crate::ui::kit::tips::{Bound, Tip};
 use crate::ui::kit::tokens::{size, space};
 use crate::ui::kit::touch::scroll;
-use crate::ui::kit::{bar, feedback};
+use crate::ui::kit::{bar, feedback, tabs};
 use crate::ui::shell::Cx;
 
 /// Why there is no file to pick.
@@ -29,6 +32,9 @@ pub(super) const NO_DIALOG: &str = "There is no file dialog here: clip.do's brin
 #[derive(Default)]
 pub(super) struct Clips {
     typed: String,
+    by_name: bool,
+    folded: BTreeSet<String>,
+    expanded: BTreeSet<String>,
     /// A press starts a new clip from the one pressed.
     from: bool,
     naming: Option<Draft<u64>>,
@@ -38,11 +44,20 @@ pub(super) struct Clips {
 #[derive(Debug)]
 enum Line<'a> {
     Group(String),
+    Branch { key: String, name: String, count: usize, depth: usize, open: bool },
+    More { key: String, count: usize, depth: usize },
+    Parent { id: map::TagId, name: String, available: bool },
     New { doc: u64, name: String, frames: usize },
     /// A new clip of another body.
     Other { doc: u64, name: String, map: String },
-    Own(&'a AnimSummary),
+    Own { clip: &'a AnimSummary, depth: usize, full_name: bool },
 }
+
+const ORDER: [(&str, &str); 2] = [
+    ("By use", "Group clips under their mode and weapon class"),
+    ("By name", "List clips by their full name"),
+];
+const FIRST_CLIPS: usize = 4;
 
 /// The clip the New clip button makes.
 pub(super) fn new() -> Act {
@@ -76,19 +91,46 @@ pub(super) fn whose(clip: &AnimSummary) -> String {
 }
 
 /// The graph's clips with `typed` in their names, under who plays them.
-fn own<'a>(clips: &'a [AnimSummary], typed: &str) -> Vec<Line<'a>> {
+fn own<'a>(list: &Clips, clips: &'a [AnimSummary], typed: &str) -> Vec<Line<'a>> {
     let mut found: Vec<&AnimSummary> = clips.iter().filter(|c| c.name.to_lowercase().contains(typed)).collect();
+    if list.by_name {
+        found.sort_by_cached_key(|clip| clip.name.to_lowercase());
+        return found.into_iter().map(|clip| Line::Own { clip, depth: 0, full_name: true }).collect();
+    }
     found.sort_by(|a, b| parts(&a.name)[..2].cmp(&parts(&b.name)[..2]).then(a.index.cmp(&b.index)));
     let mut out = Vec::new();
-    let mut last = None;
-    for clip in found {
-        let [who, with, _] = parts(&clip.name);
-        if last != Some([who, with]) {
-            last = Some([who, with]);
-            let words: Vec<&str> = [who, with].into_iter().filter(|w| !w.is_empty()).collect();
-            out.push(Line::Group(if words.is_empty() { "By name".to_owned() } else { words.join(", ") }));
+    let open = |key: &str| !typed.is_empty() || !list.folded.contains(key);
+    for mode in found.chunk_by(|a, b| parts(&a.name)[0] == parts(&b.name)[0]) {
+        let name = parts(&mode[0].name)[0];
+        let key = format!("mode-{name}");
+        let shown = open(&key);
+        out.push(Line::Branch {
+            key: key.clone(), name: if name.is_empty() { "Other clips" } else { name }.to_owned(),
+            count: mode.len(), depth: 0, open: shown,
+        });
+        if !shown {
+            continue;
         }
-        out.push(Line::Own(clip));
+        for class in mode.chunk_by(|a, b| parts(&a.name)[1] == parts(&b.name)[1]) {
+            let with = parts(&class[0].name)[1];
+            let (key, depth) = if with.is_empty() {
+                (key.clone(), 1)
+            } else {
+                let key = format!("class-{name}:{with}");
+                let shown = open(&key);
+                out.push(Line::Branch { key: key.clone(), name: with.to_owned(), count: class.len(), depth: 1, open: shown });
+                if !shown {
+                    continue;
+                }
+                (key, 2)
+            };
+            let long = typed.is_empty() && class.len() > FIRST_CLIPS;
+            let limit = if long && !list.expanded.contains(&key) { FIRST_CLIPS } else { class.len() };
+            out.extend(class.iter().take(limit).map(|&clip| Line::Own { clip, depth, full_name: false }));
+            if long {
+                out.push(Line::More { key, count: class.len(), depth });
+            }
+        }
     }
     out
 }
@@ -119,7 +161,21 @@ impl Clips {
                 out.extend(others);
             }
         }
-        out.extend(own(clips, &typed));
+        out.extend(own(self, clips, &typed));
+        if !self.by_name && !self.from && typed.is_empty()
+            && let Some(graph) = app.clip_graph_read()
+        {
+            let key = "from-another-graph";
+            let open = !self.folded.contains(key);
+            out.push(Line::Branch { key: key.to_owned(), name: "From another graph".into(), count: graph.parents.len(), depth: 0, open });
+            if open {
+                out.extend(graph.parents.iter().map(|&id| {
+                    let id = map::TagId(id);
+                    let name = app.shown_tags().tag(id).map(|tag| tag.name.clone());
+                    Line::Parent { id, available: name.is_some(), name: name.unwrap_or_else(|| format!("Graph {id}")) }
+                }));
+            }
+        }
         out
     }
 
@@ -128,9 +184,10 @@ impl Clips {
         let (ui, room) = (cx.ui, cx.room);
         let Some(info) = cx.app.clip_info() else { return };
         tools(ui, || self.tools(cx, s));
-        let hint = format!("Search {}", plural(info.animations.len(), "clip", "clips"));
+        let key = Bound::Shell(Command::SearchLeft);
+        let hint = format!("Search {} ({})", plural(info.animations.len(), "clip", "clips"), key.chord());
         crate::ui::kit::layout::pane_search(ui, room[0], |area| {
-            search(ui, "clips-find", Tip::new("Search the clips", "Shows only the clips with these words"), &hint, &mut self.typed, area.width())
+            search(ui, "clips-find", Tip::new("Search the clips", "Shows only the clips with these words").key(key), &hint, &mut self.typed, area.width())
         });
         let h = (room[1] - size::PANE_TOOLS - size::PANE_SEARCH - space::ICON).max(size::ROW);
         let lines = self.lines(cx.app, s, &info.animations);
@@ -175,6 +232,10 @@ impl Clips {
         if Tool::new("clips-bring", Icon::Download, "Bring one in", "A clip out of a GLB or glTF file, on his bones").off(off).show(ui) {
             bring(cx.app);
         }
+        bar::gap(ui);
+        if let Some(order) = tabs::switch(ui, "clip-order", &ORDER, usize::from(self.by_name)) {
+            self.by_name = order == 1;
+        }
     }
 
     fn line(&mut self, cx: &mut Cx<'_, '_>, s: Option<&Showing>, line: &Line<'_>) {
@@ -183,6 +244,32 @@ impl Clips {
         let shown = s.map(|s| s.clip);
         match line {
             Line::Group(words) => row::group(ui, words),
+            Line::Branch { key, name, count, depth, open } => {
+                let count = if key == "from-another-graph" && *count == 0 { "none".into() } else { thousands(*count) };
+                let hit = Row::new(&format!("clips-{key}"), name).tree(*depth, Some(*open))
+                    .note(&count).does("Open or fold this group").show(ui);
+                if let Some(open) = hit.fold.or_else(|| hit.clicked.then_some(!*open)) {
+                    if open { self.folded.remove(key); } else { self.folded.insert(key.clone()); }
+                }
+            }
+            Line::More { key, count, depth } => {
+                let expanded = self.expanded.contains(key);
+                let label = if expanded { "Show fewer".to_owned() } else { format!("Show all {}", thousands(*count)) };
+                if Row::new(&format!("clips-more-{key}"), &label).tree(*depth, None)
+                    .does("Change how many clips in this group are listed").show(ui).clicked
+                {
+                    if expanded { self.expanded.remove(key); } else { self.expanded.insert(key.clone()); }
+                }
+            }
+            Line::Parent { id, name, available } => {
+                let name = name.rsplit('\\').next().unwrap_or(name);
+                if Row::new(&format!("clips-parent-{id}"), name).tree(1, None).icon(Icon::Film)
+                    .does("Open this inherited animation graph").off((!*available).then_some("This level has no tag for the inherited graph"))
+                    .show(ui).clicked
+                {
+                    cx.actions.push(Action::Go(Dest::Key(format!("tag:{id}"))));
+                }
+            }
             Line::New { doc, name, frames } => {
                 if let Some(draft) = self.naming.as_mut().filter(|draft| draft.of == *doc) {
                     if let Some(name) = draft.row_checked(ui, "clip-rename", size::ROW, |name| rename_clip(app, *doc, name)) {
@@ -217,11 +304,11 @@ impl Clips {
                     act(app, &Act::From { doc: *doc });
                 }
             }
-            Line::Own(clip) => self.own(cx, s, clip),
+            Line::Own { clip, depth, full_name } => self.own(cx, s, clip, *depth, *full_name),
         }
     }
 
-    fn own(&mut self, cx: &mut Cx<'_, '_>, s: Option<&Showing>, clip: &AnimSummary) {
+    fn own(&mut self, cx: &mut Cx<'_, '_>, s: Option<&Showing>, clip: &AnimSummary, depth: usize, full_name: bool) {
         let ui = cx.ui;
         let app = &mut *cx.app;
         let at = Clip::Retail(clip.index);
@@ -235,7 +322,8 @@ impl Clips {
             _ => thousands(clip.frames),
         };
         let does = if self.from { "A press starts a new clip from it" } else { "A press shows it" };
-        let row = Row::new(&id, parts(&clip.name)[2]).icon(Icon::Film).note(&note).list().selected(on, cx.focused).changed(edited).dim(clip.aim_grid || clip.error.is_some()).does(does);
+        let name = if full_name { &clip.name } else { parts(&clip.name)[2] };
+        let row = Row::new(&id, name).icon(Icon::Film).note(&note).tree(depth, None).selected(on, cx.focused).changed(edited).dim(clip.aim_grid || clip.error.is_some()).does(does);
         // Under the overlay that is shown.
         let under = s.is_some_and(|s| s.overlay()) && clip.kind == "base" && !clip.aim_grid && clip.error.is_none();
         let is = under && s.is_some_and(|s| s.base == Some(clip.index));
@@ -298,15 +386,15 @@ mod tests {
     fn clips_are_under_who_plays_them() {
         let clips = [clip(0, "crouch:rifle:idle", "base"), clip(1, "combat:rifle:idle", "base"), clip(2, "combat:rifle:fire", "overlay"), clip(3, "bow", "base")];
         let words = |typed: &str| -> Vec<String> {
-            let said = own(&clips, typed).into_iter().map(|l| match l {
-                Line::Group(words) => format!("[{words}]"),
-                Line::Own(c) => parts(&c.name)[2].to_owned(),
+            let said = own(&Clips::default(), &clips, typed).into_iter().map(|l| match l {
+                Line::Branch { name, count, .. } => format!("[{name} {count}]"),
+                Line::Own { clip, .. } => parts(&clip.name)[2].to_owned(),
                 other => panic!("{other:?} is not the graph's"),
             });
             said.collect()
         };
-        assert_eq!(words(""), ["[By name]", "bow", "[combat, rifle]", "idle", "fire", "[crouch, rifle]", "idle"]);
-        assert_eq!(words("fire"), ["[combat, rifle]", "fire"]);
+        assert_eq!(words(""), ["[Other clips 1]", "bow", "[combat 2]", "[rifle 2]", "idle", "fire", "[crouch 1]", "[rifle 1]", "idle"]);
+        assert_eq!(words("fire"), ["[combat 1]", "[rifle 1]", "fire"]);
     }
 
     #[test]
@@ -314,6 +402,25 @@ mod tests {
         assert_eq!(whose(&clip(0, "combat:rifle:idle", "base")), "Whole body  combat, rifle");
         assert_eq!(whose(&clip(0, "combat:wave", "overlay")), "On top of the rest  combat");
         assert_eq!(whose(&clip(0, "new_clip", "replacement")), "In place of part");
+    }
+
+    #[test]
+    fn clip_groups_page_and_name_order_is_unrestricted() {
+        let clips: Vec<_> = (0..6).rev().map(|n| clip(n, &format!("combat:rifle:move_{n}"), "base")).collect();
+        let mut list = Clips::default();
+        let indexes = |list: &Clips| -> Vec<usize> {
+            own(list, &clips, "").into_iter().filter_map(|line| match line {
+                Line::Own { clip, .. } => Some(clip.index),
+                _ => None,
+            }).collect()
+        };
+        assert_eq!(indexes(&list), [0, 1, 2, 3]);
+        list.expanded.insert("class-combat:rifle".into());
+        assert_eq!(indexes(&list), [0, 1, 2, 3, 4, 5]);
+        list.folded.insert("mode-combat".into());
+        assert!(indexes(&list).is_empty());
+        list.by_name = true;
+        assert_eq!(indexes(&list), [0, 1, 2, 3, 4, 5]);
     }
 }
 

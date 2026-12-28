@@ -177,6 +177,11 @@ fn animation_filters_also_plays_without_editing_the_graph() -> Result<()> {
             ensure!(!w.app.anim.bench.only_missing_overlays, "the filter stayed on");
             ensure!(w.app.anim.bench.clip == selected, "filtering selected another clip");
             ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "filtering edited the graph");
+            w.click("pane-clip-clips>###clip-order-1")?;
+            w.click("pane-clip-clips>###clip-order-0")?;
+            w.click("pane-clip-clips>###clip-left-1")?;
+            w.until("Bones beside Graph", |w| w.h.scene.find("pane-clip-bones>##bones-find").is_ok())?;
+            ensure!(w.app.clip_graph_read().as_deref() == Some(before.as_ref()), "changing the view edited the graph");
             Ok(())
         })
     })
